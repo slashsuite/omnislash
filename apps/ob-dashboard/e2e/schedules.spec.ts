@@ -5,7 +5,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { openPage, pagesNav } from "./nav.ts";
-import { cliEnv, SCHEDULES } from "./world.ts";
+import { cliEnv, SCHEDULE_FAILED_TAIL, SCHEDULES } from "./world.ts";
 
 const APP = fileURLToPath(new URL("..", import.meta.url));
 const FAILING = SCHEDULES.failing.name;
@@ -105,9 +105,73 @@ test("run now makes the job due and runs nothing on the page", async ({ page }) 
   const after = job(FAILING)!.next_run_at!;
   expect(after).not.toBe(before);
   expect(Math.abs(Date.parse(after) - clicked)).toBeLessThan(60_000);
-  await expect(card(page, FAILING).getByText(`Next ${after}`, { exact: true })).toBeVisible();
+  // OS-315: the page reads it as a time a person reads, the ISO in its title.
+  const next = card(page, FAILING).locator(`time[datetime="${after}"]`);
+  await expect(next).toHaveAttribute("title", after);
+  await expect(next).toHaveText(/^(just now|in 1 min|1 min ago), \d\d:\d\d$/);
   // No run was started: run history is still the seeded two.
   await expect(card(page, FAILING).getByRole("button", { name: "Recent runs (2)" })).toBeVisible();
+});
+
+// OS-315: on a 390px phone the action buttons squeezed the job name until it broke mid-word ("deploy-/check").
+test("no job name breaks mid-word, and the buttons sit under the title", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openPage(page, "/schedules");
+  for (const name of [FAILING, HEALTHY]) {
+    const heading = card(page, name).getByRole("heading", { name, exact: true });
+    await expect(heading).toBeVisible();
+    // Each word of the title is one box: a word split over two lines has two.
+    const split = await heading.evaluate((h) => {
+      const out: string[] = [];
+      const walk = document.createTreeWalker(h, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        const text = n.textContent ?? "";
+        for (const m of text.matchAll(/\S+/g)) {
+          const r = document.createRange();
+          r.setStart(n, m.index);
+          r.setEnd(n, m.index + m[0].length);
+          const lines = new Set([...r.getClientRects()].map((b) => Math.round(b.top)));
+          if (lines.size > 1) out.push(m[0]);
+        }
+      }
+      return out;
+    });
+    expect(split).toEqual([]);
+    const head = await heading.boundingBox();
+    const pause = await card(page, name).getByRole("button", { name: "Pause", exact: true }).boundingBox();
+    expect(pause!.y).toBeGreaterThanOrEqual(head!.y + head!.height);
+  }
+});
+
+test("a run's output keeps its indentation and long lines whole on desktop, at 14px or more", async ({ page }, info) => {
+  test.skip(info.project.name === "phone", "the line-length check is the desktop card's");
+  await openPage(page, "/schedules");
+  const failing = card(page, FAILING);
+  await failing.getByRole("button", { name: "Recent runs (2)" }).click();
+  const out = failing.getByRole("article", { name: /^Run \d+$/ }).first().locator("pre");
+  await expect(out).toBeVisible();
+  expect(await out.evaluate((el) => (el as HTMLElement).innerText)).toBe(SCHEDULE_FAILED_TAIL);
+  const style = await out.evaluate((el) => {
+    const cs = getComputedStyle(el);
+    const inner = el.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    return { ws: cs.whiteSpace, px: parseFloat(cs.fontSize), lines: Math.round(inner / parseFloat(cs.lineHeight)) };
+  });
+  expect(style.ws).toBe("pre-wrap");
+  expect(style.px).toBeGreaterThanOrEqual(14);
+  // Three lines of tail, the longest well over 72 characters: no line wraps on a desktop card.
+  expect(style.lines).toBe(SCHEDULE_FAILED_TAIL.split("\n").length);
+});
+
+test("a job failing run after run raises a danger alert on /alerts", async ({ page }) => {
+  await openPage(page, "/alerts");
+  await expect(page.getByText(new RegExp(`scheduled job ${FAILING} has failed 2 runs in a row`))).toBeVisible();
+});
+
+test("a change made with the CLI shows on the open page without a reload", async ({ page }) => {
+  await openPage(page, "/schedules");
+  await expect(card(page, HEALTHY).getByText("enabled", { exact: true })).toBeVisible();
+  execFileSync("bun", ["../cli/src/index.ts", "schedule", "pause", HEALTHY], { cwd: APP, env: cliEnv(), stdio: "ignore" });
+  await expect(card(page, HEALTHY).getByText("paused", { exact: true })).toBeVisible({ timeout: 15_000 });
 });
 
 test("delete asks first, and confirming removes the job from the store", async ({ page }) => {

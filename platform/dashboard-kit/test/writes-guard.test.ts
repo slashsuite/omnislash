@@ -67,9 +67,8 @@ for (const [name, call] of Object.entries(WRAPPERS)) {
 
 // OS-312: a scheduled job may run a shell command, so its writes also refuse plain HTTP to a host that is not this
 // machine, before the store is opened; loopback over HTTP gets through.
-// The four schedule wrappers share one guard, and the loop above proves each goes through it; one write shows it.
-{
-  const name = "pauseSchedule";
+// OS-315: each of the four, so a wrapper that skipped the gate (and still checked the origin) fails here.
+for (const name of ["pauseSchedule", "resumeSchedule", "runScheduleNow", "deleteSchedule"]) {
   describe(`${name} over the network`, () => {
     test("plain HTTP to a LAN host is refused with a reason, and the store is never opened", async () => {
       const req = new Request("http://192.168.0.20:5197/_serverFn/write", { method: "POST", headers: { "sec-fetch-site": "same-origin" } });

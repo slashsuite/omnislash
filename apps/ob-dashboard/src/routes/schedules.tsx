@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { Button, ButtonGroup, Callout, Card, Cluster, Disclosure, EmptyState, PageHeader, Pill, Stack, Text } from "@slashsuite/ui-react";
 import {
   deleteSchedule,
@@ -11,6 +11,7 @@ import {
   type ScheduledJobWithRuns,
   type ScheduleWriteResult,
 } from "../server/schedules.ts";
+import { whenText } from "../lib/when.ts";
 import { useRealtime } from "../../../../platform/dashboard-kit/src/lib/useRealtime.ts";
 
 // OS-312: the scheduled jobs `ob schedule` stores (OS-310), one card each: what it is, where it goes, when it runs
@@ -73,6 +74,22 @@ function Target({ j }: { j: ScheduledJobWithRuns }) {
   );
 }
 
+/**
+ * A stored time as a person reads it ("3 h ago, Mon 09:00"), the ISO in its title. The server renders it in its own
+ * timezone, so it renders again once mounted, in the viewer's.
+ */
+const noop = () => () => {};
+
+function When({ iso }: { iso: string }) {
+  // false on the server and during hydration, true after: the client renders again in its own timezone.
+  useSyncExternalStore(noop, () => true, () => false);
+  return (
+    <time dateTime={iso} title={iso} suppressHydrationWarning>
+      {whenText(iso)}
+    </time>
+  );
+}
+
 function RunRow({ r }: { r: ScheduledJobRun }) {
   return (
     <Card tone="neutral" size="sm" aria-label={`Run ${r.id}`}>
@@ -81,9 +98,13 @@ function RunRow({ r }: { r: ScheduledJobRun }) {
           <Pill size="lg" tone={statusTone(r.status)}>
             {r.status}
           </Pill>
-          <Text as="span" mono>
-            {r.started_at}
-            {r.finished_at ? ` to ${r.finished_at}` : ""}
+          <Text as="span">
+            Started <When iso={r.started_at} />
+            {r.finished_at ? (
+              <>
+                , finished <When iso={r.finished_at} />
+              </>
+            ) : null}
           </Text>
         </Cluster>
         <Text tone="muted">
@@ -94,9 +115,11 @@ function RunRow({ r }: { r: ScheduledJobRun }) {
         {r.output_tail && (
           <Stack gap="xs">
             <Text tone="muted">Output (last lines)</Text>
-            <Text mono preserveNewlines breakWords>
+            {/* OS-315: a real preformatted block. Text preserveNewlines drops leading spaces and caps lines at 72ch, and
+                CodeBlock is 12.5px; this keeps indentation and the full line, at 14px. */}
+            <pre className="m-0 overflow-x-auto rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm leading-normal whitespace-pre-wrap break-words text-slate-900">
               {r.output_tail}
-            </Text>
+            </pre>
           </Stack>
         )}
       </Stack>
@@ -134,8 +157,11 @@ function JobCard({ j, onData }: { j: ScheduledJobWithRuns; onData: (d: Scheduled
           {j.enabled ? "enabled" : "paused"}
         </Pill>
       }
-      actions={
-        confirming ? (
+    >
+      {/* OS-315: the actions sit under the title, not in the header beside it: on a phone they squeezed the name
+          until it broke mid-word. */}
+      <Stack gap="sm">
+        {confirming ? (
           <ButtonGroup>
             <Button variant="outline" disabled={busy} onClick={() => setConfirming(false)}>
               Keep
@@ -167,10 +193,7 @@ function JobCard({ j, onData }: { j: ScheduledJobWithRuns; onData: (d: Scheduled
               Delete
             </Button>
           </ButtonGroup>
-        )
-      }
-    >
-      <Stack gap="sm">
+        )}
         {confirming && <Text tone="danger">Delete {j.name} and its run history? This cannot be undone.</Text>}
         <Cluster gap="xs">
           <Pill size="lg" tone="neutral">
@@ -188,10 +211,10 @@ function JobCard({ j, onData }: { j: ScheduledJobWithRuns; onData: (d: Scheduled
         <Target j={j} />
         <Cluster gap="xs">
           <Text as="span" tone="muted">
-            Next {j.enabled ? (j.next_run_at ?? "never") : "paused"}
+            Next {!j.enabled ? "paused" : j.next_run_at ? <When iso={j.next_run_at} /> : "never"}
           </Text>
           <Text as="span" tone="muted">
-            · Last {j.last_run_at ?? "never"}
+            Last {j.last_run_at ? <When iso={j.last_run_at} /> : "never"}
           </Text>
           {j.last_status && (
             <Pill size="lg" tone={statusTone(j.last_status)}>
