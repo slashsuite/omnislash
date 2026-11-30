@@ -121,7 +121,9 @@ describe("the Schedules page (OS-312)", () => {
     expect(brief.getByText("cron 0 9 * * 1-5")).toBeTruthy();
     expect(brief.getByText("slash:architect")).toBeTruthy();
     expect(brief.getByText("Read the queue and plan the day.")).toBeTruthy();
-    expect(brief.getByText("Next 2026-11-28T11:00:00.000Z")).toBeTruthy();
+    const next = brief.getByText((_, el) => el?.tagName === "TIME" && el.getAttribute("dateTime") === "2026-11-28T11:00:00.000Z");
+    expect(next.getAttribute("title")).toBe("2026-11-28T11:00:00.000Z");
+    expect(next.textContent).not.toContain("2026-11-28T");
     expect(brief.getAllByText("succeeded").length).toBeGreaterThan(0);
     expect(brief.queryByText("runs through good night")).toBeNull();
 

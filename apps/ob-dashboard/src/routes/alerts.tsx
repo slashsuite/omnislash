@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { Text, Button, ButtonGroup, Caption, Card, Cluster, ClusterGrow, PageHeader, Stack, Pill } from "@slashsuite/ui-react";
+import { toneOf } from "../lib/alertTone.ts";
 import { getAlerts, ackAlert, snoozeAlert, type Alert } from "../server/alerts.ts";
 import { useRealtime } from "../../../../platform/dashboard-kit/src/lib/useRealtime.ts";
 
@@ -17,18 +18,6 @@ export const Route = createFileRoute("/alerts")({
   component: Alerts,
 });
 
-/** Pill tone per rule: the most urgent rules warmer. */
-function toneOf(rule: number): "danger" | "warn" | "positive" | "neutral" {
-  if (rule === 1 || rule === 4) return "danger"; // PR unreviewed / blocked
-  // 218: a daemon job that keeps failing, or one installed nowhere, is dead ingestion, the loudest
-  // thing on this page, since the whole class went unnoticed for weeks four times over.
-  // 219: a credential the provider has REJECTED is the same outage one layer down, so it reads as loud
-  // as a dead job. The Tokens page is where it gets fixed.
-  if (rule === 7 || rule === 9 || rule === 11) return "danger"; // job failing / job never ran / credential invalid
-  if (rule === 13) return "danger"; // OS-312: a scheduled job failing run after run
-  if (rule === 2 || rule === 3 || rule === 6 || rule === 8) return "warn"; // aging / stale branch / overdue contact / job stale
-  return "neutral"; // scope change
-}
 
 function AlertRow({ a, onData }: { a: Alert; onData: (d: Alert[]) => void }) {
   const [busy, setBusy] = useState(false);
