@@ -4,7 +4,7 @@ import { sqliteStoreFor } from "../../../cli/src/db/store.ts";
 import { snapshotFrom } from "../../../cli/src/realtime.ts";
 import { provideStore } from "../../provided-store.ts";
 import { machineStamp } from "../lib/machine.ts";
-import { machineView } from "./machine.ts";
+import { machineView } from "./machine-view.ts";
 
 // OS-317: the Machine page compares the server's stamp with the one it computes from the realtime snapshot, which
 // carries only the in-flight spinoff rows (OS-316). A server stamp over every row never matches, so each page load
