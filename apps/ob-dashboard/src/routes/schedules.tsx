@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { Button, ButtonGroup, Callout, Card, Cluster, Disclosure, EmptyState, PageHeader, Pill, Stack, Text } from "@slashsuite/ui-react";
 import {
   deleteSchedule,
@@ -78,9 +78,11 @@ function Target({ j }: { j: ScheduledJobWithRuns }) {
  * A stored time as a person reads it ("3 h ago, Mon 09:00"), the ISO in its title. The server renders it in its own
  * timezone, so it renders again once mounted, in the viewer's.
  */
+const noop = () => () => {};
+
 function When({ iso }: { iso: string }) {
-  const [, setMounted] = useState(false);
-  useEffect(() => setMounted(true), []);
+  // false on the server and during hydration, true after: the client renders again in its own timezone.
+  useSyncExternalStore(noop, () => true, () => false);
   return (
     <time dateTime={iso} title={iso} suppressHydrationWarning>
       {whenText(iso)}
