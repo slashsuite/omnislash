@@ -25,7 +25,7 @@ function verdictOf(row: Parameters<typeof rowVerdictState>[0]): string | null {
   return row.worktree && existsSync(row.worktree) ? rowVerdictState(row) : rowStateText(row);
 }
 
-async function machineView(): Promise<MachineView> {
+export async function machineView(): Promise<MachineView> {
   const store = await providedStore();
   const spinoffs = await listSpinoffs(store);
   const agents = await listAgents(store);
