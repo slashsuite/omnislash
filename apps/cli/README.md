@@ -71,7 +71,12 @@ command goes to the server that lists its project: a ref by its project key (wit
 server when the first answers 404 for an alias), `--project` by the project map, and anything else to home.
 `--server home|team` picks one for `list`, `search`, `agents`, `triage` and the rest, and is required, with both servers set, for a `worktree:` or `spinoff:` lease and for `spinoff claim`, `stamp` and `land`, which name no ticket. Leases on `cpu:`,
 `port:` and `flake:`, the night lock, secrets, creds and memory stay on home. `next`, `status` and
-`inflight` read home and say the team server is not merged in yet. See
+`inflight` read both servers at once and show them together, home's first: each row starts with `home` or
+`team` (a `SERVER` column in `--table`, `[home]`/`[team]` headings in `status`), and `--json` adds a
+`server` field to each entry. The night lock, the triage banner and the T3 threads come from home only. If
+one server fails, its name goes to stderr, the other's rows still print and `ob` exits 1. Each server then
+gets a 20s deadline and 5s of retry (`OB_API_TIMEOUT_MS` and `OB_API_RETRY_MS` still win).
+`--server`, `--project` or `--repo` reads one server, unlabelled. See
 [Running standalone](docs/guide.md#home-and-team-servers) for the file and the full routing table.
 
 ## Scheduled jobs

@@ -122,6 +122,7 @@ import { runOvernight, type OvernightBackend } from "../commands/overnight.ts";
 import { runNight, type NightBackend, type NightCtx } from "../commands/night.ts";
 import { nightLine, nightLockForLine, type NightRead } from "../night.ts";
 import type { Servers } from "./servers.ts";
+import { mergedInflight, mergedNext, mergedStatus } from "./merged-reads.ts";
 import { runTags } from "../commands/tags.ts";
 
 export interface ApiCtx {
@@ -131,6 +132,8 @@ export interface ApiCtx {
 	 * from them). Undefined with one server, where `client` is home.
 	 */
 	servers?: Servers | undefined;
+	/** True when `next`, `status` or `inflight` reads both servers and shows them together (merged-reads.ts). */
+	merged?: boolean | undefined;
 	mode: Mode;
 	flags: Flags;
 	args: string[];
@@ -195,6 +198,7 @@ function unsupported(what: string, why: string): never {
 // --- reads -------------------------------------------------------------------------------------------
 
 async function apiNext(ctx: ApiCtx): Promise<void> {
+	if (ctx.merged) return mergedNext(ctx);
 	const project = ctx.flags.repo ?? ctx.flags.project;
 	// The query string drops an empty value, which would print every project's queue; the local command errors.
 	if (project === "") throw new AppError("no project '' (see: ob project list)");
@@ -257,6 +261,7 @@ async function apiSearch(ctx: ApiCtx): Promise<void> {
 }
 
 async function apiStatus(ctx: ApiCtx): Promise<void> {
+	if (ctx.merged) return mergedStatus(ctx);
 	const res = await ctx.client.status();
 	// The enrichment (the triage count, journal handles -> names) is built from reads
 	// the endpoint does not carry yet, so the renderer degrades VISIBLY rather
@@ -955,6 +960,7 @@ async function apiAgents(ctx: ApiCtx): Promise<void> {
 /** `ob inflight` over the API. The three reads are already cut to the token's projects by the server. */
 async function apiInflight(ctx: ApiCtx): Promise<void> {
 	if (ctx.args[0] !== undefined) throw new UsageError(`unexpected argument '${ctx.args[0]}' (inflight [--project <p>])`);
+	if (ctx.merged) return mergedInflight(ctx);
 	const [spinoffs, leases, projects] = await Promise.all([ctx.client.spinoffs({}), ctx.client.leases(), ctx.client.projects()]);
 	const name = ctx.flags.project;
 	const only = name ? findInflightProject(name, projects.projects) : null;

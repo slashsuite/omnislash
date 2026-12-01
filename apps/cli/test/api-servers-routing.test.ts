@@ -326,12 +326,13 @@ describe("list, search, agents, triage", () => {
 		expect((await run(["list", "--server", "work"])).code).toBe(2);
 	});
 
-	test("next says the team server is not merged in", async () => {
+	test("next reads both servers and says nothing on stderr", async () => {
 		s.configure();
 		const res = await run(["next"]);
 		expect(res.code).toBe(0);
-		expect(res.err).toContain("not merged");
-		expect(s.team.seen).toHaveLength(0);
+		expect(res.err).toBe("");
+		expect(hit(s.home, "GET", "/next")).toBe(true);
+		expect(hit(s.team, "GET", "/next")).toBe(true);
 	});
 });
 

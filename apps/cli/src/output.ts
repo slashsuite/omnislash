@@ -88,6 +88,22 @@ export function renderItems(views: ItemView[], mode: Mode): string {
   return views.map(line).join("\n");
 }
 
+/** An item and the server it came from. */
+export type LabelledItem = ItemView & { server: string };
+
+/**
+ * `renderItems` over items from several servers, each carrying its `server`. Human lines and table rows start
+ * with the server's name (a `SERVER` column, its widths taken over every row); JSON keeps `server` on each
+ * item; quiet prints the refs alone.
+ */
+export function renderLabelledItems(views: LabelledItem[], mode: Mode): string {
+  if (mode === "quiet" || mode === "json") return renderItems(views, mode);
+  if (mode === "human") return views.map((v) => `${v.server}\t${line(v)}`).join("\n");
+  const width = Math.max("SERVER".length, ...views.map((v) => v.server.length));
+  const [head, ...rows] = renderTable(views).split("\n");
+  return [`${"SERVER".padEnd(width)}  ${head}`, ...rows.map((r, i) => `${views[i]!.server.padEnd(width)}  ${r}`)].join("\n");
+}
+
 function renderTable(views: ItemView[]): string {
   const headers = ["ID", "PRIO", "STATUS", "TITLE", "PROJECT"];
   const rows = views.map((v) => [

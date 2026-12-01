@@ -20,7 +20,7 @@ import type { Project } from "../project.ts";
 import { inferProjectSpec } from "../project.ts";
 import { DEFAULT_KEY } from "../refs.ts";
 import { leaseKeyClass, normalizeLeaseResource } from "../../../../platform/cli-coord/src/lease.ts";
-import { ApiClient, ApiError, type ApiDownload, type ApiTransport } from "./client.ts";
+import { ApiClient, ApiError, type ApiDownload, type ApiRetry, type ApiTransport } from "./client.ts";
 import { API_BASE_ENV, normalizeBase, readApiTokenFile, resolveApiBase, resolveApiToken } from "./config.ts";
 
 /** Moves the servers file (tests point it at a path that does not exist). */
@@ -191,6 +191,10 @@ function isNotFound(err: unknown): boolean {
 export interface ServersSeams {
 	transport?: ApiTransport | undefined;
 	download?: ApiDownload | undefined;
+	/** The per-call deadline of every client; absent is the client's own default. */
+	timeoutMs?: number | undefined;
+	/** The short-outage retry of every client; absent is the client's own default. */
+	retry?: Partial<ApiRetry> | undefined;
 }
 
 /** The two servers of one invocation. Clients are built on first use, so an unused server's token is never read. */
@@ -244,6 +248,8 @@ export class Servers {
 			access: entry.accessFile ? readAccessFile(entry.accessFile, label) : label === "home" ? undefined : null,
 			transport: this.seams.transport,
 			download: this.seams.download,
+			timeoutMs: this.seams.timeoutMs,
+			retry: this.seams.retry,
 		});
 		this.clients.set(label, client);
 		return client;
@@ -416,7 +422,8 @@ export class Servers {
  *   ref     : the server holding the item it names (`refServer`); with no ref-shaped argument, as `flag`.
  *   project : `--project`/`--repo` (and for `add` the project this checkout infers); else as `flag`.
  *   home    : the home server, always. With no home configured it is refused (`memory` writes its file and skips).
- *   merge   : a cross-project read. For now home (or `--server`/`--project`), with a line that team is not merged in.
+ *   merge   : a cross-project read. Both servers, shown together, when both are configured and no `--server`,
+ *             `--project` or `--repo` names one; else as `flag`.
  *   lease   : by the lease's class: cpu, port and flake are home's; ticket and repo follow their project.
  *   flag    : `--server`, else `--project`/`--repo`, else home (or the only server).
  */
@@ -529,6 +536,8 @@ export interface Route {
 	label: ServerLabel | null;
 	/** One stderr line to print before the command runs. */
 	notice?: string;
+	/** Read both servers and show them together; `label` is then home. */
+	merged?: boolean;
 }
 
 /** Where to look in the guide, named by every refusal for a server that is not configured. */
@@ -605,12 +614,9 @@ export async function chooseServer(servers: Servers, input: RouteInput): Promise
 			return strictHome(servers, `ob ${command}`, server);
 		}
 		case "merge": {
-			const label = await byFlags(servers, flags, server);
 			const explicit = server !== null || (flags.project ?? flags.repo) !== undefined;
-			if (label === "home" && servers.team && !explicit) {
-				return { label, notice: `note: ob ${command} shows ${servers.describe("home")} only; ${servers.describe("team")} is not merged into it yet (--server team shows it)` };
-			}
-			return { label };
+			if (servers.home && servers.team && !explicit) return { label: "home", merged: true };
+			return { label: await byFlags(servers, flags, server) };
 		}
 		case "lease": {
 			const sub = args[0];
