@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ApiClient, ApiError, OMNISLASH_ROUTE, PROJECT_STATUS_ROUTE, ROLE_ROUTE, SCHEDULE_ROUTE, SPINOFF_PHASE_ROUTE } from "../src/api/client.ts";
+import { ApiClient, ApiError, NIGHT_ROUTE, OMNISLASH_ROUTE, PROJECT_STATUS_ROUTE, ROLE_ROUTE, SCHEDULE_ROUTE, SPINOFF_PHASE_ROUTE } from "../src/api/client.ts";
 import {
   ACCESS_CLIENT_ID_ENV,
   ACCESS_CLIENT_SECRET_ENV,
@@ -102,6 +102,13 @@ const SCHEDULE_CALLS: Array<{ method: string; path: string; call: Call }> = [
   { method: "DELETE", path: "/api/ob/schedules/nightly", call: (c) => c.scheduleDelete("nightly") },
   { method: "POST", path: "/api/ob/schedules/tick", call: (c) => c.scheduleTick({ host: "desk" }) },
   { method: "POST", path: "/api/ob/schedules/runs/7/finish", call: (c) => c.scheduleRunFinish(7, { status: "succeeded", exit_code: 0, output_tail: "" }) },
+];
+
+// The good-night lock lives on the role base, the user's home side, so a shared team server never holds it.
+const NIGHT_CALLS: Array<{ method: string; path: string; call: Call }> = [
+  { method: "GET", path: "/api/ob/night", call: (c) => c.night() },
+  { method: "POST", path: "/api/ob/night/start", call: (c) => c.nightStart({ until: "2030-01-01T06:00:00.000Z", host: "desk" }) },
+  { method: "POST", path: "/api/ob/night/end", call: (c) => c.nightEnd({ why: "prod is down", project: "omnislash" }) },
 ];
 
 // Routes that are NOT role routes: the team itself, its handoffs, and a non-team route.
@@ -222,6 +229,41 @@ describe("the scheduled job routes go to the role base (OS-311)", () => {
     const client = new ApiClient({ base: main.url, token: TOKEN, roleBase: undefined });
     for (const { call } of SCHEDULE_CALLS) await call(client);
     expect(main.seen).toHaveLength(SCHEDULE_CALLS.length);
+    expect(role.seen).toEqual([]);
+  });
+});
+
+describe("the good-night lock routes go to the role base", () => {
+  test("the matcher takes /night and every path under it, and nothing that only starts with it", () => {
+    for (const { path } of NIGHT_CALLS) expect(NIGHT_ROUTE.test(path.replace("/api/ob", "")), path).toBe(true);
+    expect(NIGHT_ROUTE.test("/night?x=1")).toBe(true);
+    expect(NIGHT_ROUTE.test("/nightly")).toBe(false);
+    expect(NIGHT_ROUTE.test("/overnight")).toBe(false);
+  });
+
+  test("with a role base set, each night route reaches the role server and nothing reaches the main server", async () => {
+    process.env[ROLE_API_ENV] = role.url;
+    const client = new ApiClient({ base: main.url, token: TOKEN });
+    for (const { method, path, call } of NIGHT_CALLS) {
+      await call(client);
+      const last = role.seen.at(-1);
+      expect(last?.method, path).toBe(method);
+      expect(last?.path, path).toBe(path);
+    }
+    expect(role.seen).toHaveLength(NIGHT_CALLS.length);
+    expect(main.seen).toEqual([]);
+  });
+
+  test("with no role base, they reach the main server", async () => {
+    process.env[ROLE_API_ENV] = "";
+    const client = new ApiClient({ base: main.url, token: TOKEN, roleBase: undefined });
+    for (const { method, path, call } of NIGHT_CALLS) {
+      await call(client);
+      const last = main.seen.at(-1);
+      expect(last?.method, path).toBe(method);
+      expect(last?.path, path).toBe(path);
+    }
+    expect(main.seen).toHaveLength(NIGHT_CALLS.length);
     expect(role.seen).toEqual([]);
   });
 });

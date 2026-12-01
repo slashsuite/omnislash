@@ -18,7 +18,7 @@ import type { HostJobWait } from "./api/host-job-client.ts";
 import { runApi, runWithRefusingStore } from "./api/run.ts";
 import type { ApiDownload, ApiTransport } from "./api/client.ts";
 import { AppError, UsageError } from "./errors.ts";
-import { modeFromFlags, printedBytes, resetPrintedBytes } from "./output.ts";
+import { modeFromFlags, printedBytes, resetPrintedBytes, warn } from "./output.ts";
 import type { Ctx, Flags } from "./ctx.ts";
 import {
   cmdAdd,
@@ -62,6 +62,8 @@ import { cmdPerson, cmdWhois } from "./commands/person.ts";
 import { cmdTournament } from "./commands/tournament.ts";
 import { cmdCi, cmdGithub } from "./commands/ci.ts";
 import { cmdOvernight } from "./commands/overnight.ts";
+import { cmdNight } from "./commands/night.ts";
+import { readNightLock, refuseAtNight, refuseRemoteAtNight } from "./night.ts";
 import { cmdTags } from "./commands/tags.ts";
 import { cmdModels } from "./commands/models.ts";
 import { cmdApiToken } from "./commands/api-token.ts";
@@ -164,6 +166,8 @@ export const FLAGS = {
   since: { type: "string" },
   // OB-2278: `ob usage day --until <iso> --compare`.
   until: { type: "string" },
+  // `ob night end --urgent "<why>"`: the one way past the good-night lock.
+  urgent: { type: "string" },
   compare: { type: "boolean" },
   days: { type: "string" },
   query: { type: "string" },
@@ -529,6 +533,7 @@ export const HANDLERS: Record<string, (ctx: Ctx) => void | Promise<void>> = {
   ci: cmdCi,
   github: cmdGithub,
   overnight: cmdOvernight,
+  night: cmdNight,
   models: cmdModels,
   "api-token": cmdApiToken,
   usage: cmdUsage,
@@ -766,6 +771,8 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
         const raw = flags as unknown as Record<string, unknown>;
         const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
         await refuseOverUsageBeforeDispatch(resolver, command, positionals.slice(1), str(raw["over-usage"]), str(raw["no-pace"]));
+        // The good-night lock, asked here too so a refused command never crosses the wire.
+        await refuseRemoteAtNight(resolver, command, positionals.slice(1), warn);
       } catch (err) {
         if (!(err instanceof AppError) && !(err instanceof UsageError)) throw err;
         process.stderr.write(`error: ${err.message}\n`);
@@ -915,6 +922,16 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
         }
       : {}),
   };
+
+  // The good-night lock refuses the commands that start or land work, before the handler or its job row. Only a
+  // guarded command reads it, and a read that fails warns and lets the command run.
+  try {
+    await refuseAtNight(command, ctx.args, async () => (await readNightLock(activeStore)).lock?.until ?? null, warn);
+  } catch (err) {
+    if (!(err instanceof AppError)) throw err;
+    process.stderr.write(`error: ${err.message}\n`);
+    return 1;
+  }
 
   // ob 218, THE RECORDING SEAM. A helper each connector calls would be easy to write and easy to forget,
   // and forgetting is exactly how four jobs failed silently for weeks. This layer cannot be bypassed:

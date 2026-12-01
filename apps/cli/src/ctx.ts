@@ -44,6 +44,8 @@ export interface Flags {
   since?: string;
   /** OB-2278: `ob usage day`. */
   until?: string;
+  /** `ob night end --urgent "<why>"`. */
+  urgent?: string;
   compare?: boolean;
   days?: string;
   query?: string;

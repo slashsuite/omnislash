@@ -1212,6 +1212,50 @@ exports[`DB migration safety-net (097) schema fingerprint is stable (golden the 
       "type": "TEXT",
     },
   ],
+  "night_lock": [
+    {
+      "dflt": null,
+      "name": "user",
+      "notnull": 1,
+      "pk": 1,
+      "type": "TEXT",
+    },
+    {
+      "dflt": null,
+      "name": "until_at",
+      "notnull": 1,
+      "pk": 0,
+      "type": "TEXT",
+    },
+    {
+      "dflt": null,
+      "name": "started_at",
+      "notnull": 1,
+      "pk": 0,
+      "type": "TEXT",
+    },
+    {
+      "dflt": null,
+      "name": "started_host",
+      "notnull": 1,
+      "pk": 0,
+      "type": "TEXT",
+    },
+    {
+      "dflt": null,
+      "name": "ended_at",
+      "notnull": 0,
+      "pk": 0,
+      "type": "TEXT",
+    },
+    {
+      "dflt": null,
+      "name": "end_reason",
+      "notnull": 0,
+      "pk": 0,
+      "type": "TEXT",
+    },
+  ],
   "person": [
     {
       "dflt": null,

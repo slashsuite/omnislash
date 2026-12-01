@@ -112,6 +112,8 @@ export const API_ROUTED_COMMANDS: ReadonlySet<string> = new Set([
 	"machine",
 	// OS-310: `ob schedule` is data, served under /schedules (an admin family).
 	"schedule",
+	// The good-night lock, served under /night (`GET /night` is a scoped read).
+	"night",
 	// OB-2173: `review readers` is the review_readers row of the config table.
 	"review",
 	"cursor",

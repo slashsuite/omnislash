@@ -79,6 +79,7 @@ export const ENV_VARS: readonly EnvVarHelp[] = [
   { name: "OB_API_TIMEOUT_MS", description: "Client API call timeout in ms (default 150000)" },
   { name: "OB_API_REQUEST_TIMEOUT_MS", description: "Server per-request timeout in ms (default 120000)" },
   { name: "OB_API_RETRY_MS", description: "Client retry budget for refused connections (default 30000)" },
+  { name: "OB_BIN", description: "The ob the land guard asks for the good-night lock (default: ob on PATH)" },
   { name: "OMNISLASH_STORE", description: "Authoritative DB engine: postgres (default) or sqlite" },
   { name: "OMNISLASH_STORE_TIMEOUT_MS", description: "Postgres transaction/NOTIFY timeout in ms (default 30000)" },
   { name: "OMNISLASH_PG_URL", description: "Postgres connection URL (overrides URL file)" },
@@ -884,6 +885,42 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       },
     },
     examples: ["overnight start", "overnight show", "overnight list --check"],
+  },
+
+  night: {
+    section: "Queue & Focus",
+    summary: "Lock starting and landing work until morning, on every machine",
+    usage: ["night <subcommand> [args]"],
+    subcommands: {
+      start: {
+        summary: "Lock work until the next 07:00 (or --until); a lock that is on only moves later",
+        usage: ["night start [--until <HH:MM>]"],
+        flags: [{ flag: "--until <HH:MM>", description: "End at the next local HH:MM, 24 hour (default 07:00)" }],
+        examples: ["night start", "night start --until 08:30"],
+      },
+      status: {
+        summary: "Print whether the lock is on and until when",
+        usage: ["night status"],
+        examples: ["night status", "night status --json"],
+        notes: ["Exit 0 locked, 1 off (an answer, not a failure), 2 usage, 3 the lock could not be read."],
+      },
+      end: {
+        summary: "End the lock early; the reason goes on the project's Decisions trail",
+        usage: ['night end --urgent "<why>" [--project <slug>]'],
+        flags: [
+          { flag: "--urgent <why>", description: "Why it cannot wait for morning (required while the lock is on)" },
+          { flag: "--project <slug>", description: "Project whose Decisions trail records it (inferred from cwd if omitted)" },
+        ],
+        examples: ['night end --urgent "prod is down" --project app'],
+      },
+    },
+    examples: ["night start", "night status", 'night end --urgent "prod is down"'],
+    notes: [
+      "While it is on, close, deploy run, spinoff drain and spinoff [queue] <ref> are refused (exit 1).",
+      "Reads, add, night and the spinoff handoff steps still run.",
+      "A lock that cannot be read warns and lets the command run.",
+      "status and next open with the lock's line; role tick keeps inbox rows and starts and sends nothing.",
+    ],
   },
 
   // --- Spinoffs & Agents ---

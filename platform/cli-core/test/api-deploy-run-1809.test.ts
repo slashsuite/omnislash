@@ -36,13 +36,17 @@ const neverSsh = () => {
 };
 
 describe("the client: ob deploy run", () => {
-	test("is one API call and no ssh; the bare form sends no pin", async () => {
+	test("is one write and no ssh; the bare form sends no pin", async () => {
 		const s = stub(() => ({ status: 200, body: { kicked: true, target: "live" } }));
 		const r = await runCli(freshDbPath(), ["deploy", "run"], { api: s.api, deploySsh: neverSsh });
 		expect(r.code).toBe(0);
 		expect(r.out).toContain("live deploy kicked");
-		expect(s.calls.map((c) => [c.method, c.url])).toEqual([["POST", `${BASE}${OB_API_PREFIX}/deploys/run`]]);
-		expect(JSON.parse(s.calls[0]!.body!)).toEqual({});
+		// The good-night lock is read first (this stub's answer carries no lock), then the one kick.
+		expect(s.calls.map((c) => [c.method, c.url])).toEqual([
+			["GET", `${BASE}${OB_API_PREFIX}/night`],
+			["POST", `${BASE}${OB_API_PREFIX}/deploys/run`],
+		]);
+		expect(JSON.parse(s.calls[1]!.body!)).toEqual({});
 	});
 
 	test("--sha travels as the pin and --json says so", async () => {
@@ -53,13 +57,14 @@ describe("the client: ob deploy run", () => {
 		expect(JSON.parse(s.calls.find((c) => c.url.endsWith("/deploys/run"))!.body!)).toEqual({ sha: SHA });
 	});
 
-	test("a pin that is not a commit id is a usage error before any request or ssh", async () => {
+	test("a pin that is not a commit id is a usage error before any write or ssh", async () => {
 		for (const bad of ["main", "ABC1234", "abc12", "abc1234; reboot"]) {
 			for (const extra of [[], ["--ssh"]]) {
 				const s = stub(() => new Error("no request"));
 				const r = await runCli(freshDbPath(), ["deploy", "run", "--sha", bad, ...extra], { api: s.api, deploySsh: neverSsh });
 				expect(r.code).toBe(2);
-				expect(s.calls).toEqual([]);
+				// Only the good-night lock read went out, and its failure only warned.
+				expect(s.calls.map((c) => c.method + " " + c.url)).toEqual([`GET ${BASE}${OB_API_PREFIX}/night`]);
 			}
 		}
 	});
@@ -72,7 +77,9 @@ describe("the client: ob deploy run", () => {
 			expect(r.err).toContain("may have started");
 			expect(r.err).toContain("ob deploy status");
 			expect(r.err).toContain("ob deploy run --ssh");
-			expect(s.calls).toHaveLength(1);
+			// One kick: the other call is the good-night lock read, which failed the same way and only warned.
+			expect(s.calls.filter((c) => c.url.endsWith("/deploys/run"))).toHaveLength(1);
+			expect(s.calls).toHaveLength(2);
 		}
 	});
 

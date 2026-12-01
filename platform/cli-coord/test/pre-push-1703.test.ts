@@ -18,6 +18,7 @@ const VOCAB = "platform/cli-coord/src/spinoff-vocab.ts";
 
 let work: string;
 let origin: string;
+let prevObBin: string | undefined;
 
 function git(cwd: string, ...args: string[]) {
   return spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8" });
@@ -45,6 +46,9 @@ function push(branch = "main") {
 }
 
 beforeEach(() => {
+  // The guard asks `ob night status` first; a missing binary warns and goes on, so the developer's own lock never decides.
+  prevObBin = process.env.OB_BIN;
+  process.env.OB_BIN = "/nonexistent/ob-for-pre-push-tests";
   const base = mkdtempSync(join(tmpdir(), "pre-push-1703-"));
   // Named omnislash: this hook is omnislash's, and any other origin is a clean repo whose subjects carry no ref (OB-1992).
   origin = join(base, "omnislash.git");
@@ -71,6 +75,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  if (prevObBin === undefined) delete process.env.OB_BIN;
+  else process.env.OB_BIN = prevObBin;
   rmSync(dirname(work), { recursive: true, force: true });
 });
 

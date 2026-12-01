@@ -36,7 +36,9 @@ interface Stub {
 	calls: ApiRequest[];
 }
 
-function stub(answers: Record<string, unknown>): Stub {
+function stub(given: Record<string, unknown>): Stub {
+	// `ob next`, `ob status` and every guarded command read the good-night lock; it is off unless a test says so.
+	const answers: Record<string, unknown> = { "GET /night": { lock: null, recorded: null }, ...given };
 	const calls: ApiRequest[] = [];
 	const transport: ApiTransport = async (req) => {
 		calls.push(req);
@@ -196,8 +198,9 @@ describe("the working loop over HTTP (353)", () => {
 		expect(r.code).toBe(0);
 		expect(r.out).toContain("42");
 		expect(r.out).toContain("ship the api client");
-		expect(s.calls).toHaveLength(1);
-		const call = s.calls[0]!;
+		// The worklist, and the good-night lock for the line that opens it.
+		expect(s.calls.map((c) => c.url.replace(BASE + OB_API_PREFIX, "")).sort()).toEqual(["/next", "/night"]);
+		const call = s.calls.find((c) => c.url.endsWith("/next"))!;
 		expect(call.url).toBe(`${BASE}${OB_API_PREFIX}/next`);
 		expect(call.headers.authorization).toBe(`Bearer ${TOKEN}`);
 		// The token is in exactly one place, and the url is not it.
@@ -341,8 +344,8 @@ describe("the working loop over HTTP (353)", () => {
 			const r = await runCli(freshDbPath(), argv, api(s));
 			expect(r.code).toBe(2);
 			expect(r.err).toContain("is not available through the ob API");
-			// Nothing was written, on either side.
-			expect(s.calls).toEqual([]);
+			// Nothing was written, on either side: close reads the good-night lock first, and that is all.
+			expect(s.calls.map((c) => `${c.method} ${c.url.replace(BASE + OB_API_PREFIX, "")}`)).toEqual(argv[0] === "close" ? ["GET /night"] : []);
 		}
 	});
 
@@ -496,12 +499,14 @@ describe("the working loop over HTTP (353)", () => {
 			// row's ref against its ticket path is the store's job.
 			expect(s.calls.map((c) => `${c.method} ${c.url.replace(BASE + OB_API_PREFIX, "")}`)).toEqual([
 				// an id in the BODY, never in the url: a url is logged by every proxy in front (357). OB-1993 reads it
-				// once BEFORE the close too, so the client can send the token counts it read for the rows.
+				// once BEFORE the close too, so the client can send the token counts it read for the rows. The good-night
+				// lock is read before either.
+				"GET /night",
 				"POST /spinoffs/serving",
 				"POST /items/1134/close",
 				"POST /spinoffs/serving",
 			]);
-			expect(JSON.parse(s.calls[0]!.body!)).toEqual({ item_id: "1134" });
+			expect(JSON.parse(s.calls[1]!.body!)).toEqual({ item_id: "1134" });
 		} finally {
 			restore();
 		}

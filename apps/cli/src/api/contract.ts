@@ -64,6 +64,7 @@ import type { RoadmapMember, Progress, OnTrack } from "../commands/roadmap.ts";
 import type { PersonRow, PersonFields } from "../commands/person.ts";
 import type { CiMainReport, CiOutcome, HookPlanRow } from "../ci-main.ts";
 import type { Tournament, TournamentCandidate, TournamentListRow, TournamentMatch, TournamentView } from "../tournament.ts";
+import type { NightEndResult, NightRead, NightStartResult } from "../night.ts";
 import type { BackfillRow, OvernightDecision, OvernightNight, OvernightRun, OvernightRunRow } from "../overnight.ts";
 import type { RankedClass } from "../commands/reviewmiss.ts";
 import type { MachineAudit } from "../machine-audit.ts";
@@ -377,6 +378,11 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
   { method: "DELETE", path: "/schedules/:ref", family: "schedules", what: "delete a scheduled job and its runs" },
   { method: "POST", path: "/schedules/tick", family: "schedules", what: "claim the due jobs for {host, now?, night_locked?}: role jobs are enqueued into role_inbox, command jobs for the host returned to run; the server runs nothing (OS-311)" },
   { method: "POST", path: "/schedules/runs/:runId/finish", family: "schedules", what: "record how a claimed command run ended: {status: succeeded|failed, exit_code, output_tail} (OS-311)" },
+  // The good-night lock (`ob night`). Every client reads it, a builder's scoped token included; only the admin token
+  // starts or ends it. The client computes `until` in its own timezone, so the server never parses a wall time.
+  { method: "GET", path: "/night", family: "night", what: "the good-night lock: {lock, recorded}; lock is null when there is none, it ended early or its end is past", scoped: "read" },
+  { method: "POST", path: "/night/start", family: "night", what: "start the good-night lock until {until} (ISO) from {host}, or move one that is on later; an earlier end is a 409" },
+  { method: "POST", path: "/night/end", family: "night", what: "end the good-night lock early: {why, project} goes on the project's Decisions trail; no why while it is on is a 409" },
   { method: "GET", path: "/machine/audit", family: "machine", what: "rows the lifecycle machines cannot resolve, stale spinoff rows and would-refuse events (?since=&stale_days=; OS-170)" },
   { method: "GET", path: "/cursors", family: "cursors", what: "one skill_cursor value (?skill=&key=)" },
   { method: "POST", path: "/cursors", family: "cursors", what: "set a skill_cursor value" },
@@ -394,7 +400,14 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
  * OS-178: the families a scoped token may be granted, read only (GET). Everything else, and every write
  * method, is 403 to a scoped token. Writes and spinoffs come in OS-179.
  */
-export const OB_API_SCOPABLE_FAMILIES: readonly string[] = ["items", "next", "search", "projects", "spinoffs", "agents", "leases", "teams", "decisions"];
+export const OB_API_SCOPABLE_FAMILIES: readonly string[] = ["items", "next", "search", "projects", "spinoffs", "agents", "leases", "teams", "decisions", "night"];
+
+/**
+ * The families every scoped token may read (GET), granted or not. The good-night lock is read before a builder's
+ * guarded commands, and a token minted before the family existed carries no `night`; without this it would get 403,
+ * warn, and never see the lock. Writes still need the family.
+ */
+export const OB_API_SCOPED_READ_BY_ALL: readonly string[] = ["night"];
 
 /** OS-178: the families only the admin token reaches. Named, so a new family must be classified. */
 export const OB_API_ADMIN_FAMILIES: readonly string[] = [
@@ -1997,6 +2010,21 @@ export interface ScheduleTickRequest {
 }
 
 export type ScheduleTickResponse = ScheduleTickResult;
+
+// --- /night (the good-night lock) ---------------------------------------------------------------------------
+
+export type NightResponse = NightRead;
+export interface NightStartRequest {
+  /** UTC ISO, computed by the client from its local `--until`. */
+  until: string;
+  host: string;
+}
+export type NightStartResponse = NightStartResult;
+export interface NightEndRequest {
+  why?: string | null | undefined;
+  project?: string | null | undefined;
+}
+export type NightEndResponse = NightEndResult;
 
 export interface ScheduleRunFinishRequest {
   status: "succeeded" | "failed";
