@@ -1,0 +1,130 @@
+// OB-2704: `ob spinoff handoff` read its own row's item back over the API by the row's internal id, as a bare
+// number, and the host's typed-input guard (OB-1754) refused it once the id sequences had drifted: FL-15 is
+// item 2641 and OB-2641 is another item, so "2641" read as ambiguous and the handoff stopped, with no ref, a
+// row id or the typed key alike. Here the same drift is small: PS-1 is item 1 and OB-1 is item 2.
+//
+// The real CLI client talks to the real API server (createObApi) over a SQLite store, in process: no network.
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { freshDbPath, runCli, omnislashTeamFor } from "../../../apps/cli/test/helpers.ts";
+import { openDb } from "../../../apps/cli/src/db.ts";
+import { sqliteStoreFor } from "../../../apps/cli/src/db/store.ts";
+import { createItem } from "../../../apps/cli/src/items.ts";
+import { registerProject } from "../../../apps/cli/src/project.ts";
+import { createObApi } from "../../../apps/cli/src/api/server.ts";
+import type { ApiTransport } from "../../../apps/cli/src/api/client.ts";
+import { OB_API_PREFIX } from "../../../apps/cli/src/api/contract.ts";
+import { T3Error, type T3SendInput } from "../../../apps/cli/src/t3/client.ts";
+import { __setReadyNoteRetryMs, __setT3Seam, type T3Seam } from "../../../apps/cli/src/t3/dispatch.ts";
+import { registerAgent } from "../../cli-coord/src/agent.ts";
+import { enqueueSpinoff } from "../../cli-coord/src/commands/spinoff.ts";
+import { __setSh } from "../../cli-coord/test/sh-no-pr.ts";
+
+const BASE = "https://ob.example.test";
+const TOKEN = "a-test-bearer-token-that-is-long-enough";
+
+const restores: Array<() => void> = [];
+let restoreRetry: () => void = () => {};
+beforeAll(() => {
+  restoreRetry = __setReadyNoteRetryMs(0);
+});
+afterAll(() => restoreRetry());
+afterEach(() => {
+  while (restores.length > 0) restores.pop()!();
+});
+
+/** A T3 that records what ob would deliver; it refuses, which the handoff reports as a warning, not a failure. */
+function fakeT3(): { seam: T3Seam; sends: T3SendInput[] } {
+  const sends: T3SendInput[] = [];
+  const unused = (name: string) => async () => {
+    throw new Error(`${name} is not used by the handoff`);
+  };
+  const seam = new Proxy({} as T3Seam, {
+    get: (_t, key) =>
+      key === "send"
+        ? async (input: T3SendInput) => {
+            sends.push(input);
+            throw new T3Error("refused", "t3_thread_send: unavailable", "retry");
+          }
+        : key === "interrupt"
+          ? async () => {}
+          : unused(String(key)),
+  });
+  return { seam, sends };
+}
+
+/** id 1 = PS-1, id 2 = OB-1: the PS-1 row's item id "1" is also OB-1, a different item. */
+async function drifted() {
+  const dbPath = freshDbPath();
+  const db = openDb(dbPath);
+  await registerProject(db, { name: "pixelslash", kind: "side" });
+  const ps = await createItem(db, { type: "task", title: "ps one", projectId: "pixelslash" });
+  const ob = await createItem(db, { type: "task", title: "ob one" });
+  const wt = mkdtempSync(join(tmpdir(), "ob-wt-2704-"));
+  restores.push(() => rmSync(wt, { recursive: true, force: true }));
+  const { row } = await enqueueSpinoff(db, { ticketRef: "PS-1", repo: "/r/omnibus", branch: "ps-1", mode: "interactive", brief: "b", worktree: wt });
+  db.query("UPDATE spinoff SET status = 'launched', agent_id = 'ps-1', launcher = 't3', t3_thread_id = 'builder-thread', item_id = ? WHERE id = ?").run(ps, row.id);
+  await registerAgent(db, { id: "ps-1", ticket: "PS-1", branch: "ps-1", worktree: wt, status: "readying", ttlS: 900 });
+  omnislashTeamFor(db, "pixelslash");
+  await registerAgent(db, { id: "architect-omnibus", worktree: "/r/omnibus", status: "planning", launcher: "t3", sessionId: "architect-thread", ttlS: 900 });
+  const store = sqliteStoreFor(db);
+  const api = createObApi({
+    store: async () => store,
+    token: () => ({ token: TOKEN, path: "/nowhere", reason: null, message: null }),
+  });
+  const transport: ApiTransport = async (req) => {
+    const res = await api(
+      new Request(req.url, { method: req.method, headers: req.headers, ...(req.body === undefined ? {} : { body: req.body }) }),
+    );
+    return { status: res.status, body: await res.text() };
+  };
+  const cli = (args: string[]) => runCli(freshDbPath(), args, { api: { base: BASE, token: TOKEN, transport } });
+  const status = () => (db.query("SELECT status FROM spinoff WHERE id = ?").get(row.id) as { status: string }).status;
+  return { db, ps, ob, wt, row, api, cli, status };
+}
+
+/** A clean checkout with a State: line and no PR. */
+function fakeGit(): void {
+  restores.push(
+    __setSh((cmd) => {
+      const line = cmd.join(" ");
+      if (line.includes("--porcelain")) return { ok: true, err: "", out: "" };
+      if (line.includes("--fixed-strings")) return { ok: true, err: "", out: "" };
+      if (line.includes("rev-list --count")) return { ok: true, err: "", out: "1\n" };
+      return { ok: true, err: "", out: "State: landable\n" };
+    }),
+  );
+}
+
+describe("a handoff whose row's item id is also another project's number (OB-2704)", () => {
+  test("the host reads an item by its resolved id (?by=id), and still refuses the same bare number typed", async () => {
+    const { ps, api } = await drifted();
+    const get = (path: string) => api(new Request(`${BASE}${OB_API_PREFIX}${path}`, { headers: { authorization: `Bearer ${TOKEN}` } }));
+    const typed = await get(`/items/${ps}`);
+    expect(typed.status).toBe(400);
+    expect(await typed.text()).toMatch(/ambiguous/);
+    const byId = await get(`/items/${ps}?by=id`);
+    expect(byId.status).toBe(200);
+    expect(((await byId.json()) as { item: { id: string } }).item.id).toBe(ps);
+  });
+
+  for (const how of [["PS-1"], [], ["row"]] as const) {
+    test(`\`ob spinoff handoff ${how[0] ?? "(no argument)"}\` stamps the row instead of refusing it as ambiguous`, async () => {
+      const { row, wt, cli, status } = await drifted();
+      fakeGit();
+      const fake = fakeT3();
+      restores.push(__setT3Seam(fake.seam));
+      const ref = how[0] === "row" ? String(row.id) : how[0];
+      // with no argument the handoff picks the row whose worktree the caller stands in
+      const here = process.cwd();
+      process.chdir(wt);
+      restores.push(() => process.chdir(here));
+      const res = await cli(["spinoff", "handoff", ...(ref ? [ref] : []), "--note", "done"]);
+      expect(res.err).not.toMatch(/ambiguous/);
+      expect(res.out).toContain("PS-1 handed off");
+      expect(status()).toBe("ready-for-gate");
+    });
+  }
+});

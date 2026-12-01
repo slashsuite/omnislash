@@ -162,7 +162,7 @@ import { shellWords, splitPartialFailure } from "../remote.ts";
 import { ApiError, usageOn400, type ApiClient } from "./client.ts";
 import { flakeBoxPresent, noFlakeBoxWarning } from "../../../../platform/cli-coord/src/spinoff-flake.ts";
 import type { ApiCtx } from "./client-handlers.ts";
-import type { EnqueueSpinoffRequest, SpinoffConfig } from "./contract.ts";
+import type { EnqueueSpinoffRequest, ItemResponse, SpinoffConfig } from "./contract.ts";
 import { DEFAULT_COMPLEXITY, URGENT_COMPLEXITY, tierOfComplexity, withModelAt } from "../models-file.ts";
 import { dispatchComplexityFlags, refuseUnregisteredT3Project, refuseUnusableEffort, refuseOpusHigh, refuseOpusHighTrial, withOpusHighNote, T3_LAUNCHER, t3Seam, announceReadyNote, canonicalPath, clearTeamNeedsHuman, threadForRow, mirrorT3Runs, stopThreadOverT3, renderReadyNoteOutcome, t3ThreadHold, tierFitOf, worktreeRepoOf, type AgentRegistry, type ReadyNoteOutcome } from "../t3/dispatch.ts";
 
@@ -253,7 +253,7 @@ export async function apiHandoffTarget(client: ApiClient, row: { ticket_ref: str
     ticket: row.ticket_ref,
     projectOf: async () => {
       try {
-        return (await client.item(row.item_id ?? row.ticket_ref)).item.project ?? null;
+        return (await rowItem(client, row)).item.project ?? null;
       } catch (e) {
         if (e instanceof ApiError && e.status === 404) return null;
         throw e;
@@ -276,10 +276,27 @@ async function apiProjectStage(client: ApiClient, slug: string): Promise<string 
   return stageIn((await client.projects()).projects, slug);
 }
 
+/** A spinoff row's item: its internal `item_id` when it has one, else its ticket ref. */
+type RowItemRef = { ticket_ref: string; item_id?: string | null };
+
+/**
+ * OB-2704: the item behind a spinoff row: its `item_id` read by id (`?by=id`), else its ticket ref as typed.
+ * The internal id must never go back through the typed-input guard: once the id sequences drifted, FL-15's
+ * id 2641 is also OB-2641, and a bare "2641" is refused as ambiguous although the row named its item exactly.
+ */
+function rowItem(client: ApiClient, row: RowItemRef): Promise<ItemResponse> {
+  return row.item_id ? client.item(row.item_id, { byId: true }) : client.item(row.ticket_ref);
+}
+
+/** A string is typed input (refused when ambiguous); a row is read through `rowItem`, by its resolved id. */
+function readItem(client: ApiClient, idOrRow: string | RowItemRef): Promise<ItemResponse> {
+  return typeof idOrRow === "string" ? client.item(idOrRow) : rowItem(client, idOrRow);
+}
+
 /** OB-2180: an item over the API, or null when the ref names no item here (a 404 is a miss, anything else throws). */
-async function apiItemOrNull(client: ApiClient, idOrRef: string): Promise<{ id: string; status: string } | null> {
+async function apiItemOrNull(client: ApiClient, idOrRef: string | RowItemRef): Promise<{ id: string; status: string } | null> {
   try {
-    const { item } = await client.item(idOrRef);
+    const { item } = await readItem(client, idOrRef);
     return { id: item.id, status: item.status };
   } catch (e) {
     if (e instanceof ApiError && e.status === 404) return null;
@@ -288,9 +305,9 @@ async function apiItemOrNull(client: ApiClient, idOrRef: string): Promise<{ id: 
 }
 
 /** An item's tags over the API; none when the ticket is not an item here (OB-1826). */
-async function apiItemTags(client: ApiClient, idOrRef: string): Promise<string[]> {
+async function apiItemTags(client: ApiClient, idOrRef: string | RowItemRef): Promise<string[]> {
   try {
-    return (await client.item(idOrRef)).item.tags ?? [];
+    return (await readItem(client, idOrRef)).item.tags ?? [];
   } catch (e) {
     if (e instanceof ApiError && e.status === 404) return [];
     throw e;
@@ -298,9 +315,9 @@ async function apiItemTags(client: ApiClient, idOrRef: string): Promise<string[]
 }
 
 /** OB-2230: an item's priority name over the API, or null when the ref names no item here. */
-async function apiItemPriority(client: ApiClient, idOrRef: string): Promise<string | null> {
+async function apiItemPriority(client: ApiClient, idOrRef: string | RowItemRef): Promise<string | null> {
   try {
-    return (await client.item(idOrRef)).item.priority ?? null;
+    return (await readItem(client, idOrRef)).item.priority ?? null;
   } catch (e) {
     if (e instanceof ApiError && e.status === 404) return null;
     throw e;
@@ -565,7 +582,7 @@ async function apiReconcile(
       waiting,
       {
         status: async (row) => (doneIds.has(row.ticket_ref) || (row.item_id !== null && doneIds.has(row.item_id)) ? "done" : null),
-        isSpike: async (row) => isSpikeTagged(await apiItemTags(ctx.client, row.item_id ?? row.ticket_ref)),
+        isSpike: async (row) => isSpikeTagged(await apiItemTags(ctx.client, row)),
         landed: (stuckRows) => apiLandedRefs(ctx, cfg, stuckRows, doneIds),
         claimLive: async (row) => {
           leases ??= (await ctx.client.leases()).leases;
@@ -627,7 +644,7 @@ async function apiReconcile(
   const steps = apiSpinoffSteps(ctx.client);
   const ended = await settleEndedBuilders(
     rows.filter((r) => !landing.has(r.id)),
-    endedBuilderReads(async (row) => isSpikeTagged(await apiItemTags(ctx.client, row.item_id ?? row.ticket_ref))),
+    endedBuilderReads(async (row) => isSpikeTagged(await apiItemTags(ctx.client, row))),
     steps.stamp,
     steps.agentDone,
   );
@@ -1188,7 +1205,7 @@ export async function apiConflictSource(ctx: ApiCtx): Promise<ConflictSource> {
       await ctx.client.note(side.item_id ?? side.ref, { text });
     },
     priority: async (side) => {
-      const name = await apiItemPriority(ctx.client, side.item_id ?? side.ref);
+      const name = await apiItemPriority(ctx.client, { ticket_ref: side.ref, item_id: side.item_id });
       return name === null ? null : parsePriority(name);
     },
   };
@@ -1382,7 +1399,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
     // OB-1826: a spike's worktree is dirty by design, so the dirty rule does not apply; the rule that does is
     // that it commits documentation only (OB-2227). The client has no store, so it reads the item's own tags over the API, by the
     // item id or else the ticket ref (the host's fallback); the host decides again when it stamps (`markSpinoffReady`).
-    const spikeTagged = isSpikeTagged(await apiItemTags(ctx.client, found.item_id ?? found.ticket_ref));
+    const spikeTagged = isSpikeTagged(await apiItemTags(ctx.client, found));
     assertHandoffWorktree(found, spikeTagged);
     // OB-1992: a clean repo's branch, commits and PR carry nothing of ob; checked here, where the checkout is.
     let report = handoffNoteWithReport(flag(ctx, "note"), flag(ctx, "report"));
@@ -1450,7 +1467,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
     const repo = rowRepoPathIn(await config(ctx), row.repo);
     const deps: ReopenDeps = {
       flip: async (note) => (await ctx.client.reopenSpinoff({ id: row.id, note })).row,
-      ticketDone: async (r) => (await apiItemOrNull(ctx.client, r.item_id ?? r.ticket_ref))?.status === "done",
+      ticketDone: async (r) => (await apiItemOrNull(ctx.client, r))?.status === "done",
       relandReason: (r) => rowRelandReason(repo, r),
     };
     print(renderReopen(await reopenSpinoff(row, deps, flag(ctx, "note") ?? ""), ctx.mode === "json"));
@@ -1473,7 +1490,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
     if (!ref) throw new UsageError("spinoff sendback requires a <ticket|id>");
     const row = pickSpinoffForShow((await ctx.client.spinoffs({})).spinoffs, ref);
     // OS-108: past the critical-only usage line only a critical ticket goes back; checked here, where the cache is.
-    const overUsage = await refuseOverUsage({ ref: row.ticket_ref, critical: async () => (await apiItemPriority(ctx.client, row.item_id ?? row.ticket_ref)) === "critical", overUsage: flag(ctx, "over-usage"), verb: "sent back" });
+    const overUsage = await refuseOverUsage({ ref: row.ticket_ref, critical: async () => (await apiItemPriority(ctx.client, row)) === "critical", overUsage: flag(ctx, "over-usage"), verb: "sent back" });
     const deps: SendBackDeps = {
       flip: async () => {
         await ctx.client.sendBackSpinoff({ id: row.id, note: flag(ctx, "note") ?? "", over_usage: overUsage });

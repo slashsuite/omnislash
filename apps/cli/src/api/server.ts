@@ -787,7 +787,7 @@ async function route(
       );
     }
     if (second !== undefined && segments.length === 2 && method === "GET") {
-      return json(await h.item(store, second, scope));
+      return json(await h.item(store, second, scope, { byId: url.searchParams.get("by") === "id" }));
     }
     if (second !== undefined && segments.length === 2 && method === "DELETE") {
       return json(await h.remove(store, second));

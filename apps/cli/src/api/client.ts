@@ -858,8 +858,12 @@ export class ApiClient {
 		return this.call("POST", path.items, body);
 	}
 
-	item(id: string): Promise<ItemResponse> {
-		return this.call("GET", path.item(id));
+	/**
+	 * `byId` (OB-2704): `id` is an internal item id ob already resolved (a spinoff row's `item_id`), not typed
+	 * input, so the host skips the bare-number collision refusal (OB-1754) that exists for what a user types.
+	 */
+	item(id: string, opts: { byId?: boolean } = {}): Promise<ItemResponse> {
+		return this.call("GET", `${path.item(id)}${queryString({ by: opts.byId ? "id" : undefined })}`);
 	}
 
 	close(id: string, body: TrackerMoveRequest): Promise<TrackerMoveResponse> {

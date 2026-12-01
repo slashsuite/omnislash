@@ -868,7 +868,7 @@ process serves the dashboard's own routes, and an API route at `/status` would t
 | `GET` | `/api/ob/next` | the worklist, plus the triage-inbox count |
 | `GET` | `/api/ob/items` | query (`open`, `status`, `type`, `project`, `tag`, `kind`, `priority`, `since`, `updated_after`, `by`, `limit`) |
 | `POST` | `/api/ob/items` | create an item |
-| `GET` | `/api/ob/items/:id` | one item with its `ob show`-level detail |
+| `GET` | `/api/ob/items/:id` | one item with its `ob show`-level detail. `?by=id` (OB-2704) says the id is an internal item id ob already resolved (a spinoff row's `item_id`), so the bare-number ambiguity refusal is skipped; a bare number sent without it is still refused when it is both one item's id and another's `OB-<n>` key. A scoped token's projects still apply |
 | `POST` | `/api/ob/items/:id/close` | close it, mirroring onto its linked GitHub issue (77) |
 | `POST` | `/api/ob/items/:id/reopen` | reopen it, mirroring the same way |
 | `POST` | `/api/ob/items/:id/state` | `start` / `ready` / `block` / `unblock` / `set`. `set` goes through the same move function as `ob state` (OB-1928) and still refuses `done` (use `/close`); a `set` to `open` on a `done` item is a reopen, mirrored onto the linked issue, and the answer then carries `tracker` (the `/reopen` shape) |
