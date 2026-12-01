@@ -62,6 +62,18 @@ no slot. The handoff, a
 failed launch, a reclaim, `ob close` and `ob spinoff abandon` free it; a send-back, resume or reopen takes
 it back when it is free and otherwise goes on without it, naming the builder that holds it.
 
+## Home and team servers
+
+`~/.config/ob/servers.jsonc` (`OB_SERVERS_FILE` moves it) can name two ob API servers: `home`, your own,
+and `team`, a team's, each `{"url", "token_file", "access_file"?}`. `OMNISLASH_API` still wins: with it set,
+or with no servers file, `ob` talks to one server as before, and the role base applies to home only. Each
+command goes to the server that lists its project: a ref by its project key (with one lookup on the other
+server when the first answers 404 for an alias), `--project` by the project map, and anything else to home.
+`--server home|team` picks one for `list`, `search`, `agents`, `triage` and the rest. Leases on `cpu:`,
+`port:` and `flake:`, the night lock, secrets, creds and memory stay on home. `next`, `status` and
+`inflight` read home and say the team server is not merged in yet. See
+[Running standalone](docs/guide.md#home-and-team-servers) for the file and the full routing table.
+
 ## Scheduled jobs
 
 `ob schedule add` stores a role-prompt or shell-command job; `ob role tick`, which the daemon runs every 15

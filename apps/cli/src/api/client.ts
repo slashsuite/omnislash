@@ -359,6 +359,11 @@ export interface ApiClientOptions {
 	 */
 	roleBase?: string | null | undefined;
 	token: string;
+	/**
+	 * The Cloudflare Access pair to send. Undefined reads the machine-wide pair (config.ts); null sends none, which is
+	 * what a team server named in servers.jsonc without an `access_file` gets.
+	 */
+	access?: { id: string; secret: string } | null | undefined;
 	transport?: ApiTransport | undefined;
 	/** Per-call deadline in ms (1616). Default `OB_API_TIMEOUT_MS`, else API_CLIENT_TIMEOUT_MS. */
 	timeoutMs?: number | undefined;
@@ -629,6 +634,7 @@ export class ApiClient {
 	private readonly roleOption: string | null | undefined;
 	private roleBaseCache: string | null | undefined;
 	private readonly token: string;
+	private readonly access: { id: string; secret: string } | null | undefined;
 	private readonly transport: ApiTransport;
 	private readonly timeoutMs: number;
 	private readonly downloader: ApiDownload;
@@ -639,6 +645,7 @@ export class ApiClient {
 		this.base = options.base;
 		this.roleOption = options.roleBase;
 		this.token = options.token;
+		this.access = options.access;
 		this.transport = options.transport ?? fetchTransport();
 		this.downloader = options.download ?? ((req) => fetch(req.url, { method: req.method, headers: req.headers, signal: req.signal ?? null }));
 		this.timeoutMs = options.timeoutMs ?? timeoutFromEnv("OB_API_TIMEOUT_MS", API_CLIENT_TIMEOUT_MS);
@@ -771,7 +778,7 @@ export class ApiClient {
 		const headers: Record<string, string> = { [OB_API_AUTH_HEADER]: `Bearer ${this.token}` };
 		// Cloudflare Access (ob 354) gates the tunnel in front of the API and needs its own pair. Absent
 		// on the LAN, where there is no Access to satisfy, so this is additive rather than a second mode.
-		const access = resolveAccessCredentials();
+		const access = this.access === undefined ? resolveAccessCredentials() : this.access;
 		if (access) {
 			headers["CF-Access-Client-Id"] = access.id;
 			headers["CF-Access-Client-Secret"] = access.secret;

@@ -74,6 +74,8 @@ export const ENV_VARS: readonly EnvVarHelp[] = [
   { name: "OMNISLASH_DEPLOY_SHA", description: "Target commit SHA passed to live deploy scripts" },
   { name: "OMNISLASH_ROLE_API", description: "Second API base URL: team role, inbox and project status routes" },
   { name: "OMNISLASH_ROLE_API_URL_FILE", description: "File holding role API URL (~/.omnislash_role_api_url)" },
+  { name: "OB_SERVERS_FILE", description: "Home and team servers file (default ~/.config/ob/servers.jsonc)" },
+  { name: "OB_SERVERS_CACHE_FILE", description: "Project to server map cache (default ~/.cache/ob/servers-projects.json)" },
   { name: "OB_API_TOKEN_FILE", description: "Bearer token file, mode 0600 (default ~/.ob_api_token)" },
   { name: "OB_API_TOKENS_FILE", description: "Scoped API tokens file, mode 0600 (default ~/.ob_api_tokens.json)" },
   { name: "OB_API_TIMEOUT_MS", description: "Client API call timeout in ms (default 150000)" },

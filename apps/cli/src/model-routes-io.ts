@@ -3,8 +3,8 @@
 // so the dashboard server and standalone scripts load it without the store or the API client.
 
 import type { Database } from "bun:sqlite";
-import { ApiClient } from "./api/client.ts";
-import { resolveApiBase, resolveApiToken } from "./api/config.ts";
+import type { ApiClient } from "./api/client.ts";
+import { homeApiClient } from "./api/servers.ts";
 import { getConfig, setConfig } from "./config.ts";
 import { commandStore, getStore, type Store } from "./db/store.ts";
 import { loadModelsFile } from "./models-file.ts";
@@ -46,8 +46,9 @@ export function apiConfigIo(client: Pick<ApiClient, "config" | "configSet">): Co
  * following the store switch) or the process store.
  */
 export async function machineConfigIo(db?: Database | Store): Promise<ConfigIO> {
-  const base = resolveApiBase();
-  if (base) return apiConfigIo(new ApiClient({ base, token: resolveApiToken() }));
+  // The home server (servers.jsonc), else the one API base: model routes are this machine's own config.
+  const api = homeApiClient();
+  if (api) return apiConfigIo(api);
   if (db) return storeConfigIo("kind" in db ? db : await commandStore(db));
   return storeConfigIo(await getStore());
 }
