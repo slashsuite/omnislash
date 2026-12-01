@@ -70,40 +70,7 @@ import type { MachineAudit } from "../machine-audit.ts";
 import type { ScheduledJob, ScheduledJobHealth, ScheduledJobInput, ScheduledJobPatch, ScheduledJobRun, ScheduleTickResult } from "../scheduled-jobs.ts";
 import type { TestUserRow } from "../commands/testuser.ts";
 
-export type {
-  
-  ItemDetail,
-  
-  
-  
-  
-  
-  
-  
-  
-  
-  
-  
-  
-  
-  
-  
-  
-  
-  
-  
-  
-  
-  
-  
-  
-  
-  
-  
-  
-  
-  
-};
+export type { ItemDetail };
 
 /** A recorded hold, with `expired` saying whether it is still live (lease.ts's recordedHold). */
 type RecordedHold = LeaseHold & { expired: boolean };
@@ -802,7 +769,9 @@ export interface TrackerMoveRequest {
    * the server and records no PR.
    */
   landById?: Record<number, { tokens: TokenUsage; pr_url?: string | null }> | undefined;
-}/**
+}
+
+/**
  * The outcome, carrying BOTH halves. The local move always stands; the GitHub half reports what it did or
  * why it could not, and `issue_error` is the drift the client must print loudly and exit 1 on. Returning
  * this rather than a bare 200 is the D1 argument in one object: the meaning of closing stayed on the
@@ -823,7 +792,9 @@ export interface TrackerMoveResponse {
   skipped: string | null;
   /** Non-null means the two trackers are OUT OF SYNC and the client must say so. */
   issue_error: string | null;
-}// --- POST /items/:id/state ----------------------------------------------------------------------------
+}
+
+// --- POST /items/:id/state ----------------------------------------------------------------------------
 
 export const OB_API_STATE_ACTIONS = ["start", "ready", "block", "unblock", "set"] as const;
 export type ObApiStateAction = (typeof OB_API_STATE_ACTIONS)[number];
@@ -2420,7 +2391,8 @@ export interface SyncResponse {
 
 export interface CiMainResponse {
   reports: CiMainReport[];
-}export interface CiMainNotifyResponse {
+}
+export interface CiMainNotifyResponse {
   reports: CiMainReport[];
   outcomes: CiOutcome[];
 }
