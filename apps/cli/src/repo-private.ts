@@ -1,6 +1,8 @@
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, appendFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { homedir } from "node:os";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { AppError } from "./errors.ts";
 import { stageLine } from "./stage.ts";
 
 // A repo's PRIVATE agent half (ob 1803). A repo that goes public cannot carry the ob-specific rules (the
@@ -21,10 +23,32 @@ import { stageLine } from "./stage.ts";
 
 const SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
-/** The `repos/` directory holding every project's private half. `OB_REPOS_DIR` overrides it (tests). */
+/** The env var naming the file that holds the repos dir; the file is `~/.omnislash_repos_dir` when unset. */
+export const REPOS_DIR_FILE_ENV = "OMNISLASH_REPOS_DIR_FILE";
+
+/** Where the repos-dir file is read from. */
+function reposDirFilePath(env: NodeJS.ProcessEnv = process.env): string {
+  return env[REPOS_DIR_FILE_ENV]?.trim() || join(homedir(), ".omnislash_repos_dir");
+}
+
+/**
+ * The `repos/` directory holding every project's private half: `OB_REPOS_DIR`, else the first line of the
+ * repos-dir file, else `repos/` next to this source. The file is how a standalone install (no omnibus handing
+ * it `OB_REPOS_DIR`) finds its private rules, so a relative path or a missing directory in it is an error
+ * naming the file, never a silently empty rules dir.
+ */
 function reposDir(): string {
   const override = process.env.OB_REPOS_DIR;
   if (override) return resolve(override);
+  const file = reposDirFilePath();
+  if (existsSync(file)) {
+    const line = readFileSync(file, "utf8").split("\n")[0]?.trim() ?? "";
+    if (line) {
+      if (!isAbsolute(line)) throw new AppError(`${file} names '${line}', which is not an absolute path; write the full path to the private repos directory`);
+      if (!existsSync(line) || !statSync(line).isDirectory()) throw new AppError(`${file} names '${line}', which is not a directory`);
+      return line;
+    }
+  }
   return resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "repos");
 }
 

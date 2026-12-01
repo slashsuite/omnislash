@@ -274,6 +274,8 @@ delete process.env.T3CODE_THREAD_ID;
  * five prompt tests that pass under a bare `moon run`. Deleted: a test that wants rules seeds its own directory.
  */
 delete process.env.OB_REPOS_DIR;
+// Its file fallback, likewise: a developer's ~/.omnislash_repos_dir would put the live rules back.
+process.env.OMNISLASH_REPOS_DIR_FILE ??= join(scratch, "no-such-repos-dir");
 
 /**
  * The Postgres harness's own lifecycle (325): the stale-cluster sweep, a per-test lease release and the

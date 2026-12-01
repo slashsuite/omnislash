@@ -2,6 +2,8 @@
 
 Every `ob` command, grouped by area, then the ob API the dashboard hosts. `ob --help` gives the compact overview and `ob <command> [subcommand] --help` the focused page. How the pieces fit together is in the [guide](guide.md).
 
+`ob help env` lists the environment variables. The files `ob` reads its API address, token, Access pair and private repos directory from (`~/.omnislash_api_url`, `~/.ob_api_token`, `~/.ob_access_service_token.json`, `~/.omnislash_role_api_url`, `~/.omnislash_repos_dir`), in resolution order, are in the guide's [Running standalone](guide.md#running-standalone) section.
+
 ## Command reference
 
 Global flags apply to every command. Flags in `[...]` are optional.

@@ -110,11 +110,15 @@ describe("runGate", () => {
     expect(gateEnv({ PATH: "/bin", OMNISLASH_API_URL_FILE: "x", OMNISLASH_STORE: "sqlite" })).toEqual({ PATH: "/bin" });
     writeFileSync(join(dir, "gate.json"), JSON.stringify({ steps: [{ name: "clean", run: 'test -z "$OMNISLASH_API_URL_FILE"' }] }));
     git("commit", "-qam", "clean");
+    // Restored, not deleted: preload points it at a missing file, and with it gone every later test in this
+    // process would read the developer's real ~/.omnislash_api_url and turn into an API client.
+    const prev = process.env.OMNISLASH_API_URL_FILE;
     process.env.OMNISLASH_API_URL_FILE = "/nowhere";
     try {
       expect((await runGate(dir, quiet)).result.ok).toBe(true);
     } finally {
-      delete process.env.OMNISLASH_API_URL_FILE;
+      if (prev === undefined) delete process.env.OMNISLASH_API_URL_FILE;
+      else process.env.OMNISLASH_API_URL_FILE = prev;
     }
   });
 
