@@ -1395,6 +1395,33 @@ password and the Claude Code login are not on this list (425).
 
 ---
 
+## Running standalone
+
+`ob` needs nothing handed to it in the environment. Each setting below is read from its environment variable
+first, then from a file in your home directory, so a machine with only the files runs with an empty
+environment (`env -i HOME=$HOME PATH=$PATH ob next`). Every file except the Access JSON holds one line, and each should be mode 600.
+
+| Setting | Resolution order |
+|---|---|
+| API base url | `OMNISLASH_API`, then the file `OMNISLASH_API_URL_FILE` names, else `~/.omnislash_api_url`. None: `ob` is not an API client and uses the direct Postgres path (`~/.omnislash_pg_url`). |
+| API token | `OMNISLASH_API_TOKEN`, then the file `OB_API_TOKEN_FILE` names, else `~/.ob_api_token`. |
+| Cloudflare Access pair | `OMNISLASH_API_ACCESS_CLIENT_ID` and `OMNISLASH_API_ACCESS_CLIENT_SECRET` (both), then the JSON file `OMNISLASH_API_ACCESS_FILE` names, else `~/.ob_access_service_token.json` (`{"client_id": "…", "client_secret": "…"}`). None: no Access headers, which is right on the LAN. |
+| Role API base | `OMNISLASH_ROLE_API`, then the first line of the file `OMNISLASH_ROLE_API_URL_FILE` names, else `~/.omnislash_role_api_url`. None: every route goes to the API base. |
+| Private repos directory | `OB_REPOS_DIR`, then the first line of the file `OMNISLASH_REPOS_DIR_FILE` names, else `~/.omnislash_repos_dir`, else `repos/` beside the checkout. A relative path or a directory that does not exist in the file is refused, naming the file. |
+
+**The first run writes two of these from an omnibus install.** When `~/.omnislash_api_url` is absent and
+`~/.omnibus_api_url` exists, it is copied across. When `~/.omnislash_repos_dir` is absent, `OB_REPOS_DIR` is
+unset and omnibus's `repos/` exists (`$OMNIBUS_HOME/repos`, else `~/dev/omnibus/repos`), the file is written
+pointing at it. Each new file is mode 600 and gets one stderr line, for example
+`ob: first run here: created ~/.omnislash_api_url from ~/.omnibus_api_url; the source is left as it was`. An
+existing file, in any form, is never overwritten, and a file moved by its `*_FILE` variable is not written. A
+machine that uses the Postgres path on purpose but still has `~/.omnibus_api_url` keeps it by creating an empty
+`~/.omnislash_api_url` first: the copy then skips it, and an empty file means no API base.
+
+**The Access pair is not migrated.** Omnibus's `OMNIBUS_API_ACCESS_CLIENT_ID` and `OMNIBUS_API_ACCESS_CLIENT_SECRET`
+are not read. A machine that has only those writes them into `~/.ob_access_service_token.json` (mode 600, as
+`{"client_id": "<id>", "client_secret": "<secret>"}`), or exports them under the `OMNISLASH_` names.
+
 ## Configuration & settings
 
 `ob config set <key> <value>`. Notable keys (with defaults):
