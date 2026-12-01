@@ -1399,11 +1399,13 @@ password and the Claude Code login are not on this list (425).
 
 `ob` needs nothing handed to it in the environment. Each setting below is read from its environment variable
 first, then from a file in your home directory, so a machine with only the files runs with an empty
-environment (`env -i HOME=$HOME PATH=$PATH ob next`). Every file except the Access JSON holds one line, and each should be mode 600.
+environment (`env -i HOME=$HOME PATH=$PATH ob next`). The API base, token and Postgres url files are read whole and trimmed; the role API and repos dir files take
+their first line; the Access file is JSON. Each should be mode 600.
 
 | Setting | Resolution order |
 |---|---|
 | API base url | `OMNISLASH_API`, then the file `OMNISLASH_API_URL_FILE` names, else `~/.omnislash_api_url`. None: `ob` is not an API client and uses the direct Postgres path (`~/.omnislash_pg_url`). |
+| Postgres url (only when there is no API base) | `OMNISLASH_PG_URL`, then the file `OMNISLASH_PG_URL_FILE` names, else `~/.omnislash_pg_url`. None: an error naming both. |
 | API token | `OMNISLASH_API_TOKEN`, then the file `OB_API_TOKEN_FILE` names, else `~/.ob_api_token`. |
 | Cloudflare Access pair | `OMNISLASH_API_ACCESS_CLIENT_ID` and `OMNISLASH_API_ACCESS_CLIENT_SECRET` (both), then the JSON file `OMNISLASH_API_ACCESS_FILE` names, else `~/.ob_access_service_token.json` (`{"client_id": "…", "client_secret": "…"}`). None: no Access headers, which is right on the LAN. |
 | Role API base | `OMNISLASH_ROLE_API`, then the first line of the file `OMNISLASH_ROLE_API_URL_FILE` names, else `~/.omnislash_role_api_url`. None: every route goes to the API base. |
