@@ -37,8 +37,6 @@ interface FakeServer {
 	stop(): void;
 	/** Every request that was not a GET. */
 	writes(): SeenRequest[];
-	/** The paths it saw, for a readable failure. */
-	paths(): string[];
 }
 
 /** What a route this file does not model answers: every list any command reads, empty. */
@@ -126,7 +124,6 @@ function fakeServer(label: "home" | "team"): FakeServer {
 		items,
 		stop: () => server.stop(true),
 		writes: () => seen.filter((s) => s.method !== "GET"),
-		paths: () => seen.map((s) => `${s.method} ${s.path}`),
 	};
 }
 

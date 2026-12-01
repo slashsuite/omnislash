@@ -18,6 +18,7 @@ import { AppError, UsageError } from "../errors.ts";
 import { stripJsonComments } from "../models-file.ts";
 import type { Project } from "../project.ts";
 import { inferProjectSpec } from "../project.ts";
+import { DEFAULT_KEY } from "../refs.ts";
 import { leaseKeyClass, normalizeLeaseResource } from "../../../../platform/cli-coord/src/lease.ts";
 import { ApiClient, ApiError, type ApiDownload, type ApiTransport } from "./client.ts";
 import { API_BASE_ENV, normalizeBase, readApiTokenFile, resolveApiBase, resolveApiToken } from "./config.ts";
@@ -173,6 +174,11 @@ const KEY_REF = /^([A-Za-z][A-Za-z0-9]*)-(\d+)$/;
 const BARE_NUMBER = /^\d+$/;
 
 /** A per-project ref (`OS-9`, case as typed). */
+function isMapProject(value: unknown): value is MapProject {
+	const p = value as Partial<MapProject> | null;
+	return typeof p?.id === "string" && typeof p.name === "string" && (p.key === null || typeof p.key === "string");
+}
+
 function isKeyRef(value: string | undefined): value is string {
 	return value !== undefined && KEY_REF.test(value);
 }
@@ -223,12 +229,6 @@ export class Servers {
 		return entry ? `${label} (${entry.url})` : label;
 	}
 
-	base(label: ServerLabel): string {
-		const entry = this.config[label];
-		if (!entry) throw new AppError(`no ${label} server in ${this.config.path}`);
-		return entry.url;
-	}
-
 	client(label: ServerLabel): ApiClient {
 		const cached = this.clients.get(label);
 		if (cached) return cached;
@@ -259,7 +259,9 @@ export class Servers {
 			for (const label of LABELS) {
 				// A cache written for other servers (the file changed) is no cache at all.
 				if ((raw.urls?.[label] ?? null) !== (this.config[label]?.url ?? null)) return null;
-				out[label] = raw.projects?.[label] ?? [];
+				const list: unknown = raw.projects?.[label] ?? [];
+				if (!Array.isArray(list) || !list.every(isMapProject)) return null;
+				out[label] = list;
 			}
 			return out;
 		} catch {
@@ -361,7 +363,8 @@ export class Servers {
 		if (labels.length === 1) return labels[0]!;
 		const key = KEY_REF.exec(ref);
 		if (key) {
-			const primary = await this.serverForProject(key[1]!);
+			// An item with no project carries the default key, which no project lists: it is home's.
+			const primary = key[1]!.toUpperCase() === DEFAULT_KEY ? this.defaultLabel() : await this.serverForProject(key[1]!);
 			const other: ServerLabel = primary === "home" ? "team" : "home";
 			try {
 				await this.client(primary).item(ref);
@@ -401,11 +404,6 @@ export class Servers {
 			return "home";
 		}
 		return this.defaultLabel();
-	}
-
-	/** The server listing the project with this id (a `repo:<id>` lease). */
-	async serverForProjectId(id: string): Promise<ServerLabel> {
-		return this.serverForProject(id);
 	}
 }
 
@@ -513,6 +511,8 @@ const SPINOFF_REF_SUBS = new Set([
 	"cleanup",
 	"reclaim",
 ]);
+/** `spinoff` subcommands that name a row by its id, which carries no ticket to route by. */
+const SPINOFF_ROW_SUBS = new Set(["claim", "stamp", "land"]);
 /** `spinoff` loops over every row: home for now. */
 const SPINOFF_LOOPS = new Set(["watch", "drain", "reconcile", "queue"]);
 
@@ -546,6 +546,12 @@ function strictHome(servers: Servers, what: string, server: ServerLabel | null):
 	if (server === "team") throw new UsageError(`${what} lives on the home server, so --server team does not apply`);
 	if (!servers.home) throw new AppError(`${what} lives on the home server, and ${servers.config.path} names none: ${setupHint(servers.config.path)}`);
 	return { label: "home" };
+}
+
+/** Where a command that names no ticket goes: the only server, and with both configured it needs `--server`. */
+function soleServer(servers: Servers, what: string): ServerLabel {
+	if (servers.home && servers.team) throw new UsageError(`${what} names no ticket to route by: pass --server home or --server team`);
+	return servers.defaultLabel();
 }
 
 async function byFlags(servers: Servers, flags: Flags, server: ServerLabel | null, inferred?: string): Promise<ServerLabel> {
@@ -615,12 +621,14 @@ export async function chooseServer(servers: Servers, input: RouteInput): Promise
 				if (cls === "cpu" || cls === "port" || cls === "flake") return strictHome(servers, `a ${cls}: lease (${resource})`, server);
 				if (server) return { label: server };
 				if (cls === "ticket" && value) return { label: await servers.refServer(isKeyRef(value) ? value.toUpperCase() : value) };
-				if (cls === "repo" && value) return { label: await servers.serverForProjectId(value) };
+				if (cls === "repo" && value) return { label: await servers.serverForProject(value) };
+				if (cls === "worktree" || cls === "spinoff") return { label: soleServer(servers, `a ${cls}: lease (${resource})`) };
 			}
 			return { label: await byFlags(servers, flags, server) };
 		}
 		case "ref": {
 			if (command === "spinoff" && !server && args[0] !== undefined && SPINOFF_LOOPS.has(args[0])) return { label: servers.defaultLabel() };
+			if (command === "spinoff" && !server && args[0] !== undefined && SPINOFF_ROW_SUBS.has(args[0])) return { label: soleServer(servers, `ob spinoff ${args[0]} --id`) };
 			const ref = server ? undefined : refOf(command, args, flags);
 			if (ref) return { label: await servers.refServer(ref) };
 			return { label: await byFlags(servers, flags, server) };

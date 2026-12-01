@@ -69,7 +69,7 @@ and `team`, a team's, each `{"url", "token_file", "access_file"?}`. `OMNISLASH_A
 or with no servers file, `ob` talks to one server as before, and the role base applies to home only. Each
 command goes to the server that lists its project: a ref by its project key (with one lookup on the other
 server when the first answers 404 for an alias), `--project` by the project map, and anything else to home.
-`--server home|team` picks one for `list`, `search`, `agents`, `triage` and the rest. Leases on `cpu:`,
+`--server home|team` picks one for `list`, `search`, `agents`, `triage` and the rest, and is required, with both servers set, for a `worktree:` or `spinoff:` lease and for `spinoff claim`, `stamp` and `land`, which name no ticket. Leases on `cpu:`,
 `port:` and `flake:`, the night lock, secrets, creds and memory stay on home. `next`, `status` and
 `inflight` read home and say the team server is not merged in yet. See
 [Running standalone](docs/guide.md#home-and-team-servers) for the file and the full routing table.

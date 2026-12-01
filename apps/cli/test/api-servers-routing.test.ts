@@ -158,6 +158,29 @@ describe("by ref", () => {
 	});
 });
 
+describe("no ticket to route by", () => {
+	test("a ref with the no-project key is home's, asked of no other server", async () => {
+		s.home.projects[0]!.key = "PE";
+		s.home.items.set("OB-5", { id: "5", ref: "OB-5", title: "loose" });
+		s.configure();
+		s.team.stop();
+		const res = await run(["show", "OB-5", "--json"]);
+		expect(res.code).toBe(0);
+		expect(hit(s.home, "GET", "/projects")).toBe(false);
+	});
+
+	test("spinoff land --id needs --server when both servers are set", async () => {
+		s.configure();
+		const res = await run(["spinoff", "land", "--id", "5", "--pr-url", ""]);
+		expect(res.code).toBe(2);
+		expect(res.err).toContain("--server");
+		expect(s.home.writes()).toHaveLength(0);
+		await run(["spinoff", "land", "--id", "5", "--pr-url", "", "--server", "team"]);
+		expect(hit(s.team, "POST", "/spinoffs/land")).toBe(true);
+		expect(s.home.writes()).toHaveLength(0);
+	});
+});
+
 describe("home-only state", () => {
 	test("night, secret, creds and memory use home, and the night lock is read from home", async () => {
 		s.configure();

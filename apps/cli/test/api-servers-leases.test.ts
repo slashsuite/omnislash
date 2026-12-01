@@ -52,6 +52,16 @@ describe("lease routing", () => {
 		expect(leaseWrites(s.home)).toHaveLength(1);
 	});
 
+	test("a worktree: lease needs --server when both servers are set", async () => {
+		s.configure();
+		const res = await acquire("worktree:/tmp/wt");
+		expect(res.code).toBe(2);
+		expect(res.err).toContain("--server");
+		expect((await acquire("worktree:/tmp/wt", ["--server", "team"])).code).toBe(0);
+		expect(leaseWrites(s.team)).toHaveLength(1);
+		expect(leaseWrites(s.home)).toHaveLength(0);
+	});
+
 	test("with team only, cpu:browser is refused and the message names the setup", async () => {
 		const path = s.configure(["team"]);
 		const res = await acquire("cpu:browser");
