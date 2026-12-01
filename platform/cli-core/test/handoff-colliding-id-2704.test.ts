@@ -20,6 +20,8 @@ import { apiConflictSource } from "../../../apps/cli/src/api/spinoff-client.ts";
 import { sha256Hex, type TokensLoad } from "../../../apps/cli/src/api/scoped-tokens.ts";
 import { getItem } from "../../../apps/cli/src/items.ts";
 import { OB_API_PREFIX } from "../../../apps/cli/src/api/contract.ts";
+import { guardScopedRequest } from "../../../apps/cli/src/api/scope-guard.ts";
+import { projectScopeFor } from "../../../apps/cli/src/project-scope.ts";
 import { T3Error, type T3SendInput } from "../../../apps/cli/src/t3/client.ts";
 import { __setReadyNoteRetryMs, __setT3Seam, type T3Seam } from "../../../apps/cli/src/t3/dispatch.ts";
 import { registerAgent } from "../../cli-coord/src/agent.ts";
@@ -182,5 +184,45 @@ describe("a conflict note on a row whose item id is also another project's numbe
     );
     expect(res.status).toBe(200);
     expect((await getItem(db, ps))?.body).toContain("scoped note");
+  });
+});
+
+// OS-335: pin the guard's `trusted: byId && action === "notes"`. Both colliding items must be visible to the
+// token, or the handler's scope check settles the ambiguity on its own and the guard's trust goes unexercised.
+describe("a token scoped to both colliding projects (OS-335)", () => {
+  const BOTH = "bea-scoped-token-0123456789abcdef0123456789abcd";
+  /** drifted(), with OB-1 moved into a second project "otherslash" so one token sees both items. */
+  async function bothVisible() {
+    const f = await drifted({
+      scopedTokens: () => ({ entries: [{ user: "bea", sha256: sha256Hex(BOTH), projects: ["pixelslash", "otherslash"], families: ["items"] }], path: "/nowhere-tokens", message: null }),
+    });
+    await registerProject(f.db, { name: "otherslash", kind: "side" });
+    f.db.query("UPDATE item SET project_id = 'otherslash' WHERE id = ?").run(f.ob);
+    return f;
+  }
+
+  test("notes?by=id on the colliding id writes the row's own item (fails if the guard does not trust it)", async () => {
+    const { db, ps, ob, api } = await bothVisible();
+    const res = await api(
+      new Request(`${BASE}${OB_API_PREFIX}/items/${ps}/notes?by=id`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${BOTH}`, "content-type": "application/json" },
+        body: JSON.stringify({ text: "both note" }),
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect((await getItem(db, ps))?.body).toContain("both note");
+    expect((await getItem(db, ob))?.body ?? "").not.toContain("both note");
+  });
+
+  test("the guard still refuses a non-notes action (tags) with by=id on the colliding id as ambiguous", async () => {
+    const { db, ps } = await bothVisible();
+    const scope = await projectScopeFor(db, ["pixelslash", "otherslash"]);
+    const err = await guardScopedRequest(sqliteStoreFor(db), scope, "POST", ["items", ps, "tags"], async () => ({ tags: ["x"] }), true).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(err).toMatchObject({ status: 400 });
+    expect(String((err as Error).message)).toMatch(/ambiguous/);
   });
 });
