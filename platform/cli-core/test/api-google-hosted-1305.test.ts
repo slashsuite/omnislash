@@ -5,7 +5,7 @@
 // NEGATIVE: the state is the whole guard, the code must never appear in a response or an error, and a
 // state that is absent, unknown, replayed or expired must fail CLOSED with a name. The token is persisted
 // through the SAME secret path the loopback flow uses -- there is no second store to assert against.
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { sqliteStoreFor, type Store } from "../../../apps/cli/src/db/store.ts";
@@ -14,7 +14,6 @@ import { setConfig } from "../../../apps/cli/src/config.ts";
 import { createObApi } from "../../../apps/cli/src/api/server.ts";
 import { getSecret, inMemoryMasterKey, setSecret } from "../../../apps/cli/src/secrets.ts";
 import { OB_API_PREFIX, OB_API_ROUTES } from "../../../apps/cli/src/api/contract.ts";
-import { renderSubcommandHelp } from "../../../apps/cli/src/cli.ts";
 import {
   STATE_TTL_MS,
   createGoogleStateStore,
@@ -25,6 +24,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TokenExchangeResponse } from "../../cli-sources/src/commands/google.ts";
 import type { ApiRequest, ApiTransport } from "../../../apps/cli/src/api/client.ts";
+
+/** gmail, cal, agenda and google are the bundled google command plugin: these tests turn it on through the shared fixture plugins file. */
+const INTEGRATION_PLUGINS = join(import.meta.dir, "../../../apps/cli/test/fixtures/integration-plugins.json");
+
+const prevPluginsFile = process.env.OB_PLUGINS_FILE;
+beforeAll(() => {
+  process.env.OB_PLUGINS_FILE = INTEGRATION_PLUGINS;
+});
+afterAll(() => {
+  if (prevPluginsFile === undefined) delete process.env.OB_PLUGINS_FILE;
+  else process.env.OB_PLUGINS_FILE = prevPluginsFile;
+});
 
 const TOKEN = "a-test-bearer-token-that-is-long-enough";
 const ORIGIN = "http://api-host.local";
@@ -463,8 +474,10 @@ describe("hosted Google auth -- CLI + docs (1305)", () => {
     expect(r.err).toContain("ob google auth");
   });
 
-  test("docs: HELP and the route list carry the hosted half", () => {
-    const help = renderSubcommandHelp("google", "auth-url");
+  test("docs: HELP and the route list carry the hosted half", async () => {
+    const r = await runCli(freshDbPath(), ["help", "google", "auth-url"]);
+    expect(r.code).toBe(0);
+    const help = r.out;
     expect(help).toContain("google auth-url");
     expect(help).toMatch(/hosted/i);
     const routes = OB_API_ROUTES.map((r) => `${r.method} ${r.path}`);

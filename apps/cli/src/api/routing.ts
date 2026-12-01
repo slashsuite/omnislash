@@ -79,15 +79,6 @@ export const API_ROUTED_COMMANDS: ReadonlySet<string> = new Set([
 	// the command is split, and its handler keeps the local half local -- `watch` is refused by name inside,
 	// because fs.watch on a database file has nothing to watch when there is no database.
 	"spinoff",
-	// 415. `gmail` / `cal` / `agenda` are DATA (email_message / calendar_event live in Postgres) and
-	// sync runs ON THE API HOST against secret `google` (or the host token file). The laptop must not
-	// need `~/.google_token`. 420: `google` stays ROUTED (split, like `secret`). `auth`
-	// RUNS here (loopback + 127.0.0.1) and persists via the secret API. 1305 adds the HOSTED half
-	// (`auth-url`): the server mints the state and a phone finishes at /api/ob/google/callback.
-	"gmail",
-	"cal",
-	"agenda",
-	"google",
 	// 416. Already Postgres-servable (337). Purpose-built endpoints, not POST /rpc.
 	"project",
 	// OB-2006: the pages are files on this machine, the facts come over the API (projects, items, config).

@@ -432,7 +432,7 @@ search` / `whatsapp recent` are ingested messages already in Postgres, so they a
 (`GET /api/ob/whatsapp/search?q=&limit=`, `GET /api/ob/whatsapp/recent?limit=&since=`). **OB-1809 served the rest, because the bridge runs on the API host:** `sync` and `bridge status` are host jobs, and `send`, `bio` and the per-chat prefs are routes. `send` still asks the human on the terminal they are at, before any request exists, and the server refuses a body without a literal `confirm: true`. Only `bridge start|run|stop` still refuses by name.
 The native app's WhatsApp screen adds two more reads, `GET /api/ob/whatsapp/status` and `GET /api/ob/whatsapp/chats` (OB-1765).
 
-**`ob gmail` / `ob cal` / `ob agenda` are served (415), and the token stays on the host.** Search,
+**`ob gmail` / `ob cal` / `ob agenda` are served (415), and the token stays on the host.** These commands and `ob google` come from the bundled `google` command plugin (see Bundled plugins in the command reference); what follows holds once it is on. Search,
 list and agenda are store reads (`GET /api/ob/gmail/search?q=&limit=`, `GET /api/ob/gmail/list?limit=&since=`,
 `GET /api/ob/cal/agenda`). Sync runs **on the API host** against secret `google` (or the host token
 file) (`POST /api/ob/gmail/sync`, `POST /api/ob/cal/sync`) so a laptop never needs `~/.google_token`.
@@ -1244,6 +1244,8 @@ the row** (`spinoff.engine`), exactly the way the launcher is. A row stamped bef
 existed reads as `claude`, which is truthful: nothing that predates opencode launches ran opencode.
 
 ### Activate a source
+
+`ob google`, `ob gmail` and `ob cal` come from the bundled `google` command plugin: list `apps/cli/command-plugins/google/plugin.ts` in `plugins.json` first (see Bundled plugins in the command reference). The machine that runs the `gmail-sync` and `cal-sync` daemon jobs needs it listed too.
 
 ```sh
 ob google auth --client ~/Downloads/client_secret.json   # one-time OAuth → encrypted secret `google`

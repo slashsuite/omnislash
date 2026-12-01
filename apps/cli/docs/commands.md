@@ -355,6 +355,8 @@ Read-only, event-mirrored, person-mapped. Never auto-send.
 
 `ob whatsapp` is a bundled command plugin; see Bundled plugins to turn it on.
 
+`ob gmail`, `ob cal`, `ob agenda` and `ob google` are the bundled `google` command plugin; see Bundled plugins to turn it on.
+
 | Command | Purpose |
 |---|---|
 | `google auth [--client <client_secret.json>] [--client-id <id> --client-secret <s>] [--scopes <s,...>]` | Loopback OAuth flow → stores the token as the encrypted secret `google` (offline access). Default scopes: **`gmail.modify` + `calendar`** (read/write — labels, drafts, send, calendar events; not `mail.google.com`, so no permanent delete). `--scopes` merges extras. **A Testing-status OAuth client issues refresh tokens that die in 7 days** — publish the consent screen to **Production** (unverified is fine for a personal desktop app) then re-run this command, or the daemon will need weekly re-auth. **SPLIT on an API client (420/424):** loopback **runs here** (browser + `127.0.0.1`); persist via `POST /api/ob/secrets` (`secret set google`) so the host store gets it. No local DB. No `~/.google_token`. Creds from those flags, else stored secret `google` (`client_id`/`client_secret` from a prior auth). No `google_oauth_client_path` — that needs a local DB. A re-auth whose response carries no new refresh token keeps the stored one (same OAuth client only; the hosted callback does too, OB-1916). When Google refuses a refresh (`invalid_grant`), the token is marked, the google credential is recorded as failing (alert 11) and no refresh is tried again until `ob google auth` (OB-1950). |
@@ -936,8 +938,11 @@ on.
 | --- | --- | --- |
 | `slack` | `slack unread [--limit <n>]`: the most recent Slack messages ingested before ob 208 retired the poll. A pure read of `slack_message`: no token, no network. `slack sync` is gone (exit 2): work Slack awareness comes from the Claude Slack connector at the point of use. In API mode it is `GET /api/ob/slack/unread`. | add `<checkout>/apps/cli/command-plugins/slack/plugin.ts` to `plugins.json` |
 | `whatsapp` | `whatsapp sync\|search\|recent\|send\|bridge\|bio\|hide\|show\|ai-off\|ai-on\|favorite\|unfavorite`: the full reference is the whatsapp rows above. In API mode search, recent, send, bio and the prefs are routes, and sync and bridge status are host jobs. | add `<checkout>/apps/cli/command-plugins/whatsapp/plugin.ts` to `plugins.json` |
+| `google` | `gmail sync\|search\|list\|read\|attachment\|draft\|drafts\|draft-edit\|draft-delete\|send-draft`, `cal sync\|agenda`, `agenda` and `google auth\|auth-url`: the full reference is the google, gmail, cal and agenda rows above. In API mode they are served as before, and `google auth` still runs its browser flow on this machine. | add `<checkout>/apps/cli/command-plugins/google/plugin.ts` to `plugins.json` |
 
 The whatsapp daemon jobs and the API host's whatsapp host jobs run `ob whatsapp ...`, so the machine that runs them must list the whatsapp plugin in its `plugins.json` too, or those runs exit 2.
+
+The `gmail-sync` and `cal-sync` daemon jobs run `ob gmail sync` and `ob cal sync`, so the machine that runs them must list the google plugin in its `plugins.json` too, or those runs exit 2.
 
 ## The ob API (352): purpose-built endpoints, hosted by the dashboard
 

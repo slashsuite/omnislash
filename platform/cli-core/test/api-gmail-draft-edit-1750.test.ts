@@ -1,7 +1,7 @@
 // OB-1750 -- `ob gmail drafts` / `draft-edit` / `draft-delete` over the API. The client half runs on a stubbed
 // transport (no network); the server half on a real store via the ob 325 harness with a fake Gmail drafts
 // client injected, so nothing real is edited, deleted or sent.
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,11 +9,22 @@ import { openStore } from "../../../apps/cli/src/db/store.ts";
 import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
 import { createObApi } from "../../../apps/cli/src/api/server.ts";
 import { OB_API_PREFIX } from "../../../apps/cli/src/api/contract.ts";
-import { renderSubcommandHelp } from "../../../apps/cli/src/cli.ts";
 import { freshDbPath, runCli, spawnBudget } from "../../../apps/cli/test/helpers.ts";
 import type { ApiRequest, ApiTransport } from "../../../apps/cli/src/api/client.ts";
 import { FakeDraftClient } from "../../cli-sources/test/fake-draft-client.ts";
 import { cliDocs } from "../../../apps/cli/test/support/cli-docs.ts";
+
+/** gmail, cal, agenda and google are the bundled google command plugin: these tests turn it on through the shared fixture plugins file. */
+const INTEGRATION_PLUGINS = join(import.meta.dir, "../../../apps/cli/test/fixtures/integration-plugins.json");
+
+const prevPluginsFile = process.env.OB_PLUGINS_FILE;
+beforeAll(() => {
+  process.env.OB_PLUGINS_FILE = INTEGRATION_PLUGINS;
+});
+afterAll(() => {
+  if (prevPluginsFile === undefined) delete process.env.OB_PLUGINS_FILE;
+  else process.env.OB_PLUGINS_FILE = prevPluginsFile;
+});
 
 const BASE = "https://ob.example.test";
 const README = cliDocs();
@@ -48,11 +59,11 @@ const api = (s: { transport: ApiTransport }) => ({ api: { base: BASE, token: "t"
 const scratch = () => mkdtempSync(join(process.env.TMPDIR || tmpdir(), "ob-1750-"));
 
 describe("docs (OB-1750)", () => {
-  test("HELP and README name the three commands, --confirm on delete and the routes", () => {
+  test("HELP and README name the three commands, --confirm on delete and the routes", async () => {
     const help = [
-      renderSubcommandHelp("gmail", "drafts"),
-      renderSubcommandHelp("gmail", "draft-edit"),
-      renderSubcommandHelp("gmail", "draft-delete"),
+      (await runCli(freshDbPath(), ["help", "gmail", "drafts"])).out,
+      (await runCli(freshDbPath(), ["help", "gmail", "draft-edit"])).out,
+      (await runCli(freshDbPath(), ["help", "gmail", "draft-delete"])).out,
     ].join("\n");
     for (const doc of [help, README]) {
       for (const c of ["gmail drafts", "gmail draft-edit", "gmail draft-delete"]) expect(doc).toContain(c);

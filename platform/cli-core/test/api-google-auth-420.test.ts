@@ -3,14 +3,26 @@
 // 415 classified it routed-so-the-handler-can-refuse. Wrong half. Loopback needs a browser here;
 // the token `gmail sync` uses lives on the API host. Persist is POST /secrets (`secret set google`).
 // No google HTTP endpoint. No local DB. No `~/.google_token`. No live Google.
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { join } from "node:path";
 import { existsSync } from "node:fs";
 import { unroutedRefusal } from "../../../apps/cli/src/api/routing.ts";
 import { OB_API_PREFIX } from "../../../apps/cli/src/api/contract.ts";
-import { renderSubcommandHelp } from "../../../apps/cli/src/cli.ts";
 import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
 import type { ApiRequest, ApiTransport } from "../../../apps/cli/src/api/client.ts";
 import type { Loopback, TokenExchangeResponse } from "../../cli-sources/src/commands/google.ts";
+
+/** gmail, cal, agenda and google are the bundled google command plugin: these tests turn it on through the shared fixture plugins file. */
+const INTEGRATION_PLUGINS = join(import.meta.dir, "../../../apps/cli/test/fixtures/integration-plugins.json");
+
+const prevPluginsFile = process.env.OB_PLUGINS_FILE;
+beforeAll(() => {
+  process.env.OB_PLUGINS_FILE = INTEGRATION_PLUGINS;
+});
+afterAll(() => {
+  if (prevPluginsFile === undefined) delete process.env.OB_PLUGINS_FILE;
+  else process.env.OB_PLUGINS_FILE = prevPluginsFile;
+});
 
 const BASE = "https://ob.example.test";
 const TOKEN = "test-token-do-not-log";
@@ -72,8 +84,10 @@ function seams() {
 }
 
 describe("docs (420)", () => {
-  test("HELP says google auth RUNS on an API client, not unset-OMNISLASH_API", () => {
-    const help = renderSubcommandHelp("google", "auth");
+  test("HELP says google auth RUNS on an API client, not unset-OMNISLASH_API", async () => {
+    const r = await runCli(freshDbPath(), ["help", "google", "auth"]);
+    expect(r.code).toBe(0);
+    const help = r.out;
     expect(help).toContain("google auth");
     expect(help).toContain("Split over API");
     expect(help).toContain("this machine");

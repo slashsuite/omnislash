@@ -5,7 +5,10 @@
 // api-client-353's seam. The SERVER half runs against a REAL store through the ob 325 harness -- a local
 // cluster on a unix socket, no network and no live database. Sync injects a fake GoogleClient so it
 // never hits Google.
-import { describe, expect, setSystemTime, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { saDayBounds } from "../../cli-sources/src/sa-time.ts";
 import { openStore, type Store } from "../../../apps/cli/src/db/store.ts";
 import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
@@ -13,7 +16,8 @@ import { createObApi } from "../../../apps/cli/src/api/server.ts";
 import { OB_API_PREFIX } from "../../../apps/cli/src/api/contract.ts";
 import { API_HANDLERS } from "../../../apps/cli/src/api/client-handlers.ts";
 import { API_ROUTED_COMMANDS, LOCAL_ONLY_COMMANDS } from "../../../apps/cli/src/api/routing.ts";
-import { renderCommandHelp, renderSubcommandHelp } from "../../../apps/cli/src/cli.ts";
+import { HANDLERS } from "../../../apps/cli/src/cli.ts";
+import googlePlugin from "../../../apps/cli/command-plugins/google/plugin.ts";
 import { freshDbPath, runCli, spawnBudget } from "../../../apps/cli/test/helpers.ts";
 import type { ApiRequest, ApiTransport } from "../../../apps/cli/src/api/client.ts";
 import type { EmailHit } from "../../cli-sources/src/ingest/gmail.ts";
@@ -26,6 +30,18 @@ import type {
   GoogleClient,
 } from "../../cli-sources/src/google.ts";
 import { cliDocs } from "../../../apps/cli/test/support/cli-docs.ts";
+
+/** gmail, cal, agenda and google are the bundled google command plugin: these tests turn it on through the shared fixture plugins file. */
+const INTEGRATION_PLUGINS = join(import.meta.dir, "../../../apps/cli/test/fixtures/integration-plugins.json");
+
+const prevPluginsFile = process.env.OB_PLUGINS_FILE;
+beforeAll(() => {
+  process.env.OB_PLUGINS_FILE = INTEGRATION_PLUGINS;
+});
+afterAll(() => {
+  if (prevPluginsFile === undefined) delete process.env.OB_PLUGINS_FILE;
+  else process.env.OB_PLUGINS_FILE = prevPluginsFile;
+});
 
 const BASE = "https://ob.example.test";
 const TOKEN = "test-token-do-not-log";
@@ -106,19 +122,25 @@ class FakeGoogleClient implements GoogleClient {
 }
 
 describe("routing (415)", () => {
-  test("`gmail` `cal` `agenda` `google` are ROUTED, have client handlers, and are not local-only", () => {
+  test("`gmail` `cal` `agenda` `google` are in no core registry; their API handlers come from the bundled plugin", () => {
     for (const cmd of ["gmail", "cal", "agenda", "google"] as const) {
-      expect(API_ROUTED_COMMANDS.has(cmd)).toBe(true);
+      expect(API_ROUTED_COMMANDS.has(cmd)).toBe(false);
       expect(LOCAL_ONLY_COMMANDS.has(cmd)).toBe(false);
-      expect(typeof API_HANDLERS[cmd]).toBe("function");
+      expect(cmd in API_HANDLERS).toBe(false);
+      expect(cmd in HANDLERS).toBe(false);
+      expect(typeof googlePlugin.commands[cmd]?.apiHandler).toBe("function");
     }
   });
 });
 
 describe("docs/HELP mention the split (415)", () => {
-  test("HELP names the served half and that google auth is THIS machine, not the API host", () => {
-    const gmailHelp = renderCommandHelp("gmail");
-    const googleAuthHelp = renderSubcommandHelp("google", "auth");
+  test("HELP names the served half and that google auth is THIS machine, not the API host", async () => {
+    const gmail = await runCli(freshDbPath(), ["help", "gmail"]);
+    const googleAuth = await runCli(freshDbPath(), ["help", "google", "auth"]);
+    expect(gmail.code).toBe(0);
+    expect(googleAuth.code).toBe(0);
+    const gmailHelp = gmail.out;
+    const googleAuthHelp = googleAuth.out;
     expect(gmailHelp).toContain("gmail list");
     expect(gmailHelp).toContain("gmail search");
     expect(gmailHelp).toContain("Served over the API");
@@ -478,4 +500,33 @@ describe("POST /gmail/sync and /cal/sync use the injected Google client (415)", 
       expect(google.listCalls).toBe(0);
     });
   }, PG_BUDGET);
+});
+
+describe("gmail, cal, agenda and google are one bundled command plugin", () => {
+  test("not enabled: each command and its help exit 2 and name the plugin and the plugins file, locally and in API mode", async () => {
+    const empty = join(mkdtempSync(join(tmpdir(), "ob-plugins-")), "plugins.json");
+    writeFileSync(empty, JSON.stringify({ plugins: [] }));
+    process.env.OB_PLUGINS_FILE = empty;
+    try {
+      const s = stub({});
+      for (const deps of [{}, api(s)]) {
+        for (const argv of [
+          ["gmail", "search", "x"],
+          ["cal", "agenda"],
+          ["agenda"],
+          ["google", "auth-url"],
+          ["help", "gmail"],
+          ["gmail", "--help"],
+        ]) {
+          const r = await runCli(freshDbPath(), argv, deps);
+          expect(r.code).toBe(2);
+          expect(r.err).toContain("apps/cli/command-plugins/google/plugin.ts");
+          expect(r.err).toContain(empty);
+        }
+      }
+      expect(s.calls).toEqual([]);
+    } finally {
+      process.env.OB_PLUGINS_FILE = INTEGRATION_PLUGINS;
+    }
+  });
 });

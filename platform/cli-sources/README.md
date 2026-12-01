@@ -16,9 +16,11 @@ See [docs/ARCHITECTURE.md](../../docs/ARCHITECTURE.md#connectors) for how connec
 - `src/gmail-message.ts`, `src/gmail-draft.ts`: read a message and write drafts.
 - `src/sa-time.ts`: date handling in a fixed UTC+2 zone, with no daylight saving.
 - `src/commands/gmail.ts`, `src/commands/calendar.ts` (`cal` and `agenda`), `src/commands/google.ts`:
-  the commands.
+  the local half of each command. The commands are registered by the bundled plugin
+  `apps/cli/command-plugins/google/plugin.ts`.
 
 The daemon jobs `gmail-sync` (every 5 minutes) and `cal-sync` (every 15 minutes) run the ingest.
+They run `ob gmail sync` and `ob cal sync`, so the machine that runs them must list the google plugin.
 
 ## Dependencies
 

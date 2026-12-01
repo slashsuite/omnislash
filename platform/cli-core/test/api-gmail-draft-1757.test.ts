@@ -1,7 +1,7 @@
 // ob 1757 -- `ob gmail draft` / `ob gmail send-draft` over the API. The client half runs on a stubbed
 // transport (no network); the server half on a real store via the ob 325 harness with a fake Gmail drafts
 // client injected, so no draft is created and nothing is sent anywhere real.
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,11 +9,22 @@ import { openStore } from "../../../apps/cli/src/db/store.ts";
 import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
 import { createObApi } from "../../../apps/cli/src/api/server.ts";
 import { OB_API_PREFIX } from "../../../apps/cli/src/api/contract.ts";
-import { renderSubcommandHelp } from "../../../apps/cli/src/cli.ts";
 import { freshDbPath, runCli, spawnBudget } from "../../../apps/cli/test/helpers.ts";
 import type { ApiRequest, ApiTransport } from "../../../apps/cli/src/api/client.ts";
 import { FakeDraftClient } from "../../cli-sources/test/fake-draft-client.ts";
 import { cliDocs } from "../../../apps/cli/test/support/cli-docs.ts";
+
+/** gmail, cal, agenda and google are the bundled google command plugin: these tests turn it on through the shared fixture plugins file. */
+const INTEGRATION_PLUGINS = join(import.meta.dir, "../../../apps/cli/test/fixtures/integration-plugins.json");
+
+const prevPluginsFile = process.env.OB_PLUGINS_FILE;
+beforeAll(() => {
+  process.env.OB_PLUGINS_FILE = INTEGRATION_PLUGINS;
+});
+afterAll(() => {
+  if (prevPluginsFile === undefined) delete process.env.OB_PLUGINS_FILE;
+  else process.env.OB_PLUGINS_FILE = prevPluginsFile;
+});
 
 const BASE = "https://ob.example.test";
 const README = cliDocs();
@@ -47,8 +58,8 @@ function stub(answers: Record<string, unknown>): { transport: ApiTransport; call
 const api = (s: { transport: ApiTransport }) => ({ api: { base: BASE, token: "t", transport: s.transport } });
 
 describe("docs (1757)", () => {
-  test("HELP, README and ob-infra name draft and send-draft --confirm --hash", () => {
-    const help = `${renderSubcommandHelp("gmail", "draft")}\n${renderSubcommandHelp("gmail", "send-draft")}`;
+  test("HELP, README and ob-infra name draft and send-draft --confirm --hash", async () => {
+    const help = `${(await runCli(freshDbPath(), ["help", "gmail", "draft"])).out}\n${(await runCli(freshDbPath(), ["help", "gmail", "send-draft"])).out}`;
     for (const doc of [help, README]) {
       expect(doc).toContain("gmail draft");
       expect(doc).toContain("send-draft <draft-id> --confirm --hash <hex>");
@@ -278,11 +289,11 @@ const ATTACHMENTS = {
 };
 
 describe("docs (1680)", () => {
-  test("HELP, README and ob-infra name read, attachment and --attach", () => {
+  test("HELP, README and ob-infra name read, attachment and --attach", async () => {
     const help = [
-      renderSubcommandHelp("gmail", "read"),
-      renderSubcommandHelp("gmail", "attachment"),
-      renderSubcommandHelp("gmail", "draft"),
+      (await runCli(freshDbPath(), ["help", "gmail", "read"])).out,
+      (await runCli(freshDbPath(), ["help", "gmail", "attachment"])).out,
+      (await runCli(freshDbPath(), ["help", "gmail", "draft"])).out,
     ].join("\n");
     for (const doc of [help, README]) {
       expect(doc).toContain("gmail read");
