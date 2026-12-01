@@ -2,7 +2,8 @@
 // Send-as list stands in for Google, so nothing here touches the network and nothing is sent.
 import { describe, expect, test } from "bun:test";
 import { UsageError } from "../../../apps/cli/src/errors.ts";
-import type { Store } from "../../../apps/cli/src/db/store.ts";
+import { sqliteStoreFor } from "../../../apps/cli/src/db/store.ts";
+import { freshDb } from "../../../apps/cli/test/helpers.ts";
 import { createObApi } from "../../../apps/cli/src/api/server.ts";
 import { OB_API_PREFIX } from "../../../apps/cli/src/api/contract.ts";
 import {
@@ -189,7 +190,7 @@ describe("the API route carries from end to end (OB-1961)", () => {
   const TOKEN = "a-test-bearer-token-that-is-long-enough";
   function app(g: FakeDraftClient) {
     return createObApi({
-      store: async () => ({}) as Store,
+      store: async () => sqliteStoreFor(freshDb()),
       token: () => ({ token: TOKEN, path: "/nowhere/.ob_api_token", reason: null, message: null }),
       gmailDrafts: g,
     });

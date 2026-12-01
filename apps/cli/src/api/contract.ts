@@ -409,6 +409,13 @@ export const OB_API_SCOPABLE_FAMILIES: readonly string[] = ["items", "next", "se
  */
 export const OB_API_SCOPED_READ_BY_ALL: readonly string[] = ["night"];
 
+/**
+ * The families that hold one person's secrets and accounts. A server with the `team_server` setting on refuses
+ * them to every caller, the admin token included. Every route of these families lives under a first path
+ * segment equal to the family name, which is what the server matches on.
+ */
+export const OB_API_PERSONAL_FAMILIES: readonly string[] = ["secrets", "creds", "gmail", "cal", "google", "whatsapp", "slack"];
+
 /** OS-178: the families only the admin token reaches. Named, so a new family must be classified. */
 export const OB_API_ADMIN_FAMILIES: readonly string[] = [
   "alerts", "brief", "cal", "ci", "config", "creds", "cursors", "db", "deploys", "docs",
@@ -1442,6 +1449,8 @@ export interface StampSpinoffRequest {
   error?: string | null | undefined;
   /** OS-145: the moves this launch made along its route on a quota error, for the host to write on the Decisions trail. */
   route_moves?: RouteMove[] | undefined;
+  /** Who stamped it, for the Decisions trail. A scoped token's user always; absent records "human". */
+  actor?: string | null | undefined;
 }
 
 /** OS-145: one move along a route (models `from` -> `to`), with its Decisions line. */
@@ -1463,6 +1472,8 @@ export interface LandSpinoffRequest {
   pr_url?: string | null | undefined;
   holder?: string | null | undefined;
   caller?: string | null | undefined;
+  /** Who landed it, for the Decisions trail. A scoped token's user always; absent records "human". */
+  actor?: string | null | undefined;
 }
 
 /**
@@ -1501,6 +1512,8 @@ export interface ReadySpinoffRequest {
   tier_fit_why?: string | null | undefined;
   /** OB-1992: the handoff `--note`, with any `--report` file's text, for the ticket's Decisions trail. */
   note?: string | null | undefined;
+  /** Who handed it off, for the Decisions trail. A scoped token's user always; absent records "human". */
+  actor?: string | null | undefined;
 }
 
 export interface SendBackSpinoffRequest {
@@ -1514,6 +1527,8 @@ export interface SendBackSpinoffRequest {
   verdict?: { verdict: string | null; verdict_reason: string | null; gate_line: string | null } | null | undefined;
   /** OS-108: the `--over-usage` reason, checked on the client and recorded on the trail here. */
   over_usage?: string | null | undefined;
+  /** Who sent it back, for the Decisions trail. A scoped token's user always; absent records "human". */
+  actor?: string | null | undefined;
 }
 
 export interface SendBackSpinoffResponse {
@@ -1538,6 +1553,8 @@ export interface ResumeSpinoffRequest {
   id: number;
   /** The work that continues: recorded on the ticket's decisions trail. */
   note: string;
+  /** Who resumed it, for the Decisions trail. A scoped token's user always; absent records "human". */
+  actor?: string | null | undefined;
 }
 
 export interface ResumeSpinoffResponse {

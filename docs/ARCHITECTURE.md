@@ -120,6 +120,9 @@ when the API is unreachable.
   checks auth first. A host server mounts it. This repo's `ob web` does not.
 - Scoped tokens (`ob api-token`) limit a token to some commands and some rows (`scoped-tokens.ts`,
   `scope-guard.ts`, `scope-filter.ts`).
+- With the `team_server` setting "true", `server.ts` answers the personal families
+  (`OB_API_PERSONAL_FAMILIES` in `contract.ts`) with a 404 before the scoped token check, for every
+  token, and `ob web` keeps the dashboard on loopback (`web-bind.ts`).
 - Optional Cloudflare Access headers come from `OMNISLASH_API_ACCESS_CLIENT_ID` and
   `OMNISLASH_API_ACCESS_CLIENT_SECRET`.
 

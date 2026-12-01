@@ -174,6 +174,10 @@ export const DEFAULTS: Record<string, string> = {
   // its LAN address or, if a wildcard is genuinely needed, "0.0.0.0" deliberately.
   // `--bind` and OMNISLASH_WEB_BIND both outrank this row.
   web_bind: "127.0.0.1",
+  // A team server is shared by several people's scoped tokens. "true" (exactly) refuses the owner's personal API
+  // routes (secrets, creds, Google, WhatsApp, Slack) to every caller and keeps the dashboard on loopback. Off by
+  // default, so a personal install behaves as it always has.
+  team_server: "false",
   // TLS for the dashboard (220). EMPTY BY DEFAULT ON PURPOSE: a laptop install has no certificate, and
   // the absence of one is plain HTTP rather than an error. Set, they are a promise of TLS: a path that
   // does not exist (yet) stops `ob web` rather than downgrading it (1383). Both must be set together, and both

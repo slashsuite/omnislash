@@ -7,6 +7,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getStore } from "../cli/src/db/store.ts";
 import { createSidecar } from "../cli/src/realtime.ts";
+import { settingFor } from "../cli/src/settings.ts";
+import { teamServerBind } from "../cli/src/web-bind.ts";
 import { startSentry } from "../cli/src/sentry/report.ts";
 import { stampedServiceWorker } from "../../platform/dashboard-kit/src/server/sw-version.ts";
 import { provideStore } from "./provided-store.ts";
@@ -22,7 +24,7 @@ const swSource = existsSync(join(CLIENT_DIR, "sw.js")) ? stampedServiceWorker(CL
 const PORT = Number(process.env.PORT);
 if (!Number.isInteger(PORT) || PORT <= 0) throw new Error("ob-dashboard: set PORT");
 // Loopback unless `ob web` hands down a LAN bind, as apps/dashboard/serve.ts does (ob 192).
-const HOST = process.env.HOST?.trim() || "127.0.0.1";
+const ASKED_HOST = process.env.HOST?.trim() || "127.0.0.1";
 const TLS_CERT = process.env.OMNISLASH_WEB_TLS_CERT?.trim() || "";
 const TLS_KEY = process.env.OMNISLASH_WEB_TLS_KEY?.trim() || "";
 const tls = TLS_CERT && TLS_KEY ? { cert: readFileSync(TLS_CERT, "utf8"), key: readFileSync(TLS_KEY, "utf8") } : null;
@@ -31,6 +33,15 @@ const tls = TLS_CERT && TLS_KEY ? { cert: readFileSync(TLS_CERT, "utf8"), key: r
 const store = () => getStore({ migrate: false });
 // OB-2207: the server functions inside the SSR bundle read the store through this, never opening one.
 provideStore(store);
+
+// A team server keeps the dashboard on loopback, even when a unit starts this file directly with a LAN HOST.
+// HOST is treated like the env source: replaced with a notice, never refused.
+let HOST = ASKED_HOST;
+if ((await settingFor(await store(), "team_server")) === "true") {
+  const bound = teamServerBind({ env: ASKED_HOST });
+  HOST = bound.bind;
+  if (bound.notice) console.error(bound.notice);
+}
 
 // The same Sentry project (omnislash-web) as the personal dashboard; this app's unit sets its own
 // OMNISLASH_SENTRY_ENVIRONMENT (step 4), which is how its errors are told apart.

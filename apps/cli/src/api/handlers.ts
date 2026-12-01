@@ -1680,6 +1680,8 @@ export async function spinoffStamp(store: Store, req: StampSpinoffRequest): Prom
     effort: req.effort ?? null,
     raised: req.raised ?? false,
     error: req.error ?? null,
+    route_moves: req.route_moves,
+    decision: req.actor ? { actor: req.actor } : undefined,
   });
   return { id: req.id, outcome: req.outcome };
 }
@@ -1696,7 +1698,7 @@ export async function spinoffLand(store: Store, req: LandSpinoffRequest): Promis
   const self = [req.caller ?? "", req.holder ?? "", builderIdOf(row)].filter((s) => s.length > 0);
   const hold = await foreignHold(store, spinoffLeaseKeys(row), self);
   if (hold) return { id: req.id, landed: false, blocked: { resource: hold.resource, holder: hold.holder } };
-  await landSpinoff(store, req.id, req.tokens, {}, req.pr_url ?? null);
+  await landSpinoff(store, req.id, req.tokens, { actor: req.actor }, req.pr_url ?? null);
   return { id: req.id, landed: true, blocked: null };
 }
 
@@ -1731,7 +1733,7 @@ export async function spinoffReady(store: Store, req: ReadySpinoffRequest): Prom
     // "handed-off: the sentinel gates it". Done HERE rather than on the client so the read and
     // the overwrite cannot drift apart across two processes — the readying note is composed from this.
     const builderNote = (await getAgent(store, builderIdOf(found)))?.note ?? null;
-    const result = await markSpinoffReady(store, found, { note: req.note ?? null }, tierFit);
+    const result = await markSpinoffReady(store, found, { note: req.note ?? null, actor: req.actor }, tierFit);
     return { ...result, builder_note: builderNote };
   } catch (e) {
     if (e instanceof ApiFault) throw e;
@@ -1799,12 +1801,12 @@ export async function spinoffSendBack(store: Store, req: SendBackSpinoffRequest)
     const row = (await listSpinoffs(store)).find((r) => r.id === req.id);
     if (!row) throw new ApiFault("not_found", 404, `no spinoff #${req.id}`);
     if (req.restore) {
-      const restored = await restoreSentBackRow(store, row.id, { note: "send-back undone: the builder thread could not be told" }, req.verdict ?? undefined);
-      if (req.over_usage?.trim()) await recordOverUsageUndone(store, row.ticket_ref, { spinoffRow: row.id, itemId: row.item_id }); // OS-108
+      const restored = await restoreSentBackRow(store, row.id, { note: "send-back undone: the builder thread could not be told", actor: req.actor }, req.verdict ?? undefined);
+      if (req.over_usage?.trim()) await recordOverUsageUndone(store, row.ticket_ref, { actor: req.actor, spinoffRow: row.id, itemId: row.item_id });
       return { row: restored.row };
     }
-    const sent = await markSpinoffSentBack(store, row, { note: req.note });
-    if (req.over_usage?.trim()) await recordOverUsage(store, row.ticket_ref, req.over_usage, { spinoffRow: row.id, itemId: row.item_id }); // OS-108
+    const sent = await markSpinoffSentBack(store, row, { note: req.note, actor: req.actor });
+    if (req.over_usage?.trim()) await recordOverUsage(store, row.ticket_ref, req.over_usage, { actor: req.actor, spinoffRow: row.id, itemId: row.item_id });
     return { row: sent };
   } catch (e) {
     if (e instanceof ApiFault) throw e;
@@ -1834,7 +1836,7 @@ export async function spinoffResume(store: Store, req: ResumeSpinoffRequest): Pr
     const row = (await listSpinoffs(store)).find((r) => r.id === req.id);
     if (!row) throw new ApiFault("not_found", 404, `no spinoff #${req.id}`);
     if (!req.note.trim()) throw new ApiFault("invalid_request", 400, "resume needs a note: the work that continues");
-    return { row: await markSpinoffResumed(store, row, { note: req.note }) };
+    return { row: await markSpinoffResumed(store, row, { note: req.note, actor: req.actor }) };
   } catch (e) {
     if (e instanceof ApiFault) throw e;
     throw new ApiFault("refused", 409, e instanceof AppError ? e.message : String(e));

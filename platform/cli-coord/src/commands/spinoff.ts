@@ -939,11 +939,15 @@ export async function recordOverUsage(
 export async function recordOverUsageUndone(
   db: Database | Store,
   ticketRef: string,
-  opts: { spinoffRow?: number | null; itemId?: string | null } = {},
+  opts: { actor?: string | null | undefined; spinoffRow?: number | null; itemId?: string | null } = {},
 ): Promise<void> {
   const itemId = opts.itemId ?? (await ticketItemIdFor(db, ticketRef));
   if (!itemId) return;
-  await recordDecision(db, itemId, OVER_USAGE_TO, OVER_USAGE_FROM, { note: "send-back undone: the builder thread could not be told, so the override was not used", spinoffRow: opts.spinoffRow });
+  await recordDecision(db, itemId, OVER_USAGE_TO, OVER_USAGE_FROM, {
+    actor: opts.actor,
+    note: "send-back undone: the builder thread could not be told, so the override was not used",
+    spinoffRow: opts.spinoffRow,
+  });
 }
 
 /** A trial leg (OB-1991) keeps its recorded tier and `trial_model`: the urgent rule leaves it alone. */
@@ -2384,7 +2388,7 @@ export async function stampSpinoff(db: Database | Store, input: StampInput): Pro
   }
   // The claim is answered either way, so nothing has to wait for its TTL to know this row is settled.
   await releaseLease(s, spinoffClaimKey(row.id), row.branch);
-  for (const m of input.route_moves ?? []) await recordRowDecision(s, row, m.from, m.to, { note: m.note });
+  for (const m of input.route_moves ?? []) await recordRowDecision(s, row, m.from, m.to, { note: m.note, actor: input.decision?.actor });
   // 1515: the row's own move, on its item's trail — queued/launching -> building/landed.
   await recordRowDecision(
     s,
@@ -4095,7 +4099,7 @@ export async function markSpinoffReady(
     updated = await moveSpinoff(s, row.id, "handoff", {}, ["launched"]);
     // OS-183: the handoff starts gating, unless the builder recorded needs-human first (`ob spinoff state`
     // before the handoff, ob-spinoff's order): then the row waits on the owner's merge call.
-    if (updated.verdict === "needs-human") updated = (await setSpinoffPhase(s, row.id, "owner_merge_call")).row;
+    if (updated.verdict === "needs-human") updated = (await setSpinoffPhase(s, row.id, "owner_merge_call", { actor: decision.actor ?? null })).row;
     await recordRowDecision(s, row, spinoffStatusWord(row.status), spinoffStatusWord(READY_FOR_GATE), decision, "handoff");
     await noteLegHandoff(s, row); // OB-1991: a trial leg's wall time ends at its handoff
     const agentId = builderIdOf(row);
