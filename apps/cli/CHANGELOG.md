@@ -2,6 +2,13 @@
 
 Migrations and decisions that explain why `ob` works the way it does today. Each entry keeps the ticket number it came from. Current behaviour is documented in the [guide](docs/guide.md) and the [command reference](docs/commands.md).
 
+## WhatsApp becomes a bundled command plugin
+
+`ob whatsapp` moves to `apps/cli/command-plugins/whatsapp/plugin.ts` and is off until `plugins.json` lists
+it; `ob whatsapp` without it says how to turn it on. The bridge, ingest and send code, the server routes, the
+host jobs and the daemon jobs stay core. The whatsapp daemon jobs and host jobs run `ob whatsapp`, so any
+machine that runs them must list the plugin too.
+
 ## Slack becomes the first bundled command plugin
 
 Third-party integrations are leaving core for optional command plugins; person, whois, secret and creds

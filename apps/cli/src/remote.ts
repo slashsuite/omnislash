@@ -105,7 +105,6 @@ export const READ_COMMANDS: Record<string, ReadRule> = {
   gmail: { subs: ["search", "list"] },
   cal: { subs: ["agenda"] },
   agenda: { bare: true },
-  whatsapp: { subs: ["search", "recent"] },
   // OB-2006: the wiki pages are files on this machine and its facts are reads; `refresh` writes files, never the tracker
   wiki: { anyArgs: true },
 };

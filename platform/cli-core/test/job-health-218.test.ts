@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { join } from "node:path";
 import { freshDb, freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
 import { sqliteStoreFor, type Store } from "../../../apps/cli/src/db/store.ts";
 import { computeAlerts, filterSnoozed, snoozeAlert } from "../../../apps/cli/src/commands/alerts.ts";
@@ -20,6 +21,18 @@ import { nowIso } from "../../../apps/cli/src/db.ts";
 const iso = (ms: number) => new Date(ms).toISOString();
 const ago = (now: string, seconds: number) => iso(Date.parse(now) - seconds * 1000);
 const DAY = 86_400;
+
+/** whatsapp is a bundled command plugin: the `whatsapp sync` runs below turn it on through the shared fixture plugins file. */
+const INTEGRATION_PLUGINS = join(import.meta.dir, "../../../apps/cli/test/fixtures/integration-plugins.json");
+
+const prevPluginsFile = process.env.OB_PLUGINS_FILE;
+beforeAll(() => {
+  process.env.OB_PLUGINS_FILE = INTEGRATION_PLUGINS;
+});
+afterAll(() => {
+  if (prevPluginsFile === undefined) delete process.env.OB_PLUGINS_FILE;
+  else process.env.OB_PLUGINS_FILE = prevPluginsFile;
+});
 
 /** Only the job-health rules, so an unrelated item/PR rule can never be mistaken for one of these. */
 async function jobAlerts(store: Store, now: string) {

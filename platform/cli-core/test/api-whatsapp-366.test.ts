@@ -4,14 +4,18 @@
 // The CLIENT half runs against a STUBBED transport (no network, no token file, no database), following
 // api-client-353's seam. The SERVER half runs against a REAL store through the ob 325 harness -- a local
 // cluster on a unix socket, no network and no live database.
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { openStore, type Store } from "../../../apps/cli/src/db/store.ts";
 import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
 import { createObApi } from "../../../apps/cli/src/api/server.ts";
 import { OB_API_PREFIX } from "../../../apps/cli/src/api/contract.ts";
 import { API_HANDLERS } from "../../../apps/cli/src/api/client-handlers.ts";
 import { API_ROUTED_COMMANDS, LOCAL_ONLY_COMMANDS } from "../../../apps/cli/src/api/routing.ts";
-import { renderCommandHelp } from "../../../apps/cli/src/cli.ts";
+import { HANDLERS } from "../../../apps/cli/src/cli.ts";
+import whatsappPlugin from "../../../apps/cli/command-plugins/whatsapp/plugin.ts";
 import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
 import type { ApiRequest, ApiTransport } from "../../../apps/cli/src/api/client.ts";
 import type { WhatsappHit } from "../../cli-whatsapp/src/ingest/whatsapp.ts";
@@ -20,6 +24,17 @@ import { cliDocs } from "../../../apps/cli/test/support/cli-docs.ts";
 const BASE = "https://ob.example.test";
 const TOKEN = "test-token-do-not-log";
 const README = cliDocs();
+/** whatsapp is a bundled command plugin: these tests turn it on through the shared fixture plugins file. */
+const INTEGRATION_PLUGINS = join(import.meta.dir, "../../../apps/cli/test/fixtures/integration-plugins.json");
+
+const prevPluginsFile = process.env.OB_PLUGINS_FILE;
+beforeAll(() => {
+  process.env.OB_PLUGINS_FILE = INTEGRATION_PLUGINS;
+});
+afterAll(() => {
+  if (prevPluginsFile === undefined) delete process.env.OB_PLUGINS_FILE;
+  else process.env.OB_PLUGINS_FILE = prevPluginsFile;
+});
 
 interface Stub {
   transport: ApiTransport;
@@ -67,16 +82,20 @@ function hit(over: Partial<WhatsappHit> = {}): WhatsappHit {
 }
 
 describe("routing (366)", () => {
-  test("`whatsapp` is ROUTED, has a client handler, and is not local-only", () => {
-    expect(API_ROUTED_COMMANDS.has("whatsapp")).toBe(true);
+  test("`whatsapp` is in no core registry; its API handler comes from the bundled plugin", () => {
+    expect(API_ROUTED_COMMANDS.has("whatsapp")).toBe(false);
     expect(LOCAL_ONLY_COMMANDS.has("whatsapp")).toBe(false);
-    expect(typeof API_HANDLERS.whatsapp).toBe("function");
+    expect("whatsapp" in API_HANDLERS).toBe(false);
+    expect("whatsapp" in HANDLERS).toBe(false);
+    expect(typeof whatsappPlugin.commands.whatsapp?.apiHandler).toBe("function");
   });
 });
 
 describe("docs/HELP mention the split (366)", () => {
-  test("HELP names the served half and that refusals name this machine", () => {
-    const help = renderCommandHelp("whatsapp");
+  test("HELP names the served half and that refusals name this machine", async () => {
+    const r = await runCli(freshDbPath(), ["help", "whatsapp"]);
+    expect(r.code).toBe(0);
+    const help = r.out;
     expect(help).toContain("search");
     expect(help).toContain("recent");
     expect(help).toContain("Served over the API");
@@ -313,5 +332,27 @@ describe("GET /whatsapp/search (366)", () => {
       expect(miss.status).toBe(200);
       expect(miss.body.hits).toEqual([]);
     });
+  });
+});
+
+describe("whatsapp is a bundled command plugin", () => {
+  test("not enabled: `whatsapp recent` and its help exit 2 and name the plugin and the plugins file, locally and in API mode", async () => {
+    const empty = join(mkdtempSync(join(tmpdir(), "ob-plugins-")), "plugins.json");
+    writeFileSync(empty, JSON.stringify({ plugins: [] }));
+    process.env.OB_PLUGINS_FILE = empty;
+    try {
+      const s = stub({});
+      for (const deps of [{}, api(s)]) {
+        for (const argv of [["whatsapp", "recent"], ["help", "whatsapp"], ["whatsapp", "--help"]]) {
+          const r = await runCli(freshDbPath(), argv, deps);
+          expect(r.code).toBe(2);
+          expect(r.err).toContain("apps/cli/command-plugins/whatsapp/plugin.ts");
+          expect(r.err).toContain(empty);
+        }
+      }
+      expect(s.calls).toEqual([]);
+    } finally {
+      process.env.OB_PLUGINS_FILE = INTEGRATION_PLUGINS;
+    }
   });
 });

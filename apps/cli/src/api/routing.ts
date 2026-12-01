@@ -79,11 +79,6 @@ export const API_ROUTED_COMMANDS: ReadonlySet<string> = new Set([
 	// the command is split, and its handler keeps the local half local -- `watch` is refused by name inside,
 	// because fs.watch on a database file has nothing to watch when there is no database.
 	"spinoff",
-	// 366. `whatsapp` is SPLIT like `spinoff`. search/recent are pure DATA (whatsapp_message
-	// lives in Postgres since 337/324). OB-1809: the bridge runs on the API host, so the rest is served too:
-	// sync is a host job, send/bio and the chat prefs are routes. `send` keeps its gate on the caller's
-	// terminal. Only `bridge` is refused by name: it is the server's own long-running process.
-	"whatsapp",
 	// 415. `gmail` / `cal` / `agenda` are DATA (email_message / calendar_event live in Postgres) and
 	// sync runs ON THE API HOST against secret `google` (or the host token file). The laptop must not
 	// need `~/.google_token`. 420: `google` stays ROUTED (split, like `secret`). `auth`

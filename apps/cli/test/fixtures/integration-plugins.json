@@ -1,1 +1,1 @@
-{"plugins":["../../command-plugins/slack/plugin.ts"]}
+{"plugins":["../../command-plugins/slack/plugin.ts","../../command-plugins/whatsapp/plugin.ts"]}

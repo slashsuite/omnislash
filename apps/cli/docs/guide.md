@@ -427,7 +427,7 @@ The message says so, says that everything else about `ob spinoff` works here, an
 `ob spinoff reconcile` / `ob spinoff list` / `ob agents` instead. A `#<issue>` ref refuses for the separate
 reason that fetching the issue needs the tracker's GitHub credential, the same edge `ob add --issue` has.
 
-**`ob whatsapp` is SPLIT too (366), and the old refusal sent people to the wrong machine.** `whatsapp
+**`ob whatsapp` is SPLIT too (366), and the old refusal sent people to the wrong machine.** `ob whatsapp` now comes from the bundled `whatsapp` command plugin (see Bundled plugins in the command reference); what follows holds once it is on. `whatsapp
 search` / `whatsapp recent` are ingested messages already in Postgres, so they are served
 (`GET /api/ob/whatsapp/search?q=&limit=`, `GET /api/ob/whatsapp/recent?limit=&since=`). **OB-1809 served the rest, because the bridge runs on the API host:** `sync` and `bridge status` are host jobs, and `send`, `bio` and the per-chat prefs are routes. `send` still asks the human on the terminal they are at, before any request exists, and the server refuses a body without a literal `confirm: true`. Only `bridge start|run|stop` still refuses by name.
 The native app's WhatsApp screen adds two more reads, `GET /api/ob/whatsapp/status` and `GET /api/ob/whatsapp/chats` (OB-1765).

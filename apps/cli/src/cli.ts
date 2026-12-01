@@ -76,7 +76,6 @@ import { cmdStandup } from "./commands/standup.ts";
 import { cmdBackup, cmdDb } from "./commands/db.ts";
 import { cmdGmail } from "../../../platform/cli-sources/src/commands/gmail.ts";
 import { cmdCal, cmdAgenda } from "../../../platform/cli-sources/src/commands/calendar.ts";
-import { cmdWhatsapp } from "../../../platform/cli-whatsapp/src/commands/whatsapp.ts";
 import { cmdGoogle, type GoogleAuthDeps } from "../../../platform/cli-sources/src/commands/google.ts";
 import { cmdSecret } from "./commands/secret.ts";
 import { cmdCreds } from "./commands/creds.ts";
@@ -501,7 +500,6 @@ export const HANDLERS: Record<string, (ctx: Ctx) => void | Promise<void>> = {
   cursor: cmdCursor,
   config: cmdConfig,
   sync: cmdSync,
-  whatsapp: cmdWhatsapp,
   alerts: cmdAlerts,
   jobs: cmdJobs,
   lease: cmdLease,
