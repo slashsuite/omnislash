@@ -39,6 +39,11 @@ export interface RunApiOptions {
 	 * handler, a db and store that refuse by name) and is never sent to the server or refused as unrouted.
 	 */
 	pluginHandler?: ((ctx: Ctx) => void | Promise<void>) | undefined;
+	/**
+	 * A command plugin's own API handler. When set it wins over `pluginHandler`: it gets a real API
+	 * client and runs like a routed core command, without being in API_ROUTED_COMMANDS.
+	 */
+	pluginApiHandler?: ((ctx: ApiCtx) => void | Promise<void>) | undefined;
 	/** 420: google-auth seams. Tests inject; production omits and the real loopback runs. */
 	googleAuth?: ApiCtx["googleAuth"] | undefined;
 	/** ob 636: ssh seam for `ob deploy run`. Tests inject; production omits. */
@@ -148,6 +153,7 @@ export async function runApi(options: RunApiOptions): Promise<number> {
 	const { command, args, flags, base } = options;
 	const mode: Mode = modeFromFlags(flags);
 
+	if (options.pluginApiHandler) return await runApiHandler(options, mode, options.pluginApiHandler);
 	if (options.pluginHandler) return await runWithRefusingStore(command, options.pluginHandler, mode, flags, args);
 
 	const local = localOnly(command);
@@ -171,6 +177,12 @@ export async function runApi(options: RunApiOptions): Promise<number> {
 		return await runWithRefusingStore(command, handler, mode, flags, args);
 	}
 
+	return await runApiHandler(options, mode, API_HANDLERS[command]!);
+}
+
+/** Build the API client and ctx, run one API handler, and map its outcome to an exit code. */
+async function runApiHandler(options: RunApiOptions, mode: Mode, handler: (ctx: ApiCtx) => void | Promise<void>): Promise<number> {
+	const { command, args, flags, base } = options;
 	let client: ApiClient;
 	try {
 		client = new ApiClient({
@@ -198,7 +210,7 @@ export async function runApi(options: RunApiOptions): Promise<number> {
 		hostJobWait: options.hostJobWait,
 	};
 	try {
-		await API_HANDLERS[command]!(ctx);
+		await handler(ctx);
 		const code = ctx.exit ?? 0;
 		// The same guarantee the local path gives (149): a `--json` invocation either prints parseable JSON
 		// or exits non-zero with a reason, never both silent and successful.

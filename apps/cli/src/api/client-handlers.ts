@@ -84,7 +84,6 @@ import { bodyFromFlags, DOC_USAGE, emitDoc, emitDocHistory, emitDocList, emitDoc
 import { renderLearningList } from "../commands/learning.ts";
 import { renderRoadmapList } from "../commands/roadmap.ts";
 import { effectiveText } from "../commands/standup.ts";
-import { renderSlackUnread } from "../commands/slack.ts";
 import {
 	personDisplay,
 	personFieldsFromFlags,
@@ -2429,27 +2428,6 @@ async function apiStandup(ctx: ApiCtx): Promise<void> {
 	throw new UsageError(`unknown standup subcommand '${sub}' (save|set|latest|posted)`);
 }
 
-async function apiSlack(ctx: ApiCtx): Promise<void> {
-	const sub = ctx.args[0] ?? "unread";
-	if (sub === "sync") {
-		throw new UsageError(
-			"slack sync is retired (ob 208): it needed a Slack token that never existed, and work Slack awareness now comes from the Claude Slack connector. `slack unread` still reads what was ingested.",
-		);
-	}
-	if (sub === "unread") {
-		const limit = ctx.flags.limit ? Number(ctx.flags.limit) : 20;
-		if (!Number.isFinite(limit) || limit <= 0) {
-			throw new UsageError("slack unread --limit must be a positive number");
-		}
-		const res = await ctx.client.slackUnread(limit);
-		if (ctx.mode === "json") print(JSON.stringify(res.messages, null, 2));
-		else if (ctx.mode === "quiet") print(res.messages.map((r) => String(r.id)).join("\n"));
-		else print(renderSlackUnread(res.messages));
-		return;
-	}
-	throw new UsageError(`unknown slack subcommand '${sub}' (unread)`);
-}
-
 function flagStr(ctx: ApiCtx, key: string): string | undefined {
 	return str(ctx.flags, key);
 }
@@ -2796,7 +2774,6 @@ export const API_HANDLERS: Record<string, (ctx: ApiCtx) => Promise<void>> = {
 	memory: apiMemory,
 	roadmap: apiRoadmap,
 	standup: apiStandup,
-	slack: apiSlack,
 	person: apiPerson,
 	whois: apiWhois,
 	tournament: apiTournament,

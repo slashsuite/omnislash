@@ -18,13 +18,15 @@
         "src/plugin-api.ts",
         "test/**/*.test.ts",
         "drizzle.pg.config.ts",
-        "opencode/plugins/*.ts"
+        "opencode/plugins/*.ts",
+        "command-plugins/*/plugin.ts"
       ],
       "project": [
         "src/**/*.ts",
         "test/**/*.ts",
         "opencode/**/*.ts",
         "*.ts",
+        "command-plugins/**/*.ts",
         "!test/fixtures/**"
       ],
       "moonrepo": true

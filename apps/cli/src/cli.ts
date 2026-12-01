@@ -76,7 +76,6 @@ import { cmdStandup } from "./commands/standup.ts";
 import { cmdBackup, cmdDb } from "./commands/db.ts";
 import { cmdGmail } from "../../../platform/cli-sources/src/commands/gmail.ts";
 import { cmdCal, cmdAgenda } from "../../../platform/cli-sources/src/commands/calendar.ts";
-import { cmdSlack } from "./commands/slack.ts";
 import { cmdWhatsapp } from "../../../platform/cli-whatsapp/src/commands/whatsapp.ts";
 import { cmdGoogle, type GoogleAuthDeps } from "../../../platform/cli-sources/src/commands/google.ts";
 import { cmdSecret } from "./commands/secret.ts";
@@ -125,7 +124,7 @@ export {
   renderSubcommandHelp,
   resolveHelp,
 } from "./help.ts";
-import { emptyCommandPlugins, loadCommandPlugins, type CommandPluginRegistry } from "./command-plugins.ts";
+import { emptyCommandPlugins, loadCommandPlugins, movedCommandHint, type CommandPluginRegistry } from "./command-plugins.ts";
 
 /**
  * The ONE flag table `parseArgs` reads. Exported (#1301) so the flag-drift backstop can assert that
@@ -502,7 +501,6 @@ export const HANDLERS: Record<string, (ctx: Ctx) => void | Promise<void>> = {
   cursor: cmdCursor,
   config: cmdConfig,
   sync: cmdSync,
-  slack: cmdSlack,
   whatsapp: cmdWhatsapp,
   alerts: cmdAlerts,
   jobs: cmdJobs,
@@ -673,7 +671,9 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
   const pluginCommand = plugins.commands.get(command);
   const handler = pluginCommand?.handler ?? HANDLERS[command];
   if (!handler) {
-    process.stderr.write(`error: unknown command '${command}'\n`);
+    // A command that moved to a bundled plugin says how to turn it on, in both modes.
+    const moved = movedCommandHint(command);
+    process.stderr.write(moved ? `${moved}\n` : `error: unknown command '${command}'\n`);
     return 2;
   }
 
@@ -706,6 +706,8 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
       localHandler: handler,
       // OS-290: a command plugin runs here the same way, and is never sent to the server.
       pluginHandler: pluginCommand?.handler,
+      // A plugin command with its own API handler gets a real API client instead of the refusing store.
+      pluginApiHandler: pluginCommand?.apiHandler,
     });
   }
 

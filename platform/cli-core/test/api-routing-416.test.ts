@@ -218,26 +218,6 @@ describe("MUST SERVE over a stub (416)", () => {
     expect(r.err).toContain("unknown standup subcommand");
     expect(s.calls).toEqual([]);
   });
-
-  test("`ob slack unread` GETs /slack/unread", async () => {
-    const s = stub({
-      "GET /slack/unread": {
-        messages: [{ id: 1, ts: "1", channel: "C", channel_type: "channel", user: "U", text: "hi", thread_ts: null, permalink: null, person_id: null, created_at: "2026-01-01T00:00:00.000Z" }],
-      },
-    });
-    const r = await runCli(freshDbPath(), ["slack", "unread"], api(s));
-    expect(r.code).toBe(0);
-    expect(r.out).toContain("channel\tC\tU\thi");
-    expect(s.calls[0]!.url).toBe(`${BASE}${OB_API_PREFIX}/slack/unread?limit=20`);
-  });
-
-  test("`ob slack sync` stays retired and does not call the API", async () => {
-    const s = stub({});
-    const r = await runCli(freshDbPath(), ["slack", "sync"], api(s));
-    expect(r.code).toBe(2);
-    expect(r.err).toContain("retired");
-    expect(s.calls).toEqual([]);
-  });
 });
 
 describe("MUST LOCAL refuse by name (416)", () => {

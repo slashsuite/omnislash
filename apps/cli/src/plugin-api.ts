@@ -6,10 +6,11 @@
 //
 // Not the opencode runtime plugins (`OB_PLUGINS` in repo-private.ts): those are wired into a project's
 // `.opencode/`; these add `ob` commands.
+import type { ApiCtx } from "./api/client-handlers.ts";
 import type { Ctx } from "./ctx.ts";
 import type { CommandHelp } from "./help.ts";
 
-export type { Ctx };
+export type { ApiCtx, Ctx };
 /** Throw a UsageError for exit 2 (usage), anything else for exit 1, exactly like a core handler. */
 export { AppError, UsageError } from "./errors.ts";
 
@@ -30,10 +31,16 @@ export type PluginCommandHelp = Omit<CommandHelp, "section">;
 export interface PluginCommand {
   /**
    * The core handler signature, so a core command can move into a plugin unchanged. With no API base the
-   * ctx is the normal local one. With an API base (`OMNISLASH_API`) the command still runs on this machine,
-   * never on the server, and `ctx.db` and `ctx.store` refuse by name, as for a local-only core command.
+   * ctx is the normal local one. With an API base (`OMNISLASH_API`) and no `apiHandler`, the command still
+   * runs on this machine, never on the server, and `ctx.db` and `ctx.store` refuse by name, as for a
+   * local-only core command.
    */
   handler: (ctx: Ctx) => void | Promise<void>;
+  /**
+   * Optional. With an API base, ob runs this instead of `handler`, with a real API client in `ctx.client`
+   * (its typed methods reach the server), exactly as a core command's API handler runs.
+   */
+  apiHandler?: (ctx: ApiCtx) => void | Promise<void>;
   help: PluginCommandHelp;
   flags?: Record<string, PluginFlag>;
 }
