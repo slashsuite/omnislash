@@ -1,11 +1,15 @@
 // ob 582: the deploy record -- `ob deploy status` / `ob deploy record` on the direct (sqlite) path.
 // The API half lives in api-deploy-582.test.ts; the db-migration e2e covers the table's migration.
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { countSpawns, freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
 import {
   LIVE_DEPLOY_UNKNOWN,
   liveDeploySshArgv,
   runLiveDeploy,
+  type CommitPresence,
 } from "../../../apps/cli/src/commands/deploy.ts";
 
 const SHA_A = "320207e9a1b2c3d4e5f60718293a4b5c6d7e8f901";
@@ -290,5 +294,75 @@ describe("ob deploy run (636)", () => {
         result: "refused",
       },
     ]);
+  });
+});
+// OS-332: until the cutover the `live` target is omnibus, so an omnislash pin is refused here, by name, before any
+// kick. The git lookup and the home are injected: no real repo is read and no ~/dev on this machine leaks in.
+describe("ob deploy run --sha refuses an omnislash commit (OS-332, store path)", () => {
+  const PIN = "320207e9a1b2c3d4e5f60718293a4b5c6d7e8f90";
+  let tmp: string;
+  let home: string;
+  beforeEach(() => {
+    tmp = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "ob-os332-"));
+    home = join(tmp, "home");
+    for (const slug of ["omnislash", "omnibus"]) mkdirSync(join(tmp, slug, ".git"), { recursive: true });
+  });
+  afterEach(() => rmSync(tmp, { recursive: true, force: true }));
+
+  const neverSsh = () => {
+    throw new Error("ssh must not run");
+  };
+  const git = (omnislash: CommitPresence, omnibus: CommitPresence) => (checkout: string) =>
+    checkout.endsWith("omnislash") ? omnislash : omnibus;
+  async function withCheckouts(): Promise<string> {
+    const path = freshDbPath();
+    const set = await runCli(path, [
+      "config", "set", "repo_checkouts", JSON.stringify({ omnislash: join(tmp, "omnislash"), omnibus: join(tmp, "omnibus") }),
+    ]);
+    expect(set.code).toBe(0);
+    return path;
+  }
+
+  test("a sha only the omnislash checkout has exits 1 by name, kicks no ssh and records nothing", async () => {
+    const path = await withCheckouts();
+    const r = await runCli(path, ["deploy", "run", "--sha", PIN], { deploySsh: neverSsh, deployShaCheck: { git: git("present", "absent"), home } });
+    expect(r.code).toBe(1);
+    expect(r.err).toContain(`${PIN} is an omnislash commit. ob deploy run deploys omnibus (the live target), not omnislash.`);
+    expect(r.err).toContain("Deploy omnislash with ops/proxmox/omnislash-api/deploy.sh in the omnibus checkout");
+    expect(r.err).toContain(`https://omnislash.madangryscientist.com:5070/ for build-commit ${PIN}`);
+    expect(JSON.parse((await runCli(path, ["deploy", "status", "--json"])).out)).toEqual([]);
+  });
+
+  // The full table of git answers is in api-deploy-run-1809.test.ts; both paths call the one omnislashDeployRefusal.
+  test("an omnibus sha kicks as before", async () => {
+    const path = await withCheckouts();
+    let kicked = 0;
+    const r = await runCli(path, ["deploy", "run", "--sha", PIN], {
+      deploySsh: () => {
+        kicked += 1;
+        return { code: 0 };
+      },
+      deployShaCheck: { git: git("absent", "present"), home },
+    });
+    expect(r.code).toBe(0);
+    expect(kicked).toBe(1);
+  });
+
+  test("with no checkouts known the kick goes ahead without asking git", async () => {
+    let kicked = 0;
+    const r = await runCli(freshDbPath(), ["deploy", "run", "--sha", PIN], {
+      deploySsh: () => {
+        kicked += 1;
+        return { code: 0 };
+      },
+      deployShaCheck: {
+        git: () => {
+          throw new Error("git must not run");
+        },
+        home,
+      },
+    });
+    expect(r.code).toBe(0);
+    expect(kicked).toBe(1);
   });
 });

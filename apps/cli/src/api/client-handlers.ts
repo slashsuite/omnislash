@@ -73,8 +73,10 @@ import {
 	DEPLOY_SHA_RE,
 	LIVE_DEPLOY_TARGET,
 	defaultLiveDeploySsh,
+	omnislashDeployRefusal,
 	renderDeploys,
 	runLiveDeploy,
+	type DeployShaCheckDeps,
 } from "../commands/deploy.ts";
 import { renderAlertDigest, renderAlerts } from "../commands/alerts.ts";
 import { renderDecisionList } from "../commands/decision.ts";
@@ -165,6 +167,8 @@ export interface ApiCtx {
 	googleAuth?: GoogleAuthDeps | undefined;
 	/** ob 636: ssh seam for `ob deploy run`. Tests inject; production omits. */
 	deploySsh?: ((argv: readonly string[]) => { code: number }) | undefined;
+	/** OS-332: the git lookup and home `ob deploy run --sha` checks an omnislash pin with. Tests inject; production omits. */
+	deployShaCheck?: DeployShaCheckDeps | undefined;
 	/** ob 1756: the fetch `ob cloudflare` uses. Tests inject; production omits (global fetch). */
 	cloudflareFetch?: typeof fetch | undefined;
 	/** OB-1808: how a client waits on a host job. Tests inject; production uses the real clock. */
@@ -2048,6 +2052,12 @@ async function apiProject(ctx: ApiCtx): Promise<void> {
 	throw new UsageError(`unknown project subcommand '${sub}' (add|edit|pause|resume|archive|rename|rm|list|rules|wire)`);
 }
 
+/** The `repo_checkouts` setting over the API, parsed: what `ob wiki` and `ob deploy run --sha` (OS-332) read. */
+async function apiCheckouts(ctx: ApiCtx): Promise<Record<string, string>> {
+	const res = await ctx.client.config("repo_checkouts");
+	return parseJsonMap(res.config.find((c) => c.key === "repo_checkouts")?.value ?? "");
+}
+
 /** OB-2006: the wiki pages are files on THIS machine; the project list, items and checkouts come over the API. */
 async function apiWiki(ctx: ApiCtx): Promise<void> {
 	const w: WikiCtx = {
@@ -2056,10 +2066,7 @@ async function apiWiki(ctx: ApiCtx): Promise<void> {
 		flags: ctx.flags,
 		src: {
 			projects: async () => (await ctx.client.projects()).projects,
-			checkouts: async () => {
-				const res = await ctx.client.config("repo_checkouts");
-				return parseJsonMap(res.config.find((c) => c.key === "repo_checkouts")?.value ?? "");
-			},
+			checkouts: () => apiCheckouts(ctx),
 			tasks: async (projectId) =>
 				(await ctx.client.items({ project: projectId })).items.map((i) => ({
 					id: i.id,
@@ -2162,6 +2169,11 @@ async function apiDeploy(ctx: ApiCtx): Promise<void> {
 		const pin = ctx.flags.sha;
 		if (pin !== undefined && (typeof pin !== "string" || !DEPLOY_SHA_RE.test(pin))) {
 			throw new UsageError(`deploy run --sha must be a commit id (7-40 lowercase hex), not '${String(pin)}'`);
+		}
+		if (pin !== undefined) {
+			// OS-332: before any kick, --ssh included. The same checkouts `ob wiki` reads; a failed read kicks as before.
+			const refusal = await omnislashDeployRefusal(pin, () => apiCheckouts(ctx), ctx.deployShaCheck);
+			if (refusal !== null) throw new AppError(refusal);
 		}
 		await (ctx.flags.ssh === true ? kickOverSsh(ctx, pin) : kickOverApi(ctx, pin));
 		if (ctx.mode === "json") print(JSON.stringify({ kicked: true, target: LIVE_DEPLOY_TARGET, ...(pin === undefined ? {} : { sha: pin }) }));
