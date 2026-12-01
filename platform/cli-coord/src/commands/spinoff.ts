@@ -2030,8 +2030,10 @@ export function spinoffLeaseKeys(row: { ticket_ref: string; worktree: string; tr
 export async function rowLeaseKeys(
   db: Database | Store,
   row: { id: number; ticket_ref: string; worktree: string; item_id?: string | null; trial_leg?: string | null },
+  /** This dispatch's own --parallel released the repo slot, so the trail is not read for it. */
+  parallelReleased = false,
 ): Promise<Array<string | null>> {
-  return [...spinoffLeaseKeys(row), await flakeSlotKeyFor(db, row), await repoSlotKeyFor(db, row)];
+  return [...spinoffLeaseKeys(row), await flakeSlotKeyFor(db, row), parallelReleased ? null : await repoSlotKeyFor(db, row)];
 }
 
 /** A path/row skipped because another live session holds its lease. Reported, never silent. */
@@ -2924,16 +2926,18 @@ export async function launchQueuedRow(
   under: string,
   steps: SpinoffSteps,
   readCommits: (repo: string) => Commit[] = originMainCommits,
-  pausedReleased = false,
+  released: { paused?: boolean; parallel?: boolean } = {},
 ): Promise<RowLaunch> {
   // Another live session holds this ticket/worktree (#97), so leave the row PENDING (not failed) and
-  // report it.
-  const hold = await foreignHold(db, await rowLeaseKeys(db, pending), [leaseHolderId(), pending.branch, builderIdOf(pending), under]);
+  // report it. A dispatch that carries --parallel itself says so: a split client's replica may not hold the
+  // trail line the server just wrote, and would otherwise find the holder's repo slot here. The claim still
+  // reads the trail where it runs, on the server once there is one.
+  const hold = await foreignHold(db, await rowLeaseKeys(db, pending, released.parallel), [leaseHolderId(), pending.branch, builderIdOf(pending), under]);
   if (hold) return { kind: "blocked", blocked: { ticket: pending.ticket_ref, resource: hold.resource, holder: hold.holder } };
   // OS-134: a paused or archived project's row stays pending unless an --allow-paused released this row. A
   // dispatch that carries the override itself says so (`pausedReleased`): a split client's replica may not hold
   // the trail line the server just wrote.
-  const reason = (pausedReleased ? null : await pausedRowReason(db, pending)) ?? (await alreadyLandedReason(db, pending, readCommits));
+  const reason = (released.paused ? null : await pausedRowReason(db, pending)) ?? (await alreadyLandedReason(db, pending, readCommits));
   if (reason) return { kind: "not-ready", reason };
   // THE CLAIM: atomic, and on the server once there is one. Nothing local has happened yet, so losing
   // the race costs nothing and a claim that cannot be taken leaves no residue at all.
@@ -4379,7 +4383,7 @@ async function releaseBuilderReadyLeases(db: Database | Store, row: SpinoffRow):
   for (const holder of holders) {
     for (const resource of await listLeasesByHolder(db, holder)) {
       const cls = leaseKeyClass(resource);
-      if (cls !== "ticket" && cls !== "worktree" && cls !== "flake" && cls !== "repo") continue; // OB-2230: the flake slot goes with the handoff
+      if (cls !== "ticket" && cls !== "worktree" && cls !== "flake" && cls !== "repo") continue; // OB-2230: the flake slot and the repo slot go with the handoff
       if (await releaseLease(db, resource, holder)) released.push(resource);
     }
   }
@@ -7345,9 +7349,9 @@ async function launchAndReport(
   steps: SpinoffSteps,
   urgent: UrgentTierNote | null = null,
 ): Promise<boolean> {
-  // OS-134: this dispatch's --allow-paused was checked (non-blank) and recorded before the launch.
-  const pausedReleased = (flag(ctx, "allow-paused") ?? "").trim() !== "";
-  const r: RowLaunch = queued.status === "pending" ? await launchQueuedRow(db, queued, under, steps, originMainCommits, pausedReleased) : { kind: "raced" };
+  // OS-134: this dispatch's --allow-paused was checked (non-blank) and recorded before the launch; so was its --parallel.
+  const released = { paused: (flag(ctx, "allow-paused") ?? "").trim() !== "", parallel: (flag(ctx, "parallel") ?? "").trim() !== "" };
+  const r: RowLaunch = queued.status === "pending" ? await launchQueuedRow(db, queued, under, steps, originMainCommits, released) : { kind: "raced" };
   if (r.dbFailure) reportDbFailures(ctx, [r.dbFailure]);
   const row = r.kind === "launched" || r.kind === "failed" ? r.row : queued;
   const threadId = r.kind === "launched" ? (r.effect.t3ThreadId ?? null) : r.kind === "raced" ? (queued.t3_thread_id ?? null) : null;

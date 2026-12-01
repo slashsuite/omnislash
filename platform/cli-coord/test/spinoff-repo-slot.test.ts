@@ -17,6 +17,8 @@ import { asStore } from "../../../apps/cli/src/db/store.ts";
 import { orm } from "../../../apps/cli/src/db/orm.ts";
 import { spinoff } from "../../../apps/cli/src/db/schema.ts";
 import { spinoffSendBack } from "../../../apps/cli/src/api/handlers.ts";
+import type { Ctx } from "../../../apps/cli/src/ctx.ts";
+import { setConfig } from "../../../apps/cli/src/config.ts";
 import { registerAgent } from "../src/agent.ts";
 import { finishAgent } from "../src/agent-register.ts";
 import { liveHold } from "../src/lease.ts";
@@ -32,6 +34,7 @@ import {
   markSpinoffReady,
   markSpinoffResumed,
   markSpinoffSentBack,
+  cmdSpinoff,
   reclaimSpinoffs,
   type SpinoffRow,
 } from "../src/commands/spinoff.ts";
@@ -389,5 +392,40 @@ describe("the API says who holds the slot", () => {
     const res = await spinoffSendBack(asStore(db), { id: a.id, note: "fix the test" });
     expect(res.row.status).toBe("launched");
     expect(res.repo_slot).toContain(`send back #${a.id} goes on without the repo slot: repo:acme held by ${builderIdOf(b)} for ${b.ticket_ref}`);
+  });
+});
+
+describe("a split client's --parallel dispatch", () => {
+  test("launches while another builder holds the slot, though its replica has not seen the trail line yet", async () => {
+    const { db, repo } = storeFixture();
+    const a = await claimed(db, repo, await ticket(db, "acme"));
+    const second = await ticket(db, "acme");
+    // The server queued the row and recorded the --parallel on its trail; this machine's replica holds the row
+    // and the holder's repo:acme lease, but not that trail line.
+    const row = await queue(db, repo, second);
+    expect((await decisionsForItem(db, second)).some((d) => d.to === "parallel")).toBe(false);
+    await setConfig(db, "repo_checkouts", JSON.stringify({ acme: repo })); // only a slug crosses the wire
+    const sent: string[][] = [];
+    const answer = (argv: string[]): string =>
+      argv[1] === "queue" ? JSON.stringify({ row, deduped: false })
+      : argv[1] === "claim" ? JSON.stringify({ claimed: { ...row, status: "launching" }, error: null })
+      : "{}";
+    const t3 = installFakeT3([repo]);
+    cleanup.push(t3.restore);
+    const ctx = {
+      db,
+      store: asStore(db),
+      dbPath: ":memory:",
+      mode: "json",
+      flags: { repo, branch: row.branch, worktree: row.worktree, brief: "do it", "no-check": "a test", parallel: "different files" },
+      args: [second],
+      remote: { write: (argv: string[]) => (sent.push(argv), { ok: true, stdout: answer(argv) }) },
+    } as unknown as Ctx;
+    await cmdSpinoff(ctx);
+    expect(sent[0]!.slice(0, 3)).toEqual(["spinoff", "queue", second]);
+    expect(sent[0]!.join(" ")).toContain("--parallel different files");
+    expect(sent.some((argv) => argv[1] === "claim")).toBe(true);
+    expect(t3.launches).toHaveLength(1);
+    expect((await liveHold(db, "repo:acme"))?.holder).toBe(builderIdOf(a));
   });
 });

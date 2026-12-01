@@ -190,7 +190,7 @@ describe("project status (OS-134)", () => {
       // A dispatch carrying --allow-paused itself skips the trail read (a split client's replica may lag the
       // server's write): the paused check passes, so the next gate (a done ticket) is what stops it here.
       await setStatus(store, id, "open", "done");
-      const released = await launchQueuedRow(store, row, "", localSpinoffSteps(store), () => [], true);
+      const released = await launchQueuedRow(store, row, "", localSpinoffSteps(store), () => [], { paused: true });
       expect(released.kind === "not-ready" && released.reason).not.toContain("paused");
       await setStatus(store, id, "done", "open");
 
