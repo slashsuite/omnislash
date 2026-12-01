@@ -68,9 +68,10 @@ so a change anywhere re-runs every task.
 4. Otherwise `run()` opens the store, builds a context (`db`, `store`, `flags`, `args` and the rest)
    and records the run for scheduled jobs in the `job_run` table (`jobs.ts`).
 5. The handler runs. Most handlers live in `apps/cli/src/commands/`. Some come from the platform
-   packages: `daemon`, `lease`, `agent`, `agents` and `spinoff` from `cli-coord`, `gmail`, `cal`,
-   `agenda` and `google` from `cli-sources`. The bundled `whatsapp` plugin (`apps/cli/command-plugins/whatsapp`) calls
-   into `cli-whatsapp`.
+   packages: `daemon`, `lease`, `agent`, `agents` and `spinoff` from `cli-coord`. The bundled `whatsapp`
+   plugin (`apps/cli/command-plugins/whatsapp`) calls into `cli-whatsapp`, and the bundled `google` plugin
+   (`apps/cli/command-plugins/google`, the `gmail`, `cal`, `agenda` and `google` commands) calls into
+   `cli-sources`.
 6. A `UsageError` exits 2 and an `AppError` exits 1. A command run with `--json` that prints nothing
    exits 1. The store is closed in a `finally`.
 

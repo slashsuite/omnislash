@@ -74,9 +74,7 @@ import { cmdWeb } from "./commands/web.ts";
 import { cmdCert } from "./commands/cert.ts";
 import { cmdStandup } from "./commands/standup.ts";
 import { cmdBackup, cmdDb } from "./commands/db.ts";
-import { cmdGmail } from "../../../platform/cli-sources/src/commands/gmail.ts";
-import { cmdCal, cmdAgenda } from "../../../platform/cli-sources/src/commands/calendar.ts";
-import { cmdGoogle, type GoogleAuthDeps } from "../../../platform/cli-sources/src/commands/google.ts";
+import type { GoogleAuthDeps } from "../../../platform/cli-sources/src/commands/google.ts";
 import { cmdSecret } from "./commands/secret.ts";
 import { cmdCreds } from "./commands/creds.ts";
 import { cmdSkills, expandSkillsFixFlag } from "./commands/skills.ts";
@@ -536,10 +534,6 @@ export const HANDLERS: Record<string, (ctx: Ctx) => void | Promise<void>> = {
   usage: cmdUsage,
   cloudflare: cmdCloudflare,
   log: cmdLog,
-  gmail: cmdGmail,
-  cal: cmdCal,
-  agenda: cmdAgenda,
-  google: cmdGoogle,
   secret: cmdSecret,
   creds: cmdCreds,
   skills: cmdSkills,

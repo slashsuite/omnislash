@@ -2,6 +2,16 @@
 
 Migrations and decisions that explain why `ob` works the way it does today. Each entry keeps the ticket number it came from. Current behaviour is documented in the [guide](docs/guide.md) and the [command reference](docs/commands.md).
 
+## Google becomes a bundled command plugin
+
+`ob gmail`, `ob cal`, `ob agenda` and `ob google` move to `apps/cli/command-plugins/google/plugin.ts` and
+are off until `plugins.json` lists it; each of them without it says how to turn it on. The local halves in
+platform/cli-sources, the server routes, the credentials code and the daemon jobs stay core. The
+`gmail-sync` and `cal-sync` daemon jobs run `ob gmail sync` and `ob cal sync`, so any machine that runs
+them must list the plugin too. On a client with the old `remote_host` setting they now run on this
+machine against a store that refuses, as every plugin command does, instead of reading the replica or
+running over ssh; API mode is unchanged.
+
 ## WhatsApp becomes a bundled command plugin
 
 `ob whatsapp` moves to `apps/cli/command-plugins/whatsapp/plugin.ts` and is off until `plugins.json` lists

@@ -101,10 +101,6 @@ export const READ_COMMANDS: Record<string, ReadRule> = {
   log: { subs: ["list"] },
   issue: { bare: true, subs: ["list", "landed", "reconcile", "drift"] },
   spinoff: { subs: ["list", "brief", "show", "overlap", "conflicts"] },
-  // ingested sources: the search/listing halves (`* sync` writes)
-  gmail: { subs: ["search", "list"] },
-  cal: { subs: ["agenda"] },
-  agenda: { bare: true },
   // OB-2006: the wiki pages are files on this machine and its facts are reads; `refresh` writes files, never the tracker
   wiki: { anyArgs: true },
 };

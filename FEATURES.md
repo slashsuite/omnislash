@@ -67,10 +67,10 @@ This is the full list of what OmniSlash does today, read from the source. The sh
 - `ob-inbox`: List a team role's unread messages, or every message, and mark them read. How to reach it: `ob inbox <team> <role>`. Source: `apps/cli/src/commands/inbox.ts`.
 
 ## Sources: Gmail, Calendar and WhatsApp
-- `ob-google`: Authorise Google access on this machine, or print a hosted authorise URL. How to reach it: `ob google auth`, `ob google auth-url`. Source: `platform/cli-sources/src/commands/google.ts`.
-- `ob-gmail`: Sync, search, list and read email and attachments, and create, list, edit, delete and send drafts (nothing is sent without an explicit confirm). How to reach it: `ob gmail sync|search|list|read|attachment|draft|drafts|draft-edit|draft-delete|send-draft`. Source: `platform/cli-sources/src/commands/gmail.ts`.
-- `ob-cal`: Sync Google Calendar and show today's events. How to reach it: `ob cal sync`, `ob cal agenda`. Source: `platform/cli-sources/src/commands/calendar.ts`.
-- `ob-agenda`: Show today's calendar events. How to reach it: `ob agenda`. Source: `platform/cli-sources/src/commands/calendar.ts`.
+- `ob-google`: Authorise Google access on this machine, or print a hosted authorise URL. How to reach it: `ob google auth`, `ob google auth-url`, once the bundled `google` command plugin is listed in `plugins.json`. Source: `apps/cli/command-plugins/google/plugin.ts`, reading `platform/cli-sources/src/commands/google.ts`.
+- `ob-gmail`: Sync, search, list and read email and attachments, and create, list, edit, delete and send drafts (nothing is sent without an explicit confirm). How to reach it: `ob gmail sync|search|list|read|attachment|draft|drafts|draft-edit|draft-delete|send-draft`, once the bundled `google` command plugin is listed in `plugins.json`. Source: `apps/cli/command-plugins/google/plugin.ts`, reading `platform/cli-sources/src/commands/gmail.ts`.
+- `ob-cal`: Sync Google Calendar and show today's events. How to reach it: `ob cal sync`, `ob cal agenda`, once the bundled `google` command plugin is listed in `plugins.json`. Source: `apps/cli/command-plugins/google/plugin.ts`, reading `platform/cli-sources/src/commands/calendar.ts`.
+- `ob-agenda`: Show today's calendar events. How to reach it: `ob agenda`, once the bundled `google` command plugin is listed in `plugins.json`. Source: `apps/cli/command-plugins/google/plugin.ts`, reading `platform/cli-sources/src/commands/calendar.ts`.
 - `ob-whatsapp`: Sync, search and list WhatsApp messages, send a message through the local bridge, manage the bridge, set a bio used in suggested replies, and hide, show, favourite or turn off suggested replies per chat. How to reach it: `ob whatsapp sync|search|recent|send|bridge|bio|hide|show|ai-off|ai-on|favorite|unfavorite`, once the bundled `whatsapp` command plugin is listed in `plugins.json`. Source: `apps/cli/command-plugins/whatsapp/plugin.ts`, reading `platform/cli-whatsapp/src/commands/whatsapp.ts`.
 
 ## Entities
