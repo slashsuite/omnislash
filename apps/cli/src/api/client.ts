@@ -768,6 +768,20 @@ export class ApiClient {
 	}
 
 	/**
+	 * A route with no typed method, for a command plugin's own routes. `route` starts with "/" and is the path
+	 * after the API prefix, query string included, as the typed methods pass it. Same base, auth, retry and
+	 * redaction as every typed call.
+	 */
+	request<T>(method: string, route: string, body?: unknown, redact?: readonly string[]): Promise<T> {
+		return this.call<T>(method, route, body, redact);
+	}
+
+	/** `download` for a route with no typed method: writes the file to `dest` and returns its byte count. */
+	downloadTo(route: string, dest: string): Promise<number> {
+		return this.download(route, dest);
+	}
+
+	/**
 	 * OB-1808: stream one file to `dest`, written 0600 and renamed into place only when whole. The deadline covers
 	 * the wait for the answer, not the transfer: a large dump takes as long as it takes.
 	 */
