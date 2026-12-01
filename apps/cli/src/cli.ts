@@ -652,6 +652,11 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
   if (flags.help || command === "help") {
     const helpArgs = command === "help" ? positionals.slice(1) : positionals;
     const pluginHelp = helpArgs[0] === undefined ? undefined : plugins.commands.get(helpArgs[0]);
+    const moved = pluginHelp || helpArgs[0] === undefined ? null : movedCommandHint(helpArgs[0]);
+    if (moved) {
+      process.stderr.write(`${moved}\n`);
+      return 2;
+    }
     const resolved = pluginHelp
       ? resolvePluginCommandHelp(helpArgs[0]!, helpArgs[1], pluginHelp.help)
       : resolveHelp(helpArgs);

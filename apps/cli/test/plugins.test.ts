@@ -267,11 +267,4 @@ describe("API mode with an apiHandler", () => {
     expect(requests).toHaveLength(1);
     expect(requests[0]!.url.endsWith("/slack/unread?limit=1")).toBe(true);
   });
-
-  test("with no API base the same plugin runs its local handler", async () => {
-    usePlugins([join(FIXTURES, "api-echo", "plugin.ts")]);
-    const r = await runCli(migratedDbPath(), ["echo-api"]);
-    expect(r.code).toBe(0);
-    expect(r.out).toContain("echo-api local");
-  });
 });

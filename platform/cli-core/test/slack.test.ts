@@ -128,17 +128,19 @@ describe("slack is a bundled command plugin", () => {
     expect(s.calls).toEqual([]);
   });
 
-  test("not enabled: `slack unread` exits 2 and names the plugin and the plugins file, locally and in API mode", async () => {
+  test("not enabled: `slack unread` and its help exit 2 and name the plugin and the plugins file, locally and in API mode", async () => {
     const empty = join(mkdtempSync(join(tmpdir(), "ob-plugins-")), "plugins.json");
     writeFileSync(empty, JSON.stringify({ plugins: [] }));
     process.env.OB_PLUGINS_FILE = empty;
     try {
       const s = apiStub();
       for (const deps of [{}, s.deps]) {
-        const r = await runCli(freshDbPath(), ["slack", "unread"], deps);
-        expect(r.code).toBe(2);
-        expect(r.err).toContain("apps/cli/command-plugins/slack/plugin.ts");
-        expect(r.err).toContain(empty);
+        for (const argv of [["slack", "unread"], ["help", "slack"], ["slack", "--help"]]) {
+          const r = await runCli(freshDbPath(), argv, deps);
+          expect(r.code).toBe(2);
+          expect(r.err).toContain("apps/cli/command-plugins/slack/plugin.ts");
+          expect(r.err).toContain(empty);
+        }
       }
       expect(s.calls).toEqual([]);
     } finally {
