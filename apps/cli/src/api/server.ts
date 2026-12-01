@@ -1375,6 +1375,7 @@ async function route(
           no_check: optString(body, "no_check") ?? null,
           no_flake_slot: optString(body, "no_flake_slot") ?? null,
           over_usage: optString(body, "over_usage") ?? null,
+          no_pace: optString(body, "no_pace") ?? null,
           allow_paused: optString(body, "allow_paused") ?? null,
           flake_box: typeof body.flake_box === "boolean" ? body.flake_box : null,
           actor: optString(body, "actor") ?? null,

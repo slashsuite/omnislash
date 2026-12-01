@@ -4,7 +4,6 @@
 // Three halves, so the API client and the store answer the same brief. `roleBriefStoreFacts` reads the store (served
 // over the API: team, projects, rows, inbox, asks, the queue, the note). Pacing and the gate facts are read on the
 // calling machine, since the T3 cache and the worktrees are local. `renderRoleBrief` is pure.
-import { readFileSync } from "node:fs";
 import type { Database } from "bun:sqlite";
 import { eq, like, or } from "drizzle-orm";
 import type { Store } from "./db/store.ts";
@@ -22,7 +21,8 @@ import { DEFAULT_STAGE } from "./stage.ts";
 import { isProjectHeld, projectStatusOf } from "./project-status.ts";
 import { getTeam, listTeams, teamMembersIn, teamRoleAgentId, teamView, TEAM_ROLES, type TeamRole, type TeamThread } from "./team.ts";
 import { sortWorklist } from "./worklist.ts";
-import { cacheCheckedAt, pacingSource, readWeeklyFromDoc, type PacingSource } from "./commands/usage.ts";
+import { pacingSource, type PacingSource } from "./commands/usage.ts";
+import { paceGate } from "./usage-gate.ts";
 import { listAgents } from "../../../platform/cli-coord/src/agent.ts";
 import { builderIdOf } from "../../../platform/cli-coord/src/clean-repo.ts";
 import { listSpinoffs, parseJsonMap, rowsInTeam } from "../../../platform/cli-coord/src/commands/spinoff.ts";
@@ -39,10 +39,6 @@ function inboxFirstLine(body: string): string {
 const BRIEF_LIST_CAP = 10;
 /** The queue the brief shows. */
 const BRIEF_NEXT_COUNT = 3;
-/** Used this many points over the share of the week gone reads as `ahead`. */
-const PACING_AHEAD_POINTS = 10;
-/** A cache read longer ago than this is too old to pace by. */
-const PACING_MAX_AGE_MS = 60 * 60 * 1000;
 
 /** A spinoff row as the brief shows it (the stored status, so the gate filter reads the stored value). */
 export interface BriefRow {
@@ -241,28 +237,11 @@ export async function roleBriefStoreFacts(db: Database | Store, teamName: string
   };
 }
 
-/** Pacing from the T3 cache: unknown when the file is missing or unreadable, or its `checkedAt` is over an hour old. */
+/** Pacing from the T3 cache, through the dispatch gate's own read (`paceGate`): the same unknown rules and the same 10-point line. */
 export function readPacing(file: string, now: Date, source: PacingSource = pacingSource()): Pacing {
-  let doc: unknown;
-  try {
-    doc = JSON.parse(readFileSync(file, "utf8"));
-  } catch {
-    return { known: false, reason: `no readable usage cache at ${file}` };
-  }
-  const checkedAt = cacheCheckedAt(doc);
-  const at = checkedAt ? Date.parse(checkedAt) : Number.NaN;
-  if (Number.isNaN(at)) return { known: false, reason: "the usage cache has no checkedAt" };
-  if (now.getTime() - at > PACING_MAX_AGE_MS) return { known: false, reason: `the usage cache was last checked ${checkedAt!}, over an hour ago` };
-  const w = readWeeklyFromDoc(doc, now, source.windowId);
-  if (!w) return { known: false, reason: `the usage cache has no ${source.windowId} window` };
-  if (Number.isNaN(w.elapsedPercent)) return { known: false, reason: "the usage cache has no readable resetsAt" };
-  return {
-    known: true,
-    used_percent: w.usedPercent,
-    elapsed_percent: w.elapsedPercent,
-    resets_at: w.resetsAt,
-    ahead: w.usedPercent - w.elapsedPercent > PACING_AHEAD_POINTS,
-  };
+  const g = paceGate(now, file, source);
+  if (g.unknown) return { known: false, reason: g.why };
+  return { known: true, used_percent: g.usedPercent, elapsed_percent: g.elapsedPercent, resets_at: g.resetsAt, ahead: g.ahead };
 }
 
 /** What a brief reads through: the store (or the API), the pacing, and a handed-off row's worktree. */

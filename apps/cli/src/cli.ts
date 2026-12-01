@@ -262,6 +262,8 @@ export const FLAGS = {
   "no-flake-slot": { type: "string" },
   // OS-108: `ob spinoff <ref> --over-usage '<why>'`, past the critical-only usage line. A string, so an empty reason reaches the refusal.
   "over-usage": { type: "string" },
+  // `ob spinoff <ref> --no-pace '<why>'`, while usage is ahead of the week. A string, so an empty reason reaches the refusal.
+  "no-pace": { type: "string" },
   // OS-134: `ob spinoff <ref> --allow-paused '<why>'`, past a paused or archived project. A string, so an empty reason reaches the refusal.
   "allow-paused": { type: "string" },
   // OB-2107: `ob spinoff <ref> --effort high --opus-high '<his ask>'`, the quote that lets Opus run above its default.
@@ -762,8 +764,9 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
     try {
       // OS-108: the server cannot see this machine's usage or thread, so the usage gate is asked here.
       try {
-        const overUsage = (flags as unknown as Record<string, unknown>)["over-usage"];
-        await refuseOverUsageBeforeDispatch(resolver, command, positionals.slice(1), typeof overUsage === "string" ? overUsage : undefined);
+        const raw = flags as unknown as Record<string, unknown>;
+        const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
+        await refuseOverUsageBeforeDispatch(resolver, command, positionals.slice(1), str(raw["over-usage"]), str(raw["no-pace"]));
       } catch (err) {
         if (!(err instanceof AppError) && !(err instanceof UsageError)) throw err;
         process.stderr.write(`error: ${err.message}\n`);

@@ -67,7 +67,7 @@ describe("ob next at the critical-only line (OS-108)", () => {
   });
 
   test.each([
-    ["97%", { usedPercent: 97 }],
+    ["97%", { usedPercent: 97, resetsInMs: 60_000 }],
     ["99% with the reset in the past", { usedPercent: 99, resetsInMs: -HOUR }],
   ] as const)("%s prints the normal list and no line", async (_label, opts) => {
     cache(opts);

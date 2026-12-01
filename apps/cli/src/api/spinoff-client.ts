@@ -150,7 +150,7 @@ import {
   renderResume,
 } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
 import { spinoffStatusWord } from "../../../../platform/cli-coord/src/spinoff-vocab.ts";
-import { refuseOverUsage } from "../usage-gate.ts";
+import { refuseDispatchOverUsage, refuseNoPaceOnSendBack, refuseOverUsage } from "../usage-gate.ts";
 import { readRowTokens, type TokenUsage } from "../../../../platform/cli-coord/src/spinoff-tokens.ts";
 import { parseIssueRef } from "../github-issues.ts";
 import { renderSendBack, sendBackSpinoff, type SendBackDeps } from "../../../../platform/cli-coord/src/spinoff-sendback.ts";
@@ -318,6 +318,16 @@ async function apiItemTags(client: ApiClient, idOrRef: string | RowItemRef): Pro
 async function apiItemPriority(client: ApiClient, idOrRef: string | RowItemRef): Promise<string | null> {
   try {
     return (await readItem(client, idOrRef)).item.priority ?? null;
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) return null;
+    throw e;
+  }
+}
+
+/** The ticket's effective priority as `ob show` prints it, from the same API read; null for a ref the host has no item for. */
+async function apiItemEffectivePriority(client: ApiClient, idOrRef: string): Promise<string | null> {
+  try {
+    return (await readItem(client, idOrRef)).item.effective_priority ?? null;
   } catch (e) {
     if (e instanceof ApiError && e.status === 404) return null;
     throw e;
@@ -1040,9 +1050,15 @@ async function apiEnqueue(ctx: ApiCtx, sub: string, queueOnly: boolean): Promise
     const worktree = flag(ctx, "worktree") ?? `${rowRepoPathIn(cfg, repo)}.${worktreeKeyOf({ repo, branch, ticket_ref: ticketRef })}`;
     await refuseForeignHoldOverApi(ctx.client, ticketRef, branch, worktree, under);
   }
-  // OS-108: the usage cache is on THIS machine, so the critical-only line is checked here, before the request;
-  // the server records --over-usage on the trail and does not check (it has no cache).
-  await refuseOverUsage({ ref: ticketRef, critical: async () => (await apiItemPriority(ctx.client, ticketRef)) === "critical", overUsage: flag(ctx, "over-usage"), verb: "dispatched" });
+  // The usage cache is on THIS machine, so the critical-only and pace lines are checked here, before the
+  // request; the server records --over-usage and --no-pace on the trail and does not check (it has no cache).
+  await refuseDispatchOverUsage({
+    ref: ticketRef,
+    critical: async () => (await apiItemPriority(ctx.client, ticketRef)) === "critical",
+    priority: () => apiItemEffectivePriority(ctx.client, ticketRef),
+    overUsage: flag(ctx, "over-usage"),
+    noPace: flag(ctx, "no-pace"),
+  });
   // OB-1815: and an effort the tier's model cannot take, for the same reason. T3 is on this machine.
   // OS-132: and a --model T3 cannot serve (unknown, its provider not advertised or unusable).
   if (effort !== undefined || model !== undefined) {
@@ -1085,6 +1101,7 @@ async function apiEnqueue(ctx: ApiCtx, sub: string, queueOnly: boolean): Promise
     no_check: flag(ctx, "no-check") ?? null,
     no_flake_slot: flag(ctx, "no-flake-slot") ?? null,
     over_usage: flag(ctx, "over-usage") ?? null,
+    no_pace: flag(ctx, "no-pace") ?? null,
     allow_paused: flag(ctx, "allow-paused") ?? null, // OS-134
     // OB-2230: the box is on the machine that launches the builder, which is this one. The server reads the
     // priority, refuses a held flake:slot and adds the flake-box paragraph, saying so with `flake: true`.
@@ -1491,6 +1508,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
     if (!ref) throw new UsageError("spinoff sendback requires a <ticket|id>");
     const row = pickSpinoffForShow((await ctx.client.spinoffs({})).spinoffs, ref);
     // OS-108: past the critical-only usage line only a critical ticket goes back; checked here, where the cache is.
+    refuseNoPaceOnSendBack(flag(ctx, "no-pace")); // a send-back is never pace-gated
     const overUsage = await refuseOverUsage({ ref: row.ticket_ref, critical: async () => (await apiItemPriority(ctx.client, row)) === "critical", overUsage: flag(ctx, "over-usage"), verb: "sent back" });
     const deps: SendBackDeps = {
       flip: async () => {

@@ -1267,6 +1267,8 @@ export interface EnqueueSpinoffRequest {  ticket_ref: string;
   no_flake_slot?: string | null | undefined;
   /** OS-108: the `--over-usage` reason, checked on the client (the usage cache is there) and recorded on the trail here. */
   over_usage?: string | null | undefined;
+  /** The `--no-pace` reason, checked on the client like `over_usage` and recorded on the trail here as `pace → no-pace`. */
+  no_pace?: string | null | undefined;
   /** OS-134: the `--allow-paused` reason: a paused or archived project's ticket is queued anyway. Blank is refused. */
   allow_paused?: string | null | undefined;
   /** OB-2230: is `flake-box` on the client that will launch the builder? Absent reads as present. */
