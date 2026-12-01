@@ -9,8 +9,13 @@ import { findTaskslash, rttimeHardLimitFinite, runUnderLease, taskslashArgv, typ
 // OB-2234: a `cpu:` run goes through the TaskSlash daemon when `taskslash status --json` answers, and takes
 // the lease as before when it does not. The daemon is faked by a shell script standing in for the client:
 // `status` exits FAKE_TS_STATUS, `run` appends its argv to FAKE_TS_LOG (one job per line, arguments joined by
-// a tab) and then runs whatever follows `--` as its child, as the real client does once the job is admitted
-// (a child, not an exec: the real client is a separate process that forwards no signal).
+// a tab) and then runs whatever follows `--` as its child, as the real client does once the job is admitted:
+// in a process group of its own, with SIGTERM and SIGHUP forwarded to that group (TK-15). Its traps are set
+// before the command starts and one that comes first is held until the group exists, as the real client's
+// are. It runs under /bin/sh, which is dash on the CI runner, and dash's kill takes no `--`, so a group is
+// signalled as `kill -TERM -<pgid>`. FAKE_TS_DEAF=1 makes
+// it ignore SIGTERM, as a client that will not stop does. (A background command of a script ignores SIGINT, so
+// the fake does not forward that one; the real client does.)
 
 const INDEX = join(import.meta.dir, "../../../apps/cli/src/index.ts");
 const temps: string[] = [];
@@ -25,7 +30,7 @@ afterEach(() => {
   for (const p of temps.splice(0)) for (const s of ["", "-wal", "-shm", ".status"]) rmSync(`${p}${s}`, { force: true, recursive: true });
 });
 
-function fakeTaskslash(status: number, bin = temp("taskslash")): { bin: string; log: string } {
+function fakeTaskslash(status: number, bin = temp("taskslash"), deaf = false): { bin: string; log: string } {
   const log = temp("jobs.log");
   writeFileSync(
     bin,
@@ -39,8 +44,20 @@ case "$1" in
     printf '%s\\n' "$line" >> '${log}'
     while [ "$1" != "--" ]; do shift; done
     shift
-    "$@"
-    exit $? ;;
+    pid=""
+    held=""
+    fwd() { if [ -n "$pid" ]; then kill -$1 -$pid; else held="$held $1"; fi; }
+    ${deaf ? `trap ':' TERM` : `trap 'fwd TERM' TERM`}
+    trap 'fwd HUP' HUP
+    setsid "$@" &
+    pid=$!
+    for s in $held; do kill -$s -$pid; done
+    echo $$ > '${log}.client'
+    while :; do
+      wait $pid
+      st=$?
+      kill -0 $pid 2>/dev/null || exit $st
+    done ;;
 esac
 exit 1
 `,
@@ -51,9 +68,6 @@ exit 1
 
 const jobs = (log: string): string[][] =>
   existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean).map((l) => l.replace(/\t$/, "").split("\t")) : [];
-
-/** The job script every TaskSlash job runs (OB-2234): the pid record, then timeout as the group leader. */
-const JOB = taskslashArgv("t", "cpu:browser", ["x"], 1)[9]!;
 
 function countingIo() {
   const calls = { acquires: 0, releases: 0 };
@@ -108,7 +122,7 @@ describe("lease run through TaskSlash (OB-2234)", () => {
     expect(r.code).toBe(3);
     expect(r.calls).toEqual({ acquires: 0, releases: 0 });
     expect(r.log).toEqual(["lease run: through taskslash"]);
-    expect(jobs(log)).toEqual([["--kind", "browser", "--name", "ob:cpu:browser:sh -c exit 3", "--", "sh", "-c", JOB, "600", "sh", "-c", "exit 3"]]);
+    expect(jobs(log)).toEqual([["--kind", "browser", "--name", "ob:cpu:browser:sh -c exit 3", "--", "timeout", "-k", "10", "600", "sh", "-c", "exit 3"]]);
   });
 
   test("a command line longer than 120 characters is cut to its first 120 in the name, never in the command", () => {
@@ -159,7 +173,7 @@ describe("lease run through TaskSlash (OB-2234)", () => {
     expect(r.code).toBe(124);
     expect(Date.now() - t0).toBeLessThan(20_000);
     expect(r.err).toContain("lease run: through taskslash");
-    expect(jobs(log)).toEqual([["--kind", "browser", "--name", "ob:cpu:browser:sleep 30", "--", "sh", "-c", JOB, "2", "sleep", "30"]]);
+    expect(jobs(log)).toEqual([["--kind", "browser", "--name", "ob:cpu:browser:sleep 30", "--", "timeout", "-k", "10", "2", "sleep", "30"]]);
   }, 60_000);
 
   test("a nested ob lease run cpu:browser inside an outer one submits no second job", () => {
@@ -191,6 +205,42 @@ describe("lease run through TaskSlash (OB-2234)", () => {
       expect(await until(() => !alive(), 5_000)).toBe(true);
     } finally {
       Bun.spawnSync(["pkill", "-xf", `sleep ${n}.5`]);
+    }
+  }, 60_000);
+
+  test("a second SIGTERM to ob kills a client that will not stop, and ob still exits 143", async () => {
+    const { bin, log } = fakeTaskslash(0, temp("taskslash"), true);
+    const db = temp("db.sqlite");
+    const ready = temp("ready");
+    const proc = Bun.spawn(["setsid", "bun", "run", INDEX, "lease", "run", "cpu:browser", "--", "sh", "-c", `touch '${ready}'; exec sleep 30`], {
+      env: obEnv(db, bin),
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    let client = 0;
+    try {
+      expect(await until(() => existsSync(ready) && existsSync(`${log}.client`), 30_000)).toBe(true);
+      client = Number(readFileSync(`${log}.client`, "utf8").trim());
+      const alive = () => {
+        try {
+          process.kill(client, 0);
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      proc.kill("SIGTERM");
+      await Bun.sleep(300);
+      expect(alive()).toBe(true);
+      const t0 = Date.now();
+      proc.kill("SIGTERM");
+      expect(await proc.exited).toBe(143);
+      // Well inside the 10 s a first SIGTERM waits before it kills the client: this was the second one.
+      expect(Date.now() - t0).toBeLessThan(5_000);
+      expect(await until(() => !alive(), 5_000)).toBe(true);
+    } finally {
+      if (client) Bun.spawnSync(["pkill", "-KILL", "-g", String(client)]);
+      Bun.spawnSync(["pkill", "-f", `touch '${ready}'`]);
     }
   }, 60_000);
 

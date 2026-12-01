@@ -263,69 +263,43 @@ async function taskslashAnswers(bin: string, timeoutMs = TASKSLASH_STATUS_TIMEOU
   return code === 0;
 }
 
-/** Where the job writes its pid for ob to signal (OB-2234); the job's `sh` reads it from the environment. */
-const LEASE_RUN_JOB_PID_ENV = "OB_LEASE_RUN_JOB_PIDFILE";
-/**
- * The job: record its pid, then become `timeout` (the same pid), which leads a new process group. The record
- * is best-effort: a run whose pid cannot be written still runs, and ob then signals the client instead.
- */
-const JOB_SCRIPT = `echo $$ > "$${LEASE_RUN_JOB_PID_ENV}"; exec timeout -k 10 "$0" "$@"`;
-
 /**
  * The job a `cpu:` run becomes when the daemon answers (OB-2234): TaskSlash admits it against the machine
  * instead of the one-slot lease. The name is stable per command line, so a repeated run learns one cost
- * history. The cap goes inside the job as `timeout`, so it counts from admission, not the wait, a run cut at
- * the cap still exits 124, and the cap stops the command's whole process group (its browsers too). The job
- * first writes its pid (which becomes timeout's, and the group's) to $OB_LEASE_RUN_JOB_PIDFILE: the
- * `taskslash run` client forwards no signal and the daemon stops nothing when its client dies, so ob signals
- * that group itself.
+ * history. The cap goes inside the job as `timeout`, so it counts from admission, not the wait, and a run cut at
+ * the cap still exits 124. The client runs the job in a process group of its own and forwards SIGINT, SIGTERM
+ * and SIGHUP to that group (TK-15), so the browsers a test runner started are signalled with it.
  */
 export function taskslashArgv(bin: string, resource: string, command: string[], capS: number): string[] {
   const name = `ob:${resource}:${command.join(" ").slice(0, TASKSLASH_NAME_COMMAND_CHARS)}`;
-  return [bin, "run", "--kind", "browser", "--name", name, "--", "sh", "-c", JOB_SCRIPT, String(capS), ...command];
+  return [bin, "run", "--kind", "browser", "--name", name, "--", "timeout", "-k", "10", String(capS), ...command];
 }
 
 /**
  * Run a `cpu:` command as a TaskSlash job (OB-2234). No lease and no timer of ob's: the daemon's admission
  * replaces the slot count and `timeout` in the job is the cap. Under a finite RTTIME limit (a T3 shell) the
  * client itself runs in the OB-2161 escape unit, because the client's `systemd-run --scope` keeps its
- * caller's limits and the kernel would SIGKILL the browsers. ob always forwards a signal (the client and the
- * job are outside the terminal's process group): to the job's group once it has started, else to the client,
- * which then leaves the queue. A second signal, or 10 s after a SIGTERM without an exit, SIGKILLs the group.
- * If the daemon went away after the check, `taskslash run` exits 1 without running the command, and that 1
- * is passed through. The thread title gets no lease marker: there is no lease, and `taskslash run` prints its
- * own `taskslash: waiting` lines while the daemon holds the job.
+ * caller's limits and the kernel would SIGKILL the browsers. ob forwards every signal to the client (it runs
+ * outside the terminal's process group). One that comes while the job is queued ends the client, which takes
+ * the job off the queue; once admitted, the client forwards it to the job's group, holding one that comes before
+ * the group exists until it does. A second signal, or 10 s after a SIGTERM without an exit, kills
+ * the client; the daemon then stops the job, since its client died (TK-15, taskslash 2d54be3). If the daemon
+ * went away after the check, `taskslash run` exits 1 without running the command, and that 1 is passed
+ * through. The thread title gets no lease marker: there is no lease, and `taskslash run` prints its own
+ * `taskslash: waiting` lines while the daemon holds the job.
  */
 async function runThroughTaskslash(opts: LeaseRunOptions, bin: string, heldHere: string[]): Promise<number> {
   const { log } = opts;
   log("lease run: through taskslash");
-  const pidFile = join(process.env.XDG_RUNTIME_DIR || tmpdir(), `ob-lease-run-job-${process.pid}-${randomBytes(4).toString("hex")}.pid`);
   const env: Record<string, string | undefined> = {
     ...process.env,
     [LEASE_RUN_HELD_ENV]: [...new Set([...heldHere, opts.resource])].join(","),
-    [LEASE_RUN_JOB_PID_ENV]: pidFile,
   };
   const argv = taskslashArgv(bin, opts.resource, opts.command, opts.capS!);
 
   let started: Started | null = null;
   let signalled: NodeJS.Signals | null = null;
   let hardStop: ReturnType<typeof setTimeout> | null = null;
-  const jobPid = (): number | null => {
-    try {
-      const n = Number(readFileSync(pidFile, "utf8").trim());
-      return Number.isSafeInteger(n) && n > 1 ? n : null;
-    } catch {
-      return null;
-    }
-  };
-  const kill = (target: number, sig: NodeJS.Signals): boolean => {
-    try {
-      process.kill(target, sig);
-      return true;
-    } catch {
-      return false;
-    }
-  };
   const signalClient = (sig: NodeJS.Signals) => {
     if (started?.unit) systemctl(["kill", "--kill-whom=main", `--signal=${sig}`, started.unit]);
     else {
@@ -336,27 +310,16 @@ async function runThroughTaskslash(opts: LeaseRunOptions, bin: string, heldHere:
       }
     }
   };
-  /**
-   * The group (timeout leads it). While the job runs, the pid alone covers the moment before timeout makes its
-   * group; once the client has exited the job has too, and that pid may already belong to someone else.
-   */
-  const signalJob = (sig: NodeJS.Signals, pidFallback = true): boolean => {
-    const pid = jobPid();
-    if (pid === null) return false;
-    if (!kill(-pid, sig) && pidFallback) kill(pid, sig);
-    return true;
-  };
-  const killAll = () => {
-    signalJob("SIGKILL");
+  const killClient = () => {
     if (started?.unit) systemctl(["stop", "--no-block", started.unit]);
     else signalClient("SIGKILL");
   };
   const onSignal = (sig: NodeJS.Signals) => {
     const first = signalled === null;
     signalled = signalled ?? sig;
-    if (!first) return killAll();
-    if (!signalJob(sig)) signalClient(sig);
-    if (sig === "SIGTERM") hardStop = setTimeout(killAll, ESCAPE_STOP_AFTER_MS);
+    if (!first) return killClient();
+    signalClient(sig);
+    if (sig === "SIGTERM") hardStop = setTimeout(killClient, ESCAPE_STOP_AFTER_MS);
   };
   const handlers = CAUGHT_SIGNALS.map((sig) => {
     const h = () => onSignal(sig);
@@ -383,8 +346,8 @@ async function runThroughTaskslash(opts: LeaseRunOptions, bin: string, heldHere:
     }
     if (!started && !signalled) {
       try {
-        // Its own session: a terminal's Ctrl-C must not kill the client (it would leave the job running); ob
-        // passes every signal on itself, above.
+        // Its own session: a terminal's Ctrl-C reaches the client once, from ob, never also straight from the
+        // terminal, so the job is not sent the same Ctrl-C twice (a test runner reads a second one as "force quit").
         started = { child: Bun.spawn(argv, { env, stdin: "inherit", stdout: "inherit", stderr: "inherit", detached: true }) };
       } catch (err) {
         log(`cannot run '${bin}': ${(err as Error).message}`);
@@ -392,16 +355,11 @@ async function runThroughTaskslash(opts: LeaseRunOptions, bin: string, heldHere:
       }
       code = await started.child.exited;
     }
-    // A job that started in the moment the client was being signalled is not left behind.
-    if (signalled) {
-      signalJob("SIGTERM", false);
-      return 128 + (signalNumber(signalled) ?? 0);
-    }
+    if (signalled) return 128 + (signalNumber(signalled) ?? 0);
     return code ?? 128 + (signalNumber(started?.child.signalCode) ?? 1);
   } finally {
     if (hardStop) clearTimeout(hardStop);
     if (started?.envFile) rmSync(started.envFile, { force: true });
-    rmSync(pidFile, { force: true });
     for (const [sig, h] of handlers) process.off(sig, h);
   }
 }
