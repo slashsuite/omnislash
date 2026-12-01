@@ -27,7 +27,6 @@ const INTERNAL_ENV_VARS = new Set([
   "OMNISLASH_ALLOW_REAL_KEYCHAIN",
   "OMNISLASH_DB_SYNCHRONOUS",
   "OB_LEASE_RUN_HELD",
-  "OB_LEASE_RUN_JOB_PIDFILE",
 ]);
 
 const REPO_ROOT = join(import.meta.dir, "..", "..", "..");
