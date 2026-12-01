@@ -13,7 +13,7 @@ import {
   type Store,
 } from "./db/store.ts";
 import { resolveStoreKind } from "./db/store-kind.ts";
-import { resolveApiBase } from "./api/config.ts";
+import { resolveApiMode } from "./api/servers.ts";
 import type { HostJobWait } from "./api/host-job-client.ts";
 import { runApi, runWithRefusingStore } from "./api/run.ts";
 import type { ApiDownload, ApiTransport } from "./api/client.ts";
@@ -142,6 +142,7 @@ export const FLAGS = {
   kind: { type: "string" },
   key: { type: "string" },
   project: { type: "string" },
+  server: { type: "string" },
   priority: { type: "string" },
   body: { type: "string" },
   tag: { type: "string", multiple: true },
@@ -690,13 +691,16 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
   // openDb. With no base url configured this is null and everything below is untouched (the ob 337
   // Postgres path); with one configured EVERY data command goes over HTTP, on the LAN and off it, because
   // a client that can reach the data two ways eventually reaches it the wrong way and says nothing.
-  const apiBase = deps.api?.base ?? resolveApiBase();
-  if (apiBase) {
+  // With servers.jsonc naming a home and a team server, each command goes to one of them (servers.ts); an injected
+  // base and `OMNISLASH_API` both still mean exactly one server.
+  const apiMode = deps.api?.base ? ({ kind: "single", base: deps.api.base } as const) : resolveApiMode();
+  if (apiMode) {
     return await runApi({
       command,
       args: positionals.slice(1),
       flags,
-      base: apiBase,
+      base: apiMode.kind === "single" ? apiMode.base : (apiMode.config.home ?? apiMode.config.team)!.url,
+      servers: apiMode.kind === "servers" ? apiMode.config : undefined,
       transport: deps.api?.transport,
       download: deps.api?.download,
       token: deps.api?.token,
@@ -714,6 +718,11 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
       // A plugin command with its own API handler gets a real API client instead of the refusing store.
       pluginApiHandler: pluginCommand?.apiHandler,
     });
+  }
+
+  if (flags.server !== undefined) {
+    process.stderr.write("error: --server needs a servers file naming a home and a team server (see 'ob help env', OB_SERVERS_FILE)\n");
+    return 2;
   }
 
   const dbPath = resolveDbPath(flags.db);

@@ -5,8 +5,7 @@ import type { Ctx } from "../ctx.ts";
 import { UsageError } from "../errors.ts";
 import { print } from "../output.ts";
 import { defineSeam } from "../test-seams.ts";
-import { resolveApiBase, resolveApiToken } from "../api/config.ts";
-import { ApiClient } from "../api/client.ts";
+import { homeApiClient } from "../api/servers.ts";
 import { loadModelsFile, splitTierModel } from "../models-file.ts";
 import { readRoutesCache, resolveRoute } from "../model-routes.ts";
 
@@ -336,9 +335,9 @@ export interface NameSources {
 }
 
 async function realNameSources(ctx: Ctx): Promise<NameSources> {
-  const base = resolveApiBase();
-  if (base) {
-    const api = new ApiClient({ base, token: resolveApiToken() });
+  // The home server (servers.jsonc), else the one API base: these names are this user's own.
+  const api = homeApiClient();
+  if (api) {
     return {
       rows: async () => (await api.spinoffs({})).spinoffs,
       agents: async () => (await api.agents(true)).agents,

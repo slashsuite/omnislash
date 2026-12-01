@@ -20,6 +20,8 @@ export interface Flags {
   type?: string;
   kind?: string;
   project?: string;
+  /** `home` or `team`: which server of servers.jsonc a command goes to (read by api/servers.ts, never by a handler). */
+  server?: string;
   priority?: string;
   body?: string;
   tag?: string[];

@@ -354,7 +354,7 @@ export function modelsFilePath(env: Record<string, string | undefined> = process
  * was, so offsets in the result are offsets in the original. Strings are respected: `//` inside
  * `"https://x"` is not a comment. A hand-written scanner, no dependency. Pure.
  */
-function stripJsonComments(text: string): string {
+export function stripJsonComments(text: string): string {
   let out = "";
   let i = 0;
   while (i < text.length) {

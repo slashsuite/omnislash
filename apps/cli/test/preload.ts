@@ -154,6 +154,12 @@ process.env.OB_REVIEW_READERS_SKIP = "1";
 process.env.OB_LEASE_RUN_TASKSLASH = "0";
 
 /**
+ * The gate runs the suite inside `ob lease run cpu:browser`, which marks the lease held for its child. A test of
+ * `ob lease run` must acquire for itself, so the outer run's mark is dropped; a test of nesting sets its own.
+ */
+delete process.env.OB_LEASE_RUN_HELD;
+
+/**
  * OS-108: `ob next` and every spinoff dispatch read the weekly Claude usage from T3's cache. A test must not
  * read this desktop's real one (at 95% it would refuse every dispatch in the suite, and a CI runner without
  * one would print "usage unknown" into every command's stderr), so the suite gets a fresh, low-usage cache.
@@ -259,6 +265,11 @@ delete process.env.OMNISLASH_API;
 // status route of the stubbed API tests to that live host, and failed 56 tests on any machine that has one.
 process.env.OMNISLASH_ROLE_API_URL_FILE ??= join(scratch, "no-such-role-api-url");
 delete process.env.OMNISLASH_ROLE_API;
+// The servers file (home and team servers) and its project map cache, likewise: a developer's
+// ~/.config/ob/servers.jsonc, or an exported OB_SERVERS_FILE, would route the suite to their live servers. Set, not
+// defaulted, as OMNISLASH_API is deleted. A test that wants two servers writes its own.
+process.env.OB_SERVERS_FILE = join(scratch, "no-such-servers.jsonc");
+process.env.OB_SERVERS_CACHE_FILE = join(scratch, "servers-projects.json");
 
 /**
  * The T3 credential (1589). `ob spinoff <ref>` now opens its T3 thread in the same invocation, so a test that

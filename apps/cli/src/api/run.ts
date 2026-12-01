@@ -17,6 +17,7 @@ import { refuseAtNight } from "../night.ts";
 import type { Store } from "../db/store.ts";
 import { ApiClient, type ApiDownload, type ApiTransport } from "./client.ts";
 import { resolveApiToken } from "./config.ts";
+import { chooseServer, Servers, type ServersConfig } from "./servers.ts";
 import { API_HANDLERS, type ApiCtx } from "./client-handlers.ts";
 import { isApiRouted, localOnly, localOnlyRefusal, localStoreRefusal, unroutedRefusal } from "./routing.ts";
 
@@ -54,6 +55,8 @@ export interface RunApiOptions {
 	cloudflareFetch?: ApiCtx["cloudflareFetch"] | undefined;
 	/** OB-1808: how a client waits on a host job. Tests inject; production omits. */
 	hostJobWait?: ApiCtx["hostJobWait"] | undefined;
+	/** Set when servers.jsonc names a home and a team server: each command then goes to the one servers.ts picks. */
+	servers?: ServersConfig | undefined;
 }
 
 /**
@@ -183,26 +186,48 @@ export async function runApi(options: RunApiOptions): Promise<number> {
 
 /** Build the API client and ctx, run one API handler, and map its outcome to an exit code. */
 async function runApiHandler(options: RunApiOptions, mode: Mode, handler: (ctx: ApiCtx) => void | Promise<void>): Promise<number> {
-	const { command, args, flags, base } = options;
+	const { command, args, base } = options;
+	const cwd = options.cwd ?? process.cwd();
 	let client: ApiClient;
+	let servers: Servers | undefined;
+	// `--server` is read by servers.ts and never reaches a handler.
+	const { server: _server, ...flags } = options.flags;
+	// The night lock is the user's, so it is read from home; with two servers and no home there is none to read.
+	let readNight: (() => Promise<string | null>) | null;
 	try {
-		client = new ApiClient({
-			base,
-			token: options.token ?? resolveApiToken(),
-			transport: options.transport,
-			download: options.download,
-		});
+		if (options.servers) {
+			servers = new Servers(options.servers, { transport: options.transport, download: options.download });
+			const route = await chooseServer(servers, { command, args, flags: options.flags, cwd });
+			if (route.notice) process.stderr.write(`${route.notice}\n`);
+			client = servers.client(route.label ?? servers.defaultLabel());
+			// Built only when a guarded command reads the lock, so an unused home token is never read.
+			const named = servers;
+			readNight = named.home ? async () => (await named.client("home").night()).lock?.until ?? null : null;
+		} else {
+			if (options.flags.server !== undefined) {
+				throw new UsageError("--server needs a servers file naming a home and a team server (see 'ob help env', OB_SERVERS_FILE)");
+			}
+			const single = new ApiClient({
+				base,
+				token: options.token ?? resolveApiToken(),
+				transport: options.transport,
+				download: options.download,
+			});
+			client = single;
+			readNight = async () => (await single.night()).lock?.until ?? null;
+		}
 	} catch (err) {
 		process.stderr.write(`error: ${(err as Error).message}\n`);
-		return 1;
+		return err instanceof UsageError ? 2 : 1;
 	}
 
 	const ctx: ApiCtx = {
 		client,
+		servers,
 		mode,
 		flags,
 		args,
-		cwd: options.cwd ?? process.cwd(),
+		cwd,
 		git: options.git ?? defaultGit,
 		googleAuth: options.googleAuth,
 		deploySsh: options.deploySsh,
@@ -212,8 +237,10 @@ async function runApiHandler(options: RunApiOptions, mode: Mode, handler: (ctx: 
 	};
 	try {
 		// The good-night lock: a guarded command reads `GET /night` first. A failed read warns and the command runs.
-		await refuseAtNight(command, args, async () => (await client.night()).lock?.until ?? null, warn);
+		if (readNight) await refuseAtNight(command, args, readNight, warn);
 		await handler(ctx);
+		// A project added, renamed or removed changes which server lists it.
+		if (command === "project") servers?.dropProjectCache();
 		const code = ctx.exit ?? 0;
 		// The same guarantee the local path gives (149): a `--json` invocation either prints parseable JSON
 		// or exits non-zero with a reason, never both silent and successful.

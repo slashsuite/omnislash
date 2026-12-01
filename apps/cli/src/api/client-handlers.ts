@@ -120,11 +120,17 @@ import { runTournament, type TournamentBackend } from "../commands/tournament.ts
 import { runCi, runGithub, type CiBackend, type CiCtx } from "../commands/ci.ts";
 import { runOvernight, type OvernightBackend } from "../commands/overnight.ts";
 import { runNight, type NightBackend, type NightCtx } from "../commands/night.ts";
-import { nightLine, nightLockForLine } from "../night.ts";
+import { nightLine, nightLockForLine, type NightRead } from "../night.ts";
+import type { Servers } from "./servers.ts";
 import { runTags } from "../commands/tags.ts";
 
 export interface ApiCtx {
 	client: ApiClient;
+	/**
+	 * Both servers, with their labels, when servers.jsonc names a home and a team server (servers.ts picked `client`
+	 * from them). Undefined with one server, where `client` is home.
+	 */
+	servers?: Servers | undefined;
 	mode: Mode;
 	flags: Flags;
 	args: string[];
@@ -144,6 +150,21 @@ export interface ApiCtx {
 	cloudflareFetch?: typeof fetch | undefined;
 	/** OB-1808: how a client waits on a host job. Tests inject; production uses the real clock. */
 	hostJobWait?: HostJobWait | undefined;
+}
+
+/**
+ * The home server's client: the night lock and the learning items are the user's own and live there whichever
+ * server the command went to. Null when servers.jsonc names only a team server.
+ */
+function homeClient(ctx: ApiCtx): ApiClient | null {
+	if (!ctx.servers) return ctx.client;
+	return ctx.servers.home ? ctx.servers.client("home") : null;
+}
+
+/** The night lock from home, or none when there is no home server to hold one. */
+function homeNight(ctx: ApiCtx): Promise<NightRead> {
+	const home = homeClient(ctx);
+	return home ? home.night() : Promise.resolve({ lock: null, recorded: false });
 }
 
 function str(flags: Flags, key: string): string | undefined {
@@ -181,7 +202,7 @@ async function apiNext(ctx: ApiCtx): Promise<void> {
 	// OS-108: the usage cache is on THIS machine (the T3 desktop), not the API host, so the line is applied here.
 	const items = criticalOnlyNext(res.items, ctx.mode);
 	if (ctx.mode === "human" || ctx.mode === "table") {
-		const lock = await nightLockForLine(() => ctx.client.night());
+		const lock = await nightLockForLine(() => homeNight(ctx));
 		if (lock) print(nightLine(lock));
 		const banner = triageBanner(res.triage_count);
 		if (banner) print(banner);
@@ -244,7 +265,7 @@ async function apiStatus(ctx: ApiCtx): Promise<void> {
 	// 1124: T3 lives on THIS machine, not on the API host, so its thread block is read here -- from the
 	// same rows the endpoint served (the client's own spinoff/agent reads) plus the local T3 server.
 	await attachT3Threads(report, apiT3RowSource(ctx.client));
-	await attachNightLock(report, () => ctx.client.night());
+	await attachNightLock(report, () => homeNight(ctx));
 	print(ctx.mode === "json" ? statusJson(report) : renderStatusReport(report));
 }
 
@@ -776,7 +797,8 @@ function apiTickBackend(ctx: ApiCtx): import("../commands/role-tick.ts").TickBac
 		checkouts: async () => launchConfig((await client.spinoffConfig()).config).repoCheckouts,
 		findings: async (team) => (await client.roleTick(team)).findings,
 		conflicts: async () => (await import("./spinoff-client.ts")).apiConflictSource(ctx),
-		night: () => client.night(),
+		// The night lock is the user's, so it is read from home whichever server the tick's team is on.
+		night: () => homeNight(ctx),
 		// OS-311: the server claims the due jobs and fires the role ones; a claimed command runs here, never on the server.
 		schedules: {
 			tick: (input) => client.scheduleTick(input),
@@ -1989,10 +2011,17 @@ async function apiLearning(ctx: ApiCtx): Promise<void> {
 }
 
 async function apiMemory(ctx: ApiCtx): Promise<void> {
-	await handleMemory(ctx.args, ctx.mode, async (fact) => {
-		const res = await ctx.client.createItem({ type: "learning", title: fact });
-		return res.id;
-	});
+	const home = homeClient(ctx);
+	await handleMemory(
+		ctx.args,
+		ctx.mode,
+		home
+			? async (fact) => {
+					const res = await home.createItem({ type: "learning", title: fact });
+					return res.id;
+				}
+			: null,
+	);
 }
 
 async function apiRoadmap(ctx: ApiCtx): Promise<void> {

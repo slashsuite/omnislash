@@ -98,7 +98,8 @@ export function resolveRoleApiBase(): string | null {
 	}
 	return null;
 }
-function normalizeBase(value: string, source: string): string {
+/** A base url as ob uses it: the origin plus any path, no trailing slash. Throws a named AppError on anything else. */
+export function normalizeBase(value: string, source: string): string {
 	let url: URL;
 	try {
 		url = new URL(value);
@@ -175,7 +176,11 @@ function warnLooseApiTokenFileMode(path: string): void {
 export function resolveApiToken(): string {
 	const env = process.env[API_TOKEN_ENV]?.trim();
 	if (env) return env;
-	const path = tokenPath();
+	return readApiTokenFile(tokenPath());
+}
+
+/** The token in one token file (a servers.jsonc `token_file` too), with the same loose-mode warning and setup guide. */
+export function readApiTokenFile(path: string): string {
 	if (existsSync(path)) {
 		warnLooseApiTokenFileMode(path);
 		const contents = readFileSync(path, "utf8").trim();

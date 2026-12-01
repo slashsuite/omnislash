@@ -82,7 +82,8 @@ function parseMemoryArgs(args: string[]): MemoryOp {
 export async function handleMemory(
   args: string[],
   mode: Mode,
-  recordLearning: (fact: string) => Promise<string>,
+  /** Null when there is no home server to hold the learning item: the local file is written and the item skipped. */
+  recordLearning: ((fact: string) => Promise<string>) | null,
 ): Promise<void> {
   const parsed = parseMemoryArgs(args);
   const path = resolveMemoryPath();
@@ -97,6 +98,10 @@ export async function handleMemory(
     return;
   }
   appendMemory(parsed.fact, path);
+  if (!recordLearning) {
+    if (mode === "json") print(JSON.stringify({ path, id: null }));
+    return;
+  }
   const id = await recordLearning(parsed.fact);
   emitId({ mode }, id);
 }

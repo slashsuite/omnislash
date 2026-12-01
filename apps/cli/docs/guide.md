@@ -1412,6 +1412,49 @@ their first line; the Access file is JSON. Each should be mode 600.
 | Cloudflare Access pair | `OMNISLASH_API_ACCESS_CLIENT_ID` and `OMNISLASH_API_ACCESS_CLIENT_SECRET` (both), then the JSON file `OMNISLASH_API_ACCESS_FILE` names, else `~/.ob_access_service_token.json` (`{"client_id": "…", "client_secret": "…"}`). None: no Access headers, which is right on the LAN. |
 | Role API base | `OMNISLASH_ROLE_API`, then the first line of the file `OMNISLASH_ROLE_API_URL_FILE` names, else `~/.omnislash_role_api_url`. None: every route goes to the API base. |
 | Private repos directory | `OB_REPOS_DIR`, then the first line of the file `OMNISLASH_REPOS_DIR_FILE` names, else `~/.omnislash_repos_dir`, else `repos/` beside the checkout. A relative path or a directory that does not exist in the file is refused, naming the file. |
+| Home and team servers | `OMNISLASH_API` set, or no servers file: one API base as above. Else the file `OB_SERVERS_FILE` names, else `$XDG_CONFIG_HOME/ob/servers.jsonc` (`~/.config/ob/servers.jsonc`). See "Home and team servers" below. |
+| Project to server map cache | The file `OB_SERVERS_CACHE_FILE` names, else `$XDG_CACHE_HOME/ob/servers-projects.json` (`~/.cache/ob/servers-projects.json`). |
+
+### Home and team servers
+
+A machine can talk to two ob API servers: **home**, the user's own, which keeps this machine's and this user's
+state, and **team**, which holds a team's projects. `servers.jsonc` names them; either may be left out.
+
+```jsonc
+{
+  // your own server: personal projects, leases, the night lock, secrets, creds, memory
+  "home": { "url": "https://ob.example.org", "token_file": "~/.ob_api_token" },
+  // the team's server
+  "team": { "url": "https://team.example.org", "token_file": "~/.ob_team_api_token", "access_file": "~/.ob_team_access.json" }
+}
+```
+
+- `url` is the server's base, as `OMNISLASH_API` takes it. `token_file` holds its token (mode 600); a relative
+  path is read from the directory the servers file is in. `access_file` is an optional Cloudflare Access pair,
+  JSON like `~/.ob_access_service_token.json`. Without one, home sends the machine-wide pair (the table above)
+  and team sends none. Any other key is refused by name.
+- **Precedence.** `OMNISLASH_API` beats the file: with it set, `ob` talks to that one server as before, and the
+  file is not read. With neither, `~/.omnislash_api_url` names the one server as before.
+- **The role base** (`OMNISLASH_ROLE_API`) applies to the home client only. The team client sends every route,
+  the role routes included, to its own url.
+- **Which server a command goes to.** The project to server map is both servers' `GET /projects`, cached in the
+  file above and fetched again when a project is not in it; `ob project` drops the cache. A project id, name or
+  key listed by both servers is refused, naming both. An unreachable server is an error: nothing falls back to
+  the other server except the ref lookup below.
+
+| Command | Server |
+|---|---|
+| A command on one item (`show`, `close`, `start`, `note`, `tag`, `spinoff <ref>` and the rest) | The server listing the ref's project key. When that server answers 404 for the ref (an alias moved with its item), the other server is asked, before anything is written. An `OB-n` ref (an item with no project) is home's. |
+| The same with a bare number (`ob show 12`) | Home only. A number found on both servers is refused, naming both refs; one found only on team is refused, printing its team ref. |
+| `add`, `config`, `triage`, `project` | `--server`, else the `--project` (or the checkout's project for `add`), else home. |
+| `list`, `search`, `agents` and every other command | `--server home\|team`, else `--project`, else home. |
+| `next`, `status`, `inflight` | Home, with one stderr line saying the team server is not merged in yet; `--server team` reads team. |
+| `lease` | `cpu:`, `port:` and `flake:` leases: home. `ticket:<ref>`: the ticket's server. `repo:<id>`: the server listing that project id. `worktree:` and `spinoff:` name no ticket: the only server, and with both set they need `--server`. |
+| `spinoff claim`, `stamp`, `land` (a row by `--id`) | The only server; with both set they need `--server`. |
+| `night`, `secret`, `creds`, `ports`, `memory`, and the night lock every command reads | Home. With team only these are refused naming the servers file, except `ob memory add`, which writes the local file, skips the learning item and says so, and the night lock, which is not read. |
+| `ob usage` thread names and `ob models` routes | Home (team when there is no home). |
+
+`--server` is read by `ob` and never sent to a server; it is refused on a machine with no servers file.
 
 **The first run writes two of these from an omnibus install.** When `~/.omnislash_api_url` is absent and
 `~/.omnibus_api_url` exists, it is copied across. When `~/.omnislash_repos_dir` is absent, `OB_REPOS_DIR` is
