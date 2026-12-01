@@ -18,6 +18,7 @@ import type { Store } from "../db/store.ts";
 import { ApiClient, type ApiDownload, type ApiTransport } from "./client.ts";
 import { resolveApiToken } from "./config.ts";
 import { chooseServer, Servers, type ServersConfig } from "./servers.ts";
+import { mergedClientLimits } from "./merged-reads.ts";
 import { API_HANDLERS, type ApiCtx } from "./client-handlers.ts";
 import { isApiRouted, localOnly, localOnlyRefusal, localStoreRefusal, unroutedRefusal } from "./routing.ts";
 
@@ -194,11 +195,17 @@ async function runApiHandler(options: RunApiOptions, mode: Mode, handler: (ctx: 
 	const { server: _server, ...flags } = options.flags;
 	// The night lock is the user's, so it is read from home; with two servers and no home there is none to read.
 	let readNight: (() => Promise<string | null>) | null;
+	let merged = false;
 	try {
 		if (options.servers) {
 			servers = new Servers(options.servers, { transport: options.transport, download: options.download });
 			const route = await chooseServer(servers, { command, args, flags: options.flags, cwd });
 			if (route.notice) process.stderr.write(`${route.notice}\n`);
+			if (route.merged) {
+				// A merged read waits on both servers, so each gets a shorter deadline and retry than one server would.
+				servers = new Servers(options.servers, { transport: options.transport, download: options.download, ...mergedClientLimits() });
+				merged = true;
+			}
 			client = servers.client(route.label ?? servers.defaultLabel());
 			// Built only when a guarded command reads the lock, so an unused home token is never read.
 			const named = servers;
@@ -224,6 +231,7 @@ async function runApiHandler(options: RunApiOptions, mode: Mode, handler: (ctx: 
 	const ctx: ApiCtx = {
 		client,
 		servers,
+		merged,
 		mode,
 		flags,
 		args,

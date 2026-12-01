@@ -36,6 +36,14 @@ interface FakeServer {
 	items: Map<string, FakeItem>;
 	/** The good-night lock's end time this server answers `GET /night` with, or null for no lock. */
 	nightUntil: string | null;
+	/** What `GET /next` answers: the queue in this server's order and its triage count. */
+	next: { items: Array<Record<string, unknown>>; triage_count: number };
+	/** The `StatusSnapshot` `GET /status` answers with, as `{status: ...}`. */
+	status: Record<string, unknown>;
+	/** The rows `GET /spinoffs` answers with. */
+	spinoffs: Array<Record<string, unknown>>;
+	/** The rows `GET /leases` answers with. */
+	leases: Array<Record<string, unknown>>;
 	stop(): void;
 	/** Every request that was not a GET. */
 	writes(): SeenRequest[];
@@ -82,6 +90,45 @@ function itemView(item: FakeItem): Record<string, unknown> {
 	};
 }
 
+/** An empty `StatusSnapshot`: every list empty, no deploy, no frontier. */
+function emptyStatus(): Record<string, unknown> {
+	return {
+		agents: [],
+		needs_review: [],
+		working: [],
+		in_flight_prs: [],
+		blocked: [],
+		live_deploy: null,
+		focus: [],
+		frontier: null,
+		frontier_note: null,
+		journal: [],
+		completed_spinoffs: [],
+	};
+}
+
+/** One `ItemView` as `GET /next` answers it. */
+export function nextItem(ref: string, title: string, priority = "medium", project: string | null = null): Record<string, unknown> {
+	return {
+		id: ref,
+		ref,
+		type: "task",
+		title,
+		status: "open",
+		priority: null,
+		effective_priority: priority,
+		today_rank: null,
+		queue_rank: null,
+		project,
+		kind: null,
+		block_reason: null,
+		block_owner: null,
+		created_at: "2026-12-01T00:00:00Z",
+		updated_at: "2026-12-01T00:00:00Z",
+		closed_at: null,
+	};
+}
+
 function fakeServer(label: "home" | "team"): FakeServer {
 	const seen: SeenRequest[] = [];
 	const projects: FakeProject[] = [];
@@ -108,6 +155,10 @@ function fakeServer(label: "home" | "team"): FakeServer {
 				return json(200, { lock: until ? { until, started_at: "2026-12-01T22:00:00Z", started_host: label } : null, recorded: until !== null });
 			}
 			if (req.method === "GET" && path === "/spinoffs/config") return json(200, { config: {} });
+			if (req.method === "GET" && path === "/next") return json(200, { ...fake.next, focus_project: null });
+			if (req.method === "GET" && path === "/status") return json(200, { status: fake.status });
+			if (req.method === "GET" && path === "/spinoffs") return json(200, { spinoffs: fake.spinoffs });
+			if (req.method === "GET" && path === "/leases") return json(200, { leases: fake.leases, swept: [] });
 			if (req.method === "GET" && path === "/projects") return json(200, { projects: projects.map((p) => ({ ...p, kind: "side", git_remote: null })) });
 			if (req.method === "GET" && path.startsWith("/items/")) {
 				const id = decodeURIComponent(path.slice("/items/".length));
@@ -136,6 +187,10 @@ function fakeServer(label: "home" | "team"): FakeServer {
 		projects,
 		items,
 		nightUntil: null,
+		next: { items: [], triage_count: 0 },
+		status: emptyStatus(),
+		spinoffs: [],
+		leases: [],
 		stop: () => server.stop(true),
 		writes: () => seen.filter((s) => s.method !== "GET"),
 	};

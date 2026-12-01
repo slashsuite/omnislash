@@ -137,19 +137,26 @@ export function formatInflightAge(s: number | null): string {
   return `${Math.floor(s / 86400)}d`;
 }
 
+const d = (v: string | null) => v ?? "-";
+
+/** One builder's fields, tab separated, without the indent. */
+function rowFields(r: InflightRow): string {
+  return `${r.ticket}\t${r.status}\t${d(r.project)}\t${r.user}\t${d(r.thread)}\t${formatInflightAge(r.age_s)}\trow ${r.id}`;
+}
+
+/** One lease's fields, tab separated, without the indent. */
+function leaseFields(l: InflightLease): string {
+  return `${l.resource}\t${d(l.holder)}\t${d(l.project)}\t${d(l.user)}\t${d(l.thread)}\t${formatInflightAge(l.age_s)}`;
+}
+
 /** The human listing: one line per builder, then one per lease, tab separated like `ob agents`. */
 function renderInflight(view: Inflight): string {
   if (view.rows.length === 0 && view.leases.length === 0) return "nothing in flight";
-  const d = (v: string | null) => v ?? "-";
   const out: string[] = [];
   out.push(`builders (${view.rows.length})`);
-  for (const r of view.rows) {
-    out.push(`  ${r.ticket}\t${r.status}\t${d(r.project)}\t${r.user}\t${d(r.thread)}\t${formatInflightAge(r.age_s)}\trow ${r.id}`);
-  }
+  for (const r of view.rows) out.push(`  ${rowFields(r)}`);
   out.push(`leases (${view.leases.length})`);
-  for (const l of view.leases) {
-    out.push(`  ${l.resource}\t${d(l.holder)}\t${d(l.project)}\t${d(l.user)}\t${d(l.thread)}\t${formatInflightAge(l.age_s)}`);
-  }
+  for (const l of view.leases) out.push(`  ${leaseFields(l)}`);
   return out.join("\n");
 }
 
@@ -158,4 +165,31 @@ export function emitInflight(view: Inflight, mode: string, print: (s: string) =>
   if (mode === "json") print(JSON.stringify(view, null, 2));
   else if (mode === "quiet") print([...view.rows.map((r) => r.ticket), ...view.leases.map((l) => l.resource)].join("\n"));
   else print(renderInflight(view));
+}
+
+/** One server's view, named by the server it came from. */
+interface LabelledInflight {
+  server: string;
+  view: Inflight;
+}
+
+/**
+ * `emitInflight` over several servers' views, in the order given. JSON is one `{rows, leases}` with `server` on
+ * each entry; quiet lists every ticket, then every resource; the listing keeps its two sections, counted over all
+ * servers, and starts each line with the server's name.
+ */
+export function emitMergedInflight(views: readonly LabelledInflight[], mode: string, print: (s: string) => void): void {
+  const rows = views.flatMap(({ server, view }) => view.rows.map((r) => ({ server, row: r })));
+  const leases = views.flatMap(({ server, view }) => view.leases.map((l) => ({ server, lease: l })));
+  if (mode === "json") {
+    print(JSON.stringify({ rows: rows.map(({ server, row }) => ({ ...row, server })), leases: leases.map(({ server, lease }) => ({ ...lease, server })) }, null, 2));
+  } else if (mode === "quiet") {
+    print([...rows.map(({ row }) => row.ticket), ...leases.map(({ lease }) => lease.resource)].join("\n"));
+  } else if (rows.length === 0 && leases.length === 0) {
+    print("nothing in flight");
+  } else {
+    const out = [`builders (${rows.length})`, ...rows.map(({ server, row }) => `  ${server}\t${rowFields(row)}`)];
+    out.push(`leases (${leases.length})`, ...leases.map(({ server, lease }) => `  ${server}\t${leaseFields(lease)}`));
+    print(out.join("\n"));
+  }
 }
