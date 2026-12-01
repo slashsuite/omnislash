@@ -3,7 +3,7 @@
 // through the CLI twice: locally against a throwaway SQLite store, and over the API, where the CLI's own requests go
 // through `createObApi` on a real Postgres store (a local cluster, no network, no live database).
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { freshDbPath, runCli, type CliResult } from "../../../apps/cli/test/helpers.ts";
@@ -17,6 +17,7 @@ import { sendRoleMessage, type RoleMessage } from "../../../apps/cli/src/inbox.t
 import { registerAgent } from "../../cli-coord/src/agent.ts";
 import { registerProject } from "../../../apps/cli/src/project.ts";
 import { createItem } from "../../../apps/cli/src/items.ts";
+import { weekdayElapsedPercent } from "../../../apps/cli/src/commands/usage.ts";
 import { readPacing, renderRoleBrief, roleBriefStoreFacts, type RoleBriefFacts } from "../../../apps/cli/src/role-brief.ts";
 
 const scratch = mkdtempSync(join(tmpdir(), "ob-role-brief-"));
@@ -203,7 +204,9 @@ describe("readPacing (fixed now)", () => {
   test("44% used at 22% of the week gone reads ahead", () => {
     const p = readPacing(cache("ahead.json", 44, 22, "2026-11-19T11:50:00.000Z"), now);
     expect(p).toMatchObject({ known: true, used_percent: 44, ahead: true });
-    if (p.known) expect(Math.round(p.elapsed_percent)).toBe(22);
+    // The share gone is the weekday share of the window, not the clock share.
+    const resets = Date.parse(JSON.parse(readFileSync(join(scratch, "ahead.json"), "utf8")).usageLimits.windows[0].resetsAt);
+    if (p.known) expect(p.elapsed_percent).toBe(weekdayElapsedPercent(new Date(resets - 10080 * 60_000), new Date(resets), now));
   });
 
   test("30% used at 22% of the week gone is not ahead", () => {
@@ -213,7 +216,7 @@ describe("readPacing (fixed now)", () => {
   test("a checkedAt two hours old reads unknown", () => {
     const p = readPacing(cache("stale.json", 44, 22, "2026-11-19T10:00:00.000Z"), now);
     expect(p.known).toBe(false);
-    expect(renderRoleBrief({ ...emptyFacts(), pacing: p }).split("\n")).toContain("unknown (the usage cache was last checked 2026-11-19T10:00:00.000Z, over an hour ago)");
+    expect(renderRoleBrief({ ...emptyFacts(), pacing: p }).split("\n")).toContain("unknown (the usage cache was last checked 120 minutes ago)");
   });
 
   test("a missing cache reads unknown", () => {
@@ -264,7 +267,7 @@ describe("readPacing (fixed now)", () => {
           },
         }),
       );
-      expect(readPacing(onlyClaude, now)).toMatchObject({ known: false, reason: "the usage cache has no gemini-weekly window" });
+      expect(readPacing(onlyClaude, now)).toMatchObject({ known: false, reason: `no gemini-weekly window in ${onlyClaude}` });
 
       // Through `ob role brief`: reads antigravity.json from HOME when OB_USAGE_T3_CACHE is unset
       delete process.env.OB_USAGE_T3_CACHE;

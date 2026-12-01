@@ -419,7 +419,8 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     notes: [
       "Order: today_rank -> priority -> kind -> queue_rank -> updated.",
       "Priorities: critical, urgent, flake, high, medium, low, none.",
-      "At >=95% weekly usage in the active models profile, lists critical items only.",
+      "At >=98% weekly usage in the active models profile, lists critical items only.",
+      "Over 10 points ahead of the weekday share of the week gone, lists critical, urgent, flake and high only.",
     ],
   },
 
@@ -914,7 +915,8 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
           { flag: "--holder <id>", description: "Dispatch under an existing ticket/worktree lease" },
           { flag: "--no-check <why>", description: "Override the drilled-ticket dispatch gate" },
           { flag: "--no-flake-slot <w>", description: "Bypass the machine-wide flake:slot lease" },
-          { flag: "--over-usage <why>", description: "Override the >=95% weekly usage gate" },
+          { flag: "--over-usage <why>", description: "Override the >=98% weekly usage gate" },
+          { flag: "--no-pace <why>", description: "Dispatch below high while usage runs ahead of the week" },
           { flag: "--allow-paused <w>", description: "Queue a paused or archived project's ticket" },
           { flag: "--no-trial", description: "Launch a single build during an active model trial" },
         ],
@@ -1013,7 +1015,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         usage: ['spinoff sendback <ticket|id> --note "<what to fix>" [--over-usage <why>]'],
         flags: [
           { flag: "-m, --note <text>", description: "Feedback queued to the builder thread (required)" },
-          { flag: "--over-usage <why>", description: "Override the >=95% weekly usage gate" },
+          { flag: "--over-usage <why>", description: "Override the >=98% weekly usage gate" },
         ],
         examples: ['spinoff sendback APP-12 --note "Fix failing lint check"'],
       },
@@ -1216,7 +1218,8 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       { flag: "--holder <id>", description: "Dispatch under an existing lease holder" },
       { flag: "--no-check <why>", description: "Override the drilled-ticket dispatch gate" },
       { flag: "--no-flake-slot <w>", description: "Launch a flake ticket without taking the flake:slot lease" },
-      { flag: "--over-usage <why>", description: "Override the >=95% weekly usage gate (terminal only)" },
+      { flag: "--over-usage <why>", description: "Override the >=98% weekly usage gate (terminal only)" },
+      { flag: "--no-pace <why>", description: "Dispatch below high while usage runs ahead of the week; on the trail" },
       { flag: "--allow-paused <w>", description: "Dispatch a paused or archived project's ticket; the reason goes on the trail" },
       { flag: "--no-trial", description: "Run a single build while a model trial is active" },
     ],

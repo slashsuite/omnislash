@@ -38,7 +38,7 @@ afterEach(() => {
   else process.env.T3CODE_THREAD_ID = savedThread;
 });
 
-/** Point the gate at a cache saying `usedPercent`, checked a minute ago, resetting a day from now. */
+/** Point the gate at a cache saying `usedPercent`, checked a minute ago, resetting a minute from now (so not ahead of the week). */
 function usage(usedPercent: number): void {
   const dir = mkdtempSync(join(tmpdir(), "ob-os108-cache-"));
   cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
@@ -49,7 +49,7 @@ function usage(usedPercent: number): void {
     JSON.stringify({
       usageLimits: {
         checkedAt: new Date(now - 60_000).toISOString(),
-        windows: [{ id: "seven_day", usedPercent, resetsAt: new Date(now + 86_400_000).toISOString(), windowDurationMins: 10080 }],
+        windows: [{ id: "seven_day", usedPercent, resetsAt: new Date(now + 60_000).toISOString(), windowDurationMins: 10080 }],
       },
     }),
   );

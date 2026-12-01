@@ -116,7 +116,7 @@ import {
   trialStoreDeps,
   ticketTitleFor,
   urgentLaunchRow,
-  recordOverUsage, recordOverUsageUndone,
+  recordNoPace, recordOverUsage, recordOverUsageUndone,
   type LauncherName,
 } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
 import { isSpikeTagged } from "../../../../platform/cli-coord/src/spinoff-spike.ts";
@@ -1614,6 +1614,7 @@ export async function enqueue(store: Store, req: EnqueueSpinoffRequest): Promise
   if (paused && req.allow_paused) await recordAllowPaused(store, row, paused, req.allow_paused, req.actor);
   // OS-108: the client checked the critical-only line (the usage cache is on its machine); the override goes on the trail here.
   if (req.over_usage?.trim()) await recordOverUsage(store, row.ticket_ref, req.over_usage, { actor: req.actor, spinoffRow: row.id, itemId: row.item_id });
+  if (req.no_pace?.trim()) await recordNoPace(store, row.ticket_ref, req.no_pace, { actor: req.actor, spinoffRow: row.id, itemId: row.item_id });
   return { row, deduped, collision, warning, urgent, raised_from: raisedFrom, flake };
 }
 

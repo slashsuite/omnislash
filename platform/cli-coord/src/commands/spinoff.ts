@@ -13,9 +13,10 @@ import { recordEventFor } from "../../../../apps/cli/src/events.ts";
 import { MACHINE_SHADOW_SOURCE, MACHINE_WOULD_REFUSE } from "../../../../apps/cli/src/machine-shadow.ts";
 import type { RefusalWhy } from "../../../state-machine/src/decide.ts";
 import { sendRoleMessage } from "../../../../apps/cli/src/inbox.ts";
-import { print, warn } from "../../../../apps/cli/src/output.ts";
+import { itemView, print, warn } from "../../../../apps/cli/src/output.ts";
 import { nowIso } from "../../../../apps/cli/src/db.ts";
-import { getConfig, setConfig } from "../../../../apps/cli/src/config.ts";
+import { getConfig, getFocusProject, setConfig } from "../../../../apps/cli/src/config.ts";
+import { dependencyRaises } from "../../../../apps/cli/src/dep-priority.ts";
 import {
   setting,
   settingFor,
@@ -57,7 +58,7 @@ import { deriveBranch, fetchIssue, parseIssueRef, type FetchedIssue } from "../.
 import { appendNote, getItem, getTags, getTagsSync } from "../../../../apps/cli/src/items.ts";
 import { isTeamRoleAgent, listTeams, storeTeamOf, teamHandoffTarget, teamMembersIn } from "../../../../apps/cli/src/team.ts";
 import { PRIORITY_CRITICAL, PRIORITY_URGENT } from "../../../../apps/cli/src/priority.ts";
-import { OVER_USAGE_FROM, OVER_USAGE_TO, refuseOverUsage } from "../../../../apps/cli/src/usage-gate.ts";
+import { NO_PACE_FROM, NO_PACE_TO, OVER_USAGE_FROM, OVER_USAGE_TO, refuseDispatchOverUsage, refuseNoPaceOnSendBack, refuseOverUsage } from "../../../../apps/cli/src/usage-gate.ts";
 import { getProject, listProjects } from "../../../../apps/cli/src/project.ts";
 import { equivalentRefs, normalizeRef } from "../../../../apps/cli/src/refs.ts";
 import { decisionOptsOf, recordDecision, type DecisionOpts } from "../../../../apps/cli/src/decisions.ts";
@@ -891,6 +892,35 @@ async function itemPriorityOf(db: Database | Store, itemId: string | null | unde
   } catch {
     return null;
   }
+}
+
+/** The item's effective priority as `ob show` prints it (the focus project and dependency raises counted), or null for no item. A failed read is thrown, not read as no priority. */
+async function itemEffectivePriority(db: Database | Store, itemId: string | null | undefined): Promise<string | null> {
+  if (!itemId) return null;
+  const item = await getItem(db, itemId);
+  if (!item) return null;
+  const focus = await getFocusProject(db);
+  return itemView(item, focus, await dependencyRaises(db, focus)).effective_priority;
+}
+
+/** The pace gate's questions for a ticket ref on this store: is it critical, and its effective priority. */
+function dispatchAsks(db: Database | Store, ref: string): { critical: () => Promise<boolean>; priority: () => Promise<string | null> } {
+  return {
+    critical: async () => itemIsCritical(db, await ticketItemIdFor(db, ref)),
+    priority: async () => itemEffectivePriority(db, await ticketItemIdFor(db, ref)),
+  };
+}
+
+/** Put a `--no-pace` reason on the ticket's Decisions trail (`pace → no-pace`), like `--over-usage`. */
+export async function recordNoPace(
+  db: Database | Store,
+  ticketRef: string,
+  why: string,
+  opts: { actor?: string | null | undefined; spinoffRow?: number | null; itemId?: string | null } = {},
+): Promise<void> {
+  const itemId = opts.itemId ?? (await ticketItemIdFor(db, ticketRef));
+  if (!itemId) return;
+  await recordDecision(db, itemId, NO_PACE_FROM, NO_PACE_TO, { actor: opts.actor, note: why, spinoffRow: opts.spinoffRow });
 }
 
 /** OS-108: put an `--over-usage` reason on the ticket's Decisions trail (`usage → over-usage`), like `--no-check`. */
@@ -5745,9 +5775,10 @@ export function spinoffEnqueueRef(command: string, args: string[]): string | nul
  * machine's, so the client asks the gate here against its replica before the argv crosses the wire. A
  * send-back whose row the replica does not hold yet is judged by the item its ref names.
  */
-export async function refuseOverUsageBeforeDispatch(db: Database | Store, command: string, args: string[], overUsage: string | undefined): Promise<void> {
+export async function refuseOverUsageBeforeDispatch(db: Database | Store, command: string, args: string[], overUsage: string | undefined, noPace?: string): Promise<void> {
   if (command !== "spinoff") return;
   if (args[0] === "sendback" && args[1]) {
+    refuseNoPaceOnSendBack(noPace);
     const ref = args[1];
     const itemId = await ticketItemIdFor(db, ref);
     const critical = async (): Promise<boolean> => {
@@ -5762,7 +5793,7 @@ export async function refuseOverUsageBeforeDispatch(db: Database | Store, comman
   }
   if (args[0] !== "queue") return;
   const ref = spinoffEnqueueRef(command, args);
-  if (ref) await refuseOverUsage({ ref, critical: async () => itemIsCritical(db, await ticketItemIdFor(db, ref)), overUsage, verb: "dispatched" });
+  if (ref) await refuseDispatchOverUsage({ ref, ...dispatchAsks(db, ref), overUsage, noPace });
 }
 
 // --- --repo is resolved on the CLIENT, before dispatch (217) -----------------
@@ -6767,7 +6798,8 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
     const ref = ctx.args[1];
     if (!ref) throw new UsageError("spinoff sendback requires a <ticket|id>");
     const row = pickSpinoffForShow(await listSpinoffs(store), ref, await ticketItemIdFor(store, ref));
-    // OS-108: past the critical-only usage line only a critical ticket goes back to its builder.
+    // Past the critical-only usage line only a critical ticket goes back to its builder. Never pace-gated.
+    refuseNoPaceOnSendBack(flag(ctx, "no-pace"));
     const sendbackItem = await rowItemId(store, row);
     const overUsage = await refuseOverUsage({ ref: row.ticket_ref, critical: () => itemIsCritical(store, sendbackItem), overUsage: flag(ctx, "over-usage"), verb: "sent back" });
     const note = flag(ctx, "note") ?? "";
@@ -7041,7 +7073,8 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
   // OS-134: a paused or archived project's ticket refuses here, before the row exists, unless --allow-paused.
   const paused = await refusePausedProject(store, ticketRef, allowPaused);
   // OS-108: past the critical-only usage line only a critical ticket is dispatched, refused here before the row exists.
-  const overUsage = await refuseOverUsage({ ref: ticketRef, critical: async () => itemIsCritical(store, await ticketItemIdFor(store, ticketRef)), overUsage: flag(ctx, "over-usage"), verb: "dispatched" });
+  // Below it, while usage is ahead of the week, only high and above (effective priority) are dispatched.
+  const { overUsage, noPace } = await refuseDispatchOverUsage({ ref: ticketRef, ...dispatchAsks(store, ticketRef), overUsage: flag(ctx, "over-usage"), noPace: flag(ctx, "no-pace") });
   if (flake && !queueOnly && !flakeBoxPresent()) warn(noFlakeBoxWarning(ticketRef));
   // OB-1815: a level the tier's model cannot take is refused here, before the row exists, for the same reason.
   // `queue` skips it: that is the server's DB half and T3 is on the caller's machine, which ran the check.
@@ -7067,6 +7100,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
   if (uncheckedWarning) warn(`  ⚠ ${uncheckedWarning}`);
   if (!queueOnly) await warnDispatchOverlap(store, { ref: ticketRef, repo }, { ...overlapSeams(store), noCheck, actor: flag(ctx, "holder") }); // OS-47: warns, never refuses
   if (overUsage) await recordOverUsage(store, ticketRef, overUsage, { actor: flag(ctx, "holder") });
+  if (noPace) await recordNoPace(store, ticketRef, noPace, { actor: flag(ctx, "holder") });
 
   // OB-1991: while a model trial is active, a dispatch at its tier runs twice, same brief, one row per leg.
   // `queue` is the split client's DB half and stays single; so does `--no-trial`.
@@ -7207,9 +7241,9 @@ async function enqueueAndLaunchSplit(
   const repo = repoFlag ? await repoForRow(ctx.db, repoFlag) : (fromProject?.repo ?? process.cwd());
   // A checkout T3 has no project for would fail at launch, after the server made the row: refuse here, where T3 is.
   await refuseUnregisteredT3Project(await t3Seam(), repo);
-  // OS-108: the usage cache is on THIS machine, so the critical-only line is checked here; --over-usage crosses
-  // the wire so the server's `queue` records it on the trail.
-  await refuseOverUsage({ ref: rawRef, critical: async () => itemIsCritical(ctx.db, await ticketItemIdFor(ctx.db, rawRef)), overUsage: flag(ctx, "over-usage"), verb: "dispatched" });
+  // The usage cache is on THIS machine, so the critical-only and pace lines are checked here; --over-usage
+  // and --no-pace cross the wire so the server's `queue` records them on the trail.
+  await refuseDispatchOverUsage({ ref: rawRef, ...dispatchAsks(ctx.db, rawRef), overUsage: flag(ctx, "over-usage"), noPace: flag(ctx, "no-pace") });
   // OB-2230: the builder launches HERE, so the box is checked here; the server's `queue` takes and refuses the slot.
   if (!flakeBoxPresent() && (await ticketIsFlake(ctx.db, rawRef))) warn(noFlakeBoxWarning(rawRef));
   // OB-1815: T3 is on THIS machine, so the check of --effort (and OS-132's --model) runs here, before anything crosses the wire.
@@ -7220,7 +7254,7 @@ async function enqueueAndLaunchSplit(
   }
   if (repoFlag !== undefined) argv.push("--repo", repoFlag);
   // OB-2107: --opus-high crosses too: the server's `queue` re-checks it and puts the quote on the trail note.
-  for (const name of ["branch", "worktree", "holder", "note", "no-check", "no-flake-slot", "opus-high", "over-usage", "allow-paused"] as const) {
+  for (const name of ["branch", "worktree", "holder", "note", "no-check", "no-flake-slot", "opus-high", "over-usage", "no-pace", "allow-paused"] as const) {
     const value = flag(ctx, name);
     if (value !== undefined) argv.push(`--${name}`, value);
   }

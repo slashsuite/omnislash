@@ -439,8 +439,39 @@ export function cacheCheckedAt(doc: unknown): string | null {
 export interface WeeklyWindow {
   usedPercent: number;
   resetsAt: string;
-  /** Share of the week already gone, 0 to 100. */
+  /** Share of the window's weekday time already gone, 0 to 100 (`weekdayElapsedPercent`). */
   elapsedPercent: number;
+  /** What `elapsedPercent` counts: Monday to Friday, local time. */
+  basis: "weekdays";
+}
+
+/** Milliseconds of [from, to) that fall on a local Monday to Friday. A DST change counts the time that really passed. Pure. */
+function weekdayMs(from: number, to: number): number {
+  let total = 0;
+  let at = from;
+  while (at < to) {
+    const d = new Date(at);
+    const midnight = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
+    const end = Math.min(midnight, to);
+    const day = d.getDay();
+    if (day !== 0 && day !== 6) total += end - at;
+    at = end;
+  }
+  return total;
+}
+
+/**
+ * The share of the week gone, counting weekdays only: the weekday time in [start, now) over the weekday time in
+ * [start, end), in local time, so a weekend holds the share still. Clamped to 0..100; a window with no weekday
+ * time is 100. Pure but for the local time zone.
+ */
+export function weekdayElapsedPercent(start: Date, end: Date, now: Date): number {
+  const s = start.getTime();
+  const e = end.getTime();
+  const whole = weekdayMs(s, e);
+  if (whole <= 0) return 100;
+  const gone = weekdayMs(s, Math.max(s, Math.min(e, now.getTime())));
+  return Math.max(0, Math.min(100, (100 * gone) / whole));
 }
 
 export function readWeeklyFromDoc(doc: unknown, now: Date, windowId: string): WeeklyWindow | null {
@@ -452,9 +483,9 @@ export function readWeeklyFromDoc(doc: unknown, now: Date, windowId: string): We
     Boolean(x && typeof x === "object" && (x as { id?: unknown }).id === windowId));
   if (!w || typeof w.usedPercent !== "number" || !Number.isFinite(w.usedPercent) || typeof w.resetsAt !== "string") return null;
   const mins = typeof w.windowDurationMins === "number" && Number.isFinite(w.windowDurationMins) && w.windowDurationMins > 0 ? w.windowDurationMins : 10080;
-  const left = (Date.parse(w.resetsAt) - now.getTime()) / 60000;
-  const elapsedPercent = Math.max(0, Math.min(100, (100 * (mins - left)) / mins));
-  return { usedPercent: w.usedPercent, resetsAt: w.resetsAt, elapsedPercent };
+  const resets = Date.parse(w.resetsAt);
+  const elapsedPercent = Number.isNaN(resets) ? Number.NaN : weekdayElapsedPercent(new Date(resets - mins * 60_000), new Date(resets), now);
+  return { usedPercent: w.usedPercent, resetsAt: w.resetsAt, elapsedPercent, basis: "weekdays" };
 }
 
 function readWeekly(file: string, now: Date, windowId: string): WeeklyWindow | null {

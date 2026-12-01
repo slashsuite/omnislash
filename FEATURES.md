@@ -29,7 +29,7 @@ This is the full list of what OmniSlash does today, read from the source. The sh
 - `ob-state`: Move an item to any state its type allows, through the same steps as the named commands. How to reach it: `ob state <id> <state>`. Source: `apps/cli/src/commands/state.ts`.
 
 ## Query
-- `ob-next`: Show today's focus in priority order, or one project's queue, with `critical` work only while weekly Claude usage is at 95% or more. How to reach it: `ob next [--project <p>]`. Source: `apps/cli/src/commands/query.ts`.
+- `ob-next`: Show today's focus in priority order, or one project's queue, with `critical` work only while weekly Claude usage is at 98% or more, and high and above only while it runs more than 10 points ahead of the weekday share of the week gone. How to reach it: `ob next [--project <p>]`. Source: `apps/cli/src/commands/query.ts`.
 - `ob-status`: Show a snapshot of now: agents, T3 Code threads, pull requests in flight, blocked items, the live deploy, focus and journal. How to reach it: `ob status`. Source: `apps/cli/src/commands/status.ts`.
 - `ob-list`: List items filtered by state, kind, project, team, priority, type and tag. How to reach it: `ob list`. Source: `apps/cli/src/commands/query.ts`.
 - `ob-show`: Show one item in full, with its trail of status changes. How to reach it: `ob show <id>`. Source: `apps/cli/src/commands/query.ts`.
