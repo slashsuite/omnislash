@@ -249,9 +249,8 @@ export async function settingNumFor(db: Database | Store, key: string): Promise<
   return Number(await settingFor(db, key));
 }
 /**
- * The store-aware form of `getCursor()`, for ported callers (337). `ob log list` reads the standup
- * cursor to decide its default `--since`; every other cursor caller is a connector on the unported
- * synchronous path above, which is why that one stays.
+ * Read a sync cursor (337), or null when none is set. `ob log list` reads the standup cursor to decide
+ * its default `--since`.
  */
 export async function getCursorFor(db: Database | Store, key: string): Promise<string | null> {
   const s = asStore(db);
@@ -264,13 +263,7 @@ export async function getCursorFor(db: Database | Store, key: string): Promise<s
 }
 /**
  * Advance a sync cursor (337). Every sync job advances one, so this is what stops an ingest run from
- * re-reading its whole window every time.
- *
- * Named `...For` beside the synchronous `setCursor` rather than replacing it, deliberately and
- * temporarily: `setCursor`/`getCursor` still have call sites in commands/standup.ts and
- * commands/scopechange.ts, which are being ported on other branches in parallel. Collapsing the name
- * here would break those mid-flight. They collapse when the last synchronous caller goes.
- */
+ * re-reading its whole window every time. */
 export async function setCursorFor(db: Database | Store, key: string, value: string): Promise<void> {
   const s = asStore(db);
   const now = nowIso();

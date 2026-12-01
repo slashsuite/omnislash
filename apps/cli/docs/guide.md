@@ -1758,6 +1758,6 @@ Env vars: `OMNISLASH_TEST_PG_POOL` (pool size, default 4), `OMNISLASH_TEST_PG_BI
 live; unset, `/dev/shm` when it is a tmpfs with room, else `/tmp`, OB-2029).
 
 **The seam Phase 4 plugs into.** `test/pg/schema-source.ts` is the only thing that knows what the
-schema is. It exports `setPgSchema({ id, apply })`, where `apply(sql)` runs against an empty database
+schema is. Its `pgSchema()` returns the current `{ id, apply }` source (`FIXTURE_SCHEMA` today), where `apply(sql)` runs against an empty database
 and `id` names the cached template. Today it is a fixture of the same shape as the real schema; when
 the pg-core port lands, `apply` becomes the real migration chain and nothing else in the harness moves.

@@ -1112,7 +1112,7 @@ export function canonicalJid(chatJid: string, lidMap: Map<string, string>): stri
  * The account owner's OWN jid local part(s) — read from the bridge's `whatsmeow_contacts.our_jid` column
  * (every contact row records which account it belongs to). This is how ob knows "my own number" WITHOUT a
  * hand-set config: the Note-to-Self chat (chat_jid == the owner's own jid) is dropped from the journal by
- * matching its canonical jid against this set (see isSelfChat). READ-ONLY, injectable (tests pass a
+ * matching its canonical jid against this set. READ-ONLY, injectable (tests pass a
  * fixture), and GRACEFUL — an absent/unreadable contacts DB, or a bridge with no such table/column,
  * yields an EMPTY set (nothing is treated as self), never a throw. Values are normalised to the bare local
  * part (jidLocalPart) so an owner device-jid (`27…:12@s.whatsapp.net`) still matches the Note-to-Self chat
