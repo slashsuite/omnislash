@@ -14,6 +14,7 @@ import { AppError, UsageError } from "../errors.ts";
 import { reportError } from "../sentry/report.ts";
 import { CallTimeoutError, timeoutFromEnv, withDeadline } from "../deadline.ts";
 import { parsePriority, PRIORITY_OPTIONS } from "../priority.ts";
+import { settingFor } from "../settings.ts";
 import { DEFAULT_LEASE_TTL_S, normalizeLeaseResource } from "../../../../platform/cli-coord/src/lease.ts";
 import { AGENT_STATUSES, parseAgentStatus } from "../../../../platform/cli-coord/src/agent.ts";
 import {
@@ -30,6 +31,7 @@ import {
   describeRoutes,
   matchApiRoute,
   OB_API_AGENT_ACTIONS,
+  OB_API_PERSONAL_FAMILIES,
   OB_API_SCOPABLE_FAMILIES,
   OB_API_SCOPED_READ_BY_ALL,
   OB_API_LOCAL_ONLY,
@@ -590,6 +592,21 @@ export function createObApi(deps: ObApiDeps): (req: Request) => Promise<Response
         segments = rest.split("/").filter((s) => s.length > 0).map((s) => decodeURIComponent(s));
       } catch {
         throw new ApiFault("invalid_request", 400, `the path ${url.pathname} is not valid percent-encoding`);
+      }
+      // A team server refuses the owner's personal routes to every caller: the admin token, a scoped token, and
+      // the Google browser paths that skipped auth above. It runs after auth, so a caller with no token learns
+      // nothing about the server's mode, and before the scoped gate, so a scoped token gets the same 404 and not
+      // a 403. The first segment is matched (decoded, so an escaped name cannot slip past), which also covers a
+      // path no route lists. The store is read only for a personal segment.
+      const head = segments[0];
+      if (
+        head !== undefined &&
+        OB_API_PERSONAL_FAMILIES.includes(head) &&
+        (await withDeadline(`team_server ${method} ${url.pathname}`, apiTimeoutFor(rest, deps.requestTimeoutMs ?? API_REQUEST_TIMEOUT_MS), async () =>
+          (await settingFor(await deps.store(), "team_server")) === "true",
+        ))
+      ) {
+        return fail("unknown_endpoint", 404, "personal route, not served on a team server", describeRoutes());
       }
       // OS-178/OS-179: a scoped principal reaches a route only when its OB_API_ROUTES entry is marked
       // `scoped`, its family is one the token was granted, and a non-GET is marked `write`. Deny by default:
@@ -1439,6 +1456,7 @@ async function route(
           raised: optBool(body, "raised") ?? false,
           error: optString(body, "error") ?? null,
           route_moves: optRouteMoves(body),
+          actor: optString(body, "actor") ?? null,
         }),
       );
     }
@@ -1451,6 +1469,7 @@ async function route(
           pr_url: optString(body, "pr_url") ?? null,
           holder: optString(body, "holder") ?? null,
           caller: optString(body, "caller") ?? null,
+          actor: optString(body, "actor") ?? null,
         }),
       );
     }
@@ -1467,12 +1486,13 @@ async function route(
           tier_fit: optString(body, "tier_fit") ?? null,
           tier_fit_why: optString(body, "tier_fit_why") ?? null,
           note: optString(body, "note") ?? null,
+          actor: optString(body, "actor") ?? null,
         }),
       );
     }
     if (second === "resume" && segments.length === 2 && method === "POST") {
       const body = await readJson(req);
-      return json(await h.spinoffResume(store, { id: reqPositiveInt(body, "id"), note: optString(body, "note") ?? "" }));
+      return json(await h.spinoffResume(store, { id: reqPositiveInt(body, "id"), note: optString(body, "note") ?? "", actor: optString(body, "actor") ?? null }));
     }
     if (second === "reopen" && segments.length === 2 && method === "POST") {
       const body = await readJson(req);
@@ -1487,6 +1507,7 @@ async function route(
           restore: body.restore === true,
           over_usage: optString(body, "over_usage") ?? null,
           verdict: sendBackVerdict(body.verdict),
+          actor: optString(body, "actor") ?? null,
         }),
       );
     }

@@ -1,4 +1,5 @@
 import type { Store } from "./db/store.ts";
+import { UsageError } from "./errors.ts";
 import { settingFor } from "./settings.ts";
 
 // ob 192: where `ob web` listens. The dashboard moves to the Proxmox box (ob 181) so it is always on
@@ -27,13 +28,45 @@ export function resolveWebBind(sources: WebBindSources = {}): string {
   return clean(sources.flag) ?? clean(sources.env) ?? clean(sources.configured) ?? WEB_BIND_DEFAULT;
 }
 
-/** The effective bind for a live invocation: the flag, the env var, then the DB's `web_bind` row. */
-export async function webBindFor(store: Store, flag?: string | null): Promise<string> {
-  return resolveWebBind({
+/** A resolved bind, and the one line to print on stderr when a team server replaced what was asked for. */
+export interface WebBind {
+  bind: string;
+  notice: string | null;
+}
+
+/**
+ * The effective bind for a live invocation: the flag, the env var, then the DB's `web_bind` row. On a team
+ * server (the `team_server` setting is "true") the dashboard stays on loopback, as teamServerBind says.
+ */
+export async function webBindFor(store: Store, flag?: string | null): Promise<WebBind> {
+  const sources: WebBindSources = {
     flag,
     env: process.env[WEB_BIND_ENV] ?? null,
     configured: await settingFor(store, "web_bind"),
-  });
+  };
+  if ((await settingFor(store, "team_server")) === "true") return teamServerBind(sources);
+  return { bind: resolveWebBind(sources), notice: null };
+}
+
+/**
+ * The bind on a team server, where the dashboard has no auth of its own and so serves this machine only. The
+ * winning source is found with resolveWebBind's precedence. A non-loopback `--bind` is a usage error, because
+ * the person typing it asked for something the server will not do. A non-loopback env var or `web_bind` row is
+ * replaced by loopback with a notice, because it was set before the server became a team server. A loopback
+ * winner passes through unchanged.
+ */
+export function teamServerBind(sources: WebBindSources): WebBind {
+  const flag = clean(sources.flag);
+  const env = clean(sources.env);
+  const configured = clean(sources.configured);
+  if (flag !== null) {
+    if (isLoopbackBind(flag)) return { bind: flag, notice: null };
+    throw new UsageError(`ob web --bind ${flag}: a team server serves the dashboard on ${WEB_BIND_DEFAULT} only`);
+  }
+  const [value, named] = env !== null ? [env, `${WEB_BIND_ENV}=${env}`] : configured !== null ? [configured, `the web_bind setting ${configured}`] : [null, null];
+  if (value === null) return { bind: WEB_BIND_DEFAULT, notice: null };
+  if (isLoopbackBind(value)) return { bind: value, notice: null };
+  return { bind: WEB_BIND_DEFAULT, notice: `team server: ${named} ignored, the dashboard binds ${WEB_BIND_DEFAULT}` };
 }
 
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);

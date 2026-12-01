@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Ctx } from "../ctx.ts";
 import { AppError } from "../errors.ts";
-import { print } from "../output.ts";
+import { print, warn } from "../output.ts";
 import { WEB_PORT, displayHost, isLoopbackBind, webBindFor, webServeEnv } from "../web-bind.ts";
 import { loadWebTls, tlsPathsFor, webTlsEnv, webUrl } from "../web-tls.ts";
 import { summarizeCert, type CertSummary } from "./cert.ts";
@@ -106,7 +106,8 @@ export async function cmdWeb(ctx: Ctx, deps: WebDeps = {}): Promise<void> {
       );
     }
   }
-  const bind = await webBindFor(ctx.store, ctx.flags.bind);
+  const { bind, notice: bindNotice } = await webBindFor(ctx.store, typeof ctx.flags.bind === "string" ? ctx.flags.bind : undefined);
+  if (bindNotice) warn(bindNotice);
   const host = displayHost(bind);
   // Only `served`: never the installed pair (tls_domain is shared, so every laptop would need a cert).
   const { served } = await tlsPathsFor(ctx.store, {
