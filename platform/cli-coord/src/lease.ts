@@ -476,12 +476,18 @@ export function leaseHolderId(): string {
 //                     Storybook and Playwright run takes it through `ob lease run`
 //   flake:slot        the one flake fix on the whole machine (OB-2230): `ob spinoff` takes it for a
 //                     `flake` ticket's builder and the handoff, close, abandon or a failed launch frees it
+//   repo:<project id> one regular builder per project: `ob spinoff` takes it at the claim and the handoff frees it
 // A ticket maps ~1:1 to a worktree today, but adopted worktrees (#61) break that, so BOTH are keys and
 // holding EITHER blocks a destructive path. Ticket refs normalise loosely (a leading `#` dropped,
 // lowercased, non-`[a-z0-9._/-]` runs collapsed to `-`) so `#96`, `96` and `ticket:96` agree.
 
-export const LEASE_KEY_CLASSES = ["ticket", "worktree", "app", "port", "spinoff", "cpu", "flake"] as const;
+export const LEASE_KEY_CLASSES = ["ticket", "worktree", "app", "port", "spinoff", "cpu", "flake", "repo"] as const;
 export type LeaseKeyClass = (typeof LEASE_KEY_CLASSES)[number];
+
+/** `repo:<project id>`, the one-builder-per-project slot. Pure. */
+export function repoSlotKey(projectId: string): string {
+  return `repo:${projectId}`;
+}
 
 /** `ticket:<normalised-ref>` for a ticket ref, or null when the ref is empty. Pure. */
 export function ticketLeaseKey(ref: string | null | undefined): string | null {

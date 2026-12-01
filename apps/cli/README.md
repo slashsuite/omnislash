@@ -50,6 +50,18 @@ anyone: the handoff records `no dispatcher thread` as the row's note failure, an
 back to the team's sentinel. A row with no user goes to the team's sentinel as before. When the ticket
 lands, `ob close` withdraws a note still queued from the thread it was sent to.
 
+## One builder per repo
+
+A regular build holds its project's `repo:<project id>` lease from its launch to its handoff, taken in
+the same transaction as its ticket and worktree leases. A second dispatch into that project is refused by
+name (`repo:<project id> held by <holder> for <ref>; one builder per repo`) and nothing is queued, so two
+builders do not race the same files. When the second ticket is known to touch other files, dispatch it with
+`--parallel '<why>'`: it runs without the slot and the reason goes on the ticket's Decisions trail. Flake
+and spike tickets, a model trial's second leg while its first leg builds and an item with no project take
+no slot. The handoff, a
+failed launch, a reclaim, `ob close` and `ob spinoff abandon` free it; a send-back, resume or reopen takes
+it back when it is free and otherwise goes on without it, naming the builder that holds it.
+
 ## Scheduled jobs
 
 `ob schedule add` stores a role-prompt or shell-command job; `ob role tick`, which the daemon runs every 15

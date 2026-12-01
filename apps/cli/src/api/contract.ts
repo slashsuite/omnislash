@@ -1285,6 +1285,8 @@ export interface EnqueueSpinoffRequest {  ticket_ref: string;
   no_check?: string | null | undefined;
   /** OB-2230: the `--no-flake-slot` reason: a flake row launches without taking `flake:slot`. Blank is refused. */
   no_flake_slot?: string | null | undefined;
+  /** The `--parallel` reason: the row builds beside the project's builder and takes no `repo:` slot. Blank is refused. */
+  parallel?: string | null | undefined;
   /** OS-108: the `--over-usage` reason, checked on the client (the usage cache is there) and recorded on the trail here. */
   over_usage?: string | null | undefined;
   /** The `--no-pace` reason, checked on the client like `over_usage` and recorded on the trail here as `pace → no-pace`. */
@@ -1538,6 +1540,8 @@ export interface SendBackSpinoffRequest {
 
 export interface SendBackSpinoffResponse {
   row: SpinoffRow;
+  /** The line naming the builder that holds the project's repo slot, when the row went on without it. */
+  repo_slot?: string;
 }
 
 /** OB-2180: `ob spinoff reopen`. The git check (no landing commit on main) is the client's, made before it asks. */
@@ -1550,6 +1554,8 @@ export interface ReopenSpinoffRequest {
 
 export interface ReopenSpinoffResponse {
   row: SpinoffRow;
+  /** The line naming the builder that holds the project's repo slot, when the row went on without it. */
+  repo_slot?: string;
 }
 
 /** OS-235: `ob spinoff resume`. More work on a handed-off row: back to building, out of the sentinel inbox. */
@@ -1564,6 +1570,8 @@ export interface ResumeSpinoffRequest {
 
 export interface ResumeSpinoffResponse {
   row: SpinoffRow;
+  /** The line naming the builder that holds the project's repo slot, when the row went on without it. */
+  repo_slot?: string;
 }
 
 /** OB-1992: `ob spinoff state`. A clean repo's verdict lives on the row, not in its commits. */

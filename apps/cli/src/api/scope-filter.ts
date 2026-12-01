@@ -52,7 +52,7 @@ export async function agentInScope(store: Store, scope: ProjectScope, row: Pick<
 
 /**
  * A lease is in scope when what it names is: a `ticket:` key its ticket, a `spinoff:<id>` key its row, a
- * `worktree:` key the agent registered on that worktree. A key naming none of those is a machine slot and in
+ * `worktree:` key the agent registered on that worktree, a `repo:<project id>` slot its project. A key naming none of those is a machine slot and in
  * no scope.
  */
 export async function leaseInScope(store: Store, scope: ProjectScope, resource: string): Promise<boolean> {
@@ -64,6 +64,7 @@ export async function leaseInScope(store: Store, scope: ProjectScope, resource: 
     const row = Number.isInteger(id) ? await getSpinoffRow(store, id) : null;
     return row !== null && spinoffRowInScope(store, scope, row);
   }
+  if (cls === "repo") return scope.ids.has(value);
   if (cls === "worktree") {
     for (const agent of await listAgents(store, { includeExpired: true })) {
       if (agent.worktree && worktreeLeaseKey(agent.worktree) === resource) return agentInScope(store, scope, agent);

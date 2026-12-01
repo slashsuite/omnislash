@@ -9,6 +9,7 @@
 // server.ts, and the human-readable rendering stays in the CLI where it belongs.
 import { builderIdOf, refKey } from "../../../../platform/cli-coord/src/clean-repo.ts";
 import { recordNoFlakeSlot, refuseHeldFlakeSlot } from "../../../../platform/cli-coord/src/spinoff-flake.ts";
+import { recordParallel, refuseHeldRepoSlot } from "../../../../platform/cli-coord/src/spinoff-repo-slot.ts";
 import { pausedRowReason, recordAllowPaused, refusePausedProject } from "../../../../platform/cli-coord/src/spinoff-paused.ts";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -1583,6 +1584,8 @@ export async function spinoffOverlap(store: Store, req: SpinoffOverlapRequest): 
 export async function enqueue(store: Store, req: EnqueueSpinoffRequest, opts: { dispatchedBy: string | null } = { dispatchedBy: null }): Promise<EnqueueSpinoffResponse> {
   // OB-2230: one flake fix on the whole machine. The slot lives here, so a held one refuses here, before the row.
   const flake = await refuseHeldFlakeSlot(store, req.ticket_ref, [req.branch, refKey(req.ticket_ref), req.actor ?? ""], req.no_flake_slot);
+  // One regular builder per repo, refused here before the row. Leg b of a trial is exempt: leg a holds the slot for the pair.
+  const repoSlot = req.trial_leg === "b" ? null : await refuseHeldRepoSlot(store, req.ticket_ref, [req.branch, refKey(req.ticket_ref), req.actor ?? ""], req.parallel);
   // OB-1825: the gate runs here, on the host with the store, so an old client cannot skip it.
   // OS-134: a paused or archived project's ticket refuses here, before the row, unless --allow-paused.
   const paused = await refusePausedProject(store, req.ticket_ref, req.allow_paused);
@@ -1614,6 +1617,7 @@ export async function enqueue(store: Store, req: EnqueueSpinoffRequest, opts: { 
     dispatcherThreadId: req.dispatcher_thread_id ?? null,
   });
   if (flake && req.no_flake_slot) await recordNoFlakeSlot(store, row, req.no_flake_slot, req.actor);
+  if (repoSlot && req.parallel) await recordParallel(store, row, req.parallel, req.actor);
   if (paused && req.allow_paused) await recordAllowPaused(store, row, paused, req.allow_paused, req.actor);
   // OS-108: the client checked the critical-only line (the usage cache is on its machine); the override goes on the trail here.
   if (req.over_usage?.trim()) await recordOverUsage(store, row.ticket_ref, req.over_usage, { actor: req.actor, spinoffRow: row.id, itemId: row.item_id });
@@ -1808,9 +1812,10 @@ export async function spinoffSendBack(store: Store, req: SendBackSpinoffRequest)
       if (req.over_usage?.trim()) await recordOverUsageUndone(store, row.ticket_ref, { actor: req.actor, spinoffRow: row.id, itemId: row.item_id });
       return { row: restored.row };
     }
-    const sent = await markSpinoffSentBack(store, row, { note: req.note, actor: req.actor });
+    let repoSlot: string | undefined;
+    const sent = await markSpinoffSentBack(store, row, { note: req.note, actor: req.actor }, (line) => (repoSlot = line));
     if (req.over_usage?.trim()) await recordOverUsage(store, row.ticket_ref, req.over_usage, { actor: req.actor, spinoffRow: row.id, itemId: row.item_id });
-    return { row: sent };
+    return repoSlot ? { row: sent, repo_slot: repoSlot } : { row: sent };
   } catch (e) {
     if (e instanceof ApiFault) throw e;
     throw new ApiFault("refused", 409, e instanceof AppError ? e.message : String(e));
@@ -1826,7 +1831,9 @@ export async function spinoffReopen(store: Store, req: ReopenSpinoffRequest): Pr
     const row = (await listSpinoffs(store)).find((r) => r.id === req.id);
     if (!row) throw new ApiFault("not_found", 404, `no spinoff #${req.id}`);
     if (!req.note.trim()) throw new ApiFault("invalid_request", 400, "reopen needs a note: why the land is undone");
-    return { row: await markSpinoffReopened(store, row, { note: req.note }) };
+    let repoSlot: string | undefined;
+    const reopened = await markSpinoffReopened(store, row, { note: req.note }, (line) => (repoSlot = line));
+    return repoSlot ? { row: reopened, repo_slot: repoSlot } : { row: reopened };
   } catch (e) {
     if (e instanceof ApiFault) throw e;
     throw new ApiFault("refused", 409, e instanceof AppError ? e.message : String(e));
@@ -1839,7 +1846,9 @@ export async function spinoffResume(store: Store, req: ResumeSpinoffRequest): Pr
     const row = (await listSpinoffs(store)).find((r) => r.id === req.id);
     if (!row) throw new ApiFault("not_found", 404, `no spinoff #${req.id}`);
     if (!req.note.trim()) throw new ApiFault("invalid_request", 400, "resume needs a note: the work that continues");
-    return { row: await markSpinoffResumed(store, row, { note: req.note, actor: req.actor }) };
+    let repoSlot: string | undefined;
+    const resumed = await markSpinoffResumed(store, row, { note: req.note, actor: req.actor }, (line) => (repoSlot = line));
+    return repoSlot ? { row: resumed, repo_slot: repoSlot } : { row: resumed };
   } catch (e) {
     if (e instanceof ApiFault) throw e;
     throw new ApiFault("refused", 409, e instanceof AppError ? e.message : String(e));

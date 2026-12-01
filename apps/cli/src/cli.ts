@@ -260,6 +260,8 @@ export const FLAGS = {
   "no-check": { type: "string" },
   // OB-2230: `ob spinoff <ref> --no-flake-slot '<why>'`. A string, so an empty reason reaches the refusal.
   "no-flake-slot": { type: "string" },
+  // `ob spinoff <ref> --parallel '<why>'`. A string, so an empty reason reaches the refusal.
+  parallel: { type: "string" },
   // OS-108: `ob spinoff <ref> --over-usage '<why>'`, past the critical-only usage line. A string, so an empty reason reaches the refusal.
   "over-usage": { type: "string" },
   // `ob spinoff <ref> --no-pace '<why>'`, while usage is ahead of the week. A string, so an empty reason reaches the refusal.

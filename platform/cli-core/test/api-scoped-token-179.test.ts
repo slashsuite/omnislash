@@ -369,6 +369,30 @@ describe("agents, leases, teams and inbox through a scoped token (OS-179)", () =
   );
 
   test(
+    "leases: a repo slot is listed to its project's scope only; POST /spinoffs refuses a held project unless parallel",
+    async () => {
+      await withScopedApi(async ({ store, call, a1, a2 }) => {
+        await acquireLease(store, "repo:alpha", a1.toLowerCase(), 600);
+        await acquireLease(store, "repo:beta", "someone", 600);
+        expect((await call("/leases")).body.leases.map((l: any) => l.resource)).toEqual(["repo:alpha"]);
+
+        const body = { ticket_ref: a2, repo: "alpha", branch: "a2", mode: "agent", brief: "alpha two", no_check: "test" };
+        const refused = await call("/spinoffs", post(body));
+        expect(refused.status, refused.text).toBeGreaterThanOrEqual(400);
+        expect(refused.status).toBeLessThan(500);
+        expect(refused.text).toContain(`repo:alpha held by ${a1.toLowerCase()}`);
+        expect((await call("/spinoffs")).body.spinoffs).toEqual([]);
+
+        const enq = await call("/spinoffs", post({ ...body, parallel: "the owner said go" }));
+        expect(enq.status, enq.text).toBe(201);
+        const trail = await decisionsForItem(store, (await getItem(store, a2))!.id);
+        expect(trail.find((d) => d.to === "parallel")?.spinoff_row).toBe(enq.body.row.id);
+      });
+    },
+    BUDGET,
+  );
+
+  test(
     "teams: in scope only when all their projects are; out-of-scope teams are hidden and 404; inbox works as erin",
     async () => {
       await withScopedApi(async ({ store, call }) => {
