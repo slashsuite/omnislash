@@ -49,7 +49,9 @@ import {
   resetAgentsAndLeases,
   formatAgentsReset,
 } from "../agent.ts";
-import { isLauncherName, launcherRejection, agentLauncherMap, recordSpinoffSpawnFailure } from "./spinoff.ts";
+import { isLauncherName, launcherRejection, agentLauncherMap, recordSpinoffSpawnFailure, listSpinoffs } from "./spinoff.ts";
+import { listProjects } from "../../../../apps/cli/src/project.ts";
+import { composeInflight, emitInflight, findInflightProject } from "../inflight.ts";
 import { titleSyncWarning } from "../../../../apps/cli/src/t3/dispatch.ts";
 import { claimTicketLease, finishAgent, legTicketFor } from "../agent-register.ts";
 
@@ -335,6 +337,22 @@ export async function cmdAgents(ctx: Ctx): Promise<void> {
       })
       .join("\n"),
   );
+}
+
+// ---------------------------------------------------------------------------
+// inflight
+// ---------------------------------------------------------------------------
+
+/** `ob inflight [--project p]`: every live builder and live `ticket:`/`repo:` lease, with user, thread and age. A read. */
+export async function cmdInflight(ctx: Ctx): Promise<void> {
+  const store = ctx.store ?? ctx.db;
+  if (ctx.args[0] !== undefined) throw new UsageError(`unexpected argument '${ctx.args[0]}' (inflight [--project <p>])`);
+  const projects = await listProjects(store);
+  const name = ctx.flags.project;
+  const only = name ? findInflightProject(name, projects) : null;
+  if (name && !only) throw new UsageError(`no project '${name}'`);
+  const view = composeInflight({ spinoffs: await listSpinoffs(store), leases: await leaseStatus(store), projects, only });
+  emitInflight(view, ctx.mode, print);
 }
 
 // ---------------------------------------------------------------------------

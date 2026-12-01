@@ -1,6 +1,6 @@
 # OmniSlash facts
 
-Checked against main at fed9af5 on 2026-12-01.
+Checked against main at 8905956 on 2026-12-01.
 
 ## What it is
 OmniSlash is a command-line tool for keeping track of tickets, projects and the agents that work on them.
@@ -8,6 +8,7 @@ It is in alpha, so anything may change or break.
 
 ## Today
 - `repo-slot`: a dispatch (`spinoff <ticket>`) of a ticket in a project whose `repo:<project id>` lease another builder holds exits 1 naming the holder and its ticket, with nothing queued, unless it passes `--parallel '<why>'`, which takes no slot and records the reason on the ticket's trail; flake and `spike` tickets, a trial's leg b while its leg a builds and an item with no project take no slot, and the handoff frees it (platform/cli-coord/src/spinoff-repo-slot.ts, platform/cli-coord/src/commands/spinoff.ts; `bun test test/spinoff-repo-slot.test.ts` in platform/cli-coord passes).
+- `inflight`: `inflight [--project <p>] [--json]` lists every spinoff row that is queued, launching, building or handed-off and every unexpired `ticket:` and `repo:` lease, each with its project (a ref's prefix matched to a project key, a `repo:` key's project id), its user (`dispatched_by`, else `owner`; a lease takes its holder's live row's), its dispatcher thread and its age; over the API it reads `GET /spinoffs`, `GET /leases` and `GET /projects`, so a scoped token sees only its granted projects (platform/cli-coord/src/inflight.ts; `bun test test/inflight.test.ts` in platform/cli-coord and `bun test test/api-inflight.test.ts` in platform/cli-core pass).
 - `help-command`: `bun apps/cli/src/index.ts --help` prints the grouped command overview from a checkout of main, `<command> --help` and `help <command> [subcommand]` print per-command or per-subcommand help, and `help env` lists environment variables (apps/cli/src/help.ts, apps/cli/src/cli.ts; `bun test test/help-system.test.ts` in apps/cli passes).
 - `item-tracking`: with `OMNISLASH_STORE=sqlite`, `OMNISLASH_DB_CREATE=1` and `OMNISLASH_DB` set to a new path, `bun apps/cli/src/index.ts add "<title>" --project <name> --kind side` and `list` create and list work items in that new SQLite file. Postgres is the default store and needs a connection URL.
 - `drilled-ticket-gate`: the first dispatch (`spinoff <ticket>`) of a ticket not tagged `spike` is refused, with nothing queued, when the ticket has no `## Drilled` section or no `## Done when` item, and when no `go` check is recorded on the ticket's current text, unless the dispatcher overrides it with `--no-check '<why>'`; a `spike` ticket is refused instead without `## Questions`, `## Box`, `## Done when` and a link to the ticket it serves (platform/cli-coord/src/spinoff-check.ts:352-399; `bun test test/spinoff-drilled-1980.test.ts test/spinoff-check-1825.test.ts` in platform/cli-coord passes).
