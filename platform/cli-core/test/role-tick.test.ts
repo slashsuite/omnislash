@@ -26,6 +26,7 @@ import { PRIORITY_FLAKE } from "../../../apps/cli/src/priority.ts";
 import { builderContextFindings, tickClientKey, tickFindings } from "../../../apps/cli/src/role-tick.ts";
 import { Database } from "bun:sqlite";
 import { nightLockedUntil } from "../../../apps/cli/src/role-deliver.ts";
+import { endNight, startNight } from "../../../apps/cli/src/night.ts";
 import { recordSpinoffCheck } from "../../cli-coord/src/spinoff-check.ts";
 
 /** The checkout a role run opens in: this repo, which the fake T3 lists as a project. */
@@ -323,6 +324,38 @@ describe("ob role tick, locally", () => {
     expect(seam.calls).toEqual([]);
     expect(await messages(h.store)).toMatchObject([{ ref: "TP-1", read_at: null }]);
     expect(await runs(h.store)).toEqual([]);
+  });
+
+  test("a shared lock with no file on this machine holds the tick the same way", async () => {
+    const h = await local();
+    const until = new Date(Date.now() + 6 * 60 * MIN).toISOString();
+    await startNight(h.store, { until, host: "laptop" });
+    await building(h.store, "TP-1", ago(61));
+    const seam = countingSeam();
+    let res: CliResult;
+    try {
+      res = await h.run(["role", "tick"]);
+    } finally {
+      seam.restore();
+    }
+    expect(res.code).toBe(0);
+    expect(res.out).toContain(`role tick t: good night until ${until}; 1 unread kept, nothing started or sent`);
+    expect(seam.calls).toEqual([]);
+    expect(await runs(h.store)).toEqual([]);
+  });
+
+  test("a shared lock ended early wins over a stale future file: the tick delivers", async () => {
+    const h = await local();
+    const f = t3();
+    const until = new Date(Date.now() + 6 * 60 * MIN).toISOString();
+    lock(`${until}\n`);
+    await startNight(h.store, { until, host: "laptop" });
+    await endNight(h.store, { why: "prod is down", project: "tickp" });
+    await building(h.store, "TP-1", ago(61));
+    const res = await h.run(["role", "tick"]);
+    expect(res.code).toBe(0);
+    expect(res.out).toContain("run 1 opened");
+    expect(f.launches).toHaveLength(1);
   });
 
   test("a past night lock is unlocked", () => {

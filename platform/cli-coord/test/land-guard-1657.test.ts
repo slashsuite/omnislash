@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { checkLand, renderReport } from "../src/land-guard.ts";
+import { checkLand, nightDecision, renderReport } from "../src/land-guard.ts";
 
 // 1657: the 1636 shape. A builder forks main at A. Main then gains M1 (deletes Cue) and M2 (edits a chart).
 // The builder squashes with `git reset --soft main`, which keeps ITS stale tree, so the commit re-adds Cue
@@ -35,9 +35,14 @@ function commit(msg: string): string {
 
 let A: string;
 let M1: string;
+let prevObBin: string | undefined;
 let M2: string;
 
 beforeEach(() => {
+  // The CLI asks `ob night status` first. A binary that is not there is an unread lock, which warns and goes on, so
+  // the developer's own good-night lock never decides these cases.
+  prevObBin = process.env.OB_BIN;
+  process.env.OB_BIN = "/nonexistent/ob-for-land-guard-tests";
   repo = mkdtempSync(join(tmpdir(), "land-guard-1657-"));
   git("init", "-q", "-b", "main");
   git("config", "user.email", "t@example.com");
@@ -60,7 +65,11 @@ beforeEach(() => {
   git("checkout", "-q", "main");
 });
 
-afterEach(() => rmSync(repo, { recursive: true, force: true }));
+afterEach(() => {
+  if (prevObBin === undefined) delete process.env.OB_BIN;
+  else process.env.OB_BIN = prevObBin;
+  rmSync(repo, { recursive: true, force: true });
+});
 
 describe("land guard (1657)", () => {
   test("the 1636 shape: reset --soft main + commit re-adds Cue and reverts the chart, and is refused", () => {
@@ -254,5 +263,46 @@ describe("land guard subject check (1666)", () => {
     const bad = run("builder merges its PR");
     expect(bad.status).toBe(1);
     expect(bad.stderr).toContain("--subject");
+  });
+});
+
+describe("land guard and the good-night lock", () => {
+  test("ob night status exit 0 refuses with the end time, 1 goes on, anything else warns and goes on", () => {
+    const until = new Date(2026, 11, 2, 7, 0).toISOString();
+    expect(nightDecision({ status: 0, stdout: JSON.stringify({ locked: true, until }) })).toEqual({
+      kind: "refuse",
+      line: "land-guard: good night is on until 07:00; no landing tonight",
+    });
+    expect(nightDecision({ status: 0, stdout: "not json" })).toEqual({ kind: "refuse", line: "land-guard: good night is on until morning; no landing tonight" });
+    expect(nightDecision({ status: 1, stdout: "" })).toEqual({ kind: "go" });
+    expect(nightDecision({ status: 3, stdout: "" })).toEqual({ kind: "warn", line: "land-guard: warning: could not read the good-night lock (it exited 3); going on" });
+    expect(nightDecision({ status: null, stdout: "", error: "spawnSync ob ENOENT" })).toEqual({
+      kind: "warn",
+      line: "land-guard: warning: could not read the good-night lock (spawnSync ob ENOENT); going on",
+    });
+  });
+
+  test("the CLI refuses a clean land while the lock is on, and lands it with a warning when ob is missing", () => {
+    const cli = join(import.meta.dir, "../src/land-guard.ts");
+    git("merge", "--squash", "1636");
+    const head = commit("feat(ob 1636): power publisher");
+    const run = () => spawnSync("bun", [cli, "--repo", repo, "--head", head, "--against", M2], { encoding: "utf8" });
+
+    const missing = run();
+    expect(missing.status).toBe(0);
+    expect(missing.stderr).toContain("could not read the good-night lock");
+
+    const fake = join(repo, "..", `fake-ob-${Math.random().toString(36).slice(2)}`);
+    writeFileSync(fake, `#!/bin/sh\necho '{"locked":true,"until":"${new Date(Date.now() + 3_600_000).toISOString()}"}'\nexit 0\n`);
+    chmodSync(fake, 0o755);
+    process.env.OB_BIN = fake;
+    try {
+      const locked = run();
+      expect(locked.status).toBe(1);
+      expect(locked.stderr).toContain("good night is on until");
+      expect(locked.stderr).toContain("no landing tonight");
+    } finally {
+      rmSync(fake, { force: true });
+    }
   });
 });

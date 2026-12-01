@@ -26,7 +26,7 @@ import { VALID_TYPES } from "../status.ts";
 import { triageBanner } from "../commands/triage.ts";
 import { runWiki, type WikiCtx } from "../commands/wiki.ts";
 import { mirrorDriftWarning, renderIssueSync } from "../commands/state.ts";
-import { renderStatusReport, statusJson, attachT3Threads, type StatusReport } from "../commands/status.ts";
+import { renderStatusReport, statusJson, attachNightLock, attachT3Threads, type StatusReport } from "../commands/status.ts";
 import { apiT3RowSource } from "../t3/read.ts";
 import { titleSyncWarning } from "../t3/dispatch.ts";
 import { agentNoteText } from "../../../../platform/cli-coord/src/spinoff-state-reason.ts";
@@ -118,6 +118,8 @@ import { runReview } from "../commands/review.ts";
 import { runTournament, type TournamentBackend } from "../commands/tournament.ts";
 import { runCi, runGithub, type CiBackend, type CiCtx } from "../commands/ci.ts";
 import { runOvernight, type OvernightBackend } from "../commands/overnight.ts";
+import { runNight, type NightBackend, type NightCtx } from "../commands/night.ts";
+import { nightLine, nightLockForLine } from "../night.ts";
 import { runTags } from "../commands/tags.ts";
 
 export interface ApiCtx {
@@ -178,6 +180,8 @@ async function apiNext(ctx: ApiCtx): Promise<void> {
 	// OS-108: the usage cache is on THIS machine (the T3 desktop), not the API host, so the line is applied here.
 	const items = criticalOnlyNext(res.items, ctx.mode);
 	if (ctx.mode === "human" || ctx.mode === "table") {
+		const lock = await nightLockForLine(() => ctx.client.night());
+		if (lock) print(nightLine(lock));
 		const banner = triageBanner(res.triage_count);
 		if (banner) print(banner);
 	}
@@ -239,6 +243,7 @@ async function apiStatus(ctx: ApiCtx): Promise<void> {
 	// 1124: T3 lives on THIS machine, not on the API host, so its thread block is read here -- from the
 	// same rows the endpoint served (the client's own spinoff/agent reads) plus the local T3 server.
 	await attachT3Threads(report, apiT3RowSource(ctx.client));
+	await attachNightLock(report, () => ctx.client.night());
 	print(ctx.mode === "json" ? statusJson(report) : renderStatusReport(report));
 }
 
@@ -767,6 +772,7 @@ function apiTickBackend(ctx: ApiCtx): import("../commands/role-tick.ts").TickBac
 		checkouts: async () => launchConfig((await client.spinoffConfig()).config).repoCheckouts,
 		findings: async (team) => (await client.roleTick(team)).findings,
 		conflicts: async () => (await import("./spinoff-client.ts")).apiConflictSource(ctx),
+		night: () => client.night(),
 		// OS-311: the server claims the due jobs and fires the role ones; a claimed command runs here, never on the server.
 		schedules: {
 			tick: (input) => client.scheduleTick(input),
@@ -2176,6 +2182,19 @@ async function apiOvernight(ctx: ApiCtx): Promise<void> {
 	await runOvernight({ args: ctx.args, flags: ctx.flags as Record<string, unknown>, mode: ctx.mode }, be);
 }
 
+/** `ob night` over the API. The command is `runNight`, the local one; only the backend differs. */
+async function apiNight(ctx: ApiCtx): Promise<void> {
+	const c = ctx.client;
+	const be: NightBackend = {
+		read: () => c.night(),
+		start: (input) => usageOn400(c.nightStart(input)),
+		end: (input) => usageOn400(c.nightEnd(input)),
+	};
+	const nc: NightCtx = { args: ctx.args, flags: ctx.flags as unknown as Record<string, unknown>, mode: ctx.mode };
+	await runNight(nc, be);
+	if (nc.exit !== undefined) ctx.exit = nc.exit;
+}
+
 async function apiReviewMiss(ctx: ApiCtx): Promise<void> {
 	const sub = ctx.args[0];
 	if (sub === "add") {
@@ -2401,6 +2420,8 @@ export const API_HANDLERS: Record<string, (ctx: ApiCtx) => Promise<void>> = {
 	"review-miss": apiReviewMiss,
 	machine: apiMachine,
 	schedule: apiSchedule,
+	// The good-night lock, the same command as locally over an HTTP backend.
+	night: apiNight,
 	review: apiReview,
 	cursor: apiCursor,
 	"test-user": apiTestUser,

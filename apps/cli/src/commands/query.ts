@@ -13,6 +13,7 @@ import {
   type ItemRow,
 } from "../items.ts";
 import { triageBanner } from "./triage.ts";
+import { nightLine, nightLockForLine, readNightLock } from "../night.ts";
 import { parseGithubIssueUrl } from "../tracker-link.ts";
 import { parsePriority, PRIORITY_OPTIONS } from "../priority.ts";
 import { criticalOnlyNext } from "../usage-gate.ts";
@@ -72,6 +73,8 @@ export async function cmdNext(ctx: Ctx): Promise<void> {
   const views = criticalOnlyNext(items.map((i) => itemView(i, focusProject, raises)), ctx.mode);
   // Triage-inbox banner near the top (human/table only; json/quiet stay machine-clean).
   if (ctx.mode === "human" || ctx.mode === "table") {
+    const lock = await nightLockForLine(() => readNightLock(ctx.store ?? ctx.db));
+    if (lock) print(nightLine(lock));
     const banner = triageBanner(triage);
     if (banner) print(banner);
   }

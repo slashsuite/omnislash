@@ -31,6 +31,7 @@ import {
   matchApiRoute,
   OB_API_AGENT_ACTIONS,
   OB_API_SCOPABLE_FAMILIES,
+  OB_API_SCOPED_READ_BY_ALL,
   OB_API_LOCAL_ONLY,
   OB_API_PREFIX,
   apiTimeoutFor,
@@ -599,7 +600,7 @@ export function createObApi(deps: ObApiDeps): (req: Request) => Promise<Response
         const granted =
           entry?.scoped !== undefined &&
           OB_API_SCOPABLE_FAMILIES.includes(entry.family) &&
-          principal.families.includes(entry.family) &&
+          (principal.families.includes(entry.family) || (method === "GET" && OB_API_SCOPED_READ_BY_ALL.includes(entry.family))) &&
           (method === "GET" || entry.scoped === "write");
         if (!granted) {
           return fail("forbidden", 403, `${method} ${url.pathname} is not granted to the token of '${principal.user}'`);
@@ -1988,6 +1989,20 @@ async function route(
       if (third === "pick") {
         return json(await h.tournamentPick(store, id, { candidate: reqString(body, "candidate"), note: optNullableString(body, "note") ?? null }));
       }
+    }
+    return null;
+  }
+
+  // The good-night lock. `until` arrives as an ISO time the client computed in its own timezone.
+  if (head === "night") {
+    if (segments.length === 1 && method === "GET") return json(await h.night(store));
+    if (segments.length === 2 && second === "start" && method === "POST") {
+      const body = await readJson(req);
+      return json(await h.nightStart(store, { until: reqString(body, "until"), host: reqString(body, "host") }));
+    }
+    if (segments.length === 2 && second === "end" && method === "POST") {
+      const body = await readJson(req);
+      return json(await h.nightEnd(store, { why: optString(body, "why") ?? null, project: optString(body, "project") ?? null }));
     }
     return null;
   }

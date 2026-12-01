@@ -225,6 +225,19 @@ export const scheduledJobRun = sqliteTable("scheduled_job_run", {
 	index("idx_scheduled_job_run_job").on(table.job_id, table.id),
 ]);
 
+// The good-night lock, shared by every machine on this store. One row per user (`owner` today): `until_at` is
+// the ISO time work opens again, `started_host` the machine that ran `ob night start`. Ending it early with
+// `ob night end --urgent` sets `ended_at` and `end_reason` and keeps the row; a row whose `until_at` is past,
+// or that has `ended_at`, is no lock.
+export const nightLock = sqliteTable("night_lock", {
+	user: text().primaryKey(),
+	until_at: text("until_at").notNull(),
+	started_at: text("started_at").notNull(),
+	started_host: text("started_host").notNull(),
+	ended_at: text("ended_at"),
+	end_reason: text("end_reason"),
+});
+
 // OB-2271: persona tournaments. A tournament compares candidates (themes, grounds, designs) by matches; each
 // match is a set of reader calls (a persona on a model, in one order) scoring both sides 1 to 5 per criterion.
 // The runner (OB-2273, or a repo's own script) writes a match file and `ob tournament record` stores it; ob

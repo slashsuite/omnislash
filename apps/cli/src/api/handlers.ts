@@ -2796,6 +2796,8 @@ import { readGithubToken } from "../net.ts";
 import { teamInScope } from "./scope-filter.ts";
 import { storeAgentRegistry } from "../t3/dispatch.ts";
 import type { CiMainNotifyResponse, CiMainResponse, GithubHooksResponse } from "./contract.ts";
+import type { NightEndRequest, NightEndResponse, NightResponse, NightStartRequest, NightStartResponse } from "./contract.ts";
+import { endNight, readNightLock, startNight } from "../night.ts";
 
 /** The seams the webhook needs beyond the module seams (`__setGithubRest`, `__setT3Seam`). Tests inject both. */
 export interface CiApiDeps {
@@ -2887,4 +2889,19 @@ export async function scheduleTick(store: Store, req: ScheduleTickRequest): Prom
 
 export async function scheduleRunFinish(store: Store, runId: number, req: ScheduleRunFinishRequest): Promise<ScheduleRunFinishResponse> {
   return { run: await scheduleFault(() => finishScheduledJobRun(store, runId, req)) };
+}
+
+// --- The good-night lock ------------------------------------------------------------------------------------
+// Thin: every rule (an earlier end is refused, an early end needs a why) lives in night.ts. The server's clock is now.
+
+export async function night(store: Store): Promise<NightResponse> {
+  return readNightLock(store);
+}
+
+export async function nightStart(store: Store, req: NightStartRequest): Promise<NightStartResponse> {
+  return startNight(store, { until: req.until, host: req.host });
+}
+
+export async function nightEnd(store: Store, req: NightEndRequest): Promise<NightEndResponse> {
+  return endNight(store, { why: req.why ?? null, project: req.project ?? null });
 }

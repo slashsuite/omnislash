@@ -5,6 +5,7 @@ import { orm } from "../db/orm.ts";
 import { event, prComment } from "../db/schema.ts";
 import { notDecidedDecision, triageCount } from "../items.ts";
 import { triageBanner } from "./triage.ts";
+import { nightLine, nightLockForLine, readNightLock, type NightRead } from "../night.ts";
 import { print } from "../output.ts";
 import { asStore, type Store } from "../db/store.ts";
 import { agentStateLabel, listAgents, type AgentStatusRow } from "../../../../platform/cli-coord/src/agent.ts";
@@ -264,6 +265,11 @@ export interface StatusReport extends StatusSnapshot {
    * attaches it. An ABSENT block is different from an EMPTY one: absent means nobody asked.
    */
   threads?: T3ReadView;
+  /**
+   * The good-night lock's end, read on THIS side like `threads` (the store locally, `GET /night` over the API).
+   * Null when off; absent when it was not read or the read failed, which renders as off.
+   */
+  night_lock?: { until: string } | null;
 }
 
 // Every enrichment field is OPTIONAL because ob 353's API client renders this from `GET /status`, which
@@ -302,6 +308,7 @@ export function statusJson(s: StatusReport): string {
       },
       blocked: s.blocked,
       live_deploy: s.live_deploy ?? null,
+      night_lock: s.night_lock ?? null,
       focus: s.focus,
       frontier: s.frontier ? s.frontier.takeable.map((t) => ({ id: t.id, title: t.title })) : [],
       frontier_note: s.frontier_note,
@@ -333,6 +340,9 @@ export function statusJson(s: StatusReport): string {
 export function renderStatusReport(s: StatusReport): string {
   const { needs_review: needsReview, working, in_flight_prs: prs, blocked, live_deploy: liveDeploy, focus, frontier, journal, completed_spinoffs: completedSpinoffs } = s;
   const out: string[] = ["Status — what's happening now"];
+
+  // The good-night line opens the report, above the heading.
+  if (s.night_lock) out.unshift(nightLine(s.night_lock));
 
   const banner = triageBanner(s.triage_count ?? 0);
   if (banner) out.push("", banner);
@@ -431,9 +441,17 @@ export async function attachT3Threads(report: StatusReport, source: T3RowSource)
   return report;
 }
 
+/** Attach the good-night lock to a report. Never throws: a failed read leaves `night_lock` absent. */
+export async function attachNightLock(report: StatusReport, read: () => Promise<NightRead>): Promise<StatusReport> {
+  const lock = await nightLockForLine(read);
+  if (lock !== undefined) report.night_lock = lock ? { until: lock.until } : null;
+  return report;
+}
+
 export async function cmdStatus(ctx: Ctx): Promise<void> {
   const store = asStore(ctx.store ?? ctx.db);
   const s = await buildStatusReport(store);
   await attachT3Threads(s, storeT3RowSource(store));
+  await attachNightLock(s, () => readNightLock(store));
   print(ctx.mode === "json" ? statusJson(s) : renderStatusReport(s));
 }

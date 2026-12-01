@@ -140,6 +140,7 @@ describe("API client: deploy (582)", () => {
 
   test("`ob deploy run --ssh` POSTs refused from last known when ssh fails", async () => {
     const s = stub({
+      "GET /night": { lock: null, recorded: null },
       "GET /deploys": { deploys: [ROW_LIVE] },
       "POST /deploys": { deploy: { ...ROW_LIVE, result: "refused" } },
     });
@@ -147,10 +148,11 @@ describe("API client: deploy (582)", () => {
     expect(r.code).toBe(1);
     expect(r.err).toContain("recorded refused for live");
     expect(s.calls.map((c) => `${c.method} ${c.url.slice((BASE + OB_API_PREFIX).length).split("?")[0]}`)).toEqual([
+      "GET /night",
       "GET /deploys",
       "POST /deploys",
     ]);
-    expect(JSON.parse(s.calls[1]!.body!)).toEqual({
+    expect(JSON.parse(s.calls.find((c) => c.method === "POST")!.body!)).toEqual({
       target: "live",
       host: "api-host",
       unit: "omnislash-web.service",
@@ -161,6 +163,7 @@ describe("API client: deploy (582)", () => {
 
   test("`ob deploy run --ssh` uses placeholders when ssh fails and no live row", async () => {
     const s = stub({
+      "GET /night": { lock: null, recorded: null },
       "GET /deploys": { deploys: [] },
       "POST /deploys": {
         deploy: { target: "live", host: "api-host", unit: "omnislash-web.service", sha: "unknown", at: "2026-09-12T00:00:00.000Z", result: "refused" },
@@ -168,7 +171,7 @@ describe("API client: deploy (582)", () => {
     });
     const r = await runCli(freshDbPath(), ["deploy", "run", "--ssh"], api(s, { deploySsh: () => ({ code: 1 }) }));
     expect(r.code).toBe(1);
-    expect(JSON.parse(s.calls[1]!.body!)).toEqual({
+    expect(JSON.parse(s.calls.find((c) => c.method === "POST")!.body!)).toEqual({
       target: "live",
       host: "api-host",
       unit: "omnislash-web.service",

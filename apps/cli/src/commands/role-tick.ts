@@ -17,6 +17,7 @@ import type { Flags } from "../ctx.ts";
 import { UsageError } from "../errors.ts";
 import { print, warn, type Mode } from "../output.ts";
 import { deliverToRole, nightLockedUntil, renderDelivery, type DeliverOutcome } from "../role-deliver.ts";
+import { tickNightUntil, type NightRead } from "../night.ts";
 import { contextTokens, endPass, renderEndResult, ROLE_CONTEXT_END_TOKENS, type EndPassDeps, type EndPassResult } from "../role-end.ts";
 import { builderContextFindings, TICK_FROM, tickClientKey, type TickFinding } from "../role-tick.ts";
 import { resolveRepoWith } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
@@ -74,6 +75,8 @@ export interface ScheduleTickSummary {
 /** OS-311: what the schedule pass may be given in a test: the host, the command runner. */
 export interface ScheduleDeps {
   host?: string;
+  /** The tick's one read of the good-night lock; absent, this machine's file is read. */
+  nightLocked?: boolean;
   runCommand?: (job: ClaimedCommand) => Promise<CommandOutcome>;
 }
 
@@ -89,6 +92,8 @@ export interface TickBackend {
   conflicts: () => Promise<ConflictSource>;
   /** OS-311: the scheduled jobs; absent, the tick claims none. */
   schedules?: ScheduleBackend;
+  /** The shared good-night lock; absent, the tick reads only this machine's file. */
+  night?: () => Promise<NightRead>;
 }
 
 interface TickCtx {
@@ -251,6 +256,7 @@ async function tickTeam(
   checkout: string,
   seam: () => Promise<T3Seam>,
   readContext: (threadId: string) => number | null,
+  nightUntil: string | null,
 ): Promise<void> {
   const team = result.team;
   // The team's spinoff rows, read once for the context check and the conflict check. Both are best-effort: a
@@ -297,14 +303,14 @@ async function tickTeam(
   // The conflict check is best-effort: whatever fails in it (git, the rows, the inbox) warns and never keeps the
   // architect's findings from being delivered. Under the night lock it writes, pauses and resumes nothing (OS-259).
   try {
-    if (source && !nightLockedUntil()) await tickConflicts(backend, result, source, rows, seam);
+    if (source && !nightUntil) await tickConflicts(backend, result, source, rows, seam);
   } catch (e) {
     result.conflict_warnings.push(`conflicts: ${e instanceof Error ? e.message : String(e)}`);
   }
   result.unread = (await backend.inbox.list(team, TICK_ROLE, false)).length;
   result.sentinel_unread = (await backend.inbox.list(team, CONFLICT_ROLE, false)).length;
   result.muse_unread = (await backend.inbox.list(team, MUSE_ROLE, false)).length;
-  result.night_lock_until = nightLockedUntil();
+  result.night_lock_until = nightUntil;
   if (result.unread + result.sentinel_unread + result.muse_unread === 0 || result.night_lock_until) return;
   // A run opens in the team's checkout, not the job's cwd (a timer runs from $HOME).
   const role: RoleBackend = { ...backend.role, team: { ...backend.role.team, cwdRepo: async () => checkout } };
@@ -323,7 +329,7 @@ async function tickTeam(
  */
 export async function tickSchedules(schedules: ScheduleBackend, deps: ScheduleDeps = {}): Promise<ScheduleTickSummary> {
   const host = deps.host ?? hostname();
-  const nightLocked = nightLockedUntil() !== null;
+  const nightLocked = deps.nightLocked ?? nightLockedUntil() !== null;
   const summary: ScheduleTickSummary = { host, night_locked: nightLocked, fired: [], skipped: [], deferred: [], failed: [], commands: [], error: null };
   let claim: ScheduleTickResult;
   try {
@@ -394,8 +400,10 @@ export async function runRoleTick(
   scheduleDeps: ScheduleDeps = {},
 ): Promise<void> {
   const named = teamNames(ctx.flags.team);
+  // The good-night lock, read once for the whole tick: the schedules, every team's delivery and the end pass.
+  const nightUntil = await tickNightUntil(backend.night, warn);
   // OS-311: the scheduled jobs first, so a role job fired now is delivered by this same pass.
-  const schedules = backend.schedules ? await tickSchedules(backend.schedules, scheduleDeps) : null;
+  const schedules = backend.schedules ? await tickSchedules(backend.schedules, { ...scheduleDeps, nightLocked: nightUntil !== null }) : null;
   if (schedules) {
     if (ctx.mode === "human" || ctx.mode === "table") for (const line of renderSchedules(schedules)) print(line);
     if (schedules.error) warn(`role tick schedule: ${schedules.error}`);
@@ -430,7 +438,7 @@ export async function runRoleTick(
     else if (!checkout) r.skipped = "no checkout here";
     else {
       try {
-        await tickTeam(backend, r, checkout, seam, endDeps.contextTokens ?? ((id) => contextTokens(id)));
+        await tickTeam(backend, r, checkout, seam, endDeps.contextTokens ?? ((id) => contextTokens(id)), nightUntil);
       } catch (err) {
         r.error = oneLine(err);
       }
@@ -438,7 +446,7 @@ export async function runRoleTick(
       try {
         const d = r.delivery;
         const justDelivered = new Set([d, r.sentinel_delivery, r.muse_delivery].flatMap((x) => (x && (x.kind === "queued" || x.kind === "started") ? [x.run.id] : [])));
-        r.ended = await endPass(backend.role, backend.inbox, seam, name, { ...endDeps, nightLocked: nightLockedUntil() !== null, justDelivered });
+        r.ended = await endPass(backend.role, backend.inbox, seam, name, { ...endDeps, nightLocked: nightUntil !== null, justDelivered });
       } catch (err) {
         r.error = [r.error, `end pass: ${oneLine(err)}`].filter(Boolean).join("; ");
       }

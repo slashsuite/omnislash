@@ -524,6 +524,7 @@ describe("the queue half reaches the API (360)", () => {
       "GET /spinoffs/config": configAnswer({ repo_checkouts: { omnislash: repo } }),
       "GET /items/360": { item: { id: "360", title: "Its own item", body: "Body." } },
       "GET /projects": { projects: [] }, // OB-2103: the launch message's stage read
+      "GET /night": { lock: null, recorded: null }, // the good-night lock read before a queue
       "POST /spinoffs": (body: Record<string, unknown>) => ({
         row: row({ id: 17, ticket_ref: String(body.ticket_ref), item_id: "360" }),
         deduped: false,

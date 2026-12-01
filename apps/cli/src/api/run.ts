@@ -12,7 +12,8 @@
 import type { Database } from "bun:sqlite";
 import type { Ctx, Flags } from "../ctx.ts";
 import { AppError, UsageError } from "../errors.ts";
-import { modeFromFlags, printedBytes, type Mode } from "../output.ts";
+import { modeFromFlags, printedBytes, warn, type Mode } from "../output.ts";
+import { refuseAtNight } from "../night.ts";
 import type { Store } from "../db/store.ts";
 import { ApiClient, type ApiDownload, type ApiTransport } from "./client.ts";
 import { resolveApiToken } from "./config.ts";
@@ -210,6 +211,8 @@ async function runApiHandler(options: RunApiOptions, mode: Mode, handler: (ctx: 
 		hostJobWait: options.hostJobWait,
 	};
 	try {
+		// The good-night lock: a guarded command reads `GET /night` first. A failed read warns and the command runs.
+		await refuseAtNight(command, args, async () => (await client.night()).lock?.until ?? null, warn);
 		await handler(ctx);
 		const code = ctx.exit ?? 0;
 		// The same guarantee the local path gives (149): a `--json` invocation either prints parseable JSON

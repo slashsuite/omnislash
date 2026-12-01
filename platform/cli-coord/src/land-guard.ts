@@ -37,6 +37,8 @@ import { checkSubject, type SubjectCheck } from "./conventional-commit.ts";
 //     ticket ref, no State:/Gate:/Visual: line, no architect, spinoff, omnibus, ob command or AGENTS.md). The
 //     repo is told by its origin url; one with no origin cannot be told apart and is not checked unless
 //     `--clean` says so. The diff itself is never read.
+// Before the checks, the CLI asks `ob night status --json`: while the good-night lock is on nothing lands, and a lock
+// it cannot read warns and goes on (`nightDecision`). `checkLand` itself stays pure git.
 
 interface Revert {
   commit: string;
@@ -262,8 +264,55 @@ export function parseArgs(argv: string[]): GuardOptions {
   return o;
 }
 
+/** What `ob night status --json` gave the guard: its exit code (null when it did not exit), its stdout, a spawn error. */
+export interface NightStatusRun {
+  status: number | null;
+  stdout: string;
+  error?: string | undefined;
+}
+
+export type NightDecision = { kind: "refuse"; line: string } | { kind: "go" } | { kind: "warn"; line: string };
+
+function localHhmm(iso: unknown): string {
+  const at = typeof iso === "string" ? new Date(iso) : null;
+  if (!at || !Number.isFinite(at.getTime())) return "morning";
+  return `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
+}
+
+/**
+ * The good-night lock's say on a land. `ob night status` exits 0 when the lock is on (refuse), 1 when it is off (go
+ * on); anything else (ob missing, a timeout, exit 2 or 3) is an unread lock, which warns and goes on: an outage must
+ * never block a land. Pure.
+ */
+export function nightDecision(run: NightStatusRun): NightDecision {
+  if (run.status === 0) {
+    let until: unknown = null;
+    try {
+      until = (JSON.parse(run.stdout) as { until?: unknown }).until;
+    } catch {
+      // The lock is on whatever its end time printed as; the line says "morning" instead.
+    }
+    return { kind: "refuse", line: `land-guard: good night is on until ${localHhmm(until)}; no landing tonight` };
+  }
+  if (run.status === 1) return { kind: "go" };
+  const why = run.error ?? (run.status === null ? "it did not exit" : `it exited ${run.status}`);
+  return { kind: "warn", line: `land-guard: warning: could not read the good-night lock (${why}); going on` };
+}
+
+/** The seam: run `ob night status --json` with a 5 second cap. `OB_BIN` names the binary, `ob` on PATH otherwise. */
+function runNightStatus(bin: string = process.env.OB_BIN || "ob"): NightStatusRun {
+  const p = spawnSync(bin, ["night", "status", "--json"], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "pipe"] });
+  return { status: p.status, stdout: p.stdout ?? "", error: p.error?.message };
+}
+
 if (import.meta.main) {
   try {
+    const night = nightDecision(runNightStatus());
+    if (night.kind === "refuse") {
+      console.error(night.line);
+      process.exit(1);
+    }
+    if (night.kind === "warn") console.error(night.line);
     const report = checkLand(parseArgs(process.argv.slice(2)));
     const out = renderReport(report);
     if (report.ok) console.log(out);

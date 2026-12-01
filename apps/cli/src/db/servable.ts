@@ -294,6 +294,8 @@ export const POSTGRES_SERVABLE_COMMANDS: ReadonlySet<string> = new Set([
 	"machine",
 	// OS-310: `ob schedule` reads and writes scheduled_job rows through the store seam only.
 	"schedule",
+	// `ob night` reads and writes the night_lock row through the store seam only.
+	"night",
 	"review",
 	"audit",
 	"cursor",

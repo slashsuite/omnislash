@@ -236,6 +236,11 @@ type SpinoffsQuery,
   type ScheduleShowResponse,
   type ScheduleTickRequest,
   type ScheduleTickResponse,
+  type NightEndRequest,
+  type NightEndResponse,
+  type NightResponse,
+  type NightStartRequest,
+  type NightStartResponse,
   type ScheduleRunFinishRequest,
   type ScheduleRunFinishResponse,
   type SchedulesResponse,
@@ -543,6 +548,7 @@ const path = {
 	reviewMissesTop: "/review-misses/top",
 	machineAudit: "/machine/audit",
 	schedules: "/schedules",
+	night: "/night",
 	cursors: "/cursors",
 	testUsers: "/test-users",
 	testUsersShow: "/test-users/show",
@@ -612,6 +618,12 @@ export const SPINOFF_PHASE_ROUTE = /^\/spinoffs\/(phase|ready|sendback|verdict|c
  */
 export const SCHEDULE_ROUTE = /^\/schedules(\/|\?|$)/;
 
+/**
+ * The good-night lock. It belongs to the user, so it lives on the user's home server with the role routes, and a
+ * shared team server never holds it. With no role base it goes to the main base like every other route.
+ */
+export const NIGHT_ROUTE = /^\/night(\/|\?|$)/;
+
 export class ApiClient {
 	private readonly base: string;
 	private readonly roleOption: string | null | undefined;
@@ -640,11 +652,11 @@ export class ApiClient {
 
 	/**
 	 * OS-76: the server a route is sent to. Only a team role route (or, OS-189, a project status route, or, OS-252, an
-	 * overnight or tag count route, or, OS-285, a spinoff phase write, or, OS-311, a scheduled job route) can go to the role base, and the role base is read on the first such call (not at
+	 * overnight or tag count route, or, OS-285, a spinoff phase write, or, OS-311, a scheduled job route, or the good-night lock) can go to the role base, and the role base is read on the first such call (not at
 	 * construction), so a bad role setting fails those routes and nothing else.
 	 */
 	private baseFor(route: string): string {
-		if (!ROLE_ROUTE.test(route) && !PROJECT_STATUS_ROUTE.test(route) && !OMNISLASH_ROUTE.test(route) && !SPINOFF_PHASE_ROUTE.test(route) && !SCHEDULE_ROUTE.test(route)) return this.base;
+		if (!ROLE_ROUTE.test(route) && !PROJECT_STATUS_ROUTE.test(route) && !OMNISLASH_ROUTE.test(route) && !SPINOFF_PHASE_ROUTE.test(route) && !SCHEDULE_ROUTE.test(route) && !NIGHT_ROUTE.test(route)) return this.base;
 		return this.roleBaseUrl() ?? this.base;
 	}
 
@@ -1584,6 +1596,19 @@ export class ApiClient {
 	/** OS-311: record how a claimed command run ended. */
 	scheduleRunFinish(runId: number, body: ScheduleRunFinishRequest): Promise<ScheduleRunFinishResponse> {
 		return this.call("POST", `${path.schedules}/runs/${runId}/finish`, body);
+	}
+
+	/** The good-night lock (`ob night status`, the guards, `ob role tick`). */
+	night(): Promise<NightResponse> {
+		return this.call("GET", path.night);
+	}
+
+	nightStart(body: NightStartRequest): Promise<NightStartResponse> {
+		return this.call("POST", `${path.night}/start`, body);
+	}
+
+	nightEnd(body: NightEndRequest): Promise<NightEndResponse> {
+		return this.call("POST", `${path.night}/end`, body);
 	}
 
 	/** OS-170: `ob machine audit`. */
