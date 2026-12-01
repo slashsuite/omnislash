@@ -28,6 +28,7 @@ export function commandPluginsPath(env: Record<string, string | undefined> = pro
  */
 const MOVED_TO_PLUGIN: Readonly<Record<string, string>> = {
   slack: "apps/cli/command-plugins/slack/plugin.ts",
+  whatsapp: "apps/cli/command-plugins/whatsapp/plugin.ts",
 };
 
 /** The repo root of the running checkout (this file is apps/cli/src/command-plugins.ts). */

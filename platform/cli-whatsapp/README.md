@@ -8,7 +8,8 @@ See [docs/ARCHITECTURE.md](../../docs/ARCHITECTURE.md#connectors) for how connec
 
 ## Main modules
 
-- `src/commands/whatsapp.ts`: the `ob whatsapp` command and its subcommands.
+- `src/commands/whatsapp.ts`: the local half of the `ob whatsapp` command and its subcommands. The command
+  itself is registered by the bundled plugin `apps/cli/command-plugins/whatsapp/plugin.ts`.
 - `src/whatsapp/bridge.ts`: starts, stops and checks the bridge. It spawns the binary named by the
   `whatsapp_bridge_bin` setting, detached, with a pidfile and a log per port. The daemon's
   `whatsapp-bridge` job keeps it running.

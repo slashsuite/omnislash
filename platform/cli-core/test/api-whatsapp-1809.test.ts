@@ -3,7 +3,7 @@
 // What must not change is the send's safety line: a human confirms the exact text and recipient on the terminal they
 // are at, before any request exists, and the server refuses a body that does not say so. Hermetic: the client goes
 // through a stub transport, the bridge is a fake fetch, and the store is the throwaway Postgres cluster.
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,6 +20,35 @@ const BASE = "https://ob.example.test";
 const TOKEN = "a-test-bearer-token-that-is-long-enough";
 const JID = "27000000003@s.whatsapp.net";
 const SENT = { ok: true, to: JID, response: { success: true }, id: null };
+/** whatsapp is a bundled command plugin: these tests turn it on through the shared fixture plugins file. */
+const INTEGRATION_PLUGINS = join(import.meta.dir, "../../../apps/cli/test/fixtures/integration-plugins.json");
+
+const prevPluginsFile = process.env.OB_PLUGINS_FILE;
+beforeAll(() => {
+	process.env.OB_PLUGINS_FILE = INTEGRATION_PLUGINS;
+});
+afterAll(() => {
+	if (prevPluginsFile === undefined) delete process.env.OB_PLUGINS_FILE;
+	else process.env.OB_PLUGINS_FILE = prevPluginsFile;
+});
+
+// The plugin path awaits its plugins file before the prompt starts reading, so a stdin that is already at its
+// end (/dev/null under CI) would answer the first prompt with its own end before answerPrompt can. Read such a
+// stdin to its end once, up front: it ends only once, so after this the test's answers are the only ones.
+beforeAll(async () => {
+	if (process.stdin.isTTY) return;
+	await new Promise<void>((resolve) => {
+		const done = () => {
+			clearTimeout(timer);
+			process.stdin.off("end", done);
+			process.stdin.pause();
+			resolve();
+		};
+		const timer = setTimeout(done, 250);
+		process.stdin.once("end", done);
+		process.stdin.resume();
+	});
+});
 
 let dir: string;
 beforeEach(() => {
