@@ -105,7 +105,7 @@ export interface QrFileReader {
   mode(path: string): number | null;
 }
 
-export const realQrFileReader: QrFileReader = {
+const realQrFileReader: QrFileReader = {
   exists: (path) => existsSync(path),
   read: (path) => readFileSync(path, "utf8"),
   mode: (path) => {
@@ -268,13 +268,13 @@ export function readWhatsappQr(
 // No pairing happens here either way: this opens the window, and only a phone can walk through it.
 
 /** Refused, with the reason a human needs. Never a silent no-op. */
-export interface PairingRefused {
+interface PairingRefused {
   ok: false;
   reason: string;
 }
 
 /** The pairing window is open (or was already). `started` distinguishes the two. */
-export interface PairingOpened {
+interface PairingOpened {
   ok: true;
   started: boolean;
   pid: number;

@@ -6,7 +6,7 @@
 // the readying note's `commits:` line reads, still comes from its fake.
 import { __setSh as rawSetSh, type Sh } from "../src/commands/spinoff.ts";
 
-export const isPrList = (cmd: readonly string[]): boolean => cmd[0] === "gh" && cmd[1] === "pr" && cmd[2] === "list";
+const isPrList = (cmd: readonly string[]): boolean => cmd[0] === "gh" && cmd[1] === "pr" && cmd[2] === "list";
 const isPastMainCount = (cmd: readonly string[]): boolean =>
   cmd.includes("rev-list") && cmd.includes("--count") && cmd.some((a) => /^(?:origin\/)?main\.\./.test(a));
 
@@ -17,7 +17,7 @@ export function __setSh(fn: Sh): () => void {
 }
 
 /** The worktree HEAD `__setShGreenPr` reports, and its open PR's head. */
-export const GREEN_PR_HEAD = "a".repeat(40);
+const GREEN_PR_HEAD = "a".repeat(40);
 
 /**
  * OS-211: a build with commits past main and an open PR at the worktree HEAD whose one check passed, for a test

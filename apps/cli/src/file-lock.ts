@@ -51,7 +51,7 @@ const LOCK_NB = 4;
 const LOCK_UN = 8;
 
 /** How long an acquire polls before it gives up. */
-export const LOCK_WAIT_MS = 5_000;
+const LOCK_WAIT_MS = 5_000;
 
 let binding: { flock: FlockFn } | null | undefined;
 

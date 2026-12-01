@@ -64,7 +64,7 @@ export function rulesBlock(project: string, stage?: string | null): string {
 }
 
 /** Every file under repos/<project>/opencode, as paths relative to it. Empty when there is none. */
-export function opencodeWiringFiles(project: string): string[] {
+function opencodeWiringFiles(project: string): string[] {
   const dir = projectDir(project);
   if (!dir) return [];
   const root = join(dir, "opencode");

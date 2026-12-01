@@ -12,12 +12,12 @@ import type { SpinoffRow } from "./commands/spinoff.ts";
 // pattern: the end is an ordinary `failed` row whose error carries a marker prefix, which `spinoff mix`
 // reads. Handoff leaves the row `launched` (so it can never reach `gateable`), and `ob close` retires it.
 
-export const SPIKE_TAG = "spike";
-export const SPIKE_PREFIX = "spike:";
+const SPIKE_TAG = "spike";
+const SPIKE_PREFIX = "spike:";
 /** The relation from the spike (from) to the ticket it serves (to): `ob link <spike> spun_off_from <parent>`. */
 export const SPIKE_LINK = "spun_off_from";
 /** The three sections a spike's body must carry, in the order the architect writes them. */
-export const SPIKE_SECTIONS = ["Questions", "Box", "Done when"] as const;
+const SPIKE_SECTIONS = ["Questions", "Box", "Done when"] as const;
 
 /** Is this item a spike? The tag is matched exactly: `spike-mechanism` is not one. Pure. */
 export function isSpikeTagged(tags: readonly string[]): boolean {
@@ -74,7 +74,7 @@ export function isSpikeEnd(row: Pick<SpinoffRow, "status" | "error">): boolean {
  * `skills/` is agent behaviour, which goes through the architect. Anything else ending in `.md` is documentation,
  * and so is a `.mmd` or `.json` file under the repo-root `docs/` (OS-166: the diagram and data a doc ships with).
  */
-export const SPIKE_CODE_ROOTS = ["apps/", "platform/", "domains/", "skills/", "ops/"] as const;
+const SPIKE_CODE_ROOTS = ["apps/", "platform/", "domains/", "skills/", "ops/"] as const;
 
 /** The data files a spike may commit beside its doc, and only under the repo-root `docs/` (OS-166). Case-sensitive. */
 const SPIKE_DOC_DATA_ROOT = "docs/";

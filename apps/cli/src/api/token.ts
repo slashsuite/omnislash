@@ -22,7 +22,7 @@ import { OB_API_AUTH_HEADER } from "./contract.ts";
 export const OB_API_TOKEN_FILE_ENV = "OB_API_TOKEN_FILE";
 
 /** The default location, outside the repo and outside the database. */
-export function defaultTokenPath(): string {
+function defaultTokenPath(): string {
   return join(homedir(), ".ob_api_token");
 }
 
@@ -36,7 +36,7 @@ export function tokenPath(env: NodeJS.ProcessEnv = process.env): string {
  * host" case; `permissions` and `empty` are misconfigurations that must be shouted about rather than
  * treated as absent, because both look like a working deployment from the outside.
  */
-export type TokenLoadFailure = "absent" | "permissions" | "empty" | "unreadable";
+type TokenLoadFailure = "absent" | "permissions" | "empty" | "unreadable";
 
 export interface TokenLoad {
   /** The token, or null when the API must refuse to serve. */

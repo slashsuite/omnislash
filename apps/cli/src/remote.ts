@@ -18,10 +18,10 @@ import { AppError } from "./errors.ts";
 // -----------------------------------------------------------------------------
 
 /** Set in the child environment by the ssh exec, so a server that has `remote_host` set fails fast. */
-export const HOP_ENV = "OB_REMOTE_HOP";
+const HOP_ENV = "OB_REMOTE_HOP";
 /** `OB_REMOTE=0` makes the feature inert for ONE invocation (the debugging escape hatch). */
-export const REMOTE_ENV = "OB_REMOTE";
-export const REMOTE_HOST_KEY = "remote_host";
+const REMOTE_ENV = "OB_REMOTE";
+const REMOTE_HOST_KEY = "remote_host";
 
 /**
  * How a single invocation is served.
@@ -33,7 +33,7 @@ export const REMOTE_HOST_KEY = "remote_host";
  *  - `refused`: a command whose side effect belongs to this machine but whose DB half is not separable
  *               yet, so it refuses out loud rather than acting on the wrong machine (189).
  */
-export type ExecutionMode = "local" | "replica" | "remote" | "nodb" | "split" | "refused";
+type ExecutionMode = "local" | "replica" | "remote" | "nodb" | "split" | "refused";
 
 /**
  * `replica token` and `replica status` answer from the FILESYSTEM and must not open the real database
@@ -111,7 +111,7 @@ export const READ_COMMANDS: Record<string, ReadRule> = {
 };
 
 /** Commands that always run HERE against the real local DB: the replica plumbing itself. */
-export const LOCAL_COMMANDS = new Set<string>(["replica"]);
+const LOCAL_COMMANDS = new Set<string>(["replica"]);
 
 function matchesPrefix(args: string[], prefix: string): boolean {
   const parts = prefix.split(" ");
@@ -261,7 +261,7 @@ export function refusalWhy(command: string, args: string[]): string | null {
   return entry && matchesRule(entry.rule, args) ? entry.why : null;
 }
 
-export function refusedMessage(command: string, args: string[], host: string, why: string): string {
+function refusedMessage(command: string, args: string[], host: string, why: string): string {
   return (
     `'ob ${[command, ...args].join(" ")}' is NOT dispatched to ${host}: ${why}. ` +
     `Nothing ran and nothing was written.`
@@ -278,7 +278,7 @@ export function refusedMessage(command: string, args: string[], host: string, wh
  * grew one would then start half-running under `--local` without anyone editing this file. `OB_REMOTE=0`
  * remains the way to run any of them with no network at all.
  */
-export function splitNeedsServerMessage(command: string, args: string[]): string {
+function splitNeedsServerMessage(command: string, args: string[]): string {
   return (
     `--local cannot serve 'ob ${[command, ...args].join(" ")}': it is a split command, so its side effect ` +
     `runs here while its database half, when it has one, runs on the server. Drop --local, or set ` +
@@ -287,7 +287,7 @@ export function splitNeedsServerMessage(command: string, args: string[]): string
 }
 
 /** A split command that ARRIVED on the server was dispatched by mistake: its local half is not here. */
-export function splitOnServerMessage(command: string, args: string[]): string {
+function splitOnServerMessage(command: string, args: string[]): string {
   return (
     `'ob ${[command, ...args].join(" ")}' reached this machine over an ssh hop (${HOP_ENV}=1), but it is a ` +
     `split command whose side effect belongs to the machine that dispatched it. Refusing rather than ` +
@@ -394,13 +394,13 @@ const MACHINE_LOCAL_FLAGS: Record<string, string> = {
   db: "a database file on the machine the command was typed on",
 };
 
-export interface MachineLocalFlag {
+interface MachineLocalFlag {
   name: string;
   value: string;
 }
 
 /** The machine-local flags actually present on this invocation. Empty is the normal case. */
-export function machineLocalFlagsIn(flags: Record<string, unknown>): MachineLocalFlag[] {
+function machineLocalFlagsIn(flags: Record<string, unknown>): MachineLocalFlag[] {
   const found: MachineLocalFlag[] = [];
   for (const name of Object.keys(MACHINE_LOCAL_FLAGS)) {
     const value = flags[name];
@@ -413,7 +413,7 @@ export function machineLocalFlagsIn(flags: Record<string, unknown>): MachineLoca
  * The refusal. It names the flag, says it is local-only, and gives all three ways through, because the
  * user meant a SPECIFIC database and every honest answer depends on which one they meant.
  */
-export function machineLocalFlagMessage(input: {
+function machineLocalFlagMessage(input: {
   flags: MachineLocalFlag[];
   command: string;
   args: string[];
@@ -527,7 +527,7 @@ export function planExecution(input: {
 
 // --- the ssh seam ------------------------------------------------------------
 
-export interface RemoteResult {
+interface RemoteResult {
   code: number;
   /** The host could not be reached at all, so the command did NOT run and nothing was applied. */
   connectionFailed: boolean;
@@ -607,7 +607,7 @@ export function isHop(env: Record<string, string | undefined> = process.env): bo
 
 // --- the split seam (189) -----------------------------------------------------
 
-export interface RemoteWriteOutcome {
+interface RemoteWriteOutcome {
   ok: boolean;
   /** The failure, ready to print. Null when it succeeded. */
   message: string | null;

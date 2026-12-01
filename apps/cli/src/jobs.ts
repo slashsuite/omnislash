@@ -274,7 +274,7 @@ function normalizeRow(row: JobRunRow): JobRunRow {
  * label from the alert rule is what put `ok` next to two failures, so nothing below reads the alert
  * threshold except the one branch (`failing`) that IS the alert.
  */
-export type JobHealthState =
+type JobHealthState =
   | "ok"
   | "failing"
   | "degraded"
@@ -304,7 +304,7 @@ export interface JobHealth {
 }
 
 /** Job names silenced by hand, e.g. one that ships installed-and-disabled until a later window. */
-export async function ignoredJobs(s: Store): Promise<Set<string>> {
+async function ignoredJobs(s: Store): Promise<Set<string>> {
   return parseIgnored(await settingFor(s, "alert_job_ignore"));
 }
 
@@ -316,24 +316,6 @@ function parseIgnored(value: string): Set<string> {
       .filter((s) => s.length > 0),
   );
 }
-
-/**
- * How long a job may go without a success before it is late: a multiple of its own declared cadence,
- * but never less than a floor.
- *
- * The floor is the anti-cry-wolf half, and it is the whole reason gmail-sync does not alert at lunchtime:
- * three missed 300s runs is a closed laptop, a reboot or a flapping network, not a broken job, and an
- * alert that fires for those gets ignored and then the real one does too. A day of a 5-minute job
- * producing nothing is a different claim entirely.
- */
-export async function staleThresholdS(s: Store, cadenceS: number): Promise<number> {
-  return staleThreshold(
-    cadenceS,
-    await settingNumFor(s, "alert_job_stale_multiple"),
-    await settingNumFor(s, "alert_job_stale_floor_hours"),
-  );
-}
-
 /** The rule itself, pure, so both forms are late at exactly the same second. */
 export function staleThreshold(cadenceS: number, multiple: number, floorHours: number): number {
   return Math.max(cadenceS * multiple, floorHours * 3600);

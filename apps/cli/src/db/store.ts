@@ -55,13 +55,13 @@ export { resolveStoreKind, STORE_ENV, SQLITE_ESCAPE_HATCH, type StoreKind } from
 import { resolveStoreKind, SQLITE_ESCAPE_HATCH, type StoreKind } from "./store-kind.ts";
 
 /** The table namespace a consumer builds queries from. Typed sqlite; pg-core at runtime in postgres mode. */
-export type StoreTables = typeof sqliteSchema;
+type StoreTables = typeof sqliteSchema;
 
 /** The query-builder root. Typed sqlite; a BunSQLDatabase at runtime in postgres mode. */
-export type StoreQuery = BunSQLiteDatabase<StoreTables>;
+type StoreQuery = BunSQLiteDatabase<StoreTables>;
 
 /** `unionAll` is dialect-scoped in drizzle (sqlite-core vs pg-core), so it travels on the store. */
-export type StoreUnionAll = typeof unionAllSqlite;
+type StoreUnionAll = typeof unionAllSqlite;
 
 export interface Store {
 	/** Which engine is actually behind `q` and `t`. Read it rather than inferring it from the environment. */
@@ -180,7 +180,7 @@ export function defaultPgUrlPath(): string {
 }
 
 /** The expected mode of the token file, stated in the error rather than left to be guessed at. */
-export const PG_URL_FILE_MODE = 0o600;
+const PG_URL_FILE_MODE = 0o600;
 
 /**
  * The refusal when there is no connection url (337j).
@@ -218,7 +218,7 @@ export function missingPgUrlMessage(path: string): string {
  * `source` is a path or a variable NAME. The url itself is never in this message and never will be: it
  * carries the password, and an error is the single most likely thing to be pasted into a chat window.
  */
-export function unusablePgUrlMessage(source: string, reason: string): string {
+function unusablePgUrlMessage(source: string, reason: string): string {
 	return [
 		`the Postgres connection url from ${source} is unusable: ${reason}.`,
 		`  the url is not shown here, deliberately -- it carries the password.`,
@@ -274,7 +274,7 @@ export function resolvePgUrl(): string {
  * `cp` or a restore quietly undoes. stderr rather than a refusal: the connection still works, and turning
  * a permissions slip into an outage is its own failure. Silent when the mode is right, which is normal.
  */
-export function warnLoosePgUrlFileMode(path: string): void {
+function warnLoosePgUrlFileMode(path: string): void {
 	try {
 		const mode = statSync(path).mode & 0o777;
 		if ((mode & 0o077) === 0) return;
@@ -346,7 +346,7 @@ export const PG_POOL_IDLE_TIMEOUT_S = 30;
  * Seconds a new connection may take to establish before the client gives up (1532). Set explicitly so a
  * full server (53300) or an unreachable host fails a scheduled job with an error instead of wedging it.
  */
-export const PG_CONNECT_TIMEOUT_S = 10;
+const PG_CONNECT_TIMEOUT_S = 10;
 
 /**
  * How long one Postgres store call (a transaction, a NOTIFY) may take before it fails with a named
@@ -354,7 +354,7 @@ export const PG_CONNECT_TIMEOUT_S = 10;
  * for a connection that never came back, with no error. `OMNISLASH_STORE_TIMEOUT_MS` overrides it. The
  * query keeps running underneath (Bun SQL has no abort); this bounds the WAIT, not the work.
  */
-export const PG_STORE_CALL_TIMEOUT_MS = 30_000;
+const PG_STORE_CALL_TIMEOUT_MS = 30_000;
 
 export interface PostgresPoolOptions {
 	max: number;

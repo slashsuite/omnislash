@@ -157,7 +157,7 @@ export function resolveClientCreds(ctx: Ctx): ClientCreds {
 
 // --- token exchange (the ONLY network seam; injected as a fake in tests) --------
 
-export interface TokenExchangeParams {
+interface TokenExchangeParams {
   code: string;
   redirectUri: string;
   clientId: string;
@@ -256,7 +256,7 @@ export interface Loopback {
 }
 
 /** Real loopback: a Bun.serve on 127.0.0.1 at an ephemeral port. The only non-test implementation. */
-export function startLoopback(): Loopback {
+function startLoopback(): Loopback {
   let resolveCallback!: (v: CallbackResult) => void;
   const callback = new Promise<CallbackResult>((res) => {
     resolveCallback = res;

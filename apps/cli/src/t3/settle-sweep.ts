@@ -33,11 +33,11 @@ const SETTLE_SWEEP_QUIET_MS = 30 * 60_000;
 /** T3 pages a project's thread list, and a thread's messages, at most this many at a time. */
 const PAGE = 100;
 
-export type SweepRule = "role" | "row" | "lease" | "run" | "pending" | "queue" | "recent" | "parent";
+type SweepRule = "role" | "row" | "lease" | "run" | "pending" | "queue" | "recent" | "parent";
 
-export type SweepAction = "settled" | "would-settle" | "kept" | "failed";
+type SweepAction = "settled" | "would-settle" | "kept" | "failed";
 
-export interface SweepRow {
+interface SweepRow {
   threadId: string;
   title: string;
   project: string;
@@ -59,7 +59,7 @@ export interface SweepReport {
 }
 
 /** A lease as the sweep reads it: `ob lease status`'s row. */
-export interface SweepLease {
+interface SweepLease {
   resource: string;
   holder: string | null;
   expired: boolean;

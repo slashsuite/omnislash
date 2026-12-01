@@ -5,7 +5,7 @@ import type { CredentialStatus } from "../../../cli/src/credentials.ts";
 // testable without a browser. Nothing here ever receives a credential value: a CredentialStatus carries
 // presence, timestamps and a sentence, and that is all the page has to render.
 
-export type Tone = "neutral" | "warn" | "positive" | "info" | "danger";
+type Tone = "neutral" | "warn" | "positive" | "info" | "danger";
 
 /** How long ago, in the coarse units this page needs. Under a minute reads as "just now". */
 export function ageText(iso: string, now: number): string {
@@ -22,7 +22,7 @@ export function ageText(iso: string, now: number): string {
  * failed, and collapsing those was the whole problem this page exists to fix: a thing that looks fine
  * because nothing has ever asked it a question.
  */
-export type CheckState = "never" | "ok" | "failed" | "unavailable";
+type CheckState = "never" | "ok" | "failed" | "unavailable";
 
 export interface CheckSummary {
   state: CheckState;
@@ -82,7 +82,7 @@ export function refreshHint(c: CredentialStatus): string {
   }
 }
 
-export const HOME_LABELS: Record<CredentialStatus["home"], string> = {
+const HOME_LABELS: Record<CredentialStatus["home"], string> = {
   store: "In the encrypted store",
   keychain: "In the OS keychain",
   file: "A file on disk",

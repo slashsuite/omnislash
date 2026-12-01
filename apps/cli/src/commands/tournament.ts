@@ -25,7 +25,7 @@ import {
 } from "../tournament.ts";
 import { refuseUnreadFlags } from "./capture.ts";
 
-export interface TournamentAddInput {
+interface TournamentAddInput {
   subject: string;
   repo: string;
   criteria: string[];

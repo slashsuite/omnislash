@@ -41,7 +41,7 @@ export interface PgClient {
 
 // --- shapes -----------------------------------------------------------------------------------------
 
-export interface SourceColumn {
+interface SourceColumn {
 	name: string;
 	/** the DECLARED type; SQLite does not enforce it, which is what makes the scan below necessary. */
 	declared: string;
@@ -53,7 +53,7 @@ export interface SourceTable {
 	hasRowid: boolean;
 }
 
-export interface TargetColumn {
+interface TargetColumn {
 	name: string;
 	/** information_schema.columns.data_type, e.g. "integer" / "text" / "USER-DEFINED" (tsvector). */
 	dataType: string;
@@ -67,7 +67,7 @@ export interface TargetTable {
 }
 
 /** A copied column, with the target type that decides how a loosely-typed SQLite value is coerced. */
-export interface CopiedColumn {
+interface CopiedColumn {
 	name: string;
 	kind: "integer" | "text";
 }
@@ -103,7 +103,7 @@ export interface ColumnCoercion {
 	samples: string[];
 }
 
-export interface TableResult {
+interface TableResult {
 	table: string;
 	sourceRows: number;
 	sourceHash: string;
@@ -181,7 +181,7 @@ export function describeSource(db: Database): SourceTable[] {
 	return tables;
 }
 
-export async function describeTarget(pg: PgClient): Promise<TargetTable[]> {
+async function describeTarget(pg: PgClient): Promise<TargetTable[]> {
 	const rows = await pg.query(
 		`SELECT c.table_name AS t, c.column_name AS c, c.data_type AS d,
 		        pg_get_serial_sequence(format('%I.%I', c.table_schema, c.table_name), c.column_name) AS seq
@@ -209,7 +209,7 @@ export async function describeTarget(pg: PgClient): Promise<TargetTable[]> {
 }
 
 /** child -> parent edges, read from the TARGET so 322's additions are covered without editing this file. */
-export async function targetForeignKeys(pg: PgClient): Promise<{ child: string; parent: string }[]> {
+async function targetForeignKeys(pg: PgClient): Promise<{ child: string; parent: string }[]> {
 	const rows = await pg.query(
 		`SELECT ch.relname AS child, pa.relname AS parent
 		 FROM pg_constraint c
@@ -564,7 +564,7 @@ function insertStatement(plan: TablePlan, rows: number): string {
  * it to the target. The hash is computed from the values ACTUALLY SENT, so the source side of the report
  * describes what was transmitted rather than a separate re-reading that could disagree with it.
  */
-export async function loadTable(input: {
+async function loadTable(input: {
 	db: Database;
 	pg: PgClient;
 	plan: TablePlan;
@@ -604,7 +604,7 @@ export async function loadTable(input: {
  * has no primary key to paginate stably by, and rather than a whole-table fetch because "it is only 62 MB
  * today" is not a property of the tool.
  */
-export async function hashTarget(pg: PgClient, plan: TablePlan): Promise<{ rows: number; hash: string }> {
+async function hashTarget(pg: PgClient, plan: TablePlan): Promise<{ rows: number; hash: string }> {
 	const names = plan.columns.map((c) => c.name);
 	const hash = new RowHash();
 	if (names.length === 0) {
@@ -647,7 +647,7 @@ export async function hashTarget(pg: PgClient, plan: TablePlan): Promise<{ rows:
  * yet called", so nextval returns the value as given rather than one past it. An empty table lands on 1,
  * which is where a fresh sequence starts anyway.
  */
-export async function resetSequences(pg: PgClient, plan: TablePlan): Promise<SequenceResult[]> {
+async function resetSequences(pg: PgClient, plan: TablePlan): Promise<SequenceResult[]> {
 	const results: SequenceResult[] = [];
 	for (const { column, sequence } of plan.sequences) {
 		const rows = await pg.query(
@@ -693,7 +693,7 @@ export interface ExportOptions {
 export class ExportRefusal extends Error {}
 
 /** Which target tables already hold rows. Cheap: one LIMIT 1 per table, not 65 counts. */
-export async function nonEmptyTargets(pg: PgClient, tables: string[]): Promise<string[]> {
+async function nonEmptyTargets(pg: PgClient, tables: string[]): Promise<string[]> {
 	const nonEmpty: string[] = [];
 	for (const table of tables) {
 		const rows = await pg.query(`SELECT 1 AS x FROM ${quoteIdent(table)} LIMIT 1`);

@@ -238,7 +238,7 @@ export function retiredReviewMessage(leg: string, model?: string): string | null
  * Old review-leg names still accepted (OB-2107): `sonnet` is the Claude leg, renamed `opus` when it moved to
  * Opus. A machine whose models file still says `review.sonnet` keeps that value for the `opus` leg.
  */
-export const REVIEW_LEG_ALIASES: Readonly<Record<string, string>> = { sonnet: "opus" };
+const REVIEW_LEG_ALIASES: Readonly<Record<string, string>> = { sonnet: "opus" };
 
 /** The leg an accepted name stands for: `sonnet` → `opus`, any other name as it is. Pure. */
 export function canonicalLeg(leg: string): string {
@@ -272,7 +272,7 @@ export const FIXED_ROUTES = [
 export type FixedRoute = (typeof FIXED_ROUTES)[number];
 
 /** A daily scheduled prompt's route: `job.` and a lowercase name. */
-export const JOB_ROUTE = /^job\.[a-z0-9-]+$/;
+const JOB_ROUTE = /^job\.[a-z0-9-]+$/;
 
 /**
  * OS-243: old route names, read as their new one for one release. `checker` became `reviewer` when OS-236 merged
@@ -323,7 +323,7 @@ export function checkRouteSpec(where: string, v: unknown): RouteSpec {
   return spec;
 }
 
-export interface ModelsProfile {
+interface ModelsProfile {
   builder: Partial<Record<SpinoffTier, string>>;
   /** The old one-model `reviewer` key (`checker` before OS-243, still read). */
   reviewer?: string;
@@ -354,7 +354,7 @@ export function modelsFilePath(env: Record<string, string | undefined> = process
  * was, so offsets in the result are offsets in the original. Strings are respected: `//` inside
  * `"https://x"` is not a comment. A hand-written scanner, no dependency. Pure.
  */
-export function stripJsonComments(text: string): string {
+function stripJsonComments(text: string): string {
   let out = "";
   let i = 0;
   while (i < text.length) {
@@ -494,12 +494,6 @@ export function loadModelsFile(env: Record<string, string | undefined> = process
   }
   return parseModelsFile(text, path);
 }
-
-/** The active profile of a loaded file, or `null` for no file. */
-export function activeProfile(file: ModelsFile | null): ModelsProfile | null {
-  return file && file.active !== null && Object.hasOwn(file.profiles, file.active) ? file.profiles[file.active]! : null;
-}
-
 /** Copy `from` to `path`, creating the directory. The caller has already refused an existing file. */
 export function initModelsFile(path: string, from: string): void {
   mkdirSync(dirname(path), { recursive: true });

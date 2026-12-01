@@ -52,7 +52,7 @@ export interface Verdict {
   rejected: number;
 }
 
-export type LegPhase = "round1" | "escalation" | "rebuttal";
+type LegPhase = "round1" | "escalation" | "rebuttal";
 
 export interface LegOutcome {
   /** The seat: the reader's name, or `<reader>-2` for a second seat of the same reader (OS-247). */
@@ -205,7 +205,7 @@ function runTokens(run: string, leg: string, env: Env = process.env): LegTokens 
   return sum;
 }
 
-export interface Exec {
+interface Exec {
   code: number;
   out: string;
   err: string;

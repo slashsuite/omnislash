@@ -24,10 +24,10 @@ import type { SuggestContext } from "./suggest.ts";
 const MIN_TERM_LENGTH = 3;
 
 /** How many words of local text make a guarded phrase - long enough that quoting trips, topics don't. */
-export const GUARD_PHRASE_WORDS = 4;
+const GUARD_PHRASE_WORDS = 4;
 
 /** Cap on guarded phrases so a long thread can't grow the hook program unboundedly. */
-export const MAX_GUARD_PHRASES = 600;
+const MAX_GUARD_PHRASES = 600;
 
 /** A digit run this long (separators allowed) reads as a phone number / jid and is refused outright. */
 export const MIN_DIGIT_RUN = 7;
@@ -63,9 +63,6 @@ export interface SearchGuard {
   /** Word spans lifted from local text (thread, bio, work, draft): quoting any of them is a refusal. */
   phrases: string[];
 }
-
-export const emptySearchGuard: SearchGuard = { words: [], phrases: [] };
-
 /** One compiled check. `digits` is the number rule; `term` is a word/phrase that must not appear. */
 export interface GuardRule {
   kind: "digits" | "term";
@@ -77,7 +74,7 @@ export interface GuardRule {
 export type GuardVerdict = { ok: true } | { ok: false; reason: string };
 
 /** Lowercase, drop punctuation, collapse whitespace - so "Mia's!" and "mia" compare equal. */
-export function normalizeForGuard(text: string): string {
+function normalizeForGuard(text: string): string {
   return (text ?? "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, " ")
@@ -205,7 +202,7 @@ export function guardRules(guard: SearchGuard): GuardRule[] {
  * serialised tool input, so a URL and a fetch instruction are covered too). MIRRORED by the hook program
  * below - the parity test keeps the two honest.
  */
-export function applyGuardRules(input: string, rules: GuardRule[]): GuardVerdict {
+function applyGuardRules(input: string, rules: GuardRule[]): GuardVerdict {
   const raw = input ?? "";
   const padded = ` ${normalizeForGuard(raw)} `;
   for (const rule of rules) {

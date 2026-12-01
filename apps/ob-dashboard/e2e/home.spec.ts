@@ -4,12 +4,12 @@ import { expect, test, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { openPage, pagesNav } from "./nav.ts";
-import { cliEnv, FOCUS_TITLES, REVIEW_NOTE, REVIEW_REF, REVIEW_TITLE } from "./world.ts";
+import { cliEnv, FOCUS_TITLES, REVIEW_NOTE, REVIEW_REF, REVIEW_TITLE, SEED_SCRIPT } from "./world.ts";
 
 const APP = fileURLToPath(new URL("..", import.meta.url));
 
 function reseed(...args: string[]): void {
-  execFileSync("bun", ["e2e/seed.ts", ...args], { cwd: APP, env: cliEnv() });
+  execFileSync("bun", [SEED_SCRIPT, ...args], { cwd: APP, env: cliEnv() });
 }
 
 const card = (page: Page, title: string) => page.getByRole("article", { name: title, exact: true });

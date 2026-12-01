@@ -66,9 +66,9 @@ export function appendMemory(fact: string, path: string = resolveMemoryPath()): 
   return path;
 }
 
-export type MemoryOp = { op: "show" } | { op: "add"; fact: string };
+type MemoryOp = { op: "show" } | { op: "add"; fact: string };
 
-export function parseMemoryArgs(args: string[]): MemoryOp {
+function parseMemoryArgs(args: string[]): MemoryOp {
   const sub = args[0];
   if (sub === undefined || sub === "show") return { op: "show" };
   if (sub === "add") {

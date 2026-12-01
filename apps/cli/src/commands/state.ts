@@ -256,7 +256,7 @@ async function previewBoth(ctx: Ctx, id: string, want: "closed" | "open"): Promi
 }
 
 /** `--dry-run`'s preview of both moves, from the outcome alone (353). Pure, and shared with the client. */
-export function renderIssuePreview(
+function renderIssuePreview(
   id: string,
   outcome: Awaited<ReturnType<typeof syncIssueState>>,
   want: "closed" | "open",
@@ -278,7 +278,7 @@ export function renderIssuePreview(
   return outcome.link ? `${head}\n  ${issueLine(outcome, want)}` : head;
 }
 
-export function issueLine(outcome: Awaited<ReturnType<typeof syncIssueState>>, want: "closed" | "open"): string {
+function issueLine(outcome: Awaited<ReturnType<typeof syncIssueState>>, want: "closed" | "open"): string {
   const link = outcome.link!;
   const verb = want === "closed" ? "closed" : "reopened";
   if (outcome.error) return `issue #${link.number} NOT ${verb} (${outcome.error})  ${link.url}`;

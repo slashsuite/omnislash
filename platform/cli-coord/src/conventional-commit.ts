@@ -8,7 +8,7 @@
 
 import { readFileSync } from "node:fs";
 
-export const TYPES = ["feat", "fix", "docs", "chore", "refactor", "test", "perf", "build", "ci", "style", "revert"] as const;
+const TYPES = ["feat", "fix", "docs", "chore", "refactor", "test", "perf", "build", "ci", "style", "revert"] as const;
 
 const SUBJECT = new RegExp(`^(${TYPES.join("|")})\\(([^()\\s][^()]*)\\)!?: \\S`);
 
@@ -57,7 +57,7 @@ export function checkSubject(subject: string): SubjectCheck {
 }
 
 /** The first line of a commit message file that is not a `#` comment (what git calls the subject). */
-export function subjectOfMessage(message: string): string {
+function subjectOfMessage(message: string): string {
   return message.split("\n").find((l) => l.trim() !== "" && !l.startsWith("#")) ?? "";
 }
 

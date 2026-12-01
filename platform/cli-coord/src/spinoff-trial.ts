@@ -26,20 +26,20 @@ export type TrialLeg = "a" | "b";
 export type TrialLabel = "X" | "Y";
 
 /** What leg b's branch, worktree, builder id and `ticket:` lease carry after leg a's name. */
-export const LEG_B_SUFFIX = "-b";
+const LEG_B_SUFFIX = "-b";
 /** One leg handed off and the other not, this long after: the pair is stale (forfeit the late leg). */
-export const STALE_ONE_LEG_MS = 24 * 60 * 60 * 1000;
+const STALE_ONE_LEG_MS = 24 * 60 * 60 * 1000;
 /** Neither leg handed off, this long after the launch: the pair is stale (void it). */
-export const STALE_NO_LEG_MS = 48 * 60 * 60 * 1000;
+const STALE_NO_LEG_MS = 48 * 60 * 60 * 1000;
 
 
-export interface LegSpec {
+interface LegSpec {
   model: string;
   effort: string | null;
 }
 
 /** `provider:model[#effort]`, or a UsageError naming the shape. Pure. */
-export function parseLegSpec(raw: string | undefined, flagName: string): LegSpec {
+function parseLegSpec(raw: string | undefined, flagName: string): LegSpec {
   const v = (raw ?? "").trim();
   const parts = v.split("#");
   const model = parts[0] ?? "";
@@ -56,10 +56,10 @@ export function parseLegSpec(raw: string | undefined, flagName: string): LegSpec
 }
 
 /** List prices in USD per million tokens: input, output, cache write, cache read. */
-export type LegPrice = [number, number, number, number];
+type LegPrice = [number, number, number, number];
 
 /** `in,out,cw,cr` (USD per million tokens), or a UsageError naming the shape. Pure. */
-export function parsePrice(raw: string | null | undefined, flagName: string): LegPrice {
+function parsePrice(raw: string | null | undefined, flagName: string): LegPrice {
   const parts = (raw ?? "").split(",").map((p) => p.trim());
   const nums = parts.map(Number);
   if (parts.length !== 4 || parts.some((p) => p === "") || nums.some((n) => !Number.isFinite(n) || n < 0)) {
@@ -69,7 +69,7 @@ export function parsePrice(raw: string | null | undefined, flagName: string): Le
 }
 
 /** The stored price, or null when the trial has none. Pure. */
-export function storedPrice(raw: string | null | undefined): LegPrice | null {
+function storedPrice(raw: string | null | undefined): LegPrice | null {
   if (!raw) return null;
   try {
     return parsePrice(raw, "price");
@@ -79,14 +79,14 @@ export function storedPrice(raw: string | null | undefined): LegPrice | null {
 }
 
 /** List-price dollars for one leg's tokens; null when either side is missing. Pure. */
-export function listDollars(usage: TokenUsage | null | undefined, price: LegPrice | null): number | null {
+function listDollars(usage: TokenUsage | null | undefined, price: LegPrice | null): number | null {
   if (!usage || !price) return null;
   const [pin, pout, pcw, pcr] = price;
   return (usage.inputTokens * pin + usage.outputTokens * pout + usage.cacheCreationTokens * pcw + usage.cacheReadTokens * pcr) / 1_000_000;
 }
 
 /** `model#effort`, or the model alone. Pure. */
-export function formatLegSpec(model: string, effort: string | null | undefined): string {
+function formatLegSpec(model: string, effort: string | null | undefined): string {
   return effort ? `${model}#${effort}` : model;
 }
 
@@ -141,13 +141,13 @@ function isActive(t: TrialRow): boolean {
 }
 
 /** Leg b's label is whichever leg a did not draw. Pure. */
-export function labelOf(pair: Pick<PairRow, "label_a">, leg: TrialLeg): TrialLabel {
+function labelOf(pair: Pick<PairRow, "label_a">, leg: TrialLeg): TrialLabel {
   const a = pair.label_a === "Y" ? "Y" : "X";
   return leg === "a" ? a : a === "X" ? "Y" : "X";
 }
 
 /** The leg a label names in this pair. Pure. */
-export function legOf(pair: Pick<PairRow, "label_a">, label: string): TrialLeg {
+function legOf(pair: Pick<PairRow, "label_a">, label: string): TrialLeg {
   const l = label.trim().toUpperCase();
   if (l !== "X" && l !== "Y") throw new UsageError(`a label is X or Y, not '${label}'`);
   return labelOf(pair, "a") === l ? "a" : "b";
@@ -155,7 +155,7 @@ export function legOf(pair: Pick<PairRow, "label_a">, label: string): TrialLeg {
 
 // --- the trial row ------------------------------------------------------------
 
-export async function activeTrial(db: Database | Store): Promise<TrialRow | null> {
+async function activeTrial(db: Database | Store): Promise<TrialRow | null> {
   const s = asStore(db);
   const rows = (await s.q.select().from(s.t.spinoff_trial).where(eq(s.t.spinoff_trial.active, 1)).orderBy(desc(s.t.spinoff_trial.id)).limit(1)) as TrialRow[];
   return rows[0] ?? null;
@@ -173,7 +173,7 @@ async function trialById(db: Database | Store, id: number): Promise<TrialRow | n
   return rows[0] ?? null;
 }
 
-export interface StartTrialInput {
+interface StartTrialInput {
   target: number;
   a: LegSpec;
   b: LegSpec;
@@ -190,7 +190,7 @@ export interface StartTrialInput {
  * The range a trial pairs (OS-177): `--range <from>-<to>` (or one score), else the band of the old `--tier`, else
  * 4-6 (the medium band, the old default). Both flags, or a range outside 1-10, are UsageErrors. Pure.
  */
-export function trialRangeOf(range: string | undefined | null, tier: string | undefined | null): ComplexityRange {
+function trialRangeOf(range: string | undefined | null, tier: string | undefined | null): ComplexityRange {
   if (range && tier) throw new UsageError("trial start: pass --range <from>-<to> or --tier, not both (--tier is the old name of --range)");
   if (range) {
     const m = /^\s*(\d+)\s*(?:-\s*(\d+))?\s*$/.exec(range);
@@ -207,13 +207,13 @@ export function trialRangeOf(range: string | undefined | null, tier: string | un
 }
 
 /** The range a trial row pairs: its stamped range, or its tier's band for a trial started before OS-177. Pure. */
-export function trialRange(t: Pick<TrialRow, "tier" | "complexity_from" | "complexity_to">): ComplexityRange {
+function trialRange(t: Pick<TrialRow, "tier" | "complexity_from" | "complexity_to">): ComplexityRange {
   if (t.complexity_from != null && t.complexity_to != null) return { from: t.complexity_from, to: t.complexity_to };
   return isSpinoffTier(t.tier) ? TIER_BANDS[t.tier] : TIER_BANDS.medium;
 }
 
 /** Start a trial. Refused while one is active. */
-export async function startTrial(db: Database | Store, input: StartTrialInput): Promise<TrialRow> {
+async function startTrial(db: Database | Store, input: StartTrialInput): Promise<TrialRow> {
   const s = asStore(db);
   if (!Number.isInteger(input.target) || input.target < 1) throw new UsageError(`trial start --target takes a whole number of pairs, 1 or more; got ${input.target}`);
   const range = trialRangeOf(input.range, input.tier);
@@ -252,7 +252,7 @@ async function endTrial(db: Database | Store, id: number, reason: string): Promi
 }
 
 /** Stop the active trial; its open pairs are voided and returned. */
-export async function stopTrial(db: Database | Store): Promise<{ trial: TrialRow; voided: PairRow[] }> {
+async function stopTrial(db: Database | Store): Promise<{ trial: TrialRow; voided: PairRow[] }> {
   const s = asStore(db);
   const live = await activeTrial(s);
   if (!live) throw new AppError("no model trial is active");
@@ -272,7 +272,7 @@ async function pairsOf(db: Database | Store, trialId: number, statuses?: string[
   return (await s.q.select().from(s.t.spinoff_trial_pair).where(where).orderBy(s.t.spinoff_trial_pair.id)) as PairRow[];
 }
 
-export async function getPair(db: Database | Store, id: number): Promise<PairRow | null> {
+async function getPair(db: Database | Store, id: number): Promise<PairRow | null> {
   const s = asStore(db);
   const rows = (await s.q.select().from(s.t.spinoff_trial_pair).where(eq(s.t.spinoff_trial_pair.id, id)).limit(1)) as PairRow[];
   return rows[0] ?? null;
@@ -285,7 +285,7 @@ export async function openPairs(db: Database | Store): Promise<PairRow[]> {
 }
 
 /** The open pair a spinoff row is a leg of, or null. */
-export async function openPairForRow(db: Database | Store, rowId: number): Promise<{ pair: PairRow; leg: TrialLeg } | null> {
+async function openPairForRow(db: Database | Store, rowId: number): Promise<{ pair: PairRow; leg: TrialLeg } | null> {
   for (const p of await openPairs(db)) {
     if (p.row_a === rowId) return { pair: p, leg: "a" };
     if (p.row_b === rowId) return { pair: p, leg: "b" };
@@ -294,7 +294,7 @@ export async function openPairForRow(db: Database | Store, rowId: number): Promi
 }
 
 /** Open plus recorded: the count capacity is measured against. Void pairs do not count. Pure. */
-export function pairsCounted(pairs: readonly Pick<PairRow, "status">[]): number {
+function pairsCounted(pairs: readonly Pick<PairRow, "status">[]): number {
   return pairs.filter((p) => p.status === "open" || p.status === "recorded").length;
 }
 
@@ -390,7 +390,7 @@ export async function noteLegSendback(db: Database | Store, row: Pick<SpinoffRow
 }
 
 /** The pair a ticket ref names: its open pair, else its newest. */
-export async function pairForRef(db: Database | Store, ref: string): Promise<PairRow> {
+async function pairForRef(db: Database | Store, ref: string): Promise<PairRow> {
   const s = asStore(db);
   const key = ref.trim();
   if (/^#\d+$/.test(key)) {
@@ -538,7 +538,7 @@ export interface LegMeasures {
   gate_first_time: boolean | null;
 }
 
-export interface RecordInput {
+interface RecordInput {
   ref: string;
   x?: string | number | null;
   y?: string | number | null;
@@ -558,7 +558,7 @@ export interface TrialDeps {
   now?(): number;
 }
 
-export interface LegSnapshot {
+interface LegSnapshot {
   leg: TrialLeg;
   label: TrialLabel;
   row_id: number | null;
@@ -605,7 +605,7 @@ function wallMs(from: string | null | undefined, to: string | null | undefined):
 }
 
 /** The `## Done when` count of the ob item behind a ticket ref; null when there is no single item. */
-export async function storeDoneWhenCount(db: Database | Store, ticket: string): Promise<number | null> {
+async function storeDoneWhenCount(db: Database | Store, ticket: string): Promise<number | null> {
   const id = await ticketItemIdFor(db, ticket);
   if (!id) return null;
   const item = await getItem(db, id);
@@ -680,7 +680,7 @@ async function snapshotLegs(
  * the loser's row is retired `failed` with `abandoned: lost trial pair <n>`. A leg more than 24 hours late scores
  * 0, and so does a forfeited one (the other leg's score is optional then). The target-th verdict ends the trial.
  */
-export async function recordPairVerdict(db: Database | Store, input: RecordInput, deps: TrialDeps): Promise<RecordResult> {
+async function recordPairVerdict(db: Database | Store, input: RecordInput, deps: TrialDeps): Promise<RecordResult> {
   const s = asStore(db);
   const pair = await pairForRef(s, input.ref);
   const trial = await trialById(s, pair.trial_id);
@@ -791,7 +791,7 @@ export function renderRecord(r: RecordResult, json: boolean): string {
 
 // --- after the verdict: feedback, fixes, the winner's landing ------------------
 
-export interface FeedbackEntry {
+interface FeedbackEntry {
   leg: TrialLeg;
   label: TrialLabel;
   note: string;
@@ -799,7 +799,7 @@ export interface FeedbackEntry {
   at: string;
 }
 
-export interface FixEntry {
+interface FixEntry {
   note: string;
   at: string;
 }
@@ -815,7 +815,7 @@ function jsonList<T>(raw: string | null | undefined): T[] {
 }
 
 /** `trial feedback <ref> --label X|Y --note <text> [--rating 1-5]`: a note on one leg, kept on the pair. */
-export async function recordFeedback(db: Database | Store, input: { ref: string; label: string; note: string; rating?: string | number | null }): Promise<PairRow> {
+async function recordFeedback(db: Database | Store, input: { ref: string; label: string; note: string; rating?: string | number | null }): Promise<PairRow> {
   const s = asStore(db);
   const pair = await pairForRef(s, input.ref);
   if (pair.status === "void") throw new AppError(`trial pair #${pair.id} (${pair.ticket_ref}) is void; feedback on it would count for nothing`);
@@ -834,10 +834,10 @@ export async function recordFeedback(db: Database | Store, input: { ref: string;
 }
 
 /** How long after the verdict (or the winner's landing) a fix still counts against the winner. */
-export const FIX_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+const FIX_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** `trial fix <ref> --note <text>`: a fix the winner needed within 7 days of landing. */
-export async function recordFix(db: Database | Store, input: { ref: string; note: string }, now: number = Date.now()): Promise<PairRow> {
+async function recordFix(db: Database | Store, input: { ref: string; note: string }, now: number = Date.now()): Promise<PairRow> {
   const s = asStore(db);
   const pair = await pairForRef(s, input.ref);
   if (pair.status !== "recorded") throw new AppError(`trial pair #${pair.id} (${pair.ticket_ref}) is ${pair.status}: a fix counts against a recorded winner only`);
@@ -868,7 +868,7 @@ export async function noteTrialLanded(db: Database | Store, rowId: number): Prom
 
 // --- status -------------------------------------------------------------------
 
-export interface PairStatus {
+interface PairStatus {
   pair: PairRow;
   stale: "forfeit" | "void" | null;
   /** The label to forfeit when one leg is late. */
@@ -888,7 +888,7 @@ export interface TrialStatus {
  * Is an open pair stale? One leg handed off more than 24 hours before now and the other not: forfeit the late
  * leg. Neither handed off 48 hours after the launch: void it. Pure.
  */
-export function pairStaleness(
+function pairStaleness(
   pair: Pick<PairRow, "label_a" | "a_handoff_at" | "b_handoff_at">,
   launchedAt: string | null,
   now: number,
@@ -901,7 +901,7 @@ export function pairStaleness(
   return { stale: null, late: null };
 }
 
-export async function trialStatus(db: Database | Store, now: number = Date.now()): Promise<TrialStatus> {
+async function trialStatus(db: Database | Store, now: number = Date.now()): Promise<TrialStatus> {
   const trial = (await activeTrial(db)) ?? (await latestTrial(db));
   if (!trial) return { trial: null, recorded: 0, open: 0, void: 0, pairs: [] };
   const all = await pairsOf(db, trial.id);
@@ -961,13 +961,13 @@ export function renderTrialStatus(st: TrialStatus, json: boolean): string {
 
 // --- the report (the one place the labels are unblinded) ------------------------
 
-export interface ReportLeg extends LegSnapshot {
+interface ReportLeg extends LegSnapshot {
   /** Launch to landed, the winner only, once it has landed. */
   launch_to_landed_ms: number | null;
   feedback: FeedbackEntry[];
 }
 
-export interface ReportPair {
+interface ReportPair {
   seq: number;
   ticket: string;
   repo: string;
@@ -981,7 +981,7 @@ export interface ReportPair {
   fixes: FixEntry[];
 }
 
-export interface ModelTotal {
+interface ModelTotal {
   model: string;
   pairs: number;
   wins: number;
@@ -1016,7 +1016,7 @@ export interface TrialReport {
   cost_basis: string;
 }
 
-export const COST_BASIS = "dollars are list price times tokens read from each leg's transcripts: a comparison between the models, not the bill";
+const COST_BASIS = "dollars are list price times tokens read from each leg's transcripts: a comparison between the models, not the bill";
 
 function mean(xs: number[]): number | null {
   return xs.length === 0 ? null : xs.reduce((a, b) => a + b, 0) / xs.length;
@@ -1103,7 +1103,7 @@ export function buildTrialReport(trial: TrialRow | null, pairs: readonly PairRow
   };
 }
 
-export async function trialReport(db: Database | Store): Promise<TrialReport> {
+async function trialReport(db: Database | Store): Promise<TrialReport> {
   const trial = (await activeTrial(db)) ?? (await latestTrial(db));
   return buildTrialReport(trial, trial ? await pairsOf(db, trial.id) : []);
 }
@@ -1357,14 +1357,14 @@ export function renderStart(t: TrialRow, json: boolean): string {
 }
 
 /** The legs of a pair dispatch, as the dispatch line reports them (no labels: the architect sees those at review). */
-export function pairDispatchLine(pair: Pick<PairRow, "id" | "ticket_ref">, trial: Pick<TrialRow, "id" | "target">): string {
+function pairDispatchLine(pair: Pick<PairRow, "id" | "ticket_ref">, trial: Pick<TrialRow, "id" | "target">): string {
   return `trial pair #${pair.id} for ${pair.ticket_ref} (trial #${trial.id}, target ${trial.target}): two legs, same brief`;
 }
 
 // --- the paired dispatch, shared by the local enqueue and the API client ---------------
 
 /** One leg's enqueue-and-launch, as the caller ran it. `row` is null when nothing was queued for this leg. */
-export interface PairLegOutcome {
+interface PairLegOutcome {
   row: { id: number } | null;
   launched: boolean;
   error?: string | null;

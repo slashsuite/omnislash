@@ -28,7 +28,7 @@ const TICK_STALE_MS = 60 * 60 * 1000;
 /** Who a tick's messages are from. */
 export const TICK_FROM = "tick";
 
-export type TickKind = "stale-builder" | "flake" | "idle-repo" | "builder-context";
+type TickKind = "stale-builder" | "flake" | "idle-repo" | "builder-context";
 
 /** One thing the architect should look at. `stamp` changes exactly when the finding does. */
 export interface TickFinding {

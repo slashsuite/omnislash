@@ -165,7 +165,7 @@ export function creditErrorOf(err: CreditErrorInput | null | undefined): CreditM
 
 // --- the state file ---------------------------------------------------------
 
-export interface ModelsState {
+interface ModelsState {
   /** Profile name to the ISO time it last hit a credit error. */
   creditHits: Record<string, string>;
   /** Spinoff row id to the profiles it was launched on, in order. The last one is the one it runs on. */
@@ -173,12 +173,12 @@ export interface ModelsState {
 }
 
 /** `models-state.json` beside the models file. */
-export function modelsStatePath(env: Record<string, string | undefined> = process.env): string {
+function modelsStatePath(env: Record<string, string | undefined> = process.env): string {
   return join(dirname(modelsFilePath(env)), "models-state.json");
 }
 
 /** The state, or an empty one when there is no file or it does not parse: it is a cache, never a refusal. */
-export function readModelsState(env: Record<string, string | undefined> = process.env): ModelsState {
+function readModelsState(env: Record<string, string | undefined> = process.env): ModelsState {
   const path = modelsStatePath(env);
   const empty: ModelsState = { creditHits: {}, rows: {} };
   if (!existsSync(path)) return empty;

@@ -295,12 +295,6 @@ export class ApiError extends AppError {
 		this.unreachable = opts.unreachable ?? false;
 	}
 }
-
-/** The API could not be reached at all (OB-2157): see `ApiError.unreachable`. */
-export function isApiUnreachable(err: unknown): boolean {
-	return err instanceof ApiError && err.unreachable;
-}
-
 /**
  * The API gave no answer: unreachable, or a call that timed out (status 0). Either may clear on the next
  * try, so a waiting lease keeps waiting on it; an HTTP status is an answer and is never transient here.
@@ -384,7 +378,7 @@ export interface ApiRetry {
 	warn: (line: string) => void;
 }
 
-export const API_RETRY_ENV = "OB_API_RETRY_MS";
+const API_RETRY_ENV = "OB_API_RETRY_MS";
 export const API_RETRY_DEFAULT_MS = 30_000;
 const RETRY_FIRST_DELAY_MS = 500;
 const RETRY_MAX_DELAY_MS = 4_000;

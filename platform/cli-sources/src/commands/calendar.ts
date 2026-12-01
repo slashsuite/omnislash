@@ -5,7 +5,7 @@ import { agendaToday, syncCalendar, type AgendaRow } from "../ingest/calendar.ts
 import { saClock } from "../sa-time.ts";
 import { sqliteStoreFor } from "../../../../apps/cli/src/db/store.ts";
 
-export function fmtTime(row: AgendaRow): string {
+function fmtTime(row: AgendaRow): string {
   if (row.all_day) return "all-day";
   if (!row.start_ts) return "?";
   return saClock(row.start_ts);

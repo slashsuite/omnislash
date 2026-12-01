@@ -15,7 +15,7 @@ import { AppError, UsageError } from "../errors.ts";
 import { print } from "../output.ts";
 
 export const DEPLOY_RESULTS = ["ok", "rolled-back", "refused"] as const;
-export type DeployResult = (typeof DEPLOY_RESULTS)[number];
+type DeployResult = (typeof DEPLOY_RESULTS)[number];
 
 export interface DeployRow {
   target: string;

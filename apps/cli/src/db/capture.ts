@@ -94,7 +94,7 @@ export interface CaptureRun {
 	stderr: string;
 }
 
-export type CaptureSpawn = (cmd: string[], env: Record<string, string>) => CaptureRun;
+type CaptureSpawn = (cmd: string[], env: Record<string, string>) => CaptureRun;
 
 export interface CaptureRequest {
 	/** Where the artifact is written. */

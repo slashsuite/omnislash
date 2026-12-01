@@ -22,7 +22,7 @@ import { AppError } from "../../../../apps/cli/src/errors.ts";
 const CURSOR_KEY = "whatsapp_since";
 
 /** Default hard cap on messages ingested per run (ticket-140 lesson: never ingest unbounded). */
-export const DEFAULT_MAX_MESSAGES = 2000;
+const DEFAULT_MAX_MESSAGES = 2000;
 
 /**
  * How far back each sync re-reads outbound receipts from the bridge (1936). The cursor select only walks
@@ -964,7 +964,7 @@ export function messagePreview(content: string | null): string | null {
 }
 
 /** The chat/local part of a jid ("2782…@s.whatsapp.net" → "2782…"). A last-resort label. Pure. */
-export function shortJid(jid: string): string {
+function shortJid(jid: string): string {
   return jid.split("@")[0] || jid;
 }
 
@@ -1141,24 +1141,6 @@ export async function loadOwnJids(
   }
   return out;
 }
-
-/**
- * Is this chat the account owner's own Note-to-Self chat (205)? True ONLY when it is a 1:1 (never a group)
- * whose CANONICAL jid's local part is one of the owner's own jids (loadOwnJids). An empty owner set (the
- * owner couldn't be identified — no contacts DB) yields false, so nothing is dropped when we don't know.
- * Because it matches ONLY the chat whose id IS my own number, a real 1:1 where I merely sent unanswered
- * messages (that partner's jid, never mine) is NEVER mistaken for Note-to-Self. Pure.
- */
-export function isSelfChat(
-  chatJid: string,
-  lidMap: Map<string, string>,
-  ownJids: Set<string>,
-): boolean {
-  if (chatJid.endsWith("@g.us")) return false;
-  if (ownJids.size === 0) return false;
-  return ownJids.has(jidLocalPart(canonicalJid(chatJid, lidMap)));
-}
-
 /**
  * Resolve a chat's display label. Order: person.real_name → whatsmeow contact (full/push/business/first,
  * already collapsed into `contactName`) → messages.db chat_name → shortened jid. Groups (`@g.us`) prefer

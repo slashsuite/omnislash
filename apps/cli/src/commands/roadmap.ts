@@ -23,7 +23,7 @@ export interface Progress {
   fraction: number;
 }
 
-export type Verdict = "ahead" | "on_track" | "behind" | "no_target";
+type Verdict = "ahead" | "on_track" | "behind" | "no_target";
 
 export interface OnTrack {
   verdict: Verdict;

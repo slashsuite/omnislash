@@ -41,7 +41,7 @@ export interface FeedEntry {
   project?: string | null;
 }
 
-export interface WeekRow {
+interface WeekRow {
   /** Monday, YYYY-MM-DD. */
   week: string;
   opened: number;
@@ -53,7 +53,7 @@ export interface WeekRow {
   medianCycleDays: number | null;
 }
 
-export interface Tiles {
+interface Tiles {
   opened: number;
   closed: number;
   net: number;

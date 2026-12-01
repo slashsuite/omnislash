@@ -154,7 +154,7 @@ async function requireTeam(backend: TeamBackend, name: string): Promise<TeamView
 }
 
 /** `--role a,b` for a restart: each a role, refused by name. Pure. */
-export function parseRestartRoles(raw: string | undefined): TeamRole[] | undefined {
+function parseRestartRoles(raw: string | undefined): TeamRole[] | undefined {
   if (raw === undefined) return undefined;
   const roles = raw
     .split(",")
@@ -166,7 +166,7 @@ export function parseRestartRoles(raw: string | undefined): TeamRole[] | undefin
 }
 
 /** `--timeout <minutes>` for a restart: a positive number of minutes. Pure. */
-export function parseRestartTimeout(raw: string | undefined): number {
+function parseRestartTimeout(raw: string | undefined): number {
   if (raw === undefined) return RESTART_DEFAULT_TIMEOUT_MS;
   const n = Number(raw);
   if (!Number.isFinite(n) || n <= 0) throw new UsageError(`--timeout is minutes, a positive number (got '${raw}')`);
@@ -180,7 +180,7 @@ function renderHandoff(h: TeamHandoff): string {
 }
 
 /** One line per role a restart touched. Pure. */
-export function renderRestart(outcomes: readonly RoleRestartOutcome[]): string {
+function renderRestart(outcomes: readonly RoleRestartOutcome[]): string {
   if (outcomes.length === 0) return "nothing to restart";
   return outcomes.map((o) => `${o.result.padEnd(9)} ${o.team} ${o.role}${o.reason ? `: ${o.reason}` : ""}`).join("\n");
 }

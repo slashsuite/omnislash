@@ -71,7 +71,7 @@ import {
 // read subcommands write no T3 state at all.
 // -----------------------------------------------------------------------------
 
-export interface T3DoctorStage {
+interface T3DoctorStage {
   readonly stage: string;
   readonly ok: boolean;
   readonly detail: string;
@@ -104,7 +104,7 @@ function providerNote(p: T3ProviderInstance): string | null {
  * The `stage  ok  detail` lines every T3 health view prints, with a failed stage's one-line remedy under
  * it. Shared by `ob t3 doctor` and `ob t3 status` so the two cannot describe one server two ways. Pure.
  */
-export function renderT3StageLines(report: T3DoctorReport): string[] {
+function renderT3StageLines(report: T3DoctorReport): string[] {
   const lines: string[] = [];
   for (const s of report.stages) {
     const mark = s.ok ? "ok" : "FAILED";
@@ -115,7 +115,7 @@ export function renderT3StageLines(report: T3DoctorReport): string[] {
 }
 
 /** The health stages `ob t3 status` shows: server, credential, version. The rest is `ob t3 doctor`'s. */
-export const T3_STATUS_STAGES = ["server", "credential", "version"] as const;
+const T3_STATUS_STAGES = ["server", "credential", "version"] as const;
 
 export function renderT3Doctor(report: T3DoctorReport, mode: Mode): string {
   if (mode === "json") return JSON.stringify(report, null, 2);
@@ -152,7 +152,7 @@ export function renderT3Doctor(report: T3DoctorReport, mode: Mode): string {
  *
  * `deps` is the test seam for the transport (`fetchImpl`); production omits it.
  */
-export async function buildT3DoctorReport(
+async function buildT3DoctorReport(
   baseUrl: string,
   credential: T3Credential | null,
   env: NodeJS.ProcessEnv,

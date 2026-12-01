@@ -15,10 +15,10 @@ import { refKey } from "../../../platform/cli-coord/src/clean-repo.ts";
 import type { Ctx } from "./ctx.ts";
 
 /** The dev range (decision 1 of OB-2041). Holds Vite's default 5173. */
-export const DEV_PORT_FIRST = 5100;
-export const DEV_PORT_LAST = 5199;
+const DEV_PORT_FIRST = 5100;
+const DEV_PORT_LAST = 5199;
 /** The only source the range is ever opened to: this machine's LAN, the /24 around its own LAN address. */
-export function lanCidrOf(lanIp: string | null): string | null {
+function lanCidrOf(lanIp: string | null): string | null {
   const m = lanIp?.match(/^(\d+)\.(\d+)\.(\d+)\.\d+$/);
   return m ? `${m[1]}.${m[2]}.${m[3]}.0/24` : null;
 }
@@ -26,7 +26,7 @@ export function ufwAllowLine(cidr: string): string {
   return `sudo ufw allow from ${cidr} to any port ${DEV_PORT_FIRST}:${DEV_PORT_LAST} proto tcp comment 'ob dev ports'`;
 }
 /** A dev server outlives the 20 minute lease default; 8 hours covers a working day without a heartbeat. */
-export const PORT_LEASE_TTL_S = 8 * 60 * 60;
+const PORT_LEASE_TTL_S = 8 * 60 * 60;
 
 export interface Listener {
   /** The bound address as `ss` prints it, brackets removed (`127.0.0.1`, `::`, `*`). */
@@ -138,7 +138,7 @@ function coversRange(dport: string): boolean {
 }
 
 /** `unknown`: nothing says it is taken, but a source that could have said so could not be read. */
-export type PortState = "free" | "leased" | "listening" | "leased+listening" | "unknown";
+type PortState = "free" | "leased" | "listening" | "leased+listening" | "unknown";
 
 export interface PortRow {
   port: number;
@@ -162,7 +162,7 @@ export interface MergeInput {
 }
 
 /** The URL the iPad opens, or null when this machine's LAN address is unknown (never a placeholder). */
-export function lanUrl(lanIp: string | null, port: number): string | null {
+function lanUrl(lanIp: string | null, port: number): string | null {
   return lanIp ? `http://${lanIp}:${port}` : null;
 }
 
@@ -202,7 +202,7 @@ export function mergePorts(input: MergeInput): PortRow[] {
 }
 
 /** Ports the claim may try: neither leased nor listening as far as the sources that could be read say. */
-export function freeCandidates(rows: PortRow[]): number[] {
+function freeCandidates(rows: PortRow[]): number[] {
   return rows.filter((r) => r.state === "free" || r.state === "unknown").map((r) => r.port);
 }
 

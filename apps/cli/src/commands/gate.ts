@@ -25,7 +25,7 @@ export interface GateStep {
   env?: Record<string, string>;
 }
 
-export interface GateResult {
+interface GateResult {
   v: 1;
   sha: string;
   file_hash: string;

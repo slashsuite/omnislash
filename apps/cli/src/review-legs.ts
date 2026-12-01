@@ -101,7 +101,7 @@ export function variantOf(model: string | null | undefined): string | null {
 }
 
 /** Parse `git diff --shortstat` output (` 3 files changed, 10 insertions(+), 2 deletions(-)`). Null when it is not one. */
-export function parseShortstat(text: string): DiffSize | null {
+function parseShortstat(text: string): DiffSize | null {
   const t = text.trim();
   if (t === "") return { files: 0, insertions: 0, deletions: 0 };
   const files = /(\d+) files? changed/.exec(t);
@@ -131,7 +131,7 @@ export function diffSize(cwd: string, env: Env = process.env): DiffSize | null {
  * message may appear on several lines as it streams, so the last usage per message id wins. Null when no line
  * carries usage.
  */
-export function claudeTranscriptTokens(text: string): LegTokens | null {
+function claudeTranscriptTokens(text: string): LegTokens | null {
   const byId = new Map<string, Record<string, unknown>>();
   let anon = 0;
   for (const line of text.split("\n")) {
@@ -209,7 +209,7 @@ export interface LegTrendGroup {
 }
 
 /** Nearest-rank percentile of `values` (sorted here). Null when empty. */
-export function nearestRank(values: number[], p: number): number | null {
+function nearestRank(values: number[], p: number): number | null {
   if (values.length === 0) return null;
   const sorted = [...values].sort((a, b) => a - b);
   const rank = Math.max(1, Math.ceil((p / 100) * sorted.length));

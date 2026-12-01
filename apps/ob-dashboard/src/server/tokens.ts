@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
-import { credentialInventory, type CredentialCheckRow, type CredentialStatus } from "../../../cli/src/credentials.ts";
+import { credentialInventory, type CredentialStatus } from "../../../cli/src/credentials.ts";
 import { readWhatsappQr, whatsappQrPath } from "../../../../platform/cli-whatsapp/src/whatsapp/qr.ts";
 import {
   checkCredential as checkCredentialWrite,
@@ -25,7 +25,7 @@ import { renderWhatsappQr } from "./whatsappQr.ts";
 // here on the server rather than in the UI. No fn in this file ever returns, logs or renders a credential
 // VALUE: the payloads are presence, timestamps and a sentence.
 
-export type { CredentialStatus, CredentialCheckRow };
+export type { CredentialStatus };
 
 const writeCtx = (): WriteContext => ({ request: getRequest(), store: providedStore });
 

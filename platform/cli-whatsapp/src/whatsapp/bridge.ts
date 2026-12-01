@@ -159,7 +159,7 @@ export function bridgeSpawnEnv(env: Record<string, string | undefined>): Record<
 // ── injectable seams (tests never touch the real process/network/filesystem) ──────────────────────
 
 /** Spawn the detached child; returns its pid. Real impl detaches + redirects stdio to the log file. */
-export type SpawnFn = (
+type SpawnFn = (
   cmd: string[],
   opts: { cwd: string; env: Record<string, string>; logPath: string; detached: boolean },
 ) => number;
@@ -172,7 +172,7 @@ export interface RunHandle {
 }
 
 /** Spawn the child in the foreground (stdio → the log file); the caller awaits `exited`. */
-export type ForegroundSpawnFn = (
+type ForegroundSpawnFn = (
   cmd: string[],
   opts: { cwd: string; env: Record<string, string>; logPath: string },
 ) => RunHandle;
@@ -841,7 +841,7 @@ export function classifyBridgeLog(tail: string | null): LogVerdict {
 // verdict exactly as it was, never manufacture a downgrade.
 
 /** How long a log may go unwritten before its lines stop describing the present. */
-export const LOG_STALE_WINDOW_MS = 60 * 60 * 1000;
+const LOG_STALE_WINDOW_MS = 60 * 60 * 1000;
 
 /**
  * Is the log's newest write old enough that no line in it can be a report of the current session?

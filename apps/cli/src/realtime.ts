@@ -25,7 +25,7 @@ import { getFocusProject } from "./config.ts";
 import { settingNumFor } from "./settings.ts";
 
 /** The stored standup doc (086) + its effective text, for the editable surface (088). */
-export type StandupDoc = StandupRow & { effective_md: string | null };
+type StandupDoc = StandupRow & { effective_md: string | null };
 
 /**
  * One row of the read-only WhatsApp dashboard feed (156): a CHAT-LIST row (the latest message per chat,
@@ -33,7 +33,7 @@ export type StandupDoc = StandupRow & { effective_md: string | null };
  * the bridge's whatsmeow contacts (see resolveChatName), falling back to chat_name / a shortened jid —
  * never a raw phone number. Structurally identical to WhatsappChatItem (the ingest reader's shape).
  */
-export type WhatsappFeedItem = WhatsappChatItem;
+type WhatsappFeedItem = WhatsappChatItem;
 
 const WHATSAPP_FEED_LIMIT = 50;
 
@@ -145,7 +145,7 @@ function json(body: unknown, status = 200): Response {
 // chat's history — only the chat-list (latest-per-chat) rides the snapshot.
 
 /** Hard cap on messages the thread endpoint returns per page — never load the whole history at once (168). */
-export const WHATSAPP_THREAD_CAP = 15;
+const WHATSAPP_THREAD_CAP = 15;
 /** Default thread window when the caller omits `limit` (the UI opens with the last 5). */
 const WHATSAPP_THREAD_DEFAULT = 5;
 /** Hard cap on Status history items per page (629). */
@@ -268,7 +268,7 @@ export async function handleWhatsappRequest(
  * within ~250ms of a write; that latency was free because the trigger was the write itself, and it is
  * not worth buying back with a poll five times as often.
  */
-export const REALTIME_POLL_MS = 2000;
+const REALTIME_POLL_MS = 2000;
 
 /**
  * Where the realtime WebSocket lives when the sidecar is mounted under the dashboard's OWN origin

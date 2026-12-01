@@ -9,7 +9,7 @@ import type { Store } from "../db/store.ts";
 // Standup journal (038): the ⚪ Comments / Pitchforks / Suggestions / Recommendations /
 // Recognition field, captured through `ob log` as source=journal events on the event table.
 
-export const JOURNAL_SOURCE = "journal";
+const JOURNAL_SOURCE = "journal";
 export const JOURNAL_TYPES = ["kudos", "suggestion", "comment"] as const;
 export type JournalType = (typeof JOURNAL_TYPES)[number];
 

@@ -44,7 +44,7 @@ import type { PgColumn } from "drizzle-orm/pg-core";
 import { emailMessage, item, prComment, slackMessage, whatsappMessage } from "./schema.ts";
 
 /** The text search configuration created by migration 0001 (english + unaccent). */
-export const SEARCH_CONFIG = "ob_search";
+const SEARCH_CONFIG = "ob_search";
 
 type Node =
 	| { kind: "term"; value: string; prefix: boolean }

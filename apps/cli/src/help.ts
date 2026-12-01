@@ -1,4 +1,4 @@
-export type HelpSection =
+type HelpSection =
   | "Tasks"
   | "Queue & Focus"
   | "Projects & Docs"
@@ -9,7 +9,7 @@ export type HelpSection =
   | "Integrations"
   | "System";
 
-export const HELP_SECTIONS: readonly HelpSection[] = [
+const HELP_SECTIONS: readonly HelpSection[] = [
   "Tasks",
   "Queue & Focus",
   "Projects & Docs",
@@ -26,7 +26,7 @@ export interface FlagHelp {
   description: string;
 }
 
-export interface SubcommandHelp {
+interface SubcommandHelp {
   summary: string;
   usage: readonly string[];
   flags?: readonly FlagHelp[];

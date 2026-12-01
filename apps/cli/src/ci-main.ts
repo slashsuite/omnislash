@@ -36,7 +36,7 @@ export const GITHUB_WEBHOOK_PATH = "/api/ob/github/webhook";
  * Where GitHub sends events: the public URL of the receiver, from the `github_webhook_url` setting (the API's
  * public origin plus GITHUB_WEBHOOK_PATH). Empty by default: `ob ci hooks` refuses until it is set.
  */
-export async function githubWebhookUrl(store: Store): Promise<string> {
+async function githubWebhookUrl(store: Store): Promise<string> {
   const url = await settingFor(store, "github_webhook_url");
   if (!url) throw new AppError(`github_webhook_url is not set (ob config set github_webhook_url https://<api host>${GITHUB_WEBHOOK_PATH})`);
   return url;
@@ -46,9 +46,9 @@ export const WEBHOOK_SECRET_NAME = "github-webhook-secret";
 /** The events every hook sends: the CI run, and the PR and push events OB-2277 moves onto (so it needs no second hook). */
 export const HOOK_EVENTS: readonly string[] = ["workflow_run", "check_suite", "pull_request", "push"];
 /** The conclusions that are a red `main`. `cancelled` is not: it is a person or a newer push stopping the run. */
-export const RED_CONCLUSIONS: ReadonlySet<string> = new Set(["failure", "timed_out", "startup_failure"]);
+const RED_CONCLUSIONS: ReadonlySet<string> = new Set(["failure", "timed_out", "startup_failure"]);
 /** The branch watched. */
-export const MAIN_BRANCH = "main";
+const MAIN_BRANCH = "main";
 
 /** The webhook secret from the encrypted store, or null when none is stored. */
 export async function readWebhookSecret(store: Store, key: MasterKey): Promise<string | null> {
@@ -164,7 +164,7 @@ interface RawRun {
 }
 
 /** A REST or webhook run as a `CiRun`; `repo` is the fallback when the run carries no repository. Pure. */
-export function ciRunFrom(raw: RawRun, repo?: string): CiRun {
+function ciRunFrom(raw: RawRun, repo?: string): CiRun {
   const message = raw.head_commit?.message ?? raw.display_title ?? "";
   return {
     runId: String(raw.id ?? ""),
@@ -181,24 +181,24 @@ export function ciRunFrom(raw: RawRun, repo?: string): CiRun {
 }
 
 /** Is this a run on `main` started by a push: the only runs this file acts on. Pure. */
-export function isMainPush(run: CiRun): boolean {
+function isMainPush(run: CiRun): boolean {
   return run.branch === MAIN_BRANCH && run.event === "push";
 }
 
 /** The project whose GitHub remote is `repo` (`owner/name`, any case), or null. Pure. */
-export function projectForRepo(projects: readonly Project[], repo: string): Project | null {
+function projectForRepo(projects: readonly Project[], repo: string): Project | null {
   const want = repo.toLowerCase();
   return projects.find((p) => repoOfProject(p)?.toLowerCase() === want) ?? null;
 }
 
 /** A project's GitHub `owner/name`, from its recorded git remote, or null. Pure. */
-export function repoOfProject(p: Pick<Project, "git_remote">): string | null {
+function repoOfProject(p: Pick<Project, "git_remote">): string | null {
   const info = p.git_remote ? parseRemote(p.git_remote) : null;
   return info ? `${info.org}/${info.repo}` : null;
 }
 
 /** The names of the jobs that failed in a run, over REST. A failed read is a named line, never a throw. */
-export async function failingJobs(rest: GithubRest, run: CiRun): Promise<string> {
+async function failingJobs(rest: GithubRest, run: CiRun): Promise<string> {
   try {
     const res = await rest.request<{ jobs?: Array<{ name?: string; conclusion?: string | null }> }>(
       "GET",
@@ -212,7 +212,7 @@ export async function failingJobs(rest: GithubRest, run: CiRun): Promise<string>
 }
 
 /** The note a red run sends. Pure. */
-export function redNote(run: CiRun, jobs: string): string {
+function redNote(run: CiRun, jobs: string): string {
   return [
     `main is red: ${run.repo} · ${run.workflow}`,
     `  conclusion: ${run.conclusion}`,
@@ -226,7 +226,7 @@ export function redNote(run: CiRun, jobs: string): string {
 }
 
 /** The one line a recovery sends. Pure. */
-export function greenNote(run: CiRun, told: number): string {
+function greenNote(run: CiRun, told: number): string {
   return `main is green again: ${run.repo} · ${run.workflow} at ${run.sha.slice(0, 7)} (${told === 1 ? "the red run" : `${told} red runs`} before it now recovered) ${run.url}`;
 }
 
@@ -261,7 +261,7 @@ export interface CiDeps {
 }
 
 /** How long a failed note waits before its one retry, as the readying note does (OB-2172). */
-export const CI_NOTE_RETRY_MS = 5_000;
+const CI_NOTE_RETRY_MS = 5_000;
 const retryMs = defineSeam<number>("ci-main.retryMs", CI_NOTE_RETRY_MS);
 export function __setCiRetryMs(ms: number): () => void {
   return retryMs.set(ms);
@@ -480,7 +480,7 @@ export interface CiMainReport {
 }
 
 /** Latest completed push run per workflow on `main` for one repo. */
-export async function latestMainRuns(rest: GithubRest, repo: string): Promise<CiRun[]> {
+async function latestMainRuns(rest: GithubRest, repo: string): Promise<CiRun[]> {
   const res = await rest.request<{ workflow_runs?: RawRun[] }>(
     "GET",
     `/repos/${repo}/actions/runs?branch=${MAIN_BRANCH}&event=push&status=completed&per_page=100`,
@@ -607,7 +607,7 @@ interface RawHook {
 }
 
 /** What is wrong with an existing hook, or null when it is right. Pure. */
-export function hookProblems(hook: RawHook): string | null {
+function hookProblems(hook: RawHook): string | null {
   const problems: string[] = [];
   const events = new Set(hook.events ?? []);
   const missing = HOOK_EVENTS.filter((e) => !events.has(e));

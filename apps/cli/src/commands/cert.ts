@@ -17,10 +17,6 @@ import {
   type WebTlsPaths,
 } from "../web-tls.ts";
 
-// OB-1933: the installed paths are computed in web-tls.ts with every other TLS path; re-exported here
-// so existing imports keep working.
-export { installedCertPaths };
-
 // -----------------------------------------------------------------------------
 // `ob cert` (220): the LAN certificate the dashboard serves.
 //

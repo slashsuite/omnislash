@@ -6,7 +6,7 @@
 // - `cron`: the standard five fields (minute hour day-of-month month day-of-week), read in UTC.
 import { AppError } from "./errors.ts";
 
-export const SCHEDULE_KINDS = ["once", "interval", "cron"] as const;
+const SCHEDULE_KINDS = ["once", "interval", "cron"] as const;
 export type ScheduleKind = (typeof SCHEDULE_KINDS)[number];
 
 /** An expression that is not a schedule: exit 1 on the CLI, 400 over the API, and nothing is written. */

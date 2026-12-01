@@ -7,11 +7,11 @@ import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, renameSync, 
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-export const OMNISLASH_HOME_DIR = ".omnislash";
-export const OMNIBUS_HOME_DIR = ".omnibus";
+const OMNISLASH_HOME_DIR = ".omnislash";
+const OMNIBUS_HOME_DIR = ".omnibus";
 
 /** What is carried over: the T3 MCP credential and the hosted Google OAuth state. */
-export const MIGRATED_FILES = ["t3-mcp-credential.json", "google-oauth-state.json"] as const;
+const MIGRATED_FILES = ["t3-mcp-credential.json", "google-oauth-state.json"] as const;
 
 function present(path: string): boolean {
   try {

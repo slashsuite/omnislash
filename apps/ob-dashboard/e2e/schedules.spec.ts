@@ -5,14 +5,14 @@ import { expect, test, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { openPage, pagesNav } from "./nav.ts";
-import { cliEnv, SCHEDULE_FAILED_TAIL, SCHEDULES } from "./world.ts";
+import { cliEnv, SCHEDULE_FAILED_TAIL, SCHEDULES, SEED_SCRIPT } from "./world.ts";
 
 const APP = fileURLToPath(new URL("..", import.meta.url));
 const FAILING = SCHEDULES.failing.name;
 const HEALTHY = SCHEDULES.healthy.name;
 
 function reseed(...args: string[]): void {
-  execFileSync("bun", ["e2e/seed.ts", ...args], { cwd: APP, env: cliEnv() });
+  execFileSync("bun", [SEED_SCRIPT, ...args], { cwd: APP, env: cliEnv() });
 }
 
 /** `ob schedule list --all --json`: the store's jobs as the CLI reads them. */

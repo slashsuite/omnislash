@@ -92,7 +92,7 @@ export function personDisplay(p: PersonRow): string {
  * this value is an agent transcript or a screenshot, not the DB file (which is never in git). The
  * full number is printed only when the caller asks for it with `--reveal`.
  */
-export function maskIdNumber(value: string | null): string | null {
+function maskIdNumber(value: string | null): string | null {
   if (value == null) return null;
   const digits = value.replace(/\D/g, "");
   if (digits.length === 0) return null;
@@ -176,7 +176,7 @@ function matchPersonByHandle(people: PersonRow[], handle: string): PersonRow | n
 }
 
 /** One person by id, from the store (337). */
-export async function getPersonFor(db: Database | Store, id: number): Promise<PersonRow | null> {
+async function getPersonFor(db: Database | Store, id: number): Promise<PersonRow | null> {
   const s = asStore(db);
   const rows = (await s.q
     .select()
@@ -287,7 +287,7 @@ export async function rmPersonFor(db: Database | Store, id: number): Promise<boo
 }
 
 /** A short identifying handle for candidate listings: first of gh/slack/email/linear/whatsapp, or "-". Pure. */
-export function primaryHandle(p: PersonRow): string {
+function primaryHandle(p: PersonRow): string {
   return (
     p.github_login ??
     p.slack_handle ??
@@ -305,7 +305,7 @@ export function primaryHandle(p: PersonRow): string {
  * decides what to do with 0 / 1 / many. Name-only — never touches handles.
  */
 /** People whose `real_name` matches `name`, case-insensitively. Pure over an already-loaded list. */
-export function matchPersonsByNameIn(people: PersonRow[], name: string): PersonRow[] {
+function matchPersonsByNameIn(people: PersonRow[], name: string): PersonRow[] {
   const q = name.trim().toLowerCase();
   if (!q) return [];
   const exact = people.filter((p) => p.real_name.trim().toLowerCase() === q);
@@ -317,7 +317,7 @@ export function matchPersonsByName(db: Database, name: string): PersonRow[] {
   return matchPersonsByNameIn(listPersons(db), name);
 }
 
-export async function matchPersonsByNameFor(db: Database | Store, name: string): Promise<PersonRow[]> {
+async function matchPersonsByNameFor(db: Database | Store, name: string): Promise<PersonRow[]> {
   return matchPersonsByNameIn(await listPersonsFor(db), name);
 }
 

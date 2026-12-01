@@ -58,7 +58,7 @@ function certExpiryWarning(certPath: string, summary: CertSummary): string | nul
 }
 
 /** The port `--port` names, or WEB_PORT when it is absent. A non-integer or out-of-range value is a refusal. */
-export function webPortFor(raw: string | undefined): number {
+function webPortFor(raw: string | undefined): number {
   if (raw === undefined) return WEB_PORT;
   const n = Number(raw);
   if (!/^\d+$/.test(raw.trim()) || n < 1 || n > 65535) {

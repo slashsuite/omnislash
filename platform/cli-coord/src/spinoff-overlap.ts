@@ -37,7 +37,7 @@ export interface OverlapRow {
 }
 
 /** One live row that shares files with the ticket. `declaredOnly`: its branch and worktree could not be read. */
-export interface OverlapHit {
+interface OverlapHit {
   ref: string;
   row: number;
   paths: string[];

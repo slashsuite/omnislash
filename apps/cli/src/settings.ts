@@ -4,7 +4,7 @@ import { getConfig } from "./config.ts";
 import { nowIso } from "./db.ts";
 import { orm } from "./db/orm.ts";
 import { asStore, type Store } from "./db/store.ts";
-import { config, skillCursor } from "./db/schema.ts";
+import { config } from "./db/schema.ts";
 import { OPENCODE_HEADLESS_MODEL } from "./headless-run.ts";
 
 export const DEFAULTS: Record<string, string> = {
@@ -236,11 +236,6 @@ export function setting(db: Database, key: string): string {
   if (key === "opencode_spinoff_agent_cmd") return effectiveOpencodeSpinoffAgentCmd(raw);
   return raw ?? DEFAULTS[key] ?? "";
 }
-
-export function settingNum(db: Database, key: string): number {
-  return Number(setting(db, key));
-}
-
 /** The store-aware form of `setting()`, for ported callers. Same precedence: row, then DEFAULTS, then "". */
 export async function settingFor(db: Database | Store, key: string): Promise<string> {
   const raw = await getConfig(asStore(db), key);
@@ -253,18 +248,6 @@ export async function settingFor(db: Database | Store, key: string): Promise<str
 export async function settingNumFor(db: Database | Store, key: string): Promise<number> {
   return Number(await settingFor(db, key));
 }
-
-// --- sync cursors (in skill_cursor under the "omnislash" skill) ---
-
-export function getCursor(db: Database, key: string): string | null {
-  const row = orm(db)
-    .select({ value: skillCursor.value })
-    .from(skillCursor)
-    .where(and(eq(skillCursor.skill, "omnislash"), eq(skillCursor.key, key)))
-    .get();
-  return row?.value ?? null;
-}
-
 /**
  * The store-aware form of `getCursor()`, for ported callers (337). `ob log list` reads the standup
  * cursor to decide its default `--since`; every other cursor caller is a connector on the unported
@@ -279,18 +262,6 @@ export async function getCursorFor(db: Database | Store, key: string): Promise<s
     .limit(1)) as Array<{ value: string }>;
   return rows[0]?.value ?? null;
 }
-
-export function setCursor(db: Database, key: string, value: string): void {
-  orm(db)
-    .insert(skillCursor)
-    .values({ skill: "omnislash", key, value, updatedAt: nowIso() })
-    .onConflictDoUpdate({
-      target: [skillCursor.skill, skillCursor.key],
-      set: { value, updatedAt: nowIso() },
-    })
-    .run();
-}
-
 /**
  * Advance a sync cursor (337). Every sync job advances one, so this is what stops an ingest run from
  * re-reading its whole window every time.
@@ -313,7 +284,7 @@ export async function setCursorFor(db: Database | Store, key: string, value: str
 }
 
 /** Which "since" an incremental sync should use, given the stored cursor. PURE. */
-export function decideSince(
+function decideSince(
   cursor: string | null,
   flagSince: string | undefined,
   backfill: boolean,

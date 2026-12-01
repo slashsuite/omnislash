@@ -95,9 +95,9 @@ export function phaseOf(row: { phase?: unknown }): string | null {
 }
 
 /** The tag that puts an undispatched ticket on the owner's planning call (OS-241). */
-export const OWNER_PLAN_TAG = "needs-jacobus";
+const OWNER_PLAN_TAG = "needs-jacobus";
 /** The tag that parks a raw idea (skills/ob-muse: `ob tag idea`). */
-export const IDEA_TAG = "idea";
+const IDEA_TAG = "idea";
 /** The check verdict that sends a checked ticket back to drilling (role machine: checking -> drilling on no-go). */
 const NO_GO = "no-go";
 

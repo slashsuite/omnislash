@@ -55,7 +55,7 @@ const MAX_PROMPT_TURNS = 16;
  * Hard cap on a panel turn's headless run. Longer than the suggest cap (SUGGEST_CLAUDE_TIMEOUT_MS) on
  * purpose: a turn may search AND fetch a page before it answers, which the tool-less draft path never does.
  */
-export const CONVERSE_TIMEOUT_MS = 180_000;
+const CONVERSE_TIMEOUT_MS = 180_000;
 
 /**
  * The tools the panel path may use - web lookup ONLY. No Bash, no Write, no Edit, no Read: the panel needs
@@ -132,7 +132,7 @@ export interface AgentReply {
  * One web lookup a turn actually performed - READ BACK OFF THE RUN, not self-reported by the model, so the
  * panel shows what genuinely left the machine (or was stopped from leaving) and where an answer came from.
  */
-export interface WebLookup {
+interface WebLookup {
   tool: "WebSearch" | "WebFetch";
   /** Exactly what went out (or was blocked): the search query, or the fetched URL. */
   query: string;
@@ -184,7 +184,7 @@ export interface WebAccess {
  * (no lookups) or a full ConverseRun. It receives the chat's guard and the turn's web access, so the real
  * runner knows whether the web tools may be granted at all.
  */
-export type ConverseRunner = (
+type ConverseRunner = (
   prompt: string,
   run: { guard: SearchGuard; web: WebAccess },
 ) => Promise<string | ConverseRun>;

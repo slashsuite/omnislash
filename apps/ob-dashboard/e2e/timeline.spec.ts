@@ -4,13 +4,13 @@ import { expect, test, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { openPage } from "./nav.ts";
-import { BUSY_MOVES, cliEnv, GROUP_TEAM, SIBLING_PROJECT, SIBLING_TITLE, TIMELINE_FROM, TIMELINE_PR, TIMELINE_PROJECT, TIMELINE_TITLES, TIMELINE_TO } from "./world.ts";
+import { BUSY_MOVES, cliEnv, GROUP_TEAM, SIBLING_PROJECT, SIBLING_TITLE, TIMELINE_FROM, TIMELINE_PR, TIMELINE_PROJECT, TIMELINE_TITLES, TIMELINE_TO, SEED_SCRIPT } from "./world.ts";
 
 const APP = fileURLToPath(new URL("..", import.meta.url));
 const PATH = `/timeline?project=${TIMELINE_PROJECT}&from=${TIMELINE_FROM}&to=${TIMELINE_TO}`;
 
 test.beforeEach(() => {
-  execFileSync("bun", ["e2e/seed.ts"], { cwd: APP, env: cliEnv() });
+  execFileSync("bun", [SEED_SCRIPT], { cwd: APP, env: cliEnv() });
 });
 
 const tile = (page: Page, name: string) => page.locator(`[data-tile="${name.toLowerCase()}"]`);

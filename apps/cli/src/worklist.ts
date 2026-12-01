@@ -97,7 +97,7 @@ export function sortWorklist(items: ItemRow[], focusProject: string | null, rais
 }
 
 /** The `ob list` order. Same tie-breaking rule and the same reason. */
-export function sortItems(items: ItemRow[], focusProject: string | null, by: ItemSort, raises: Raises): ItemRow[] {
+function sortItems(items: ItemRow[], focusProject: string | null, by: ItemSort, raises: Raises): ItemRow[] {
   return [...items].sort((a, b) => {
     if (by === "priority") {
       const r = prioritySortRank(effOf(a, focusProject, raises)) - prioritySortRank(effOf(b, focusProject, raises));

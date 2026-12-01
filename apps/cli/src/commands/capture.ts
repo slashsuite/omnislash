@@ -38,7 +38,7 @@ const VALID_KINDS: Kind[] = ["side", "home", "admin", "learning"];
 const GLOBAL_FLAGS = ["json", "quiet", "table", "db", "local", "no-daemon", "help"];
 
 /** The detail-row flags each detail type writes (the store writes them; the API refuses the whole type). */
-export const ADD_DETAIL_FLAGS: Record<string, string[]> = {
+const ADD_DETAIL_FLAGS: Record<string, string[]> = {
   roadmap: ["target-date", "source-ref", "owner"],
   decision: ["context", "choice", "rationale", "alternatives", "decided-at"],
   learning: ["learn-kind", "progress", "source", "why"],

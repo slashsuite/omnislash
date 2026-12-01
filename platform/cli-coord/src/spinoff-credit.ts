@@ -54,7 +54,7 @@ export function withRouteEffort<T extends object>(row: T, routeEffort: string | 
 }
 
 /** The key one attempt is recorded under in the state file. Pure. */
-export function attemptKey(a: RouteAttempt): string {
+function attemptKey(a: RouteAttempt): string {
   return `${a.profile ?? ""}|${a.model}`;
 }
 

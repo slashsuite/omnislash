@@ -47,7 +47,7 @@ import {
   type SpinoffPlannedFilesRequest,
 } from "./contract.ts";
 import { ApiFault } from "./fault.ts";
-import { bearerFrom, loadApiToken, type TokenLoad } from "./token.ts";
+import { bearerFrom, type TokenLoad } from "./token.ts";
 import { ADMIN_PRINCIPAL, authenticate, loadScopedTokens, type Principal, type TokensLoad } from "./scoped-tokens.ts";
 import { projectScopeFor, type ProjectScope } from "../project-scope.ts";
 import { guardScopedRequest } from "./scope-guard.ts";
@@ -2204,24 +2204,6 @@ async function route(
 
   return null;
 }
-
-/**
- * The handler the dashboard mounts, with the token read from its file once at startup.
- *
- * Reading it ONCE is deliberate: re-reading per request would let a token file deleted by accident take
- * the API down mid-session, and would put a filesystem call in front of every request. A rotated token
- * takes a restart of the dashboard, which is the same cost every other secret here has.
- */
-export function obApiForStore(store: () => Promise<Store>): (req: Request) => Promise<Response> {
-  const load = loadApiToken();
-  if (load.message) {
-    // The PATH and the reason, never the token. This is the one line an operator gets when the API is not
-    // serving, so it says what to do about it.
-    console.warn(`ob api: ${load.message}`);
-  }
-  return createObApi({ store, token: () => load });
-}
-
 /** OB-1991: a trial leg is `a` or `b`; anything else is refused by name rather than recorded. */
 function trialLegOf(v: string | undefined): "a" | "b" | null {
   const leg = v?.trim();

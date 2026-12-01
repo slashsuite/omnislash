@@ -2,13 +2,13 @@
 // change may make. The rule each stage sets is `skills/ob-architect/SKILL.md` ("Every project has a stage");
 // the one-line rules below are what `ob project rules` and every spinoff launch prompt carry.
 
-export const PROJECT_STAGES = ["alpha", "beta", "rc", "stable", "legacy"] as const;
+const PROJECT_STAGES = ["alpha", "beta", "rc", "stable", "legacy"] as const;
 export type ProjectStage = (typeof PROJECT_STAGES)[number];
 
 /** The stage a project with none set is treated as. */
 export const DEFAULT_STAGE: ProjectStage = "beta";
 
-export const STAGE_RULES: Record<ProjectStage, string> = {
+const STAGE_RULES: Record<ProjectStage, string> = {
   alpha: "anything may break, no compatibility work owed",
   beta: "breaks allowed, each flagged with ! and a Breaking: line",
   rc: "very cautious: a break needs an impact note and the owner's yes before dispatch",

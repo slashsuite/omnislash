@@ -10,9 +10,9 @@ import {
   type SpawnProc,
 } from "../../../../platform/cli-whatsapp/src/whatsapp/describe.ts";
 
-export type CompareAs = "design" | "old" | "flag";
-export type CompareExpect = "match" | "change" | null;
-export type CompareFlag = "on" | "off" | null;
+type CompareAs = "design" | "old" | "flag";
+type CompareExpect = "match" | "change" | null;
+type CompareFlag = "on" | "off" | null;
 
 export interface CompareDiff {
   where: string;
@@ -33,7 +33,7 @@ export interface ComparePlan {
   pairs: ComparePairSpec[];
 }
 
-export interface ComparePairResult {
+interface ComparePairResult {
   flag: CompareFlag;
   left: string;
   right: string;
@@ -42,7 +42,7 @@ export interface ComparePairResult {
   diffs: CompareDiff[];
 }
 
-export interface CompareJson {
+interface CompareJson {
   as: CompareAs | null;
   ok: boolean;
   pairs: ComparePairResult[];
@@ -61,7 +61,7 @@ export interface CompareEngineOpts {
   spawn?: SpawnProc;
 }
 
-export const COMPARE_AS = ["design", "old", "flag"] as const;
+const COMPARE_AS = ["design", "old", "flag"] as const;
 
 export const COMPARE_RULES = [
   "Compare these two UI screenshots for LAYOUT AND CHROME TONE.",
@@ -316,7 +316,7 @@ function mentionsChrome(blob: string, chrome: string): boolean {
   return new RegExp(`\\b${escapeRegExp(chrome)}\\b`, "i").test(blob);
 }
 
-export function isChromeExistenceClaim(diff: CompareDiff, chrome: string): boolean {
+function isChromeExistenceClaim(diff: CompareDiff, chrome: string): boolean {
   const blob = `${diff.where} ${diff.what}`;
   if (!mentionsChrome(blob, chrome)) return false;
   return CHROME_EXISTENCE_RE.test(diff.what) || CHROME_EXISTENCE_RE.test(diff.where);

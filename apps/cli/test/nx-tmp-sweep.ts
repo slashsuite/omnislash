@@ -16,11 +16,11 @@ import { join } from "node:path";
  * `devDependencies` of `nx` alone). Any
  * other `tmp-*` dir, anyone else's included, stays.
  */
-export const NX_TMP_GRACE_MS = 30 * 60 * 1000;
+const NX_TMP_GRACE_MS = 30 * 60 * 1000;
 
 const NAME = /^tmp-(\d+)-[A-Za-z0-9]+$/;
 
-export function pidAlive(pid: number): boolean {
+function pidAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;

@@ -52,13 +52,13 @@ export interface TournamentCandidate {
   revises: string | null;
 }
 
-export interface CriterionScore {
+interface CriterionScore {
   a: number;
   b: number;
   why: string;
 }
 
-export interface TournamentCall {
+interface TournamentCall {
   persona: string;
   model: string | null;
   fallback: boolean | null;

@@ -25,8 +25,8 @@ import { print, type Mode } from "../output.ts";
 import { parseJsonMap } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
 import { settingFor } from "../settings.ts";
 
-export const FACTS_START = "<!-- ob:facts:start -->";
-export const FACTS_END = "<!-- ob:facts:end -->";
+const FACTS_START = "<!-- ob:facts:start -->";
+const FACTS_END = "<!-- ob:facts:end -->";
 const SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const PRIORITY_ORDER = ["critical", "urgent", "flake", "high", "medium", "low", "none"];
 
@@ -104,7 +104,7 @@ export function renderFacts(p: Project): string {
 }
 
 /** A fresh page: heading, the facts block, an empty Notes section. */
-export function newPage(p: Project): string {
+function newPage(p: Project): string {
   return `# ${p.name}\n\n${renderFacts(p)}\n\n## Notes\n\n`;
 }
 
@@ -131,7 +131,7 @@ export function replaceFacts(text: string, block: string): string | null {
 }
 
 /** One item of a project, as the wiki reads it: the same shape from the store and from the API. */
-export interface WikiTask {
+interface WikiTask {
   id: string;
   /** The item type (`task`, `learning`, ...): a reference never counts. */
   type: string;
@@ -144,7 +144,7 @@ export interface WikiTask {
 }
 
 /** Where the wiki gets the tracker's facts: the local store, or the API on a client with no database. */
-export interface WikiSource {
+interface WikiSource {
   projects(): Promise<Project[]>;
   /** Every item of the project, any type and status. */
   tasks(projectId: string): Promise<WikiTask[]>;
@@ -152,7 +152,7 @@ export interface WikiSource {
   checkouts(): Promise<Record<string, string>>;
 }
 
-export function storeSource(db: Store | Ctx["db"]): WikiSource {
+function storeSource(db: Store | Ctx["db"]): WikiSource {
   const s = asStore(db);
   return {
     projects: () => listProjects(s),
@@ -438,13 +438,13 @@ export async function runWiki(ctx: WikiCtx): Promise<void> {
 // ---------------------------------------------------------------------------------------------------------------
 
 /** The areas that may start a log without `--new-area`. */
-export const STARTER_AREAS = ["home-assistant", "network", "deploy", "daemon", "sources", "ops"];
+const STARTER_AREAS = ["home-assistant", "network", "deploy", "daemon", "sources", "ops"];
 const AREA = /^[a-z0-9][a-z0-9-]*$/;
 const ENTRY_HEADING = /^## (\d{4}-\d{2}-\d{2}): (\S.*)$/;
 const TICKET = /^[A-Za-z][A-Za-z0-9]*-\d+$/;
 
 /** The flags `ob wiki log` reads. */
-export interface LogFlags {
+interface LogFlags {
   what?: string;
   cause?: string;
   fix?: string;

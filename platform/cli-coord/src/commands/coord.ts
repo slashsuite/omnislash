@@ -83,7 +83,7 @@ async function recordTicketDecision(
 }
 
 /** Human line for `ob agent done`: what went, what this agent released, what it must not drop (341). */
-export function formatAgentDone(id: string, removed: boolean, released: string[], kept: string[]): string {
+function formatAgentDone(id: string, removed: boolean, released: string[], kept: string[]): string {
   const bits = [removed ? `done ${id}` : `no agent '${id}'`];
   if (released.length) bits.push(`released ${released.join(", ")}`);
   if (kept.length) bits.push(`kept ${kept.join(", ")}`);

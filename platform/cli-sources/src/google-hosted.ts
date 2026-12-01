@@ -49,7 +49,7 @@ export class GoogleStateBusyError extends Error {
   }
 }
 
-export type BurnState =
+type BurnState =
   | { ok: true; redirectUri: string; issuedAt: number }
   | { ok: false; reason: StateRefusal };
 

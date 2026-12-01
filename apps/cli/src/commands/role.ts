@@ -164,7 +164,7 @@ async function pointSeat(registry: AgentRegistry, team: string, role: TeamRole, 
  * The role's seat thread when it is a live T3 thread, else null (no seat, another launcher, settled, archived or gone).
  * A T3 that cannot be reached throws, as a reuse does, so an outage never reads as "no seat" and launches over one.
  */
-export async function liveSeatThread(backend: RoleBackend, team: string, role: TeamRole, seam: T3Seam): Promise<string | null> {
+async function liveSeatThread(backend: RoleBackend, team: string, role: TeamRole, seam: T3Seam): Promise<string | null> {
   const row = await backend.team.registry.read(teamRoleAgentId(team, role));
   if (row?.launcher !== T3_LAUNCHER || !row.session_id) return null;
   try {

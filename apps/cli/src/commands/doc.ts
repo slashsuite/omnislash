@@ -104,19 +104,19 @@ export function pickVersion(doc: DocDetail, raw: string): ReferenceVersion {
   return v;
 }
 
-export function renderDocList(rows: DocRow[]): string {
+function renderDocList(rows: DocRow[]): string {
   return rows.map((r) => `${r.ref ?? r.id}\t${r.project ?? "-"}\t${r.updated_at}\t${r.title}`).join("\n");
 }
 
 /** The document as a human reads it: a header line, a blank line, then the body exactly as stored. */
-export function renderDocShow(doc: DocDetail): string {
+function renderDocShow(doc: DocDetail): string {
   const name = doc.ref ?? doc.id;
   const head = `${name}  ${doc.title}  (${doc.project ?? "no project"}, updated ${doc.updated_at}, ${doc.versions.length} earlier version${doc.versions.length === 1 ? "" : "s"})`;
   return `${head}\n\n${doc.body}`;
 }
 
 /** Earlier versions, newest first. */
-export function renderDocHistory(doc: DocDetail): string {
+function renderDocHistory(doc: DocDetail): string {
   if (doc.versions.length === 0) return `${doc.ref ?? doc.id}  ${doc.title}: no earlier versions`;
   return [...doc.versions]
     .reverse()

@@ -171,7 +171,7 @@ function msUntilExpiry(t: GoogleToken): number {
 // tests implement this; HttpGoogleClient is the only thing that touches Google.
 // -----------------------------------------------------------------------------
 
-export interface GmailHeader {
+interface GmailHeader {
   name: string;
   value: string;
 }

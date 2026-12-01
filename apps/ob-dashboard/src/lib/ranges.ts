@@ -20,7 +20,7 @@ export function draftsOf<R extends { from: number; to: number }, T>(ranges: read
 }
 
 /** A box's text as a whole number, or null. Pure. */
-export function wholeNumber(text: string): number | null {
+function wholeNumber(text: string): number | null {
   const t = text.trim();
   return /^\d+$/.test(t) ? Number(t) : null;
 }

@@ -38,7 +38,7 @@ import { checkSubject, type SubjectCheck } from "./conventional-commit.ts";
 //     repo is told by its origin url; one with no origin cannot be told apart and is not checked unless
 //     `--clean` says so. The diff itself is never read.
 
-export interface Revert {
+interface Revert {
   commit: string;
   subject: string;
   paths: string[];

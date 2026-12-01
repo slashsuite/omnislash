@@ -7,12 +7,12 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { openPage } from "./nav.ts";
-import { cliEnv, MACHINE_PLANNING, MACHINE_ROWS } from "./world.ts";
+import { cliEnv, MACHINE_PLANNING, MACHINE_ROWS, SEED_SCRIPT } from "./world.ts";
 
 const APP = fileURLToPath(new URL("..", import.meta.url));
 
 test.beforeEach(() => {
-  execFileSync("bun", ["e2e/seed.ts"], { cwd: APP, env: cliEnv() });
+  execFileSync("bun", [SEED_SCRIPT], { cwd: APP, env: cliEnv() });
 });
 
 /** The chip for a row's ticket, in the state label it must sit in. */

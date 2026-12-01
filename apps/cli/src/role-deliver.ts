@@ -28,7 +28,7 @@ export type DeliverOutcome =
   | { kind: "seat"; thread_id: string; ids: number[] };
 
 /** Who marks a message read when it was queued into a live seat with no run (OS-82): `seat:architect-omnibus`. Pure. */
-export function seatReader(agentId: string): string {
+function seatReader(agentId: string): string {
   return `seat:${agentId}`;
 }
 
@@ -37,7 +37,7 @@ export function seatReader(agentId: string): string {
  * across every thread, and message ids restart at 1 in each store, so the id names the thread too (OS-212): two
  * stores' message 1 are two deliveries, never one swallowed as a repeat of the other. Pure.
  */
-export function roleMessageRequestId(threadId: string, id: number): string {
+function roleMessageRequestId(threadId: string, id: number): string {
   return `ob-role-msg-${threadId}-${id}`;
 }
 
@@ -45,7 +45,7 @@ export function roleMessageRequestId(threadId: string, id: number): string {
  * The text a queued message arrives as: its body, then one line naming it. The body comes first because `ob close`
  * finds a held readying note by its first line (`isReadyingNoteFor`) and withdraws it once the ticket has landed. Pure.
  */
-export function queuedText(m: RoleMessage, by: "run" | "seat" = "run"): string {
+function queuedText(m: RoleMessage, by: "run" | "seat" = "run"): string {
   const ref = m.ref ? ` ${m.ref}` : "";
   return [m.body, "", `(inbox #${m.id} from ${m.from_actor}, ${m.kind}${ref}; marked read by this ${by})`].join("\n");
 }

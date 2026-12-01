@@ -3,6 +3,7 @@
 // run the CLI against it). Node-safe: no bun imports, since Playwright's runner loads it too.
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 export const PORT = 5197;
 export const BASE_URL = `http://127.0.0.1:${PORT}`;
@@ -12,6 +13,8 @@ export const E2E_DIR = join(process.env.TMPDIR || tmpdir(), `ob-dashboard-e2e-${
 export const DB_PATH = join(E2E_DIR, "ob.sqlite");
 /** This host's models file: the server's own copy, read to show what it overrides. */
 export const MODELS_FILE = join(E2E_DIR, "config", "models.jsonc");
+/** The reseed script the specs run with `bun` before each test (e2e/seed.ts), as an absolute path. */
+export const SEED_SCRIPT = fileURLToPath(new URL("./seed.ts", import.meta.url));
 
 /** The server's model_routes every test starts from: `claude` active with a scheduled job, and `alt`. */
 export const SEED_ROUTES = {

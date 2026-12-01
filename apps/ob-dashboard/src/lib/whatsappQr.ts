@@ -26,7 +26,7 @@ export interface WhatsappQrView {
   path: string;
 }
 
-export type QrTone = "neutral" | "warn" | "positive" | "info" | "danger";
+type QrTone = "neutral" | "warn" | "positive" | "info" | "danger";
 
 export interface QrPanel {
   /** Whether the panel belongs on the page at all. */

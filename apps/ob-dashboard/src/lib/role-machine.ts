@@ -64,7 +64,7 @@ export const STAGE_NAMES: Readonly<Record<Stage, string>> = { idea: "Idea", plan
 export type LaneKind = "initial" | "human" | "terminal" | "failed" | "normal";
 
 /** One move out of a state: its plain label, the persona that makes it, and the state it goes to. */
-export type LaneMove = { to: string; toLabel: string; label: string; actor: Role };
+type LaneMove = { to: string; toLabel: string; label: string; actor: Role };
 
 /** One state, as the swimlanes draw it. */
 export type LaneState = { id: string; label: string; role: Role; stage: Stage; kind: LaneKind; moves: LaneMove[] };

@@ -11,29 +11,29 @@ import { MACHINE_SHADOW_SOURCE, MACHINE_WOULD_REFUSE } from "./machine-shadow.ts
  */
 
 /** The spinoff states a row can sit in for days while nothing moves it; the stale list reads only these. */
-export const STALE_SPINOFF_STATES = ["launching", "launched"] as const;
-export const DEFAULT_STALE_DAYS = 7;
-export const DEFAULT_SINCE_DAYS = 7;
+const STALE_SPINOFF_STATES = ["launching", "launched"] as const;
+const DEFAULT_STALE_DAYS = 7;
+const DEFAULT_SINCE_DAYS = 7;
 
-export interface UnresolvableItem {
+interface UnresolvableItem {
   ref: string;
   machine: string;
   status: string;
 }
 
-export interface SpinoffAuditRow {
+interface SpinoffAuditRow {
   /** `#<row id>`. */
   row: string;
   ticket: string;
   status: string;
 }
 
-export interface StaleSpinoffRow extends SpinoffAuditRow {
+interface StaleSpinoffRow extends SpinoffAuditRow {
   /** When the row last moved as far as the store can tell: `launched_at`, else `request_at`. */
   updated: string;
 }
 
-export interface WouldRefuseGroup {
+interface WouldRefuseGroup {
   machine: string;
   from: string;
   event: string;

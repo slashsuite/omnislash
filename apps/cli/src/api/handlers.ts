@@ -2800,7 +2800,7 @@ export interface CiApiDeps {
 }
 
 /** A REST client that reads the `github` token on its first call, so a request that needs no REST reads none. */
-export function lazyGithubRest(store: Store, secrets: SecretDeps | undefined): GithubRest {
+function lazyGithubRest(store: Store, secrets: SecretDeps | undefined): GithubRest {
   let made: Promise<GithubRest> | null = null;
   const get = () => (made ??= githubRestFor(async () => httpGithubRest(await readGithubToken(store, keyOf(secrets)))));
   return { request: async (method, path, body) => (await get()).request(method, path, body) };

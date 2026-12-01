@@ -12,7 +12,7 @@ export interface AgentRow {
   note?: string | null;
 }
 
-export interface InFlightPr {
+interface InFlightPr {
   pr: string;
   title: string | null;
   url: string | null;
@@ -22,7 +22,7 @@ export interface InFlightPr {
   branch_age_days: number | null;
 }
 
-export interface OpenItem {
+interface OpenItem {
   id: string;
   title: string;
   status: string;
@@ -45,7 +45,7 @@ export interface StatusSnapshot {
   journal: { type: string; text: string; about?: string | null }[];
 }
 
-export interface Spinoff {
+interface Spinoff {
   id: number;
   ticket_ref: string;
   /** The ob ITEM this row serves (1163); `ticket_ref` is only the ref it was DISPATCHED with, which for a
@@ -58,7 +58,7 @@ export interface Spinoff {
   verdict?: string | null;
 }
 
-export interface StandupDoc {
+interface StandupDoc {
   date: string;
   generated_md: string | null;
   edited_md: string | null;
@@ -71,7 +71,7 @@ export interface StandupDoc {
 
 // A chat-list row (156): the latest message per chat, with a resolved display name. Mirrors the
 // server's WhatsappChatItem (src/ingest/whatsapp.ts) — one row per chat, not per message.
-export interface WhatsappFeedItem {
+interface WhatsappFeedItem {
   chat_jid: string;
   name: string; // resolved display name (person > whatsmeow contact > chat_name > jid)
   preview: string | null; // truncated last-message preview (null for media / empty bodies)
@@ -89,7 +89,7 @@ export interface WhatsappFeedItem {
 }
 
 // One Status post (629) — WhatsApp Status / stories, not delivery ticks. Mirrors the server's StatusItem.
-export interface WhatsappStatusItem {
+interface WhatsappStatusItem {
   id: string;
   chat_jid: string;
   sender_jid: string;
@@ -101,57 +101,24 @@ export interface WhatsappStatusItem {
 }
 
 // One person's current (or history-page) Status filmstrip (629).
-export interface WhatsappStatusPerson {
+interface WhatsappStatusPerson {
   sender_jid: string;
   name: string;
   favorite: boolean;
   latest_ts: string;
   items: WhatsappStatusItem[];
 }
-
-// One rendered thread message (168) — the on-demand per-chat thread panel. Mirrors the server's
-// ThreadItem (src/ingest/whatsapp.ts): a resolved author `sender` ("you" for outbound, else the
-// resolved name) plus content/preview + the media proxy key (chat_jid + id + media_type). Fetched from
-// the ob sidecar's GET /api/whatsapp/thread, never carried on the WS snapshot.
-export interface WhatsappThreadItem {
-  id: string; // the bridge message id — the media proxy / transcribe key (with chat_jid)
-  chat_jid: string; // the canonical chat jid (@lid/phone unified)
-  sender: string; // "you" for outbound, else resolved name / chat_name / shortened jid
-  sender_jid: string | null; // the per-message participant jid (189: name-on-change grouping key)
-  is_from_me: number; // 1 when outbound (from me), else 0
-  ts: string | null; // message timestamp
-  content: string | null; // full message body (null for media / empty); for a reaction, the emoji (#50)
-  preview: string | null; // truncated preview (null for media / empty bodies)
-  media_type: string | null; // "image" | "sticker" | "audio" | "reaction" | ... when the message is media (158/162)
-  media_desc: string | null; // AI vision caption of an image (198b), muted/italic under the thumb; else null (#49)
-  quoted_message_id: string | null; // reply target; for a reaction (media_type="reaction") the reacted-to message id (#50)
-  transcript: string | null; // a voice note's stored transcript (158), when transcribed; else null
-  status: string | null; // delivery/read receipt (186b): sent | delivered | read | played; NULL = inbound
-  // #50: reactions folded onto this message by attachReactions (client-side). Reaction rows are NOT
-  // rendered standalone — each reacted-to message carries its reactions here as small badges instead.
-  reactions?: ThreadReaction[];
-}
-
-// #50: one emoji reaction pinned to the message it reacts to. Derived client-side (attachReactions) from
-// reaction rows (media_type="reaction", emoji in content, target in quoted_message_id) — never a row.
-export interface ThreadReaction {
-  id: string; // the reaction message's own id
-  emoji: string; // the reaction emoji (a removed reaction — empty emoji — is dropped, never shown)
-  sender: string; // who reacted ("you" for outbound)
-  is_from_me: number; // 1 when I reacted, else 0
-}
-
 // The item-drawer detail (#46 — UI F5). Client mirror of the server's ItemDetail (server/ob.ts →
 // getItem): the `ob show`-level composition — item fields + tags + links + linear ref + type detail +
 // the activity trail + associated PRs, plus the validated next-status set that drives which drawer
 // action buttons enable. Plain shape so the client bundle never pulls in server/bun code.
-export interface ItemDetailLink {
+interface ItemDetailLink {
   rel_type: string;
   other: string;
   direction: "out" | "in";
 }
 
-export interface ItemDetailEvent {
+interface ItemDetailEvent {
   id: number;
   ts: string;
   source: string | null;
@@ -160,14 +127,14 @@ export interface ItemDetailEvent {
   cause: string | null;
 }
 
-export interface ItemDetailPr {
+interface ItemDetailPr {
   pr: string;
   url: string | null;
   latest_type: string | null;
   ts: string | null;
 }
 
-export interface ItemDetailLinear {
+interface ItemDetailLinear {
   linear_id: string | null;
   url: string | null;
   cached_title: string | null;
@@ -200,18 +167,6 @@ export interface ItemDetail {
   prs: ItemDetailPr[];
   /** Valid next statuses per the per-type/kind state model — drives which action buttons enable. */
   valid_next: string[];
-}
-
-// A today's-agenda calendar row (#47 — UI F2). Plain client mirror of the server's AgendaRow
-// (src/ingest/calendar.ts → agendaToday) so the client bundle never imports server/bun code.
-export interface AgendaItem {
-  id: string;
-  calendar_id: string;
-  summary: string | null;
-  start_ts: string | null;
-  end_ts: string | null;
-  all_day: number | null;
-  person_id: number | null;
 }
 
 export interface Snapshot {

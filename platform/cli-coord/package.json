@@ -4,7 +4,6 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@omnislash/state-machine": "workspace:*",
     "drizzle-orm": "catalog:"
   },
   "devDependencies": {}

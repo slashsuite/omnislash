@@ -46,7 +46,7 @@ interface CheckSide {
 }
 
 /** OB-2131: how one checker question was settled. `edit` changed the ticket body; `dismiss` says why none is needed. */
-export interface CheckResolution {
+interface CheckResolution {
   q: number;
   how: "edit" | "dismiss";
   note: string;

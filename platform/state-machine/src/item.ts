@@ -71,11 +71,11 @@ const REFERENCE = { active: [] } as const satisfies Table<string>;
 /** A task of any kind (the kind does not change the lifecycle). */
 export const taskMachine = tableMachine("task", "open", BASIC);
 /** `linear_ref`, with the QA states. */
-export const linearMachine = tableMachine("linear_ref", "open", LINEAR);
-export const roadmapMachine = tableMachine("roadmap", "active", ROADMAP);
-export const decisionMachine = tableMachine("decision", "draft", DECISION);
-export const learningMachine = tableMachine("learning", "todo", LEARNING);
-export const referenceMachine = tableMachine("reference", "active", REFERENCE);
+const linearMachine = tableMachine("linear_ref", "open", LINEAR);
+const roadmapMachine = tableMachine("roadmap", "active", ROADMAP);
+const decisionMachine = tableMachine("decision", "draft", DECISION);
+const learningMachine = tableMachine("learning", "todo", LEARNING);
+const referenceMachine = tableMachine("reference", "active", REFERENCE);
 
 export type ItemMachine = typeof taskMachine;
 

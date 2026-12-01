@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 const CLI = join(import.meta.dir, "..", "..");
 
-export const CLI_DOC_FILES = ["README.md", "docs/guide.md", "docs/commands.md", "CHANGELOG.md"] as const;
+const CLI_DOC_FILES = ["README.md", "docs/guide.md", "docs/commands.md", "CHANGELOG.md"] as const;
 
 /** Every CLI doc file, concatenated. */
 export function cliDocs(): string {

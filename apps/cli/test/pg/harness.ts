@@ -323,7 +323,7 @@ async function poolFor(h: HarnessState, schema: PgSchemaSource): Promise<SchemaP
 }
 
 /** What a SECOND connection to a test database needs: Bun's SQL client cannot parse a unix-socket URL. */
-export interface PgConnectionOptions {
+interface PgConnectionOptions {
   adapter: "postgres";
   path: string;
   database: string;
@@ -494,12 +494,12 @@ export async function freshPgDatabase(opts: FreshDatabaseOptions = {}): Promise<
 }
 
 /** The libpq URL a subprocess connects with. The socket directory goes in the `host` query parameter. */
-export function pgUrl(socketDir: string, database: string): string {
+function pgUrl(socketDir: string, database: string): string {
   return `postgresql://ob@/${database}?host=${encodeURIComponent(socketDir)}`;
 }
 
 /** The same connection, in the shape Bun's SQL client accepts for a unix socket. */
-export function pgOptions(socketDir: string, database: string): PgConnectionOptions {
+function pgOptions(socketDir: string, database: string): PgConnectionOptions {
   return { adapter: "postgres", path: socketDir, database, username: "ob" };
 }
 

@@ -41,10 +41,10 @@ export function parseTeamRole(raw: string | undefined | null, flag = "--role"): 
  * most 120,000 characters, and the body rides in the seed, so a longer one would fail the launch AFTER the old
  * thread was settled; it is refused when recorded instead.
  */
-export const HANDOFF_BODY_MAX = 64_000;
+const HANDOFF_BODY_MAX = 64_000;
 
 /** A body to record, trimmed; refused when empty or over the cap. Pure. */
-export function parseHandoffBody(raw: string): string {
+function parseHandoffBody(raw: string): string {
   const body = raw.trim();
   if (!body) throw new UsageError("the handoff body is empty");
   if (body.length > HANDOFF_BODY_MAX) throw new UsageError(`the handoff body is ${body.length} characters; at most ${HANDOFF_BODY_MAX}`);

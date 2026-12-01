@@ -23,7 +23,7 @@ function str(body: Record<string, unknown>, key: string): string | undefined {
  * edit that moves the item, must name a project in scope; an item with no project is outside every scope,
  * so a scoped token may not make one or clear one's project.
  */
-export async function guardItemWrite(store: Store, scope: ProjectScope, id: string | undefined, action: string | undefined, body: Record<string, unknown>): Promise<void> {
+async function guardItemWrite(store: Store, scope: ProjectScope, id: string | undefined, action: string | undefined, body: Record<string, unknown>): Promise<void> {
   if (id === undefined) {
     const project = str(body, "project");
     if (!project) throw new ApiFault("invalid_request", 400, "'project' is required: an item with no project is outside this token's projects");
@@ -52,7 +52,7 @@ async function requireRef(store: Store, scope: ProjectScope, ref: string): Promi
 }
 
 /** A spinoff write: every row id, ticket ref and item it names must be in scope. */
-export async function guardSpinoffWrite(store: Store, scope: ProjectScope, op: string | undefined, body: Record<string, unknown>): Promise<void> {
+async function guardSpinoffWrite(store: Store, scope: ProjectScope, op: string | undefined, body: Record<string, unknown>): Promise<void> {
   if (typeof body.id === "number" && Number.isInteger(body.id)) await requireRow(store, scope, body.id);
   const ref = str(body, "ticket_ref");
   if (ref) await requireRef(store, scope, ref);
@@ -79,7 +79,7 @@ export async function guardSpinoffWrite(store: Store, scope: ProjectScope, op: s
 }
 
 /** POST /agents: an existing row must be in scope, and a registration must name a ticket (or team) in scope. */
-export async function guardAgentWrite(store: Store, scope: ProjectScope, body: Record<string, unknown>): Promise<void> {
+async function guardAgentWrite(store: Store, scope: ProjectScope, body: Record<string, unknown>): Promise<void> {
   const id = str(body, "id");
   if (!id) return; // the route's own 400
   const existing = await getAgent(store, id);
@@ -90,17 +90,17 @@ export async function guardAgentWrite(store: Store, scope: ProjectScope, body: R
 }
 
 /** A lease write names its resource; one outside the scope is the same 404 as an unknown one. */
-export async function guardLease(store: Store, scope: ProjectScope, resource: string): Promise<void> {
+async function guardLease(store: Store, scope: ProjectScope, resource: string): Promise<void> {
   if (!(await leaseInScope(store, scope, resource))) throw new ApiFault("not_found", 404, `no lease resource '${resource}'`);
 }
 
 /** Every /teams/:name route: a team outside the scope is the unknown-team 404. */
-export async function guardTeam(store: Store, scope: ProjectScope, name: string): Promise<void> {
+async function guardTeam(store: Store, scope: ProjectScope, name: string): Promise<void> {
   if (!(await teamInScope(store, scope, name))) throw new ApiFault("not_found", 404, `no team '${name}'`);
 }
 
 /** GET /decisions/:id: a decision outside the scope is the handler's own miss. */
-export async function guardDecision(store: Store, scope: ProjectScope, id: string): Promise<void> {
+async function guardDecision(store: Store, scope: ProjectScope, id: string): Promise<void> {
   const item = await getItem(store, id);
   if (item && !inScope(scope, item.project_id)) throw new ApiFault("not_found", 404, `decision '${id}' does not exist`);
 }
