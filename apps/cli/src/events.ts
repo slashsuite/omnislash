@@ -154,7 +154,7 @@ export async function eventsBetweenFor(
 }
 
 /**
- * The store-aware form of `eventsForItem`, newest-first with `id` breaking ties.
+ * One item's events from the store, newest-first with `id` breaking ties.
  *
  * `filter` narrows to one kind of event in the STORE rather than in the caller (1515: an item's
  * decisions are read back on their own, and filtering a page of the item's newest events would lose a
