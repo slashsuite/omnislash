@@ -370,7 +370,6 @@ Read-only, event-mirrored, person-mapped. Never auto-send.
 | `cal sync [--backfill] [--since <when>] [--max <n>]` | Poll Google Calendar into `calendar_event` (syncToken cursor). A full sync (first run / `--backfill`) is **bounded to the last 30d forward** rather than all history — widen it with `--since <when>`. `--max <n>` caps events processed **per calendar** (default `500`; each calendar withholds only its own syncToken on a capped run, so the next run resumes it and the calendars after it are still synced — before 1936 the cap was shared, so one busy calendar silently skipped every later one). **Served over the API (415)** (`POST /api/ob/cal/sync`) — runs on the host using secret `google`. |
 | `cal agenda` (or `cal` with no subcommand) | Today's events: the South African day (UTC+2), so a 23:00Z event is tomorrow's, and clock times print in SA time (OB-1787). **Served over the API (415)** (`GET /api/ob/cal/agenda`). |
 | `agenda` | Top-level alias for `cal agenda`. **Served over the API (415)** (same endpoint). |
-| `slack unread [--limit <n>]` | Most-recent Slack messages ingested before ob 208 retired the poll. A pure read of `slack_message`: no token, no network. `slack sync` is gone: work Slack awareness comes from the Claude Slack connector at the point of use. |
 | `whatsapp sync [--backfill] [--since <when>\|--days <n>] [--max <n>]` | **An API client runs it as a host job and follows it (OB-1809)**, because `messages.db` is on the server. Ingest the WhatsApp Go bridge's SQLite `messages.db` (**READ-ONLY** — ob never writes the bridge; inbound only) into `whatsapp_message` (+FTS) + summary events. Cursor on the bridge `timestamp`; rows are ordered **oldest-first** and **capped** (`--max <n>`, default `2000`) so a big history ingests in bounded chunks that resume across runs. `--since <when>` / `--days <n>` set a lower bound. Senders map to a person via `person.whatsapp_jid` (exact jid match; an unmapped `@lid` privacy id is stored as-is and stays unmapped). **The CHAT jid is canonicalized too (312)**, so a contact's `@lid` chat and their `<phone>@s.whatsapp.net` chat are ONE conversation: the `(chat_jid, id)` key then dedupes them by itself. Before that fix the same message landed twice — a store paired fresh on 2026-08-17 held every message from one contact under both jids — which doubled the feed, doubled AI draft context, and split per-chat prefs across two halves of one thread. Each run also **folds** any `@lid` rows already stored onto their canonical chat and says how many (`folded` in `--json`): a true duplicate is deleted with its hand-maintained FTS entry, while an `@lid` row with no canonical twin is **re-keyed, never deleted** — it is the only copy of that message. An **unmapped** `@lid` chat is left completely alone, because a wrong fold merges two people's conversations, which is far worse than a duplicate row. **Delivery/read receipts only move forward, and every run sweeps for them (1936).** `whatsapp_message.status` ranks `sent` < `delivered` < `read` < `played`: a re-read row only writes when the receipt is HIGHER, so a lagging `delivered` after a `read` no longer loses the tick, and an unrecognised status is ignored rather than stored. A fresh outbound message is stored as `sent` (so NULL means inbound or pre-186a, one meaning), inbound rows stay NULL, and existing NULL outbound rows are not backfilled. Because the cursor walks forward by message timestamp, a receipt that arrives after the cursor passed its message would never be selected — so each sync also re-reads the bridge's **last 48 hours** of outbound receipts and advances rows already stored (never inserting, never moving the cursor). |
 | `whatsapp search <query> [--limit <n>]` | FTS over ingested WhatsApp message content, voice transcripts, and image descriptions. **Served over the API (366)** — the rows live in Postgres (`GET /api/ob/whatsapp/search`). |
 | `whatsapp recent [--limit <n>] [--since <when>]` | Most-recent ingested WhatsApp messages. **Served over the API (366)** (`GET /api/ob/whatsapp/recent`). |
@@ -918,6 +917,22 @@ A plugin command always runs on this machine and is never sent anywhere. Where i
   core command ported to Postgres. Use `ctx.store`.
 - API mode, or a `remote_host` client: `db` and `store` both refuse by name, since this machine's file is
   not the tracker there.
+
+A command can also give an `apiHandler`. In API mode `ob` runs it in place of `handler`, with the same ctx a
+core command's API handler gets: `ctx.client` is a real API client whose typed methods (`ctx.client.slackUnread(20)`)
+reach the server. Import its `ApiCtx` type from `plugin-api.ts`. A command without one keeps the refusing store.
+A `remote_host` client still runs `handler` with the refusing store, `apiHandler` or not: that is a known gap
+while `ob` is alpha.
+
+### Bundled plugins
+
+Some commands ship in this repo as plugins under `apps/cli/command-plugins/<name>/plugin.ts`, off until
+`plugins.json` lists them. A bundled command run without its plugin exits 2 and prints the line that turns it
+on.
+
+| Plugin | Commands | Turn it on |
+| --- | --- | --- |
+| `slack` | `slack unread [--limit <n>]`: the most recent Slack messages ingested before ob 208 retired the poll. A pure read of `slack_message`: no token, no network. `slack sync` is gone (exit 2): work Slack awareness comes from the Claude Slack connector at the point of use. In API mode it is `GET /api/ob/slack/unread`. | add `<checkout>/apps/cli/command-plugins/slack/plugin.ts` to `plugins.json` |
 
 ## The ob API (352): purpose-built endpoints, hosted by the dashboard
 

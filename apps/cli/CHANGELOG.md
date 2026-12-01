@@ -2,6 +2,15 @@
 
 Migrations and decisions that explain why `ob` works the way it does today. Each entry keeps the ticket number it came from. Current behaviour is documented in the [guide](docs/guide.md) and the [command reference](docs/commands.md).
 
+## Slack becomes the first bundled command plugin
+
+Third-party integrations are leaving core for optional command plugins; person, whois, secret and creds
+stay core. A plugin command could not reach tracker data over the API (it got the refusing store), so a
+plugin command may now give an `apiHandler` that runs with a real API client. `ob slack` is the first to
+move: it lives in `apps/cli/command-plugins/slack/plugin.ts` and is off until `plugins.json` lists it, and
+`ob slack` without it says how to turn it on. The server route `/api/ob/slack/unread` and the slack data code
+stay core, since the shared server serves them.
+
 ## What phase B needed, and what the server now serves (353 found it, 352b served it)
 
 The client landed after the server, so the gaps only showed up once something was actually calling the

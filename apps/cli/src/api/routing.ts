@@ -109,8 +109,6 @@ export const API_ROUTED_COMMANDS: ReadonlySet<string> = new Set([
 	"roadmap",
 	// 416: save/set/latest/posted hit the standup table. generate is gone (ob 619).
 	"standup",
-	// 416 SPLIT: unread reads ingested slack_message rows. sync stays retired (208) — no poll revival.
-	"slack",
 	// 456: remaining DATA commands. Purpose-built endpoints. sync executes ON THE HOST (GitHub ingest).
 	"person",
 	"whois",

@@ -10,6 +10,7 @@ import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { COMMAND_PLUGIN_API_VERSION, type PluginCommand, type PluginCommandHelp, type PluginFlag } from "./plugin-api.ts";
 import type { Ctx } from "./ctx.ts";
+import type { ApiCtx } from "./api/client-handlers.ts";
 
 const COMMAND_PLUGINS_FILE_ENV = "OB_PLUGINS_FILE";
 
@@ -21,10 +22,29 @@ export function commandPluginsPath(env: Record<string, string | undefined> = pro
   return join(base, "ob", "plugins.json");
 }
 
+/**
+ * Commands that left core for a bundled plugin, by word, to the plugin's path in this repo. A word here that
+ * no loaded plugin claims gets the line that turns it on, not `unknown command`.
+ */
+const MOVED_TO_PLUGIN: Readonly<Record<string, string>> = {
+  slack: "apps/cli/command-plugins/slack/plugin.ts",
+};
+
+/** The repo root of the running checkout (this file is apps/cli/src/command-plugins.ts). */
+const REPO_ROOT = resolve(import.meta.dir, "..", "..", "..");
+
+/** For a command that moved to a bundled plugin: the stderr line saying how to enable it. Null otherwise. */
+export function movedCommandHint(word: string, env: Record<string, string | undefined> = process.env): string | null {
+  if (!Object.hasOwn(MOVED_TO_PLUGIN, word)) return null;
+  const path = join(REPO_ROOT, MOVED_TO_PLUGIN[word]!);
+  return `ob: ${word} is a command plugin now; add ${path} to ${commandPluginsPath(env)} to use it`;
+}
+
 interface LoadedPluginCommand {
   plugin: string;
   path: string;
   handler: (ctx: Ctx) => void | Promise<void>;
+  apiHandler: ((ctx: ApiCtx) => void | Promise<void>) | undefined;
   help: PluginCommandHelp;
 }
 
@@ -178,6 +198,10 @@ export async function loadCommandPlugins(options: LoadOptions): Promise<CommandP
         skip("it has no handler function");
         continue;
       }
+      if (raw.apiHandler !== undefined && typeof raw.apiHandler !== "function") {
+        skip("its apiHandler is not a function");
+        continue;
+      }
       const helpWhy = helpProblem(raw.help);
       if (helpWhy) {
         skip(helpWhy);
@@ -197,7 +221,7 @@ export async function loadCommandPlugins(options: LoadOptions): Promise<CommandP
         table[flag] = copy;
         registry.flags[flag] = copy;
       }
-      registry.commands.set(cmd, { plugin: name, path, handler: command.handler, help: command.help });
+      registry.commands.set(cmd, { plugin: name, path, handler: command.handler, apiHandler: command.apiHandler, help: command.help });
       group.commands.push({ name: cmd, summary: command.help.summary });
     }
     if (group.commands.length > 0) registry.groups.push(group);

@@ -4,5 +4,5 @@
     "lib": ["ESNext"],
     "types": ["bun-types"]
   },
-  "include": ["src", "test", "drizzle.config.ts", "drizzle.pg.config.ts"]
+  "include": ["src", "test", "command-plugins", "drizzle.config.ts", "drizzle.pg.config.ts"]
 }

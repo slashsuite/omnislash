@@ -246,3 +246,25 @@ describe("API mode", () => {
     expect(requests).toEqual([]);
   });
 });
+
+describe("API mode with an apiHandler", () => {
+  test("the plugin gets a real API client: its call reaches the server and the answer comes back", async () => {
+    usePlugins([join(FIXTURES, "api-echo", "plugin.ts")]);
+    const requests: ApiRequest[] = [];
+    const answer = { messages: [] };
+    const api = {
+      base: "https://ob.invalid",
+      token: "test-token",
+      transport: async (req: ApiRequest) => {
+        requests.push(req);
+        return { status: 200, body: JSON.stringify(answer) };
+      },
+    };
+    const r = await runCli(migratedDbPath(), ["echo-api"], { api });
+    expect(r.err).toBe("");
+    expect(r.code).toBe(0);
+    expect(r.out).toContain(`echo-api api ${JSON.stringify(answer)}`);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]!.url.endsWith("/slack/unread?limit=1")).toBe(true);
+  });
+});

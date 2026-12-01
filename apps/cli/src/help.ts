@@ -2518,21 +2518,6 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     notes: ["Served over the API: search/recent/send/prefs/status talk to the API host; send confirms here."],
   },
 
-  slack: {
-    section: "Integrations",
-    summary: "Read previously ingested Slack messages (read-only)",
-    usage: ["slack unread [--limit <n>]"],
-    subcommands: {
-      unread: {
-        summary: "List ingested unread Slack messages",
-        usage: ["slack unread [--limit <n>]"],
-        flags: [{ flag: "--limit <n>", description: "Maximum messages to show" }],
-        examples: ["slack unread --limit 20"],
-      },
-    },
-    examples: ["slack unread"],
-  },
-
   person: {
     section: "Integrations",
     summary: "Manage people directory records and communication handles",

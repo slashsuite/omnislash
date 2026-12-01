@@ -41,7 +41,7 @@ This is the full list of what OmniSlash does today, read from the source. The sh
 
 ## Measurement
 - `ob-sync`: Ingest GitHub pull request data into the event store. How to reach it: `ob sync [--source github]`. Source: `apps/cli/src/commands/sync.ts`.
-- `ob-slack`: Read Slack messages ingested in the past (read only). How to reach it: `ob slack unread`. Source: `apps/cli/src/commands/slack.ts`.
+- `ob-slack`: Read Slack messages ingested in the past (read only). How to reach it: `ob slack unread`, once the bundled `slack` command plugin is listed in `plugins.json`. Source: `apps/cli/command-plugins/slack/plugin.ts`, reading `apps/cli/src/commands/slack.ts`.
 - `ob-alerts`: List active alerts, print the morning digest and optionally push it as a notification, and snooze an alert. How to reach it: `ob alerts [--digest [--notify]]`, `ob alerts snooze <key>`. Source: `apps/cli/src/commands/alerts.ts`.
 - `ob-jobs`: Show the health of each background job (state, last success, failure streak, last error), and the jobs the API host ran for a client. How to reach it: `ob jobs`, `ob jobs host [<id> | fetch <id>]`. Source: `apps/cli/src/commands/jobs.ts`.
 - `ob-ci`: Show each project's latest completed CI run on main, one line per workflow, and optionally notify about red runs. How to reach it: `ob ci main`. Source: `apps/cli/src/commands/ci.ts`.
@@ -136,7 +136,7 @@ All routes are served under the prefix `/api/ob`.
 - `api-learnings`: List learning items and read one. How to reach it: `GET /learnings`, `GET /learnings/:id`. Source: `apps/cli/src/api/contract.ts`.
 - `api-roadmaps`: List roadmaps with progress, read one with its members, and add a member. How to reach it: `GET /roadmaps`, `GET /roadmaps/:id`, `POST /roadmaps/:id/members`. Source: `apps/cli/src/api/contract.ts`.
 - `api-standup`: Read the newest standup, save generated or edited standup text, and mark it posted. How to reach it: `GET /standup/latest`, `POST /standup/save`, `POST /standup/set`, `POST /standup/posted`. Source: `apps/cli/src/api/contract.ts`.
-- `api-slack`: Read Slack messages ingested in the past. How to reach it: `GET /slack/unread`. Source: `apps/cli/src/api/contract.ts`.
+- `api-slack`: Read Slack messages ingested in the past. How to reach it: `GET /slack/unread` (the server route stays core; the `ob slack` command is the bundled plugin). Source: `apps/cli/src/api/contract.ts`.
 - `api-people`: List, register, read, update and delete people. How to reach it: `GET /people`, `POST /people`, `GET /people/show`, `POST /people/set`, `POST /people/rm`. Source: `apps/cli/src/api/contract.ts`.
 - `api-whois`: Resolve a handle or email to a person. How to reach it: `GET /whois`. Source: `apps/cli/src/api/contract.ts`.
 - `api-host-jobs`: Start a job on the API host and read recent jobs or one job's result. How to reach it: `POST /host-jobs`, `GET /host-jobs`, `GET /host-jobs/:id`. Source: `apps/cli/src/api/contract.ts`.
