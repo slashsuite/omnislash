@@ -14,7 +14,11 @@ import { sqliteStoreFor } from "../../../apps/cli/src/db/store.ts";
 import { createItem } from "../../../apps/cli/src/items.ts";
 import { registerProject } from "../../../apps/cli/src/project.ts";
 import { createObApi } from "../../../apps/cli/src/api/server.ts";
-import type { ApiTransport } from "../../../apps/cli/src/api/client.ts";
+import { ApiClient, type ApiTransport } from "../../../apps/cli/src/api/client.ts";
+import type { ApiCtx } from "../../../apps/cli/src/api/client-handlers.ts";
+import { apiConflictSource } from "../../../apps/cli/src/api/spinoff-client.ts";
+import { sha256Hex, type TokensLoad } from "../../../apps/cli/src/api/scoped-tokens.ts";
+import { getItem } from "../../../apps/cli/src/items.ts";
 import { OB_API_PREFIX } from "../../../apps/cli/src/api/contract.ts";
 import { T3Error, type T3SendInput } from "../../../apps/cli/src/t3/client.ts";
 import { __setReadyNoteRetryMs, __setT3Seam, type T3Seam } from "../../../apps/cli/src/t3/dispatch.ts";
@@ -56,7 +60,7 @@ function fakeT3(): { seam: T3Seam; sends: T3SendInput[] } {
 }
 
 /** id 1 = PS-1, id 2 = OB-1: the PS-1 row's item id "1" is also OB-1, a different item. */
-async function drifted() {
+async function drifted(opts: { scopedTokens?: () => TokensLoad } = {}) {
   const dbPath = freshDbPath();
   const db = openDb(dbPath);
   await registerProject(db, { name: "pixelslash", kind: "side" });
@@ -73,6 +77,7 @@ async function drifted() {
   const api = createObApi({
     store: async () => store,
     token: () => ({ token: TOKEN, path: "/nowhere", reason: null, message: null }),
+    ...(opts.scopedTokens ? { scopedTokens: opts.scopedTokens } : {}),
   });
   const transport: ApiTransport = async (req) => {
     const res = await api(
@@ -82,7 +87,7 @@ async function drifted() {
   };
   const cli = (args: string[]) => runCli(freshDbPath(), args, { api: { base: BASE, token: TOKEN, transport } });
   const status = () => (db.query("SELECT status FROM spinoff WHERE id = ?").get(row.id) as { status: string }).status;
-  return { db, ps, ob, wt, row, api, cli, status };
+  return { db, ps, ob, wt, row, api, cli, status, transport };
 }
 
 /** A clean checkout with a State: line and no PR. */
@@ -127,4 +132,55 @@ describe("a handoff whose row's item id is also another project's number (OB-270
       expect(status()).toBe("ready-for-gate");
     });
   }
+});
+// OS-334: the conflict note sent the row's item id bare, so the same drift refused it as ambiguous.
+describe("a conflict note on a row whose item id is also another project's number (OS-334)", () => {
+  test("the conflict note path writes to the row's own item, not refused as ambiguous", async () => {
+    const { db, ps, ob, transport } = await drifted();
+    const ctx = { client: new ApiClient({ base: BASE, token: TOKEN, transport }), mode: "quiet", flags: {}, args: [], cwd: "/", git: () => ({}) } as ApiCtx;
+    const source = await apiConflictSource(ctx);
+    await source.note({ ref: "PS-1", item_id: ps } as Parameters<typeof source.note>[0], "conflicts with ps-2");
+    expect((await getItem(db, ps))?.body).toContain("conflicts with ps-2");
+    expect((await getItem(db, ob))?.body ?? "").not.toContain("conflicts with ps-2");
+  });
+
+  test("`ob note 1` typed is still refused as ambiguous", async () => {
+    const { db, ps, ob, cli } = await drifted();
+    const res = await cli(["note", ps, "typed note"]);
+    expect(res.err).toMatch(/ambiguous/);
+    expect((await getItem(db, ps))?.body ?? "").not.toContain("typed note");
+    expect((await getItem(db, ob))?.body ?? "").not.toContain("typed note");
+  });
+
+  test("a token scoped to another project gets 404 on POST /items/<colliding id>/notes?by=id", async () => {
+    const SCOPED = "olga-scoped-token-0123456789abcdef0123456789ab";
+    const { db, ps, api } = await drifted({
+      scopedTokens: () => ({ entries: [{ user: "olga", sha256: sha256Hex(SCOPED), projects: ["omnibus"], families: ["items"] }], path: "/nowhere-tokens", message: null }),
+    });
+    const res = await api(
+      new Request(`${BASE}${OB_API_PREFIX}/items/${ps}/notes?by=id`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${SCOPED}`, "content-type": "application/json" },
+        body: JSON.stringify({ text: "scoped note" }),
+      }),
+    );
+    expect(res.status).toBe(404);
+    expect((await getItem(db, ps))?.body ?? "").not.toContain("scoped note");
+  });
+
+  test("a token scoped to the row's own project writes the note by id", async () => {
+    const SCOPED = "pia-scoped-token-0123456789abcdef0123456789abc";
+    const { db, ps, api } = await drifted({
+      scopedTokens: () => ({ entries: [{ user: "pia", sha256: sha256Hex(SCOPED), projects: ["pixelslash"], families: ["items"] }], path: "/nowhere-tokens", message: null }),
+    });
+    const res = await api(
+      new Request(`${BASE}${OB_API_PREFIX}/items/${ps}/notes?by=id`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${SCOPED}`, "content-type": "application/json" },
+        body: JSON.stringify({ text: "scoped note" }),
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect((await getItem(db, ps))?.body).toContain("scoped note");
+  });
 });

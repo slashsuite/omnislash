@@ -416,8 +416,9 @@ import { inScope, type ProjectScope } from "../project-scope.ts";
 /**
  * OB-1754: the OB-1751 refusal, on the server. In API mode the CLI sends what the human typed, so a bare number that is
  * the internal id of one item AND the `OB-<n>` key of another must be refused HERE, naming both, and write nothing.
- * Every item endpoint is called with typed input (the dashboard does not use them), with one exception: `GET /items/:id?by=id`
- * carries an internal id the client already resolved (a spinoff row's `item_id`, OB-2704), and skips this refusal.
+ * Every item endpoint is called with typed input (the dashboard does not use them), with two exceptions: `GET /items/:id?by=id`
+ * (OB-2704) and `POST /items/:id/notes?by=id` (OS-334) carry an internal id the client already resolved (a spinoff row's
+ * `item_id`), and skip this refusal.
  * A 400 `invalid_request`: the client prints the message and exits non-zero.
  */
 /**
@@ -1218,8 +1219,9 @@ export async function snapshot(store: Store): Promise<SnapshotResponse> {
   return { snapshot: await snapshotFrom(store) };
 }
 
-export async function note(store: Store, id: string, req: NoteRequest): Promise<NoteResponse> {
-  id = (await requireItem(store, id)).id;
+/** `byId` (OS-334): an internal id ob already resolved (`?by=id`). A scoped token's scope is checked in scope-guard. */
+export async function note(store: Store, id: string, req: NoteRequest, opts: { byId?: boolean } = {}): Promise<NoteResponse> {
+  id = (await requireItem(store, id, { trusted: opts.byId === true })).id;
   await appendNote(store, id, req.text);
   const after = await requireItem(store, id, { trusted: true });
   return { id, ref: after.ref ?? null, body: after.body };
