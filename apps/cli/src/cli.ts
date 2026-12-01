@@ -47,7 +47,7 @@ import { cmdConfig, cmdCursor, cmdProject } from "./commands/admin.ts";
 import { cmdWiki } from "./commands/wiki.ts";
 import { cmdSync } from "./commands/sync.ts";
 import { cmdAlerts } from "./commands/alerts.ts";
-import { cmdDaemon, cmdLease, cmdAgent, cmdAgents } from "../../../platform/cli-coord/src/commands/coord.ts";
+import { cmdDaemon, cmdLease, cmdAgent, cmdAgents, cmdInflight } from "../../../platform/cli-coord/src/commands/coord.ts";
 import { cmdRoadmap } from "./commands/roadmap.ts";
 import { cmdDecision } from "./commands/decision.ts";
 import { cmdDoc } from "./commands/doc.ts";
@@ -510,6 +510,7 @@ export const HANDLERS: Record<string, (ctx: Ctx) => void | Promise<void>> = {
   ports: cmdPorts,
   agent: cmdAgent,
   agents: cmdAgents,
+  inflight: cmdInflight,
   spinoff: cmdSpinoff,
   standup: cmdStandup,
   web: cmdWeb,

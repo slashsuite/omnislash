@@ -52,6 +52,8 @@ export const API_ROUTED_COMMANDS: ReadonlySet<string> = new Set([
 	"status",
 	"agent",
 	"agents",
+	// OS-356: composed from GET /spinoffs, /leases and /projects, which the server already scopes.
+	"inflight",
 	"lease",
 	// OB-2041: SPLIT like `issue landed`: the lease half goes over the API, ss/ufw/route are read HERE.
 	"ports",

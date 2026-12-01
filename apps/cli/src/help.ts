@@ -1355,6 +1355,19 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     examples: ["agents", "agents --all", "agents reset --dry-run"],
   },
 
+  inflight: {
+    section: "Spinoffs & Agents",
+    summary: "List live builders and ticket and repo leases, with user and age",
+    usage: ["inflight [--project <p>] [--json]"],
+    flags: [{ flag: "--project <p>", description: "Only this project's builders and leases (key, id or name)" }],
+    examples: ["inflight", "inflight --project os", "inflight --json"],
+    notes: [
+      "A read: it changes no lease and no row.",
+      "Over the API it lists only the projects your token is granted.",
+      "User is who dispatched the build, or 'owner'; a lease takes it from the build that holds it.",
+    ],
+  },
+
   lease: {
     section: "Spinoffs & Agents",
     summary: "Acquire, run commands under, heartbeat, and release resource leases",

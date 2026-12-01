@@ -90,6 +90,7 @@ export const READ_COMMANDS: Record<string, ReadRule> = {
   person: { subs: ["list", "show"] },
   // coordination: the status halves only (`lease acquire`, `agent register` are writes)
   agents: { bare: true },
+  inflight: { bare: true }, // OS-356: composed from spinoff rows, leases and projects; writes nothing
   lease: { bare: true, subs: ["status"] },
   // entity registries
   roadmap: { bare: true, subs: ["list"] },
