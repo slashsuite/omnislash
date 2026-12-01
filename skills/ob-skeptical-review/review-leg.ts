@@ -81,14 +81,14 @@ export const DENIED_COMMANDS = [
  * frontmatter for the OpenCode legs (keep the two equal). A normal review fits well inside it;
  * a reader wandering the filesystem (101 calls on one PR) does not.
  */
-export const MAX_TURNS = 40;
+const MAX_TURNS = 40;
 
 /** A leg's wall-clock limit per attempt, in seconds: OB_REVIEW_LEG_TIMEOUT_S overrides it. */
-export const DEFAULT_LEG_TIMEOUT_S = 900;
+const DEFAULT_LEG_TIMEOUT_S = 900;
 /** How long a timed-out child gets between SIGTERM and SIGKILL. */
-export const KILL_GRACE_MS = 10_000;
+const KILL_GRACE_MS = 10_000;
 /** The exit code of a leg that ran out of time: `timeout(1)`'s. */
-export const TIMEOUT_EXIT = 124;
+const TIMEOUT_EXIT = 124;
 
 /** The longest timeout setTimeout can hold (2^31 - 1 ms); a larger delay would fire at once. */
 const MAX_TIMEOUT_S = 2_147_483;
@@ -97,14 +97,14 @@ const MAX_TIMEOUT_S = 2_147_483;
  * The per-attempt timeout in seconds: OB_REVIEW_LEG_TIMEOUT_S when it is a positive number (capped at what a
  * timer can hold), else the default.
  */
-export function legTimeoutS(env: Record<string, string | undefined> = process.env): number {
+function legTimeoutS(env: Record<string, string | undefined> = process.env): number {
   const raw = env.OB_REVIEW_LEG_TIMEOUT_S?.trim();
   const n = raw ? Number(raw) : NaN;
   return Number.isFinite(n) && n > 0 ? Math.min(n, MAX_TIMEOUT_S) : DEFAULT_LEG_TIMEOUT_S;
 }
 
-export const PROFILE_PATH = join(import.meta.dir, "ob-reviewer.md");
-export const AGENT = "ob-reviewer";
+const PROFILE_PATH = join(import.meta.dir, "ob-reviewer.md");
+const AGENT = "ob-reviewer";
 
 /** The runner and model a leg resolves to. A Claude leg runs at the model's default effort: no `--effort` flag at all. */
 type ResolvedLeg = { kind: LegKind; model: string };
@@ -164,7 +164,6 @@ function readerFallback(readers: ReviewReaders | null, leg: string): string | un
 
 /** What runs `ob review readers --json`: exit code and stdout. A seam so tests need no ob. */
 export type ReadersRunner = () => { code: number; out: string; err?: string };
-
 
 // OS-238: the `ob` on PATH, never this checkout's CLI source: run bare, the source has none of the store or API
 // settings the `ob` launcher supplies, so the read failed on every run and the leg quietly used built-in models.
@@ -446,7 +445,7 @@ const CAP_TAIL = 4000;
  * "maximum steps for this agent have been reached" in its final answer, then exits 0, so that sentence near the
  * end of stdout is the only mark. Best effort: a model that does not say it reads as a normal finish.
  */
-export function capStopOf(kind: LegKind | null, out: string): "steps" | "max-turns" | null {
+function capStopOf(kind: LegKind | null, out: string): "steps" | "max-turns" | null {
   const tail = out.slice(-CAP_TAIL);
   if (kind === "claude") return /Error: Reached max turns \(\d+\)/.test(tail) ? "max-turns" : null;
   if (kind === "opencode") return /maximum steps[^\n]{0,40}(?:been )?reached/i.test(tail) ? "steps" : null;
@@ -457,7 +456,7 @@ export function capStopOf(kind: LegKind | null, out: string): "steps" | "max-tur
 const STDOUT_TAIL = 600;
 
 /** What a record knows before the attempt ends. */
-export type InFlightRecord = Pick<LegRecord, "leg" | "kind" | "model" | "variant" | "profile" | "cwd" | "start" | "diff" | "brief_bytes" | "run" | "seat">;
+type InFlightRecord = Pick<LegRecord, "leg" | "kind" | "model" | "variant" | "profile" | "cwd" | "start" | "diff" | "brief_bytes" | "run" | "seat">;
 
 /**
  * The attempt running now, so a SIGTERM or SIGINT on this script (a caller's timeout) can still write its
@@ -467,14 +466,9 @@ let inFlight: InFlightRecord | null = null;
 /** Bytes the in-flight attempt has printed so far, so a signal record carries the partial output's size. */
 const inFlightBytes = { out: 0, err: 0 };
 /** Count `bytes` printed by the attempt in flight on `stream` (the tee calls it as each chunk passes). */
-export function countOutput(stream: "out" | "err", bytes: number): void {
+function countOutput(stream: "out" | "err", bytes: number): void {
   inFlightBytes[stream] += bytes;
 }
-/** Test seam: the attempt in flight. */
-export function inFlightRecord(): InFlightRecord | null {
-  return inFlight;
-}
-
 export interface RecordOptions {
   /** Where a record goes (default: one line in review-legs.jsonl beside the models file). */
   record?: (r: LegRecord) => void;
@@ -634,7 +628,7 @@ const SIGNAL_NUMBERS = { SIGINT: 2, SIGTERM: 15 } as const;
  * This script got `signal` (a caller's timeout): write the in-flight attempt's record with that signal and
  * return the exit code to leave with, 128 plus the signal number.
  */
-export function onLegSignal(
+function onLegSignal(
   signal: keyof typeof SIGNAL_NUMBERS,
   record: (r: LegRecord) => void = (r) => appendLegRecord(r),
   log: (line: string) => void = (l) => console.error(l),
@@ -679,7 +673,7 @@ const DRAIN_MS = 2_000;
  * output), and kill it once `timeoutS` has passed: SIGTERM, then SIGKILL after `graceMs` if it is still
  * alive. The output printed before the kill stays printed and is returned.
  */
-export async function spawnLeg(
+async function spawnLeg(
   cmd: string[],
   stdin: string,
   opts: {
@@ -786,7 +780,7 @@ export function failedLegLine(leg: string, code: number, childErr: string, timed
 }
 
 /** A throwaway OpenCode config dir holding only the reviewer agent. */
-export function reviewerConfigDir(): string {
+function reviewerConfigDir(): string {
   const dir = mkdtempSync(join(tmpdir(), "ob-reviewer-"));
   mkdirSync(join(dir, "agents"));
   writeFileSync(join(dir, "agents", `${AGENT}.md`), readFileSync(PROFILE_PATH, "utf8"));

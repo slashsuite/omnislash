@@ -10,8 +10,6 @@ import { realtimeWsUrl } from "./realtimeUrl.ts";
 // state a push writes, so a later push simply supersedes it. Each caller of this hook owns its own
 // subscription + state, so adopting affects only the view that sent.
 
-export { REALTIME_WS_PATH } from "./realtimeUrl.ts";
-
 /** Reconnect delay (OB-1944): 1 s, doubling each failed attempt, capped at 30 s. No jitter: one user. */
 function retryDelayMs(attempt: number): number {
   return Math.min(1000 * 2 ** attempt, 30_000);

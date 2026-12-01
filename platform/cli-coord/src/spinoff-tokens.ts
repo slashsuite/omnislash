@@ -27,7 +27,7 @@ export function encodeCwd(worktree: string): string {
 }
 
 /** The base dir Claude Code writes session transcripts under. */
-export function defaultClaudeProjectsDir(home: string = homedir()): string {
+function defaultClaudeProjectsDir(home: string = homedir()): string {
   return join(home, ".claude", "projects");
 }
 
@@ -181,10 +181,10 @@ export function readSpinoffTokens(worktree: string, home?: string): TokenUsage {
 // folded into it, so `readSpinoffTokens`' semantics cannot change by indirection.
 
 /** The env override (and the default) for the opencode DB path the opencode reader queries. */
-export const OPENCODE_DB_PATH_ENV = "OMNISLASH_OPENCODE_DB_PATH";
+const OPENCODE_DB_PATH_ENV = "OMNISLASH_OPENCODE_DB_PATH";
 
 /** Test seam: `off` skips the API, a path is a JSON fixture. Unset shells `opencode api`. */
-export const OPENCODE_API_SESSIONS_ENV = "OMNISLASH_OPENCODE_API_SESSIONS";
+const OPENCODE_API_SESSIONS_ENV = "OMNISLASH_OPENCODE_API_SESSIONS";
 
 /**
  * The opencode SQLite database path: the `OMNISLASH_OPENCODE_DB_PATH` override when set, else opencode's
@@ -396,7 +396,7 @@ export function parseOpencodeApiSessionList(raw: string): OpencodeApiSession[] |
  * answer (tests). A path is a fixture file. Unset shells `opencode api`. A
  * shell or parse failure is null — unreadable, not "no sessions".
  */
-export function listOpencodeApiSessions(
+function listOpencodeApiSessions(
   directory: string,
   env: NodeJS.ProcessEnv = process.env,
 ): OpencodeApiSession[] | null {

@@ -34,9 +34,6 @@ const CLAUDE_TIMEOUT_MS = 120_000;
  * their `[image]` placeholder and are described on a later pass. Capping is logged, never silent.
  */
 const MAX_IMAGES_PER_PASS = 6;
-/** The headless run cap, shared with the conversational agent panel (#66) so both are bounded alike. */
-export const SUGGEST_CLAUDE_TIMEOUT_MS = CLAUDE_TIMEOUT_MS;
-
 /** The chat/local part of a jid ("2782…@s.whatsapp.net" → "2782…"). A last-resort label. */
 function shortJid(jid: string | null): string {
   if (!jid) return "unknown";
@@ -74,7 +71,7 @@ export async function outboundStyleSamples(
     .reverse();
 }
 
-export interface SuggestThreadLine {
+interface SuggestThreadLine {
   fromMe: boolean;
   /** Display label for the line's author ("me" for the owner, else the resolved person / chat / jid). */
   who: string;
@@ -97,7 +94,7 @@ export interface SuggestThreadLine {
  * The transcript/description are still UNTRUSTED content — they ride inside the same DATA framing as any
  * other message. Pure.
  */
-export function renderThreadContent(m: {
+function renderThreadContent(m: {
   content: string | null;
   media_type: string | null;
   transcript: string | null;
@@ -118,7 +115,7 @@ export function renderThreadContent(m: {
   return null;
 }
 
-export interface SuggestWorkItem {
+interface SuggestWorkItem {
   id: string;
   title: string;
   status: string;
@@ -129,7 +126,7 @@ export interface SuggestWorkItem {
  * `person`, plus the LEARNED outbound-voice samples for this chat. Null when the sender is unmapped or
  * has no declared profile — in which case the prompt degrades to the 104 behaviour (name/role only).
  */
-export interface SuggestProfile {
+interface SuggestProfile {
   relationship: string | null;
   comms_style: string | null;
   comms_notes: string | null;

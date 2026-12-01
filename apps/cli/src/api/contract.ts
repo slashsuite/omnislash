@@ -28,7 +28,7 @@ import type { StatusSnapshot } from "../commands/status.ts";
 import type { AgentRow, AgentStatusRow } from "../../../../platform/cli-coord/src/agent.ts";
 import type { LeaseHold, LeaseStatusRow } from "../../../../platform/cli-coord/src/lease.ts";
 import type { CredentialCheckRow, CredentialStatus } from "../credentials.ts";
-import type { LeaseBlocked, ReclaimEntry, SpinoffMode, SpinoffRow } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
+import type { ReclaimEntry, SpinoffMode, SpinoffRow } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
 import type { CheckResult } from "../../../../platform/cli-coord/src/spinoff-check.ts";
 import type { TokenUsage } from "../../../../platform/cli-coord/src/spinoff-tokens.ts";
 import type { WhatsappHit } from "../../../../platform/cli-whatsapp/src/ingest/whatsapp.ts";
@@ -71,42 +71,42 @@ import type { ScheduledJob, ScheduledJobHealth, ScheduledJobInput, ScheduledJobP
 import type { TestUserRow } from "../commands/testuser.ts";
 
 export type {
-  ItemView,
+  
   ItemDetail,
-  StatusSnapshot,
-  AgentRow,
-  AgentStatusRow,
-  LeaseHold,
-  LeaseStatusRow,
-  CredentialStatus,
-  CredentialCheckRow,
-  SpinoffRow,
-  SpinoffMode,
-  LeaseBlocked,
-  ReclaimEntry,
-  TokenUsage,
-  WhatsappHit,
-  EmailHit,
-  AgendaRow,
-  Project,
-  JournalEntry,
-  JournalType,
-  JobHealth,
-  Alert,
-  Snapshot,
-  StandupRow,
-  SlackMessageRow,
-  RoadmapMember,
-  Progress,
-  OnTrack,
-  PersonRow,
-  PersonFields,
-  RankedClass,
-  TestUserRow,
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
 };
 
 /** A recorded hold, with `expired` saying whether it is still live (lease.ts's recordedHold). */
-export type RecordedHold = LeaseHold & { expired: boolean };
+type RecordedHold = LeaseHold & { expired: boolean };
 
 /**
  * Every path the API serves lives under this prefix.
@@ -126,7 +126,7 @@ export const OB_API_AUTH_HEADER = "authorization";
 // priority name and a 400 from an illegal state transition want different handling on the client, and
 // string-matching an English message is how that goes wrong.
 
-export const OB_API_ERROR_CODES = [
+const OB_API_ERROR_CODES = [
   /** No token, or the wrong one. The two are DELIBERATELY indistinguishable (D5). */
   "unauthorized",
   /** OS-178: a scoped token asked for a route family (or a method) it is not granted. */
@@ -500,7 +500,7 @@ export const OB_API_LOCAL_ONLY: Readonly<Record<string, string>> = {
 
 // --- /config ------------------------------------------------------------------------------------------
 
-export interface ConfigEntry {
+interface ConfigEntry {
   key: string;
   value: string | null;
 }
@@ -531,7 +531,7 @@ export interface ConfigSetResponse {
 // The repo is resolved SERVER-side, exactly as the local command does: a bare `#<n>` has no repo, so the
 // server defaults it to `wayfinder_repo`; only a full URL carries its own `owner/name` across the wire.
 
-export interface IssueLinkView {
+interface IssueLinkView {
   /** The ob item id. */
   id: string;
   status: string;
@@ -574,7 +574,7 @@ export interface IssueUnlinkResponse {
 }
 
 /** One spinoff row the landed/drift git half needs (namespace + unique-commit proof). */
-export interface IssuePairingSpinoff {
+interface IssuePairingSpinoff {
   ticket_ref: string;
   branch: string;
   base_sha: string | null;
@@ -593,7 +593,7 @@ export interface IssuePairingResponse {
   item_ids: string[];
 }
 
-export interface GithubIssueView {
+interface GithubIssueView {
   number: number;
   title: string;
   state: string;
@@ -604,7 +604,7 @@ export interface GithubIssuesResponse {
   issues: GithubIssueView[];
 }
 
-export interface IssueReconcileCandidate {
+interface IssueReconcileCandidate {
   item_id: string;
   item_title: string;
   item_status: string;
@@ -683,7 +683,7 @@ export interface FocusResponse {
 // client renders the response verbatim with no further reshaping. `reject` CLOSES the item server-side:
 // the client never issues a close, because the endpoint does the whole job (clear + `done`) in one call.
 
-export interface TriageItemView {
+interface TriageItemView {
   id: string;
   title: string;
   /** The repo the handing-over architect flagged it from (`ob add --triage --from`), or null. */
@@ -718,7 +718,7 @@ export interface NextResponse {
 
 // --- GET /items ---------------------------------------------------------------------------------------
 
-export type ItemsSort = "priority" | "created" | "updated";
+type ItemsSort = "priority" | "created" | "updated";
 
 /** The query, as VALUES. Booleans are real booleans here; the CLI turns `--open` into `true`. */
 export interface ItemsQuery {
@@ -802,12 +802,7 @@ export interface TrackerMoveRequest {
    * the server and records no PR.
    */
   landById?: Record<number, { tokens: TokenUsage; pr_url?: string | null }> | undefined;
-}
-
-export type CloseItemRequest = TrackerMoveRequest;
-export type ReopenItemRequest = TrackerMoveRequest;
-
-/**
+}/**
  * The outcome, carrying BOTH halves. The local move always stands; the GitHub half reports what it did or
  * why it could not, and `issue_error` is the drift the client must print loudly and exit 1 on. Returning
  * this rather than a bare 200 is the D1 argument in one object: the meaning of closing stayed on the
@@ -828,12 +823,7 @@ export interface TrackerMoveResponse {
   skipped: string | null;
   /** Non-null means the two trackers are OUT OF SYNC and the client must say so. */
   issue_error: string | null;
-}
-
-export type CloseItemResponse = TrackerMoveResponse;
-export type ReopenItemResponse = TrackerMoveResponse;
-
-// --- POST /items/:id/state ----------------------------------------------------------------------------
+}// --- POST /items/:id/state ----------------------------------------------------------------------------
 
 export const OB_API_STATE_ACTIONS = ["start", "ready", "block", "unblock", "set"] as const;
 export type ObApiStateAction = (typeof OB_API_STATE_ACTIONS)[number];
@@ -1143,7 +1133,7 @@ export interface ReleaseLeaseResponse {
 // store; served, it would import the SERVER's files while the caller meant their laptop's, and silently do
 // something other than what was asked. The client refuses it by name.
 
-export interface SecretListEntry {
+interface SecretListEntry {
   name: string;
   updated_at: string;
 }
@@ -1381,7 +1371,7 @@ export interface EnqueueSpinoffResponse {
 }
 
 /** A live foreign hold on a row's ticket/worktree, as reported per row rather than per sweep. */
-export interface SpinoffHold {
+interface SpinoffHold {
   resource: string;
   holder: string;
 }
@@ -1467,7 +1457,7 @@ export interface StampSpinoffRequest {
 }
 
 /** OS-145: one move along a route (models `from` -> `to`), with its Decisions line. */
-export interface RouteMove {
+interface RouteMove {
   from: string;
   to: string;
   note: string;
@@ -1667,7 +1657,7 @@ export interface WhatsappRecentQuery {
   since?: string | undefined;
 }
 
-export interface WhatsappHitsResponse {
+interface WhatsappHitsResponse {
   hits: WhatsappHit[];
 }
 
@@ -1675,7 +1665,7 @@ export type WhatsappSearchResponse = WhatsappHitsResponse;
 
 // OB-1765: the native WhatsApp screen. Same cores the sidecar's /api/whatsapp/status and the dashboard snapshot
 // call, the shapes unchanged. Read-only: a send is never reachable from here.
-export type { StatusPage as WhatsappStatusResponse, WhatsappChatItem };
+export type { StatusPage as WhatsappStatusResponse };
 export const WHATSAPP_CHATS_CAP = 200;
 export const WHATSAPP_CHATS_DEFAULT = 50;
 export interface WhatsappStatusQuery {
@@ -1759,7 +1749,7 @@ export interface GmailListQuery {
   since?: string | undefined;
 }
 
-export interface GmailHitsResponse {
+interface GmailHitsResponse {
   hits: EmailHit[];
 }
 
@@ -2050,12 +2040,6 @@ export interface TeamRemoveResponse {
   /** The `<role>-<team>` agent rows dropped (only under force). */
   threads: string[];
 }
-
-export interface BriefQuery {
-  q?: string | undefined;
-  in_flight?: boolean | undefined;
-}
-
 export interface BriefResponse {
   brief: unknown;
 }
@@ -2089,7 +2073,7 @@ export interface JobsResponse {
 }
 
 // 582: one row per deploy target (live omnislash-web on the API host, the 581 test/dev instance, ...).
-export interface DeployRow {
+interface DeployRow {
   target: string;
   host: string;
   unit: string;
@@ -2152,7 +2136,7 @@ export interface AlertAckResponse {
 
 // --- /docs (OB-2004) ---------------------------------------------------------------------------------
 
-export interface DocListRow {
+interface DocListRow {
   id: string;
   ref: string | null;
   title: string;
@@ -2164,7 +2148,7 @@ export interface DocsResponse {
   docs: DocListRow[];
 }
 
-export interface DocVersion {
+interface DocVersion {
   /** 1 is the oldest version kept. */
   n: number;
   title: string;
@@ -2192,7 +2176,7 @@ export interface DocSetRequest {
   body?: string | undefined;
 }
 
-export interface DecisionListRow {
+interface DecisionListRow {
   id: string;
   status: string;
   title: string;
@@ -2224,7 +2208,7 @@ export interface DecisionSupersedeResponse {
   oldStatus: string;
 }
 
-export interface LearningListRow {
+interface LearningListRow {
   id: string;
   status: string;
   kind: string | null;
@@ -2244,7 +2228,7 @@ export interface LearningShowResponse {
   references: Array<{ direction: string; id: string }>;
 }
 
-export interface RoadmapListRow {
+interface RoadmapListRow {
   id: string;
   status: string;
   title: string;
@@ -2436,11 +2420,7 @@ export interface SyncResponse {
 
 export interface CiMainResponse {
   reports: CiMainReport[];
-}
-export interface CiMainNotifyRequest {
-  project?: string | null | undefined;
-}
-export interface CiMainNotifyResponse {
+}export interface CiMainNotifyResponse {
   reports: CiMainReport[];
   outcomes: CiOutcome[];
 }

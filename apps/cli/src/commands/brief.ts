@@ -28,7 +28,7 @@ function prsByState(prs: InFlightPr[]): Record<PrState, InFlightPr[]> {
   };
 }
 
-export interface BriefEvent {
+interface BriefEvent {
   ts: string;
   source: string | null;
   type: string | null;
@@ -174,7 +174,7 @@ export async function buildItemBrief(db: Database | Store, row: ItemRow): Promis
   };
 }
 
-export function renderItemBrief(b: ItemBrief): string {
+function renderItemBrief(b: ItemBrief): string {
   const out: string[] = [];
   const i = b.item;
   out.push(`${i.id}  ${i.title}`);
@@ -241,7 +241,7 @@ export async function buildInFlightBrief(db: Database | Store): Promise<InFlight
   return { form: "in-flight", prs: prsByState(prs), items };
 }
 
-export function renderInFlightBrief(b: InFlightBrief): string {
+function renderInFlightBrief(b: InFlightBrief): string {
   const out: string[] = ["In flight — everything open"];
   out.push("", "PRs");
   out.push(...renderPrGroup(b.prs, "  "));

@@ -43,7 +43,7 @@ describe("gate.json", () => {
 
   test("the repo's own gate.json parses, and CI's gate job runs it through `ob gate run` and nothing else", () => {
     const steps = parseGateFile(readFileSync(join(REPO, "gate.json"), "utf8"));
-    expect(steps.map((s) => s.name)).toEqual(["moon", "state-machine", "workflows"]);
+    expect(steps.map((s) => s.name)).toEqual(["moon", "state-machine", "workflows", "knip", "audit"]);
     const ci = readFileSync(join(REPO, ".github/workflows/ci.yml"), "utf8");
     const job = ci.slice(ci.indexOf("\n  gate:"), ci.indexOf("\n  tla:"));
     const runs = [...job.matchAll(/- run: (.+)/g)].map((m) => m[1]!.trim());

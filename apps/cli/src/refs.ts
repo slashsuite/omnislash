@@ -50,7 +50,7 @@ export function normalizeRef(input: string): string | null {
 }
 
 /** The key half of a ref (`PS-12` → `PS`), or null when it is not ref-shaped. */
-export function refKey(ref: string): string | null {
+function refKey(ref: string): string | null {
   const n = normalizeRef(ref);
   return n ? n.slice(0, n.indexOf("-")) : null;
 }

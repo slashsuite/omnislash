@@ -239,7 +239,7 @@ function realPath(p: string): string {
 }
 
 /** Whether the TaskSlash daemon answers: `taskslash status --json` exits 0 within 2 s. */
-export async function taskslashAnswers(bin: string, timeoutMs = TASKSLASH_STATUS_TIMEOUT_MS): Promise<boolean> {
+async function taskslashAnswers(bin: string, timeoutMs = TASKSLASH_STATUS_TIMEOUT_MS): Promise<boolean> {
   let proc: ReturnType<typeof Bun.spawn>;
   try {
     proc = Bun.spawn([bin, "status", "--json"], { stdin: "ignore", stdout: "ignore", stderr: "ignore" });

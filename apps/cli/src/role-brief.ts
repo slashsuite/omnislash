@@ -84,7 +84,7 @@ export interface RoleBriefStoreFacts {
 }
 
 /** The day's focus (good morning's `day-focus:<user>` item, or a pre-rename `day-theme` one) and its fitting tickets. */
-export interface DayFocus {
+interface DayFocus {
   ref: string;
   title: string;
   body: string | null;
@@ -101,7 +101,7 @@ export type Pacing =
   | { known: false; reason: string };
 
 /** A handed-off row with what its worktree's last commit says. */
-export interface GateEntry {
+interface GateEntry {
   ref: string;
   branch: string;
   /** The `State:` text with its label (a recorded verdict adds a `Gate:` line), null when none was read. */

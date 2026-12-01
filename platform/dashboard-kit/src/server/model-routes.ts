@@ -43,7 +43,7 @@ import { configIo } from "./config-io.ts";
 import { assertSameOrigin } from "./same-origin.ts";
 import type { WriteContext } from "./writes.ts";
 
-export interface ModelsRouteRow {
+interface ModelsRouteRow {
   route: string;
   chain: string[];
   effort: string | null;
@@ -55,7 +55,7 @@ export interface ModelsRouteRow {
 }
 
 /** One band of the profile's builder set (OS-176): its range, chain and effort, and the layer it came from. */
-export interface ModelsBuilderBand {
+interface ModelsBuilderBand {
   from: number;
   to: number;
   chain: string[];

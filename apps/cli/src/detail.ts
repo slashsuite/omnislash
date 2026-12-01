@@ -16,7 +16,7 @@ import type { Store } from "./db/store.ts";
 // plus the validated next-status set that drives which drawer action buttons enable. A plain,
 // serialisable object: the dashboard's getItem server fn returns it verbatim to the client.
 
-export interface ItemDetailEvent {
+interface ItemDetailEvent {
   id: number;
   ts: string;
   source: string | null;
@@ -25,14 +25,14 @@ export interface ItemDetailEvent {
   cause: string | null;
 }
 
-export interface ItemDetailPr {
+interface ItemDetailPr {
   pr: string;
   url: string | null;
   latest_type: string | null;
   ts: string | null;
 }
 
-export interface ItemDetailLinear {
+interface ItemDetailLinear {
   linear_id: string | null;
   url: string | null;
   cached_title: string | null;
@@ -40,7 +40,7 @@ export interface ItemDetailLinear {
 }
 
 /** A type-detail extension-table cell — always a JSON-safe scalar (the columns are text/int/null). */
-export type DetailValue = string | number | boolean | null;
+type DetailValue = string | number | boolean | null;
 
 export interface ItemDetail {
   id: string;

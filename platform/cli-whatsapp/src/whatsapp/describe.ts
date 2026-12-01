@@ -232,7 +232,7 @@ async function mlxVlmEngine(store: Store, spawn: SpawnProc): Promise<VisionEngin
  * `opencode run -m opencode-go/deepseek-v4-flash-vision-exp --file <image>`. Explicit opt-in, never
  * the default (mlx-vlm stays local). The spawn seam is injectable so tests fake the process.
  */
-export function claudeVisionEngine(spawn: SpawnProc = Bun.spawn as unknown as SpawnProc): VisionEngine {
+function claudeVisionEngine(spawn: SpawnProc = Bun.spawn as unknown as SpawnProc): VisionEngine {
   const available = (): { ok: true } | { ok: false; reason: string } =>
     Bun.which("opencode")
       ? { ok: true }

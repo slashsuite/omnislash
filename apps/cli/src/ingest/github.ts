@@ -131,7 +131,7 @@ export function isSelfOrBot(login: string | null | undefined, self: string): boo
 }
 
 /** True when the reviewer is the PR author themselves. */
-export function isSelf(login: string | null | undefined, self: string): boolean {
+function isSelf(login: string | null | undefined, self: string): boolean {
   return !!login && login.toLowerCase() === self.toLowerCase();
 }
 
@@ -141,7 +141,7 @@ export function isSelf(login: string | null | undefined, self: string): boolean 
  * author's `__typename === "Bot"` is the reliable signal. Bot review events are
  * still recorded (raw truth) but tagged `bot: true` so the read-model excludes them.
  */
-export function isBotAuthor(login: string | null | undefined, typename?: string | null): boolean {
+function isBotAuthor(login: string | null | undefined, typename?: string | null): boolean {
   if (typename === "Bot") return true;
   const l = (login ?? "").toLowerCase();
   return l.endsWith("[bot]") || l.endsWith("-bot");

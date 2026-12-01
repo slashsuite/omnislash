@@ -11,7 +11,7 @@ import { teamRoleOf } from "../src/team.ts";
 import { UnknownTeamError } from "../src/project.ts";
 
 /** Open a run for (team, role) on this machine's T3, already on `threadId`. Returns its id. */
-export async function openLiveRoleRun(db: Database | Store, team: string, role: "architect" | "sentinel" | "muse", threadId: string): Promise<number> {
+async function openLiveRoleRun(db: Database | Store, team: string, role: "architect" | "sentinel" | "muse", threadId: string): Promise<number> {
   const { run } = await markRoleRun(db, { team, role, t3Host: t3BaseUrl() });
   await updateRoleRun(db, team, run.id, { thread_id: threadId });
   return run.id;

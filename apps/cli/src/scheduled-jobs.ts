@@ -16,7 +16,7 @@ import { parseTeamRole } from "./team-handoff.ts";
 import type { TeamRole } from "./team.ts";
 
 const JOB_TARGET_KINDS = ["role", "command"] as const;
-export type JobTargetKind = (typeof JOB_TARGET_KINDS)[number];
+type JobTargetKind = (typeof JOB_TARGET_KINDS)[number];
 
 export type JobRunStatus = "running" | "succeeded" | "failed" | "skipped";
 

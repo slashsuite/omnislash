@@ -87,18 +87,6 @@ export function eventsBetween(
     .orderBy(asc(event.ts))
     .all() as EventRow[];
 }
-
-/** Every event mirrored against a local item, newest-first — the `ob show`-level activity trail. */
-export function eventsForItem(db: Database, id: string, limit = 50): EventRow[] {
-  return orm(db)
-    .select()
-    .from(event)
-    .where(eq(event.item_id, id))
-    .orderBy(desc(event.ts))
-    .limit(limit)
-    .all() as EventRow[];
-}
-
 // --- the store-aware forms (337) --------------------------------------------------------------------
 //
 // `ob log` is ported; the twenty-eight other call sites of the three functions above are not, and every

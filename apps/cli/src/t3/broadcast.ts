@@ -23,9 +23,9 @@ export type BroadcastAudience = "architects" | "threads";
 
 export const BROADCAST_AUDIENCES: readonly BroadcastAudience[] = ["architects", "threads"];
 
-export type BroadcastAction = "sent" | "would-send" | "skipped" | "failed";
+type BroadcastAction = "sent" | "would-send" | "skipped" | "failed";
 
-export interface BroadcastRow {
+interface BroadcastRow {
   threadId: string;
   title: string;
   project: string | null;

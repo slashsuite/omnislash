@@ -39,7 +39,7 @@ import type { LeaseWaitTitle } from "./lease-wait-title.ts";
 /** Default TTL for ticket: / worktree: / port: / app:<variant> unless the caller passes --ttl (ob 561). */
 export const DEFAULT_LEASE_TTL_S = 1200;
 /** --wait poll interval. There is no timeout: wait until the hold lapses or is released (ob 561). */
-export const LEASE_WAIT_POLL_MS = 1500;
+const LEASE_WAIT_POLL_MS = 1500;
 
 export interface LeaseRow {
   resource: string;

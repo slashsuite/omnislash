@@ -26,7 +26,6 @@
     "@storybook/react-vite": "catalog:",
     "@tailwindcss/vite": "catalog:",
     "@tanstack/router-cli": "catalog:",
-    "@tanstack/router-plugin": "^1.132.0",
     "@testing-library/dom": "catalog:",
     "@testing-library/react": "catalog:",
     "@types/qrcode": "^1.5.6",

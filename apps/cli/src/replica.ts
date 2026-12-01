@@ -66,7 +66,7 @@ const EMPTY_META: ReplicaMeta = {
 export const SKEW_BACKOFF_MS = 10 * 60_000;
 
 /** The schema-skew refusal, told apart from other refresh failures so only it starts the backoff. */
-export class ReplicaSchemaSkewError extends Error {
+class ReplicaSchemaSkewError extends Error {
   constructor(
     message: string,
     readonly expected: string,
@@ -90,7 +90,7 @@ export function replicaPath(dbPath: string): string {
   return join(dirname(dbPath), "replica.sqlite");
 }
 
-export function replicaMetaPath(dbPath: string): string {
+function replicaMetaPath(dbPath: string): string {
   return join(dirname(dbPath), "replica.meta.json");
 }
 
@@ -272,7 +272,7 @@ export function expectedFingerprint(dbPath: string): string {
  * exact statement that would have been lost. (This was spelled `file:<path>?mode=ro`, which bun cannot
  * open at all -- see `openReadOnly` -- so every replica read threw SQLITE_CANTOPEN instead.)
  */
-export function openReplicaReadOnly(path: string): Database {
+function openReplicaReadOnly(path: string): Database {
   if (!existsSync(path)) throw new AppError(`no replica at ${path} (run: ob replica refresh)`);
   return openReadOnly(path);
 }
@@ -329,7 +329,7 @@ export function retryOnReplacement<T>(open: () => T, attempts = REPLICA_REOPEN_A
  * because the cost of exceeding it (reading unprotected, exactly as before 308) is the cost of a lost
  * race, and the cost of waiting forever would be a hung `ob`.
  */
-export const REPLICA_READ_WAIT_MS = 5_000;
+const REPLICA_READ_WAIT_MS = 5_000;
 
 /**
  * How long a refresh waits for open readers to clear before it gives up on replacing the replica. A
@@ -337,7 +337,7 @@ export const REPLICA_READ_WAIT_MS = 5_000;
  * an overlapping invocation. Giving up leaves the previous replica in place and the meta dirty, so the
  * next command tries again: a slightly stale replica is a correct answer, a wedged one is not.
  */
-export const REPLICA_SWAP_WAIT_MS = 5_000;
+const REPLICA_SWAP_WAIT_MS = 5_000;
 
 /**
  * The SHARED half of 308. The reader holds it for the LIFETIME of the handle, not just the open: on

@@ -2,7 +2,7 @@
 // apps/dashboard/src/lib/pwa.ts does for the personal one. The title differs ("OmniSlash"), and the manifest's own
 // `id` (/ob) is what keeps the two as separate Home Screen apps. Kept apart from the root route so a test can
 // read them without loading the stylesheet import.
-export const PWA_THEME_COLOR = "#181825";
+const PWA_THEME_COLOR = "#181825";
 
 export const VIEWPORT = "width=device-width, initial-scale=1, viewport-fit=cover";
 

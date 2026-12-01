@@ -10,7 +10,7 @@ import type { Store } from "../db/store.ts";
 // activity SINCE it (so you don't re-report), and marking posted advances it to the end of the window that
 // standup actually covered, i.e. its generation moment, not the posting moment (so a day off still leaves
 // the next standup covering everything since your real last post). Generation never advances it.
-export const STANDUP_CURSOR = "standup_last";
+const STANDUP_CURSOR = "standup_last";
 
 export async function lastStandupAt(store: Store): Promise<string | null> {
   return await getCursorFor(store, STANDUP_CURSOR);

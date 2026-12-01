@@ -17,9 +17,9 @@ import { ApiFault } from "./fault.ts";
 import type { DeployRunRequest, DeployRunResponse } from "./contract.ts";
 
 /** Set only by the live API unit. The dev instance serves this API too, and must not restart production. */
-export const DEPLOY_ENABLED_ENV = "OMNISLASH_API_DEPLOY_ENABLED";
+const DEPLOY_ENABLED_ENV = "OMNISLASH_API_DEPLOY_ENABLED";
 /** Must match REQUEST_FILE in the server's deploy script, which honours the same override. */
-export const DEPLOY_REQUEST_FILE_ENV = "OMNISLASH_DEPLOY_REQUEST_FILE";
+const DEPLOY_REQUEST_FILE_ENV = "OMNISLASH_DEPLOY_REQUEST_FILE";
 const DEFAULT_REQUEST_FILE = "/var/lib/omnislash/deploy-request";
 const DEPLOY_UNIT = "omnislash-deploy.service";
 /** Exactly the server's sudoers line for the deploy unit: sudoers matches the whole command line. */

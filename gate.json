@@ -6,6 +6,8 @@
       "env": { "MOON_BASE": "origin/main" }
     },
     { "name": "state-machine", "run": "bunx moon run state-machine:export -- --check" },
-    { "name": "workflows", "run": "bun scripts/check-workflows.ts .github/workflows/*.yml" }
+    { "name": "workflows", "run": "bun scripts/check-workflows.ts .github/workflows/*.yml" },
+    { "name": "knip", "run": "bun run knip" },
+    { "name": "audit", "run": "bun run audit" }
   ]
 }

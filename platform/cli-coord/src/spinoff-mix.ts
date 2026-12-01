@@ -13,7 +13,7 @@ import { IN_FLIGHT } from "./spinoff-vocab.ts";
 // is stored: a stamp the table does not carry (provider, a re-dispatch marker) is reported missing or
 // derived, never invented.
 
-export const TIER_TARGET: Readonly<Record<SpinoffTier, number>> = { simple: 50, medium: 30, complex: 20 };
+const TIER_TARGET: Readonly<Record<SpinoffTier, number>> = { simple: 50, medium: 30, complex: 20 };
 const TIER_ORDER: readonly SpinoffTier[] = ["simple", "medium", "complex"];
 
 /** The columns this report reads. A projection of `SpinoffRow`, so a renamed column fails typecheck here. */
@@ -22,7 +22,7 @@ export type MixSource = Pick<SpinoffRow, "id" | "ticket_ref" | "repo" | "status"
 /** item id -> the work tags on it. */
 export type MixTags = Map<string, string[]>;
 
-export interface Outcome {
+interface Outcome {
   count: number;
   landed: number;
   /**
@@ -34,21 +34,21 @@ export interface Outcome {
   in_flight: number;
 }
 
-export interface TierShare extends Outcome {
+interface TierShare extends Outcome {
   tier: SpinoffTier;
   pct: number;
   target_pct: number;
   delta_pct: number;
 }
 
-export interface ModelOutcome extends Outcome {
+interface ModelOutcome extends Outcome {
   /** null = no model stamped (not launched, headless, or pre-0034). */
   model: string | null;
   /** Not stamped on the row yet (awaiting the per-tier provider ticket). */
   provider: null;
 }
 
-export interface TagOutcome extends Outcome {
+interface TagOutcome extends Outcome {
   /** a work tag, or null for tickets carrying none. */
   tag: string | null;
 }
@@ -228,7 +228,7 @@ function outcomeCells(o: Outcome): string {
   return `landed ${o.landed} · re-dispatched higher ${o.redispatched_higher} · blocked ${o.blocked} · in flight ${o.in_flight}`;
 }
 
-export function renderMix(report: MixReport, mode: Mode): string {
+function renderMix(report: MixReport, mode: Mode): string {
   if (mode === "json") return JSON.stringify(report, null, 2);
   if (mode === "quiet") {
     return report.tiers.map((t) => `${t.tier} ${t.count} ${t.pct}%`).join("\n");

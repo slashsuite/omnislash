@@ -42,12 +42,15 @@
     }
   },
   "scripts": {
-    "prepare": "bun scripts/install-git-hooks.ts"
+    "prepare": "bun scripts/install-git-hooks.ts",
+    "knip": "bunx moon run ob-dashboard:generate-routes && knip",
+    "audit": "bun audit --ignore=GHSA-67mh-4wv8-2f99"
   },
   "devDependencies": {
     "@moonrepo/cli": "2.6.5",
     "@types/bun": "catalog:",
     "bun-types": "catalog:",
+    "knip": "6.49.0",
     "oxlint": "1.95.0",
     "oxlint-tsgolint": "7.0.2008",
     "typescript": "catalog:"
@@ -56,5 +59,9 @@
     "@moonrepo/cli",
     "bun-types",
     "storybook"
-  ]
+  ],
+  "overrides": {
+    "glob": "14.0.7",
+    "minimatch": "11.0.8"
+  }
 }

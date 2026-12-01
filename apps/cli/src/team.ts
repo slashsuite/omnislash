@@ -273,7 +273,7 @@ export function teamInUseRefusal(name: string, members: string[], threads: strin
 // --- handoff routing -------------------------------------------------------------------------------------
 
 /** Where a handoff note goes: a team role's agent row, and the label its "no thread" skip says. */
-export interface HandoffTarget {
+interface HandoffTarget {
   agentId: string;
   /** `<team> sentinel`. */
   label: string;

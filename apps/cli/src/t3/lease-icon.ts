@@ -25,7 +25,7 @@ function leaseValue(resource: string): string {
  * The icon for a lease key: `exact` when the whole resource has one (the label is the icon alone), `class` when
  * only its class has one (the label is the icon then the value), or null.
  */
-export function leaseIcon(resource: string): { icon: string; match: "exact" | "class" } | null {
+function leaseIcon(resource: string): { icon: string; match: "exact" | "class" } | null {
   const exact = BUILT_IN_ICONS.exact[resource];
   if (exact) return { icon: exact, match: "exact" };
   const byClass = BUILT_IN_ICONS.byClass[leaseClass(resource)];

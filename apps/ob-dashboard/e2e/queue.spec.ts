@@ -6,12 +6,12 @@ import { expect, test, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { openPage } from "./nav.ts";
-import { cliEnv, GROUP_LABEL, GROUP_TEAM, QUEUE_PROJECT, QUEUE_SEED, SIBLING_PROJECT, SIBLING_TITLE } from "./world.ts";
+import { cliEnv, GROUP_LABEL, GROUP_TEAM, QUEUE_PROJECT, QUEUE_SEED, SIBLING_PROJECT, SIBLING_TITLE, SEED_SCRIPT } from "./world.ts";
 
 const APP = fileURLToPath(new URL("..", import.meta.url));
 
 function reseed(...args: string[]): void {
-  execFileSync("bun", ["e2e/seed.ts", ...args], { cwd: APP, env: cliEnv() });
+  execFileSync("bun", [SEED_SCRIPT, ...args], { cwd: APP, env: cliEnv() });
 }
 
 function ob(...args: string[]): string {

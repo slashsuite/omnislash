@@ -70,7 +70,7 @@ const errorSignature = (e: string | null) => (e ?? "").slice(0, 120);
 
 /** "https://github.com/owner/repo/pull/123" -> "owner/repo#123". Passes through
  * an already-canonical "owner/repo#123". Returns null if unrecognizable. */
-export function parsePrRef(url: string | null | undefined): string | null {
+function parsePrRef(url: string | null | undefined): string | null {
   if (!url) return null;
   const m = url.match(/github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)/);
   if (m) return `${m[1]}/${m[2]}#${m[3]}`;

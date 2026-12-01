@@ -49,10 +49,10 @@ export interface ReviewReaders {
 }
 
 /** A leg name: lowercase letters, digits and dashes. */
-export const LEG_NAME = /^[a-z0-9-]+$/;
+const LEG_NAME = /^[a-z0-9-]+$/;
 
 /** The one reader an unset setting runs. */
-export const DEFAULT_READER = "opus";
+const DEFAULT_READER = "opus";
 
 /**
  * The value an unset setting stands for: one reader, `opus`, on every score (as the three old tier bands), with no

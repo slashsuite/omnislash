@@ -20,7 +20,7 @@ import { readBridgeToken } from "./send.ts";
 const DEFAULT_BRIDGE_URL = "http://127.0.0.1:8080";
 
 /** The bridge `POST /api/download` response shape. `path` is where the bridge saved the decrypted file. */
-export interface BridgeDownloadResponse {
+interface BridgeDownloadResponse {
   success?: boolean;
   message?: string;
   filename?: string;
@@ -105,7 +105,7 @@ export function isAudioMedia(mediaType: string | null | undefined): boolean {
 }
 
 /** Resolve the media cache dir: explicit config, else the OmniSlash XDG data dir's `wa-media`. */
-export async function mediaCacheDir(store: Store): Promise<string> {
+async function mediaCacheDir(store: Store): Promise<string> {
   const explicit = (await settingFor(store, "whatsapp_media_cache_dir")).trim();
   if (explicit) return expandHome(explicit);
   const xdg = process.env.XDG_DATA_HOME;

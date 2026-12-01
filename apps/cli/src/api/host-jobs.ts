@@ -89,7 +89,7 @@ export function parseHostJobRequest(body: Record<string, unknown>): HostJobReque
 
 // --- the host side ------------------------------------------------------------------------------------
 
-export interface HostJobSpawn {
+interface HostJobSpawn {
 	argv: readonly string[];
 	/** The job's directory: the wrapper writes stdout, stderr and exit here. */
 	dir: string;
@@ -111,7 +111,7 @@ export interface HostJobDeps {
 }
 
 /** Where the live snapshot timer writes (omnislash-db-snapshot.service); see `hostJobEnv`. */
-export const LIVE_SNAPSHOT_DIR = "/var/lib/omnislash/snapshots";
+const LIVE_SNAPSHOT_DIR = "/var/lib/omnislash/snapshots";
 
 /** The same ceiling omnislash-backup.service gives its own run: a hung pg_dump cannot hold a job forever. */
 const HOST_JOB_TIMEOUT_S = 3600;
@@ -123,7 +123,7 @@ const OUTPUT_READ_BYTES = 128 * 1024;
 const ID_RE = /^hj-\d{14}-[0-9a-f]{6}$/;
 
 /** A job id, checked before it reaches a path. */
-export function isHostJobId(id: string): boolean {
+function isHostJobId(id: string): boolean {
 	return ID_RE.test(id);
 }
 
@@ -141,7 +141,7 @@ const GONE = "gone";
  * (clock ticks since boot) changes for every process that takes the pid, so together they name one process.
  * The command name (field 2) can hold spaces and parentheses, so the fields are counted after the last `)`.
  */
-export function defaultProcessStart(pid: number): string | null {
+function defaultProcessStart(pid: number): string | null {
 	try {
 		const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
 		const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
@@ -375,7 +375,7 @@ const CREDENTIAL_SHAPES: readonly RegExp[] = [
  * secret values; the shapes catch a credential the store does not hold. Values under 4 characters are skipped:
  * scrubbing those would shred the output and protect nothing.
  */
-export function scrubHostOutput(text: string, values: readonly string[]): string {
+function scrubHostOutput(text: string, values: readonly string[]): string {
 	let out = stripUrlCredentials(text);
 	for (const value of values) {
 		if (value.length < 4) continue;

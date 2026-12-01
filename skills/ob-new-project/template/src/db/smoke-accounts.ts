@@ -5,7 +5,7 @@ import { accounts } from "./schema";
  * The fixed smoke fixtures. Production smoke tests sign in as these and nothing else; the
  * password lives in the secret store, never here. Fixed ids make the seed idempotent.
  */
-export const SMOKE_ACCOUNTS = [{ id: "smoke-account-1", email: "smoke+1@smoke.invalid" }] as const;
+const SMOKE_ACCOUNTS = [{ id: "smoke-account-1", email: "smoke+1@smoke.invalid" }] as const;
 
 type Db = BaseSQLiteDatabase<"async", unknown>;
 

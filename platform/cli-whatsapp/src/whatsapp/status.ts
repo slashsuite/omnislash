@@ -23,7 +23,7 @@ import { listFavoriteChats } from "./prefs.ts";
 // keep favourite current media; everyone else is on-demand and must not be written to the ob cache.
 
 export const STATUS_JID = "status@broadcast";
-export const STATUS_TTL_MS = 24 * 60 * 60 * 1000;
+const STATUS_TTL_MS = 24 * 60 * 60 * 1000;
 const TRAY_ITEM_CAP = 500;
 const HISTORY_FETCH_CAP = 200;
 
@@ -45,7 +45,7 @@ export function isCurrentStatus(ts: string, now: Date = new Date()): boolean {
   return now.getTime() - t < STATUS_TTL_MS;
 }
 
-export interface StatusItem {
+interface StatusItem {
   id: string;
   chat_jid: string;
   sender_jid: string;

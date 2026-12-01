@@ -50,7 +50,7 @@ export function withStatusWord<T extends { status: string }>(row: T): T {
  * The `State:` tokens that mean "mergeable as-is": `landable` is the word, `ready` the alias every commit
  * before 1513 carries — an old `State: ready` commit stays landable.
  */
-export const LANDABLE_STATE_TOKENS = ["landable", "ready"] as const;
+const LANDABLE_STATE_TOKENS = ["landable", "ready"] as const;
 
 /**
  * Every verdict word a builder may end a commit with: the four current words plus the pre-1513 alias

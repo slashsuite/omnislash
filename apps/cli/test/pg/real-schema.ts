@@ -48,7 +48,7 @@ async function applyRecordedChain(sql: SQL): Promise<void> {
 	await applyPgMigrations(sql as unknown as Parameters<typeof applyPgMigrations>[0]);
 }
 
-export const REAL_SCHEMA: PgSchemaSource = {
+const REAL_SCHEMA: PgSchemaSource = {
 	// The journal's last tag, so a new migration invalidates a cached template automatically.
 	get id() {
 		const entries = [...journal().entries].sort((a, b) => a.idx - b.idx);

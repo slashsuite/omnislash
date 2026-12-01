@@ -6,13 +6,13 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { FIXED_ROUTES } from "../../cli/src/models-file.ts";
 import { pagesNav } from "./nav.ts";
-import { cliEnv, MODELS_FILE } from "./world.ts";
+import { cliEnv, MODELS_FILE, SEED_SCRIPT } from "./world.ts";
 
 const APP = fileURLToPath(new URL("..", import.meta.url));
 
 /** Arrange through the back door: model_routes back to SEED_ROUTES. */
 function reseed(): void {
-  execFileSync("bun", ["e2e/seed.ts"], { cwd: APP, env: cliEnv() });
+  execFileSync("bun", [SEED_SCRIPT], { cwd: APP, env: cliEnv() });
 }
 
 /** Run `ob models <args>` on the e2e store. */
@@ -248,13 +248,13 @@ test("the OpenCode Go credit shows its status and when it was last checked", asy
   await expect(page.getByText("Last checked 2026-11-24 08:30 UTC.", { exact: false })).toBeVisible();
   await expect(page.getByRole("link", { name: "Tokens page" })).toHaveAttribute("href", "/tokens");
 
-  execFileSync("bun", ["e2e/seed.ts", "credit", "failed"], { cwd: APP, env: cliEnv() });
+  execFileSync("bun", [SEED_SCRIPT, "credit", "failed"], { cwd: APP, env: cliEnv() });
   await page.reload();
   await expect(page.locator("html[data-hydrated]")).toBeAttached();
   await expect(credit).toHaveText("OpenCode Go credit: failed");
   await expect(page.getByText("Last checked 2026-11-24 08:30 UTC (401 Unauthorized).", { exact: false })).toBeVisible();
 
-  execFileSync("bun", ["e2e/seed.ts", "credit", "none"], { cwd: APP, env: cliEnv() });
+  execFileSync("bun", [SEED_SCRIPT, "credit", "none"], { cwd: APP, env: cliEnv() });
   await page.reload();
   await expect(page.locator("html[data-hydrated]")).toBeAttached();
   await expect(credit).toHaveText("OpenCode Go credit: not checked yet");

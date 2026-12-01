@@ -25,6 +25,7 @@
     "react": "catalog:react",
     "react-dom": "catalog:react",
     "storybook": "catalog:",
+    "tailwindcss": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"

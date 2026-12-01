@@ -1,0 +1,71 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "workspaces": {
+    ".": {
+      "entry": [
+        "scripts/*.ts"
+      ],
+      "project": [
+        "scripts/**/*.ts"
+      ],
+      "moonrepo": true
+    },
+    "apps/cli": {
+      "entry": [
+        "src/sentry/selftest.ts",
+        "src/t3/probe.ts",
+        "src/t3/surface-probe.ts",
+        "test/**/*.test.ts",
+        "drizzle.pg.config.ts",
+        "opencode/plugins/*.ts"
+      ],
+      "project": [
+        "src/**/*.ts",
+        "test/**/*.ts",
+        "opencode/**/*.ts",
+        "*.ts",
+        "!test/fixtures/**"
+      ],
+      "moonrepo": true
+    },
+    "apps/ob-dashboard": {
+      "entry": [
+        "src/styles.css",
+        "src/routeTree.gen.ts",
+        "src/**/*.test.{ts,tsx}",
+        "test/**/*.test.{ts,tsx}"
+      ],
+      "project": [
+        "**/*.{ts,tsx,css}"
+      ],
+      "moonrepo": true
+    },
+    "platform/*": {
+      "entry": [
+        "test/**/*.test.{ts,tsx}"
+      ],
+      "project": [
+        "**/*.{ts,tsx}"
+      ],
+      "moonrepo": true
+    },
+    "skills": {
+      "entry": [
+        "**/*.test.ts",
+        "ob-new-project/template/*.config.ts",
+        "ob-new-project/template/scripts/*.ts",
+        "ob-new-project/template/smoke/*.ts",
+        "ob-new-project/template/e2e/*.spec.ts",
+        "ob-new-project/template/src/routes/**/*.tsx"
+      ],
+      "project": [
+        "**/*.{ts,tsx,css}",
+        "!**/evals/**"
+      ],
+      "moonrepo": true
+    }
+  },
+  "ignoreDependencies": [
+    "@tanstack/router-cli"
+  ]
+}

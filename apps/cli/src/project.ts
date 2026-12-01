@@ -284,7 +284,7 @@ export function parseRemote(url: string): RemoteInfo | null {
   return { org: m[1]!, repo: m[2]!.split("/").pop()!, url: url.trim() };
 }
 
-export function readGitRemote(cwd: string): string | null {
+function readGitRemote(cwd: string): string | null {
   try {
     const out = execSync("git config --get remote.origin.url", {
       cwd,

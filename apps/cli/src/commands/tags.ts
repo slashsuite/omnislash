@@ -7,7 +7,7 @@ import { tagCounts, type TagCount } from "../items.ts";
 import { print, type Mode } from "../output.ts";
 import { getProject } from "../project.ts";
 
-export function renderTagCounts(rows: readonly TagCount[], mode: Mode): string {
+function renderTagCounts(rows: readonly TagCount[], mode: Mode): string {
   if (mode === "json") return JSON.stringify(rows, null, 2);
   if (mode === "quiet") return rows.map((r) => r.tag).join("\n");
   if (rows.length === 0) return "no tags in use";

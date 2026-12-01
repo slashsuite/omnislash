@@ -79,7 +79,7 @@ export function sqliteReason(err: unknown): string {
  *  hang, so the loop stops at whichever comes first. Each attempt carries its own busy_timeout budget
  *  on top, which is where the real waiting happens. */
 export const WRITE_ATTEMPTS = 5;
-export const WRITE_BUDGET_MS = 15_000;
+const WRITE_BUDGET_MS = 15_000;
 const RETRY_BASE_MS = 40;
 
 /** Jittered so ten timers that all lost the same lock do not queue up and collide again in lockstep. */

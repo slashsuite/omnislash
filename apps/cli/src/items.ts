@@ -122,13 +122,13 @@ async function syncFts(s: Store, id: string, title: string, body: string | null)
   await s.q.run(sql`INSERT INTO item_fts(item_id, title, body) VALUES(${id}, ${title}, ${body ?? ""})`);
 }
 
-export interface RoadmapDetailInput {
+interface RoadmapDetailInput {
   targetDate?: string | null;
   sourceRef?: string | null;
   owner?: string | null;
 }
 
-export interface DecisionDetailInput {
+interface DecisionDetailInput {
   context?: string | null;
   choice?: string | null;
   rationale?: string | null;
@@ -139,7 +139,7 @@ export interface DecisionDetailInput {
   undo?: string | null;
 }
 
-export interface LearningDetailInput {
+interface LearningDetailInput {
   kind?: string | null;
   progress?: string | null;
   source?: string | null;
@@ -423,8 +423,8 @@ export async function appendNote(db: Database | Store, id: string, text: string)
 // --- reference documents (OB-2004) ------------------------------------------------------------------
 
 /** The event a reference's replaced text is kept in. */
-export const REFERENCE_VERSION_SOURCE = "ob";
-export const REFERENCE_VERSION_TYPE = "reference_version";
+const REFERENCE_VERSION_SOURCE = "ob";
+const REFERENCE_VERSION_TYPE = "reference_version";
 
 export interface ReferenceVersion {
   /** 1 is the oldest version kept. */
@@ -805,53 +805,6 @@ export async function triageCount(db: Database | Store): Promise<number> {
   // the kind of value that behaves correctly in one place and wrongly in the next.
   return readNumber(rows[0]?.n);
 }
-
-// --- the pre-port synchronous bridges (337) --------------------------------------------------------
-//
-// SQLITE ONLY, AND TEMPORARY. Two unported callers read items from deep inside synchronous call chains:
-// `assembleSuggestContext` (whatsapp, called synchronously from converse.ts and from eight test sites)
-// and `spinoffTicketTags` (reached through the launch path, which returns plain values
-// into synchronous code). Making either async would ripple through whatsapp and the 3000-line spinoff
-// module, which is a much larger change than the one this ticket is landing and is not needed by any of
-// the commands being ported.
-//
-// So they keep a synchronous path, and it is spelled `...Sync` and typed `Database` so that it is
-// obvious at every call site that this is the OLD path and cannot reach Postgres. It is not a second
-// mechanism competing with the store seam: it is the same query, and it exists to be DELETED by the
-// ticket that ports whatsapp and spinoff, at which point these two functions go with it.
-export function queryItemsSync(db: Database, filters: ListFilters): ItemRow[] {
-  const s = asStore(db);
-  const conds = [];
-  if (filters.open) {
-    conds.push(ne(item.status, "done"));
-    conds.push(not(inArray(item.type, NON_QUEUE_TYPES)));
-  }
-  if (filters.status) conds.push(eq(item.status, filters.status));
-  if (filters.type) conds.push(eq(item.type, filters.type));
-  if (filters.projectId) conds.push(eq(item.project_id, filters.projectId));
-  if (filters.since) conds.push(gte(item.created_at, filters.since));
-  if (filters.updatedAfter) conds.push(gte(item.updated_at, filters.updatedAfter));
-  if (filters.tag) {
-    conds.push(
-      inArray(
-        item.id,
-        s.q
-          .select({ id: itemTag.itemId })
-          .from(itemTag)
-          .innerJoin(tag, eq(itemTag.tagId, tag.id))
-          .where(eq(tag.name, filters.tag.trim().toLowerCase())),
-      ),
-    );
-  }
-  return s.q
-    .select(ITEM_COLS)
-    .from(item)
-    .leftJoin(project, eq(item.project_id, project.id))
-    .where(conds.length > 0 ? and(...conds) : undefined)
-    .orderBy(asc(item.id))
-    .all() as ItemRow[];
-}
-
 export function getTagsSync(db: Database, id: string): string[] {
   const rows = asStore(db)
     .q.select({ name: tag.name })

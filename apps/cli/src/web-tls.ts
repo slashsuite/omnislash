@@ -59,7 +59,7 @@ const clean = (v: string | null | undefined): string | null => {
 };
 
 /** Which source supplied the served pair (OB-1933): the flag, the env pair, or the config rows. */
-export type WebTlsSource = "flag" | "env" | "config";
+type WebTlsSource = "flag" | "env" | "config";
 
 /**
  * `--tls-cert`/`--tls-key` > the env pair > the `web_tls_cert`/`web_tls_key` config rows > nothing,

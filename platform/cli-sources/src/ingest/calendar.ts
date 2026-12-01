@@ -16,12 +16,12 @@ import {
 const cursorKey = (calendarId: string): string => `gcal_synctoken:${calendarId}`;
 
 /** First-run/backfill default: only events from the recent window forward, so we don't pull all history. */
-export const DEFAULT_CALENDAR_WINDOW_DAYS = 30;
+const DEFAULT_CALENDAR_WINDOW_DAYS = 30;
 /** Hard cap on events processed per run (quota safety-net) when `--max` is not given. */
-export const DEFAULT_MAX_EVENTS = 500;
+const DEFAULT_MAX_EVENTS = 500;
 
 /** Resolve the `timeMin` bound for a full sync: explicit --timeMin, then --since, else the default window. */
-export function resolveCalendarTimeMin(opts: { timeMin?: string | undefined; since?: string | undefined }, now = new Date()): string {
+function resolveCalendarTimeMin(opts: { timeMin?: string | undefined; since?: string | undefined }, now = new Date()): string {
   if (opts.timeMin) return opts.timeMin;
   if (opts.since) return normalizeSince(opts.since);
   return new Date(now.getTime() - DEFAULT_CALENDAR_WINDOW_DAYS * 24 * 3600 * 1000).toISOString();
@@ -30,7 +30,7 @@ export function resolveCalendarTimeMin(opts: { timeMin?: string | undefined; sin
 // --- pure, unit-testable helpers -------------------------------------------
 
 /** Resolve an event's start: dateTime (timed) → ISO; date (all-day) → the date; else null. */
-export function eventStart(ev: CalendarEventResource): { ts: string | null; allDay: boolean } {
+function eventStart(ev: CalendarEventResource): { ts: string | null; allDay: boolean } {
   if (ev.start?.dateTime) return { ts: new Date(ev.start.dateTime).toISOString(), allDay: false };
   if (ev.start?.date) return { ts: ev.start.date, allDay: true };
   return { ts: null, allDay: false };
@@ -43,7 +43,7 @@ function eventEnd(ev: CalendarEventResource): string | null {
 }
 
 /** First attendee (excluding self) that resolves to a known person — the cadence link. */
-export async function attendeePerson(
+async function attendeePerson(
   store: Store,
   ev: CalendarEventResource,
 ): Promise<PersonRow | null> {
@@ -95,7 +95,7 @@ function calendarEventRow(
 
 /** Upsert one Calendar event (keyed on (calendar_id, id)) + mirror an `event` for cadence.
  *  Returns true when a NEW row was inserted, false when it updated an existing row. */
-export async function ingestEvent(
+async function ingestEvent(
   store: Store,
   calendarId: string,
   ev: CalendarEventResource,
@@ -270,7 +270,7 @@ export interface AgendaRow {
  * satisfies neither comparison, so no null-start row can reach the sort at all. `id` breaks ties so two
  * events starting in the same minute do not swap places between runs.
  */
-export async function agenda(store: Store, from: string, to: string): Promise<AgendaRow[]> {
+async function agenda(store: Store, from: string, to: string): Promise<AgendaRow[]> {
   return (await store.q
     .select({
       id: store.t.calendarEvent.id,

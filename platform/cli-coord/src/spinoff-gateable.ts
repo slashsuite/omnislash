@@ -62,7 +62,7 @@ export interface GateableRow {
 }
 
 /** OB-1991: one leg of a gateable trial pair, as the blind reviewer may see it. */
-export interface GateablePairLeg {
+interface GateablePairLeg {
   label: string;
   id: number;
   branch: string;
@@ -189,7 +189,7 @@ export function reportGateable(
  * names no model and no leg (a/b): the legs are listed by their blind label, X first, so the architect gates the pair
  * without learning which model built which.
  */
-export function groupTrialPairs(rows: GateableRow[], pairs: GateablePair[]): GateableRow[] {
+function groupTrialPairs(rows: GateableRow[], pairs: GateablePair[]): GateableRow[] {
   const out: GateableRow[] = [];
   const done = new Set<number>();
   for (const row of rows) {

@@ -33,7 +33,7 @@ export const PRICE_PER_MTOK: Record<string, number> = {
 export const CLASS_WEIGHT = { input: 1, output: 5, cacheRead: 0.1, write5m: 1.25, write1h: 2 } as const;
 
 /** The price of the model's family (the id names it: `claude-<family>-5-5`); Opus when no family matches. */
-export function pricePerMTok(model: string): number {
+function pricePerMTok(model: string): number {
   const family = Object.keys(PRICE_PER_MTOK).find((f) => model.includes(f));
   return PRICE_PER_MTOK[family ?? "opus"]!;
 }
@@ -507,7 +507,7 @@ function delta(now: number, prev: number | undefined): string {
 }
 
 /** The text report. `prev` adds the previous window beside each figure. Pure. */
-export function renderReport(r: UsageReport, prev: UsageReport | null, opts: { limit: number; weekly: WeeklyWindow | null; note: string | null }): string {
+function renderReport(r: UsageReport, prev: UsageReport | null, opts: { limit: number; weekly: WeeklyWindow | null; note: string | null }): string {
   const L: string[] = [];
   const pc = (v: number) => (r.total.cost > 0 ? `${Math.round((100 * v) / r.total.cost)}%` : "0%");
   L.push(`window ${r.since} to ${r.until} (estimated list price)`);

@@ -54,8 +54,8 @@ export const VALID_PROJECT_KINDS: Kind[] = ["side", "home", "admin", "learning"]
 const VALID_KINDS = VALID_PROJECT_KINDS;
 
 /** OB-2116: an emoji is a few code points (a ZWJ flag is several), so the cap is generous but finite. */
-export const PROJECT_ICON_MAX = 16;
-export const PROJECT_DISPLAY_NAME_MAX = 40;
+const PROJECT_ICON_MAX = 16;
+const PROJECT_DISPLAY_NAME_MAX = 40;
 
 /**
  * `--icon` / `--display-name` (OB-2116), trimmed; the empty string is kept and means "clear". The icon is at
@@ -414,9 +414,4 @@ function refuseUnroutableLauncher(key: string, value: string): void {
       throw new UsageError(launcherRejection(`config set spinoff_launcher_by_repo[${repo}]`, String(launcher)));
     }
   }
-}
-
-export function cmdInit(ctx: Ctx): void {
-  if (ctx.mode === "json") print(JSON.stringify({ db: ctx.dbPath }));
-  else print(`initialized ${ctx.dbPath}`);
 }

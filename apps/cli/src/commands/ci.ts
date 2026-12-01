@@ -72,7 +72,7 @@ export async function runGithub(ctx: CiCtx, be: CiBackend): Promise<void> {
 }
 
 /** The backend over a store this process opened: the REST client from this host's `github` secret, T3 here. */
-export function storeCiBackend(store: Store): CiBackend {
+function storeCiBackend(store: Store): CiBackend {
   const rest = (): Promise<GithubRest> => githubRestFor(async () => httpGithubRest(await readGithubToken(store)));
   return {
     list: async (project) => ciMainList(store, await rest(), project ? { project } : {}),

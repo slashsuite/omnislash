@@ -75,17 +75,6 @@ export const FIXTURE_SCHEMA: PgSchemaSource = {
 };
 
 let current: PgSchemaSource = FIXTURE_SCHEMA;
-
-/**
- * Point the harness at a different schema. 321/phase 4 calls this once from `test/preload.ts` with the
- * real migration chain. A test that needs a schema of its own -- the migration-machinery tests, which
- * build their database deliberately empty or deliberately wrong -- takes `freshPgDatabase({ empty: true })`
- * and applies its own DDL, rather than moving this out from under every other test.
- */
-export function setPgSchema(source: PgSchemaSource): void {
-  current = source;
-}
-
 export function pgSchema(): PgSchemaSource {
   return current;
 }

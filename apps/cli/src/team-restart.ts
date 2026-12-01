@@ -244,7 +244,7 @@ async function liveHeader(seam: T3Seam, threadId: string): Promise<{ thread: T3T
 }
 
 /** The message a late handoff is forwarded with (OB-2275). Pure. */
-export function lateHandoffMessage(h: Pick<TeamHandoff, "id" | "body" | "old_thread_id">): string {
+function lateHandoffMessage(h: Pick<TeamHandoff, "id" | "body" | "old_thread_id">): string {
   return `Late report from replaced thread ${h.old_thread_id ?? "(unknown)"}, handoff ${h.id}:\n\n${h.body}`;
 }
 

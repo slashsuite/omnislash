@@ -52,14 +52,14 @@ import { readBridgeToken } from "../../../platform/cli-whatsapp/src/whatsapp/sen
 // -----------------------------------------------------------------------------
 
 /** Where the credential actually lives, which is the thing that decides how it is refreshed. */
-export type CredentialHome = "store" | "keychain" | "file" | "external";
+type CredentialHome = "store" | "keychain" | "file" | "external";
 
 /**
  * What refreshing it costs a human. Paste is the only one a web page can complete on its own — except
  * `qr` (274), which a web page completes by DISPLAYING rather than by collecting: the tokens page renders
  * the pairing QR and the phone does the rest, so no secret is ever typed into the browser.
  */
-export type RefreshKind = "paste" | "oauth" | "login" | "file" | "keychain" | "qr";
+type RefreshKind = "paste" | "oauth" | "login" | "file" | "keychain" | "qr";
 
 export interface CredentialSpec {
   /** Stable id. For a store credential this IS the `ob secret` name. */
@@ -159,14 +159,14 @@ export const CREDENTIALS: CredentialSpec[] = [
 
 export const CREDENTIAL_NAMES = CREDENTIALS.map((c) => c.name);
 
-export function credentialSpec(name: string): CredentialSpec {
+function credentialSpec(name: string): CredentialSpec {
   const spec = CREDENTIALS.find((c) => c.name === name);
   if (!spec) throw new AppError(`unknown credential '${name}' (${CREDENTIAL_NAMES.join(", ")})`);
   return spec;
 }
 
 /** The store credentials a pasted value can refresh: everything the store holds except the OAuth one. */
-export function isPasteRefreshable(spec: CredentialSpec): boolean {
+function isPasteRefreshable(spec: CredentialSpec): boolean {
   return spec.home === "store" && spec.refresh === "paste";
 }
 
@@ -175,7 +175,7 @@ const KEYCHAIN_ACCOUNT = "omnislash";
 
 // --- probes (the seam every non-store presence read goes through) -------------
 
-export interface FileState {
+interface FileState {
   exists: boolean;
   /** Byte length, so "the file is there but empty" is a different answer from "it is there". */
   bytes: number;
@@ -196,7 +196,7 @@ export interface Probes {
   env(name: string): string | undefined;
 }
 
-export const realProbes: Probes = {
+const realProbes: Probes = {
   fileState(path: string): FileState {
     const abs = expandHome(path);
     if (!existsSync(abs)) return { exists: false, bytes: 0, mode: null };
@@ -431,7 +431,7 @@ export async function lastCredentialCheck(
 
 // --- live checks -------------------------------------------------------------
 
-export interface CheckResult {
+interface CheckResult {
   ok: boolean;
   detail: string;
 }

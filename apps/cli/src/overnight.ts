@@ -13,8 +13,8 @@ import { createItem, getDecisionDetail, getItem, queryItems, setDecidedAt, tagsF
 import { getProject } from "./project.ts";
 import { docSet } from "./commands/doc.ts";
 
-export const OVERNIGHT_TAG = "overnight";
-export const SECTIONS = {
+const OVERNIGHT_TAG = "overnight";
+const SECTIONS = {
   shipped: "Shipped",
   review: "Review these",
   skipped: "Skipped / needs you",
@@ -28,11 +28,11 @@ const TITLE = /^Overnight review: (\S+), (\d{4}-\d{2}-\d{2})$/;
 type Db = Database | Store;
 
 /** The tag that joins a decision to its night. */
-export function nightTag(date: string): string {
+function nightTag(date: string): string {
   return `${OVERNIGHT_TAG}:${date}`;
 }
 
-export function runTitle(project: string, date: string): string {
+function runTitle(project: string, date: string): string {
   return `Overnight review: ${project}, ${date}`;
 }
 
@@ -341,7 +341,7 @@ export async function listRuns(db: Db, input: { project?: string | undefined; si
 }
 
 /** The rationale `ob overnight` gave each decision imported from the wayfinder review files (2026-11-19). */
-export const WAYFINDER_IMPORT_PREFIX = "imported from wayfinder/";
+const WAYFINDER_IMPORT_PREFIX = "imported from wayfinder/";
 
 export interface BackfillRow {
   id: string;

@@ -42,15 +42,6 @@ function moveAtomically(
     await body(tx);
   });
 }
-
-// The single validated-transition core. The CLI workflow commands (`ob start/ready/close/reopen/block/
-// today`) and the dashboard's transitionItem server fn BOTH go through here — no state logic is
-// duplicated, and every path respects the per-type/kind status model (status.ts). An invalid move
-// throws AppError; the caller (CLI or drawer) surfaces the message rather than silently no-op'ing.
-
-/** The named actions the dashboard drawer + CLI expose (block carries a reason; reopen re-opens a done item). */
-export type WorkflowAction = "start" | "ready" | "block" | "close" | "reopen";
-
 async function requireItem(db: Database | Store, id: string) {
   const it = await getItem(db, id);
   if (!it) throw new AppError(`no item with id '${id}'`);

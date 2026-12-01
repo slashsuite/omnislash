@@ -271,7 +271,7 @@ export interface StatusReport extends StatusSnapshot {
 // claimed. A wrong label would be the ob 237 class; a missing one is not.
 
 /** Assemble the report `ob status` and `GET /status` both render (353). */
-export async function buildStatusReport(db: Database | Store, fetchIssues?: IssueFetcher): Promise<StatusReport> {
+async function buildStatusReport(db: Database | Store, fetchIssues?: IssueFetcher): Promise<StatusReport> {
   const s = asStore(db);
   const snapshot = await buildStatus(s, fetchIssues);
   const journalAbout: Record<string, string> = {};

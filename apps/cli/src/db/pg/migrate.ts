@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AppError } from "../../errors.ts";
 
-export const PG_MIGRATIONS_FOLDER = fileURLToPath(new URL("./migrations", import.meta.url));
+const PG_MIGRATIONS_FOLDER = fileURLToPath(new URL("./migrations", import.meta.url));
 
 const BOOKKEEPING = "__drizzle_migrations";
 const LOCK_KEY = 587336;

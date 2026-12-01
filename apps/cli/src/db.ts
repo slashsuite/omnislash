@@ -13,7 +13,7 @@ import { isBusyFailure, matchesSqliteError, sqliteReason } from "./db/busy.ts";
 import { resolveStoreKind, SQLITE_ESCAPE_HATCH, STORE_ENV } from "./db/store-kind.ts";
 import { POSTGRES_SERVABLE_COMMANDS } from "./db/servable.ts";
 
-export function defaultDbPath(): string {
+function defaultDbPath(): string {
   const xdg = process.env.XDG_DATA_HOME;
   const base = xdg && xdg.length > 0 ? xdg : join(homedir(), ".local", "share");
   return join(base, "omnislash", "omnislash.sqlite");
@@ -30,7 +30,7 @@ export function resolveDbPath(flagDb?: string): string {
 // drizzle-kit/migrate() (099) because: the DB-migration safety-net replays it to reconstruct a
 // genuine pre-drizzle v18 DB, and LEGACY_SCHEMA_VERSION (below) is derived from its length. It is no
 // longer executed by openDb — the drizzle 0000 baseline (generated FROM this chain's final state) is.
-export const MIGRATIONS: string[] = [
+const MIGRATIONS: string[] = [
   `
   CREATE TABLE item (
     id          TEXT PRIMARY KEY,
@@ -474,7 +474,7 @@ export const MIGRATIONS: string[] = [
 
 // The schema version the historical MIGRATIONS chain produced (v18). Kept as a coherence marker in
 // PRAGMA user_version so a fresh drizzle-built DB and an adopted legacy DB report the same version.
-export const LEGACY_SCHEMA_VERSION = MIGRATIONS.length;
+const LEGACY_SCHEMA_VERSION = MIGRATIONS.length;
 
 // drizzle-kit still GENERATES the migrations, and they live next to this file (src/db/migrations):
 // meta/_journal.json plus one <tag>.sql each. Resolved off import.meta.url so it works when ob runs
@@ -791,7 +791,7 @@ export const DB_CREATE_ENV = "OMNISLASH_DB_CREATE";
  * hundred job rows took 8s and another crossed a wall-clock second. Anything outside the four SQLite
  * names is ignored rather than interpolated into a pragma.
  */
-export const DB_SYNCHRONOUS_ENV = "OMNISLASH_DB_SYNCHRONOUS";
+const DB_SYNCHRONOUS_ENV = "OMNISLASH_DB_SYNCHRONOUS";
 const SYNCHRONOUS_MODES = new Set(["OFF", "NORMAL", "FULL", "EXTRA"]);
 
 export interface OpenDbOptions {
@@ -828,7 +828,7 @@ export interface OpenDbOptions {
  * say so. With it, the ported commands work and every other one fails loudly and reversibly. That is what
  * makes a PARTIAL port safe to cut over at all, and it is why this landed before any call site did.
  */
-export function unportedCommandMessage(what: string, path: string): string {
+function unportedCommandMessage(what: string, path: string): string {
   return [
     `${STORE_ENV}=postgres, but ${what} opens the SQLite database directly: it is not ported to the store seam yet (ob 337).`,
     `  refusing, because writing ${path} while Postgres is authoritative means TWO LIVE STORES -- the one migration failure that cannot be fixed forward, since neither copy is then the history.`,
@@ -844,7 +844,7 @@ export function unportedCommandMessage(what: string, path: string): string {
  * real one: the database exists, somewhere else, and this process was started without the variable that
  * names it. Genuine first-time setup comes second because it happens once per machine.
  */
-export function missingDbMessage(path: string): string {
+function missingDbMessage(path: string): string {
   return [
     `no database at ${path}, and creating one is deliberate: ob will not make a new tracker as a side effect of a command.`,
     `  the real database is probably elsewhere: run with OMNISLASH_DB=<path>, or pass --db <path>`,

@@ -48,10 +48,10 @@ export function resolveAccessCredentials(): { id: string; secret: string } | nul
 }
 
 /** The expected mode of the token file, stated in every message rather than left to be guessed at. */
-export const API_TOKEN_FILE_MODE = 0o600;
+const API_TOKEN_FILE_MODE = 0o600;
 
 /** Default location of the base-url file, for a machine that would rather not set a variable. */
-export function defaultApiBasePath(): string {
+function defaultApiBasePath(): string {
 	return join(homedir(), ".omnislash_api_url");
 }
 
@@ -79,7 +79,7 @@ export const ROLE_API_ENV = "OMNISLASH_ROLE_API";
 export const ROLE_API_FILE_ENV = "OMNISLASH_ROLE_API_URL_FILE";
 
 /** Default location of the role base file: a machine switches the team role routes by writing this file. */
-export function defaultRoleApiPath(): string {
+function defaultRoleApiPath(): string {
 	return join(homedir(), ".omnislash_role_api_url");
 }
 
@@ -98,12 +98,6 @@ export function resolveRoleApiBase(): string | null {
 	}
 	return null;
 }
-
-/** Is this process an API client (D2: all of the data, or none of it)? */
-export function isApiClient(raw?: string): boolean {
-	return resolveApiBase(raw) !== null;
-}
-
 function normalizeBase(value: string, source: string): string {
 	let url: URL;
 	try {
@@ -161,7 +155,7 @@ export function missingApiTokenMessage(path: string, why: string | null): string
  * turning a permissions slip into an outage on the laptop is its own failure and the server's refusal is
  * the one that matters. Silent when the mode is right.
  */
-export function warnLooseApiTokenFileMode(path: string): void {
+function warnLooseApiTokenFileMode(path: string): void {
 	try {
 		const mode = statSync(path).mode & 0o777;
 		if ((mode & 0o077) === 0) return;

@@ -9,7 +9,7 @@ import { spinoffStatusWord } from "./spinoff-vocab.ts";
 // prefix: the status column is free text and a new status would be a migration for one word, but a
 // prefix on the error the stamp already writes needs nothing new anywhere. `spinoff mix` reads the marker.
 
-export const ABANDONED_PREFIX = "abandoned:";
+const ABANDONED_PREFIX = "abandoned:";
 
 /** What the stamp records as the row's error: the marker, then the caller's `--note`. */
 export function abandonedError(note: string | null | undefined): string {

@@ -76,11 +76,11 @@ import {
 
 export const MODEL_ROUTES_KEY = "model_routes";
 /** The tier setting the default layer reads (`ob config set spinoff_tier_models`). */
-export const TIER_MODELS_KEY = "spinoff_tier_models";
+const TIER_MODELS_KEY = "spinoff_tier_models";
 /** The profile a write names when no profile is active anywhere. */
-export const DEFAULT_PROFILE = "default";
+const DEFAULT_PROFILE = "default";
 
-export interface RoutesProfile {
+interface RoutesProfile {
   routes: Record<string, RouteSpec>;
   /** The skeptical-review readers this profile runs; absent means the old `review_readers` key, else the defaults. */
   review?: ReviewReaders;
@@ -113,7 +113,7 @@ function checkProfileName(name: unknown, where: string): string {
 }
 
 /** Check a parsed value and return it normalised. Throws ModelRoutesError naming the fault. Pure. */
-export function validateModelRoutes(v: unknown): ModelRoutes {
+function validateModelRoutes(v: unknown): ModelRoutes {
   if (!isObject(v)) throw new ModelRoutesError("model_routes must be a JSON object with active, fallback and profiles");
   for (const key of Object.keys(v)) if (!["active", "fallback", "profiles"].includes(key)) throw new ModelRoutesError(`model_routes has an unknown key '${key}' (use active, fallback, profiles)`);
   const active = v.active === undefined || v.active === null ? null : checkProfileName(v.active, "model_routes.active");
@@ -340,7 +340,7 @@ function serverSpec(server: ModelRoutes, profile: string | null, route: string):
 }
 
 /** The sweep and subagent routes' built-in models (never Sonnet). */
-export const DEFAULT_ROUTE_MODELS: Readonly<Record<string, string>> = {
+const DEFAULT_ROUTE_MODELS: Readonly<Record<string, string>> = {
   "sweep.first": "claude-haiku-5-5",
   "sweep.escalate": "claude-opus-5-5",
   "subagent.explore": "claude-haiku-5-5",
@@ -348,7 +348,7 @@ export const DEFAULT_ROUTE_MODELS: Readonly<Record<string, string>> = {
 };
 
 /** A role thread's model when nothing names builder.complex: Opus, provider named (a role run never leans on a project default). */
-export const DEFAULT_ROLE_MODEL = `claudeAgent:${DEFAULT_TIER_MODELS.complex}`;
+const DEFAULT_ROLE_MODEL = `claudeAgent:${DEFAULT_TIER_MODELS.complex}`;
 
 /** A role thread, and a builder band still on the defaults, names its provider: a bare id runs on Claude. Pure. */
 export function withProvider(model: string): string {
@@ -533,7 +533,7 @@ export function parseChain(text: string): string[] {
  * provider, so on 2026-11-26 a bare `claude-opus-5-5` sent one project's builders to Gemini and made projects with
  * no default refuse every launch. Other routes (`reviewer`, `sweep.*`, `job.*`) keep taking a bare id.
  */
-export function needsProvider(route: string): boolean {
+function needsProvider(route: string): boolean {
   return route.startsWith("builder.") || route.startsWith("role.");
 }
 
@@ -659,7 +659,7 @@ export function withoutRoute(v: ModelRoutes, profile: string, name: string): Mod
   return validateModelRoutes({ ...v, profiles: { ...v.profiles, [profile]: { ...v.profiles[profile]!, routes } } });
 }
 
-export function withActive(v: ModelRoutes, profile: string): ModelRoutes {
+function withActive(v: ModelRoutes, profile: string): ModelRoutes {
   return validateModelRoutes({ ...v, active: checkProfileName(profile, "profile") });
 }
 
@@ -787,7 +787,7 @@ export async function saveModelRoutes(io: ConfigIO, v: ModelRoutes): Promise<Mod
 // Pacing (`ob next`, `ob usage`, a role brief) is synchronous and must never wait on the network, so it reads the
 // last `model_routes` this machine saw, kept beside the models file. Every successful server read refreshes it.
 
-export function routesCachePath(env: Record<string, string | undefined> = process.env): string {
+function routesCachePath(env: Record<string, string | undefined> = process.env): string {
   return join(dirname(modelsFilePath(env)), "model-routes-cache.json");
 }
 

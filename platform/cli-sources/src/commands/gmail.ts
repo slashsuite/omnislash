@@ -39,7 +39,7 @@ import {
 export const GMAIL_SUBS = "sync|search|list|read|attachment|draft|drafts|draft-edit|draft-delete|send-draft";
 
 /** 1680: `--attach <file>` (repeatable) read HERE, so only the bytes cross the API. */
-export function attachmentsFromFlags(flags: Flags): GmailDraftAttachmentInput[] {
+function attachmentsFromFlags(flags: Flags): GmailDraftAttachmentInput[] {
   let total = 0;
   return (flags.attach ?? []).map((path) => {
     let data: Buffer;
@@ -63,7 +63,7 @@ export function attachmentsFromFlags(flags: Flags): GmailDraftAttachmentInput[] 
 }
 
 /** `--body` or `--body-file` (read HERE); undefined when neither is given. */
-export function bodyFromFlags(flags: Flags, cmd: string): string | undefined {
+function bodyFromFlags(flags: Flags, cmd: string): string | undefined {
   if (flags.body != null && flags["body-file"] != null) {
     throw new UsageError(`${cmd} takes --body or --body-file, not both`);
   }

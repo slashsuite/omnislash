@@ -6,9 +6,9 @@
  * on a UTC host and the browser in another zone, so a local-zone format renders differently on each side
  * and brings back the hydration mismatch.
  */
-export const DISPLAY_TIME_ZONE = "Africa/Johannesburg";
+const DISPLAY_TIME_ZONE = "Africa/Johannesburg";
 /** Pinned with the zone: the default locale can differ between the server and the browser. */
-export const DISPLAY_LOCALE = "en-GB";
+const DISPLAY_LOCALE = "en-GB";
 
 const PARTS = new Intl.DateTimeFormat(DISPLAY_LOCALE, {
   timeZone: DISPLAY_TIME_ZONE,

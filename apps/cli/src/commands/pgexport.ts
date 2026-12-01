@@ -1,50 +1,12 @@
-// --- ob 323: `ob pg-export`, the command wrapper around src/pgexport.ts ---
+// --- ob 323: the target-URL helpers left from `ob pg-export` (the command itself was retired in 457) ---
 //
-// The engine is deliberately free of Bun's SQL client and of any path-resolution defaults; this file is
-// where the two live connections are made, and it is the only place that can point at something real.
-//
-// NO DEFAULTS. `--from` and one of `--to` / `--to-file` are REQUIRED. `ob` resolves a database path for
-// every other command, and inheriting that here is exactly how an exporter ends up pointed at the live
-// tracker by accident, so it is not inherited: the source is the path typed on the command line and
-// nothing else. The target is likewise never guessed and never read from the environment.
-//
-// The source is opened READONLY. This command cannot write to SQLite even if it is wrong.
+// NO DEFAULTS. A target is never guessed and never read from the environment: it is `--to` or the first
+// line of `--to-file`, and redactUrl is how a person sees which one without seeing its password.
 
-import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import type { Ctx } from "../ctx.ts";
-import { AppError, UsageError } from "../errors.ts";
-import { print, warn } from "../output.ts";
-import {
-	ExportRefusal,
-	type PgClient,
-	renderReport,
-	runExport,
-	type ExportReport,
-} from "../pgexport.ts";
-
-/**
- * Bun's built-in Postgres client, pinned to ONE connection. The exporter issues BEGIN / DECLARE / FETCH /
- * COMMIT as ordinary statements, and every one of those is connection-scoped: a pool would happily run
- * the FETCH on a connection that never saw the DECLARE.
- */
-export async function connect(url: string): Promise<{ client: PgClient; close: () => Promise<void> }> {
-	const { SQL } = await import("bun");
-	const sql = new SQL(url, { max: 1 });
-	return {
-		client: {
-			async query(statement: string, params: unknown[] = []) {
-				const rows = await sql.unsafe(statement, params);
-				return (rows ?? []) as unknown as Record<string, unknown>[];
-			},
-		},
-		close: async () => {
-			await sql.end();
-		},
-	};
-}
+import { UsageError } from "../errors.ts";
 
 /** Everything after the password is what a person needs to recognise the target; the password is not. */
 export function redactUrl(url: string): string {
@@ -75,59 +37,4 @@ export async function resolveTargetUrl(flags: { to?: string; "to-file"?: string 
 	throw new UsageError(
 		"pg-export needs an explicit target: --to <postgres-url> or --to-file <path>. There is no default, on purpose.",
 	);
-}
-
-export async function cmdPgExport(ctx: Ctx): Promise<void> {
-	const from = ctx.flags.from?.trim();
-	if (!from) {
-		throw new UsageError(
-			"pg-export needs an explicit source: --from <path-to-sqlite-db>. It does not inherit ob's own database path, on purpose.",
-		);
-	}
-	const sourcePath = resolve(from);
-	if (!existsSync(sourcePath)) throw new UsageError(`no such SQLite database: ${sourcePath}`);
-
-	const url = await resolveTargetUrl(ctx.flags);
-	const dryRun = ctx.flags["dry-run"] === true;
-	const verifyOnly = ctx.flags["verify-only"] === true;
-	if (dryRun && verifyOnly) throw new UsageError("pass --dry-run or --verify-only, not both");
-
-	const source = new Database(sourcePath, { readonly: true });
-	const target = await connect(url);
-	let report: ExportReport;
-	try {
-		if (ctx.mode !== "json") {
-			warn(`pg-export: ${sourcePath} -> ${redactUrl(url)}${dryRun ? " (dry run, nothing is written)" : ""}`);
-		}
-		report = await runExport({
-			db: source,
-			pg: target.client,
-			options: {
-				sourcePath,
-				dryRun,
-				verifyOnly,
-				truncate: ctx.flags.truncate === true,
-				allowMissingTargetTables: ctx.flags["allow-missing-target-tables"] === true,
-				allowMissingTargetColumns: ctx.flags["allow-missing-target-columns"] === true,
-			},
-		});
-	} catch (err) {
-		if (err instanceof ExportRefusal) throw new AppError((err as Error).message);
-		throw err;
-	} finally {
-		source.close();
-		await target.close();
-	}
-
-	// The report is written BEFORE the exit code is decided, and written whether or not it passed: the
-	// artifact is the point, and one that only appears on success proves nothing about a failure.
-	const out = ctx.flags.out?.trim();
-	if (out) {
-		const path = resolve(out);
-		await writeFile(path, `${JSON.stringify(report, null, 2)}\n`, "utf8");
-		if (ctx.mode !== "json") warn(`pg-export: report written to ${path}`);
-	}
-	if (ctx.mode === "json") print(JSON.stringify(report));
-	else print(renderReport(report));
-	if (!report.ok) ctx.exit = 1;
 }

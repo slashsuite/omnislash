@@ -25,13 +25,13 @@ const GMAIL_CURSOR = "gmail_history";
 const GMAIL_BACKFILL_CURSOR = "gmail_backfill";
 
 /** First-run/backfill default: only the recent window, so we don't paginate the whole mailbox. */
-export const DEFAULT_BACKFILL_WINDOW_DAYS = 30;
-export const DEFAULT_BACKFILL_QUERY = `newer_than:${DEFAULT_BACKFILL_WINDOW_DAYS}d`;
+const DEFAULT_BACKFILL_WINDOW_DAYS = 30;
+const DEFAULT_BACKFILL_QUERY = `newer_than:${DEFAULT_BACKFILL_WINDOW_DAYS}d`;
 /** Hard cap on messages fetched per run (quota safety-net) when `--max` is not given. */
-export const DEFAULT_MAX_MESSAGES = 500;
+const DEFAULT_MAX_MESSAGES = 500;
 
 /** Convert a `--since` value (ISO, YYYY-MM-DD, or "-Nd") into a Gmail search clause. */
-export function sinceToGmailQuery(since: string): string {
+function sinceToGmailQuery(since: string): string {
   const rel = since.match(/^-(\d+)d$/);
   if (rel) return `newer_than:${rel[1]}d`;
   const d = new Date(since);
@@ -47,7 +47,7 @@ export function sinceToGmailQuery(since: string): string {
 const DAY_SECONDS = 86_400;
 
 /** Resolve the backfill list query: raw --query wins, then --days, then --since, else the default window. */
-export function resolveBackfillQuery(opts: { query?: string | undefined; days?: number | undefined; since?: string | undefined }): string {
+function resolveBackfillQuery(opts: { query?: string | undefined; days?: number | undefined; since?: string | undefined }): string {
   if (opts.query) return opts.query;
   if (typeof opts.days === "number" && Number.isFinite(opts.days) && opts.days > 0) return `newer_than:${opts.days}d`;
   if (opts.since) return sinceToGmailQuery(opts.since);
@@ -60,7 +60,7 @@ export function resolveBackfillQuery(opts: { query?: string | undefined; days?: 
  * computed from `nowMs`. A raw `--query` is kept exactly as given; an absolute `--since` is already
  * `after:YYYY/MM/DD`.
  */
-export function resolveAbsoluteBackfillQuery(
+function resolveAbsoluteBackfillQuery(
   opts: { query?: string | undefined; days?: number | undefined; since?: string | undefined },
   nowMs: number,
 ): string {
@@ -113,7 +113,7 @@ export function decodeBody(payload: GmailMessagePart | undefined): string {
 }
 
 /** Gmail internalDate (epoch millis string) → ISO-8601. */
-export function internalDateToIso(internalDate: string | undefined): string {
+function internalDateToIso(internalDate: string | undefined): string {
   const ms = Number(internalDate);
   if (!Number.isFinite(ms) || ms <= 0) return new Date(0).toISOString();
   return new Date(ms).toISOString();
@@ -125,7 +125,7 @@ export function internalDateToIso(internalDate: string | undefined): string {
  * Everything one Gmail message contributes to its row, derived from the API payload alone. PURE, and
  * kept out of the write so the columns are computed once whichever engine is underneath.
  */
-export function emailFields(msg: GmailMessage): {
+function emailFields(msg: GmailMessage): {
   fromAddr: string | null;
   subject: string;
   toAddrs: string[];
@@ -143,7 +143,7 @@ export function emailFields(msg: GmailMessage): {
 
 /** Insert one Gmail message (+ FTS + event mirror). Idempotent on the message id.
  *  Returns true when a NEW row was inserted, false when it already existed. */
-export async function ingestMessage(store: Store, msg: GmailMessage): Promise<boolean> {
+async function ingestMessage(store: Store, msg: GmailMessage): Promise<boolean> {
   const fields = emailFields(msg);
   const person = fields.fromAddr ? await resolvePersonFor(store, fields.fromAddr) : null;
 
@@ -218,7 +218,7 @@ export interface GmailSyncOpts {
 }
 
 /** A capped backfill's resume point. `h` is the profile historyId read when the backfill started. */
-export interface BackfillPoint {
+interface BackfillPoint {
   h: string;
   q: string;
   /** Unix seconds: the next run lists `(<q>) before:<before>`. Absent: nothing fetched yet, list `(<q>)`. */

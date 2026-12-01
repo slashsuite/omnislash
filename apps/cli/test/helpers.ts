@@ -116,19 +116,6 @@ export function psTable(running: string[] = [], opts: { sawSelf?: boolean } = {}
   if (opts.sawSelf !== false) rows.push(`${process.pid} ${process.execPath}`);
   return `${rows.join("\n")}\n`;
 }
-
-/**
- * A `sh` stub for the process probe: answers the `ps` read with a table listing `running` and
- * lets every other shell-out succeed. The single place tests say "this is what is up", so a change to how
- * the probe reads the process table does not have to be mirrored in twenty stubs.
- */
-export function psSh(running: string[] = [], opts: { sawSelf?: boolean } = {}) {
-  return (cmd: string[]) =>
-    cmd[0] === "ps"
-      ? { ok: true, err: "", out: psTable(running, opts) }
-      : { ok: true, err: "", out: "" };
-}
-
 /**
  * Run `fn` and report every subprocess it started, so a test can PIN that a path which injects its seams
  * spawns nothing. This is the regression pin for #155: the panel-turn tests injected the model runner and
