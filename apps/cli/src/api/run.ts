@@ -119,7 +119,7 @@ function defaultGit(cwd: string): { branch?: string | undefined; worktree?: stri
 }
 
 /** Run a handler on this machine with a db and store that refuse by name: local-only commands and command plugins. */
-async function runHere(
+export async function runWithRefusingStore(
 	command: string,
 	handler: (ctx: Ctx) => void | Promise<void>,
 	mode: Mode,
@@ -148,7 +148,7 @@ export async function runApi(options: RunApiOptions): Promise<number> {
 	const { command, args, flags, base } = options;
 	const mode: Mode = modeFromFlags(flags);
 
-	if (options.pluginHandler) return await runHere(command, options.pluginHandler, mode, flags, args);
+	if (options.pluginHandler) return await runWithRefusingStore(command, options.pluginHandler, mode, flags, args);
 
 	const local = localOnly(command);
 	if (local && local.disposition === "refuse") {
@@ -168,7 +168,7 @@ export async function runApi(options: RunApiOptions): Promise<number> {
 			process.stderr.write(`error: ${localOnlyRefusal(command, local.reason, local.where)}\n`);
 			return 1;
 		}
-		return await runHere(command, handler, mode, flags, args);
+		return await runWithRefusingStore(command, handler, mode, flags, args);
 	}
 
 	let client: ApiClient;

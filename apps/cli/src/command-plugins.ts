@@ -64,6 +64,8 @@ function describeFlag(f: Readonly<PluginFlag>): string {
 function flagProblem(flags: unknown, table: Readonly<Record<string, Readonly<PluginFlag>>>): string | null {
   if (flags === undefined) return null;
   if (!isRecord(flags)) return "its flags are not an object";
+  /** Short letters this command's own new flags take, so two of them cannot share one. */
+  const ownShorts = new Map<string, string>();
   for (const [name, raw] of Object.entries(flags)) {
     if (!isRecord(raw) || (raw.type !== "string" && raw.type !== "boolean")) {
       return `flag --${name} has no type "string" or "boolean"`;
@@ -81,8 +83,9 @@ function flagProblem(flags: unknown, table: Readonly<Record<string, Readonly<Plu
       continue;
     }
     if (spec.short) {
-      const taken = Object.entries(table).find(([, f]) => f.short === spec.short);
-      if (taken) return `flag --${name} wants -${spec.short}, which is already --${taken[0]}`;
+      const taken = Object.entries(table).find(([, f]) => f.short === spec.short)?.[0] ?? ownShorts.get(spec.short);
+      if (taken) return `flag --${name} wants -${spec.short}, which is already --${taken}`;
+      ownShorts.set(spec.short, name);
     }
   }
   return null;
@@ -163,7 +166,7 @@ export async function loadCommandPlugins(options: LoadOptions): Promise<CommandP
         continue;
       }
       if (options.reserved(cmd)) {
-        skip("it is a core command");
+        skip("it is a core command or help topic");
         continue;
       }
       const earlier = registry.commands.get(cmd);

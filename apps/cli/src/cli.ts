@@ -15,7 +15,7 @@ import {
 import { resolveStoreKind } from "./db/store-kind.ts";
 import { resolveApiBase } from "./api/config.ts";
 import type { HostJobWait } from "./api/host-job-client.ts";
-import { runApi } from "./api/run.ts";
+import { runApi, runWithRefusingStore } from "./api/run.ts";
 import type { ApiDownload, ApiTransport } from "./api/client.ts";
 import { AppError, UsageError } from "./errors.ts";
 import { modeFromFlags, printedBytes, resetPrintedBytes } from "./output.ts";
@@ -618,7 +618,8 @@ function isCoreWord(word: string | undefined): boolean {
 /** OS-290: the command plugins, for a word no core handler owns. */
 function loadPluginsForRun(): Promise<CommandPluginRegistry> {
   return loadCommandPlugins({
-    reserved: (name) => name === "help" || Object.hasOwn(HANDLERS, name),
+    // `env` is a help topic (`ob help env`), not a handler, so it is reserved by name too.
+    reserved: (name) => name === "help" || name === "env" || Object.hasOwn(HANDLERS, name),
     coreFlags: FLAGS,
   });
 }
@@ -666,8 +667,8 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
     return 2;
   }
 
-  // OS-290: core wins. A plugin command is only looked up for a word no core handler owns.
-  const pluginCommand = Object.hasOwn(HANDLERS, command) ? undefined : plugins.commands.get(command);
+  // OS-290: core wins: the loader never registers a core name, and a core word loads no plugin.
+  const pluginCommand = plugins.commands.get(command);
   const handler = pluginCommand?.handler ?? HANDLERS[command];
   if (!handler) {
     process.stderr.write(`error: unknown command '${command}'\n`);
@@ -725,7 +726,12 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
     process.stderr.write(`error: ${hopGuardMessage(remoteHost)}\n`);
     return 1;
   }
-  // OS-290: a command plugin is this machine's code, so it is never dispatched to a remote_host.
+  // OS-290: a command plugin is this machine's code, so it is never dispatched to a remote_host. On a
+  // remote_host client this machine's SQLite file is not the tracker, so the plugin gets the db and store
+  // that refuse by name, exactly as in API mode, rather than a file the server never reads.
+  if (pluginCommand && remoteHost) {
+    return await runWithRefusingStore(command, pluginCommand.handler, mode, flags, positionals.slice(1));
+  }
   const plan = pluginCommand
     ? { mode: "local" as const, host: remoteHost, reason: "command plugin: runs on this machine" }
     : planExecution({
@@ -832,8 +838,9 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
   // entirely and is served from the Postgres store. Everything else still goes through openDb, whose
   // guard refuses it by name. In sqlite mode -- the default, and every invocation today -- this is
   // false and nothing below changes.
+  // OS-290: a command plugin is served the same way, so it runs and only its raw `db` refuses by name.
   const servedFromPostgres =
-    plan.mode === "local" && resolveStoreKind() === "postgres" && isPostgresServable(command);
+    plan.mode === "local" && resolveStoreKind() === "postgres" && (isPostgresServable(command) || pluginCommand !== undefined);
 
   let db;
   let store: Store | undefined;

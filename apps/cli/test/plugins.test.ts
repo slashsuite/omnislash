@@ -5,7 +5,9 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ApiRequest } from "../src/api/client.ts";
-import { HELP } from "../src/cli.ts";
+import { HELP, type RunDeps } from "../src/cli.ts";
+import { setConfig } from "../src/config.ts";
+import { openDb } from "../src/db.ts";
 import { commandPluginsPath } from "../src/command-plugins.ts";
 import { migratedDbPath, runCli } from "./helpers.ts";
 
@@ -124,7 +126,9 @@ describe("conflicts and failures warn and skip", () => {
     expect(r.code).toBe(0);
     const warn = (path: string, text: string) =>
       expect(r.err).toContain(`warning: command plugin ${fixture(path)}: ${text}`);
-    warn("clashes", "command 'list' skipped: it is a core command");
+    warn("clashes", "command 'list' skipped: it is a core command or help topic");
+    warn("clashes", "command 'env' skipped: it is a core command or help topic");
+    warn("clashes", "command 'twin-letters' skipped: flag --right wants -z, which is already --left");
     warn("clashes", `command 'greet' skipped: plugin ${fixture("hello")} already provides it`);
     warn("clashes", "command 'json-clash' skipped: flag --json (string) clashes with the existing --json (boolean)");
     warn("clashes", "command 'letter-clash' skipped: flag --quick wants -q, which is already --quiet");
@@ -159,6 +163,14 @@ describe("conflicts and failures warn and skip", () => {
     expect(r.err).toBe("");
   });
 
+  test("a plugin cannot take over ob help env", async () => {
+    usePlugins(all());
+    const r = await runCli(migratedDbPath(), ["help", "env"]);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("OB_PLUGINS_FILE");
+    expect(r.out).not.toContain("Shadow ob help env");
+  });
+
   test("an unknown command with plugins configured is still exit 2", async () => {
     usePlugins([fixture("hello")]);
     const r = await runCli(migratedDbPath(), ["definitely-not-a-command"]);
@@ -184,6 +196,30 @@ describe("loading is lazy", () => {
     const r = await runCli(migratedDbPath(), ["list", "--json"]);
     expect(r.code).toBe(0);
     expect(r.err).toBe("");
+  });
+});
+
+describe("a remote_host client", () => {
+  test("a plugin command runs here, is never dispatched, and the local file refuses by name", async () => {
+    usePlugins([fixture("hello")]);
+    const dbPath = migratedDbPath();
+    const db = openDb(dbPath);
+    await setConfig(db, "remote_host", "ob@10.0.0.20");
+    db.close();
+    const dispatched: string[][] = [];
+    const exec = {
+      stream: (_host: string, argv: string[]) => {
+        dispatched.push(argv);
+        return { code: 0, connectionFailed: false };
+      },
+    } as unknown as NonNullable<RunDeps["exec"]>;
+    const ok = await runCli(dbPath, ["greet", "client"], { exec });
+    expect(ok.code).toBe(0);
+    expect(ok.out).toContain("hello, client (mode human)");
+    const touch = await runCli(dbPath, ["greet", "--touch-db"], { exec });
+    expect(touch.code).toBe(1);
+    expect(touch.err).toContain("greet");
+    expect(dispatched).toEqual([]);
   });
 });
 

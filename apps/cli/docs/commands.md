@@ -870,8 +870,9 @@ export default definePlugin({
 });
 ```
 
-- Import from `apps/cli/src/plugin-api.ts` by its absolute path in your checkout. Throw its `UsageError` and
-  `AppError` (not your own copies), so `ob` maps them to the right exit code.
+- Import from `apps/cli/src/plugin-api.ts` by its absolute path in the checkout your `ob` runs from. Throw its
+  `UsageError` and `AppError` (not your own copies, nor another checkout's): `ob` tells a usage error by the
+  class, so a `UsageError` from another copy of the file exits 1, not 2.
 - `help` is a command help entry (summary, usage, and optionally flags, examples, subcommands and notes),
   without a section. `flags` declares each flag's `type` (`"string"` or `"boolean"`), and optionally a
   one-letter `short` and `multiple`.
@@ -891,11 +892,12 @@ skipped:
 
 - a module that fails to import, has no default export, an `apiVersion` other than 1, no `name` or no
   `commands`: the whole plugin is skipped;
-- a command named like a core command (or `help`): skipped, core wins;
+- a command named like a core command, `help` or the `env` help topic: skipped, core wins;
 - a command name an earlier plugin in the list already provides: skipped, the first plugin wins;
 - a command with no handler, a help entry without a summary or usage, a flag with no `"string"` or `"boolean"`
-  type, or a flag that differs from an existing flag of the same name (type, short letter or `multiple`), or
-  that wants a short letter another flag already has: that command is skipped.
+  type, a flag that differs from an existing flag of the same name (type, short letter or `multiple`), or a
+  flag that wants a short letter another flag (its own command's included) already has: that command is
+  skipped.
 
 A flag declared exactly like a core flag (`quiet: {type: "boolean", short: "q"}`) is shared. A plugin that
 fails never changes the exit code; a command only it would have provided is `unknown command`, exit 2.
@@ -903,12 +905,17 @@ fails never changes the exit code; a command only it would have provided is `unk
 ### Running, exit codes and help
 
 A plugin command runs like a core one: exit 0 when it ends, 1 for a thrown error, 2 for a `UsageError` or a
-flag it did not declare. `ob --help` lists each plugin's commands under `Plugin: <name>` after the core help,
+flag that neither a core command nor any loaded plugin declares. The flag table is shared, so a flag another
+command declares parses for yours too; read only the flags you declared. `ob --help` lists each plugin's commands under `Plugin: <name>` after the core help,
 and `ob help <cmd>` and `ob <cmd> --help` print the plugin's own help.
 
-A plugin command always runs on this machine. In API mode it is never sent to the server and its `db` and
-`store` refuse by name, so a plugin that needs the tracker cannot reach it there. Under
-`OMNISLASH_STORE=postgres` it refuses the database like a core command not yet ported to Postgres.
+A plugin command always runs on this machine and is never sent anywhere. Where it reaches the tracker:
+
+- SQLite store: `db` and `store` are the local database, as for a core command.
+- `OMNISLASH_STORE=postgres`: `store` is the Postgres store and `db` refuses by name on any use, as for a
+  core command ported to Postgres. Use `ctx.store`.
+- API mode, or a `remote_host` client: `db` and `store` both refuse by name, since this machine's file is
+  not the tracker there.
 
 ## The ob API (352): purpose-built endpoints, hosted by the dashboard
 
