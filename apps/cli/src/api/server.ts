@@ -672,7 +672,7 @@ async function route(
 
   // OS-179: a scoped request that names an item, row, ticket, agent, lease or team outside its projects is
   // the 404 a missing one would be. The lists it may read are filtered below, route by route.
-  if (scope) await guardScopedRequest(store, scope, method, segments, () => readJsonAsSent(req.clone() as Request, MAX_BODY_BYTES));
+  if (scope) await guardScopedRequest(store, scope, method, segments, () => readJsonAsSent(req.clone() as Request, MAX_BODY_BYTES), url.searchParams.get("by") === "id");
 
   if (head === "health" && segments.length === 1 && method === "GET") {
     return json(await h.health(store));
@@ -860,7 +860,7 @@ async function route(
       }
       if (third === "notes" && method === "POST") {
         const body = await readJson(req);
-        return json(await h.note(store, second, { text: reqString(body, "text") }));
+        return json(await h.note(store, second, { text: reqString(body, "text") }, { byId: url.searchParams.get("by") === "id" }));
       }
       if (third === "tags" && method === "POST") {
         const body = await readJson(req);

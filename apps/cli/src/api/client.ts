@@ -878,8 +878,9 @@ export class ApiClient {
 		return this.call("POST", path.state(id), body);
 	}
 
-	note(id: string, body: NoteRequest): Promise<NoteResponse> {
-		return this.call("POST", path.notes(id), body);
+	/** `byId` (OS-334): `id` is an internal item id ob already resolved, as for `item`; typed input never sets it. */
+	note(id: string, body: NoteRequest, opts: { byId?: boolean } = {}): Promise<NoteResponse> {
+		return this.call("POST", `${path.notes(id)}${queryString({ by: opts.byId ? "id" : undefined })}`, body);
 	}
 
 	tags(id: string, body: TagsRequest): Promise<TagsResponse> {

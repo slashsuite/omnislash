@@ -183,7 +183,7 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
   { method: "POST", path: "/items/:id/rank", family: "items", what: "rank into Today (or the next slot; clear: true removes it), answering the fresh item detail (OB-1762)", scoped: "write" },
   { method: "POST", path: "/items/:id/order", family: "items", what: "place it in its project's queue: top, before or after another item; a move across a priority band sets the priority, answering the fresh item detail (OB-2083)", scoped: "write" },
   { method: "GET", path: "/snapshot", family: "snapshot", what: "the dashboard's full snapshot (status rollup incl. the Today list, standup, spinoffs, agents, WhatsApp feed + Status tray, alert count; OB-1762)" },
-  { method: "POST", path: "/items/:id/notes", family: "items", what: "append a note to the body", scoped: "write" },
+  { method: "POST", path: "/items/:id/notes", family: "items", what: "append a note to the body; ?by=id writes to an internal id ob already resolved, skipping the bare-number refusal (OS-334)", scoped: "write" },
   { method: "POST", path: "/items/:id/tags", family: "items", what: "add and/or remove tags", scoped: "write" },
   { method: "GET", path: "/tags", family: "items", what: "every tag in use with its count, most used first (?project=) (OS-216)", scoped: "read" },
   { method: "POST", path: "/items/:id/links", family: "items", what: "add an item-to-item link (rel + other id)", scoped: "write" },

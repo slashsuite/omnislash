@@ -23,14 +23,16 @@ function str(body: Record<string, unknown>, key: string): string | undefined {
  * edit that moves the item, must name a project in scope; an item with no project is outside every scope,
  * so a scoped token may not make one or clear one's project.
  */
-async function guardItemWrite(store: Store, scope: ProjectScope, id: string | undefined, action: string | undefined, body: Record<string, unknown>): Promise<void> {
+async function guardItemWrite(store: Store, scope: ProjectScope, id: string | undefined, action: string | undefined, body: Record<string, unknown>, byId: boolean): Promise<void> {
   if (id === undefined) {
     const project = str(body, "project");
     if (!project) throw new ApiFault("invalid_request", 400, "'project' is required: an item with no project is outside this token's projects");
     await requireScopedProject(store, scope, project);
     return;
   }
-  await requireItem(store, id, { scope });
+  // OS-334: on the notes route, `?by=id` names an internal id ob already resolved; the scope still applies.
+  // Every other action's handler resolves the path id as typed, so its guard does too. Body ids stay typed.
+  await requireItem(store, id, { scope, trusted: byId && action === "notes" });
   const others = action === "order" ? ["before", "after"] : action === "links" ? ["to"] : [];
   for (const k of others) {
     const other = str(body, k);
@@ -116,9 +118,10 @@ export async function guardScopedRequest(
   method: string,
   segments: readonly string[],
   peek: () => Promise<Record<string, unknown>>,
+  byId = false,
 ): Promise<void> {
   const [head, second, third] = segments;
-  if (head === "items" && method === "POST") return guardItemWrite(store, scope, second, third, await peek());
+  if (head === "items" && method === "POST") return guardItemWrite(store, scope, second, third, await peek(), byId);
   if (head === "agents" && method === "POST" && segments.length === 1) return guardAgentWrite(store, scope, await peek());
   if (head === "leases" && method === "POST" && segments.length === 1) {
     const resource = str(await peek(), "resource");

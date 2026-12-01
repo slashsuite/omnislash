@@ -1202,7 +1202,8 @@ export async function apiConflictSource(ctx: ApiCtx): Promise<ConflictSource> {
     ...apiConflictDeps(cfg),
     rows: async (team) => apiTeamRows(ctx, cfg, team, (await ctx.client.spinoffs({})).spinoffs),
     note: async (side, text) => {
-      await ctx.client.note(side.item_id ?? side.ref, { text });
+      // OS-334: the row's item id is resolved, not typed: send it by id, as rowItem reads it.
+      await (side.item_id ? ctx.client.note(side.item_id, { text }, { byId: true }) : ctx.client.note(side.ref, { text }));
     },
     priority: async (side) => {
       const name = await apiItemPriority(ctx.client, { ticket_ref: side.ref, item_id: side.item_id });
