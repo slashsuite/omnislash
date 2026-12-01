@@ -340,7 +340,7 @@ export async function cmdAgents(ctx: Ctx): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// inflight (OS-356)
+// inflight
 // ---------------------------------------------------------------------------
 
 /** `ob inflight [--project p]`: every live builder and live `ticket:`/`repo:` lease, with user, thread and age. A read. */

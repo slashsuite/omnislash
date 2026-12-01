@@ -930,7 +930,7 @@ async function apiAgents(ctx: ApiCtx): Promise<void> {
 	);
 }
 
-/** OS-356: `ob inflight` over the API. The three reads are already cut to the token's projects by the server. */
+/** `ob inflight` over the API. The three reads are already cut to the token's projects by the server. */
 async function apiInflight(ctx: ApiCtx): Promise<void> {
 	if (ctx.args[0] !== undefined) throw new UsageError(`unexpected argument '${ctx.args[0]}' (inflight [--project <p>])`);
 	const [spinoffs, leases, projects] = await Promise.all([ctx.client.spinoffs({}), ctx.client.leases(), ctx.client.projects()]);

@@ -1,4 +1,4 @@
-// OS-356: `ob inflight`, every live builder and every live `ticket:` and `repo:` lease, with who dispatched it, the
+// `ob inflight`: every live builder and every live `ticket:` and `repo:` lease, with who dispatched it, the
 // thread it was dispatched from and its age. A pure read composed from rows the caller already reaches: locally the
 // whole store, over the API what GET /spinoffs, GET /leases and GET /projects return for the token, which the
 // server has already cut to the granted projects. So this file filters nothing for scope; it only classifies.
