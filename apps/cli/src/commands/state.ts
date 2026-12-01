@@ -188,12 +188,14 @@ async function withdrawHeldReadyNotes(
     const outcomes = await dropQueuedReadyNotes({
       rows,
       registry: storeAgentRegistry(store),
-      targetFor: () =>
-        (route ??= teamHandoffTarget({
-          ticket: ticketRef,
-          projectOf: () => rowProjectOf(store, { ticket_ref: ticketRef, item_id: null }),
-          teamOf: storeTeamOf(store),
-        })),
+      targetFor: (_repo, dispatch) =>
+        dispatch.by
+          ? teamHandoffTarget({ ticket: ticketRef, dispatch, projectOf: async () => null, teamOf: async () => null })
+          : (route ??= teamHandoffTarget({
+              ticket: ticketRef,
+              projectOf: () => rowProjectOf(store, { ticket_ref: ticketRef, item_id: null }),
+              teamOf: storeTeamOf(store),
+            })),
     });
     for (const o of outcomes) {
       const rendered = renderStaleNoteOutcome(o);

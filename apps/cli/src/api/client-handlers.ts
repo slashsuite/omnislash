@@ -634,7 +634,10 @@ async function withdrawHeldReadyNotes(ctx: ApiCtx, itemId: string, rows: Spinoff
 		const outcomes = await dropQueuedReadyNotes({
 			rows,
 			registry: apiAgentRegistry(ctx.client),
-			targetFor: () => (route ??= apiHandoffTarget(ctx.client, { ticket_ref: itemId })),
+			targetFor: (_repo, dispatch) =>
+				dispatch.by
+					? apiHandoffTarget(ctx.client, { ticket_ref: itemId, dispatched_by: dispatch.by, dispatcher_thread_id: dispatch.threadId })
+					: (route ??= apiHandoffTarget(ctx.client, { ticket_ref: itemId })),
 		});
 		for (const o of outcomes) {
 			const rendered = renderStaleNoteOutcome(o);

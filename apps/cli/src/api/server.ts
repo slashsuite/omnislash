@@ -1405,7 +1405,10 @@ async function route(
           trial_leg: trialLegOf(optString(body, "trial_leg")),
           trial_model: optString(body, "trial_model")?.trim() || null,
           model,
-        }),
+          dispatcher_thread_id: optString(body, "dispatcher_thread_id")?.trim() || null,
+        },
+        // Who dispatched comes from the token only: a body field of that name is ignored.
+        { dispatchedBy: actingAs.get(req) ?? null }),
         201,
       );
     }

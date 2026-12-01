@@ -71,6 +71,13 @@
       "when": 1796148611133,
       "tag": "0009_night_lock",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796154825151,
+      "tag": "0010_spinoff_dispatcher",
+      "breakpoints": true
     }
   ]
 }

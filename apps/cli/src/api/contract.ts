@@ -1301,6 +1301,11 @@ export interface EnqueueSpinoffRequest {  ticket_ref: string;
   trial_model?: string | null | undefined;
   /** OS-132: `--model`, this row's model over the band's, the profile untouched. */
   model?: string | null | undefined;
+  /**
+   * The T3 thread the dispatch came from (`T3CODE_THREAD_ID` on the client). A scoped user's handoff note goes there.
+   * Absent or blank is stored as not known. Who dispatched is never a body field: the server reads it off the token.
+   */
+  dispatcher_thread_id?: string | null | undefined;
 }
 
 /** OB-1991: `ob spinoff trial ...`, one store operation per call (the shapes live in cli-coord's spinoff-trial.ts). */

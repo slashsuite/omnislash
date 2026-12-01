@@ -1579,7 +1579,8 @@ export async function spinoffOverlap(store: Store, req: SpinoffOverlapRequest): 
   return { op: "declared", declared };
 }
 
-export async function enqueue(store: Store, req: EnqueueSpinoffRequest): Promise<EnqueueSpinoffResponse> {
+/** `opts.dispatchedBy` is the scoped token user the server read off the request, never a body field; null is the owner. */
+export async function enqueue(store: Store, req: EnqueueSpinoffRequest, opts: { dispatchedBy: string | null } = { dispatchedBy: null }): Promise<EnqueueSpinoffResponse> {
   // OB-2230: one flake fix on the whole machine. The slot lives here, so a held one refuses here, before the row.
   const flake = await refuseHeldFlakeSlot(store, req.ticket_ref, [req.branch, refKey(req.ticket_ref), req.actor ?? ""], req.no_flake_slot);
   // OB-1825: the gate runs here, on the host with the store, so an old client cannot skip it.
@@ -1609,6 +1610,8 @@ export async function enqueue(store: Store, req: EnqueueSpinoffRequest): Promise
     trialLeg: (req.trial_leg ?? null) as "a" | "b" | null,
     trialModel: req.trial_model ?? null,
     model: req.model ?? null, // OS-132
+    dispatchedBy: opts.dispatchedBy,
+    dispatcherThreadId: req.dispatcher_thread_id ?? null,
   });
   if (flake && req.no_flake_slot) await recordNoFlakeSlot(store, row, req.no_flake_slot, req.actor);
   if (paused && req.allow_paused) await recordAllowPaused(store, row, paused, req.allow_paused, req.actor);

@@ -27,7 +27,10 @@ export interface Answer {
 export type Call = (path: string, opts: { token: string | null; method?: string; body?: unknown }) => Promise<Answer>;
 
 /** Projects alpha and beta exist; `call` reaches the API with whichever token it is given. */
-export async function withScopedApi(entries: ScopedTokenEntry[], fn: (f: { store: Store; call: Call }) => Promise<void>): Promise<void> {
+export async function withScopedApi(
+  entries: ScopedTokenEntry[],
+  fn: (f: { store: Store; call: Call; api: (req: Request) => Promise<Response> }) => Promise<void>,
+): Promise<void> {
   const scratch = mkdtempSync(join(process.env.TMPDIR ?? process.cwd(), "ob-scoped-api-"));
   const tokens = join(scratch, "tokens.json");
   writeFileSync(tokens, JSON.stringify(entries));
@@ -62,7 +65,7 @@ export async function withScopedApi(entries: ScopedTokenEntry[], fn: (f: { store
   try {
     await registerProject(store, { name: "alpha", kind: "side" });
     await registerProject(store, { name: "beta", kind: "side" });
-    await fn({ store, call });
+    await fn({ store, call, api });
   } finally {
     await store.close();
     await lease.release();

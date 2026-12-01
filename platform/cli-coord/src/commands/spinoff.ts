@@ -716,6 +716,10 @@ export interface SpinoffRow {
   // OS-183 (0005): the role phase inside the status (reviewing | pr_ci | updating_pr while launched; gating |
   // owner_merge_call while ready-for-gate); null outside those two, and on rows from before 0005
   phase?: string | null;
+  // the scoped token user who enqueued the row; null = the owner
+  dispatched_by?: string | null;
+  // the T3 thread the dispatch came from; a scoped user's handoff note goes there; null = not known
+  dispatcher_thread_id?: string | null;
 }
 export interface EnqueueInput {
   ticketRef: string;
@@ -732,6 +736,8 @@ export interface EnqueueInput {
   trialLeg?: "a" | "b" | null | undefined; // OB-1991: a trial leg; b's worktree and builder id carry `-b`
   trialModel?: string | null | undefined; // OB-1991: the model the trial launches this leg on, over the tier's model
   model?: string | null | undefined; // --model (OS-132): this row's model over the band's; absent = the band's, nothing recorded
+  dispatchedBy?: string | null | undefined; // the scoped token user enqueuing (the server's, from the token); absent = the owner
+  dispatcherThreadId?: string | null | undefined; // the T3 thread the dispatch came from; blank or absent = not known
 }
 
 /**
@@ -1118,6 +1124,9 @@ export async function enqueueSpinoff(
       trial_model: input.trialModel ?? null,
       // OS-132: only a model that was NAMED is recorded; the launch stamps `model` with what it ran on.
       model_ask: input.model ?? null, // OS-132: a --model dispatch runs no trial, so a trial row never carries one
+      // Written on insert only: a dedup onto a live row, a sendback and a reopen keep the first dispatcher.
+      dispatched_by: input.dispatchedBy?.trim() || null,
+      dispatcher_thread_id: input.dispatcherThreadId?.trim() || null,
       status: "pending",
       request_at: nowIso(),
     })
@@ -4805,7 +4814,12 @@ async function announceReadyForRow(
 ): Promise<ReadyNoteOutcome> {
   // OB-2255, OS-181: the note goes to the ticket's team's sentinel, started if it has none; a project in no team gets none.
   const registry = storeAgentRegistry(store);
-  const route = await teamHandoffTarget({ ticket: row.ticket_ref, projectOf: () => rowProjectOf(store, row), teamOf: storeTeamOf(store) });
+  const route = await teamHandoffTarget({
+    ticket: row.ticket_ref,
+    projectOf: () => rowProjectOf(store, row),
+    teamOf: storeTeamOf(store),
+    dispatch: { by: row.dispatched_by ?? null, threadId: row.dispatcher_thread_id ?? null },
+  });
   const outcome = await announceReadyNote(registry, {
     row,
     route,
@@ -7133,6 +7147,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
           effort: (spec.effort ?? undefined) as SpinoffEffort | undefined,
           trialLeg: leg,
           trialModel: spec.model,
+          dispatcherThreadId: process.env.T3CODE_THREAD_ID,
           decision: dispatchDecisionOf(ctx), // OB-2107: carries the --opus-high quote
         });
         if (paused && allowPaused) await recordAllowPaused(store, queued.row, paused, allowPaused, under || null); // OS-134: before the launch reads it
@@ -7171,6 +7186,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
     complexity,
     effort,
     model,
+    dispatcherThreadId: process.env.T3CODE_THREAD_ID,
     decision: dispatchDecisionOf(ctx), // OB-2107: carries the --opus-high quote
   });
   // 1226: a ref two sequences both claim — the mirror whose ticket path names it, and the item whose id it
