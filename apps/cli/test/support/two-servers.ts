@@ -34,6 +34,8 @@ interface FakeServer {
 	projects: FakeProject[];
 	/** Items by every name they answer to (ref, alias or id). */
 	items: Map<string, FakeItem>;
+	/** The good-night lock's end time this server answers `GET /night` with, or null for no lock. */
+	nightUntil: string | null;
 	stop(): void;
 	/** Every request that was not a GET. */
 	writes(): SeenRequest[];
@@ -48,6 +50,12 @@ const EMPTY = {
 	leases: [],
 	swept: [],
 	spinoffs: [],
+	teams: [],
+	commands: [],
+	fired: [],
+	skipped: [],
+	deferred: [],
+	failed: [],
 	triage_count: 0,
 	focus_project: null,
 	lock: null,
@@ -95,6 +103,11 @@ function fakeServer(label: "home" | "team"): FakeServer {
 				auth: req.headers.get("authorization"),
 				accessId: req.headers.get("cf-access-client-id"),
 			});
+			if (req.method === "GET" && path === "/night") {
+				const until = fake.nightUntil;
+				return json(200, { lock: until ? { until, started_at: "2026-12-01T22:00:00Z", started_host: label } : null, recorded: until !== null });
+			}
+			if (req.method === "GET" && path === "/spinoffs/config") return json(200, { config: {} });
 			if (req.method === "GET" && path === "/projects") return json(200, { projects: projects.map((p) => ({ ...p, kind: "side", git_remote: null })) });
 			if (req.method === "GET" && path.startsWith("/items/")) {
 				const id = decodeURIComponent(path.slice("/items/".length));
@@ -113,18 +126,20 @@ function fakeServer(label: "home" | "team"): FakeServer {
 			if (req.method === "GET") return json(200, EMPTY);
 			// A write on one item (`/items/<id>/tags` and the like) answers with that item's id, as emitId reads it.
 			const itemWrite = /^\/items\/([^/]+)\//.exec(path);
-			return json(200, { ok: true, id: itemWrite ? decodeURIComponent(itemWrite[1]!) : null, ref: null });
+			return json(200, { ...EMPTY, ok: true, id: itemWrite ? decodeURIComponent(itemWrite[1]!) : null, ref: null });
 		},
 	});
-	return {
+	const fake: FakeServer = {
 		label,
 		url: `http://127.0.0.1:${server.port}`,
 		seen,
 		projects,
 		items,
+		nightUntil: null,
 		stop: () => server.stop(true),
 		writes: () => seen.filter((s) => s.method !== "GET"),
 	};
+	return fake;
 }
 
 export interface TwoServers {

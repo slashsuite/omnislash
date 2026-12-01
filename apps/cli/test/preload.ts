@@ -266,9 +266,10 @@ delete process.env.OMNISLASH_API;
 process.env.OMNISLASH_ROLE_API_URL_FILE ??= join(scratch, "no-such-role-api-url");
 delete process.env.OMNISLASH_ROLE_API;
 // The servers file (home and team servers) and its project map cache, likewise: a developer's
-// ~/.config/ob/servers.jsonc would route the suite to their live servers. A test that wants two servers writes its own.
-process.env.OB_SERVERS_FILE ??= join(scratch, "no-such-servers.jsonc");
-process.env.OB_SERVERS_CACHE_FILE ??= join(scratch, "servers-projects.json");
+// ~/.config/ob/servers.jsonc, or an exported OB_SERVERS_FILE, would route the suite to their live servers. Set, not
+// defaulted, as OMNISLASH_API is deleted. A test that wants two servers writes its own.
+process.env.OB_SERVERS_FILE = join(scratch, "no-such-servers.jsonc");
+process.env.OB_SERVERS_CACHE_FILE = join(scratch, "servers-projects.json");
 
 /**
  * The T3 credential (1589). `ob spinoff <ref>` now opens its T3 thread in the same invocation, so a test that

@@ -173,12 +173,13 @@ interface ProjectMapCache {
 const KEY_REF = /^([A-Za-z][A-Za-z0-9]*)-(\d+)$/;
 const BARE_NUMBER = /^\d+$/;
 
-/** A per-project ref (`OS-9`, case as typed). */
+/** One cached project entry, as MapProject needs it. */
 function isMapProject(value: unknown): value is MapProject {
 	const p = value as Partial<MapProject> | null;
 	return typeof p?.id === "string" && typeof p.name === "string" && (p.key === null || typeof p.key === "string");
 }
 
+/** A per-project ref: a key, a dash and a number, case as typed. */
 function isKeyRef(value: string | undefined): value is string {
 	return value !== undefined && KEY_REF.test(value);
 }
@@ -237,7 +238,7 @@ export class Servers {
 		const client = new ApiClient({
 			base: entry.url,
 			token: readApiTokenFile(entry.tokenFile),
-			// The role base (OS-76) is the user's own overlay, so it applies to home only.
+			// The role base is the user's own overlay, so it applies to home only.
 			roleBase: label === "home" ? undefined : null,
 			// Home keeps the machine-wide Access pair when it names none; a team server never gets that pair.
 			access: entry.accessFile ? readAccessFile(entry.accessFile, label) : label === "home" ? undefined : null,
@@ -571,7 +572,7 @@ function refOf(command: string, args: string[], flags: Flags): string | undefine
 	if (command === "agent") {
 		const sub = args[0];
 		const id = flagString(flags, "ticket") ?? flagString(flags, "id") ?? (sub === "heartbeat" || sub === "done" ? args[1] : undefined);
-		// A builder id is the lowercase ref in a repo outside ob (`os-9`), and a branch name in ob's own.
+		// A builder id is the lowercase ref in a repo outside ob, and a branch name in ob's own.
 		return isKeyRef(id) ? id.toUpperCase() : undefined;
 	}
 	if (command === "spinoff") {

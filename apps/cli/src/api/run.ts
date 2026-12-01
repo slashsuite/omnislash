@@ -200,8 +200,9 @@ async function runApiHandler(options: RunApiOptions, mode: Mode, handler: (ctx: 
 			const route = await chooseServer(servers, { command, args, flags: options.flags, cwd });
 			if (route.notice) process.stderr.write(`${route.notice}\n`);
 			client = servers.client(route.label ?? servers.defaultLabel());
-			const home = servers.home ? servers.client("home") : null;
-			readNight = home ? async () => (await home.night()).lock?.until ?? null : null;
+			// Built only when a guarded command reads the lock, so an unused home token is never read.
+			const named = servers;
+			readNight = named.home ? async () => (await named.client("home").night()).lock?.until ?? null : null;
 		} else {
 			if (options.flags.server !== undefined) {
 				throw new UsageError("--server needs a servers file naming a home and a team server (see 'ob help env', OB_SERVERS_FILE)");

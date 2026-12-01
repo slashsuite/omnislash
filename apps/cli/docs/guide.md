@@ -1447,7 +1447,7 @@ state, and **team**, which holds a team's projects. `servers.jsonc` names them; 
 | A command on one item (`show`, `close`, `start`, `note`, `tag`, `spinoff <ref>` and the rest) | The server listing the ref's project key. When that server answers 404 for the ref (an alias moved with its item), the other server is asked, before anything is written. An `OB-n` ref (an item with no project) is home's. |
 | The same with a bare number (`ob show 12`) | Home only. A number found on both servers is refused, naming both refs; one found only on team is refused, printing its team ref. |
 | `add`, `config`, `triage`, `project` | `--server`, else the `--project` (or the checkout's project for `add`), else home. |
-| `list`, `search`, `agents` and every other command | `--server home|team`, else `--project`, else home. |
+| `list`, `search`, `agents` and every other command | `--server home\|team`, else `--project`, else home. |
 | `next`, `status`, `inflight` | Home, with one stderr line saying the team server is not merged in yet; `--server team` reads team. |
 | `lease` | `cpu:`, `port:` and `flake:` leases: home. `ticket:<ref>`: the ticket's server. `repo:<id>`: the server listing that project id. `worktree:` and `spinoff:` name no ticket: the only server, and with both set they need `--server`. |
 | `spinoff claim`, `stamp`, `land` (a row by `--id`) | The only server; with both set they need `--server`. |

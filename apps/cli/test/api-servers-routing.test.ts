@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { homeApiClient, parseServersConfig, resolveApiMode, Servers } from "../src/api/servers.ts";
+import { ROLE_API_ENV } from "../src/api/config.ts";
 import { machineConfigIo } from "../src/model-routes-io.ts";
 import { freshDbPath, runCli } from "./helpers.ts";
 import { twoServers, type TwoServers } from "./support/two-servers.ts";
@@ -64,6 +65,27 @@ describe("servers.jsonc", () => {
 		expect(s.home.seen.at(-1)?.auth).toBe("Bearer home-token-value");
 		expect(s.team.seen.at(-1)?.auth).toBe("Bearer team-token-value");
 	});
+});
+
+test("the role base applies to the home client only", async () => {
+	s.configure();
+	const prev = process.env[ROLE_API_ENV];
+	try {
+		// Pointed at team, so a home role route that lands on team shows the role base is read for home.
+		process.env[ROLE_API_ENV] = s.team.url;
+		const servers = new Servers(resolveApiModeConfig());
+		await servers.client("home").night();
+		expect(hit(s.team, "GET", "/night")).toBe(true);
+		expect(hit(s.home, "GET", "/night")).toBe(false);
+		// Pointed at home, a team role route still goes to team.
+		process.env[ROLE_API_ENV] = s.home.url;
+		await new Servers(resolveApiModeConfig()).client("team").night();
+		expect(s.team.seen.filter((r) => r.path === "/night")).toHaveLength(2);
+		expect(hit(s.home, "GET", "/night")).toBe(false);
+	} finally {
+		if (prev === undefined) delete process.env[ROLE_API_ENV];
+		else process.env[ROLE_API_ENV] = prev;
+	}
 });
 
 function resolveApiModeConfig() {
@@ -196,6 +218,42 @@ describe("home-only state", () => {
 
 		await run(["add", "x", "--project", "slashslash"]);
 		expect(s.team.seen.some((r) => r.path === "/night")).toBe(false);
+	});
+
+	test("a guarded command on a team ref reads the night lock from home, and team's lock is never asked", async () => {
+		s.team.items.set("SS-3", { id: "40", ref: "SS-3", title: "team item" });
+		s.team.nightUntil = "2099-01-01T07:00:00Z";
+		s.configure();
+		expect((await run(["close", "SS-3"])).code).toBe(0);
+		expect(hit(s.home, "GET", "/night")).toBe(true);
+		expect(hit(s.team, "GET", "/night")).toBe(false);
+		expect(hit(s.team, "POST", "/items/SS-3/close")).toBe(true);
+
+		s.home.nightUntil = "2099-01-01T07:00:00Z";
+		const writes = s.team.writes().length;
+		const refused = await run(["close", "SS-3"]);
+		expect(refused.code).toBe(1);
+		expect(refused.err).toContain("off for the night");
+		expect(s.team.writes()).toHaveLength(writes);
+	});
+
+	test("role tick on a team server reads the night lock from home", async () => {
+		s.home.nightUntil = "2099-01-01T07:00:00Z";
+		s.configure();
+		const res = await run(["role", "tick", "--server", "team", "--json"]);
+		expect(res.code).toBe(0);
+		expect((JSON.parse(res.out) as { schedules: { night_locked: boolean } }).schedules.night_locked).toBe(true);
+		expect(hit(s.home, "GET", "/night")).toBe(true);
+		expect(hit(s.team, "GET", "/night")).toBe(false);
+	});
+
+	test("with team only, a guarded command skips the night lock", async () => {
+		s.team.items.set("SS-3", { id: "40", ref: "SS-3", title: "team item" });
+		s.team.nightUntil = "2099-01-01T07:00:00Z";
+		s.configure(["team"]);
+		expect((await run(["close", "SS-3"])).code).toBe(0);
+		expect(hit(s.team, "GET", "/night")).toBe(false);
+		expect(hit(s.team, "POST", "/items/SS-3/close")).toBe(true);
 	});
 
 	test("with team only: night, secret and creds are refused naming the setup, the night lock is skipped", async () => {
