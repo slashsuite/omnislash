@@ -11,7 +11,7 @@ const BUDGET = spawnBudget(4);
 const alice = scopedUser("alice");
 const EVENTS = ["stamp", "handoff", "sendback", "resume", "land"];
 
-/** Stamp, hand off, send back, hand off, resume, hand off, land: each over the API with `token` and `actor`. */
+/** Stamp, hand off, send back and undo it, send back, hand off, resume, hand off, land: each over the API with `token` and `actor`. */
 async function walk(call: Call, id: number, token: string, actor: string | undefined): Promise<void> {
   const send = async (op: string, body: Record<string, unknown>) => {
     const res = await call(`/spinoffs/${op}`, { token, method: "POST", body: { id, ...body, ...(actor === undefined ? {} : { actor }) } });
@@ -23,6 +23,8 @@ async function walk(call: Call, id: number, token: string, actor: string | undef
   await send("stamp", { outcome: "launched", worktree: "/nowhere/alpha.worktree" });
   await send("ready", { note: "first handoff" });
   await send("sendback", { note: "fix the test", over_usage: "a long review" });
+  await send("sendback", { restore: true, over_usage: "a long review" });
+  await send("sendback", { note: "fix the test" });
   await send("ready", { note: "second handoff" });
   await send("resume", { note: "the rest of the ticket" });
   await send("ready", { note: "third handoff" });
@@ -33,7 +35,7 @@ async function trail(store: Parameters<typeof decisionsForItem>[0], itemId: stri
   const all = await decisionsForItem(store, itemId);
   return {
     moves: all.filter((d) => d.event !== null && EVENTS.includes(d.event)),
-    overUsage: all.filter((d) => d.to === "over-usage"),
+    overUsage: all.filter((d) => d.to === "over-usage" || d.from === "over-usage"),
   };
 }
 
@@ -49,7 +51,7 @@ describe("spinoff writes record who acted", () => {
         const { moves, overUsage } = await trail(store, itemId);
         expect(new Set(moves.map((d) => d.event))).toEqual(new Set(EVENTS));
         expect(moves.map((d) => d.who)).toEqual(moves.map(() => "alice"));
-        expect(overUsage.map((d) => d.who)).toEqual(["alice"]);
+        expect(overUsage.map((d) => d.who)).toEqual(["alice", "alice"]);
       });
     },
     BUDGET,
@@ -66,7 +68,7 @@ describe("spinoff writes record who acted", () => {
         const { moves, overUsage } = await trail(store, itemId);
         expect(new Set(moves.map((d) => d.event))).toEqual(new Set(EVENTS));
         expect(moves.map((d) => d.who)).toEqual(moves.map(() => "human"));
-        expect(overUsage.map((d) => d.who)).toEqual(["human"]);
+        expect(overUsage.map((d) => d.who)).toEqual(["human", "human"]);
       });
     },
     BUDGET,

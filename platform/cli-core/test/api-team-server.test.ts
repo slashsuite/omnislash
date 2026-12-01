@@ -105,6 +105,24 @@ describe("team_server true", () => {
   );
 
   test(
+    "the admin token cannot switch team_server off over the API, but can switch it on",
+    async () => {
+      await withScopedApi([erin.entry], async ({ call }) => {
+        const on = await call("/config", { token: ADMIN_TOKEN, method: "POST", body: { key: "team_server", value: "true" } });
+        expect(on.status, on.text).toBe(200);
+        for (const value of ["false", null]) {
+          const off = await call("/config", { token: ADMIN_TOKEN, method: "POST", body: { key: "team_server", value } });
+          expect(off.status, off.text).toBe(403);
+          expect(off.body.error.code).toBe("forbidden");
+        }
+        refused(await call("/secrets", { token: ADMIN_TOKEN }), "admin GET /secrets after the refused switch");
+        expect((await call("/config", { token: ADMIN_TOKEN, method: "POST", body: { key: "web_bind", value: "127.0.0.1" } })).status).toBe(200);
+      });
+    },
+    BUDGET,
+  );
+
+  test(
     "the GitHub webhook and the spinoff, lease and people routes still answer",
     async () => {
       await withScopedApi([erin.entry], async ({ store, call }) => {

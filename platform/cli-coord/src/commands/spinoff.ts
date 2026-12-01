@@ -939,11 +939,15 @@ export async function recordOverUsage(
 export async function recordOverUsageUndone(
   db: Database | Store,
   ticketRef: string,
-  opts: { spinoffRow?: number | null; itemId?: string | null } = {},
+  opts: { actor?: string | null | undefined; spinoffRow?: number | null; itemId?: string | null } = {},
 ): Promise<void> {
   const itemId = opts.itemId ?? (await ticketItemIdFor(db, ticketRef));
   if (!itemId) return;
-  await recordDecision(db, itemId, OVER_USAGE_TO, OVER_USAGE_FROM, { note: "send-back undone: the builder thread could not be told, so the override was not used", spinoffRow: opts.spinoffRow });
+  await recordDecision(db, itemId, OVER_USAGE_TO, OVER_USAGE_FROM, {
+    actor: opts.actor,
+    note: "send-back undone: the builder thread could not be told, so the override was not used",
+    spinoffRow: opts.spinoffRow,
+  });
 }
 
 /** A trial leg (OB-1991) keeps its recorded tier and `trial_model`: the urgent rule leaves it alone. */

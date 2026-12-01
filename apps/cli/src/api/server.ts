@@ -705,7 +705,12 @@ async function route(
     }
     if (method === "POST") {
       const body = await readJson(req);
-      return json(await h.configSet(store, { key: reqString(body, "key"), value: body.value === null ? null : reqString(body, "value") }));
+      const key = reqString(body, "key");
+      // A team server is switched off on the host, never over the API: otherwise one admin call reopens the personal routes.
+      if (key === "team_server" && (await settingFor(store, "team_server")) === "true") {
+        return fail("forbidden", 403, "team_server is switched off on the host, not over the API");
+      }
+      return json(await h.configSet(store, { key, value: body.value === null ? null : reqString(body, "value") }));
     }
     return null;
   }

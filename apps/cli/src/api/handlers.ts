@@ -1802,7 +1802,7 @@ export async function spinoffSendBack(store: Store, req: SendBackSpinoffRequest)
     if (!row) throw new ApiFault("not_found", 404, `no spinoff #${req.id}`);
     if (req.restore) {
       const restored = await restoreSentBackRow(store, row.id, { note: "send-back undone: the builder thread could not be told", actor: req.actor }, req.verdict ?? undefined);
-      if (req.over_usage?.trim()) await recordOverUsageUndone(store, row.ticket_ref, { spinoffRow: row.id, itemId: row.item_id }); // OS-108
+      if (req.over_usage?.trim()) await recordOverUsageUndone(store, row.ticket_ref, { actor: req.actor, spinoffRow: row.id, itemId: row.item_id });
       return { row: restored.row };
     }
     const sent = await markSpinoffSentBack(store, row, { note: req.note, actor: req.actor });
