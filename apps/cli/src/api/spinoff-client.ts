@@ -247,10 +247,15 @@ async function apiItemBriefSource(
 /**
  * OB-2255: where a row's note goes over the API (`teamHandoffTarget`): the ticket's project's team's sentinel
  * (OS-181: always; the delivery starts one when the team has none). A ticket naming no item (a 404) is no project, a named skip.
+ * A row a scoped user dispatched goes to that user's dispatching thread instead, as on the local route.
  */
-export async function apiHandoffTarget(client: ApiClient, row: { ticket_ref: string; item_id?: string | null }): Promise<HandoffRoute> {
+export async function apiHandoffTarget(
+  client: ApiClient,
+  row: { ticket_ref: string; item_id?: string | null; dispatched_by?: string | null; dispatcher_thread_id?: string | null },
+): Promise<HandoffRoute> {
   return teamHandoffTarget({
     ticket: row.ticket_ref,
+    dispatch: { by: row.dispatched_by ?? null, threadId: row.dispatcher_thread_id ?? null },
     projectOf: async () => {
       try {
         return (await rowItem(client, row)).item.project ?? null;
@@ -1107,6 +1112,7 @@ async function apiEnqueue(ctx: ApiCtx, sub: string, queueOnly: boolean): Promise
     // priority, refuses a held flake:slot and adds the flake-box paragraph, saying so with `flake: true`.
     flake_box: flakeBoxPresent(),
     actor: flag(ctx, "holder") ?? null,
+    dispatcher_thread_id: process.env.T3CODE_THREAD_ID?.trim() || null,
   };
   // OB-1991: while a model trial is active, a dispatch at its tier runs twice, same brief, one row per leg.
   // The pair's store work is the server's (POST /spinoffs/trial); each leg launches HERE, like any dispatch.

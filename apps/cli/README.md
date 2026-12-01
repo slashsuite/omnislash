@@ -35,6 +35,21 @@ An unknown model, a provider T3 does not advertise or reports unusable, or an ef
 take is refused by name before any row is written. `ob spinoff show <row>` prints the model and effort
 the launch ran on. See [Command reference](docs/commands.md) for the full rules.
 
+## Who dispatched a spinoff, and where its handoff note goes
+
+A spinoff row records who dispatched it and the T3 thread it was dispatched from. The thread comes from
+`T3CODE_THREAD_ID` on the machine that queued it, and is empty outside a T3 thread. The user is set only
+by the API server, from the scoped token the request came with; the admin token and a local dispatch
+record no user, and a user named in the request body is ignored. Both are written when the row is
+inserted: a second dispatch onto a live row, a send-back or a reopen leaves them as they are, and a new
+row after a finished one takes the new dispatcher's.
+
+`ob spinoff handoff` sends the readying note of a row a user dispatched straight to that user's thread,
+with one retry, and stores nothing in the team's inbox. A row with a user and no thread is not told
+anyone: the handoff records `no dispatcher thread` as the row's note failure, and the note never falls
+back to the team's sentinel. A row with no user goes to the team's sentinel as before. When the ticket
+lands, `ob close` withdraws a note still queued from the thread it was sent to.
+
 ## Scheduled jobs
 
 `ob schedule add` stores a role-prompt or shell-command job; `ob role tick`, which the daemon runs every 15

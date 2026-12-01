@@ -8,7 +8,9 @@
 //
 // Routing: a project's readying note goes to its team's sentinel, bound or not (`teamHandoffTarget`, OS-181); the
 // delivery starts a sentinel run when the team has none, and a start that fails holds the note. It never falls back to
-// the architect. A project in no team gets no note.
+// the architect. A project in no team gets no note. A row a scoped token user dispatched is the exception: its note
+// goes straight to the T3 thread that user dispatched it from, never to the team's sentinel, and with no thread
+// recorded it fails by name.
 import type { Database } from "bun:sqlite";
 import { asc, eq, inArray } from "drizzle-orm";
 import { nowIso } from "./db.ts";
@@ -281,11 +283,28 @@ interface HandoffTarget {
   team: string;
 }
 
-/** What `teamHandoffTarget` answers: a thread's row, or why there is none (a named skip or a failed read). */
-export type HandoffRoute =
+/** What `teamHandoffTarget` answers for the team: a thread's row, or why there is none (a named skip or a failed read). */
+export type TeamRoute =
   | { kind: "team"; target: HandoffTarget }
   | { kind: "skip"; reason: string }
   | { kind: "failed"; reason: string };
+
+/** A team route, or the T3 thread a scoped user dispatched the row from (`label` names whose it is). */
+export type HandoffRoute = TeamRoute | { kind: "thread"; threadId: string; label: string };
+
+/** Who dispatched a row: the scoped token user (null for the owner) and the T3 thread they dispatched it from. */
+export interface HandoffDispatch {
+  by: string | null;
+  threadId: string | null;
+}
+
+interface TeamHandoffInput {
+  /** The ticket's project (id or name), null when the ticket names no item or the item has no project. */
+  projectOf: () => Promise<string | null>;
+  /** The project's team name, or null (also null for an unknown project). */
+  teamOf: (project: string) => Promise<string | null>;
+  ticket: string;
+}
 
 /** The one line a project in no team prints at its handoff (OB-2255). Pure. */
 function noTeamLine(project: string): string {
@@ -298,14 +317,20 @@ function noTeamLine(project: string): string {
  * reuses a live run or seat, replaces a dead one, or starts one, and a start that fails holds the note. A ticket with
  * no project, or a project in no team, is a named skip (no note). A read that FAILS is a failed route, so it is never
  * mistaken for "no team".
+ *
+ * With `dispatch` given and a scoped user as its `by`, the team is not read: the note goes to the thread that user
+ * dispatched from (a `thread` route), or, with no thread recorded, fails as "no dispatcher thread". An owner row
+ * (`by` null) routes to the team as above.
  */
-export async function teamHandoffTarget(input: {
-  /** The ticket's project (id or name), null when the ticket names no item or the item has no project. */
-  projectOf: () => Promise<string | null>;
-  /** The project's team name, or null (also null for an unknown project). */
-  teamOf: (project: string) => Promise<string | null>;
-  ticket: string;
-}): Promise<HandoffRoute> {
+export async function teamHandoffTarget(input: TeamHandoffInput & { dispatch: HandoffDispatch }): Promise<HandoffRoute>;
+export async function teamHandoffTarget(input: TeamHandoffInput): Promise<TeamRoute>;
+export async function teamHandoffTarget(input: TeamHandoffInput & { dispatch?: HandoffDispatch }): Promise<HandoffRoute> {
+  const by = input.dispatch?.by?.trim();
+  if (by) {
+    const threadId = input.dispatch?.threadId?.trim();
+    if (!threadId) return { kind: "failed", reason: "no dispatcher thread" };
+    return { kind: "thread", threadId, label: `${by}'s thread` };
+  }
   let project: string | null;
   try {
     project = await input.projectOf();

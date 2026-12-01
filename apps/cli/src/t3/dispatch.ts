@@ -39,7 +39,7 @@ import { UsageError } from "../errors.ts";
 import { DEFAULT_COMPLEXITY, DEFAULT_TIER_MODELS, TIER_COMPLEXITY, complexityOf, parseComplexity, emptyHalfOf, isSpinoffTier, modelForComplexity, bandFor, rangeRoute, SPINOFF_TIERS, splitTierModel, withModelAt, type BuilderModels, type SpinoffTier } from "../models-file.ts";
 import { getItem, getTags } from "../items.ts";
 import { getAgent, listAgents, registerAgent, setAgentRun } from "../../../../platform/cli-coord/src/agent.ts";
-import { isTeamRoleAgent, teamRoleAgentId, teamRoleOf, teamThreadIdOf, teamThreadTitle, type HandoffRoute, type Team, type TeamRole } from "../team.ts";
+import { isTeamRoleAgent, teamRoleAgentId, teamRoleOf, teamThreadIdOf, teamThreadTitle, type HandoffDispatch, type HandoffRoute, type Team, type TeamRole } from "../team.ts";
 import { storeHandoffQuietly, type HandoffMessage } from "../inbox.ts";
 import { renderDelivery, type DeliverOutcome } from "../role-deliver.ts";
 import { itemDispatchRefs, spinoffRowsServingItem, type ServingRows } from "../../../../platform/cli-coord/src/spinoff-item.ts";
@@ -2514,7 +2514,6 @@ export async function announceReadyNote(registry: AgentRegistry, input: ReadyNot
   const { route } = input;
   if (route.kind === "skip") return skipped(route.reason);
   if (route.kind === "failed") return { ticket: row.ticket_ref, threadId: null, outcome: "failed", reason: route.reason };
-  const target = route.target;
 
   // Composed before the thread is looked up, so the role's inbox gets the note even when no thread is bound now.
   const composedAt = new Date().toISOString();
@@ -2543,6 +2542,48 @@ export async function announceReadyNote(registry: AgentRegistry, input: ReadyNot
         ...(row.repo !== undefined ? { repo: row.repo } : {}),
       });
   const clientRequestId = readyNoteRequestId(row.id, input.headSha ?? null, input.state);
+
+  // One queued send to a known thread, with one retry: the team sentinel's bound thread and a dispatcher's thread alike.
+  const sendTo = async (threadId: string, who: string): Promise<ReadyNoteOutcome> => {
+    // `permanent` is a missing, expired or rejected credential: a retry 5 s later cannot fix it, so it is not tried.
+    let permanent = false;
+    const isPermanent = (err: unknown): boolean =>
+      err instanceof T3Error && (err.kind === "credential_missing" || err.kind === "credential_expired" || err.kind === "credential_rejected");
+    // One try: the reason it failed, or null when T3 took the note.
+    const attempt = async (): Promise<string | null> => {
+      let seam: T3Seam;
+      try {
+        seam = input.seam ?? (await t3Seam());
+      } catch (err) {
+        permanent = isPermanent(err);
+        return t3Reason(`T3 is unreachable, so ${who} was not told`, err);
+      }
+      try {
+        // `queue`, never `steer`: an architect mid-turn finishes its turn before this lands, and the human act
+        // (`ob spinoff handoff`) is the first cause: nothing here can wake an architect on its own.
+        await seam.send({ threadId, message: note, mode: "queue", clientRequestId });
+        return null;
+      } catch (err) {
+        permanent = isPermanent(err);
+        return t3Reason(`T3 refused the readying note (thread ${threadId})`, err);
+      }
+    };
+    // OB-2172: one retry after a short wait. The SAME request id, so a first send that did arrive is not
+    // delivered twice (T3 sends one note per key, OB-1805). A second failure is returned for the caller to
+    // record on the row (`note_error`), where `ob spinoff gateable` and `show` print it.
+    let reason = await attempt();
+    if (reason !== null && !permanent) {
+      await (input.sleep ?? defaultSleep)(readyNoteRetryMs);
+      reason = await attempt();
+    }
+    if (reason !== null) return { ticket: row.ticket_ref, threadId, outcome: "failed", reason };
+    return { ticket: row.ticket_ref, threadId, outcome: "sent", reason: null, headSha: input.headSha ?? null, repeat: input.repeat === true };
+  };
+
+  // A dispatcher's thread is told directly: no team inbox, no role run, no registry read.
+  if (route.kind === "thread") return sendTo(route.threadId, route.label);
+
+  const target = route.target;
   const role = teamRoleOf(target.agentId);
   let stored = false;
   if (input.inbox && role) {
@@ -2597,39 +2638,7 @@ export async function announceReadyNote(registry: AgentRegistry, input: ReadyNot
   if (!threadId) {
     return skipped(`no ${target.label} thread: run \`ob role start ${target.team} sentinel\``);
   }
-  // One try: the reason it failed, or null when T3 took the note.
-  // `permanent` is a missing, expired or rejected credential: a retry 5 s later cannot fix it, so it is not tried.
-  let permanent = false;
-  const isPermanent = (err: unknown): boolean =>
-    err instanceof T3Error && (err.kind === "credential_missing" || err.kind === "credential_expired" || err.kind === "credential_rejected");
-  const attempt = async (): Promise<string | null> => {
-    let seam: T3Seam;
-    try {
-      seam = input.seam ?? (await t3Seam());
-    } catch (err) {
-      permanent = isPermanent(err);
-      return t3Reason("T3 is unreachable, so the sentinel was not told", err);
-    }
-    try {
-      // `queue`, never `steer`: an architect mid-turn finishes its turn before this lands, and the human act
-      // (`ob spinoff handoff`) is the first cause: nothing here can wake an architect on its own.
-      await seam.send({ threadId, message: note, mode: "queue", clientRequestId });
-      return null;
-    } catch (err) {
-      permanent = isPermanent(err);
-      return t3Reason(`T3 refused the readying note (thread ${threadId})`, err);
-    }
-  };
-  // OB-2172: one retry after a short wait. The SAME request id, so a first send that did arrive is not
-  // delivered twice (T3 sends one note per key, OB-1805). A second failure is returned for the caller to
-  // record on the row (`note_error`), where `ob spinoff gateable` and `show` print it.
-  let reason = await attempt();
-  if (reason !== null && !permanent) {
-    await (input.sleep ?? defaultSleep)(readyNoteRetryMs);
-    reason = await attempt();
-  }
-  if (reason !== null) return { ticket: row.ticket_ref, threadId, outcome: "failed", reason };
-  return { ticket: row.ticket_ref, threadId, outcome: "sent", reason: null, headSha: input.headSha ?? null, repeat: input.repeat === true };
+  return sendTo(threadId, "the sentinel");
 }
 
 /**
@@ -2651,15 +2660,25 @@ export interface StaleReadyNoteOutcome {
 
 export interface StaleReadyNotesInput {
   /** The rows that served the landed item, so the architect of each row's repo is asked. */
-  rows: Array<{ ticket_ref: string; worktree: string; repo?: string | null; launcher?: string | null }>;
+  rows: Array<{
+    ticket_ref: string;
+    worktree: string;
+    repo?: string | null;
+    launcher?: string | null;
+    dispatched_by?: string | null;
+    dispatcher_thread_id?: string | null;
+  }>;
   /**
    * The registry seam, not a database — the same reason `announceReadyNote` takes one: on this machine the
    * architect row is in the store, on an API client it is behind `GET /agents`, and the question is one
    * implementation reached both ways.
    */
   registry: AgentRegistry;
-  /** Where a repo's rows sent their note (OB-2255, `teamHandoffTarget`), resolved by the caller. */
-  targetFor: (repo: string) => Promise<HandoffRoute>;
+  /**
+   * Where a repo's rows sent their note (OB-2255, `teamHandoffTarget`), resolved by the caller. Rows a scoped user
+   * dispatched are asked for apart, with that user and thread, since their note went to the dispatcher's thread.
+   */
+  targetFor: (repo: string, dispatch: HandoffDispatch) => Promise<HandoffRoute>;
   seam?: T3Seam;
 }
 
@@ -2699,39 +2718,47 @@ export async function dropQueuedReadyNotes(input: StaleReadyNotesInput): Promise
   // Group by repo first: one architect per repo, and the ticket refs are what the note's own first line
   // carries. `worktreeRepoOf` needs the sibling checkout to exist; the row's own `repo` is the fallback the
   // announce path uses, and a row that has neither is its own repo.
-  const byRepo = new Map<string, string[]>();
+  // An owner row's dispatch is the same for every row of a repo; a user's row is grouped with its own thread.
+  const byRepo = new Map<string, { repo: string; dispatch: HandoffDispatch; tickets: string[] }>();
   for (const row of rows) {
     const repo = worktreeRepoOf(row.worktree) ?? row.repo ?? row.worktree;
-    const tickets = byRepo.get(repo) ?? [];
-    if (!tickets.includes(row.ticket_ref)) tickets.push(row.ticket_ref);
-    byRepo.set(repo, tickets);
+    const by = row.dispatched_by?.trim() || null;
+    const dispatch: HandoffDispatch = { by, threadId: by ? row.dispatcher_thread_id?.trim() || null : null };
+    const key = JSON.stringify([repo, dispatch.by, dispatch.threadId]);
+    const group = byRepo.get(key) ?? { repo, dispatch, tickets: [] };
+    if (!group.tickets.includes(row.ticket_ref)) group.tickets.push(row.ticket_ref);
+    byRepo.set(key, group);
   }
   const out: StaleReadyNoteOutcome[] = [];
   let seam: T3Seam | null = input.seam ?? null;
   let seamError: string | null = null;
-  for (const [repo, tickets] of byRepo) {
+  for (const { repo, dispatch, tickets } of byRepo.values()) {
     const base = { repo, tickets, threadId: null as string | null, cancelled: 0 };
     let route: HandoffRoute;
     try {
-      route = await input.targetFor(repo);
+      route = await input.targetFor(repo, dispatch);
     } catch (err) {
       out.push({ ...base, outcome: "failed", reason: `could not resolve the team thread for ${repo}: ${(err as Error).message}` });
       continue;
     }
-    if (route.kind !== "team") {
-      out.push({ ...base, outcome: route.kind === "skip" ? "skipped" : "failed", reason: route.reason });
+    // A user's row with no thread never had its note sent, so none is held.
+    if (route.kind === "skip" || route.kind === "failed") {
+      out.push({ ...base, outcome: route.kind === "skip" || dispatch.by ? "skipped" : "failed", reason: route.reason });
       continue;
     }
     let threadId: string | null;
-    try {
-      threadId = teamThreadIdOf(await input.registry.read(route.target.agentId));
-    } catch (err) {
-      out.push({ ...base, outcome: "failed", reason: `could not read the registry row ${route.target.agentId}: ${(err as Error).message}` });
-      continue;
-    }
-    if (!threadId) {
-      out.push({ ...base, outcome: "skipped", reason: `no ${route.target.label} thread, so no note is held there` });
-      continue;
+    if (route.kind === "thread") threadId = route.threadId;
+    else {
+      try {
+        threadId = teamThreadIdOf(await input.registry.read(route.target.agentId));
+      } catch (err) {
+        out.push({ ...base, outcome: "failed", reason: `could not read the registry row ${route.target.agentId}: ${(err as Error).message}` });
+        continue;
+      }
+      if (!threadId) {
+        out.push({ ...base, outcome: "skipped", reason: `no ${route.target.label} thread, so no note is held there` });
+        continue;
+      }
     }
     if (!seam) {
       if (!seamError) {
@@ -2892,6 +2919,9 @@ export interface ServingSpinoffRow {
    * is what tells the reply to say "closed", not "landed".
    */
   spike?: boolean;
+  /** Who dispatched the row and from which thread, so a land withdraws a note from the thread it went to. */
+  dispatched_by?: string | null;
+  dispatcher_thread_id?: string | null;
 }
 
 export async function servingSpinoffRows(
@@ -2914,6 +2944,8 @@ export async function servingSpinoffRows(
       t3_thread_id: s.t.spinoff.t3_thread_id,
       status: s.t.spinoff.status,
       error: s.t.spinoff.error,
+      dispatched_by: s.t.spinoff.dispatched_by,
+      dispatcher_thread_id: s.t.spinoff.dispatcher_thread_id,
     })
     .from(s.t.spinoff)) as ServingSpinoffRow[];
   const item = (await getItem(db, itemId).catch(() => null)) ?? { id: itemId };

@@ -39,6 +39,7 @@ import {
 } from "../src/commands/spinoff.ts";
 import { __setSh } from "./sh-no-pr.ts";
 import { registerAgent } from "../src/agent.ts";
+import { teamHandoffTarget } from "../../../apps/cli/src/team.ts";
 
 const restores: Array<() => void> = [];
 afterEach(() => {
@@ -286,6 +287,42 @@ describe("noNoteOutcome (1205)", () => {
 // ---------------------------------------------------------------------------
 
 describe("dropQueuedReadyNotes (1205)", () => {
+  test("withdraws a user's note from that user's thread, and the owner's from the sentinel", async () => {
+    const fake = fakeSeam({
+      [SENTINEL_THREAD]: [heldNote("1205", "run:owner")],
+      "thread-a": [heldNote("1205", "run:alice"), heldNote("1210", "run:other")],
+    });
+    const asked: Array<string | null> = [];
+    const out = await dropQueuedReadyNotes({
+      rows: [
+        { ticket_ref: "1205", worktree: "/wt/1205", repo: REPO, launcher: "t3" },
+        { ticket_ref: "1205", worktree: "/wt/1205", repo: REPO, launcher: "t3", dispatched_by: "alice", dispatcher_thread_id: "thread-a" },
+        { ticket_ref: "1205", worktree: "/wt/1205", repo: REPO, launcher: "t3", dispatched_by: "bob", dispatcher_thread_id: null },
+      ],
+      registry: registryWith(sentinelRow),
+      targetFor: async (_repo, dispatch) => {
+        asked.push(dispatch.by);
+        return dispatch.by
+          ? teamHandoffTarget({ ticket: "1205", dispatch, projectOf: async () => null, teamOf: async () => null })
+          : SENTINEL;
+      },
+      seam: fake.seam,
+    });
+    expect(asked).toEqual([null, "alice", "bob"]);
+    expect(out.map((o) => [o.threadId, o.outcome])).toEqual([
+      [SENTINEL_THREAD, "cancelled"],
+      ["thread-a", "cancelled"],
+      [null, "skipped"],
+    ]);
+    expect(fake.cancelled).toEqual([
+      { threadId: SENTINEL_THREAD, queuedRunId: "run:owner" },
+      { threadId: "thread-a", queuedRunId: "run:alice" },
+    ]);
+    expect(fake.held["thread-a"]!.map((m) => m.queuedRunId)).toEqual(["run:other"]);
+    // Bob's note was never sent, so nothing is held for it and the land says nothing about it.
+    expect(renderStaleNoteOutcome(out[2]!)).toBeNull();
+  });
+
   test("withdraws the landed ticket's held note and leaves another ticket's alone", async () => {
     const fake = fakeSeam({ [SENTINEL_THREAD]: [heldNote("1205", "run:1205"), heldNote("1210", "run:1210")] });
     const out = await dropQueuedReadyNotes({

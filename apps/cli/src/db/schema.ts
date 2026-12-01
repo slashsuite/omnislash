@@ -703,6 +703,12 @@ export const spinoff = sqliteTable("spinoff", {
 	// The models profile and `spinoff_tier_models` are not touched. `model` stays what the launch actually ran on.
 	// NULL = none named (the band's model), and every row from before this migration.
 	model_ask: text("model_ask"),
+	// the scoped token user who enqueued this row, set by the server from the token, never from the request body.
+	// NULL = the owner (the admin token or a local store), and every row from before this column.
+	dispatched_by: text("dispatched_by"),
+	// the T3 thread the dispatch came from (`T3CODE_THREAD_ID` in the dispatching shell). A scoped user's handoff
+	// note goes to this thread. NULL = not known.
+	dispatcher_thread_id: text("dispatcher_thread_id"),
 },
 (table) => [
 	// PARTIAL, as 0000 created it: one ACTIVE spinoff per ticket, any number of finished ones. The
