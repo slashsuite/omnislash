@@ -416,7 +416,8 @@ import { inScope, type ProjectScope } from "../project-scope.ts";
 /**
  * OB-1754: the OB-1751 refusal, on the server. In API mode the CLI sends what the human typed, so a bare number that is
  * the internal id of one item AND the `OB-<n>` key of another must be refused HERE, naming both, and write nothing.
- * Every item endpoint is called with typed input (the dashboard does not use them), so there is no trusted bypass.
+ * Every item endpoint is called with typed input (the dashboard does not use them), with one exception: `GET /items/:id?by=id`
+ * carries an internal id the client already resolved (a spinoff row's `item_id`, OB-2704), and skips this refusal.
  * A 400 `invalid_request`: the client prints the message and exits non-zero.
  */
 /**
@@ -1046,8 +1047,9 @@ export async function create(
   return { id, item: itemView(row, await getFocusProject(store), NO_RAISES), issue: created };
 }
 
-export async function item(store: Store, id: string, scope?: ProjectScope): Promise<ItemResponse> {
-  id = (await requireItem(store, id, { scope })).id; // so a missing item is a 404 rather than itemDetail's own throw
+/** `byId` (OB-2704): the caller sent an internal id it already resolved (`?by=id`), not typed input. The scope still applies. */
+export async function item(store: Store, id: string, scope?: ProjectScope, opts: { byId?: boolean } = {}): Promise<ItemResponse> {
+  id = (await requireItem(store, id, { scope, trusted: opts.byId === true })).id; // so a missing item is a 404 rather than itemDetail's own throw
   const detail = await itemDetail(store, id, { allowedProjects: scope?.ids });
   if (scope) {
     // OS-178: links (parents and children among them) to an item outside the scope are dropped, not named.

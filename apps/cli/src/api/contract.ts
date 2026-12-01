@@ -173,7 +173,7 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
   { method: "GET", path: "/next", family: "next", what: "the worklist", scoped: "read" },
   { method: "GET", path: "/items", family: "items", what: "query items (state, project, type, tag, kind, priority, limit)", scoped: "read" },
   { method: "POST", path: "/items", family: "items", what: "create an item", scoped: "write" },
-  { method: "GET", path: "/items/:id", family: "items", what: "one item with its detail", scoped: "read" },
+  { method: "GET", path: "/items/:id", family: "items", what: "one item with its detail; ?by=id reads an internal id ob already resolved, skipping the bare-number refusal (OB-2704)", scoped: "read" },
   { method: "POST", path: "/items/:id/close", family: "items", what: "close it, mirroring onto its linked GitHub issue", scoped: "write" },
   { method: "POST", path: "/items/:id/reopen", family: "items", what: "reopen it, mirroring onto its linked GitHub issue", scoped: "write" },
   { method: "POST", path: "/items/:id/state", family: "items", what: "start / ready / block / unblock / set a state", scoped: "write" },
