@@ -1,4 +1,4 @@
-// --- ob 323: the target-URL helpers left from `ob pg-export` (the command itself was retired in 457) ---
+// Postgres target URLs: resolveTargetUrl reads one from `--to` or `--to-file`, redactUrl prints it without its password.
 //
 // NO DEFAULTS. A target is never guessed and never read from the environment: it is `--to` or the first
 // line of `--to-file`, and redactUrl is how a person sees which one without seeing its password.
