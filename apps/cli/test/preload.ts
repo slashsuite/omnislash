@@ -135,6 +135,13 @@ process.env.XDG_DATA_HOME ??= join(scratch, "data");
 process.env.OB_MODELS_FILE = join(scratch, "no-models-file.jsonc");
 
 /**
+ * The machine's command plugins file. A developer's real `~/.config/ob/plugins.json` adds a block per
+ * plugin to root help and so breaks any test that renders it. Point it at a path that does not exist,
+ * which means no plugins and no warning; a test of plugins sets its own `OB_PLUGINS_FILE` and restores this one.
+ */
+process.env.OB_PLUGINS_FILE = join(scratch, "no-plugins.json");
+
+/**
  * OB-2173: a review-leg.ts a test spawns would otherwise start `ob review readers --json` to read the
  * review_readers setting. No test's leg is the owner's choice, so the read is skipped (a unit test injects its own).
  */
