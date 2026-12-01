@@ -13,6 +13,8 @@ interface SeenRequest {
 	body: string;
 	auth: string | null;
 	accessId: string | null;
+	/** When it arrived, on one clock for both servers, so a test can order requests across them. */
+	at: number;
 }
 
 interface FakeProject {
@@ -44,6 +46,11 @@ interface FakeServer {
 	spinoffs: Array<Record<string, unknown>>;
 	/** The rows `GET /leases` answers with. */
 	leases: Array<Record<string, unknown>>;
+	/**
+	 * Answers for routes this file does not model, by `"<METHOD> <path>"` (query string dropped). Each is given the
+	 * parsed request body (`{}` for a GET) and returns the JSON body to send, or a `{status, body}` pair for an error.
+	 */
+	routes: Map<string, (body: Record<string, unknown>, search: string) => unknown>;
 	stop(): void;
 	/** Every request that was not a GET. */
 	writes(): SeenRequest[];
@@ -129,6 +136,15 @@ export function nextItem(ref: string, title: string, priority = "medium", projec
 	};
 }
 
+/** What a route override returns to answer with an API error instead of a body. */
+export class ErrorAnswer {
+	constructor(
+		readonly status: number,
+		readonly code: string,
+		readonly message: string,
+	) {}
+}
+
 function fakeServer(label: "home" | "team"): FakeServer {
 	const seen: SeenRequest[] = [];
 	const projects: FakeProject[] = [];
@@ -149,7 +165,14 @@ function fakeServer(label: "home" | "team"): FakeServer {
 				body,
 				auth: req.headers.get("authorization"),
 				accessId: req.headers.get("cf-access-client-id"),
+				at: Bun.nanoseconds(),
 			});
+			const override = fake.routes.get(`${req.method} ${path}`);
+			if (override) {
+				const answer = override(body ? (JSON.parse(body) as Record<string, unknown>) : {}, url.search);
+				if (answer instanceof ErrorAnswer) return json(answer.status, { error: { code: answer.code, message: answer.message } });
+				return json(200, answer);
+			}
 			if (req.method === "GET" && path === "/night") {
 				const until = fake.nightUntil;
 				return json(200, { lock: until ? { until, started_at: "2026-12-01T22:00:00Z", started_host: label } : null, recorded: until !== null });
@@ -191,6 +214,7 @@ function fakeServer(label: "home" | "team"): FakeServer {
 		status: emptyStatus(),
 		spinoffs: [],
 		leases: [],
+		routes: new Map(),
 		stop: () => server.stop(true),
 		writes: () => seen.filter((s) => s.method !== "GET"),
 	};

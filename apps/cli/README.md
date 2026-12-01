@@ -69,7 +69,10 @@ and `team`, a team's, each `{"url", "token_file", "access_file"?}`. `OMNISLASH_A
 or with no servers file, `ob` talks to one server as before, and the role base applies to home only. Each
 command goes to the server that lists its project: a ref by its project key (with one lookup on the other
 server when the first answers 404 for an alias), `--project` by the project map, and anything else to home.
-`--server home|team` picks one for `list`, `search`, `agents`, `triage` and the rest, and is required, with both servers set, for a `worktree:` or `spinoff:` lease and for `spinoff claim`, `stamp` and `land`, which name no ticket. Leases on `cpu:`,
+`--server home|team` picks one for `list`, `search`, `agents`, `triage` and the rest, and is required, with both servers set, for a `worktree:` or `spinoff:` lease and for `spinoff claim`, `stamp` and `land`, which name no ticket. `spinoff queue <ref>` goes to its ticket's server.
+`spinoff drain` and `reconcile` run on home, then on team, printing each pass under `[home]` or `[team]`
+(`--json`: `{servers: [...]}`); a server that fails is named on stderr, the other's pass still runs and `ob`
+exits 1, and `--server` runs one. A recovery line they print names `--server` too. Leases on `cpu:`,
 `port:` and `flake:`, the night lock, secrets, creds and memory stay on home. `next`, `status` and
 `inflight` read both servers at once and show them together, home's first: each row starts with `home` or
 `team` (a `SERVER` column in `--table`, `[home]`/`[team]` headings in `status`), and `--json` adds a

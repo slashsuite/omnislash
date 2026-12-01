@@ -134,6 +134,8 @@ export interface ApiCtx {
 	servers?: Servers | undefined;
 	/** True when `next`, `status` or `inflight` reads both servers and shows them together (merged-reads.ts). */
 	merged?: boolean | undefined;
+	/** True when `spinoff drain` or `reconcile` runs its pass on home and then on team (spinoff-client.ts). */
+	looped?: boolean | undefined;
 	mode: Mode;
 	flags: Flags;
 	args: string[];
