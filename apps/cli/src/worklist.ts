@@ -24,6 +24,8 @@ export type ItemSort = "priority" | "created" | "updated";
 /** The `ob list` query, as values. `project` is an id OR a name; the name map is resolved here. */
 export interface ItemQuery {
   open?: boolean | undefined;
+  /** OS-337: with `open`, keep accepted and superseded decisions. */
+  decisions?: boolean | undefined;
   status?: string | undefined;
   type?: string | undefined;
   project?: string | undefined;
@@ -162,6 +164,7 @@ export async function listWorklist(db: Database | Store, query: ItemQuery, opts:
   }
   let items = await queryItems(db, {
     open: query.open,
+    decisions: query.decisions,
     status: query.status,
     type: query.type,
     projectId,

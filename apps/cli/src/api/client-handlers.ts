@@ -232,6 +232,7 @@ async function apiList(ctx: ApiCtx): Promise<void> {
 	}
 	const query: ItemsQuery = {
 		open: flags.open,
+		decisions: flags.decisions,
 		status: flags.status,
 		type: flags.type,
 		project: flags.repo ?? flags.project,

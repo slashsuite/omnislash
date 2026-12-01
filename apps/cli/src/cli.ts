@@ -161,6 +161,8 @@ export const FLAGS = {
   after: { type: "string" },
   clear: { type: "boolean" },
   open: { type: "boolean" },
+  // OS-337: `ob list --open --decisions` keeps accepted and superseded decisions.
+  decisions: { type: "boolean" },
   status: { type: "string" },
   since: { type: "string" },
   // OB-2278: `ob usage day --until <iso> --compare`.

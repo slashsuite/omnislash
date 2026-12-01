@@ -690,6 +690,8 @@ type ItemsSort = "priority" | "created" | "updated";
 /** The query, as VALUES. Booleans are real booleans here; the CLI turns `--open` into `true`. */
 export interface ItemsQuery {
   open?: boolean | undefined;
+  /** OS-337: with `open`, keep accepted and superseded decisions (`--decisions`). */
+  decisions?: boolean | undefined;
   status?: string | undefined;
   type?: string | undefined;
   /** A project id OR name -- resolved on the server, because the name map lives there. */

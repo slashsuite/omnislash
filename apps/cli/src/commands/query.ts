@@ -44,6 +44,7 @@ export async function cmdList(ctx: Ctx): Promise<void> {
   // now, so `ob list` and `GET /api/ob/items` cannot answer the same question two ways.
   const { items, focusProject, raises } = await listWorklist(ctx.store ?? db, {
     open: flags.open,
+    decisions: flags.decisions,
     status: flags.status,
     type: flags.type,
     // `--repo` is an alias for `--project`; if both differ, --repo wins.

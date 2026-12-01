@@ -118,6 +118,17 @@ async function exercise(store: Store): Promise<Record<string, unknown>> {
     .map((i) => [i.id, i.today_rank])
     .filter(([, r]) => r !== null);
 
+  // --- OS-337: a decided decision is a record, not open work ---------------------------------------
+  // The draft decision above (`decision`) stays open; accepted and superseded ones leave `--open` unless
+  // `decisions: true` widens it. Same Drizzle condition on both engines, so the lists must agree.
+  const accepted = await createItem(store, { type: "decision", title: "accepted one", status: "accepted" });
+  const superseded = await createItem(store, { type: "decision", title: "superseded one", status: "superseded" });
+  out.decidedIds = [accepted, superseded];
+  out.openDecisionIds = (await queryItems(store, { open: true, type: "decision" })).map((i) => i.id);
+  out.openWithDecisionsIds = (await queryItems(store, { open: true, decisions: true, type: "decision" }))
+    .map((i) => i.id)
+    .sort((a, b) => Number(a) - Number(b));
+
   return out;
 }
 
@@ -163,6 +174,10 @@ describe("apps/cli's item core agrees across the two engines (337)", () => {
         expect(fromSqlite.rankExplicit).toBe(3);
         expect(fromSqlite.rankAuto).toBe(4);
         expect(fromSqlite.rankTypes).toEqual(["number", "number"]);
+        // OS-337: only the draft decision is open; --decisions brings back the accepted and superseded ones.
+        expect(fromSqlite.decidedIds).toEqual(["15", "16"]);
+        expect(fromSqlite.openDecisionIds).toEqual(["4"]);
+        expect(fromSqlite.openWithDecisionsIds).toEqual(["4", "15", "16"]);
       } finally {
         await pg?.close();
         await sqlite?.close();

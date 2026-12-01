@@ -38,6 +38,8 @@ export interface Flags {
   after?: string;
   clear?: boolean;
   open?: boolean;
+  /** OS-337: `ob list --open --decisions`. */
+  decisions?: boolean;
   status?: string;
   since?: string;
   /** OB-2278: `ob usage day`. */
