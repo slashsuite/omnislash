@@ -13,7 +13,7 @@ an **automation** layer (a daemon that runs on launchd on macOS and on a systemd
 - [Guide](docs/guide.md): how `ob` fits together (the layers, the daemon jobs), the global conventions
   (database location, the client/server split, the API), common workflows, configuration, and how to
   install, develop and test it.
-- [Command reference](docs/commands.md): every command and its flags, and the ob API surface.
+- [Command reference](docs/commands.md): every command and its flags, command plugins, and the ob API surface.
 - [Changelog](CHANGELOG.md): the migrations and decisions behind today's behaviour.
 
 `ob --help` gives the compact command overview; `ob <command> [subcommand] --help` and `ob help env`

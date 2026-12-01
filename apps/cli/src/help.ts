@@ -62,6 +62,7 @@ export const GLOBAL_FLAGS: readonly FlagHelp[] = [
 
 export const ENV_VARS: readonly EnvVarHelp[] = [
   { name: "OB_DB_CLONE_FILE", description: "db clone profile (default ~/.config/ob/db-clone.json)" },
+  { name: "OB_PLUGINS_FILE", description: "Command plugin list (default ~/.config/ob/plugins.json)" },
   { name: "OMNISLASH_API", description: "Base URL of the ob API server (enables HTTPS client mode)" },
   { name: "OMNISLASH_API_URL_FILE", description: "File holding API base URL (default ~/.omnislash_api_url)" },
   { name: "OMNISLASH_API_TOKEN", description: "API bearer token for one call (overrides token file)" },
@@ -2809,15 +2810,31 @@ export function renderRootHelp(): string {
   return lines.join("\n");
 }
 
+/**
+ * OS-290: the command plugin groups, printed after the core root help when plugins are loaded. A separate
+ * step so `HelpSection` stays the closed core union and `renderRootHelp()` stays the static core text.
+ * Empty when no plugin added a command.
+ */
+export function renderPluginHelp(groups: readonly { name: string; commands: readonly { name: string; summary: string }[] }[]): string {
+  const width = groups.flatMap((g) => g.commands).reduce((acc, c) => Math.max(acc, c.name.length), 12);
+  const lines: string[] = [];
+  for (const group of groups) {
+    lines.push("", `Plugin: ${group.name}`);
+    for (const c of group.commands) lines.push(`  ${c.name.padEnd(width + 2)}${c.summary}`);
+  }
+  return lines.join("\n");
+}
+
 function formatExample(example: string): string {
   return /\bob\s/.test(example) ? example : `ob ${example}`;
 }
 
-export function renderCommandHelp(command: string): string {
-  if (!Object.hasOwn(COMMAND_HELP, command)) {
+/** A command's help page. `entry` is a command plugin's help (OS-290); without it the core entry is used. */
+export function renderCommandHelp(command: string, entry?: Omit<CommandHelp, "section">): string {
+  if (!entry && !Object.hasOwn(COMMAND_HELP, command)) {
     throw new Error(`unknown command '${command}'`);
   }
-  const meta = COMMAND_HELP[command]!;
+  const meta = entry ?? COMMAND_HELP[command]!;
   const lines: string[] = [`ob ${command} — ${meta.summary}`, "", "Usage:"];
   for (const u of meta.usage) {
     lines.push(`  ob ${u}`);
@@ -2867,11 +2884,11 @@ export function renderCommandHelp(command: string): string {
   return lines.join("\n");
 }
 
-export function renderSubcommandHelp(command: string, subcommand: string): string {
-  if (!Object.hasOwn(COMMAND_HELP, command)) {
+export function renderSubcommandHelp(command: string, subcommand: string, entry?: Omit<CommandHelp, "section">): string {
+  if (!entry && !Object.hasOwn(COMMAND_HELP, command)) {
     throw new Error(`unknown command '${command}'`);
   }
-  const meta = COMMAND_HELP[command]!;
+  const meta = entry ?? COMMAND_HELP[command]!;
   if (!meta.subcommands || !Object.hasOwn(meta.subcommands, subcommand)) {
     throw new Error(`unknown subcommand '${subcommand}' for 'ob ${command}'`);
   }
@@ -2936,21 +2953,38 @@ export function resolveHelp(args: readonly string[]): { text: string } | { error
     return { error: `unknown command '${cmd ?? ""}'. Run 'ob --help' to list commands.` };
   }
 
+  return resolveEntryHelp(cmd, sub, COMMAND_HELP[cmd]!);
+}
+
+/** OS-290: `ob help <plugin-command> [sub]`, resolved the way a core command's help is. */
+export function resolvePluginCommandHelp(
+  cmd: string,
+  sub: string | undefined,
+  entry: Omit<CommandHelp, "section">,
+): { text: string } | { error: string } {
+  return resolveEntryHelp(cmd, sub, entry, entry);
+}
+
+function resolveEntryHelp(
+  cmd: string,
+  sub: string | undefined,
+  entry: Omit<CommandHelp, "section">,
+  plugin?: Omit<CommandHelp, "section">,
+): { text: string } | { error: string } {
   if (sub === undefined) {
-    return { text: renderCommandHelp(cmd) };
+    return { text: renderCommandHelp(cmd, plugin) };
   }
 
-  const entry = COMMAND_HELP[cmd]!;
   const canonicalSub =
     entry.subcommandAliases && Object.hasOwn(entry.subcommandAliases, sub)
       ? entry.subcommandAliases[sub]!
       : sub;
   if (entry.subcommands && Object.hasOwn(entry.subcommands, canonicalSub)) {
-    return { text: renderSubcommandHelp(cmd, canonicalSub) };
+    return { text: renderSubcommandHelp(cmd, canonicalSub, plugin) };
   }
 
   if (!entry.subcommands || entry.acceptsPositional === true) {
-    return { text: renderCommandHelp(cmd) };
+    return { text: renderCommandHelp(cmd, plugin) };
   }
 
   return {

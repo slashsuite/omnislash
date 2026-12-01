@@ -1,0 +1,212 @@
+// OS-290: command plugins. Each test points OB_PLUGINS_FILE at a temp plugins.json listing fixture plugins
+// (test/fixtures/plugins/) and drives run() the way a user does.
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { ApiRequest } from "../src/api/client.ts";
+import { HELP } from "../src/cli.ts";
+import { commandPluginsPath } from "../src/command-plugins.ts";
+import { migratedDbPath, runCli } from "./helpers.ts";
+
+const FIXTURES = join(import.meta.dir, "fixtures", "plugins");
+const fixture = (name: string) => join(FIXTURES, `${name}.ts`);
+/** The separator renderCommandHelp puts between a command and its summary. */
+const DASH = "\u2014";
+
+const prevFile = process.env.OB_PLUGINS_FILE;
+afterEach(() => {
+  if (prevFile === undefined) delete process.env.OB_PLUGINS_FILE;
+  else process.env.OB_PLUGINS_FILE = prevFile;
+});
+
+/** Point ob at a plugins.json with this content (a list of paths, or raw text). */
+function usePlugins(content: string[] | string): string {
+  const file = join(mkdtempSync(join(tmpdir(), "ob-plugins-")), "plugins.json");
+  writeFileSync(file, typeof content === "string" ? content : JSON.stringify({ plugins: content }));
+  process.env.OB_PLUGINS_FILE = file;
+  return file;
+}
+
+describe("plugins.json location", () => {
+  test("OB_PLUGINS_FILE wins, then XDG_CONFIG_HOME, then ~/.config", () => {
+    expect(commandPluginsPath({ OB_PLUGINS_FILE: "/x/p.json", XDG_CONFIG_HOME: "/xdg" })).toBe("/x/p.json");
+    expect(commandPluginsPath({ XDG_CONFIG_HOME: "/xdg", HOME: "/h" })).toBe("/xdg/ob/plugins.json");
+    expect(commandPluginsPath({ HOME: "/h" })).toBe("/h/.config/ob/plugins.json");
+  });
+});
+
+describe("a plugin command runs like a core one", () => {
+  test("its own flag, a working ctx, and exit 0", async () => {
+    usePlugins([fixture("hello")]);
+    const r = await runCli(migratedDbPath(), ["greet", "world", "--greeting", "hi", "--touch-db"]);
+    expect(r.err).toBe("");
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("db:1");
+    expect(r.out).toContain("hi, world (mode human)");
+  });
+
+  test("a short plugin flag and a shared core flag parse", async () => {
+    usePlugins([fixture("hello")]);
+    const r = await runCli(migratedDbPath(), ["greet", "you", "-g", "yo", "-q"]);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("yo, you (mode quiet)");
+  });
+
+  test("a thrown run error is exit 1, a usage error exit 2", async () => {
+    usePlugins([fixture("hello")]);
+    const boom = await runCli(migratedDbPath(), ["greet", "--boom"]);
+    expect(boom.code).toBe(1);
+    expect(boom.err).toContain("error: greet went boom");
+    const misuse = await runCli(migratedDbPath(), ["greet", "--misuse"]);
+    expect(misuse.code).toBe(2);
+    expect(misuse.err).toContain("error: greet needs someone to greet");
+  });
+
+  test("a flag the plugin did not declare is a usage error, exit 2", async () => {
+    usePlugins([fixture("hello")]);
+    const r = await runCli(migratedDbPath(), ["greet", "--nope"]);
+    expect(r.code).toBe(2);
+  });
+});
+
+describe("help", () => {
+  test("ob --help shows the Plugin group after the core help", async () => {
+    usePlugins([fixture("hello")]);
+    const r = await runCli(migratedDbPath(), ["--help"]);
+    expect(r.code).toBe(0);
+    expect(r.out.startsWith(HELP)).toBe(true);
+    expect(r.out).toMatch(/\nPlugin: hello\n {2}greet\s+Greet someone from a command plugin/);
+  });
+
+  test("ob help <cmd> and ob <cmd> --help render the plugin's own help", async () => {
+    usePlugins([fixture("hello")]);
+    for (const args of [["help", "greet"], ["greet", "--help"]]) {
+      const r = await runCli(migratedDbPath(), args);
+      expect(r.code).toBe(0);
+      expect(r.out).toContain(`ob greet ${DASH} Greet someone from a command plugin`);
+      expect(r.out).toContain("--greeting <word>");
+      expect(r.out).toContain("ob greet world --greeting hi");
+      expect(r.out).not.toContain("Plugin: hello");
+    }
+  });
+
+  test("no plugins.json: help is the core help, with no warning", async () => {
+    process.env.OB_PLUGINS_FILE = join(mkdtempSync(join(tmpdir(), "ob-plugins-")), "absent.json");
+    const r = await runCli(migratedDbPath(), ["--help"]);
+    expect(r.code).toBe(0);
+    expect(r.out).toBe(`${HELP}\n`);
+    expect(r.err).toBe("");
+  });
+
+  test("a broken plugins.json still prints core help, exit 0, with a warning naming the file", async () => {
+    const file = usePlugins("{ not json");
+    const r = await runCli(migratedDbPath(), ["help"]);
+    expect(r.code).toBe(0);
+    expect(r.out).toBe(`${HELP}\n`);
+    expect(r.err).toContain(`warning: command plugins file ${file} is not valid JSON`);
+  });
+});
+
+describe("conflicts and failures warn and skip", () => {
+  const all = () => [
+    fixture("hello"),
+    fixture("clashes"),
+    fixture("bad-flag-type"),
+    fixture("throws"),
+    fixture("no-default"),
+    fixture("api-v2"),
+  ];
+
+  test("each problem is one warning naming its plugin, and the good commands still load", async () => {
+    usePlugins(all());
+    const r = await runCli(migratedDbPath(), ["--help"]);
+    expect(r.code).toBe(0);
+    const warn = (path: string, text: string) =>
+      expect(r.err).toContain(`warning: command plugin ${fixture(path)}: ${text}`);
+    warn("clashes", "command 'list' skipped: it is a core command");
+    warn("clashes", `command 'greet' skipped: plugin ${fixture("hello")} already provides it`);
+    warn("clashes", "command 'json-clash' skipped: flag --json (string) clashes with the existing --json (boolean)");
+    warn("clashes", "command 'letter-clash' skipped: flag --quick wants -q, which is already --quiet");
+    warn("bad-flag-type", "command 'weigh' skipped: flag --grams has no type");
+    warn("throws", "failed to import (this plugin is broken on purpose); skipped");
+    warn("no-default", "has no default export; skipped");
+    warn("api-v2", "apiVersion 2 is not supported (this ob loads 1); skipped");
+    expect(r.out).toContain("Plugin: hello");
+    expect(r.out).toMatch(/Plugin: clashes\n {2}wave\s+Wave from the clashes plugin\n?$/);
+    expect(r.out).not.toContain("json-clash");
+    expect(r.out).not.toContain("Plugin: future");
+  });
+
+  test("the first plugin keeps a shared name; a skipped command is unknown, exit 2", async () => {
+    usePlugins(all());
+    const greet = await runCli(migratedDbPath(), ["greet", "x"]);
+    expect(greet.code).toBe(0);
+    expect(greet.out).toContain("hello, x");
+    expect(greet.out).not.toContain("second greet");
+    for (const cmd of ["weigh", "future", "json-clash"]) {
+      const r = await runCli(migratedDbPath(), [cmd]);
+      expect(r.code).toBe(2);
+      expect(r.err).toContain(`error: unknown command '${cmd}'`);
+    }
+  });
+
+  test("core wins: a core command runs as core, exit 0, with no warning", async () => {
+    usePlugins(all());
+    const r = await runCli(migratedDbPath(), ["list", "--json"]);
+    expect(r.code).toBe(0);
+    expect(r.out).not.toContain("plugin list ran");
+    expect(r.err).toBe("");
+  });
+
+  test("an unknown command with plugins configured is still exit 2", async () => {
+    usePlugins([fixture("hello")]);
+    const r = await runCli(migratedDbPath(), ["definitely-not-a-command"]);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain("error: unknown command 'definitely-not-a-command'");
+  });
+});
+
+describe("loading is lazy", () => {
+  test("a core command imports no plugin; help does", async () => {
+    const marker = globalThis as Record<string, unknown>;
+    usePlugins([fixture("side-effect")]);
+    const core = await runCli(migratedDbPath(), ["--db", migratedDbPath(), "list", "--json"]);
+    expect(core.code).toBe(0);
+    expect(marker.__obCommandPluginImported).toBeUndefined();
+    const help = await runCli(migratedDbPath(), ["--help"]);
+    expect(help.code).toBe(0);
+    expect(marker.__obCommandPluginImported).toBe(true);
+  });
+
+  test("a core command never reads plugins.json, so a broken one says nothing", async () => {
+    usePlugins("{ not json");
+    const r = await runCli(migratedDbPath(), ["list", "--json"]);
+    expect(r.code).toBe(0);
+    expect(r.err).toBe("");
+  });
+});
+
+describe("API mode", () => {
+  test("a plugin command runs here, the transport sees no request, and the store refuses by name", async () => {
+    usePlugins([fixture("hello")]);
+    const requests: ApiRequest[] = [];
+    const api = {
+      base: "https://ob.invalid",
+      token: "test-token",
+      transport: async (req: ApiRequest) => {
+        requests.push(req);
+        throw new Error("the fake transport was called");
+      },
+    };
+    const ok = await runCli(migratedDbPath(), ["greet", "api", "--greeting", "hey"], { api });
+    expect(ok.code).toBe(0);
+    expect(ok.out).toContain("hey, api (mode human)");
+    const usage = await runCli(migratedDbPath(), ["greet", "--misuse"], { api });
+    expect(usage.code).toBe(2);
+    const db = await runCli(migratedDbPath(), ["greet", "--touch-db"], { api });
+    expect(db.code).toBe(1);
+    expect(db.err).toContain("greet");
+    expect(requests).toEqual([]);
+  });
+});

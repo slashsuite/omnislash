@@ -827,6 +827,89 @@ The whole family is **served over the API** under `/tournaments/*`; `record` rea
 
 **Documents are pointers, not blobs.** `person doc` records where a document *is* — an affidavit, a certified ID copy, a contract — so the paperwork lives with the person it describes while the file itself stays in the filesystem (`~/Documents/...`), exactly like the `*_path` token files. Replacing a re-signed affidavit is then a file operation, not a migration, and `person doc rm` forgets the row without touching the file.
 
+## Command plugins (OS-290)
+
+A command plugin adds commands to `ob` from a module outside this repo. There is no sandboxing and no
+signing: a listed plugin runs with your full rights, exactly like any script you run yourself. List only
+modules you wrote or trust. This is not the opencode wiring: `OB_PLUGINS` still names the opencode runtime
+plugins, and has nothing to do with this.
+
+### Where the list lives
+
+`~/.config/ob/plugins.json` (`$XDG_CONFIG_HOME/ob/plugins.json` when that is set; `OB_PLUGINS_FILE` names
+another file):
+
+```json
+{ "plugins": ["/home/me/ob-plugins/hello.ts", "./more/deploy.ts"] }
+```
+
+A relative path is read against the directory of `plugins.json`, never the current directory. No file means
+no plugins and no message. A file that cannot be read, is not JSON or is not this shape gives one warning on
+stderr, and `ob` carries on with no plugins.
+
+### What a plugin module exports
+
+The default export, checked when it loads:
+
+```ts
+import { definePlugin, pluginFlag, UsageError } from "/path/to/omnislash/apps/cli/src/plugin-api.ts";
+
+export default definePlugin({
+  apiVersion: 1,
+  name: "hello",
+  commands: {
+    greet: {
+      help: { summary: "Greet someone", usage: ["greet <name> [--greeting <word>]"] },
+      flags: { greeting: { type: "string", short: "g" } },
+      handler: (ctx) => {
+        if (!ctx.args[0]) throw new UsageError("greet needs someone to greet");
+        console.log(`${pluginFlag(ctx, "greeting") ?? "hello"}, ${ctx.args[0]}`);
+      },
+    },
+  },
+});
+```
+
+- Import from `apps/cli/src/plugin-api.ts` by its absolute path in your checkout. Throw its `UsageError` and
+  `AppError` (not your own copies), so `ob` maps them to the right exit code.
+- `help` is a command help entry (summary, usage, and optionally flags, examples, subcommands and notes),
+  without a section. `flags` declares each flag's `type` (`"string"` or `"boolean"`), and optionally a
+  one-letter `short` and `multiple`.
+- The handler gets the same `ctx` a core command gets: `args` (the words after the command), `flags`, the
+  output `mode`, `db` and `store`.
+
+### When plugins load
+
+Only when the command word is not a core command: an unknown word, `help`, `--help` or a bare `ob`. A core
+command never reads `plugins.json` or imports a plugin, so a broken plugin cannot slow or break one. Flags go
+after the command word (`ob greet world -g hi`), as with every command.
+
+### Conflicts and failures
+
+Each problem is one warning on stderr that names the plugin path, and only the plugin or the one command is
+skipped:
+
+- a module that fails to import, has no default export, an `apiVersion` other than 1, no `name` or no
+  `commands`: the whole plugin is skipped;
+- a command named like a core command (or `help`): skipped, core wins;
+- a command name an earlier plugin in the list already provides: skipped, the first plugin wins;
+- a command with no handler, a help entry without a summary or usage, a flag with no `"string"` or `"boolean"`
+  type, or a flag that differs from an existing flag of the same name (type, short letter or `multiple`), or
+  that wants a short letter another flag already has: that command is skipped.
+
+A flag declared exactly like a core flag (`quiet: {type: "boolean", short: "q"}`) is shared. A plugin that
+fails never changes the exit code; a command only it would have provided is `unknown command`, exit 2.
+
+### Running, exit codes and help
+
+A plugin command runs like a core one: exit 0 when it ends, 1 for a thrown error, 2 for a `UsageError` or a
+flag it did not declare. `ob --help` lists each plugin's commands under `Plugin: <name>` after the core help,
+and `ob help <cmd>` and `ob <cmd> --help` print the plugin's own help.
+
+A plugin command always runs on this machine. In API mode it is never sent to the server and its `db` and
+`store` refuse by name, so a plugin that needs the tracker cannot reach it there. Under
+`OMNISLASH_STORE=postgres` it refuses the database like a core command not yet ported to Postgres.
+
 ## The ob API (352): purpose-built endpoints, hosted by the dashboard
 
 The Postgres migration (319) left the **database** as the remote interface, and within hours that cost
