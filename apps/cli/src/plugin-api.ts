@@ -14,6 +14,29 @@ export type { ApiCtx, Ctx };
 /** Throw a UsageError for exit 2 (usage), anything else for exit 1, exactly like a core handler. */
 export { AppError, UsageError } from "./errors.ts";
 
+/** Print like a core command. printRaw goes through ob's output queue, which ob drains before it exits. */
+export { print, printRaw, warn } from "./output.ts";
+/** Wrap an apiRequest in this to make a 400 from the server a UsageError (exit 2), as core handlers do. */
+export { usageOn400 } from "./api/client.ts";
+
+/** The HTTP methods apiRequest sends. */
+export type ApiMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+
+/**
+ * Call one of the plugin's own server routes through `ctx.client` and return the parsed JSON answer.
+ * `route` starts with "/" and is the path after the API prefix, query string included (`/things?limit=5`).
+ * Uses the client's base, token, retry and error handling; `redact` lists credential values in `body` to
+ * scrub from any error message. A 400 is an ApiError (exit 1) unless the call is wrapped in usageOn400.
+ */
+export function apiRequest<T>(ctx: ApiCtx, method: ApiMethod, route: string, body?: unknown, redact?: readonly string[]): Promise<T> {
+  return ctx.client.request<T>(method, route, body, redact);
+}
+
+/** Download one of the plugin's own routes to `dest` (written whole, mode 0600) and return the byte count. */
+export function apiDownload(ctx: ApiCtx, route: string, dest: string): Promise<number> {
+  return ctx.client.downloadTo(route, dest);
+}
+
 /** The one plugin API version this ob loads. A module with another `apiVersion` is skipped with a warning. */
 export const COMMAND_PLUGIN_API_VERSION = 1;
 
@@ -57,7 +80,7 @@ export function definePlugin(plugin: CommandPlugin): CommandPlugin {
   return plugin;
 }
 
-/** A plugin flag's value. `ctx.flags` is typed for the core flags only, so plugin flags are read through this. */
-export function pluginFlag(ctx: Ctx, name: string): string | boolean | string[] | undefined {
+/** A plugin flag's value, in a handler or an apiHandler. `ctx.flags` is typed for the core flags only, so plugin flags are read through this. */
+export function pluginFlag(ctx: Ctx | ApiCtx, name: string): string | boolean | string[] | undefined {
   return (ctx.flags as Record<string, string | boolean | string[] | undefined>)[name];
 }

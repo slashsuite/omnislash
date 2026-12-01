@@ -884,6 +884,22 @@ export default definePlugin({
 - The handler gets the same `ctx` a core command gets: `args` (the words after the command), `flags`, the
   output `mode`, `db` and `store`.
 
+### Calling your own API routes and printing
+
+An `apiHandler` gets a real API client in `ctx.client`, whose typed methods cover the core routes only.
+`plugin-api.ts` also exports, for a plugin that serves its own server routes and prints like a core command:
+
+- `apiRequest<T>(ctx, method, route, body?, redact?)`: send one request and return the parsed JSON. `method`
+  is an `ApiMethod` (`"GET" | "POST" | "PUT" | "PATCH" | "DELETE"`). `route` starts with `/` and is the
+  path after the API prefix, query string included (`/things?limit=5`). `redact` lists credential values in
+  `body` to scrub from error messages. Same base, token, retry and errors as a core call.
+- `apiDownload(ctx, route, dest)`: download a route's bytes to the file `dest` and return the byte count.
+- `usageOn400(promise)`: wrap an `apiRequest` in it to make a 400 from the server a usage error (exit 2), as
+  core handlers do. Without it a 400 exits 1.
+- `print(text)`, `printRaw(text)` and `warn(text)`: ob's own output. `printRaw` writes stdout as given and
+  goes through ob's queue, which ob drains before it exits, so the output is not lost at exit.
+- `pluginFlag` works in an `apiHandler` too.
+
 ### When plugins load
 
 Only when the command word is not a core command: an unknown word, `help`, `--help` or a bare `ob`. A core
