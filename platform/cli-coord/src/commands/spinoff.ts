@@ -124,6 +124,7 @@ import {
 // into this file (measured: it makes T3_LAUNCHER a use-before-init at load time).
 import { pausedRowReason, recordAllowPaused, refusePausedProject } from "../spinoff-paused.ts";
 import { FLAKE_BOX_MARKER, FLAKE_SLOT_KEY, FLAKE_SLOT_TTL_S, flakeBoxParagraph, flakeBoxPresent, flakeSlotHeldMessage, flakeSlotKeyFor, flakeSlotRefFor, noFlakeBoxWarning, recordNoFlakeSlot, refuseHeldFlakeSlot, ticketIsFlake, withFlakeParagraph } from "../spinoff-flake.ts";
+import { describeRepoSlotHold, recordParallel, refuseHeldRepoSlot, repoSlotKeyFor } from "../spinoff-repo-slot.ts";
 import { collidingRefWarning, dispatchRefFor, refuseAmbiguousDispatchRef, rowItemId, spinoffRowsServingItem, ticketItemIdFor } from "../spinoff-item.ts";
 import { attachLegs, dispatchTrialPair, legBranch, noteLegHandoff, openPairs, noteLegSendback, noteTrialLanded, openPair, runTrialOp, trialPlanFor, voidPair, type TrialDeps } from "../spinoff-trial.ts";
 import { gitLegDiff, liveFileIO, liveMeasureDeps, runTrialCli } from "../spinoff-trial-cli.ts";
@@ -2023,12 +2024,14 @@ export function spinoffLeaseKeys(row: { ticket_ref: string; worktree: string; tr
 /**
  * Every lease key a row's launch claims: `spinoffLeaseKeys`, plus the machine-wide `flake:slot` when the row's
  * item is at priority `flake` and no `--no-flake-slot` released it (OB-2230).
+ * Plus `repo:<project id>` when the row's builder takes its project's slot (one regular builder per repo;
+ * `--parallel` released it otherwise).
  */
 export async function rowLeaseKeys(
   db: Database | Store,
   row: { id: number; ticket_ref: string; worktree: string; item_id?: string | null; trial_leg?: string | null },
 ): Promise<Array<string | null>> {
-  return [...spinoffLeaseKeys(row), await flakeSlotKeyFor(db, row)];
+  return [...spinoffLeaseKeys(row), await flakeSlotKeyFor(db, row), await repoSlotKeyFor(db, row)];
 }
 
 /** A path/row skipped because another live session holds its lease. Reported, never silent. */
@@ -2305,7 +2308,9 @@ export async function claimSpinoffRow(
     const error =
       claimed.hold.resource === FLAKE_SLOT_KEY
         ? `${flakeSlotHeldMessage(claimed.hold.holder, await flakeSlotRefFor(s, claimed.hold.holder))}; 'ob lease release ${FLAKE_SLOT_KEY} --force' ONLY if that holder is gone`
-        : leaseUnavailableMessage(claimed.hold);
+        : leaseKeyClass(claimed.hold.resource) === "repo"
+          ? `${await describeRepoSlotHold(s, claimed.hold.resource, claimed.hold.holder)}; 'ob lease release ${claimed.hold.resource} --force' ONLY if that holder is gone`
+          : leaseUnavailableMessage(claimed.hold);
     return { claimed: row, error, remoteError: null };
   }
   // The slot outlives a builder's 900 s agent TTL between beats: a fix loops a test for hours. Same holder, so
@@ -2394,6 +2399,8 @@ export async function stampSpinoff(db: Database | Store, input: StampInput): Pro
     await moveSpinoff(s, row.id, "fail", { ...resolved, error: (input.error ?? "").slice(0, 500) });
     // OB-2230: a failed row frees the one flake slot now, not after its 6 hour TTL, so the next flake dispatches.
     await releaseLease(s, FLAKE_SLOT_KEY, builderIdOf(row));
+    // The repo slot goes with it, so the project's next builder launches.
+    for (const key of await listLeasesByHolder(s, builderIdOf(row))) if (leaseKeyClass(key) === "repo") await releaseLease(s, key, builderIdOf(row));
   }
   // The claim is answered either way, so nothing has to wait for its TTL to know this row is settled.
   await releaseLease(s, spinoffClaimKey(row.id), row.branch);
@@ -4143,12 +4150,13 @@ export async function markSpinoffReady(
  * released ticket:/worktree: holds are NOT re-taken: the architect holds the ticket for its gate, and the
  * builder's own `ob agent register` takes what it needs.
  */
-export async function markSpinoffSentBack(db: Database | Store, row: SpinoffRow, decision: DecisionOpts = {}): Promise<SpinoffRow> {
+export async function markSpinoffSentBack(db: Database | Store, row: SpinoffRow, decision: DecisionOpts = {}, onRepoSlotHeld?: (line: string) => void): Promise<SpinoffRow> {
   if (row.status !== READY_FOR_GATE) {
     throw new AppError(`spinoff #${row.id} is ${spinoffStatusWord(row.status)}, not handed-off (cannot send back)`);
   }
   const s = asStore(db);
   await retakeFlakeSlot(s, row, "send back"); // OB-2230: the handoff freed it, and the fix is building again
+  await retakeRepoSlot(s, row, "send back", onRepoSlotHeld);
   // OS-211 (OS-93): the verdict judged the work the gate sent back, so the next handoff must read a new one.
   const moved = await moveSpinoff(s, row.id, "sendback", CLEARED_VERDICT, [READY_FOR_GATE]);
   await recordRowDecision(s, row, spinoffStatusWord(READY_FOR_GATE), spinoffStatusWord("launched"), decision, "sendback");
@@ -4174,13 +4182,14 @@ export async function markSpinoffSentBack(db: Database | Store, row: SpinoffRow,
  * A clean repo's recorded verdict is cleared too: it judged the work already gated (PS-722's needs-human was
  * answered by the merge), and the next handoff must read the builder's new verdict, not that one.
  */
-export async function markSpinoffResumed(db: Database | Store, row: SpinoffRow, decision: DecisionOpts = {}): Promise<SpinoffRow> {
+export async function markSpinoffResumed(db: Database | Store, row: SpinoffRow, decision: DecisionOpts = {}, onRepoSlotHeld?: (line: string) => void): Promise<SpinoffRow> {
   if (row.status !== READY_FOR_GATE) {
     throw new AppError(`spinoff #${row.id} is ${spinoffStatusWord(row.status)}, not handed-off (nothing to resume)`);
   }
   if (!decision.note?.trim()) throw new AppError("spinoff resume needs --note '<the work that continues>': the ticket's trail records it");
   const s = asStore(db);
   await retakeFlakeSlot(s, row, "resume"); // OB-2230: the handoff freed it, and the work is building again
+  await retakeRepoSlot(s, row, "resume", onRepoSlotHeld);
   const moved = await moveSpinoff(s, row.id, "resume", CLEARED_VERDICT, [READY_FOR_GATE]);
   await recordRowDecision(s, row, spinoffStatusWord(READY_FOR_GATE), spinoffStatusWord("launched"), decision, "resume");
   const existing = await getAgent(s, builderIdOf(row));
@@ -4215,17 +4224,32 @@ async function retakeFlakeSlot(s: Store, row: SpinoffRow, what: string): Promise
 }
 
 /**
+ * A row that goes back to building (a send-back, a resume, a reopen) takes its project's slot again when it is
+ * free. Best effort, never a refusal: the row has an open PR, and stranding it over the slot helps nobody. When
+ * another builder took the slot in the meantime, the row goes on without it and `onHeld` gets the one line naming
+ * the holder: printed here, or handed back by the API handler for the client to print.
+ */
+async function retakeRepoSlot(s: Store, row: SpinoffRow, what: string, onHeld: (line: string) => void = warn): Promise<void> {
+  const key = await repoSlotKeyFor(s, row);
+  if (!key) return;
+  const took = await acquireLeases(s, [key], builderIdOf(row), AGENT_LEASE_TTL_S);
+  if (took.ok) return;
+  onHeld(`  ⚠ ${what} #${row.id} goes on without the repo slot: ${await describeRepoSlotHold(s, key, took.hold.holder)}`);
+}
+
+/**
  * `ob spinoff reopen` (OB-2180): a row reconcile marked landed although nothing merged goes back to building.
  * Only a `landed` row, and only the move the table allows from it; the caller has already refused a row whose
  * work is on main (that is git, so it is the client's read). The builder's agent row was finished by the land
  * and comes back with the builder's next `ob agent register`, which also re-takes its ticket lease.
  */
-export async function markSpinoffReopened(db: Database | Store, row: SpinoffRow, decision: DecisionOpts = {}): Promise<SpinoffRow> {
+export async function markSpinoffReopened(db: Database | Store, row: SpinoffRow, decision: DecisionOpts = {}, onRepoSlotHeld?: (line: string) => void): Promise<SpinoffRow> {
   if (row.status !== "merged") {
     throw new AppError(`spinoff #${row.id} is ${spinoffStatusWord(row.status)}, not landed (nothing to reopen)`);
   }
   const s = asStore(db);
   await retakeFlakeSlot(s, row, "reopen"); // OB-2230: the land freed it, and the fix is building again
+  await retakeRepoSlot(s, row, "reopen", onRepoSlotHeld);
   // OS-211 (OS-93): the landed row's verdict judged work that never merged; the next handoff reads a new one.
   const moved = await moveSpinoff(s, row.id, "reopen", CLEARED_VERDICT, ["merged"]);
   await recordRowDecision(s, row, spinoffStatusWord("merged"), spinoffStatusWord("launched"), decision, "reopen");
@@ -4346,7 +4370,7 @@ async function assertHandoffLeasesHeld(db: Database | Store, row: SpinoffRow): P
 }
 
 /**
- * Builder ticket:/worktree: holds, and the flake:slot (OB-2230), only (426). `releaseLeasesByHolder` exists but would also drop
+ * Builder ticket:/worktree: holds, the flake:slot and the repo slot, only (426). `releaseLeasesByHolder` exists but would also drop
  * an `app:` / `port:` the builder happened to hold, and would not distinguish an architect holder.
  */
 async function releaseBuilderReadyLeases(db: Database | Store, row: SpinoffRow): Promise<string[]> {
@@ -4355,7 +4379,7 @@ async function releaseBuilderReadyLeases(db: Database | Store, row: SpinoffRow):
   for (const holder of holders) {
     for (const resource of await listLeasesByHolder(db, holder)) {
       const cls = leaseKeyClass(resource);
-      if (cls !== "ticket" && cls !== "worktree" && cls !== "flake") continue; // OB-2230: the flake slot goes with the handoff
+      if (cls !== "ticket" && cls !== "worktree" && cls !== "flake" && cls !== "repo") continue; // OB-2230: the flake slot goes with the handoff
       if (await releaseLease(db, resource, holder)) released.push(resource);
     }
   }
@@ -7061,6 +7085,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
   const noCheck = flag(ctx, "no-check");
   const noFlakeSlot = flag(ctx, "no-flake-slot"); // OB-2230
   const allowPaused = flag(ctx, "allow-paused"); // OS-134
+  const parallel = flag(ctx, "parallel");
 
   if (!queueOnly && ctx.remote) {
     await enqueueAndLaunchSplit(ctx, ctx.remote, rawRef, { launcher: launcherFlag, complexity, effort, model, brief: custom, under });
@@ -7088,6 +7113,9 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
   await refuseForeignHold(store, ticketRef, branch, worktree ?? worktreePath(repo, worktreeKeyOf({ repo, branch, ticket_ref: ticketRef })), under);
   // OB-2230: one flake fix on the whole machine. A held `flake:slot` refuses here, before the row exists.
   const flake = await refuseHeldFlakeSlot(store, ticketRef, [leaseHolderId(), branch, refKey(ticketRef), under], noFlakeSlot);
+  // One regular builder per repo: a project slot another builder holds refuses here, before the row exists, unless
+  // --parallel. Run once for a trial pair: leg a holds the slot for both legs.
+  const repoSlot = await refuseHeldRepoSlot(store, ticketRef, [leaseHolderId(), branch, refKey(ticketRef), under], parallel);
   // OS-134: a paused or archived project's ticket refuses here, before the row exists, unless --allow-paused.
   const paused = await refusePausedProject(store, ticketRef, allowPaused);
   // OS-108: past the critical-only usage line only a critical ticket is dispatched, refused here before the row exists.
@@ -7151,6 +7179,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
           decision: dispatchDecisionOf(ctx), // OB-2107: carries the --opus-high quote
         });
         if (paused && allowPaused) await recordAllowPaused(store, queued.row, paused, allowPaused, under || null); // OS-134: before the launch reads it
+        if (leg === "a" && repoSlot && parallel) await recordParallel(store, queued.row, parallel, under || null); // before the claim reads it
         if (queued.deduped) {
           // The ticket already had a live row: a queued one is launched as the single build it was queued as; a
           // launching, building or handed-off one is left as it is (nothing new is launched).
@@ -7198,6 +7227,8 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
   if (flake && noFlakeSlot) await recordNoFlakeSlot(store, row, noFlakeSlot, under || null);
   // OS-134: the same for --allow-paused, so a drain of this row (or the launch below) lets it through.
   if (paused && allowPaused) await recordAllowPaused(store, row, paused, allowPaused, under || null);
+  // The same for --parallel: bound to this row, so its claim takes no repo slot.
+  if (repoSlot && parallel) await recordParallel(store, row, parallel, under || null);
   if (queueOnly) {
     if (ctx.mode === "json")
       print(JSON.stringify({ id: row.id, ticket: row.ticket_ref, status: spinoffStatusWord(row.status), deduped, launcher: row.launcher, tier: row.tier, complexity: row.complexity ?? null, effort: row.effort, urgent, raised_from: raisedFrom, row }));
@@ -7274,7 +7305,7 @@ async function enqueueAndLaunchSplit(
   }
   if (repoFlag !== undefined) argv.push("--repo", repoFlag);
   // OB-2107: --opus-high crosses too: the server's `queue` re-checks it and puts the quote on the trail note.
-  for (const name of ["branch", "worktree", "holder", "note", "no-check", "no-flake-slot", "opus-high", "over-usage", "no-pace", "allow-paused"] as const) {
+  for (const name of ["branch", "worktree", "holder", "note", "no-check", "no-flake-slot", "opus-high", "over-usage", "no-pace", "allow-paused", "parallel"] as const) {
     const value = flag(ctx, name);
     if (value !== undefined) argv.push(`--${name}`, value);
   }

@@ -952,6 +952,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
           { flag: "--holder <id>", description: "Dispatch under an existing ticket/worktree lease" },
           { flag: "--no-check <why>", description: "Override the drilled-ticket dispatch gate" },
           { flag: "--no-flake-slot <w>", description: "Bypass the machine-wide flake:slot lease" },
+          { flag: "--parallel <why>", description: "Dispatch beside the builder holding the project's repo slot" },
           { flag: "--over-usage <why>", description: "Override the >=98% weekly usage gate" },
           { flag: "--no-pace <why>", description: "Dispatch below high while usage runs ahead of the week" },
           { flag: "--allow-paused <w>", description: "Queue a paused or archived project's ticket" },
@@ -1256,6 +1257,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       { flag: "--holder <id>", description: "Dispatch under an existing lease holder" },
       { flag: "--no-check <why>", description: "Override the drilled-ticket dispatch gate" },
       { flag: "--no-flake-slot <w>", description: "Launch a flake ticket without taking the flake:slot lease" },
+      { flag: "--parallel <why>", description: "Run beside the project's builder without its repo: slot; the reason goes on the trail" },
       { flag: "--over-usage <why>", description: "Override the >=98% weekly usage gate (terminal only)" },
       { flag: "--no-pace <why>", description: "Dispatch below high while usage runs ahead of the week; on the trail" },
       { flag: "--allow-paused <w>", description: "Dispatch a paused or archived project's ticket; the reason goes on the trail" },
@@ -1270,6 +1272,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     notes: [
       "Enqueues, claims, opens/adopts a T3 thread, and stamps in one command.",
       "Flake tickets take the machine-wide flake:slot lease unless --no-flake-slot is passed.",
+      "Other tickets take their project's repo:<project id> lease; a held project needs --parallel.",
       "--model is for that row only and skips a trial; a model T3 can't serve is refused before any row.",
     ],
   },
@@ -1371,7 +1374,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
           { flag: "--holder <id>", description: "Stable holder id (default <pid>@<host>)" },
         ],
         examples: ["lease acquire ticket:APP-12 --holder architect-core --ttl 1800"],
-        notes: ["Key classes: ticket:, worktree:, port:, app:, spinoff:, cpu:, flake:slot."],
+        notes: ["Key classes: ticket:, worktree:, port:, app:, spinoff:, cpu:, flake:slot, repo:."],
       },
       run: {
         summary: "Hold a lease (or TaskSlash slot) while running a command",

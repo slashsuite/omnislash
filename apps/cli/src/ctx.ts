@@ -192,6 +192,8 @@ export interface Flags {
   "no-check"?: string;
   /** OB-2230: `ob spinoff <ref> --no-flake-slot '<why>'`, a flake row that launches without taking `flake:slot`. */
   "no-flake-slot"?: string;
+  /** `ob spinoff <ref> --parallel '<why>'`, a row that builds beside its project's builder and takes no `repo:` slot. */
+  parallel?: string;
   all?: boolean;
   "all-launchers"?: boolean;
   window?: string;

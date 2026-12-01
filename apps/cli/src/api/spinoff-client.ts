@@ -196,6 +196,12 @@ const ISSUE_REF_REFUSAL = [
 
 // --- small helpers -----------------------------------------------------------
 
+/** Print the server's line naming who holds the repo slot when a row went back to building without it. */
+function warnRepoSlot<T extends { repo_slot?: string }>(res: T): T {
+  if (res.repo_slot) warn(res.repo_slot);
+  return res;
+}
+
 function flag(ctx: ApiCtx, key: string): string | undefined {
   const v = (ctx.flags as unknown as Record<string, unknown>)[key];
   return typeof v === "string" ? v : undefined;
@@ -1105,6 +1111,7 @@ async function apiEnqueue(ctx: ApiCtx, sub: string, queueOnly: boolean): Promise
     note: withOpusHighNote(flag(ctx, "note"), flag(ctx, "opus-high")) ?? null, // OB-2107
     no_check: flag(ctx, "no-check") ?? null,
     no_flake_slot: flag(ctx, "no-flake-slot") ?? null,
+    parallel: flag(ctx, "parallel") ?? null,
     over_usage: flag(ctx, "over-usage") ?? null,
     no_pace: flag(ctx, "no-pace") ?? null,
     allow_paused: flag(ctx, "allow-paused") ?? null, // OS-134
@@ -1490,7 +1497,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
     const row = pickSpinoffForShow(all, ref, /^\d+$/.test(ref.trim()) ? null : (await apiItemOrNull(ctx.client, ref))?.id);
     const repo = rowRepoPathIn(await config(ctx), row.repo);
     const deps: ReopenDeps = {
-      flip: async (note) => (await ctx.client.reopenSpinoff({ id: row.id, note })).row,
+      flip: async (note) => warnRepoSlot(await ctx.client.reopenSpinoff({ id: row.id, note })).row,
       ticketDone: async (r) => (await apiItemOrNull(ctx.client, r))?.status === "done",
       relandReason: (r) => rowRelandReason(repo, r),
     };
@@ -1503,7 +1510,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
     const ref = ctx.args[1];
     if (!ref) throw new UsageError("spinoff resume requires a <row|ticket>");
     const row = pickSpinoffForShow((await ctx.client.spinoffs({})).spinoffs, ref);
-    print(renderResume((await ctx.client.resumeSpinoff({ id: row.id, note: flag(ctx, "note") ?? "" })).row, ctx.mode === "json"));
+    print(renderResume(warnRepoSlot(await ctx.client.resumeSpinoff({ id: row.id, note: flag(ctx, "note") ?? "" })).row, ctx.mode === "json"));
     return;
   }
 
@@ -1518,7 +1525,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
     const overUsage = await refuseOverUsage({ ref: row.ticket_ref, critical: async () => (await apiItemPriority(ctx.client, row)) === "critical", overUsage: flag(ctx, "over-usage"), verb: "sent back" });
     const deps: SendBackDeps = {
       flip: async () => {
-        await ctx.client.sendBackSpinoff({ id: row.id, note: flag(ctx, "note") ?? "", over_usage: overUsage });
+        warnRepoSlot(await ctx.client.sendBackSpinoff({ id: row.id, note: flag(ctx, "note") ?? "", over_usage: overUsage }));
       },
       restore: async () => {
         // OS-211: the flip cleared the verdict; the undo puts back the one the row carried before it.
