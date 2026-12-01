@@ -194,6 +194,22 @@ describe("ob wiki <name> and list", () => {
     expect(j.live.open).toBe(1);
   });
 
+  test("a decided decision is neither open nor last closed; a draft one is open (OS-337)", async () => {
+    await seedProjects();
+    await runCli(db, ["wiki", "refresh"]);
+    const t = await runCli(db, ["add", "real work", "--project", "alpha"]);
+    await runCli(db, ["close", t.out.trim().split(/\s+/)[0]!]);
+    const decided = await runCli(db, ["overnight", "decide", "decided call", "--what", "x", "--why", "y", "--project", "alpha"]);
+    expect(decided.code).toBe(0);
+    await runCli(db, ["add", "--type", "decision", "still deciding", "--project", "alpha"]);
+    const r = await runCli(db, ["wiki", "alpha"]);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("- open: 1 (none 1)");
+    const closed = r.out.split("- last closed:\n")[1]!.trim().split("\n");
+    expect(closed.length).toBe(1);
+    expect(closed[0]).toContain("real work");
+  });
+
   test("a project with no page prints the block, Live and a hint, exit 0", async () => {
     await seedProjects();
     const r = await runCli(db, ["wiki", "beta"]);

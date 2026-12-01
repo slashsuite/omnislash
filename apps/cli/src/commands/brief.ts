@@ -5,7 +5,7 @@ import type { Ctx } from "../ctx.ts";
 import { UsageError, AppError } from "../errors.ts";
 import { print } from "../output.ts";
 import { asStore, type Store } from "../db/store.ts";
-import { getItem, getLinearRef, getLinks, getTags, type ItemRow } from "../items.ts";
+import { getItem, getLinearRef, getLinks, getTags, notDecidedDecision, type ItemRow } from "../items.ts";
 import { parsePayload, type EventRow } from "../events.ts";
 import { MACHINE_SHADOW_SOURCE } from "../machine-shadow.ts";
 import { inFlightPrsFor, type InFlightPr, type PrState } from "./status.ts";
@@ -236,7 +236,7 @@ export async function buildInFlightBrief(db: Database | Store): Promise<InFlight
   const items = (await s.q
     .select({ id: s.t.item.id, title: s.t.item.title, status: s.t.item.status })
     .from(s.t.item)
-    .where(and(ne(s.t.item.status, "done"), not(inArray(s.t.item.type, NON_QUEUE_TYPES))))
+    .where(and(ne(s.t.item.status, "done"), not(inArray(s.t.item.type, NON_QUEUE_TYPES)), notDecidedDecision(s)))
     .orderBy(asc(s.t.item.id))) as Array<{ id: string; title: string; status: string }>;
   return { form: "in-flight", prs: prsByState(prs), items };
 }

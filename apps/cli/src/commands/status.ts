@@ -3,7 +3,7 @@ import { and, asc, desc, eq, inArray, ne, not, sql } from "drizzle-orm";
 import type { Ctx } from "../ctx.ts";
 import { orm } from "../db/orm.ts";
 import { event, prComment } from "../db/schema.ts";
-import { triageCount } from "../items.ts";
+import { notDecidedDecision, triageCount } from "../items.ts";
 import { triageBanner } from "./triage.ts";
 import { print } from "../output.ts";
 import { asStore, type Store } from "../db/store.ts";
@@ -60,7 +60,8 @@ export async function openItemsFor(db: Database | Store): Promise<OpenItem[]> {
     })
     .from(s.t.item)
     // OB-2004: a reference document is not work, so it is never in focus or blocked, whatever its rank.
-    .where(and(ne(s.t.item.status, "done"), not(inArray(s.t.item.type, NON_QUEUE_TYPES))))
+    // OS-337: nor is a decided decision, the same rule as `ob list --open`.
+    .where(and(ne(s.t.item.status, "done"), not(inArray(s.t.item.type, NON_QUEUE_TYPES)), notDecidedDecision(s)))
     .orderBy(
       sql`${s.t.item.today_rank} is null`,
       asc(s.t.item.today_rank),

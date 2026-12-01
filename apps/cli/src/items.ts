@@ -23,10 +23,10 @@
 //   - json columns are text. No json column is read here.
 // Plus a fourth that is specific to this file: IFNULL is SQLite-only, so nextId uses COALESCE.
 import type { Database } from "bun:sqlite";
-import { and, asc, desc, eq, gte, inArray, ne, not, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, ne, not, or, sql } from "drizzle-orm";
 import { nowIso } from "./db.ts";
 import { StatusRaced } from "./errors.ts";
-import { defaultStatus, NON_QUEUE_TYPES } from "./status.ts";
+import { closedStatuses, defaultStatus, NON_QUEUE_TYPES } from "./status.ts";
 import { eventsForItemFor, parsePayload, recordEventFor } from "./events.ts";
 import { asStore, readNumber, type Store } from "./db/store.ts";
 import { assignRef, keyForProject, rerefAfterMove, resolveItemId } from "./refs.ts";
@@ -718,6 +718,8 @@ export async function getTaskDetail(db: Database | Store, id: string): Promise<R
 
 export interface ListFilters {
   open?: boolean | undefined;
+  /** OS-337: with `open`, keep decided decisions (accepted, superseded) too. Alone it changes nothing. */
+  decisions?: boolean | undefined;
   status?: string | undefined;
   type?: string | undefined;
   projectId?: string | undefined;
@@ -726,12 +728,22 @@ export interface ListFilters {
   updatedAfter?: string | undefined;
 }
 
+/**
+ * OS-337: a decision with a verdict (accepted or superseded, `closedStatuses("decision")`) is a record, not open
+ * work, so every open list and count leaves it out: `ob list --open` (unless `--decisions`), `ob next`, the
+ * `ob status` count and the aging alert. A `draft` decision is still open.
+ */
+export function notDecidedDecision(s: Store) {
+  return or(ne(s.t.item.type, "decision"), not(inArray(s.t.item.status, [...closedStatuses("decision")])));
+}
+
 export async function queryItems(db: Database | Store, filters: ListFilters): Promise<ItemRow[]> {
   const s = asStore(db);
   const conds = [];
   if (filters.open) {
     conds.push(ne(s.t.item.status, "done"));
     conds.push(not(inArray(s.t.item.type, NON_QUEUE_TYPES)));
+    if (!filters.decisions) conds.push(notDecidedDecision(s));
   }
   if (filters.status) conds.push(eq(s.t.item.status, filters.status));
   if (filters.type) conds.push(eq(s.t.item.type, filters.type));

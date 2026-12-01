@@ -19,7 +19,7 @@ import { listProjects, type Project } from "../project.ts";
 import { asStore, type Store } from "../db/store.ts";
 import { hasProjectRulesFile } from "../repo-private.ts";
 import { displayRef } from "../refs.ts";
-import { NON_QUEUE_TYPES } from "../status.ts";
+import { isClosedStatus, NON_QUEUE_TYPES } from "../status.ts";
 import { priorityName, PRIORITY_NONE } from "../priority.ts";
 import { print, type Mode } from "../output.ts";
 import { parseJsonMap } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
@@ -203,13 +203,15 @@ export function localCheckout(checkouts: Record<string, string>, slug: string, h
 
 async function liveFacts(src: WikiSource, p: Project): Promise<Live> {
   // The same rule as `ob list --open` (items.ts queryItems), so the counts can be compared with it: a reference
-  // is a document and never counts; an item is closed at `done`.
+  // is a document and never counts; an item is open until `done`, and a decision only until decided (OS-337).
+  // "Last closed" stays the items closed at `done`: a decided decision is a record, not closed work.
   const rows = (await src.tasks(p.id)).filter((r) => !NON_QUEUE_TYPES.includes(r.type));
   const isClosed = (r: WikiTask) => r.status === "done";
+  const isOpen = (r: WikiTask) => !isClosed(r) && !(r.type === "decision" && isClosedStatus(r.type, r.status));
   const byPriority: Record<string, number> = {};
   let open = 0;
   for (const r of rows) {
-    if (isClosed(r)) continue;
+    if (!isOpen(r)) continue;
     open++;
     byPriority[r.priority] = (byPriority[r.priority] ?? 0) + 1;
   }

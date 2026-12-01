@@ -19,7 +19,8 @@ import { describe, expect, test } from "bun:test";
 import { openStore, type Store } from "../../../apps/cli/src/db/store.ts";
 import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
 import { spawnBudget } from "../../../apps/cli/test/helpers.ts";
-import { buildStatus, inFlightPrsFor } from "../../../apps/cli/src/commands/status.ts";
+import { buildStatus, inFlightPrsFor, openItemsFor } from "../../../apps/cli/src/commands/status.ts";
+import { queryItems } from "../../../apps/cli/src/items.ts";
 
 const PG_BUDGET = spawnBudget(3);
 
@@ -48,6 +49,11 @@ async function seed(s: Store): Promise<void> {
     // Same updated_at as each other: `id` ASC is the only thing that can order them.
     { id: "itm-a", type: "task", title: "unranked a", status: "open", created_at: "2026-07-01T00:00:00.000Z", updated_at: "2026-07-09T00:00:00.000Z" },
     { id: "itm-b", type: "task", title: "unranked b", status: "blocked", block_reason: "waiting on review", block_owner: "someone", created_at: "2026-07-01T00:00:00.000Z", updated_at: "2026-07-09T00:00:00.000Z" },
+    // OS-337: a decided decision is a record, so it is never focus or blocked even when ranked; a ranked draft
+    // decision is still open work and stays in focus.
+    { id: "itm-dec-accepted", type: "decision", title: "accepted decision", status: "accepted", today_rank: 3, created_at: "2026-07-01T00:00:00.000Z", updated_at: "2026-07-01T00:00:00.000Z" },
+    { id: "itm-dec-superseded", type: "decision", title: "superseded decision", status: "superseded", today_rank: 4, created_at: "2026-07-01T00:00:00.000Z", updated_at: "2026-07-01T00:00:00.000Z" },
+    { id: "itm-dec-draft", type: "decision", title: "draft decision", status: "draft", today_rank: 5, created_at: "2026-07-01T00:00:00.000Z", updated_at: "2026-07-01T00:00:00.000Z" },
     { id: "itm-done", type: "task", title: "closed in window", status: "done", closed_at: "2026-07-15T00:00:00.000Z", created_at: "2026-07-01T00:00:00.000Z", updated_at: "2026-07-15T00:00:00.000Z" },
   ]);
 
@@ -112,9 +118,16 @@ describe("ob status reads correctly from Postgres (337)", () => {
         const snap = await buildStatus(store);
         // openItems: ranked first (the `today_rank is null` expression sorts booleans on Postgres),
         // then rank ASC, then updated_at DESC, then the id tiebreak between itm-a and itm-b.
-        expect(snap.focus.map((i) => i.id)).toEqual(["itm-rank1", "itm-rank2"]);
+        expect(snap.focus.map((i) => i.id)).toEqual(["itm-rank1", "itm-rank2", "itm-dec-draft"]);
         expect(snap.blocked.map((i) => i.id)).toEqual(["itm-b"]);
         expect(snap.blocked[0]!.block_reason).toBe("waiting on review");
+        // OS-337: the open count behind status is the same set `ob list --open` shows.
+        const counted = (await openItemsFor(store)).map((i) => i.id).sort();
+        const listed = (await queryItems(store, { open: true })).map((i) => i.id).sort();
+        expect(counted).toEqual(listed);
+        expect(counted).toContain("itm-dec-draft");
+        expect(counted).not.toContain("itm-dec-accepted");
+        expect(counted).not.toContain("itm-dec-superseded");
         expect(snap.completed_spinoffs.map((r) => r.ticket_ref)).toEqual(["#2"]);
         // The frontier cannot be read under Postgres (its token path is unported), and the point of
         // ob 337's treatment is that it says so instead of looking like an EMPTY frontier.

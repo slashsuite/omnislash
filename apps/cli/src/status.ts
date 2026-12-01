@@ -35,7 +35,7 @@ export const VALID_TYPES = ["task", "linear_ref", "roadmap", "decision", "learni
 /**
  * Item types that are not work (OB-2004): `queryItems({ open: true })`, `ob next`, `ob list --open`, the
  * `ob status` focus and blocked lists and the aging alert all leave them out. Only `reference` is here;
- * decision, learning and roadmap items keep the queue behaviour they have today.
+ * a decided decision is left out of the same lists by `notDecidedDecision` in items.ts (OS-337).
  */
 export const NON_QUEUE_TYPES = ["reference"];
 
@@ -43,7 +43,7 @@ export const NON_QUEUE_TYPES = ["reference"];
  * The statuses that mean an item of this type is finished work (OB-1929): task, linear_ref and learning at
  * `done`; a roadmap once archived; a decision once it has a
  * verdict (accepted or superseded). An unknown type falls back to `done`. `project rm` and the drift report
- * read this rather than treating every status but `done` as open. (`ob list --open` has its own rule.)
+ * read this rather than treating every status but `done` as open. `ob list --open` reads it for decisions (OS-337).
  */
 export function closedStatuses(type: string): readonly string[] {
   switch (type) {

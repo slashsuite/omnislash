@@ -430,9 +430,10 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
   list: {
     section: "Queue & Focus",
     summary: "List items filtered by status, project, team, priority, or tag",
-    usage: ["list [--open] [--status <s>] [--project <p>] [--team <t>] [--priority <p>] [--tag <t>]"],
+    usage: ["list [--open [--decisions]] [--status <s>] [--project <p>] [--team <t>] [--priority <p>] [--tag <t>]"],
     flags: [
-      { flag: "--open", description: "Include only open items" },
+      { flag: "--open", description: "Include only open items (not accepted or superseded decisions)" },
+      { flag: "--decisions", description: "With --open, also show accepted and superseded decisions" },
       { flag: "--status <state>", description: "Filter by exact status" },
       { flag: "--kind <kind>", description: "Filter by project kind" },
       { flag: "--project <slug>", description: "Filter by project slug" },
@@ -446,7 +447,8 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       { flag: "--by <field>", description: "Sort order: priority, updated, or created" },
       { flag: "--limit <n>", description: "Maximum number of items to return" },
     ],
-    examples: ["list --open --project app", "list --team core --priority high --limit 20"],
+    examples: ["list --open --project app", "list --open --decisions", "list --team core --priority high --limit 20"],
+    notes: ["--decisions only widens --open: without --open every status is listed already, so it changes nothing."],
   },
 
   show: {

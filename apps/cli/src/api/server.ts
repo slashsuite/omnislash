@@ -454,6 +454,8 @@ function itemQueryFrom(params: URLSearchParams): ItemQuery {
   const query: ItemQuery = {};
   const open = queryBool(params, "open");
   if (open !== undefined) query.open = open;
+  const decisions = queryBool(params, "decisions");
+  if (decisions !== undefined) query.decisions = decisions;
   for (const key of ["status", "type", "project", "team", "tag", "kind", "since"] as const) {
     const v = params.get(key)?.trim();
     if (v) query[key] = v;
