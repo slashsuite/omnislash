@@ -15,6 +15,7 @@
         "src/sentry/selftest.ts",
         "src/t3/probe.ts",
         "src/t3/surface-probe.ts",
+        "src/plugin-api.ts",
         "test/**/*.test.ts",
         "drizzle.pg.config.ts",
         "opencode/plugins/*.ts"

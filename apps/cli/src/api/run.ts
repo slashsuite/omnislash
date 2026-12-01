@@ -34,6 +34,11 @@ export interface RunApiOptions {
 	git?: (cwd: string) => { branch?: string | undefined; worktree?: string | undefined };
 	/** The local handler for a LOCAL_ONLY "run" command, injected so this module imports no command. */
 	localHandler?: (ctx: Ctx) => void | Promise<void>;
+	/**
+	 * OS-290: set when the command is a command plugin's. It runs here like a local-only command (real
+	 * handler, a db and store that refuse by name) and is never sent to the server or refused as unrouted.
+	 */
+	pluginHandler?: ((ctx: Ctx) => void | Promise<void>) | undefined;
 	/** 420: google-auth seams. Tests inject; production omits and the real loopback runs. */
 	googleAuth?: ApiCtx["googleAuth"] | undefined;
 	/** ob 636: ssh seam for `ob deploy run`. Tests inject; production omits. */
@@ -113,10 +118,37 @@ function defaultGit(cwd: string): { branch?: string | undefined; worktree?: stri
 	return { branch: read(["rev-parse", "--abbrev-ref", "HEAD"]), worktree: read(["rev-parse", "--show-toplevel"]) };
 }
 
+/** Run a handler on this machine with a db and store that refuse by name: local-only commands and command plugins. */
+export async function runWithRefusingStore(
+	command: string,
+	handler: (ctx: Ctx) => void | Promise<void>,
+	mode: Mode,
+	flags: Flags,
+	args: string[],
+): Promise<number> {
+	const ctx: Ctx = {
+		db: unreachableDatabase(command),
+		store: unreachableStore(command),
+		dbPath: "",
+		mode,
+		flags,
+		args,
+	};
+	try {
+		await handler(ctx);
+		return ctx.exit ?? 0;
+	} catch (err) {
+		process.stderr.write(`error: ${(err as Error).message}\n`);
+		return err instanceof UsageError ? 2 : 1;
+	}
+}
+
 /** Run one invocation against the API. Returns the process exit code; never opens a database. */
 export async function runApi(options: RunApiOptions): Promise<number> {
 	const { command, args, flags, base } = options;
 	const mode: Mode = modeFromFlags(flags);
+
+	if (options.pluginHandler) return await runWithRefusingStore(command, options.pluginHandler, mode, flags, args);
 
 	const local = localOnly(command);
 	if (local && local.disposition === "refuse") {
@@ -136,21 +168,7 @@ export async function runApi(options: RunApiOptions): Promise<number> {
 			process.stderr.write(`error: ${localOnlyRefusal(command, local.reason, local.where)}\n`);
 			return 1;
 		}
-		const ctx: Ctx = {
-			db: unreachableDatabase(command),
-			store: unreachableStore(command),
-			dbPath: "",
-			mode,
-			flags,
-			args,
-		};
-		try {
-			await handler(ctx);
-			return ctx.exit ?? 0;
-		} catch (err) {
-			process.stderr.write(`error: ${(err as Error).message}\n`);
-			return err instanceof UsageError ? 2 : 1;
-		}
+		return await runWithRefusingStore(command, handler, mode, flags, args);
 	}
 
 	let client: ApiClient;

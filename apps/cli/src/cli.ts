@@ -15,7 +15,7 @@ import {
 import { resolveStoreKind } from "./db/store-kind.ts";
 import { resolveApiBase } from "./api/config.ts";
 import type { HostJobWait } from "./api/host-job-client.ts";
-import { runApi } from "./api/run.ts";
+import { runApi, runWithRefusingStore } from "./api/run.ts";
 import type { ApiDownload, ApiTransport } from "./api/client.ts";
 import { AppError, UsageError } from "./errors.ts";
 import { modeFromFlags, printedBytes, resetPrintedBytes } from "./output.ts";
@@ -113,7 +113,7 @@ import {
 } from "./replica.ts";
 import { existsSync } from "node:fs";
 import { Database } from "bun:sqlite";
-import { renderRootHelp, resolveHelp } from "./help.ts";
+import { renderPluginHelp, renderRootHelp, resolveHelp, resolvePluginCommandHelp } from "./help.ts";
 
 export {
   COMMAND_HELP,
@@ -125,6 +125,7 @@ export {
   renderSubcommandHelp,
   resolveHelp,
 } from "./help.ts";
+import { emptyCommandPlugins, loadCommandPlugins, type CommandPluginRegistry } from "./command-plugins.ts";
 
 /**
  * The ONE flag table `parseArgs` reads. Exported (#1301) so the flag-drift backstop can assert that
@@ -596,15 +597,52 @@ function openForPathResolution(dbPath: string): Database {
   }
 }
 
+/**
+ * OS-290: the command word, found before the strict parse so a core command never imports a plugin. Read
+ * against the core FLAGS, so a core value flag before the word (`--db <path>`) is skipped. Plugin flags
+ * come after the word. Undefined for a bare `ob` or `ob --help`.
+ */
+function commandWord(argv: string[]): string | undefined {
+  try {
+    return parseArgs({ args: argv, options: FLAGS, allowPositionals: true, strict: false }).positionals[0];
+  } catch {
+    return undefined;
+  }
+}
+
+/** OS-290: a core command word (not `help`). It never loads plugins, and its run takes no extra await. */
+function isCoreWord(word: string | undefined): boolean {
+  return word !== undefined && word !== "help" && Object.hasOwn(HANDLERS, word);
+}
+
+/** OS-290: the command plugins, for a word no core handler owns. */
+function loadPluginsForRun(): Promise<CommandPluginRegistry> {
+  return loadCommandPlugins({
+    // `env` is a help topic (`ob help env`), not a handler, so it is reserved by name too.
+    reserved: (name) => name === "help" || name === "env" || Object.hasOwn(HANDLERS, name),
+    coreFlags: FLAGS,
+  });
+}
+
+/** The root help, then one `Plugin: <name>` group per loaded plugin (none: the core text unchanged). */
+function withPluginGroups(rootHelp: string, plugins: CommandPluginRegistry): string {
+  const groups = renderPluginHelp(plugins.groups);
+  return groups ? `${rootHelp}\n${groups}` : rootHelp;
+}
+
 export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
+  // A core command gets the empty registry with no await, so it runs on the same ticks as before OS-290.
+  const plugins = isCoreWord(commandWord(argv)) ? emptyCommandPlugins() : await loadPluginsForRun();
+  // Core runs parse against FLAGS exactly as before; a run with plugin flags parses against the merged table.
+  const flagTable = Object.keys(plugins.flags).length > 0 ? { ...FLAGS, ...plugins.flags } : FLAGS;
   let parsed;
   try {
-    parsed = parseArgs({ args: expandSkillsFixFlag(expandVisionPairFlags(expandScheduleOnceFlag(argv, FLAGS)), FLAGS), options: FLAGS, allowPositionals: true, strict: true });
+    parsed = parseArgs({ args: expandSkillsFixFlag(expandVisionPairFlags(expandScheduleOnceFlag(argv, flagTable)), flagTable), options: flagTable, allowPositionals: true, strict: true });
   } catch (err) {
     process.stderr.write(`error: ${(err as Error).message}\n`);
     return 2;
   }
-  const flags = parsed.values as Flags;
+  const flags = parsed.values as unknown as Flags;
   const positionals = parsed.positionals;
   const command = positionals[0];
 
@@ -613,20 +651,25 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
   // error (no command was given), which is what the README documents as exit 2.
   if (flags.help || command === "help") {
     const helpArgs = command === "help" ? positionals.slice(1) : positionals;
-    const resolved = resolveHelp(helpArgs);
+    const pluginHelp = helpArgs[0] === undefined ? undefined : plugins.commands.get(helpArgs[0]);
+    const resolved = pluginHelp
+      ? resolvePluginCommandHelp(helpArgs[0]!, helpArgs[1], pluginHelp.help)
+      : resolveHelp(helpArgs);
     if ("error" in resolved) {
       process.stderr.write(`error: ${resolved.error}\n`);
       return 2;
     }
-    console.log(resolved.text);
+    console.log(helpArgs.length === 0 ? withPluginGroups(resolved.text, plugins) : resolved.text);
     return 0;
   }
   if (!command) {
-    console.log(HELP);
+    console.log(withPluginGroups(HELP, plugins));
     return 2;
   }
 
-  const handler = HANDLERS[command];
+  // OS-290: core wins: the loader never registers a core name, and a core word loads no plugin.
+  const pluginCommand = plugins.commands.get(command);
+  const handler = pluginCommand?.handler ?? HANDLERS[command];
   if (!handler) {
     process.stderr.write(`error: unknown command '${command}'\n`);
     return 2;
@@ -659,6 +702,8 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
       // The local-only commands that still run here get their real handler and a store that refuses by
       // name. Passed in rather than imported by the router, so the routing module stays free of commands.
       localHandler: handler,
+      // OS-290: a command plugin runs here the same way, and is never sent to the server.
+      pluginHandler: pluginCommand?.handler,
     });
   }
 
@@ -681,13 +726,21 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
     process.stderr.write(`error: ${hopGuardMessage(remoteHost)}\n`);
     return 1;
   }
-  const plan = planExecution({
-    command,
-    args: positionals.slice(1),
-    flags: flags as unknown as Record<string, unknown>,
-    host: remoteHost,
-    hop: isHop(),
-  });
+  // OS-290: a command plugin is this machine's code, so it is never dispatched to a remote_host. On a
+  // remote_host client this machine's SQLite file is not the tracker, so the plugin gets the db and store
+  // that refuse by name, exactly as in API mode, rather than a file the server never reads.
+  if (pluginCommand && remoteHost) {
+    return await runWithRefusingStore(command, pluginCommand.handler, mode, flags, positionals.slice(1));
+  }
+  const plan = pluginCommand
+    ? { mode: "local" as const, host: remoteHost, reason: "command plugin: runs on this machine" }
+    : planExecution({
+        command,
+        args: positionals.slice(1),
+        flags: flags as unknown as Record<string, unknown>,
+        host: remoteHost,
+        hop: isHop(),
+      });
 
   // ob 189: a command whose side effect belongs to this machine and whose DB half is not separable yet.
   // Refusing is the honest state of a mechanism that is not built: it says what it would have done and on
@@ -785,8 +838,9 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
   // entirely and is served from the Postgres store. Everything else still goes through openDb, whose
   // guard refuses it by name. In sqlite mode -- the default, and every invocation today -- this is
   // false and nothing below changes.
+  // OS-290: a command plugin is served the same way, so it runs and only its raw `db` refuses by name.
   const servedFromPostgres =
-    plan.mode === "local" && resolveStoreKind() === "postgres" && isPostgresServable(command);
+    plan.mode === "local" && resolveStoreKind() === "postgres" && (isPostgresServable(command) || pluginCommand !== undefined);
 
   let db;
   let store: Store | undefined;

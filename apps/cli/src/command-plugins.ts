@@ -1,0 +1,206 @@
+// OS-290: the command plugin loader.
+//
+// `plugins.json` lists module paths; each module's default export (plugin-api.ts) adds commands to `ob`.
+// Loading is lazy and run() decides when: a core command never imports a plugin. Every problem here is a
+// warning on stderr naming the plugin path, and the plugin, or just the one command, is skipped. Nothing in
+// this file changes an exit code: a command only a broken plugin would have provided is `unknown command`.
+import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { COMMAND_PLUGIN_API_VERSION, type PluginCommand, type PluginCommandHelp, type PluginFlag } from "./plugin-api.ts";
+import type { Ctx } from "./ctx.ts";
+
+const COMMAND_PLUGINS_FILE_ENV = "OB_PLUGINS_FILE";
+
+/** `OB_PLUGINS_FILE`, else `~/.config/ob/plugins.json` (XDG_CONFIG_HOME honoured). Pure. */
+export function commandPluginsPath(env: Record<string, string | undefined> = process.env): string {
+  const explicit = env[COMMAND_PLUGINS_FILE_ENV]?.trim();
+  if (explicit) return resolve(explicit.startsWith("~/") ? join(env.HOME?.trim() || homedir(), explicit.slice(2)) : explicit);
+  const base = env.XDG_CONFIG_HOME?.trim() || join(env.HOME?.trim() || homedir(), ".config");
+  return join(base, "ob", "plugins.json");
+}
+
+interface LoadedPluginCommand {
+  plugin: string;
+  path: string;
+  handler: (ctx: Ctx) => void | Promise<void>;
+  help: PluginCommandHelp;
+}
+
+export interface CommandPluginRegistry {
+  commands: Map<string, LoadedPluginCommand>;
+  /** The plugin flags to merge into the parse table for this run (shared core flags are not repeated). */
+  flags: Record<string, PluginFlag>;
+  /** In plugins.json order, for the help groups. Plugins that added no command are left out. */
+  groups: { name: string; commands: { name: string; summary: string }[] }[];
+}
+
+export function emptyCommandPlugins(): CommandPluginRegistry {
+  return { commands: new Map(), flags: {}, groups: [] };
+}
+
+interface LoadOptions {
+  /** Command names a plugin may not take (core HANDLERS, plus `help`). Core wins. */
+  reserved: (name: string) => boolean;
+  coreFlags: Readonly<Record<string, Readonly<PluginFlag>>>;
+  env?: Record<string, string | undefined>;
+  warn?: (message: string) => void;
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+function sameFlag(a: Readonly<PluginFlag>, b: Readonly<PluginFlag>): boolean {
+  return a.type === b.type && a.short === b.short && Boolean(a.multiple) === Boolean(b.multiple);
+}
+
+function describeFlag(f: Readonly<PluginFlag>): string {
+  return `${f.type}${f.short ? ` -${f.short}` : ""}${f.multiple ? " multiple" : ""}`;
+}
+
+/** Why this command's flags cannot join the table, or null when they can. `table` is core plus accepted plugin flags. */
+function flagProblem(flags: unknown, table: Readonly<Record<string, Readonly<PluginFlag>>>): string | null {
+  if (flags === undefined) return null;
+  if (!isRecord(flags)) return "its flags are not an object";
+  /** Short letters this command's own new flags take, so two of them cannot share one. */
+  const ownShorts = new Map<string, string>();
+  for (const [name, raw] of Object.entries(flags)) {
+    if (!isRecord(raw) || (raw.type !== "string" && raw.type !== "boolean")) {
+      return `flag --${name} has no type "string" or "boolean"`;
+    }
+    if (raw.short !== undefined && (typeof raw.short !== "string" || raw.short.length !== 1)) {
+      return `flag --${name} has a short that is not one letter`;
+    }
+    if (raw.multiple !== undefined && typeof raw.multiple !== "boolean") return `flag --${name} has a non-boolean multiple`;
+    const spec = raw as unknown as PluginFlag;
+    const existing = Object.hasOwn(table, name) ? table[name] : undefined;
+    if (existing) {
+      if (!sameFlag(existing, spec)) {
+        return `flag --${name} (${describeFlag(spec)}) clashes with the existing --${name} (${describeFlag(existing)})`;
+      }
+      continue;
+    }
+    if (spec.short) {
+      const taken = Object.entries(table).find(([, f]) => f.short === spec.short)?.[0] ?? ownShorts.get(spec.short);
+      if (taken) return `flag --${name} wants -${spec.short}, which is already --${taken}`;
+      ownShorts.set(spec.short, name);
+    }
+  }
+  return null;
+}
+
+function helpProblem(help: unknown): string | null {
+  if (!isRecord(help)) return "it has no help";
+  if (typeof help.summary !== "string") return "its help has no summary";
+  if (!Array.isArray(help.usage) || help.usage.some((u) => typeof u !== "string")) return "its help usage is not a list of strings";
+  return null;
+}
+
+function readPluginList(file: string, warn: (m: string) => void): string[] {
+  let text: string;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch (err) {
+    // No file is the normal case: no plugins, and nothing to say.
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
+    warn(`warning: command plugins file ${file} could not be read (${(err as Error).message}); no command plugins loaded`);
+    return [];
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch (err) {
+    warn(`warning: command plugins file ${file} is not valid JSON (${(err as Error).message}); no command plugins loaded`);
+    return [];
+  }
+  const list = isRecord(parsed) ? parsed.plugins : undefined;
+  if (!Array.isArray(list) || list.some((p) => typeof p !== "string")) {
+    warn(`warning: command plugins file ${file} needs {"plugins": ["/abs/path/plugin.ts", ...]}; no command plugins loaded`);
+    return [];
+  }
+  // A relative path is read against the file's own directory, never the caller's cwd.
+  return (list as string[]).map((p) => resolve(dirname(file), p));
+}
+
+/** Import every listed plugin and register what is valid. Never throws. */
+export async function loadCommandPlugins(options: LoadOptions): Promise<CommandPluginRegistry> {
+  const warn = options.warn ?? ((m: string) => process.stderr.write(`${m}\n`));
+  const registry = emptyCommandPlugins();
+  const paths = readPluginList(commandPluginsPath(options.env), warn);
+  const table: Record<string, Readonly<PluginFlag>> = { ...options.coreFlags };
+
+  for (const path of paths) {
+    const say = (m: string) => warn(`warning: command plugin ${path}: ${m}`);
+    let mod: Record<string, unknown>;
+    try {
+      mod = (await import(pathToFileURL(path).href)) as Record<string, unknown>;
+    } catch (err) {
+      say(`failed to import (${(err as Error).message}); skipped`);
+      continue;
+    }
+    const plugin = mod.default;
+    if (!isRecord(plugin)) {
+      say("has no default export; skipped");
+      continue;
+    }
+    if (plugin.apiVersion !== COMMAND_PLUGIN_API_VERSION) {
+      say(`apiVersion ${String(plugin.apiVersion)} is not supported (this ob loads ${COMMAND_PLUGIN_API_VERSION}); skipped`);
+      continue;
+    }
+    if (typeof plugin.name !== "string" || plugin.name.trim() === "") {
+      say("has no name; skipped");
+      continue;
+    }
+    if (!isRecord(plugin.commands)) {
+      say("has no commands object; skipped");
+      continue;
+    }
+    const name = plugin.name.trim();
+    const group: CommandPluginRegistry["groups"][number] = { name, commands: [] };
+    for (const [cmd, raw] of Object.entries(plugin.commands)) {
+      const skip = (why: string) => say(`command '${cmd}' skipped: ${why}`);
+      if (cmd === "" || cmd.startsWith("-") || /\s/.test(cmd)) {
+        skip("not a usable command name");
+        continue;
+      }
+      if (options.reserved(cmd)) {
+        skip("it is a core command or help topic");
+        continue;
+      }
+      const earlier = registry.commands.get(cmd);
+      if (earlier) {
+        skip(`plugin ${earlier.path} already provides it`);
+        continue;
+      }
+      if (!isRecord(raw) || typeof raw.handler !== "function") {
+        skip("it has no handler function");
+        continue;
+      }
+      const helpWhy = helpProblem(raw.help);
+      if (helpWhy) {
+        skip(helpWhy);
+        continue;
+      }
+      const flagWhy = flagProblem(raw.flags, table);
+      if (flagWhy) {
+        skip(flagWhy);
+        continue;
+      }
+      const command = raw as unknown as PluginCommand;
+      for (const [flag, spec] of Object.entries(command.flags ?? {})) {
+        if (Object.hasOwn(table, flag)) continue;
+        const copy: PluginFlag = { type: spec.type };
+        if (spec.short) copy.short = spec.short;
+        if (spec.multiple) copy.multiple = true;
+        table[flag] = copy;
+        registry.flags[flag] = copy;
+      }
+      registry.commands.set(cmd, { plugin: name, path, handler: command.handler, help: command.help });
+      group.commands.push({ name: cmd, summary: command.help.summary });
+    }
+    if (group.commands.length > 0) registry.groups.push(group);
+  }
+  return registry;
+}
