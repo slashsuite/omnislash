@@ -48,9 +48,10 @@ function ageSince(iso: string | null | undefined, nowMs: number): number | null 
   return Number.isNaN(at) ? null : Math.max(0, Math.round((nowMs - at) / 1000));
 }
 
-/** The project a ticket ref belongs to: its prefix (a trial leg's `-b` stripped) matched to a project key, any case. */
+/** The project a ticket ref belongs to: its letter prefix matched to a project key, any case. The match reads only the
+ * start of the ref, so a trial leg's `-b` suffix never changes the answer. */
 export function projectOfRef(ref: string, projects: readonly InflightProject[]): InflightProject | null {
-  const m = /^#?([a-z]+)-\d+/i.exec(ref.trim().replace(/-b$/i, ""));
+  const m = /^([a-z]+)-\d+/i.exec(ref.trim());
   if (!m) return null;
   const prefix = m[1]!.toUpperCase();
   return projects.find((p) => p.key?.toUpperCase() === prefix) ?? null;
