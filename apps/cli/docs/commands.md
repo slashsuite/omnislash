@@ -2,7 +2,7 @@
 
 Every `ob` command, grouped by area, then the ob API the dashboard hosts. `ob --help` gives the compact overview and `ob <command> [subcommand] --help` the focused page. How the pieces fit together is in the [guide](guide.md).
 
-`ob help env` lists the environment variables. The files `ob` reads its API address, token, Access pair and private repos directory from (`~/.omnislash_api_url`, `~/.ob_api_token`, `~/.ob_access_service_token.json`, `~/.omnislash_role_api_url`, `~/.omnislash_repos_dir`), in resolution order, are in the guide's [Running standalone](guide.md#running-standalone) section.
+`ob help environment` lists the environment variables. The files `ob` reads its API address, token, Access pair and private repos directory from (`~/.omnislash_api_url`, `~/.ob_api_token`, `~/.ob_access_service_token.json`, `~/.omnislash_role_api_url`, `~/.omnislash_repos_dir`), in resolution order, are in the guide's [Running standalone](guide.md#running-standalone) section.
 
 ## Command reference
 
@@ -730,6 +730,21 @@ A snooze is pinned to the failure **reason**, so re-checking a still-broken cred
 it, while a credential that starts failing differently speaks up again.
 
 **Tests can't reach the real Keychain.** Reading the master key would contend for — and, on a first write into an empty store, write to — the login keychain holding live tokens, so `keychainMasterKey().get()` refuses outright when `NODE_ENV=test`, pointing at `inMemoryMasterKey()` instead. `OMNISLASH_ALLOW_REAL_KEYCHAIN=1` is the deliberate opt-out, used by the one test that proves the real wiring against a `security` stub. The **file** provider is not subject to that block (it touches no shared credential storage), but its tests still use a throwaway temp file and a random key, never a real one.
+
+### Project secrets: `ob env`
+
+A shared project's secrets, over `/projects/:p/secrets` (the routes are in the [README](../README.md#project-secrets)). Every subcommand needs `--project <p>`; without it the command exits 2. A project outside the token's grant is the server's not-found, exit 1. With no API configured, `ob env` runs the same handlers against the local store, audited as `admin`. `ob help env` is this command's help; `ob help environment` lists ob's own environment variables.
+
+| Command | Purpose |
+|---|---|
+| `env list --project <p> [--json\|-q]` | One line per secret: `name`, `v<version>`, who wrote it, when. Never a value. `--json` prints the response, `-q` the names. |
+| `env get <name> --project <p> [--version <n>]` | The value alone on **stdout**. `--version` reads a version retired less than 24 hours ago (a positive integer, else exit 2). |
+| `env set <name> --project <p>` | Store a new secret as version 1. The value is read from **stdin** only (never argv), with one trailing newline dropped and nothing else; an empty or blank one is exit 2. An existing name is the server's 409: rotate it. |
+| `env rotate <name> --project <p>` | Write the next version from **stdin** and retire the current one. A missing name is exit 1. |
+| `env rm <name> --project <p>` | Delete every version of the secret. |
+| `env run --project <p> -- <cmd> [args...]` | List the project's secrets, read each one (each an audited read), and run `<cmd>` with them added to its environment, its stdio inherited. Writes no file, caches nothing, and exits with `<cmd>`'s exit code. The `--` is needed: without it a flag meant for `<cmd>` is ob's usage error. It refuses (exit 1, before reading any value or starting `<cmd>`) a secret named `PATH`, `HOME`, `NODE_OPTIONS`, `BASH_ENV`, `ENV`, `PS4`, `SHELLOPTS`, `IFS` or `LD_*`, `DYLD_*`, `BASH_FUNC_*`, `OB_*`, `OMNISLASH_*`, since those change what a process runs or loads. |
+
+A secret's name is an environment variable name, `^[A-Za-z_][A-Za-z0-9_]*$`: the server refuses any other on `set` and `rotate` (400, exit 1). `get`, `set`, `rotate` and `rm` take exactly one `<name>`; an extra argument (a value in argv, say) is exit 2.
 
 ### Entities
 

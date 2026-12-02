@@ -1551,6 +1551,15 @@ async function recordProjectSecretEvent(
   });
 }
 
+/** A project secret's name is an environment variable name, since `ob env run` puts it in a child's environment. */
+const PROJECT_SECRET_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+function assertProjectSecretName(name: string): void {
+  if (!PROJECT_SECRET_NAME.test(name)) {
+    throw new ApiFault("invalid_request", 400, `secret name '${name}' must match ${PROJECT_SECRET_NAME.source} (an environment variable name)`);
+  }
+}
+
 export async function projectSecretsList(store: Store, project: string): Promise<ProjectSecretsResponse> {
   const p = await projectForSecrets(store, project);
   return { project: p.name, secrets: await listProjectSecrets(store, p.id) };
@@ -1580,6 +1589,7 @@ export async function projectSecretSet(
   deps?: SecretDeps & ProjectSecretDeps,
 ): Promise<ProjectSecretWriteResponse> {
   const p = await projectForSecrets(store, project);
+  assertProjectSecretName(req.name);
   const now = deps?.now ?? Date.now;
   let res;
   try {
@@ -1599,6 +1609,7 @@ export async function projectSecretRotate(
   deps?: SecretDeps & ProjectSecretDeps,
 ): Promise<ProjectSecretWriteResponse> {
   const p = await projectForSecrets(store, project);
+  assertProjectSecretName(req.name);
   const now = deps?.now ?? Date.now;
   let res;
   try {

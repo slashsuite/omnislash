@@ -62,6 +62,8 @@ export const API_ROUTED_COMMANDS: ReadonlySet<string> = new Set([
 	// import` refused by name inside the handler, because import is about THIS machine's files.
 	"secret",
 	"creds",
+	// A shared project's secrets, /projects/:p/secrets. `env run` spawns its child on THIS machine.
+	"env",
 	// 1756: `cloudflare` calls the Cloudflare API from THIS machine; its token comes over POST /secrets/read.
 	"cloudflare",
 	// `config` is the SERVER's settings table over the wire, so a client flips a setting (spinoff_engine)

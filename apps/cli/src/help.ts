@@ -812,7 +812,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     },
     examples: ['memory add "Prefer bun test for unit runs"', "memory show"],
     notes: [
-      "Override file location with OMNISLASH_MEMORY_PATH (see 'ob help env').",
+      "Override file location with OMNISLASH_MEMORY_PATH (see 'ob help environment').",
       "OpenCode prepends MEMORY.md to every request in a checkout wired by 'ob project wire'.",
     ],
   },
@@ -2464,6 +2464,56 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     notes: ["Over the API, set/get/list/rm travel over HTTPS while decryption stays on the host."],
   },
 
+  env: {
+    section: "System",
+    summary: "A shared project's secrets, and running a command with them",
+    usage: ["env <list|get|set|rotate|rm> [name] --project <p>", "env run --project <p> -- <cmd> [args...]"],
+    subcommands: {
+      list: {
+        summary: "List a project's secret names, versions and who wrote them (never prints values)",
+        usage: ["env list --project <p>"],
+        examples: ["env list --project alpha"],
+      },
+      get: {
+        summary: "Print a project secret's value",
+        usage: ["env get <name> --project <p> [--version <n>]"],
+        flags: [{ flag: "--version <n>", description: "A version retired less than 24 hours ago" }],
+        examples: ["env get STRIPE_KEY --project alpha"],
+      },
+      set: {
+        summary: "Store a new project secret as version 1, value read from stdin",
+        usage: ["env set <name> --project <p>"],
+        examples: ['printf "%s" "$KEY" | ob env set STRIPE_KEY --project alpha'],
+      },
+      rotate: {
+        summary: "Write the next version of a project secret, value read from stdin",
+        usage: ["env rotate <name> --project <p>"],
+        examples: ['printf "%s" "$KEY" | ob env rotate STRIPE_KEY --project alpha'],
+      },
+      rm: {
+        summary: "Delete every version of a project secret",
+        usage: ["env rm <name> --project <p>"],
+        examples: ["env rm STRIPE_KEY --project alpha"],
+      },
+      run: {
+        summary: "Run a command with the project's secrets in its environment",
+        usage: ["env run --project <p> -- <cmd> [args...]"],
+        examples: ["env run --project alpha -- bun run deploy"],
+        notes: [
+          "Writes no file. Each secret is one audited read. Exits with the command's exit code.",
+          "Refuses secrets named PATH, HOME, NODE_OPTIONS, LD_*, DYLD_*, BASH_FUNC_*, OB_* and the like.",
+        ],
+      },
+    },
+    flags: [{ flag: "--project <p>", description: "The project whose secrets to use (required)" }],
+    examples: ["env list --project alpha", "env run --project alpha -- bun run deploy"],
+    notes: [
+      "Reaches the project's secrets through your token's grant; outside it the project is not found.",
+      "A secret's name is an environment variable name ([A-Za-z_][A-Za-z0-9_]*).",
+      "Every read, set, rotate and rm is audited on the server. 'ob help environment' lists ob's own variables.",
+    ],
+  },
+
   creds: {
     section: "System",
     summary: "List credential inventory and verify live credential health",
@@ -2598,7 +2648,7 @@ export function renderRootHelp(): string {
     "More:",
     "  ob <command> --help               Show command usage, flags, subcommands, and examples",
     "  ob help <command> [subcommand]    Show help for a command or subcommand",
-    "  ob help env                       Show OMNISLASH_* and OB_* environment variables",
+    "  ob help environment               Show OMNISLASH_* and OB_* environment variables",
     "  Exit codes: 0 ok/help, 1 runtime error, 2 usage error",
   );
 
@@ -2739,7 +2789,7 @@ export function resolveHelp(args: readonly string[]): { text: string } | { error
   if (args.length === 0) {
     return { text: renderRootHelp() };
   }
-  if (args.length === 1 && args[0] === "env") {
+  if (args.length === 1 && args[0] === "environment") {
     return { text: renderEnvHelp() };
   }
 

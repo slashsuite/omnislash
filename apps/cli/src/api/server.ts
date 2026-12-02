@@ -250,6 +250,13 @@ function asObject(body: unknown): Record<string, unknown> {
   return body as Record<string, unknown>;
 }
 
+/** A project secret's `value`: required and not blank, but kept exactly as sent, since whitespace can be part of it. */
+function reqSecretValue(o: Record<string, unknown>): string {
+  const v = o.value;
+  if (typeof v !== "string" || v.trim().length === 0) bad("'value' must be a non-empty string");
+  return v as string;
+}
+
 function reqString(o: Record<string, unknown>, key: string): string {
   const v = o[key];
   if (typeof v !== "string" || v.trim().length === 0) bad(`'${key}' must be a non-empty string`);
@@ -1612,8 +1619,8 @@ async function route(
       }
       if (op === "set" || op === "rotate") {
         const body = await readJson(req);
-        // `value` through reqString like /secrets: an empty or non-string value is refused by NAME, never quoted.
-        const input = { name: reqString(body, "name"), value: reqString(body, "value"), actor: optString(body, "actor") ?? "admin" };
+        // An empty or non-string value is refused by NAME, never quoted; a value is stored as sent, whitespace and all.
+        const input = { name: reqString(body, "name"), value: reqSecretValue(body), actor: optString(body, "actor") ?? "admin" };
         return json(op === "set" ? await h.projectSecretSet(store, second, input, psDeps) : await h.projectSecretRotate(store, second, input, psDeps));
       }
       if (op === "remove") {

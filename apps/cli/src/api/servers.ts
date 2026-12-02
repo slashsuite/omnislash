@@ -469,6 +469,8 @@ export const SERVER_RULES: Readonly<Record<string, ServerRule>> = {
 	ports: "home",
 	secret: "home",
 	creds: "home",
+	// A project's secrets live on the server that holds the project.
+	env: "project",
 	cloudflare: "flag",
 	config: "project",
 	issue: "flag",
