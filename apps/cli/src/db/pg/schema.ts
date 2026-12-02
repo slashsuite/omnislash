@@ -35,8 +35,8 @@
 // tsvector column maintained by Postgres needs no shadow tables. Search is ob 322; see the marked seam
 // at the bottom of this file.
 
-import { sql } from "drizzle-orm";
-import { customType, index, integer, pgTable, primaryKey, text, uniqueIndex } from "drizzle-orm/pg-core";
+import { getTableColumns, getTableName, sql } from "drizzle-orm";
+import { type AnyPgTable, customType, index, integer, pgTable, primaryKey, text, uniqueIndex } from "drizzle-orm/pg-core";
 
 // --- ob 322: full-text search, the Postgres replacement for the 5 fts5 virtual tables ---
 //
@@ -976,3 +976,49 @@ export const credentialCheck = pgTable("credential_check", {
 // On THIS side none of it exists. Each of the 5 source tables carries a generated `search_vec` tsvector
 // column with a GIN index (declared at the table, see the ob 322 block near the top of this file), so
 // there is nothing to sync and nothing to drift. The query side is `apps/cli/src/db/pg/search.ts`.
+
+// --- archive tables: where `ob project-move archive` keeps the rows it removes ------------------------
+//
+// When a project moves to another server, its rows are copied out of the live tables into these, with the
+// time they were archived, so the old server keeps a record of everything that left it. Each one has the
+// columns of its live table (a generated search column is left out), every column nullable and no key or
+// index: an archive table is only ever appended to and read by hand.
+function archiveOf(source: AnyPgTable) {
+	const columns: Record<string, ReturnType<typeof text> | ReturnType<typeof integer>> = {};
+	for (const [key, column] of Object.entries(getTableColumns(source))) {
+		if (column.generated || column.getSQLType() === "tsvector") continue;
+		columns[key] = column.getSQLType() === "integer" ? integer(column.name) : text(column.name);
+	}
+	return pgTable(`archive_${getTableName(source)}`, { ...columns, archived_at: text("archived_at").notNull() });
+}
+
+export const archiveProject = archiveOf(project);
+export const archiveItem = archiveOf(item);
+export const archiveTaskDetail = archiveOf(taskDetail);
+export const archiveLinearRef = archiveOf(linearRef);
+export const archiveRoadmapDetail = archiveOf(roadmapDetail);
+export const archiveDecisionDetail = archiveOf(decisionDetail);
+export const archiveLearningDetail = archiveOf(learningDetail);
+export const archiveItemRef = archiveOf(itemRef);
+export const archiveItemTag = archiveOf(itemTag);
+export const archiveItemLink = archiveOf(itemLink);
+export const archiveEvent = archiveOf(event);
+export const archiveRefCounter = archiveOf(refCounter);
+export const archiveSpinoff = archiveOf(spinoff);
+export const archiveSpinoffTrial = archiveOf(spinoff_trial);
+export const archiveSpinoffTrialPair = archiveOf(spinoff_trial_pair);
+export const archiveAgent = archiveOf(agent);
+export const archiveLease = archiveOf(lease);
+export const archiveTournament = archiveOf(tournament);
+export const archiveTournamentCandidate = archiveOf(tournamentCandidate);
+export const archiveTournamentMatch = archiveOf(tournamentMatch);
+export const archiveTournamentCall = archiveOf(tournamentCall);
+export const archivePrComment = archiveOf(prComment);
+export const archiveCiMainNotice = archiveOf(ciMainNotice);
+export const archiveDeploy = archiveOf(deploy);
+export const archiveTeam = archiveOf(team);
+export const archiveTeamHandoff = archiveOf(teamHandoff);
+export const archiveRoleRun = archiveOf(roleRun);
+export const archiveRoleMessage = archiveOf(roleMessage);
+export const archiveScheduledJob = archiveOf(scheduledJob);
+export const archiveScheduledJobRun = archiveOf(scheduledJobRun);

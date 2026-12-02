@@ -184,6 +184,7 @@ export const LOCAL_ONLY_COMMANDS: ReadonlyMap<string, LocalOnlyCommand> = new Ma
 	["skills", local(OB_API_LOCAL_ONLY.skills!, "this-machine", "run")],
 	["gate", local(OB_API_LOCAL_ONLY.gate!, "this-machine", "run")],
 	["api-token", local(OB_API_LOCAL_ONLY["api-token"]!, "this-machine", "run")],
+	["project-move", local(OB_API_LOCAL_ONLY["project-move"]!, "api-host")],
 ]);
 
 export function localOnly(command: string): LocalOnlyCommand | null {

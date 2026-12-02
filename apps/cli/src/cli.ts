@@ -67,6 +67,7 @@ import { readNightLock, refuseAtNight, refuseRemoteAtNight } from "./night.ts";
 import { cmdTags } from "./commands/tags.ts";
 import { cmdModels } from "./commands/models.ts";
 import { cmdApiToken } from "./commands/api-token.ts";
+import { cmdProjectMove } from "./commands/project-move.ts";
 import { cmdUsage } from "./commands/usage.ts";
 import { cmdCloudflare } from "./commands/cloudflare.ts";
 import { cmdLog } from "./commands/log.ts";
@@ -429,6 +430,8 @@ export const FLAGS = {
   "allow-missing-target-tables": { type: "boolean" },
   "allow-missing-target-columns": { type: "boolean" },
   out: { type: "string" },
+  // `ob project-move archive`.
+  manifest: { type: "string" },
   // 200: `ob db snapshot`.
   dir: { type: "string" },
   list: { type: "boolean" },
@@ -541,6 +544,7 @@ export const HANDLERS: Record<string, (ctx: Ctx) => void | Promise<void>> = {
   night: cmdNight,
   models: cmdModels,
   "api-token": cmdApiToken,
+  "project-move": cmdProjectMove,
   usage: cmdUsage,
   cloudflare: cmdCloudflare,
   log: cmdLog,

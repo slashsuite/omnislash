@@ -193,6 +193,22 @@ describe("DB migration safety-net (097)", () => {
     db.close();
   });
 
+  // The archive tables: one per table a project move takes rows from, each with the live table's columns plus
+  // archived_at, and no key, so the same row archived twice is two rows, never a refusal.
+  test("archive tables: fresh DB has archive_item with item's columns plus archived_at, and no key", () => {
+    const db = freshDb();
+    const names = tableNames(db);
+    for (const t of ["archive_project", "archive_item", "archive_event", "archive_spinoff", "archive_project_group", "archive_scheduled_job_run"]) expect(names).toContain(t);
+    const item = (db.query("PRAGMA table_info(item)").all() as { name: string }[]).map((c) => c.name);
+    const cols = db.query("PRAGMA table_info(archive_item)").all() as { name: string; pk: number }[];
+    expect(cols.map((c) => c.name)).toEqual([...item, "archived_at"]);
+    expect(cols.filter((c) => c.pk > 0)).toEqual([]);
+    db.query("INSERT INTO archive_item(id, title, archived_at) VALUES('1','a','2026-12-02T00:00:00.000Z')").run();
+    db.query("INSERT INTO archive_item(id, title, archived_at) VALUES('1','a','2026-12-02T00:00:00.000Z')").run();
+    expect((db.query("SELECT count(*) AS n FROM archive_item").get() as { n: number }).n).toBe(2);
+    db.close();
+  });
+
   // 0010 (198b): a fresh DB via drizzle migrate() has the additive whatsapp_message.media_desc column.
   test("0010 — fresh DB has whatsapp_message.media_desc (additive, nullable)", () => {
     const db = freshDb();

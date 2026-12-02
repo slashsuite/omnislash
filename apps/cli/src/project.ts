@@ -39,7 +39,7 @@ export interface Project {
   display_name: string | null;
   /** OB-2103: the release stage (`alpha|beta|rc|stable|legacy`, see stage.ts); null = not set, treated as beta. */
   stage: string | null;
-  /** OS-134: the lifecycle status, `active|paused|archived` (see project-status.ts); every row has one, default active. */
+  /** The lifecycle status, `active|paused|archived|moving` (see project-status.ts); every row has one, default active. */
   status: string;
   /** OB-2255: the team this project is in (`ob t3 team`); null = in no team, so its handoffs send no note. */
   team_name: string | null;

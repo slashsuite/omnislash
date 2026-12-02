@@ -43,6 +43,10 @@ const EXEMPT: Record<string, { sites: number; reason: string }> = {
     sites: 12,
     reason: "the SQLite to Postgres export tool: catalog reads, bulk copy, sequence resets",
   },
+  "apps/cli/src/project-move.ts": {
+    sites: 45,
+    reason: "the tool that moves whole projects between Postgres servers: table-generic copy, compare, archive and sequence resets",
+  },
   "apps/cli/src/remote.ts": {
     sites: 1,
     reason: "sets PRAGMA busy_timeout on the connection before an orm() read",
