@@ -1,4 +1,4 @@
-// OS-11: a shared project's secrets over the API. A token reaches them with the `env` family plus the project:
+// A shared project's secrets over the API. A token reaches them with the `env` family plus the project:
 // inside its grant it sets, reads, rotates and removes; outside, the project is the unknown-project 404; without
 // `env`, 403. Every read and change is an audit event naming who did it and never the value. Real Postgres, an
 // in-memory master key and an injected clock, so the 24-hour window of a retired version is crossed without sleeping.
@@ -104,7 +104,7 @@ async function scenario(teamServer: boolean): Promise<void> {
   );
 }
 
-describe("project secrets (OS-11)", () => {
+describe("project secrets", () => {
   test("alice sets and reads on alpha; bob gets 404; no env is 403; the list holds no value; reads are audited", () => scenario(false), BUDGET);
   test("the same on a team server, where /secrets stays refused", () => scenario(true), BUDGET);
 

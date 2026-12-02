@@ -125,7 +125,7 @@ export interface ObApiDeps {
     exchange?: TokenExchanger;
     now?: () => number;
   };
-  /** OS-11: the clock the project secrets' 24-hour retired-version window reads. Default Date.now; tests move it on. */
+  /** The clock the project secrets' 24-hour retired-version window reads. Default Date.now; tests move it on. */
   projectSecrets?: h.ProjectSecretDeps;
   /** The WhatsApp bridge fetch a send uses. Left undefined in production (global fetch); tests inject a fixture. */
   whatsappSend?: h.WhatsappSendDeps;
@@ -1598,7 +1598,7 @@ async function route(
     return null;
   }
   if (head === "projects" && second !== undefined) {
-    // OS-11: a shared project's secrets. The secret's name is in the POST body, never the URL (the 357 rule
+    // A shared project's secrets. The secret's name is in the POST body, never the URL (the 357 rule
     // above); the project is the only path parameter. A scoped token's actor is stamped by readJson; the admin
     // token's is the body's `actor`, else "admin".
     if (third === "secrets") {

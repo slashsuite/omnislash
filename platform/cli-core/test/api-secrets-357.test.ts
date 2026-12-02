@@ -364,7 +364,7 @@ describe("the shape of the surface itself (357)", () => {
     }
   });
 
-  test("every project secret route has `:p` as its only parameter, and names a secret only in a POST body (OS-11)", () => {
+  test("every project secret route has `:p` as its only parameter, and names a secret only in a POST body", () => {
     // The same rule for a shared project's secrets: the project is in the path, the secret's name never is.
     const projectSecrets = OB_API_ROUTES.filter((r) => r.path.startsWith("/projects/:p/secrets"));
     expect(projectSecrets.length).toBeGreaterThan(0);

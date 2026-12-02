@@ -1,4 +1,4 @@
-// OS-11: a shared project's secrets, the store half. Each project holds named secrets; a user reaches them
+// A shared project's secrets, the store half. Each project holds named secrets; a user reaches them
 // through their API token's grant (the `env` family plus the project), never through a .env file.
 //
 // One row per VERSION in `project_secret`, encrypted with this host's master key exactly as the owner's

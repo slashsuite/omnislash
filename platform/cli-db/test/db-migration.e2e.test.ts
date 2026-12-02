@@ -183,7 +183,7 @@ describe("DB migration safety-net (097)", () => {
     db.close();
   });
 
-  // 0011 (OS-11): a fresh DB has the additive project_secret table, one row per (project, name, version).
+  // 0011: a fresh DB has the additive project_secret table, one row per (project, name, version).
   test("0011: fresh DB has project_secret (additive, versioned per project and name)", () => {
     const db = freshDb();
     expect(tableNames(db)).toContain("project_secret");

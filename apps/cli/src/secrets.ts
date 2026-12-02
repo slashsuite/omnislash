@@ -358,7 +358,7 @@ export async function removeSecret(store: Store, name: string): Promise<boolean>
 
 /**
  * Whether a write may mint a fresh Keychain key (OB-1911): only when the store holds no secrets,
- * so a new key can never orphan existing ciphertexts. A project's secrets (OS-11) are under the same
+ * so a new key can never orphan existing ciphertexts. A project's secrets are under the same
  * key, so one of those blocks the mint too.
  */
 export async function mintOnWrite(store: Store): Promise<boolean> {

@@ -1,4 +1,4 @@
-// Project secrets on Postgres (OS-11): migration 0011 applies, and a rotate and a remove of the same name
+// Project secrets on Postgres: migration 0011 applies, and a rotate and a remove of the same name
 // that run at once end as one of the two serial orders would: no version survives the remove.
 // Real local cluster over a unix socket (the ob 325 harness), no network, no live DB.
 import { randomBytes } from "node:crypto";

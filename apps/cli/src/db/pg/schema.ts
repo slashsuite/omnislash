@@ -855,7 +855,7 @@ export const secret = pgTable("secret", {
 	updated_at: text("updated_at").notNull(),
 });
 
-// OS-11: a shared project's secrets, one row per VERSION. AES-256-GCM like `secret` above, under this host's
+// A shared project's secrets, one row per VERSION. AES-256-GCM like `secret` above, under this host's
 // master key: ciphertext, the per-row random iv and the GCM auth tag (all base64), never a value. `version`
 // counts from 1; `retired_at` is null on the current version and set when a rotate replaces it, and a retired
 // version stays readable for 24 hours, then the next rotate prunes it. `created_by` is the username of the

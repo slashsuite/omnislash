@@ -144,7 +144,7 @@ export async function eventsBetweenFor(
   const conditions = [];
   if (opts.source) conditions.push(eq(s.t.event.source, opts.source));
   if (opts.type) conditions.push(eq(s.t.event.type, opts.type));
-  // OS-11: what one user did, e.g. which project secrets they read.
+  // What one user did, e.g. which project secrets they read.
   if (opts.actor) conditions.push(eq(s.t.event.actor, opts.actor));
   if (opts.since) conditions.push(gte(s.t.event.ts, opts.since));
   if (opts.until) conditions.push(lte(s.t.event.ts, opts.until));

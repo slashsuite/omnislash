@@ -10,6 +10,8 @@ import {
   setSecret,
   type SecurityRunner,
 } from "../../../apps/cli/src/secrets.ts";
+import { registerProject } from "../../../apps/cli/src/project.ts";
+import { setProjectSecret } from "../../../apps/cli/src/project-secrets.ts";
 
 // -----------------------------------------------------------------------------
 // OB-1911: the Keychain provider must not mint a new master key when its item is missing.
@@ -100,6 +102,22 @@ describe("mintOnWrite / masterKeyForWrite (OB-1911)", () => {
     const store = lease.store;
     expect(await mintOnWrite(store)).toBe(true);
     await setSecret(store, "ha", "v", inMemoryMasterKey().get());
+    expect(await mintOnWrite(store)).toBe(false);
+    await lease.release();
+  }, PG_BUDGET);
+
+  test("mintOnWrite: false on a store holding only a project secret, since it is under the same key", async () => {
+    const lease = await freshPgStore();
+    const store = lease.store;
+    const project = await registerProject(store, { name: "minted", kind: "side" });
+    const written = await setProjectSecret(store, inMemoryMasterKey().get(), {
+      projectId: project.id,
+      name: "TOKEN",
+      value: "v",
+      by: "alice",
+      now: () => Date.now(),
+    });
+    expect(written.ok).toBe(true);
     expect(await mintOnWrite(store)).toBe(false);
     await lease.release();
   }, PG_BUDGET);

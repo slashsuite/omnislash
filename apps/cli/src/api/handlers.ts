@@ -1512,7 +1512,7 @@ export async function removeSecretByName(
   return { name: req.name, removed };
 }
 
-// --- project secrets (OS-11) -------------------------------------------------------------------------
+// --- project secrets --------------------------------------------------------------------------------
 //
 // A shared project's secrets (project-secrets.ts holds the lifecycle). Each handler resolves the project by
 // id or name, answering the unknown-project 404 for a missing one, the same sentence a scoped token gets for

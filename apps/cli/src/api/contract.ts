@@ -287,7 +287,7 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
   { method: "POST", path: "/projects", family: "projects", what: "register a project (refuses a name that exists with a different kind/remote)" },
   { method: "POST", path: "/projects/:name/edit", family: "projects", what: "change a project's remote and/or kind" },
   { method: "DELETE", path: "/projects/:name", family: "projects", what: "remove a project row (?force=true past open items)" },
-  // OS-11: a shared project's secrets. The secret's NAME goes in a POST body, never the URL (the 357 rule); `:p`
+  // A shared project's secrets. The secret's NAME goes in a POST body, never the URL (the 357 rule); `:p`
   // is the only parameter. A token reaches them with the `env` family plus the project; outside its projects
   // the answer is the unknown-project 404. The read is a POST, so it is marked `write`: the gate admits only a
   // GET on a `read` route (the `/spinoffs/serving` precedent). It still writes nothing but its audit event.
@@ -1176,7 +1176,7 @@ export interface RemoveSecretResponse {
   removed: boolean;
 }
 
-// --- project secrets (OS-11) --------------------------------------------------------------------------
+// --- project secrets ---------------------------------------------------------------------------------
 //
 // A shared project's secrets, separate from the owner's personal store above: their own table, their own
 // routes under /projects/:p/secrets, reached by the `env` family. The same rule holds: a NAME travels only
