@@ -123,7 +123,7 @@ function sortItems(items: ItemRow[], focusProject: string | null, by: ItemSort, 
  * The worklist: open items in `ob next` order, plus the triage-inbox count the banner reports. `project`
  * (a name or id, OB-2083) narrows it to one project's queue; an unknown one is an error, since an
  * empty queue for a typo would read as "nothing to do". With no `project`, a paused or archived project's
- * items are left out (OS-134). Only items of type `task` are in it.
+ * items are left out. Only items of type `task` are in it.
  */
 export async function nextWorklist(db: Database | Store, opts: { project?: string | undefined; allowedProjects?: ReadonlySet<string> | undefined } = {}): Promise<NextResult> {
   const focusProject = await getFocusProject(db);
