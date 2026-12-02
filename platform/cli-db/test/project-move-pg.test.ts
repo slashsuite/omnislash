@@ -92,6 +92,7 @@ test("two work projects move to an empty server whole, and the personal one stay
     expect(exported.ok).toBe(true);
     expect(exported.report).toContain("item_link a2 -> h1 (relates)");
     expect(readFileSync(join(out, "report-export.txt"), "utf8")).toContain("item_link a2 -> h1");
+    expect(readFileSync(join(out, "report-export.txt"), "utf8")).toContain("events with no item (item_id null)");
     const manifest = JSON.parse(readFileSync(join(out, "manifest.json"), "utf8"));
     expect(manifest.tables.item.keys).toEqual([["a1"], ["a2"], ["b1"]]);
     expect(manifest.tables.agent.keys).toEqual([["alp-1"], ["muse-crew"]]);
@@ -163,7 +164,7 @@ test("an import onto a server that already holds one of the event ids writes not
   }
 }, 120_000);
 
-test("export refuses by name a project not moving, one with a running build and one holding a secret, and writes nothing", async () => {
+test("export refuses by name a project not moving, one with a running build and one holding a secret, and writes only its report", async () => {
   const source = await db();
   try {
     await source.run(`INSERT INTO project (id, name, kind, created_at, key, status) VALUES
@@ -181,7 +182,10 @@ test("export refuses by name a project not moving, one with a running build and 
     await expect(refused).rejects.toThrow(/still is active, not moving/);
     await expect(refused).rejects.toThrow(/busy: the build for BSY-1 \(row \d+\) is launching/);
     await expect(refused).rejects.toThrow(/keeps holds project secrets \(API_KEY\)/);
-    expect(existsSync(out)).toBe(false);
+    expect(existsSync(join(out, "manifest.json"))).toBe(false);
+    const report = readFileSync(join(out, "report-export.txt"), "utf8");
+    expect(report).toContain("nothing was exported:");
+    expect(report).toContain("still is active, not moving");
   } finally {
     await done(source);
   }
@@ -201,6 +205,7 @@ test("archive moves exactly the exported rows out of live, and keeps an item add
     expect(archived.report).toContain("item: 1 added after the export, left live: a3");
     expect(archived.report).toContain("project alpha: kept live for item a3");
     expect(readFileSync(join(out, "report-archive.txt"), "utf8")).toContain("a3");
+    expect(readFileSync(join(out, "report-archive.txt"), "utf8")).toContain("stays on this server, not moved:");
 
     expect(await source.run(`SELECT id FROM archive_item ORDER BY id`)).toEqual([{ id: "a1" }, { id: "a2" }, { id: "b1" }]);
     expect(await source.run(`SELECT id FROM item ORDER BY id`)).toEqual([{ id: "a3" }, { id: "h1" }]);
@@ -244,6 +249,78 @@ test("an item changed since the export stays live with its details, refs and tag
     expect(await source.run(`SELECT id FROM project ORDER BY id`)).toEqual([{ id: "beta" }, { id: "home" }]);
     expect(await count(source, `SELECT count(*) AS n FROM project_group WHERE name = 'crew'`)).toBe(1);
     expect(await source.run(`SELECT id FROM archive_item ORDER BY id`)).toEqual([{ id: "a1" }, { id: "a2" }]);
+  } finally {
+    await done(source);
+  }
+}, 120_000);
+
+test("a link made after the export from a moved item to one that stays is kept live with the moved item", async () => {
+  const source = await db();
+  try {
+    await seed(source);
+    const out = scratch();
+    await exportMove(source.store, ["alpha", "beta"], out);
+    await source.run(`INSERT INTO item_link (from_item, to_item, rel_type) VALUES ('a1', 'h1', 'roadmap_member')`);
+
+    const archived = await archiveMove(source.store, join(out, "manifest.json"));
+    expect(archived.ok).toBe(false);
+    expect(archived.report).toContain("item_link: 1 link(s) to items that stay, added after the export, left live: a1/h1/roadmap_member");
+    expect(archived.report).toContain("item a1: kept live for item_link a1/h1/roadmap_member");
+    expect(await source.run(`SELECT from_item, to_item, rel_type FROM item_link WHERE to_item = 'h1'`)).toEqual([
+      { from_item: "a1", to_item: "h1", rel_type: "roadmap_member" },
+    ]);
+    expect(await count(source, `SELECT count(*) AS n FROM item WHERE id = 'a1'`)).toBe(1);
+    expect(await count(source, `SELECT count(*) AS n FROM task_detail WHERE item_id = 'a1'`)).toBe(1);
+    // The link dropped at export still goes with its moved end, which was archived.
+    expect(await source.run(`SELECT from_item, to_item FROM archive_item_link WHERE to_item = 'h1'`)).toEqual([{ from_item: "a2", to_item: "h1" }]);
+  } finally {
+    await done(source);
+  }
+}, 120_000);
+
+test("rows added after the export under a moved team or project keep what they point at live", async () => {
+  const source = await db();
+  try {
+    await seed(source);
+    const out = scratch();
+    await exportMove(source.store, ["alpha", "beta"], out);
+    // A team inbox message, which the team's delete would cascade, and a project secret, which would refuse the
+    // project's delete: a table the move does not carry.
+    await source.run(`INSERT INTO role_message (team, role, from_actor, kind, body, created_at) VALUES ('crew', 'muse', 'owner', 'note', 'late', '${NOW}')`);
+    await source.run(`INSERT INTO project_secret (project_id, name, version, ciphertext, iv, auth_tag, created_by, created_at) VALUES
+      ('beta', 'LATE_KEY', 1, 'c', 'i', 'a', 'owner', '${NOW}')`);
+
+    const archived = await archiveMove(source.store, join(out, "manifest.json"));
+    expect(archived.ok).toBe(false);
+    expect(archived.report).toContain("role_message: 1 added after the export, left live");
+    expect(archived.report).toMatch(/project_group crew: kept live for role_message \d+/);
+    expect(archived.report).toContain("project beta: kept live for project_secret");
+    expect(await source.run(`SELECT body FROM role_message ORDER BY id`)).toEqual([{ body: "late" }]);
+    expect(await count(source, `SELECT count(*) AS n FROM project_group WHERE name = 'crew'`)).toBe(1);
+    expect(await count(source, `SELECT count(*) AS n FROM project_secret WHERE project_id = 'beta'`)).toBe(1);
+    expect(await source.run(`SELECT id FROM project ORDER BY id`)).toEqual([{ id: "beta" }, { id: "home" }]);
+    expect(await source.run(`SELECT body FROM archive_role_message`)).toEqual([{ body: "hello" }]);
+  } finally {
+    await done(source);
+  }
+}, 120_000);
+
+test("archive refuses, deleting nothing, when the moved team gained a project after the export", async () => {
+  const source = await db();
+  try {
+    await seed(source);
+    const out = scratch();
+    await exportMove(source.store, ["alpha", "beta"], out);
+    await source.run(`INSERT INTO project (id, name, kind, created_at, key, group_name, status) VALUES ('gamma', 'gamma', 'work', '${NOW}', 'GAM', 'crew', 'active')`);
+    await source.run(`INSERT INTO role_message (team, role, from_actor, kind, body, created_at) VALUES ('crew', 'muse', 'owner', 'note', 'for gamma', '${NOW}')`);
+
+    const refused = archiveMove(source.store, join(out, "manifest.json"));
+    await expect(refused).rejects.toThrow(/nothing was archived:\n {2}team crew is split: gamma would stay/);
+    expect(readFileSync(join(out, "report-archive.txt"), "utf8")).toContain("team crew is split");
+    expect(await source.run(`SELECT body FROM role_message ORDER BY id`)).toEqual([{ body: "hello" }, { body: "for gamma" }]);
+    expect(await count(source, `SELECT count(*) AS n FROM item`)).toBe(4);
+    expect(await count(source, `SELECT count(*) AS n FROM project_group`)).toBe(1);
+    expect(await count(source, `SELECT count(*) AS n FROM archive_item`)).toBe(0);
   } finally {
     await done(source);
   }

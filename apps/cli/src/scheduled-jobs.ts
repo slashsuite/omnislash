@@ -11,6 +11,8 @@ import { nowIso } from "./db.ts";
 import { asStore, type Store } from "./db/store.ts";
 import { AppError, UsageError } from "./errors.ts";
 import { requireRecipient, sendRoleMessage } from "./inbox.ts";
+import { listProjects } from "./project.ts";
+import { projectStatusOf } from "./project-status.ts";
 import { computeNextRunAt, normalizeScheduleExpr, parseScheduleKind, type ScheduleKind } from "./schedule.ts";
 import { parseTeamRole } from "./team-handoff.ts";
 import type { TeamRole } from "./team.ts";
@@ -388,7 +390,13 @@ export async function tickScheduledJobs(db: Database | Store, input: ScheduleTic
     .where(and(eq(t.enabled, 1), isNotNull(t.next_run_at), lte(t.next_run_at, stamp)))
     .orderBy(asc(t.next_run_at), asc(t.id))) as Row[]).map(toJob);
   const out: ScheduleTickResult = { fired: [], commands: [], skipped: [], deferred: [], failed: [] };
+  // A team whose projects are moving to another server keeps its jobs due: a firing now would be left behind.
+  const moving = new Set((await listProjects(s)).filter((p) => projectStatusOf(p) === "moving").map((p) => p.team_name));
   for (const job of due) {
+    if (job.team !== null && moving.has(job.team)) {
+      out.deferred.push({ job_id: job.id, name: job.name, due_at: job.next_run_at! });
+      continue;
+    }
     try {
       await tickJob(s, job, now, host, input.night_locked === true, out);
     } catch (err) {      // A job whose own write failed (a database timeout) is left as it was, due for the next pass; the jobs already

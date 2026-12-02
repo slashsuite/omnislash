@@ -127,13 +127,20 @@ then takes them out of the first one. It runs on each server, never over the API
 
 1. `ob project edit <p> --status moving` on the source, for each project. The API then refuses every write to
    the project's rows, and every change to the project but its status (409 `project_moving`); reads still answer.
-2. `ob project-move export <p>... --out <dir>` on the source. It refuses, writing nothing, a project that is not
-   moving, has a build row still running or holds a project secret.
+   That covers its items, build rows, agents, leases, team, links, today ranks, journal entries, docs, roadmap
+   members, deploys, tournaments and the team's scheduled jobs, and `ob role tick` keeps those jobs due. Focus,
+   the GitHub webhook, CI notify, review misses and `deploys run` stay open. Local `ob` commands on the server
+   write the database directly and skip this check, so do not run them against a moving project.
+2. `ob project-move export <p>... --out <dir>` on the source. It refuses, writing only its report, a project that is
+   not moving, has a build row still running or holds a project secret.
 3. Copy `<dir>` to the target, then `ob project-move import <dir>` and `ob project-move verify <dir>` there.
 4. `ob project-move verify <dir>` and `ob project-move archive --manifest <dir>/manifest.json` on the source.
 
 Archive moves the exported rows into the `archive_*` tables. A row written on the source after the export
-stays live and is reported, and archive exits 1. Each step writes its report to `<dir>/report-<step>.txt`.
+stays live and is reported, and archive exits 1; so does every moved row it points at, such as an item a new
+link reaches. Archive refuses, deleting nothing, when the export would now be refused, such as a team that gained
+a project. Events with no item and the host and personal tables (config, secrets, people, email, calendar,
+messages, standups, job runs) never move. Each step writes its report to `<dir>/report-<step>.txt`.
 Project secrets do not move: set them on the target with `ob env set`, and remove them on the source with
 `ob env rm` before setting the project `moving` (the API refuses that while it is moving).
 

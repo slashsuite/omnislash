@@ -44,8 +44,8 @@ const EXEMPT: Record<string, { sites: number; reason: string }> = {
     reason: "the SQLite to Postgres export tool: catalog reads, bulk copy, sequence resets",
   },
   "apps/cli/src/project-move.ts": {
-    sites: 45,
-    reason: "the tool that moves whole projects between Postgres servers: table-generic copy, compare, archive and sequence resets",
+    sites: 53,
+    reason: "the tool that moves whole projects between Postgres servers: table-generic copy, compare, archive, foreign key catalog reads and sequence resets",
   },
   "apps/cli/src/remote.ts": {
     sites: 1,
