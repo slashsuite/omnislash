@@ -109,6 +109,8 @@ const OB_API_ERROR_CODES = [
   "not_found",
   /** The request was well-formed but the domain refused it (an illegal transition, a held lease). */
   "refused",
+  /** A write to a project whose status is `moving`: `ob project-move` is copying it to another server. */
+  "project_moving",
   /** The store (or the handler behind it) did not answer inside the server's request deadline (1616). */
   "timeout",
   /** A shared store the handler needs was locked by someone else or unreadable; try again (OB-1935). */
@@ -492,6 +494,7 @@ export const OB_API_LOCAL_ONLY: Readonly<Record<string, string>> = {
   skills: "reads and repoints the skill links in ~/.claude/skills on THIS machine (OS-182)",
   gate: "runs the gate.json of the checkout it is run in, on THIS machine (OS-210)",
   usage: "reads the Claude transcripts on THIS machine (~/.claude/projects, OB-2278); the thread names alone come over the API",
+  "project-move": "reads and writes the database of the server it runs on, to move whole projects to another server",
 };
 
 // --- /config ------------------------------------------------------------------------------------------
@@ -1927,7 +1930,7 @@ export interface ProjectEditRequest {
   display_name?: string | undefined;
   /** OB-2103: the release stage, alpha|beta|rc|stable|legacy; 'none' clears it. */
   stage?: string | undefined;
-  /** OS-134: the lifecycle status, active|paused|archived. */
+  /** The lifecycle status, active|paused|archived|moving. */
   status?: string | undefined;
 }
 

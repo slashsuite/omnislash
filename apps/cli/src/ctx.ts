@@ -292,6 +292,8 @@ export interface Flags {
   "allow-missing-target-tables"?: boolean;
   "allow-missing-target-columns"?: boolean;
   out?: string;
+  // `ob project-move archive`.
+  manifest?: string;
   // ob 200: `ob db snapshot`'s rotated local history.
   dir?: string;
   list?: boolean;

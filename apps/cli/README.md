@@ -120,6 +120,22 @@ configured, `ob env` runs the same handlers against the local store, audited as 
 an environment variable name (`^[A-Za-z_][A-Za-z0-9_]*$`), and `ob env run` refuses names that change what a
 process runs or loads (`PATH`, `HOME`, `LD_*`, `DYLD_*`, `NODE_OPTIONS`, `BASH_ENV`, `BASH_FUNC_*`, `OB_*` and the like).
 
+## Moving projects to another server
+
+`ob project-move` moves whole projects from the database of the server it runs on to another server's, and
+then takes them out of the first one. It runs on each server, never over the API:
+
+1. `ob project edit <p> --status moving` on the source, for each project. The API then refuses every write to
+   the project's rows (409 `project_moving`); reads still answer.
+2. `ob project-move export <p>... --out <dir>` on the source. It refuses, writing nothing, a project that is not
+   moving, has a build row still running or holds a project secret.
+3. Copy `<dir>` to the target, then `ob project-move import <dir>` and `ob project-move verify <dir>` there.
+4. `ob project-move verify <dir>` and `ob project-move archive --manifest <dir>/manifest.json` on the source.
+
+Archive moves the exported rows into the `archive_*` tables. A row written on the source after the export
+stays live and is reported, and archive exits 1. Each step writes its report to `<dir>/report-<step>.txt`.
+Project secrets do not move: set them on the target with `ob env set`.
+
 ## Scheduled jobs
 
 `ob schedule add` stores a role-prompt or shell-command job; `ob role tick`, which the daemon runs every 15

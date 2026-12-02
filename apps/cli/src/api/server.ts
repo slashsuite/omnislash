@@ -54,6 +54,7 @@ import { bearerFrom, loadApiToken, type TokenLoad } from "./token.ts";
 import { ADMIN_PRINCIPAL, authenticate, loadScopedTokens, type Principal, type TokensLoad } from "./scoped-tokens.ts";
 import { projectScopeFor, type ProjectScope } from "../project-scope.ts";
 import { guardScopedRequest } from "./scope-guard.ts";
+import { refuseMovingProjectWrite } from "./moving-guard.ts";
 import { agentInScope, filterAsync, itemIdInScope, leaseInScope, reposInScope, spinoffRowInScope, teamInScope } from "./scope-filter.ts";
 import type { RoleMessageRequest } from "./contract.ts";
 import type { ItemQuery, ItemSort } from "../worklist.ts";
@@ -702,6 +703,8 @@ async function route(
   // OS-179: a scoped request that names an item, row, ticket, agent, lease or team outside its projects is
   // the 404 a missing one would be. The lists it may read are filtered below, route by route.
   if (scope) await guardScopedRequest(store, scope, method, segments, () => readJsonAsSent(req.clone() as Request, MAX_BODY_BYTES), url.searchParams.get("by") === "id");
+  // A write to a project that is moving to another server is refused for every token, the admin one too.
+  await refuseMovingProjectWrite(store, method, segments, () => readJsonAsSent(req.clone() as Request, MAX_BODY_BYTES), url.searchParams.get("by") === "id");
 
   if (head === "health" && segments.length === 1 && method === "GET") {
     return json(await h.health(store));

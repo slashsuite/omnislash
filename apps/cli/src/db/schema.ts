@@ -1,5 +1,5 @@
-import { sqliteTable, index, text, integer, primaryKey, blob, numeric, uniqueIndex } from "drizzle-orm/sqlite-core"
-  import { sql } from "drizzle-orm"
+import { type AnySQLiteTable, type SQLiteColumnBuilderBase, sqliteTable, index, text, integer, primaryKey, blob, numeric, uniqueIndex } from "drizzle-orm/sqlite-core"
+  import { getTableColumns, getTableName, sql } from "drizzle-orm"
 
 export const item = sqliteTable("item", {
 	id: text().primaryKey(),
@@ -1113,3 +1113,50 @@ export const credentialCheck = sqliteTable("credential_check", {
 	ok: integer().notNull(),
 	detail: text(),
 });
+
+// --- archive tables: where `ob project-move archive` keeps the rows it removes ------------------------
+//
+// When a project moves to another server, its rows are copied out of the live tables into these, with the
+// time they were archived, so the old server keeps a record of everything that left it. Each one has the
+// columns of its live table (a generated search column is left out), every column nullable and no key or
+// index: an archive table is only ever appended to and read by hand.
+function archiveOf(source: AnySQLiteTable) {
+	const columns: Record<string, SQLiteColumnBuilderBase> = {};
+	for (const [key, column] of Object.entries(getTableColumns(source))) {
+		if (column.generated) continue;
+		const type = column.getSQLType();
+		columns[key] = type === "integer" ? integer(column.name) : type === "numeric" ? numeric(column.name) : type === "blob" ? blob(column.name) : text(column.name);
+	}
+	return sqliteTable(`archive_${getTableName(source)}`, { ...columns, archived_at: text("archived_at").notNull() });
+}
+
+export const archiveProject = archiveOf(project);
+export const archiveItem = archiveOf(item);
+export const archiveTaskDetail = archiveOf(taskDetail);
+export const archiveLinearRef = archiveOf(linearRef);
+export const archiveRoadmapDetail = archiveOf(roadmapDetail);
+export const archiveDecisionDetail = archiveOf(decisionDetail);
+export const archiveLearningDetail = archiveOf(learningDetail);
+export const archiveItemRef = archiveOf(itemRef);
+export const archiveItemTag = archiveOf(itemTag);
+export const archiveItemLink = archiveOf(itemLink);
+export const archiveEvent = archiveOf(event);
+export const archiveRefCounter = archiveOf(refCounter);
+export const archiveSpinoff = archiveOf(spinoff);
+export const archiveSpinoffTrial = archiveOf(spinoff_trial);
+export const archiveSpinoffTrialPair = archiveOf(spinoff_trial_pair);
+export const archiveAgent = archiveOf(agent);
+export const archiveLease = archiveOf(lease);
+export const archiveTournament = archiveOf(tournament);
+export const archiveTournamentCandidate = archiveOf(tournamentCandidate);
+export const archiveTournamentMatch = archiveOf(tournamentMatch);
+export const archiveTournamentCall = archiveOf(tournamentCall);
+export const archivePrComment = archiveOf(prComment);
+export const archiveCiMainNotice = archiveOf(ciMainNotice);
+export const archiveDeploy = archiveOf(deploy);
+export const archiveTeam = archiveOf(team);
+export const archiveTeamHandoff = archiveOf(teamHandoff);
+export const archiveRoleRun = archiveOf(roleRun);
+export const archiveRoleMessage = archiveOf(roleMessage);
+export const archiveScheduledJob = archiveOf(scheduledJob);
+export const archiveScheduledJobRun = archiveOf(scheduledJobRun);
