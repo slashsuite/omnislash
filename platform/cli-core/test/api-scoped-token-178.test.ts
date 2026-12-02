@@ -30,6 +30,7 @@ import { registerProject } from "../../../apps/cli/src/project.ts";
 import { addLink, createItem, getItem } from "../../../apps/cli/src/items.ts";
 import { cmdApiToken } from "../../../apps/cli/src/commands/api-token.ts";
 import { setConfig } from "../../../apps/cli/src/config.ts";
+import { unreachableStore } from "../../../apps/cli/src/api/run.ts";
 
 const ADMIN = "an-admin-bearer-token-that-is-long-enough";
 const ALICE = "alice-scoped-token-0123456789abcdef0123456789";
@@ -190,7 +191,7 @@ describe("ob api-token (OS-178)", () => {
     const write = process.stdout.write.bind(process.stdout);
     console.log = (...a: unknown[]) => void out.push(a.join(" "));
     process.stdout.write = ((chunk: string | Uint8Array) => (out.push(String(chunk)), true)) as typeof process.stdout.write;
-    const run = (args: string[], flags: Record<string, unknown> = {}) => cmdApiToken({ args, flags } as never);
+    const run = (args: string[], flags: Record<string, unknown> = {}) => cmdApiToken({ args, flags, store: unreachableStore("api-token") } as never);
     try {
       await run(["add", "carol"], { project: "alpha, beta" });
       const token = out.join("").trim();
