@@ -23,7 +23,7 @@ import type { Store } from "./db/store.ts";
 /** How long a retired version stays readable after a rotate. */
 const RETIRED_VERSION_TTL_MS = 24 * 60 * 60 * 1000;
 
-export type Clock = () => number;
+type Clock = () => number;
 
 /** One name in a project's list: its current version and who wrote it. Never a value or a ciphertext. */
 export interface ProjectSecretListRow {
@@ -33,7 +33,7 @@ export interface ProjectSecretListRow {
   created_at: string;
 }
 
-export interface ProjectSecretValue {
+interface ProjectSecretValue {
   name: string;
   version: number;
   value: string;
@@ -41,8 +41,8 @@ export interface ProjectSecretValue {
   retired_at: string | null;
 }
 
-export type SetProjectSecretResult = { ok: true; version: number; created_at: string } | { ok: false; reason: "exists"; version: number };
-export type RotateProjectSecretResult = { ok: true; version: number; retired_version: number; created_at: string } | { ok: false; reason: "missing" };
+type SetProjectSecretResult = { ok: true; version: number; created_at: string } | { ok: false; version: number };
+type RotateProjectSecretResult = { ok: true; version: number; retired_version: number; created_at: string } | { ok: false };
 
 const iso = (ms: number): string => new Date(ms).toISOString();
 
@@ -78,6 +78,20 @@ export async function readProjectSecret(
   return { name: req.name, version: row.version, value, retired_at: row.retired_at };
 }
 
+/**
+ * Serialise the writes to one project's secrets. SQLite's BEGIN IMMEDIATE already does; on Postgres (READ
+ * COMMITTED) the project row lock keeps a rotate and a remove of the same name from interleaving, which would
+ * otherwise leave a version alive after a remove that answered "every version went".
+ */
+async function lockProject(tx: Store, projectId: string): Promise<void> {
+  if (tx.kind !== "postgres") return;
+  await (tx.q as unknown as { select: (f: unknown) => { from: (t: unknown) => { where: (w: unknown) => { for: (m: string) => Promise<unknown> } } } })
+    .select({ id: tx.t.project.id })
+    .from(tx.t.project)
+    .where(eq(tx.t.project.id, projectId))
+    .for("update");
+}
+
 async function currentVersion(store: Store, projectId: string, name: string): Promise<number | null> {
   const t = store.t.projectSecret;
   const rows = (await store.q
@@ -97,8 +111,9 @@ export async function setProjectSecret(
   const enc = encrypt(req.value, key);
   const created_at = iso(req.now());
   return store.txn("set a project secret", async (s) => {
+    await lockProject(s, req.projectId);
     const current = await currentVersion(s, req.projectId, req.name);
-    if (current !== null) return { ok: false, reason: "exists", version: current } as const;
+    if (current !== null) return { ok: false, version: current } as const;
     // remove deletes every version, so a name with no current version has no rows at all: it starts at 1.
     const version = 1;
     await s.q.insert(s.t.projectSecret).values({
@@ -127,8 +142,9 @@ export async function rotateProjectSecret(
   const created_at = iso(nowMs);
   return store.txn("rotate a project secret", async (s) => {
     const t = s.t.projectSecret;
+    await lockProject(s, req.projectId);
     const current = await currentVersion(s, req.projectId, req.name);
-    if (current === null) return { ok: false, reason: "missing" } as const;
+    if (current === null) return { ok: false } as const;
     const version = current + 1;
     await s.q.update(t).set({ retired_at: created_at }).where(and(eq(t.project_id, req.projectId), eq(t.name, req.name), eq(t.version, current)));
     await s.q.insert(t).values({
@@ -153,6 +169,7 @@ export async function rotateProjectSecret(
 export async function removeProjectSecret(store: Store, req: { projectId: string; name: string }): Promise<number> {
   return store.txn("remove a project secret", async (s) => {
     const t = s.t.projectSecret;
+    await lockProject(s, req.projectId);
     const where = and(eq(t.project_id, req.projectId), eq(t.name, req.name));
     const rows = (await s.q.select({ version: t.version }).from(t).where(where)) as Array<{ version: number }>;
     if (rows.length > 0) await s.q.delete(t).where(where);

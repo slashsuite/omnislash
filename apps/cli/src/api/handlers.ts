@@ -1551,16 +1551,6 @@ async function recordProjectSecretEvent(
   });
 }
 
-/** A primary-key clash on the insert: a set or rotate of the same name raced this one and won. */
-function isUniqueViolation(err: unknown): boolean {
-  for (let e: unknown = err; e; e = (e as { cause?: unknown }).cause) {
-    if ((e as { code?: unknown }).code === "23505") return true;
-    if (e instanceof Error && /unique|duplicate key/i.test(e.message)) return true;
-    if (e === (e as { cause?: unknown }).cause) break;
-  }
-  return false;
-}
-
 export async function projectSecretsList(store: Store, project: string): Promise<ProjectSecretsResponse> {
   const p = await projectForSecrets(store, project);
   return { project: p.name, secrets: await listProjectSecrets(store, p.id) };
@@ -1574,13 +1564,7 @@ export async function projectSecretRead(
 ): Promise<ProjectSecretReadResponse> {
   const p = await projectForSecrets(store, project);
   const now = deps?.now ?? Date.now;
-  let found;
-  try {
-    found = await readProjectSecret(store, keyOf(deps).get(), { projectId: p.id, name: req.name, version: req.version, now });
-  } catch (e) {
-    // GCM authentication or a missing master key; neither carries plaintext.
-    throw new ApiFault("internal", 500, `could not decrypt secret '${req.name}' of project '${p.name}': ${(e as Error).message}`);
-  }
+  const found = await readProjectSecret(store, keyOf(deps).get(), { projectId: p.id, name: req.name, version: req.version, now });
   if (!found) {
     const which = req.version === undefined ? "" : ` version ${req.version}`;
     throw new ApiFault("not_found", 404, `no secret \`${req.name}\`${which} in project '${p.name}'`);
@@ -1601,7 +1585,6 @@ export async function projectSecretSet(
   try {
     res = await setProjectSecret(store, (await writeKeyOf(deps, store)).get(), { projectId: p.id, name: req.name, value: req.value, by: req.actor, now });
   } catch (e) {
-    if (isUniqueViolation(e)) throw new ApiFault("refused", 409, `secret \`${req.name}\` exists in project '${p.name}'; rotate it`);
     rethrowRedacted(e, req.value);
   }
   if (!res.ok) throw new ApiFault("refused", 409, `secret \`${req.name}\` exists in project '${p.name}' (version ${res.version}); rotate it`);
@@ -1621,7 +1604,6 @@ export async function projectSecretRotate(
   try {
     res = await rotateProjectSecret(store, (await writeKeyOf(deps, store)).get(), { projectId: p.id, name: req.name, value: req.value, by: req.actor, now });
   } catch (e) {
-    if (isUniqueViolation(e)) throw new ApiFault("refused", 409, `secret \`${req.name}\` in project '${p.name}' was rotated by another request; read it and try again`);
     rethrowRedacted(e, req.value);
   }
   if (!res.ok) throw new ApiFault("not_found", 404, `no secret \`${req.name}\` in project '${p.name}'; set it first`);
