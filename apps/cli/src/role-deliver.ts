@@ -27,7 +27,7 @@ export type DeliverOutcome =
   /** OS-82: the role's seat is a live thread and no run is open: the messages were queued into the seat as it is. */
   | { kind: "seat"; thread_id: string; ids: number[] };
 
-/** Who marks a message read when it was queued into a live seat with no run (OS-82): `seat:architect-omnibus`. Pure. */
+/** Who marks a message read when it was queued into a live seat with no run: `seat:architect-main`. Pure. */
 function seatReader(agentId: string): string {
   return `seat:${agentId}`;
 }
