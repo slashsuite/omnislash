@@ -1,0 +1,135 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { checkDiff, checkMessage, checkPaths, checkRange } from "./check-refs.ts";
+
+// Refs are built at run time so this file carries none for the check to find.
+const ref = (prefix: string, n: number) => `${prefix}-${n}`;
+const A = ref("OS", 365);
+const B = ref("OS", 366);
+const C = ["ob", 1234].join(" ");
+
+function diffOf(file: string, start: number, lines: string[]): string {
+  return [`diff --git a/${file} b/${file}`, `--- a/${file}`, `+++ b/${file}`, `@@ -0,0 +${start},${lines.length} @@`, ...lines].join("\n");
+}
+
+describe("checkMessage", () => {
+  test("refuses a pull request title that ends with a ref", () => {
+    const r = checkMessage("pull request title", `feat(cli): project secrets with grant-checked routes (${A})`);
+    expect(r.hits).toEqual([{ where: "pull request title", ref: A }]);
+  });
+
+  test("refuses a commit subject with a ref", () => {
+    const r = checkMessage("commit message", `fix(cli): ${B} rotation lists the secrets read\n\nbody`);
+    expect(r.hits).toEqual([{ where: "commit message line 1", ref: B }]);
+  });
+
+  test("refuses a ref in the body, and the ob form", () => {
+    const r = checkMessage("commit message", `feat(cli): env commands\n\nAs asked in ${C}.`);
+    expect(r.hits).toEqual([{ where: "commit message line 3", ref: C }]);
+  });
+
+  test("a generic example prefix passes", () => {
+    expect(checkMessage("pull request title", "feat(cli): parse refs like APP-12 and XX-1").hits).toEqual([]);
+  });
+
+  test("in the editor, git's comment lines and the scissors section are not read; in a stored message they are", () => {
+    const msg = `feat(cli): env\n# On branch ${A}\n# ------------------------ >8 ------------------------\n+ ${B}`;
+    expect(checkMessage("commit message", msg, { fromEditor: true }).hits).toEqual([]);
+    expect(checkMessage("commit", msg).hits.map((h) => h.ref)).toEqual([A, B]);
+  });
+
+  test("a refs-allowed comment does not let a ref into the title", () => {
+    expect(checkMessage("pull request title", `feat(cli): x ${A} # refs-allowed`, { allowMarker: false }).hits).toHaveLength(1);
+  });
+});
+
+describe("checkDiff", () => {
+  test("refuses an added code line, naming file, line and ref", () => {
+    const r = checkDiff(diffOf("apps/cli/src/env.ts", 10, ["+const x = 1;", `+// ${A}: rotate on revoke`]));
+    expect(r.hits).toEqual([{ where: "apps/cli/src/env.ts:11", ref: A }]);
+  });
+
+  test("context and removed lines are not read", () => {
+    const diff = [
+      "diff --git a/a.ts b/a.ts",
+      "--- a/a.ts",
+      "+++ b/a.ts",
+      "@@ -4,3 +4,3 @@",
+      ` // ${A} context`,
+      `-// ${B} removed`,
+      "+// renamed by what it does",
+    ].join("\n");
+    expect(checkDiff(diff).hits).toEqual([]);
+  });
+
+  test("a line ending with a refs-allowed comment is skipped and counted", () => {
+    const r = checkDiff(
+      diffOf("a.ts", 1, [`+const k = "${A}"; // refs-allowed`, `+# ${A} # refs-allowed`, `+<p>${A}</p> <!-- refs-allowed -->`]),
+    );
+    expect(r).toEqual({ hits: [], allowed: 3 });
+  });
+
+  test("an added line that starts with ++ is read as a line, not a file header", () => {
+    expect(checkDiff(diffOf("n.md", 1, [`+++ ${A} note`, "+ok"])).hits).toEqual([{ where: "n.md:1", ref: A }]);
+  });
+
+  test("APP-12 passes", () => {
+    expect(checkDiff(diffOf("a.ts", 1, ['+const ticket = "APP-12";'])).hits).toEqual([]);
+  });
+});
+
+describe("checkPaths", () => {
+  test("refuses an added file named after its ticket", () => {
+    expect(checkPaths(["apps/cli/test/foo-os365.test.ts"], new Set(["apps", "apps/cli", "apps/cli/test"]))).toEqual([
+      { where: "apps/cli/test/foo-os365.test.ts (file name)", ref: "os365" },
+    ]);
+  });
+
+  test("a ref between dots is refused, the final extension is not read", () => {
+    expect(checkPaths(["test/secrets.os365.test.ts", "scripts/install.ps1"], new Set(["test", "scripts"])).map((h) => h.ref)).toEqual(["os365"]);
+  });
+
+  test("a new file in a directory that already exists on the base passes", () => {
+    expect(checkPaths(["docs/screenshots/os-186/new.png"], new Set(["docs", "docs/screenshots", "docs/screenshots/os-186"]))).toEqual([]);
+  });
+
+  test("ordinary names pass", () => {
+    expect(checkPaths(["scripts/test1.ts", "apps/cli/src/status-ui.ts", "h264.ts", "scripts/install.ps1"], new Set())).toEqual([]);
+  });
+});
+
+describe("checkRange", () => {
+  const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "check-refs-"));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  const git = (...args: string[]) => {
+    const r = Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "core.hooksPath=/dev/null", ...args], {
+      cwd: dir,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    if (r.exitCode !== 0) throw new Error(r.stderr.toString());
+  };
+  git("init", "-q", "-b", "main");
+  writeFileSync(join(dir, "a.ts"), `// ${A}: already on main\nexport const a = 1;\n`);
+  git("add", "-A");
+  git("commit", "-qm", `feat(cli): base with an old ${B} in its message`);
+  git("checkout", "-qb", "topic");
+
+  test("an existing ref on an unchanged line and a clean commit pass", () => {
+    writeFileSync(join(dir, "a.ts"), `// ${A}: already on main\nexport const a = 2;\n`);
+    git("commit", "-qam", "fix(cli): bump a");
+    expect(checkRange(dir, "main")).toEqual({ hits: [], allowed: 0 });
+  });
+
+  test("an added line, an added file and a commit subject with refs are each named", () => {
+    mkdirSync(join(dir, "test"));
+    writeFileSync(join(dir, "test", "foo-os365.test.ts"), "export {};\n");
+    writeFileSync(join(dir, "b.ts"), `// ${A}: new\n`);
+    git("add", "-A");
+    git("commit", "-qm", `feat(cli): more (${B})`);
+    const hits = checkRange(dir, "main").hits.map((h) => `${h.where.replace(/commit \w+/, "commit")} ${h.ref}`);
+    expect(hits.sort()).toEqual([`b.ts:1 ${A}`, `commit ${B}`, "test/foo-os365.test.ts (file name) os365"].sort());
+  });
+});

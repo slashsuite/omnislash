@@ -9,6 +9,8 @@ credit in the commit message or the pull request body.
 
 ## Gate
 
-`gate.json` runs moon, the state-machine and workflow checks, `bun run knip` and `bun run audit`.
+`gate.json` runs moon, the state-machine and workflow checks, the tracker ref check, `bun run knip` and `bun run audit`.
+
+The tracker ref check (`scripts/check-refs.ts`) refuses a ticket ref in what a branch adds: added lines, added file names and its commit messages; the commit-msg hook checks each message and CI checks the pull request title. Use a generic example such as `APP-12` in a fixture, and end a line that must carry a real ref with a `refs-allowed` comment.
 
 `bun run audit` ignores esbuild GHSA-67mh-4wv8-2f99 (FL-162): the advisory affects only esbuild's dev `serve`, and the vulnerable 0.18.20 copy comes only through drizzle-kit 0.31.11 > @esbuild-kit/core-utils, which uses the transform API to load the config and never serves; OS-328 removes the ignore when drizzle-kit 1.0 is stable. The root `overrides` pin glob 14.0.7 and minimatch 11.0.8 for minimatch GHSA-g3hv-75wg-m249 (FL-163). They also pin ws 8.23.0 for GHSA-37g9-w4hg-h9qr, because @cloudflare/vite-plugin and miniflare require exact older 8.x copies; drop it once both allow 8.23.0 or later.
