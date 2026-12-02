@@ -127,7 +127,7 @@ describe("conflicts and failures warn and skip", () => {
     const warn = (path: string, text: string) =>
       expect(r.err).toContain(`warning: command plugin ${fixture(path)}: ${text}`);
     warn("clashes", "command 'list' skipped: it is a core command or help topic");
-    warn("clashes", "command 'env' skipped: it is a core command or help topic");
+    warn("clashes", "command 'environment' skipped: it is a core command or help topic");
     warn("clashes", "command 'twin-letters' skipped: flag --right wants -z, which is already --left");
     warn("clashes", `command 'greet' skipped: plugin ${fixture("hello")} already provides it`);
     warn("clashes", "command 'json-clash' skipped: flag --json (string) clashes with the existing --json (boolean)");
@@ -163,12 +163,12 @@ describe("conflicts and failures warn and skip", () => {
     expect(r.err).toBe("");
   });
 
-  test("a plugin cannot take over ob help env", async () => {
+  test("a plugin cannot take over ob help environment", async () => {
     usePlugins(all());
-    const r = await runCli(migratedDbPath(), ["help", "env"]);
+    const r = await runCli(migratedDbPath(), ["help", "environment"]);
     expect(r.code).toBe(0);
     expect(r.out).toContain("OB_PLUGINS_FILE");
-    expect(r.out).not.toContain("Shadow ob help env");
+    expect(r.out).not.toContain("Shadow ob help environment");
   });
 
   test("an unknown command with plugins configured is still exit 2", async () => {

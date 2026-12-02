@@ -22,7 +22,7 @@ const MAX_COMMAND_LINES = 80;
 const MAX_SPINOFF_LINES = 100;
 const MAX_SUMMARY_CHARS = 72;
 
-// Internal runtime/test-only env vars intentionally omitted from user-facing `ob help env`.
+// Internal runtime/test-only env vars intentionally omitted from user-facing `ob help environment`.
 const INTERNAL_ENV_VARS = new Set([
   "OMNISLASH_ALLOW_REAL_KEYCHAIN",
   "OMNISLASH_DB_SYNCHRONOUS",
@@ -122,6 +122,16 @@ describe("help registry anti-bloat and completeness", () => {
     }
   });
 
+  test("ob help env is the env command's page, and ob help environment the variable list", () => {
+    const cmd = resolveHelp(["env"]);
+    expect("text" in cmd && cmd.text).toBe(renderCommandHelp("env"));
+    const text = "text" in cmd ? cmd.text : "";
+    expect(text).toContain("env run --project <p> -- <cmd>");
+    expect(text).not.toContain("OMNISLASH_API");
+    const vars = resolveHelp(["environment"]);
+    expect("text" in vars && vars.text).toBe(renderEnvHelp());
+  });
+
   test("env help stays concise, within width cap, free of ticket refs, and covers every CLI env var", () => {
     const env = renderEnvHelp();
     assertWithinCaps("env help", env, MAX_COMMAND_LINES);
@@ -169,10 +179,10 @@ describe("help isolation and routing", () => {
     expect(handoffFlag.out.split("\n").length).toBeLessThan(spinoffFlag.out.split("\n").length);
   });
 
-  test("ob help env, unknown targets, positional commands, and bare ob exit codes", async () => {
+  test("ob help environment, unknown targets, positional commands, and bare ob exit codes", async () => {
     const db = freshDbPath();
 
-    const env = await runCli(db, ["help", "env"]);
+    const env = await runCli(db, ["help", "environment"]);
     expect(env.code).toBe(0);
     expect(env.err).toBe("");
     expect(env.out).toContain("OMNISLASH_API");
@@ -200,7 +210,8 @@ describe("help isolation and routing", () => {
 
   test("resolveHelp handles pure unit routing deterministically", () => {
     expect(resolveHelp([])).toEqual({ text: renderRootHelp() });
-    expect(resolveHelp(["env"])).toEqual({ text: renderEnvHelp() });
+    expect(resolveHelp(["environment"])).toEqual({ text: renderEnvHelp() });
+    expect(resolveHelp(["env"])).toEqual({ text: renderCommandHelp("env") });
     expect(resolveHelp(["edit"])).toEqual({ text: renderCommandHelp("edit") });
     expect(resolveHelp(["project", "add"])).toEqual({ text: renderSubcommandHelp("project", "add") });
     expect(resolveHelp(["t3", "team"])).toEqual({ text: renderSubcommandHelp("t3", "team") });

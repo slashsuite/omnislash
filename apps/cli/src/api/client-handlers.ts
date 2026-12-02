@@ -32,6 +32,7 @@ import { titleSyncWarning } from "../t3/dispatch.ts";
 import { agentNoteText } from "../../../../platform/cli-coord/src/spinoff-state-reason.ts";
 import { failedChecks, renderCredentialChecks, renderCredentialInventory } from "../commands/creds.ts";
 import { renderSecretList } from "../commands/secret.ts";
+import { runEnv, type EnvBackend } from "../commands/env.ts";
 import type { GoogleAuthDeps } from "../../../../platform/cli-sources/src/commands/google.ts";
 import { parseProjectLabel, parseProjectPatch, projectRepoPrivate, renderProjectList, visibleProjects } from "../commands/admin.ts";
 import { PROJECT_STATUS_ALIASES } from "../project-status.ts";
@@ -1289,6 +1290,20 @@ async function apiSecret(ctx: ApiCtx): Promise<void> {
 	throw new UsageError(`unknown secret subcommand '${sub ?? ""}' (set|get|list|rm|import)`);
 }
 
+// `ob env`: a shared project's secrets over /projects/:p/secrets. The server checks the grant and
+// writes the audit event; this side only formats, exactly as the local command does (commands/env.ts).
+async function apiEnv(ctx: ApiCtx): Promise<void> {
+	const backend: EnvBackend = {
+		list: (project) => ctx.client.projectSecrets(project),
+		read: (project, req) => ctx.client.readProjectSecret(project, req),
+		set: (project, req) => ctx.client.setProjectSecret(project, req),
+		rotate: (project, req) => ctx.client.rotateProjectSecret(project, req),
+		remove: (project, req) => ctx.client.removeProjectSecret(project, req),
+	};
+	const code = await runEnv({ args: ctx.args, flags: { project: flagStr(ctx, "project"), version: flagStr(ctx, "version") }, mode: ctx.mode, backend });
+	if (code !== undefined && code !== 0) ctx.exit = code;
+}
+
 // `ob cloudflare` (1756): the Cloudflare call is made from THIS machine; only the token travels, over the
 // same POST /secrets/read `ob secret get` uses. A missing name is null, not an error, so the account id
 // (an optional zone filter) can be absent.
@@ -2434,6 +2449,8 @@ export const API_HANDLERS: Record<string, (ctx: ApiCtx) => Promise<void>> = {
 	lease: apiLease,
 	ports: apiPorts,
 	secret: apiSecret,
+	// A shared project's secrets; `run` spawns the child HERE with them in its environment.
+	env: apiEnv,
 	cloudflare: apiCloudflare,
 	creds: apiCreds,
 	config: apiConfig,

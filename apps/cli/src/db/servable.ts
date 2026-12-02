@@ -231,6 +231,8 @@ export const POSTGRES_SERVABLE_COMMANDS: ReadonlySet<string> = new Set([
 	//              move: same AES-256-GCM, same master key from the Keychain or the 0600 file.
 	//   creds   -- the inventory, the recorded verdicts and the paste write-path. Its whatsapp row reads
 	//              the bridge's own files over loopback, which is not a database at all.
+	//   env     -- a shared project's secrets, through the same handlers.ts projectSecret* functions
+	//              the API serves, on the ported project secret table and the same master key as secret.
 	//   whatsapp-- syncWhatsapp, the 312 fold, the feed, the thread reader, search, prefs, media, avatar,
 	//              transcription and the suggest/converse gates. The bridge's messages.db and whatsapp.db
 	//              stay bun:sqlite READ-ONLY, deliberately: they are the Go bridge's files, not ob's store.
@@ -240,6 +242,7 @@ export const POSTGRES_SERVABLE_COMMANDS: ReadonlySet<string> = new Set([
 	"agenda",
 	"secret",
 	"creds",
+	"env",
 	"whatsapp",
 	// 337 branch K: `ob web`, THE DASHBOARD. It is the one whose absence was already visible -- the
 	// dashboard has been DOWN since the cutover, with its launchd job stopped so it would not fail every

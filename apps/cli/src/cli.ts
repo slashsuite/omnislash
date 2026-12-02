@@ -78,6 +78,7 @@ import { cmdStandup } from "./commands/standup.ts";
 import { cmdBackup, cmdDb } from "./commands/db.ts";
 import type { GoogleAuthDeps } from "../../../platform/cli-sources/src/commands/google.ts";
 import { cmdSecret } from "./commands/secret.ts";
+import { cmdEnv } from "./commands/env.ts";
 import { cmdCreds } from "./commands/creds.ts";
 import { cmdSkills, expandSkillsFixFlag } from "./commands/skills.ts";
 import { cmdVision, expandVisionPairFlags } from "./commands/vision.ts";
@@ -544,6 +545,7 @@ export const HANDLERS: Record<string, (ctx: Ctx) => void | Promise<void>> = {
   cloudflare: cmdCloudflare,
   log: cmdLog,
   secret: cmdSecret,
+  env: cmdEnv,
   creds: cmdCreds,
   skills: cmdSkills,
   vision: cmdVision,
@@ -619,8 +621,8 @@ function isCoreWord(word: string | undefined): boolean {
 /** OS-290: the command plugins, for a word no core handler owns. */
 function loadPluginsForRun(): Promise<CommandPluginRegistry> {
   return loadCommandPlugins({
-    // `env` is a help topic (`ob help env`), not a handler, so it is reserved by name too.
-    reserved: (name) => name === "help" || name === "env" || Object.hasOwn(HANDLERS, name),
+    // `environment` is a help topic (`ob help environment`), not a handler, so it is reserved by name too.
+    reserved: (name) => name === "help" || name === "environment" || Object.hasOwn(HANDLERS, name),
     coreFlags: FLAGS,
   });
 }
@@ -721,7 +723,7 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
   }
 
   if (flags.server !== undefined) {
-    process.stderr.write("error: --server needs a servers file naming a home and a team server (see 'ob help env', OB_SERVERS_FILE)\n");
+    process.stderr.write("error: --server needs a servers file naming a home and a team server (see 'ob help environment', OB_SERVERS_FILE)\n");
     return 2;
   }
 

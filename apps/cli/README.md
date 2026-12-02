@@ -16,7 +16,7 @@ an **automation** layer (a daemon that runs on launchd on macOS and on a systemd
 - [Command reference](docs/commands.md): every command and its flags, command plugins, and the ob API surface.
 - [Changelog](CHANGELOG.md): the migrations and decisions behind today's behaviour.
 
-`ob --help` gives the compact command overview; `ob <command> [subcommand] --help` and `ob help env`
+`ob --help` gives the compact command overview; `ob <command> [subcommand] --help` and `ob help environment`
 provide focused reference pages.
 
 ## Choosing a builder's model for one dispatch
@@ -102,6 +102,23 @@ projects the answer is the unknown-project 404, and a token without `env` gets a
 rotate and remove writes an event (`project_secret.read` and so on) naming the project, the secret, the
 version and the user, never the value. A rotate also deletes versions retired more than 24 hours ago. A
 team server serves these routes while it refuses `/secrets`.
+
+`ob env` is the command over these routes, `--project <p>` required on every subcommand:
+
+| Command | What it does |
+|---|---|
+| `ob env list --project p` | one line per secret: `name`, `v<version>`, who wrote it, when; `--json` prints the response |
+| `ob env get <name> --project p [--version n]` | the value alone on stdout |
+| `ob env set <name> --project p` | a new secret, value read from stdin only |
+| `ob env rotate <name> --project p` | the next version, value read from stdin only |
+| `ob env rm <name> --project p` | every version of the secret |
+| `ob env run --project p -- <cmd> [args...]` | runs `<cmd>` with every secret of the project added to its environment |
+
+`ob env run` reads each secret once (each read is audited), writes no file, caches nothing and exits with
+the command's exit code. A project outside the token's grant is the server's not-found, exit 1. With no API
+configured, `ob env` runs the same handlers against the local store, audited as `admin`. A secret's name must be
+an environment variable name (`^[A-Za-z_][A-Za-z0-9_]*$`), and `ob env run` refuses names that change what a
+process runs or loads (`PATH`, `HOME`, `LD_*`, `DYLD_*`, `NODE_OPTIONS`, `BASH_ENV`, `BASH_FUNC_*`, `OB_*` and the like).
 
 ## Scheduled jobs
 

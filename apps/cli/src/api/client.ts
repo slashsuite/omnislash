@@ -47,6 +47,10 @@ import {
 	type RemoveSecretResponse,
 	type SearchResponse,
 	type SecretsResponse,
+	type ProjectSecretReadResponse,
+	type ProjectSecretRemoveResponse,
+	type ProjectSecretsResponse,
+	type ProjectSecretWriteResponse,
 	type SetSecretRequest,
 	type SetSecretResponse,
   type ClaimSpinoffRequest,
@@ -987,6 +991,30 @@ export class ApiClient {
 
 	removeSecret(body: RemoveSecretRequest): Promise<RemoveSecretResponse> {
 		return this.call("POST", path.secretRemove, body);
+	}
+
+	// A shared project's secrets. The project is the only path parameter; the NAME goes in the body.
+
+	/** NAMES, versions and who wrote them. The response type has no field a value could arrive in. */
+	projectSecrets(project: string): Promise<ProjectSecretsResponse> {
+		return this.call("GET", `${path.projects}/${encodeURIComponent(project)}/secrets`);
+	}
+
+	readProjectSecret(project: string, body: { name: string; version?: number }): Promise<ProjectSecretReadResponse> {
+		return this.call("POST", `${path.projects}/${encodeURIComponent(project)}/secrets/read`, body);
+	}
+
+	/** Puts a plaintext on the wire, so the value is declared to `call` for redaction, as `setSecret` does. */
+	setProjectSecret(project: string, body: { name: string; value: string }): Promise<ProjectSecretWriteResponse> {
+		return this.call("POST", `${path.projects}/${encodeURIComponent(project)}/secrets/set`, body, [body.value]);
+	}
+
+	rotateProjectSecret(project: string, body: { name: string; value: string }): Promise<ProjectSecretWriteResponse> {
+		return this.call("POST", `${path.projects}/${encodeURIComponent(project)}/secrets/rotate`, body, [body.value]);
+	}
+
+	removeProjectSecret(project: string, body: { name: string }): Promise<ProjectSecretRemoveResponse> {
+		return this.call("POST", `${path.projects}/${encodeURIComponent(project)}/secrets/remove`, body);
 	}
 
 	/** 1305: mint a hosted OAuth state on the server and get Google's consent URL for it. */

@@ -17,7 +17,7 @@ export default definePlugin({
       flags: { quick: { type: "boolean", short: "q" } },
       handler: () => console.log("letter-clash ran"),
     },
-    env: { help: { summary: "Shadow ob help env", usage: ["env"] }, handler: () => console.log("plugin env ran") },
+    environment: { help: { summary: "Shadow ob help environment", usage: ["environment"] }, handler: () => console.log("plugin environment ran") },
     "twin-letters": {
       help: { summary: "Two flags on one short letter", usage: ["twin-letters"] },
       flags: { left: { type: "boolean", short: "z" }, right: { type: "boolean", short: "z" } },

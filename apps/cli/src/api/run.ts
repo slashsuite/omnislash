@@ -215,7 +215,7 @@ async function runApiHandler(options: RunApiOptions, mode: Mode, handler: (ctx: 
 			readNight = named.home ? async () => (await named.client("home").night()).lock?.until ?? null : null;
 		} else {
 			if (options.flags.server !== undefined) {
-				throw new UsageError("--server needs a servers file naming a home and a team server (see 'ob help env', OB_SERVERS_FILE)");
+				throw new UsageError("--server needs a servers file naming a home and a team server (see 'ob help environment', OB_SERVERS_FILE)");
 			}
 			const single = new ApiClient({
 				base,

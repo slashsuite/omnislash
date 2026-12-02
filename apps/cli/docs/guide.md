@@ -261,7 +261,7 @@ reads its expected cadence from it too. `ob jobs` reports what each of them last
   failure surfaces on the first attempt with its cause, rather than being re-proved six times under a
   "concurrent access" headline that was not true.
 - **Requested help exits `0`** (#134): `ob --help`, `ob -h`, `ob help`, `ob <command> [subcommand] --help`,
-  `ob help <command> [subcommand]`, and `ob help env` print focused help on **stdout** and exit `0`,
+  `ob help <command> [subcommand]`, and `ob help environment` print focused help on **stdout** and exit `0`,
   because asking for help is not a usage error. That makes `ob --help >/dev/null && echo OK` a valid
   "does `ob` load?" probe, which is what the repo's pre-land gate checks. Unknown help targets
   (`ob help nope`, `ob project nope --help`) print an error on stderr and exit `2`. A **bare `ob`**
