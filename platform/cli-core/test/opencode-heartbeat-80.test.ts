@@ -63,13 +63,13 @@ describe("opencode heartbeat plugin stamps waiting-for-you (80)", () => {
   });
 
   test("chat.message registers planning for architect-* ids", async () => {
-    const { bin, log } = fixtureOb([{ id: "architect-omnibus", worktree: WT }]);
+    const { bin, log } = fixtureOb([{ id: "architect-main", worktree: WT }]);
     process.env.OB_BIN = bin;
     const hooks = createHeartbeatHooks({ directory: WT, worktree: WT });
     await hooks["chat.message"]();
     const argv = calls(log);
     expect(argv.filter((a) => a[1] === "register" && a.includes("--status"))).toEqual([
-      ["agent", "register", "--id", "architect-omnibus", "--status", "planning"],
+      ["agent", "register", "--id", "architect-main", "--status", "planning"],
     ]);
   });
 

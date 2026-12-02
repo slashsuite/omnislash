@@ -74,7 +74,7 @@ async function drifted(opts: { scopedTokens?: () => TokensLoad } = {}) {
   db.query("UPDATE spinoff SET status = 'launched', agent_id = 'ps-1', launcher = 't3', t3_thread_id = 'builder-thread', item_id = ? WHERE id = ?").run(ps, row.id);
   await registerAgent(db, { id: "ps-1", ticket: "PS-1", branch: "ps-1", worktree: wt, status: "readying", ttlS: 900 });
   omnislashTeamFor(db, "pixelslash");
-  await registerAgent(db, { id: "architect-omnibus", worktree: "/r/omnibus", status: "planning", launcher: "t3", sessionId: "architect-thread", ttlS: 900 });
+  await registerAgent(db, { id: "architect-main", worktree: "/r/omnibus", status: "planning", launcher: "t3", sessionId: "architect-thread", ttlS: 900 });
   const store = sqliteStoreFor(db);
   const api = createObApi({
     store: async () => store,
