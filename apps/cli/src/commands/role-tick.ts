@@ -371,7 +371,13 @@ export function renderSchedules(s: ScheduleTickSummary): string[] {
     lines.push(`role tick schedule: ran ${c.name} on ${s.host}: ${c.status} (${how}, run ${c.run_id})`);
   }
   for (const k of s.skipped) lines.push(`role tick schedule: skipped ${k.name} for good night; next ${k.next_run_at ?? "none"}`);
-  for (const d of s.deferred) lines.push(`role tick schedule: held ${d.name} for good night; it runs after the lock`);
+  for (const d of s.deferred) {
+    lines.push(
+      d.reason === "moving"
+        ? `role tick schedule: held ${d.name}: its team is moving to another server; it runs once the move ends`
+        : `role tick schedule: held ${d.name} for good night; it runs after the lock`,
+    );
+  }
   for (const f of s.failed) lines.push(`role tick schedule: ${f.name} failed: ${f.error}`);
   return lines;
 }

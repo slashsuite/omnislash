@@ -80,8 +80,8 @@ async function refuseOtherWrite(
   if (head === "issues" && (second === "link" || second === "unlink")) await item((await peek()).item_id);
   else if (head === "today") {
     const body = await peek();
-    if (body.id !== undefined) return item(body.id);
-    // Clearing every rank also clears the moving projects' items.
+    if (typeof body.id === "string" && body.id) return item(body.id);
+    // With no id the request clears every rank, the moving projects' items included.
     const i = store.t.item;
     const ranked = (await store.q
       .select({ project: i.project_id })
@@ -91,7 +91,7 @@ async function refuseOtherWrite(
     if (ranked[0]) refuseNamed(moving, ranked[0].project);
   } else if (head === "log") await item((await peek()).item);
   else if (head === "docs") {
-    if (second === undefined) refuseNamed(moving, (await peek()).project);
+    if (second === undefined) refuseNamed(moving, String((await peek()).project ?? "").trim());
     else await item(second);
   } else if (head === "roadmaps" && third === "members") {
     await item(second);

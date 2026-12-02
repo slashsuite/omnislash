@@ -68,13 +68,15 @@ test("roadmap members, journal entries, docs, today ranks and team schedules of 
       body: { name: "nudge", schedule_kind: "interval", schedule_expr: "1h", target_kind: "role", team: "crew", role: "sentinel", prompt: "check in" },
     });
     expect(job.status).toBe(201);
+    await store.q.update(store.t.item).set({ today_rank: 1 }).where(eq(store.t.item.id, item.body.id));
     await store.q.update(p).set({ status: "moving" }).where(eq(p.id, "alpha"));
 
     const writes = {
       member: call(`/roadmaps/${roadmap.body.id}/members`, { token: ADMIN_TOKEN, method: "POST", body: { item_id: item.body.id } }),
       log: call("/log", { token: ADMIN_TOKEN, method: "POST", body: { type: "comment", text: "during the move", item: item.body.id } }),
-      doc: call("/docs", { token: ADMIN_TOKEN, method: "POST", body: { title: "a doc", project: "alpha", body: "text" } }),
+      doc: call("/docs", { token: ADMIN_TOKEN, method: "POST", body: { title: "a doc", project: " alpha ", body: "text" } }),
       today: call("/today", { token: ADMIN_TOKEN, method: "POST", body: { id: item.body.id } }),
+      clearToday: call("/today", { token: ADMIN_TOKEN, method: "POST", body: { id: null, clear: true } }),
       schedule: call("/schedules", {
         token: ADMIN_TOKEN,
         method: "POST",
@@ -93,7 +95,7 @@ test("roadmap members, journal entries, docs, today ranks and team schedules of 
     const tick = await call("/schedules/tick", { token: ADMIN_TOKEN, method: "POST", body: { host: "box" } });
     expect(tick.status).toBe(200);
     expect(tick.body.fired).toEqual([]);
-    expect(tick.body.deferred.map((d: { name: string }) => d.name)).toEqual(["nudge"]);
+    expect(tick.body.deferred.map((d: { name: string; reason?: string }) => [d.name, d.reason])).toEqual([["nudge", "moving"]]);
 
     const beta = await call("/log", { token: ADMIN_TOKEN, method: "POST", body: { type: "comment", text: "beta goes on", item: roadmap.body.id } });
     expect(beta.status).toBe(201);

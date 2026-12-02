@@ -326,7 +326,8 @@ export interface ScheduleTickResult {
   /** Repeating jobs skipped under the good-night lock: their window is passed over, not fired at 07:00. */
   skipped: Array<{ job_id: number; name: string; due_at: string; next_run_at: string | null }>;
   /** `once` jobs held under the good-night lock: still due, they fire on the first pass after it. */
-  deferred: Array<{ job_id: number; name: string; due_at: string }>;
+  /** Due jobs kept due: held for good night, or `moving` while their team's projects move to another server. */
+  deferred: Array<{ job_id: number; name: string; due_at: string; reason?: "moving" }>;
   /** Jobs that could not fire (a role nobody can receive, a schedule with no next time); each recorded as a failed run. */
   failed: Array<{ job_id: number; name: string; due_at: string; error: string }>;
 }
@@ -394,7 +395,7 @@ export async function tickScheduledJobs(db: Database | Store, input: ScheduleTic
   const moving = new Set((await listProjects(s)).filter((p) => projectStatusOf(p) === "moving").map((p) => p.team_name));
   for (const job of due) {
     if (job.team !== null && moving.has(job.team)) {
-      out.deferred.push({ job_id: job.id, name: job.name, due_at: job.next_run_at! });
+      out.deferred.push({ job_id: job.id, name: job.name, due_at: job.next_run_at!, reason: "moving" });
       continue;
     }
     try {

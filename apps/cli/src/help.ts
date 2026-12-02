@@ -1938,10 +1938,11 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         flags: [{ flag: "--manifest <file>", description: "The manifest.json the export wrote" }],
         examples: ["project-move archive --manifest ~/moves/web/manifest.json"],
         notes: [
-          "Refuses, deleting nothing, when the export would now be refused (a team that gained a project).",
+          "Refuses, deleting nothing, when the export would now be refused (a team that gained a project,",
+          "a project that gained a secret).",
           "A row added or changed since the export stays live and is reported, and the command exits 1,",
           "and so does every moved row it points at: a new link to an item that stays, a new message",
-          "of the team, a new secret of the project.",
+          "of the team.",
         ],
       },
     },

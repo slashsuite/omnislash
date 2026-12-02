@@ -235,7 +235,6 @@ interface Selection {
 }
 
 /** Whether a repo is one of these projects': a GitHub `owner/name` matching its remote, or a bare id, name or repo name. */
-/** Whether a repo value (a bare name, or owner/name) is one of these projects' repos. */
 export function repoMatcher(projects: readonly { id?: unknown; name?: unknown; git_remote?: unknown }[]): (repo: Value | undefined) => boolean {
   const bare = new Set<string>();
   const full = new Set<string>();
@@ -471,14 +470,7 @@ export async function exportMove(store: Store, projectIds: string[], outDir: str
       const owner = await ownerOf(s, sel.projects, build);
       refusals.push(`${owner}: the build for ${build.ticket_ref} (row ${build.id}) is ${build.status}; set the project active, let the build land, then set it moving again`);
     }
-    // Secrets never move, retired versions included: the export refuses while any row is left.
-    const secrets = await run(sql`SELECT DISTINCT project_id, name FROM project_secret WHERE ${inList("project_id", projectIds)} ORDER BY project_id, name`);
-    for (const p of projectIds) {
-      const names = secrets.filter((r) => r.project_id === p).map((r) => String(r.name));
-      if (names.length > 0) {
-        refusals.push(`${p} holds project secrets (${names.join(", ")}), which never move: set each fresh on the team server with ob env set, then set the project active, remove each here with ob env rm, and set it moving again`);
-      }
-    }
+    refusals.push(...(await secretRefusals(run, projectIds)));
     if (refusals.length > 0) throw refused(outDir, "export", ["nothing was exported:", ...refusals]);
 
     const tagNames = tagNamesOf(sel.rows.get("tag")!);
@@ -694,27 +686,15 @@ export async function verifyMove(store: Store, dir: string): Promise<StepResult>
 
 // --- archive ----------------------------------------------------------------------------------------------
 
-interface ForeignKey {
-  child: string;
-  columns: string[];
-  parent: MovedTable;
-  refColumns: string[];
-}
-
-/** Every foreign key, from any table, that points at a moved table. */
-async function foreignKeys(run: Run): Promise<ForeignKey[]> {
-  const cols = (rel: string, keys: string) => `(SELECT array_to_json(array_agg(a.attname::text ORDER BY k.ord))::text
-      FROM unnest(${keys}) WITH ORDINALITY AS k(attnum, ord) JOIN pg_attribute a ON a.attrelid = ${rel} AND a.attnum = k.attnum)`;
-  const rows = await run(sql`SELECT ch.relname::text AS child, pa.relname::text AS parent,
-      ${sql.raw(cols("c.conrelid", "c.conkey"))} AS columns, ${sql.raw(cols("c.confrelid", "c.confkey"))} AS ref_columns
-    FROM pg_constraint c
-    JOIN pg_class ch ON ch.oid = c.conrelid
-    JOIN pg_class pa ON pa.oid = c.confrelid
-    JOIN pg_namespace n ON n.oid = pa.relnamespace AND n.nspname = current_schema()
-    WHERE c.contype = 'f' AND pa.relname::text IN (SELECT jsonb_array_elements_text(${jsonParam([...MOVED_TABLES])}))`);
-  return rows
-    .filter((r) => r.parent !== "tag")
-    .map((r) => ({ child: String(r.child), parent: r.parent as MovedTable, columns: JSON.parse(String(r.columns)) as string[], refColumns: JSON.parse(String(r.ref_columns)) as string[] }));
+/** Secrets never move, retired versions included: export and archive refuse while any row is left. */
+async function secretRefusals(run: Run, projectIds: readonly string[]): Promise<string[]> {
+  const secrets = await run(sql`SELECT DISTINCT project_id, name FROM project_secret WHERE ${inList("project_id", [...projectIds])} ORDER BY project_id, name`);
+  return projectIds.flatMap((p) => {
+    const names = secrets.filter((r) => r.project_id === p).map((r) => String(r.name));
+    return names.length === 0
+      ? []
+      : [`${p} holds project secrets (${names.join(", ")}), which never move: set each fresh on the team server with ob env set, then set the project active, remove each here with ob env rm, and set it moving again`];
+  });
 }
 
 export async function archiveMove(store: Store, manifestPath: string, now: () => Date = () => new Date()): Promise<StepResult> {
@@ -730,7 +710,8 @@ export async function archiveMove(store: Store, manifestPath: string, now: () =>
     if (notMoving.length > 0) throw refused(dir, "archive", [`nothing was archived: archive takes only projects still moving (${notMoving.join(", ")})`]);
     const sel = await selectMove(run, s, meta, present.map((p) => String(p.id)));
     // The selection is worked out again; anything it now refuses (a team that gained a project) archives nothing.
-    if (sel.refusals.length > 0) throw refused(dir, "archive", ["nothing was archived:", ...sel.refusals]);
+    const late = [...sel.refusals, ...(await secretRefusals(run, projectIds))];
+    if (late.length > 0) throw refused(dir, "archive", ["nothing was archived:", ...late]);
     const tagNames = tagNamesOf(files.get("tag")!);
     const liveTagNames = tagNamesOf(await run(sql`SELECT id, name FROM tag`));
 
@@ -772,8 +753,7 @@ export async function archiveMove(store: Store, manifestPath: string, now: () =>
     const exportedItems = new Set(manifest.tables.item!.keys.map((k) => k[0]));
     for (const l of manifest.dropped.item_link) archive.get("item_link")!.set(linkKey(l), l);
 
-    // A row that stays keeps every row it points at, by the move's own relations and by every foreign key in the
-    // database that points at a moved table, so the delete never cascades into, or is refused by, a live row.
+    // A row that stays keeps every row it points at, so the delete never cascades into a live row.
     const held: string[] = [];
     const queue: [MovedTable, Row][] = [...staying].flatMap(([t, rows]) => rows.map((r) => [t, r] as [MovedTable, Row]));
     const keyText = (t: MovedTable, row: Row) => keyOf(keyColumns(t).filter((x) => x !== "tag_name"), row).join("/");
@@ -782,45 +762,23 @@ export async function archiveMove(store: Store, manifestPath: string, now: () =>
       held.push(`  ${parent} ${keyText(parent, row)}: kept live for ${why}`);
       queue.push([parent, row]);
     };
-    const fks = await foreignKeys(run);
-    for (let found = true; found; ) {
-      while (queue.length > 0) {
-        const [child, row] = queue.pop()!;
-        for (const [c, column, parent] of PARENTS) {
-          if (c !== child || row[column] === null || row[column] === undefined) continue;
-          const k = JSON.stringify([String(row[column])]);
-          const parentRow = archive.get(parent)?.get(k);
-          if (parentRow) hold(parent, k, parentRow, `${child} ${keyText(child, row)}`);
-        }
+    while (queue.length > 0) {
+      const [child, row] = queue.pop()!;
+      for (const [c, column, parent] of PARENTS) {
+        if (c !== child || row[column] === null || row[column] === undefined) continue;
+        const k = JSON.stringify([String(row[column])]);
+        const parentRow = archive.get(parent)?.get(k);
+        if (parentRow) hold(parent, k, parentRow, `${child} ${keyText(child, row)}`);
       }
-      // An item that stays keeps its details, refs and tags, so what is left live is whole.
-      const archivedItemIds = new Set([...archive.get("item")!.keys()].map((k) => (JSON.parse(k) as string[])[0]));
-      const stayingItems = new Set(sel.rows.get("item")!.map((r) => String(r.id)).filter((id) => !archivedItemIds.has(id)));
-      for (const t of [...DETAIL_TABLES, "item_ref", "item_tag"] as MovedTable[]) {
-        for (const [k, row] of archive.get(t)!) {
-          if (!stayingItems.has(String(row.item_id))) continue;
-          archive.get(t)!.delete(k);
-          held.push(`  ${t} ${keyText(t, row)}: kept live with item ${row.item_id}`);
-        }
-      }
-      found = false;
-      for (const fk of fks) {
-        const parents = archive.get(fk.parent);
-        if (!parents || parents.size === 0) continue;
-        const byRef = new Map([...parents].map(([k, r]) => [JSON.stringify(fk.refColumns.map((c) => String(r[c]))), k]));
-        const own = (MOVED_TABLES as readonly string[]).includes(fk.child) ? archive.get(fk.child as MovedTable) : undefined;
-        const ref = `jsonb_build_array(${fk.columns.map((c) => `${ident(fk.child)}.${ident(c)}::text`).join(", ")})`;
-        const hits = await run(sql`SELECT ${sql.raw(ref)}::text AS ref, ${sql.raw(own ? keyExpr(fk.child as MovedTable) : "NULL::jsonb")}::text AS k
-          FROM ${sql.raw(ident(fk.child))} WHERE ${sql.raw(ref)} IN (SELECT jsonb_array_elements(${jsonParam([...byRef.keys()].map((k) => JSON.parse(k)))}))`);
-        for (const hit of hits) {
-          const childKey = hit.k === null ? null : JSON.stringify(JSON.parse(String(hit.k)));
-          if (own && childKey !== null && own.has(childKey)) continue;
-          const k = byRef.get(JSON.stringify(JSON.parse(String(hit.ref))));
-          const row = k === undefined ? undefined : parents.get(k);
-          if (k === undefined || !row) continue;
-          hold(fk.parent, k, row, `${fk.child} ${childKey ? (JSON.parse(childKey) as string[]).join("/") : `row with ${fk.columns.join(", ")} ${(JSON.parse(String(hit.ref)) as string[]).join("/")}`}`);
-          found = true;
-        }
+    }
+    // An item that stays keeps its details, refs and tags, so what is left live is whole.
+    const archivedItemIds = new Set([...archive.get("item")!.keys()].map((k) => (JSON.parse(k) as string[])[0]));
+    const stayingItems = new Set(sel.rows.get("item")!.map((r) => String(r.id)).filter((id) => !archivedItemIds.has(id)));
+    for (const t of [...DETAIL_TABLES, "item_ref", "item_tag"] as MovedTable[]) {
+      for (const [k, row] of archive.get(t)!) {
+        if (!stayingItems.has(String(row.item_id))) continue;
+        archive.get(t)!.delete(k);
+        held.push(`  ${t} ${keyText(t, row)}: kept live with item ${row.item_id}`);
       }
     }
     const archivedProjects = new Set([...archive.get("project")!.keys()].map((k) => (JSON.parse(k) as string[])[0]));

@@ -278,34 +278,29 @@ test("a link made after the export from a moved item to one that stays is kept l
   }
 }, 120_000);
 
-test("rows added after the export under a moved team or project keep what they point at live", async () => {
+test("a team message added after the export keeps the moved team live", async () => {
   const source = await db();
   try {
     await seed(source);
     const out = scratch();
     await exportMove(source.store, ["alpha", "beta"], out);
-    // A team inbox message, which the team's delete would cascade, and a project secret, which would refuse the
-    // project's delete: a table the move does not carry.
+    // The team's delete would cascade a new inbox message.
     await source.run(`INSERT INTO role_message (team, role, from_actor, kind, body, created_at) VALUES ('crew', 'muse', 'owner', 'note', 'late', '${NOW}')`);
-    await source.run(`INSERT INTO project_secret (project_id, name, version, ciphertext, iv, auth_tag, created_by, created_at) VALUES
-      ('beta', 'LATE_KEY', 1, 'c', 'i', 'a', 'owner', '${NOW}')`);
 
     const archived = await archiveMove(source.store, join(out, "manifest.json"));
     expect(archived.ok).toBe(false);
     expect(archived.report).toContain("role_message: 1 added after the export, left live");
     expect(archived.report).toMatch(/project_group crew: kept live for role_message \d+/);
-    expect(archived.report).toContain("project beta: kept live for project_secret");
     expect(await source.run(`SELECT body FROM role_message ORDER BY id`)).toEqual([{ body: "late" }]);
     expect(await count(source, `SELECT count(*) AS n FROM project_group WHERE name = 'crew'`)).toBe(1);
-    expect(await count(source, `SELECT count(*) AS n FROM project_secret WHERE project_id = 'beta'`)).toBe(1);
-    expect(await source.run(`SELECT id FROM project ORDER BY id`)).toEqual([{ id: "beta" }, { id: "home" }]);
+    expect(await source.run(`SELECT id FROM project ORDER BY id`)).toEqual([{ id: "home" }]);
     expect(await source.run(`SELECT body FROM archive_role_message`)).toEqual([{ body: "hello" }]);
   } finally {
     await done(source);
   }
 }, 120_000);
 
-test("archive refuses, deleting nothing, when the moved team gained a project after the export", async () => {
+test("archive refuses, deleting nothing, when the moved team gained a project or a moved project a secret after the export", async () => {
   const source = await db();
   try {
     await seed(source);
@@ -313,10 +308,13 @@ test("archive refuses, deleting nothing, when the moved team gained a project af
     await exportMove(source.store, ["alpha", "beta"], out);
     await source.run(`INSERT INTO project (id, name, kind, created_at, key, group_name, status) VALUES ('gamma', 'gamma', 'work', '${NOW}', 'GAM', 'crew', 'active')`);
     await source.run(`INSERT INTO role_message (team, role, from_actor, kind, body, created_at) VALUES ('crew', 'muse', 'owner', 'note', 'for gamma', '${NOW}')`);
+    await source.run(`INSERT INTO project_secret (project_id, name, version, ciphertext, iv, auth_tag, created_by, created_at) VALUES
+      ('beta', 'LATE_KEY', 1, 'c', 'i', 'a', 'owner', '${NOW}')`);
 
     const refused = archiveMove(source.store, join(out, "manifest.json"));
     await expect(refused).rejects.toThrow(/nothing was archived:\n {2}team crew is split: gamma would stay/);
     expect(readFileSync(join(out, "report-archive.txt"), "utf8")).toContain("team crew is split");
+    expect(readFileSync(join(out, "report-archive.txt"), "utf8")).toContain("beta holds project secrets (LATE_KEY)");
     expect(await source.run(`SELECT body FROM role_message ORDER BY id`)).toEqual([{ body: "hello" }, { body: "for gamma" }]);
     expect(await count(source, `SELECT count(*) AS n FROM item`)).toBe(4);
     expect(await count(source, `SELECT count(*) AS n FROM project_group`)).toBe(1);
