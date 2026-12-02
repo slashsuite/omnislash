@@ -138,12 +138,14 @@ export async function recordEventFor(db: Database | Store, e: EventInput): Promi
 /** The store-aware form of `eventsBetween`, oldest-first with `id` breaking ties. */
 export async function eventsBetweenFor(
   db: Database | Store,
-  opts: { source?: string | undefined; type?: string | undefined; since?: string | undefined; until?: string | undefined },
+  opts: { source?: string | undefined; type?: string | undefined; since?: string | undefined; until?: string | undefined; actor?: string | undefined },
 ): Promise<EventRow[]> {
   const s = asStore(db);
   const conditions = [];
   if (opts.source) conditions.push(eq(s.t.event.source, opts.source));
   if (opts.type) conditions.push(eq(s.t.event.type, opts.type));
+  // What one user did, e.g. which project secrets they read.
+  if (opts.actor) conditions.push(eq(s.t.event.actor, opts.actor));
   if (opts.since) conditions.push(gte(s.t.event.ts, opts.since));
   if (opts.until) conditions.push(lte(s.t.event.ts, opts.until));
   return (await s.q

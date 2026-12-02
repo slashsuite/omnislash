@@ -214,6 +214,8 @@ export async function renameProject(
       team_name: project.team_name,
     });
     await s.q.update(s.t.item).set({ project_id: newId }).where(eq(s.t.item.project_id, project.id));
+    // The project's secrets follow it (their project_id is a foreign key to the old row).
+    await s.q.update(s.t.projectSecret).set({ project_id: newId }).where(eq(s.t.projectSecret.project_id, project.id));
     // `ob focus` keeps the project's id as text, not a foreign key, so it would go stale.
     if ((await getConfig(s, "focus_project")) === project.id) await setConfig(s, "focus_project", newId);
     await s.q.delete(s.t.project).where(eq(s.t.project.id, project.id));
@@ -266,6 +268,8 @@ export async function removeProject(
     for (const it of detached) await rerefAfterMove(s, it.id, null);
     // `ob focus` keeps the project's id as text, not a foreign key, so it would point at nothing (OB-1929).
     if ((await getConfig(s, "focus_project")) === project.id) await deleteConfig(s, "focus_project");
+    // A removed project's secrets go with it, so a later project of the same name does not inherit them.
+    await s.q.delete(s.t.projectSecret).where(eq(s.t.projectSecret.project_id, project.id));
     await s.q.delete(s.t.project).where(eq(s.t.project.id, project.id));
     return { removed: true, project } as const;
   });

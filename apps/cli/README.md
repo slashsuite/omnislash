@@ -82,6 +82,27 @@ gets a 20s deadline and 5s of retry (`OB_API_TIMEOUT_MS` and `OB_API_RETRY_MS` s
 `--server`, `--project` or `--repo` reads one server, unlabelled. See
 [Running standalone](docs/guide.md#home-and-team-servers) for the file and the full routing table.
 
+## Project secrets
+
+A shared project keeps its secrets on the API server, under its own routes, apart from the owner's
+personal `/secrets` store. A secret's name always goes in a POST body, never the URL; the project is the
+only path parameter.
+
+| Route | What it does |
+|---|---|
+| `GET /projects/:p/secrets` | the names, each one's current version, who wrote it and when; never a value |
+| `POST /projects/:p/secrets/read {name, version?}` | the value of the current version, or of a version retired less than 24 hours ago |
+| `POST /projects/:p/secrets/set {name, value}` | a new name as version 1; a name that exists is a 409 (rotate it) |
+| `POST /projects/:p/secrets/rotate {name, value}` | the next version, retiring the current one; a missing name is a 404 |
+| `POST /projects/:p/secrets/remove {name}` | deletes every version; a missing name is a 404 |
+
+A scoped token reaches them with the `env` family (new tokens from `ob api-token add` carry it) and
+the project in its grant. Any such token may read and write every secret of that project. Outside its
+projects the answer is the unknown-project 404, and a token without `env` gets a 403. Every read, set,
+rotate and remove writes an event (`project_secret.read` and so on) naming the project, the secret, the
+version and the user, never the value. A rotate also deletes versions retired more than 24 hours ago. A
+team server serves these routes while it refuses `/secrets`.
+
 ## Scheduled jobs
 
 `ob schedule add` stores a role-prompt or shell-command job; `ob role tick`, which the daemon runs every 15

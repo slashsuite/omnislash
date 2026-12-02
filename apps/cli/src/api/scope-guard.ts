@@ -132,4 +132,6 @@ export async function guardScopedRequest(
   if (head === "spinoffs" && method === "POST") return guardSpinoffWrite(store, scope, second, await peek());
   if (head === "teams" && second !== undefined) return guardTeam(store, scope, second);
   if (head === "decisions" && second !== undefined && method === "GET") return guardDecision(store, scope, second);
+  // A project's secrets, read or written, outside the token's projects are the unknown-project 404.
+  if (head === "projects" && third === "secrets" && second !== undefined) return requireScopedProject(store, scope, second);
 }

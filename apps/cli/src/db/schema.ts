@@ -954,6 +954,26 @@ export const secret = sqliteTable("secret", {
 	updated_at: text("updated_at").notNull(),
 });
 
+// A shared project's secrets, one row per VERSION. AES-256-GCM like `secret` above, under this host's
+// master key: ciphertext, the per-row random iv and the GCM auth tag (all base64), never a value. `version`
+// counts from 1; `retired_at` is null on the current version and set when a rotate replaces it, and a retired
+// version stays readable for 24 hours, then the next rotate prunes it. `created_by` is the username of the
+// token that wrote it. A project rename re-points the rows, and a project removal deletes them.
+export const projectSecret = sqliteTable("project_secret", {
+	project_id: text("project_id").notNull().references(() => project.id),
+	name: text().notNull(),
+	version: integer().notNull(),
+	ciphertext: text().notNull(),
+	iv: text().notNull(),
+	auth_tag: text("auth_tag").notNull(),
+	created_by: text("created_by").notNull(),
+	created_at: text("created_at").notNull(),
+	retired_at: text("retired_at"),
+},
+(table) => [
+	primaryKey({ columns: [table.project_id, table.name, table.version], name: "project_secret_project_id_name_version_pk" }),
+]);
+
 // --- 099/100: WhatsApp (personal) read-only ingest source ---
 // One row per ingested WhatsApp message, mirrored from the Go bridge's messages.db (read-only; ob never
 // writes the bridge). `id` is the bridge message id; dedupe is on (chat_jid, id) since a bridge id is only

@@ -364,6 +364,20 @@ describe("the shape of the surface itself (357)", () => {
     }
   });
 
+  test("every project secret route has `:p` as its only parameter, and names a secret only in a POST body", () => {
+    // The same rule for a shared project's secrets: the project is in the path, the secret's name never is.
+    const projectSecrets = OB_API_ROUTES.filter((r) => r.path.startsWith("/projects/:p/secrets"));
+    expect(projectSecrets.length).toBeGreaterThan(0);
+    for (const route of projectSecrets) {
+      const params = route.path.split("/").filter((s) => s.startsWith(":"));
+      expect(params, `${route.method} ${route.path}`).toEqual([":p"]);
+      if (route.path === "/projects/:p/secrets" && route.method === "GET") continue; // the listing names nothing
+      expect(route.method, `${route.method} ${route.path}`).toBe("POST");
+    }
+    // A secrets route spelled with another parameter name would slip past the filter above, so none may exist.
+    expect(OB_API_ROUTES.filter((r) => /^\/projects\/:[^/]+\/secrets/.test(r.path) && !r.path.startsWith("/projects/:p/secrets"))).toEqual([]);
+  });
+
   test("`secret` and `creds` are ROUTED, not local-only: that refusal is what ob 357 removed", () => {
     expect(API_ROUTED_COMMANDS.has("secret")).toBe(true);
     expect(API_ROUTED_COMMANDS.has("creds")).toBe(true);

@@ -125,6 +125,8 @@ export interface ObApiDeps {
     exchange?: TokenExchanger;
     now?: () => number;
   };
+  /** The clock the project secrets' 24-hour retired-version window reads. Default Date.now; tests move it on. */
+  projectSecrets?: h.ProjectSecretDeps;
   /** The WhatsApp bridge fetch a send uses. Left undefined in production (global fetch); tests inject a fixture. */
   whatsappSend?: h.WhatsappSendDeps;
   /** OB-1808: where host jobs live and how they start. Left undefined in production; tests inject a fake spawn. */
@@ -1596,6 +1598,30 @@ async function route(
     return null;
   }
   if (head === "projects" && second !== undefined) {
+    // A shared project's secrets. The secret's name is in the POST body, never the URL (the 357 rule
+    // above); the project is the only path parameter. A scoped token's actor is stamped by readJson; the admin
+    // token's is the body's `actor`, else "admin".
+    if (third === "secrets") {
+      if (segments.length === 3 && method === "GET") return json(await h.projectSecretsList(store, second));
+      const op = segments[3];
+      if (segments.length !== 4 || method !== "POST") return null;
+      const psDeps = { ...deps.secrets, ...deps.projectSecrets };
+      if (op === "read") {
+        const body = await readJson(req);
+        return json(await h.projectSecretRead(store, second, { name: reqString(body, "name"), version: optPositiveInt(body, "version"), actor: optString(body, "actor") ?? "admin" }, psDeps));
+      }
+      if (op === "set" || op === "rotate") {
+        const body = await readJson(req);
+        // `value` through reqString like /secrets: an empty or non-string value is refused by NAME, never quoted.
+        const input = { name: reqString(body, "name"), value: reqString(body, "value"), actor: optString(body, "actor") ?? "admin" };
+        return json(op === "set" ? await h.projectSecretSet(store, second, input, psDeps) : await h.projectSecretRotate(store, second, input, psDeps));
+      }
+      if (op === "remove") {
+        const body = await readJson(req);
+        return json(await h.projectSecretRemove(store, second, { name: reqString(body, "name"), actor: optString(body, "actor") ?? "admin" }, psDeps));
+      }
+      return null;
+    }
     if (segments.length === 3 && third === "edit" && method === "POST") {
       const body = await readJson(req);
       return json(await h.projectEdit(store, second, { remote: optString(body, "remote"), kind: optString(body, "kind"), key: optString(body, "key"), icon: optString(body, "icon"), display_name: optString(body, "display_name"), stage: optString(body, "stage"), status: optString(body, "status") }));

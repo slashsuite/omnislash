@@ -4,7 +4,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { openStore, type Store } from "../../../apps/cli/src/db/store.ts";
 import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
-import { createObApi } from "../../../apps/cli/src/api/server.ts";
+import { createObApi, type ObApiDeps } from "../../../apps/cli/src/api/server.ts";
 import { OB_API_PREFIX, OB_API_SCOPABLE_FAMILIES } from "../../../apps/cli/src/api/contract.ts";
 import { loadScopedTokens, sha256Hex, type ScopedTokenEntry } from "../../../apps/cli/src/api/scoped-tokens.ts";
 import { registerProject } from "../../../apps/cli/src/project.ts";
@@ -30,6 +30,8 @@ export type Call = (path: string, opts: { token: string | null; method?: string;
 export async function withScopedApi(
   entries: ScopedTokenEntry[],
   fn: (f: { store: Store; call: Call; api: (req: Request) => Promise<Response> }) => Promise<void>,
+  /** Extra server seams (a master key, a clock), laid over the store and tokens this harness sets. */
+  deps: Partial<Omit<ObApiDeps, "store" | "token" | "scopedTokens">> = {},
 ): Promise<void> {
   const scratch = mkdtempSync(join(process.env.TMPDIR ?? process.cwd(), "ob-scoped-api-"));
   const tokens = join(scratch, "tokens.json");
@@ -38,6 +40,7 @@ export async function withScopedApi(
   const lease = await leaseRealPgDb();
   const store = await openStore({ kind: "postgres", connection: lease.options as unknown as Record<string, unknown> });
   const api = createObApi({
+    ...deps,
     store: async () => store,
     token: () => ({ token: ADMIN_TOKEN, path: "/nowhere/.ob_api_token", reason: null, message: null }),
     scopedTokens: () => loadScopedTokens(tokens),

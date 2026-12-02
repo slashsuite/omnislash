@@ -358,10 +358,13 @@ export async function removeSecret(store: Store, name: string): Promise<boolean>
 
 /**
  * Whether a write may mint a fresh Keychain key (OB-1911): only when the store holds no secrets,
- * so a new key can never orphan existing ciphertexts.
+ * so a new key can never orphan existing ciphertexts. A project's secrets are under the same
+ * key, so one of those blocks the mint too.
  */
 export async function mintOnWrite(store: Store): Promise<boolean> {
-  return (await listSecrets(store)).length === 0;
+  if ((await listSecrets(store)).length > 0) return false;
+  const projectRows = (await store.q.select({ name: store.t.projectSecret.name }).from(store.t.projectSecret).limit(1)) as Array<{ name: string }>;
+  return projectRows.length === 0;
 }
 
 /** The key a write site falls back to: the default provider, allowed to mint only into an empty store. */
