@@ -234,6 +234,12 @@ export class Servers {
 		return entry ? `${label} (${entry.url})` : label;
 	}
 
+	/** The label of a client this object built, or null for any other client. */
+	labelOf(client: ApiClient): ServerLabel | null {
+		for (const [label, built] of this.clients) if (built === client) return label;
+		return null;
+	}
+
 	client(label: ServerLabel): ApiClient {
 		const cached = this.clients.get(label);
 		if (cached) return cached;
@@ -513,6 +519,7 @@ const SPINOFF_REF_SUBS = new Set([
 	"phase",
 	"show",
 	"abandon",
+	"queue",
 	"trial",
 	"check",
 	"overlap",
@@ -521,8 +528,13 @@ const SPINOFF_REF_SUBS = new Set([
 ]);
 /** `spinoff` subcommands that name a row by its id, which carries no ticket to route by. */
 const SPINOFF_ROW_SUBS = new Set(["claim", "stamp", "land"]);
-/** `spinoff` loops over every row: home for now. */
-const SPINOFF_LOOPS = new Set(["watch", "drain", "reconcile", "queue"]);
+/**
+ * `spinoff` loops over every row. `drain` and `reconcile` run once on each server with both configured and no
+ * `--server`; `watch` is refused over the API, so it goes to the default server only to be refused there.
+ */
+const SPINOFF_LOOPS = new Set(["watch", "drain", "reconcile"]);
+/** The loops that run a pass on each server in turn. */
+const SPINOFF_LOOPED = new Set(["drain", "reconcile"]);
 
 export interface RouteInput {
 	command: string;
@@ -538,6 +550,8 @@ export interface Route {
 	notice?: string;
 	/** Read both servers and show them together; `label` is then home. */
 	merged?: boolean;
+	/** Run the command once on each server, home then team; `label` is then home. */
+	looped?: boolean;
 }
 
 /** Where to look in the guide, named by every refusal for a server that is not configured. */
@@ -634,7 +648,10 @@ export async function chooseServer(servers: Servers, input: RouteInput): Promise
 			return { label: await byFlags(servers, flags, server) };
 		}
 		case "ref": {
-			if (command === "spinoff" && !server && args[0] !== undefined && SPINOFF_LOOPS.has(args[0])) return { label: servers.defaultLabel() };
+			if (command === "spinoff" && !server && args[0] !== undefined && SPINOFF_LOOPS.has(args[0])) {
+				if (servers.home && servers.team && SPINOFF_LOOPED.has(args[0])) return { label: servers.defaultLabel(), looped: true };
+				return { label: servers.defaultLabel() };
+			}
 			if (command === "spinoff" && !server && args[0] !== undefined && SPINOFF_ROW_SUBS.has(args[0])) return { label: soleServer(servers, `ob spinoff ${args[0]} --id`) };
 			const ref = server ? undefined : refOf(command, args, flags);
 			if (ref) return { label: await servers.refServer(ref) };

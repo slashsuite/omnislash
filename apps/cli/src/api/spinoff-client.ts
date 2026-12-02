@@ -160,6 +160,7 @@ import { collidingRefWarning } from "../../../../platform/cli-coord/src/spinoff-
 import type { HandoffCiResult } from "../../../../platform/cli-coord/src/commands/handoff-ci.ts";
 import { shellWords, splitPartialFailure } from "../remote.ts";
 import { ApiError, usageOn400, type ApiClient } from "./client.ts";
+import type { ServerLabel } from "./servers.ts";
 import { flakeBoxPresent, noFlakeBoxWarning } from "../../../../platform/cli-coord/src/spinoff-flake.ts";
 import type { ApiCtx } from "./client-handlers.ts";
 import type { EnqueueSpinoffRequest, ItemResponse, SpinoffConfig } from "./contract.ts";
@@ -649,7 +650,7 @@ async function apiReconcile(
             : `${row.ticket_ref} has landed (ticket done, or a landing commit on origin/main)`,
           missing: "retiring the row",
           detail: (e as Error).message,
-          recover: `ob ${shellWords(landArgv(row.id, usage, {}, prUrl))}`,
+          recover: `ob ${shellWords(landArgv(row.id, usage, {}, prUrl))}${serverArg(ctx)}`,
         }),
       });
       continue;
@@ -773,7 +774,42 @@ async function composeReadyOverApi(
   });
 }
 
+/** One server's drain: its reconcile, then its launches. */
+interface DrainPass {
+  r: DrainResult;
+  rec: ReconcileResult;
+  dbFailures: DbHalfFailure[];
+}
+
 async function apiDrain(ctx: ApiCtx): Promise<void> {
+  if (ctx.looped) {
+    await loopServers(ctx, "drain", runDrain, (p) => p.r.remote_error, {
+      json: drainJson,
+      lines: (p) => renderDrainLines(p.r, p.rec),
+      dbFailures: (p) => p.dbFailures,
+    });
+    return;
+  }
+  const pass = await runDrain(ctx);
+  const { r, dbFailures } = pass;
+  if (ctx.mode === "json") {
+    print(JSON.stringify(drainJson(pass), null, 2));
+  } else {
+    for (const line of renderDrainLines(r, pass.rec)) print(line);
+  }
+  reportDbFailures(ctx, dbFailures);
+  if (r.remote_error) {
+    warn(`the drain stopped: ${r.remote_error}`);
+    ctx.exit = 1;
+  }
+}
+
+function drainJson(p: DrainPass): Record<string, unknown> {
+  return { ...p.r, merged: p.rec.merged, reconcile_blocked: p.rec.blocked, db_failures: p.dbFailures };
+}
+
+/** The drain against `ctx.client` alone, with that server's own config: reconcile first, then launch. */
+async function runDrain(ctx: ApiCtx): Promise<DrainPass> {
   const holder = flag(ctx, "holder") ?? "";
   const caller = leaseHolderId();
   const cfg = await config(ctx);
@@ -789,18 +825,77 @@ async function apiDrain(ctx: ApiCtx): Promise<void> {
   // A reconcile that could not be asked is the same class of stop as a claim that could not: the API is
   // unreachable, and reporting the pass as if it had merely found nothing is the silent failure D2 forbids.
   if (reconciled.remoteError && !r.remote_error) r.remote_error = reconciled.remoteError;
+  return { r, rec, dbFailures: [...rec.db_failures, ...r.db_failures] };
+}
 
-  const dbFailures = [...rec.db_failures, ...r.db_failures];
+/** One server's reconcile. */
+async function runReconcile(ctx: ApiCtx): Promise<{ result: ReconcileResult; remoteError: string | null }> {
+  return apiReconcile(ctx, await config(ctx), flag(ctx, "holder") ?? "", leaseHolderId());
+}
+
+function reconcileLines(rec: ReconcileResult): string[] {
+  const lines = [rec.merged.length ? `marked landed: ${rec.merged.join(", ")}` : "no building spinoffs landed yet"];
+  // 1120: the T3 mirror is a write, so it is reported here the same way the drain reports it.
+  for (const m of rec.mirrored ?? []) lines.push(`  ⟳ ${m.ticket}: T3 run ${m.status} (thread ${m.threadId})`);
+  for (const b of rec.blocked) lines.push(`  ⏸ ${b.ticket}: not landed, ${b.resource} held by ${b.holder}`);
+  for (const f of rec.retired ?? []) lines.push(`  ✗ ${f.ticket}: ${f.error}`); // OS-203
+  return lines;
+}
+
+/**
+ * `spinoff drain` or `reconcile` with a home and a team server: the whole pass runs against home, then against
+ * team, each with its own rows, config, leases and claims. Sequential, because a drain launches threads on this
+ * machine. Every pass that returns is printed, under its server's label, with its own API stop on stderr, so
+ * nothing it already claimed, launched or landed goes unreported. A pass that throws is that server failing: it is
+ * named on stderr, the other's pass still runs and nothing is retried through it. Both throwing is one error naming
+ * both. Any stop or failure exits 1.
+ */
+async function loopServers<T>(
+  ctx: ApiCtx,
+  noun: "drain" | "reconcile",
+  run: (ctx: ApiCtx) => Promise<T>,
+  stopped: (pass: T) => string | null,
+  show: { json: (pass: T) => Record<string, unknown>; lines: (pass: T) => string[]; dbFailures: (pass: T) => DbHalfFailure[] },
+): Promise<void> {
+  const servers = ctx.servers;
+  if (!servers) throw new AppError("a looped spinoff pass needs a home and a team server");
+  const ran: Array<{ label: ServerLabel; pass: T }> = [];
+  const failed: Array<{ label: ServerLabel; error: string }> = [];
+  for (const label of servers.labels()) {
+    try {
+      ran.push({ label, pass: await run({ ...ctx, client: servers.client(label), looped: false }) });
+    } catch (e) {
+      failed.push({ label, error: (e as Error).message.split("\n")[0] ?? "" });
+    }
+  }
+  const failures = failed.map((f) => `the ${servers.describe(f.label)} server failed: ${f.error}`);
+  if (ran.length === 0) throw new AppError(failures.join("; "));
   if (ctx.mode === "json") {
-    print(JSON.stringify({ ...r, merged: rec.merged, reconcile_blocked: rec.blocked, db_failures: dbFailures }, null, 2));
+    print(JSON.stringify({ servers: ran.map((p) => ({ server: p.label, ...show.json(p.pass) })) }, null, 2));
   } else {
-    for (const line of renderDrainLines(r, rec)) print(line);
+    print(ran.map((p) => [`[${p.label}]`, ...show.lines(p.pass)].join("\n")).join("\n\n"));
   }
-  reportDbFailures(ctx, dbFailures);
-  if (r.remote_error) {
-    warn(`the drain stopped: ${r.remote_error}`);
-    ctx.exit = 1;
+  for (const p of ran) {
+    reportDbFailures(ctx, show.dbFailures(p.pass));
+    const stop = stopped(p.pass);
+    if (stop) {
+      warn(`the ${noun} on ${p.label} stopped: ${stop}`);
+      ctx.exit = 1;
+    }
   }
+  const verb = noun === "drain" ? "drained" : "reconciled";
+  for (const f of failures) warn(`error: ${f}; ${verb} ${ran.map((p) => p.label).join(" and ")} only`);
+  if (failures.length > 0) ctx.exit = 1;
+}
+
+/**
+ * ` --server <label>` for a recovery command a human retypes, when both servers are configured and the command
+ * names no ticket to route by. Empty with one server, so its text is unchanged.
+ */
+function serverArg(ctx: ApiCtx): string {
+  if (!ctx.servers?.home || !ctx.servers.team) return "";
+  const label = ctx.servers.labelOf(ctx.client);
+  return label ? ` --server ${label}` : "";
 }
 
 async function drainOverApi(
@@ -922,7 +1017,7 @@ async function launchEntryOverApi(
   if (!row) return { status: "raced", row: pending, threadId: null, model: null, error: claim.error ?? null };
   if (claim.error) {
     const stampError = await stampOverApi(ctx, { id: row.id, outcome: "failed", error: claim.error });
-    if (stampError) dbFailures.push({ ticket: row.ticket_ref, detail: claimNotStamped(row, claim.error, stampError) });
+    if (stampError) dbFailures.push({ ticket: row.ticket_ref, detail: claimNotStamped(row, claim.error, stampError, serverArg(ctx)) });
     return { status: "failed", row, threadId: null, model: null, error: claim.error };
   }
   let prep: LaunchPrep | null = null;
@@ -948,12 +1043,12 @@ async function launchEntryOverApi(
       route_moves: routeMoves,
     };
     const stampError = await stampOverApi(ctx, stamp);
-    if (stampError) dbFailures.push({ ticket: row.ticket_ref, detail: launchNotStamped(row, stamp, stampError) });
+    if (stampError) dbFailures.push({ ticket: row.ticket_ref, detail: launchNotStamped(row, stamp, stampError, serverArg(ctx)) });
     return { status: "launched", row: effect.adopted ? row : launchRow, threadId: effect.t3ThreadId ?? null, model: effect.model ?? null, effort: effect.effort ?? null, adopted: effect.adopted, error: null };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     const stampError = await stampOverApi(ctx, { id: row.id, outcome: "failed", error: msg, ...prep, route_moves: routeMoves });
-    if (stampError) dbFailures.push({ ticket: row.ticket_ref, detail: claimNotStamped(row, msg, stampError) });
+    if (stampError) dbFailures.push({ ticket: row.ticket_ref, detail: claimNotStamped(row, msg, stampError, serverArg(ctx)) });
     return { status: "failed", row, threadId: null, model: null, error: msg };
   }
 }
@@ -969,22 +1064,22 @@ async function stampOverApi(ctx: ApiCtx, input: StampInput): Promise<string | nu
 }
 
 /** A tab is open here and the API still calls the row `launching`. Names the command that settles it. */
-function launchNotStamped(row: SpinoffRow, stamp: StampInput, detail: string): string {
+function launchNotStamped(row: SpinoffRow, stamp: StampInput, detail: string, server: string): string {
   return splitPartialFailure({
     didLocally: `${row.ticket_ref} LAUNCHED here (${row.launcher ?? "launcher"} in ${row.worktree})`,
     missing: `recording the launch`,
     detail,
-    recover: `ob ${shellWords(stampArgv(stamp))} (or leave it: the claim lapses after ${CLAIM_TTL_S}s and 'ob spinoff reclaim' re-queues the row)`,
+    recover: `ob ${shellWords(stampArgv(stamp))}${server} (or leave it: the claim lapses after ${CLAIM_TTL_S}s and 'ob spinoff reclaim${server}' re-queues the row)`,
   });
 }
 
 /** Nothing opened, and the row is still claimed. Same recovery, opposite local half. */
-function claimNotStamped(row: SpinoffRow, why: string, detail: string): string {
+function claimNotStamped(row: SpinoffRow, why: string, detail: string, server: string): string {
   return splitPartialFailure({
     didLocally: `${row.ticket_ref} did NOT launch here (${why})`,
     missing: `recording the failure`,
     detail,
-    recover: `ob spinoff reclaim (the claim lapses after ${CLAIM_TTL_S}s and the row is re-queued)`,
+    recover: `ob spinoff reclaim${server} (the claim lapses after ${CLAIM_TTL_S}s and the row is re-queued)`,
   });
 }
 
@@ -1353,17 +1448,18 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
   if (sub === "drain") return apiDrain(ctx);
 
   if (sub === "reconcile") {
-    const holder = flag(ctx, "holder") ?? "";
-    const reconciled = await apiReconcile(ctx, await config(ctx), holder, leaseHolderId());
+    if (ctx.looped) {
+      await loopServers(ctx, "reconcile", runReconcile, (p) => p.remoteError, {
+        json: (p) => ({ ...p.result }),
+        lines: (p) => reconcileLines(p.result),
+        dbFailures: (p) => p.result.db_failures,
+      });
+      return;
+    }
+    const reconciled = await runReconcile(ctx);
     const rec = reconciled.result;
     if (ctx.mode === "json") print(JSON.stringify(rec));
-    else {
-      print(rec.merged.length ? `marked landed: ${rec.merged.join(", ")}` : "no building spinoffs landed yet");
-      // 1120: the T3 mirror is a write, so it is reported here the same way the drain reports it.
-      for (const m of rec.mirrored ?? []) print(`  ⟳ ${m.ticket}: T3 run ${m.status} (thread ${m.threadId})`);
-      for (const b of rec.blocked) print(`  ⏸ ${b.ticket}: not landed, ${b.resource} held by ${b.holder}`);
-      for (const f of rec.retired ?? []) print(`  ✗ ${f.ticket}: ${f.error}`); // OS-203
-    }
+    else for (const line of reconcileLines(rec)) print(line);
     reportDbFailures(ctx, rec.db_failures);
     if (reconciled.remoteError) {
       warn(`the reconcile stopped: ${reconciled.remoteError}`);

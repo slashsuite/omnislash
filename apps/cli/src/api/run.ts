@@ -196,6 +196,7 @@ async function runApiHandler(options: RunApiOptions, mode: Mode, handler: (ctx: 
 	// The night lock is the user's, so it is read from home; with two servers and no home there is none to read.
 	let readNight: (() => Promise<string | null>) | null;
 	let merged = false;
+	let looped = false;
 	try {
 		if (options.servers) {
 			servers = new Servers(options.servers, { transport: options.transport, download: options.download });
@@ -206,6 +207,8 @@ async function runApiHandler(options: RunApiOptions, mode: Mode, handler: (ctx: 
 				servers = new Servers(options.servers, { transport: options.transport, download: options.download, ...mergedClientLimits() });
 				merged = true;
 			}
+			// A looped drain or reconcile writes and may launch, so it keeps the default limits.
+			if (route.looped) looped = true;
 			client = servers.client(route.label ?? servers.defaultLabel());
 			// Built only when a guarded command reads the lock, so an unused home token is never read.
 			const named = servers;
@@ -232,6 +235,7 @@ async function runApiHandler(options: RunApiOptions, mode: Mode, handler: (ctx: 
 		client,
 		servers,
 		merged,
+		looped,
 		mode,
 		flags,
 		args,
