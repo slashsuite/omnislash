@@ -323,3 +323,22 @@ test("archive refuses, deleting nothing, when the moved team gained a project or
     await done(source);
   }
 }, 120_000);
+
+test("archive refuses, deleting nothing, when the moved projects left their team after the export", async () => {
+  const source = await db();
+  try {
+    await seed(source);
+    const out = scratch();
+    await exportMove(source.store, ["alpha", "beta"], out);
+    await source.run(`UPDATE project SET group_name = NULL WHERE id IN ('alpha', 'beta')`);
+    await source.run(`INSERT INTO role_message (team, role, from_actor, kind, body, created_at) VALUES ('crew', 'muse', 'owner', 'note', 'after the move', '${NOW}')`);
+
+    await expect(archiveMove(source.store, join(out, "manifest.json"))).rejects.toThrow(/nothing was archived:\n {2}team crew moved with the export, but none of the moved projects is in it now/);
+    expect(readFileSync(join(out, "report-archive.txt"), "utf8")).toContain("team crew moved with the export");
+    expect(await source.run(`SELECT body FROM role_message ORDER BY id`)).toEqual([{ body: "hello" }, { body: "after the move" }]);
+    expect(await count(source, `SELECT count(*) AS n FROM project_group`)).toBe(1);
+    expect(await count(source, `SELECT count(*) AS n FROM archive_item`)).toBe(0);
+  } finally {
+    await done(source);
+  }
+}, 120_000);

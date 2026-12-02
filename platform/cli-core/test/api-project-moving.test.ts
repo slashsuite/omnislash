@@ -55,7 +55,7 @@ test("deleting its item, superseding its decision, or renaming or rekeying it is
   });
 }, 60_000);
 
-test("roadmap members, journal entries, docs, today ranks and team schedules of a moving project are refused; its team's jobs wait", async () => {
+test("roadmap members, journal entries, docs, today ranks, team schedules, overnight runs, the good-night decision and a GitHub sync are refused for a moving project; its team's jobs wait", async () => {
   await withScopedApi([], async ({ store, call }) => {
     await store.q.insert(store.t.team).values({ name: "crew", created_at: "2026-12-01T10:00:00Z" });
     const p = store.t.project;
@@ -84,6 +84,13 @@ test("roadmap members, journal entries, docs, today ranks and team schedules of 
       }),
       pause: call("/schedules/nudge", { token: ADMIN_TOKEN, method: "POST", body: { enabled: false } }),
       run: call("/schedules/nudge/run", { token: ADMIN_TOKEN, method: "POST" }),
+      overnightStart: call("/overnight/start", { token: ADMIN_TOKEN, method: "POST", body: { project: "alpha", date: "2026-12-01" } }),
+      overnightDecide: call("/overnight/decide", { token: ADMIN_TOKEN, method: "POST", body: { title: "t", what: "w", why: "y", project: "alpha" } }),
+      overnightSummary: call("/overnight/summary", { token: ADMIN_TOKEN, method: "POST", body: { project: "alpha", section: "Shipped", line: "x" } }),
+      overnightBackfill: call("/overnight/backfill", { token: ADMIN_TOKEN, method: "POST", body: { project: "alpha" } }),
+      backfillAll: call("/overnight/backfill", { token: ADMIN_TOKEN, method: "POST", body: {} }),
+      nightEnd: call("/night/end", { token: ADMIN_TOKEN, method: "POST", body: { why: "urgent", project: "alpha" } }),
+      sync: call("/sync", { token: ADMIN_TOKEN, method: "POST", body: {} }),
     };
     for (const [name, res] of Object.entries(writes)) {
       expect({ name, status: (await res).status }).toEqual({ name, status: 409 });
@@ -99,5 +106,7 @@ test("roadmap members, journal entries, docs, today ranks and team schedules of 
 
     const beta = await call("/log", { token: ADMIN_TOKEN, method: "POST", body: { type: "comment", text: "beta goes on", item: roadmap.body.id } });
     expect(beta.status).toBe(201);
+    const betaNight = await call("/overnight/start", { token: ADMIN_TOKEN, method: "POST", body: { project: "beta", date: "2026-12-01" } });
+    expect(betaNight.status).toBe(200);
   });
 }, 60_000);

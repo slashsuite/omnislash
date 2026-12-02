@@ -1,8 +1,10 @@
 // A project whose status is `moving` is being copied to another server by `ob project-move`. Every write the
 // API takes that names one of its rows (an item, a build row, a ticket, an agent, a lease, a team, a secret, a
-// roadmap member, a journal entry, a doc, a deploy, a tournament, a scheduled job) is refused with 409
-// `project_moving`, so nothing written during the copy is left behind on this server. Reads still answer. The
-// writes left open are listed in `ob help project-move`: archive reports any row they add as left live. The check reuses the scoped-token guard with a scope of every project that is NOT moving, whose
+// roadmap member, a journal entry, a doc, a deploy, a tournament, a scheduled job, an overnight run or decision,
+// the decision ending good night records) is refused with 409 `project_moving`, and so is a GitHub sync, so
+// nothing written during the copy is left behind on this server. Reads still answer. The writes left open are
+// listed in `ob help project-move`: archive reports any row they add as left live. The check reuses the
+// scoped-token guard with a scope of every project that is NOT moving, whose
 // membership test throws the refusal for a moving one; the guard's own 404s mean "not a moving project's row"
 // here and are ignored, so the scoped 404s stay what a scoped token alone sees.
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
@@ -38,7 +40,7 @@ class NotMoving extends Set<string> {
 /** The route families whose writes can name a project's row; any other route is let through without a lookup. */
 const PROJECT_ROW_ROUTES = new Set(["items", "agents", "leases", "spinoffs", "teams", "projects", "triage", "decisions"]);
 /** The families the scoped guard does not cover, resolved to their projects here. */
-const OTHER_ROW_ROUTES = new Set(["issues", "today", "log", "docs", "roadmaps", "deploys", "tournaments", "schedules"]);
+const OTHER_ROW_ROUTES = new Set(["issues", "today", "log", "docs", "roadmaps", "deploys", "tournaments", "schedules", "overnight", "night", "sync"]);
 
 /** A write to a moving project itself (edit, rename, delete) is refused, except an edit that only sets its status. */
 async function refuseProjectWrite(moving: ReadonlyMap<string, Project>, name: string, third: string | undefined, peek: () => Promise<Record<string, unknown>>): Promise<void> {
@@ -74,6 +76,7 @@ async function refuseOtherWrite(
   peek: () => Promise<Record<string, unknown>>,
 ): Promise<void> {
   const [head, second, third] = segments;
+  const project = async () => String((await peek()).project ?? "").trim();
   const item = async (id: unknown) => {
     if (typeof id === "string" && id) await requireItem(store, id, { scope });
   };
@@ -91,7 +94,7 @@ async function refuseOtherWrite(
     if (ranked[0]) refuseNamed(moving, ranked[0].project);
   } else if (head === "log") await item((await peek()).item);
   else if (head === "docs") {
-    if (second === undefined) refuseNamed(moving, String((await peek()).project ?? "").trim());
+    if (second === undefined) refuseNamed(moving, await project());
     else await item(second);
   } else if (head === "roadmaps" && third === "members") {
     await item(second);
@@ -116,7 +119,14 @@ async function refuseOtherWrite(
     }
     refuseTeam(moving, (await getScheduledJob(store, second))?.team);
     refuseTeam(moving, (await peek()).team as string | undefined);
-  }
+  } else if (head === "overnight") {
+    // Each writes the project's run doc or decision items; a backfill with no project edits every project's decisions.
+    const name = await project();
+    if (second === "backfill" && !name) throw movingFault(moving.values().next().value!);
+    refuseNamed(moving, name);
+  } else if (head === "night") refuseNamed(moving, await project());
+  // A GitHub sync records review comments on every repo of the user's pull requests, the moving projects' included.
+  else if (head === "sync") throw movingFault(moving.values().next().value!);
 }
 
 /** Throws `project_moving` when a non-GET request writes a moving project's rows; anything else passes. */
@@ -132,6 +142,8 @@ export async function refuseMovingProjectWrite(
   if (!PROJECT_ROW_ROUTES.has(family) && !OTHER_ROW_ROUTES.has(family)) return;
   // Kicking a deploy and the scheduler's tick write no moved row, and need no project list.
   if ((family === "deploys" && segments[1] !== undefined) || (family === "schedules" && segments[1] === "tick")) return;
+  // Showing a night is a read, and starting the good-night lock writes no moved row.
+  if ((family === "overnight" && segments[1] === "show") || (family === "night" && segments[1] !== "end")) return;
   const projects = await listProjects(store);
   const moving = new Map(projects.filter((p) => projectStatusOf(p) === "moving").map((p) => [p.id, p]));
   if (moving.size === 0) return;

@@ -1939,7 +1939,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         examples: ["project-move archive --manifest ~/moves/web/manifest.json"],
         notes: [
           "Refuses, deleting nothing, when the export would now be refused (a team that gained a project,",
-          "a project that gained a secret).",
+          "a project that gained a secret), or when a team that moved holds none of the moved projects now.",
           "A row added or changed since the export stays live and is reported, and the command exits 1,",
           "and so does every moved row it points at: a new link to an item that stays, a new message",
           "of the team.",
@@ -1957,7 +1957,8 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       "email, calendar, Slack and WhatsApp messages, standups, alert acks, job runs, GitHub deliveries).",
       "While a project is moving the API answers 409 project_moving to writes of its items, build rows,",
       "agents, leases, team, links, today ranks, journal entries, docs, roadmap members, deploys,",
-      "tournaments and its team's scheduled jobs; role tick keeps the team's jobs due until the move ends.",
+      "tournaments, overnight runs and decisions, the decision ending good night and its team's scheduled",
+      "jobs, and to a GitHub sync; role tick keeps the team's jobs due until the move ends.",
       "Left open, so archive reports what they add as left live: focus, the GitHub webhook, CI notify,",
       "review misses and deploys run. Local ob commands on the server write the database directly",
       "and skip this check: do not run them against a moving project.",

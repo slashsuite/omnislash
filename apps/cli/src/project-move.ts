@@ -13,7 +13,7 @@
 // Project secrets never move: the export refuses while a project still holds one.
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { sql, type SQL } from "drizzle-orm";
+import { inArray, sql, type SQL } from "drizzle-orm";
 import type { Store } from "./db/store.ts";
 import { AppError } from "./errors.ts";
 import { canonicalRow, RowHash } from "./pgexport.ts";
@@ -697,6 +697,21 @@ async function secretRefusals(run: Run, projectIds: readonly string[]): Promise<
   });
 }
 
+/**
+ * A team that moved with the export but holds none of the moved projects now (a local edit took them out) is no longer
+ * selected, so its rows added since would not be held; archiving its exported row would cascade them away.
+ */
+async function lostTeamRefusals(s: Store, exported: readonly Row[], sel: { rows: Map<MovedTable, Row[]> }): Promise<string[]> {
+  const selected = new Set(sel.rows.get("project_group")!.map((r) => String(r.name)));
+  const lost = exported.map((r) => String(r.name)).filter((name) => !selected.has(name));
+  if (lost.length === 0) return [];
+  const t = s.t.team;
+  const live = (await s.q.select({ name: t.name }).from(t).where(inArray(t.name, lost))) as { name: string }[];
+  return live.map(
+    ({ name }) => `team ${name} moved with the export, but none of the moved projects is in it now: put them back in team ${name}, or archive by hand`,
+  );
+}
+
 export async function archiveMove(store: Store, manifestPath: string, now: () => Date = () => new Date()): Promise<StepResult> {
   requirePostgres(store);
   const dir = dirname(manifestPath);
@@ -710,7 +725,7 @@ export async function archiveMove(store: Store, manifestPath: string, now: () =>
     if (notMoving.length > 0) throw refused(dir, "archive", [`nothing was archived: archive takes only projects still moving (${notMoving.join(", ")})`]);
     const sel = await selectMove(run, s, meta, present.map((p) => String(p.id)));
     // The selection is worked out again; anything it now refuses (a team that gained a project) archives nothing.
-    const late = [...sel.refusals, ...(await secretRefusals(run, projectIds))];
+    const late = [...sel.refusals, ...(await secretRefusals(run, projectIds)), ...(await lostTeamRefusals(s, files.get("project_group")!, sel))];
     if (late.length > 0) throw refused(dir, "archive", ["nothing was archived:", ...late]);
     const tagNames = tagNamesOf(files.get("tag")!);
     const liveTagNames = tagNamesOf(await run(sql`SELECT id, name FROM tag`));
