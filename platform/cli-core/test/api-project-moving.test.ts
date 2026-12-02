@@ -106,6 +106,8 @@ test("roadmap members, journal entries, docs, today ranks, team schedules, overn
 
     const beta = await call("/log", { token: ADMIN_TOKEN, method: "POST", body: { type: "comment", text: "beta goes on", item: roadmap.body.id } });
     expect(beta.status).toBe(201);
+    const dryRun = await call("/overnight/backfill", { token: ADMIN_TOKEN, method: "POST", body: { dry_run: true } });
+    expect(dryRun.status).toBe(200);
     const betaNight = await call("/overnight/start", { token: ADMIN_TOKEN, method: "POST", body: { project: "beta", date: "2026-12-01" } });
     expect(betaNight.status).toBe(200);
   });

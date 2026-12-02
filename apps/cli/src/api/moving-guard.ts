@@ -121,6 +121,7 @@ async function refuseOtherWrite(
     refuseTeam(moving, (await peek()).team as string | undefined);
   } else if (head === "overnight") {
     // Each writes the project's run doc or decision items; a backfill with no project edits every project's decisions.
+    if (second === "backfill" && (await peek()).dry_run === true) return;
     const name = await project();
     if (second === "backfill" && !name) throw movingFault(moving.values().next().value!);
     refuseNamed(moving, name);
