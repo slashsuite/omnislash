@@ -123,7 +123,7 @@ function sortItems(items: ItemRow[], focusProject: string | null, by: ItemSort, 
  * The worklist: open items in `ob next` order, plus the triage-inbox count the banner reports. `project`
  * (a name or id, OB-2083) narrows it to one project's queue; an unknown one is an error, since an
  * empty queue for a typo would read as "nothing to do". With no `project`, a paused or archived project's
- * items are left out (OS-134).
+ * items are left out. Only items of type `task` are in it.
  */
 export async function nextWorklist(db: Database | Store, opts: { project?: string | undefined; allowedProjects?: ReadonlySet<string> | undefined } = {}): Promise<NextResult> {
   const focusProject = await getFocusProject(db);
@@ -134,7 +134,9 @@ export async function nextWorklist(db: Database | Store, opts: { project?: strin
     if (!p) throw new AppError(`no project '${opts.project}' (see: ob project list)`);
     projectId = p.id;
   }
-  let items = await queryItems(db, { open: true, projectId });
+  // Only work tickets are queued: a learning, a job application, a roadmap or a decision is open for months and
+  // is never picked up as work, so it is not in `ob next` or the Machine page's planning rows.
+  let items = (await queryItems(db, { open: true, projectId })).filter((i) => i.type === "task");
   // OS-134: a paused or archived project's items are not offered; naming the project with --project still shows them.
   if (projectId === undefined) {
     const held = new Set((await listProjects(db)).filter(isProjectHeld).map((p) => p.id));
