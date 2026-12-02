@@ -4,7 +4,8 @@
 // HTTP. `add` prints the new token ONCE, to stdout, and stores only its sha256; `list` never prints a hash.
 import type { Ctx } from "../ctx.ts";
 import { AppError, UsageError } from "../errors.ts";
-import { print } from "../output.ts";
+import { print, warn } from "../output.ts";
+import { eventsBetweenFor, parsePayload } from "../events.ts";
 import {
   TokensFileError,
   newToken,
@@ -67,8 +68,27 @@ export async function cmdApiToken(ctx: Ctx): Promise<void> {
     const entries = read(path);
     const kept = entries.filter((e) => e.user !== user);
     if (kept.length === entries.length) throw new AppError(`no scoped API token for '${user}'`);
+    // The token goes first, so a store failure below can never leave it live.
     writeTokens(kept, path);
     print(`revoked ${user}`);
+    // A read secret stays known after the token is gone: list what to rotate at the external service.
+    // On an API client the store is unreachableStore (api/run.ts), whose kind is "api-client", outside StoreKind.
+    if ((ctx.store.kind as string) === "api-client") {
+      warn(`ob: cannot list the secrets '${user}' read: run ob api-token revoke on the API host`);
+      return;
+    }
+    const toRotate = new Map<string, [project: string, name: string]>();
+    for (const row of await eventsBetweenFor(ctx.store, { type: "project_secret.read", actor: user })) {
+      // A payload that does not parse (parsePayload gives {}) or lacks a field is skipped, never fatal.
+      const p = parsePayload<{ project?: unknown; name?: unknown }>(row);
+      if (typeof p.project === "string" && typeof p.name === "string") toRotate.set(`${p.project}\0${p.name}`, [p.project, p.name]);
+    }
+    if (toRotate.size === 0) return;
+    print(`rotate these (read by ${user}, still known):`);
+    for (const key of [...toRotate.keys()].sort()) {
+      const [project, name] = toRotate.get(key)!;
+      print(`  ${project}/${name}`);
+    }
     return;
   }
   throw new UsageError(sub ? `unknown api-token subcommand '${sub}'\n${USAGE}` : USAGE);

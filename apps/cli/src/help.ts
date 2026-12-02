@@ -1889,7 +1889,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         examples: ["api-token list", "api-token list --json"],
       },
       revoke: {
-        summary: "Remove a user's token; the API refuses it on the next request",
+        summary: "Remove a user's token and list the project secrets they read, to rotate",
         usage: ["api-token revoke <user>"],
         examples: ["api-token revoke alice"],
       },
