@@ -78,6 +78,13 @@
       "when": 1796154824636,
       "tag": "0010_spinoff_dispatcher",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1796171735683,
+      "tag": "0011_project_secret",
+      "breakpoints": true
     }
   ]
 }

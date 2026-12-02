@@ -183,6 +183,16 @@ describe("DB migration safety-net (097)", () => {
     db.close();
   });
 
+  // 0011 (OS-11): a fresh DB has the additive project_secret table, one row per (project, name, version).
+  test("0011: fresh DB has project_secret (additive, versioned per project and name)", () => {
+    const db = freshDb();
+    expect(tableNames(db)).toContain("project_secret");
+    const cols = (db.query("PRAGMA table_info(project_secret)").all() as { name: string; pk: number }[]);
+    expect(cols.map((c) => c.name)).toEqual(["project_id", "name", "version", "ciphertext", "iv", "auth_tag", "created_by", "created_at", "retired_at"]);
+    expect(cols.filter((c) => c.pk > 0).map((c) => c.name)).toEqual(["project_id", "name", "version"]);
+    db.close();
+  });
+
   // 0010 (198b): a fresh DB via drizzle migrate() has the additive whatsapp_message.media_desc column.
   test("0010 — fresh DB has whatsapp_message.media_desc (additive, nullable)", () => {
     const db = freshDb();

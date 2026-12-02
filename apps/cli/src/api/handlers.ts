@@ -144,6 +144,7 @@ import { markRoleNoteShown, markRoleRun, openRoleRuns, parseEndReason, updateRol
 import { roleBriefStoreFacts } from "../role-brief.ts";
 import { tickFindings } from "../role-tick.ts";
 import { listRoleMessages, markRoleMessagesRead, sendRoleMessage, ROLE_MESSAGE_KINDS, type RoleMessageKind } from "../inbox.ts";
+import { listProjectSecrets, readProjectSecret, removeProjectSecret, rotateProjectSecret, setProjectSecret } from "../project-secrets.ts";
 import { clearCredentialCheck, defaultMasterKey, getSecret, listSecrets, masterKeyForWrite, removeSecret, setSecret, type MasterKey } from "../secrets.ts";
 import {
   DEFAULT_SCOPES,
@@ -251,6 +252,10 @@ import type {
   ReleaseLeaseResponse,
   RemoveSecretRequest,
   RemoveSecretResponse,
+  ProjectSecretsResponse,
+  ProjectSecretReadResponse,
+  ProjectSecretWriteResponse,
+  ProjectSecretRemoveResponse,
   SearchResponse,
   TagCountsResponse,
   SecretsResponse,
@@ -1505,6 +1510,136 @@ export async function removeSecretByName(
   if (!removed) throw new ApiFault("not_found", 404, `no secret \`${req.name}\` in the store`);
   await clearCredentialCheck(store, req.name);
   return { name: req.name, removed };
+}
+
+// --- project secrets (OS-11) -------------------------------------------------------------------------
+//
+// A shared project's secrets (project-secrets.ts holds the lifecycle). Each handler resolves the project by
+// id or name, answering the unknown-project 404 for a missing one, the same sentence a scoped token gets for
+// a project outside its grant. Every read and every change writes one audit event naming the project, the
+// secret, the version and who did it. The value is never in an event, a list or an error message.
+
+/** The clock the lifecycle reads, injectable so a test moves past the 24-hour window without sleeping. */
+export interface ProjectSecretDeps {
+  now?: () => number;
+}
+
+const PROJECT_SECRET_EVENT_SOURCE = "project_secret";
+
+async function projectForSecrets(store: Store, project: string): Promise<{ id: string; name: string }> {
+  const p = await getProject(store, project);
+  if (!p) throw new ApiFault("not_found", 404, `no project '${project}'`);
+  return { id: p.id, name: p.name };
+}
+
+async function recordProjectSecretEvent(
+  store: Store,
+  action: "read" | "set" | "rotate" | "remove",
+  at: number,
+  e: { project: string; name: string; version: number | null; actor: string },
+): Promise<void> {
+  // A plain insert, not recordEventFor: that one drops a row matching an earlier one (its re-sync idempotency),
+  // and two reads of the same version by the same user in the same millisecond are still two reads.
+  await store.q.insert(store.t.event).values({
+    ts: new Date(at).toISOString(),
+    source: PROJECT_SECRET_EVENT_SOURCE,
+    type: `project_secret.${action}`,
+    item_id: null,
+    actor: e.actor,
+    cause: null,
+    payload: JSON.stringify({ project: e.project, name: e.name, version: e.version, reader: e.actor }),
+  });
+}
+
+/** A primary-key clash on the insert: a set or rotate of the same name raced this one and won. */
+function isUniqueViolation(err: unknown): boolean {
+  for (let e: unknown = err; e; e = (e as { cause?: unknown }).cause) {
+    if ((e as { code?: unknown }).code === "23505") return true;
+    if (e instanceof Error && /unique|duplicate key/i.test(e.message)) return true;
+    if (e === (e as { cause?: unknown }).cause) break;
+  }
+  return false;
+}
+
+export async function projectSecretsList(store: Store, project: string): Promise<ProjectSecretsResponse> {
+  const p = await projectForSecrets(store, project);
+  return { project: p.name, secrets: await listProjectSecrets(store, p.id) };
+}
+
+export async function projectSecretRead(
+  store: Store,
+  project: string,
+  req: { name: string; version?: number | undefined; actor: string },
+  deps?: SecretDeps & ProjectSecretDeps,
+): Promise<ProjectSecretReadResponse> {
+  const p = await projectForSecrets(store, project);
+  const now = deps?.now ?? Date.now;
+  let found;
+  try {
+    found = await readProjectSecret(store, keyOf(deps).get(), { projectId: p.id, name: req.name, version: req.version, now });
+  } catch (e) {
+    // GCM authentication or a missing master key; neither carries plaintext.
+    throw new ApiFault("internal", 500, `could not decrypt secret '${req.name}' of project '${p.name}': ${(e as Error).message}`);
+  }
+  if (!found) {
+    const which = req.version === undefined ? "" : ` version ${req.version}`;
+    throw new ApiFault("not_found", 404, `no secret \`${req.name}\`${which} in project '${p.name}'`);
+  }
+  await recordProjectSecretEvent(store, "read", now(), { project: p.name, name: req.name, version: found.version, actor: req.actor });
+  return { project: p.name, name: found.name, version: found.version, value: found.value, retired_at: found.retired_at };
+}
+
+export async function projectSecretSet(
+  store: Store,
+  project: string,
+  req: { name: string; value: string; actor: string },
+  deps?: SecretDeps & ProjectSecretDeps,
+): Promise<ProjectSecretWriteResponse> {
+  const p = await projectForSecrets(store, project);
+  const now = deps?.now ?? Date.now;
+  let res;
+  try {
+    res = await setProjectSecret(store, (await writeKeyOf(deps, store)).get(), { projectId: p.id, name: req.name, value: req.value, by: req.actor, now });
+  } catch (e) {
+    if (isUniqueViolation(e)) throw new ApiFault("refused", 409, `secret \`${req.name}\` exists in project '${p.name}'; rotate it`);
+    rethrowRedacted(e, req.value);
+  }
+  if (!res.ok) throw new ApiFault("refused", 409, `secret \`${req.name}\` exists in project '${p.name}' (version ${res.version}); rotate it`);
+  await recordProjectSecretEvent(store, "set", now(), { project: p.name, name: req.name, version: res.version, actor: req.actor });
+  return { project: p.name, name: req.name, version: res.version, created_at: res.created_at };
+}
+
+export async function projectSecretRotate(
+  store: Store,
+  project: string,
+  req: { name: string; value: string; actor: string },
+  deps?: SecretDeps & ProjectSecretDeps,
+): Promise<ProjectSecretWriteResponse> {
+  const p = await projectForSecrets(store, project);
+  const now = deps?.now ?? Date.now;
+  let res;
+  try {
+    res = await rotateProjectSecret(store, (await writeKeyOf(deps, store)).get(), { projectId: p.id, name: req.name, value: req.value, by: req.actor, now });
+  } catch (e) {
+    if (isUniqueViolation(e)) throw new ApiFault("refused", 409, `secret \`${req.name}\` in project '${p.name}' was rotated by another request; read it and try again`);
+    rethrowRedacted(e, req.value);
+  }
+  if (!res.ok) throw new ApiFault("not_found", 404, `no secret \`${req.name}\` in project '${p.name}'; set it first`);
+  await recordProjectSecretEvent(store, "rotate", now(), { project: p.name, name: req.name, version: res.version, actor: req.actor });
+  return { project: p.name, name: req.name, version: res.version, created_at: res.created_at, retired_version: res.retired_version };
+}
+
+export async function projectSecretRemove(
+  store: Store,
+  project: string,
+  req: { name: string; actor: string },
+  deps?: ProjectSecretDeps,
+): Promise<ProjectSecretRemoveResponse> {
+  const p = await projectForSecrets(store, project);
+  const removed = await removeProjectSecret(store, { projectId: p.id, name: req.name });
+  if (removed === 0) throw new ApiFault("not_found", 404, `no secret \`${req.name}\` in project '${p.name}'`);
+  await recordProjectSecretEvent(store, "remove", (deps?.now ?? Date.now)(), { project: p.name, name: req.name, version: null, actor: req.actor });
+  return { project: p.name, name: req.name, removed };
 }
 
 // --- the spinoff queue (360) --------------------------------------------------------------------------

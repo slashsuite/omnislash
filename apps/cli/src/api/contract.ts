@@ -287,6 +287,15 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
   { method: "POST", path: "/projects", family: "projects", what: "register a project (refuses a name that exists with a different kind/remote)" },
   { method: "POST", path: "/projects/:name/edit", family: "projects", what: "change a project's remote and/or kind" },
   { method: "DELETE", path: "/projects/:name", family: "projects", what: "remove a project row (?force=true past open items)" },
+  // OS-11: a shared project's secrets. The secret's NAME goes in a POST body, never the URL (the 357 rule); `:p`
+  // is the only parameter. A token reaches them with the `env` family plus the project; outside its projects
+  // the answer is the unknown-project 404. The read is a POST, so it is marked `write`: the gate admits only a
+  // GET on a `read` route (the `/spinoffs/serving` precedent). It still writes nothing but its audit event.
+  { method: "GET", path: "/projects/:p/secrets", family: "env", what: "a project's secret NAMES, current versions and who wrote them -- never a value", scoped: "read" },
+  { method: "POST", path: "/projects/:p/secrets/read", family: "env", what: "decrypt one project secret (current, or a version retired under 24h ago); audited", scoped: "write" },
+  { method: "POST", path: "/projects/:p/secrets/set", family: "env", what: "store a NEW project secret as version 1 (an existing name is 409: rotate it)", scoped: "write" },
+  { method: "POST", path: "/projects/:p/secrets/rotate", family: "env", what: "write the next version of a project secret and retire the current one", scoped: "write" },
+  { method: "POST", path: "/projects/:p/secrets/remove", family: "env", what: "delete every version of a project secret", scoped: "write" },
   { method: "GET", path: "/teams", family: "teams", what: "teams with their members and role threads (OB-2255)", scoped: "read" },
   { method: "POST", path: "/teams", family: "teams", what: "add a team (optionally with its first projects)" },
   { method: "POST", path: "/teams/leave", family: "teams", what: "take projects out of whatever team they are in" },
@@ -400,7 +409,7 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
  * OS-178: the families a scoped token may be granted, read only (GET). Everything else, and every write
  * method, is 403 to a scoped token. Writes and spinoffs come in OS-179.
  */
-export const OB_API_SCOPABLE_FAMILIES: readonly string[] = ["items", "next", "search", "projects", "spinoffs", "agents", "leases", "teams", "decisions", "night"];
+export const OB_API_SCOPABLE_FAMILIES: readonly string[] = ["items", "next", "search", "projects", "spinoffs", "agents", "leases", "teams", "decisions", "night", "env"];
 
 /**
  * The families every scoped token may read (GET), granted or not. The good-night lock is read before a builder's
@@ -1165,6 +1174,53 @@ export interface RemoveSecretRequest {
 export interface RemoveSecretResponse {
   name: string;
   removed: boolean;
+}
+
+// --- project secrets (OS-11) --------------------------------------------------------------------------
+//
+// A shared project's secrets, separate from the owner's personal store above: their own table, their own
+// routes under /projects/:p/secrets, reached by the `env` family. The same rule holds: a NAME travels only
+// in a POST body, and only `ProjectSecretReadResponse.value` ever carries a plaintext.
+
+interface ProjectSecretListEntry {
+  name: string;
+  /** The current version; 1 until the first rotate. */
+  version: number;
+  created_by: string;
+  created_at: string;
+}
+
+export interface ProjectSecretsResponse {
+  project: string;
+  secrets: ProjectSecretListEntry[];
+}
+
+/** The answer to `read {name, version?}`: an omitted version reads the current one, and a retired version answers for 24 hours after its rotate. */
+export interface ProjectSecretReadResponse {
+  project: string;
+  name: string;
+  version: number;
+  /** The decrypted plaintext. */
+  value: string;
+  /** Null on the current version. */
+  retired_at: string | null;
+}
+
+/** What a set or rotate wrote, minus the value. */
+export interface ProjectSecretWriteResponse {
+  project: string;
+  name: string;
+  version: number;
+  created_at: string;
+  /** Set by a rotate only: the version it retired. */
+  retired_version?: number;
+}
+
+export interface ProjectSecretRemoveResponse {
+  project: string;
+  name: string;
+  /** How many versions went. */
+  removed: number;
 }
 
 // --- creds --------------------------------------------------------------------------------------------
