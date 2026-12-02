@@ -275,7 +275,8 @@ describe("running a claimed command on this machine (OS-311)", () => {
     const pidFile = join(scratch, `pid-${Math.random().toString(36).slice(2)}`);
     const r = await runClaimedCommand({ command: `sleep 30 & echo $! > ${pidFile}; echo started; wait`, cwd: null }, { timeoutMs: 300 });
     const child = Number(readFileSync(pidFile, "utf8").trim());
-    // Killed, it is gone once reaped (a zombie still answers signal 0 for a moment).
+    // Killed, it is gone once reaped. While it is reaped it shows as a zombie (Z), then dead (X), then its /proc entry
+    // fails to read (ESRCH or ENOENT) a moment before signal 0 stops answering: all of those are gone.
     const alive = () => {
       try {
         process.kill(child, 0);
@@ -283,8 +284,11 @@ describe("running a claimed command on this machine (OS-311)", () => {
         return false;
       }
       try {
-        return !readFileSync(`/proc/${child}/stat`, "utf8").split(") ")[1]?.startsWith("Z");
-      } catch {
+        const state = readFileSync(`/proc/${child}/stat`, "utf8").split(") ")[1]?.[0];
+        return state !== "Z" && state !== "X";
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code;
+        if (code === "ESRCH" || (code === "ENOENT" && existsSync("/proc/self/stat"))) return false;
         return true; // no /proc (macOS): a live pid counts as alive until reaped
       }
     };
