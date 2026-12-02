@@ -32,7 +32,18 @@ class NotMoving extends Set<string> {
 }
 
 /** The route families whose writes can name a project's row; any other route is let through without a lookup. */
-const PROJECT_ROW_ROUTES = new Set(["items", "agents", "leases", "spinoffs", "teams", "projects", "triage"]);
+const PROJECT_ROW_ROUTES = new Set(["items", "agents", "leases", "spinoffs", "teams", "projects", "triage", "decisions"]);
+
+/** A write to a moving project itself (edit, rename, delete) is refused, except an edit that only sets its status. */
+async function refuseProjectWrite(moving: ReadonlyMap<string, Project>, name: string, third: string | undefined, peek: () => Promise<Record<string, unknown>>): Promise<void> {
+  const p = [...moving.values()].find((m) => m.id === name || m.name === name);
+  if (!p) return;
+  if (third === "edit") {
+    const changed = Object.entries(await peek()).filter(([k, v]) => v !== undefined && k !== "actor").map(([k]) => k);
+    if (changed.length > 0 && changed.every((k) => k === "status")) return;
+  }
+  throw movingFault(p);
+}
 
 /** Throws `project_moving` when a non-GET request writes a moving project's rows; anything else passes. */
 export async function refuseMovingProjectWrite(
@@ -49,9 +60,13 @@ export async function refuseMovingProjectWrite(
   if (moving.size === 0) return;
   const scope = { ids: new NotMoving(projects.filter((p) => !moving.has(p.id)).map((p) => p.id), moving) };
   try {
-    const [head, second] = segments;
-    // The triage moves name their item in the path; the scoped guard has no case for them (an admin route).
-    if (head === "triage" && second !== undefined) await requireItem(store, second, { scope });
+    const [head, second, third] = segments;
+    // These routes are admin only, so the scoped guard has no case for them.
+    if ((head === "triage" || (head === "items" && method === "DELETE")) && second !== undefined) await requireItem(store, second, { scope });
+    else if (head === "decisions" && second === "supersede") {
+      const body = await peek();
+      for (const id of [body.new_id, body.old_id]) if (typeof id === "string") await requireItem(store, id, { scope });
+    } else if (head === "projects" && second !== undefined && third !== "secrets") await refuseProjectWrite(moving, second, third, peek);
     else await guardScopedRequest(store, scope, method, segments, peek, byId);
   } catch (e) {
     if (e instanceof ApiFault && e.code === "project_moving") throw e;

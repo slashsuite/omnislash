@@ -234,30 +234,22 @@ interface Selection {
   notes: string[];
 }
 
-/** Whether a repo name is one of these projects': its id, name or GitHub repo, whole or as the last path part. */
+/** Whether a repo is one of these projects': a GitHub `owner/name` matching its remote, or a bare id, name or repo name. */
 function repoMatcher(projects: Row[]): (repo: Value | undefined) => boolean {
-  const whole = new Set<string>();
-  const last = new Set<string>();
+  const bare = new Set<string>();
+  const full = new Set<string>();
   for (const p of projects) {
-    for (const v of [p.id, p.name]) {
-      if (typeof v === "string" && v) {
-        whole.add(v.toLowerCase());
-        last.add(v.toLowerCase());
-      }
-    }
+    for (const v of [p.id, p.name]) if (typeof v === "string" && v) bare.add(v.toLowerCase());
     const remote = typeof p.git_remote === "string" ? parseRemote(p.git_remote) : null;
     if (remote) {
-      whole.add(`${remote.org}/${remote.repo}`.toLowerCase());
-      last.add(remote.repo.toLowerCase());
+      full.add(`${remote.org}/${remote.repo}`.toLowerCase());
+      bare.add(remote.repo.toLowerCase());
     }
   }
   return (repo) => {
     if (typeof repo !== "string") return false;
     const r = repo.trim().toLowerCase();
-    if (!r) return false;
-    if (whole.has(r)) return true;
-    const segment = r.split("/").filter((s) => s.length > 0).pop();
-    return segment !== undefined && last.has(segment);
+    return r.includes("/") ? full.has(r) : bare.has(r);
   };
 }
 
@@ -448,9 +440,9 @@ function table(header: string[], body: string[][]): string[] {
   return [line(header), ...body.map(line)];
 }
 
-function first20(keys: string[][]): string {
+function first20(keys: string[][], total = keys.length): string {
   const shown = keys.slice(0, 20).map((k) => k.join("/"));
-  return keys.length > 20 ? `${shown.join(", ")} and ${keys.length - 20} more` : shown.join(", ");
+  return total > 20 ? `${shown.join(", ")} and ${total - 20} more` : shown.join(", ");
 }
 
 function requirePostgres(store: Store): void {
@@ -476,14 +468,14 @@ export async function exportMove(store: Store, projectIds: string[], outDir: str
     for (const build of sel.rows.get("spinoff")!) {
       if (!RUNNING_STATES.has(String(build.status))) continue;
       const owner = await ownerOf(s, sel.projects, build);
-      refusals.push(`${owner}: the build for ${build.ticket_ref} (row ${build.id}) is ${build.status}; let it finish or cancel it first`);
+      refusals.push(`${owner}: the build for ${build.ticket_ref} (row ${build.id}) is ${build.status}; set the project active, let the build land, then set it moving again`);
     }
     // Secrets never move, retired versions included: the export refuses while any row is left.
     const secrets = await run(sql`SELECT DISTINCT project_id, name FROM project_secret WHERE ${inList("project_id", projectIds)} ORDER BY project_id, name`);
     for (const p of projectIds) {
       const names = secrets.filter((r) => r.project_id === p).map((r) => String(r.name));
       if (names.length > 0) {
-        refusals.push(`${p} holds project secrets (${names.join(", ")}), which never move: set each fresh on the team server with ob env set, then remove it here with ob env rm`);
+        refusals.push(`${p} holds project secrets (${names.join(", ")}), which never move: set each fresh on the team server with ob env set, then set the project active, remove each here with ob env rm, and set it moving again`);
       }
     }
     if (refusals.length > 0) throw new AppError(["nothing was exported:", ...refusals.map((r) => `  ${r}`)].join("\n"));
@@ -561,8 +553,8 @@ async function collisions(run: Run, manifest: Manifest, files: Map<MovedTable, R
     if (t === "tag") continue;
     const entry = manifest.tables[t]!;
     if (entry.keys.length > 0) {
-      const hit = await run(sql`SELECT ${sql.raw(keyExpr(t))}::text AS k FROM ${sql.raw(ident(t))} WHERE ${byKeys(t, entry.keys)} ORDER BY 1 LIMIT 21`);
-      if (hit.length > 0) found.push(`${t} (${entry.key.join(", ")}): ${first20(hit.map((h) => JSON.parse(String(h.k)) as string[]))}`);
+      const hit = await run(sql`SELECT ${sql.raw(keyExpr(t))}::text AS k, count(*) OVER () AS n FROM ${sql.raw(ident(t))} WHERE ${byKeys(t, entry.keys)} ORDER BY 1 LIMIT 20`);
+      if (hit.length > 0) found.push(`${t} (${entry.key.join(", ")}): ${first20(hit.map((h) => JSON.parse(String(h.k)) as string[]), Number(hit[0]!.n))}`);
     }
     if (t === "item_tag") continue;
     for (const cols of await uniqueIndexes(run, t)) {
@@ -573,8 +565,8 @@ async function collisions(run: Run, manifest: Manifest, files: Map<MovedTable, R
         .map((r) => cols.map((c) => String(r[c])));
       if (values.length === 0) continue;
       const expr = `jsonb_build_array(${cols.map((c) => `${ident(c)}::text`).join(", ")})`;
-      const hit = await run(sql`SELECT ${sql.raw(expr)}::text AS k FROM ${sql.raw(ident(t))} WHERE ${sql.raw(expr)} IN (SELECT jsonb_array_elements(${jsonParam(values)})) ORDER BY 1 LIMIT 21`);
-      if (hit.length > 0) found.push(`${t} (${cols.join(", ")}): ${first20(hit.map((h) => JSON.parse(String(h.k)) as string[]))}`);
+      const hit = await run(sql`SELECT ${sql.raw(expr)}::text AS k, count(*) OVER () AS n FROM ${sql.raw(ident(t))} WHERE ${sql.raw(expr)} IN (SELECT jsonb_array_elements(${jsonParam(values)})) ORDER BY 1 LIMIT 20`);
+      if (hit.length > 0) found.push(`${t} (${cols.join(", ")}): ${first20(hit.map((h) => JSON.parse(String(h.k)) as string[]), Number(hit[0]!.n))}`);
     }
   }
   return found;

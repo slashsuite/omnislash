@@ -126,7 +126,7 @@ process runs or loads (`PATH`, `HOME`, `LD_*`, `DYLD_*`, `NODE_OPTIONS`, `BASH_E
 then takes them out of the first one. It runs on each server, never over the API:
 
 1. `ob project edit <p> --status moving` on the source, for each project. The API then refuses every write to
-   the project's rows (409 `project_moving`); reads still answer.
+   the project's rows, and every change to the project but its status (409 `project_moving`); reads still answer.
 2. `ob project-move export <p>... --out <dir>` on the source. It refuses, writing nothing, a project that is not
    moving, has a build row still running or holds a project secret.
 3. Copy `<dir>` to the target, then `ob project-move import <dir>` and `ob project-move verify <dir>` there.
@@ -134,7 +134,8 @@ then takes them out of the first one. It runs on each server, never over the API
 
 Archive moves the exported rows into the `archive_*` tables. A row written on the source after the export
 stays live and is reported, and archive exits 1. Each step writes its report to `<dir>/report-<step>.txt`.
-Project secrets do not move: set them on the target with `ob env set`.
+Project secrets do not move: set them on the target with `ob env set`, and remove them on the source with
+`ob env rm` before setting the project `moving` (the API refuses that while it is moving).
 
 ## Scheduled jobs
 

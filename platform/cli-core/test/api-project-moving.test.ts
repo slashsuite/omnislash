@@ -27,3 +27,30 @@ test("an admin write to a moving project is 409 project_moving; beta writes and 
     expect(JSON.stringify(read.body)).toContain("before the move");
   });
 }, 60_000);
+
+test("deleting its item, superseding its decision, or renaming or rekeying it is refused; setting its status is not", async () => {
+  await withScopedApi([], async ({ store, call }) => {
+    const item = await call("/items", { token: ADMIN_TOKEN, method: "POST", body: { type: "task", title: "stays put", project: "alpha" } });
+    const oldCall = await call("/items", { token: ADMIN_TOKEN, method: "POST", body: { type: "decision", title: "old call", project: "alpha" } });
+    const newCall = await call("/items", { token: ADMIN_TOKEN, method: "POST", body: { type: "decision", title: "new call", project: "alpha" } });
+    const t = store.t.project;
+    await store.q.update(t).set({ status: "moving" }).where(eq(t.id, "alpha"));
+
+    const writes = [
+      call(`/items/${item.body.id}`, { token: ADMIN_TOKEN, method: "DELETE" }),
+      call("/decisions/supersede", { token: ADMIN_TOKEN, method: "POST", body: { new_id: newCall.body.id, old_id: oldCall.body.id } }),
+      call("/projects/alpha/rename", { token: ADMIN_TOKEN, method: "POST", body: { name: "gamma" } }),
+      call("/projects/alpha/edit", { token: ADMIN_TOKEN, method: "POST", body: { key: "GAM" } }),
+      call("/projects/alpha", { token: ADMIN_TOKEN, method: "DELETE" }),
+    ];
+    for (const res of await Promise.all(writes)) {
+      expect(res.status).toBe(409);
+      expect(res.text).toContain("project_moving");
+    }
+
+    const back = await call("/projects/alpha/edit", { token: ADMIN_TOKEN, method: "POST", body: { status: "active" } });
+    expect(back.status).toBe(200);
+    const after = await call(`/items/${item.body.id}`, { token: ADMIN_TOKEN, method: "DELETE" });
+    expect(after.status).toBe(200);
+  });
+}, 60_000);
