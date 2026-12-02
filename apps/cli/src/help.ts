@@ -415,7 +415,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
   // --- Queue & Focus ---
   next: {
     section: "Queue & Focus",
-    summary: "Show prioritized next items to work on",
+    summary: "Show prioritized next tasks to work on",
     usage: ["next [--project <slug|repo>]"],
     flags: [{ flag: "--project <slug>", description: "Show one project's dispatch queue" }],
     examples: ["next", "next --project app"],
