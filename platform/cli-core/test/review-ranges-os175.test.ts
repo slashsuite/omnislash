@@ -17,8 +17,7 @@ import {
   withReader,
   withoutReader,
 } from "../../../apps/cli/src/review-readers.ts";
-
-const CLI_ENTRY = join(import.meta.dir, "../../../apps/cli/src/index.ts");
+import { runCli } from "../../../apps/cli/test/helpers.ts";
 
 const READERS = { neon: { model: "antigravity:gemini-4-neon" }, opus: { model: "claude-opus-5-5" }, glm: { model: "glm-5.3-flash" } };
 const legsAt = (v: ReturnType<typeof validateReviewReaders>, c: number) => readersForComplexity(v, c).map((r) => r.leg);
@@ -85,51 +84,46 @@ describe("OS-175: review readers per complexity range", () => {
     expect(v.tiers).toEqual([{ from: 1, to: 10, legs: ["neon"] }]);
   });
 
-  test("`ob review readers range` and `--complexity` drive the CLI; `tier` and `--tier` still work as aliases", () => {
+  test("`ob review readers range` and `--complexity` drive the CLI; `tier` and `--tier` still work as aliases", async () => {
     const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "ob-os175-"));
+    const savedModels = process.env.OB_MODELS_FILE;
     try {
-      const env: Record<string, string> = {
-        ...(process.env as Record<string, string>),
-        OMNISLASH_STORE: "sqlite",
-        OMNISLASH_DB_CREATE: "1",
-        OMNISLASH_DB: join(dir, "server.sqlite"),
-        OB_REMOTE: "0",
-        OMNISLASH_API: "",
-        OMNISLASH_API_URL_FILE: join(dir, "no-api-url"),
-        OB_MODELS_FILE: join(dir, "models.jsonc"),
-      };
-      const run = (...args: string[]) => {
-        const r = Bun.spawnSync(["bun", CLI_ENTRY, ...args], { env, stdout: "pipe", stderr: "pipe", timeout: 60_000 });
-        return { code: r.exitCode, out: r.stdout.toString().trim(), err: r.stderr.toString() };
+      process.env.OB_MODELS_FILE = join(dir, "models.jsonc");
+      const db = join(dir, "server.sqlite");
+      const run = async (...args: string[]) => {
+        const r = await runCli(db, args);
+        return { ...r, out: r.out.trim() };
       };
       // Since OS-299 the defaults name opus alone, so neon is added first.
-      expect(run("review", "readers", "set", "neon", "--model", "antigravity:gemini-4-neon")).toMatchObject({ code: 0 });
-      expect(run("review", "readers", "range", "8-10", "neon", "opus")).toMatchObject({ code: 0, out: "8-10: neon opus" });
-      expect(run("review", "readers", "range", "4-7", "opus")).toMatchObject({ code: 0, out: "4-7: opus" });
-      expect(run("review", "readers", "--complexity", "7", "-q").out).toBe("opus");
-      expect(run("review", "readers", "--complexity", "8", "-q").out.split("\n")).toEqual(["neon", "opus"]);
-      expect(run("review", "readers", "--tier", "medium", "-q").out).toBe("opus"); // medium reads as score 5
-      expect(JSON.parse(run("review", "readers", "--complexity", "3", "--json").out)).toMatchObject({ complexity: 3, range: "1-3" });
-      expect(run("review", "readers", "tier", "simple", "neon")).toMatchObject({ code: 0, out: "1-3: neon" });
-      expect(run("review", "readers", "--complexity", "2", "-q").out).toBe("neon");
-      expect(run("review", "readers", "range", "0-3", "neon").code).not.toBe(0);
-      const bad = run("review", "readers", "--complexity", "11", "-q");
+      expect(await run("review", "readers", "set", "neon", "--model", "antigravity:gemini-4-neon")).toMatchObject({ code: 0 });
+      expect(await run("review", "readers", "range", "8-10", "neon", "opus")).toMatchObject({ code: 0, out: "8-10: neon opus" });
+      expect(await run("review", "readers", "range", "4-7", "opus")).toMatchObject({ code: 0, out: "4-7: opus" });
+      expect((await run("review", "readers", "--complexity", "7", "-q")).out).toBe("opus");
+      expect((await run("review", "readers", "--complexity", "8", "-q")).out.split("\n")).toEqual(["neon", "opus"]);
+      expect((await run("review", "readers", "--tier", "medium", "-q")).out).toBe("opus"); // medium reads as score 5
+      expect(JSON.parse((await run("review", "readers", "--complexity", "3", "--json")).out)).toMatchObject({ complexity: 3, range: "1-3" });
+      expect(await run("review", "readers", "tier", "simple", "neon")).toMatchObject({ code: 0, out: "1-3: neon" });
+      expect((await run("review", "readers", "--complexity", "2", "-q")).out).toBe("neon");
+      expect((await run("review", "readers", "range", "0-3", "neon")).code).not.toBe(0);
+      const bad = await run("review", "readers", "--complexity", "11", "-q");
       expect(bad.code).not.toBe(0);
       expect(bad.err).toContain("--complexity must be a whole number 1 to 10");
-      expect(run("models", "reader", "range", "8-10", "neon")).toMatchObject({ code: 0 });
-      expect(run("review", "readers", "--complexity", "9", "-q").out).toBe("neon");
-      const table = run("review", "readers").out;
+      expect(await run("models", "reader", "range", "8-10", "neon")).toMatchObject({ code: 0 });
+      expect((await run("review", "readers", "--complexity", "9", "-q")).out).toBe("neon");
+      const table = (await run("review", "readers")).out;
       expect(table.split("\n")[0]).toMatch(/reader\s+model\s+fallback\s+1-3\s+4-7\s+8-10$/);
-      const both = run("review", "readers", "--complexity", "2", "--tier", "complex", "-q");
+      const both = await run("review", "readers", "--complexity", "2", "--tier", "complex", "-q");
       expect(both.code).toBe(2);
       expect(both.err).toContain("not both");
       // a one-score range keeps the table's columns in line: every row's cells start where the header's do
-      run("review", "readers", "range", "4", "neon");
-      const lines = run("review", "readers").out.split("\n").filter((l) => !l.startsWith("("));
+      await run("review", "readers", "range", "4", "neon");
+      const lines = (await run("review", "readers")).out.split("\n").filter((l) => !l.startsWith("("));
       const at = (l: string) => l.lastIndexOf("8-10");
       expect(lines[0]).toMatch(/1-3\s+4\s+5-7\s+8-10$/);
       for (const l of lines.slice(1)) expect(l.slice(at(lines[0]!), at(lines[0]!) + 2).trim()).toMatch(/^(on|-)$/);
     } finally {
+      if (savedModels === undefined) delete process.env.OB_MODELS_FILE;
+      else process.env.OB_MODELS_FILE = savedModels;
       rmSync(dir, { recursive: true, force: true });
     }
   });

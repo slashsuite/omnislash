@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { DEFAULT_REVIEWER, FIXED_ROUTES, parseModelsFile } from "../../../apps/cli/src/models-file.ts";
 import { MODEL_ROUTES_KEY, emptyRouteInputs, parseModelRoutes, resolveRoute, saveModelRoutes, withRoute, withoutRoute } from "../../../apps/cli/src/model-routes.ts";
 import type { ConfigIO } from "../../../apps/cli/src/review-readers.ts";
+import { spawnBudget } from "../../../apps/cli/test/helpers.ts";
 
 const CLI_ENTRY = join(import.meta.dir, "../../../apps/cli/src/index.ts");
 
@@ -82,5 +83,5 @@ describe("OS-243: the reviewer route", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
+  }, spawnBudget(2));
 });

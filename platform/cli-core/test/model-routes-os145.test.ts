@@ -11,6 +11,7 @@ import { emptyRouteInputs, resolveReview, resolveRoute, sourceLabel, type ModelR
 import { loadRouteInputs } from "../../../apps/cli/src/model-routes-io.ts";
 import { pickUnderLimit } from "../../../apps/cli/src/commands/models.ts";
 import type { ConfigIO } from "../../../apps/cli/src/review-readers.ts";
+import { runCli, spawnBudget } from "../../../apps/cli/test/helpers.ts";
 
 const REPO_ROOT = join(import.meta.dir, "../../..");
 const CLI_ENTRY = join(REPO_ROOT, "apps/cli/src/index.ts");
@@ -29,8 +30,23 @@ async function withScratch<T>(fn: (dir: string) => T | Promise<T>): Promise<T> {
   }
 }
 
-/** One `ob` process on one "machine": its own models file and state, the shared store standing in for the server. */
+/** `ob` run in-process on one "machine": its own models file, the shared store standing in for the server. */
 function machine(dir: string, name: string, dbPath: string) {
+  const modelsFile = join(dir, name, "models.jsonc");
+  return async (args: string[]) => {
+    const saved = process.env.OB_MODELS_FILE;
+    process.env.OB_MODELS_FILE = modelsFile;
+    try {
+      return await runCli(dbPath, args);
+    } finally {
+      if (saved === undefined) delete process.env.OB_MODELS_FILE;
+      else process.env.OB_MODELS_FILE = saved;
+    }
+  };
+}
+
+/** One real `ob` process on one "machine", for the check whose point is that two processes agree. */
+function machineProcess(dir: string, name: string, dbPath: string) {
   const env: Record<string, string> = {
     ...(process.env as Record<string, string>),
     OMNISLASH_STORE: "sqlite",
@@ -122,41 +138,42 @@ describe("OS-145: model routes", () => {
   });
 
   test("two processes: `ob models set builder.medium <a>,<b>` on one machine is what the other reads", async () => {
-    await withScratch((dir) => {
+    await withScratch(async (dir) => {
       const db = join(dir, "server.sqlite");
-      const a = machine(dir, "a", db);
-      const b = machine(dir, "b", db);
-      const set = a(["models", "set", "builder.medium", "claudeAgent:claude-opus-5-5,antigravity:gemini-4-neon"]);
+      // The write and the first read are two real processes; the checks after them run in-process on the same store.
+      const set = machineProcess(dir, "a", db)(["models", "set", "builder.medium", "claudeAgent:claude-opus-5-5,antigravity:gemini-4-neon"]);
       if (process.env.OS145_PRINT) console.log(`$ ob models set builder.medium claudeAgent:claude-opus-5-5,antigravity:gemini-4-neon\n${set.out}${set.err}`);
       expect(set.code).toBe(0);
       expect(set.out).toContain("builder.medium = claudeAgent:claude-opus-5-5, antigravity:gemini-4-neon [server, profile default]");
 
-      const shown = b(["models", "show"]);
+      const shown = machineProcess(dir, "b", db)(["models", "show"]);
       if (process.env.OS145_PRINT) console.log(`$ ob models show   (the other process)\n${shown.out}${shown.err}`);
       expect(shown.code).toBe(0);
       expect(shown.out).toMatch(/builder\.medium\s+claudeAgent:claude-opus-5-5, antigravity:gemini-4-neon\s+\[server\]/);
       expect(shown.out).toMatch(/builder\.simple\s+claude-haiku-5-5\s+\[default\]/);
-      const json = JSON.parse(b(["models", "show", "--json"]).out) as { routes: Array<{ route: string; chain: string[]; label: string }> };
+      const a = machine(dir, "a", db);
+      const b = machine(dir, "b", db);
+      const json = JSON.parse((await b(["models", "show", "--json"])).out) as { routes: Array<{ route: string; chain: string[]; label: string }> };
       expect(json.routes.find((r) => r.route === "builder.medium")).toMatchObject({ chain: ["claudeAgent:claude-opus-5-5", "antigravity:gemini-4-neon"], label: "server" });
 
       // every write validates: a bad effort, an unknown route and an empty chain are refused, nothing stored
-      expect(a(["models", "set", "builder.medium", "claude-opus-5-5", "--effort", "huge"]).code).not.toBe(0);
-      expect(a(["models", "set", "builder.huge", "claude-opus-5-5"]).code).not.toBe(0);
-      expect(a(["models", "set", "job.Bad_Name", "claude-opus-5-5"]).code).not.toBe(0);
-      expect(a(["models", "set", "builder.medium", ","]).code).not.toBe(0);
-      expect(b(["models", "get", "builder.medium"]).out.trim()).toBe("claudeAgent:claude-opus-5-5");
-      const unset = a(["models", "unset", "builder.medium"]);
+      expect((await a(["models", "set", "builder.medium", "claude-opus-5-5", "--effort", "huge"])).code).not.toBe(0);
+      expect((await a(["models", "set", "builder.huge", "claude-opus-5-5"])).code).not.toBe(0);
+      expect((await a(["models", "set", "job.Bad_Name", "claude-opus-5-5"])).code).not.toBe(0);
+      expect((await a(["models", "set", "builder.medium", ","])).code).not.toBe(0);
+      expect((await b(["models", "get", "builder.medium"])).out.trim()).toBe("claudeAgent:claude-opus-5-5");
+      const unset = await a(["models", "unset", "builder.medium"]);
       expect(unset.code).toBe(0);
-      expect(b(["models", "get", "builder.medium"]).out.trim()).toBe("claude-sonnet-5-5");
+      expect((await b(["models", "get", "builder.medium"])).out.trim()).toBe("claude-sonnet-5-5");
     });
-  });
+  }, spawnBudget(2));
 
   test("`get sweep.first` prints Haiku and `get sweep.escalate` prints Opus", async () => {
-    await withScratch((dir) => {
+    await withScratch(async (dir) => {
       const run = machine(dir, "a", join(dir, "server.sqlite"));
-      expect(run(["models", "get", "sweep.first"]).out.trim()).toBe("claude-haiku-5-5");
-      expect(run(["models", "get", "sweep.escalate"]).out.trim()).toBe("claude-opus-5-5");
-      const unknown = run(["models", "get", "sweep.third"]);
+      expect((await run(["models", "get", "sweep.first"])).out.trim()).toBe("claude-haiku-5-5");
+      expect((await run(["models", "get", "sweep.escalate"])).out.trim()).toBe("claude-opus-5-5");
+      const unknown = await run(["models", "get", "sweep.third"]);
       expect(unknown.code).not.toBe(0);
     });
   });
@@ -175,71 +192,71 @@ describe("OS-145: model routes", () => {
   });
 
   test("reader add glm, then reader tier simple glm, changes the review-leg legs; remove refuses a leg still in a tier", async () => {
-    await withScratch((dir) => {
+    await withScratch(async (dir) => {
       const run = machine(dir, "a", join(dir, "server.sqlite"));
-      expect(run(["review", "readers", "--tier", "simple", "-q"]).out.trim().split("\n")).toEqual(["opus"]);
-      const add = run(["models", "reader", "add", "glm", "glm-5.3-flash"]);
+      expect((await run(["review", "readers", "--tier", "simple", "-q"])).out.trim().split("\n")).toEqual(["opus"]);
+      const add = await run(["models", "reader", "add", "glm", "glm-5.3-flash"]);
       expect(add.code).toBe(0);
-      const tier = run(["models", "reader", "tier", "simple", "glm"]);
+      const tier = await run(["models", "reader", "tier", "simple", "glm"]);
       expect(tier.code).toBe(0);
       // what the review leg reads (`ob review readers`, skills/ob-skeptical-review/review-leg.ts)
-      expect(run(["review", "readers", "--tier", "simple", "-q"]).out.trim().split("\n")).toEqual(["glm"]);
-      const all = JSON.parse(run(["review", "readers", "--json"]).out) as { stored: boolean; readers: Record<string, { model: string }> };
+      expect((await run(["review", "readers", "--tier", "simple", "-q"])).out.trim().split("\n")).toEqual(["glm"]);
+      const all = JSON.parse((await run(["review", "readers", "--json"])).out) as { stored: boolean; readers: Record<string, { model: string }> };
       expect(all.stored).toBe(true);
       expect(all.readers.glm!.model).toBe("glm-5.3-flash");
 
-      const refused = run(["models", "reader", "remove", "glm"]);
+      const refused = await run(["models", "reader", "remove", "glm"]);
       expect(refused.code).not.toBe(0);
       expect(refused.err).toContain("range 1-3");
-      expect(run(["models", "reader", "tier", "simple", "opus"]).code).toBe(0);
-      expect(run(["models", "reader", "remove", "glm"]).code).toBe(0);
-      expect(Object.keys((JSON.parse(run(["review", "readers", "--json"]).out) as { readers: object }).readers)).not.toContain("glm");
+      expect((await run(["models", "reader", "tier", "simple", "opus"])).code).toBe(0);
+      expect((await run(["models", "reader", "remove", "glm"])).code).toBe(0);
+      expect(Object.keys((JSON.parse((await run(["review", "readers", "--json"])).out) as { readers: object }).readers)).not.toContain("glm");
     });
   });
 
   test("`ob models use` writes the server's active; a local active wins on its machine and both commands say so", async () => {
-    await withScratch((dir) => {
+    await withScratch(async (dir) => {
       const db = join(dir, "server.sqlite");
       const a = machine(dir, "a", db);
-      expect(a(["models", "set", "role.architect", "antigravity:gemini-4-neon", "--profile", "neon"]).code).toBe(0);
-      expect(a(["models", "use", "nowhere"]).code).not.toBe(0);
-      const used = a(["models", "use", "neon"]);
+      expect((await a(["models", "set", "role.architect", "antigravity:gemini-4-neon", "--profile", "neon"])).code).toBe(0);
+      expect((await a(["models", "use", "nowhere"])).code).not.toBe(0);
+      const used = await a(["models", "use", "neon"]);
       expect(used.code).toBe(0);
       expect(used.out).toContain("active profile: neon on the server");
-      expect(a(["models", "show"]).out).toContain("active profile: neon [server]");
+      expect((await a(["models", "show"])).out).toContain("active profile: neon [server]");
 
       const b = machine(dir, "b", db);
       const bFile = join(dir, "b", "models.jsonc");
       mkdirSync(join(dir, "b"), { recursive: true });
       writeFileSync(bFile, JSON.stringify({ active: "mine", profiles: { mine: { routes: {} } } }));
-      expect(b(["models", "show"]).out).toContain("active profile: mine [this machine's models file, hiding the server's 'neon']");
-      const bUse = b(["models", "use", "neon"]);
+      expect((await b(["models", "show"])).out).toContain("active profile: mine [this machine's models file, hiding the server's 'neon']");
+      const bUse = await b(["models", "use", "neon"]);
       expect(bUse.code).toBe(0);
       expect(bUse.err).toContain("this machine's models file sets active 'mine', which still wins here");
     });
   });
 
   test("a named --profile is made ready, not live; `use` takes only server profiles; a mistyped local active is refused by name", async () => {
-    await withScratch((dir) => {
+    await withScratch(async (dir) => {
       const db = join(dir, "server.sqlite");
       const a = machine(dir, "a", db);
-      expect(a(["models", "set", "builder.medium", "antigravity:gemini-4-neon", "--profile", "neon"]).code).toBe(0);
-      expect(a(["models", "get", "builder.medium"]).out.trim()).toBe("claude-sonnet-5-5");
-      expect(a(["models", "show"]).out).not.toContain("active profile: neon");
+      expect((await a(["models", "set", "builder.medium", "antigravity:gemini-4-neon", "--profile", "neon"])).code).toBe(0);
+      expect((await a(["models", "get", "builder.medium"])).out.trim()).toBe("claude-sonnet-5-5");
+      expect((await a(["models", "show"])).out).not.toContain("active profile: neon");
 
       const b = machine(dir, "b", db);
       mkdirSync(join(dir, "b"), { recursive: true });
       const bFile = join(dir, "b", "models.jsonc");
       writeFileSync(bFile, JSON.stringify({ profiles: { mine: { routes: {} } } }));
-      const localOnly = b(["models", "use", "mine"]);
+      const localOnly = await b(["models", "use", "mine"]);
       expect(localOnly.code).not.toBe(0);
       expect(localOnly.err).toContain("only in this machine's models file");
 
       writeFileSync(bFile, JSON.stringify({ active: "claud", profiles: { claude: { routes: { "builder.medium": { chain: ["claudeAgent:claude-opus-5-5"] } } } } }));
-      const typo = b(["models", "get", "builder.medium"]);
+      const typo = await b(["models", "get", "builder.medium"]);
       expect(typo.code).not.toBe(0);
       expect(typo.err).toContain("'claud'");
-      expect(b(["models", "show"]).code).toBe(0); // show still reports it, so the typo can be found
+      expect((await b(["models", "show"])).code).toBe(0); // show still reports it, so the typo can be found
     });
   });
 });

@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseModelsFile } from "../../../apps/cli/src/models-file.ts";
 import { droppedReaderWarnings, emptyRouteInputs, resolveReview } from "../../../apps/cli/src/model-routes.ts";
+import { spawnBudget } from "../../../apps/cli/test/helpers.ts";
 
 const REPO_ROOT = join(import.meta.dir, "../../..");
 const CLI_ENTRY = join(REPO_ROOT, "apps/cli/src/index.ts");
@@ -60,5 +61,5 @@ describe("OS-303: a dropped local review reader", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
+  }, spawnBudget(2));
 });
