@@ -248,8 +248,6 @@ export class Servers {
 		const client = new ApiClient({
 			base: entry.url,
 			token: readApiTokenFile(entry.tokenFile),
-			// The role base is the user's own overlay, so it applies to home only.
-			roleBase: label === "home" ? undefined : null,
 			// Home keeps the machine-wide Access pair when it names none; a team server never gets that pair.
 			access: entry.accessFile ? readAccessFile(entry.accessFile, label) : label === "home" ? undefined : null,
 			transport: this.seams.transport,

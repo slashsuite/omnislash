@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { homeApiClient, parseServersConfig, resolveApiMode, Servers } from "../src/api/servers.ts";
-import { ROLE_API_ENV } from "../src/api/config.ts";
 import { machineConfigIo } from "../src/model-routes-io.ts";
 import { freshDbPath, runCli } from "./helpers.ts";
 import { twoServers, type TwoServers } from "./support/two-servers.ts";
@@ -65,27 +64,6 @@ describe("servers.jsonc", () => {
 		expect(s.home.seen.at(-1)?.auth).toBe("Bearer home-token-value");
 		expect(s.team.seen.at(-1)?.auth).toBe("Bearer team-token-value");
 	});
-});
-
-test("the role base applies to the home client only", async () => {
-	s.configure();
-	const prev = process.env[ROLE_API_ENV];
-	try {
-		// Pointed at team, so a home role route that lands on team shows the role base is read for home.
-		process.env[ROLE_API_ENV] = s.team.url;
-		const servers = new Servers(resolveApiModeConfig());
-		await servers.client("home").night();
-		expect(hit(s.team, "GET", "/night")).toBe(true);
-		expect(hit(s.home, "GET", "/night")).toBe(false);
-		// Pointed at home, a team role route still goes to team.
-		process.env[ROLE_API_ENV] = s.home.url;
-		await new Servers(resolveApiModeConfig()).client("team").night();
-		expect(s.team.seen.filter((r) => r.path === "/night")).toHaveLength(2);
-		expect(hit(s.home, "GET", "/night")).toBe(false);
-	} finally {
-		if (prev === undefined) delete process.env[ROLE_API_ENV];
-		else process.env[ROLE_API_ENV] = prev;
-	}
 });
 
 function resolveApiModeConfig() {
