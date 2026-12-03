@@ -1,5 +1,5 @@
-// OS-146: the back door. Puts the e2e store's model_routes back to SEED_ROUTES, so each test starts from the same
-// world. Run as a script by the specs' beforeEach, and called by e2e/serve.ts at start. OS-24: it also puts the home page's world back
+// The back door. Puts the e2e store's model_routes back to SEED_ROUTES, so each test starts from the same
+// world. Run as a script by the specs' beforeEach, and called by e2e/serve.ts at start. It also puts the home page's world back
 // (seedHome); `bun e2e/seed.ts home empty` leaves the home with nothing to review and no focus.
 import { openDb } from "../../cli/src/db.ts";
 import { sqliteStoreFor, type Store } from "../../cli/src/db/store.ts";
