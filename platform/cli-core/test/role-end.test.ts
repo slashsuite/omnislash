@@ -1,4 +1,4 @@
-// OS-57: `ob role tick` ends a role run that is idle (15 minutes after its last turn) or over the context cap (200k),
+// `ob role tick` ends a role run that is idle (60 minutes after its last turn) or over the context cap (200k),
 // after asking it for its successor note. `endCheck` is tested as a table on a fixed clock; `contextTokens` against a
 // temp sqlite file shaped like T3's state db; the end pass against a throwaway SQLite store and the fake T3 seam, with an
 // injected clock and sleep (the sleep is where the run "writes" its note).
@@ -61,7 +61,7 @@ const QUIET: EndCheckInput = {
   thread: { status: "idle", activeRunId: null, pendingRequestCount: 0, settled: false, archived: false },
   queued: 0,
   lastCompletedAt: ago(5),
-  startedAt: ago(60),
+  startedAt: ago(120),
   unread: 0,
   contextTokens: 50_000,
   nightLocked: false,
@@ -74,13 +74,13 @@ describe("endCheck", () => {
     ["a pending request", at({ thread: { ...QUIET.thread, pendingRequestCount: 1 } }), { keep: "it has 1 pending request(s) waiting on the owner" }],
     ["queued messages", at({ queued: 2 }), { keep: "it holds 2 queued message(s)" }],
     ["an unreadable queue", at({ queued: null }), { keep: "its queue could not be read, so it may be holding messages" }],
-    ["unread inbox rows", at({ unread: 3, lastCompletedAt: ago(30) }), { keep: "3 unread messages" }],
-    ["one unread inbox row", at({ unread: 1, lastCompletedAt: ago(30) }), { keep: "1 unread message" }],
-    ["unread rows under the night lock", at({ unread: 1, lastCompletedAt: ago(30), nightLocked: true }), { end: "idle" }],
-    ["15 minutes after the newest completed run", at({ lastCompletedAt: ago(15) }), { end: "idle" }],
-    ["14 minutes after", at({ lastCompletedAt: ago(14) }), { keep: "active 14m ago" }],
-    ["no runs: 15 minutes after started_at", at({ lastCompletedAt: null, startedAt: ago(15) }), { end: "idle" }],
-    ["no runs: 14 minutes after started_at", at({ lastCompletedAt: null, startedAt: ago(14) }), { keep: "active 14m ago" }],
+    ["unread inbox rows", at({ unread: 3, lastCompletedAt: ago(90) }), { keep: "3 unread messages" }],
+    ["one unread inbox row", at({ unread: 1, lastCompletedAt: ago(90) }), { keep: "1 unread message" }],
+    ["unread rows under the night lock", at({ unread: 1, lastCompletedAt: ago(90), nightLocked: true }), { end: "idle" }],
+    ["60 minutes after the newest completed run", at({ lastCompletedAt: ago(60) }), { end: "idle" }],
+    ["59 minutes after", at({ lastCompletedAt: ago(59) }), { keep: "active 59m ago" }],
+    ["no runs: 60 minutes after started_at", at({ lastCompletedAt: null, startedAt: ago(60) }), { end: "idle" }],
+    ["no runs: 59 minutes after started_at", at({ lastCompletedAt: null, startedAt: ago(59) }), { keep: "active 59m ago" }],
     ["200,000 tokens, active a minute ago", at({ contextTokens: 200_000, lastCompletedAt: ago(1) }), { end: "context" }],
     ["200,000 tokens with unread rows", at({ contextTokens: 200_000, unread: 2, lastCompletedAt: ago(1) }), { end: "context" }],
     ["199,999 tokens", at({ contextTokens: 199_999, lastCompletedAt: ago(1) }), { keep: "active 1m ago" }],
@@ -140,7 +140,7 @@ describe("contextTokens", () => {
 
 test("roleNoteRequestMessage names the reason and the note command", () => {
   const idle = roleNoteRequestMessage("t", "architect", "idle");
-  expect(idle).toContain("15 minutes");
+  expect(idle).toContain("nothing to do for 60 minutes");
   expect(idle).toContain("`ob role note t architect --body-file <file>`");
   expect(roleNoteRequestMessage("t", "sentinel", "context")).toContain("passed 200k tokens");
 });
@@ -185,7 +185,7 @@ async function openRun(h: Harness, role: TeamRole, opts: { host?: string; starte
   await updateRoleRun(h.store, "t", run.id, { thread_id: threadId });
   const t = h.store.t.roleRun;
   const { eq } = await import("drizzle-orm");
-  await h.store.q.update(t).set({ started_at: ago(opts.startedMins ?? 20) }).where(eq(t.id, run.id));
+  await h.store.q.update(t).set({ started_at: ago(opts.startedMins ?? 90) }).where(eq(t.id, run.id));
   return { run: (await openRoleRuns(h.store, "t", role))[0]!, thread };
 }
 
