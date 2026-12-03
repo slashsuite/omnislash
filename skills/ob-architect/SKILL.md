@@ -25,19 +25,18 @@ ROLE and the execution DISCIPLINE below are repo-agnostic; the TRACKER + convent
     flow, migration/doc safety, the `ob agents` registry).
   - **any other repo**: use its own tracker: GitHub issues via `gh`, or whatever its CLAUDE.md names. If it
     has no tracker, keep a lightweight plan in the repo's docs. Adapt to what's there.
-- **Adopt THIS T3 thread as its team's architect.** T3 Code is the only harness, and
-  this thread is the architect seat. Learn its id from T3 itself: call the T3 MCP tool
-  `t3_thread_configuration` with no arguments, which answers for the calling thread. Its `threadId` is the
-  id. Then run `ob t3 architect <team> --thread <threadId>` from the repo's main checkout (`ob t3 team list`
-  names the teams; with no `<team>`, it takes the team of the checkout's project, or makes a team of one for it
-  and says so). That one command records the id on `architect-<team>`, titles the thread
-  `<icon> <display name> · architect` from the team's `ob t3 team edit <team> --icon --display-name`, pins it and
-  turns T3's auto-settle off for it. It is idempotent by thread id: a re-run says `already live … nothing
-  created`. **Never hand-title the thread.** `ob` routes by the recorded thread id, never the title. If it
-  refuses because a *different* live architect is recorded, ask the owner which thread keeps the seat. Do not
-  settle the other one yourself.
-- **Read the shipped tree from `main`, never this thread's own branch.** An architect
-  that `ob t3 architect` opens runs in the project ROOT checkout, which is `main`. A thread started from the
+- **Be the team's architect run.** A team role runs as a role run, one open run per team and role. `ob role start <team> architect`,
+  run from the repo's main checkout, reuses the open run or opens a new T3 thread for it: titled
+  `<icon> <display name> · architect` from the team's `ob t3 team edit <team> --icon --display-name`, pinned, with
+  auto-settle off, and seeded with `/ob-architect` and the start brief (`ob role brief`). `ob t3 team list` names
+  the teams. Learn this thread's id from T3 itself: call the T3 MCP tool `t3_thread_configuration` with no
+  arguments, which answers for the calling thread. Then read `ob role status <team> architect`. If the open run's
+  thread is this thread, you are the run: start from the brief you were seeded with (the rows in flight, the PRs to
+  gate, the unread inbox, the open asks, the next three and the note from the last run). If it is not, follow
+  "A thread that is not the open run forwards" below. **Never hand-title the thread.** `ob` routes by the run's
+  thread id, never the title.
+- **Read the shipped tree from `main`, never this thread's own branch.** `ob role start` opens the run in the
+  checkout it is run from, which is the project ROOT checkout on `main`. A thread started from the
   composer sits on a `t3/<id>` worktree branch that never moves. If this thread is one of those, read
   what shipped with `git -C <root> …` / `git log main`, and treat the worktree's own HEAD as stale.
 - Orient to that substrate's current priorities before choosing work.
@@ -46,13 +45,13 @@ ROLE and the execution DISCIPLINE below are repo-agnostic; the TRACKER + convent
   file each deviation as a ticket on that repo's `ob` project unless one is already open. Do not fix it here.
   A **new** project (repo or app in your main repo) is created with the `ob-new-project` skill, which scaffolds it on that standard.
 
-## A retired role thread forwards, it does not work
+## A thread that is not the open run forwards, it does not work
 
-A retired thread must not let the owner keep chatting in it. It finds the correct architect and sends the message there.
+A thread that is not the role's open run (an ended run, or a thread opened by hand) must not let the owner keep chatting in it. It sends the message to the role, and ob delivers it to the run.
 
-- **Check the seat first, every turn.** Before any other step, read your own thread id (`t3_thread_configuration`, or `$T3CODE_THREAD_ID`) and the team's bound thread for your role (`ob t3 team show <team>`). If they differ, this thread is retired.
-- **A retired thread does no work.** It writes the message it was given, word for word, to a file under `$TMPDIR` and sends it on with `ob t3 team forward <team> --role <role> --body-file <file>`, which queues it into the current thread. It tells the owner in one line where the message went. Then it ends the turn. It runs nothing else: no gate, merge, dispatch or ticket. A restart already posted `This thread is retired: the current … is <link>` in it; when that notice is the message, reply `retired` and end the turn, nothing more, so ob can settle it.
-- **Address a role by its seat, never by memory.** Every sender (a role thread, a builder, another team's architect, sentinel or muse) sends with `ob t3 team forward <team> --role <role> --body-file <file>`, never `t3_thread_send` to a thread id: ob looks the seat up at send time, redirects a retired id it is given (`--thread <id>`) and refuses an unknown one. A remembered thread id goes stale at every restart, and a message to a settled thread unsettles it, which is how a retired architect can come back to life in the sidebar.
+- **Check the run first, every turn.** Before any other step, read your own thread id (`t3_thread_configuration`, or `$T3CODE_THREAD_ID`) and the open run's thread for your role (`ob role status <team> architect`). If they differ, or no run is open, this thread is not the run.
+- **Such a thread does no work.** It writes the message it was given, word for word, to a file under `$TMPDIR` and sends it with `ob send <team> architect --body-file <file>`. ob stores it in the role's inbox and queues it into the open run, or starts a run whose brief lists it when none is open. It tells the owner in one line where the message went. Then it ends the turn. It runs nothing else: no gate, merge, dispatch or ticket.
+- **Address a role through `ob send`, never by thread id.** Every sender (a role run, a builder, another team's architect, sentinel or muse) sends with `ob send <team> <role> --body-file <file> --from <your id>`, never `t3_thread_send` to a thread id. The inbox is on the server, so a message outlives the run it was meant for and the next run's brief lists it. A remembered thread id goes stale when its run ends, and a message to a settled thread unsettles it. A run open on another machine's T3 gets nothing from this machine: the message stays stored and unread, and `ob send` says so.
 
 ## Do not prompt `/rename`
 
@@ -109,12 +108,12 @@ that names a decision, a destructive step (back up first, and say so), or anythi
   Never pick another person's device by guessing.
 - **A watchdog, while a builder runs:** an idle architect only wakes on a handoff note, so a builder that dies
   silently would stall the queue unseen. On the first dispatch of a queue, schedule an hourly prompt to your own
-  seat with `ob schedule add watchdog-<team> --every 1h --team <team> --role architect --prompt '<the watchdog run>'`
+  role with `ob schedule add watchdog-<team> --every 1h --team <team> --role architect --prompt '<the watchdog run>'`
   (see "Scheduled prompts" below). Use T3 `schedule_task` only where `ob schedule` cannot reach (no API, no tick on this machine). Each run gates and merges any handed-off PR (`ob-land` architect steps) and dispatches
   the next. When the builder is moving, it ends quietly. When the builder is stalled, blocked or needs the owner, it
   pushes. When the queue is done, it runs `ob schedule delete watchdog-<team>` quietly, with no push.
 - **Scheduled prompts are `ob schedule`, not T3 `schedule_task`.** A job lives in OmniSlash, not in a thread, so it
-  survives a restart and reaches whichever thread holds the seat. `ob schedule add <name> (--every 1h | --cron '0 7 * * 1-5' | --once <iso>) --team <t> --role architect|sentinel|muse --prompt '<text>'`
+  outlives the run that made it and reaches the role's open run, or starts one. `ob schedule add <name> (--every 1h | --cron '0 7 * * 1-5' | --once <iso>) --team <t> --role architect|sentinel|muse --prompt '<text>'`
   queues the prompt into that role's inbox when it falls due, and the next `ob role tick` (every 15 minutes) delivers it,
   so a job fires up to 15 minutes late. `--cmd '<shell>' [--cwd <dir>] [--host <machine>]` runs a command on that machine's
   tick instead. `ob schedule list`, `show <name>` (its runs), `pause`, `resume`, `run` (due now) and `delete` manage them.
@@ -130,22 +129,14 @@ Always interactive: the owner steers; the owner hands it off (`ob spinoff handof
 
 `ob spinoff <ref>` launches in the same invocation: it prints the thread id, or refuses by name and leaves no pending row when another session holds the ticket's `ticket:`/`worktree:` lease. There is no drain daemon to wait for. Name the dispatched ticket in `--note` only. `ob spinoff` takes the item's ref, its legacy number or an alias, and names the row, branch, worktree and builder by the ref (the ref, or its lowercase form), so the lease is `ticket:<ref>`. `--ticket` on this architect row claims `ticket:<n>`, and `ob spinoff` refuses under that hold unless you pass `--holder architect-<team>`. After `ob spinoff`, register with `--no-lease` and release `ticket:<n>` if this row already holds it. A later register that omits `--ticket` keeps the recorded ticket and claims it again, so `--no-lease` stays on this row until the builder holds the lease. A gate is the exception: hold `ticket:<n>` only while you are landing it, and dispatch under it with `ob spinoff <ref> --holder architect-<team>`. Done when `ob spinoff show <n>` is building and `ob lease status` does not show `ticket:<n>` held by this architect.
 
-## An architect thread past 1,000 items is relaunched
+## A role run ends at 200k context, after an idle hour, or past 1,000 items
 
-No planning thread should run to a thousand messages or more: past that, prompt a relaunch of the architect (settle the thread, remove it from `ob` and start a new one).
+A daily usage review (`skills/ob-usage-review`) found architect sessions were a large share of a day's spend, and cache reads (the whole context re-read on every call) were most of that day's spend, so a 200k context ceiling was adopted. A long thread is slow to read too: an architect thread at about 6,800 items timed out on reads from the start.
 
-- **Check the length** on each queue pass: your thread's `itemCount` (`t3_thread_read` or `t3_thread_list` gives it). Past 1,000, the thread is due a relaunch. (Why: a long thread is slow to read; an architect thread at about 6,800 items timed out on reads from the start.)
-- **The relaunch is `ob t3 team restart <team>`** (`--role <r>` for one role, `--all` for every team). ob asks each role thread for its handoff, holds it, settles and unpins the old thread, opens a new one in its seat (bound, titled, pinned) and seeds it with `/ob-<role>` plus the handoff, so it carries on with the work. A thread mid-run, waiting on the owner or holding queued messages is skipped by name (`--force` interrupts it), and the thread running the command is always skipped, so it is never run from the thread being replaced: ask the owner with the question tool to run it from a terminal or another thread, at a quiet point (no handoff note queued, no gate half done).
-- **When the restart asks you for your handoff,** write what the new thread needs and does not keep: the work in flight with its refs, what you wait on, the open items for the owner, and the full prompt and schedule of each T3 scheduled task you own (T3 scheduled tasks cannot move, so the new thread re-creates them; an `ob schedule` job, the watchdog included, follows the seat and needs nothing). Record it with `ob t3 team handoff <team> --role <role> --body-file <file>`, then delete your own T3 scheduled tasks, then end your turn. `ob t3 team handoff <team> --role <role> --show` prints the last one.
+- **`ob role tick` ends a run for you** (every 15 minutes): at 200,000 tokens of context, at its next quiet point, and 60 minutes after its last turn when nothing is unread. A turn in flight, a question waiting on the owner or a message in its T3 queue keeps it. Before the end it asks the run for its successor note; a run that writes none within 10 minutes is kept and asked again on the next tick. The next run starts on the next message to the role (`ob send`, a tick finding, a handoff, a scheduled job) or on `ob role start`, and its brief prints the note.
+- **When you are asked for your note,** write what the next run needs and the brief does not compute: the work in flight with its refs beyond the rows the brief lists, what you wait on, the open items for the owner with their context, and the full prompt and schedule of each T3 scheduled task you own (T3 scheduled tasks cannot move, so the next run re-creates them; an `ob schedule` job, the watchdog included, goes to the role and needs nothing). Record it with `ob role note <team> <role> --body-file <file>`: at most 40 lines and 4000 characters, refused whole when longer, so trim it yourself. Then delete your own T3 scheduled tasks, then end your turn.
+- **Past 1,000 items the run ends too.** The tick does not count items, so check your thread's `itemCount` on each queue pass (`t3_thread_read` or `t3_thread_list` gives it). Past 1,000, write your note as above, then ask the owner with the question tool to run `ob role end <team> architect` from a terminal or another thread, at a quiet point (no gate half done). The map, the tickets, the inbox and the note carry the state; nothing in the old context needs to survive.
 - **Any other thread past 1,000 items** is named to the owner as a problem: no builder or delegate should run that long. Read it before you say what is wrong.
-- Until `ob` prints this prompt by itself, the check is yours.
-
-## An architect thread past 200k context is relaunched too
-
-A daily usage review (`skills/ob-usage-review`) found architect sessions were a large share of a day's spend, and cache reads (the whole context re-read on every call) were most of that day's spend, so a 200k context ceiling was adopted.
-
-- **Check the context** on each queue pass, beside the item count: the context meter T3 shows for the thread, or your session's peak context in `ob usage day`. Past 200k the thread is due a relaunch, whatever its item count.
-- **The relaunch is the same `ob t3 team restart <team> --role architect`** as above, run at a quiet point from a terminal or another thread (ask the owner with the question tool), with the same handoff. The map, the tickets and the handoff carry the state; nothing in the old context needs to survive.
 - Check: the architect sessions' peak context in `ob usage day` stays under about 220k, and their share of the day falls.
 
 ## Good night: no work until 07:00
@@ -226,14 +217,14 @@ A bot PR auto-merges on green.
 
 ## Teams: an architect, with an optional sentinel and muse
 
-All things related to T3 threads and teams are `ob t3`. A team is either just an architect, or an architect with a sentinel and a muse.
+Teams are `ob t3 team`, and each role of a team runs as a role run (`ob role start|status|end <team> <role>`). A team is either just an architect, or an architect with a sentinel and a muse.
 
-A **team** is one or more projects with one **architect** thread, plus an optional **sentinel** and an optional **muse** (`ob t3 team show <team>`). Every team thread is pinned. Your main repo can be a team of one with only an architect; a product team can have all three. Whether a team gets a sentinel or a muse is the owner's call (`ob t3 sentinel|muse <team> --thread <id>`, or `--remove`).
+A **team** is one or more projects with one **architect** thread, plus an optional **sentinel** and an optional **muse** (`ob t3 team show <team>`, `ob role status <team>`). A role run's thread is pinned while the run is open. Your main repo can be a team of one with only an architect; a product team can have all three. A sentinel run starts by itself when a handoff or a branch conflict reaches a team with none open. A muse is the owner's call (`ob role start <team> muse`, and `ob role end <team> muse` ends it).
 
 | Role | Persona | Does |
 |---|---|---|
 | **Architect** (`ob-architect`, this skill) | The coordinator: makes sure the pieces fit together. | The core thread, the one the owner talks to most. Charts, drills, dispatches and keeps the queue moving. With no sentinel it also gates, merges and deploys; with no muse it also holds the owner's thinking until they say it is complete. |
-| **Sentinel** (`ob-sentinel`) | The skeptic: reluctant to merge anything that does not look right. | Gates, merges and deploys every PR of the team's repos, Dependabot's included. Handoffs go to it when it is bound. |
+| **Sentinel** (`ob-sentinel`) | The skeptic: reluctant to merge anything that does not look right. | Gates, merges and deploys every PR of the team's repos, Dependabot's included. Handoffs go to it. |
 | **Muse** (`ob-muse`) | The explorer: keen on exploring, discovering and coming up with ideas. | Takes the owner's rambling, explores it with them, and passes a design to the architect only once they confirm it is complete. |
 
 The sentinel and the muse are there to take load off the architect, which a single architect thread cannot carry while the owner discusses new projects and work is being landed. Handoffs go to the sentinel, which ob starts when the team has none (OS-181); a project in no team gets no note, and `ob` prints the `ob t3 team join` line for it.
@@ -302,7 +293,7 @@ While PixelSlash is being made stable, any time it fails, in UISlash or any othe
 
 - **What counts.** Anything of PixelSlash's that fails, in any repo: the visual upload or capture, the PixelSlash GitHub check or review, its review server, its CLI or client, or a run that hangs or reports wrong. A failure of the change under review (a real visual diff) is not a PixelSlash failure; a PixelSlash error, crash, timeout or wrong verdict is.
 - **Raise it the moment you see it, as urgent, on the PixelSlash tracker:** `ob add "<what failed>" --project pixelslash --priority urgent --tag pixelslash-failure --body "<repo, PR, run id or command, the failing output>"`. Do not work around it silently, and do not fix PixelSlash from another repo.
-- **Then tell PixelSlash's team:** `ob t3 team list` names the team PixelSlash is in; send one line with the new ref and what failed to that team's architect with `ob t3 team forward <team> --role architect --body-file <file>`. If PixelSlash is in no team, the urgent ticket alone stands and its next architect picks it up from `ob next`.
+- **Then tell PixelSlash's team:** `ob t3 team list` names the team PixelSlash is in; send one line with the new ref and what failed to that team's architect with `ob send <team> architect --body-file <file> --from architect-<your team>`. If PixelSlash is in no team, the urgent ticket alone stands and its next architect picks it up from `ob next`.
 - **PixelSlash's architect** treats it like a flake (above): it goes to the front of its queue, and fixed means the cause is found from a reproduction.
 - **Your own work** carries on where the failure does not block it. Where it does (a gate that needs the PixelSlash check), the PR waits; it is not merged past a PixelSlash failure without the owner's go for that PR.
 
@@ -499,7 +490,7 @@ place; a launched one needs its old thread settled first (the launch refuses by 
 than adopting it on the old model). `ob spinoff show <n>` prints the score and the model the launch actually ran on.
 The score picks builders only: this architect thread's own model is not scored, and the reviews pick their readers from the review ranges (`ob review readers --complexity <n>`).
 
-**Role threads run on their route.** Every architect, sentinel and muse thread, in every team, runs the model and effort `ob models get role.<role>` prints (`role.architect`, `role.sentinel`, `role.muse`), with fast mode off; if the route prints nothing, stop and tell Jacobus. `ob t3 team restart` and `ob t3 <role>` open a new role thread on the first model of `role.<role>`, or on the T3 project's default model when no layer above the built-in defaults sets that route, and send no effort; a route that prints no effort means the model's default effort. The target depends on who set the route (Jacobus, 2026-11-27: "T3 default"). `ob models` tags each route with the layer that set it. When the tag is `[default]`, no one set `role.<role>`, and the target model is the T3 project's default model, for new and existing role threads alike; never reset a role thread to the built-in default. When any other layer set it, the target is the route's first entry: its model (the `claudeAgent:` or other provider prefix tells `t3_thread_configure` the provider) and the route's effort if it prints one. When the route sets an effort, `ob t3` sends none, so set the effort on a freshly launched thread with `t3_thread_configure` right after launch. A role thread found on another model or effort than that target (read it with `t3_thread_configure` and no selection) is set back with `t3_thread_configure` and that model and effort; raising it is the owner's call.
+**Role threads run on their route.** Every architect, sentinel and muse thread, in every team, runs the model and effort `ob models get role.<role>` prints (`role.architect`, `role.sentinel`, `role.muse`), with fast mode off; if the route prints nothing, stop and tell Jacobus. `ob role start` opens a new role run's thread on the first model of `role.<role>` and sends no effort; a route that prints no effort means the model's default effort. The target depends on who set the route (Jacobus, 2026-11-27: "T3 default"). `ob models` tags each route with the layer that set it. When the tag is `[default]`, no one set `role.<role>`, and the target model is the T3 project's default model, for new and existing role threads alike; never reset a role thread to the built-in default. When any other layer set it, the target is the route's first entry: its model (the `claudeAgent:` or other provider prefix tells `t3_thread_configure` the provider) and the route's effort if it prints one. When the route sets an effort, `ob role start` sends none, so set the effort on a freshly launched thread with `t3_thread_configure` right after launch. A role thread found on another model or effort than that target (read it with `t3_thread_configure` and no selection) is set back with `t3_thread_configure` and that model and effort; raising it is the owner's call.
 
 ## Model trial
 
@@ -575,7 +566,7 @@ Every spinoff brief names **ob-skeptical-review** as a gate after implement, bef
 
 `ob` is the **universal personal work-tracker** (on PATH everywhere; writes the central `ob` database). It
 tracks EVERY session's work no matter which repo you're in. So **always** register in `ob`'s agent registry:
-- **Your own row is `architect-<team>`**, which `ob t3 architect` writes (Step 0); there is no per-project row any more. The sentinel and the muse are `sentinel-<team>` and `muse-<team>`. Also register a **row per subagent** (`--id <branch> --ticket <ref>
+- **Your own row is `architect-<team>`**, which `ob role start` points at the run's thread (Step 0); there is no per-project row any more. The sentinel and the muse are `sentinel-<team>` and `muse-<team>`. Also register a **row per subagent** (`--id <branch> --ticket <ref>
   --branch <branch> --worktree <path> --status working`); you own those rows: set the outcome +
   `ob agent done <id>` on completion (or `needs-human` if a human must judge it). Keep the `--note` a DETAILED live activity line:
   **repo · ticket · phase · action** (include the repo, since `ob` now spans all of them).

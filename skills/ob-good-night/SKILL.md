@@ -21,9 +21,9 @@ The lock lives in ob, so every machine and every agent reads the same one. Start
 
 Do every step without asking the owner anything. They are going to sleep.
 
-1. **Find what is running.** `ob t3 team list` and `ob t3 team show <team>` for every architect, sentinel and muse thread. `ob spinoff list --status building` for builder threads. `list_scheduled_tasks` for each T3 project (`t3_project_list`) for the scheduled tasks.
+1. **Find what is running.** `ob t3 team list` names the teams, and `ob role status <team>` for each gives its open architect, sentinel and muse runs and their threads. `ob spinoff list --status building` for builder threads. `list_scheduled_tasks` for each T3 project (`t3_project_list`) for the scheduled tasks.
 2. **Builders: checkpoint, then stop.** Send each running builder thread (`t3_thread_send`, mode `steer`): "Good night (ob-good-night). Stop now: commit your work in progress on your branch as `chore(<ref>): wip checkpoint` with `State: partial`, write `ob note <ref>` saying where you are and what is next, push the branch, open no PR, then end your turn. Start nothing else until 07:00." Give them 10 minutes. Then `t3_thread_interrupt` any builder still running, and say which in the table.
-3. **Role threads: stop.** Send each architect, sentinel and muse thread (mode `queue`): "Good night until 07:00 (ob-good-night). Dispatch, gate, merge and deploy nothing. Answer any message with: Good night is on until 07:00. Go to sleep." Do not settle or restart them.
+3. **Role runs: stop.** Send each open run's thread (`t3_thread_send`, mode `queue`; not `ob send`, which starts a run where none is open): "Good night until 07:00 (ob-good-night). Dispatch, gate, merge and deploy nothing. Answer any message with: Good night is on until 07:00. Go to sleep." Do not end them: `ob role tick` may still end an idle one, and the first message in the morning starts a new run.
 4. **Pause the scheduled tasks.** Every scheduled task that would run before 07:00 is set `enabled: false` with `schedule_task` (`scheduledTaskId`, `enabled: false`). Keep a list of their ids. Leave tasks that first run at or after 07:00 alone, and leave one-off reminders for later days alone.
 5. **The morning wake.** One `schedule_task`, `type: once`, `runAt` the lock's end, `bindToCurrentThread: false`, titled `Good morning: lift good night`, whose prompt re-enables exactly the paused task ids (listed in the prompt) and tells each role thread "Good night is over; carry on." It sends the owner nothing: `ob-good-morning` is theirs to run.
 6. **Lock.** `ob night start` (above).
@@ -42,4 +42,4 @@ Check the lock at the start of every turn that would do work: `ob night status`.
 
 - No questions to the owner at good night: the decisions are made here. Every message follows the house rules: no em or en dashes.
 - Nothing is merged, deployed, closed or sent externally after good night.
-- Do not settle, restart or delete any thread: the morning picks up where the night stopped.
+- Do not settle, end or delete any thread or run: the morning picks up where the night stopped.
