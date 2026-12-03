@@ -150,7 +150,6 @@ describe("the inventory covers what ob depends on, not what the store holds (219
       "cloudflare-api-token",
       "github",
       "ha",
-      "opencode-go",
       "opencode-zen",
     ]);
   });

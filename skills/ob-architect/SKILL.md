@@ -637,17 +637,17 @@ wait for the UI review on a dashboard PR, `gh pr merge --squash --delete-branch`
 Runs on Step 0 and on every queue pass. Owed tickets are filed under ob-skeptical-review's Out of credits rule.
 
 1. `ob list --open --tag review-owed --project <project>`. Nothing open means nothing to do.
-2. `ob creds check opencode-go`. If it reports FAILED, stop here; the tickets stay open.
-3. For a PR review ticket: `gh pr diff <n>` (merged or not), one brief in the ob-skeptical-review shape with no
+2. For a PR review ticket: `gh pr diff <n>` (merged or not), one brief in the ob-skeptical-review shape with no
    earlier readers' results, and only the owed readers through `review-leg.ts`. Each real stupid or overboard finding
    becomes its own fix ticket on that project.
    For a hill-climb ticket: resume the leg on the same kit, running only the readers it missed in the round they missed,
    then ux-hill-climb's step 4 as written. The resumed leg's rows replace its provisional rows (the one exception to
    step 7's append rule). Reuse its open fix tickets and re-score ticket. If the resumed leg ends the climb, close that
    re-score ticket and any fix ticket that is no longer needed.
-4. Close the owed ticket with the scores and any fix tickets, or `no findings`:
-   `ob close <ref> --note "<reader: score; fix tickets <refs> | no findings>"`. If the reader still fails with the check
-   passing, leave the ticket open and report it.
+   Either way, if an owed reader's leg still ends `review-leg: <leg>: out of credits on every reader tried`, stop here; the ticket stays open.
+3. Close the owed ticket with the scores and any fix tickets, or `no findings`:
+   `ob close <ref> --note "<reader: score; fix tickets <refs> | no findings>"`. If the reader still fails for any other
+   reason, leave the ticket open and report it.
 
 ## Cleanup (human runs it)
 

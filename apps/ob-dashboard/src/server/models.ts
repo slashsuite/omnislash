@@ -1,6 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
-import { lastCredentialCheck, type CredentialCheckRow } from "../../../cli/src/credentials.ts";
 import { ModelRoutesError } from "../../../cli/src/model-routes.ts";
 import { ModelsFileError, loadModelsFile, modelsFilePath, type ModelsFile } from "../../../cli/src/models-file.ts";
 import { configIo } from "../../../../platform/dashboard-kit/src/server/config-io.ts";
@@ -17,8 +16,7 @@ import { providedStore } from "../../provided-store.ts";
 // OS-146: the Models page's server functions over OS-145's `model_routes` setting. The store comes from serve.ts
 // (providedStore), never opened here. Every check of a value is model-routes.ts's, inside the kit's editModels; the
 // validators below only check the request's shape. This host's models file is read to show what it overrides and
-// is never written. OS-23: the page also carries the OpenCode Go credit state, the last recorded
-// `ob creds check opencode-go` (the paid review readers run on it); the page never calls the provider itself.
+// is never written.
 
 export type { ModelsView, ModelsOp, ModelsEditResult };
 
@@ -26,8 +24,6 @@ export interface ModelsPage {
   view: ModelsView;
   /** Why this host's models file was not read (it does not parse), or why the asked profile was not shown. */
   notes: string[];
-  /** The last recorded `ob creds check opencode-go`, or null when it was never checked. */
-  credit: CredentialCheckRow | null;
   /** OS-240: the T3 favourite models `ob models sync-favorites` last stored, the model dropdowns' options; null when never synced. */
   favourites: T3Favorites | null;
 }
@@ -50,14 +46,13 @@ export const getModels = createServerFn({ method: "GET" })
     const file = hostFile(notes);
     const store = await providedStore();
     const io = configIo(store);
-    const credit = await lastCredentialCheck(store, "opencode-go");
     const favourites = await loadFavorites(io);
     try {
-      return { view: await loadModelsView(io, file, { profile: data.profile, filePath: modelsFilePath() }), notes, credit, favourites };
+      return { view: await loadModelsView(io, file, { profile: data.profile, filePath: modelsFilePath() }), notes, favourites };
     } catch (e) {
       if (!(e instanceof ModelRoutesError) || data.profile === undefined) throw e;
       notes.push(e.message);
-      return { view: await loadModelsView(io, file, { filePath: modelsFilePath() }), notes, credit, favourites };
+      return { view: await loadModelsView(io, file, { filePath: modelsFilePath() }), notes, favourites };
     }
   });
 

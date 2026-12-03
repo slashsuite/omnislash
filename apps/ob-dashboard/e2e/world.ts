@@ -37,8 +37,8 @@ export const SEED_ROUTES = {
 /** OS-240: the T3 favourite models `ob models sync-favorites` stored, the Models page's dropdown options. */
 export const SEED_FAVOURITES = ["claudeAgent:claude-opus-5-5", "claudeAgent:claude-sonnet-5-5", "claudeAgent:claude-haiku-5-5", "opencode:opencode-go/kimi"];
 
-/** OS-23: the last `ob creds check opencode-go` every test starts from: ok, at a fixed time. */
-export const SEED_CREDIT_AT = "2026-11-24T08:30:12.000Z";
+/** When the seeded favourites were synced: a fixed time, so the page's "synced" stamp is the same every run. */
+export const SEED_FAVOURITES_AT = "2026-11-24T08:30:12.000Z";
 
 /** OS-24: the home page's world. A builder parked on a human for REVIEW_REF, and two items ranked into Today. */
 export const REVIEW_REF = "OS-1";
