@@ -267,7 +267,7 @@ server **refuses** because `origin/main` has moved past your SHA (another land w
 fetched, built or restarted. That refusal also opens a job-failed ticket, which the next good deploy closes, so it is not a separate fault to chase. Deploy the current tip deliberately with its SHA; never re-push and never
 reach for a timer.
 
-**An omnislash merge is not deployed with `ob deploy run` (OS-332).** Until the cutover (OS-321) the `live` target is omnibus, so `ob deploy run --sha <omnislash sha>` refuses by name and kicks nothing. Deploy omnislash with omnibus `ops/proxmox/omnislash-api/deploy.sh`, run from the omnibus checkout on the desktop (its directory's README.md). It deploys omnislash origin/main's tip, which includes your merge. The proof is that README's build-commit check (https://omnislash.madangryscientist.com:5070/) reading that tip.
+**`ob deploy run --sha` deploys omnislash.** The proof is `ob deploy status` reading `ok` at that sha for target `omnislash`.
 
 Then:
 

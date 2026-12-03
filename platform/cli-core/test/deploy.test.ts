@@ -1,8 +1,12 @@
 // ob 582: the deploy record -- `ob deploy status` / `ob deploy record` on the direct (sqlite) path.
 // The API half lives in api-deploy-582.test.ts; the db-migration e2e covers the table's migration.
 import { describe, expect, test } from "bun:test";
-import { countSpawns, freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
+import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { countSpawns, freshDbPath, runCli, useEnv } from "../../../apps/cli/test/helpers.ts";
 import {
+  DEPLOY_START_ARGV,
   LIVE_DEPLOY_UNKNOWN,
   liveDeploySshArgv,
   runLiveDeploy,
@@ -126,37 +130,53 @@ describe("ob deploy status (582)", () => {
   });
 });
 
-describe("ob deploy run (636)", () => {
-  test("ssh argv is the locked fire-and-forget kick", () => {
-    expect(liveDeploySshArgv()).toEqual([
+const HOST = "deploy@api-host.test";
+
+describe("ob deploy run over ssh (636)", () => {
+  useEnv({ OMNISLASH_DEPLOY_SSH_HOST: HOST, OMNISLASH_DEPLOY_TARGET: undefined });
+
+  test("ssh argv writes an empty request file and starts the deploy unit with the sudoers line", () => {
+    expect(liveDeploySshArgv(HOST)).toEqual([
       "ssh",
       "-o",
       "BatchMode=yes",
       "-o",
       "ConnectTimeout=15",
-      "ob-host",
-      "nohup env OMNISLASH_REPO=/opt/omnislash /opt/omnislash/bin/ob-deploy.sh >/tmp/ob-deploy.log 2>&1 &",
+      HOST,
+      "umask 077 && : > /var/lib/omnislash/deploy-request.tmp && mv /var/lib/omnislash/deploy-request.tmp /var/lib/omnislash/deploy-request && sudo -n /usr/bin/systemctl start --no-block omnislash-deploy.service",
     ]);
   });
 
-  // 1534: `--sha` pins the deploy. The pin travels in the kick's own environment, so it is enforced on
-  // the server rather than here -- the argv is the whole contract.
+  test("the remote command really writes the request file: empty for no pin, the pin and a newline otherwise", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "deploy-request-"));
+    try {
+      for (const sha of [undefined, "320207e9a1b2"]) {
+        // Run the remote command locally against a temp path, with the start swapped for a no-op.
+        const cmd = liveDeploySshArgv(HOST, sha)
+          .at(-1)!
+          .replaceAll("/var/lib/omnislash/deploy-request", `${dir}/deploy-request`)
+          .replace(DEPLOY_START_ARGV.join(" "), "true");
+        const p = Bun.spawnSync({ cmd: ["sh", "-c", cmd] });
+        expect(p.exitCode).toBe(0);
+        expect(await Bun.file(`${dir}/deploy-request`).text()).toBe(sha === undefined ? "" : `${sha}\n`);
+        expect(statSync(`${dir}/deploy-request`).mode & 0o777).toBe(0o600);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   describe("--sha pins the deploy (1534)", () => {
     // Real commit ids are 40 hex; the 582 fixtures above are a character longer and would be rejected by
     // the pin's validation, which is itself worth knowing.
     const PIN_A = "320207e9a1b2c3d4e5f60718293a4b5c6d7e8f90";
 
-    test("the pin rides the kick as OMNISLASH_DEPLOY_SHA, and nothing else changes", () => {
-      const argv = liveDeploySshArgv(PIN_A);
-      expect(argv).toEqual([
-        "ssh",
-        "-o",
-        "BatchMode=yes",
-        "-o",
-        "ConnectTimeout=15",
-        "ob-host",
-        `nohup env OMNISLASH_REPO=/opt/omnislash OMNISLASH_DEPLOY_SHA=${PIN_A} /opt/omnislash/bin/ob-deploy.sh >/tmp/ob-deploy.log 2>&1 &`,
-      ]);
+    test("the pin is written to the request file, and nothing else changes", () => {
+      const argv = liveDeploySshArgv(HOST, PIN_A);
+      expect(argv.slice(0, -1)).toEqual(liveDeploySshArgv(HOST).slice(0, -1));
+      expect(argv.at(-1)).toBe(
+        `umask 077 && printf '%s\\n' ${PIN_A} > /var/lib/omnislash/deploy-request.tmp && mv /var/lib/omnislash/deploy-request.tmp /var/lib/omnislash/deploy-request && sudo -n /usr/bin/systemctl start --no-block omnislash-deploy.service`,
+      );
     });
 
     test("--sha <sha> sends that argv and says which SHA it pinned", async () => {
@@ -169,10 +189,10 @@ describe("ob deploy run (636)", () => {
         },
       });
       expect(r.code).toBe(0);
-      expect(sshCalls).toEqual([[...liveDeploySshArgv(PIN_A)]]);
-      expect(r.out).toContain(`pinned to ${PIN_A}`);
+      expect(sshCalls).toEqual([[...liveDeploySshArgv(HOST, PIN_A)]]);
+      expect(r.out).toContain(`omnislash deploy kicked over ssh, pinned to ${PIN_A}`);
       const j = await runCli(path, ["deploy", "run", "--sha", PIN_A, "--json"], { deploySsh: () => ({ code: 0 }) });
-      expect(JSON.parse(j.out)).toEqual({ kicked: true, target: "live", sha: PIN_A });
+      expect(JSON.parse(j.out)).toEqual({ kicked: true, target: "omnislash", sha: PIN_A });
     });
 
     test("a short SHA is accepted; anything that is not a commit id never reaches ssh", async () => {
@@ -208,8 +228,8 @@ describe("ob deploy run (636)", () => {
       }),
     );
     expect(r.code).toBe(0);
-    expect(r.out).toContain("live deploy kicked");
-    expect(sshCalls).toEqual([[...liveDeploySshArgv()]]);
+    expect(r.out).toContain("omnislash deploy kicked over ssh");
+    expect(sshCalls).toEqual([[...liveDeploySshArgv(HOST)]]);
     expect(spawned).toEqual([]);
     const rows = JSON.parse((await runCli(path, ["deploy", "status", "--json"])).out) as unknown[];
     expect(rows).toEqual([]);
@@ -219,33 +239,36 @@ describe("ob deploy run (636)", () => {
     const path = freshDbPath();
     const r = await runCli(path, ["deploy", "run", "--json"], { deploySsh: () => ({ code: 0 }) });
     expect(r.code).toBe(0);
-    expect(JSON.parse(r.out)).toEqual({ kicked: true, target: "live" });
+    expect(JSON.parse(r.out)).toEqual({ kicked: true, target: "omnislash" });
   });
 
-  test("ssh failure records refused from last known live row and exits 1", async () => {
+  test("ssh failure records refused for omnislash from its last known row, leaves live alone and exits 1", async () => {
     const path = freshDbPath();
     await runCli(path, [
-      "deploy", "record", "--target", "live", "--host", "api-host", "--unit", "omnislash-web.service",
+      "deploy", "record", "--target", "omnislash", "--host", "api-host", "--unit", "omnislash-api.service",
       "--sha", SHA_A, "--result", "ok", "--at", "2026-09-03T12:00:00.000Z",
+    ]);
+    await runCli(path, [
+      "deploy", "record", "--target", "live", "--host", "other-host", "--unit", "other.service",
+      "--sha", SHA_B, "--result", "ok", "--at", "2026-09-03T12:00:00.000Z",
     ]);
     const r = await runCli(path, ["deploy", "run"], { deploySsh: () => ({ code: 255 }) });
     expect(r.code).toBe(1);
-    expect(r.err).toContain("ssh to ob-host failed");
-    expect(r.err).toContain("recorded refused for live");
-    const row = (JSON.parse((await runCli(path, ["deploy", "status", "--json"])).out) as Array<{
+    expect(r.err).toContain(`ssh to ${HOST} failed`);
+    expect(r.err).toContain("recorded refused for omnislash");
+    const rows = JSON.parse((await runCli(path, ["deploy", "status", "--json"])).out) as Array<{
       target: string; host: string; unit: string; sha: string; result: string;
-    }>)[0]!;
-    expect(row).toMatchObject({
-      target: "live",
+    }>;
+    expect(rows.find((x) => x.target === "omnislash")).toMatchObject({
       host: "api-host",
-      unit: "omnislash-web.service",
+      unit: "omnislash-api.service",
       sha: SHA_A,
       result: "refused",
     });
-    expect(row.sha).toBe(SHA_A);
+    expect(rows.find((x) => x.target === "live")).toMatchObject({ sha: SHA_B, result: "ok" });
   });
 
-  test("ssh failure with no live row uses locked placeholders", async () => {
+  test("ssh failure with no row for the target uses locked placeholders", async () => {
     const path = freshDbPath();
     const r = await runCli(path, ["deploy", "run"], { deploySsh: () => ({ code: 1 }) });
     expect(r.code).toBe(1);
@@ -253,37 +276,28 @@ describe("ob deploy run (636)", () => {
       target: string; host: string; unit: string; sha: string; result: string;
     }>)[0]!;
     expect(row).toMatchObject({
-      target: "live",
+      target: "omnislash",
       host: LIVE_DEPLOY_UNKNOWN.host,
-      unit: LIVE_DEPLOY_UNKNOWN.unit,
+      unit: "omnislash-api.service",
       sha: LIVE_DEPLOY_UNKNOWN.sha,
       result: "refused",
     });
   });
 
-  test("runLiveDeploy seam records nothing on success and the refused row on failure", async () => {
+  test("runLiveDeploy seam records nothing on success and the refused row for its target on failure", async () => {
     const recorded: unknown[] = [];
-    const ok = await runLiveDeploy({
-      list: async () => [],
-      record: async (input) => {
-        recorded.push(input);
-      },
-      ssh: () => ({ code: 0 }),
-    });
+    const record = async (input: unknown) => {
+      recorded.push(input);
+    };
+    const ok = await runLiveDeploy({ list: async () => [], record, ssh: () => ({ code: 0 }), host: HOST, target: "omnislash" });
     expect(ok).toEqual({ kicked: true });
     expect(recorded).toEqual([]);
 
-    const fail = await runLiveDeploy({
-      list: async () => [],
-      record: async (input) => {
-        recorded.push(input);
-      },
-      ssh: () => ({ code: 1 }),
-    });
+    const fail = await runLiveDeploy({ list: async () => [], record, ssh: () => ({ code: 1 }), host: HOST, target: "elsewhere" });
     expect(fail.kicked).toBe(false);
     expect(recorded).toEqual([
       {
-        target: "live",
+        target: "elsewhere",
         host: LIVE_DEPLOY_UNKNOWN.host,
         unit: LIVE_DEPLOY_UNKNOWN.unit,
         sha: LIVE_DEPLOY_UNKNOWN.sha,
@@ -292,8 +306,43 @@ describe("ob deploy run (636)", () => {
     ]);
   });
 });
+
+describe("ob deploy run over ssh: target from the env", () => {
+  useEnv({ OMNISLASH_DEPLOY_SSH_HOST: HOST, OMNISLASH_DEPLOY_TARGET: "omnislash-staging" });
+
+  test("OMNISLASH_DEPLOY_TARGET names the target the kick prints and a refusal records", async () => {
+    const path = freshDbPath();
+    const ok = await runCli(path, ["deploy", "run", "--json"], { deploySsh: () => ({ code: 0 }) });
+    expect(JSON.parse(ok.out)).toEqual({ kicked: true, target: "omnislash-staging" });
+    const r = await runCli(path, ["deploy", "run"], { deploySsh: () => ({ code: 255 }) });
+    expect(r.err).toContain("recorded refused for omnislash-staging");
+    const rows = JSON.parse((await runCli(path, ["deploy", "status", "--json"])).out) as Array<{ target: string }>;
+    expect(rows.map((x) => x.target)).toEqual(["omnislash-staging"]);
+  });
+});
+
+describe("ob deploy run over ssh: no host", () => {
+  useEnv({ OMNISLASH_DEPLOY_SSH_HOST: undefined });
+
+  test("with OMNISLASH_DEPLOY_SSH_HOST unset it exits 2 naming the env, and neither kicks nor records", async () => {
+    const path = freshDbPath();
+    let calls = 0;
+    const r = await runCli(path, ["deploy", "run"], {
+      deploySsh: () => {
+        calls += 1;
+        return { code: 0 };
+      },
+    });
+    expect(r.code).toBe(2);
+    expect(r.err).toContain("OMNISLASH_DEPLOY_SSH_HOST");
+    expect(calls).toBe(0);
+    expect(JSON.parse((await runCli(path, ["deploy", "status", "--json"])).out)).toEqual([]);
+  });
+});
+
 // The live API deploys this repo, so a pin is kicked as it is: no checkout is read and no git is asked.
 describe("ob deploy run --sha kicks any commit id (store path)", () => {
+  useEnv({ OMNISLASH_DEPLOY_SSH_HOST: HOST, OMNISLASH_DEPLOY_TARGET: undefined });
   const PIN = "320207e9a1b2c3d4e5f60718293a4b5c6d7e8f90";
 
   test("a pin that looks like one of this repo's commits is kicked", async () => {
@@ -308,7 +357,6 @@ describe("ob deploy run --sha kicks any commit id (store path)", () => {
       },
     });
     expect(r.code).toBe(0);
-    expect(argv).toHaveLength(1);
-    expect(argv[0]!.at(-1)).toContain(`OMNISLASH_DEPLOY_SHA=${PIN}`);
+    expect(argv).toEqual([[...liveDeploySshArgv(HOST, PIN)]]);
   });
 });

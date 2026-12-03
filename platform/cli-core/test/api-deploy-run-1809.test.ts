@@ -8,16 +8,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ApiRequest, ApiTransport } from "../../../apps/cli/src/api/client.ts";
 import { OB_API_PREFIX } from "../../../apps/cli/src/api/contract.ts";
-import { DEPLOY_START_ARGV, type DeployCommandResult } from "../../../apps/cli/src/api/deploy-kick.ts";
+import { type DeployCommandResult } from "../../../apps/cli/src/api/deploy-kick.ts";
 import { createObApi } from "../../../apps/cli/src/api/server.ts";
-import { listDeploys, recordDeploy } from "../../../apps/cli/src/commands/deploy.ts";
+import { DEPLOY_START_ARGV, listDeploys, recordDeploy } from "../../../apps/cli/src/commands/deploy.ts";
 import { openStore, type Store } from "../../../apps/cli/src/db/store.ts";
 import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
-import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
+import { freshDbPath, runCli, useEnv } from "../../../apps/cli/test/helpers.ts";
 
 const BASE = "https://ob.example.test";
 const TOKEN = "a-test-bearer-token-that-is-long-enough";
 const SHA = "abc1234def5678";
+const SSH_HOST = "deploy@api-host.test";
 
 function stub(answer: (req: ApiRequest) => { status: number; body: unknown } | Error) {
 	const calls: ApiRequest[] = [];
@@ -36,11 +37,13 @@ const neverSsh = () => {
 };
 
 describe("the client: ob deploy run", () => {
+	useEnv({ OMNISLASH_DEPLOY_SSH_HOST: SSH_HOST, OMNISLASH_DEPLOY_TARGET: undefined });
+
 	test("is one write and no ssh; the bare form sends no pin", async () => {
-		const s = stub(() => ({ status: 200, body: { kicked: true, target: "live" } }));
+		const s = stub(() => ({ status: 200, body: { kicked: true, target: "omnislash" } }));
 		const r = await runCli(freshDbPath(), ["deploy", "run"], { api: s.api, deploySsh: neverSsh });
 		expect(r.code).toBe(0);
-		expect(r.out).toContain("live deploy kicked");
+		expect(r.out).toContain("omnislash deploy kicked");
 		// The good-night lock is read first (this stub's answer carries no lock), then the one kick.
 		expect(s.calls.map((c) => [c.method, c.url])).toEqual([
 			["GET", `${BASE}${OB_API_PREFIX}/night`],
@@ -50,11 +53,21 @@ describe("the client: ob deploy run", () => {
 	});
 
 	test("--sha travels as the pin and --json says so", async () => {
-		const s = stub(() => ({ status: 200, body: { kicked: true, target: "live", sha: SHA } }));
+		const s = stub(() => ({ status: 200, body: { kicked: true, target: "omnislash", sha: SHA } }));
 		const r = await runCli(freshDbPath(), ["deploy", "run", "--sha", SHA, "--json"], { api: s.api, deploySsh: neverSsh });
 		expect(r.code).toBe(0);
-		expect(JSON.parse(r.out)).toEqual({ kicked: true, target: "live", sha: SHA });
+		expect(JSON.parse(r.out)).toEqual({ kicked: true, target: "omnislash", sha: SHA });
 		expect(JSON.parse(s.calls.find((c) => c.url.endsWith("/deploys/run"))!.body!)).toEqual({ sha: SHA });
+	});
+
+	test("prints the target the server answered, not one of its own", async () => {
+		for (const mode of [[], ["--json"]]) {
+			const s = stub(() => ({ status: 200, body: { kicked: true, target: "staging-box" } }));
+			const r = await runCli(freshDbPath(), ["deploy", "run", ...mode], { api: s.api, deploySsh: neverSsh });
+			expect(r.code).toBe(0);
+			if (mode.length) expect(JSON.parse(r.out)).toEqual({ kicked: true, target: "staging-box" });
+			else expect(r.out).toContain("staging-box deploy kicked");
+		}
 	});
 
 	test("a pin that is not a commit id is a usage error before any write or ssh", async () => {
@@ -94,7 +107,10 @@ describe("the client: ob deploy run", () => {
 			},
 		});
 		expect(r.code).toBe(0);
-		expect(argv[0]!.at(-1)).toContain(`OMNISLASH_DEPLOY_SHA=${SHA}`);
+		expect(r.out).toContain(`omnislash deploy kicked over ssh, pinned to ${SHA}`);
+		expect(argv[0]).toContain(SSH_HOST);
+		expect(argv[0]!.at(-1)).toContain(`printf '%s\\n' ${SHA} >`);
+		expect(argv[0]!.at(-1)).toEndWith(DEPLOY_START_ARGV.join(" "));
 		expect(s.calls.some((c) => c.url.endsWith("/deploys/run"))).toBe(false);
 	});
 
@@ -102,19 +118,32 @@ describe("the client: ob deploy run", () => {
 		const s = stub(() => new Error("API down"));
 		const r = await runCli(freshDbPath(), ["deploy", "run", "--ssh"], { api: s.api, deploySsh: () => ({ code: 255 }) });
 		expect(r.code).toBe(1);
-		expect(r.err).toContain("ssh to ob-host failed");
+		expect(r.err).toContain(`ssh to ${SSH_HOST} failed`);
 		expect(r.err).toContain("could not record it");
 		// Not knowing what serves, it must not overwrite the live row with sha "unknown".
 		expect(s.calls.some((c) => c.method === "POST")).toBe(false);
 	});
 });
 
+describe("the client: ob deploy run --ssh with no host", () => {
+	useEnv({ OMNISLASH_DEPLOY_SSH_HOST: undefined });
+
+	test("is a usage error naming the env, and nothing is kicked or written", async () => {
+		const s = stub(() => new Error("API down"));
+		const r = await runCli(freshDbPath(), ["deploy", "run", "--ssh"], { api: s.api, deploySsh: neverSsh });
+		expect(r.code).toBe(2);
+		expect(r.err).toContain("OMNISLASH_DEPLOY_SSH_HOST");
+		expect(s.calls.some((c) => c.method === "POST")).toBe(false);
+	});
+});
+
 // The live API deploys this repo, so a pin is never checked against a local checkout: any commit id kicks.
 describe("the client: ob deploy run --sha kicks any commit id", () => {
+	useEnv({ OMNISLASH_DEPLOY_SSH_HOST: SSH_HOST });
 	test("a pin that only this repo has is kicked, with no checkouts read and no git asked", async () => {
 		for (const extra of [[], ["--ssh"]]) {
 			const s = stub((req) => {
-				if (req.url.endsWith("/deploys/run")) return { status: 200, body: { kicked: true, target: "live", sha: SHA } };
+				if (req.url.endsWith("/deploys/run")) return { status: 200, body: { kicked: true, target: "omnislash", sha: SHA } };
 				if (req.url.endsWith("/night")) return { status: 200, body: {} };
 				return new Error(`unexpected ${req.method} ${req.url}`);
 			});
@@ -144,12 +173,16 @@ describe("the server: POST /deploys/run", () => {
 	});
 	afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-	function api(opts: { state?: string; start?: DeployCommandResult; enabled?: boolean; store?: Store } = {}) {
+	function api(opts: { state?: string; start?: DeployCommandResult; enabled?: boolean; store?: Store; target?: string } = {}) {
 		return createObApi({
 			store: async () => opts.store ?? ({} as Store),
 			token: () => ({ token: TOKEN, path: "/nowhere/.ob_api_token", reason: null, message: null }),
 			deployKick: {
-				env: { OMNISLASH_API_DEPLOY_ENABLED: opts.enabled === false ? undefined : "1", OMNISLASH_DEPLOY_REQUEST_FILE: requestFile },
+				env: {
+					OMNISLASH_API_DEPLOY_ENABLED: opts.enabled === false ? undefined : "1",
+					OMNISLASH_DEPLOY_REQUEST_FILE: requestFile,
+					OMNISLASH_DEPLOY_TARGET: opts.target,
+				},
 				run: async (argv) => {
 					ran.push([...argv]);
 					if (argv[1] === "is-active") return { code: 3, stdout: `${opts.state ?? "inactive"}\n`, stderr: "" };
@@ -177,9 +210,14 @@ describe("the server: POST /deploys/run", () => {
 	test("a kick starts the unit through systemd and never runs the script itself", async () => {
 		const res = await api()(post({ sha: SHA }));
 		expect(res.status).toBe(200);
-		expect(await res.json()).toEqual({ kicked: true, target: "live", sha: SHA });
+		expect(await res.json()).toEqual({ kicked: true, target: "omnislash", sha: SHA });
 		expect(ran).toEqual([["systemctl", "is-active", "omnislash-deploy.service"], [...DEPLOY_START_ARGV]]);
 		expect(readFileSync(requestFile, "utf8")).toBe(`${SHA}\n`);
+	});
+
+	test("the kicked target is OMNISLASH_DEPLOY_TARGET when the host sets it", async () => {
+		const res = await api({ target: "omnislash-staging" })(post({}));
+		expect(await res.json()).toEqual({ kicked: true, target: "omnislash-staging" });
 	});
 
 	test("an unpinned kick replaces a pin an older kick left behind", async () => {
@@ -199,7 +237,10 @@ describe("the server: POST /deploys/run", () => {
 	test("an instance that is not the live unit refuses: a dev server cannot restart production", async () => {
 		const res = await api({ enabled: false })(post({}));
 		expect(res.status).toBe(409);
-		expect(((await res.json()) as { error: { message: string } }).error.message).toContain("run the install script");
+		const { message } = ((await res.json()) as { error: { message: string } }).error;
+		expect(message).toContain("omnislash-api.service");
+		expect(message).toContain("provision step");
+		expect(message).not.toContain("omnislash-web");
 		expect(ran).toEqual([]);
 	});
 
@@ -215,18 +256,22 @@ describe("the server: POST /deploys/run", () => {
 		expect((await api({ state: "failed" })(post({}))).status).toBe(200);
 	});
 
-	test("a start that fails records refused at the SHA still serving, keeps the pin and names the fix", async () => {
+	test("a start that fails records refused for omnislash at the SHA still serving, leaves live alone, keeps the pin and names the fix", async () => {
 		const lease = await leaseRealPgDb();
 		const store = await openStore({ kind: "postgres", connection: lease.options as unknown as Record<string, unknown> });
 		try {
-			await recordDeploy(store, { target: "live", host: "api-host", unit: "omnislash-web.service", sha: "serving", result: "ok" });
+			await recordDeploy(store, { target: "omnislash", host: "api-host", unit: "omnislash-api.service", sha: "serving", result: "ok" });
+			await recordDeploy(store, { target: "live", host: "other-host", unit: "other.service", sha: "theirs", result: "ok" });
 			const res = await api({ store, start: { code: 1, stdout: "", stderr: "sudo: a password is required" } })(post({ sha: SHA }));
 			expect(res.status).toBe(409);
 			const { message } = ((await res.json()) as { error: { message: string } }).error;
 			expect(message).toContain("sudo: a password is required");
-			expect(message).toContain("run the install script");
+			expect(message).toContain("provision step");
+			expect(message).toContain("Recorded refused for omnislash");
 			expect(readFileSync(requestFile, "utf8")).toBe(`${SHA}\n`); // a timed-out start may still be queued: it must not lose its pin
-			expect((await listDeploys(store)).find((d) => d.target === "live")).toMatchObject({ sha: "serving", result: "refused" });
+			const rows = await listDeploys(store);
+			expect(rows.find((d) => d.target === "omnislash")).toMatchObject({ sha: "serving", result: "refused" });
+			expect(rows.find((d) => d.target === "live")).toMatchObject({ sha: "theirs", result: "ok" });
 		} finally {
 			await store.close();
 			await lease.release();

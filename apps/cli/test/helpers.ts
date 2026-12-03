@@ -1,3 +1,4 @@
+import { afterEach, beforeEach } from "bun:test";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -196,4 +197,22 @@ export function omnislashTeamFor(db: ReturnType<typeof openDb>, itemId?: string)
   if (itemId === undefined) return;
   db.query("INSERT INTO item (id, type, title, status, created_at, updated_at) VALUES (?, 'task', ?, 'open', ?, ?) ON CONFLICT DO NOTHING").run(itemId, `item ${itemId}`, at, at);
   db.query("UPDATE item SET project_id = 'omnislash' WHERE id = ?").run(itemId);
+}
+
+/** Sets (or, with undefined, clears) env vars before each test in the enclosing describe and puts them back after. */
+export function useEnv(vars: Record<string, string | undefined>): void {
+  const prev: Record<string, string | undefined> = {};
+  beforeEach(() => {
+    for (const [k, v] of Object.entries(vars)) {
+      prev[k] = process.env[k];
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  });
+  afterEach(() => {
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  });
 }

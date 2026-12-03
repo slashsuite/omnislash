@@ -181,7 +181,7 @@ function defaultSpawn(spec: HostJobSpawn): number {
  * - The API base goes too, variable and file: a child that found one would be an API client, and would ask this
  *   very server to start itself.
  * - OMNISLASH_UNATTENDED=1: nobody can answer a prompt, and it has to be said so (`isUnattended`).
- * - The snapshot dir is the timer's, which omnislash-web.service does not set, or `--list` would read an empty
+ * - The snapshot dir is the timer's, which omnislash-api.service does not set, or `--list` would read an empty
  *   directory beside the real one and call that the answer.
  */
 function hostJobEnv(deps: HostJobDeps): Record<string, string | undefined> {

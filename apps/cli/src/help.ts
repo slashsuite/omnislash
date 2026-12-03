@@ -71,7 +71,8 @@ export const ENV_VARS: readonly EnvVarHelp[] = [
   { name: "OMNISLASH_API_ACCESS_FILE", description: "File holding Access client id/secret (~/.ob_access_service_token.json)" },
   { name: "OMNISLASH_API_DEPLOY_ENABLED", description: "Set to 1 on the API host to allow API-triggered deploys" },
   { name: "OMNISLASH_DEPLOY_REQUEST_FILE", description: "Trigger file path watched by the live deploy helper" },
-  { name: "OMNISLASH_DEPLOY_SHA", description: "Target commit SHA passed to live deploy scripts" },
+  { name: "OMNISLASH_DEPLOY_TARGET", description: "Target deploy run records under (default omnislash)" },
+  { name: "OMNISLASH_DEPLOY_SSH_HOST", description: "ssh destination for deploy run --ssh (user@host)" },
   { name: "OB_SERVERS_FILE", description: "Home and team servers file (default ~/.config/ob/servers.jsonc)" },
   { name: "OB_SERVERS_CACHE_FILE", description: "Project to server map cache (default ~/.cache/ob/servers-projects.json)" },
   { name: "OB_API_TOKEN_FILE", description: "Bearer token file, mode 0600 (default ~/.ob_api_token)" },
@@ -2025,11 +2026,11 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         examples: ["deploy status", "deploy status --json"],
       },
       run: {
-        summary: "Trigger fire-and-forget live deploy via API (or --ssh fallback)",
+        summary: "Start a fire-and-forget deploy of omnislash on the API host via the API (or --ssh fallback)",
         usage: ["deploy run [--sha <sha>] [--ssh]"],
         flags: [
           { flag: "--sha <sha>", description: "Pin deploy to an exact commit SHA (7+ chars)" },
-          { flag: "--ssh", description: "Last-resort SSH kick when the API is down" },
+          { flag: "--ssh", description: "Last-resort SSH kick when the API is down; needs OMNISLASH_DEPLOY_SSH_HOST" },
         ],
         examples: ["deploy run --sha 82ecccc"],
       },

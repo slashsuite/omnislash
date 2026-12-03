@@ -12,9 +12,9 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { OB_API_PREFIX } from "../../../apps/cli/src/api/contract.ts";
-import { DEPLOY_START_ARGV, type DeployCommandResult } from "../../../apps/cli/src/api/deploy-kick.ts";
+import { type DeployCommandResult } from "../../../apps/cli/src/api/deploy-kick.ts";
 import { createObApi } from "../../../apps/cli/src/api/server.ts";
-import { listDeploys, recordDeploy } from "../../../apps/cli/src/commands/deploy.ts";
+import { DEPLOY_START_ARGV, listDeploys, recordDeploy } from "../../../apps/cli/src/commands/deploy.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { asStore, openStore, type Store } from "../../../apps/cli/src/db/store.ts";
 import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
@@ -79,13 +79,13 @@ describe("POST /deploys/run (OB-1926)", () => {
 
 	test("an is-active that timed out refuses, records refused and starts nothing, even with a partial state on stdout", async () => {
 		const store = sqliteStore();
-		await recordDeploy(store, { target: "live", host: "api-host", unit: "omnislash-web.service", sha: "serving", at: "2026-01-01T00:00:00.000Z", result: "ok" });
+		await recordDeploy(store, { target: "omnislash", host: "api-host", unit: "omnislash-api.service", sha: "serving", at: "2026-01-01T00:00:00.000Z", result: "ok" });
 		const res = await api(store, async () => ({ code: 143, stdout: "inactive\n", stderr: "", timedOut: true }))(post({ sha: SHA }));
 		expect(res.status).toBe(409);
 		expect(((await res.json()) as { error: { message: string } }).error.message).toContain("timed out");
 		expect(ran).toEqual([["systemctl", "is-active", "omnislash-deploy.service"]]);
 		expect(existsSync(requestFile)).toBe(false);
-		expect((await listDeploys(store)).find((d) => d.target === "live")).toMatchObject({ sha: "serving", result: "refused" });
+		expect((await listDeploys(store)).find((d) => d.target === "omnislash")).toMatchObject({ sha: "serving", result: "refused" });
 	});
 
 	test("an is-active that printed no known state, or could not spawn, refuses and starts nothing", async () => {
@@ -101,7 +101,7 @@ describe("POST /deploys/run (OB-1926)", () => {
 			expect(res.status).toBe(409);
 			expect(ran).toHaveLength(1);
 			expect(existsSync(requestFile)).toBe(false);
-			expect((await listDeploys(store)).find((d) => d.target === "live")?.result).toBe("refused");
+			expect((await listDeploys(store)).find((d) => d.target === "omnislash")?.result).toBe("refused");
 		}
 	});
 });

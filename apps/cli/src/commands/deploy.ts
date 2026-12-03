@@ -85,38 +85,66 @@ export function renderDeploys(rows: DeployRow[]): string {
     .join("\n");
 }
 
-export const LIVE_DEPLOY_TARGET = "live";
+/**
+ * The target this product's deploys are recorded under. `live` stays the other API host's row; both hosts share the
+ * deploy table, so a kick here never writes it. The API host reads the env, and so does the `--ssh` client.
+ */
+const DEPLOY_TARGET_ENV = "OMNISLASH_DEPLOY_TARGET";
+const DEFAULT_DEPLOY_TARGET = "omnislash";
+
+export function deployTarget(env: Record<string, string | undefined> = process.env): string {
+  return env[DEPLOY_TARGET_ENV] || DEFAULT_DEPLOY_TARGET;
+}
 
 /**
- * 1534: a deploy names its SHA. `ob deploy run --sha <sha>` (ob-land calls it with the squash it just
- * pushed) pins the deploy to that commit; the pin travels in the kick's environment so it is enforced
- * where the deploy happens, not where it is requested. ob-deploy.sh refuses rather than deploy
- * something else.
+ * The `--ssh` last resort's destination: the deploy user on the API host (for example `omnislash@<api host>`).
+ * Never guessed: unset, `--ssh` is a usage error that names the env.
  */
-const LIVE_DEPLOY_SHA_ENV = "OMNISLASH_DEPLOY_SHA";
+const DEPLOY_SSH_HOST_ENV = "OMNISLASH_DEPLOY_SSH_HOST";
+
+export function deploySshHost(env: Record<string, string | undefined> = process.env): string {
+  const host = env[DEPLOY_SSH_HOST_ENV];
+  if (!host) {
+    throw new UsageError(
+      `deploy run --ssh needs ${DEPLOY_SSH_HOST_ENV}: the ssh destination of the deploy user on the API host (for example omnislash@<api host>)`,
+    );
+  }
+  return host;
+}
 
 /**
  * The pin reaches a remote shell (the `--ssh` last resort) and the server's request file (the API kick),
- * so it must be a commit id and nothing else. Client and server both check it (OB-1809).
+ * so it must be a commit id and nothing else. Client and server both check it.
  */
 export const DEPLOY_SHA_RE = /^[0-9a-f]{7,40}$/;
 
-export function liveDeploySshArgv(sha?: string): readonly string[] {
-  const env = sha === undefined ? "OMNISLASH_REPO=/opt/omnislash" : `OMNISLASH_REPO=/opt/omnislash ${LIVE_DEPLOY_SHA_ENV}=${sha}`;
+/** The API host's deploy unit, and the request file it reads its pin from (the unit takes no argument). */
+export const DEPLOY_UNIT = "omnislash-deploy.service";
+export const DEFAULT_DEPLOY_REQUEST_FILE = "/var/lib/omnislash/deploy-request";
+/** Exactly the server's sudoers line for the deploy unit: sudoers matches the whole command line. */
+export const DEPLOY_START_ARGV = ["sudo", "-n", "/usr/bin/systemctl", "start", "--no-block", DEPLOY_UNIT] as const;
+
+/**
+ * The `--ssh` kick does what the API kick does, so both start the one deploy script: write the request file
+ * (empty for no pin, private, swapped in whole) and start the unit with the sudoers line, without waiting.
+ */
+export function liveDeploySshArgv(host: string, sha?: string): readonly string[] {
+  const f = DEFAULT_DEPLOY_REQUEST_FILE;
+  const write = sha === undefined ? `: > ${f}.tmp` : `printf '%s\\n' ${sha} > ${f}.tmp`;
   return [
     "ssh",
     "-o",
     "BatchMode=yes",
     "-o",
     "ConnectTimeout=15",
-    "ob-host",
-    `nohup env ${env} /opt/omnislash/bin/ob-deploy.sh >/tmp/ob-deploy.log 2>&1 &`,
+    host,
+    `umask 077 && ${write} && mv ${f}.tmp ${f} && ${DEPLOY_START_ARGV.join(" ")}`,
   ];
 }
 
 export const LIVE_DEPLOY_UNKNOWN = {
   host: "api-host",
-  unit: "omnislash-web.service",
+  unit: "omnislash-api.service",
   sha: "unknown",
 } as const;
 
@@ -127,32 +155,37 @@ export function defaultLiveDeploySsh(argv: readonly string[]): { code: number } 
   return { code: p.exitCode ?? 1 };
 }
 
+/** The deploy target's row, for `ob status`, when its last attempt was not ok. */
 export function notOkLiveDeploy(rows: DeployRow[]): DeployRow | null {
-  const live = rows.find((r) => r.target === LIVE_DEPLOY_TARGET);
+  const live = rows.find((r) => r.target === deployTarget());
   if (!live || live.result === "ok") return null;
   return live;
 }
 
+/** The one ssh kick, for the store path and the API client alike. */
 export async function runLiveDeploy(opts: {
   list: () => Promise<DeployRow[]>;
   record: (input: RecordDeployInput) => Promise<void>;
   ssh: LiveDeploySsh;
-  /** 1534: deploy exactly this commit, or refuse on the server. Validated before it reaches argv. */
+  host: string;
+  target: string;
+  /** Deploy exactly this commit, or refuse on the server. Validated before it reaches argv. */
   sha?: string | undefined;
 }): Promise<{ kicked: true } | { kicked: false; recorded: RecordDeployInput }> {
-  const sshResult = opts.ssh(liveDeploySshArgv(opts.sha));
+  const sshResult = opts.ssh(liveDeploySshArgv(opts.host, opts.sha));
   if (sshResult.code === 0) return { kicked: true };
   return { kicked: false, recorded: await recordLiveRefused(opts) };
 }
 
-/** A kick that never started: live stays on what it was serving, so the refusal keeps that row's host/unit/sha. */
+/** A kick that never started: the target stays on what it was serving, so the refusal keeps that row's host/unit/sha. */
 export async function recordLiveRefused(opts: {
   list: () => Promise<DeployRow[]>;
   record: (input: RecordDeployInput) => Promise<void>;
+  target: string;
 }): Promise<RecordDeployInput> {
-  const last = (await opts.list()).find((r) => r.target === LIVE_DEPLOY_TARGET);
+  const last = (await opts.list()).find((r) => r.target === opts.target);
   const recorded: RecordDeployInput = {
-    target: LIVE_DEPLOY_TARGET,
+    target: opts.target,
     host: last?.host ?? LIVE_DEPLOY_UNKNOWN.host,
     unit: last?.unit ?? LIVE_DEPLOY_UNKNOWN.unit,
     sha: last?.sha ?? LIVE_DEPLOY_UNKNOWN.sha,
@@ -168,19 +201,23 @@ async function cmdDeployRun(ctx: Ctx): Promise<void> {
   if (pin !== undefined && (typeof pin !== "string" || !DEPLOY_SHA_RE.test(pin))) {
     throw new UsageError(`deploy run --sha must be a commit id (7-40 lowercase hex), not '${String(pin)}'`);
   }
+  const host = deploySshHost();
+  const target = deployTarget();
   const outcome = await runLiveDeploy({
     list: () => listDeploys(db),
     record: (input) => recordDeploy(db, input),
     ssh: ctx.deploySsh ?? defaultLiveDeploySsh,
+    host,
+    target,
     sha: pin,
   });
   if (!outcome.kicked) {
-    throw new AppError("ssh to ob-host failed; recorded refused for live");
+    throw new AppError(`ssh to ${host} failed; recorded refused for ${target}`);
   }
   if (ctx.mode === "json") {
-    print(JSON.stringify({ kicked: true, target: LIVE_DEPLOY_TARGET, ...(pin === undefined ? {} : { sha: pin }) }));
+    print(JSON.stringify({ kicked: true, target, ...(pin === undefined ? {} : { sha: pin }) }));
   } else if (ctx.mode !== "quiet") {
-    print(pin === undefined ? "live deploy kicked" : `live deploy kicked, pinned to ${pin}`);
+    print(`${target} deploy kicked over ssh${pin === undefined ? "" : `, pinned to ${pin}`}`);
   }
 }
 
@@ -188,10 +225,10 @@ async function cmdDeployRun(ctx: Ctx): Promise<void> {
  * `ob deploy status` / `ob deploy record --target <t> --host <h> --unit <u> --sha <s> --result
  * <ok|rolled-back|refused> [--at <iso>]` / `ob deploy run [--sha <sha>]`. The read is the one-liner
  * answer to "what is actually serving right now"; the write is what the deploy scripts call, never a
- * human guessing. `run` (636) kicks live ob-deploy.sh fire-and-forget and returns; `--sha` (1534) pins it
+ * human guessing. `run` starts the API host's deploy unit fire-and-forget and returns; `--sha` pins it
  * to one commit, which the server enforces by refusing anything else. An API client kicks through
- * POST /deploys/run (OB-1809, api/deploy-kick.ts); this store-backed path is the machine with no API, and
- * it still goes over ssh.
+ * POST /deploys/run (api/deploy-kick.ts); this store-backed path is the machine with no API, and it goes over
+ * ssh to `OMNISLASH_DEPLOY_SSH_HOST`, starting the same unit.
  */
 export async function cmdDeploy(ctx: Ctx): Promise<void> {
   const sub = ctx.args[0];

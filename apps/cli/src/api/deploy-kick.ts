@@ -1,8 +1,8 @@
 // OB-1809: POST /deploys/run, the API's way to start a live deploy, so `ob deploy run` needs no ssh.
 //
 // The API is the thing a deploy restarts, so nothing here may run the deploy as this process's child: a
-// child lives in omnislash-web's cgroup and dies on the restart. It asks systemd to start
-// omnislash-deploy.service instead, the unit that runs the same ob-deploy.sh in its own cgroup, and returns
+// child lives in omnislash-api's cgroup and dies on the restart. It asks systemd to start
+// omnislash-deploy.service instead, the unit that runs the deploy script in its own cgroup, and returns
 // without waiting (--no-block). The deploy outlives the restart it causes, and its own record retries
 // outlast the API coming back.
 //
@@ -12,7 +12,16 @@
 import { randomUUID } from "node:crypto";
 import { writeFileSync, renameSync } from "node:fs";
 import type { Store } from "../db/store.ts";
-import { DEPLOY_SHA_RE, LIVE_DEPLOY_TARGET, listDeploys, recordDeploy, recordLiveRefused } from "../commands/deploy.ts";
+import {
+	DEFAULT_DEPLOY_REQUEST_FILE,
+	DEPLOY_SHA_RE,
+	DEPLOY_START_ARGV,
+	DEPLOY_UNIT,
+	deployTarget,
+	listDeploys,
+	recordDeploy,
+	recordLiveRefused,
+} from "../commands/deploy.ts";
 import { ApiFault } from "./fault.ts";
 import type { DeployRunRequest, DeployRunResponse } from "./contract.ts";
 
@@ -20,10 +29,6 @@ import type { DeployRunRequest, DeployRunResponse } from "./contract.ts";
 const DEPLOY_ENABLED_ENV = "OMNISLASH_API_DEPLOY_ENABLED";
 /** Must match REQUEST_FILE in the server's deploy script, which honours the same override. */
 const DEPLOY_REQUEST_FILE_ENV = "OMNISLASH_DEPLOY_REQUEST_FILE";
-const DEFAULT_REQUEST_FILE = "/var/lib/omnislash/deploy-request";
-const DEPLOY_UNIT = "omnislash-deploy.service";
-/** Exactly the server's sudoers line for the deploy unit: sudoers matches the whole command line. */
-export const DEPLOY_START_ARGV = ["sudo", "-n", "/usr/bin/systemctl", "start", "--no-block", DEPLOY_UNIT] as const;
 const COMMAND_TIMEOUT_MS = 8_000;
 
 export interface DeployCommandResult {
@@ -83,10 +88,11 @@ async function kickLiveDeployLocked(store: Store, req: DeployRunRequest, deps: D
 	}
 	const env = deps.env ?? process.env;
 	if (env[DEPLOY_ENABLED_ENV] !== "1") {
-		throw new ApiFault("refused", 409, `this ob API does not run live deploys: only the live omnislash-web.service does, with ${DEPLOY_ENABLED_ENV}=1. On the live server, run the install script as root and restart omnislash-web; until then the last resort is ob deploy run --ssh`);
+		throw new ApiFault("refused", 409, `this ob API does not run deploys: only omnislash-api.service on the API host does, with ${DEPLOY_ENABLED_ENV}=1. On the API host, run the provision step as root (it installs the flag, ${DEPLOY_UNIT} and its sudoers rule) and restart omnislash-api; until then the last resort is ob deploy run --ssh`);
 	}
 	const run = deps.run ?? defaultRun;
-	const requestFile = env[DEPLOY_REQUEST_FILE_ENV] || DEFAULT_REQUEST_FILE;
+	const requestFile = env[DEPLOY_REQUEST_FILE_ENV] || DEFAULT_DEPLOY_REQUEST_FILE;
+	const target = deployTarget(env);
 
 	let reason: string;
 	try {
@@ -103,17 +109,17 @@ async function kickLiveDeployLocked(store: Store, req: DeployRunRequest, deps: D
 		}
 		writeRequest(requestFile, sha);
 		const started = await run(DEPLOY_START_ARGV);
-		if (started.code === 0) return { kicked: true, target: LIVE_DEPLOY_TARGET, ...(sha === undefined ? {} : { sha }) };
+		if (started.code === 0) return { kicked: true, target, ...(sha === undefined ? {} : { sha }) };
 		reason = started.stderr.trim() || `exit ${started.code}`;
 	} catch (e) {
 		if (e instanceof ApiFault) throw e;
 		reason = (e as Error).message;
 	}
 	// The request stays: a start that timed out may still have been queued, and a missing file means "no pin". A pin left behind can only refuse, and the next API kick overwrites it.
-	await recordLiveRefused({ list: () => listDeploys(store), record: (input) => recordDeploy(store, input) });
+	await recordLiveRefused({ list: () => listDeploys(store), record: (input) => recordDeploy(store, input), target });
 	throw new ApiFault(
 		"refused",
 		409,
-		`could not start ${DEPLOY_UNIT}: ${reason}. Recorded refused for live. If the sudoers rule is missing, run the install script on the server; the last resort is ob deploy run --ssh`,
+		`could not start ${DEPLOY_UNIT}: ${reason}. Recorded refused for ${target}. If the sudoers rule is missing, run the provision step on the API host; the last resort is ob deploy run --ssh`,
 	);
 }
