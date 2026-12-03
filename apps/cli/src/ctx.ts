@@ -5,7 +5,6 @@ import { AppError } from "./errors.ts";
 import type { RemoteWriter } from "./remote.ts";
 import { getItem, type ItemRow } from "./items.ts";
 import type { Store } from "./db/store.ts";
-import type { DeployShaCheckDeps } from "./commands/deploy.ts";
 
 export interface Flags {
   json?: boolean;
@@ -358,8 +357,6 @@ export interface Ctx {
   remote?: RemoteWriter | undefined;
   /** ob 636: ssh seam for `ob deploy run`. Tests inject; production omits. */
   deploySsh?: ((argv: readonly string[]) => { code: number }) | undefined;
-  /** OS-332: the git lookup and home `ob deploy run --sha` checks an omnislash pin with. Tests inject; production omits. */
-  deployShaCheck?: DeployShaCheckDeps | undefined;
   /** ob 1756: the fetch `ob cloudflare` uses. Tests inject; production omits (global fetch). */
   cloudflareFetch?: typeof fetch | undefined;
   /** ob 1655: the fetch `ob creds check` makes its provider call with. Tests inject; production omits (global fetch). */

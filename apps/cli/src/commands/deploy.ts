@@ -13,9 +13,6 @@ import { asStore, type Store } from "../db/store.ts";
 import { nowIso } from "../db.ts";
 import { AppError, UsageError } from "../errors.ts";
 import { print } from "../output.ts";
-import { settingFor } from "../settings.ts";
-import { parseJsonMap } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
-import { localCheckout } from "./wiki.ts";
 
 export const DEPLOY_RESULTS = ["ok", "rolled-back", "refused"] as const;
 type DeployResult = (typeof DEPLOY_RESULTS)[number];
@@ -165,80 +162,11 @@ export async function recordLiveRefused(opts: {
   return recorded;
 }
 
-/** Whether a checkout holds a commit: `present`, `absent`, or `unknown` (git missing, a spawn error, any other exit). */
-export type CommitPresence = "present" | "absent" | "unknown";
-type DeployCommitLookup = (checkout: string, sha: string) => CommitPresence;
-
-/**
- * `rev-parse -q --verify <sha>^{commit}` exits 0 for a commit it has and 1, silently, for one it does not.
- * (`cat-file -e <sha>^{commit}` exits 128 for a missing commit, the same code as "not a git repository".)
- */
-function defaultDeployCommitLookup(checkout: string, sha: string): CommitPresence {
-  try {
-    const p = Bun.spawnSync({
-      cmd: ["git", "-C", checkout, "rev-parse", "-q", "--verify", `${sha}^{commit}`],
-      stdout: "ignore",
-      stderr: "ignore",
-    });
-    if (p.exitCode === 0) return "present";
-    if (p.exitCode === 1) return "absent";
-    return "unknown";
-  } catch {
-    return "unknown";
-  }
-}
-
-/** OS-332: the seams of the omnislash-sha check. Tests inject; production omits. */
-export interface DeployShaCheckDeps {
-  git?: DeployCommitLookup | undefined;
-  /** The home `localCheckout` falls back to (`~/dev/<slug>`). */
-  home?: string | undefined;
-}
-
-/**
- * OS-332: until the cutover (OS-321) `ob deploy run` deploys omnibus (the `live` target), so an omnislash pin can only
- * end as a server refusal recorded on omnibus's row. Refuse it here, by name, before any kick. Returns the refusal
- * message, or null to kick as before: only a sha this machine's omnislash checkout has and its omnibus checkout
- * does not is refused; a failed checkouts read, a missing checkout or any unknown git outcome kicks. No fetch.
- */
-export async function omnislashDeployRefusal(
-  sha: string,
-  checkouts: () => Promise<Record<string, string>>,
-  deps: DeployShaCheckDeps = {},
-): Promise<string | null> {
-  let omnislash: string | null;
-  let omnibus: string | null;
-  try {
-    // Inside the try: a hand-set entry that is not a string makes localCheckout throw, and that is "unknown" too.
-    const map = await checkouts();
-    omnislash = localCheckout(map, "omnislash", deps.home);
-    omnibus = localCheckout(map, "omnibus", deps.home);
-  } catch {
-    return null;
-  }
-  const git = deps.git ?? defaultDeployCommitLookup;
-  if (omnislash === null || omnibus === null) return null;
-  if (git(omnislash, sha) !== "present" || git(omnibus, sha) !== "absent") return null;
-  return (
-    `${sha} is an omnislash commit. ob deploy run deploys omnibus (the live target), not omnislash. ` +
-    `Deploy omnislash with ops/proxmox/omnislash-api/deploy.sh in the omnibus checkout, ` +
-    `then check https://omnislash.madangryscientist.com:5070/ for build-commit ${sha}.`
-  );
-}
-
 async function cmdDeployRun(ctx: Ctx): Promise<void> {
   const db = ctx.store ?? ctx.db;
   const pin = ctx.flags.sha;
   if (pin !== undefined && (typeof pin !== "string" || !DEPLOY_SHA_RE.test(pin))) {
     throw new UsageError(`deploy run --sha must be a commit id (7-40 lowercase hex), not '${String(pin)}'`);
-  }
-  if (pin !== undefined) {
-    const refusal = await omnislashDeployRefusal(
-      pin,
-      async () => parseJsonMap(await settingFor(db, "repo_checkouts")),
-      ctx.deployShaCheck,
-    );
-    if (refusal !== null) throw new AppError(refusal);
   }
   const outcome = await runLiveDeploy({
     list: () => listDeploys(db),

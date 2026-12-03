@@ -1,5 +1,4 @@
 import { parseArgs } from "node:util";
-import type { DeployShaCheckDeps } from "./commands/deploy.ts";
 import { openDb, resolveDbPath } from "./db.ts";
 import { replicaUnderPostgresMessage } from "./db/servable.ts";
 import {
@@ -572,8 +571,6 @@ export interface RunDeps {
   googleAuth?: GoogleAuthDeps;
   /** ob 636: ssh seam for `ob deploy run`. Tests inject; production omits. */
   deploySsh?: (argv: readonly string[]) => { code: number };
-  /** OS-332: the git lookup and home `ob deploy run --sha` checks an omnislash pin with. Tests inject; production omits. */
-  deployShaCheck?: DeployShaCheckDeps;
   /** ob 1756: the fetch `ob cloudflare` uses, injected by tests so nothing reaches Cloudflare. */
   cloudflareFetch?: typeof fetch;
   /** OB-1808: how an API client waits on a host job. Tests inject; production omits. */
@@ -713,7 +710,6 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
       cwd: deps.cwd,
       googleAuth: deps.googleAuth,
       deploySsh: deps.deploySsh,
-      deployShaCheck: deps.deployShaCheck,
       cloudflareFetch: deps.cloudflareFetch,
       hostJobWait: deps.hostJobWait,
       // The local-only commands that still run here get their real handler and a store that refuses by
@@ -923,7 +919,6 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
     flags,
     args: positionals.slice(1),
     deploySsh: deps.deploySsh,
-    deployShaCheck: deps.deployShaCheck,
     cloudflareFetch: deps.cloudflareFetch,
     credsFetch: deps.credsFetch,
     notifyFetch: deps.notifyFetch,

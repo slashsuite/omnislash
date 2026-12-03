@@ -51,8 +51,6 @@ export interface RunApiOptions {
 	googleAuth?: ApiCtx["googleAuth"] | undefined;
 	/** ob 636: ssh seam for `ob deploy run`. Tests inject; production omits. */
 	deploySsh?: ApiCtx["deploySsh"] | undefined;
-	/** OS-332: the omnislash-sha check's seams. Tests inject; production omits. */
-	deployShaCheck?: ApiCtx["deployShaCheck"] | undefined;
 	cloudflareFetch?: ApiCtx["cloudflareFetch"] | undefined;
 	/** OB-1808: how a client waits on a host job. Tests inject; production omits. */
 	hostJobWait?: ApiCtx["hostJobWait"] | undefined;
@@ -243,7 +241,6 @@ async function runApiHandler(options: RunApiOptions, mode: Mode, handler: (ctx: 
 		git: options.git ?? defaultGit,
 		googleAuth: options.googleAuth,
 		deploySsh: options.deploySsh,
-		deployShaCheck: options.deployShaCheck,
 		cloudflareFetch: options.cloudflareFetch,
 		hostJobWait: options.hostJobWait,
 	};
