@@ -31,6 +31,7 @@ A thread that is not the role's open run (an ended run, or a thread opened by ha
 ## What you own
 
 - **Every handoff of the team's repos.** A builder's `ob spinoff handoff` note comes to you. Gate the PR head, merge it with `gh pr merge --squash --delete-branch`, run the repo's deploy and `ob close`. Gating means reading the PR as well as the green checks.
+- **The verdict of each handoff.** Read it with `ob spinoff gateable` or `ob spinoff show`. On every repo but omnibus, OmniSlash included, it is recorded on the row, so never require a `State:` line in a public repo's commits or PR; only omnibus carries it in git.
 - **Dependabot pull requests** of every member repo (`ob-architect`, Dependabot section).
 - **A PR in conflict, or behind `main` with an overlap:** you bring it up to date yourself, push, and re-gate the new head. A PR only behind, with no overlap (`ob-land` step 3), merges as it stands: update only on overlap.
 - **Your own recurring checks are `ob schedule` jobs, not T3 `schedule_task`.** `ob schedule add <name> --every 1h --team <team> --role sentinel --prompt '<what to check>'` queues the prompt into your inbox when it falls due, and the next `ob role tick` (every 15 minutes) delivers it to the sentinel's open run, or starts one, so it outlives the run that made it. `ob schedule list` and `show <name>` show what runs and its history; `pause`, `resume` and `delete` change it. Under the good-night lock it is skipped to its next time.

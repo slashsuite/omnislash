@@ -31,7 +31,7 @@ import { compareFiles, filesLine, type FilesComparison } from "../spinoff-files.
 import { overlapFor, printOverlap, warnDispatchOverlap } from "../spinoff-overlap.ts";
 import { findBranchConflicts, renderConflictCheck, type ConflictSource } from "../spinoff-conflicts.ts";
 import { stateDisplayLines } from "../spinoff-state-reason.ts";
-import { BRANCH_SLUG_MAX, branchSlug, builderIdOf, cleanRepoLaunchLine, isObRepo, legRef, obLeaks, parseRecordableVerdict, refKey, renderLeaks, rowStateText, uniqueBranch, verdictStateFor, type RowVerdict } from "../clean-repo.ts";
+import { BRANCH_SLUG_MAX, branchSlug, builderIdOf, cleanRepoLaunchLine, isObRepo, legRef, obLeaks, omnislashVerdictLaunchLine, parseRecordableVerdict, refKey, renderLeaks, rowStateText, uniqueBranch, verdictInGit, verdictStateFor, type RowVerdict } from "../clean-repo.ts";
 import { IN_FLIGHT, STATE_VERDICT_TOKENS, spinoffStatusWord, toStoredSpinoffStatus, withStatusWord } from "../spinoff-vocab.ts";
 import {
   acquireLeases,
@@ -382,7 +382,8 @@ export async function spinoffAskFor(
   if (!project) return ask;
   const slug = projectSlugOf(project);
   // OB-1992: a clean repo's prompt carries the one-line rule, so a builder that skips the skill still sees it.
-  const clean = isObRepo(slug) ? "" : `\n\n${cleanRepoLaunchLine(ticketRef)}`;
+  // OmniSlash is public too: its prompt carries the verdict rule (on the row, never in git).
+  const clean = !isObRepo(slug) ? `\n\n${cleanRepoLaunchLine(ticketRef)}` : verdictInGit(slug) ? "" : `\n\n${omnislashVerdictLaunchLine(ticketRef)}`;
   return ask + clean + rulesBlock(slug, await launchStage(db, slug, input.readStage));
 }
 
@@ -3451,7 +3452,7 @@ function closedBeforeLaunchError(ref: string): string {
 
 /** OS-300: the error a stuck row gets when its builder committed a verdict and T3 holds no thread for its worktree. */
 function threadlessVerdictError(row: Pick<SpinoffRow, "ticket_ref" | "branch" | "worktree">): string {
-  return `${row.ticket_ref}: a State: verdict is committed on ${row.branch}, but T3 holds no thread for ${row.worktree}, so no builder is claimed; the work stays on ${row.branch} for the architect to gate or re-dispatch`;
+  return `${row.ticket_ref}: a verdict is recorded (on the row, or a State: line on ${row.branch}), but T3 holds no thread for ${row.worktree}, so no builder is claimed; the work stays on ${row.branch} for the architect to gate or re-dispatch`;
 }
 
 /**
@@ -3462,13 +3463,14 @@ function threadlessVerdictError(row: Pick<SpinoffRow, "ticket_ref" | "branch" | 
  * - a `launching` row older than `CLAIM_TTL_S` with no live claim (the launch died or timed out after its
  *   thread opened) whose work exists: its ticket is `done`, a landing commit names it on origin/main past its
  *   `base_sha` (a row with none would match every old commit, as in `alreadyLandedReason`), or its builder
- *   committed a `State:` verdict on the row's own branch (the usual case: a stuck row has no `base_sha`). It is
+ *   recorded a verdict: on the row (every repo but omnibus), or as a `State:` line on the row's own branch (the
+ *   usual omnibus case: a stuck row has no `base_sha`). It is
  *   stamped `launched` (`launching` has no `land` edge), so it is never relaunched: the landing pass that follows
  *   ends it `merged` when its work landed, and otherwise it is an ordinary building row. A spike has nothing to
  *   land and ends failed with the spike end a close writes.
  *
  * OS-300: a row stamped `launched` reads "building", which claims a builder. A row whose work landed is stamped as it
- * is (the landing pass ends it this same reconcile). A row with only a committed verdict is stamped with the thread
+ * is (the landing pass ends it this same reconcile). A row with only a recorded verdict is stamped with the thread
  * bound to its worktree, settled or not (a finished builder's thread is usually settled by the close or the OS-288
  * sweep, and is still the row's builder). With no thread at all it ends failed (`threadlessVerdictError`), which
  * claims no builder; it is not handed off, because a reconcile handoff would skip the CI and clean-repo guards a
@@ -3517,8 +3519,9 @@ export async function settleStuckSpinoffs(
       let baseSha = row.base_sha ?? null;
       const landedNow = done || byCommit.has(row.id);
       if (!landedNow) {
+        // A verdict recorded on the row (every repo but omnibus) is finished work, as a State: line in git is.
         const forkSha = await read.committed(row);
-        if (!forkSha) continue;
+        if (!forkSha && !row.verdict) continue;
         baseSha ??= forkSha;
       }
       if (await read.isSpike(row)) {
@@ -3574,7 +3577,7 @@ function localStuckReads(db: Database | Store, readCommits: (repo: string) => Co
 interface EndedBuilderReads {
   /** Why the row's builder thread is over (`endedThreadReason`), or null while it may still run. Throws when T3 cannot say. */
   ended(row: SpinoffRow): Promise<string | null>;
-  /** Did the builder commit a `State:` verdict on the row's branch? Such a row waits on a gate or a human, not a builder. */
+  /** Did the builder commit a `State:` verdict on the row's branch? Such a row waits on a gate or a human, not a builder. A verdict recorded on the row counts the same and is read from the row itself. */
   committed(row: SpinoffRow): Promise<boolean>;
   isSpike(row: SpinoffRow): Promise<boolean>;
 }
@@ -3582,7 +3585,7 @@ interface EndedBuilderReads {
 /** OS-226: the error an ended builder's row is retired with. An `abandoned:` error, so `spinoff mix` reads it as retired. */
 function endedBuilderError(row: Pick<SpinoffRow, "ticket_ref" | "branch" | "t3_thread_id">, why: string): string {
   return abandonedError(
-    `${row.ticket_ref}'s builder thread ${row.t3_thread_id} ${why} with no handoff and no State: verdict on ${row.branch}; reconcile retired the row (the branch and worktree are kept)`,
+    `${row.ticket_ref}'s builder thread ${row.t3_thread_id} ${why} with no handoff and no verdict (recorded or a State: line on ${row.branch}); reconcile retired the row (the branch and worktree are kept)`,
   );
 }
 
@@ -3592,7 +3595,7 @@ function endedBuilderError(row: Pick<SpinoffRow, "ticket_ref" | "branch" | "t3_t
  * handed off, kept the /machine count wrong for ever (130 such rows on 2026-11-25). Each is failed with an
  * `abandoned:` error and its agent row is finished, which releases only the builder's own leases.
  *
- * Kept: a row whose builder committed a `State:` verdict (it waits on the architect or Jacobus, and OS-300 stamps
+ * Kept: a row whose builder recorded a verdict on it or committed a `State:` verdict (it waits on the architect or Jacobus, and the stuck pass stamps
  * such a row with its settled thread on purpose), a spike (it stays building until `ob close`), and any row T3
  * cannot speak for. The caller passes only the rows that did not land this pass. Reports, never throws.
  */
@@ -3606,7 +3609,7 @@ export async function settleEndedBuilders(
   for (const row of rows) {
     if (row.status !== "launched" || row.launcher !== T3_LAUNCHER || !row.t3_thread_id) continue;
     try {
-      if (await read.committed(row)) continue;
+      if (row.verdict || (await read.committed(row))) continue;
       const why = await read.ended(row);
       if (!why || (await read.isSpike(row))) continue;
       const error = endedBuilderError(row, why);
@@ -4398,9 +4401,9 @@ export function rowVerdictState(row: { worktree: string; branch: string } & RowV
 }
 
 /**
- * Record a clean repo's verdict on its row (OB-1992, `ob spinoff state`). The verdict cannot live in a clean
- * repo's commits, so it lives here; OmniSlash keeps its `State:` line in git and is refused. A landed row is
- * refused too: its verdict is history.
+ * Record a build's verdict on its row (`ob spinoff state`). The verdict cannot live in a clean or public
+ * repo's commits, so it lives here for every repo, OmniSlash included; omnibus keeps its `State:` line in git and
+ * is refused (`verdictInGit`). A landed row is refused too: its verdict is history.
  */
 export async function recordSpinoffVerdict(
   db: Database | Store,
@@ -4413,8 +4416,8 @@ export async function recordSpinoffVerdict(
   } catch (e) {
     throw new UsageError((e as Error).message);
   }
-  if (isObRepo(row.repo)) {
-    throw new AppError(`${row.ticket_ref} is an OmniSlash build: its verdict is the State: line in the commit, not 'ob spinoff state'`);
+  if (verdictInGit(row.repo)) {
+    throw new AppError(`${row.ticket_ref} is an omnibus build: its verdict is the State: line in the commit, not 'ob spinoff state'`);
   }
   if (row.status === "merged") throw new AppError(`${row.ticket_ref} (#${row.id}) is already landed: its verdict is not recorded again`);
   // OS-211: a verdict judges a build, so only a row with a builder (launching, building, handed-off) takes one, and

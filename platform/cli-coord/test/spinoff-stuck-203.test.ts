@@ -123,6 +123,26 @@ describe("stuck launching rows settle (OS-203)", () => {
     expect((await listSpinoffs(db, "launching")).map((r) => r.id)).toEqual([id]);
   });
 
+  test("a stuck row whose builder recorded its verdict on the row, with no State: line in git, is stamped launched with its thread", async () => {
+    const db = freshDb();
+    const open = await createItem(db, { type: "task", title: "built, verdict on the row", status: "open" });
+    const id = await seedLaunching(db, open, 900, "base0");
+    const worktree = mkdtempSync(join(tmpdir(), "ob-stuck-row-verdict-"));
+    dirs.push(worktree);
+    db.query("UPDATE spinoff SET worktree = ?, verdict = 'landable', gate_line = 'green' WHERE id = ?").run(worktree, id);
+    const { ticket_ref: ref } = db.query("SELECT ticket_ref FROM spinoff WHERE id = ?").get(id) as { ticket_ref: string };
+    const t3 = installFakeT3(["/r/omnislash"]);
+    restoreT3 = t3.restore;
+    t3.threads.push({ threadId: "thread-row", projectId: "proj-0", title: `${ref} built`, status: "running", worktreePath: worktree, branch: ref, settled: false, archived: false, model: "claude-opus-5-5", providerInstanceId: "claudeAgent", activeRunId: "run-1", latestRunId: "run-1" });
+    restoreSh = __setSh((argv) => (argv.includes("log") ? { ok: true, err: "", out: "fix(cli): the build\n" } : { ok: true, err: "", out: "" }));
+    await reconcile(db);
+    const launched = await listSpinoffs(db, "launched");
+    expect(launched.map((r) => r.id)).toEqual([id]);
+    expect(launched[0]!.base_sha).toBe("base0");
+    expect(launched[0]!.t3_thread_id).toBe("thread-row");
+    expect(await listSpinoffs(db, "pending")).toEqual([]);
+  });
+
   test("a stuck spike row on a closed ticket ends failed with a reason", async () => {
     const db = freshDb();
     const done = await createItem(db, { type: "task", title: "a spike", status: "done" });

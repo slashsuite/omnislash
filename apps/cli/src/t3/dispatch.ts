@@ -28,7 +28,7 @@
 
 import { leaseLabel } from "./lease-icon.ts";
 import { defineSeam } from "../test-seams.ts";
-import { builderIdOf, isObRepo } from "../../../../platform/cli-coord/src/clean-repo.ts";
+import { builderIdOf, verdictInGit } from "../../../../platform/cli-coord/src/clean-repo.ts";
 import type { Database } from "bun:sqlite";
 import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
@@ -2059,7 +2059,7 @@ export function readyingNote(facts: ReadyNoteFacts): string {
         `on the ticket (\`ob show ${facts.ticket}\`). Read it, then \`ob close ${facts.ticket}\`, and remove the worktree.`,
       ]
     : [
-        facts.repo !== undefined && !isObRepo(facts.repo)
+        facts.repo !== undefined && !verdictInGit(facts.repo)
           ? "The recorded state is the verdict (`ob spinoff state`), not this note; the PR carries none. The builder never merges its own PR (OB-1686, #82):"
           : "The State: line in git is the verdict, not this note. The builder never merges its own PR (OB-1686, #82):",
         "gate the PR head (plus any visual gate the repo requires), then merge it with `gh pr merge --squash",

@@ -1,7 +1,8 @@
 // OB-1992: a CLEAN repo is every repo that is not ob's own. ob is private, so a clean repo's PR title, body,
 // branch name, commits and squash commit carry nothing of ob: no ticket ref, no `State:`/`Gate:`/`Visual:`
 // line, no planner, architect, sentinel, muse, spinoff or omnibus, no `ob` command, no pointer to the private AGENTS.md. OmniSlash keeps
-// its own flow (refs, `State:` in git, the commit hook).
+// its own branch and builder id (the ref), but it is public, so its verdict is recorded on the row like a clean
+// repo's: only omnibus still carries the verdict as a `State:` line in git (`verdictInGit`).
 //
 // Everything here is pure: no git, no store, no network. The callers bring the facts.
 
@@ -16,10 +17,26 @@ const OB_REPOS = new Set(["omnislash", "omnibus"]);
  * (`git@github.com:x/omnislash.git`). True for OmniSlash and omnibus; every other repo is clean.
  */
 export function isObRepo(repo: string | null | undefined): boolean {
-  if (!repo) return false;
+  return OB_REPOS.has(repoName(repo));
+}
+
+/** The one repo whose verdict is still the `State:` line in its commits: omnibus, which is private. */
+const VERDICT_IN_GIT_REPOS = new Set(["omnibus"]);
+
+/**
+ * Does this repo carry its verdict as a `State:` line in git? True only for omnibus; every other repo, OmniSlash
+ * included, records it on the spinoff row with `ob spinoff state`. A name check like `isObRepo`, with no network:
+ * the CLI does not ask GitHub for a repo's visibility. Pure.
+ */
+export function verdictInGit(repo: string | null | undefined): boolean {
+  return VERDICT_IN_GIT_REPOS.has(repoName(repo));
+}
+
+/** The bare repo name of a project id, slug, checkout or worktree path, or remote url (`omnislash`). Pure. */
+function repoName(repo: string | null | undefined): string {
+  if (!repo) return "";
   const last = repo.trim().replace(/[/\\]+$/, "").split(/[/\\:]/).filter(Boolean).pop() ?? "";
-  const name = last.replace(/\.git$/, "").split(".")[0] ?? "";
-  return OB_REPOS.has(name.toLowerCase());
+  return (last.replace(/\.git$/, "").split(".")[0] ?? "").toLowerCase();
 }
 
 /** The longest branch name a clean repo's slug takes, suffix included. */
@@ -108,7 +125,7 @@ export function renderLeaks(where: string, leaks: Leak[]): string[] {
   return leaks.map((l) => `  ${where}: ${l.kind} '${l.match}'`);
 }
 
-/** A clean repo's recorded verdict (OB-1992): the row's columns. */
+/** A row's recorded verdict: the row's columns, written by every repo but omnibus. */
 export interface RowVerdict {
   repo: string;
   verdict?: string | null;
@@ -177,6 +194,14 @@ export function builderIdOf(row: { agent_id?: string | null; branch: string; rep
  *  `ticket:` lease all carry the suffix, so the two legs of a pair never share a name. Pure. */
 export function legRef(ref: string, leg: string | null | undefined): string {
   return leg === "b" ? `${ref}-b` : ref;
+}
+
+/** The one line an OmniSlash launch prompt carries: it is public, so its verdict goes on the row, never in git. */
+export function omnislashVerdictLaunchLine(ticketRef: string): string {
+  return (
+    `Public repo: record the verdict on the row with \`ob spinoff state ${ticketRef} <landable|needs-human|blocked|partial> --reason '<one line>' --gate '<gate line>'\`, ` +
+    `and put no State: or Gate: line and no ticket ref in a commit or the PR.`
+  );
 }
 
 /** The one line a clean repo's launch prompt carries, so a builder that skips the skill still sees the rule. */
