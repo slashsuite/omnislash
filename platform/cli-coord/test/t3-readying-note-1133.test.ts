@@ -30,7 +30,6 @@ import {
   replyLandedToBuilders,
   reviewLineFrom,
   storeAgentRegistry,
-  type AgentRegistry,
   type T3Seam,
 } from "../../../apps/cli/src/t3/dispatch.ts";
 import { registerAgent } from "../src/agent.ts";
@@ -98,20 +97,6 @@ function fakeSeam(): FakeSeam {
     queueCancel: async () => {},
   };
   return fake;
-}
-
-/** A registry seam with one architect row, or none. `run` defaults to null: none of these rows has a run. */
-function registryWith(
-  rows: Record<string, { session_id: string | null; launcher: string | null; status: string | null; run?: string | null }>,
-): AgentRegistry {
-  return {
-    read: async (id) => {
-      const row = rows[id];
-      return row ? { session_id: row.session_id, launcher: row.launcher, status: row.status, run: row.run ?? null } : null;
-    },
-    register: async () => {},
-    setRun: async () => true,
-  };
 }
 
 // ---------------------------------------------------------------------------
@@ -246,14 +231,13 @@ const baseInput = {
 };
 
 describe("announceReadyNote (1133)", () => {
-  test("sends one queued message into the pinned sentinel thread, with a stable retry key", async () => {
+  const dispatcher = { kind: "thread" as const, threadId: "dispatcher-thread-1", label: "the dispatcher" };
+
+  test("sends one queued message into a dispatcher's thread, with a stable retry key", async () => {
     const fake = fakeSeam();
-    const out = await announceReadyNote(registryWith({ "sentinel-omnislash": { session_id: "sentinel-thread-1", launcher: "t3", status: "idle" } }), {
-      ...baseInput,
-      seam: fake.seam,
-    });
+    const out = await announceReadyNote({ ...baseInput, route: dispatcher, seam: fake.seam });
     expect(out.outcome).toBe("sent");
-    expect(out.threadId).toBe("sentinel-thread-1");
+    expect(out.threadId).toBe("dispatcher-thread-1");
     expect(fake.sends).toHaveLength(1);
     expect(fake.sends[0]!.mode).toBe("queue");
     expect(fake.sends[0]!.clientRequestId).toBe(readyNoteRequestId(row.id, null, "State: ready"));
@@ -264,48 +248,45 @@ describe("announceReadyNote (1133)", () => {
     expect(fake.sends[0]!.message).toMatch(/composed:\s+\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/);
   });
 
-  test("no sentinel thread is a named skip that names the remedy, and sends nothing", async () => {
+  test("a team note goes only to the role's open run: when its inbox does not take it, the note is a named failure and no thread is sent to", async () => {
     const fake = fakeSeam();
-    const out = await announceReadyNote(registryWith({}), { ...baseInput, seam: fake.seam });
-    expect(out.outcome).toBe("skipped");
-    expect(out.reason).toBe("no omnislash sentinel thread: run `ob role start omnislash sentinel`");
+    let delivered = 0;
+    const out = await announceReadyNote({
+      ...baseInput,
+      seam: fake.seam,
+      inbox: async () => {
+        throw new Error("store is gone");
+      },
+      deliver: async () => {
+        delivered++;
+        return { kind: "idle" };
+      },
+    });
+    expect(out.outcome).toBe("failed");
+    expect(out.reason).toBe("the readying note for 1133 was not delivered: the omnislash sentinel inbox did not take it");
+    expect(renderReadyNoteOutcome(out).warning).toBe(true);
+    expect(delivered).toBe(0);
     expect(fake.sends).toHaveLength(0);
   });
 
-  test("a project in no team is a named skip, read nothing, and send nothing (OB-2255)", async () => {
+  test("a team note with nothing to start the role's run is a named failure, never a send to a bound thread", async () => {
     const fake = fakeSeam();
-    const registry: AgentRegistry = {
-      read: async () => {
-        throw new Error("the registry must not be read when there is no team");
-      },
-      register: async () => {},
-      setRun: async () => true,
-    };
-    const out = await announceReadyNote(registry, { ...baseInput, route: { kind: "skip", reason: "loose is in no team" }, seam: fake.seam });
+    const out = await announceReadyNote({ ...baseInput, seam: fake.seam, inbox: async () => ({}) });
+    expect(out.outcome).toBe("failed");
+    expect(out.reason).toBe("the readying note for 1133 was not delivered: nothing here can start the role's run");
+    expect(fake.sends).toHaveLength(0);
+  });
+
+  test("a project in no team is a named skip, and sends nothing", async () => {
+    const fake = fakeSeam();
+    const out = await announceReadyNote({ ...baseInput, route: { kind: "skip", reason: "loose is in no team" }, seam: fake.seam });
     expect(out).toMatchObject({ outcome: "skipped", reason: "loose is in no team" });
     expect(fake.sends).toHaveLength(0);
   });
 
-  test("an architect row from the opencode era is not a thread id", async () => {
+  test("a headless row pays nothing: no send, no credential", async () => {
     const fake = fakeSeam();
-    const out = await announceReadyNote(
-      registryWith({ "sentinel-omnislash": { session_id: "ses_abc", launcher: "opencode", status: "planning" } }),
-      { ...baseInput, seam: fake.seam },
-    );
-    expect(out.outcome).toBe("skipped");
-    expect(fake.sends).toHaveLength(0);
-  });
-
-  test("a headless row pays nothing: no send, no registry read, no credential", async () => {
-    const fake = fakeSeam();
-    const registry: AgentRegistry = {
-      read: async () => {
-        throw new Error("the registry must not be read for a headless row");
-      },
-      register: async () => {},
-      setRun: async () => true,
-    };
-    const out = await announceReadyNote(registry, { ...baseInput, launcher: "headless", seam: fake.seam });
+    const out = await announceReadyNote({ ...baseInput, launcher: "headless", seam: fake.seam });
     expect(out.outcome).toBe("skipped");
     expect(out.reason).toContain("headless");
     expect(fake.sends).toHaveLength(0);
@@ -314,27 +295,10 @@ describe("announceReadyNote (1133)", () => {
   test("T3 refusing the note is a named failure carrying the remedy, never a throw", async () => {
     const fake = fakeSeam();
     fake.failSend = true;
-    const out = await announceReadyNote(registryWith({ "sentinel-omnislash": { session_id: "sentinel-thread-1", launcher: "t3", status: "idle" } }), {
-      ...baseInput,
-      seam: fake.seam,
-    });
+    const out = await announceReadyNote({ ...baseInput, route: dispatcher, seam: fake.seam });
     expect(out.outcome).toBe("failed");
     expect(out.reason).toContain("ob t3 doctor");
     expect(renderReadyNoteOutcome(out).warning).toBe(true);
-  });
-
-  test("a registry read that fails is reported, not swallowed", async () => {
-    const fake = fakeSeam();
-    const registry: AgentRegistry = {
-      read: async () => {
-        throw new Error("store is gone");
-      },
-      register: async () => {},
-      setRun: async () => true,
-    };
-    const out = await announceReadyNote(registry, { ...baseInput, seam: fake.seam });
-    expect(out.outcome).toBe("failed");
-    expect(out.reason).toContain("store is gone");
   });
 });
 

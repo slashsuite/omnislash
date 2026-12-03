@@ -9,7 +9,7 @@ import { addTeam } from "../../../apps/cli/src/team.ts";
 import { ApiClient, type ApiTransport } from "../../../apps/cli/src/api/client.ts";
 import { apiHandoffTarget } from "../../../apps/cli/src/api/spinoff-client.ts";
 import { T3Error, type T3SendInput } from "../../../apps/cli/src/t3/client.ts";
-import { announceReadyNote, type AgentRegistry, type T3Seam } from "../../../apps/cli/src/t3/dispatch.ts";
+import { announceReadyNote, type T3Seam } from "../../../apps/cli/src/t3/dispatch.ts";
 import { listSpinoffs, type SpinoffRow } from "../../../platform/cli-coord/src/commands/spinoff.ts";
 import { spawnBudget } from "../../../apps/cli/test/helpers.ts";
 import { ADMIN_TOKEN, scopedUser, withScopedApi, type Call } from "./scoped-api-harness.ts";
@@ -147,19 +147,10 @@ describe("the readying note of a row queued over the API", () => {
   }
 
   /** Every team path recorded, so a test can show none was taken. */
-  function teamPaths(sentinelThread: string | null) {
+  function teamPaths() {
     const touched: string[] = [];
-    const registry: AgentRegistry = {
-      read: async (id) => {
-        touched.push(`registry:${id}`);
-        return sentinelThread ? { session_id: sentinelThread, launcher: "t3", status: "planning", run: null } : null;
-      },
-      register: async () => {},
-      setRun: async () => true,
-    };
     return {
       touched,
-      registry,
       inbox: async () => void touched.push("inbox"),
       deliver: async () => {
         touched.push("deliver");
@@ -168,8 +159,8 @@ describe("the readying note of a row queued over the API", () => {
     };
   }
 
-  async function announce(row: SpinoffRow, route: Awaited<ReturnType<typeof apiHandoffTarget>>, seam: T3Seam, paths: ReturnType<typeof teamPaths>, team = true) {
-    return announceReadyNote(paths.registry, {
+  async function announce(row: SpinoffRow, route: Awaited<ReturnType<typeof apiHandoffTarget>>, seam: T3Seam, paths: ReturnType<typeof teamPaths>) {
+    return announceReadyNote({
       row: { id: row.id, ticket_ref: row.ticket_ref, branch: row.branch, worktree: row.worktree ?? "/w", status: "ready-for-gate" },
       route,
       launcher: "t3",
@@ -179,7 +170,8 @@ describe("the readying note of a row queued over the API", () => {
       headSha: "abc1234",
       seam,
       sleep: async () => {},
-      ...(team ? { inbox: paths.inbox, deliver: paths.deliver } : {}),
+      inbox: paths.inbox,
+      deliver: paths.deliver,
     });
   }
 
@@ -191,7 +183,7 @@ describe("the readying note of a row queued over the API", () => {
         const route = await apiHandoffTarget(client(api), r.alice);
         expect(route).toEqual({ kind: "thread", threadId: "thread-a", label: "alice's thread" });
         const fake = seamOf();
-        const paths = teamPaths("sentinel-thread");
+        const paths = teamPaths();
         const out = await announce(r.alice, route, fake.seam, paths);
         expect(out.outcome).toBe("sent");
         expect(fake.sends.map((s) => s.threadId)).toEqual(["thread-a"]);
@@ -208,7 +200,7 @@ describe("the readying note of a row queued over the API", () => {
         const r = await rows(store, call);
         const route = await apiHandoffTarget(client(api), r.alice);
         const fake = seamOf(2);
-        const paths = teamPaths("sentinel-thread");
+        const paths = teamPaths();
         const out = await announce(r.alice, route, fake.seam, paths);
         expect(out.outcome).toBe("failed");
         expect(out.reason).toContain("thread-a");
@@ -227,7 +219,7 @@ describe("the readying note of a row queued over the API", () => {
         const route = await apiHandoffTarget(client(api), r.noThread);
         expect(route).toEqual({ kind: "failed", reason: "no dispatcher thread" });
         const fake = seamOf();
-        const paths = teamPaths("sentinel-thread");
+        const paths = teamPaths();
         const out = await announce(r.noThread, route, fake.seam, paths);
         expect(out.outcome).toBe("failed");
         expect(out.reason).toBe("no dispatcher thread");
@@ -239,18 +231,18 @@ describe("the readying note of a row queued over the API", () => {
   );
 
   test(
-    "an owner's row still goes to the team's sentinel",
+    "an owner's row still goes to the team's sentinel, through its inbox and its run, never a bound thread",
     async () => {
       await withScopedApi([alice.entry, bob.entry], async ({ store, call, api }) => {
         const r = await rows(store, call);
         const route = await apiHandoffTarget(client(api), r.owner);
         expect(route.kind).toBe("team");
         const fake = seamOf();
-        const paths = teamPaths("sentinel-thread");
-        const out = await announce(r.owner, route, fake.seam, paths, false);
+        const paths = teamPaths();
+        const out = await announce(r.owner, route, fake.seam, paths);
         expect(out.outcome).toBe("sent");
-        expect(fake.sends.map((s) => s.threadId)).toEqual(["sentinel-thread"]);
-        expect(paths.touched).toEqual(["registry:sentinel-alpha-team"]);
+        expect(fake.sends).toEqual([]);
+        expect(paths.touched).toEqual(["inbox", "deliver"]);
       });
     },
     BUDGET,

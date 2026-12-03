@@ -187,8 +187,6 @@ export const FLAGS = {
   team: { type: "string" },
   projects: { type: "string" },
   remove: { type: "boolean" },
-  // OB-2257: `t3 team handoff <team> --role <r> --show` prints the role's latest handoff.
-  show: { type: "boolean" },
   points: { type: "string" },
   backfill: { type: "boolean" },
   digest: { type: "boolean" },

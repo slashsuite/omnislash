@@ -99,7 +99,7 @@ async function runs(store: Store): Promise<RoleRun[]> {
 }
 
 
-/** OS-82: a live thread `seat-1` in the fake T3, bound as the role's seat the way `ob t3 architect --thread` binds it. */
+/** A live thread `seat-1` in the fake T3, named by the role's agent row the way an old binding left it. */
 async function bindSeat(store: Store, f: FakeT3Install, role = "architect", threadId = "seat-1"): Promise<void> {
   f.threads.push({
     threadId,
@@ -120,20 +120,20 @@ async function bindSeat(store: Store, f: FakeT3Install, role = "architect", thre
 
 const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
   [
-    "OS-82: with a live seat and no run, send queues one message into the seat, marks it read by the seat, opens no run",
+    "with a live bound thread and no run, send still opens a run, sends nothing to the bound thread, and points the row at the run",
     async (h) => {
       const f = t3();
       await bindSeat(h.store, f);
       const res = await h.run(["send", "t", "architect", "x"]);
       expect(res.err).toBe("");
       expect(res.code).toBe(0);
-      expect(res.out).toContain("t architect: message #1 stored; 1 message queued into seat thread seat-1");
-      expect(f.launches).toHaveLength(0);
-      expect(f.sends.map((s) => [s.threadId, s.mode, s.clientRequestId])).toEqual([["seat-1", "queue", "ob-role-msg-seat-1-1"]]);
-      expect(f.sends[0]!.message).toBe("x\n\n(inbox #1 from owner, message; marked read by this seat)");
-      expect((await messages(h.store))[0]).toMatchObject({ read_by: "seat:architect-t" });
-      expect(await runs(h.store)).toEqual([]);
-      expect((await storeAgentRegistry(h.store).read("architect-t"))?.session_id).toBe("seat-1");
+      expect(res.out).toContain("t architect: message #1 stored; run 1 opened, thread ");
+      expect(f.launches).toHaveLength(1);
+      expect(f.sends.filter((s) => s.threadId === "seat-1")).toEqual([]);
+      expect((await messages(h.store))[0]).toMatchObject({ read_by: "role-run-1" });
+      const [run] = await runs(h.store);
+      expect(run!.thread_id).not.toBe("seat-1");
+      expect((await storeAgentRegistry(h.store).read("architect-t"))?.session_id).toBe(run!.thread_id);
     },
   ],
   [
@@ -269,12 +269,14 @@ describe("two stores share one T3 (OS-212)", () => {
     try {
       const a = await local();
       const b = await local();
-      await bindSeat(a.store, f, "architect", "seat-a");
-      await bindSeat(b.store, f, "architect", "seat-b");
+      expect((await a.run(["role", "start", "t", "architect"])).code).toBe(0);
+      expect((await b.run(["role", "start", "t", "architect"])).code).toBe(0);
+      const [ta, tb] = [(await runs(a.store))[0]!.thread_id, (await runs(b.store))[0]!.thread_id];
+      expect(ta).not.toBe(tb);
       expect((await a.run(["send", "t", "architect", "from store a"])).code).toBe(0);
       expect((await b.run(["send", "t", "architect", "from store b"])).code).toBe(0);
-      expect(f.sends.map((s) => s.clientRequestId)).toEqual(["ob-role-msg-seat-a-1", "ob-role-msg-seat-b-1"]);
-      expect(delivered).toEqual(["seat-a:from store a", "seat-b:from store b"]);
+      expect(f.sends.map((s) => s.clientRequestId)).toEqual([`ob-role-msg-${ta}-1`, `ob-role-msg-${tb}-1`]);
+      expect(delivered).toEqual([`${ta}:from store a`, `${tb}:from store b`]);
     } finally {
       send();
     }

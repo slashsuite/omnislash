@@ -8,7 +8,7 @@ import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
 import { installFakeT3, type FakeT3Install } from "../../../apps/cli/test/fake-t3.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { createItem } from "../../../apps/cli/src/items.ts";
-import { teamSeedMessage, worktreeRepoOf } from "../../../apps/cli/src/t3/dispatch.ts";
+import { worktreeRepoOf } from "../../../apps/cli/src/t3/dispatch.ts";
 import type { T3Thread } from "../../../apps/cli/src/t3/client.ts";
 import { isTeamRoleAgent, teamHandoffTarget, teamRoleAgentId, teamThreadTitle } from "../../../apps/cli/src/team.ts";
 import { checkoutOf } from "../../../apps/cli/src/commands/t3-team.ts";
@@ -146,49 +146,89 @@ describe("ob t3 team, local (OB-2255 Done when 2)", () => {
   });
 });
 
-describe("ob t3 architect|sentinel|muse, local (OB-2255 Done when 3, 4)", () => {
-  test("--thread writes architect-<team>, titles, pins and turns auto-settle off once each; a second run is idempotent", async () => {
+describe("ob t3 architect|sentinel|muse, local: deprecated aliases of the role run commands", () => {
+  const deprecation = (role: string, team: string) => `ob: \`ob t3 ${role}\` is deprecated; use \`ob role start ${team} ${role}\``;
+
+  test("--thread adopts the live thread as the role's open run: titled, pinned, auto-settle off, one deprecation line; a second run reuses it", async () => {
     const dbPath = await seeded();
     await runCli(dbPath, ["t3", "team", "add", "slash", "--icon", "⚔️", "--display-name", "Slash", "--projects", "pixelslash"]);
     const f = t3("thr-a");
     const res = await runCli(dbPath, ["t3", "architect", "slash", "--thread", "thr-a"]);
     expect(res.code).toBe(0);
-    expect(res.out).toContain("slash architect adopted: architect-slash → thr-a");
+    expect(res.err.split("\n").filter((l) => l.includes("is deprecated"))).toHaveLength(1);
+    expect(res.err).toContain(deprecation("architect", "slash"));
+    expect(res.out).toContain("slash architect: run 1 opened on thread thr-a (adopted, pinned)");
     expect(f.renamed).toEqual([{ threadId: "thr-a", title: "⚔️ Slash · architect" }]);
     expect(f.pinned).toEqual(["thr-a"]);
     expect(f.autoSettleOff).toEqual(["thr-a"]);
     expect(f.launches).toEqual([]);
     const db = openDb(dbPath);
+    expect(db.query("SELECT team, role, thread_id, ended_at FROM role_run").all()).toEqual([{ team: "slash", role: "architect", thread_id: "thr-a", ended_at: null }]);
     expect(db.query("SELECT launcher, session_id FROM agent WHERE id = 'architect-slash'").get()).toEqual({ launcher: "t3", session_id: "thr-a" });
     db.close();
 
     const again = await runCli(dbPath, ["t3", "architect", "slash", "--thread", "thr-a"]);
     expect(again.code).toBe(0);
-    expect(again.out).toContain("already live");
-    expect(f.renamed).toHaveLength(1);
-    expect(f.launches).toEqual([]);
+    expect(again.out).toContain("slash architect: run 1 is open, thread thr-a; nothing launched");
     const plain = await runCli(dbPath, ["t3", "architect", "slash"]);
     expect(plain.code).toBe(0);
+    expect(plain.out).toContain("run 1 is open, thread thr-a");
     expect(f.launches).toEqual([]);
     const show = await runCli(dbPath, ["t3", "team", "show", "slash"]);
-    expect(show.out).toContain("architect: thr-a (architect-slash), pinned");
+    expect(show.out).toContain("thr-a");
   });
 
-  test("with no --thread it opens one thread, seeded with /ob-architect and the orientation line, and pins it", async () => {
+  test("--thread refuses to adopt over another live thread's open run", async () => {
+    const dbPath = await seeded();
+    await runCli(dbPath, ["t3", "team", "add", "slash", "--projects", "pixelslash"]);
+    const f = t3("thr-a", "thr-b");
+    expect((await runCli(dbPath, ["t3", "architect", "slash", "--thread", "thr-a"])).code).toBe(0);
+    const res = await runCli(dbPath, ["t3", "architect", "slash", "--thread", "thr-b"]);
+    expect(res.code).toBe(1);
+    expect(res.err).toContain("ob role end");
+    expect(f.renamed).toHaveLength(1);
+  });
+
+  test("--thread refuses a thread that is already another role's open run", async () => {
+    const dbPath = await seeded();
+    await runCli(dbPath, ["t3", "team", "add", "slash", "--projects", "pixelslash"]);
+    const f = t3("thr-a");
+    expect((await runCli(dbPath, ["t3", "sentinel", "slash", "--thread", "thr-a"])).code).toBe(0);
+    const res = await runCli(dbPath, ["t3", "architect", "slash", "--thread", "thr-a"]);
+    expect(res.code).toBe(1);
+    expect(res.err).toContain("thread thr-a is already the slash sentinel's run 1, so it cannot hold the architect run too");
+    expect(f.renamed).toHaveLength(1);
+    const db = openDb(dbPath);
+    expect(db.query("SELECT role FROM role_run").all()).toEqual([{ role: "sentinel" }]);
+    db.close();
+  });
+
+  test("a team of one is kept only once the run is in place: a refused start leaves no team, and a refused join leaves the team as it was", async () => {
+    const dbPath = freshDbPath();
+    openDb(dbPath, { create: true }).close();
+    await runCli(dbPath, ["project", "add", REPO_SLUG, "--kind", "side"]);
+    fake = installFakeT3([]); // T3 knows no project for this checkout
+    const res = await runCli(dbPath, ["t3", "architect"]);
+    expect(res.code).toBe(1);
+    expect(res.out).not.toContain("was in no team");
+    expect((await runCli(dbPath, ["t3", "team", "list", "-q"])).out.trim()).toBe("");
+
+    await runCli(dbPath, ["t3", "team", "add", REPO_SLUG]);
+    expect((await runCli(dbPath, ["t3", "architect", "--thread", "thr-gone"])).code).toBe(1);
+    expect(JSON.parse((await runCli(dbPath, ["t3", "team", "show", REPO_SLUG, "--json"])).out).members).toEqual([]);
+  });
+
+  test("with no --thread it opens the role's run, as `ob role start` does, and a second call reuses it", async () => {
     const dbPath = await seeded();
     await runCli(dbPath, ["t3", "team", "add", "slash", "--projects", "pixelslash,flakeslash"]);
     const f = t3();
     const res = await runCli(dbPath, ["t3", "architect", "slash"]);
     expect(res.code).toBe(0);
+    expect(res.err).toContain(deprecation("architect", "slash"));
+    expect(res.out).toContain("slash architect: run 1 opened, thread t3-1 (pinned)");
     expect(f.launches).toHaveLength(1);
-    const launch = f.launches[0]!;
-    expect(launch.title).toBe("slash · architect");
-    expect(launch.message).toBe(teamSeedMessage("slash", "architect", ["flakeslash", "pixelslash"], REPO));
-    expect((launch.message ?? "").split("\n")[0]).toBe("/ob-architect");
-    expect(launch.message).toContain("You are the architect of team `slash` (projects: flakeslash, pixelslash)");
+    expect((f.launches[0]!.message ?? "").split("\n")[0]).toBe("/ob-architect");
     expect(f.pinned).toEqual(["t3-1"]);
-    expect(f.autoSettleOff).toEqual(["t3-1"]);
-    // Idempotent: the recorded live thread is kept, nothing else is launched.
     expect((await runCli(dbPath, ["t3", "architect", "slash"])).code).toBe(0);
     expect(f.launches).toHaveLength(1);
   });
@@ -208,23 +248,11 @@ describe("ob t3 architect|sentinel|muse, local (OB-2255 Done when 3, 4)", () => 
       icon: "🚌",
       display_name: "OmniSlash",
       members: [REPO_SLUG],
-      threads: [{ role: "architect", agent_id: `architect-${REPO_SLUG}`, thread_id: "thr-o" }],
     });
     // The team now exists: a second run takes it and makes nothing.
     const again = await runCli(dbPath, ["t3", "architect"]);
     expect(again.code).toBe(0);
     expect(again.out).not.toContain("was in no team");
-  });
-
-  test("a team of one is written only once the thread is in place: a T3 refusal leaves no team", async () => {
-    const dbPath = freshDbPath();
-    openDb(dbPath, { create: true }).close();
-    await runCli(dbPath, ["project", "add", REPO_SLUG, "--kind", "side"]);
-    fake = installFakeT3([]); // T3 knows no project for this checkout
-    const res = await runCli(dbPath, ["t3", "architect"]);
-    expect(res.code).toBe(1);
-    expect(res.err).toContain("no T3 project is registered");
-    expect((await runCli(dbPath, ["t3", "team", "list", "-q"])).out.trim()).toBe("");
   });
 
   test("a project in no team whose id names an existing team joins it, and says so; -q keeps stdout to the thread id", async () => {
@@ -240,7 +268,7 @@ describe("ob t3 architect|sentinel|muse, local (OB-2255 Done when 3, 4)", () => 
     expect(JSON.parse((await runCli(dbPath, ["t3", "team", "show", REPO_SLUG, "--json"])).out).members).toEqual([REPO_SLUG]);
   });
 
-  test("sentinel and muse bind their roles (seeds /ob-sentinel, /ob-muse); --remove drops the row and unpins", async () => {
+  test("sentinel and muse open their roles' runs; --remove ends the open run and unpins its thread", async () => {
     const dbPath = await seeded();
     await runCli(dbPath, ["t3", "team", "add", "slash", "--icon", "⚔️", "--display-name", "Slash", "--projects", "pixelslash"]);
     const f = t3("thr-s");
@@ -250,14 +278,14 @@ describe("ob t3 architect|sentinel|muse, local (OB-2255 Done when 3, 4)", () => 
     expect((await runCli(dbPath, ["t3", "muse", "slash"])).code).toBe(0);
     expect(f.launches.map((l) => (l.message ?? "").split("\n")[0])).toEqual(["/ob-muse"]);
     expect(f.launches[0]!.title).toBe("⚔️ Slash · muse");
-    expect(f.pinned).toEqual(["thr-s", "t3-2"]);
-    expect(teamSeedMessage("slash", "sentinel", ["pixelslash"], "/r").split("\n")[0]).toBe("/ob-sentinel");
 
     const removed = await runCli(dbPath, ["t3", "sentinel", "slash", "--remove"]);
     expect(removed.code).toBe(0);
-    expect(removed.out).toContain("slash sentinel: removed (sentinel-slash dropped, thread thr-s unpinned)");
-    expect(f.unpinned).toEqual(["thr-s"]);
-    expect(JSON.parse((await runCli(dbPath, ["t3", "team", "show", "slash", "--json"])).out).threads.map((t: { role: string }) => t.role)).toEqual(["muse"]);
+    expect(removed.out).toContain("slash sentinel: removed (run 1 ended), thread thr-s unpinned");
+    expect(f.unpinned).toContain("thr-s");
+    const db = openDb(dbPath);
+    expect(db.query("SELECT role, end_reason FROM role_run WHERE ended_at IS NOT NULL").all()).toEqual([{ role: "sentinel", end_reason: "manual" }]);
+    db.close();
     expect((await runCli(dbPath, ["t3", "sentinel", "slash", "--remove"])).out).toContain("there was none");
     // A sentinel or muse needs a team; --thread and --remove do not go together.
     expect((await runCli(dbPath, ["t3", "muse"])).code).toBe(2);
@@ -275,6 +303,18 @@ describe("ob t3 architect|sentinel|muse, local (OB-2255 Done when 3, 4)", () => 
     const unknown = await runCli(dbPath, ["t3", "sentinel", "nope", "--thread", "x"]);
     expect(unknown.code).toBe(1);
     expect(unknown.err).toContain("no team 'nope'");
+  });
+
+  test("team restart, forward and handoff are gone: each exits 2 as an unknown subcommand", async () => {
+    const dbPath = await seeded();
+    await runCli(dbPath, ["t3", "team", "add", "slash"]);
+    const f = t3("thr-a");
+    for (const sub of ["restart", "forward", "handoff"]) {
+      const res = await runCli(dbPath, ["t3", "team", sub, "slash"]);
+      expect(res.code).toBe(2);
+      expect(res.err).toContain(`unknown t3 team subcommand '${sub}'`);
+    }
+    expect(seamCalls(f)).toBe(0);
   });
 });
 
@@ -434,7 +474,7 @@ describe("ob t3 team and the roles over the API (OB-2255 Done when 2, 3, 4, 7, 8
       expect(f.renamed).toEqual([{ threadId: "thr-a", title: "⚔️ Slash · architect" }]);
       expect(f.pinned).toEqual(["thr-a"]);
       expect(f.autoSettleOff).toEqual(["thr-a"]);
-      expect((await run(["t3", "architect", "slash", "--thread", "thr-a"])).out).toContain("already live");
+      expect((await run(["t3", "architect", "slash", "--thread", "thr-a"])).out).toContain("run 1 is open, thread thr-a; nothing launched");
       expect((await run(["t3", "sentinel", "slash", "--thread", "thr-s"])).code).toBe(0);
       expect(JSON.parse((await run(["t3", "team", "list", "--json"])).out).find((t: { name: string }) => t.name === "slash")).toMatchObject({
         threads: [

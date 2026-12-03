@@ -29,8 +29,7 @@ import { API_HANDLERS } from "../../../apps/cli/src/api/client-handlers.ts";
 import { SPINOFF_WATCH_REFUSAL } from "../../../apps/cli/src/api/spinoff-client.ts";
 import type { ApiRequest, ApiTransport } from "../../../apps/cli/src/api/client.ts";
 import { __setSh, listSpinoffs } from "../../cli-coord/src/commands/spinoff.ts";
-import { __setT3Seam, worktreeRepoOf } from "../../../apps/cli/src/t3/dispatch.ts";
-import { checkoutOf } from "../../../apps/cli/src/commands/t3-team.ts";
+import { __setT3Seam } from "../../../apps/cli/src/t3/dispatch.ts";
 import { FAKE_EFFORT_OPTIONS, installFakeT3 } from "../../../apps/cli/test/fake-t3.ts";
 
 const BASE = "https://ob.example.test";
@@ -147,17 +146,7 @@ function shStub(psRunning: string[] = []) {
   };
 }
 
-const liveThread = (threadId: string) => ({
-  thread: { threadId, projectId: "p", title: "architect", status: "idle" as const, worktreePath: null, branch: null, settled: false, archived: false, model: "m", providerInstanceId: "opencode", activeRunId: null, latestRunId: null },
-  recentRuns: [],
-  items: [],
-  nextPosition: 0,
-  hasMore: false,
-});
-/** The checkout `ob t3 architect` opens a new thread in: the cwd's, as a worktree's main checkout (OB-2255). */
-const CWD_REPO = worktreeRepoOf(checkoutOf(process.cwd())) ?? checkoutOf(process.cwd());
 const OMNISLASH_PROJECT = { id: "omnislash", name: "omnislash", kind: "side", git_remote: null, created_at: "x", key: "OB", icon: null, display_name: null, stage: null, team_name: "omnislash" };
-const OMNISLASH_TEAM = { name: "omnislash", icon: "🚌", display_name: "OmniSlash", created_at: "x", members: ["omnislash"], threads: [] };
 
 describe("the classification, which was the bug (360)", () => {
   test("`spinoff` is ROUTED, not local-only, and it has a client handler", () => {
@@ -177,120 +166,6 @@ describe("the classification, which was the bug (360)", () => {
     expect(LOCAL_ONLY_COMMANDS.has("t3")).toBe(false);
     expect(typeof API_HANDLERS.t3).toBe("function");
     expect(OB_API_LOCAL_ONLY.t3).toBeUndefined();
-  });
-
-  test("`ob t3 architect` on a client: the thread is opened HERE, the team and the registry row go over the API (1120, OB-2255)", async () => {
-    const repo = CWD_REPO;
-    const launched: Array<Record<string, unknown>> = [];
-    const registered: Array<Record<string, unknown>> = [];
-    const pinned: string[] = [];
-    const restoreSeam = __setT3Seam({
-      projects: async () => [{ id: "p", title: "omnislash", workspaceRoot: repo, defaultModelSelection: { instanceId: "opencode", model: "m" }, deletedAt: null }],
-      capabilities: async () => ({ runtimeMode: "full-access", providers: [{ providerInstanceId: "opencode", displayName: "OpenCode", models: [{ id: "m" }, { id: "claude-sonnet-5-5" }], constraints: [] }] }),
-      list: async () => ({ projectId: "p", threads: [], nextCursor: null }),
-      // OB-2128: the only read is the check of the thread the launch returned
-      read: async (threadId: string) => {
-        if (threadId !== "t3-plan") throw new Error("no thread recorded yet");
-        return liveThread(threadId);
-      },
-      launch: async (input) => {
-        launched.push(input as unknown as Record<string, unknown>);
-        return { threadId: "t3-plan", projectId: "p", modelSelection: input.modelSelection, runId: null, status: "idle" };
-      },
-      rename: async () => {},
-      settle: async () => {},
-      send: async () => {},
-      wait: async () => ({ runId: null, status: "idle", timedOut: false }),
-      // 1205: an empty architect queue, nothing held for a land to withdraw.
-      queue: async () => ({ items: [], complete: true }),
-      pin: async (id) => {
-        pinned.push(id);
-      },
-      unpin: async () => {},
-      disableAutoSettle: async () => {},
-      queueCancel: async () => {},
-      interrupt: async () => {},
-    });
-    try {
-      const s = stub({
-        "GET /spinoffs/config": configAnswer(),
-        "GET /teams/omnislash": { team: OMNISLASH_TEAM },
-        // `all=1`: an idle architect's row expires, and the thread id it carries is the whole idempotency.
-        "GET /agents": { agents: [] },
-        "POST /agents": (body: Record<string, unknown>) => {
-          registered.push(body);
-          return { agent: null, found: true, ticket_lease: null, released: [] };
-        },
-      });
-      const r = await runCli(freshDbPath(), ["t3", "architect", "omnislash"], api(s));
-      expect(r.code).toBe(0);
-      expect(launched).toHaveLength(1);
-      // the title's icon and display name come from the team, read over the API
-      expect(launched[0]!.title).toBe("🚌 OmniSlash · architect");
-      expect(String(launched[0]!.message).split("\n")[0]).toBe("/ob-architect"); // seeded with its role, orient-only
-      expect(launched[0]!.workspaceStrategy).toEqual({ type: "root" });
-      // TWO writes: the marker the command lays down BEFORE it launches (launcher `t3`, no thread id yet,
-      // what a crashed creation leaves behind and what the next call refuses on), then the row with the id.
-      expect(registered[0]).toMatchObject({ action: "register", id: "architect-omnislash", launcher: "t3", status: "planning", session_id: null, no_lease: true });
-      expect(registered[1]).toMatchObject({ action: "register", id: "architect-omnislash", launcher: "t3", status: "planning", run: null, session_id: "t3-plan", no_lease: true });
-      // `all=true` on the READ (the register is the POST that follows it).
-      expect(s.calls.map((c) => `${c.method} ${c.url.replace(BASE + OB_API_PREFIX, "")}`).filter((u) => u.includes("/agents"))).toEqual(["GET /agents?all=true", "POST /agents", "POST /agents"]);
-      expect(pinned).toEqual(["t3-plan"]);
-      expect(r.out).toContain("omnislash architect created");
-    } finally {
-      restoreSeam();
-    }
-  });
-
-  test("`ob t3 architect` when T3 refuses auto-settle: warning on stderr, exit 1, the architect still recorded (OB-1845)", async () => {
-    const repo = CWD_REPO;
-    const registered: Array<Record<string, unknown>> = [];
-    const pinned: string[] = [];
-    const restoreSeam = __setT3Seam({
-      projects: async () => [{ id: "p", title: "omnislash", workspaceRoot: repo, defaultModelSelection: { instanceId: "opencode", model: "m" }, deletedAt: null }],
-      capabilities: async () => ({ runtimeMode: "full-access", providers: [{ providerInstanceId: "opencode", displayName: "OpenCode", models: [{ id: "m" }, { id: "claude-sonnet-5-5" }], constraints: [] }] }),
-      list: async () => ({ projectId: "p", threads: [], nextCursor: null }),
-      // OB-2128: the only read is the check of the thread the launch returned
-      read: async (threadId: string) => {
-        if (threadId !== "t3-plan") throw new Error("no thread recorded yet");
-        return liveThread(threadId);
-      },
-      launch: async (input) => ({ threadId: "t3-plan", projectId: "p", modelSelection: input.modelSelection, runId: null, status: "idle" }),
-      rename: async () => {},
-      pin: async (id) => {
-        pinned.push(id);
-      },
-      unpin: async () => {},
-      disableAutoSettle: async () => {
-        throw new Error("the private route is gone");
-      },
-      settle: async () => {},
-      send: async () => {},
-      wait: async () => ({ runId: null, status: "idle", timedOut: false }),
-      queue: async () => ({ items: [], complete: true }),
-      queueCancel: async () => {},
-      interrupt: async () => {},
-    });
-    try {
-      const s = stub({
-        "GET /spinoffs/config": configAnswer(),
-        "GET /teams/omnislash": { team: OMNISLASH_TEAM },
-        "GET /projects": { projects: [] },
-        "GET /agents": { agents: [] },
-        "POST /agents": (body: Record<string, unknown>) => {
-          registered.push(body);
-          return { agent: null, found: true, ticket_lease: null, released: [] };
-        },
-      });
-      const r = await runCli(freshDbPath(), ["t3", "architect", "omnislash"], api(s));
-      expect(r.code).toBe(1);
-      expect(registered.at(-1)).toMatchObject({ session_id: "t3-plan" });
-      expect(r.out).toContain("auto-settle NOT off");
-      expect(r.err).toContain("auto-settle is still ON for team thread t3-plan");
-      expect(r.err).toContain("Auto-settle behavior, Disabled");
-    } finally {
-      restoreSeam();
-    }
   });
 
   test("the queue endpoints are declared, and none of them puts an id in a path", () => {
@@ -2001,10 +1876,10 @@ describe("ob spinoff handoff reads the PR's CI over the API client (OB-2044)", (
 });
 
 describe("the API readying note carries the ci line (OB-2044)", () => {
-  test("the note sent to the sentinel thread has the ci line on its gate line", async () => {
+  test("the note sent to the dispatcher's thread has the ci line on its gate line", async () => {
     const HEAD = "a".repeat(40);
     const wt = mkdtempSync(join(tmpdir(), "ob-wt-2044-api-note-"));
-    const launched = row({ status: "launched", ticket_ref: "2044", branch: "2044", worktree: wt, launcher: "t3", repo: "/tmp/fake/omnislash" });
+    const launched = row({ status: "launched", ticket_ref: "2044", branch: "2044", worktree: wt, launcher: "t3", repo: "/tmp/fake/omnislash", dispatched_by: "alice", dispatcher_thread_id: "thread-a" });
     const s = stub({
       "GET /spinoffs": { spinoffs: [launched] },
       "POST /spinoffs/ready": { row: { ...launched, status: "ready-for-gate" }, already: false, leasesReleased: true, builder_note: "moon clean; skeptical-review: 0 cut, 0 open" },
@@ -2051,7 +1926,7 @@ describe("the API readying note carries the ci line (OB-2044)", () => {
     try {
       const r = await runCli(freshDbPath(), ["spinoff", "handoff", "2044"], api(s));
       expect(r.code).toBe(0);
-      expect(sends).toHaveLength(1);
+      expect(sends.map((x) => x.threadId)).toEqual(["thread-a"]);
       expect(sends[0]!.message).toContain("ci: gate pass on aaaaaaa");
       expect(sends[0]!.message).toContain("review:    skeptical-review: 0 cut, 0 open");
       // OB-2172: a sent note clears the host row's note_error.

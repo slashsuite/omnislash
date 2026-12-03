@@ -137,9 +137,9 @@ import {
   teamView,
   listTeamViews,
   parseTeamLabel,
+  parseTeamRole,
   removeTeam,
 } from "../team.ts";
-import { consumeTeamHandoff, latestTeamHandoff, parseTeamRole, recordTeamHandoff, type HandoffFilter } from "../team-handoff.ts";
 import { markRoleNoteShown, markRoleRun, openRoleRuns, parseEndReason, updateRoleRun, writeRoleNote } from "../role-run.ts";
 import { roleBriefStoreFacts } from "../role-brief.ts";
 import { tickFindings } from "../role-tick.ts";
@@ -311,8 +311,6 @@ import type {
   TeamLeaveRequest,
   TeamLeaveResponse,
   TeamRemoveResponse,
-  TeamHandoffRequest,
-  TeamHandoffConsumeRequest,
   RoleRunMarkRequest,
   RoleRunResponse,
   RoleRunsResponse,
@@ -324,7 +322,6 @@ import type {
   RoleMessageResponse,
   RoleMessagesResponse,
   RoleMessagesReadRequest,
-  TeamHandoffResponse,
   ProjectRenameResponse,
   BriefResponse,
   LogQuery,
@@ -2224,24 +2221,6 @@ export async function teamRemove(store: Store, name: string, force: boolean): Pr
   if (!res.removed && res.reason === "unknown") throw new ApiFault("not_found", 404, `no team '${name}'`);
   if (!res.removed) throw new ApiFault("refused", 409, teamInUseRefusal(name, res.members, res.threads));
   return { team: res.team, members: res.members, threads: res.threads };
-}
-
-// --- OB-2257: team handoffs ----------------------------------------------------------------------------
-
-export async function teamHandoffCreate(store: Store, name: string, req: TeamHandoffRequest): Promise<TeamHandoffResponse> {
-  return { handoff: await teamFault(() => recordTeamHandoff(store, { team: name, role: parseTeamRole(req.role, "'role'"), body: req.body, fromThreadId: req.from_thread_id ?? null })) };
-}
-
-export async function teamHandoffLatest(store: Store, name: string, role: string | null, filter: HandoffFilter = {}): Promise<TeamHandoffResponse> {
-  const r = await teamFault(async () => parseTeamRole(role, "'role'"));
-  if (!(await getTeam(store, name))) throw new ApiFault("not_found", 404, `no team '${name}'`);
-  return { handoff: await latestTeamHandoff(store, name, r, filter) };
-}
-
-export async function teamHandoffConsume(store: Store, name: string, id: number, req: TeamHandoffConsumeRequest): Promise<TeamHandoffResponse> {
-  const h = await consumeTeamHandoff(store, name, id, req.new_thread_id);
-  if (!h) throw new ApiFault("not_found", 404, `no handoff ${id} for team '${name}'`);
-  return { handoff: h };
 }
 
 // --- role runs (`ob role`) -----------------------------------------------------------------------------

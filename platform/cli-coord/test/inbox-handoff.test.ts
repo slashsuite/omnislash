@@ -193,17 +193,15 @@ describe("ob spinoff handoff over the API", () => {
     expect(t3.sends).toHaveLength(0);
   });
 
-  test("a server that answers 404 on the inbox route still sends the T3 note to the seat thread and stamps the row", async () => {
+  test("a server that answers 404 on the inbox route fails the note by name, sends to no thread, and still stamps the row", async () => {
     fakeGit();
-    // No open run: the seat send needs none, and a delivery would have launched one.
     const { ref, rowId, db } = await seed({ run: false });
     const fake = fakeSeam();
     restores.push(__setT3Seam(fake.seam));
     const res = await runCli(freshDbPath(), ["spinoff", "handoff", ref, "--ci-unchecked", "test"], api(db, true));
-    expect(res.code).toBe(0);
-    expect(res.err).toContain("inbox: handoff not stored (");
-    expect(fake.sends.map((s) => s.threadId)).toEqual(["slash-sentinel-thread"]);
-    expect(fake.sends[0]!.clientRequestId).toStartWith("ob-ready-");
+    expect(res.code).toBe(1);
+    expect(res.err).toContain("the readying note for PS-1 was not delivered: the slash sentinel inbox did not take it"); // refs-allowed
+    expect(fake.sends).toEqual([]);
     expect((await getSpinoffRow(db, rowId))!.status).toBe("ready-for-gate");
     expect(messages(db)).toHaveLength(0);
   });

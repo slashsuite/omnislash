@@ -156,19 +156,19 @@ async function bindSeat(store: Store, f: FakeT3Install, role = "architect", thre
 
 const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
   [
-    "OS-82: with no open run and a live seat thread, start launches nothing, writes no run and leaves the seat",
+    "with no open run, start opens a run even when the bound agent row's thread is live, and points the row at the run",
     async (h) => {
       const f = t3();
       await bindSeat(h.store, f);
       const res = await h.run(["role", "start", "t", "architect"]);
       expect(res.err).toBe("");
       expect(res.code).toBe(0);
-      expect(res.out.trim()).toBe("t architect: seat thread seat-1 is live; no run opened (the seat is used as it is until OS-58)");
-      expect(f.launches).toHaveLength(0);
-      expect(f.pinned).toEqual([]);
-      expect(await runs(h.store)).toEqual([]);
-      expect((await storeAgentRegistry(h.store).read("architect-t"))?.session_id).toBe("seat-1");
-      expect(JSON.parse((await h.run(["role", "start", "t", "architect", "--json"])).out)).toMatchObject({ seat: true, run: null, thread_id: "seat-1", created: false });
+      expect(res.out.trim()).toBe("t architect: run 1 opened, thread t3-2 (pinned)");
+      expect(f.launches).toHaveLength(1);
+      expect(f.pinned).toEqual(["t3-2"]);
+      expect((await runs(h.store)).map((r) => r.thread_id)).toEqual(["t3-2"]);
+      expect((await storeAgentRegistry(h.store).read("architect-t"))?.session_id).toBe("t3-2");
+      expect(JSON.parse((await h.run(["role", "start", "t", "architect", "--json"])).out)).toMatchObject({ run: { id: 1 }, thread_id: "t3-2", created: false });
     },
   ],
   [

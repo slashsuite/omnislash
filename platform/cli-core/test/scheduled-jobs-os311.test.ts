@@ -12,7 +12,7 @@ import { freshDbPath, runCli, type CliResult } from "../../../apps/cli/test/help
 import { installFakeT3, type FakeT3Install } from "../../../apps/cli/test/fake-t3.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { asStore, openStore, sqliteStoreFor, type Store } from "../../../apps/cli/src/db/store.ts";
-import { storeAgentRegistry, worktreeRepoOf } from "../../../apps/cli/src/t3/dispatch.ts";
+import { worktreeRepoOf } from "../../../apps/cli/src/t3/dispatch.ts";
 import { checkoutOf } from "../../../apps/cli/src/commands/t3-team.ts";
 import { setConfig } from "../../../apps/cli/src/config.ts";
 import { addTeam } from "../../../apps/cli/src/team.ts";
@@ -449,15 +449,8 @@ async function dueNow(s: Store, input: Partial<ScheduledJobInput> & { name: stri
   return due(s, input.target_kind === "command" ? input : { team: "t", ...input }, new Date(Date.now() - MIN).toISOString());
 }
 
-/** OS-82: a live thread in the fake T3, bound as the role's seat. */
-async function bindSeat(s: Store, f: FakeT3Install, role: string, threadId: string): Promise<void> {
-  f.threads.push({ threadId, projectId: "proj-0", title: `t · ${role}`, status: "idle", worktreePath: null, branch: null, settled: false, archived: false, model: "claude-opus-5-5", providerInstanceId: "claudeAgent", activeRunId: null, latestRunId: null });
-  await storeAgentRegistry(s).register({ id: `${role}-t`, worktree: REPO, status: "planning", launcher: "t3", sessionId: threadId, ttlS: 3600 });
-}
-
 const endToEnd = async (h: Harness) => {
   const f = (fake = installFakeT3([REPO]));
-  await bindSeat(h.store, f, "sentinel", "sentinel-1");
   const out = join(scratch, `out-${Math.random().toString(36).slice(2)}`);
   mkdirSync(out);
   await dueNow(h.store, { name: "arch-sweep", prompt: "Sweep the board" });
@@ -474,13 +467,13 @@ const endToEnd = async (h: Harness) => {
   expect(res.out).toContain(`role tick schedule: ran here on ${HOST}: succeeded (exit 0, run `);
   expect(res.out).toContain(`role tick schedule: ran broken on ${HOST}: failed (exit 4, run `);
   expect(res.out).not.toContain("elsewhere");
-  // The same pass delivers both: the architect's run opens with the prompt, the sentinel's goes into its seat.
+  // The same pass delivers both: each role's run opens with its prompt in the start brief.
   expect(res.out).toContain("role tick t architect: run 1 opened");
-  expect(res.out).toContain("role tick t sentinel: 1 message queued into seat thread sentinel-1");
-  expect(f.launches).toHaveLength(1);
+  expect(res.out).toContain("role tick t sentinel: run 2 opened");
+  expect(f.launches).toHaveLength(2);
   expect(f.launches[0]!.message).toContain("Sweep the board");
-  expect(f.sends.map((s) => s.threadId)).toEqual(["sentinel-1"]);
-  expect(f.sends[0]!.message).toContain("Check the branches");
+  expect(f.launches[1]!.message).toContain("Check the branches");
+  expect(f.sends).toEqual([]);
   expect((await messages(h.store)).map((m) => [m.role, m.from_actor, m.read_at !== null])).toEqual([["architect", "schedule", true], ["sentinel", "schedule", true]]);
 
   expect(readFileSync(join(out, "here.txt"), "utf8")).toBe("ran\n");
@@ -505,16 +498,17 @@ describe("ob role tick runs the scheduled jobs (OS-311)", () => {
 
   test("over the API on Postgres: the server claims, this machine runs and delivers", () => withApi(endToEnd), 60_000);
 
-  test("a muse job is delivered to the bound muse", async () => {
+  test("a muse job is queued into the muse's open run", async () => {
     const h = await local();
     const f = (fake = installFakeT3([REPO]));
-    await bindSeat(h.store, f, "muse", "muse-1");
+    expect((await h.run(["role", "start", "t", "muse"])).code).toBe(0);
     await dueNow(h.store, { name: "muse-idea", role: "muse", prompt: "Think of one thing" });
     const res = await h.run(["role", "tick"]);
     expect(res.code).toBe(0);
     expect(res.out).toContain("role tick schedule: fired muse-idea -> t muse");
-    expect(res.out).toContain("role tick t muse: 1 message queued into seat thread muse-1");
-    expect(f.sends.map((s) => s.threadId)).toEqual(["muse-1"]);
+    expect(res.out).toContain("role tick t muse: 1 message queued into run 1, thread t3-1, marked read by role-run-1");
+    expect(f.launches).toHaveLength(1);
+    expect(f.sends).toHaveLength(1);
     expect(f.sends[0]!.message).toContain("Think of one thing");
   });
 

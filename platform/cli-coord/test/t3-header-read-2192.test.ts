@@ -1,14 +1,12 @@
 // OB-2192: a read from the first item of a long architect thread times out under load, so every ob caller that
 // wants only the thread header reads from past the end. The plain `read` keeps its from-the-start default,
 // which the probes, `activity()` and the token measurement rely on. Fake fetch and fake seam; no live T3.
-import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { describe, expect, test } from "bun:test";
 import { freshDb } from "../../../apps/cli/test/helpers.ts";
 import { PAST_THE_END, T3Client, T3Error, type FetchLike, type T3Thread } from "../../../apps/cli/src/t3/client.ts";
-import { T3_LAUNCHER, ensureTeamThread, readThreadHeader, storeAgentRegistry, type T3Seam } from "../../../apps/cli/src/t3/dispatch.ts";
-import { registerAgent } from "../src/agent.ts";
+import { readThreadHeader, type T3Seam } from "../../../apps/cli/src/t3/dispatch.ts";
+import { adoptRoleRun, storeRoleBackend } from "../../../apps/cli/src/commands/role.ts";
+import { addTeam } from "../../../apps/cli/src/team.ts";
 
 const BASE = "https://t3.example.test";
 const CREDENTIAL = {
@@ -84,17 +82,6 @@ function longThreadSeam(threads: Map<string, T3Thread>) {
   return { seam, reads };
 }
 
-const dirs: string[] = [];
-afterEach(() => {
-  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
-});
-function checkout(): string {
-  const dir = mkdtempSync(join(tmpdir(), "ob-2192-"));
-  mkdirSync(join(dir, ".git"));
-  dirs.push(dir);
-  return dir;
-}
-
 describe("header-only T3 reads (OB-2192)", () => {
   test("T3Client.readHeader reads from past the end, one item", async () => {
     const { client, reads } = fakeClient();
@@ -116,27 +103,14 @@ describe("header-only T3 reads (OB-2192)", () => {
     expect(reads).toEqual([{ afterPosition: PAST_THE_END, limit: 1 }]);
   });
 
-  test("ob t3 architect on a recorded long architect thread reads only its header", async () => {
+  test("adopting a long thread as the architect's run reads only its header", async () => {
     const db = freshDb();
-    const repo = checkout();
-    const team = { name: "acme", icon: null, display_name: null };
-    const { seam, reads } = longThreadSeam(new Map([["plan-1", thread("plan-1", { title: "acme · architect" })]]));
-    await registerAgent(db, { id: "architect-acme", worktree: repo, status: "planning", launcher: T3_LAUNCHER, sessionId: "plan-1", ttlS: 900 });
-    const out = await ensureTeamThread(storeAgentRegistry(db), { team, role: "architect", members: ["acme"], repoPath: repo, seam });
-    expect(out.created).toBe(false);
-    expect(out.threadId).toBe("plan-1");
+    await addTeam(db, { name: "acme" });
+    const { seam, reads } = longThreadSeam(new Map([["plan-2", thread("plan-2")]]));
+    const out = await adoptRoleRun(storeRoleBackend(db), "acme", "architect", "plan-2", seam);
+    expect(out.adopted).toBe(true);
+    expect(out.thread_id).toBe("plan-2");
     expect(reads.length).toBeGreaterThan(0);
     for (const r of reads) expect(r?.afterPosition).toBe(PAST_THE_END);
   });
-
-  test("adopting a long thread as the architect reads only its header", async () => {
-    const db = freshDb();
-    const repo = checkout();
-    const team = { name: "acme", icon: null, display_name: null };
-    const { seam, reads } = longThreadSeam(new Map([["plan-2", thread("plan-2")]]));
-    const out = await ensureTeamThread(storeAgentRegistry(db), { team, role: "architect", members: ["acme"], repoPath: repo, adoptThreadId: "plan-2", seam });
-    expect(out.threadId).toBe("plan-2");
-    for (const r of reads) expect(r?.afterPosition).toBe(PAST_THE_END);
-  });
-
 });

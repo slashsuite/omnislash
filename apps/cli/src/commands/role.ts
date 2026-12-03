@@ -32,8 +32,7 @@ import { loadRouteInputs, storeConfigIo } from "../model-routes-io.ts";
 import type { ConfigIO } from "../review-readers.ts";
 import { existsSync } from "node:fs";
 import { rowVerdictState } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
-import { parseTeamRole } from "../team-handoff.ts";
-import { teamRoleAgentId, teamThreadTitle, type TeamRole, type TeamView } from "../team.ts";
+import { parseTeamRole, teamRoleAgentId, teamThreadTitle, type TeamRole, type TeamView } from "../team.ts";
 import { t3BaseUrl, T3Error } from "../t3/client.ts";
 import {
   readTeamThread,
@@ -162,23 +161,6 @@ async function pointSeat(registry: AgentRegistry, team: string, role: TeamRole, 
 }
 
 /**
- * The role's seat thread when it is a live T3 thread, else null (no seat, another launcher, settled, archived or gone).
- * A T3 that cannot be reached throws, as a reuse does, so an outage never reads as "no seat" and launches over one.
- */
-async function liveSeatThread(backend: RoleBackend, team: string, role: TeamRole, seam: T3Seam): Promise<string | null> {
-  const row = await backend.team.registry.read(teamRoleAgentId(team, role));
-  if (row?.launcher !== T3_LAUNCHER || !row.session_id) return null;
-  try {
-    const thread = await readThreadHeader(seam, row.session_id);
-    return thread.settled || thread.archived ? null : row.session_id;
-  } catch (err) {
-    // A thread T3 no longer knows is a dead seat, read quietly: the launch that follows moves the seat off it.
-    if (err instanceof T3Error && err.kind === "refused") return null;
-    throw err;
-  }
-}
-
-/**
  * The T3 request id a run's launch carries. Unique across stores and launches: role_run ids start at 1 in every store,
  * and T3 dedups a launch on its request id (OB-2128), so `ob-role-run-<id>` alone handed a new run an old proof's
  * thread (OS-82). A retry never relaunches the same run (an open run with no thread refuses), so the time part loses
@@ -188,19 +170,15 @@ export function roleRunRequestId(team: string, role: TeamRole, runId: number, no
   return `ob-role-run-${team}-${role}-${runId}-${nowMs.toString(36)}`;
 }
 
-/**
- * What `start` did: reused the open run, opened a new one (`ended` is the run it replaced), or (`seat`, OS-82) found
- * the role's seat a live thread and opened nothing: until the OS-58 cut-over a live seat is used as it is.
- */
-interface RoleStartOutcome {
+/** What `start` did: reused the open run, or opened a new one (`ended` is the run it replaced). */
+export interface RoleStartOutcome {
   team: string;
   role: TeamRole;
-  /** Null exactly when `seat` is true. */
-  run: RoleRun | null;
+  run: RoleRun;
   thread_id: string;
   created: boolean;
-  /** OS-82: the thread is the role's live seat, used as it is; no run was opened, launched, pinned or moved. */
-  seat: boolean;
+  /** True when the run was opened on a thread that already existed (`ob t3 <role> --thread`), not launched. */
+  adopted?: boolean;
   /** The run ended as gone on the way, when its thread was no longer live. */
   ended: RoleRun | null;
   auto_settle_warning: string | null;
@@ -208,18 +186,18 @@ interface RoleStartOutcome {
   inbox_ids: number[];
 }
 
-function renderStart(o: RoleStartOutcome, mode: Mode): string {
+export function renderStart(o: RoleStartOutcome, mode: Mode): string {
   if (mode === "json") return JSON.stringify(o, null, 2);
   if (mode === "quiet") return o.thread_id;
   const lines: string[] = [];
   if (o.ended) lines.push(`${o.team} ${o.role}: run ${o.ended.id} ended (gone): its thread ${o.ended.thread_id ?? "(none)"} is no longer live`);
-  if (!o.run) lines.push(`${o.team} ${o.role}: seat thread ${o.thread_id} is live; no run opened (the seat is used as it is until OS-58)`);
-  else
-    lines.push(
-      o.created
+  lines.push(
+    o.adopted
+      ? `${o.team} ${o.role}: run ${o.run.id} opened on thread ${o.thread_id} (adopted, pinned)`
+      : o.created
         ? `${o.team} ${o.role}: run ${o.run.id} opened, thread ${o.thread_id} (pinned)`
         : `${o.team} ${o.role}: run ${o.run.id} is open, thread ${o.thread_id}; nothing launched`,
-    );
+  );
   return lines.join("\n");
 }
 
@@ -231,10 +209,7 @@ function noThreadRefusal(run: RoleRun, title: string): string {
   );
 }
 
-/**
- * `ob role start`: reuse the role's open run while its thread is live; else use the role's live seat thread as it is
- * (OS-82, until OS-58); else open a run. Also the delivery path (OS-56).
- */
+/** `ob role start`: reuse the role's open run while its thread is live, else open a run. Also the delivery path. */
 export async function startRoleRun(backend: RoleBackend, teamName: string, role: TeamRole, seam: T3Seam): Promise<RoleStartOutcome> {
   const team = await requireTeam(backend, teamName);
   const local = t3BaseUrl();
@@ -252,24 +227,17 @@ export async function startRoleRun(backend: RoleBackend, teamName: string, role:
       return null;
     }
     const touched = await backend.update(team.name, run.id, activityOf(live));
-    // The run stands whatever this does: repointing the seat needs a checkout (the row's worktree), which the cwd may not be.
+    // The run stands whatever this does: repointing the role's agent row needs a checkout (the row's worktree), which the cwd may not be.
     await pointSeat(backend.team.registry, team.name, role, run.thread_id, repoPath).catch((err: unknown) =>
       warn(`role: ${teamRoleAgentId(team.name, role)} still points elsewhere: ${(err as Error).message}`),
     );
-    return { team: team.name, role, run: touched, thread_id: run.thread_id, created: false, seat: false, ended, auto_settle_warning: null, inbox_ids: [] };
+    return { team: team.name, role, run: touched, thread_id: run.thread_id, created: false, ended, auto_settle_warning: null, inbox_ids: [] };
   };
 
   const [open] = await backend.open(team.name, role);
   if (open) {
     const reused = await reuse(open);
     if (reused) return reused;
-  }
-
-  // OS-82: a live seat (`ob t3 architect`, `ob t3 team restart`) is not launched over, moved or settled: no run is
-  // opened for it, so the OS-57 end pass never settles it either. A run starts only for a role with no live seat.
-  const seatThread = await liveSeatThread(backend, team.name, role, seam);
-  if (seatThread) {
-    return { team: team.name, role, run: null, thread_id: seatThread, created: false, seat: true, ended, auto_settle_warning: null, inbox_ids: [] };
   }
 
   // Everything that can refuse is resolved before the marker is written, so a refusal leaves nothing behind.
@@ -329,7 +297,7 @@ export async function startRoleRun(backend: RoleBackend, teamName: string, role:
       .catch((err: unknown) => warn(`role: the start brief listed the inbox but it was not marked read: ${(err as Error).message}`));
   }
   // The run is recorded and its brief delivered (and marked read), so nothing after this fails the start: a refused pin
-  // or seat is a warning, as on the reuse path.
+  // or row repoint is a warning, as on the reuse path.
   await seam.pin(threadId).catch((err: unknown) => warn(`role: thread ${threadId} is not pinned: ${(err as Error).message}`));
   const settle = await teamAutoSettleOff(seam, threadId);
   await pointSeat(backend.team.registry, team.name, role, threadId, async () => cwd).catch((err: unknown) =>
@@ -341,11 +309,50 @@ export async function startRoleRun(backend: RoleBackend, teamName: string, role:
     run: recorded,
     thread_id: threadId,
     created: true,
-    seat: false,
     ended,
     auto_settle_warning: settle.autoSettleWarning,
     inbox_ids: brief.inboxIds,
   };
+}
+
+/**
+ * Open a run on a thread that already exists (`ob t3 <role> <team> --thread <id>`), in place of launching one. The
+ * thread must be live. The role's open run is reused when it is on that thread, refused while it holds another live
+ * thread, and ended as gone when its thread is not live. The thread is titled, pinned and kept from auto-settling, as
+ * a launched run's is.
+ */
+export async function adoptRoleRun(backend: RoleBackend, teamName: string, role: TeamRole, threadId: string, seam: T3Seam): Promise<RoleStartOutcome> {
+  const team = await requireTeam(backend, teamName);
+  const local = t3BaseUrl();
+  const title = teamThreadTitle(team, role);
+  const live = await readTeamThread(seam, threadId);
+  if (!live) throw new AppError(`thread ${threadId} is not a live T3 thread (settled, archived or unknown), so it cannot hold the ${team.name} ${role} run`);
+  let ended: RoleRun | null = null;
+  const runs = await backend.open(team.name);
+  const holder = runs.find((r) => r.role !== role && r.thread_id === threadId);
+  if (holder) throw new AppError(`thread ${threadId} is already the ${team.name} ${holder.role}'s run ${holder.id}, so it cannot hold the ${role} run too`);
+  const open = runs.find((r) => r.role === role);
+  if (open) {
+    if (open.t3_host !== local) throw new AppError(otherHostRefusal(open, local));
+    if (!open.thread_id) throw new AppError(noThreadRefusal(open, title));
+    if (open.thread_id === threadId) return startRoleRun(backend, team.name, role, seam);
+    if (await readTeamThread(seam, open.thread_id)) {
+      throw new AppError(`${team.name} ${role} already has run ${open.id} live in thread ${open.thread_id}; end it first with \`ob role end ${team.name} ${role}\``);
+    }
+    ended = await backend.update(team.name, open.id, { end_reason: "gone" });
+  }
+  const marked = await backend.mark(team.name, role, local);
+  if (!marked.created) throw new AppError(`another start opened run ${marked.run.id} for ${team.name} ${role} while this one ran; re-run`);
+  const recorded = await backend.update(team.name, marked.run.id, { thread_id: threadId, ...activityOf(live) });
+  if (recorded.ended_at) throw new AppError(`run ${recorded.id} was ended while thread ${threadId} was being adopted; re-run`);
+  // The run is recorded, so nothing after this fails the adopt: each step that is refused is a warning.
+  if (live.title !== title) await seam.rename(threadId, title).catch((err: unknown) => warn(`role: thread ${threadId} keeps its title: ${(err as Error).message}`));
+  await seam.pin(threadId).catch((err: unknown) => warn(`role: thread ${threadId} is not pinned: ${(err as Error).message}`));
+  const settle = await teamAutoSettleOff(seam, threadId);
+  await pointSeat(backend.team.registry, team.name, role, threadId, () => backend.team.cwdRepo()).catch((err: unknown) =>
+    warn(`role: ${teamRoleAgentId(team.name, role)} still points elsewhere: ${(err as Error).message}`),
+  );
+  return { team: team.name, role, run: recorded, thread_id: threadId, created: true, adopted: true, ended, auto_settle_warning: settle.autoSettleWarning, inbox_ids: [] };
 }
 
 /** The activity a thread header reports: its item count and when it last changed. Pure. */
@@ -392,7 +399,8 @@ function renderStatus(team: string, entries: readonly RoleStatusEntry[], mode: M
     .join("\n");
 }
 
-async function end(backend: RoleBackend, teamName: string, role: TeamRole, reasonRaw: string | undefined, seam: () => Promise<T3Seam>): Promise<RoleRun> {
+/** `ob role end`: end the role's open run on this machine's T3; refused when it has none or it is on another machine. */
+export async function endOpenRoleRun(backend: RoleBackend, teamName: string, role: TeamRole, reasonRaw: string | undefined, seam: () => Promise<T3Seam>): Promise<RoleRun> {
   const reason = parseEndReason(reasonRaw ?? "manual");
   const team = await requireTeam(backend, teamName);
   const [run] = await backend.open(team.name, role);
@@ -404,7 +412,7 @@ async function end(backend: RoleBackend, teamName: string, role: TeamRole, reaso
 
 /**
  * End one open run on this machine's T3: settle and unpin its thread, record the end (which releases the lease), and
- * drop the role's seat when it still points at the thread. `retrySettle` (the tick, OS-57) settles through
+ * drop the role's agent row when it still points at the thread. `retrySettle` (the tick) settles through
  * `settleThreadWithRetry`, so a run that is just finishing its turn does not fail the settle; `ob role end` settles once.
  */
 export async function endRoleRun(
@@ -434,9 +442,9 @@ export async function endRoleRun(
     }
   }
   const ended = await backend.update(team, run.id, { end_reason: reason });
-  // A seat left on the settled thread would keep catching handoff notes (a sentinel outranks the architect).
-  const seat = teamRoleAgentId(team, run.role);
-  if (run.thread_id && (await backend.team.registry.read(seat))?.session_id === run.thread_id) await backend.team.dropRow(seat);
+  // A row left on the settled thread would keep catching handoff notes (a sentinel outranks the architect).
+  const rowId = teamRoleAgentId(team, run.role);
+  if (run.thread_id && (await backend.team.registry.read(rowId))?.session_id === run.thread_id) await backend.team.dropRow(rowId);
   return ended;
 }
 
@@ -504,7 +512,7 @@ export async function runRoleCommand(ctx: RoleRunCtx, backend: RoleBackend, seam
     return;
   }
 
-  const ended = await end(backend, team, role, ctx.flags.reason, lazySeam);
+  const ended = await endOpenRoleRun(backend, team, role, ctx.flags.reason, lazySeam);
   if (ctx.mode === "json") print(JSON.stringify({ team, role, run: ended }, null, 2));
   else if (ctx.mode !== "quiet") {
     const thread = ended.thread_id ? `, thread ${ended.thread_id} settled` : "";

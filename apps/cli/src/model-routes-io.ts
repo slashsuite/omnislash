@@ -16,7 +16,6 @@ import {
   loadServerRoutes,
   profileOrderOf,
   resolveReview,
-  resolveRoute,
   saveModelRoutes,
   type ModelRoutes,
   writeRoutesCache,
@@ -90,15 +89,6 @@ export async function loadReview(io: ConfigIO | null): Promise<ResolvedReview> {
   const review = resolveReview(inputs);
   for (const line of droppedReaderWarnings(review, inputs.file?.path ?? null)) warn(line);
   return review;
-}
-
-/**
- * The model a NEW team thread (`ob t3 architect`, `ob t3 team restart`) opens on: route `role.<role>`, or
- * undefined (the T3 project's default model, as before OS-145) when no layer above the defaults names it.
- */
-export async function teamRoleModelFrom(io: ConfigIO | null, role: string): Promise<string | undefined> {
-  const r = resolveRoute(await loadRouteInputs(io), `role.${role}`);
-  return r.source === "default" ? undefined : r.chain[0];
 }
 
 /**

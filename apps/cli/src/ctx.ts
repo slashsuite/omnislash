@@ -83,8 +83,6 @@ export interface Flags {
   projects?: string;
   /** OB-2255: `t3 sentinel|muse <team> --remove` drops the role's row and unpins its thread. */
   remove?: boolean;
-  /** OB-2257: `t3 team handoff <team> --role <r> --show` prints the role's latest handoff. */
-  show?: boolean;
   points?: string;
   backfill?: boolean;
   digest?: boolean;

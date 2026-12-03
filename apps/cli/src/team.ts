@@ -3,8 +3,8 @@
 //
 // The data is migration 0046's, unchanged (the DB is additive-only): `project_group` holds the teams and
 // `project.group_name` the membership, exported by both schemas under team names (`team`, `project.team_name`).
-// A team's threads are agent rows `<role>-<team>` (`architect-acme`, `sentinel-slash`), launcher `t3`, with
-// the thread id in `session_id`.
+// A team's roles work in role runs; the agent row `<role>-<team>` (`architect-acme`, `sentinel-slash`), launcher
+// `t3`, points at the open run's thread in `session_id`.
 //
 // Routing: a project's readying note goes to its team's sentinel, bound or not (`teamHandoffTarget`, OS-181); the
 // delivery starts a sentinel run when the team has none, and a start that fails holds the note. It never falls back to
@@ -34,6 +34,12 @@ export interface Team {
 /** The roles, the architect first: it is the one every team has, and the one the owner talks to. */
 export const TEAM_ROLES = ["architect", "sentinel", "muse"] as const;
 export type TeamRole = (typeof TEAM_ROLES)[number];
+
+/** A role name from a flag or a request, refused by name when it is not one. Pure. */
+export function parseTeamRole(raw: string | undefined | null, flag = "--role"): TeamRole {
+  if (raw && (TEAM_ROLES as readonly string[]).includes(raw)) return raw as TeamRole;
+  throw new UsageError(`${flag} must be one of ${TEAM_ROLES.join("|")}${raw ? ` (got '${raw}')` : ""}`);
+}
 
 /** The agent row a team's role thread is recorded on: `<role>-<team>`. Pure. */
 export function teamRoleAgentId(team: string, role: TeamRole): string {
@@ -314,7 +320,7 @@ function noTeamLine(project: string): string {
 /**
  * Where a row's readying note goes (OB-2255), and where `ob close` looks for a held one: the ticket's project's
  * team's sentinel, always (OS-181). The route reads no liveness: the delivery (`deliverToRole` -> `startRoleRun`)
- * reuses a live run or seat, replaces a dead one, or starts one, and a start that fails holds the note. A ticket with
+ * reuses a live run, replaces a dead one, or starts one, and a start that fails holds the note. A ticket with
  * no project, or a project in no team, is a named skip (no note). A read that FAILS is a failed route, so it is never
  * mistaken for "no team".
  *

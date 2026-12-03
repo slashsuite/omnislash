@@ -1757,25 +1757,6 @@ async function route(
         );
       }
     }
-    // OB-2257: a role thread's handoff for `ob t3 team restart`.
-    if (third === "handoffs") {
-      if (segments.length === 3 && method === "POST") {
-        const body = await readJson(req);
-        const from = optString(body, "from_thread_id");
-        return json(await h.teamHandoffCreate(store, second, { role: reqString(body, "role"), body: reqString(body, "body"), ...(from ? { from_thread_id: from } : {}) }), 201);
-      }
-      if (segments.length === 4 && segments[3] === "latest" && method === "GET") {
-        return json(
-          await h.teamHandoffLatest(store, second, url.searchParams.get("role"), { from: url.searchParams.get("from"), createdBefore: url.searchParams.get("created_before") }),
-        );
-      }
-      if (segments.length === 5 && segments[4] === "consume" && method === "POST") {
-        const id = Number(segments[3]);
-        if (!Number.isInteger(id) || id <= 0) throw new ApiFault("invalid_request", 400, `handoff id '${segments[3]}' is not a positive integer`);
-        const body = await readJson(req);
-        return json(await h.teamHandoffConsume(store, second, id, { new_thread_id: reqString(body, "new_thread_id") }));
-      }
-    }
     return null;
   }
 

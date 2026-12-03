@@ -16,7 +16,6 @@ import {
   READY_NOTE_RETRY_MS,
   readyNoteRequestId,
   renderReadyNoteOutcome,
-  type AgentRegistry,
   type T3Seam,
 } from "../../../apps/cli/src/t3/dispatch.ts";
 import { registerAgent } from "../src/agent.ts";
@@ -70,15 +69,9 @@ function flakySeam(failures: number, error: Error = new T3Error("unreachable", R
   return { seam, attempts };
 }
 
-const registry: AgentRegistry = {
-  read: async () => ({ session_id: "sentinel-thread-1", launcher: "t3", status: "planning", run: null }),
-  register: async () => {},
-  setRun: async () => true,
-};
-
 const baseInput = {
   row: { id: 7, ticket_ref: "OB-2172", branch: "ob-2172", worktree: "/w/ob-2172", status: "ready-for-gate" },
-  route: { kind: "team" as const, target: { agentId: "sentinel-omnislash", label: "omnislash sentinel", team: "omnislash" } },
+  route: { kind: "thread" as const, threadId: "dispatcher-thread-1", label: "the dispatcher" },
   launcher: "t3",
   state: "State: landable",
   builderNote: null,
@@ -94,7 +87,7 @@ describe("announceReadyNote retries once (OB-2172)", () => {
     const restore = __setReadyNoteRetryMs(READY_NOTE_RETRY_MS);
     let out;
     try {
-      out = await announceReadyNote(registry, { ...baseInput, seam: fake.seam, sleep: async (ms) => void waits.push(ms) });
+      out = await announceReadyNote({ ...baseInput, seam: fake.seam, sleep: async (ms) => void waits.push(ms) });
     } finally {
       restore();
     }
@@ -108,7 +101,7 @@ describe("announceReadyNote retries once (OB-2172)", () => {
   test("a first send that works does not wait or retry", async () => {
     const fake = flakySeam(0);
     const waits: number[] = [];
-    const out = await announceReadyNote(registry, { ...baseInput, seam: fake.seam, sleep: async (ms) => void waits.push(ms) });
+    const out = await announceReadyNote({ ...baseInput, seam: fake.seam, sleep: async (ms) => void waits.push(ms) });
     expect(out.outcome).toBe("sent");
     expect(fake.attempts).toHaveLength(1);
     expect(waits).toEqual([]);
@@ -118,7 +111,7 @@ describe("announceReadyNote retries once (OB-2172)", () => {
     for (const kind of ["credential_rejected", "credential_expired", "credential_missing"] as const) {
       const fake = flakySeam(1, new T3Error(kind, "the T3 credential was rejected"));
       const waits: number[] = [];
-      const out = await announceReadyNote(registry, { ...baseInput, seam: fake.seam, sleep: async (ms) => void waits.push(ms) });
+      const out = await announceReadyNote({ ...baseInput, seam: fake.seam, sleep: async (ms) => void waits.push(ms) });
       expect(out.outcome).toBe("failed");
       expect(fake.attempts).toHaveLength(1);
       expect(waits).toEqual([]);

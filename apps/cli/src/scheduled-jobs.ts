@@ -14,8 +14,7 @@ import { requireRecipient, sendRoleMessage } from "./inbox.ts";
 import { listProjects } from "./project.ts";
 import { projectStatusOf } from "./project-status.ts";
 import { computeNextRunAt, normalizeScheduleExpr, parseScheduleKind, type ScheduleKind } from "./schedule.ts";
-import { parseTeamRole } from "./team-handoff.ts";
-import type { TeamRole } from "./team.ts";
+import { parseTeamRole, type TeamRole } from "./team.ts";
 
 const JOB_TARGET_KINDS = ["role", "command"] as const;
 type JobTargetKind = (typeof JOB_TARGET_KINDS)[number];
