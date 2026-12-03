@@ -42,8 +42,9 @@ import { MACHINE_USAGE, machineAuditOptions, printMachineAudit } from "../comman
 import {
 	DEPLOY_RESULTS,
 	DEPLOY_SHA_RE,
-	LIVE_DEPLOY_TARGET,
 	defaultLiveDeploySsh,
+	deploySshHost,
+	deployTarget,
 	renderDeploys,
 	runLiveDeploy,
 } from "../commands/deploy.ts";
@@ -104,7 +105,7 @@ import { DEFAULTS } from "../settings.ts";
 import { runCloudflare } from "../cloudflare.ts";
 import { outcomeFrom, renderItemDetail } from "./render.ts";
 import { apiAgentRegistry, apiHandoffTarget, apiSpinoff, launchConfig } from "./spinoff-client.ts";
-import { type AgentRequest, type CreateItemRequest, type ItemsQuery, type ObApiStateAction } from "./contract.ts";
+import { type AgentRequest, type CreateItemRequest, type DeployRunResponse, type ItemsQuery, type ObApiStateAction } from "./contract.ts";
 // 1120: `ob t3` is SPLIT. A team's thread is opened HERE (this machine runs T3) and its registry row (the
 // thread id that makes the command idempotent) goes over the API (OB-2255).
 import { checkoutRootOf, dropQueuedReadyNotes, ownCloseLine, retiredCloseLine, splitOwnRows, renderLandReplyOutcome, renderSettleOutcome, renderStaleNoteOutcome, replyLandedToBuilders, settleThreadWithRetry, t3Seam, unjoinedSettleLine, worktreeRepoOf, type T3Seam } from "../t3/dispatch.ts";
@@ -1856,9 +1857,10 @@ async function apiDeploy(ctx: ApiCtx): Promise<void> {
 		if (pin !== undefined && (typeof pin !== "string" || !DEPLOY_SHA_RE.test(pin))) {
 			throw new UsageError(`deploy run --sha must be a commit id (7-40 lowercase hex), not '${String(pin)}'`);
 		}
-		await (ctx.flags.ssh === true ? kickOverSsh(ctx, pin) : kickOverApi(ctx, pin));
-		if (ctx.mode === "json") print(JSON.stringify({ kicked: true, target: LIVE_DEPLOY_TARGET, ...(pin === undefined ? {} : { sha: pin }) }));
-		else if (ctx.mode !== "quiet") print(pin === undefined ? "live deploy kicked" : `live deploy kicked, pinned to ${pin}`);
+		const overSsh = ctx.flags.ssh === true;
+		const target = overSsh ? await kickOverSsh(ctx, pin) : (await kickOverApi(ctx, pin)).target;
+		if (ctx.mode === "json") print(JSON.stringify({ kicked: true, target, ...(pin === undefined ? {} : { sha: pin }) }));
+		else if (ctx.mode !== "quiet") print(`${target} deploy kicked${overSsh ? " over ssh" : ""}${pin === undefined ? "" : `, pinned to ${pin}`}`);
 		return;
 	}
 	if (sub !== undefined && sub !== "status") {
@@ -1874,10 +1876,10 @@ async function apiDeploy(ctx: ApiCtx): Promise<void> {
  * OB-1809: the kick is an API call now. It never falls back to ssh by itself: a kick whose answer was lost may
  * have started, and a second one on top of it is a person's call, made with --ssh after reading the status.
  */
-async function kickOverApi(ctx: ApiCtx, pin: string | undefined): Promise<void> {
+async function kickOverApi(ctx: ApiCtx, pin: string | undefined): Promise<DeployRunResponse> {
 	const fallback = `ob deploy run --ssh${pin === undefined ? "" : ` --sha ${pin}`}`;
 	try {
-		await ctx.client.deployRun(pin === undefined ? {} : { sha: pin });
+		return await ctx.client.deployRun(pin === undefined ? {} : { sha: pin });
 	} catch (e) {
 		if (!(e instanceof ApiError)) throw e;
 		if (e.status === 0 || e.status >= 500) {
@@ -1887,22 +1889,27 @@ async function kickOverApi(ctx: ApiCtx, pin: string | undefined): Promise<void> 
 	}
 }
 
-/** The named last resort for when the API is down, so nothing about it may need the API to answer. */
-async function kickOverSsh(ctx: ApiCtx, pin: string | undefined): Promise<void> {
+/** The named last resort for when the API is down, so nothing about it may need the API to answer. Returns the target. */
+async function kickOverSsh(ctx: ApiCtx, pin: string | undefined): Promise<string> {
+	const host = deploySshHost();
+	const target = deployTarget();
 	let kicked: boolean;
 	try {
 		const outcome = await runLiveDeploy({
 			list: async () => (await ctx.client.deploys()).deploys,
 			record: async (input) => void (await ctx.client.deployRecord(input)),
 			ssh: ctx.deploySsh ?? defaultLiveDeploySsh,
+			host,
+			target,
 			sha: pin,
 		});
 		kicked = outcome.kicked;
 	} catch (e) {
-		// The API is the usual reason for the last resort: a failed list stops before a refusal could overwrite the live row.
-		throw new AppError(`ssh to ob-host failed; could not record it either: ${(e as Error).message}`);
+		// The API is the usual reason for the last resort: a failed list stops before a refusal could overwrite the target's row.
+		throw new AppError(`ssh to ${host} failed; could not record it either: ${(e as Error).message}`);
 	}
-	if (!kicked) throw new AppError("ssh to ob-host failed; recorded refused for live");
+	if (!kicked) throw new AppError(`ssh to ${host} failed; recorded refused for ${target}`);
+	return target;
 }
 
 async function apiAlerts(ctx: ApiCtx): Promise<void> {

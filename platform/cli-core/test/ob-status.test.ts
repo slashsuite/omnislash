@@ -113,14 +113,14 @@ describe("CLI: ob status", () => {
     expect(human).toContain("36-done");
   });
 
-  test("live deploy is quiet when ok or unrecorded, and surfaces when not ok (636)", async () => {
+  test("the deploy target's row is quiet when ok or unrecorded, and surfaces when not ok (636)", async () => {
     const dbPath = freshDbPath();
     const empty = JSON.parse((await runCli(dbPath, ["status", "--json"])).out);
     expect(empty.live_deploy).toBeNull();
     expect((await runCli(dbPath, ["status"])).out).not.toContain("Live deploy");
 
     await runCli(dbPath, [
-      "deploy", "record", "--target", "live", "--host", "api-host", "--unit", "omnislash-web.service",
+      "deploy", "record", "--target", "omnislash", "--host", "api-host", "--unit", "omnislash-api.service",
       "--sha", "320207e9a1b2c3d4e5f60718293a4b5c6d7e8f901", "--result", "ok", "--at", "2026-09-03T12:00:00.000Z",
     ]);
     const ok = JSON.parse((await runCli(dbPath, ["status", "--json"])).out);
@@ -128,20 +128,20 @@ describe("CLI: ob status", () => {
     expect((await runCli(dbPath, ["status"])).out).not.toContain("Live deploy");
 
     await runCli(dbPath, [
-      "deploy", "record", "--target", "web-dev", "--host", "ob-host", "--unit", "omnislash-web-dev.service",
+      "deploy", "record", "--target", "live", "--host", "other-api-host", "--unit", "omnislash-web.service",
       "--sha", "0dfd09b9c8d7e6f5a4b3c2d1e0f1029384756aabb", "--result", "refused",
     ]);
     expect(JSON.parse((await runCli(dbPath, ["status", "--json"])).out).live_deploy).toBeNull();
 
     await runCli(dbPath, [
-      "deploy", "record", "--target", "live", "--host", "api-host", "--unit", "omnislash-web.service",
+      "deploy", "record", "--target", "omnislash", "--host", "api-host", "--unit", "omnislash-api.service",
       "--sha", "0dfd09b9c8d7e6f5a4b3c2d1e0f1029384756aabb", "--result", "rolled-back", "--at", "2026-09-03T13:00:00.000Z",
     ]);
     const s = JSON.parse((await runCli(dbPath, ["status", "--json"])).out);
     expect(s.live_deploy).toMatchObject({
-      target: "live",
+      target: "omnislash",
       host: "api-host",
-      unit: "omnislash-web.service",
+      unit: "omnislash-api.service",
       sha: "0dfd09b9c8d7e6f5a4b3c2d1e0f1029384756aabb",
       result: "rolled-back",
     });

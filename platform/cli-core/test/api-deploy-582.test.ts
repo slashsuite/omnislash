@@ -8,7 +8,7 @@ import { renderCommandHelp } from "../../../apps/cli/src/cli.ts";
 import { API_HANDLERS } from "../../../apps/cli/src/api/client-handlers.ts";
 import { API_ROUTED_COMMANDS, LOCAL_ONLY_COMMANDS } from "../../../apps/cli/src/api/routing.ts";
 import { OB_API_PREFIX } from "../../../apps/cli/src/api/contract.ts";
-import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
+import { freshDbPath, runCli, useEnv } from "../../../apps/cli/test/helpers.ts";
 import type { ApiRequest, ApiTransport } from "../../../apps/cli/src/api/client.ts";
 import { openStore, type Store } from "../../../apps/cli/src/db/store.ts";
 import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
@@ -49,6 +49,15 @@ function stub(answers: Record<string, unknown>): Stub {
   };
   return { transport, calls };
 }
+
+const ROW_OMNISLASH = {
+  target: "omnislash",
+  host: "api-host",
+  unit: "omnislash-api.service",
+  sha: "0dfd09b9c8d7e6f5a4b3c2d1e0f1029384756aab",
+  at: "2026-09-03T12:00:00.000Z",
+  result: "ok",
+};
 
 function api(s: Stub, extra: { deploySsh?: (argv: readonly string[]) => { code: number } } = {}) {
   return { api: { base: BASE, token: TOKEN, transport: s.transport }, ...extra };
@@ -138,45 +147,61 @@ describe("API client: deploy (582)", () => {
     expect(r.err).toContain("status|record|run");
   });
 
-  test("`ob deploy run --ssh` POSTs refused from last known when ssh fails", async () => {
-    const s = stub({
-      "GET /night": { lock: null, recorded: null },
-      "GET /deploys": { deploys: [ROW_LIVE] },
-      "POST /deploys": { deploy: { ...ROW_LIVE, result: "refused" } },
-    });
-    const r = await runCli(freshDbPath(), ["deploy", "run", "--ssh"], api(s, { deploySsh: () => ({ code: 255 }) }));
-    expect(r.code).toBe(1);
-    expect(r.err).toContain("recorded refused for live");
-    expect(s.calls.map((c) => `${c.method} ${c.url.slice((BASE + OB_API_PREFIX).length).split("?")[0]}`)).toEqual([
-      "GET /night",
-      "GET /deploys",
-      "POST /deploys",
-    ]);
-    expect(JSON.parse(s.calls.find((c) => c.method === "POST")!.body!)).toEqual({
-      target: "live",
-      host: "api-host",
-      unit: "omnislash-web.service",
-      sha: ROW_LIVE.sha,
-      result: "refused",
-    });
-  });
+  describe("`ob deploy run --ssh`", () => {
+    useEnv({ OMNISLASH_DEPLOY_SSH_HOST: "deploy@api-host.test", OMNISLASH_DEPLOY_TARGET: undefined });
 
-  test("`ob deploy run --ssh` uses placeholders when ssh fails and no live row", async () => {
-    const s = stub({
-      "GET /night": { lock: null, recorded: null },
-      "GET /deploys": { deploys: [] },
-      "POST /deploys": {
-        deploy: { target: "live", host: "api-host", unit: "omnislash-web.service", sha: "unknown", at: "2026-09-12T00:00:00.000Z", result: "refused" },
-      },
+    test("POSTs refused for omnislash from its last known row when ssh fails, and leaves live alone", async () => {
+      const s = stub({
+        "GET /night": { lock: null, recorded: null },
+        "GET /deploys": { deploys: [ROW_LIVE, ROW_OMNISLASH] },
+        "POST /deploys": { deploy: { ...ROW_OMNISLASH, result: "refused" } },
+      });
+      const r = await runCli(freshDbPath(), ["deploy", "run", "--ssh"], api(s, { deploySsh: () => ({ code: 255 }) }));
+      expect(r.code).toBe(1);
+      expect(r.err).toContain("ssh to deploy@api-host.test failed");
+      expect(r.err).toContain("recorded refused for omnislash");
+      expect(s.calls.map((c) => `${c.method} ${c.url.slice((BASE + OB_API_PREFIX).length).split("?")[0]}`)).toEqual([
+        "GET /night",
+        "GET /deploys",
+        "POST /deploys",
+      ]);
+      expect(JSON.parse(s.calls.find((c) => c.method === "POST")!.body!)).toEqual({
+        target: "omnislash",
+        host: "api-host",
+        unit: "omnislash-api.service",
+        sha: ROW_OMNISLASH.sha,
+        result: "refused",
+      });
     });
-    const r = await runCli(freshDbPath(), ["deploy", "run", "--ssh"], api(s, { deploySsh: () => ({ code: 1 }) }));
-    expect(r.code).toBe(1);
-    expect(JSON.parse(s.calls.find((c) => c.method === "POST")!.body!)).toEqual({
-      target: "live",
-      host: "api-host",
-      unit: "omnislash-web.service",
-      sha: "unknown",
-      result: "refused",
+
+    test("uses placeholders when ssh fails and there is no row for the target", async () => {
+      const s = stub({
+        "GET /night": { lock: null, recorded: null },
+        "GET /deploys": { deploys: [ROW_LIVE] },
+        "POST /deploys": {
+          deploy: { target: "omnislash", host: "api-host", unit: "omnislash-api.service", sha: "unknown", at: "2026-09-12T00:00:00.000Z", result: "refused" },
+        },
+      });
+      const r = await runCli(freshDbPath(), ["deploy", "run", "--ssh"], api(s, { deploySsh: () => ({ code: 1 }) }));
+      expect(r.code).toBe(1);
+      expect(JSON.parse(s.calls.find((c) => c.method === "POST")!.body!)).toEqual({
+        target: "omnislash",
+        host: "api-host",
+        unit: "omnislash-api.service",
+        sha: "unknown",
+        result: "refused",
+      });
+    });
+
+    describe("with OMNISLASH_DEPLOY_TARGET set", () => {
+      useEnv({ OMNISLASH_DEPLOY_TARGET: "omnislash-staging" });
+
+      test("records under the client's target", async () => {
+        const s = stub({ "GET /night": { lock: null, recorded: null }, "GET /deploys": { deploys: [] } });
+        const ok = await runCli(freshDbPath(), ["deploy", "run", "--ssh", "--json"], api(s, { deploySsh: () => ({ code: 0 }) }));
+        expect(ok.code).toBe(0);
+        expect(JSON.parse(ok.out)).toEqual({ kicked: true, target: "omnislash-staging" });
+      });
     });
   });
 });
