@@ -1,5 +1,6 @@
 // ob 1803: a repo's private agent rules + opencode wiring are served from omnislash's `repos/<project>/`.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { omnislashVerdictLaunchLine } from "../src/clean-repo.ts";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -66,9 +67,9 @@ describe("the launch prompt (1803)", () => {
     expect(ask).toContain("## Tracker\nprivate");
   });
 
-  test("a repo with no rules and no stage source gets the prompt it always got", async () => {
+  test("a repo with no rules and no stage source gets its brief and, on the public repo, the verdict line", async () => {
     const ask = await spinoffAskFor(null, "/home/owner/dev/omnislash", "9", { brief: "do the thing" });
-    expect(ask).toBe("do the thing");
+    expect(ask).toBe(`do the thing\n\n${omnislashVerdictLaunchLine("9")}`);
   });
 });
 
@@ -100,12 +101,12 @@ describe("the stage in the launch prompt (OB-2103)", () => {
     await updateProject(db, "toggleslash", { stage: "alpha" });
     expect(await spinoffAskFor(db, "/nowhere/toggleslash", "TS-1", { brief: "b" })).toContain(ALPHA);
     // a project the store has no row for is not set
-    expect(await spinoffAskFor(db, "/nowhere/omnislash", "OB-1", { brief: "b" })).toBe(`b${rulesBlock("omnislash", null)}`);
-    const viaApi = await spinoffAskFor(null, "/nowhere/omnislash", "OB-1", { brief: "b", readStage: async (slug) => (slug === "omnislash" ? "stable" : null) });
+    expect(await spinoffAskFor(db, "/nowhere/omnislash", "APP-12", { brief: "b" })).toBe(`b\n\n${omnislashVerdictLaunchLine("APP-12")}${rulesBlock("omnislash", null)}`);
+    const viaApi = await spinoffAskFor(null, "/nowhere/omnislash", "APP-12", { brief: "b", readStage: async (slug) => (slug === "omnislash" ? "stable" : null) });
     expect(viaApi).toContain("Stage: stable (no break on the current version; a break waits for the next major)");
     // a failed read is a warning, and the prompt goes without the line
-    const failed = await spinoffAskFor(null, "/nowhere/omnislash", "OB-1", { brief: "b", readStage: async () => { throw new Error("down"); } });
-    expect(failed).toBe("b");
+    const failed = await spinoffAskFor(null, "/nowhere/omnislash", "APP-12", { brief: "b", readStage: async () => { throw new Error("down"); } });
+    expect(failed).toBe(`b\n\n${omnislashVerdictLaunchLine("APP-12")}`);
   });
 });
 

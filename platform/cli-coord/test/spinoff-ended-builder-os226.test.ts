@@ -144,6 +144,18 @@ describe("reconcile abandons a building row whose builder thread ended (OS-226)"
     expect((await rowById(db, id)).status).toBe("launched");
   });
 
+  test("a settled thread whose builder recorded a verdict on the row keeps the row building, with no State: line in git", async () => {
+    const db = freshDb();
+    const t3 = fakeT3();
+    t3.threads.push(thread({ settled: true }));
+    cleanups.push(__setSh(() => ({ ok: true, err: "", out: "fix(cli): the build\n" })));
+    const id = await seedBuilding(db, { worktree: localWorktree() });
+    db.query("UPDATE spinoff SET verdict = 'landable', gate_line = 'green' WHERE id = ?").run(id);
+    const rec = await reconcile(db);
+    expect((await rowById(db, id)).status).toBe("launched");
+    expect(rec.retired).toEqual([]);
+  });
+
   test("a handed-off row whose thread settled is not touched", async () => {
     const db = freshDb();
     const t3 = fakeT3();

@@ -22,9 +22,13 @@ import {
   obLeaks,
   parseRecordableVerdict,
   rowStateText,
+  omnislashVerdictLaunchLine,
   uniqueBranch,
+  verdictInGit,
   verdictStateFor,
 } from "../src/clean-repo.ts";
+import { spinoffVerdict } from "../../../apps/cli/src/api/handlers.ts";
+import { asStore } from "../../../apps/cli/src/db/store.ts";
 import {
   __setSh,
   cleanBranchFor,
@@ -190,7 +194,56 @@ describe("the verdict lives on a clean repo's row (design 3)", () => {
     expect(rowVerdictState(base)).toContain("State: blocked - from git");
   });
 
-  test("recordSpinoffVerdict stores the three columns, refuses omnislash and a bad word", async () => {
+  test("verdictInGit is true for omnibus alone: omnislash and every clean repo record the verdict on the row", () => {
+    for (const r of ["omnibus", "x/omnibus", "/home/x/dev/omnibus", "/home/x/dev/omnibus.app-12/", "git@github.com:x/omnibus.git", "OMNIBUS"]) {
+      expect(verdictInGit(r)).toBe(true);
+    }
+    for (const r of ["omnislash", "/home/x/dev/omnislash.app-12", "git@github.com:x/omnislash.git", "hackcove", "x/omnibus-site", "", null, undefined]) {
+      expect(verdictInGit(r)).toBe(false);
+    }
+  });
+
+  test("recordSpinoffVerdict records an omnislash row and refuses an omnibus one by its State: line", async () => {
+    const db = freshDb();
+    const os = (await enqueueSpinoff(db, { ticketRef: "APP-12", repo: "/r/omnislash", branch: "app-12", mode: "interactive", brief: "b" })).row;
+    db.query("UPDATE spinoff SET status = 'launched' WHERE id = ?").run(os.id);
+    const saved = await recordSpinoffVerdict(db, (await getSpinoffRow(db, os.id))!, { verdict: "landable", gate: "green (test 3)" });
+    expect([saved.verdict, saved.gate_line]).toEqual(["landable", "green (test 3)"]);
+    expect(rowVerdictState(saved)).toBe("State: landable\nGate: green (test 3)");
+    const ob = (await enqueueSpinoff(db, { ticketRef: "XX-1", repo: "/r/omnibus", branch: "xx-1", mode: "interactive", brief: "b" })).row;
+    db.query("UPDATE spinoff SET status = 'launched' WHERE id = ?").run(ob.id);
+    await expect(recordSpinoffVerdict(db, (await getSpinoffRow(db, ob.id))!, { verdict: "landable" })).rejects.toThrow(
+      "is an omnibus build: its verdict is the State: line in the commit",
+    );
+    expect((await getSpinoffRow(db, ob.id))!.verdict).toBeNull();
+  });
+
+  test("POST /spinoffs/verdict records an omnislash row and is a 409 for an omnibus row", async () => {
+    const db = freshDb();
+    const store = asStore(db);
+    const os = (await enqueueSpinoff(db, { ticketRef: "APP-12", repo: "/r/omnislash", branch: "app-12", mode: "interactive", brief: "b" })).row;
+    const ob = (await enqueueSpinoff(db, { ticketRef: "XX-1", repo: "/r/omnibus", branch: "xx-1", mode: "interactive", brief: "b" })).row;
+    db.query("UPDATE spinoff SET status = 'ready-for-gate' WHERE id IN (?, ?)").run(os.id, ob.id);
+    const out = await spinoffVerdict(store, { id: os.id, verdict: "landable", gate: "green" });
+    expect(out.row.verdict).toBe("landable");
+    await expect(spinoffVerdict(store, { id: ob.id, verdict: "landable" })).rejects.toMatchObject({ status: 409 });
+  });
+
+  test("ob spinoff state on an omnislash row exits 0 and show prints the verdict", async () => {
+    const dbPath = freshDbPath();
+    const db = openDb(dbPath, { create: true });
+    const { row } = await enqueueSpinoff(db, { ticketRef: "APP-12", repo: "/r/omnislash", branch: "app-12", mode: "interactive", brief: "b" });
+    db.query("UPDATE spinoff SET status = 'launched' WHERE id = ?").run(row.id);
+    db.close();
+    const r = await runCli(dbPath, ["spinoff", "state", "APP-12", "landable", "--gate", "green (test 3)"]);
+    expect(r.code).toBe(0);
+    const shown = await runCli(dbPath, ["spinoff", "show", String(row.id)]);
+    expect(shown.code).toBe(0);
+    expect(shown.out).toContain("landable");
+    expect(shown.out).toContain("green (test 3)");
+  });
+
+  test("recordSpinoffVerdict stores the three columns, refuses omnibus and a bad word", async () => {
     const db = freshDb();
     const queued = (await enqueueSpinoff(db, { ticketRef: "HC-7", repo: "/r/hackcove", branch: "keep-zoom", mode: "interactive", brief: "b" })).row;
     // OS-211: a queued row has no builder, so it takes no verdict; the builder records it while the row is building.
@@ -201,7 +254,7 @@ describe("the verdict lives on a clean repo's row (design 3)", () => {
     expect([saved.verdict, saved.verdict_reason, saved.gate_line]).toEqual(["needs-human", "is the label right?", "green (test 12)"]);
     expect(rowVerdictState(saved)).toBe("State: needs-human - is the label right?\nGate: green (test 12)");
     await expect(recordSpinoffVerdict(db, row, { verdict: "nope" })).rejects.toThrow("is not a verdict");
-    const ob = (await enqueueSpinoff(db, { ticketRef: "OB-5", repo: "/r/omnislash", branch: "ob-5", mode: "interactive", brief: "b" })).row;
+    const ob = (await enqueueSpinoff(db, { ticketRef: "XX-5", repo: "/r/omnibus", branch: "xx-5", mode: "interactive", brief: "b" })).row;
     await expect(recordSpinoffVerdict(db, ob, { verdict: "landable" })).rejects.toThrow("is the State: line in the commit");
   });
 
@@ -222,7 +275,7 @@ describe("the verdict lives on a clean repo's row (design 3)", () => {
     expect(bad.err).toContain("is not a verdict");
   });
 
-  test("the readying note names the recorded state as the verdict for a clean repo, and not for omnislash", () => {
+  test("the readying note names the recorded state as the verdict for a clean repo and omnislash, and git for omnibus", () => {
     const facts: ReadyNoteFacts = {
       ticket: "HC-7",
       branch: "keep-zoom",
@@ -235,7 +288,11 @@ describe("the verdict lives on a clean repo's row (design 3)", () => {
       composedAt: "2026-11-12T10:00:00.000Z",
     };
     expect(readyingNote({ ...facts, repo: "/r/hackcove" })).toContain("The recorded state is the verdict");
-    expect(readyingNote({ ...facts, repo: "/r/omnislash" })).not.toContain("The recorded state is the verdict");
+    const os = readyingNote({ ...facts, repo: "/r/omnislash" });
+    expect(os).toContain("The recorded state is the verdict (`ob spinoff state`)");
+    expect(os).not.toContain("The State: line in git is the verdict");
+    expect(readyingNote({ ...facts, repo: "/r/omnibus" })).toContain("The State: line in git is the verdict");
+    expect(readyingNote({ ...facts, repo: "/r/omnibus" })).not.toContain("The recorded state is the verdict");
   });
 });
 
@@ -462,11 +519,15 @@ describe("ob issue landed in a clean repo (design 7)", () => {
 // --- 8: the launch prompt one-liner ------------------------------------------------------------------------
 
 describe("the launch prompt carries the one-line rule in a clean repo only (design 8)", () => {
-  test("a clean repo's brief ends with the rule and the builder id; omnislash's does not", async () => {
+  test("a clean repo's brief ends with the rule and the builder id; omnislash's carries the verdict line; omnibus's neither", async () => {
     const clean = await spinoffAskFor(null, "/nowhere/hackcove", "HC-7", { brief: "do it" });
     expect(clean).toContain(cleanRepoLaunchLine("HC-7"));
     expect(clean).toContain("ob spinoff state HC-7");
     expect(clean).toContain("Your builder id is `hc-7`");
-    expect(await spinoffAskFor(null, "/nowhere/omnislash", "OB-7", { brief: "do it" })).toBe("do it");
+    const os = await spinoffAskFor(null, "/nowhere/omnislash", "APP-12", { brief: "do it" });
+    expect(os).toBe(`do it\n\n${omnislashVerdictLaunchLine("APP-12")}`);
+    expect(os).toContain("ob spinoff state APP-12");
+    expect(os).toContain("no State: or Gate: line");
+    expect(await spinoffAskFor(null, "/nowhere/omnibus", "XX-7", { brief: "do it" })).toBe("do it");
   });
 });

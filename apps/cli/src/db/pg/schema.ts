@@ -662,8 +662,8 @@ export const spinoff = pgTable("spinoff", {
 	// migration 0039 (OB-1815): the reasoning level `--effort` named at queue time, then the text the launch
 	// stamped (`high` | `default (high)` | `default (none listed)`). NULL = none named, not launched, or pre-0039.
 	effort: text(),
-	// migration 0040 (OB-1992): a clean repo's recorded verdict, reason and gate line (`ob spinoff state`).
-	// NULL = not recorded: an OmniSlash row (its verdict is the `State:` line in git) or a pre-0040 row.
+	// migration 0040: a build's recorded verdict, reason and gate line (`ob spinoff state`), every repo but omnibus.
+	// NULL = not recorded: an omnibus row (its verdict is the `State:` line in git), a row not recorded yet, or a pre-0040 row.
 	verdict: text(),
 	verdict_reason: text("verdict_reason"),
 	gate_line: text("gate_line"),

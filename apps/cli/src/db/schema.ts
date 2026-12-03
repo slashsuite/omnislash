@@ -670,10 +670,10 @@ export const spinoff = sqliteTable("spinoff", {
 	// `default (high)`, or `default (none listed)`), as `model` is stamped. NULL = not launched with a
 	// stamp yet, or queued before 0039 (`ob spinoff show` prints `effort: default`).
 	effort: text(),
-	// appended by migration 0040 (OB-1992, ADD COLUMN lands last): a clean repo's verdict. Outside OmniSlash the
+	// appended by migration 0040 (ADD COLUMN lands last): a build's recorded verdict. Outside omnibus the
 	// commit carries no `State:` line, so the builder records it here with `ob spinoff state`: the verdict word
 	// (`landable|needs-human|blocked|partial`), its one-line reason, and the gate line. NULL = not recorded
-	// (an OmniSlash row, whose verdict stays in git, or a clean-repo row dispatched before 0040).
+	// (an omnibus row, whose verdict stays in git, a row not recorded yet, or one dispatched before 0040).
 	verdict: text(),
 	verdict_reason: text("verdict_reason"),
 	gate_line: text("gate_line"),

@@ -1075,13 +1075,15 @@ ob spinoff cleanup             # remove merged+clean worktrees and dangling merg
 ### A PR outside OmniSlash carries nothing of ob (OB-1992)
 
 ob is private, so a PR in any other repo (a *clean* repo; `isObRepo` is true only for OmniSlash) reads like an ordinary
-open-source PR. OmniSlash's own flow is unchanged.
+open-source PR. OmniSlash keeps its ref branch and builder id, but records its verdict on the row (below).
 
 - **Branch:** a slug of the ticket title, at most 40 characters, with refs and ob's own words dropped; `-2`, `-3` when the
   name is taken locally or on origin. `--branch` still overrides it. The row, worktree, builder id and leases keep the ref.
 - **Subjects:** `<type>(<area>): <subject>`, the area being the code it touches. No ref, no `State:`/`Gate:`/`Visual:` line.
 - **Verdict:** recorded on the spinoff row with `ob spinoff state <ref> <verdict> [--reason] [--gate]`, read by every place
-  that shows a verdict. A row with nothing recorded falls back to the last commit's `State:` line.
+  that shows a verdict. A row with nothing recorded falls back to the last commit's `State:` line. OmniSlash records its
+  verdict the same way, since it is public; only omnibus keeps the verdict as a `State:` line in its commits, and
+  `ob spinoff state` refuses an omnibus row.
 - **Done check and review:** `ob spinoff handoff <ref> --report <file>` puts them on the ticket's Decisions trail, not in the PR.
 - **Leak check:** the handoff reads the branch, each commit message and the PR title and body, and refuses on any hit.
   `land-guard.ts` runs the same check on the squash subject and body (`--body`/`--body-file`; default the head commit's

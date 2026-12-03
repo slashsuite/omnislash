@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { omnislashVerdictLaunchLine } from "../src/clean-repo.ts";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -8,6 +9,8 @@ import { rulesBlock } from "../../../apps/cli/src/repo-private.ts";
 
 /** OB-2103: a dispatch with a store appends the omnislash stage block (no stage set in a fresh store, so the beta default). */
 const withStage = (brief: string): string => brief + rulesBlock("omnislash", null);
+/** An OmniSlash brief: the verdict line, then the rules block. */
+const withVerdict = (brief: string, ref: string): string => withStage(`${brief}\n\n${omnislashVerdictLaunchLine(ref)}`);
 import { apiCleanupData } from "../../../apps/cli/src/api/spinoff-client.ts";
 import type { ApiClient } from "../../../apps/cli/src/api/client.ts";
 
@@ -346,7 +349,7 @@ describe("the launch message is the ticket's own brief (1162)", () => {
   });
 
   test("a caller-supplied --brief wins outright (unchanged)", async () => {
-    expect(await spinoffAskFor(null, "/nowhere/omnislash", "1162", { brief: "do the transcript" })).toBe("do the transcript");
+    expect(await spinoffAskFor(null, "/nowhere/omnislash", "1162", { brief: "do the transcript" })).toBe(`do the transcript\n\n${omnislashVerdictLaunchLine("1162")}`);
     expect(await spinoffAskFor(null, null, "1162", { brief: "" })).toBe(""); // an empty brief is a brief
   });
 
@@ -358,10 +361,10 @@ describe("the launch message is the ticket's own brief (1162)", () => {
     writeFileSync(join(repo, "wayfinder", "tickets", "42-some-local-ticket.md"), "---\ntitle: A local ticket\n---\n\n## What to build\n\nLocal work.\n");
     const head = "Implement GitHub issue #42: the real issue\n\nIts body.";
     const brief = await spinoffAskFor(null, repo, "#42", { issueHead: head });
-    expect(brief).toBe(head);
+    expect(brief).toBe(`${head}\n\n${omnislashVerdictLaunchLine("#42")}`);
     expect(brief).not.toContain("A local ticket");
     // and an explicit --brief still beats the issue head
-    expect(await spinoffAskFor(null, repo, "#42", { brief: "do this instead", issueHead: head })).toBe("do this instead");
+    expect(await spinoffAskFor(null, repo, "#42", { brief: "do this instead", issueHead: head })).toBe(`do this instead\n\n${omnislashVerdictLaunchLine("#42")}`);
   });
 
   test("a very large ticket is cut at a line boundary, marked, never pasted whole", () => {
@@ -405,7 +408,7 @@ describe("the launch message is the ticket's own brief (1162)", () => {
       chmodSync(path, 0o600);
     }
     // a checkout that is not there at all is ABSENCE, and the fallbacks still apply
-    expect(await spinoffAskFor(null, join(repo, "no-such-checkout", "omnislash"), "1162")).toBe(spinoffAsk("1162"));
+    expect(await spinoffAskFor(null, join(repo, "no-such-checkout", "omnislash"), "1162")).toBe(`${spinoffAsk("1162")}\n\n${omnislashVerdictLaunchLine("1162")}`);
   });
 
   test("an on-disk ticket file is what spinoffAskFor reads (the checkout, not the network)", async () => {
@@ -518,7 +521,7 @@ describe("CLI: the enqueued launch message is the ticket's brief (1162)", () => 
     const r = await runCli(dbPath, ["spinoff", "queue", "--no-check", "a test fixture", "CUE-4242", "--repo", fakeRepoDir(), "--branch", "cue-4242"]);
     expect(r.code).toBe(0);
     const rows = JSON.parse((await runCli(dbPath, ["spinoff", "list", "--json"])).out) as SpinoffRow[];
-    expect(rows[0]!.brief).toBe(withStage(`Read CUE-4242's brief and implement per its acceptance criteria.`));
+    expect(rows[0]!.brief).toBe(withVerdict(`Read CUE-4242's brief and implement per its acceptance criteria.`, "CUE-4242"));
   });
 });
 
@@ -528,7 +531,7 @@ describe("CLI: spinoff is always interactive (563)", () => {
     await runCli(dbPath, ["spinoff", "queue", "--no-check", "a test fixture", "CUE-9893", "--repo", fakeRepoDir(), "--branch", "cue-9893", "--brief", "do the transcript"]);
     const rows = JSON.parse((await runCli(dbPath, ["spinoff", "list", "--json"])).out) as SpinoffRow[];
     expect(rows[0]!.mode).toBe("interactive");
-    expect(rows[0]!.brief).toBe(withStage("do the transcript"));
+    expect(rows[0]!.brief).toBe(withVerdict("do the transcript", "CUE-9893"));
     expect(rows[0]!.brief).not.toContain("Operating procedure");
     expect(rows[0]!.brief).not.toContain("ob-spinoff");
   });
@@ -545,7 +548,7 @@ describe("CLI: spinoff is always interactive (563)", () => {
     const rows = JSON.parse((await runCli(dbPath, ["spinoff", "list", "--json"])).out) as SpinoffRow[];
     const row = rows[0]!;
     expect(row.mode).toBe("interactive");
-    expect(row.brief).toBe(withStage("just read this"));
+    expect(row.brief).toBe(withVerdict("just read this", "CUE-9893"));
     expect(row.brief).not.toContain("Operating procedure");
   });
 });
@@ -2151,7 +2154,7 @@ describe("CLI: ob spinoff brief (154/G3)", () => {
   test("a custom --brief head is used", async () => {
     const dbPath = freshDbPath();
     const r = await runCli(dbPath, ["spinoff", "brief", "154", "--repo", fakeRepoDir(), "--brief", "Do the seam."]);
-    expect(r.out.trim()).toBe(withStage("Do the seam.").trim());
+    expect(r.out.trim()).toBe(withVerdict("Do the seam.", "154").trim());
     expect(r.out).not.toContain("Operating procedure");
   });
 
@@ -2174,7 +2177,7 @@ describe("CLI: ob spinoff", () => {
     const rows = JSON.parse(list.out) as SpinoffRow[];
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ ticket_ref: "CUE-9893", status: "queued" });
-    expect(rows[0]!.brief).toBe(withStage("seed brief"));
+    expect(rows[0]!.brief).toBe(withVerdict("seed brief", "CUE-9893"));
   });
 
   test("enqueue via stdin brief", async () => {

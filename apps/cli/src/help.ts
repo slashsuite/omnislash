@@ -1014,7 +1014,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         ],
       },
       state: {
-        summary: "Record a clean public repo's verdict and gate line on its spinoff row",
+        summary: "Record a spinoff's verdict on its row (every repo but omnibus)",
         usage: ["spinoff state <ticket|id> <landable|needs-human|blocked|partial> [--reason <r>] [--gate <g>]"],
         flags: [
           { flag: "--reason <line>", description: "Short reason for needs-human, blocked, or partial" },

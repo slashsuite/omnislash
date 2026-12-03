@@ -1898,7 +1898,7 @@ export async function spinoffNoteError(store: Store, req: SpinoffNoteErrorReques
   return { recorded: true };
 }
 
-/** OB-1992: `ob spinoff state` over the wire. A bad verdict word is a 400; OmniSlash or a landed row is a 409. */
+/** `ob spinoff state` over the wire. A bad verdict word is a 400; an omnibus or a landed row is a 409. */
 export async function spinoffVerdict(store: Store, req: SpinoffVerdictRequest): Promise<SpinoffVerdictResponse> {
   const row = (await listSpinoffs(store)).find((r) => r.id === req.id);
   if (!row) throw new ApiFault("not_found", 404, `no spinoff #${req.id}`);

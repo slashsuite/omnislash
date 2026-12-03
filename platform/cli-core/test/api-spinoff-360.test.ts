@@ -29,6 +29,7 @@ import { API_HANDLERS } from "../../../apps/cli/src/api/client-handlers.ts";
 import { SPINOFF_WATCH_REFUSAL } from "../../../apps/cli/src/api/spinoff-client.ts";
 import type { ApiRequest, ApiTransport } from "../../../apps/cli/src/api/client.ts";
 import { __setSh, listSpinoffs } from "../../cli-coord/src/commands/spinoff.ts";
+import { omnislashVerdictLaunchLine } from "../../cli-coord/src/clean-repo.ts";
 import { __setT3Seam } from "../../../apps/cli/src/t3/dispatch.ts";
 import { FAKE_EFFORT_OPTIONS, installFakeT3 } from "../../../apps/cli/test/fake-t3.ts";
 
@@ -332,7 +333,7 @@ describe("the queue half reaches the API (360)", () => {
     expect(posted.mode).toBe("interactive");
     // No ticket file in that checkout and NO item behind the ref (the stub 404s the one item read, 1190)
     // → the pointer, unchanged (1162/563). The read was MADE: this is a fallthrough, not a skip.
-    expect(String(posted.brief)).toBe(`Read 360's brief and implement per its acceptance criteria.`);
+    expect(String(posted.brief)).toBe(`Read 360's brief and implement per its acceptance criteria.\n\n${omnislashVerdictLaunchLine("360")}`);
     expect(s.calls.some((c) => c.method === "GET" && c.url.endsWith("/items/360"))).toBe(true);
   });
 
@@ -463,7 +464,7 @@ describe("the queue half reaches the API (360)", () => {
       expect(r.code).toBe(0);
       expect(r.err).toContain("could not read ob item 738");
       const posted = s.bodies[s.calls.findIndex((c) => c.method === "POST")]!;
-      expect(String(posted.brief)).toBe(`Read 738's brief and implement per its acceptance criteria.`);
+      expect(String(posted.brief)).toBe(`Read 738's brief and implement per its acceptance criteria.\n\n${omnislashVerdictLaunchLine("738")}`);
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }

@@ -18,7 +18,7 @@ Land one ob ticket onto `main` through a pull request; the architect does the me
   handoff`, hand off with the PR URL, then **stop**. No `gh pr merge`, no `ob deploy run`, no `ob close`.
 - **Architect** (steps 2, 3, 4b, 5): holds the ticket, gates the PR head (plus any visual gate the repo requires),
   squash-merges with `gh pr merge --squash --delete-branch`, then deploys and closes. The architect merges only a
-  `State: landable` PR or one whose row is `handed-off`; a `needs-human` PR waits for the owner's handoff.
+  PR whose verdict is `landable` (step 1) or whose row is `handed-off`; a `needs-human` PR waits for the owner's handoff.
 
 The merge is a GitHub squash of the PR, never a local squash pushed to `main`. Nobody pushes to `main`.
 
@@ -38,7 +38,7 @@ Work these steps in order for your role. Each step ends when its criterion is tr
 
 Stop (do not push, open or merge) when any of these is true:
 
-- **State is `blocked` or `partial`, or missing.** Read `git log --format='%s%n%b' origin/main..<branch>`. No PR for those. `State: landable` is mergeable as-is; the older spelling `State: ready` on an older commit means the same. **`needs-human` waits:** the builder opens the PR; the architect merges only after the handoff (`/ob-spinoff-handoff`, row `handed-off`), which is the human yes. **`run` is not a verdict:** a builder's row also carries T3's run state in a separate field, and a `completed` run says the agent stopped: never that the work is landable. `State:` in git stays the only yes. **Every repo but OmniSlash:** the verdict is the one recorded on the row (`ob spinoff state`, printed by `ob spinoff show` / `gateable`), and git carries none.
+- **The verdict is `blocked` or `partial`, or missing.** Where it is, by repo kind: **private omnibus** carries it as the `State:` line in the final commit and the PR body (`git log --format='%s%n%b' origin/main..<branch>`); **every other repo, OmniSlash included,** records it on the row with `ob spinoff state`, read with `ob spinoff gateable` or `ob spinoff show`, and git and the PR carry none. No PR for `blocked` or `partial`. `landable` is mergeable as-is; the older spelling `ready` on an older commit means the same. **`needs-human` waits:** the builder opens the PR; the architect merges only after the handoff (`/ob-spinoff-handoff`, row `handed-off`), which is the human yes. **`run` is not a verdict:** a builder's row also carries T3's run state in a separate field, and a `completed` run says the agent stopped: never that the work is landable. The verdict above is what says yes.
 - **`ob issue landed <n>` hits.** Mark the row landed (`ob spinoff reconcile`). Do not open a second PR.
 - **A live hold by someone else** on `ticket:<n>` or `worktree:`. Never `--force`. Wait or stop. (A builder holds its own ticket from registration; the architect acquires both before it gates, step 2.)
 - **Ops-only rebuild** (no product commit on the branch).
@@ -136,14 +136,14 @@ gh pr create --base main --head <branch> --title "<type>(<REF>-N): <title>" --bo
 
 The PR title is the squash subject, so it is a ticket-scoped Conventional Commit and keeps the builder's
 type (`feat` / `fix` / `chore` / …; the scope may be the per-project ref, `feat(<REF>-12)`). The body
-is the commit body: what changed and why, the `State:` and `Gate:` lines. **No AI attribution** in the
+is the commit body: what changed and why, and on omnibus the `State:` and `Gate:` lines (step 1). **No AI attribution** in the
 title or the body. A builder on a T3 thread then registers the PR with `link_pull_request`. The CI wait below
 (`pr-wait`) marks the row as waiting on CI (phase `pr_ci`, OS-285) when it starts on a building row's PR, so a
 push after a review round marks it again. A sent-back row stays in `updating_pr`; a refusal is one stderr line, not a stop.
 
 **Every repo except OmniSlash: nothing of ob in the PR.** The title is `<type>(<area>): <subject>` with no ticket ref.
 The body is the problem, the change and how it was tested, with no `State:`, `Gate:` or `Visual:` line, no architect, builder, spinoff, OmniSlash, `ob` or `AGENTS.md`.
-The verdict goes on the row (`ob spinoff state <ticket> <verdict> --gate '<line>'`), and the Done check and review go on the
+The verdict goes on the row (`ob spinoff state <ticket> <verdict> --gate '<line>'`, as on OmniSlash), and the Done check and review go on the
 ticket with `ob spinoff handoff <ticket> --report <file>`, where the architect reads them (`ob-spinoff` §4c). The handoff
 refuses a branch, commit or PR that carries ob, and the land guard refuses the same in a squash subject or body.
 
@@ -152,7 +152,7 @@ is fixed on the branch (push, watch again) or reported as a flake (`ob-spinoff` 
 the trigger. `ob spinoff handoff` reads the rollup and refuses a pending or failing PR, a PR head that is not your HEAD and a `gh` it
 cannot read (`COULD NOT READ CI`); `--ci-unchecked '<why>'` is the recorded override for a CI that cannot be read at all.
 
-Then `ob spinoff handoff <n> --note '<one-line summary>'` for `State: landable` (a `needs-human` row waits for
+Then `ob spinoff handoff <n> --note '<one-line summary>'` for a `landable` verdict (a `needs-human` row waits for
 the human's `/ob-spinoff-handoff`), and **hand off with the PR URL. Stop.** The builder runs no `gh pr merge`,
 no `ob deploy run` and no `ob close`, however green its gate and however much of the turn is left. If it
 merged, it skipped the architect's gate (one builder merged its own PR past the PixelSlash check this way).
