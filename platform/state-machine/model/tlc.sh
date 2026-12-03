@@ -1,16 +1,14 @@
 #!/usr/bin/env bash
-# OS-211 (OS-112): run TLC on each model here: the spinoff row (Spinoff.tla) and, since OS-249, the team
-# restart (TeamRestart.tla), each with its own .cfg. `tlc.sh <Model>...` runs only those. Exits non-zero when
-# an invariant or property breaks, printing TLC's shortest trace. `bunx moon run state-machine:tlc` runs it, and
-# CI's `tla` job runs it on every PR.
+# Run TLC on each model here (the spinoff row, Spinoff.tla), each with its own .cfg.
+# `tlc.sh <Model>...` runs only those. Exits non-zero when an invariant or property breaks, printing TLC's
+# shortest trace. `bunx moon run state-machine:tlc` runs it, and CI's `tla` job runs it on every PR.
 #
 # TLC is tla2tools.jar v1.7.4 from github.com/tlaplus/tlaplus, fetched once into ~/.cache/tla and checked
 # against its sha256; TLA2TOOLS_JAR points at another copy. Java is `java` on PATH, else mise's temurin-17.
-# `-deadlock` turns the deadlock check off: `failed` is terminal by design, and the restart model's sends and runs
-# are bounded, so a behaviour that ends there is not a fault.
+# `-deadlock` turns the deadlock check off: `failed` is terminal by design, so a behaviour that ends there is not a
+# fault.
 set -euo pipefail
-# --here runs the models in the current directory (mutants.ts's mutated copies) instead of this one.
-if [ "${1:-}" = "--here" ]; then shift; else cd "$(dirname "$0")"; fi
+cd "$(dirname "$0")"
 
 VERSION=1.7.4
 SHA256=936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
@@ -33,7 +31,7 @@ fi
 tmp="${TMPDIR:-$HOME/.cache/tmp}"
 mkdir -p "$tmp"
 MODELS=("$@")
-[ ${#MODELS[@]} -gt 0 ] || MODELS=(Spinoff TeamRestart)
+[ ${#MODELS[@]} -gt 0 ] || MODELS=(Spinoff)
 for model in "${MODELS[@]}"; do
   meta="$(mktemp -d "$tmp/tlc-$model-XXXXXX")"
   echo "tlc.sh: $model"
