@@ -18,7 +18,7 @@
     "typescript": "catalog:"
   },
   "dependencies": {
-    "@sentry/bun": "11.17.0",
+    "@sentry/bun": "11.21.0",
     "drizzle-orm": "catalog:"
   },
   "optionalDependencies": {
