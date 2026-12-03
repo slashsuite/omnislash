@@ -102,8 +102,8 @@ Every leg run is recorded: `review-leg.ts` writes one line per attempt (wall tim
     round they missed, and the review kind: skeptical review, or hill climb with its kit path. The body also says
     "the architect pays this back under Owed reviews, not through `ob spinoff`". Note the ticket's ref.
   - A reader skipped for independence (`skipped (builder)`) is not owed and files nothing.
-  - **Paying it back** is the architect's: `skills/ob-architect` (Step 0 and the queue pass) runs the owed readers once the
-    creds check passes and closes the ticket.
+  - **Paying it back** is the architect's: `skills/ob-architect` (Step 0 and the queue pass) runs the owed readers again and
+    closes the ticket once they run; a leg whose stderr still carries the out-of-credits line leaves it open.
 - **Paid legs:** a paid `opencode-go/` leg runs only when `ob review readers --complexity <n> -q` prints it for the
   range, and then it runs like any other secondary leg. It is never borrowed from another range. The owner turns it on for a
   range only while the account is funded.
