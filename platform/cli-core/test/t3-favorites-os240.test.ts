@@ -16,6 +16,7 @@ import {
   saveFavorites,
 } from "../../../apps/cli/src/t3-favorites.ts";
 import type { ConfigIO } from "../../../apps/cli/src/review-readers.ts";
+import { spawnBudget } from "../../../apps/cli/test/helpers.ts";
 
 const CLI_ENTRY = join(import.meta.dir, "../../../apps/cli/src/index.ts");
 
@@ -102,5 +103,5 @@ describe("OS-240: T3 favourite models", () => {
       expect(empty.code).not.toBe(0);
       expect(empty.err).toContain("lists no favourite models");
     });
-  });
+  }, spawnBudget(2));
 });
