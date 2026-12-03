@@ -704,12 +704,6 @@ function apiTeamBackend(ctx: ApiCtx): TeamBackend {
 			return worktreeRepoOf(resolved) ?? resolved;
 		},
 		projects: async () => (await client.projects()).projects,
-		handoffRecord: async (team, role, body, from) => (await client.teamHandoffCreate(team, role, body, from)).handoff!,
-		handoffLatest: async (team, role, filter) => (await client.teamHandoffLatest(team, role, filter)).handoff,
-		handoffConsume: async (team, id, newThreadId) => {
-			await client.teamHandoffConsume(team, id, newThreadId);
-		},
-		configIo: apiConfigIo(client),
 	};
 }
 
@@ -744,7 +738,7 @@ async function apiT3(ctx: ApiCtx): Promise<void> {
 		return;
 	}
 	if (sub === "architect" || sub === "sentinel" || sub === "muse") {
-		await runRole(ctx, apiTeamBackend(ctx), sub);
+		await runRole(ctx, apiTeamBackend(ctx), sub, apiRoleBackend(ctx));
 		return;
 	}
 	const { unreachableDatabase, unreachableStore } = await import("./run.ts");

@@ -53,7 +53,7 @@ export async function requireRecipient(s: Store, team: string, role: TeamRole): 
   if (role === "architect" || role === "sentinel") return;
   const view = await teamView(s, t);
   if (!view.threads.some((th) => th.role === role)) {
-    throw new AppError(`team '${team}' has no ${role} bound, so nothing was stored (bind one with \`ob t3 ${role} ${team}\`, see \`ob t3 team show ${team}\`)`);
+    throw new AppError(`team '${team}' has no ${role} bound, so nothing was stored (start one with \`ob role start ${team} ${role}\`, see \`ob t3 team show ${team}\`)`);
   }
 }
 

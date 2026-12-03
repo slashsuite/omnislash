@@ -167,7 +167,7 @@ async function dispatchReady(store: Store, projectId: string, title: string): Pr
 }
 
 
-/** OS-82: a live thread `seat-1` in the fake T3, bound as the role's seat the way `ob t3 architect --thread` binds it. */
+/** A live thread `seat-1` in the fake T3, named by the role's agent row the way an old binding left it. */
 async function bindSeat(store: Store, f: FakeT3Install, role = "architect", threadId = "seat-1"): Promise<void> {
   f.threads.push({
     threadId,
@@ -388,8 +388,8 @@ describe("ob role tick, locally", () => {
   });
 });
 
-describe("ob role tick, OS-82", () => {
-  test("a team with a live seat and one unread message: no launch, the message is queued into the seat, the seat stays, no run ends", async () => {
+describe("ob role tick with a live bound thread", () => {
+  test("one unread message opens a run, never queues into the bound thread, and points the row at the run", async () => {
     const h = await local();
     const f = t3();
     await bindSeat(h.store, f);
@@ -397,13 +397,14 @@ describe("ob role tick, OS-82", () => {
     const res = await h.run(["role", "tick"]);
     expect(res.err).toBe("");
     expect(res.code).toBe(0);
-    expect(res.out).toContain("role tick t architect: 1 message queued into seat thread seat-1");
-    expect(f.launches).toHaveLength(0);
-    expect(f.sends.map((s) => s.threadId)).toEqual(["seat-1"]);
-    expect(f.threads.find((t) => t.threadId === "seat-1")!.settled).toBe(false);
-    expect((await storeAgentRegistry(h.store).read("architect-t"))?.session_id).toBe("seat-1");
-    expect(await runs(h.store)).toEqual([]);
-    expect((await messages(h.store))[0]).toMatchObject({ read_by: "seat:architect-t" });
+    expect(res.out).toContain("role tick t architect: run 1 opened");
+    expect(f.launches).toHaveLength(1);
+    expect(f.sends.filter((s) => s.threadId === "seat-1")).toEqual([]);
+    const all = await runs(h.store);
+    expect(all).toHaveLength(1);
+    expect(all[0]!.thread_id).not.toBe("seat-1");
+    expect((await storeAgentRegistry(h.store).read("architect-t"))?.session_id).toBe(all[0]!.thread_id);
+    expect((await messages(h.store))[0]).toMatchObject({ read_by: "role-run-1" });
   });
 });
 

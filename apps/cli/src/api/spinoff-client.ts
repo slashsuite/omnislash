@@ -750,7 +750,7 @@ async function composeReadyOverApi(
   spikeDoc: { committed: boolean; prUrl: string | null } | null = null,
 ): Promise<ReadyNoteOutcome> {
   // OB-2255, OS-181: the note goes to the ticket's team's sentinel, started if it has none; a project in no team gets none.
-  return announceReadyNote(apiAgentRegistry(ctx.client), {
+  return announceReadyNote({
     row,
     route: await apiHandoffTarget(ctx.client, row),
     launcher: row.launcher,

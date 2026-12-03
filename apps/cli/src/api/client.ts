@@ -157,7 +157,6 @@ type SpinoffsQuery,
   type TeamJoinResponse,
   type TeamLeaveResponse,
   type TeamRemoveResponse,
-  type TeamHandoffResponse,
   type RoleRunMarkRequest,
   type RoleRunResponse,
   type RoleRunsResponse,
@@ -1278,21 +1277,6 @@ export class ApiClient {
 
 	teamRemove(name: string, force: boolean): Promise<TeamRemoveResponse> {
 		return this.call("DELETE", `${path.teams}/${encodeURIComponent(name)}${queryString({ force: force ? "true" : undefined })}`);
-	}
-
-	// --- OB-2257: team handoffs ---
-
-	teamHandoffCreate(name: string, role: string, body: string, fromThreadId?: string | null): Promise<TeamHandoffResponse> {
-		return this.call("POST", `${path.teams}/${encodeURIComponent(name)}/handoffs`, { role, body, ...(fromThreadId ? { from_thread_id: fromThreadId } : {}) });
-	}
-
-	teamHandoffLatest(name: string, role: string, filter: { from?: string | null; createdBefore?: string | null } = {}): Promise<TeamHandoffResponse> {
-		const q = { role, ...(filter.from ? { from: filter.from } : {}), ...(filter.createdBefore ? { created_before: filter.createdBefore } : {}) };
-		return this.call("GET", `${path.teams}/${encodeURIComponent(name)}/handoffs/latest${queryString(q)}`);
-	}
-
-	teamHandoffConsume(name: string, id: number, newThreadId: string): Promise<TeamHandoffResponse> {
-		return this.call("POST", `${path.teams}/${encodeURIComponent(name)}/handoffs/${id}/consume`, { new_thread_id: newThreadId });
 	}
 
 	// --- role runs (`ob role`) ---

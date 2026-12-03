@@ -14,7 +14,7 @@ import { join } from "node:path";
 import type { InboxBackend } from "./commands/inbox.ts";
 import type { RoleBackend } from "./commands/role.ts";
 import { roleNoteLines, type RoleRun, type RoleRunEndReason } from "./role-run.ts";
-import { busyReason } from "./team-restart.ts";
+import { busyReason } from "./role-busy.ts";
 import { PAST_THE_END, t3BaseUrl, T3Error, type T3Thread, type T3ThreadRun } from "./t3/client.ts";
 import type { T3Seam } from "./t3/dispatch.ts";
 import type { TeamRole } from "./team.ts";
@@ -26,7 +26,7 @@ export const ROLE_CONTEXT_END_TOKENS = 200_000;
 /** How long one pass waits, in total, for the notes it asked for. */
 const ROLE_NOTE_WAIT_MS = 10 * 60_000;
 const ROLE_NOTE_POLL_MS = 5_000;
-/** How long the pass lets a run finish its note turn before the settle (as `restartTeamRole`). */
+/** How long the pass lets a run finish its note turn before the settle. */
 const ROLE_END_IDLE_WAIT_MS = 5 * 60_000;
 
 export type EndVerdict = { end: "idle" | "context" } | { keep: string };

@@ -39,7 +39,7 @@ import { UsageError } from "../errors.ts";
 import { DEFAULT_COMPLEXITY, DEFAULT_TIER_MODELS, TIER_COMPLEXITY, complexityOf, parseComplexity, emptyHalfOf, isSpinoffTier, modelForComplexity, bandFor, rangeRoute, SPINOFF_TIERS, splitTierModel, withModelAt, type BuilderModels, type SpinoffTier } from "../models-file.ts";
 import { getItem, getTags } from "../items.ts";
 import { getAgent, listAgents, registerAgent, setAgentRun } from "../../../../platform/cli-coord/src/agent.ts";
-import { isTeamRoleAgent, teamRoleAgentId, teamRoleOf, teamThreadIdOf, teamThreadTitle, type HandoffDispatch, type HandoffRoute, type Team, type TeamRole } from "../team.ts";
+import { isTeamRoleAgent, teamRoleOf, teamThreadIdOf, type HandoffDispatch, type HandoffRoute, type TeamRole } from "../team.ts";
 import { storeHandoffQuietly, type HandoffMessage } from "../inbox.ts";
 import { renderDelivery, type DeliverOutcome } from "../role-deliver.ts";
 import { itemDispatchRefs, spinoffRowsServingItem, type ServingRows } from "../../../../platform/cli-coord/src/spinoff-item.ts";
@@ -206,78 +206,6 @@ export async function t3Seam(): Promise<T3Seam> {
  */
 export function clientRequestIdFor(rowId: number): string {
   return `ob-spinoff-${rowId}`;
-}
-
-/**
- * The retry key for ONE team-thread creation (OB-2128): the role's agent id plus a nonce made once per
- * creation. T3 dedups a launch on its clientRequestId and hands back the thread the first launch made, so a key
- * stable across creations would return a thread already settled. Pure.
- */
-function teamRequestIdFor(agentId: string, nonce: string): string {
-  return `ob-team-${agentId}-${nonce}`;
-}
-
-/** The nonce for one team-thread creation: the thread it replaces (or `new`) and the time. */
-function teamNonce(replacing: string | null): string {
-  return `${replacing ?? "new"}-${Date.now().toString(36)}`;
-}
-
-/**
- * The first message a NEWLY CREATED team thread receives (1458, OB-2255). T3 has no per-thread system
- * instructions, so the role can only arrive as this message: the role's skill (`/ob-architect`, `/ob-sentinel`,
- * `/ob-muse`) and one orientation line naming the team. It orients ONLY: no ticket work, then it asks. Pure.
- */
-export function teamSeedMessage(team: string, role: TeamRole, members: readonly string[], repoPath: string): string {
-  const projects = members.length > 0 ? members.join(", ") : "none yet";
-  return [
-    `/ob-${role}`,
-    "",
-    `You are the ${role} of team \`${team}\` (projects: ${projects}), opened in ${repoPath}. Orient only: read ` +
-      `\`ob t3 team show ${team}\` and \`ob status\`, then ask me what to do. Do not start ticket work or dispatch anything yet.`,
-  ].join("\n");
-}
-
-/**
- * The first message a team thread opened by `ob t3 team restart` receives (OB-2257): the role's skill, one line
- * saying whose seat it takes, and the old thread's handoff, which it carries on from (not "orient only"). Its
- * scheduled tasks could not move with it, so the seed names re-creating the ones the handoff lists. Pure.
- */
-export function teamRestartSeedMessage(
-  team: string,
-  role: TeamRole,
-  members: readonly string[],
-  repoPath: string,
-  handoff: { body: string; oldThreadId: string | null },
-): string {
-  const projects = members.length > 0 ? members.join(", ") : "none yet";
-  const replaced = handoff.oldThreadId ? `thread ${handoff.oldThreadId}` : "the previous thread";
-  return [
-    `/ob-${role}`,
-    "",
-    `You are the ${role} of team \`${team}\` (projects: ${projects}), opened in ${repoPath}. \`ob t3 team restart\` ` +
-      `replaced ${replaced} with you to start a fresh thread. Carry on from the handoff below: pick up the work it ` +
-      `names, re-create each scheduled task it lists with your own schedule_task tool (they could not move with ` +
-      `the thread), and ask the owner only what it leaves open.`,
-    "",
-    "## Handoff",
-    "",
-    handoff.body,
-  ].join("\n");
-}
-
-/** The message `ob t3 team restart` sends a role thread it is about to replace (OB-2257). Pure. */
-export function teamHandoffRequestMessage(team: string, role: TeamRole): string {
-  return [
-    `ob is restarting this thread (\`ob t3 team restart ${team}\`): a fresh ${role} thread takes over from you, ` +
-      `seeded with the handoff you write now.`,
-    "",
-    `1. Write everything the next ${role} of team \`${team}\` needs to carry on without asking: the work in flight ` +
-      `with its refs, what you are waiting on, questions open for the owner, calls made this session that are not yet ` +
-      `recorded, and the full prompt and schedule of every scheduled task you own.`,
-    `2. Record it: write it to a file and run \`ob t3 team handoff ${team} --role ${role} --body-file <file>\`.`,
-    "3. Only after that, delete your own scheduled tasks (their prompts are in the handoff).",
-    "4. End your turn and start nothing else: ob settles this thread once the handoff is recorded.",
-  ].join("\n");
 }
 
 /** How long a ticket title may get before it is cut: a sidebar shows one line, not a paragraph. */
@@ -1262,29 +1190,11 @@ export async function launchT3Spinoff(
 // Team threads (OB-2255): one per role per team, tracked by thread id
 // ---------------------------------------------------------------------------
 
-export interface TeamThreadOutcome {
-  team: string;
-  role: TeamRole;
-  agentId: string;
-  /** The title ob gives the thread, for the link a human is handed. */
-  title: string;
-  threadId: string;
-  /** true when this call opened the thread; false when a live one already existed or was adopted. */
-  created: boolean;
-  /** true when this call adopted `--thread`. */
-  adopted: boolean;
-  message: string;
-  /** true when T3's own read shows auto-settle off for this thread (OB-1845). */
-  autoSettleOff: boolean;
-  /** Why it is not off, naming the thread and the manual fix. The title stands either way. */
-  autoSettleWarning: string | null;
-}
-
 /**
- * A team thread is a long-lived seat, so T3's inactivity sweep must not settle it (OB-1845). Builders keep the
+ * A role run's thread is long-lived, so T3's inactivity sweep must not settle it. Builders keep the
  * sweep as their backstop. A failure here is reported, never thrown: the title already stands.
  */
-export async function teamAutoSettleOff(seam: T3Seam, threadId: string): Promise<Pick<TeamThreadOutcome, "autoSettleOff" | "autoSettleWarning">> {
+export async function teamAutoSettleOff(seam: T3Seam, threadId: string): Promise<{ autoSettleOff: boolean; autoSettleWarning: string | null }> {
   try {
     await seam.disableAutoSettle(threadId);
     return { autoSettleOff: true, autoSettleWarning: null };
@@ -1350,179 +1260,6 @@ export function storeAgentRegistry(db: Database | Store): AgentRegistry {
       });
     },
     setRun: (id, run) => setAgentRun(db, id, run),
-  };
-}
-
-/**
- * Open or adopt a team's role thread, idempotently (OB-2255; the procedure of the per-project thread before teams, 1120/1414,
- * applied to a team role).
- *
- * The thread id is the ONLY identity: it lives on the role's agent row (`<role>-<team>`) in `session_id`, and
- * this never looks a thread up by title. A live recorded thread is kept (retitled, pinned, auto-settle off) and
- * never opened twice; a settled, archived or deleted one is replaced. `adoptThreadId` (`--thread`) adopts that
- * live thread instead, refused when it is not live or when a different live thread is already recorded. Every
- * call pins the thread (every team thread is pinned). A NEW thread opens in `repoPath`'s
- * T3 project on the active models profile's `builder.complex` model (falling back to the project's
- * default model when no usable profile is configured), seeded once with the role's skill; an adopted
- * one is never seeded.
- */
-export async function ensureTeamThread(
-  registry: AgentRegistry,
-  input: {
-    team: Pick<Team, "name" | "icon" | "display_name">;
-    role: TeamRole;
-    /** The team's member project ids, for the seed's orientation line. */
-    members: readonly string[];
-    /** The checkout a new thread opens in (the cwd's repo), and the row's worktree. */
-    repoPath: string;
-    adoptThreadId?: string;
-    seam?: T3Seam;
-    /** The first message a NEW thread gets in place of `teamSeedMessage` (`ob t3 team restart`'s handoff seed, OB-2257). */
-    seedMessage?: string;
-    /**
-     * OS-145: the model a NEW thread opens on, route `role.<role>` (`teamRoleModel`). Absent opens on the T3
-     * project's default model, which is what a route nobody set means for a team thread.
-     */
-    roleModel?: string;
-    /**
-     * OS-212: the recorded thread a restart is replacing. It is still live (it is retired only once its replacement
-     * holds the seat), so it is not read as the role's live thread: a new one opens and takes the row.
-     */
-    replacing?: string;
-  },
-): Promise<TeamThreadOutcome> {
-  const seam = input.seam ?? (await t3Seam());
-  const { team, role } = input;
-  const agentId = teamRoleAgentId(team.name, role);
-  const title = teamThreadTitle(team, role);
-  const base = { team: team.name, role, agentId, title };
-  const existing = await registry.read(agentId);
-
-  // A row that says `t3` and holds NO thread id is a creation that did not finish: the thread was asked for and
-  // the id never came back. It REFUSES rather than launching a second thread (the orphan is in T3 with nothing
-  // in ob pointing at it), and names the clear.
-  if (existing && existing.launcher === T3_LAUNCHER && !existing.session_id) {
-    throw new T3Error(
-      "refused",
-      `a ${team.name} ${role} thread was being created and never recorded its id; look for a '${title}' thread in T3, settle it if it is an orphan, then clear this row (\`ob agent done ${agentId}\`) and re-run`,
-      `settle the orphan in T3 and clear the row with \`ob agent done ${agentId}\``,
-    );
-  }
-
-  const recorded = existing?.session_id && existing.launcher === T3_LAUNCHER ? existing.session_id : null;
-  const adopt = input.adoptThreadId && input.adoptThreadId !== recorded ? input.adoptThreadId : null;
-  let live: T3Thread | null = null;
-  if (adopt) {
-    const other = recorded ? await readTeamThread(seam, recorded) : null;
-    if (other) {
-      throw new T3Error(
-        "refused",
-        `${agentId} is already live in thread ${other.threadId} ('${other.title}'); settle that thread in T3 or drop the role first, then re-run`,
-        `settle the other thread or drop the role`,
-      );
-    }
-    live = await readThreadHeader(seam, adopt).then(
-      (t) => (t.settled || t.archived ? null : t),
-      (err) => {
-        if (err instanceof T3Error && err.kind === "refused") return null;
-        throw err;
-      },
-    );
-    if (!live) {
-      throw new T3Error("refused", `thread ${adopt} is not a live T3 thread (settled, archived or unknown), so it cannot be the ${team.name} ${role}`, "pass the id of a live thread");
-    }
-    await registry.register({ id: agentId, worktree: input.repoPath, status: "planning", launcher: T3_LAUNCHER, sessionId: live.threadId, ttlS: T3_AGENT_TTL_S });
-  } else if (input.adoptThreadId && recorded) {
-    // `--thread` naming the thread already recorded: a re-run, idempotent. Read it as an adopt would.
-    live = await readTeamThread(seam, recorded);
-    if (!live) {
-      throw new T3Error("refused", `thread ${recorded} is not a live T3 thread (settled, archived or unknown), so it cannot be the ${team.name} ${role}`, "pass the id of a live thread");
-    }
-  } else if (recorded && recorded !== input.replacing) {
-    live = await readTeamThread(seam, recorded);
-  }
-
-  if (live) {
-    const retitled = live.title !== title;
-    if (retitled) await seam.rename(live.threadId, title);
-    await seam.pin(live.threadId);
-    const what = [`${live.status}`, ...(retitled ? [`retitled '${title}'`] : []), "pinned"].join(", ");
-    return {
-      ...base,
-      threadId: live.threadId,
-      created: false,
-      adopted: adopt !== null,
-      ...(await teamAutoSettleOff(seam, live.threadId)),
-      message: adopt
-        ? `${team.name} ${role} adopted: ${agentId} → ${live.threadId} (${what}); nothing created`
-        : `${team.name} ${role} already live: ${agentId} → ${live.threadId} (${what}); nothing created`,
-    };
-  }
-
-  const project = t3ProjectFor(await seam.projects(), input.repoPath);
-  if (!project) {
-    throw new T3Error(
-      "refused",
-      `no T3 project is registered for ${input.repoPath}; register the checkout as a T3 project (\`t3 project add ${input.repoPath}\`)`,
-      `register the checkout as a T3 project`,
-    );
-  }
-  const tierModel = input.roleModel;
-  const caps = tierModel ? await capabilitiesWithModel(seam, project, tierModel) : await seam.capabilities();
-  const model = modelSelectionFor(project, caps, tierModel);
-  if (!model.selection) {
-    const remedy = model.tierConfig
-      ? `set role.${role} (${tierModel}) to a model T3 lists (\`ob models set role.${role} <model>\`)`
-      : `set ${project.title}'s default model in T3 Code (Project settings, model)`;
-    throw new T3Error("refused", `${model.error ?? "no model resolved"}; ${remedy}`, remedy);
-  }
-
-  // THE MARKER, before anything is created: the row records that a launch was asked for (launcher `t3`, no
-  // thread id yet), which is what the refusal above reads.
-  await registry.register({ id: agentId, worktree: input.repoPath, status: "planning", launcher: T3_LAUNCHER, ttlS: T3_AGENT_TTL_S });
-
-  const launched = await seam.launch({
-    projectId: project.id,
-    title,
-    message: input.seedMessage ?? teamSeedMessage(team.name, role, input.members, input.repoPath),
-    modelSelection: { instanceId: model.selection.instanceId, model: model.selection.model },
-    runtimeMode: T3_DEFAULT_RUNTIME_MODE,
-    workspaceStrategy: { type: "root" },
-    clientRequestId: teamRequestIdFor(agentId, teamNonce(recorded)),
-  });
-  // OB-2128: T3 answers a launch it has seen before with the thread it made then. The recorded thread, or one
-  // that reads settled or archived, is an OLD thread and is never reported as a creation.
-  const restore = () =>
-    registry.register({ id: agentId, worktree: input.repoPath, status: "planning", launcher: T3_LAUNCHER, sessionId: launched.threadId, ttlS: T3_AGENT_TTL_S });
-  let old = launched.threadId === recorded;
-  if (!old) {
-    try {
-      const back = await readThreadHeader(seam, launched.threadId);
-      old = back.settled || back.archived;
-    } catch (err) {
-      await restore();
-      throw err;
-    }
-  }
-  const rerun = `ob t3 ${role} ${team.name}`;
-  if (old) {
-    await restore();
-    throw new T3Error(
-      "refused",
-      `T3 handed back an old thread (${launched.threadId}) instead of opening a new ${team.name} ${role} thread, so nothing was created; re-run \`${rerun}\``,
-      `re-run \`${rerun}\``,
-    );
-  }
-  const readState = launched.status && isT3ThreadStatus(launched.status) ? launched.status : "idle";
-  await restore();
-  await seam.pin(launched.threadId);
-  return {
-    ...base,
-    threadId: launched.threadId,
-    created: true,
-    adopted: false,
-    ...(await teamAutoSettleOff(seam, launched.threadId)),
-    message: `${team.name} ${role} created: ${agentId} → ${launched.threadId} (${readState}, pinned); steer it in T3 Code`,
   };
 }
 
@@ -2432,7 +2169,7 @@ export interface ReadyNoteOutcome {
   recordedOn?: number;
   /** OB-2172: the row's `note_error` could not be written (or cleared), and why; printed as its own warning. */
   recordError?: string;
-  /** OS-56: what the delivery into the role's run did, printed instead of the seat send's line. */
+  /** What the delivery into the role's run did, printed as the note's line. */
   via?: string;
 }
 
@@ -2466,13 +2203,13 @@ export interface ReadyNoteInput {
   /** OB-2172: the sleep before the one retry; a test passes a fake to see the wait. */
   sleep?: (ms: number) => Promise<void>;
   /**
-   * Store the note in the target role's inbox too (a `handoff` row), where the caller's store or API is. Its failure
-   * never stops the T3 note: it is one stderr line (`inbox: handoff not stored (<reason>)`).
+   * Store the note in the target role's inbox (a `handoff` row), where the caller's store or API is. A team route needs
+   * it: a write that fails is a failed note naming why.
    */
   inbox?: (msg: Omit<HandoffMessage, "from">) => Promise<unknown>;
   /**
-   * OS-56: deliver the role's inbox into its run (`deliverToRole`), starting one if none is open. Used instead of the
-   * seat send whenever the inbox write took; a write that failed keeps the seat send, so no note is lost.
+   * Deliver the role's inbox into its run (`deliverToRole`), starting one if none is open. A team route needs
+   * it: without it the note fails by name.
    */
   deliver?: (team: string, role: TeamRole, seam: () => Promise<T3Seam>) => Promise<DeliverOutcome>;
 }
@@ -2493,16 +2230,12 @@ export function __setReadyNoteRetryMs(ms: number): () => void {
 /**
  * Tell the team thread that a builder has handed off (1133, OB-2255).
  *
- * Takes the REGISTRY SEAM, not a database, for the same reason `ensureTeamThread` does: on this machine
- * the role row is in the store and on an API client it is behind `GET /agents`, while the question
- * (does a live team thread exist?) is one implementation reached both ways.
- *
  * NEVER THROWS, and never a gate: the stamp and the lease release have already happened by the time this
  * runs, so every outcome is returned for the caller to PRINT — a named skip for the two cases ob can
  * name (no thread to tell, a headless row) and a named warning for the one it cannot control (T3 down,
  * credential rejected, thread gone). Only a `sent` outcome is silence.
  */
-export async function announceReadyNote(registry: AgentRegistry, input: ReadyNoteInput): Promise<ReadyNoteOutcome> {
+export async function announceReadyNote(input: ReadyNoteInput): Promise<ReadyNoteOutcome> {
   const { row } = input;
   const skipped = (reason: string): ReadyNoteOutcome => ({ ticket: row.ticket_ref, threadId: null, outcome: "skipped", reason });
 
@@ -2628,17 +2361,9 @@ export async function announceReadyNote(registry: AgentRegistry, input: ReadyNot
     }
   }
 
-  let targetRow: { session_id: string | null; launcher: string | null } | null;
-  try {
-    targetRow = await registry.read(target.agentId);
-  } catch (err) {
-    return { ticket: row.ticket_ref, threadId: null, outcome: "failed", reason: `could not read the registry row ${target.agentId}: ${(err as Error).message}` };
-  }
-  const threadId = teamThreadIdOf(targetRow);
-  if (!threadId) {
-    return skipped(`no ${target.label} thread: run \`ob role start ${target.team} sentinel\``);
-  }
-  return sendTo(threadId, "the sentinel");
+  // The note reaches a role only through its inbox and its open run: a note that could not be stored is not delivered.
+  const why = !role ? `${target.agentId} is not a team role` : !stored ? `the ${target.label} inbox did not take it` : "nothing here can start the role's run";
+  return { ticket: row.ticket_ref, threadId: null, outcome: "failed", reason: `the readying note for ${row.ticket_ref} was not delivered: ${why}` };
 }
 
 /**
@@ -2669,7 +2394,7 @@ export interface StaleReadyNotesInput {
     dispatcher_thread_id?: string | null;
   }>;
   /**
-   * The registry seam, not a database — the same reason `announceReadyNote` takes one: on this machine the
+   * The registry seam, not a database: on this machine the
    * architect row is in the store, on an API client it is behind `GET /agents`, and the question is one
    * implementation reached both ways.
    */

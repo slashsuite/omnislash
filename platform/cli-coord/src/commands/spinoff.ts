@@ -104,7 +104,6 @@ import {
   THREAD_GONE,
   reconcileT3Runs,
   renderReadyNoteOutcome,
-  storeAgentRegistry,
   storeT3HoldProbe,
   canonicalPath,
   stopThreadOverT3,
@@ -4841,14 +4840,13 @@ async function announceReadyForRow(
   spikeDoc: { committed: boolean; prUrl: string | null } | null = null,
 ): Promise<ReadyNoteOutcome> {
   // OB-2255, OS-181: the note goes to the ticket's team's sentinel, started if it has none; a project in no team gets none.
-  const registry = storeAgentRegistry(store);
   const route = await teamHandoffTarget({
     ticket: row.ticket_ref,
     projectOf: () => rowProjectOf(store, row),
     teamOf: storeTeamOf(store),
     dispatch: { by: row.dispatched_by ?? null, threadId: row.dispatcher_thread_id ?? null },
   });
-  const outcome = await announceReadyNote(registry, {
+  const outcome = await announceReadyNote({
     row,
     route,
     launcher: row.launcher,

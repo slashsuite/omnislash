@@ -107,10 +107,8 @@ export const team = sqliteTable("project_group", {
 	created_at: text("created_at").notNull(),
 });
 
-// OB-2257: what a team role thread hands its replacement during `ob t3 team restart`. The old thread records
-// its working state here (`ob t3 team handoff`), ob holds it while the old thread is settled and a new one
-// opened, and the new thread is seeded with the body. `consumed_at` and `new_thread_id` are set once the seed
-// went out; an unconsumed row is a restart that did not finish, which a re-run picks up.
+// No longer written: the team role seats this table fed are gone, and role runs carry their own notes. The table
+// stays because migrations are additive.
 export const teamHandoff = sqliteTable("team_handoff", {
 	id: integer().primaryKey({ autoIncrement: true }),
 	team: text().notNull(),

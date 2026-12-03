@@ -47,7 +47,6 @@ import type {
 import type { AgendaRow } from "../../../../platform/cli-sources/src/ingest/calendar.ts";
 import type { Project } from "../project.ts";
 import type { Team, TeamView } from "../team.ts";
-import type { TeamHandoff } from "../team-handoff.ts";
 import type { RoleRun } from "../role-run.ts";
 import type { RoleBriefStoreFacts } from "../role-brief.ts";
 import type { TickFinding } from "../role-tick.ts";
@@ -305,9 +304,6 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
   { method: "POST", path: "/teams/:name/edit", family: "teams", what: "change a team's icon and/or display name" },
   { method: "POST", path: "/teams/:name/join", family: "teams", what: "put projects into a team (refused for a project in another team)" },
   { method: "DELETE", path: "/teams/:name", family: "teams", what: "remove a team (?force=true clears its members and role rows)" },
-  { method: "POST", path: "/teams/:name/handoffs", family: "teams", what: "record a role thread's handoff for `ob t3 team restart` (OB-2257); from_thread_id names the writer (OB-2275)", scoped: "write" },
-  { method: "GET", path: "/teams/:name/handoffs/latest", family: "teams", what: "a role's newest handoff (?role=; ?from=<thread> keeps that thread's, ?created_before=<iso> those recorded by then, OB-2275), or null", scoped: "read" },
-  { method: "POST", path: "/teams/:name/handoffs/:id/consume", family: "teams", what: "mark a handoff seeded into its replacement thread", scoped: "write" },
   { method: "GET", path: "/teams/:name/runs", family: "teams", what: "the team's open role runs (?role= keeps one role's)", scoped: "read" },
   { method: "POST", path: "/teams/:name/runs", family: "teams", what: "open a role run's marker and take its lease, or answer the open run (created false)", scoped: "write" },
   { method: "POST", path: "/teams/:name/runs/:id", family: "teams", what: "record a role run's thread id or activity, or end it (end_reason releases its lease)", scoped: "write" },
@@ -1991,22 +1987,6 @@ export interface TeamLeaveRequest {
 export interface TeamLeaveResponse {
   /** Each project and the team it left (null when it was in none). */
   left: Array<{ project: string; team: string | null }>;
-}
-
-// OB-2257: a role thread's handoff, held through `ob t3 team restart`.
-export interface TeamHandoffRequest {
-  role: string;
-  body: string;
-  /** OB-2275: the thread writing it, when the client knows it (`T3CODE_THREAD_ID`); absent means the role's bound thread. */
-  from_thread_id?: string | undefined;
-}
-
-export interface TeamHandoffConsumeRequest {
-  new_thread_id: string;
-}
-
-export interface TeamHandoffResponse {
-  handoff: TeamHandoff | null;
 }
 
 // Role runs: one run per team role (`ob role`).

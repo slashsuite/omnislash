@@ -9,8 +9,7 @@ import { resolveRepoFor } from "../../../../platform/cli-coord/src/commands/spin
 import { doneAgent } from "../../../../platform/cli-coord/src/agent.ts";
 import { addTeam, editTeam, getTeam, joinTeam, leaveTeam, listTeams, listTeamViews, removeTeam, teamInUseRefusal, teamView } from "../team.ts";
 import { refuseUnreadFlags } from "./capture.ts";
-import { storeConfigIo } from "../model-routes-io.ts";
-import { consumeTeamHandoff, latestTeamHandoff, recordTeamHandoff } from "../team-handoff.ts";
+import { storeRoleBackend } from "./role.ts";
 import { checkoutOf, runRole, runTeam, t3SubcommandReads, type TeamBackend } from "./t3-team.ts";
 import { BROADCAST_AUDIENCES, broadcast, renderBroadcast, type BroadcastAudience, type BroadcastReport } from "../t3/broadcast.ts";
 import { refuseSweepArgs, renderSettleSweep, settleSweep, type SweepReport, type SweepRows } from "../t3/settle-sweep.ts";
@@ -536,12 +535,6 @@ export function storeTeamBackend(store: Ctx["db"] | NonNullable<Ctx["store"]>): 
       return worktreeRepoOf(resolved) ?? resolved;
     },
     projects: () => listProjects(store),
-    handoffRecord: (team, role, body, from) => recordTeamHandoff(store, { team, role, body, fromThreadId: from ?? null }),
-    handoffLatest: (team, role, filter) => latestTeamHandoff(store, team, role, filter),
-    handoffConsume: async (team, id, newThreadId) => {
-      await consumeTeamHandoff(store, team, id, newThreadId);
-    },
-    configIo: storeConfigIo(store),
   };
 }
 
@@ -691,7 +684,7 @@ export async function cmdT3(ctx: Ctx): Promise<void> {
   }
 
   if (sub === "architect" || sub === "sentinel" || sub === "muse") {
-    await runRole(ctx, storeTeamBackend(store), sub);
+    await runRole(ctx, storeTeamBackend(store), sub, storeRoleBackend(store));
     return;
   }
 

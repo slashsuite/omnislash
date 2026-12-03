@@ -10,8 +10,7 @@ import type { Store } from "../db/store.ts";
 import { deliverToRole, renderDelivery, type DeliverOutcome } from "../role-deliver.ts";
 import { t3Seam } from "../t3/dispatch.ts";
 import { storeRoleBackend } from "./role.ts";
-import { parseTeamRole } from "../team-handoff.ts";
-import type { TeamRole } from "../team.ts";
+import { parseTeamRole, type TeamRole } from "../team.ts";
 import { refuseUnreadFlags } from "./capture.ts";
 import { bodyFromFlags } from "./doc.ts";
 

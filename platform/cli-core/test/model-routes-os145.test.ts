@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_REVIEWER, DEFAULT_TIER_MODELS, FIXED_ROUTES } from "../../../apps/cli/src/models-file.ts";
 import { emptyRouteInputs, resolveReview, resolveRoute, sourceLabel, type ModelRoutes } from "../../../apps/cli/src/model-routes.ts";
-import { loadRouteInputs, teamRoleModelFrom } from "../../../apps/cli/src/model-routes-io.ts";
+import { loadRouteInputs } from "../../../apps/cli/src/model-routes-io.ts";
 import { pickUnderLimit } from "../../../apps/cli/src/commands/models.ts";
 import type { ConfigIO } from "../../../apps/cli/src/review-readers.ts";
 
@@ -63,8 +63,6 @@ describe("OS-145: model routes", () => {
     expect(FIXED_ROUTES.filter((r) => resolveRoute(inputs, r).chain.join(",").includes("sonnet"))).toEqual(["builder.medium"]);
     // job.* follows builder.complex and says so
     expect(sourceLabel(resolveRoute(inputs, "job.nightly-sweep"))).toBe("default (builder.complex)");
-    // a role thread with nothing set opens on the T3 project's default, as before
-    expect(await teamRoleModelFrom(memIo(), "architect")).toBeUndefined();
     // the review readers are the one built-in leg: opus reads every score, on the default builder.complex model (OS-256, OS-299)
     expect(resolveReview(inputs).value.readers).toEqual({ opus: { model: DEFAULT_TIER_MODELS.complex } });
     expect(resolveReview(inputs).value.tiers.map((r) => r.legs)).toEqual([["opus"], ["opus"], ["opus"]]);
