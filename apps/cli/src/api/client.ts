@@ -8,7 +8,7 @@
 import { closeSync, openSync, renameSync, rmSync } from "node:fs";
 import { AppError, UsageError } from "../errors.ts";
 import { CallTimeoutError, timeoutFromEnv, withDeadline } from "../deadline.ts";
-import { resolveAccessCredentials, resolveRoleApiBase } from "./config.ts";
+import { resolveAccessCredentials } from "./config.ts";
 import {
 	OB_API_AUTH_HEADER,
 	OB_API_PREFIX,
@@ -357,11 +357,6 @@ const API_CLIENT_TIMEOUT_MS = 150_000;
 
 export interface ApiClientOptions {
 	base: string;
-	/**
-	 * OS-76: the server the team role routes go to. Undefined reads it from `OMNISLASH_ROLE_API` or the role file
-	 * (config.ts); null sends every route to `base`, which is what a test uses to prove nothing moved.
-	 */
-	roleBase?: string | null | undefined;
 	token: string;
 	/**
 	 * The Cloudflare Access pair to send. Undefined reads the machine-wide pair (config.ts); null sends none, which is
@@ -589,54 +584,8 @@ const path = {
 	hostJobs: "/host-jobs",
 };
 
-/**
- * OS-76: the team role routes, the only ones a role base takes. Matched on the route path (the part after
- * `/api/ob`). `/teams/:name` and `/teams/:name/handoffs` do not match, so they stay on the main base.
- */
-export const ROLE_ROUTE = /^\/teams\/[^/]+\/(runs|brief|notes|tick|inbox)(\/|\?|$)/;
-
-/**
- * OS-189: the routes that read or enforce a project's status (OS-134), which the omnibus server on CT 130 does not
- * know: every `/projects` route (edit, the pause/resume/archive aliases, list), `/next` (leaves held projects out),
- * the spinoff enqueue (`/spinoffs`, refuses a held project) and `/spinoffs/launchable` (keeps a held row pending).
- * They go to the same server as the role routes, which shares the database. `/spinoffs/<anything else>` stays.
- */
-export const PROJECT_STATUS_ROUTE = /^\/(projects|next)(\/|\?|$)|^\/spinoffs(\/launchable)?(\?|$)/;
-
-/**
- * OS-252: routes the omnibus server on CT 130 does not serve at all, or serves without OS-216's fields. Every
- * `/overnight` route (`/overnight/backfill` is new, `/overnight/decide` gained `at`, and the reads return
- * `decided_at`) and `GET /tags` (tag counts; `/items/:id/tags` does not match). Same server as the role routes.
- */
-export const OMNISLASH_ROUTE = /^\/overnight(\/|\?|$)|^\/tags(\?|$)/;
-
-/**
- * OS-285: the spinoff writes that set `spinoff.phase` (OS-183), which the omnibus server on CT 130 does not write:
- * `/spinoffs/phase` (it does not serve it), the handoff (`/spinoffs/ready`, gating or owner_merge_call), the send-back
- * (`/spinoffs/sendback`, updating_pr), the verdict, and every move into building (`claim`, `stamp`, `reopen`, `resume`),
- * which must clear or keep the phase on purpose: building holds phases, so a stale one would read back. The dashboard reads
- * the phase, so they go to the same server as the role routes, which shares the database (the enqueue already does, OS-189).
- * The moves out of building and handed-off (land, `ob close`, a fail, a trial verdict) may stay on CT 130: a phase the row's
- * status does not hold reads as null (heldPhase, spinoff-phase.ts).
- */
-export const SPINOFF_PHASE_ROUTE = /^\/spinoffs\/(phase|ready|sendback|verdict|claim|stamp|reopen|resume)(\?|$)/;
-
-/**
- * OS-311: every scheduled job route (OS-310's `/schedules` and its tick and finish). The omnibus server on CT 130 does
- * not serve them (a 404); the jobs live with the role routes' server, whose `role_inbox` a fired role job writes into.
- */
-export const SCHEDULE_ROUTE = /^\/schedules(\/|\?|$)/;
-
-/**
- * The good-night lock. It belongs to the user, so it lives on the user's home server with the role routes, and a
- * shared team server never holds it. With no role base it goes to the main base like every other route.
- */
-export const NIGHT_ROUTE = /^\/night(\/|\?|$)/;
-
 export class ApiClient {
 	private readonly base: string;
-	private readonly roleOption: string | null | undefined;
-	private roleBaseCache: string | null | undefined;
 	private readonly token: string;
 	private readonly access: { id: string; secret: string } | null | undefined;
 	private readonly transport: ApiTransport;
@@ -647,7 +596,6 @@ export class ApiClient {
 
 	constructor(options: ApiClientOptions) {
 		this.base = options.base;
-		this.roleOption = options.roleBase;
 		this.token = options.token;
 		this.access = options.access;
 		this.transport = options.transport ?? fetchTransport();
@@ -659,22 +607,6 @@ export class ApiClient {
 			now: options.retry?.now ?? Date.now,
 			warn: options.retry?.warn ?? ((line) => process.stderr.write(`${line}\n`)),
 		};
-	}
-
-	/**
-	 * OS-76: the server a route is sent to. Only a team role route (or, OS-189, a project status route, or, OS-252, an
-	 * overnight or tag count route, or, OS-285, a spinoff phase write, or, OS-311, a scheduled job route, or the good-night lock) can go to the role base, and the role base is read on the first such call (not at
-	 * construction), so a bad role setting fails those routes and nothing else.
-	 */
-	private baseFor(route: string): string {
-		if (!ROLE_ROUTE.test(route) && !PROJECT_STATUS_ROUTE.test(route) && !OMNISLASH_ROUTE.test(route) && !SPINOFF_PHASE_ROUTE.test(route) && !SCHEDULE_ROUTE.test(route) && !NIGHT_ROUTE.test(route)) return this.base;
-		return this.roleBaseUrl() ?? this.base;
-	}
-
-	private roleBaseUrl(): string | null {
-		if (this.roleOption !== undefined) return this.roleOption;
-		if (this.roleBaseCache === undefined) this.roleBaseCache = resolveRoleApiBase();
-		return this.roleBaseCache;
 	}
 
 	/**
@@ -712,7 +644,7 @@ export class ApiClient {
 	private async call<T>(method: string, route: string, body?: unknown, redact: readonly string[] = []): Promise<T> {
 		const secrets = [this.token, ...redact];
 		const scrub = (text: string): string => redactSecrets(text, secrets);
-		const base = this.baseFor(route);
+		const base = this.base;
 		const url = `${base}${OB_API_PREFIX}${route}`;
 		const headers: Record<string, string> = { ...this.authHeaders(), Accept: "application/json" };
 		if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -810,7 +742,7 @@ export class ApiClient {
 	 */
 	private async download(route: string, dest: string): Promise<number> {
 		const scrub = (text: string): string => redactSecrets(text, [this.token]);
-		const base = this.baseFor(route);
+		const base = this.base;
 		const url = `${base}${OB_API_PREFIX}${route}`;
 		let abort = new AbortController();
 		let res: Response;

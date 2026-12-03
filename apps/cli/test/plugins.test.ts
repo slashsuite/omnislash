@@ -9,6 +9,7 @@ import { HELP, type RunDeps } from "../src/cli.ts";
 import { setConfig } from "../src/config.ts";
 import { openDb } from "../src/db.ts";
 import { commandPluginsPath } from "../src/command-plugins.ts";
+import { ACCESS_CLIENT_ID_ENV, ACCESS_CLIENT_SECRET_ENV } from "../src/api/config.ts";
 import { migratedDbPath, runCli } from "./helpers.ts";
 
 const FIXTURES = join(import.meta.dir, "fixtures", "plugins");
@@ -266,5 +267,78 @@ describe("API mode with an apiHandler", () => {
     expect(r.out).toContain(`echo-api api ${JSON.stringify(answer)}`);
     expect(requests).toHaveLength(1);
     expect(requests[0]!.url.endsWith("/slack/unread?limit=1")).toBe(true);
+  });
+});
+
+describe("a plugins.json entry that names its own API base", () => {
+  const ECHO = join(FIXTURES, "api-echo", "plugin.ts");
+  const BASE = "https://ob.invalid";
+  const OTHER = "https://other.invalid";
+
+  function twoServers() {
+    const requests: ApiRequest[] = [];
+    const api = {
+      base: BASE,
+      token: "test-token",
+      transport: async (req: ApiRequest) => {
+        requests.push(req);
+        return { status: 200, body: JSON.stringify({ messages: [] }) };
+      },
+    };
+    return { requests, api };
+  }
+
+  test("its commands reach that base with the bearer token; a plain entry and core commands stay on the one base", async () => {
+    const saved = [process.env[ACCESS_CLIENT_ID_ENV], process.env[ACCESS_CLIENT_SECRET_ENV]];
+    process.env[ACCESS_CLIENT_ID_ENV] = "access-id";
+    process.env[ACCESS_CLIENT_SECRET_ENV] = "access-secret";
+    try {
+      usePlugins(JSON.stringify({ plugins: [{ path: ECHO, api: `${OTHER}/` }] }));
+      const s = twoServers();
+      const r = await runCli(migratedDbPath(), ["echo-api"], { api: s.api });
+      expect(r.err).toBe("");
+      expect(r.code).toBe(0);
+      expect(s.requests).toHaveLength(1);
+      expect(s.requests[0]!.url.startsWith(`${OTHER}/`)).toBe(true);
+      expect(s.requests[0]!.headers.authorization).toBe("Bearer test-token");
+      // The machine-wide Access pair is for the one base, never another host.
+      expect(s.requests[0]!.headers["CF-Access-Client-Secret"]).toBeUndefined();
+
+      // A core command in the same run still goes to the one base, with the pair.
+      const core = twoServers();
+      // (the fake answer is not a list, so only where the request went is checked)
+      await runCli(migratedDbPath(), ["list", "--json"], { api: core.api });
+      expect(core.requests.length).toBeGreaterThan(0);
+      expect(core.requests.every((q) => q.url.startsWith(`${BASE}/`))).toBe(true);
+      expect(core.requests[0]!.headers["CF-Access-Client-Secret"]).toBe("access-secret");
+    } finally {
+      const [id, secret] = saved;
+      if (id === undefined) delete process.env[ACCESS_CLIENT_ID_ENV];
+      else process.env[ACCESS_CLIENT_ID_ENV] = id;
+      if (secret === undefined) delete process.env[ACCESS_CLIENT_SECRET_ENV];
+      else process.env[ACCESS_CLIENT_SECRET_ENV] = secret;
+    }
+
+    // The same plugin listed as a plain path goes to the one base.
+    usePlugins([ECHO]);
+    const plain = twoServers();
+    expect((await runCli(migratedDbPath(), ["echo-api"], { api: plain.api })).code).toBe(0);
+    expect(plain.requests.map((q) => q.url.startsWith(`${BASE}/`))).toEqual([true]);
+  });
+
+  test("an entry with a malformed api warns by its index and only that plugin is skipped", async () => {
+    const file = usePlugins(
+      JSON.stringify({ plugins: [{ path: fixture("hello"), api: "not a url" }, ECHO, { path: fixture("hello"), api: 5 }, 7] }),
+    );
+    const s = twoServers();
+    const r = await runCli(migratedDbPath(), ["echo-api"], { api: s.api });
+    expect(r.code).toBe(0);
+    expect(r.err).toContain(`warning: command plugins file ${file}: plugins[0] its api is not a url: 'not a url'; skipped`);
+    expect(r.err).toContain(`warning: command plugins file ${file}: plugins[2] has an api that is not a string; skipped`);
+    expect(r.err).toContain(`warning: command plugins file ${file}: plugins[3] needs a path string`);
+    expect(s.requests.map((q) => q.url.startsWith(`${BASE}/`))).toEqual([true]);
+    const greet = await runCli(migratedDbPath(), ["greet"], { api: twoServers().api });
+    expect(greet.code).not.toBe(0);
+    expect(greet.err).toContain("unknown command");
   });
 });

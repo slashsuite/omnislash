@@ -11,6 +11,7 @@ import { pathToFileURL } from "node:url";
 import { COMMAND_PLUGIN_API_VERSION, type PluginCommand, type PluginCommandHelp, type PluginFlag } from "./plugin-api.ts";
 import type { Ctx } from "./ctx.ts";
 import type { ApiCtx } from "./api/client-handlers.ts";
+import { normalizeBase } from "./api/config.ts";
 
 const COMMAND_PLUGINS_FILE_ENV = "OB_PLUGINS_FILE";
 
@@ -51,6 +52,8 @@ interface LoadedPluginCommand {
   handler: (ctx: Ctx) => void | Promise<void>;
   apiHandler: ((ctx: ApiCtx) => void | Promise<void>) | undefined;
   help: PluginCommandHelp;
+  /** The API base its plugins.json entry names; unset means the one API base every other command uses. */
+  api?: string;
 }
 
 export interface CommandPluginRegistry {
@@ -123,7 +126,13 @@ function helpProblem(help: unknown): string | null {
   return null;
 }
 
-function readPluginList(file: string, warn: (m: string) => void): string[] {
+/** One plugins.json entry: the module path, and the API base its commands go to when the entry names one. */
+interface PluginEntry {
+  path: string;
+  api?: string;
+}
+
+function readPluginList(file: string, warn: (m: string) => void): PluginEntry[] {
   let text: string;
   try {
     text = readFileSync(file, "utf8");
@@ -141,22 +150,47 @@ function readPluginList(file: string, warn: (m: string) => void): string[] {
     return [];
   }
   const list = isRecord(parsed) ? parsed.plugins : undefined;
-  if (!Array.isArray(list) || list.some((p) => typeof p !== "string")) {
+  if (!Array.isArray(list)) {
     warn(`warning: command plugins file ${file} needs {"plugins": ["/abs/path/plugin.ts", ...]}; no command plugins loaded`);
     return [];
   }
-  // A relative path is read against the file's own directory, never the caller's cwd.
-  return (list as string[]).map((p) => resolve(dirname(file), p));
+  const entries: PluginEntry[] = [];
+  list.forEach((raw: unknown, i) => {
+    const skip = (why: string) => warn(`warning: command plugins file ${file}: plugins[${i}] ${why}; skipped`);
+    // A relative path is read against the file's own directory, never the caller's cwd.
+    if (typeof raw === "string") {
+      entries.push({ path: resolve(dirname(file), raw) });
+      return;
+    }
+    if (!isRecord(raw) || typeof raw.path !== "string") {
+      skip(`needs a path string or {"path": "...", "api": "https://..."}`);
+      return;
+    }
+    if (raw.api === undefined) {
+      entries.push({ path: resolve(dirname(file), raw.path) });
+      return;
+    }
+    if (typeof raw.api !== "string") {
+      skip("has an api that is not a string");
+      return;
+    }
+    try {
+      entries.push({ path: resolve(dirname(file), raw.path), api: normalizeBase(raw.api, "its api") });
+    } catch (err) {
+      skip((err as Error).message.split("\n")[0]!);
+    }
+  });
+  return entries;
 }
 
 /** Import every listed plugin and register what is valid. Never throws. */
 export async function loadCommandPlugins(options: LoadOptions): Promise<CommandPluginRegistry> {
   const warn = options.warn ?? ((m: string) => process.stderr.write(`${m}\n`));
   const registry = emptyCommandPlugins();
-  const paths = readPluginList(commandPluginsPath(options.env), warn);
+  const entries = readPluginList(commandPluginsPath(options.env), warn);
   const table: Record<string, Readonly<PluginFlag>> = { ...options.coreFlags };
 
-  for (const path of paths) {
+  for (const { path, api } of entries) {
     const say = (m: string) => warn(`warning: command plugin ${path}: ${m}`);
     let mod: Record<string, unknown>;
     try {
@@ -226,7 +260,7 @@ export async function loadCommandPlugins(options: LoadOptions): Promise<CommandP
         table[flag] = copy;
         registry.flags[flag] = copy;
       }
-      registry.commands.set(cmd, { plugin: name, path, handler: command.handler, apiHandler: command.apiHandler, help: command.help });
+      registry.commands.set(cmd, { plugin: name, path, handler: command.handler, apiHandler: command.apiHandler, help: command.help, ...(api ? { api } : {}) });
       group.commands.push({ name: cmd, summary: command.help.summary });
     }
     if (group.commands.length > 0) registry.groups.push(group);

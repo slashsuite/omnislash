@@ -143,7 +143,7 @@ describe("the readying note of a row queued over the API", () => {
       const res = await api(new Request(req.url, { method: req.method, headers: req.headers, ...(req.body === undefined ? {} : { body: req.body }) }));
       return { status: res.status, body: await res.text() };
     };
-    return new ApiClient({ base: "http://api-host.local", roleBase: null, token: ADMIN_TOKEN, transport, retry: { totalMs: 0 } });
+    return new ApiClient({ base: "http://api-host.local", token: ADMIN_TOKEN, transport, retry: { totalMs: 0 } });
   }
 
   /** Every team path recorded, so a test can show none was taken. */

@@ -33,6 +33,8 @@ export interface RunApiOptions {
 	download?: ApiDownload | undefined;
 	/** Injected by tests so a token file is never needed to exercise the routing. */
 	token?: string | undefined;
+	/** null withholds the machine-wide Cloudflare Access pair (a plugin's own API base never gets it). */
+	access?: null | undefined;
 	cwd?: string | undefined;
 	git?: (cwd: string) => { branch?: string | undefined; worktree?: string | undefined };
 	/** The local handler for a LOCAL_ONLY "run" command, injected so this module imports no command. */
@@ -51,8 +53,6 @@ export interface RunApiOptions {
 	googleAuth?: ApiCtx["googleAuth"] | undefined;
 	/** ob 636: ssh seam for `ob deploy run`. Tests inject; production omits. */
 	deploySsh?: ApiCtx["deploySsh"] | undefined;
-	/** OS-332: the omnislash-sha check's seams. Tests inject; production omits. */
-	deployShaCheck?: ApiCtx["deployShaCheck"] | undefined;
 	cloudflareFetch?: ApiCtx["cloudflareFetch"] | undefined;
 	/** OB-1808: how a client waits on a host job. Tests inject; production omits. */
 	hostJobWait?: ApiCtx["hostJobWait"] | undefined;
@@ -220,6 +220,7 @@ async function runApiHandler(options: RunApiOptions, mode: Mode, handler: (ctx: 
 			const single = new ApiClient({
 				base,
 				token: options.token ?? resolveApiToken(),
+				access: options.access,
 				transport: options.transport,
 				download: options.download,
 			});
@@ -243,7 +244,6 @@ async function runApiHandler(options: RunApiOptions, mode: Mode, handler: (ctx: 
 		git: options.git ?? defaultGit,
 		googleAuth: options.googleAuth,
 		deploySsh: options.deploySsh,
-		deployShaCheck: options.deployShaCheck,
 		cloudflareFetch: options.cloudflareFetch,
 		hostJobWait: options.hostJobWait,
 	};

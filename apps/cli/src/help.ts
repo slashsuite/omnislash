@@ -72,8 +72,6 @@ export const ENV_VARS: readonly EnvVarHelp[] = [
   { name: "OMNISLASH_API_DEPLOY_ENABLED", description: "Set to 1 on the API host to allow API-triggered deploys" },
   { name: "OMNISLASH_DEPLOY_REQUEST_FILE", description: "Trigger file path watched by the live deploy helper" },
   { name: "OMNISLASH_DEPLOY_SHA", description: "Target commit SHA passed to live deploy scripts" },
-  { name: "OMNISLASH_ROLE_API", description: "Second API base URL: team role, inbox and project status routes" },
-  { name: "OMNISLASH_ROLE_API_URL_FILE", description: "File holding role API URL (~/.omnislash_role_api_url)" },
   { name: "OB_SERVERS_FILE", description: "Home and team servers file (default ~/.config/ob/servers.jsonc)" },
   { name: "OB_SERVERS_CACHE_FILE", description: "Project to server map cache (default ~/.cache/ob/servers-projects.json)" },
   { name: "OB_API_TOKEN_FILE", description: "Bearer token file, mode 0600 (default ~/.ob_api_token)" },

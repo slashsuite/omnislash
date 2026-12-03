@@ -3,14 +3,14 @@
 // Hermetic: the client goes through a stub transport, the server's systemctl is a fake, and ssh is a fake. Nothing
 // reaches systemd or the network. The script's half of the pin is driven for real in ob-deploy-pin-1534.test.ts.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ApiRequest, ApiTransport } from "../../../apps/cli/src/api/client.ts";
 import { OB_API_PREFIX } from "../../../apps/cli/src/api/contract.ts";
 import { DEPLOY_START_ARGV, type DeployCommandResult } from "../../../apps/cli/src/api/deploy-kick.ts";
 import { createObApi } from "../../../apps/cli/src/api/server.ts";
-import { listDeploys, recordDeploy, type CommitPresence } from "../../../apps/cli/src/commands/deploy.ts";
+import { listDeploys, recordDeploy } from "../../../apps/cli/src/commands/deploy.ts";
 import { openStore, type Store } from "../../../apps/cli/src/db/store.ts";
 import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
 import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
@@ -109,69 +109,26 @@ describe("the client: ob deploy run", () => {
 	});
 });
 
-// OS-332: an omnislash pin is refused on the client, before any kick, because `live` is omnibus until the cutover.
-describe("the client: ob deploy run --sha refuses an omnislash commit (OS-332)", () => {
-	let tmp: string;
-	let home: string;
-	beforeEach(() => {
-		tmp = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "ob-os332-"));
-		home = join(tmp, "home"); // empty: no ~/dev fallback can leak in from the real machine
-		for (const slug of ["omnislash", "omnibus"]) mkdirSync(join(tmp, slug, ".git"), { recursive: true });
-	});
-	afterEach(() => rmSync(tmp, { recursive: true, force: true }));
-
-	const checkouts = () => JSON.stringify({ omnislash: join(tmp, "omnislash"), omnibus: join(tmp, "omnibus") });
-	/** The API: GET /config answers `value` (or fails), POST /deploys/run kicks. */
-	const apiStub = (value: string | Error) =>
-		stub((req) => {
-			if (req.url.includes("/config")) return value instanceof Error ? fault(500, value.message) : { status: 200, body: { config: [{ key: "repo_checkouts", value }] } };
-			if (req.url.endsWith("/deploys/run")) return { status: 200, body: { kicked: true, target: "live", sha: SHA } };
-			return new Error(`unexpected ${req.method} ${req.url}`);
-		});
-	const git = (omnislash: CommitPresence, omnibus: CommitPresence) => (checkout: string) =>
-		checkout.endsWith("omnislash") ? omnislash : omnibus;
-	const kicks = (s: ReturnType<typeof stub>) => s.calls.filter((c) => c.url.endsWith("/deploys/run")).length;
-
-	test("a sha only the omnislash checkout has is refused by name: no POST, no ssh, nothing recorded", async () => {
+// The live API deploys this repo, so a pin is never checked against a local checkout: any commit id kicks.
+describe("the client: ob deploy run --sha kicks any commit id", () => {
+	test("a pin that only this repo has is kicked, with no checkouts read and no git asked", async () => {
 		for (const extra of [[], ["--ssh"]]) {
-			const s = apiStub(checkouts());
+			const s = stub((req) => {
+				if (req.url.endsWith("/deploys/run")) return { status: 200, body: { kicked: true, target: "live", sha: SHA } };
+				if (req.url.endsWith("/night")) return { status: 200, body: {} };
+				return new Error(`unexpected ${req.method} ${req.url}`);
+			});
+			let sshKicks = 0;
 			const r = await runCli(freshDbPath(), ["deploy", "run", "--sha", SHA, ...extra], {
 				api: s.api,
-				deploySsh: neverSsh,
-				deployShaCheck: { git: git("present", "absent"), home },
+				deploySsh: () => {
+					sshKicks += 1;
+					return { code: 0 };
+				},
 			});
-			expect(r.code).toBe(1);
-			expect(r.err).toContain(`${SHA} is an omnislash commit. ob deploy run deploys omnibus (the live target), not omnislash.`);
-			expect(r.err).toContain("ops/proxmox/omnislash-api/deploy.sh");
-			expect(r.err).toContain(`build-commit ${SHA}`);
-			expect(s.calls.filter((c) => c.method === "POST")).toEqual([]);
-		}
-	});
-
-	test("an omnibus sha, a sha in neither checkout, or an unknown git answer still kicks", async () => {
-		for (const [a, b] of [
-			["absent", "present"],
-			["present", "present"],
-			["absent", "absent"],
-			["present", "unknown"],
-			["unknown", "absent"],
-		] as const) {
-			const s = apiStub(checkouts());
-			const r = await runCli(freshDbPath(), ["deploy", "run", "--sha", SHA], { api: s.api, deploySsh: neverSsh, deployShaCheck: { git: git(a, b), home } });
-			expect(r.code, `${a}/${b}`).toBe(0);
-			expect(kicks(s)).toBe(1);
-		}
-	});
-
-	test("no checkouts known, a malformed entry, or a failed checkouts read, kicks as before without asking git", async () => {
-		const noGit = () => {
-			throw new Error("git must not run");
-		};
-		for (const value of ["", "{}", JSON.stringify({ omnislash: 1 }), new Error("config down")]) {
-			const s = apiStub(value);
-			const r = await runCli(freshDbPath(), ["deploy", "run", "--sha", SHA], { api: s.api, deploySsh: neverSsh, deployShaCheck: { git: noGit, home } });
-			expect(r.code, String(value)).toBe(0);
-			expect(kicks(s)).toBe(1);
+			expect(r.code, extra.join(" ")).toBe(0);
+			expect(s.calls.some((c) => c.url.includes("/config")), extra.join(" ")).toBe(false);
+			expect(s.calls.filter((c) => c.url.endsWith("/deploys/run")).length + sshKicks, extra.join(" ")).toBe(1);
 		}
 	});
 });

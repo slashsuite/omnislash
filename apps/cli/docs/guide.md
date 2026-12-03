@@ -332,27 +332,9 @@ inside the database the API fronts, which is the same circular bootstrap ob 320 
 the `Authorization` header and nowhere else — never in argv, never in a url, and never in an error message
 (a transport error that echoes the request back is redacted before it reaches stderr).
 
-**The team role routes can go to a second server (OS-76).** `OMNISLASH_ROLE_API` (or the first line of
-`~/.omnislash_role_api_url`; `OMNISLASH_ROLE_API_URL_FILE` moves that file) names a base url for the role
-routes only: `GET` and `POST` `/teams/:name/runs`, `POST /teams/:name/runs/:id`, `POST
-/teams/:name/runs/:id/note-shown`, `GET /teams/:name/tick`, `GET /teams/:name/brief`, `POST
-/teams/:name/notes`, and `GET` and `POST /teams/:name/inbox` with `POST /teams/:name/inbox/read`. Every other
-route stays on `OMNISLASH_API`, including `/teams`, `/teams/:name`, `/teams/:name/edit`, `/teams/:name/join`,
-`/teams/leave` and `/teams/:name/handoffs`. Both servers get the same bearer token and the same Access
-headers, and an error from the role server names the role url it called. Unset or empty, every route goes to
-`OMNISLASH_API` exactly as before, so nothing changes until the file is written.
-
-**Project status routes go there too (OS-189).** The omnibus server does not know a project's status
-(OS-134): it refuses `--status` and leaves `status` off its rows. So with a role base set, every `/projects`
-route (list, add, edit and the `pause`, `resume` and `archive` aliases, rename, rm), `GET /next`, the spinoff
-enqueue (`POST /spinoffs`, and `GET /spinoffs`) and `POST /spinoffs/launchable` go to the role server as well.
-Both servers share one database, so a status written there is the status every reader sees. The other
-`/spinoffs/...` routes stay on `OMNISLASH_API`. So with a role base set, `ob next`, every `ob project`
-command and `ob spinoff` dispatch need the role server to answer.
-
-**Overnight and tag count routes go there too (OS-252).** The omnibus server has no `POST /overnight/backfill`
-and no `GET /tags` (both OS-216), and drops `at` on `POST /overnight/decide`. So with a role base set, every
-`/overnight` route and `GET /tags` go to the role server; an item's own `/items/:id/tags` stays on `OMNISLASH_API`.
+**Every route goes to the one API base.** The role, project status, overnight, tag count, spinoff phase,
+schedule and night routes all go to `OMNISLASH_API` (or the servers file below) with every other route; there
+is no second base for any class of route.
 
 **Nothing waits forever (1616).** On 2026-10-20 a leaked Postgres pool slot left every `omnislash-web` write
 hanging for 43 minutes with no error. Now each side has a bound that names the call: the client gives up
@@ -1401,8 +1383,8 @@ password and the Claude Code login are not on this list (425).
 
 `ob` needs nothing handed to it in the environment. Each setting below is read from its environment variable
 first, then from a file in your home directory, so a machine with only the files runs with an empty
-environment (`env -i HOME=$HOME PATH=$PATH ob next`). The API base, token and Postgres url files are read whole and trimmed; the role API and repos dir files take
-their first line; the Access file is JSON. Each should be mode 600.
+environment (`env -i HOME=$HOME PATH=$PATH ob next`). The API base, token and Postgres url files are read whole and trimmed; the repos dir file takes
+its first line; the Access file is JSON. Each should be mode 600.
 
 | Setting | Resolution order |
 |---|---|
@@ -1410,7 +1392,6 @@ their first line; the Access file is JSON. Each should be mode 600.
 | Postgres url (only when there is no API base) | `OMNISLASH_PG_URL`, then the file `OMNISLASH_PG_URL_FILE` names, else `~/.omnislash_pg_url`. None: an error naming both. |
 | API token | `OMNISLASH_API_TOKEN`, then the file `OB_API_TOKEN_FILE` names, else `~/.ob_api_token`. |
 | Cloudflare Access pair | `OMNISLASH_API_ACCESS_CLIENT_ID` and `OMNISLASH_API_ACCESS_CLIENT_SECRET` (both), then the JSON file `OMNISLASH_API_ACCESS_FILE` names, else `~/.ob_access_service_token.json` (`{"client_id": "…", "client_secret": "…"}`). None: no Access headers, which is right on the LAN. |
-| Role API base | `OMNISLASH_ROLE_API`, then the first line of the file `OMNISLASH_ROLE_API_URL_FILE` names, else `~/.omnislash_role_api_url`. None: every route goes to the API base. |
 | Private repos directory | `OB_REPOS_DIR`, then the first line of the file `OMNISLASH_REPOS_DIR_FILE` names, else `~/.omnislash_repos_dir`, else `repos/` beside the checkout. A relative path or a directory that does not exist in the file is refused, naming the file. |
 | Home and team servers | `OMNISLASH_API` set, or no servers file: one API base as above. Else the file `OB_SERVERS_FILE` names, else `$XDG_CONFIG_HOME/ob/servers.jsonc` (`~/.config/ob/servers.jsonc`). See "Home and team servers" below. |
 | Project to server map cache | The file `OB_SERVERS_CACHE_FILE` names, else `$XDG_CACHE_HOME/ob/servers-projects.json` (`~/.cache/ob/servers-projects.json`). |
@@ -1435,8 +1416,7 @@ state, and **team**, which holds a team's projects. `servers.jsonc` names them; 
   and team sends none. Any other key is refused by name.
 - **Precedence.** `OMNISLASH_API` beats the file: with it set, `ob` talks to that one server as before, and the
   file is not read. With neither, `~/.omnislash_api_url` names the one server as before.
-- **The role base** (`OMNISLASH_ROLE_API`) applies to the home client only. The team client sends every route,
-  the role routes included, to its own url.
+- Each client sends every route to its own url.
 - **Which server a command goes to.** The project to server map is both servers' `GET /projects`, cached in the
   file above and fetched again when a project is not in it; `ob project` drops the cache. A project id, name or
   key listed by both servers is refused, naming both. An unreachable server is an error: nothing falls back to
