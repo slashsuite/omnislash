@@ -33,6 +33,8 @@ export interface RunApiOptions {
 	download?: ApiDownload | undefined;
 	/** Injected by tests so a token file is never needed to exercise the routing. */
 	token?: string | undefined;
+	/** null withholds the machine-wide Cloudflare Access pair (a plugin's own API base never gets it). */
+	access?: null | undefined;
 	cwd?: string | undefined;
 	git?: (cwd: string) => { branch?: string | undefined; worktree?: string | undefined };
 	/** The local handler for a LOCAL_ONLY "run" command, injected so this module imports no command. */
@@ -218,6 +220,7 @@ async function runApiHandler(options: RunApiOptions, mode: Mode, handler: (ctx: 
 			const single = new ApiClient({
 				base,
 				token: options.token ?? resolveApiToken(),
+				access: options.access,
 				transport: options.transport,
 				download: options.download,
 			});

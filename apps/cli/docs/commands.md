@@ -867,8 +867,21 @@ another file):
 ```
 
 A relative path is read against the directory of `plugins.json`, never the current directory. No file means
-no plugins and no message. A file that cannot be read, is not JSON or is not this shape gives one warning on
-stderr, and `ob` carries on with no plugins.
+no plugins and no message. A file that cannot be read, is not JSON or has no `plugins` list gives one warning
+on stderr, and `ob` carries on with no plugins.
+
+An entry may also be an object that names the API base its commands go to:
+
+```json
+{ "plugins": ["./hello.ts", { "path": "/home/me/ob-plugins/deploy.ts", "api": "https://ob.example.org" }] }
+```
+
+In API mode every other command goes to the one API base; that plugin's commands go to its own `api` alone,
+with the token `ob` reads for one API base (`OMNISLASH_API_TOKEN`, else `~/.ob_api_token`). No servers file
+is consulted for them, and the machine-wide Cloudflare Access pair is never sent there. An entry with an `api` also puts that plugin's
+commands in API mode when no API base is configured. An entry that is neither a path nor this shape, or whose
+`api` is not an http or https url, gives one warning naming its index (`plugins[2]`), and only that plugin
+is skipped.
 
 ### What a plugin module exports
 

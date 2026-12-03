@@ -696,7 +696,12 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
   // a client that can reach the data two ways eventually reaches it the wrong way and says nothing.
   // With servers.jsonc naming a home and a team server, each command goes to one of them (servers.ts); an injected
   // base and `OMNISLASH_API` both still mean exactly one server.
-  const apiMode = deps.api?.base ? ({ kind: "single", base: deps.api.base } as const) : resolveApiMode();
+  // A plugin whose plugins.json entry names an API base sends its commands there alone, with the same token.
+  const apiMode = pluginCommand?.api
+    ? ({ kind: "single", base: pluginCommand.api } as const)
+    : deps.api?.base
+      ? ({ kind: "single", base: deps.api.base } as const)
+      : resolveApiMode();
   if (apiMode) {
     return await runApi({
       command,
@@ -707,6 +712,7 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
       transport: deps.api?.transport,
       download: deps.api?.download,
       token: deps.api?.token,
+      access: pluginCommand?.api ? null : undefined,
       cwd: deps.cwd,
       googleAuth: deps.googleAuth,
       deploySsh: deps.deploySsh,
