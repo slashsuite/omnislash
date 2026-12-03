@@ -277,7 +277,7 @@ The map, homepage and directory tests now find things the way a person would (by
 
 The review caught one test that could not catch the bug it was written for. I fixed it, then put the bug back to prove the test now fails.
 
-Only the <leg> reviewer ran: OpenCode Go is nearly out of credit.
+Only the <leg> reviewer ran: the other leg timed out.
 
 ---
 Gate green. PR: <url>
