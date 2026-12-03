@@ -142,24 +142,24 @@ load, so `total` alone proves nothing: count the `ob-` ids. Passing no
 Read `~/.local/share/opencode/log/opencode.log` when it still looks wrong;
 that is where `configured plugin path must be a directory` appears.
 
-### 6. Bind the repo's architect T3 thread
+### 6. Start the repo's architect run
 
 T3 Code is the only harness, so the repo's architect is a T3 thread
 and the OpenCode launcher from step 2 is a fallback. Register the repo checkout as a
 T3 project with a default model first. Put the project in a team: `ob t3 team join <team> <slug>` for an
-existing team (`ob t3 team list`), or let the next command make a team of one. Then, from the thread that will
-be the architect, read its own id with the T3 MCP tool `t3_thread_configuration` (no
-arguments) and run, in the repo checkout:
+existing team (`ob t3 team list`), or `ob t3 team add <slug> --projects <slug> --icon <emoji> --display-name <Name>`
+for a team of one. Then, in the repo checkout:
 
 ```bash
-ob t3 architect [<team>] --thread <threadId>
+ob role start <team> architect
 ```
 
-That records the id on `architect-<team>`, pins the thread, turns auto-settle off and titles it
-`<icon> <display name> · architect` from the team's `ob t3 team edit <team> --icon <emoji> --display-name <Name>`.
-Without `--thread` it opens a fresh architect thread seeded with `/ob-architect`. **Never hand-title the thread.**
-`ob` keeps the title on every run and routes by the recorded thread id, not the title. Re-running must print
-`already live … nothing created`. A sentinel or a muse is the owner's call: `ob t3 sentinel|muse <team>`.
+That opens the architect run in a new T3 thread, titled `<icon> <display name> · architect` from the team's labels
+(`ob t3 team edit <team> --icon <emoji> --display-name <Name>`), pinned, with auto-settle off, and seeded with
+`/ob-architect` and the start brief. It records the thread on `architect-<team>`. **Never hand-title the thread.**
+`ob` routes by the run's thread id, not the title. Re-running while the run is open must print
+`run <id> is open, thread <id>; nothing launched`. `ob role status <team>` shows the open runs. The sentinel run
+starts by itself when the first handoff arrives; a muse is the owner's call: `ob role start <team> muse`.
 
 ## Gotchas
 
