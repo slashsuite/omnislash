@@ -1,4 +1,4 @@
-// Ending a role run (OS-57): `ob role tick` ends a run whose work is done and that has had nothing for 15 minutes, or
+// Ending a role run: `ob role tick` ends a run whose work is done and that has had nothing for 60 minutes, or
 // whose context has passed 200k tokens at a quiet point. Before the end it asks the run for its successor note
 // (`ob role note`, OS-55), then settles the thread, records the end and frees the role's lease.
 //
@@ -20,7 +20,7 @@ import type { T3Seam } from "./t3/dispatch.ts";
 import type { TeamRole } from "./team.ts";
 
 /** A run with nothing for this long, after its last turn completed, ends. */
-const ROLE_IDLE_END_MS = 15 * 60_000;
+const ROLE_IDLE_END_MS = 60 * 60_000;
 /** A run whose context reaches this many tokens ends at its next quiet point. */
 export const ROLE_CONTEXT_END_TOKENS = 200_000;
 /** How long one pass waits, in total, for the notes it asked for. */
@@ -108,7 +108,7 @@ export function contextTokens(threadId: string, dbPath: string = t3StateDbPath()
 export function roleNoteRequestMessage(team: string, role: TeamRole, reason: "idle" | "context"): string {
   const why =
     reason === "idle"
-      ? "it has had nothing to do for 15 minutes"
+      ? `it has had nothing to do for ${ROLE_IDLE_END_MS / 60_000} minutes`
       : `its context has passed ${ROLE_CONTEXT_END_TOKENS / 1000}k tokens`;
   return [
     `ob is ending this ${team} ${role} run: ${why}.`,
