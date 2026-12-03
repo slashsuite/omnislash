@@ -37,7 +37,7 @@ function view(): ModelsView {
 }
 
 function show(favourites: string[] | null) {
-  const page: ModelsPage = { view: view(), notes: [], credit: null, favourites: favourites && { models: favourites, synced_at: "2026-11-26T08:00:00.000Z" } };
+  const page: ModelsPage = { view: view(), notes: [], favourites: favourites && { models: favourites, synced_at: "2026-11-26T08:00:00.000Z" } };
   vi.spyOn(Route, "useLoaderData").mockReturnValue(page as never);
   return render(<Models />);
 }

@@ -1,13 +1,9 @@
-// OS-146: the back door. Puts the e2e store's model_routes back to SEED_ROUTES and (OS-23) its opencode-go
-// credit check back to an ok one at SEED_CREDIT_AT, so each test starts from the same world. Run as a script by
-// the specs' beforeEach, and called by e2e/serve.ts at start. `bun e2e/seed.ts credit <ok|failed|none>` sets
-// only the credit check, so a spec can show the page each state. OS-24: it also puts the home page's world back
+// The back door. Puts the e2e store's model_routes back to SEED_ROUTES, so each test starts from the same
+// world. Run as a script by the specs' beforeEach, and called by e2e/serve.ts at start. It also puts the home page's world back
 // (seedHome); `bun e2e/seed.ts home empty` leaves the home with nothing to review and no focus.
 import { openDb } from "../../cli/src/db.ts";
 import { sqliteStoreFor, type Store } from "../../cli/src/db/store.ts";
 import { setConfig } from "../../cli/src/config.ts";
-import { recordCredentialCheck } from "../../cli/src/credentials.ts";
-import { clearCredentialCheck } from "../../cli/src/secrets.ts";
 import { MODEL_ROUTES_KEY } from "../../cli/src/model-routes.ts";
 import { saveFavorites } from "../../cli/src/t3-favorites.ts";
 import { configIo } from "../../../platform/dashboard-kit/src/server/config-io.ts";
@@ -36,7 +32,7 @@ import {
   SCHEDULE_FAILED_TAIL,
   SCHEDULES,
   SEED_FAVOURITES,
-  SEED_CREDIT_AT,
+  SEED_FAVOURITES_AT,
   SEED_ROUTES,
   SIBLING_OPENED,
   SIBLING_PROJECT,
@@ -45,14 +41,6 @@ import {
   TIMELINE_PROJECT,
   TIMELINE_TITLES,
 } from "./world.ts";
-
-export type CreditSeed = "ok" | "failed" | "none";
-
-export async function seedCredit(store: Store, state: CreditSeed): Promise<void> {
-  await clearCredentialCheck(store, "opencode-go");
-  if (state === "none") return;
-  await recordCredentialCheck(store, "opencode-go", { ok: state === "ok", detail: state === "ok" ? "balance $40.00" : "401 Unauthorized" }, SEED_CREDIT_AT);
-}
 
 export type HomeSeed = "full" | "empty";
 
@@ -269,8 +257,7 @@ export async function seedSchedules(store: Store, state: SchedulesSeed): Promise
 
 export async function seed(store: Store): Promise<void> {
   await setConfig(store, MODEL_ROUTES_KEY, JSON.stringify(SEED_ROUTES));
-  await saveFavorites(configIo(store), SEED_FAVOURITES, new Date(SEED_CREDIT_AT));
-  await seedCredit(store, "ok");
+  await saveFavorites(configIo(store), SEED_FAVOURITES, new Date(SEED_FAVOURITES_AT));
   await seedHome(store, "full");
   await seedQueue(store);
   await seedTimeline(store);
@@ -283,10 +270,7 @@ if (import.meta.main) {
   const db = openDb(DB_PATH);
   const store = sqliteStoreFor(db);
   const [what, state] = process.argv.slice(2);
-  if (what === "credit") {
-    if (state !== "ok" && state !== "failed" && state !== "none") throw new Error(`seed credit: ok, failed or none, not ${state}`);
-    await seedCredit(store, state);
-  } else if (what === "home") {
+  if (what === "home") {
     if (state !== "full" && state !== "empty") throw new Error(`seed home: full or empty, not ${state}`);
     await seedHome(store, state);
   } else if (what === "schedules") {

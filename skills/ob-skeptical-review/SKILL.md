@@ -66,8 +66,7 @@ How the readers run:
 
 `deepseek` and `luna` are retired (OS-206): they are no longer part of the review setup. A models profile, `review_readers`, or a leg named on the command line that names either (or a model id that does) is refused with a clear message, and no leg runs them.
 
-A reader the owner left on is run; it is not skipped in advance because `ob creds check opencode-go` warns "running low"
-(choosing is the owner's, and the page shows the credit state). An `opencode-go/` reader that fails on a credit error is
+A reader the owner left on is run (choosing is the owner's). An `opencode-go/` reader that fails on a credit error is
 `skipped (no credits)` and owes nothing (Out of credits rule below). Do not add a free `opencode/` reader without the owner's word.
 
 Every leg run is recorded: `review-leg.ts` writes one line per attempt (wall time, model, diff size, exit, tokens where the tool leaves them) to `review-legs.jsonl` beside the models file, and `ob models legs` prints the trend per model per day. Run the leg from your rebased worktree so the diff size is right.
@@ -90,10 +89,10 @@ Every leg run is recorded: `review-leg.ts` writes one line per attempt (wall tim
 - **Out of credits rule.** No required reader is paid, so a paid
   leg (an `opencode-go/` reader, when a profile names one) out of credits reports `skipped (no credits)` and files nothing; the owed-review
   steps below apply only if a paid reader is made required again. When a required `opencode-go/...` reader
-  exits non-zero, run `ob creds check opencode-go`. Only if it reports `FAILED` is the reader `skipped (no credits)`
-  and not `failed`. The review carries on with the readers that ran, and the land is not blocked. If the check
-  passes, the leg is an ordinary `failed` as above and no ticket is filed. The check decides, not the leg's error text,
-  so do not match on `Insufficient account funds` or rate-limit output. A paid optional leg skipped this way reports
+  exits non-zero, it is `skipped (no credits)` and not `failed` only if its stderr carries
+  `review-leg: <leg>: out of credits on every reader tried`, the line `review-leg.ts` prints when the leg ended on a credit error. The review carries on with the readers that ran, and the land is not blocked. Without that
+  line the leg is an ordinary `failed` as above and no ticket is filed. That line decides, so do not match on
+  `Insufficient account funds` or rate-limit output yourself. A paid optional leg skipped this way reports
   `skipped (no credits)` and files nothing.
   - **Log the owed review.** Each skipped review files one ticket, on the reviewed repo's project, in the same step that
     records the result. One owed ticket per reviewed ticket, covering every reader it is owed:
@@ -103,11 +102,11 @@ Every leg run is recorded: `review-leg.ts` writes one line per attempt (wall tim
     round they missed, and the review kind: skeptical review, or hill climb with its kit path. The body also says
     "the architect pays this back under Owed reviews, not through `ob spinoff`". Note the ticket's ref.
   - A reader skipped for independence (`skipped (builder)`) is not owed and files nothing.
-  - **Paying it back** is the architect's: `skills/ob-architect` (Step 0 and the queue pass) runs the owed readers once the
-    creds check passes and closes the ticket.
+  - **Paying it back** is the architect's: `skills/ob-architect` (Step 0 and the queue pass) runs the owed readers again and
+    closes the ticket once they run; a leg whose stderr still carries the out-of-credits line leaves it open.
 - **Paid legs:** a paid `opencode-go/` leg runs only when `ob review readers --complexity <n> -q` prints it for the
   range, and then it runs like any other secondary leg. It is never borrowed from another range. The owner turns it on for a
-  range only while the account is funded, and never while `ob creds check opencode-go` warns "running low".
+  range only while the account is funded.
 - **A leg unavailable** → review readers are exactly what `ob review readers --complexity <n> -q` prints for the range (OS-238), so an unavailable reader is never stood in for by a model it does not print for the range, by a configured `fallback` or by a hand-run pass (OS-248). When the required leg or every leg is unavailable, wait for the reader and retry: run `ob review run` (or the leg) again once it answers, and until it does the leg is reported `failed` with its reason; the report says so. A failed secondary leg is reported `failed` with its reason and does not block the land (Failure, above). The review is never skipped and never stamped
   `needs-human` for want of a reviewer.
 - **Independence, not consensus.** Each leg gets the **same shared part of the brief** and the **same diff**, and

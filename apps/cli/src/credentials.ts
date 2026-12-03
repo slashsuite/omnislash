@@ -119,15 +119,6 @@ export const CREDENTIALS: CredentialSpec[] = [
     purpose: "Names the Cloudflare account the API token acts on. Not secret, but nothing works without it.",
   },
   {
-    name: "opencode-go",
-    label: "OpenCode Go",
-    home: "store",
-    refresh: "paste",
-    command: "ob secret set opencode-go",
-    purpose:
-      "The headless runs and the optional OpenCode Go review legs (haiku, qwen). An expired key or a used-up plan fails them silently (ob 1618).",
-  },
-  {
     name: "opencode-zen",
     label: "OpenCode Zen",
     home: "store",
@@ -483,11 +474,7 @@ async function storedValue(store: Store, name: string, masterKey: MasterKey): Pr
 
 const STATUS_OK = (status: number) => status >= 200 && status < 300;
 
-const OPENCODE_GO_BASE = "https://opencode.ai/zen/go/v1";
 const OPENCODE_ZEN_BASE = "https://opencode.ai/zen/v1";
-const OPENCODE_GO_WINDOWS = ["rolling", "weekly", "monthly"] as const;
-/** Weekly or monthly use at or above this is a WARNING (ok stays true): it shows in `creds check` output and the job journal, not as an alert. */
-const OPENCODE_GO_LOW_PERCENT = 90;
 
 /** Why OpenCode refused a key: its own error code when it gives one (`api_key_expired`), else the HTTP status. */
 async function opencodeRejection(who: string, res: Response, token: string): Promise<string> {
@@ -621,35 +608,6 @@ const CHECKERS: Record<string, Checker> = {
       return { ok: false, detail: redactDetail(`Google refused to refresh the token (HTTP ${res.status}): run \`ob google auth\``, values) };
     }
     return { ok: true, detail: redactDetail("the access token had expired and the refresh token still works", values) };
-  },
-
-  async "opencode-go"(store, { http, masterKey }) {
-    const token = await storedValue(store, "opencode-go", masterKey);
-    if (!token) return { ok: false, detail: "not in the store" };
-    // Go is a subscription with three usage windows rather than a prepaid balance, and /usage is the one
-    // authenticated read that reports them (found by probing, 1656). It is a GET, so it spends nothing.
-    const res = await http(`${OPENCODE_GO_BASE}/usage`, { headers: { authorization: `Bearer ${token}` } });
-    if (!STATUS_OK(res.status)) return { ok: false, detail: await opencodeRejection("OpenCode Go", res, token) };
-    const body = (await res.json().catch(() => null)) as {
-      usage?: Record<string, { status?: string; percent?: number; resetsAt?: string }>;
-    } | null;
-    const windows = OPENCODE_GO_WINDOWS.map((w) => ({ name: w, ...body?.usage?.[w] }));
-    // Fail closed: a missing window or a non-numeric percent would otherwise hide an exhausted plan.
-    if (windows.some((w) => typeof w.percent !== "number")) {
-      return { ok: false, detail: redactDetail("OpenCode Go accepted the key but /usage did not report all of rolling, weekly and monthly (the shape changed?)", [token]) };
-    }
-    const summary = windows.map((w) => `${w.name} ${w.percent}% used`).join(", ");
-    const spent = windows.filter((w) => w.status !== "ok" || w.percent! >= 100);
-    if (spent.length > 0) {
-      return { ok: false, detail: redactDetail(`OpenCode Go plan used up (${spent.map((w) => `${w.name}: ${w.status}`).join(", ")}); ${summary}`, [token]) };
-    }
-    const low = windows.filter((w) => w.name !== "rolling" && w.percent! >= OPENCODE_GO_LOW_PERCENT);
-    if (low.length > 0) {
-      const resets = low.map((w) => `${w.name} resets ${w.resetsAt ?? "at an unknown time"}`).join(", ");
-      // Running low is a warning, not a failure (OB-1843): the key works and the plan has room left.
-      return { ok: true, detail: redactDetail(`WARNING: OpenCode Go running low (>= ${OPENCODE_GO_LOW_PERCENT}% used, the key still works); ${summary}; ${resets}`, [token]) };
-    }
-    return { ok: true, detail: redactDetail(`OpenCode Go accepted the key; ${summary}`, [token]) };
   },
 
   async "opencode-zen"(store, { http, masterKey }) {
