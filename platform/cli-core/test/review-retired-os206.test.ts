@@ -8,7 +8,7 @@ describe("retired review readers (OS-206)", () => {
   test("the retirement check names deepseek, luna and model ids that name them, and nothing else", () => {
     expect(retiredReviewMessage("deepseek")).toContain("retired (OS-206)");
     expect(retiredReviewMessage("luna")).toContain("use opus, or a reader `ob review readers` lists");
-    expect(retiredReviewMessage("neon", "opencode-go/gpt-6-luna#high")).toContain("'luna'");
+    expect(retiredReviewMessage("neon", "antigravity:gpt-6-luna")).toContain("'luna'");
     expect(retiredReviewMessage("opus", "claude-opus-5-5")).toBeNull();
     expect(retiredReviewMessage("neon", "antigravity:gemini-4-neon")).toBeNull();
   });
@@ -20,7 +20,7 @@ describe("retired review readers (OS-206)", () => {
     try {
       const text = JSON.stringify({
         active: "p",
-        profiles: { p: { review: { neon: "antigravity:gemini-4-neon", deepseek: "opencode-go/deepseek-v4.1-flash#high" } } },
+        profiles: { p: { review: { neon: "antigravity:gemini-4-neon", deepseek: "antigravity:deepseek-v4.1-flash" } } },
       });
       const file = parseModelsFile(text, "/x/models.jsonc");
       expect(file.profiles.p!.review).toEqual({ neon: "antigravity:gemini-4-neon" });
@@ -35,7 +35,7 @@ describe("retired review readers (OS-206)", () => {
     const orig = console.warn;
     console.warn = (m: string) => warned.push(String(m));
     try {
-      const text = JSON.stringify({ active: "p", profiles: { p: { review: { opus: "claude-opus-5-5", neon: "opencode-go/gpt-6-luna#high" } } } });
+      const text = JSON.stringify({ active: "p", profiles: { p: { review: { opus: "claude-opus-5-5", neon: "antigravity:gpt-6-luna" } } } });
       const file = parseModelsFile(text, "/x/models.jsonc");
       expect(file.profiles.p!.review).toEqual({ opus: "claude-opus-5-5" });
     } finally {
@@ -46,7 +46,7 @@ describe("retired review readers (OS-206)", () => {
 
   test("a review_readers setting that names luna drops it with a warning, and the rest still parses", () => {
     const luna = JSON.stringify({
-      readers: { neon: { model: "antigravity:gemini-4-neon" }, luna: { model: "opencode-go/gpt-6-luna#high" } },
+      readers: { neon: { model: "antigravity:gemini-4-neon" }, luna: { model: "antigravity:gpt-6-luna" } },
       tiers: [{ from: 1, to: 10, legs: ["neon"] }],
     });
     const warned: string[] = [];

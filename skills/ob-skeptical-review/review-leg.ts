@@ -4,24 +4,22 @@
 //   bun review-leg.ts <a reader from `ob review readers`|a model id `ob models get` prints> < brief.md
 //
 // A reader name runs on the model `ob review readers --json` gives it, and on its fallback reader (the route's
-// chain) after a credit or quota error. A model id (claude-*, <provider>:<model>, antigravity:<model>,
-// opencode/<model>[#variant]) runs on that model, once. This script names no model of its own (OS-295).
+// chain) after a credit or quota error. A model id (claude-*, claudeAgent:<model>, antigravity:<model>) runs on
+// that model, once. This script names no model of its own (OS-295). OpenCode is no longer a review runner: an
+// `opencode:`, `opencode/` or `opencode-go/` id is refused by name, never run.
 //
 // The brief arrives on stdin; the reader's findings go to stdout. Readers used to be read-only by
 // instruction only: in one review a reader leg shell-executed `ob spinoff cleanup` through an
 // unescaped backtick, and in another a reader left edits in six files. `delegate_task` cannot pick a
-// tool profile (T3 runs every OpenCode child on the `build` agent with a session-wide allow in
-// full-access, and gives a Claude child no tool list), so the legs launch here instead:
+// tool profile (T3 gives a Claude child no tool list), so the legs launch here instead:
 //   - Antigravity legs (`antigravity:<model>`) run `agy --sandbox --output-format json`
 //     with `--settings` allowing only read-only tools/commands and denying writes, reading the brief
 //     from a temp file under `$TMPDIR` via a short `-p` prompt, printing `response` as
 //     plain text and recording `usage` tokens.
-//   - OpenCode legs run the `ob-reviewer` agent (ob-reviewer.md beside this file): every tool denied
-//     but read/grep/glob and a read-only shell allowlist, with shell metacharacters denied.
 //   - Claude legs run `claude -p --restricted` (no user/project settings, no MCP) in `dontAsk`
 //     mode with only Read/Grep/Glob/Bash, Bash narrowed to the same allowlist.
 
-import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
+import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { canonicalLeg, retiredReviewMessage, splitTierModel } from "../../apps/cli/src/models-file.ts";
@@ -77,9 +75,8 @@ export const DENIED_COMMANDS = [
 ] as const;
 
 /**
- * The turn cap on a leg: the claude leg's `--max-turns`, and the `steps:` in ob-reviewer.md's
- * frontmatter for the OpenCode legs (keep the two equal). A normal review fits well inside it;
- * a reader wandering the filesystem (101 calls on one PR) does not.
+ * The turn cap on the claude leg (`--max-turns`). A normal review fits well inside it; a reader wandering
+ * the filesystem (101 calls on one PR) does not.
  */
 const MAX_TURNS = 40;
 
@@ -103,30 +100,37 @@ function legTimeoutS(env: Record<string, string | undefined> = process.env): num
   return Number.isFinite(n) && n > 0 ? Math.min(n, MAX_TIMEOUT_S) : DEFAULT_LEG_TIMEOUT_S;
 }
 
-const PROFILE_PATH = join(import.meta.dir, "ob-reviewer.md");
-const AGENT = "ob-reviewer";
-
 /** The runner and model a leg resolves to. A Claude leg runs at the model's default effort: no `--effort` flag at all. */
 type ResolvedLeg = { kind: LegKind; model: string };
 
 export type LegCommand = { argv: string[]; env: Record<string, string> };
 
-/** An `opencode/` or `opencode-go/` id runs through opencode. */
+/**
+ * An OpenCode id (`opencode:<model>`, `opencode/<model>` or `opencode-go/<model>`, also behind another provider
+ * prefix such as `claudeAgent:opencode-go/x`): a removed review runner. Pure.
+ */
 function isOpencodeModel(model: string): boolean {
-  return model.startsWith("opencode/") || model.startsWith("opencode-go/");
+  const m = model.trim();
+  const opencode = (s: string) => s.startsWith("opencode:") || s.startsWith("opencode/") || s.startsWith("opencode-go/");
+  return opencode(m) || opencode(m.slice(m.indexOf(":") + 1));
+}
+
+/** The refusal for an OpenCode model id, or null for any other value. Pure. */
+function removedRunnerMessage(model: string): string | null {
+  if (!isOpencodeModel(model)) return null;
+  return `model '${model.trim()}' runs on OpenCode, which is no longer a review runner; use a claude-* or antigravity:<model> reader`;
 }
 
 /** The `<provider>:` prefixes a leg runs on: agy for antigravity, claude for the two Claude spellings. */
 const LEG_PROVIDERS: Readonly<Record<string, LegKind>> = { antigravity: "antigravity", claudeAgent: "claude", claude: "claude" };
 
 /**
- * Whether `value` is a model id rather than a reader name: a bare `claude-*` id, `opencode/<model>`,
- * `opencode-go/<model>`, or any `<provider>:<model>` (the form builder routes print; a provider this script
+ * Whether `value` is a model id rather than a reader name: a bare `claude-*` id, or any `<provider>:<model>` (the form builder routes print; a provider this script
  * cannot run is refused by name in `unknownLegMessage`). A reader name is lowercase letters, digits and dashes,
  * so it never holds `:` or `/`. Pure.
  */
 function isModelId(value: string): boolean {
-  return value.startsWith("claude-") || value.includes(":") || isOpencodeModel(value);
+  return value.startsWith("claude-") || value.includes(":");
 }
 
 /** The provider of a `<provider>:<model>` id this script cannot run (`codex` in `codex:gpt-6`). Pure. */
@@ -136,9 +140,8 @@ function unrunnableProvider(value: string): string | undefined {
 }
 
 /**
- * The runner for a model id: `antigravity:<model>` through agy (the prefix stripped), `opencode/` and
- * `opencode-go/` through opencode, a bare id or `claudeAgent:` / `claude:` through claude. Undefined for an id
- * with an empty half or on a provider this script cannot run (`codex:gpt-6`). Pure.
+ * The runner for a model id: `antigravity:<model>` through agy (the prefix stripped), a bare id or
+ * `claudeAgent:` / `claude:` through claude. Undefined for an id with an empty half or on a provider this script cannot run (`codex:gpt-6`). Pure.
  */
 function classifyModel(value: string): ResolvedLeg | undefined {
   const split = splitTierModel(value.trim());
@@ -147,7 +150,7 @@ function classifyModel(value: string): ResolvedLeg | undefined {
     const kind = Object.hasOwn(LEG_PROVIDERS, split.providerInstanceId) ? LEG_PROVIDERS[split.providerInstanceId] : undefined;
     return kind ? { kind, model: split.model } : undefined;
   }
-  return { kind: isOpencodeModel(split.model) ? "opencode" : "claude", model: split.model };
+  return { kind: "claude", model: split.model };
 }
 
 /** The raw model the readers give `leg` (or its old name), when they name it. */
@@ -223,7 +226,7 @@ export function loadReaderSetting(
 
 /**
  * The model and runner for `leg`. A reader name (`sonnet` is read as `opus`) runs on the model the readers give
- * it; a model id is its own model. Throws for a retired reader (OS-206). Undefined when `leg` is neither a reader
+ * it; a model id is its own model. Throws for a retired reader (OS-206) or an OpenCode model. Undefined when `leg` is neither a reader
  * the readers name nor a model id, or its model is malformed: `legCommand` turns that into the error.
  */
 export function resolveLeg(leg: string, readers: ReviewReaders | null = null): ResolvedLeg | undefined {
@@ -231,6 +234,8 @@ export function resolveLeg(leg: string, readers: ReviewReaders | null = null): R
   const fromSetting = readerModel(readers, leg);
   const refused = retiredReviewMessage(leg, fromSetting ?? leg);
   if (refused) throw new Error(refused);
+  const removed = removedRunnerMessage(fromSetting ?? leg);
+  if (removed) throw new Error(fromSetting !== undefined ? `reader '${leg}' in \`ob review readers\`: ${removed}` : removed);
   if (fromSetting !== undefined) return classifyModel(fromSetting);
   return isModelId(leg) ? classifyModel(leg) : undefined;
 }
@@ -239,7 +244,7 @@ export function resolveLeg(leg: string, readers: ReviewReaders | null = null): R
 export function unknownLegMessage(leg: string, readers: ReviewReaders | null): string {
   const model = readerModel(readers, leg);
   const provider = unrunnableProvider(model ?? leg);
-  const runs = "review-leg.ts runs claude-*, claudeAgent:<model>, antigravity:<model> and opencode/<model>.";
+  const runs = "review-leg.ts runs claude-*, claudeAgent:<model> and antigravity:<model>.";
   const has = `reader '${leg}' in \`ob review readers\` has model '${model}'.`;
   if (provider !== undefined) {
     const what = model !== undefined ? `${has} That model` : `model '${leg}'`;
@@ -250,7 +255,7 @@ export function unknownLegMessage(leg: string, readers: ReviewReaders | null): s
   const route = names.length
     ? `\`ob review readers\` has no reader '${leg}' (its readers: ${names.join(", ")})`
     : `\`ob review readers\` names no readers, so there is no reader '${leg}'`;
-  return `${route}: set one with \`ob review readers set ${leg} --model <id>\`, or pass a model id \`ob models get\` prints (claude-*, antigravity:<model>, opencode/<model>)`;
+  return `${route}: set one with \`ob review readers set ${leg} --model <id>\`, or pass a model id \`ob models get\` prints (claude-*, claudeAgent:<model>, antigravity:<model>)`;
 }
 
 /**
@@ -270,7 +275,14 @@ export function legAttempts(leg: string, readers: ReviewReaders | null = null, n
   const visited = new Set([canonicalLeg(leg)]);
   for (let next = readerFallback(readers, leg); next !== undefined && !visited.has(next); next = readerFallback(readers, next)) {
     visited.add(next);
-    const resolved = resolveLeg(next, readers);
+    let resolved: ResolvedLeg | undefined;
+    try {
+      resolved = resolveLeg(next, readers);
+    } catch (e) {
+      // A fallback that is refused (retired, or on a removed runner) is skipped; the leg itself still runs.
+      console.error(`review-leg: ${leg}: fallback '${next}' skipped: ${(e as Error).message}`);
+      continue;
+    }
     if (resolved === undefined) continue;
     const key = `${resolved.kind}\u0000${resolved.model}`;
     if (seen.has(key)) continue;
@@ -318,12 +330,8 @@ export function antigravitySettings(): { agentMode: string; permissions: { allow
   };
 }
 
-/**
- * The command that runs `leg` read-only. `configDir` is the OpenCode config dir holding the
- * `ob-reviewer` agent; it travels with the launch (OPENCODE_CONFIG_DIR) so the profile applies in
- * any repo under review, not only one whose checkout carries it.
- */
-export function legCommand(leg: string, configDir: string, readers: ReviewReaders | null = null): LegCommand {
+/** The command that runs `leg` read-only: `agy` for an antigravity leg, `claude -p` for a claude leg. */
+export function legCommand(leg: string, readers: ReviewReaders | null = null): LegCommand {
   const resolved = resolveLeg(leg, readers);
   if (resolved === undefined) throw new Error(unknownLegMessage(leg, readers));
   if (resolved.kind === "antigravity") {
@@ -341,41 +349,33 @@ export function legCommand(leg: string, configDir: string, readers: ReviewReader
       env: {},
     };
   }
-  if (resolved.kind === "claude") {
-    return {
-      argv: [
-        "claude",
-        "-p",
-        "--model",
-        resolved.model,
-        "--restricted",
-        "--strict-mcp-config",
-        "--permission-mode",
-        "dontAsk",
-        "--permission-prompts",
-        "none",
-        "--max-turns",
-        String(MAX_TURNS),
-        "--tools",
-        "Read,Grep,Glob,Bash",
-        "--allowedTools",
-        ...READ_COMMANDS.map((c) => `Bash(${c}:*)`),
-        "--disallowedTools",
-        "Edit",
-        "Write",
-        "NotebookEdit",
-        ...DENIED_COMMANDS.map((c) => `Bash(${c}:*)`),
-        // `git diff --output=<file>` writes; the OpenCode profile denies it by pattern too.
-        "Bash(git * --output*)",
-      ],
-      env: {},
-    };
-  }
   return {
-    // No message argument: `opencode run` reads the brief from stdin, so its size is not capped by
-    // the kernel's 128 KiB limit on one argv string (E2BIG), and a brief opening with `---` is never a flag.
-    argv: ["opencode", "run", "--standalone", "--agent", AGENT, "-m", resolved.model],
-    env: { OPENCODE_CONFIG_DIR: configDir },
+    argv: [
+      "claude",
+      "-p",
+      "--model",
+      resolved.model,
+      "--restricted",
+      "--strict-mcp-config",
+      "--permission-mode",
+      "dontAsk",
+      "--permission-prompts",
+      "none",
+      "--max-turns",
+      String(MAX_TURNS),
+      "--tools",
+      "Read,Grep,Glob,Bash",
+      "--allowedTools",
+      ...READ_COMMANDS.map((c) => `Bash(${c}:*)`),
+      "--disallowedTools",
+      "Edit",
+      "Write",
+      "NotebookEdit",
+      ...DENIED_COMMANDS.map((c) => `Bash(${c}:*)`),
+      // `git diff --output=<file>` writes.
+      "Bash(git * --output*)",
+    ],
+    env: {},
   };
 }
 
@@ -388,7 +388,7 @@ export interface LegSpawn {
 
 /**
  * What to spawn for `brief`:
- * - Claude and OpenCode take the brief on stdin, leaving argv untouched.
+ * - Claude takes the brief on stdin, leaving argv untouched.
  * - Antigravity (`agy`) does not read a prompt from stdin in print mode, so the brief is written to a temp
  *   file under `$TMPDIR` and `agy` gets a short `-p` prompt pointing at that file (its `read_file(*)` allow reads it).
  * In every case the brief never goes in argv, where Linux caps one string at 128 KiB (E2BIG).
@@ -439,17 +439,9 @@ export interface LegRun {
 /** How much of the end of stdout the turn-cap check reads: the cap's notice is in the reader's last message. */
 const CAP_TAIL = 4000;
 
-/**
- * Whether a finished attempt stopped on its turn cap. The claude leg ends `Error: Reached max turns (N)`
- * with exit 1. OpenCode (v2.3.0) at `steps` turns the tools off and tells the model, in a system message, to say
- * "maximum steps for this agent have been reached" in its final answer, then exits 0, so that sentence near the
- * end of stdout is the only mark. Best effort: a model that does not say it reads as a normal finish.
- */
-function capStopOf(kind: LegKind | null, out: string): "steps" | "max-turns" | null {
-  const tail = out.slice(-CAP_TAIL);
-  if (kind === "claude") return /Error: Reached max turns \(\d+\)/.test(tail) ? "max-turns" : null;
-  if (kind === "opencode") return /maximum steps[^\n]{0,40}(?:been )?reached/i.test(tail) ? "steps" : null;
-  return null;
+/** Whether a finished attempt stopped on its turn cap: the claude leg ends `Error: Reached max turns (N)` with exit 1. */
+function capStopOf(kind: LegKind | null, out: string): "max-turns" | null {
+  return kind === "claude" && /Error: Reached max turns \(\d+\)/.test(out.slice(-CAP_TAIL)) ? "max-turns" : null;
 }
 
 /** How much of the end of stdout the credit check reads: the error is at the end, a quoted diff is not. */
@@ -580,7 +572,7 @@ export async function runAcrossFallbacks(
       return { code: TIMEOUT_EXIT, attempt };
     }
     const stop = capStopOf(base.kind, `${result.err}\n${result.out}`);
-    if (stop) log(`review-leg: ${leg} stopped at its turn cap (${stop === "steps" ? "steps" : "--max-turns"} ${MAX_TURNS}); its findings may be incomplete`);
+    if (stop) log(`review-leg: ${leg} stopped at its turn cap (--max-turns ${MAX_TURNS}); its findings may be incomplete`);
     const credit =
       base.kind === "antigravity"
         ? creditErrorOf({ agy: { exitCode: result.code, stderr: result.err, stdout: result.rawOut ?? result.out } })
@@ -779,14 +771,6 @@ export function failedLegLine(leg: string, code: number, childErr: string, timed
   return `review-leg: ${leg} failed: exit ${code}: ${first ?? "no stderr"}`;
 }
 
-/** A throwaway OpenCode config dir holding only the reviewer agent. */
-function reviewerConfigDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), "ob-reviewer-"));
-  mkdirSync(join(dir, "agents"));
-  writeFileSync(join(dir, "agents", `${AGENT}.md`), readFileSync(PROFILE_PATH, "utf8"));
-  return dir;
-}
-
 if (import.meta.main) {
   const leg = process.argv[2];
   if (!leg) {
@@ -820,12 +804,10 @@ if (import.meta.main) {
     console.error("review-leg: empty brief on stdin");
     process.exit(2);
   }
-  const configDir = reviewerConfigDir();
   // A caller's timeout still leaves a record of the attempt it cut short, and the child goes with it.
   let child: { kill: (signal?: number | NodeJS.Signals) => void } | null = null;
   let briefDir: string | null = null;
   const cleanup = () => {
-    rmSync(configDir, { recursive: true, force: true });
     if (briefDir) {
       rmSync(briefDir, { recursive: true, force: true });
       briefDir = null;
@@ -850,11 +832,10 @@ if (import.meta.main) {
       // OB_REVIEW_NO_FALLBACK=1 (set by `ob review run`, OS-247): one attempt, no reader stands in for another.
       legAttempts(leg, readers, process.env.OB_REVIEW_NO_FALLBACK === "1"),
       async (attempt) => {
-        const { argv, env } = legCommand(attempt, configDir, readers);
+        const { argv, env } = legCommand(attempt, readers);
         const isAgy = argv[0] === "agy";
         // A fixed session id lets the Claude leg's token use be read from its transcript afterwards,
-        // without changing what it prints. Antigravity returns usage in its JSON payload; standalone
-        // OpenCode leaves no usage on disk, so its tokens stay null.
+        // without changing what it prints. Antigravity returns usage in its JSON payload.
         const sessionId = argv[0] === "claude" ? crypto.randomUUID() : null;
         const spawn = legSpawn(sessionId ? [...argv, "--session-id", sessionId] : argv, brief, process.env);
         briefDir = spawn.briefDir ?? null;

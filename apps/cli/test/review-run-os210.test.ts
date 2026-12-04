@@ -92,7 +92,7 @@ function deps(outputs: Record<string, string>, over: Partial<ReviewRunDeps> = {}
 
 let readers: ReviewReaders = defaultReviewReaders();
 beforeEach(() => {
-  readers = withReader(defaultReviewReaders(), "flash", "opencode-go/qwen3.8-flash#high");
+  readers = withReader(defaultReviewReaders(), "flash", "antigravity:gemini-4-neon");
 });
 
 describe("verdicts", () => {
@@ -129,7 +129,7 @@ describe("verdicts", () => {
     // a non-Opus round-1 reader escalates to an Opus reader, and to nobody when none is configured
     const flashFirst = withRange(readers, { from: 4, to: 6 }, ["flash"]);
     expect(planLegs(flashFirst, 5).extra).toEqual([{ leg: "opus", model: "claude-opus-5-5" }]);
-    const noOpus = withRange(withReader(withReader(readers, "opus", "opencode-go/x"), "neon", "antigravity:gemini-4-neon"), { from: 4, to: 6 }, ["flash"]);
+    const noOpus = withRange(withReader(withReader(readers, "opus", "antigravity:x"), "neon", "antigravity:gemini-4-neon"), { from: 4, to: 6 }, ["flash"]);
     expect(planLegs(noOpus, 5).extra).toEqual([]);
   });
 

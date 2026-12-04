@@ -181,10 +181,10 @@ test("a route set with the CLI shows on the page after a reload", async ({ page 
 
 test("a reader is added", async ({ page }) => {
   await open(page, "/models");
-  await page.getByRole("textbox", { name: "New reader name" }).fill("kimi");
-  await page.getByRole("combobox", { name: "New reader model" }).selectOption("opencode:opencode-go/kimi");
+  await page.getByRole("textbox", { name: "New reader name" }).fill("haiku");
+  await page.getByRole("combobox", { name: "New reader model" }).selectOption("claudeAgent:claude-haiku-5-5");
   await save(page, () => page.getByRole("button", { name: "Add reader" }).click());
-  await expect(row(page, "kimi").getByRole("combobox", { name: "Model for reader kimi" })).toHaveValue("opencode:opencode-go/kimi");
+  await expect(row(page, "haiku").getByRole("combobox", { name: "Model for reader haiku" })).toHaveValue("claudeAgent:claude-haiku-5-5");
 });
 
 test("a reader on a range is refused removal until it is taken off its ranges", async ({ page }) => {

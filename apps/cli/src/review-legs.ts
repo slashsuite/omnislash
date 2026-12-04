@@ -1,6 +1,6 @@
 // OB-2133: one record per skeptical-review leg attempt, and the trend read `ob models legs` prints.
 //
-// A leg runs `opencode run --standalone` or `claude -p` from skills/ob-skeptical-review/review-leg.ts, and
+// A leg runs `claude -p` or `agy` from skills/ob-skeptical-review/review-leg.ts, and
 // neither tool's own store showed how long a leg took or how big the diff was. Each attempt now appends one
 // JSON line to `review-legs.jsonl` beside `models-state.json` (machine-local, like the models file).
 //
@@ -27,6 +27,8 @@ export interface LegTokens {
   reasoning: number;
 }
 
+// "opencode" is legacy: OpenCode is no longer a review runner, and the kind stays only so older
+// review-legs.jsonl records stay readable.
 export type LegKind = "claude" | "opencode" | "antigravity";
 
 export interface LegRecord {
@@ -54,7 +56,7 @@ export interface LegRecord {
   /** The attempt ended on a credit or quota error, so it was retried on the reader's route fallback (or gave up). */
   credit: boolean;
   /**
-   * The attempt stopped on its turn cap (OB-2140): `max-turns` for the claude leg, `steps` for an OpenCode leg
+   * The attempt stopped on its turn cap (OB-2140): `max-turns` for the claude leg, `steps` only on older records from the removed OpenCode legs
    * (best effort, read from the reader's last message). Null otherwise; absent on records written before.
    */
   stop?: "steps" | "max-turns" | null;

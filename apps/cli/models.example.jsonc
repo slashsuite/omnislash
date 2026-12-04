@@ -19,16 +19,15 @@
       // job.<name>. An entry here beats the same route in "reviewer" above.
       "routes": {
         // Which model a spinoff builder runs on, by `ob spinoff --complexity <1-10>` (OS-177). The ranges must
-        // cover 1-10 with no gap and no overlap. 1-3 runs DeepSeek on opencode, and the planner dispatches
-        // it with `--effort high` (OB-1991). An older file's "builder": {"simple"|"medium"|"complex": ...}
+        // cover 1-10 with no gap and no overlap. An older file's "builder": {"simple"|"medium"|"complex": ...}
         // still loads, as 1-3, 4-6 and 7-10, but one profile cannot mix the two forms.
-        "builder.1-3": { "chain": ["opencode:opencode-go/deepseek-v4.1-flash"] },
+        "builder.1-3": { "chain": ["claudeAgent:claude-sonnet-5-5"] },
         "builder.4-6": { "chain": ["claudeAgent:claude-sonnet-5-5"] },
         "builder.7-10": { "chain": ["claudeAgent:claude-opus-5-5"] }
         // ,"role.architect": { "chain": ["claudeAgent:claude-opus-5-5"], "effort": "high" }
       },
-      // The skeptical-review legs. An antigravity: id runs through agy, an opencode/ or opencode-go/ id
-      // runs through opencode, anything else through claude, so a profile may move a leg between
+      // The skeptical-review legs. An antigravity: id runs through agy, a claude-* or
+      // claudeAgent: id through claude, and an OpenCode id is refused, so a profile may move a leg between
       // providers. The default when review_readers is unset is `opus` alone, with no
       // fallback (OS-256, OS-299); a reader named here only changes the model of a reader the profile already has; `deepseek` and `luna` are retired (OS-206) and a profile naming either is refused. `opus` runs at its default effort; an older file's `sonnet`
       // key is read as `opus` (OB-2107).
