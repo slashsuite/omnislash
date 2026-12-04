@@ -433,6 +433,29 @@ describe("POST /spinoffs refuses a dispatcher thread that is not the caller's", 
   );
 
   test(
+    "landing a row leaves an agent that took its builder id in another thread",
+    async () => {
+      await withScopedApi([carol.entry], async ({ store, call }) => {
+        const ref = await ticket(store, "late agent");
+        const { row } = await queue(call, carol.bearer, ref);
+        await claim(call, carol.bearer, row.id);
+        expect((await stamp(call, carol.bearer, row.id, { launcher: "claude" })).status).toBe(200);
+        const now = new Date().toISOString();
+        await store.q
+          .insert(store.t.agent)
+          .values({ id: ref.toLowerCase(), ticket: ref, status: "planning", started_at: now, heartbeat_at: now, ttl_s: 600, launcher: "t3", session_id: "thread-architect" })
+          .onConflictDoUpdate({ target: store.t.agent.id, set: { launcher: "t3", session_id: "thread-architect" } });
+        const land = await call("/spinoffs/land", { token: carol.bearer, method: "POST", body: { id: row.id } });
+        expect(land.status, land.text).toBe(200);
+        const [agent] = await store.q.select({ session: store.t.agent.session_id }).from(store.t.agent).where(eq(store.t.agent.id, ref.toLowerCase()));
+        expect(agent?.session).toBe("thread-architect");
+        expect(await refused(call, carol.bearer, await ticket(store, "carol from architect"), "thread-architect")).toContain("not bound to 'carol'");
+      });
+    },
+    BUDGET,
+  );
+
+  test(
     "a scoped stamp checks session_id even when the body names no launcher",
     async () => {
       await withScopedApi([carol.entry, bob.entry], async ({ store, call }) => {

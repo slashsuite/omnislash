@@ -62,7 +62,9 @@ outcome `failed` records no builder thread (so `spinoff cleanup` cannot hold its
 live row, in-use and dirty checks still apply), and only a launched row (launched, ready for gate or merged) counts as
 its user's builder thread. A scoped `POST /agents` that names a `session_id` is checked the same way, so a user
 cannot record another user's thread as their own, and neither it nor a stamp may change or finish an existing T3
-agent whose session is not the user's (recorded on one of their rows or bound to their token). The server cannot ask T3 who owns a thread, so a thread it has
+agent whose session is not the user's (recorded on one of their rows or bound to their token). Landing, retiring or
+ending a spike row finishes its builder agent only when that agent is not a T3 agent in a thread the row never
+recorded. The server cannot ask T3 who owns a thread, so a thread it has
 never seen is taken as the builder thread of the first user to stamp it onto their own launched row; binding each
 user's threads with `--thread` closes that. A role run is opened and its `thread_id` set only with the admin
 token: `POST /teams/:name/runs` and a `thread_id` in `POST /teams/:name/runs/:id` are refused from a scoped

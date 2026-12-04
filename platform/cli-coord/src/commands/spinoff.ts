@@ -2489,7 +2489,7 @@ export async function landSpinoff(
   await moveSpinoff(s, row.id, "land", keep ? {} : tokenColumns(usage));
   const landDecision = prUrl ? { ...decision, extra: { ...decision.extra, pr_url: prUrl } } : decision;
   await recordRowDecision(s, row, spinoffStatusWord(row.status), spinoffStatusWord("merged"), landDecision, "land");
-  await finishAgent(s, builderIdOf(row)); // 341: does not drop an architect hold the builder inherited
+  await finishRowAgent(s, row); // 341: does not drop an architect hold the builder inherited
   await noteTrialLanded(s, row.id); // OB-1991: a trial winner's launch to landed
 }
 
@@ -2614,6 +2614,18 @@ export function renderBackfill(entries: BackfillEntry[], json: boolean): string 
 }
 
 /**
+ * Finishes the builder agent of `row`, unless that id names a T3 agent running in a thread the row never recorded.
+ * A row finishes only its own agent: a builder id that matches another agent's (a branch the dispatcher chose on an
+ * ob repo can name `architect-<team>`) must not remove that agent, whose row is what keeps its thread refused.
+ */
+async function finishRowAgent(db: Database | Store, row: SpinoffRow): Promise<void> {
+  const id = builderIdOf(row);
+  const agent = await getAgent(db, id);
+  if (agent?.launcher === "t3" && agent.session_id && agent.session_id !== row.t3_thread_id && agent.session_id !== row.session_id) return;
+  await finishAgent(db, id);
+}
+
+/**
  * OB-1991: what a trial verdict does to the losing leg's row, on the host with the store: `failed` with
  * "abandoned: lost trial pair <n>" (so `spinoff mix` reads it as retired, not a failed launch), and its
  * builder's own leases released. The PR is the architect's to close (ob-land).
@@ -2622,7 +2634,7 @@ export function trialStoreDeps(db: Database | Store): TrialDeps {
   return {
     retire: async (row, error) => {
       await moveSpinoff(db, row.id, "fail", { error: abandonedError(error) });
-      await finishAgent(db, builderIdOf(row));
+      await finishRowAgent(db, row);
     },
   };
 }
@@ -3799,7 +3811,7 @@ export async function reconcileSpinoffs(
       if (originDone) {
         try {
           await stampSpinoff(db, { id: row.id, outcome: "failed", error: spikeEndError("closed") });
-          await finishAgent(db, builderIdOf(row));
+          await finishRowAgent(db, row);
         } catch (e) {
           if (!(e instanceof SpinoffTransitionRefused)) throw e; // the close ended it first (OB-1920)
         }
@@ -3890,7 +3902,7 @@ export async function landClosedItemSpinoffs(
       try {
         if (spike) {
           await stampSpinoff(db, { id: row.id, outcome: "failed", error: spikeEndError(decision.note), decision: { ...decision, actor } });
-          await finishAgent(db, builderIdOf(row));
+          await finishRowAgent(db, row);
           ended.push(row.ticket_ref);
           continue;
         }
