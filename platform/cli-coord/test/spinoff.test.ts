@@ -2536,7 +2536,8 @@ describe("ob spinoff --repo over the wire (217): nothing machine-local is dispat
     };
     process.env.OMNISLASH_DB = dbPath;
     try {
-      return { code: await run(argv, { exec }), err, calls: exec.calls };
+      // The good-night lock read a guarded command makes first is not the dispatch.
+      return { code: await run(argv, { exec }), err, calls: exec.calls.filter((c) => c[0] !== "night") };
     } finally {
       (process.stderr.write as unknown) = origErr;
       if (prevDb === undefined) delete process.env.OMNISLASH_DB;

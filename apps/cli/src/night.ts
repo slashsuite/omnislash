@@ -13,6 +13,7 @@ import { dirname } from "node:path";
 import { eq } from "drizzle-orm";
 import { asStore, type Store } from "./db/store.ts";
 import { AppError, UsageError } from "./errors.ts";
+import type { RemoteExec } from "./remote.ts";
 import { decide } from "./overnight.ts";
 import { nightLockedUntil, nightLockPath } from "./role-deliver.ts";
 import { spinoffEnqueueRef } from "../../../platform/cli-coord/src/commands/spinoff.ts";
@@ -242,20 +243,57 @@ export async function refuseAtNight(
 }
 
 /**
- * The guard for an argv dispatched whole over ssh (`remote_host`), run before it crosses the wire, by the rule of
- * `tickNightUntil`: the replica's row decides when it holds one (an early end included, so a stale file here cannot
- * refuse), and with no row this machine's file decides. A replica that cannot be read (an old one with no
- * `night_lock` table, any error) warns and leaves the file to decide; the server checks again when it runs the argv.
+ * The guard for a guarded command on a `remote_host` client, the whole-argv and the split dispatch alike. The server
+ * is asked first (`ob night status --json` over `exec`), so neither a stale replica nor a stale file here decides.
+ * When the server cannot answer, the replica's row decides when it holds one (an early end included, so a stale file
+ * here cannot refuse), and with no row, no replica on disk or a replica that cannot be read (that warns) this
+ * machine's file does: an absent replica is never read as an empty store. The server checks again when it runs.
  */
-export async function refuseRemoteAtNight(
-  db: Db,
-  command: string,
-  args: string[],
-  warn: (line: string) => void,
-  now: () => Date = () => new Date(),
-  home?: string,
-): Promise<void> {
-  await refuseAtNight(command, args, () => tickNightUntil(() => readNightLock(db, now()), warn, now(), home), warn, now);
+export async function refuseRemoteAtNight(input: {
+  command: string;
+  args: string[];
+  host: string;
+  exec: Pick<RemoteExec, "capture">;
+  /** This machine's replica, or null when there is none on disk. Opened only when the server cannot answer. */
+  replica: () => Database | null;
+  warn: (line: string) => void;
+  now?: () => Date;
+  home?: string;
+}): Promise<void> {
+  const now = input.now ?? (() => new Date());
+  if (!guardedCommand(input.command, input.args)) return;
+  const fresh = serverNightUntil(input.exec, input.host);
+  if (fresh !== undefined) {
+    await refuseAtNight(input.command, input.args, async () => fresh, input.warn, now);
+    return;
+  }
+  let db: Database | null = null;
+  try {
+    db = input.replica();
+  } catch (e) {
+    input.warn(nightReadWarning(e));
+  }
+  const replica = db;
+  try {
+    const read = replica ? () => readNightLock(replica, now()) : undefined;
+    await refuseAtNight(input.command, input.args, () => tickNightUntil(read, input.warn, now(), input.home), input.warn, now);
+  } finally {
+    replica?.close();
+  }
+}
+
+/** The server's lock end, null when it says off, undefined when it cannot be asked or its answer cannot be read. */
+function serverNightUntil(exec: Pick<RemoteExec, "capture">, host: string): string | null | undefined {
+  try {
+    const r = exec.capture(host, ["night", "status", "--json"]);
+    if (r.connectionFailed) return undefined;
+    const body = JSON.parse(r.stdout) as { locked?: unknown; until?: unknown };
+    if (body.locked === true && typeof body.until === "string") return body.until;
+    if (body.locked === false) return null;
+  } catch {
+    // an unreachable or older server: the replica or the file decides
+  }
+  return undefined;
 }
 
 /**
