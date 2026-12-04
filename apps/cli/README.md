@@ -52,8 +52,10 @@ nothing is queued; a dispatch that names no thread is not checked. Even a bound 
 bound to another user's token, or the store records it for another user's spinoff or as that spinoff's builder
 thread, as a team role run's thread or as a T3 agent's thread (an architect, sentinel or muse) that is not one
 of the user's own builder threads. `POST /spinoffs/stamp` from a scoped token checks the builder thread it
-records (`t3_thread_id`, and `session_id` for a T3 launch) the same way, so a user cannot claim another
-user's thread as their own builder thread. A role run is opened and its `thread_id` set only with
+records (`t3_thread_id`, and `session_id` for a T3 launch) the same way, and refuses any thread on a row
+another user dispatched, so a user cannot claim another user's thread as their own builder thread. The server
+cannot ask T3 who owns a thread, so a thread it has never seen is taken as the builder thread of the first user
+to stamp it; binding each user's threads with `--thread` closes that. A role run is opened and its `thread_id` set only with
 the admin token: `POST /teams/:name/runs` and a `thread_id` in `POST /teams/:name/runs/:id` are refused from a
 scoped token, so a scoped `ob role start` fails before it launches a thread.
 

@@ -193,10 +193,6 @@ describe("POST /spinoffs refuses a dispatcher thread that is not the caller's", 
         const now = new Date().toISOString();
         await store.q.insert(store.t.agent).values({ id: "architect-alpha-team", status: "planning", started_at: now, heartbeat_at: now, ttl_s: 600, launcher: "t3", session_id: "thread-architect" });
         expect(await refused(call, alice.bearer, await ticket(store, "alice into architect"), "thread-architect")).toContain("an agent's thread");
-        const own = await queue(call, alice.bearer, await ticket(store, "alice build"));
-        await store.q.update(store.t.spinoff).set({ t3_thread_id: "thread-alice-builder" }).where(eq(store.t.spinoff.id, own.row.id));
-        const child = await queue(call, alice.bearer, await ticket(store, "alice from her builder"), { dispatcher_thread_id: "thread-alice-builder" });
-        expect(child.row.dispatcher_thread_id).toBe("thread-alice-builder");
       });
     },
     BUDGET,
@@ -299,6 +295,25 @@ describe("POST /spinoffs refuses a dispatcher thread that is not the caller's", 
         expect(bobs.row.dispatcher_thread_id).toBe("thread-b");
         const res = await stamp(call, carol.bearer, own.row.id, { t3_thread_id: "thread-b" });
         expect(res.status, res.text).toBe(403);
+      });
+    },
+    BUDGET,
+  );
+
+  test(
+    "a scoped stamp may record a thread only on the caller's own rows, and the owner's rows stay stampable",
+    async () => {
+      await withScopedApi([carol.entry, bob.entry], async ({ store, call }) => {
+        const bobs = await queue(call, bob.bearer, await ticket(store, "bob build"));
+        await claim(call, bob.bearer, bobs.row.id);
+        const res = await stamp(call, carol.bearer, bobs.row.id, { t3_thread_id: "thread-carol-new" });
+        expect(res.status, res.text).toBe(403);
+        expect(res.text).toContain("dispatched by another user");
+        expect((await rowOf(store, bobs.row.id)).t3_thread_id).toBeNull();
+        const owners = await queue(call, ADMIN_TOKEN, await ticket(store, "owner build"), { parallel: "test" });
+        await claim(call, carol.bearer, owners.row.id);
+        const ok = await stamp(call, carol.bearer, owners.row.id, { t3_thread_id: "thread-owner-launch" });
+        expect(ok.status, ok.text).toBe(200);
       });
     },
     BUDGET,

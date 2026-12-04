@@ -1,12 +1,16 @@
 // A scoped user's spinoff records the T3 thread it was dispatched from, and the readying note of that row is sent
-// to that thread. So a scoped user may name only a thread that is provably theirs: one in their token's `threads`
-// list, or the builder thread (spinoff.t3_thread_id) of one of their own spinoffs. Anything else is refused with 403
-// and nothing is queued; a dispatch that names no thread is not checked. Even a thread of theirs is refused when it
+// to that thread. So a scoped user may name only a thread that is theirs as far as the server can tell: one in
+// their token's `threads` list, or the builder thread (spinoff.t3_thread_id) of one of their own spinoffs. Anything
+// else is refused with 403 and nothing is queued; a dispatch that names no thread is not checked. Even a thread of theirs is refused when it
 // is bound to another token, or the store records it for someone else (see foreignClaim).
 //
 // The builder thread a scoped user stamps onto a spinoff is checked the same way (refuseForeignStampThread), so a
 // user cannot record another user's thread as their own builder thread, which would both free it for their own
 // dispatch and refuse it to its owner.
+//
+// The limit: the server cannot ask T3 who owns a thread. A thread it has never seen, stamped first by a scoped user
+// as their builder thread, is taken as theirs. Binding every user's threads with `--thread` closes that, since a
+// thread bound to one token is refused to every other.
 import { and, eq, isNull, ne, or } from "drizzle-orm";
 import type { Store } from "../db/store.ts";
 import { ApiFault } from "./fault.ts";
@@ -84,8 +88,24 @@ export async function refuseForeignDispatcherThread(store: Store, caller: Thread
   if (why) refuse(field, threadId, `${why}; dispatch from your own T3 thread`);
 }
 
-/** Throws 403 when a scoped stamp records someone else's thread as a builder thread (t3_thread_id, or a t3 session_id). */
-export async function refuseForeignStampThread(store: Store, caller: ThreadCaller, threads: { field: string; id: string | null }[]): Promise<void> {
+/**
+ * Throws 403 when a scoped stamp of row `rowId` records someone else's thread as a builder thread (t3_thread_id, or a
+ * t3 session_id), or records any thread on another user's row, which would take that user's credit for their builder
+ * thread or tie the caller's own thread to a row not theirs. The owner's rows (no dispatched_by) stay stampable, so a
+ * scoped drain can launch them.
+ */
+export async function refuseForeignStampThread(
+  store: Store,
+  caller: ThreadCaller,
+  rowId: number,
+  threads: { field: string; id: string | null }[],
+): Promise<void> {
+  if (!threads.some((t) => t.id)) return;
+  const s = store.t.spinoff;
+  const [row] = await store.q.select({ by: s.dispatched_by }).from(s).where(eq(s.id, rowId)).limit(1);
+  if (row?.by && row.by !== caller.actor) {
+    throw new ApiFault("forbidden", 403, `spinoff #${rowId} was dispatched by another user: a stamp may record a thread only on your own rows`);
+  }
   for (const { field, id } of threads) {
     if (!id) continue;
     const why = await foreignClaim(store, caller, id);

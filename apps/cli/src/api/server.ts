@@ -1497,7 +1497,7 @@ async function route(
       const threadCaller = threadCallers.get(req);
       if (threadCaller) {
         const session = optString(body, "launcher") === "t3" ? optString(body, "session_id") ?? null : null;
-        await refuseForeignStampThread(store, threadCaller, [
+        await refuseForeignStampThread(store, threadCaller, reqPositiveInt(body, "id"), [
           { field: "t3_thread_id", id: optString(body, "t3_thread_id") ?? null },
           { field: "session_id", id: session },
         ]);
