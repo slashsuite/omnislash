@@ -4,7 +4,7 @@
 // Loading is lazy and run() decides when: a core command never imports a plugin. Every problem here is a
 // warning on stderr naming the plugin path, and the plugin, or just the one command, is skipped. Nothing in
 // this file changes an exit code: a command only a broken plugin would have provided is `unknown command`.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -36,14 +36,32 @@ const MOVED_TO_PLUGIN: Readonly<Record<string, string>> = {
   google: "apps/cli/command-plugins/google/plugin.ts",
 };
 
-/** The repo root of the running checkout (this file is apps/cli/src/command-plugins.ts). */
-const REPO_ROOT = resolve(import.meta.dir, "..", "..", "..");
+/**
+ * True when this module runs from a checkout on disk. A compiled binary reports a directory inside Bun's
+ * virtual file system (`/$bunfs/...`), which no plugin path can be joined to.
+ */
+function runsFromCheckout(moduleDir: string): boolean {
+  return !moduleDir.startsWith("/$bunfs") && existsSync(moduleDir);
+}
 
-/** For a command that moved to a bundled plugin: the stderr line saying how to enable it. Null otherwise. */
-export function movedCommandHint(word: string, env: Record<string, string | undefined> = process.env): string | null {
+/**
+ * For a command that moved to a bundled plugin: the stderr line saying how to enable it. Null otherwise.
+ * From a checkout it names the plugin file there; a compiled binary has no checkout, so it names the
+ * plugin's path in the OmniSlash repo instead of a path that does not exist.
+ */
+export function movedCommandHint(
+  word: string,
+  env: Record<string, string | undefined> = process.env,
+  moduleDir: string = import.meta.dir,
+): string | null {
   if (!Object.hasOwn(MOVED_TO_PLUGIN, word)) return null;
-  const path = join(REPO_ROOT, MOVED_TO_PLUGIN[word]!);
-  return `ob: ${word} is a command plugin now; add ${path} to ${commandPluginsPath(env)} to use it`;
+  const rel = MOVED_TO_PLUGIN[word]!;
+  const file = commandPluginsPath(env);
+  if (!runsFromCheckout(moduleDir)) {
+    return `ob: ${word} is a command plugin now; add its plugin (${rel} in an OmniSlash checkout) to ${file} to use it`;
+  }
+  // This file is apps/cli/src/command-plugins.ts, so the repo root is three levels up.
+  return `ob: ${word} is a command plugin now; add ${join(resolve(moduleDir, "..", "..", ".."), rel)} to ${file} to use it`;
 }
 
 interface LoadedPluginCommand {
