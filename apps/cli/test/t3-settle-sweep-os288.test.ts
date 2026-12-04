@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { T3Thread } from "../src/t3/client.ts";
 import { refuseSweepArgs, renderSettleSweep, settleSweep, type SweepReport, type SweepRows } from "../src/t3/settle-sweep.ts";
 import type { T3AgentRow, T3SpinoffRow } from "../src/t3/read.ts";
+import { canonicalPath } from "../src/t3/dispatch.ts";
 import { installFakeT3, type FakeT3Install } from "./fake-t3.ts";
 
 // OS-288: `ob t3 settle-sweep` on the fake T3 seam. One case per keep rule, plus the settle and the dry run.
@@ -356,5 +357,164 @@ describe("settle-sweep send-back cases (OS-288)", () => {
   test("a stray positional (dry-run without its dashes) is refused, so it never runs a live sweep", () => {
     expect(() => refuseSweepArgs(["settle-sweep", "dry-run"])).toThrow(/takes no arguments/);
     expect(() => refuseSweepArgs(["settle-sweep"])).not.toThrow();
+  });
+});
+
+describe("settle-sweep fails closed on its edges", () => {
+  /** Hide threads from the unsettled list while T3 still reads them by id. */
+  function offList(f: FakeT3Install, ...ids: string[]) {
+    const list = f.seam.list;
+    f.seam.list = async (o) => {
+      const page = await list(o);
+      return { ...page, threads: page.threads.filter((x) => !ids.includes(x.threadId)) };
+    };
+  }
+
+  test("parent chains: a grandchild listed before its parent, or whose parent is off the list, is kept while its root runs", async () => {
+    const f = world([
+      thread("gc", { parentThreadId: "mid" }),
+      thread("mid", { parentThreadId: "root" }),
+      thread("root", { status: "running", activeRunId: "run-1" }),
+      thread("gc2", { parentThreadId: "mid2" }),
+      thread("mid2", { parentThreadId: "root" }),
+      thread("loop-a", { parentThreadId: "loop-b" }),
+      thread("loop-b", { parentThreadId: "loop-a" }),
+    ]);
+    offList(f, "mid2");
+    const r = await sweep(f);
+    expect(rowOf(r, "gc")).toMatchObject({ action: "kept", rule: "parent", reason: "its ancestor root is kept (run)" });
+    expect(rowOf(r, "mid")).toMatchObject({ action: "kept", rule: "parent", reason: "its parent root is kept (run)" });
+    expect(rowOf(r, "gc2")).toMatchObject({ action: "kept", rule: "parent" });
+    expect(rowOf(r, "loop-a")).toMatchObject({ action: "kept", rule: "parent" });
+    expect(settledIds(f)).toEqual([]);
+  });
+
+  test("an off-list parent is judged by every rule, not its header alone, and is never a row or settled", async () => {
+    const f = world([thread("p"), thread("sub", { parentThreadId: "p" })]);
+    f.queued.set("p", [{ queuedRunId: "q1", text: "next step", truncated: false }]);
+    offList(f, "p");
+    const r = await sweep(f);
+    expect(rowOf(r, "sub")).toMatchObject({ action: "kept", rule: "parent", reason: "its parent p is kept (queue)" });
+    expect(r.rows.map((x) => x.threadId)).toEqual(["sub"]);
+    expect(settledIds(f)).toEqual([]);
+  });
+
+  test("parents settle first: a parent whose settle is refused keeps the subagent listed before it", async () => {
+    const f = world([thread("c1", { parentThreadId: "p1" }), thread("p1"), thread("c2", { parentThreadId: "p2" }), thread("p2")]);
+    const asked: string[] = [];
+    const settle = f.seam.settle;
+    f.seam.settle = async (id) => {
+      asked.push(id);
+      if (id === "p1") {
+        f.threads.find((t) => t.threadId === "p1")!.status = "running";
+        throw new Error("Thread p1 is still running");
+      }
+      if (id === "p2") throw new Error("Thread p2 cannot be settled");
+      return settle(id);
+    };
+    const r = await sweep(f);
+    expect(asked).toEqual(["p1", "p2"]);
+    expect(rowOf(r, "p1")).toMatchObject({ action: "kept", rule: "run" });
+    expect(rowOf(r, "c1")).toMatchObject({ action: "kept", rule: "parent", reason: "its parent p1 is kept (run)" });
+    expect(rowOf(r, "p2")).toMatchObject({ action: "failed" });
+    expect(rowOf(r, "c2")).toMatchObject({ action: "kept", rule: "parent", reason: "its parent p2 could not be read" });
+    expect(settledIds(f)).toEqual([]);
+  });
+
+  test("worktree: any in-flight row, a worktree lease, or a ticket lease held in the worktree keeps the thread", async () => {
+    expect(canonicalPath("/")).toBe("/");
+    expect(canonicalPath("/r/no-such-dir///")).toBe("/r/no-such-dir");
+    const f = world([
+      thread("stamped", { worktreePath: "/r/os-8" }),
+      thread("slash", { worktreePath: "/r/os-9/" }),
+      thread("wtlease", { worktreePath: "/r/wt-a" }),
+      thread("agentlease", { worktreePath: "/r/wt-b" }),
+      thread("spinlease", { worktreePath: "/r/wt-c" }),
+    ]);
+    const rows: SweepRows = {
+      ...NO_ROWS,
+      spinoffs: [
+        spinoff(8, "another-thread", "launched", { worktree: "/r/os-8" }),
+        spinoff(9, "", "launching", { t3_thread_id: null, worktree: "/r/os-9" }),
+        spinoff(10, "gone-thread", "merged", { worktree: "/r/wt-c" }),
+      ],
+      agents: [{ ...agent("hc-2", "elsewhere"), worktree: "/r/wt-b/" }],
+      leases: [
+        { resource: "worktree:/r/wt-a", holder: "someone", expired: false },
+        { resource: "ticket:hc-2", holder: "hc-2", expired: false },
+        { resource: "ticket:os-10", holder: "os-10", expired: false },
+      ],
+    };
+    const r = await sweep(f, rows);
+    expect(rowOf(r, "stamped")).toMatchObject({ action: "kept", rule: "row" });
+    expect(rowOf(r, "slash")).toMatchObject({ action: "kept", rule: "row" });
+    expect(rowOf(r, "wtlease")).toMatchObject({ action: "kept", rule: "lease", reason: "worktree:/r/wt-a is still leased to someone" });
+    expect(rowOf(r, "agentlease")).toMatchObject({ action: "kept", rule: "lease", reason: "ticket:hc-2 is still leased to hc-2 in this worktree" });
+    expect(rowOf(r, "spinlease")).toMatchObject({ action: "kept", rule: "lease", reason: "ticket:os-10 is still leased to os-10 in this worktree" });
+    expect(settledIds(f)).toEqual([]);
+  });
+
+  test("judge reads the header's title and parent over the list's, and keeps a status ob does not know", async () => {
+    const f = world([
+      thread("renamed", { title: "⚔️ Slash · architect" }),
+      thread("p", { status: "running", activeRunId: "run-1" }),
+      thread("kid", { parentThreadId: "p" }),
+      thread("odd", { status: "hibernating" }),
+    ]);
+    const list = f.seam.list;
+    f.seam.list = async (o) => {
+      const page = await list(o);
+      return { ...page, threads: page.threads.map((x) => ({ ...x, parentThreadId: null, title: x.threadId === "renamed" ? "old title" : x.title })) };
+    };
+    const r = await sweep(f);
+    expect(rowOf(r, "renamed")).toMatchObject({ action: "kept", rule: "role" });
+    expect(rowOf(r, "kid")).toMatchObject({ action: "kept", rule: "parent", reason: "its parent p is kept (run)" });
+    expect(rowOf(r, "odd")).toMatchObject({ action: "kept", rule: "run" });
+    expect(settledIds(f)).toEqual([]);
+  });
+
+  test("a refused settle on a thread settled since is no row, and a message position that is not a number fails closed", async () => {
+    const f = world([thread("raced"), thread("t", { updatedAt: ago(5) })]);
+    f.messages.set("t", [{ position: 0, type: "message", status: "completed", createdBy: "agent", updatedAt: ago(60) }]);
+    f.seam.settle = async (id) => {
+      f.threads.find((x) => x.threadId === id)!.settled = true;
+      throw new Error(`Thread ${id} is already settled`);
+    };
+    const read = f.seam.read;
+    let first = true;
+    f.seam.read = async (id, o) => {
+      if (o?.view === "messages" && first) {
+        first = false;
+        return { ...(await read(id, o)), items: [], nextPosition: Number.NaN, hasMore: true };
+      }
+      return read(id, o);
+    };
+    const r = await sweep(f);
+    expect(r.rows.find((x) => x.threadId === "raced")).toBeUndefined();
+    expect(rowOf(r, "t")).toMatchObject({ action: "failed" });
+    expect(r.failed).toBe(1);
+  });
+
+  test("a thread T3 lists on two pages is judged and settled once", async () => {
+    const g = world([thread("dup")]);
+    const pages = [5, null];
+    const gl = g.seam.list;
+    g.seam.list = async (o) => ({ ...(await gl(o)), nextCursor: pages.shift() ?? null });
+    const asks: string[] = [];
+    g.seam.settle = async (id) => {
+      asks.push(id);
+    };
+    const dup = await sweep(g);
+    expect(dup.rows.map((x) => x.threadId)).toEqual(["dup"]);
+    expect(asks).toEqual(["dup"]);
+  });
+
+  test("a list cursor that is not a number fails the sweep before any settle", async () => {
+    const h = world([thread("x")]);
+    const cursors = [Number.NaN, null];
+    const hl = h.seam.list;
+    h.seam.list = async (o) => ({ ...(await hl(o)), nextCursor: cursors.shift() ?? null });
+    await expect(sweep(h)).rejects.toThrow(/cursor NaN/);
+    expect(settledIds(h)).toEqual([]);
   });
 });
