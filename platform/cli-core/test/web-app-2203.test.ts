@@ -77,7 +77,10 @@ describe("bare ob web serves the OB dashboard (OS-214)", () => {
     const { deps, spawned } = fakeDeps({ appsDir: root });
     const out = await capture(() => cmdWeb(ctxFor({}), deps));
     expect(out).toContain("http://127.0.0.1:5050");
-    expect(out).not.toContain("5051");
+    // The output names the temp apps/ directory, whose path may hold 5051 (a TMPDIR or a random suffix),
+    // so it is taken out first: only a served port or URL may fail this.
+    const shown = out.replaceAll(root, "<apps>").replaceAll(tmpdir(), "<tmp>");
+    expect(shown).not.toContain("5051");
     expect(out).not.toContain("realtime:");
     expect(spawned.map((s) => s.cmd)).toEqual([["bun", "run", "build"], ["bun", "run", "serve"]]);
     expect(spawned.map((s) => s.cwd)).toEqual([join(root, "ob-dashboard"), join(root, "ob-dashboard")]);
