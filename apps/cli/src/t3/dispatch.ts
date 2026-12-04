@@ -421,6 +421,8 @@ export interface ModelResolution {
   stamp?: string;
   /** True when the refusal is ob's `spinoff_tier_models` config (not the T3 project's own settings). */
   tierConfig?: boolean;
+  /** True when T3 reports the provider the selection lands on unusable (disabled, unauthenticated). */
+  unusable?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -637,13 +639,14 @@ export function modelSelectionFor(
       selection: null,
       error: `T3 reports provider '${instanceId}' unusable: ${constraints[0]}`,
       tierConfig: !!named,
+      unusable: true,
     };
   }
   const model = split ? split.model : selection!.model;
   if (split && !(instance.models ?? []).some((m) => m.id === model)) {
     return {
       selection: null,
-      error: `T3's catalog does not list ${source === "tier model" ? "model" : source} '${model}' on provider '${instanceId}'`,
+      error: `T3's catalog does not list model '${model}' on provider '${instanceId}'${source === "tier model" ? "" : ` (named by ${source})`}`,
       tierConfig: true,
     };
   }
@@ -909,7 +912,9 @@ export async function resolveModelAndEffort(
   const model = modelSelectionFor(project, caps, bandModel, asked ? "--model" : undefined);
   if (!model.selection) {
     // Two different remedies: a band model T3 cannot serve is ob's config; everything else is the T3 project's.
-    const remedy = model.tierConfig && asked
+    const remedy = asked && model.unusable
+      ? `re-dispatch with a --model on a provider T3 can use (\`<provider>:<model>\`, as \`ob models show\` names them), or without --model`
+      : model.tierConfig && asked
       ? `re-dispatch with a --model T3 lists for this project (\`<provider>:<model>\`, as \`ob models show\` names them), or without --model`
       : model.tierConfig
       ? `set ${rangeRoute(bandFor(models, complexity))}, the builder range covering ${complexity}, to a model T3 lists (\`ob models show\`, \`ob models set ${rangeRoute(bandFor(models, complexity))} <model>\`, \`ob models use <profile>\`; an older spinoff_tier_models setting also feeds the 1-3, 4-6 and 7-10 bands), or re-dispatch with another --complexity`

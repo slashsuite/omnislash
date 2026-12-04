@@ -410,6 +410,7 @@ export const FLAGS = {
   // prints the exact command that finishes the job, and a human has to be able to retype it.
   "t3-thread": { type: "string" },
   "t3-run": { type: "string" },
+  "t3-host": { type: "string" },
   // 1480: `ob spinoff stamp --model <id>` — the model a t3 launch ran on (its tier's, or an adopted thread's).
   model: { type: "string" },
   error: { type: "string" },

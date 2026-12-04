@@ -9,6 +9,9 @@ import { join } from "node:path";
 import { freshDb } from "../../../apps/cli/test/helpers.ts";
 import { addTags, createItem } from "../../../apps/cli/src/items.ts";
 import { T3Error, type T3Thread } from "../../../apps/cli/src/t3/client.ts";
+import { T3_BASE_URL_ENV } from "../../../apps/cli/src/t3/client.ts";
+import { acquireLease, ticketLeaseKey } from "../src/lease.ts";
+import { zeroUsage } from "../src/spinoff-tokens.ts";
 import { __setSh, enqueueSpinoff, listSpinoffs, localSpinoffSteps, reconcileSpinoffs } from "../src/commands/spinoff.ts";
 import { getAgent, registerAgent } from "../src/agent.ts";
 import { builderIdOf } from "../src/clean-repo.ts";
@@ -46,11 +49,14 @@ function thread(over: Partial<T3Thread> = {}): T3Thread {
 }
 
 /** A building t3 row on an open ticket, its thread stamped, its builder registered. */
-async function seedBuilding(db: Db, opts: { threadId?: string; status?: string; worktree?: string; tags?: string[] } = {}): Promise<number> {
+async function seedBuilding(
+  db: Db,
+  opts: { threadId?: string; status?: string; worktree?: string; tags?: string[]; repo?: string; t3Host?: string } = {},
+): Promise<number> {
   const ticket = await createItem(db, { type: "task", title: "a fix", status: "open" });
   if (opts.tags) await addTags(db, ticket, opts.tags);
   const branch = ticket.toLowerCase();
-  const { row } = await enqueueSpinoff(db, { ticketRef: ticket, repo: "/r/omnislash", branch, mode: "interactive", brief: "a fix" });
+  const { row } = await enqueueSpinoff(db, { ticketRef: ticket, repo: opts.repo ?? "/r/omnislash", branch, mode: "interactive", brief: "a fix" });
   const worktree = opts.worktree ?? "/nonexistent/omnislash.os226";
   db.query("UPDATE spinoff SET status = ?, launcher = 't3', t3_thread_id = ?, worktree = ?, base_sha = 'base0' WHERE id = ?").run(
     opts.status ?? "launched",
@@ -58,6 +64,7 @@ async function seedBuilding(db: Db, opts: { threadId?: string; status?: string; 
     worktree,
     row.id,
   );
+  if (opts.t3Host) db.query("UPDATE spinoff SET t3_host = ? WHERE id = ?").run(opts.t3Host, row.id);
   await registerAgent(db, { id: builderIdOf({ ...row, branch }), ticket, branch, worktree, status: "working", ttlS: 900 });
   return row.id;
 }
@@ -181,4 +188,83 @@ describe("reconcile abandons a building row whose builder thread ended (OS-226)"
     await reconcile(db);
     expect((await rowById(db, id)).status).toBe("launched");
   });
+
+  test("a row the land pass acted on is not judged for an ended builder: a land held by another session's lease keeps it building", async () => {
+    const db = freshDb();
+    const t3 = fakeT3();
+    t3.threads.push(thread({ settled: true }));
+    const id = await seedBuilding(db);
+    const ticket = (await rowById(db, id)).ticket_ref;
+    expect((await acquireLease(db, ticketLeaseKey(ticket)!, "architect-other", 3600)).ok).toBe(true);
+    const rec = await reconcileSpinoffs(db, () => true, zeroUsage, () => 1, "", localSpinoffSteps(db), () => []);
+    const row = await rowById(db, id);
+    expect(row.status).toBe("launched");
+    expect(isAbandoned(row)).toBe(false);
+    expect(rec.retired).toEqual([]);
+    expect(rec.blocked.map((b) => b.ticket)).toEqual([ticket]);
+  });
+
+  test("a verdict committed on the branch is read from the repo checkout once the worktree is gone", async () => {
+    const db = freshDb();
+    const t3 = fakeT3();
+    t3.threads.push(thread({ settled: true }));
+    const repo = localWorktree();
+    cleanups.push(
+      __setSh((argv) =>
+        argv.includes("log") && argv.includes(repo) ? { ok: true, err: "", out: "fix(cli): the build\n\nState: landable\n" } : { ok: true, err: "", out: "" },
+      ),
+    );
+    const id = await seedBuilding(db, { repo });
+    const rec = await reconcile(db);
+    expect((await rowById(db, id)).status).toBe("launched");
+    expect(rec.retired).toEqual([]);
+  });
+
+  test("a thread gone from this T3 on a row stamped with another machine's T3 keeps the row building, even with its worktree on this disk", async () => {
+    const db = freshDb();
+    const t3 = fakeT3();
+    t3.seam.read = async () => {
+      throw new T3Error("refused", "t3_thread_read: thread thread-1 not found", undefined, "thread_not_found");
+    };
+    const id = await seedBuilding(db, { worktree: localWorktree(), t3Host: "http://other-machine.test:3773" });
+    await reconcile(db);
+    expect((await rowById(db, id)).status).toBe("launched");
+  });
+
+  test("a thread gone from this T3 on a row stamped with this machine's T3 is abandoned, even with its worktree removed", async () => {
+    const db = freshDb();
+    const t3 = fakeT3();
+    t3.seam.read = async () => {
+      throw new T3Error("refused", "t3_thread_read: thread thread-1 not found", undefined, "thread_not_found");
+    };
+    const host = "http://this-machine.test:3773";
+    const id = await seedBuilding(db, { t3Host: host });
+    await onT3Host(host, () => reconcile(db));
+    const row = await rowById(db, id);
+    expect(isAbandoned(row)).toBe(true);
+    expect(row.error).toContain("is gone from T3");
+  });
+
+  test("a loopback T3 stamp names no machine, so a thread gone from this T3 keeps a row whose worktree is not on this disk", async () => {
+    const db = freshDb();
+    const t3 = fakeT3();
+    t3.seam.read = async () => {
+      throw new T3Error("refused", "t3_thread_read: thread thread-1 not found", undefined, "thread_not_found");
+    };
+    const id = await seedBuilding(db, { t3Host: "http://127.0.0.1:3773" });
+    await onT3Host("http://127.0.0.1:3773", () => reconcile(db));
+    expect((await rowById(db, id)).status).toBe("launched");
+  });
 });
+
+async function onT3Host<T>(host: string, run: () => Promise<T>): Promise<T> {
+  const prev = process.env[T3_BASE_URL_ENV];
+  process.env[T3_BASE_URL_ENV] = host;
+  try {
+    return await run();
+  } finally {
+    if (prev === undefined) delete process.env[T3_BASE_URL_ENV];
+    else process.env[T3_BASE_URL_ENV] = prev;
+  }
+}
+

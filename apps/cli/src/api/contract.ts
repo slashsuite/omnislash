@@ -1503,6 +1503,8 @@ export interface StampSpinoffRequest {
    *  T3 server, the row lives here. */
   t3_thread_id?: string | null | undefined;
   t3_run_id?: string | null | undefined;
+  /** The T3 server (its base URL) that thread lives on: a client fact, like the thread id. */
+  t3_host?: string | null | undefined;
   /** 1480: the model that T3 launch ran on — a client fact, like the thread id. */
   model?: string | null | undefined;
   /** OB-1815: the effort text that launch ran at (`high`, `default (high)`, `default (none listed)`). */

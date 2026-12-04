@@ -160,6 +160,7 @@ import { collidingRefWarning } from "../../../../platform/cli-coord/src/spinoff-
 import type { HandoffCiResult } from "../../../../platform/cli-coord/src/commands/handoff-ci.ts";
 import { shellWords, splitPartialFailure } from "../remote.ts";
 import { ApiError, usageOn400, type ApiClient } from "./client.ts";
+import { t3BaseUrl } from "../t3/client.ts";
 import type { ServerLabel } from "./servers.ts";
 import { flakeBoxPresent, noFlakeBoxWarning } from "../../../../platform/cli-coord/src/spinoff-flake.ts";
 import type { ApiCtx } from "./client-handlers.ts";
@@ -495,6 +496,7 @@ function stampBody(input: StampInput) {
     engine: input.engine ?? null,
     t3_thread_id: input.t3_thread_id ?? null,
     t3_run_id: input.t3_run_id ?? null,
+    t3_host: input.t3_host ?? null,
     model: input.model ?? null,
     effort: input.effort ?? null,
     raised: input.raised ?? false,
@@ -611,7 +613,7 @@ async function apiReconcile(
           const hold = leases.find((l) => l.resource === spinoffClaimKey(row.id));
           return !!hold && !hold.expired;
         },
-        committed: async (row) => branchVerdictBase(row),
+        committed: async (row) => branchVerdictBase(row, rowRepoPathIn(cfg, row.repo)),
         thread: async (row) => threadForRow(await t3Seam(), rowRepoPathIn(cfg, row.repo), row),
       },
       apiSpinoffSteps(ctx.client).stamp,
@@ -666,7 +668,10 @@ async function apiReconcile(
   const steps = apiSpinoffSteps(ctx.client);
   const ended = await settleEndedBuilders(
     rows.filter((r) => !landing.has(r.id)),
-    endedBuilderReads(async (row) => isSpikeTagged(await apiItemTags(ctx.client, row))),
+    endedBuilderReads(
+      async (row) => isSpikeTagged(await apiItemTags(ctx.client, row)),
+      (row) => rowRepoPathIn(cfg, row.repo),
+    ),
     steps.stamp,
     steps.agentDone,
   );
@@ -1037,6 +1042,7 @@ async function launchEntryOverApi(
       session_id: effect.sessionId ?? null,
       t3_thread_id: effect.t3ThreadId ?? null,
       t3_run_id: effect.t3RunId ?? null,
+      t3_host: effect.t3ThreadId ? t3BaseUrl() : null,
       model: effect.model ?? null,
       effort: effect.effort ?? null,
       raised: effect.raised,
@@ -1497,6 +1503,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
         engine: flag(ctx, "engine") ?? null,
         t3_thread_id: flag(ctx, "t3-thread") ?? null,
         t3_run_id: flag(ctx, "t3-run") ?? null,
+        t3_host: flag(ctx, "t3-host") ?? (flag(ctx, "t3-thread") ? t3BaseUrl() : null),
         model: flag(ctx, "model") ?? null,
         effort: flag(ctx, "effort") ?? null,
         raised: ctx.flags.raised === true,

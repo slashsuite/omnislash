@@ -694,6 +694,10 @@ export const spinoff = pgTable("spinoff", {
 	// the T3 thread the dispatch came from (`T3CODE_THREAD_ID` in the dispatching shell). A scoped user's handoff
 	// note goes to this thread. NULL = not known.
 	dispatcher_thread_id: text("dispatcher_thread_id"),
+	// the T3 server (its base URL) that opened or adopted this row's builder thread, stamped by the machine that
+	// launched it. Reconcile reads a thread its own T3 does not have as gone only when this is its own T3.
+	// NULL = not launched on T3, and every row from before this column (reconcile then asks whether the worktree is here).
+	t3_host: text("t3_host"),
 },
 (table) => [
 	// PARTIAL, matching the SQLite original: only ONE active spinoff per ticket, while any

@@ -623,6 +623,20 @@ describe("`ob spinoff <ref>` over the API launches in the same invocation (1589)
     }
   });
 
+  test("--model naming a model T3 does not list is refused by name before anything is queued", async () => {
+    const h = immediate([]);
+    try {
+      const r = await runCli(freshDbPath(), ["spinoff", "1589", "--repo", "omnislash", "--worktree", h.worktree, "--model", "claude-nope-1"], api(h.s));
+      expect(r.code).not.toBe(0);
+      expect(r.err).toContain("does not list model 'claude-nope-1'");
+      expect(r.err).toContain("Nothing was queued");
+      expect(h.s.calls.filter((c) => c.method === "POST")).toEqual([]);
+      expect(h.t3.launches).toEqual([]);
+    } finally {
+      h.done();
+    }
+  });
+
   test("--effort high on Opus is refused before anything is queued, naming --opus-high (OB-2107)", async () => {
     const h = immediate([], { "claude-opus-5-5": FAKE_EFFORT_OPTIONS });
     try {

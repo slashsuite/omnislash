@@ -1808,6 +1808,7 @@ export async function spinoffStamp(store: Store, req: StampSpinoffRequest): Prom
     engine: req.engine ?? null,
     t3_thread_id: req.t3_thread_id ?? null,
     t3_run_id: req.t3_run_id ?? null,
+    t3_host: req.t3_host ?? null,
     model: req.model ?? null,
     effort: req.effort ?? null,
     raised: req.raised ?? false,

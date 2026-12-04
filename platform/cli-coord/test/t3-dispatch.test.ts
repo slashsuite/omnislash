@@ -2334,6 +2334,18 @@ describe("spinoff --model for one dispatch (OS-132)", () => {
     db.close();
   });
 
+  test("spinoff queue does not check the named model: the row waits, and its launch refuses it by name", async () => {
+    const { db, fake, r, row } = await dispatchItem(["--model", "claude-nope-1"], { sub: ["queue"] });
+    expect(r.code).toBe(0);
+    expect(row!.model_ask).toBe("claude-nope-1");
+    const drained = await drainSpinoffs(db);
+    expect(drained.failed[0]!.error).toContain("does not list model 'claude-nope-1' on provider 'claudeAgent' (named by --model)");
+    expect(fake.launches).toHaveLength(0);
+    const help = (await runCli(freshDbPath(), ["spinoff", "queue", "--help"])).out;
+    expect(help).toContain("checked at launch (queue checks Opus-high only)");
+    db.close();
+  });
+
   test("an effort the named model does not take is refused by name, with no row", async () => {
     const { db, fake, r, row } = await dispatchItem(["--model", HAIKU, "--effort", "high"], { options: { [OPUS]: [CLAUDE_EFFORT_OPTION] } });
     expect(r.code).not.toBe(0);
