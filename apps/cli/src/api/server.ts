@@ -55,7 +55,7 @@ import { ADMIN_PRINCIPAL, authenticate, loadScopedTokens, type Principal, type T
 import { projectScopeFor, type ProjectScope } from "../project-scope.ts";
 import { guardScopedRequest } from "./scope-guard.ts";
 import { refuseMovingProjectWrite } from "./moving-guard.ts";
-import { refuseForeignAgentThread, refuseForeignDispatcherThread, refuseForeignStampThread, type ThreadCaller } from "./dispatcher-guard.ts";
+import { refuseForeignAgentThread, refuseForeignRow, refuseForeignDispatcherThread, refuseForeignStampThread, type ThreadCaller } from "./dispatcher-guard.ts";
 import { agentInScope, filterAsync, itemIdInScope, leaseInScope, reposInScope, spinoffRowInScope, teamInScope } from "./scope-filter.ts";
 import type { RoleMessageRequest } from "./contract.ts";
 import type { ItemQuery, ItemSort } from "../worklist.ts";
@@ -1478,13 +1478,17 @@ async function route(
         caller: optString(body, "caller") ?? null,
       });
       if (scope) {
-        res.rows = await filterAsync(res.rows, (r) => spinoffRowInScope(store, scope, r.row));
+        // A scoped token launches only the rows its own user dispatched: it could not stamp any other.
+        const own = threadCallers.get(req)?.actor;
+        res.rows = await filterAsync(res.rows, async (r) => (own === undefined || r.row.dispatched_by === own) && (await spinoffRowInScope(store, scope, r.row)));
         res.remaining_pending = res.rows.length;
       }
       return json(res);
     }
     if (second === "claim" && segments.length === 2 && method === "POST") {
       const body = await readJson(req);
+      const claimCaller = threadCallers.get(req);
+      if (claimCaller) await refuseForeignRow(store, claimCaller, reqPositiveInt(body, "id"), "claims");
       return json(
         await h.spinoffClaim(
           store,

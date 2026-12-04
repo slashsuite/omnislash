@@ -17,6 +17,7 @@
 // onto their own launched row, is taken as theirs. Binding every user's threads with `--thread` closes that, since a
 // thread bound to one token is refused to every other.
 import { and, eq, inArray, isNotNull, isNull, ne } from "drizzle-orm";
+import { builderIdOf } from "../../../../platform/cli-coord/src/clean-repo.ts";
 import type { Store } from "../db/store.ts";
 import { ApiFault } from "./fault.ts";
 
@@ -110,8 +111,28 @@ export async function refuseForeignDispatcherThread(store: Store, caller: Thread
 }
 
 /**
- * Throws 403 when a scoped stamp of row `rowId` is not of the caller's own row (dispatched_by the caller), or records
- * someone else's thread as its builder thread or session.
+ * Throws 403 when row `rowId` exists and was not dispatched by the caller: a scoped token claims and stamps only its
+ * own rows (dispatched_by is written on insert only, so this read cannot race the write that follows). Returns the
+ * row's builder id, or null when there is no such row (the handler then answers for it).
+ */
+export async function refuseForeignRow(store: Store, caller: ThreadCaller, rowId: number, verb: string): Promise<string | null> {
+  const s = store.t.spinoff;
+  const [row] = await store.q
+    .select({ by: s.dispatched_by, agent_id: s.agent_id, branch: s.branch, repo: s.repo, ticket_ref: s.ticket_ref, trial_leg: s.trial_leg })
+    .from(s)
+    .where(eq(s.id, rowId))
+    .limit(1);
+  if (!row) return null;
+  if (row.by !== caller.actor) {
+    throw new ApiFault("forbidden", 403, `spinoff #${rowId} was not dispatched by '${caller.actor}': a scoped token ${verb} only its own rows`);
+  }
+  return builderIdOf(row);
+}
+
+/**
+ * Throws 403 when a scoped stamp of row `rowId` is not of the caller's own row, or records someone else's thread as
+ * its builder thread or session. The row's own builder agent is left out of the agent check: the stamp registers it
+ * again, and a relaunch adopts the thread an earlier row of the same ticket left open.
  */
 export async function refuseForeignStampThread(
   store: Store,
@@ -119,14 +140,10 @@ export async function refuseForeignStampThread(
   rowId: number,
   threads: { field: string; id: string | null }[],
 ): Promise<void> {
-  const s = store.t.spinoff;
-  const [row] = await store.q.select({ by: s.dispatched_by }).from(s).where(eq(s.id, rowId)).limit(1);
-  if (row && row.by !== caller.actor) {
-    throw new ApiFault("forbidden", 403, `spinoff #${rowId} was not dispatched by '${caller.actor}': a scoped token stamps only its own rows`);
-  }
+  const builder = (await refuseForeignRow(store, caller, rowId, "stamps")) ?? undefined;
   for (const { field, id } of threads) {
     if (!id) continue;
-    const why = await foreignClaim(store, caller, id);
+    const why = await foreignClaim(store, caller, id, builder);
     if (why) refuse(field, id, why);
   }
 }

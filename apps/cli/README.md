@@ -55,9 +55,11 @@ a spinoff the owner (the admin token) dispatched, live or archived, or a team ro
 that is not bound is refused for any of those claims, and as a T3 agent's thread (an architect, sentinel or muse)
 that is not one of the user's own builder threads.
 
-A scoped token stamps (`POST /spinoffs/stamp`) only the rows its own user dispatched, and the `t3_thread_id` and
+A scoped token lists (`POST /spinoffs/launchable`), claims and stamps (`POST /spinoffs/stamp`) only the rows its own
+user dispatched, and the `t3_thread_id` and
 `session_id` it records are checked the same way, with or without a `launcher` in the body. A scoped stamp with
-outcome `failed` records no builder thread, and only a launched row (launched, ready for gate or merged) counts as
+outcome `failed` records no builder thread (so `spinoff cleanup` cannot hold its worktree on that thread; the lease,
+live row, in-use and dirty checks still apply), and only a launched row (launched, ready for gate or merged) counts as
 its user's builder thread. A scoped `POST /agents` that names a `session_id` is checked the same way, so a user
 cannot record another user's thread as their own. The server cannot ask T3 who owns a thread, so a thread it has
 never seen is taken as the builder thread of the first user to stamp it onto their own launched row; binding each

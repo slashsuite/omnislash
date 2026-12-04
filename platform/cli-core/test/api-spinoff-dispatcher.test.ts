@@ -341,6 +341,46 @@ describe("POST /spinoffs refuses a dispatcher thread that is not the caller's", 
   );
 
   test(
+    "a scoped token neither lists nor claims a row it did not dispatch",
+    async () => {
+      await withScopedApi([carol.entry], async ({ store, call }) => {
+        const owners = await queue(call, ADMIN_TOKEN, await ticket(store, "owner build"));
+        const mine = await queue(call, carol.bearer, await ticket(store, "carol build"), { parallel: "test" });
+        const list = await call("/spinoffs/launchable", { token: carol.bearer, method: "POST", body: { holder: "drain" } });
+        expect(list.status, list.text).toBe(200);
+        const ids = (list.body as { rows: { row: { id: number } }[] }).rows.map((r) => r.row.id);
+        expect(ids).toContain(mine.row.id);
+        expect(ids).not.toContain(owners.row.id);
+        const res = await call("/spinoffs/claim", { token: carol.bearer, method: "POST", body: { id: owners.row.id, holder: "drain" } });
+        expect(res.status, res.text).toBe(403);
+        expect(res.text).toContain("claims only its own rows");
+        expect((await rowOf(store, owners.row.id)).status).toBe("pending");
+      });
+    },
+    BUDGET,
+  );
+
+  test(
+    "a relaunch of the user's own ticket may adopt the thread its earlier row left open",
+    async () => {
+      await withScopedApi([carol.entry], async ({ store, call }) => {
+        const ref = await ticket(store, "carol relaunch");
+        const first = await queue(call, carol.bearer, ref);
+        await claim(call, carol.bearer, first.row.id);
+        const ok = await stamp(call, carol.bearer, first.row.id, { t3_thread_id: "thread-x", session_id: "thread-x" });
+        expect(ok.status, ok.text).toBe(200);
+        await store.q.update(store.t.spinoff).set({ status: "failed" }).where(eq(store.t.spinoff.id, first.row.id));
+        const second = await queue(call, carol.bearer, ref, { parallel: "test" });
+        expect(second.row.id).not.toBe(first.row.id);
+        await claim(call, carol.bearer, second.row.id);
+        const again = await stamp(call, carol.bearer, second.row.id, { t3_thread_id: "thread-x", session_id: "thread-x" });
+        expect(again.status, again.text).toBe(200);
+      });
+    },
+    BUDGET,
+  );
+
+  test(
     "a scoped stamp checks session_id even when the body names no launcher",
     async () => {
       await withScopedApi([carol.entry, bob.entry], async ({ store, call }) => {
