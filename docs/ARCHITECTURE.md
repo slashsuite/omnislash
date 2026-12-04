@@ -122,7 +122,14 @@ when the API is unreachable.
   `scope-guard.ts`, `scope-filter.ts`).
 - With the `team_server` setting "true", `server.ts` answers the personal families
   (`OB_API_PERSONAL_FAMILIES` in `contract.ts`) with a 404 before the scoped token check, for every
-  token, and `ob web` keeps the dashboard on loopback (`web-bind.ts`).
+  token. On a team server, the owner's data in the shared routes is closed too:
+  - `GET /snapshot` drops the WhatsApp fields.
+  - The WhatsApp host jobs and `GET /db/snapshots/:name` get the same 404.
+  - A schedule whose command names `team_server` gets a 403.
+
+  Team mode needs the exact value "true". `ob web` keeps the dashboard on loopback (`web-bind.ts`), and so does
+  the built dashboard at boot (`apps/ob-dashboard/boot-bind.ts`). If the dashboard's `team_server` read fails or
+  times out, it warns and keeps the host it was given.
 - Optional Cloudflare Access headers come from `OMNISLASH_API_ACCESS_CLIENT_ID` and
   `OMNISLASH_API_ACCESS_CLIENT_SECRET`.
 

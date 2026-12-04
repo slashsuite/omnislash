@@ -85,6 +85,7 @@ import {
   drainRepoLabel,
   drainScopeLabel,
   resolveDrainScope,
+  DrainRepoUnmapped,
   rowInDrainScope,
   tallyDrain,
   type DrainScope,
@@ -855,6 +856,10 @@ function reconcileLines(rec: ReconcileResult): string[] {
  * nothing it already claimed, launched or landed goes unreported. A pass that throws is that server failing: it is
  * named on stderr, the other's pass still runs and nothing is retried through it. Both throwing is one error naming
  * both. Any stop or failure exits 1.
+ *
+ * A `--repo <slug>` that one server's checkouts do not map skips that server with a note on stderr, so the pass runs
+ * where the repo lives; neither mapping it is a usage error. Any other usage error is the caller's, the same on
+ * both servers, so it is thrown as it is and keeps exit 2.
  */
 async function loopServers<T>(
   ctx: ApiCtx,
@@ -867,14 +872,22 @@ async function loopServers<T>(
   if (!servers) throw new AppError("a looped spinoff pass needs a home and a team server");
   const ran: Array<{ label: ServerLabel; pass: T }> = [];
   const failed: Array<{ label: ServerLabel; error: string }> = [];
+  const skipped: Array<{ label: ServerLabel; repo: string }> = [];
   for (const label of servers.labels()) {
     try {
       ran.push({ label, pass: await run({ ...ctx, client: servers.client(label), looped: false }) });
     } catch (e) {
-      failed.push({ label, error: (e as Error).message.split("\n")[0] ?? "" });
+      if (e instanceof DrainRepoUnmapped) skipped.push({ label, repo: e.repo });
+      else if (e instanceof UsageError) throw e;
+      else failed.push({ label, error: (e as Error).message.split("\n")[0] ?? "" });
     }
   }
   const failures = failed.map((f) => `the ${servers.describe(f.label)} server failed: ${f.error}`);
+  if (ran.length === 0 && failed.length === 0) {
+    const repo = skipped[0]?.repo ?? "";
+    throw new UsageError(`spinoff ${noun} launched nothing: neither server maps repo '${repo}'; pass a repo one of them maps, or --all`);
+  }
+  for (const s of skipped) warn(`note: skipped the ${servers.describe(s.label)} server: it maps no repo '${s.repo}'`);
   if (ran.length === 0) throw new AppError(failures.join("; "));
   if (ctx.mode === "json") {
     print(JSON.stringify({ servers: ran.map((p) => ({ server: p.label, ...show.json(p.pass) })) }, null, 2));

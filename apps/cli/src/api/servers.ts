@@ -461,7 +461,8 @@ export const SERVER_RULES: Readonly<Record<string, ServerRule>> = {
 	search: "flag",
 	status: "merge",
 	agent: "ref",
-	agents: "flag",
+	// The registry of this machine's agents, its role threads and their inboxes are the user's, so they are home's.
+	agents: "home",
 	inflight: "merge",
 	lease: "lease",
 	ports: "home",
@@ -501,10 +502,10 @@ export const SERVER_RULES: Readonly<Record<string, ServerRule>> = {
 	"test-user": "flag",
 	sync: "flag",
 	deploy: "flag",
-	t3: "flag",
-	role: "flag",
-	send: "flag",
-	inbox: "flag",
+	t3: "home",
+	role: "home",
+	send: "home",
+	inbox: "home",
 };
 
 /** `spinoff` subcommands whose second word is a ticket ref. */

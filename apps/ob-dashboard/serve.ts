@@ -8,9 +8,9 @@ import { fileURLToPath } from "node:url";
 import { getStore } from "../cli/src/db/store.ts";
 import { createSidecar } from "../cli/src/realtime.ts";
 import { settingFor } from "../cli/src/settings.ts";
-import { teamServerBind } from "../cli/src/web-bind.ts";
 import { startSentry } from "../cli/src/sentry/report.ts";
 import { stampedServiceWorker } from "../../platform/dashboard-kit/src/server/sw-version.ts";
+import { bootBind } from "./boot-bind.ts";
 import { provideStore } from "./provided-store.ts";
 import { createObHandler } from "./serve-handler.ts";
 
@@ -34,14 +34,9 @@ const store = () => getStore({ migrate: false });
 // OB-2207: the server functions inside the SSR bundle read the store through this, never opening one.
 provideStore(store);
 
-// A team server keeps the dashboard on loopback, even when a unit starts this file directly with a LAN HOST.
-// HOST is treated like the env source: replaced with a notice, never refused.
-let HOST = ASKED_HOST;
-if ((await settingFor(await store(), "team_server")) === "true") {
-  const bound = teamServerBind({ env: ASKED_HOST });
-  HOST = bound.bind;
-  if (bound.notice) console.error(bound.notice);
-}
+// A team server keeps the dashboard on loopback (boot-bind.ts); a store that fails or hangs is warned about and
+// the asked host is kept.
+const HOST = await bootBind({ asked: ASKED_HOST, readTeamServer: async () => settingFor(await store(), "team_server") });
 
 // The same Sentry project (omnislash-web) as the personal dashboard; this app's unit sets its own
 // OMNISLASH_SENTRY_ENVIRONMENT (step 4), which is how its errors are told apart.

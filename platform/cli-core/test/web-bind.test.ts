@@ -132,6 +132,14 @@ describe("a team server keeps the dashboard on loopback", () => {
     }
   });
 
+  test("only the exact value true is a team server: 1, TRUE and yes keep a LAN bind", async () => {
+    for (const value of ["1", "TRUE", "yes"]) {
+      const db = freshDb();
+      await setConfig(db, "team_server", value);
+      expect(await webBindFor(sqliteStoreFor(db), "0.0.0.0"), value).toEqual({ bind: "0.0.0.0", notice: null });
+    }
+  });
+
   test("with team_server false a LAN bind is honoured as before", async () => {
     const db = freshDb();
     const store = sqliteStoreFor(db);

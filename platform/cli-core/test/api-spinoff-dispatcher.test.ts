@@ -126,6 +126,71 @@ describe("POST /spinoffs records the dispatcher", () => {
   );
 });
 
+describe("POST /spinoffs refuses a dispatcher thread that is not the caller's", () => {
+  async function refused(call: Call, token: string, ref: string, thread: string) {
+    const res = await call("/spinoffs", {
+      token,
+      method: "POST",
+      body: { ticket_ref: ref, repo: "alpha", branch: `b-${ref.toLowerCase()}`, mode: "agent", brief: "b", no_check: "test", dispatcher_thread_id: thread },
+    });
+    expect(res.status, res.text).toBe(403);
+    return res.text;
+  }
+
+  test(
+    "a scoped user naming another user's recorded thread gets 403 and nothing is queued",
+    async () => {
+      await withScopedApi([alice.entry, bob.entry], async ({ store, call }) => {
+        await queue(call, alice.bearer, await ticket(store, "alice work"), { dispatcher_thread_id: "thread-a" });
+        const before = (await listSpinoffs(store)).length;
+        const ref = await ticket(store, "bob hijack");
+        expect(await refused(call, bob.bearer, ref, "thread-a")).toContain("another user's thread");
+        expect(await refused(call, bob.bearer, ref, "  thread-a  ")).toContain("another user's thread");
+        expect((await listSpinoffs(store)).length).toBe(before);
+      });
+    },
+    BUDGET,
+  );
+
+  test(
+    "a scoped user naming a thread the owner dispatched from gets 403",
+    async () => {
+      await withScopedApi([alice.entry], async ({ store, call }) => {
+        await queue(call, ADMIN_TOKEN, await ticket(store, "owner work"), { dispatcher_thread_id: "thread-o" });
+        expect(await refused(call, alice.bearer, await ticket(store, "alice hijack"), "thread-o")).toContain("another user's thread");
+      });
+    },
+    BUDGET,
+  );
+
+  test(
+    "a scoped user naming a team role thread gets 403",
+    async () => {
+      await withScopedApi([alice.entry], async ({ store, call }) => {
+        await addTeam(store, { name: "alpha-team", projects: ["alpha"] });
+        const now = new Date().toISOString();
+        await store.q.insert(store.t.roleRun).values({ team: "alpha-team", role: "architect", thread_id: "thread-role", t3_host: "http://t3.local", started_at: now, last_activity_at: now });
+        expect(await refused(call, alice.bearer, await ticket(store, "alice into role"), "thread-role")).toContain("team role thread");
+      });
+    },
+    BUDGET,
+  );
+
+  test(
+    "a scoped user may name their own recorded thread again, and the admin token is not checked",
+    async () => {
+      await withScopedApi([alice.entry], async ({ store, call }) => {
+        await queue(call, alice.bearer, await ticket(store, "alice one"), { dispatcher_thread_id: "thread-a" });
+        const { row } = await queue(call, alice.bearer, await ticket(store, "alice two"), { dispatcher_thread_id: "thread-a" });
+        expect((await rowOf(store, row.id)).dispatcher_thread_id).toBe("thread-a");
+        const owner = await queue(call, ADMIN_TOKEN, await ticket(store, "owner reuse"), { dispatcher_thread_id: "thread-a" });
+        expect((await rowOf(store, owner.row.id)).dispatcher_thread_id).toBe("thread-a");
+      });
+    },
+    BUDGET,
+  );
+});
+
 describe("the readying note of a row queued over the API", () => {
   /** Alice's and bob's rows and an owner row, all on alpha, whose team has a sentinel. */
   async function rows(store: Store, call: Call) {

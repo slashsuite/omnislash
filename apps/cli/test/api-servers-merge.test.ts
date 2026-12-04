@@ -355,6 +355,28 @@ describe("inflight", () => {
 		expect((await run(["inflight", "-q"])).out).toBe("OB-1\nSS-3\nticket:OB-1\nrepo:slashslash\n");
 	});
 
+	test("each server's rows and leases are named against that server's own project list", async () => {
+		s.configure();
+		// Team holds a row and a lease that name a project only home lists. Composed against the two lists combined,
+		// they would show home's key OB; against team's own list, the lease shows its raw id and the row no project.
+		s.team.spinoffs.push({ ...s.team.spinoffs[0]!, id: 9, ticket_ref: "OB-9", branch: "ob-9", agent_id: "ob-9", status: "launched" }); // refs-allowed
+		s.team.leases.push({ ...s.team.leases[0]!, resource: "repo:personal", holder: "ob-9" });
+		const json = JSON.parse((await run(["inflight", "--json"])).out) as {
+			rows: Array<{ ticket: string; server: string; project: string | null }>;
+			leases: Array<{ resource: string; server: string; project: string | null }>;
+		};
+		expect(json.rows.map((r) => [r.server, r.ticket, r.project])).toEqual([
+			["home", "OB-1", "OB"], // refs-allowed
+			["team", "SS-3", "SS"], // refs-allowed
+			["team", "OB-9", null], // refs-allowed
+		]);
+		expect(json.leases.map((l) => [l.server, l.resource, l.project])).toEqual([
+			["home", "ticket:OB-1", "OB"], // refs-allowed
+			["team", "repo:slashslash", "SS"],
+			["team", "repo:personal", "personal"],
+		]);
+	});
+
 	test("nothing in flight only when both servers are empty", async () => {
 		s.configure();
 		s.home.spinoffs = [];
@@ -514,4 +536,14 @@ describe("the merged deadline", () => {
 		expect(aborted).toEqual([false, true]);
 		expect(res.code).toBe(1);
 	});
+
+	// A looped drain or reconcile writes and may launch on each server, so it must not take the merged read's limits.
+	for (const sub of ["reconcile", "drain"]) {
+		test(`a looped ${sub} keeps the default deadline`, async () => {
+			const argv = sub === "drain" ? ["spinoff", "drain", "--all"] : ["spinoff", "reconcile"];
+			const { aborted, res } = await deadlineOf(argv, 20_000, 150_000);
+			expect(aborted).toEqual([false, true]);
+			expect(res.err).toContain("150000ms");
+		});
+	}
 });

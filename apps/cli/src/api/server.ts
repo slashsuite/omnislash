@@ -55,6 +55,7 @@ import { ADMIN_PRINCIPAL, authenticate, loadScopedTokens, type Principal, type T
 import { projectScopeFor, type ProjectScope } from "../project-scope.ts";
 import { guardScopedRequest } from "./scope-guard.ts";
 import { refuseMovingProjectWrite } from "./moving-guard.ts";
+import { refuseForeignDispatcherThread } from "./dispatcher-guard.ts";
 import { agentInScope, filterAsync, itemIdInScope, leaseInScope, reposInScope, spinoffRowInScope, teamInScope } from "./scope-filter.ts";
 import type { RoleMessageRequest } from "./contract.ts";
 import type { ItemQuery, ItemSort } from "../worklist.ts";
@@ -206,6 +207,25 @@ function html(body: string, status = 200): Response {
 /** 1305: the 302 into Google's consent screen. The URL carries a state, never a secret. */
 function redirect(location: string): Response {
   return new Response(null, { status: 302, headers: { location, "cache-control": "no-store" } });
+}
+
+const PERSONAL_ROUTE_REFUSAL = "personal route, not served on a team server";
+const TEAM_SERVER_SWITCH_REFUSAL = "team_server is switched off on the host, not over the API";
+/** The host jobs that read the owner's WhatsApp, refused on a team server like the whatsapp routes. */
+const PERSONAL_HOST_JOB_KINDS = new Set(["whatsapp-sync", "whatsapp-bridge-status"]);
+
+/** Team mode is on only for the exact value "true"; "1", "TRUE" or "yes" leave it off. */
+async function isTeamServer(store: Store): Promise<boolean> {
+  return (await settingFor(store, "team_server")) === "true";
+}
+
+/**
+ * A scheduled command runs on the host as the owner, so on a team server a schedule whose command names team_server
+ * is refused, as POST /config refuses the switch itself.
+ */
+async function refuseTeamServerSchedule(store: Store, body: Record<string, unknown>): Promise<void> {
+  if (typeof body.command !== "string" || !body.command.includes("team_server")) return;
+  if (await isTeamServer(store)) throw new ApiFault("forbidden", 403, `a schedule cannot run a command that changes team_server: ${TEAM_SERVER_SWITCH_REFUSAL}`);
 }
 
 function fail(code: ObApiErrorCode, status: number, message: string, served?: string[]): Response {
@@ -624,7 +644,7 @@ export function createObApi(deps: ObApiDeps): (req: Request) => Promise<Response
           (await settingFor(await deps.store(), "team_server")) === "true",
         ))
       ) {
-        return fail("unknown_endpoint", 404, "personal route, not served on a team server", describeRoutes());
+        return fail("unknown_endpoint", 404, PERSONAL_ROUTE_REFUSAL, describeRoutes());
       }
       // OS-178/OS-179: a scoped principal reaches a route only when its OB_API_ROUTES entry is marked
       // `scoped`, its family is one the token was granted, and a non-GET is marked `write`. Deny by default:
@@ -727,8 +747,8 @@ async function route(
       const body = await readJson(req);
       const key = reqString(body, "key");
       // A team server is switched off on the host, never over the API: otherwise one admin call reopens the personal routes.
-      if (key === "team_server" && (await settingFor(store, "team_server")) === "true") {
-        return fail("forbidden", 403, "team_server is switched off on the host, not over the API");
+      if (key === "team_server" && (await isTeamServer(store))) {
+        return fail("forbidden", 403, TEAM_SERVER_SWITCH_REFUSAL);
       }
       return json(await h.configSet(store, { key, value: body.value === null ? null : reqString(body, "value") }));
     }
@@ -1402,6 +1422,9 @@ async function route(
       const effort = optString(body, "effort")?.trim();
       if (effort) oneOf<SpinoffEffort>(effort, SPINOFF_EFFORTS, "effort");
       const model = modelAskOf(optString(body, "model")); // OS-132: its shape here; T3's catalog by the client, on its machine
+      const dispatcherThreadId = optString(body, "dispatcher_thread_id")?.trim() || null;
+      const dispatchedBy = actingAs.get(req) ?? null;
+      if (dispatchedBy) await refuseForeignDispatcherThread(store, dispatchedBy, dispatcherThreadId);
       return json(
         await h.enqueue(store, {
           ticket_ref: reqString(body, "ticket_ref"),
@@ -1426,10 +1449,10 @@ async function route(
           trial_leg: trialLegOf(optString(body, "trial_leg")),
           trial_model: optString(body, "trial_model")?.trim() || null,
           model,
-          dispatcher_thread_id: optString(body, "dispatcher_thread_id")?.trim() || null,
+          dispatcher_thread_id: dispatcherThreadId,
         },
         // Who dispatched comes from the token only: a body field of that name is ignored.
-        { dispatchedBy: actingAs.get(req) ?? null }),
+        { dispatchedBy }),
         201,
       );
     }
@@ -1804,7 +1827,12 @@ async function route(
   // OB-1808: a host job answers at once; the child does the work and a client polls. Nothing here waits on it.
   if (head === "host-jobs") {
     if (segments.length === 1 && method === "POST") {
-      return json({ job: startHostJob(parseHostJobRequest(await readJson(req)), deps.hostJobs) });
+      const body = await readJson(req);
+      // The WhatsApp jobs read the owner's messages, so a team server answers them as it does the whatsapp routes.
+      if (PERSONAL_HOST_JOB_KINDS.has(String(body.kind)) && (await isTeamServer(store))) {
+        return fail("unknown_endpoint", 404, PERSONAL_ROUTE_REFUSAL);
+      }
+      return json({ job: startHostJob(parseHostJobRequest(body), deps.hostJobs) });
     }
     if (segments.length === 1 && method === "GET") return json({ jobs: listHostJobs(deps.hostJobs) });
     const id = segments[1];
@@ -1830,6 +1858,8 @@ async function route(
 
   // OB-1808: the name is checked against the snapshot pattern before it reaches a path, so it cannot walk out.
   if (head === "db" && second === "snapshots" && segments.length === 3 && method === "GET") {
+    // A snapshot is the whole store, the owner's personal rows with it, so a team server never hands one out.
+    if (await isTeamServer(store)) return fail("unknown_endpoint", 404, PERSONAL_ROUTE_REFUSAL);
     const name = segments[2]!;
     if (parseSnapshotName(name) === null) throw new ApiFault("invalid_request", 400, `'${name}' is not a snapshot name`);
     const file = Bun.file(join(snapshotDirFor(hostSnapshotDir(deps.hostJobs)), name));
@@ -1860,7 +1890,13 @@ async function route(
     return null;
   }
 
-  if (head === "snapshot" && segments.length === 1 && method === "GET") return json(await h.snapshot(store));
+  if (head === "snapshot" && segments.length === 1 && method === "GET") {
+    const res = await h.snapshot(store);
+    if (!(await isTeamServer(store))) return json(res);
+    // The WhatsApp feed and Status tray are the owner's; a team server's snapshot carries neither.
+    const { whatsapp: _feed, whatsappStatus: _tray, ...rest } = res.snapshot;
+    return json({ snapshot: rest });
+  }
 
   // OB-2276: the webhook receiver (no bearer: see isGithubWebhookPath), `ob ci main` and `ob github hooks`.
   if (head === "github") {
@@ -2154,6 +2190,7 @@ async function route(
     if (segments.length === 1 && method === "GET") return json(await h.schedulesList(store, queryBool(url.searchParams, "all") === true));
     if (segments.length === 1 && method === "POST") {
       const body = await readJson(req);
+      await refuseTeamServerSchedule(store, body);
       const res = await h.scheduleCreate(store, {
         name: reqString(body, "name"),
         schedule_kind: reqString(body, "schedule_kind"),
@@ -2195,6 +2232,7 @@ async function route(
     if (segments.length === 2 && method === "POST") {
       const body = await readJson(req);
       const unknown = Object.keys(body).filter((k) => !SCHEDULE_EDIT_KEYS.has(k));
+      await refuseTeamServerSchedule(store, body);
       if (unknown.length > 0) bad(`unknown field${unknown.length === 1 ? "" : "s"} ${unknown.map((k) => `'${k}'`).join(", ")}; a schedule edit takes ${[...SCHEDULE_EDIT_KEYS].join(", ")}`);
       const patch: Record<string, unknown> = {};
       for (const key of ["schedule_kind", "schedule_expr", "team", "role", "prompt", "command", "cwd", "host"] as const) {
