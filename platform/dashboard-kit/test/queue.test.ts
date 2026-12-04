@@ -59,6 +59,22 @@ describe("queueView", () => {
     expect(v.bands.flatMap((b) => b.items.filter((i) => !i.today).map((i) => i.title))).toEqual(next);
   });
 
+  test("holds work items only: a task and a linear_ref, never a learning, a job application, a roadmap or a decision", async () => {
+    const { store, mk } = await world();
+    await mk("a task", 3);
+    for (const [type, title] of [
+      ["linear_ref", "a linear ref"],
+      ["learning", "a learning"],
+      ["hunt_application", "a job application"],
+      ["roadmap", "a roadmap"],
+      ["decision", "a draft decision"],
+    ] as const) {
+      await createItem(store, { type, title, projectId: "omnislash", priority: 3 });
+    }
+    const v = await queueView(store, { project: "omnislash" });
+    expect(v.bands.flatMap((b) => b.items.map((i) => i.title)).sort()).toEqual(["a linear ref", "a task"]);
+  });
+
   test("names another project, carries tags, and refuses an unknown one", async () => {
     const { store, mk } = await world();
     const id = await mk("elsewhere", 4, "other");

@@ -50,6 +50,14 @@ export interface WorklistResult {
   raises: Raises;
 }
 
+/**
+ * Open item types that are never picked up as work: a learning, a job application, a roadmap or a decision is
+ * open for months, so none is in `ob next`, the API's /next, the Queue page or the Machine page's planning rows.
+ * A deny list, so a work type such as `linear_ref` stays in the worklist. A draft decision that needs the
+ * owner reaches them through the needs-jacobus tag and the morning review, not through `ob next`.
+ */
+const NOT_WORK_TYPES: ReadonlySet<string> = new Set(["learning", "hunt_application", "roadmap", "decision"]);
+
 export interface NextResult extends WorklistResult {
   triageCount: number;
 }
@@ -123,7 +131,7 @@ function sortItems(items: ItemRow[], focusProject: string | null, by: ItemSort, 
  * The worklist: open items in `ob next` order, plus the triage-inbox count the banner reports. `project`
  * (a name or id, OB-2083) narrows it to one project's queue; an unknown one is an error, since an
  * empty queue for a typo would read as "nothing to do". With no `project`, a paused or archived project's
- * items are left out. Only items of type `task` are in it.
+ * items are left out. Work items are in it (`task` and `linear_ref`); the types in `NOT_WORK_TYPES` are not.
  */
 export async function nextWorklist(db: Database | Store, opts: { project?: string | undefined; allowedProjects?: ReadonlySet<string> | undefined } = {}): Promise<NextResult> {
   const focusProject = await getFocusProject(db);
@@ -134,9 +142,7 @@ export async function nextWorklist(db: Database | Store, opts: { project?: strin
     if (!p) throw new AppError(`no project '${opts.project}' (see: ob project list)`);
     projectId = p.id;
   }
-  // Only work tickets are queued: a learning, a job application, a roadmap or a decision is open for months and
-  // is never picked up as work, so it is not in `ob next` or the Machine page's planning rows.
-  let items = (await queryItems(db, { open: true, projectId })).filter((i) => i.type === "task");
+  let items = (await queryItems(db, { open: true, projectId })).filter((i) => !NOT_WORK_TYPES.has(i.type));
   // OS-134: a paused or archived project's items are not offered; naming the project with --project still shows them.
   if (projectId === undefined) {
     const held = new Set((await listProjects(db)).filter(isProjectHeld).map((p) => p.id));
