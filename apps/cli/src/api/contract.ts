@@ -1503,6 +1503,8 @@ export interface StampSpinoffRequest {
    *  T3 server, the row lives here. */
   t3_thread_id?: string | null | undefined;
   t3_run_id?: string | null | undefined;
+  /** The T3 server (its base URL) that thread lives on: a client fact, like the thread id. */
+  t3_host?: string | null | undefined;
   /** 1480: the model that T3 launch ran on — a client fact, like the thread id. */
   model?: string | null | undefined;
   /** OB-1815: the effort text that launch ran at (`high`, `default (high)`, `default (none listed)`). */
@@ -1577,6 +1579,11 @@ export interface ReadySpinoffRequest {
   note?: string | null | undefined;
   /** Who handed it off, for the Decisions trail. A scoped token's user always; absent records "human". */
   actor?: string | null | undefined;
+  /**
+   * The branch this handoff gates when it is not the row's: a later PR of the same ticket. The client checked it
+   * exists in git; the host refuses main or master, moves the row to it, and gates it as a fresh handoff.
+   */
+  branch?: string | undefined;
 }
 
 export interface SendBackSpinoffRequest {

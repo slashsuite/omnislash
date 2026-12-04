@@ -1480,6 +1480,7 @@ async function route(
           // null thread ids -- and settle-on-close, adoption and the cleanup guard all read those columns.
           t3_thread_id: optString(body, "t3_thread_id") ?? null,
           t3_run_id: optString(body, "t3_run_id") ?? null,
+          t3_host: optString(body, "t3_host") ?? null,
           model: optString(body, "model") ?? null,
           effort: optString(body, "effort") ?? null,
           raised: optBool(body, "raised") ?? false,
@@ -1516,6 +1517,7 @@ async function route(
           tier_fit_why: optString(body, "tier_fit_why") ?? null,
           note: optString(body, "note") ?? null,
           actor: optString(body, "actor") ?? null,
+          branch: optString(body, "branch"),
         }),
       );
     }

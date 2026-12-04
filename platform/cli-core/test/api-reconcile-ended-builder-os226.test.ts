@@ -5,6 +5,10 @@ import { OB_API_PREFIX } from "../../../apps/cli/src/api/contract.ts";
 import type { ApiRequest, ApiTransport } from "../../../apps/cli/src/api/client.ts";
 import { __setSh } from "../../cli-coord/src/commands/spinoff.ts";
 import { installFakeT3 } from "../../../apps/cli/test/fake-t3.ts";
+import { T3Error, T3_BASE_URL_ENV } from "../../../apps/cli/src/t3/client.ts";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const BASE = "https://ob.example.test";
 const REPO = "/tmp/omnislash-fake-repo";
@@ -102,4 +106,75 @@ describe("apiReconcile abandons a building row whose builder thread ended (OS-22
     expect(String(s.stamps[0]!.error)).toContain("thread-os1 was settled with no handoff");
     expect(r.out).toContain(`  ✗ OS-1: ${String(s.stamps[0]!.error)}`);
   }, spawnBudget(4));
+
+  /** A thread this machine's T3 refuses: `notFound` as T3's thread_not_found, otherwise as an error T3 gives no code for. */
+  function missingThread(notFound: boolean) {
+    const t3 = installFakeT3([REPO]);
+    cleanups.push(t3.restore);
+    t3.seam.read = async (id: string) => {
+      throw new T3Error("refused", `t3_thread_read: thread ${id} not found`, undefined, notFound ? "thread_not_found" : undefined);
+    };
+  }
+
+  function tempRepo(): string {
+    const dir = mkdtempSync(join(tmpdir(), "ob-api-ended-"));
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+    return dir;
+  }
+
+  test("a settled thread whose branch carries a committed verdict keeps the row, read from the repo checkout once the worktree is gone", async () => {
+    const repo = tempRepo();
+    cleanups.push(
+      __setSh((argv) =>
+        argv.includes("log") && argv.includes(repo) ? { ok: true, err: "", out: "fix(cli): the build\n\nState: landable\n" } : { ok: true, err: "", out: argv.includes("rev-list") ? "0\n" : "" },
+      ),
+    );
+    settledThread("thread-os1");
+    const s = server([row({ status: "launched", repo, t3_thread_id: "thread-os1", worktree: "/nonexistent/os226" })], { leases: [] });
+    await reconcile(s);
+    expect(s.stamps).toEqual([]);
+  }, spawnBudget(4));
+
+  test("a thread gone from this T3 on another machine's row keeps it: stamped with another T3, or unstamped with no worktree here", async () => {
+    cleanups.push(git(false));
+    missingThread(true);
+    const s = server(
+      [
+        row({ id: 7, status: "launched", t3_thread_id: "thread-os1", worktree: tempRepo(), t3_host: "http://other-machine.test:3773" }),
+        row({ id: 8, ticket_ref: "APP-12", branch: "app-12", status: "launched", t3_thread_id: "thread-os2", worktree: "/nonexistent/os226-2", t3_host: null }),
+      ],
+      { leases: [] },
+    );
+    await reconcile(s);
+    expect(s.stamps).toEqual([]);
+  }, spawnBudget(4));
+
+  test("a thread gone from this T3 on a row stamped with this machine's T3 is abandoned", async () => {
+    cleanups.push(git(false));
+    missingThread(true);
+    const host = "http://this-machine.test:3773";
+    const s = server([row({ status: "launched", t3_thread_id: "thread-os1", worktree: "/nonexistent/os226", t3_host: host })], { leases: [] });
+    await onT3Host(host, () => reconcile(s));
+    expect(s.stamps.map((b) => [b.id, b.outcome])).toEqual([[7, "failed"]]);
+    expect(String(s.stamps[0]!.error)).toContain("is gone from T3");
+  }, spawnBudget(4));
+
+  test("a thread T3 cannot read keeps the row building", async () => {
+    cleanups.push(git(false));
+    missingThread(false);
+    const s = server([row({ status: "launched", t3_thread_id: "thread-os1", worktree: tempRepo(), t3_host: "http://this-machine.test:3773" })], { leases: [] });
+    await reconcile(s);
+    expect(s.stamps).toEqual([]);
+  }, spawnBudget(4));
 });
+
+async function onT3Host<T>(host: string, run: () => Promise<T>): Promise<T> {
+  const prev = process.env[T3_BASE_URL_ENV];
+  process.env[T3_BASE_URL_ENV] = host;
+  try {
+    return await run();
+  } finally {
+    if (prev === undefined) delete process.env[T3_BASE_URL_ENV];
+    else process.env[T3_BASE_URL_ENV] = prev;
+  }
+}

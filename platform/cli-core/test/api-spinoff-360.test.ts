@@ -28,10 +28,13 @@ import { API_ROUTED_COMMANDS, LOCAL_ONLY_COMMANDS, localOnlyRefusal } from "../.
 import { API_HANDLERS } from "../../../apps/cli/src/api/client-handlers.ts";
 import { SPINOFF_WATCH_REFUSAL } from "../../../apps/cli/src/api/spinoff-client.ts";
 import type { ApiRequest, ApiTransport } from "../../../apps/cli/src/api/client.ts";
-import { __setSh, listSpinoffs } from "../../cli-coord/src/commands/spinoff.ts";
+import { __setSh as rawSetSh, listSpinoffs, type Sh } from "../../cli-coord/src/commands/spinoff.ts";
 import { omnislashVerdictLaunchLine } from "../../cli-coord/src/clean-repo.ts";
 import { __setT3Seam } from "../../../apps/cli/src/t3/dispatch.ts";
 import { FAKE_EFFORT_OPTIONS, installFakeT3 } from "../../../apps/cli/test/fake-t3.ts";
+
+/** The fakes answer every git call alike; a worktree here has no branch checked out, so a handoff gates the row's own. */
+const __setSh = (fn: Sh) => rawSetSh((cmd, cwd, timeoutMs) => (cmd.includes("--abbrev-ref") ? { ok: true, err: "", out: "HEAD\n" } : fn(cmd, cwd, timeoutMs)));
 
 const BASE = "https://ob.example.test";
 const TOKEN = "test-token-do-not-log";
@@ -615,6 +618,20 @@ describe("`ob spinoff <ref>` over the API launches in the same invocation (1589)
       const r = await runCli(freshDbPath(), ["spinoff", "1589", "--repo", "omnislash", "--worktree", h.worktree, "--effort", "max"], api(h.s));
       expect(r.code).not.toBe(0);
       expect(r.err).toContain("does not list effort 'max'");
+      expect(r.err).toContain("Nothing was queued");
+      expect(h.s.calls.filter((c) => c.method === "POST")).toEqual([]);
+      expect(h.t3.launches).toEqual([]);
+    } finally {
+      h.done();
+    }
+  });
+
+  test("--model naming a model T3 does not list is refused by name before anything is queued", async () => {
+    const h = immediate([]);
+    try {
+      const r = await runCli(freshDbPath(), ["spinoff", "1589", "--repo", "omnislash", "--worktree", h.worktree, "--model", "claude-nope-1"], api(h.s));
+      expect(r.code).not.toBe(0);
+      expect(r.err).toContain("does not list model 'claude-nope-1'");
       expect(r.err).toContain("Nothing was queued");
       expect(h.s.calls.filter((c) => c.method === "POST")).toEqual([]);
       expect(h.t3.launches).toEqual([]);
@@ -1625,6 +1642,28 @@ describe("the served queue, against a real store (360)", () => {
   );
 
   test(
+    "POST /spinoffs/ready with a branch hands a handed-off row off afresh on that branch",
+    async () => {
+      await withApi(async ({ store, call }) => {
+        const created = await call("/spinoffs", {
+          body: { no_check: "a test fixture", ticket_ref: "391", repo: "omnislash", branch: "391", mode: "interactive", brief: "two PRs" },
+        });
+        const id = created.body.row.id as number;
+        await call("/spinoffs/claim", { body: { id } });
+        await call("/spinoffs/stamp", { body: { id, outcome: "launched", worktree: "/tmp/wt-391" } });
+        expect((await call("/spinoffs/ready", { body: { id } })).body.already).toBe(false);
+
+        const second = await call("/spinoffs/ready", { body: { id, branch: "391-part-2" } });
+        expect(second.status).toBe(200);
+        expect(second.body.already).toBe(false);
+        expect([second.body.row.status, second.body.row.branch, second.body.row.reported_at]).toEqual(["ready-for-gate", "391-part-2", null]);
+        expect((await listSpinoffs(store, "ready-for-gate")).find((r) => r.id === id)?.branch).toBe("391-part-2");
+      });
+    },
+    BUDGET,
+  );
+
+  test(
     "POST /spinoffs/note-error records a failed note on the row and a sent one clears it (OB-2172)",
     async () => {
       await withApi(async ({ store, call }) => {
@@ -1729,6 +1768,46 @@ describe("ob spinoff ready over the API client (391)", () => {
       expect(s.calls.some((c) => c.url.endsWith("/spinoffs/land"))).toBe(false);
       const body = s.bodies[s.calls.findIndex((c) => c.url.endsWith("/spinoffs/ready"))]!;
       expect(body.id).toBe(7);
+    } finally {
+      restore();
+      rmSync(wt, { recursive: true, force: true });
+    }
+  });
+
+  test("handoff --branch sends the branch it checked in this worktree, and a branch git does not have sends nothing", async () => {
+    const wt = mkdtempSync(join(tmpdir(), "ob-wt-branch-api-"));
+    const launched = row({ status: "launched", ticket_ref: "391", branch: "391", worktree: wt, launcher: "t3", repo: "/tmp/fake/omnislash" });
+    const s = stub({
+      "GET /spinoffs": { spinoffs: [launched] },
+      "POST /spinoffs/ready": { row: { ...launched, status: "ready-for-gate", branch: "391-part-2" }, already: false, leasesReleased: false },
+      "GET /items/391": { item: { id: "391", project: "omnislash", tags: [] } },
+      "GET /projects": { projects: [{ ...OMNISLASH_PROJECT, team_name: null }] },
+      "GET /agents": { agents: [] },
+    });
+    const prHeads: string[] = [];
+    const restore = __setSh((cmd) => {
+      if (cmd[0] === "gh") {
+        prHeads.push(cmd[cmd.indexOf("--head") + 1] ?? "");
+        return { ok: true, err: "", out: "[]" };
+      }
+      if (cmd.includes("--verify") && cmd.includes("refs/heads/391-part-9")) return { ok: false, err: "", out: "" };
+      if (cmd.includes("--porcelain")) return { ok: true, err: "", out: "" };
+      if (cmd.includes("--count")) return { ok: true, err: "", out: "0\n" };
+      return { ok: true, err: "", out: "" };
+    });
+    try {
+      const r = await runCli(freshDbPath(), ["spinoff", "handoff", "391", "--branch", "391-part-2", "--note", "second PR"], api(s));
+      expect(r.code, r.err).toBe(0);
+      const body = s.bodies[s.calls.findIndex((c) => c.url.endsWith("/spinoffs/ready"))]!;
+      expect(body.branch).toBe("391-part-2");
+      // The CI read was of the new branch's PR.
+      expect(prHeads).toEqual(["391-part-2"]);
+
+      const before = s.calls.length;
+      const missing = await runCli(freshDbPath(), ["spinoff", "handoff", "391", "--branch", "391-part-9", "--note", "x"], api(s));
+      expect(missing.code).not.toBe(0);
+      expect(missing.err).toContain("no branch 391-part-9");
+      expect(s.calls.slice(before).some((c) => c.url.endsWith("/spinoffs/ready"))).toBe(false);
     } finally {
       restore();
       rmSync(wt, { recursive: true, force: true });

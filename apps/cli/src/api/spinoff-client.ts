@@ -101,6 +101,7 @@ import {
   assertHandoffWorktree,
   spikeDocFactsFor,
   assertHandoffCiForRow,
+  handoffBranchFor,
   noteWithCi,
   gateNoteWithCi,
   landCommitFor,
@@ -160,6 +161,7 @@ import { collidingRefWarning } from "../../../../platform/cli-coord/src/spinoff-
 import type { HandoffCiResult } from "../../../../platform/cli-coord/src/commands/handoff-ci.ts";
 import { shellWords, splitPartialFailure } from "../remote.ts";
 import { ApiError, usageOn400, type ApiClient } from "./client.ts";
+import { t3BaseUrl } from "../t3/client.ts";
 import type { ServerLabel } from "./servers.ts";
 import { flakeBoxPresent, noFlakeBoxWarning } from "../../../../platform/cli-coord/src/spinoff-flake.ts";
 import type { ApiCtx } from "./client-handlers.ts";
@@ -495,6 +497,7 @@ function stampBody(input: StampInput) {
     engine: input.engine ?? null,
     t3_thread_id: input.t3_thread_id ?? null,
     t3_run_id: input.t3_run_id ?? null,
+    t3_host: input.t3_host ?? null,
     model: input.model ?? null,
     effort: input.effort ?? null,
     raised: input.raised ?? false,
@@ -611,7 +614,7 @@ async function apiReconcile(
           const hold = leases.find((l) => l.resource === spinoffClaimKey(row.id));
           return !!hold && !hold.expired;
         },
-        committed: async (row) => branchVerdictBase(row),
+        committed: async (row) => branchVerdictBase(row, rowRepoPathIn(cfg, row.repo)),
         thread: async (row) => threadForRow(await t3Seam(), rowRepoPathIn(cfg, row.repo), row),
       },
       apiSpinoffSteps(ctx.client).stamp,
@@ -666,7 +669,10 @@ async function apiReconcile(
   const steps = apiSpinoffSteps(ctx.client);
   const ended = await settleEndedBuilders(
     rows.filter((r) => !landing.has(r.id)),
-    endedBuilderReads(async (row) => isSpikeTagged(await apiItemTags(ctx.client, row))),
+    endedBuilderReads(
+      async (row) => isSpikeTagged(await apiItemTags(ctx.client, row)),
+      (row) => rowRepoPathIn(cfg, row.repo),
+    ),
     steps.stamp,
     steps.agentDone,
   );
@@ -1037,6 +1043,7 @@ async function launchEntryOverApi(
       session_id: effect.sessionId ?? null,
       t3_thread_id: effect.t3ThreadId ?? null,
       t3_run_id: effect.t3RunId ?? null,
+      t3_host: effect.t3ThreadId ? t3BaseUrl() : null,
       model: effect.model ?? null,
       effort: effect.effort ?? null,
       raised: effect.raised,
@@ -1497,6 +1504,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
         engine: flag(ctx, "engine") ?? null,
         t3_thread_id: flag(ctx, "t3-thread") ?? null,
         t3_run_id: flag(ctx, "t3-run") ?? null,
+        t3_host: flag(ctx, "t3-host") ?? (flag(ctx, "t3-thread") ? t3BaseUrl() : null),
         model: flag(ctx, "model") ?? null,
         effort: flag(ctx, "effort") ?? null,
         raised: ctx.flags.raised === true,
@@ -1527,7 +1535,10 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
     // that it commits documentation only (OB-2227). The client has no store, so it reads the item's own tags over the API, by the
     // item id or else the ticket ref (the host's fallback); the host decides again when it stamps (`markSpinoffReady`).
     const spikeTagged = isSpikeTagged(await apiItemTags(ctx.client, found));
-    assertHandoffWorktree(found, spikeTagged);
+    // A ticket shipped as several PRs: the branch this handoff gates, checked here, where the checkout is.
+    const branch = spikeTagged ? null : handoffBranchFor(found, flag(ctx, "branch"));
+    const target = branch ? { ...found, branch } : found;
+    assertHandoffWorktree(target, spikeTagged);
     // OB-1992: a clean repo's branch, commits and PR carry nothing of ob; checked here, where the checkout is.
     let report = handoffNoteWithReport(flag(ctx, "note"), flag(ctx, "report"));
     // 1552: the rating is parsed first, before the slower CI read, so a bad value is a usage error that does
@@ -1540,13 +1551,13 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
     // OB-2227: a spike may now push a doc commit and open a PR, so its branch, commits and PR are checked too.
     if (!gone) {
       const keys = await ctx.client.projects().then((r) => r.projects.map((p) => p.key).filter((k): k is string => !!k), () => []);
-      const leaks = cleanRepoLeakLines(found, keys);
+      const leaks = cleanRepoLeakLines(target, keys);
       if (leaks.length > 0) throw new AppError(cleanRepoLeakRefusal(found.ticket_ref, leaks));
     }
     if (!spikeTagged && !gone) {
       // A repeat that is `--no-note` announces nothing and stamps no new handoff, so there is no readying to gate.
-      if (!(repeat && ctx.flags["no-note"] === true)) {
-        ci = assertHandoffCiForRow(found, flag(ctx, "ci-unchecked"));
+      if (!((repeat && !branch) && ctx.flags["no-note"] === true)) {
+        ci = assertHandoffCiForRow(target, flag(ctx, "ci-unchecked"));
         report = noteWithCi(report, ci);
       }
     }
@@ -1555,6 +1566,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
       tier_fit: tierFit?.fit ?? null,
       tier_fit_why: tierFit?.why ?? null,
       note: report,
+      ...(branch ? { branch } : {}),
     });
     const tierFitRecorded = res.tierFit ?? null;
     // OB-2227: a spike may carry a documentation commit and its PR; read here, where the checkout is.

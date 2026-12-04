@@ -100,4 +100,26 @@ describe("the help text and the parser's flag table agree (1301)", () => {
     // The ENGINE is the point: a stamp that parsed the flag and dropped it would still exit 0.
     expect(rows.map((r) => [r.engine, r.launcher])).toEqual([["opencode", "headless"]]);
   });
+
+  test("a split launch's stamp records the launching machine's T3, not the server's", async () => {
+    const dbPath = freshDbPath();
+    const worktree = mkdtempSync(join(tmpdir(), "ob-stamp-host-wt-"));
+    const db = openDb(dbPath);
+    const { row } = syncAwait(
+      enqueueSpinoff(db, { ticketRef: "APP-12", repo: fakeRepoDir(), branch: "app-12", worktree, mode: "agent", brief: "b", launcher: "t3" }),
+    );
+    db.query("UPDATE spinoff SET status = 'launching' WHERE id = ?").run(row.id);
+    db.close();
+
+    const argv = stampArgv({ id: row.id, outcome: "launched", worktree, base_sha: null, launcher: "t3", t3_thread_id: "thr-1", t3_host: "http://client.test:3773" });
+    const res = await runCli(dbPath, argv);
+    expect(res.err).toBe("");
+    expect(res.code).toBe(0);
+
+    const after = openDb(dbPath);
+    const rows = syncAwait(listSpinoffs(after, "launched"));
+    after.close();
+    rmSync(worktree, { recursive: true, force: true });
+    expect(rows.map((r) => [r.t3_thread_id, r.t3_host])).toEqual([["thr-1", "http://client.test:3773"]]);
+  });
 });

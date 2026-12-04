@@ -4,15 +4,27 @@
 // OS-211: a branch with no open PR hands off only with no commit past main, so the count of `main..<branch>`
 // (the range the guard reads) is answered 0 too. The test's own `rev-list --count <base_sha>..` answer, which
 // the readying note's `commits:` line reads, still comes from its fake.
-import { __setSh as rawSetSh, type Sh } from "../src/commands/spinoff.ts";
+import { __setSh as rawSetSh, isBranchName, type Sh } from "../src/commands/spinoff.ts";
 
 const isPrList = (cmd: readonly string[]): boolean => cmd[0] === "gh" && cmd[1] === "pr" && cmd[2] === "list";
 const isPastMainCount = (cmd: readonly string[]): boolean =>
   cmd.includes("rev-list") && cmd.includes("--count") && cmd.some((a) => /^(?:origin\/)?main\.\./.test(a));
 
+/**
+ * The handoff reads the branch the worktree has checked out (`rev-parse --abbrev-ref HEAD`). A fake that answers
+ * every command with the same text (a `State:` line) names no branch, so that answer reads as a detached HEAD.
+ */
+function checkedOut(fn: Sh): Sh {
+  return (cmd, cwd, timeoutMs) => {
+    const r = fn(cmd, cwd, timeoutMs);
+    return cmd.includes("--abbrev-ref") && !isBranchName((r.out ?? "").trim()) ? { ok: true, err: "", out: "HEAD\n" } : r;
+  };
+}
+
 export function __setSh(fn: Sh): () => void {
+  const answer = checkedOut(fn);
   return rawSetSh((cmd, cwd, timeoutMs) =>
-    isPrList(cmd) ? { ok: true, err: "", out: "[]" } : isPastMainCount(cmd) ? { ok: true, err: "", out: "0\n" } : fn(cmd, cwd, timeoutMs),
+    isPrList(cmd) ? { ok: true, err: "", out: "[]" } : isPastMainCount(cmd) ? { ok: true, err: "", out: "0\n" } : answer(cmd, cwd, timeoutMs),
   );
 }
 

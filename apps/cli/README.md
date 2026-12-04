@@ -32,7 +32,8 @@ profile. Two flags override that for one dispatch, without switching the profile
   also needs `--opus-high '<the owner's ask>'`.
 
 An unknown model, a provider T3 does not advertise or reports unusable, or an effort the model does not
-take is refused by name before any row is written. `ob spinoff show <row>` prints the model and effort
+take is refused by name before any row is written. `ob spinoff queue` checks only the Opus-high rule against
+the named model, and the launch refuses the rest. `ob spinoff show <row>` prints the model and effort
 the launch ran on. See [Command reference](docs/commands.md) for the full rules.
 
 ## Who dispatched a spinoff, and where its handoff note goes
