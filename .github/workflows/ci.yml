@@ -2,8 +2,8 @@ name: ci
 
 on:
   pull_request:
-    # edited: a title change re-runs the gate, so the title check below sees the new title.
-    types: [opened, synchronize, reopened, edited]
+    # A title edit does not re-run the gate: pr-title.yml checks the title again on each edit.
+    types: [opened, synchronize, reopened]
   push:
     branches: [main]
 
@@ -29,6 +29,7 @@ jobs:
       # the state-machine export check (OS-174) and the hosted-runner check.
       - run: bun apps/cli/src/index.ts gate run
       # The title becomes the squash subject on main, and this repo is public: refuse a tracker ref in it.
+      # It stays in this job because gate is the check a merge requires; pr-title.yml repeats it on a title edit.
       # The title comes in through the environment and is never written into the shell line.
       - if: github.event_name == 'pull_request'
         env:

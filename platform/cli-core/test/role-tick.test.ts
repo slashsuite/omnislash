@@ -22,7 +22,10 @@ import { createObApi } from "../../../apps/cli/src/api/server.ts";
 import type { ApiTransport } from "../../../apps/cli/src/api/client.ts";
 import { setConfig } from "../../../apps/cli/src/config.ts";
 import { createItem } from "../../../apps/cli/src/items.ts";
-import { PRIORITY_FLAKE } from "../../../apps/cli/src/priority.ts";
+import { PRIORITY_CRITICAL, PRIORITY_FLAKE, PRIORITY_HIGH, PRIORITY_MEDIUM } from "../../../apps/cli/src/priority.ts";
+import { setTodayRank } from "../../../apps/cli/src/workflow.ts";
+import { dispatchUsage, NO_USAGE_LINE } from "../../../apps/cli/src/usage-gate.ts";
+import { roleTickFindings } from "../../../apps/cli/src/api/handlers.ts";
 import { builderContextFindings, tickClientKey, tickFindings } from "../../../apps/cli/src/role-tick.ts";
 import { Database } from "bun:sqlite";
 import { nightLockedUntil } from "../../../apps/cli/src/role-deliver.ts";
@@ -160,8 +163,8 @@ const SIDE = { does: "Does it.", files: ["apps/cli/src/x.ts"], questions: [], sc
 const READY_BODY = "Need.\n\n## Drilled\n- read the code\n\n## Done when\n- a test shows it";
 
 /** An item that would dispatch today: Drilled, Done when, and a `go` check on this body. */
-async function dispatchReady(store: Store, projectId: string, title: string): Promise<string> {
-  const id = await createItem(store, { type: "task", title, body: READY_BODY, projectId });
+async function dispatchReady(store: Store, projectId: string, title: string, priority: number | null = null): Promise<string> {
+  const id = await createItem(store, { type: "task", title, body: READY_BODY, projectId, priority });
   await recordSpinoffCheck(store, id, { architect: SIDE, checker: SIDE });
   return id;
 }
@@ -539,4 +542,75 @@ describe("OS-213: builder context", () => {
     expect(rows.map((m) => [m.ref, m.client_key])).toEqual([["TP-1", "tick:t:builder-context:TP-1:context@builder-1"]]);
     expect(rows[0]!.body).toContain("TP-1's builder thread builder-1 is at 231k context, past 200k");
   });
+});
+
+// The idle-project finding says an item "would dispatch today", so it applies the dispatch gate's usage lines: past
+// the pace line a medium item is refused, past the critical-only line everything but a critical item is.
+describe("the idle-project finding under the dispatch gate's usage lines", () => {
+  let savedCache: string | undefined;
+  beforeEach(() => {
+    savedCache = process.env.OB_USAGE_T3_CACHE;
+  });
+  afterEach(() => {
+    if (savedCache === undefined) delete process.env.OB_USAGE_T3_CACHE;
+    else process.env.OB_USAGE_T3_CACHE = savedCache;
+  });
+
+  /** A fresh usage cache: `usedPercent` used with almost none of the week gone (ahead past 10 points from 11%). */
+  function usageCache(usedPercent: number): void {
+    const file = join(home, "usage.json");
+    const now = Date.now();
+    const resetsAt = new Date(now + 7 * 24 * 60 * MIN - MIN).toISOString();
+    writeFileSync(file, JSON.stringify({ usageLimits: { checkedAt: new Date(now - MIN).toISOString(), windows: [{ id: "seven_day", usedPercent, resetsAt, windowDurationMins: 10080 }] } }));
+    process.env.OB_USAGE_T3_CACHE = file;
+  }
+
+  test("ob role tick, more than 10 points ahead: a medium top item is not said to dispatch today", async () => {
+    const h = await local();
+    t3();
+    await dispatchReady(h.store, "tickp", "medium work", PRIORITY_MEDIUM);
+    usageCache(50);
+    expect(dispatchUsage()).toEqual({ criticalOnly: false, paceAhead: true });
+    const res = await h.run(["role", "tick"]);
+    expect(res.code).toBe(0);
+    expect(res.out).toContain("role tick t: nothing new");
+    expect(await messages(h.store)).toEqual([]);
+  });
+
+  test("ahead, a Today-ranked medium item is passed over for the high item behind it; critical-only names only a critical one", async () => {
+    const h = await local();
+    const medium = await dispatchReady(h.store, "tickp", "medium work", PRIORITY_MEDIUM);
+    await setTodayRank(h.store, medium, 1);
+    const high = await dispatchReady(h.store, "tickp", "high work", PRIORITY_HIGH);
+    const now = new Date();
+    const named = async (usage: Parameters<typeof tickFindings>[3]) => (await tickFindings(h.store, "t", now, usage)).map((f) => f.stamp.split("@")[0]);
+
+    expect(await named(NO_USAGE_LINE)).toEqual([medium]);
+    expect(await named({ criticalOnly: false, paceAhead: true })).toEqual([high]);
+    expect(await named({ criticalOnly: true, paceAhead: false })).toEqual([]);
+    const critical = await dispatchReady(h.store, "tickp", "critical work", PRIORITY_CRITICAL);
+    expect(await named({ criticalOnly: true, paceAhead: false })).toEqual([critical]);
+  });
+
+  test("the API reader takes the client's read as ?usage=critical|pace and refuses anything else", async () => {
+    const h = await local();
+    await dispatchReady(h.store, "tickp", "medium work", PRIORITY_MEDIUM);
+    expect((await roleTickFindings(h.store, "t")).findings.map((f) => f.kind)).toEqual(["idle-repo"]);
+    expect((await roleTickFindings(h.store, "t", "critical")).findings).toEqual([]);
+    await expect(roleTickFindings(h.store, "t", "ahead")).rejects.toThrow("'usage' must be critical or pace");
+  });
+
+  test(
+    "over the API, more than 10 points ahead: the medium top item is not named",
+    () =>
+      withApi(async (h) => {
+        t3();
+        await dispatchReady(h.store, "tickp", "medium work", PRIORITY_MEDIUM);
+        usageCache(50);
+        const res = await h.run(["role", "tick"]);
+        expect(res.code).toBe(0);
+        expect(await messages(h.store)).toEqual([]);
+      }),
+    60_000,
+  );
 });

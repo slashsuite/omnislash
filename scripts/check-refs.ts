@@ -5,16 +5,24 @@
 //   bun scripts/check-refs.ts --title <text>   a pull request title (CI)
 //
 // OmniSlash is public, so what a branch adds carries no tracker ref: a project prefix, a dash and digits
-// in upper case, or "ob" and three or more digits. In an added file name the prefix is matched in any case,
-// with or without the dash (a test file named after its ticket). The check reads only what the branch adds:
-// added lines of the diff against the merge base, added file paths, and the messages of the branch's own
-// commits. Refs already on the base stay where they are. A generic example prefix (APP-12, XX-1) passes, so
-// a fixture that needs a ref uses one of those. A line that must carry a real ref ends with a comment that
-// says refs-allowed (in //, # or <!-- --> form); it is skipped and counted. Exits 1 naming each ref found.
+// in upper case, or "ob" and three or more digits. The check reads only what the branch adds: refs that are
+// new to an added line (a ref the hunk's removed lines already carried is not new), added file paths, and the
+// messages of the branch's own commits (merge commits are not read). Refs already on the base stay where they
+// are. A generic example prefix (APP-12, XX-1) passes, so a fixture that needs a ref uses one of those. A line
+// that must carry a real ref ends with a comment that says refs-allowed (in //, # or <!-- --> form); it is
+// skipped and counted. Exits 1 naming each ref found, or 2 with a one-line hint when the base is missing.
+//
+// In an added file name under a test/ or docs/ directory the prefix is matched in any case, with or without the
+// dash (a test file or screenshot named after its ticket). Elsewhere a name needs the upper case prefix and a
+// dash, or two or more digits, so ac1-dashboard.png, ui2-dark.png and ss-1.png pass. A trailing .tmpl or
+// .example is dropped before the extension, so install.ps1.tmpl reads as install. Only a plain extension (letters and
+// digits) is dropped, so a ref in the extension place before .tmpl is still read.
 
 const PREFIXES = ["OS", "PS", "OB", "FL", "SS", "TK", "UI", "ST", "FS", "HK", "JH", "AC", "FC", "OMS", "TH", "BL"];
 const TEXT_REF = new RegExp(`\\b(?:${PREFIXES.join("|")})-[0-9]+\\b|\\bob [0-9]{3,}\\b`, "g");
-const NAME_REF = new RegExp(`(?<![a-z0-9])(?:${PREFIXES.join("|")})[-_]?[0-9]+(?![a-z0-9])`, "gi");
+const NAME_REF = new RegExp(`(?<![a-z0-9])(${PREFIXES.join("|")})([-_]?)([0-9]+)(?![a-z0-9])`, "gi");
+/** Path segments under which a file name is read with the full, any-case pattern. */
+const BROAD_DIRS = new Set(["test", "docs"]);
 const ALLOW = /(?:\/\/|#|<!--|\/\*)\s*refs-allowed\s*(?:-->|\*\/)?\s*$/;
 
 export type Hit = { where: string; ref: string };
@@ -24,8 +32,24 @@ export function textRefs(text: string): string[] {
   return [...text.matchAll(TEXT_REF)].map((m) => m[0]);
 }
 
-export function nameRefs(name: string): string[] {
-  return [...name.matchAll(NAME_REF)].map((m) => m[0]);
+/**
+ * The refs in one path segment. \`broad\` (under test/ or docs/) reads every match; otherwise a match needs the
+ * upper case prefix and a dash, or two or more digits.
+ */
+export function nameRefs(name: string, broad = true): string[] {
+  return [...name.matchAll(NAME_REF)]
+    .filter(([, prefix, sep, digits]) => broad || digits!.length >= 2 || (sep === "-" && prefix === prefix!.toUpperCase()))
+    .map((m) => m[0]);
+}
+
+/** The refs on \`text\` that \`pool\` does not hold; each ref found in the pool is taken out of it, so it covers one. */
+function newRefs(text: string, pool: string[]): string[] {
+  return textRefs(text).filter((ref) => {
+    const i = pool.indexOf(ref);
+    if (i === -1) return true;
+    pool.splice(i, 1);
+    return false;
+  });
 }
 
 /**
@@ -52,13 +76,17 @@ export function checkMessage(label: string, message: string, opts: { fromEditor?
   return { hits, allowed };
 }
 
-/** The added lines of a unified diff (\`git diff --unified=0\`); context and removed lines are not read. */
+/**
+ * The added lines of a unified diff (\`git diff --unified=0\`), for refs new to them: a ref the same hunk's removed
+ * lines already carried (an edit to a line that names one) is not new. Context lines are not read.
+ */
 export function checkDiff(diff: string): Result {
   const hits: Hit[] = [];
   let allowed = 0;
   let file = "";
   let line = 0;
   let header = false;
+  let removed: string[] = [];
   for (const text of diff.split("\n")) {
     if (text.startsWith("diff --git ")) {
       header = true;
@@ -73,10 +101,13 @@ export function checkDiff(diff: string): Result {
     if (hunk) {
       header = false;
       line = Number(hunk[1]);
+      removed = [];
       continue;
     }
-    if (text.startsWith("+")) {
-      const refs = textRefs(text);
+    if (text.startsWith("-")) {
+      removed.push(...textRefs(text));
+    } else if (text.startsWith("+")) {
+      const refs = newRefs(text, removed);
       if (refs.length > 0) {
         if (ALLOW.test(text)) allowed++;
         else for (const ref of refs) hits.push({ where: `${file}:${line}`, ref });
@@ -95,23 +126,33 @@ export function checkPaths(paths: string[], baseDirs: Set<string>): Hit[] {
   for (const path of paths) {
     const parts = path.split("/");
     for (let i = 0; i < parts.length; i++) {
+      const broad = parts.slice(0, i).some((p) => BROAD_DIRS.has(p));
       const prefix = parts.slice(0, i + 1).join("/");
       if (i < parts.length - 1 && baseDirs.has(prefix)) continue;
-      const name = i === parts.length - 1 ? parts[i]!.replace(/\.[^.]*$/, "") : parts[i]!;
-      for (const ref of nameRefs(name)) hits.push({ where: `${path} (file name)`, ref });
+      const name = i === parts.length - 1 ? parts[i]!.replace(/\.(?:tmpl|example)$/, "").replace(/\.[A-Za-z0-9]+$/, "") : parts[i]!;
+      for (const ref of nameRefs(name, broad)) hits.push({ where: `${path} (file name)`, ref });
     }
   }
   return hits;
 }
 
+/** A base ref that does not resolve: the CLI prints its message as one line, not a stack. */
+export class MissingBaseError extends Error {}
+
 function git(cwd: string, args: string[]): string {
-  const r = Bun.spawnSync(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
+  // quotePath off: a non-ASCII path comes back as itself, not as a quoted octal escape.
+  const r = Bun.spawnSync(["git", "-c", "core.quotePath=false", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
   if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr.toString().trim()}`);
   return r.stdout.toString();
 }
 
 /** Everything a branch adds over \`base\`: added lines, added paths and its own commit messages. */
 export function checkRange(cwd: string, base: string): Result {
+  const resolved = Bun.spawnSync(["git", "rev-parse", "--verify", "--quiet", `${base}^{commit}`], { cwd, stdout: "pipe", stderr: "pipe" });
+  if (resolved.exitCode !== 0) {
+    const fetch = base.startsWith("origin/") ? `git fetch origin ${base.slice("origin/".length)}` : "git fetch";
+    throw new MissingBaseError(`${base} is not in this clone: run ${fetch} and check again`);
+  }
   const mergeBase = git(cwd, ["merge-base", base, "HEAD"]).trim();
   const diff = checkDiff(git(cwd, ["diff", "--unified=0", "--no-color", "--no-ext-diff", mergeBase, "HEAD"]));
   const added = git(cwd, ["diff", "--name-only", "--diff-filter=A", "--no-renames", mergeBase, "HEAD"])
@@ -153,7 +194,13 @@ if (import.meta.main) {
     code = report(checkMessage("pull request title", value, { allowMarker: false }), "the pull request title");
   } else if (flag === undefined || (flag === "--base" && value)) {
     const base = value ?? "origin/main";
-    code = report(checkRange(process.cwd(), base), `what this branch adds over ${base}`);
+    try {
+      code = report(checkRange(process.cwd(), base), `what this branch adds over ${base}`);
+    } catch (err) {
+      if (!(err instanceof MissingBaseError)) throw err;
+      console.error(`check-refs: ${err.message}`);
+      code = 2;
+    }
   } else {
     console.error("usage: bun scripts/check-refs.ts [--base <ref> | --message <file> | --title <text>]");
     code = 2;

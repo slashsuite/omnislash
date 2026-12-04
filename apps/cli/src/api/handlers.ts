@@ -143,6 +143,7 @@ import {
 import { markRoleNoteShown, markRoleRun, openRoleRuns, parseEndReason, updateRoleRun, writeRoleNote } from "../role-run.ts";
 import { roleBriefStoreFacts } from "../role-brief.ts";
 import { tickFindings } from "../role-tick.ts";
+import type { DispatchUsage } from "../usage-gate.ts";
 import { listRoleMessages, markRoleMessagesRead, sendRoleMessage, ROLE_MESSAGE_KINDS, type RoleMessageKind } from "../inbox.ts";
 import { listProjectSecrets, readProjectSecret, removeProjectSecret, rotateProjectSecret, setProjectSecret } from "../project-secrets.ts";
 import { clearCredentialCheck, defaultMasterKey, getSecret, listSecrets, masterKeyForWrite, removeSecret, setSecret, type MasterKey } from "../secrets.ts";
@@ -2251,8 +2252,11 @@ export async function roleRunUpdate(store: Store, name: string, id: number, req:
 
 // --- a role's start brief and successor note (`ob role brief`, `ob role note`, OS-55) ----------------------
 
-export async function roleTickFindings(store: Store, name: string): Promise<RoleTickResponse> {
-  return { findings: await teamFault(() => tickFindings(store, name)) };
+/** `usage` is the client's read of the dispatch gate's lines (`critical`, `pace`, or none), since T3's usage cache is on the client. */
+export async function roleTickFindings(store: Store, name: string, usage: string | null = null): Promise<RoleTickResponse> {
+  if (usage !== null && usage !== "critical" && usage !== "pace") throw new UsageError(`'usage' must be critical or pace (got '${usage}')`);
+  const lines: DispatchUsage = { criticalOnly: usage === "critical", paceAhead: usage === "pace" };
+  return { findings: await teamFault(() => tickFindings(store, name, new Date(), lines)) };
 }
 
 export async function roleBriefFacts(store: Store, name: string, role: string | null): Promise<RoleBriefResponse> {
