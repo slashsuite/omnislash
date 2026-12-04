@@ -34,7 +34,7 @@ export interface ScopedTokenEntry {
   sha256: string;
   projects: string[];
   families: string[];
-  /** The T3 threads this user may dispatch from. Absent: any thread the store does not record for someone else. */
+  /** The T3 threads this user may dispatch from, besides their own builder threads. Absent: only those builder threads. */
   threads?: string[];
 }
 

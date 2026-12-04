@@ -1874,7 +1874,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         usage: ["api-token add <user> --project <p>[,<p>...] [--thread <id>[,<id>...]]"],
         flags: [
           { flag: "--project <p>[,<p>...]", description: "The projects the token reaches (names or ids)" },
-          { flag: "--thread <id>[,<id>...]", description: "The only T3 threads the user may dispatch from (default: any unclaimed one)" },
+          { flag: "--thread <id>[,<id>...]", description: "T3 threads the user may dispatch from, besides their own builder threads" },
         ],
         examples: ["api-token add alice --project omnislash", "api-token add alice --project omnislash --thread 7f3c2a"],
       },

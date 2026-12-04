@@ -45,13 +45,15 @@ record no user, and a user named in the request body is ignored. Both are writte
 inserted: a second dispatch onto a live row, a send-back or a reopen leaves them as they are, and a new
 row after a finished one takes the new dispatcher's.
 
-A scoped token may name only a thread of its own user. The server refuses with 403, and queues nothing,
-a thread the store records for another user's spinoff or as its builder's thread (live or archived), a T3
-agent's thread (an architect, sentinel or muse, the user's own included, since an agent row records no user)
-or a team role run's thread. A token issued with
-`ob api-token add <user> --project <p> --thread <id>[,<id>...]` may name only those threads, which also keeps
-out a thread of someone else's that the store has not seen yet; a token without `--thread` may name any
-thread the store does not record for someone else. A role run is opened and its `thread_id` set only with
+A scoped token may name only a thread bound to it, with
+`ob api-token add <user> --project <p> --thread <id>[,<id>...]`, or the builder thread of one of its user's own
+spinoffs (live or archived). Any other thread, one the server has never seen included, is refused with 403 and
+nothing is queued; a dispatch that names no thread is not checked. Even a bound thread is refused when it is
+bound to another user's token, or the store records it for another user's spinoff or as that spinoff's builder
+thread, as a team role run's thread or as a T3 agent's thread (an architect, sentinel or muse) that is not one
+of the user's own builder threads. `POST /spinoffs/stamp` from a scoped token checks the builder thread it
+records (`t3_thread_id`, and `session_id` for a T3 launch) the same way, so a user cannot claim another
+user's thread as their own builder thread. A role run is opened and its `thread_id` set only with
 the admin token: `POST /teams/:name/runs` and a `thread_id` in `POST /teams/:name/runs/:id` are refused from a
 scoped token, so a scoped `ob role start` fails before it launches a thread.
 

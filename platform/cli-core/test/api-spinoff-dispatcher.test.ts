@@ -15,8 +15,15 @@ import { spawnBudget } from "../../../apps/cli/test/helpers.ts";
 import { ADMIN_TOKEN, scopedUser, withScopedApi, type Call } from "./scoped-api-harness.ts";
 
 const BUDGET = spawnBudget(4);
-const alice = scopedUser("alice");
-const bob = scopedUser("bob");
+/** A scoped user whose token is bound to `threads`: without a binding, a scoped dispatch may name only its own builder threads. */
+function boundUser(user: string, threads: string[]) {
+  const u = scopedUser(user);
+  return { bearer: u.bearer, entry: { ...u.entry, threads } };
+}
+// alice's list also names threads the store records for others, to show a binding does not override those.
+const alice = boundUser("alice", ["thread-a", "thread-o", "thread-role", "thread-builder", "thread-architect", "thread-moved"]);
+const bob = boundUser("bob", ["thread-b"]);
+const carol = scopedUser("carol");
 
 async function ticket(store: Store, title: string): Promise<string> {
   const id = await createItem(store, { type: "task", title, projectId: "alpha" });
@@ -144,8 +151,8 @@ describe("POST /spinoffs refuses a dispatcher thread that is not the caller's", 
         await queue(call, alice.bearer, await ticket(store, "alice work"), { dispatcher_thread_id: "thread-a" });
         const before = (await listSpinoffs(store)).length;
         const ref = await ticket(store, "bob hijack");
-        expect(await refused(call, bob.bearer, ref, "thread-a")).toContain("another user's thread");
-        expect(await refused(call, bob.bearer, ref, "  thread-a  ")).toContain("another user's thread");
+        expect(await refused(call, bob.bearer, ref, "thread-a")).toContain("not one of the threads bound to 'bob'");
+        expect(await refused(call, bob.bearer, ref, "  thread-a  ")).toContain("not one of the threads bound to 'bob'");
         expect((await listSpinoffs(store)).length).toBe(before);
       });
     },
@@ -182,7 +189,7 @@ describe("POST /spinoffs refuses a dispatcher thread that is not the caller's", 
       await withScopedApi([alice.entry], async ({ store, call }) => {
         const owner = await queue(call, ADMIN_TOKEN, await ticket(store, "owner build"));
         await store.q.update(store.t.spinoff).set({ t3_thread_id: "thread-builder" }).where(eq(store.t.spinoff.id, owner.row.id));
-        expect(await refused(call, alice.bearer, await ticket(store, "alice into builder"), "thread-builder")).toContain("a builder's thread");
+        expect(await refused(call, alice.bearer, await ticket(store, "alice into builder"), "thread-builder")).toContain("another user's builder thread");
         const now = new Date().toISOString();
         await store.q.insert(store.t.agent).values({ id: "architect-alpha-team", status: "planning", started_at: now, heartbeat_at: now, ttl_s: 600, launcher: "t3", session_id: "thread-architect" });
         expect(await refused(call, alice.bearer, await ticket(store, "alice into architect"), "thread-architect")).toContain("an agent's thread");
@@ -211,16 +218,87 @@ describe("POST /spinoffs refuses a dispatcher thread that is not the caller's", 
   test(
     "a token bound to threads refuses any other thread, one the store has never seen included, and takes its own",
     async () => {
-      const bound = { ...alice.entry, threads: ["thread-a"] };
-      await withScopedApi([bound, bob.entry], async ({ store, call }) => {
+      await withScopedApi([alice.entry, bob.entry], async ({ store, call }) => {
         const before = (await listSpinoffs(store)).length;
         expect(await refused(call, alice.bearer, await ticket(store, "alice into unseen"), "thread-unseen")).toContain("not one of the threads bound to 'alice'");
         expect((await listSpinoffs(store)).length).toBe(before);
         const { row } = await queue(call, alice.bearer, await ticket(store, "alice own"), { dispatcher_thread_id: "thread-a" });
         expect((await rowOf(store, row.id)).dispatcher_thread_id).toBe("thread-a");
-        // A token with no list keeps the old rule: an unseen thread is taken as the caller's own.
-        const free = await queue(call, bob.bearer, await ticket(store, "bob unseen"), { dispatcher_thread_id: "thread-unseen" });
-        expect((await rowOf(store, free.row.id)).dispatcher_thread_id).toBe("thread-unseen");
+      });
+    },
+    BUDGET,
+  );
+
+  test(
+    "a token with no thread list may name no thread but its own builder's, and may always dispatch without one",
+    async () => {
+      await withScopedApi([carol.entry], async ({ store, call }) => {
+        const before = (await listSpinoffs(store)).length;
+        const why = await refused(call, carol.bearer, await ticket(store, "carol unseen"), "thread-unseen");
+        expect(why).toContain("not bound to 'carol'");
+        expect(why).toContain("--thread");
+        expect((await listSpinoffs(store)).length).toBe(before);
+        const { row } = await queue(call, carol.bearer, await ticket(store, "carol threadless"));
+        expect((await rowOf(store, row.id)).dispatcher_thread_id).toBeNull();
+      });
+    },
+    BUDGET,
+  );
+
+  test(
+    "a thread bound to two tokens is refused to both",
+    async () => {
+      const twice = boundUser("bob", ["thread-b", "thread-a"]);
+      await withScopedApi([alice.entry, twice.entry], async ({ store, call }) => {
+        expect(await refused(call, twice.bearer, await ticket(store, "bob into a"), "thread-a")).toContain("bound to another user's token");
+        expect(await refused(call, alice.bearer, await ticket(store, "alice into a"), "thread-a")).toContain("bound to another user's token");
+      });
+    },
+    BUDGET,
+  );
+
+  async function claim(call: Call, token: string, id: number) {
+    const res = await call("/spinoffs/claim", { token, method: "POST", body: { id, holder: "launcher" } });
+    expect(res.status, res.text).toBe(200);
+  }
+
+  async function stamp(call: Call, token: string, id: number, extra: Record<string, unknown>) {
+    return call("/spinoffs/stamp", { token, method: "POST", body: { id, outcome: "launched", launcher: "t3", ...extra } });
+  }
+
+  test(
+    "a scoped user may dispatch from their own T3 builder thread, whose stamp registered an agent row",
+    async () => {
+      await withScopedApi([carol.entry], async ({ store, call }) => {
+        const own = await queue(call, carol.bearer, await ticket(store, "carol build"));
+        await claim(call, carol.bearer, own.row.id);
+        const stamped = await stamp(call, carol.bearer, own.row.id, { t3_thread_id: "thread-carol-builder", session_id: "thread-carol-builder" });
+        expect(stamped.status, stamped.text).toBe(200);
+        const agents = await store.q.select({ id: store.t.agent.id }).from(store.t.agent).where(eq(store.t.agent.session_id, "thread-carol-builder"));
+        expect(agents.length).toBe(1);
+        const child = await queue(call, carol.bearer, await ticket(store, "carol from her builder"), { dispatcher_thread_id: "thread-carol-builder", parallel: "test" });
+        expect(child.row.dispatcher_thread_id).toBe("thread-carol-builder");
+      });
+    },
+    BUDGET,
+  );
+
+  test(
+    "a scoped stamp cannot record another user's thread as its builder thread, and the owner still dispatches from it",
+    async () => {
+      await withScopedApi([carol.entry, bob.entry], async ({ store, call }) => {
+        const own = await queue(call, carol.bearer, await ticket(store, "carol build"));
+        await claim(call, carol.bearer, own.row.id);
+        for (const extra of [{ t3_thread_id: "thread-b" }, { session_id: "thread-b" }]) {
+          const res = await stamp(call, carol.bearer, own.row.id, extra);
+          expect(res.status, res.text).toBe(403);
+          expect(res.text).toContain("bound to another user's token");
+        }
+        expect((await rowOf(store, own.row.id)).t3_thread_id).toBeNull();
+        const bobs = await queue(call, bob.bearer, await ticket(store, "bob work"), { dispatcher_thread_id: "thread-b", parallel: "test" });
+        expect(bobs.row.dispatcher_thread_id).toBe("thread-b");
+        const res = await stamp(call, carol.bearer, own.row.id, { t3_thread_id: "thread-b" });
+        expect(res.status, res.text).toBe(403);
       });
     },
     BUDGET,

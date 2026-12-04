@@ -55,7 +55,7 @@ import { ADMIN_PRINCIPAL, authenticate, loadScopedTokens, type Principal, type T
 import { projectScopeFor, type ProjectScope } from "../project-scope.ts";
 import { guardScopedRequest } from "./scope-guard.ts";
 import { refuseMovingProjectWrite } from "./moving-guard.ts";
-import { refuseForeignDispatcherThread } from "./dispatcher-guard.ts";
+import { refuseForeignDispatcherThread, refuseForeignStampThread, type ThreadCaller } from "./dispatcher-guard.ts";
 import { agentInScope, filterAsync, itemIdInScope, leaseInScope, reposInScope, spinoffRowInScope, teamInScope } from "./scope-filter.ts";
 import type { RoleMessageRequest } from "./contract.ts";
 import type { ItemQuery, ItemSort } from "../worklist.ts";
@@ -415,8 +415,8 @@ function oneOf<T extends string>(value: string, allowed: readonly T[], key: stri
  * wherever the body carries one. The admin token's bodies are read as sent.
  */
 const actingAs = new WeakMap<Request, string>();
-/** The T3 threads a scoped request's token is bound to, when its entry names any (dispatcher-guard.ts). */
-const boundThreads = new WeakMap<Request, readonly string[]>();
+/** A scoped request's user with its token's threads and every other token's (dispatcher-guard.ts). */
+const threadCallers = new WeakMap<Request, ThreadCaller>();
 const ACTING_FIELDS = ["holder", "caller", "by", "from"] as const;
 
 function stampActor(body: Record<string, unknown>, user: string): Record<string, unknown> {
@@ -606,8 +606,10 @@ export function createObApi(deps: ObApiDeps): (req: Request) => Promise<Response
     // OS-178: auth answers WHO, not just yes or no. The admin token is every route; a scoped one (from
     // ~/.ob_api_tokens.json, re-read per request) is the families and projects its entry names.
     let principal: Principal = ADMIN_PRINCIPAL;
+    let tokensLoaded: TokensLoad | null = null;
     if (!browserRoute) {
-      const auth = authenticate(bearerFrom(req), load.token, deps.scopedTokens ?? (() => loadScopedTokens()));
+      const loadTokens = deps.scopedTokens ?? (() => loadScopedTokens());
+      const auth = authenticate(bearerFrom(req), load.token, () => (tokensLoaded ??= loadTokens()));
       if (!auth.ok) {
         // A refused tokens file is the server's problem, said with its path (never a hash).
         if (auth.disabledMessage) return fail("api_disabled", 503, auth.disabledMessage);
@@ -661,7 +663,9 @@ export function createObApi(deps: ObApiDeps): (req: Request) => Promise<Response
         }
         // OS-179: a scoped write is made as the token's user, whatever the request says.
         actingAs.set(req, principal.user);
-        if (principal.threads !== undefined) boundThreads.set(req, principal.threads);
+        const user = principal.user;
+        const boundElsewhere = ((tokensLoaded as TokensLoad | null)?.entries ?? []).filter((e) => e.user !== user).flatMap((e) => e.threads ?? []);
+        threadCallers.set(req, { actor: user, boundElsewhere, ...(principal.threads === undefined ? {} : { bound: principal.threads }) });
         if (method === "DELETE" && segments[0] === "leases") {
           url.searchParams.set("holder", principal.user);
           url.searchParams.delete("force");
@@ -1424,7 +1428,8 @@ async function route(
       const model = modelAskOf(optString(body, "model")); // OS-132: its shape here; T3's catalog by the client, on its machine
       const dispatcherThreadId = optString(body, "dispatcher_thread_id")?.trim() || null;
       const dispatchedBy = actingAs.get(req) ?? null;
-      if (dispatchedBy) await refuseForeignDispatcherThread(store, dispatchedBy, dispatcherThreadId, boundThreads.get(req));
+      const threadCaller = threadCallers.get(req);
+      if (threadCaller) await refuseForeignDispatcherThread(store, threadCaller, dispatcherThreadId);
       return json(
         await h.enqueue(store, {
           ticket_ref: reqString(body, "ticket_ref"),
@@ -1489,6 +1494,14 @@ async function route(
     }
     if (second === "stamp" && segments.length === 2 && method === "POST") {
       const body = await readJson(req);
+      const threadCaller = threadCallers.get(req);
+      if (threadCaller) {
+        const session = optString(body, "launcher") === "t3" ? optString(body, "session_id") ?? null : null;
+        await refuseForeignStampThread(store, threadCaller, [
+          { field: "t3_thread_id", id: optString(body, "t3_thread_id") ?? null },
+          { field: "session_id", id: session },
+        ]);
+      }
       return json(
         await h.spinoffStamp(store, {
           id: reqPositiveInt(body, "id"),
