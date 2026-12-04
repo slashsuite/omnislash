@@ -14,7 +14,7 @@ import { AppError, UsageError } from "../errors.ts";
 import { reportError } from "../sentry/report.ts";
 import { CallTimeoutError, timeoutFromEnv, withDeadline } from "../deadline.ts";
 import { parsePriority, PRIORITY_OPTIONS } from "../priority.ts";
-import { settingFor } from "../settings.ts";
+import { isTeamServer } from "../web-bind.ts";
 import { DEFAULT_LEASE_TTL_S, normalizeLeaseResource } from "../../../../platform/cli-coord/src/lease.ts";
 import { AGENT_STATUSES, parseAgentStatus } from "../../../../platform/cli-coord/src/agent.ts";
 import {
@@ -213,11 +213,6 @@ const PERSONAL_ROUTE_REFUSAL = "personal route, not served on a team server";
 const TEAM_SERVER_SWITCH_REFUSAL = "team_server is switched off on the host, not over the API";
 /** The host jobs that read the owner's WhatsApp, refused on a team server like the whatsapp routes. */
 const PERSONAL_HOST_JOB_KINDS = new Set(["whatsapp-sync", "whatsapp-bridge-status"]);
-
-/** Team mode is on only for the exact value "true"; "1", "TRUE" or "yes" leave it off. */
-async function isTeamServer(store: Store): Promise<boolean> {
-  return (await settingFor(store, "team_server")) === "true";
-}
 
 /**
  * A scheduled job runs on the host as the owner, so on a team server a schedule whose command, or whose role
@@ -645,7 +640,7 @@ export function createObApi(deps: ObApiDeps): (req: Request) => Promise<Response
         head !== undefined &&
         OB_API_PERSONAL_FAMILIES.includes(head) &&
         (await withDeadline(`team_server ${method} ${url.pathname}`, apiTimeoutFor(rest, deps.requestTimeoutMs ?? API_REQUEST_TIMEOUT_MS), async () =>
-          (await settingFor(await deps.store(), "team_server")) === "true",
+          await isTeamServer(await deps.store()),
         ))
       ) {
         return fail("unknown_endpoint", 404, PERSONAL_ROUTE_REFUSAL, describeRoutes());

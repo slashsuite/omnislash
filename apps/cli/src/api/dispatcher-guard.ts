@@ -4,7 +4,8 @@
 //     keeps out a thread of someone else's the store has not seen yet);
 //   - a thread the store records for another user's spinoff (a row with no dispatched_by is the owner's), live
 //     or archived;
-//   - a builder's thread (spinoff.t3_thread_id) or a T3 agent row's thread (an architect, sentinel or muse);
+//   - the builder thread (spinoff.t3_thread_id) of another user's spinoff, or a T3 agent row's thread (an architect,
+//     sentinel or muse; an agent row records no user, so this holds for the caller's own agents too);
 //   - a team role run's thread.
 // Without a `threads` list, a thread the store has never seen is taken as the caller's own.
 import { and, eq, isNull, ne, or } from "drizzle-orm";
@@ -29,13 +30,14 @@ export async function refuseForeignDispatcherThread(
   // An archive table has its live table's columns (schema.ts archiveOf), which its built type does not carry.
   const archived = store.t.archiveSpinoff as unknown as typeof store.t.spinoff;
   for (const s of [store.t.spinoff, archived]) {
+    const notActors = or(isNull(s.dispatched_by), ne(s.dispatched_by, actor));
     const foreign = await store.q
       .select({ id: s.id })
       .from(s)
-      .where(and(eq(s.dispatcher_thread_id, threadId), or(isNull(s.dispatched_by), ne(s.dispatched_by, actor))))
+      .where(and(eq(s.dispatcher_thread_id, threadId), notActors))
       .limit(1);
     if (foreign.length > 0) refuse(threadId, "another user's thread");
-    const builder = await store.q.select({ id: s.id }).from(s).where(eq(s.t3_thread_id, threadId)).limit(1);
+    const builder = await store.q.select({ id: s.id }).from(s).where(and(eq(s.t3_thread_id, threadId), notActors)).limit(1);
     if (builder.length > 0) refuse(threadId, "a builder's thread");
   }
   const a = store.t.agent;

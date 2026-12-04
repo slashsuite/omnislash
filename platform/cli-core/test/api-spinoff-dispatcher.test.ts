@@ -186,6 +186,10 @@ describe("POST /spinoffs refuses a dispatcher thread that is not the caller's", 
         const now = new Date().toISOString();
         await store.q.insert(store.t.agent).values({ id: "architect-alpha-team", status: "planning", started_at: now, heartbeat_at: now, ttl_s: 600, launcher: "t3", session_id: "thread-architect" });
         expect(await refused(call, alice.bearer, await ticket(store, "alice into architect"), "thread-architect")).toContain("an agent's thread");
+        const own = await queue(call, alice.bearer, await ticket(store, "alice build"));
+        await store.q.update(store.t.spinoff).set({ t3_thread_id: "thread-alice-builder" }).where(eq(store.t.spinoff.id, own.row.id));
+        const child = await queue(call, alice.bearer, await ticket(store, "alice from her builder"), { dispatcher_thread_id: "thread-alice-builder" });
+        expect(child.row.dispatcher_thread_id).toBe("thread-alice-builder");
       });
     },
     BUDGET,

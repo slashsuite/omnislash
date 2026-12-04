@@ -46,8 +46,9 @@ inserted: a second dispatch onto a live row, a send-back or a reopen leaves them
 row after a finished one takes the new dispatcher's.
 
 A scoped token may name only a thread of its own user. The server refuses with 403, and queues nothing,
-a thread the store records for another user's spinoff (live or archived), a builder's thread, a T3 agent's
-thread (an architect, sentinel or muse) or a team role run's thread. A token issued with
+a thread the store records for another user's spinoff or as its builder's thread (live or archived), a T3
+agent's thread (an architect, sentinel or muse, the user's own included, since an agent row records no user)
+or a team role run's thread. A token issued with
 `ob api-token add <user> --project <p> --thread <id>[,<id>...]` may name only those threads, which also keeps
 out a thread of someone else's that the store has not seen yet; a token without `--thread` may name any
 thread the store does not record for someone else. A role run's `thread_id` is set only with the admin

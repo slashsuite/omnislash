@@ -22,7 +22,8 @@ import { schedulesStamp } from "./scheduled-jobs.ts";
 import { getStore, type Store } from "./db/store.ts";
 import { computeAlerts, filterSnoozed } from "./commands/alerts.ts";
 import { getFocusProject } from "./config.ts";
-import { settingFor, settingNumFor } from "./settings.ts";
+import { settingNumFor } from "./settings.ts";
+import { isTeamServer } from "./web-bind.ts";
 
 /** The stored standup doc (086) + its effective text, for the editable surface (088). */
 type StandupDoc = StandupRow & { effective_md: string | null };
@@ -73,11 +74,6 @@ export interface Snapshot {
 
 /** What the sidecar pushes: a team server's snapshot carries no WhatsApp feed and no Status tray. */
 export type PushedSnapshot = Omit<Snapshot, "whatsapp" | "whatsappStatus"> & Partial<Pick<Snapshot, "whatsapp" | "whatsappStatus">>;
-
-/** Whether the store is a team server: only the exact value "true", as the API reads it. */
-async function isTeamServer(store: Store): Promise<boolean> {
-  return (await settingFor(store, "team_server")) === "true";
-}
 
 /**
  * The snapshot the sidecar pushes over its socket. On a team server the WhatsApp feed and the Status tray are the
