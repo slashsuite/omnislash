@@ -2843,6 +2843,19 @@ export function drainScopeLabel(scope: DrainScope): string {
 }
 
 /**
+ * A drain's `--repo <slug>` that this server's repo checkouts do not map. With two servers configured, the looped drain
+ * skips the server that throws it rather than counting the server as failed.
+ */
+export class DrainRepoUnmapped extends UsageError {
+  constructor(
+    message: string,
+    readonly repo: string,
+  ) {
+    super(message);
+  }
+}
+
+/**
  * Decide the scope of a drain. Throws a UsageError that names the reason and the flag that settles it, so a
  * drain run from nowhere resolvable changes nothing instead of falling back to everything.
  */
@@ -2872,9 +2885,9 @@ export function resolveDrainScope(
     try {
       target = canonicalDir(resolveRepoWith(cfg.repoCheckouts, input, home));
     } catch (err) {
-      throw new UsageError(`spinoff drain launched nothing: ${err instanceof Error ? err.message : String(err)}; ${hint}`);
+      throw new DrainRepoUnmapped(`spinoff drain launched nothing: ${err instanceof Error ? err.message : String(err)}; ${hint}`, input);
     }
-    if (!target) throw new UsageError(`spinoff drain launched nothing: repo '${input}' has no checkout on this machine; ${hint}`);
+    if (!target) throw new DrainRepoUnmapped(`spinoff drain launched nothing: repo '${input}' has no checkout on this machine; ${hint}`, input);
   }
   const slug = looksLikeRepoPath(input, opts.cwd) ? basename(target) : input;
   return { kind: "repo", slug, target, checkouts: cfg.repoCheckouts, home };

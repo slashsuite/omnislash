@@ -219,8 +219,51 @@ describe("drain and reconcile with both servers", () => {
 		expect(res.err.trim().split("\n").filter((l) => l.startsWith("error:"))).toHaveLength(1);
 	});
 
-	test("a pass that fails for a reason of its own server still leaves the other's report and NOT RECORDED lines", async () => {
-		// Only home maps the checkout, so team's pass refuses its --repo before it reads a row; home's already ran.
+	test("--repo mapped by home alone drains home, skips team with a note and exits 0", async () => {
+		const repo = fakeCleanRepoDir("widgets");
+		s.home.routes.set("GET /spinoffs/config", () => ({ config: { repo_checkouts: { widgets: repo } } }));
+		const res = await run(["spinoff", "drain", "--repo", "widgets"]);
+		expect(res.code).toBe(0);
+		expect(res.out.split("\n")[0]).toBe("[home]");
+		expect(res.out).not.toContain("[team]");
+		expect(res.err).toBe(`note: skipped the team (${s.team.url}) server: it maps no repo 'widgets'\n`);
+		// Team's pass stops at its config, before it reconciles, claims or launches.
+		expect(s.team.writes()).toHaveLength(0);
+		expect(spinoffTraffic(s.team)).toEqual(["GET /spinoffs/config"]);
+		const json = await run(["spinoff", "drain", "--repo", "widgets", "--json"]);
+		expect(json.code).toBe(0);
+		expect((JSON.parse(json.out) as { servers: Array<{ server: string }> }).servers.map((p) => p.server)).toEqual(["home"]);
+	});
+
+	test("--repo mapped by team alone drains team and skips home", async () => {
+		const repo = fakeCleanRepoDir("widgets");
+		s.team.routes.set("GET /spinoffs/config", () => ({ config: { repo_checkouts: { widgets: repo } } }));
+		const res = await run(["spinoff", "drain", "--repo", "widgets"]);
+		expect(res.code).toBe(0);
+		expect(res.out.split("\n")[0]).toBe("[team]");
+		expect(res.err).toBe(`note: skipped the home (${s.home.url}) server: it maps no repo 'widgets'\n`);
+		expect(s.home.writes()).toHaveLength(0);
+	});
+
+	test("--repo neither server maps is a usage error, exit 2, and nothing is written", async () => {
+		const res = await run(["spinoff", "drain", "--repo", "widgets"]);
+		expect(res.code).toBe(2);
+		expect(res.out).toBe("");
+		expect(res.err).toContain("error: spinoff drain launched nothing: neither server maps repo 'widgets'");
+		expect(res.err).not.toContain("server failed");
+		expect(s.home.writes()).toHaveLength(0);
+		expect(s.team.writes()).toHaveLength(0);
+	});
+
+	test("a usage error in a looped pass keeps exit 2 and its own wording", async () => {
+		const res = await run(["spinoff", "drain", "--all", "--repo", "widgets"]);
+		expect(res.code).toBe(2);
+		expect(res.err).toBe("error: spinoff drain takes --all or --repo <slug|path>, not both\n");
+		expect(s.home.writes()).toHaveLength(0);
+		expect(s.team.writes()).toHaveLength(0);
+	});
+
+	test("a skipped server leaves the other's report and NOT RECORDED lines", async () => {
 		const repo = fakeCleanRepoDir("widgets");
 		s.home.routes.set("GET /spinoffs/config", () => ({ config: { repo_checkouts: { widgets: repo } } }));
 		fillLanding(s.home, "OB", true);
@@ -228,8 +271,8 @@ describe("drain and reconcile with both servers", () => {
 		expect(res.code).toBe(1);
 		expect(res.out.split("\n")[0]).toBe("[home]");
 		expect(res.err).toContain("NOT RECORDED: OB-5 has landed");
-		expect(res.err).toContain(`error: the team (${s.team.url}) server failed: `);
-		expect(res.err).toEndWith("; drained home only\n");
+		expect(res.err).toContain(`note: skipped the team (${s.team.url}) server: it maps no repo 'widgets'`);
+		expect(res.err).not.toContain("server failed");
 	});
 
 	test("a pass the API stops part way still prints what it did, and the stop is named with its server", async () => {
