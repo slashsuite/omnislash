@@ -23,8 +23,10 @@ export function ObFrame({ children }: { children: ReactNode }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   return (
     // 0.11 sets running text at 1rem; the OB dashboard keeps the 14px step, as the dashboard does.
+    // The machine's graph is wider than the page's column, so /machine takes the whole width (MachinePage pads the rest).
     <AppShell
       density="compact"
+      bleed={pathname === "/machine" ? "full" : false}
       brand={<AppShellBrand logo={<img src="/omnislash-logo-light.svg" alt="" />} label="OmniSlash" href="/" />}
       nav={<Tabs label="Pages" items={PAGES.map((p) => ({ label: p.label, href: p.href, selected: pathname === p.href }))} />}
       controls={

@@ -39,7 +39,7 @@
     "apps/ob-dashboard": {
       "name": "ob-dashboard",
       "dependencies": {
-        "@slashsuite/themes": "^0.5.0",
+        "@slashsuite/themes": "^0.7.1",
         "@slashsuite/ui-react": "catalog:",
         "@tanstack/react-router": "catalog:",
         "@tanstack/react-start": "catalog:",
@@ -176,7 +176,7 @@
   },
   "catalog": {
     "@playwright/test": "^1.65.1",
-    "@slashsuite/ui-react": "^0.15.2",
+    "@slashsuite/ui-react": "^0.18.6",
     "@storybook/react-vite": "10.6.8",
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/react-router": "^1.170.46",
@@ -649,9 +649,9 @@
 
     "@sindresorhus/is": ["@sindresorhus/is@7.2.0", "", {}, "sha512-P1Cz1dWaFfR4IR+U13mqqiGsLFf1KbayybWwdd2vfctdV6hDpUkgCY0nKOLLTMSoRd/jJNjtbqzf13K8DCCXQw=="],
 
-    "@slashsuite/themes": ["@slashsuite/themes@0.5.0", "", { "peerDependencies": { "tailwindcss": "^4" } }, "sha512-jVjmMF3LHhguINU02dJCMmJ653bvQfK1QGOQRMdTPGxQa+txucdM8biO2m3gRI61mMuqHtuKTShFWFULiFpgkg=="],
+    "@slashsuite/themes": ["@slashsuite/themes@0.7.1", "", { "peerDependencies": { "tailwindcss": "^4" } }, "sha512-z7iVYVfDEEseD54XTEBNE/FUWDtFIqZEb+aTeQOpBpjr7YSaLAupMqmdJVy10/5DumfQwhTp+qHZirHMgEqGNQ=="],
 
-    "@slashsuite/ui-react": ["@slashsuite/ui-react@0.15.2", "", { "dependencies": { "@dagrejs/dagre": "^3.1.3", "@internationalized/date": "^3.12.4", "react-aria-components": "^1.22.1" }, "peerDependencies": { "@types/react": ">=18", "@types/react-dom": ">=18", "react": ">=19", "react-dom": ">=19", "tailwindcss": "^4" }, "optionalPeers": ["@types/react", "@types/react-dom"] }, "sha512-XQmPu/6YUylThXMrQi1wN6U+g23afER+1Hniu6LsOiepsp2D+V0PkqeRwkeN1c5s+7ql4D1R0Alxlk8l8p3Row=="],
+    "@slashsuite/ui-react": ["@slashsuite/ui-react@0.18.6", "", { "dependencies": { "@dagrejs/dagre": "^3.1.4", "@internationalized/date": "^3.12.4", "react-aria-components": "^1.22.1" }, "peerDependencies": { "@types/react": ">=18", "@types/react-dom": ">=18", "react": ">=19", "react-dom": ">=19", "tailwindcss": "^4" }, "optionalPeers": ["@types/react", "@types/react-dom"] }, "sha512-qHvO030AWdF/ukMw47RE5j1T/hSfFFZP4Xw79D85gQCfMpfUZgEII1VXhYTIXLj96LbzE37FmBSKDbrZpvMIIw=="],
 
     "@speed-highlight/core": ["@speed-highlight/core@1.2.24", "", {}, "sha512-qeW2e1l78afw8VhRPfPQ1Gjj+KU5XFQ/OFV5ti6eTa9bruO7mJyZtA4vw0ofqmA3tKCkROE9xLk3VZoeRc98nw=="],
 

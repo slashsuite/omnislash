@@ -11,30 +11,22 @@ import { spinoffMachine } from "../../../../platform/state-machine/src/spinoff.t
 export type RoleTicket = { ref: string; title: string; state: string };
 
 /**
- * OS-237, OS-261: each persona's colour, from uislash's categorical scale (every theme remaps it). The owner keeps
- * orange; the system, which is machinery rather than a persona, is grey.
+ * Each persona's colour, from uislash's categorical scale (every theme remaps it). The owner keeps orange; the
+ * system, which is machinery rather than a persona, takes the last colour, apart from every persona's. The graph
+ * (uislash's StateMachine) and the swimlanes both paint from it, so they agree.
  */
-const ROLE_TONES: Readonly<Record<Role, CategoryTone | "neutral">> = {
+export const ROLE_TONES: Readonly<Record<Role, CategoryTone>> = {
   owner: "cat2",
   muse: "cat1",
   architect: "cat3",
   builder: "cat4",
   reviewer: "cat5",
   sentinel: "cat6",
-  system: "neutral",
+  system: "cat8",
 };
 
-/**
- * OS-308: the same colours pinned for uislash's StateMachine, which takes only the categorical scale: the system,
- * grey on the swimlanes, is left out and takes the next colour no persona has.
- */
-export const GRAPH_TONES: Readonly<Partial<Record<Role, CategoryTone>>> = Object.fromEntries(
-  Object.entries(ROLE_TONES).filter((e): e is [Role, CategoryTone] => e[1] !== "neutral"),
-);
-
 /** The text colour utility each tone paints in (uislash's VIZ_TONE, which it does not export). */
-const TONE_CLASS: Readonly<Record<CategoryTone | "neutral", string>> = {
-  neutral: "text-neutral-500",
+const TONE_CLASS: Readonly<Record<CategoryTone, string>> = {
   cat1: "text-indigo-600",
   cat2: "text-orange-600",
   cat3: "text-teal-600",

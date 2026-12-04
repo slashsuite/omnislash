@@ -7,6 +7,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { openPage } from "./nav.ts";
+import { textCount, textUnder } from "./text-size.ts";
 import { cliEnv, MACHINE_PLANNING, MACHINE_ROWS, SEED_SCRIPT } from "./world.ts";
 
 const APP = fileURLToPath(new URL("..", import.meta.url));
@@ -88,4 +89,28 @@ test("an open ticket with no ## Drilled section and no check is in the backlog, 
   await backlog.click();
   await expect(backlog).toHaveAttribute("aria-expanded", "true");
   await expect(page.getByRole("button", { name: new RegExp(`${MACHINE_PLANNING.backlog.title}$`) })).toBeVisible();
+});
+
+test("on a phone the graph draws its labels at 14px or more and scrolls sideways in its own box", async ({ page }, info) => {
+  test.skip(info.project.name !== "phone", "a phone's screen");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openPage(page, "/machine");
+  const graph = page.getByTestId("machine-scroll");
+  await expect(graph.getByText("idea looks complete", { exact: true })).toBeAttached();
+  expect(await textCount(graph)).toBeGreaterThan(20);
+  expect(await textUnder(graph)).toEqual([]);
+  const widths = await graph.evaluate((el) => ({ box: el.clientWidth, graph: el.scrollWidth, left: el.scrollLeft }));
+  expect(widths.graph).toBeGreaterThan(widths.box);
+  // It opens on the middle of the graph, where the machine starts, not on its empty left edge.
+  expect(Math.abs(widths.left - (widths.graph - widths.box) / 2)).toBeLessThan(2);
+  // The page itself does not scroll sideways: only the graph's box does.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+});
+
+test("no text on the page or in its header is under 14px", async ({ page }) => {
+  await openPage(page, "/machine");
+  await expect(page.getByTestId("machine-scroll").getByText("idea looks complete", { exact: true })).toBeAttached();
+  const shown = page.locator("header, main");
+  expect(await textCount(shown)).toBeGreaterThan(20);
+  expect(await textUnder(shown)).toEqual([]);
 });

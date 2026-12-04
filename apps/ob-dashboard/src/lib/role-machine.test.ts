@@ -2,7 +2,7 @@
 // machine as persona swimlanes.
 import { describe, expect, it } from "bun:test";
 import { ROLE_TRANSITIONS, ROLES, STAGES } from "../../../../platform/state-machine/src/role.ts";
-import { roleDefinition, roleLanes, spinoffDefinition } from "./role-machine.ts";
+import { ROLE_TONES, roleDefinition, roleLanes, spinoffDefinition } from "./role-machine.ts";
 
 describe("roleDefinition (fromXState over roleMachine)", () => {
   const { states, transitions } = roleDefinition();
@@ -48,6 +48,13 @@ describe("roleLanes (OS-261)", () => {
 
   it("starts at exploring", () => {
     expect(byId.get("exploring")?.kind).toBe("initial");
+  });
+});
+
+describe("persona colours", () => {
+  it("gives every role its own colour, the system the last categorical one", () => {
+    expect(ROLE_TONES.system).toBe("cat8");
+    expect(new Set(ROLES.map((r) => ROLE_TONES[r])).size).toBe(ROLES.length);
   });
 });
 
