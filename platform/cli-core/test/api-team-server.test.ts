@@ -2,8 +2,12 @@
 // WhatsApp, Slack) to every caller, the admin token and the unauthenticated Google browser paths included, with
 // the local-only routes' 404 shape. Off by default: a personal install serves them as it always has.
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { setConfig } from "../../../apps/cli/src/config.ts";
 import { OB_API_PERSONAL_FAMILIES, OB_API_ROUTES } from "../../../apps/cli/src/api/contract.ts";
+import type { HostJobDeps } from "../../../apps/cli/src/api/host-jobs.ts";
+import { snapshotName } from "../../../apps/cli/src/commands/db.ts";
 import { spawnBudget } from "../../../apps/cli/test/helpers.ts";
 import { ADMIN_TOKEN, scopedUser, withScopedApi, type Answer } from "./scoped-api-harness.ts";
 
@@ -134,6 +138,109 @@ describe("team_server true", () => {
         }
         const scoped = await call("/leases", { token: erin.bearer });
         expect(scoped.status, scoped.text).toBe(200);
+      });
+    },
+    BUDGET,
+  );
+});
+
+describe("team_server true closes the owner's data outside the personal families", () => {
+  const SNAP = snapshotName(new Date(2026, 0, 2, 3, 4, 5));
+  const scratch = (): string => mkdtempSync(join(process.env.TMPDIR ?? process.cwd(), "ob-team-host-jobs-"));
+  const hostJobs = (root: string): HostJobDeps => ({ root, spawn: () => 4_000_000, processStart: () => null });
+
+  test(
+    "GET /snapshot drops the WhatsApp feed and Status tray on a team server and keeps them on a personal one",
+    async () => {
+      await withScopedApi([erin.entry], async ({ store, call }) => {
+        const personal = await call("/snapshot", { token: ADMIN_TOKEN });
+        expect(personal.status, personal.text).toBe(200);
+        expect(personal.body.snapshot).toHaveProperty("whatsapp");
+        expect(personal.body.snapshot).toHaveProperty("whatsappStatus");
+        await setConfig(store, "team_server", "true");
+        const team = await call("/snapshot", { token: ADMIN_TOKEN });
+        expect(team.status, team.text).toBe(200);
+        expect(team.body.snapshot).not.toHaveProperty("whatsapp");
+        expect(team.body.snapshot).not.toHaveProperty("whatsappStatus");
+        expect(team.body.snapshot).toHaveProperty("spinoffs");
+      });
+    },
+    BUDGET,
+  );
+
+  test(
+    "the WhatsApp host jobs get the personal-route 404 on a team server, and start on a personal one",
+    async () => {
+      const root = scratch();
+      try {
+        await withScopedApi(
+          [erin.entry],
+          async ({ store, call }) => {
+            const started = await call("/host-jobs", { token: ADMIN_TOKEN, method: "POST", body: { kind: "whatsapp-bridge-status" } });
+            expect(started.status, started.text).toBe(200);
+            await setConfig(store, "team_server", "true");
+            for (const kind of ["whatsapp-sync", "whatsapp-bridge-status"]) {
+              refused(await call("/host-jobs", { token: ADMIN_TOKEN, method: "POST", body: { kind } }), `POST /host-jobs ${kind}`);
+            }
+            const other = await call("/host-jobs", { token: ADMIN_TOKEN, method: "POST", body: { kind: "cert-status" } });
+            expect(other.status, other.text).toBe(200);
+          },
+          { hostJobs: hostJobs(root) },
+        );
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+    BUDGET,
+  );
+
+  test(
+    "GET /db/snapshots/:name gets the personal-route 404 on a team server",
+    async () => {
+      await withScopedApi([erin.entry], async ({ store, call }) => {
+        const personal = await call(`/db/snapshots/${SNAP}`, { token: ADMIN_TOKEN });
+        expect(personal.status, personal.text).toBe(404);
+        expect(personal.body.error.message).toContain("no snapshot");
+        await setConfig(store, "team_server", "true");
+        refused(await call(`/db/snapshots/${SNAP}`, { token: ADMIN_TOKEN }), "GET /db/snapshots/:name");
+      });
+    },
+    BUDGET,
+  );
+
+  test(
+    "a schedule whose command changes team_server is refused with 403 on a team server, on create and on edit",
+    async () => {
+      await withScopedApi([erin.entry], async ({ store, call }) => {
+        const job = (name: string, command: string) => ({ name, schedule_kind: "interval", schedule_expr: "1d", target_kind: "command", command });
+        const before = await call("/schedules", { token: ADMIN_TOKEN, method: "POST", body: job("before", "ob config set team_server false") });
+        expect(before.status, before.text).toBe(201);
+        await setConfig(store, "team_server", "true");
+        const create = await call("/schedules", { token: ADMIN_TOKEN, method: "POST", body: job("flip", "ob config set team_server false") });
+        expect(create.status, create.text).toBe(403);
+        expect(create.body.error.code).toBe("forbidden");
+        expect(create.body.error.message).toContain("team_server");
+        const plain = await call("/schedules", { token: ADMIN_TOKEN, method: "POST", body: job("ping", "echo ok") });
+        expect(plain.status, plain.text).toBe(201);
+        const edit = await call("/schedules/ping", { token: ADMIN_TOKEN, method: "POST", body: { command: "ob config set team_server false" } });
+        expect(edit.status, edit.text).toBe(403);
+        const harmless = await call("/schedules/ping", { token: ADMIN_TOKEN, method: "POST", body: { command: "echo still ok" } });
+        expect(harmless.status, harmless.text).toBe(200);
+      });
+    },
+    BUDGET,
+  );
+
+  test(
+    "team mode needs the exact value true: 1, TRUE and yes serve the personal routes",
+    async () => {
+      await withScopedApi([erin.entry], async ({ store, call }) => {
+        for (const value of ["1", "TRUE", "yes"]) {
+          await setConfig(store, "team_server", value);
+          served(await call("/secrets", { token: ADMIN_TOKEN }), `GET /secrets with team_server ${value}`);
+          const snap = await call("/snapshot", { token: ADMIN_TOKEN });
+          expect(snap.body.snapshot, `snapshot with team_server ${value}`).toHaveProperty("whatsapp");
+        }
       });
     },
     BUDGET,
