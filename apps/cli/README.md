@@ -51,8 +51,9 @@ agent's thread (an architect, sentinel or muse, the user's own included, since a
 or a team role run's thread. A token issued with
 `ob api-token add <user> --project <p> --thread <id>[,<id>...]` may name only those threads, which also keeps
 out a thread of someone else's that the store has not seen yet; a token without `--thread` may name any
-thread the store does not record for someone else. A role run's `thread_id` is set only with the admin
-token: `POST /teams/:name/runs/:id` refuses it from a scoped token.
+thread the store does not record for someone else. A role run is opened and its `thread_id` set only with
+the admin token: `POST /teams/:name/runs` and a `thread_id` in `POST /teams/:name/runs/:id` are refused from a
+scoped token, so a scoped `ob role start` fails before it launches a thread.
 
 `ob spinoff handoff` sends the readying note of a row a user dispatched straight to that user's thread,
 with one retry, and stores nothing in the team's inbox. A row with a user and no thread is not told

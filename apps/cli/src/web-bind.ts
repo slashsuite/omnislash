@@ -34,6 +34,11 @@ export interface WebBind {
   notice: string | null;
 }
 
+/** Team mode is on only for the exact value "true"; "1", "TRUE" or "yes" leave it off. */
+export async function isTeamServer(store: Store): Promise<boolean> {
+  return (await settingFor(store, "team_server")) === "true";
+}
+
 /**
  * The effective bind for a live invocation: the flag, the env var, then the DB's `web_bind` row. On a team
  * server (the `team_server` setting is "true") the dashboard stays on loopback, as teamServerBind says.
@@ -55,11 +60,6 @@ export async function webBindFor(store: Store, flag?: string | null): Promise<We
  * replaced by loopback with a notice, because it was set before the server became a team server. A loopback
  * winner passes through unchanged.
  */
-/** Team mode is on only for the exact value "true"; "1", "TRUE" or "yes" leave it off. */
-export async function isTeamServer(store: Store): Promise<boolean> {
-  return (await settingFor(store, "team_server")) === "true";
-}
-
 export function teamServerBind(sources: WebBindSources): WebBind {
   const flag = clean(sources.flag);
   const env = clean(sources.env);

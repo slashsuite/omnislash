@@ -366,6 +366,22 @@ describe("the readying note of a row queued over the API", () => {
 
 describe("POST /teams/:name/runs/:id and a role run's thread", () => {
   test(
+    "a scoped token cannot open a role run, so a start fails before a thread is launched; the admin token opens it",
+    async () => {
+      await withScopedApi([alice.entry], async ({ store, call }) => {
+        await addTeam(store, { name: "alpha-team", projects: ["alpha"] });
+        const body = { role: "architect", t3_host: "http://t3.local" };
+        const scoped = await call("/teams/alpha-team/runs", { token: alice.bearer, method: "POST", body });
+        expect(scoped.status, scoped.text).toBe(403);
+        expect(await store.q.select({ id: store.t.roleRun.id }).from(store.t.roleRun)).toEqual([]);
+        const admin = await call("/teams/alpha-team/runs", { token: ADMIN_TOKEN, method: "POST", body });
+        expect(admin.status, admin.text).toBe(201);
+      });
+    },
+    BUDGET,
+  );
+
+  test(
     "a scoped token cannot set a run's thread_id; it may still record activity, and the admin token may set the thread",
     async () => {
       await withScopedApi([alice.entry], async ({ store, call }) => {

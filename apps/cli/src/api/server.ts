@@ -1766,6 +1766,9 @@ async function route(
     if (third === "runs") {
       if (segments.length === 3 && method === "GET") return json(await h.roleRunsOpen(store, second, url.searchParams.get("role")));
       if (segments.length === 3 && method === "POST") {
+        // Opening a run is only worth it with a thread to record, and only the admin token records one (below), so a
+        // scoped start is refused here, before anything is launched, and not after T3 has made a thread.
+        if (actingAs.has(req)) throw new ApiFault("forbidden", 403, "a role run is opened by the server's own token, not a scoped one");
         const body = await readJson(req);
         const res = await h.roleRunMark(store, second, { role: reqString(body, "role"), t3_host: reqString(body, "t3_host") });
         return json(res, res.created ? 201 : 200);
