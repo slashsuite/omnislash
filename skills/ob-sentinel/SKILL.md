@@ -39,6 +39,9 @@ A thread that is not the role's open run (an ended run, or a thread opened by ha
 
 ## The skeptic's gate
 
+When you take a handed-off row, mark the gate started first: `ob spinoff phase <ref> gating`. A handoff leaves the
+row with no phase, so until you run it the dashboard shows the row waiting for the sentinel.
+
 Green checks are the floor, not the verdict. Before you merge, you can say yes to each of these:
 
 | Question | How you know |

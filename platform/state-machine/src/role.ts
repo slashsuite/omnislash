@@ -32,9 +32,19 @@ import { SPINOFF_EDGES, type SpinoffEvent, type SpinoffState } from "./spinoff.t
  *
  * OS-261: every label is plain words, and a state's label names the persona doing the work ("Architect shapes the
  * ticket"), or says what the work waits for. Each state has a `stage` (idea, plan, build, ship, done), the column the
- * Machine page draws it in, its role being the lane. Three rare exceptions are not moves of this machine: closing a
- * spike (its findings go back to drilling; the row still ends `failed`), `ob spinoff reopen` and `ob spinoff
- * resume`. The row machine underneath still has them.
+ * Machine page draws it in, its role being the lane.
+ *
+ * Three moves back sit outside this machine. `ob reopen <ticket>` opens a closed ticket again: one with no landed
+ * dispatch is back on its planning state (read from its body, tags and check), and one whose newest dispatch merged
+ * stays off the planning states until it is dispatched again or that row is reopened. `ob spinoff reopen` moves a
+ * merged row back to building when its PR did not merge after all, and `ob spinoff resume` moves a handed-off row
+ * back to building, with no phase, for more work in the same thread. The row machine underneath has the last two.
+ * Closing a spike is a move here (`spike -> closed`): the architect closes the spike ticket once its findings are on
+ * the parent, and the spike's row ends `failed` with a `spike:` error, which the Machine page reads as history.
+ *
+ * Every waiting state sits in the lane of whoever acts next, not of whoever handed it on: `backlog` and `checking`
+ * wait on the architect, `parked_idea` on the owner, `handed_off` on the sentinel, and `queued` on the system
+ * (a free builder slot).
  */
 
 export const ROLES = ["owner", "muse", "architect", "builder", "reviewer", "sentinel", "system"] as const;
@@ -85,7 +95,7 @@ export type MirroredState = Exclude<(typeof ROW_STATE)[SpinoffState], "closed"> 
 
 /** What the row and phase machines do not say about the states that mirror them. */
 const MIRRORED: Readonly<Record<MirroredState, Omit<RoleStateMeta, "stored">>> = {
-  queued: { label: "Waiting for a builder", role: "system", stage: "build", human_required: false },
+  queued: { label: "Waiting for a free builder slot", role: "system", stage: "build", human_required: false },
   launching: { label: "System starts the builder", role: "system", stage: "build", human_required: false },
   building: { label: "Builder builds", role: "builder", stage: "build", human_required: false },
   reviewing: { label: "Reviewer challenges the diff", role: "reviewer", stage: "build", human_required: false },
@@ -94,7 +104,7 @@ const MIRRORED: Readonly<Record<MirroredState, Omit<RoleStateMeta, "stored">>> =
   gating: { label: "Sentinel checks the PR", role: "sentinel", stage: "ship", human_required: false },
   updating_pr: { label: "Builder fixes what was sent back", role: "builder", stage: "ship", human_required: false },
   owner_merge_call: { label: "Owner makes the merge call", role: "owner", stage: "ship", human_required: true },
-  failed: { label: "Architect called it off, or it failed to start", role: "system", stage: "done", human_required: false },
+  failed: { label: "Start failed or stuck", role: "architect", stage: "done", human_required: false },
 };
 
 /**
@@ -120,10 +130,10 @@ const mirrored = (id: MirroredState): StateDef => MIRRORED_STATES[id];
 const STATES: readonly StateDef[] = [
   { id: "exploring", label: "Muse explores the idea", role: "muse", stage: "idea", human_required: false, stored: null },
   { id: "confirm_complete", label: "Owner confirms the idea is complete", role: "owner", stage: "idea", human_required: true, stored: null },
-  { id: "parked_idea", label: "Idea parked until the owner revisits it", role: "muse", stage: "idea", human_required: false, stored: item("open") },
-  { id: "backlog", label: "Waiting for the architect", role: "system", stage: "plan", human_required: false, stored: item("open") },
+  { id: "parked_idea", label: "Idea parked until the owner revisits it", role: "owner", stage: "idea", human_required: false, stored: item("open") },
+  { id: "backlog", label: "Waiting for the architect", role: "architect", stage: "plan", human_required: false, stored: item("open") },
   { id: "drilling", label: "Architect shapes the ticket", role: "architect", stage: "plan", human_required: false, stored: item("open") },
-  { id: "checking", label: "Reviewer checks the brief for gaps", role: "reviewer", stage: "plan", human_required: false, stored: item("open") },
+  { id: "checking", label: "Brief passed, waiting for the architect", role: "architect", stage: "plan", human_required: false, stored: item("open") },
   { id: "owner_plan_call", label: "Owner answers a planning question", role: "owner", stage: "plan", human_required: true, stored: item("open") },
   { id: "spike", label: "Builder runs a spike", role: "builder", stage: "plan", human_required: false, stored: row("launched") },
   mirrored("queued"),
@@ -131,13 +141,13 @@ const STATES: readonly StateDef[] = [
   mirrored("building"),
   mirrored("reviewing"),
   mirrored("pr_ci"),
-  { id: "owner_call", label: "Owner answers the builder", role: "owner", stage: "build", human_required: true, stored: row("launched") },
-  { id: "partial", label: "Builder stopped short", role: "builder", stage: "build", human_required: false, stored: row("launched") },
+  { id: "owner_call", label: "Owner answers the builder or signs off the PR", role: "owner", stage: "build", human_required: true, stored: row("launched") },
+  { id: "partial", label: "Builder stopped short", role: "owner", stage: "build", human_required: true, stored: row("launched") },
   mirrored("handed_off"),
   mirrored("gating"),
   mirrored("updating_pr"),
   mirrored("owner_merge_call"),
-  { id: "closed", label: "Shipped", role: "sentinel", stage: "done", human_required: false, stored: item("done"), terminal: true },
+  { id: "closed", label: "Closed", role: "sentinel", stage: "done", human_required: false, stored: item("done"), terminal: true },
   mirrored("failed"),
 ];
 
@@ -151,19 +161,20 @@ export type RoleTransition = RoleTransitionMeta & { from: string; to: string; ev
 export const ROLE_TRANSITIONS: readonly RoleTransition[] = [
   { from: "exploring", to: "confirm_complete", label: "idea looks complete", event: "thought looks whole; muse asks with the question tool", actor: "muse", source: "skills/ob-muse/SKILL.md:22" },
   { from: "confirm_complete", to: "exploring", label: "needs more thought", event: "owner says no or let me think", actor: "owner", source: "skills/ob-muse/SKILL.md:24" },
-  { from: "confirm_complete", to: "backlog", label: "file the ticket", event: "owner says yes; ob add, then t3_thread_send (queue) to the team architect", actor: "muse", source: "skills/ob-muse/SKILL.md:23" },
+  { from: "confirm_complete", to: "backlog", label: "file the ticket", event: "owner says yes; ob add, then t3_thread_send (queue) to the team architect", actor: "owner", source: "skills/ob-muse/SKILL.md:23" },
   { from: "exploring", to: "parked_idea", label: "park for later", event: "owner asks to note a raw idea; ob add + ob tag idea", actor: "muse", source: "skills/ob-muse/SKILL.md:24" },
   { from: "parked_idea", to: "exploring", label: "revisit the idea", event: "owner returns to the idea; the muse explores it again", actor: "owner", source: "skills/ob-architect/SKILL.md:261" },
   { from: "backlog", to: "drilling", label: "pick up to shape", event: "architect picks the ticket up and writes its ## Drilled section", actor: "architect", source: "skills/ob-architect/SKILL.md:320" },
   { from: "drilling", to: "checking", label: "send for brief check", event: "architect seals its score; runs the Haiku checker on ob spinoff brief", actor: "architect", source: "skills/ob-architect/SKILL.md:401" },
   { from: "checking", to: "queued", label: "brief passes, dispatch", event: "ob spinoff check: every checker question resolved (go); ob spinoff <ref>", actor: "architect", source: DISPATCH_CHECK },
-  { from: "checking", to: "drilling", label: "gaps found, revise", event: "ob spinoff check: an unresolved question (no-go); change the ticket, at most twice", actor: "reviewer", source: "skills/ob-architect/SKILL.md:418" },
+  { from: "checking", to: "drilling", label: "gaps found, revise", event: "ob spinoff check: an unresolved question (no-go); change the ticket, at most twice", actor: "architect", source: "skills/ob-architect/SKILL.md:418" },
   { from: "drilling", to: "owner_plan_call", label: "ask owner", event: "the open question is the owner's call", actor: "architect", source: "skills/ob-architect/SKILL.md:422" },
   { from: "owner_plan_call", to: "drilling", label: "owner answers", event: "owner answers", actor: "owner", source: "skills/ob-architect/SKILL.md:422" },
   { from: "backlog", to: "spike", label: "run a spike", event: "a spike is exempt from ## Drilled: dispatched straight from the backlog", actor: "architect", source: DISPATCH_CHECK },
   { from: "backlog", to: "queued", label: "dispatch without check", event: "--no-check is exempt from ## Drilled: ob spinoff <ref> --no-check '<why>'", actor: "architect", source: DISPATCH_CHECK },
   { from: "drilling", to: "spike", label: "run a spike", event: "unknown only by trying; spike ticket dispatched (no score, needs Questions, Box, Done when)", actor: "architect", source: DISPATCH_CHECK },
   { from: "spike", to: "drilling", label: "report findings", event: "spike answers with ob note on the parent; architect rescores", actor: "builder", source: "skills/ob-architect/SKILL.md:434" },
+  { from: "spike", to: "closed", label: "close the spike", event: "findings are on the parent: ob close on the spike ticket, which ends its row failed with a spike: error", actor: "architect", source: taskMove("done") },
   { from: "drilling", to: "queued", label: "dispatch without check", event: "still under 70 after two tries: ob spinoff <ref> --no-check '<why>'", actor: "architect", source: DISPATCH_CHECK },
   { from: "queued", to: "launching", label: "pick up from queue", event: "launch claims the row", actor: "system", source: rowEvent("claim") },
   { from: "launching", to: "building", label: "builder ready", event: "T3 thread opened; row stamped launched", actor: "system", source: rowEvent("stamp") },
@@ -182,7 +193,7 @@ export const ROLE_TRANSITIONS: readonly RoleTransition[] = [
   { from: "building", to: "owner_call", label: "blocked, ask owner", event: "verdict blocked: a decision or access is missing; no PR", actor: "builder", source: "skills/ob-spinoff/SKILL.md:117" },
   { from: "building", to: "partial", label: "stopped short", event: "verdict partial: some Done when items unmet; no PR", actor: "builder", source: "skills/ob-spinoff/SKILL.md:119" },
   { from: "partial", to: "building", label: "steer or restart", event: "architect redispatches or steers the rest", actor: "architect", source: "skills/ob-architect/SKILL.md:102" },
-  { from: "handed_off", to: "gating", label: "start check", event: "the sentinel (else the architect) reads its inbox, oldest first, and starts the gate", actor: "sentinel", source: code("apps/cli/src/inbox.ts", "listRoleMessages") },
+  { from: "handed_off", to: "gating", label: "start check", event: "the sentinel (else the architect) reads its inbox, oldest first, and starts the gate: ob spinoff phase <ref> gating", actor: "sentinel", source: code("platform/cli-coord/src/commands/spinoff.ts", "setSpinoffPhase") },
   { from: "gating", to: "updating_pr", label: "send back to fix", event: "red CI, a Done when item unmet, a claim it cannot verify, or a PR that conflicts (or is behind main with an overlap): ob spinoff sendback to the builder", actor: "sentinel", source: rowEvent("sendback") },
   { from: "updating_pr", to: "handed_off", label: "fixed, hand off again", event: "builder fixes it on the branch, pushes, CI green: ob spinoff handoff again", actor: "builder", source: rowEvent("handoff") },
   { from: "gating", to: "owner_merge_call", label: "ask owner to call it", event: "a taste call, a waived check, or a known flake", actor: "sentinel", source: "skills/ob-sentinel/SKILL.md:51" },

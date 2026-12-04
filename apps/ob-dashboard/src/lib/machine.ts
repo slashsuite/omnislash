@@ -58,12 +58,13 @@ const SPIKE_END = "spike:";
  * - A spike (tagged `spike`) runs its own row: pending, launching and launched are all the spike's build (it never
  *   reaches ready-for-gate). A spike that has ended is history, not in flight (inFlight, OS-261).
  * - A launched row whose builder is needs-human or blocked is on the owner's call, whatever its phase.
- * - A handed-off row whose verdict is needs-human waits on the owner's merge call, a human state, even though the
- *   handoff stamped phase `gating`. The verdict is read only for handed-off rows: a sendback moves the row back to
- *   launched and leaves the old verdict on it, so on a launched row it would place work on a human state it no longer
- *   waits on.
+ * - A launched row whose verdict is partial stopped short and waits on the owner (`partial`), whatever its phase.
+ *   A partial builder stays `working`, so the verdict alone decides; a builder steered on to finish the rest leaves
+ *   the row there until it records a new verdict, and a sendback, a resume or a reopen clears it.
  * - A phase, when the row has one the machine knows, names the state (handed-off rows: gating, owner_merge_call;
- *   launched rows: reviewing, pr_ci, updating_pr).
+ *   launched rows: reviewing, pr_ci, updating_pr). A handed-off row with no phase waits for the sentinel
+ *   (handed_off), a needs-human build included: the owner's handoff is the owner's yes, so it is not back on the
+ *   owner's merge call until the sentinel puts it there.
  * - A launched row with no phase is the gate (reviewing) while its builder is readying, else building.
  * - Otherwise the stored status places it (BASE_PLACEMENT).
  */
@@ -72,21 +73,21 @@ export function placeRow(input: {
   phase: string | null;
   builderStatus: string | null;
   spike: boolean;
-  /** The row's verdict, `State: needs-human - …` as rowVerdictState reads it, or null. */
+  /** The row's verdict, `State: partial - …` as rowVerdictState reads it, or null. */
   verdict?: string | null;
 }): string {
   const { status, phase, builderStatus, spike, verdict } = input;
   if (spike && (status === "pending" || status === "launching" || status === "launched")) return "spike";
   if (status === "launched" && (builderStatus === "needs-human" || builderStatus === "blocked")) return "owner_call";
-  if (status === "ready-for-gate" && isNeedsHuman(verdict)) return "owner_merge_call";
+  if (status === "launched" && isPartial(verdict)) return "partial";
   if ((status === "launched" || status === "ready-for-gate") && phase && PHASE_STATES.includes(phase)) return phase;
   if (status === "launched") return builderStatus === "readying" ? "reviewing" : "building";
   return BASE_PLACEMENT[status as SpinoffState] ?? "failed";
 }
 
-/** Whether a verdict (`State: needs-human - …`, or the bare word) is needs-human. Pure. */
-export function isNeedsHuman(verdict: string | null | undefined): boolean {
-  return /^(?:State:\s+)?needs-human(?![\w-])/.test((verdict ?? "").trim());
+/** Whether a verdict (`State: partial - …`, or the bare word) is partial. Pure. */
+export function isPartial(verdict: string | null | undefined): boolean {
+  return /^(?:State:\s+)?partial(?![\w-])/.test((verdict ?? "").trim());
 }
 
 /** A row's own phase field, when its store has the column. Pure. */
@@ -107,7 +108,7 @@ const NO_GO = "no-go";
  * - Tagged needs-jacobus: the planning call only the owner can make.
  * - Tagged idea: a parked idea.
  * - A check on its current body that did not say no-go (go, waiting to be dispatched, or an older verdict still to
- *   resolve): the blind check.
+ *   resolve): the brief passed and waits for the architect.
  * - A no-go, or a `## Drilled` section with no check on its current body (none yet, or one on an older body): drilling.
  * - Otherwise (no `## Drilled` section, no check): the backlog (OS-260).
  */

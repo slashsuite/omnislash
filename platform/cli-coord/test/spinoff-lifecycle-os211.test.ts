@@ -167,6 +167,7 @@ describe("send-back and its restore (OS-211)", () => {
     const { db, id } = await seed("launched");
     await recordSpinoffVerdict(db, await stored(db, id), { verdict: "needs-human", reason: "is the label right?", gate: "green" });
     await markSpinoffReady(db, await stored(db, id));
+    await recordSpinoffVerdict(db, await stored(db, id), { verdict: "needs-human", reason: "is the label right?", gate: "green" });
     const before = await stored(db, id);
     expect(before.phase).toBe("owner_merge_call");
     await markSpinoffSentBack(db, before, { note: "fix" });

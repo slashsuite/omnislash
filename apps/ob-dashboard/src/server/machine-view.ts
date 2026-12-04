@@ -4,7 +4,7 @@ import { decisionsStamp } from "../../../cli/src/decisions.ts";
 import { itemsStamp, tagsForItems } from "../../../cli/src/items.ts";
 import { nextWorklist } from "../../../cli/src/worklist.ts";
 import { listAgents } from "../../../../platform/cli-coord/src/agent.ts";
-import { builderIdOf, legRef, rowStateText } from "../../../../platform/cli-coord/src/clean-repo.ts";
+import { builderIdOf, legRef, rowStateText, verdictInGit } from "../../../../platform/cli-coord/src/clean-repo.ts";
 import { listSpinoffs, liveSpinoffs, rowVerdictState } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
 import { currentCheckVerdicts } from "../../../../platform/cli-coord/src/spinoff-check.ts";
 import { isSpikeTagged, sectionItems } from "../../../../platform/cli-coord/src/spinoff-spike.ts";
@@ -14,14 +14,15 @@ import { inFlight, landed, machineStamp, phaseOf, placeOpen, placeRow, type Mach
 // OS-165: the Machine page's one read. The in-flight spinoff rows, each placed on its role state (lib/machine.ts
 // placeRow, section 7 of the role machine doc), then every open ticket with no row in flight on its planning state
 // (placeOpen, OS-241) in `ob next` order, and the stamp the page compares the live snapshot against. Read-only.
-// The verdict (recorded, else the branch's State: line) is read only for handed-off rows (see placeRow).
+// The verdict (recorded, else the branch's State: line) is read only for building rows, for partial (see placeRow).
 
 /**
- * A handed-off row's verdict: the recorded one, else the branch's State: line, read only when the row's worktree is
- * on this host. git run against an empty or missing worktree reads the server's own checkout and borrows its verdict.
+ * A building row's verdict: the recorded one, else, for a repo whose verdict lives in git, the branch's State: line,
+ * read only when the row's worktree is on this host. git run against an empty or missing worktree reads the server's
+ * own checkout and borrows its verdict.
  */
-function verdictOf(row: Parameters<typeof rowVerdictState>[0]): string | null {
-  return row.worktree && existsSync(row.worktree) ? rowVerdictState(row) : rowStateText(row);
+function verdictOf(row: Parameters<typeof rowVerdictState>[0] & { repo: string }): string | null {
+  return verdictInGit(row.repo) && row.worktree && existsSync(row.worktree) ? rowVerdictState(row) : rowStateText(row);
 }
 
 export async function machineView(): Promise<MachineView> {
@@ -53,7 +54,7 @@ export async function machineView(): Promise<MachineView> {
       phase: phaseOf(row as { phase?: unknown }),
       builderStatus: statusOf.get(builderIdOf(row)) ?? null,
       spike: isSpikeTagged(tags.get(item.id) ?? []),
-      verdict: row.status === "ready-for-gate" ? verdictOf(row) : null,
+      verdict: row.status === "launched" ? verdictOf(row) : null,
     }),
   }));
 

@@ -1650,7 +1650,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
       },
       restore: async () => {
         // OS-211: the flip cleared the verdict; the undo puts back the one the row carried before it.
-        const verdict = { verdict: row.verdict ?? null, verdict_reason: row.verdict_reason ?? null, gate_line: row.gate_line ?? null };
+        const verdict = { verdict: row.verdict ?? null, verdict_reason: row.verdict_reason ?? null, gate_line: row.gate_line ?? null, phase: row.phase ?? null };
         await ctx.client.sendBackSpinoff({ id: row.id, note: "", restore: true, over_usage: overUsage, verdict });
       },
       send: async (threadId, message, clientRequestId) => {
