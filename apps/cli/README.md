@@ -61,7 +61,8 @@ user dispatched, and the `t3_thread_id` and
 outcome `failed` records no builder thread (so `spinoff cleanup` cannot hold its worktree on that thread; the lease,
 live row, in-use and dirty checks still apply), and only a launched row (launched, ready for gate or merged) counts as
 its user's builder thread. A scoped `POST /agents` that names a `session_id` is checked the same way, so a user
-cannot record another user's thread as their own. The server cannot ask T3 who owns a thread, so a thread it has
+cannot record another user's thread as their own, and neither it nor a stamp may move an existing T3 agent off a
+session that none of the user's own rows records. The server cannot ask T3 who owns a thread, so a thread it has
 never seen is taken as the builder thread of the first user to stamp it onto their own launched row; binding each
 user's threads with `--thread` closes that. A role run is opened and its `thread_id` set only with the admin
 token: `POST /teams/:name/runs` and a `thread_id` in `POST /teams/:name/runs/:id` are refused from a scoped

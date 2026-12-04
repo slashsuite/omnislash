@@ -155,6 +155,9 @@ export async function refuseForeignStampThread(
   threads: { field: string; id: string | null }[],
 ): Promise<void> {
   const builder = (await refuseForeignRow(store, caller, rowId, "stamps")) ?? undefined;
+  // The stamp registers the builder agent with this session, the same order stampSpinoff picks it in.
+  const session = threads.find((t) => t.field === "session_id")?.id ?? threads.find((t) => t.field === "t3_thread_id")?.id ?? null;
+  if (builder !== undefined) await refuseAgentTakeover(store, caller, builder, session);
   for (const { field, id } of threads) {
     if (!id) continue;
     // The builder id comes from the row's branch, which the caller chose, so it is left out only when one of the
@@ -165,9 +168,28 @@ export async function refuseForeignStampThread(
   }
 }
 
-/** Throws 403 when a scoped agent write records someone else's thread as the agent's session. */
+/**
+ * Throws 403 when a scoped write would move T3 agent `agentId` off a session that is not recorded on one of the
+ * caller's own rows. The agent row is what keeps an architect's or other agent's thread refused, so rewriting its
+ * session would leave that thread unseen and free to claim.
+ */
+async function refuseAgentTakeover(store: Store, caller: ThreadCaller, agentId: string, sessionId: string | null): Promise<void> {
+  if (!sessionId) return;
+  const a = store.t.agent;
+  const [agent] = await store.q
+    .select({ session: a.session_id })
+    .from(a)
+    .where(and(eq(a.id, agentId), eq(a.launcher, T3_LAUNCHER)))
+    .limit(1);
+  if (!agent?.session || agent.session === sessionId) return;
+  if (await recordedOnOwnRow(store, caller.actor, agent.session)) return;
+  throw new ApiFault("forbidden", 403, `agent ${agentId} runs in a thread that is not '${caller.actor}''s: a scoped token cannot move it to another session`);
+}
+
+/** Throws 403 when a scoped agent write records someone else's thread as the agent's session, or moves an agent off one. */
 export async function refuseForeignAgentThread(store: Store, caller: ThreadCaller, agentId: string, sessionId: string | null): Promise<void> {
   if (!sessionId) return;
+  await refuseAgentTakeover(store, caller, agentId, sessionId);
   const why = await foreignClaim(store, caller, sessionId, agentId);
   if (why) refuse("session_id", sessionId, why);
 }

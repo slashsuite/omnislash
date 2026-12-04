@@ -400,6 +400,33 @@ describe("POST /spinoffs refuses a dispatcher thread that is not the caller's", 
   );
 
   test(
+    "a scoped write cannot move an agent off its thread to free it",
+    async () => {
+      await withScopedApi([carol.entry], async ({ store, call }) => {
+        const ref = await ticket(store, "decoy");
+        const now = new Date().toISOString();
+        // The agent row names the ticket, so the agents route finds it in carol's scope.
+        await store.q.insert(store.t.agent).values({ id: ref.toLowerCase(), ticket: ref, status: "planning", started_at: now, heartbeat_at: now, ttl_s: 600, launcher: "t3", session_id: "thread-architect" });
+        const { row } = await queue(call, carol.bearer, ref);
+        await claim(call, carol.bearer, row.id);
+        const res = await stamp(call, carol.bearer, row.id, { t3_thread_id: "thread-decoy", session_id: "thread-decoy" });
+        expect(res.status, res.text).toBe(403);
+        expect(res.text).toContain("cannot move it to another session");
+        const moved = await call("/agents", {
+          token: carol.bearer,
+          method: "POST",
+          body: { action: "register", id: ref.toLowerCase(), ticket: ref, launcher: "t3", session_id: "thread-decoy", no_lease: true },
+        });
+        expect(moved.status, moved.text).toBe(403);
+        const [agent] = await store.q.select({ session: store.t.agent.session_id }).from(store.t.agent).where(eq(store.t.agent.id, ref.toLowerCase()));
+        expect(agent?.session).toBe("thread-architect");
+        expect(await refused(call, carol.bearer, await ticket(store, "carol from architect"), "thread-architect")).toContain("not bound to 'carol'");
+      });
+    },
+    BUDGET,
+  );
+
+  test(
     "a scoped stamp checks session_id even when the body names no launcher",
     async () => {
       await withScopedApi([carol.entry, bob.entry], async ({ store, call }) => {
