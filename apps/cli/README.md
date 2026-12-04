@@ -151,12 +151,22 @@ Project secrets do not move: set them on the target with `ob env set`, and remov
 minutes on each machine, runs it once it is due. A role job's prompt lands in its team role's inbox
 (architect, sentinel or muse) and that same tick delivers it. A command job runs on the machine whose tick
 claimed it (its `--host`, or any machine when none is named), `sh -c` in its `--cwd`, for at most 5
-minutes, with the last 4000 characters of its output kept on the run. The API server only claims due jobs;
+minutes, after that tick's deliveries; anything it leaves running in the background is stopped when it exits, and
+the last 4000 characters of its output are kept on the run. A run with no outcome 30 minutes after it started is
+marked failed. Cron times are UTC. The API server only claims due jobs;
 it never runs a command. Under the good-night lock a job that respects it is skipped to its next time, or,
 for a `--once` job, waits for the lock to end. `ob schedule show <name>` lists its runs, `ob jobs` lists every
 job's last status under the daemon jobs, and an enabled job that fails two runs in a row raises the
 `schedule failing` alert (rule 13, which can reach the phone). The OB dashboard's `/schedules` page shows the
 jobs and their runs, and pauses, resumes, runs now (it only makes the job due) and deletes them.
+
+## Host job files
+
+`ob jobs host fetch <id> [--out <dir>]` downloads the files a succeeded host job wrote on the API host again, as a
+tar.gz from `GET /host-jobs/:id/files`, and unpacks it into `--out`, over what is there, or, without it, into `./<id>`, which is refused when it already
+holds files. A job
+that is still running (the route answers 409), failed, was lost or wrote no files (404) is refused by name and nothing
+is downloaded. `ob jobs host <id>` prints `files: ob jobs host fetch <id>` when there is a tree to take.
 
 ## Quick start
 

@@ -6,8 +6,9 @@
 // OS-48: before delivering, it test-merges the team's running branches here; each conflicting pair goes to the sentinel.
 // OS-259: the pair's loser is paused, and told to go on once its winner has landed.
 // OS-311: first of all it claims the due scheduled jobs (`ob schedule`): a role job's prompt lands in the team role's
-// inbox and is delivered by the same pass (architect, sentinel or muse), and a command job claimed for this host runs
-// here, `sh -c`, its outcome recorded back on its run. A failing job never stops the rest of the tick.
+// inbox and is delivered by the same pass (architect, sentinel or muse). A command job claimed for this host runs here
+// after every team's delivery, so a slow one never holds a delivery up: `sh -c`, all of them at once, each outcome
+// recorded back on its run. A failing job never stops the rest of the tick.
 //
 // One procedure serves the store and the API client: each passes a `TickBackend` for the data. T3 is the caller's.
 import { homedir, hostname } from "node:os";
@@ -68,6 +69,7 @@ export interface ScheduleTickSummary {
   skipped: ScheduleTickResult["skipped"];
   deferred: ScheduleTickResult["deferred"];
   failed: ScheduleTickResult["failed"];
+  reaped: ScheduleTickResult["reaped"];
   commands: Array<ClaimedCommand & CommandOutcome & { finish_error: string | null }>;
   error: string | null;
 }
@@ -322,43 +324,66 @@ async function tickTeam(
   if (result.muse_unread > 0) result.muse_delivery = await deliverToRole(role, backend.inbox, seam, team, MUSE_ROLE);
 }
 
+/** The schedule pass's claim: its summary so far and the commands this machine is to run. */
+interface ScheduleClaim {
+  summary: ScheduleTickSummary;
+  claimed: ClaimedCommand[];
+}
+
 /**
- * OS-311: one scheduled job pass for this machine, before the teams: claim the due jobs (the server, or the store, fires
- * the role jobs into their inboxes), then run each claimed command here and record its outcome. A failure is recorded
- * on the summary; it never throws, so the teams' pass always runs.
+ * The claim half of the schedule pass, before the teams: the server, or the store, fires the due role jobs into
+ * their inboxes, so this tick delivers them, and hands back this host's command jobs. A failure is the summary's error;
+ * it never throws, so the teams' pass always runs.
  */
-export async function tickSchedules(schedules: ScheduleBackend, deps: ScheduleDeps = {}): Promise<ScheduleTickSummary> {
+async function claimSchedules(schedules: ScheduleBackend, deps: ScheduleDeps = {}): Promise<ScheduleClaim> {
   const host = deps.host ?? hostname();
   const nightLocked = deps.nightLocked ?? nightLockedUntil() !== null;
-  const summary: ScheduleTickSummary = { host, night_locked: nightLocked, fired: [], skipped: [], deferred: [], failed: [], commands: [], error: null };
+  const summary: ScheduleTickSummary = { host, night_locked: nightLocked, fired: [], skipped: [], deferred: [], failed: [], reaped: [], commands: [], error: null };
   let claim: ScheduleTickResult;
   try {
     claim = await schedules.tick({ host, night_locked: nightLocked });
   } catch (err) {
     summary.error = oneLine(err);
-    return summary;
+    return { summary, claimed: [] };
   }
   summary.fired = claim.fired;
   summary.skipped = claim.skipped;
   summary.deferred = claim.deferred;
   summary.failed = claim.failed;
+  summary.reaped = claim.reaped ?? []; // a server from before the reaper sends none
+  return { summary, claimed: claim.commands };
+}
+
+/**
+ * The run half, after the teams: every claimed command at once, each stopped at its own timeout, so the pass takes
+ * one command's time at most. Each outcome is recorded on its run; a command that throws or a finish that fails is on
+ * the summary, never thrown.
+ */
+async function runClaimedCommands(schedules: ScheduleBackend, claim: ScheduleClaim, deps: ScheduleDeps = {}): Promise<ScheduleTickSummary> {
   const run = deps.runCommand ?? ((job: ClaimedCommand) => runClaimedCommand(job));
-  for (const job of claim.commands) {
-    let outcome: CommandOutcome;
-    try {
-      outcome = await run(job);
-    } catch (err) {
-      outcome = { status: "failed", exit_code: null, output_tail: `could not run: ${oneLine(err)}` };
-    }
-    let finishError: string | null = null;
-    try {
-      await schedules.finish(job.run_id, outcome);
-    } catch (err) {
-      finishError = oneLine(err);
-    }
-    summary.commands.push({ ...job, ...outcome, finish_error: finishError });
-  }
-  return summary;
+  claim.summary.commands = await Promise.all(
+    claim.claimed.map(async (job) => {
+      let outcome: CommandOutcome;
+      try {
+        outcome = await run(job);
+      } catch (err) {
+        outcome = { status: "failed", exit_code: null, output_tail: `could not run: ${oneLine(err)}` };
+      }
+      let finishError: string | null = null;
+      try {
+        await schedules.finish(job.run_id, outcome);
+      } catch (err) {
+        finishError = oneLine(err);
+      }
+      return { ...job, ...outcome, finish_error: finishError };
+    }),
+  );
+  return claim.summary;
+}
+
+/** Both halves with nothing between them: claim, then run this host's commands. */
+export async function tickSchedules(schedules: ScheduleBackend, deps: ScheduleDeps = {}): Promise<ScheduleTickSummary> {
+  return runClaimedCommands(schedules, await claimSchedules(schedules, deps), deps);
 }
 
 /** The schedule pass as lines: one per job it touched, none when nothing was due. Pure. */
@@ -366,10 +391,7 @@ export function renderSchedules(s: ScheduleTickSummary): string[] {
   const lines: string[] = [];
   if (s.error) return lines;
   for (const f of s.fired) lines.push(`role tick schedule: fired ${f.name} -> ${f.team} ${f.role} (message #${f.message_id}, run ${f.run_id})`);
-  for (const c of s.commands) {
-    const how = c.exit_code === null ? "no exit code" : `exit ${c.exit_code}`;
-    lines.push(`role tick schedule: ran ${c.name} on ${s.host}: ${c.status} (${how}, run ${c.run_id})`);
-  }
+  lines.push(...renderCommands(s));
   for (const k of s.skipped) lines.push(`role tick schedule: skipped ${k.name} for good night; next ${k.next_run_at ?? "none"}`);
   for (const d of s.deferred) {
     lines.push(
@@ -379,7 +401,13 @@ export function renderSchedules(s: ScheduleTickSummary): string[] {
     );
   }
   for (const f of s.failed) lines.push(`role tick schedule: ${f.name} failed: ${f.error}`);
+  for (const r of s.reaped) lines.push(`role tick schedule: ${r.name} run ${r.run_id} from ${r.started_at} never finished; marked failed`);
   return lines;
+}
+
+/** The commands this machine ran, one line each. Pure. */
+function renderCommands(s: ScheduleTickSummary): string[] {
+  return s.commands.map((c) => `role tick schedule: ran ${c.name} on ${s.host}: ${c.status} (${c.exit_code === null ? "no exit code" : `exit ${c.exit_code}`}, run ${c.run_id})`);
 }
 
 function renderTeam(r: TickTeamResult): string[] {
@@ -408,69 +436,83 @@ export async function runRoleTick(
   const named = teamNames(ctx.flags.team);
   // The good-night lock, read once for the whole tick: the schedules, every team's delivery and the end pass.
   const nightUntil = await tickNightUntil(backend.night, warn);
-  // OS-311: the scheduled jobs first, so a role job fired now is delivered by this same pass.
-  const schedules = backend.schedules ? await tickSchedules(backend.schedules, { ...scheduleDeps, nightLocked: nightUntil !== null }) : null;
-  if (schedules) {
-    if (ctx.mode === "human" || ctx.mode === "table") for (const line of renderSchedules(schedules)) print(line);
-    if (schedules.error) warn(`role tick schedule: ${schedules.error}`);
-    for (const c of schedules.commands) if (c.finish_error) warn(`role tick schedule: ${c.name} ran but its run ${c.run_id} was not recorded: ${c.finish_error}`);
-    // A claim or a record that failed is the tick failing (the teams still run); a command's own exit is its run's.
-    if (schedules.error || schedules.commands.some((c) => c.finish_error)) ctx.exit = 1;
+  // The scheduled jobs are claimed first, so a role job fired now is delivered by this same pass; the command
+  // jobs claimed for this host run after the teams, so a slow one never holds up a delivery.
+  const scheduleOpts = { ...scheduleDeps, nightLocked: nightUntil !== null };
+  const claim = backend.schedules ? await claimSchedules(backend.schedules, scheduleOpts) : null;
+  if (claim) {
+    if (ctx.mode === "human" || ctx.mode === "table") for (const line of renderSchedules(claim.summary)) print(line);
+    if (claim.summary.error) {
+      warn(`role tick schedule: ${claim.summary.error}`);
+      ctx.exit = 1; // a claim that failed is the tick failing; the teams still run
+    }
   }
-  const views = await backend.teams();
-  const checkouts = await backend.checkouts();
   const results: TickTeamResult[] = [];
-  for (const name of named ?? views.map((v) => v.name)) {
-    const view = views.find((v) => v.name === name);
-    const r: TickTeamResult = {
-      team: name,
-      skipped: null,
-      written: [],
-      conflicts: [],
-      resumed: [],
-      conflict_warnings: [],
-      unread: 0,
-      night_lock_until: null,
-      delivery: null,
-      sentinel_unread: 0,
-      sentinel_delivery: null,
-      muse_unread: 0,
-      muse_delivery: null,
-      ended: [],
-      error: null,
-    };
-    const checkout = view ? teamCheckout(view, checkouts) : null;
-    if (!view) r.error = `no team '${name}' (see \`ob t3 team list\`)`;
-    else if (!checkout) r.skipped = "no checkout here";
-    else {
-      try {
-        await tickTeam(backend, r, checkout, seam, endDeps.contextTokens ?? ((id) => contextTokens(id)), nightUntil);
-      } catch (err) {
-        r.error = oneLine(err);
+  let schedules: ScheduleTickSummary | null = null;
+  // The commands claimed above run even when the team pass throws: a claimed run left behind is lost until the reaper.
+  try {
+    const views = await backend.teams();
+    const checkouts = await backend.checkouts();
+    for (const name of named ?? views.map((v) => v.name)) {
+      const view = views.find((v) => v.name === name);
+      const r: TickTeamResult = {
+        team: name,
+        skipped: null,
+        written: [],
+        conflicts: [],
+        resumed: [],
+        conflict_warnings: [],
+        unread: 0,
+        night_lock_until: null,
+        delivery: null,
+        sentinel_unread: 0,
+        sentinel_delivery: null,
+        muse_unread: 0,
+        muse_delivery: null,
+        ended: [],
+        error: null,
+      };
+      const checkout = view ? teamCheckout(view, checkouts) : null;
+      if (!view) r.error = `no team '${name}' (see \`ob t3 team list\`)`;
+      else if (!checkout) r.skipped = "no checkout here";
+      else {
+        try {
+          await tickTeam(backend, r, checkout, seam, endDeps.contextTokens ?? ((id) => contextTokens(id)), nightUntil);
+        } catch (err) {
+          r.error = oneLine(err);
+        }
+        // The end pass runs on every tick, whatever delivery did; the night lock is when ending runs matters most.
+        try {
+          const d = r.delivery;
+          const justDelivered = new Set([d, r.sentinel_delivery, r.muse_delivery].flatMap((x) => (x && (x.kind === "queued" || x.kind === "started") ? [x.run.id] : [])));
+          r.ended = await endPass(backend.role, backend.inbox, seam, name, { ...endDeps, nightLocked: nightUntil !== null, justDelivered });
+        } catch (err) {
+          r.error = [r.error, `end pass: ${oneLine(err)}`].filter(Boolean).join("; ");
+        }
       }
-      // The end pass runs on every tick, whatever delivery did; the night lock is when ending runs matters most.
-      try {
-        const d = r.delivery;
-        const justDelivered = new Set([d, r.sentinel_delivery, r.muse_delivery].flatMap((x) => (x && (x.kind === "queued" || x.kind === "started") ? [x.run.id] : [])));
-        r.ended = await endPass(backend.role, backend.inbox, seam, name, { ...endDeps, nightLocked: nightUntil !== null, justDelivered });
-      } catch (err) {
-        r.error = [r.error, `end pass: ${oneLine(err)}`].filter(Boolean).join("; ");
-      }
-    }
-    results.push(r);
-    if (ctx.mode === "human" || ctx.mode === "table") for (const line of renderTeam(r)) print(line);
-    for (const w of r.conflict_warnings) warn(`role tick ${name}: ${w}`); // a git failure warns; it never fails the tick
-    if (r.error) {
-      warn(`role tick ${name}: ${r.error}`);
-      ctx.exit = 1;
-    }
-    if (r.ended.some((e) => e.result === "error")) ctx.exit = 1;
-    for (const d of [r.delivery, r.sentinel_delivery, r.muse_delivery]) {
-      if (d?.kind === "started" && d.auto_settle_warning) {
-        warn(d.auto_settle_warning);
+      results.push(r);
+      if (ctx.mode === "human" || ctx.mode === "table") for (const line of renderTeam(r)) print(line);
+      for (const w of r.conflict_warnings) warn(`role tick ${name}: ${w}`); // a git failure warns; it never fails the tick
+      if (r.error) {
+        warn(`role tick ${name}: ${r.error}`);
         ctx.exit = 1;
       }
+      if (r.ended.some((e) => e.result === "error")) ctx.exit = 1;
+      for (const d of [r.delivery, r.sentinel_delivery, r.muse_delivery]) {
+        if (d?.kind === "started" && d.auto_settle_warning) {
+          warn(d.auto_settle_warning);
+          ctx.exit = 1;
+        }
+      }
     }
+  } finally {
+    if (claim && backend.schedules) schedules = await runClaimedCommands(backend.schedules, claim, scheduleOpts);
+  }
+  if (schedules) {
+    if (ctx.mode === "human" || ctx.mode === "table") for (const line of renderCommands(schedules)) print(line);
+    for (const c of schedules.commands) if (c.finish_error) warn(`role tick schedule: ${c.name} ran but its run ${c.run_id} was not recorded: ${c.finish_error}`);
+    // A record that failed is the tick failing; a command's own exit is its run's.
+    if (schedules.commands.some((c) => c.finish_error)) ctx.exit = 1;
   }
   // OS-311: the JSON is the teams and the schedule pass ({teams, schedules}); schedules is null with no schedule backend.
   if (ctx.mode === "json") print(JSON.stringify({ teams: results, schedules }, null, 2));

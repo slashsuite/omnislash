@@ -74,6 +74,8 @@ import * as h from "./handlers.ts";
 import { parseAuditSince, parseStaleDays } from "../machine-audit.ts";
 import { kickLiveDeploy, type DeployKickDeps } from "./deploy-kick.ts";
 import {
+  hostJobFilesDir,
+  hostJobFilesStream,
   hostOutputSecretValues,
   hostSnapshotDir,
   listHostJobs,
@@ -427,6 +429,12 @@ async function readJsonAsSent(req: Request, maxBytes: number): Promise<Record<st
     bad("the request body must be valid JSON");
   }
 }
+
+/** The most runs `GET /schedules/:ref?runs=` returns, as `ob schedule show --runs` allows. */
+const SCHEDULE_MAX_RUNS = 500;
+
+/** The fields `POST /schedules/:ref` edits; any other key is refused rather than silently dropped. */
+const SCHEDULE_EDIT_KEYS = new Set(["enabled", "schedule_kind", "schedule_expr", "team", "role", "prompt", "command", "cwd", "host", "respect_good_night"]);
 
 /** A positive integer query param. Absent is undefined; present-but-not-positive is a 400. */
 function queryPositiveInt(params: URLSearchParams, key: string): number | undefined {
@@ -1808,6 +1816,14 @@ async function route(
       if (!job) throw new ApiFault("not_found", 404, `no host job '${id}' on this host`);
       return json({ job });
     }
+    if (id !== undefined && segments.length === 3 && segments[2] === "files" && method === "GET") {
+      const known = readHostJob(id, [], deps.hostJobs);
+      if (!known) throw new ApiFault("not_found", 404, `no host job '${id}' on this host`);
+      if (known.status === "running") throw new ApiFault("refused", 409, `host job '${id}' is still running: fetch its files once it has finished`);
+      const out = hostJobFilesDir(known, deps.hostJobs);
+      if (!out) throw new ApiFault("not_found", 404, `host job '${id}' has no files to return: it wrote none, or did not succeed`);
+      return new Response(hostJobFilesStream(out), { headers: { "content-type": "application/gzip" } });
+    }
   }
 
   // OB-1808: the name is checked against the snapshot pattern before it reaches a path, so it cannot walk out.
@@ -2168,10 +2184,16 @@ async function route(
     }
     const ref = second;
     if (ref === undefined) return null;
-    if (segments.length === 2 && method === "GET") return json(await h.scheduleShow(store, ref, queryPositiveInt(url.searchParams, "runs") ?? 10));
+    if (segments.length === 2 && method === "GET") {
+      const runs = queryPositiveInt(url.searchParams, "runs") ?? 10;
+      if (runs > SCHEDULE_MAX_RUNS) bad(`'runs' must be at most ${SCHEDULE_MAX_RUNS}`);
+      return json(await h.scheduleShow(store, ref, runs));
+    }
     if (segments.length === 2 && method === "DELETE") return json(await h.scheduleDelete(store, ref));
     if (segments.length === 2 && method === "POST") {
       const body = await readJson(req);
+      const unknown = Object.keys(body).filter((k) => !SCHEDULE_EDIT_KEYS.has(k));
+      if (unknown.length > 0) bad(`unknown field${unknown.length === 1 ? "" : "s"} ${unknown.map((k) => `'${k}'`).join(", ")}; a schedule edit takes ${[...SCHEDULE_EDIT_KEYS].join(", ")}`);
       const patch: Record<string, unknown> = {};
       for (const key of ["schedule_kind", "schedule_expr", "team", "role", "prompt", "command", "cwd", "host"] as const) {
         if (key in body) patch[key] = body[key] === null ? null : optString(body, key);

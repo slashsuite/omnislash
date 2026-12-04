@@ -1290,7 +1290,7 @@ several of these take minutes and a request has a 120s deadline.
 ob backup                       # started on the API host: ob backup (hj-20261105101500-a1b2c3)
 ob jobs host                    # the recent jobs
 ob jobs host hj-20261105101500-a1b2c3     # status, exit code and, once finished, the output
-ob jobs host fetch <id>         # take a succeeded pull's files again
+ob jobs host fetch <id> --out . # a succeeded job's files, again; ./<id> without --out
 ob db snapshot --list
 ob db fetch omnislash-snap-20261105-100000.dump --out ~/restore   # written 0600; never overwrites without --force
 ```

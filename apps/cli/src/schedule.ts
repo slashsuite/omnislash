@@ -20,6 +20,9 @@ export class InvalidScheduleError extends AppError {
 /** The shortest interval a job may repeat at. */
 export const MIN_INTERVAL_MS = 60_000;
 
+/** The longest: ten years, well inside the dates a run time can hold. */
+const MAX_INTERVAL_MS = 3650 * 86_400_000;
+
 const UNIT_MS: Record<string, number> = { s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 };
 
 /** An interval in milliseconds (`15m` is 900000), or a refusal naming the form. Pure. */
@@ -27,7 +30,8 @@ export function parseInterval(expr: string): number {
   const m = /^(\d+)([smhd])$/.exec(expr.trim());
   if (!m) throw new InvalidScheduleError(`interval '${expr}' must be a whole number and a unit: 90s, 15m, 1h, 6h, 1d`);
   const ms = Number(m[1]) * UNIT_MS[m[2]!]!;
-  if (!Number.isSafeInteger(ms) || ms < MIN_INTERVAL_MS) throw new InvalidScheduleError(`interval '${expr}' is shorter than the 60 second minimum`);
+  if (!Number.isSafeInteger(ms) || ms > MAX_INTERVAL_MS) throw new InvalidScheduleError(`interval '${expr}' is too long: at most 3650d`);
+  if (ms < MIN_INTERVAL_MS) throw new InvalidScheduleError(`interval '${expr}' is shorter than the 60 second minimum`);
   return ms;
 }
 
@@ -52,7 +56,10 @@ export function parseOnce(expr: string): Date {
   return at;
 }
 
-/** One cron field's allowed values, as a sorted set, plus whether it was `*` (for the day-of-month/day-of-week rule). */
+/**
+ * One cron field's allowed values, plus whether it starts with `*` (for the day-of-month/day-of-week rule). As in
+ * Vixie cron, `*\/2` counts as a star there too: only the field's first character is read.
+ */
 interface CronField {
   values: Set<number>;
   star: boolean;
@@ -83,7 +90,7 @@ function cronValue(raw: string, name: string, min: number, max: number, names?: 
 
 function cronField(raw: string, name: string, min: number, max: number, names?: string[], nameBase = 0): CronField {
   const values = new Set<number>();
-  let star = false;
+  const star = raw.startsWith("*");
   for (const part of raw.split(",")) {
     const [range, stepRaw, extra] = part.split("/");
     if (extra !== undefined || range === undefined || range === "") throw new InvalidScheduleError(`cron ${name} '${raw}' is not a cron field`);
@@ -97,7 +104,6 @@ function cronField(raw: string, name: string, min: number, max: number, names?: 
     if (range === "*") {
       lo = min;
       hi = max;
-      if (stepRaw === undefined) star = true;
     } else if (range.includes("-")) {
       const [a, b, more] = range.split("-");
       if (more !== undefined || !a || !b) throw new InvalidScheduleError(`cron ${name} range '${range}' is not a range`);
@@ -135,8 +141,8 @@ export function parseCron(expr: string): CronSpec {
 const CRON_SEARCH_DAYS = 366 * 5;
 
 /**
- * Whether a UTC day matches. As in cron: when both day fields are restricted, a day matching either runs;
- * when one is `*`, only the other one counts.
+ * Whether a UTC day matches. As in Vixie cron: when both day fields are restricted, a day matching either runs;
+ * when one starts with `*` (`*`, `*\/2`), only the other one counts.
  */
 function cronDayMatches(spec: CronSpec, d: Date): boolean {
   if (!spec.month.values.has(d.getUTCMonth() + 1)) return false;

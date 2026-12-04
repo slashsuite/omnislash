@@ -11,7 +11,7 @@ const writes = vi.hoisted(() => ({ pauseSchedule: vi.fn(), resumeSchedule: vi.fn
 vi.mock("../server/schedules.ts", () => ({ getSchedules: vi.fn(async () => []), ...writes }));
 vi.mock("../../../../platform/dashboard-kit/src/lib/useRealtime.ts", () => ({ useRealtime: () => ({ snap: null, connected: false }) }));
 
-import { Route, statusTone } from "../routes/schedules.tsx";
+import { CLOCK_TICK_MS, Route, statusTone } from "../routes/schedules.tsx";
 import type { ScheduledJobRun, ScheduledJobWithRuns } from "../server/schedules.ts";
 
 const Schedules = Route.options.component as (() => React.ReactElement) & { preload?: () => Promise<void> };
@@ -197,6 +197,55 @@ describe("the Schedules page (OS-312)", () => {
     });
     expect(card("morning-brief").getByText(/refusing to change a scheduled job/)).toBeTruthy();
     expect(card("morning-brief").getByText("enabled")).toBeTruthy();
+  });
+
+  it("reads a passed next run as overdue, never ago", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-04T11:00:00.000Z"));
+    try {
+      show([{ ...jobs()[0]!, next_run_at: "2026-11-28T11:00:00.000Z", last_run_at: "2026-11-28T10:30:00.000Z" }]);
+      const brief = card("morning-brief");
+      const next = brief.getByText((_, el) => el?.tagName === "TIME" && el.getAttribute("dateTime") === "2026-11-28T11:00:00.000Z");
+      expect(next.textContent).toMatch(/^overdue by 6 d, /);
+      const last = brief.getByText((_, el) => el?.tagName === "TIME" && el.getAttribute("dateTime") === "2026-11-28T10:30:00.000Z");
+      expect(last.textContent).toMatch(/^6 d ago, /);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("moves its relative times on a coarse clock, without a realtime push", () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(new Date("2026-11-30T12:00:00.000Z"));
+    try {
+      show([{ ...jobs()[0]!, last_run_at: "2026-11-30T12:00:00.000Z" }]);
+      const last = () => card("morning-brief").getByText((_, el) => el?.tagName === "TIME" && el.getAttribute("dateTime") === "2026-11-30T12:00:00.000Z");
+      expect(last().textContent).toMatch(/^just now, /);
+      act(() => {
+        vi.advanceTimersByTime(2 * CLOCK_TICK_MS);
+      });
+      expect(last().textContent).toMatch(/^2 min ago, /);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("lays out the run line as Next then Last, and the buttons under the title", () => {
+    show(jobs());
+    const brief = card("morning-brief");
+    // Each sits in its own span: no separator glued in front of Last.
+    expect(brief.getByText("Next")).toBeTruthy();
+    expect(brief.getByText("Last")).toBeTruthy();
+    expect(brief.queryByText(/·\s*Last/)).toBeNull();
+    // The actions follow the title, outside the row that holds the title and its status pill.
+    const title = brief.getByRole("heading", { name: "morning-brief" });
+    const row = brief.getByText("enabled").closest("div")!;
+    expect(row.contains(title)).toBe(true);
+    for (const name of ["Pause", "Run now", "Delete"]) {
+      const button = brief.getByRole("button", { name });
+      expect(row.contains(button)).toBe(false);
+      expect(title.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
   });
 
   it("colours the last status: succeeded positive, failed danger, running accent, skipped neutral", () => {
