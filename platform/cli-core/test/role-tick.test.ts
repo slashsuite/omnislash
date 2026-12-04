@@ -31,6 +31,7 @@ import { Database } from "bun:sqlite";
 import { nightLockedUntil } from "../../../apps/cli/src/role-deliver.ts";
 import { endNight, startNight } from "../../../apps/cli/src/night.ts";
 import { recordSpinoffCheck } from "../../cli-coord/src/spinoff-check.ts";
+import { eq } from "drizzle-orm";
 
 /** The checkout a role run opens in: this repo, which the fake T3 lists as a project. */
 const REPO = worktreeRepoOf(checkoutOf(process.cwd())) ?? checkoutOf(process.cwd());
@@ -613,4 +614,127 @@ describe("the idle-project finding under the dispatch gate's usage lines", () =>
       }),
     60_000,
   );
+});
+
+// A failed T3 send while pausing or resuming a conflict's loser: the row keeps its status, the sentinel has an unread
+// message saying what to do by hand, and the next pass is not stuck behind it. Real git on a throwaway bare origin.
+describe("role tick conflicts when the send to the loser's thread fails", () => {
+  function git(dir: string, ...args: string[]): string {
+    const r = Bun.spawnSync(["git", "-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args], { stdout: "pipe", stderr: "pipe" });
+    if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr.toString()}`);
+    return r.stdout.toString().trim();
+  }
+
+  function branch(clone: string, name: string, line: string, from = "main"): void {
+    git(clone, "checkout", "-q", "-B", name, from);
+    writeFileSync(join(clone, "f.txt"), `${line}\n`);
+    git(clone, "commit", "-q", "-am", `edit on ${name}`);
+    git(clone, "push", "-q", "-f", "origin", name);
+    git(clone, "checkout", "-q", "main");
+  }
+
+  /** Team `t` on project `cfp` checked out at a fresh clone; rows 1 (high, thread bt-1) and 2 (urgent, thread bt-2) conflict. */
+  async function world() {
+    const root = mkdtempSync(join(home, "repo-"));
+    const origin = join(root, "origin.git");
+    const clone = join(root, "cfp");
+    git(root, "init", "-q", "--bare", "-b", "main", origin);
+    git(root, "clone", "-q", origin, clone);
+    git(clone, "checkout", "-q", "-B", "main");
+    writeFileSync(join(clone, "f.txt"), "base\n");
+    git(clone, "add", "-A");
+    git(clone, "commit", "-q", "-m", "base");
+    git(clone, "push", "-q", "origin", "main");
+    const dbPath = freshDbPath();
+    const store = sqliteStoreFor(openDb(dbPath, { create: true }));
+    const run = (args: string[]) => runCli(dbPath, args);
+    expect((await run(["project", "add", "cfp", "--kind", "side"])).code).toBe(0);
+    expect((await run(["t3", "team", "add", "t", "--projects", "cfp"])).code).toBe(0);
+    await setConfig(store, "repo_checkouts", JSON.stringify({ cfp: clone }));
+    for (const [i, [ref, name, priority]] of ([["APP-1", "a", PRIORITY_HIGH], ["APP-2", "b", PRIORITY_CRITICAL]] as const).entries()) {
+      const id = await createItem(store, { type: "task", title: ref, body: "b", projectId: "cfp", priority });
+      await store.q.insert(store.t.spinoff).values({ ticket_ref: ref, item_id: id, repo: "cfp", branch: name, worktree: `/wt/${name}`, mode: "interactive", brief: "b", status: "launched", launcher: "t3", t3_thread_id: `bt-${i + 1}`, request_at: new Date().toISOString() });
+      branch(clone, name, `edit ${name}`);
+    }
+    fake = installFakeT3([clone]);
+    return { clone, run, store };
+  }
+
+  /** Make every send to `thread` throw while `failing.on` is true. */
+  function failSendsTo(f: FakeT3Install, thread: string): { on: boolean } {
+    const failing = { on: true };
+    const send = f.seam.send.bind(f.seam);
+    f.seam.send = async (input) => {
+      if (failing.on && input.threadId === thread) throw new Error("T3 refused the send");
+      return send(input);
+    };
+    return failing;
+  }
+
+  /** APP-2 squash-lands on main and its row moves on, so APP-1 is due its resume. */
+  async function winnerLands(w: Awaited<ReturnType<typeof world>>): Promise<void> {
+    git(w.clone, "merge", "-q", "--squash", "origin/b");
+    git(w.clone, "commit", "-q", "-m", "land b");
+    git(w.clone, "push", "-q", "origin", "main");
+    await w.store.q.update(w.store.t.spinoff).set({ status: "ready-for-gate" }).where(eq(w.store.t.spinoff.ticket_ref, "APP-2"));
+  }
+
+  const statusOf = async (store: Store, ref: string): Promise<string> =>
+    ((await store.q.select().from(store.t.spinoff).where(eq(store.t.spinoff.ticket_ref, ref)))[0] as { status: string }).status;
+  const sentinel = async (store: Store) => (await messages(store)).filter((m) => m.role === "sentinel");
+
+  test("a failed pause send warns, keeps the row launched, posts the pair as unreached, and the row still resumes later", async () => {
+    const w = await world();
+    const failing = failSendsTo(fake!, "bt-1");
+
+    const first = await w.run(["role", "tick"]);
+    expect(first.code).toBe(0);
+    expect(first.err).toContain("conflicts: pause of APP-1 failed: T3 refused the send");
+    expect(await statusOf(w.store, "APP-1")).toBe("launched");
+    const posted = await sentinel(w.store);
+    expect(posted).toHaveLength(1);
+    expect(first.out).toContain(`role tick t: wrote #${posted[0]!.id} `);
+    expect(posted[0]!.body).toContain("APP-1 (row 1) did not take ob's pause message: pause it by hand, and resume it after APP-2 lands.");
+
+    // Unchanged heads: the pair is not posted again and the failed send is not retried every tick.
+    const second = await w.run(["role", "tick"]);
+    expect(second.code).toBe(0);
+    expect(await sentinel(w.store)).toHaveLength(1);
+
+    // Once the winner lands and the thread takes messages again, the loser is told to go on, as after a delivered pause.
+    await winnerLands(w);
+    failing.on = false;
+    const third = await w.run(["role", "tick"]);
+    expect(third.code).toBe(0);
+    expect(third.out).toContain("resume: APP-1 after APP-2");
+    expect(fake!.sends.filter((s) => s.threadId === "bt-1").map((s) => s.clientRequestId)).toEqual([`ob-resume-bt-1-1-2-${posted[0]!.id}`]);
+    expect(await statusOf(w.store, "APP-1")).toBe("launched");
+  }, 60_000);
+
+  test("a failed resume send warns, keeps the row launched, posts a by-hand resume once, and closes the pause", async () => {
+    const w = await world();
+    const failing = failSendsTo(fake!, "bt-1");
+    failing.on = false;
+    expect((await w.run(["role", "tick"])).code).toBe(0);
+    expect(fake!.sends.filter((s) => s.threadId === "bt-1")).toHaveLength(1);
+
+    await winnerLands(w);
+    failing.on = true;
+    const resumed = await w.run(["role", "tick"]);
+    expect(resumed.code).toBe(0);
+    expect(resumed.err).toContain("conflicts: resume of APP-1 failed: T3 refused the send");
+    expect(resumed.out).toContain("resume: APP-1 after APP-2");
+    expect(await statusOf(w.store, "APP-1")).toBe("launched");
+    const notice = (await sentinel(w.store)).find((m) => m.client_key?.startsWith("resume:"));
+    expect(resumed.out).toContain(`role tick t: wrote #${notice!.id} resume: APP-1 after APP-2`);
+    expect(notice?.body).toContain("resume: APP-1 (row 1) can go on; APP-2 no longer running, but ob could not tell its builder: resume it by hand.");
+
+    // The pause is closed: a later tick neither resends nor posts the notice twice.
+    failing.on = false;
+    const after = await w.run(["role", "tick"]);
+    expect(after.code).toBe(0);
+    expect(after.err).not.toContain("resume of APP-1");
+    expect(fake!.sends.filter((s) => s.threadId === "bt-1")).toHaveLength(1);
+    expect((await sentinel(w.store)).filter((m) => m.client_key?.startsWith("resume:"))).toHaveLength(1);
+  }, 60_000);
 });
