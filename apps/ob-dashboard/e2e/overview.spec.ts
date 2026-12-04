@@ -6,7 +6,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { openPage } from "./nav.ts";
+import { expectNoSideScroll, openPage } from "./nav.ts";
 import { textCount, textUnder } from "./text-size.ts";
 import { cliEnv, MACHINE_PLANNING, MACHINE_ROWS, SEED_SCRIPT } from "./world.ts";
 
@@ -50,4 +50,12 @@ test("no text on the page or in its header is under 14px", async ({ page }) => {
   const shown = page.locator("header, main");
   expect(await textCount(shown)).toBeGreaterThan(20);
   expect(await textUnder(shown)).toEqual([]);
+});
+
+test("on a phone the page itself does not scroll sideways", async ({ page }, info) => {
+  test.skip(info.project.name !== "phone", "a phone's screen");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openPage(page, "/overview");
+  await expect(page.getByRole("figure", { name: "Persona swimlanes" })).toBeVisible();
+  await expectNoSideScroll(page, 390);
 });

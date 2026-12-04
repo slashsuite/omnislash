@@ -6,7 +6,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { openPage } from "./nav.ts";
+import { expectNoSideScroll, openPage } from "./nav.ts";
 import { textCount, textUnder } from "./text-size.ts";
 import { cliEnv, MACHINE_PLANNING, MACHINE_ROWS, SEED_SCRIPT } from "./world.ts";
 
@@ -104,7 +104,7 @@ test("on a phone the graph draws its labels at 14px or more and scrolls sideways
   // It opens on the middle of the graph, where the machine starts, not on its empty left edge.
   expect(Math.abs(widths.left - (widths.graph - widths.box) / 2)).toBeLessThan(2);
   // The page itself does not scroll sideways: only the graph's box does.
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  await expectNoSideScroll(page, 390);
 });
 
 test("no text on the page or in its header is under 14px", async ({ page }) => {

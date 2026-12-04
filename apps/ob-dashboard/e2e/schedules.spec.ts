@@ -108,7 +108,7 @@ test("run now makes the job due and runs nothing on the page", async ({ page }) 
   // OS-315: the page reads it as a time a person reads, the ISO in its title.
   const next = card(page, FAILING).locator(`time[datetime="${after}"]`);
   await expect(next).toHaveAttribute("title", after);
-  await expect(next).toHaveText(/^(just now|in 1 min|1 min ago), \d\d:\d\d$/);
+  await expect(next).toHaveText(/^(due now|just now|in 1 min|overdue by 1 min), \d\d:\d\d$/);
   // No run was started: run history is still the seeded two.
   await expect(card(page, FAILING).getByRole("button", { name: "Recent runs (2)" })).toBeVisible();
 });
