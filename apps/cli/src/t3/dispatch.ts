@@ -345,10 +345,12 @@ export function isTeamRoleTitle(title: string): boolean {
 
 /** A path as the filesystem really spells it, so two spellings of one checkout compare equal. Pure-ish. */
 export function canonicalPath(p: string): string {
+  // Trailing slashes are not part of the name: `/r/x/` and `/r/x` are one checkout, and the root stays `/`.
+  const trimmed = p.replace(/\/+$/, "") || (p.startsWith("/") ? "/" : p);
   try {
-    return realpathSync(p);
+    return realpathSync(trimmed);
   } catch {
-    return p;
+    return trimmed;
   }
 }
 
