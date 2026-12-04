@@ -20,8 +20,9 @@ function boundUser(user: string, threads: string[]) {
   const u = scopedUser(user);
   return { bearer: u.bearer, entry: { ...u.entry, threads } };
 }
-// alice's list also names threads the store records for others, to show a binding does not override those.
-const alice = boundUser("alice", ["thread-a", "thread-o", "thread-role", "thread-builder", "thread-architect", "thread-moved"]);
+// alice's list also names threads the store records for others: a binding outranks another user's claim, but not
+// the owner's or a role run's.
+const alice = boundUser("alice", ["thread-a", "thread-o", "thread-role", "thread-builder", "thread-architect", "thread-moved", "thread-bobs"]);
 const bob = boundUser("bob", ["thread-b"]);
 const carol = scopedUser("carol");
 
@@ -164,7 +165,7 @@ describe("POST /spinoffs refuses a dispatcher thread that is not the caller's", 
     async () => {
       await withScopedApi([alice.entry], async ({ store, call }) => {
         await queue(call, ADMIN_TOKEN, await ticket(store, "owner work"), { dispatcher_thread_id: "thread-o" });
-        expect(await refused(call, alice.bearer, await ticket(store, "alice hijack"), "thread-o")).toContain("another user's thread");
+        expect(await refused(call, alice.bearer, await ticket(store, "alice hijack"), "thread-o")).toContain("the owner's thread");
       });
     },
     BUDGET,
@@ -184,28 +185,46 @@ describe("POST /spinoffs refuses a dispatcher thread that is not the caller's", 
   );
 
   test(
-    "a scoped user naming a builder's thread or a T3 agent's thread gets 403",
+    "a scoped user naming the owner's builder thread gets 403, bound or not",
     async () => {
       await withScopedApi([alice.entry], async ({ store, call }) => {
         const owner = await queue(call, ADMIN_TOKEN, await ticket(store, "owner build"));
         await store.q.update(store.t.spinoff).set({ t3_thread_id: "thread-builder" }).where(eq(store.t.spinoff.id, owner.row.id));
-        expect(await refused(call, alice.bearer, await ticket(store, "alice into builder"), "thread-builder")).toContain("another user's builder thread");
-        const now = new Date().toISOString();
-        await store.q.insert(store.t.agent).values({ id: "architect-alpha-team", status: "planning", started_at: now, heartbeat_at: now, ttl_s: 600, launcher: "t3", session_id: "thread-architect" });
-        expect(await refused(call, alice.bearer, await ticket(store, "alice into architect"), "thread-architect")).toContain("an agent's thread");
+        expect(await refused(call, alice.bearer, await ticket(store, "alice into builder"), "thread-builder")).toContain("the owner's builder thread");
       });
     },
     BUDGET,
   );
 
   test(
-    "a scoped user naming a thread recorded on another user's archived spinoff gets 403",
+    "a bound thread outranks another user's builder thread and a T3 agent row",
     async () => {
-      await withScopedApi([alice.entry], async ({ store, call }) => {
+      await withScopedApi([alice.entry, bob.entry], async ({ store, call }) => {
+        const bobs = await queue(call, bob.bearer, await ticket(store, "bob build"));
+        await store.q.update(store.t.spinoff).set({ t3_thread_id: "thread-bobs" }).where(eq(store.t.spinoff.id, bobs.row.id));
+        const now = new Date().toISOString();
+        await store.q.insert(store.t.agent).values({ id: "architect-alpha-team", status: "planning", started_at: now, heartbeat_at: now, ttl_s: 600, launcher: "t3", session_id: "thread-architect" });
+        for (const thread of ["thread-bobs", "thread-architect"]) {
+          const { row } = await queue(call, alice.bearer, await ticket(store, `alice from ${thread}`), { dispatcher_thread_id: thread, parallel: "test" });
+          expect(row.dispatcher_thread_id).toBe(thread);
+        }
+      });
+    },
+    BUDGET,
+  );
+
+  test(
+    "a thread recorded on the owner's archived spinoff gets 403; another user's archived one yields to a binding",
+    async () => {
+      await withScopedApi([alice.entry, bob.entry], async ({ store, call }) => {
         // An archive table has its live table's columns, which its built type does not carry (schema.ts archiveOf).
-        const row = { dispatched_by: "bob", dispatcher_thread_id: "thread-moved", archived_at: new Date().toISOString() };
-        await store.q.insert(store.t.archiveSpinoff).values(row as unknown as { archived_at: string });
-        expect(await refused(call, alice.bearer, await ticket(store, "alice into moved"), "thread-moved")).toContain("another user's thread");
+        const archived = (r: Record<string, unknown>) => r as unknown as { archived_at: string };
+        const at = new Date().toISOString();
+        await store.q.insert(store.t.archiveSpinoff).values(archived({ dispatcher_thread_id: "thread-moved", archived_at: at }));
+        expect(await refused(call, alice.bearer, await ticket(store, "alice into moved"), "thread-moved")).toContain("the owner's thread");
+        await store.q.insert(store.t.archiveSpinoff).values(archived({ dispatched_by: "carol", dispatcher_thread_id: "thread-b", archived_at: at }));
+        const { row } = await queue(call, bob.bearer, await ticket(store, "bob from b"), { dispatcher_thread_id: "thread-b" });
+        expect(row.dispatcher_thread_id).toBe("thread-b");
       });
     },
     BUDGET,
@@ -301,19 +320,86 @@ describe("POST /spinoffs refuses a dispatcher thread that is not the caller's", 
   );
 
   test(
-    "a scoped stamp may record a thread only on the caller's own rows, and the owner's rows stay stampable",
+    "a scoped token stamps only its own rows, not another user's or the owner's",
     async () => {
       await withScopedApi([carol.entry, bob.entry], async ({ store, call }) => {
         const bobs = await queue(call, bob.bearer, await ticket(store, "bob build"));
         await claim(call, bob.bearer, bobs.row.id);
-        const res = await stamp(call, carol.bearer, bobs.row.id, { t3_thread_id: "thread-carol-new" });
-        expect(res.status, res.text).toBe(403);
-        expect(res.text).toContain("dispatched by another user");
-        expect((await rowOf(store, bobs.row.id)).t3_thread_id).toBeNull();
         const owners = await queue(call, ADMIN_TOKEN, await ticket(store, "owner build"), { parallel: "test" });
-        await claim(call, carol.bearer, owners.row.id);
-        const ok = await stamp(call, carol.bearer, owners.row.id, { t3_thread_id: "thread-owner-launch" });
-        expect(ok.status, ok.text).toBe(200);
+        await claim(call, ADMIN_TOKEN, owners.row.id);
+        for (const id of [bobs.row.id, owners.row.id]) {
+          for (const extra of [{ t3_thread_id: "thread-carol-new" }, {}]) {
+            const res = await stamp(call, carol.bearer, id, extra);
+            expect(res.status, res.text).toBe(403);
+            expect(res.text).toContain("was not dispatched by 'carol'");
+          }
+          expect((await rowOf(store, id)).t3_thread_id).toBeNull();
+        }
+      });
+    },
+    BUDGET,
+  );
+
+  test(
+    "a scoped stamp checks session_id even when the body names no launcher",
+    async () => {
+      await withScopedApi([carol.entry, bob.entry], async ({ store, call }) => {
+        const own = await queue(call, carol.bearer, await ticket(store, "carol build"));
+        await claim(call, carol.bearer, own.row.id);
+        const res = await call("/spinoffs/stamp", {
+          token: carol.bearer,
+          method: "POST",
+          body: { id: own.row.id, outcome: "launched", t3_thread_id: "thread-carol-x", session_id: "thread-b" },
+        });
+        expect(res.status, res.text).toBe(403);
+        expect(res.text).toContain("session_id thread-b");
+        const agents = await store.q.select({ id: store.t.agent.id }).from(store.t.agent).where(eq(store.t.agent.session_id, "thread-b"));
+        expect(agents.length).toBe(0);
+        const bobs = await queue(call, bob.bearer, await ticket(store, "bob work"), { dispatcher_thread_id: "thread-b", parallel: "test" });
+        expect(bobs.row.dispatcher_thread_id).toBe("thread-b");
+      });
+    },
+    BUDGET,
+  );
+
+  test(
+    "a scoped failed stamp records no builder thread, so it cannot claim an unseen one",
+    async () => {
+      await withScopedApi([carol.entry], async ({ store, call }) => {
+        const own = await queue(call, carol.bearer, await ticket(store, "carol build"));
+        await claim(call, carol.bearer, own.row.id);
+        const res = await call("/spinoffs/stamp", {
+          token: carol.bearer,
+          method: "POST",
+          body: { id: own.row.id, outcome: "failed", error: "boom", launcher: "t3", t3_thread_id: "thread-owner-unseen" },
+        });
+        expect(res.status, res.text).toBe(200);
+        expect((await rowOf(store, own.row.id)).t3_thread_id).toBeNull();
+        expect(await refused(call, carol.bearer, await ticket(store, "carol from unseen"), "thread-owner-unseen")).toContain("not bound to 'carol'");
+        // A row that never launched is not a builder thread even when its thread got there another way.
+        await store.q.update(store.t.spinoff).set({ t3_thread_id: "thread-owner-unseen" }).where(eq(store.t.spinoff.id, own.row.id));
+        expect(await refused(call, carol.bearer, await ticket(store, "carol from unseen 2"), "thread-owner-unseen")).toContain("not bound to 'carol'");
+      });
+    },
+    BUDGET,
+  );
+
+  test(
+    "a scoped agent cannot register with another user's thread as its session, and may re-register its own",
+    async () => {
+      await withScopedApi([carol.entry, bob.entry], async ({ store, call }) => {
+        const ref = await ticket(store, "carol agent");
+        const register = (session_id: string) =>
+          call("/agents", { token: carol.bearer, method: "POST", body: { action: "register", id: "carol-agent", ticket: ref, launcher: "t3", session_id, no_lease: true } });
+        const res = await register("thread-b");
+        expect(res.status, res.text).toBe(403);
+        expect(res.text).toContain("session_id thread-b");
+        const bobs = await queue(call, bob.bearer, await ticket(store, "bob work"), { dispatcher_thread_id: "thread-b" });
+        expect(bobs.row.dispatcher_thread_id).toBe("thread-b");
+        for (let i = 0; i < 2; i++) {
+          const own = await register("thread-carol-chat");
+          expect(own.status, own.text).toBe(200);
+        }
       });
     },
     BUDGET,

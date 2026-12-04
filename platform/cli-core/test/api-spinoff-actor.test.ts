@@ -46,7 +46,8 @@ describe("spinoff writes record who acted", () => {
       await withScopedApi([alice.entry], async ({ store, call }) => {
         const itemId = await createItem(store, { type: "task", title: "alpha work", projectId: "alpha" });
         const ref = (await getItem(store, itemId))?.ref ?? itemId;
-        const { row } = await enqueueSpinoff(store, { ticketRef: ref, repo: "alpha", branch: "alpha-work", mode: "agent", brief: "alpha work" });
+        // A scoped token stamps only the rows its own user dispatched.
+        const { row } = await enqueueSpinoff(store, { ticketRef: ref, repo: "alpha", branch: "alpha-work", mode: "agent", brief: "alpha work", dispatchedBy: "alice" });
         await walk(call, row.id, alice.bearer, "mallory");
         const { moves, overUsage } = await trail(store, itemId);
         expect(new Set(moves.map((d) => d.event))).toEqual(new Set(EVENTS));

@@ -1037,6 +1037,19 @@ describe("failures say what happened, and never say the token (353)", () => {
 		expect(r.err).not.toContain(TOKEN);
 	});
 
+	test("a 403 with a message passes the server's reason through; a bare 403 falls back to the token hint", async () => {
+		const why = "dispatcher_thread_id thread-x is not bound to 'alice': bind it with `ob api-token add alice --thread <id>`, or dispatch without one";
+		const told: ApiTransport = async () => ({ status: 403, body: JSON.stringify({ error: { code: "forbidden", message: why } }) });
+		const r = await runCli(freshDbPath(), ["next"], { api: { base: BASE, token: TOKEN, transport: told } });
+		expect(r.code).toBe(1);
+		expect(r.err).toContain(why);
+		expect(r.err).not.toContain("rejected this token");
+		const bare: ApiTransport = async () => ({ status: 403, body: "" });
+		const b = await runCli(freshDbPath(), ["next"], { api: { base: BASE, token: TOKEN, transport: bare } });
+		expect(b.code).toBe(1);
+		expect(b.err).toContain("rejected this token");
+	});
+
 	test("a server with no token file of its own says so, and says it is not this machine's to fix", async () => {
 		const transport: ApiTransport = async () => ({
 			status: 503,

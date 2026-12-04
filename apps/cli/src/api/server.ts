@@ -55,7 +55,7 @@ import { ADMIN_PRINCIPAL, authenticate, loadScopedTokens, type Principal, type T
 import { projectScopeFor, type ProjectScope } from "../project-scope.ts";
 import { guardScopedRequest } from "./scope-guard.ts";
 import { refuseMovingProjectWrite } from "./moving-guard.ts";
-import { refuseForeignDispatcherThread, refuseForeignStampThread, type ThreadCaller } from "./dispatcher-guard.ts";
+import { refuseForeignAgentThread, refuseForeignDispatcherThread, refuseForeignStampThread, type ThreadCaller } from "./dispatcher-guard.ts";
 import { agentInScope, filterAsync, itemIdInScope, leaseInScope, reposInScope, spinoffRowInScope, teamInScope } from "./scope-filter.ts";
 import type { RoleMessageRequest } from "./contract.ts";
 import type { ItemQuery, ItemSort } from "../worklist.ts";
@@ -1252,6 +1252,8 @@ async function route(
         bad(`'status' must be one of ${AGENT_STATUSES.join("|")}`);
       }
       if (action === "set-run" && optString(body, "run") === undefined) bad("'run' is required for action set-run");
+      const agentCaller = threadCallers.get(req);
+      if (agentCaller) await refuseForeignAgentThread(store, agentCaller, reqString(body, "id"), optString(body, "session_id") ?? null);
       const request: AgentRequest = {
         action,
         id: reqString(body, "id"),
@@ -1495,17 +1497,20 @@ async function route(
     if (second === "stamp" && segments.length === 2 && method === "POST") {
       const body = await readJson(req);
       const threadCaller = threadCallers.get(req);
+      const outcome = oneOf<"launched" | "failed">(reqString(body, "outcome"), ["launched", "failed"], "outcome");
+      // A scoped failed stamp records no thread: a launch that did not happen shows no thread to be the caller's.
+      const scopedFailed = threadCaller !== undefined && outcome === "failed";
       if (threadCaller) {
-        const session = optString(body, "launcher") === "t3" ? optString(body, "session_id") ?? null : null;
+        // session_id is checked whatever launcher the body names: the stamp falls back to the row's own launcher.
         await refuseForeignStampThread(store, threadCaller, reqPositiveInt(body, "id"), [
-          { field: "t3_thread_id", id: optString(body, "t3_thread_id") ?? null },
-          { field: "session_id", id: session },
+          { field: "t3_thread_id", id: scopedFailed ? null : optString(body, "t3_thread_id") ?? null },
+          { field: "session_id", id: optString(body, "session_id") ?? null },
         ]);
       }
       return json(
         await h.spinoffStamp(store, {
           id: reqPositiveInt(body, "id"),
-          outcome: oneOf<"launched" | "failed">(reqString(body, "outcome"), ["launched", "failed"], "outcome"),
+          outcome,
           worktree: optString(body, "worktree") ?? null,
           base_sha: optString(body, "base_sha") ?? null,
           launcher: optString(body, "launcher") ?? null,
@@ -1514,8 +1519,8 @@ async function route(
           // 1142: the T3 ids are CLIENT facts and this route is the only way they reach the row. Rebuilding
           // the request field by field silently dropped them, which left every row a t3 launch created with
           // null thread ids -- and settle-on-close, adoption and the cleanup guard all read those columns.
-          t3_thread_id: optString(body, "t3_thread_id") ?? null,
-          t3_run_id: optString(body, "t3_run_id") ?? null,
+          t3_thread_id: scopedFailed ? null : optString(body, "t3_thread_id") ?? null,
+          t3_run_id: scopedFailed ? null : optString(body, "t3_run_id") ?? null,
           t3_host: optString(body, "t3_host") ?? null,
           model: optString(body, "model") ?? null,
           effort: optString(body, "effort") ?? null,

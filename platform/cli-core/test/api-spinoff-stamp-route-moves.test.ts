@@ -42,7 +42,7 @@ describe("POST /spinoffs/stamp with route_moves", () => {
       await withScopedApi([erin.entry], async ({ store, call }) => {
         const id = await createItem(store, { type: "task", title: "alpha two", projectId: "alpha" });
         const ref = (await getItem(store, id))?.ref ?? id;
-        const row = (await enqueueSpinoff(store, { ticketRef: ref, repo: "alpha", branch: "a2", mode: "agent", brief: "alpha work" })).row;
+        const row = (await enqueueSpinoff(store, { ticketRef: ref, repo: "alpha", branch: "a2", mode: "agent", brief: "alpha work", dispatchedBy: "erin" })).row;
         await claimSpinoffRow(store, row.id);
         const stamp = await call("/spinoffs/stamp", {
           token: erin.bearer,

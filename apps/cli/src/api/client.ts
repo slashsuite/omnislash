@@ -694,6 +694,11 @@ export class ApiClient {
 				{ unreachable: true },
 			);
 		}
+		// A 403 that names its reason (a scoped token refused a route, a thread or a row) is passed through as
+		// the server wrote it: the fix is in that message, not in the token.
+		if (res.status === 403 && this.serverMessage(res) !== null) {
+			throw new ApiError(scrub(this.explain(res, base)), res.status);
+		}
 		if (res.status === 401 || res.status === 403) {
 			throw new ApiError(
 				[
@@ -791,6 +796,15 @@ export class ApiClient {
 		} catch (err) {
 			rmSync(part, { force: true });
 			throw new ApiError(`the download from the ob API at ${base} did not finish: ${scrub((err as Error).message)}`, 0);
+		}
+	}
+
+	private serverMessage(res: ApiRawResponse): string | null {
+		try {
+			const message = (JSON.parse(res.body) as ObApiErrorBody)?.error?.message;
+			return typeof message === "string" && message.trim() ? message : null;
+		} catch {
+			return null;
 		}
 	}
 

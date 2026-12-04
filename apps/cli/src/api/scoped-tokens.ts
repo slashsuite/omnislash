@@ -34,7 +34,11 @@ export interface ScopedTokenEntry {
   sha256: string;
   projects: string[];
   families: string[];
-  /** The T3 threads this user may dispatch from, besides their own builder threads. Absent: only those builder threads. */
+  /**
+   * The T3 threads this user may dispatch from, besides their own launched builder threads. A listed thread outranks
+   * another scoped user's claim on it, not the owner's rows, a role run or another token's list. Absent: only those
+   * builder threads.
+   */
   threads?: string[];
 }
 
