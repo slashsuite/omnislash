@@ -70,7 +70,7 @@ async function foreignClaim(store: Store, caller: ThreadCaller, threadId: string
   return null;
 }
 
-/** Throws 403 unless `threadId` (a POST /spinoffs dispatcher_thread_id) is provably the caller's. */
+/** Throws 403 unless `threadId` (a POST /spinoffs dispatcher_thread_id) is the caller's as far as the server can tell. */
 export async function refuseForeignDispatcherThread(store: Store, caller: ThreadCaller, threadId: string | null): Promise<void> {
   if (!threadId) return;
   const field = "dispatcher_thread_id";
