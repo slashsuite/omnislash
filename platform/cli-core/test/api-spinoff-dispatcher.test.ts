@@ -456,6 +456,25 @@ describe("POST /spinoffs refuses a dispatcher thread that is not the caller's", 
   );
 
   test(
+    "a scoped register that writes an agent's own session back is not refused",
+    async () => {
+      await withScopedApi([carol.entry, bob.entry], async ({ store, call }) => {
+        await queue(call, bob.bearer, await ticket(store, "bob work"), { dispatcher_thread_id: "thread-b" });
+        const ref = await ticket(store, "shared agent");
+        const now = new Date().toISOString();
+        await store.q.insert(store.t.agent).values({ id: "team-agent", ticket: ref, status: "planning", started_at: now, heartbeat_at: now, ttl_s: 600, launcher: "t3", session_id: "thread-b" });
+        const res = await call("/agents", {
+          token: carol.bearer,
+          method: "POST",
+          body: { action: "register", id: "team-agent", ticket: ref, launcher: "t3", session_id: "thread-b", status: "working", no_lease: true },
+        });
+        expect(res.status, res.text).toBe(200);
+      });
+    },
+    BUDGET,
+  );
+
+  test(
     "a scoped stamp checks session_id even when the body names no launcher",
     async () => {
       await withScopedApi([carol.entry, bob.entry], async ({ store, call }) => {

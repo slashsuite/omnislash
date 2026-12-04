@@ -210,6 +210,10 @@ export async function refuseForeignAgentThread(
 ): Promise<void> {
   await refuseAgentTakeover(store, caller, agentId, { sessionId, launcher: action.launcher, removes: action.removes });
   if (!sessionId) return;
+  // Writing an agent's own session back (a heartbeat or status register) records nothing new, so claims nothing.
+  const a = store.t.agent;
+  const [same] = await store.q.select({ id: a.id }).from(a).where(and(eq(a.id, agentId), eq(a.session_id, sessionId))).limit(1);
+  if (same) return;
   const why = await foreignClaim(store, caller, sessionId, agentId);
   if (why) refuse("session_id", sessionId, why);
 }
