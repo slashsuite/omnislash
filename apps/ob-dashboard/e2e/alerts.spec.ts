@@ -4,7 +4,7 @@
 import { expect, test } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { openPage } from "./nav.ts";
+import { expectNoSideScroll, openPage } from "./nav.ts";
 import { textCount, textUnder } from "./text-size.ts";
 import { cliEnv, SCHEDULES, SEED_SCRIPT } from "./world.ts";
 
@@ -30,6 +30,6 @@ for (const size of [
     const ack = await page.getByRole("button", { name: "Ack", exact: true }).first().boundingBox();
     expect(ack).not.toBeNull();
     expect(ack!.x + ack!.width).toBeLessThanOrEqual(size.width);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+    await expectNoSideScroll(page, size.width);
   });
 }

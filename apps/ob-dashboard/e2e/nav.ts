@@ -14,3 +14,11 @@ export async function pagesNav(page: Page, info: TestInfo) {
   await expect(nav).toBeVisible();
   return nav;
 }
+
+/** The page itself does not scroll sideways on a screen `width` wide. Chromium widens innerWidth to fit a page that
+ * overflows on an emulated phone, so this checks against the screen width and the root's clientWidth instead. */
+export async function expectNoSideScroll(page: Page, width: number): Promise<void> {
+  const doc = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }));
+  expect(doc.scroll).toBeLessThanOrEqual(width);
+  expect(doc.scroll).toBeLessThanOrEqual(doc.client);
+}
