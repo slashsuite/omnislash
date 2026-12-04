@@ -6,7 +6,7 @@
 // Every write is checked before anything is stored: the name, the schedule (an invalid one is refused and nothing
 // is written), one target, and for a role job the team and role by `ob send`'s rules.
 import type { Database } from "bun:sqlite";
-import { and, asc, desc, eq, isNotNull, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, lt, lte, sql } from "drizzle-orm";
 import { nowIso } from "./db.ts";
 import { asStore, type Store } from "./db/store.ts";
 import { AppError, UsageError } from "./errors.ts";
@@ -342,6 +342,52 @@ export interface ScheduleTickResult {
   deferred: Array<{ job_id: number; name: string; due_at: string; reason?: "moving" }>;
   /** Jobs that could not fire (a role nobody can receive, a schedule with no next time); each recorded as a failed run. */
   failed: Array<{ job_id: number; name: string; due_at: string; error: string }>;
+  /** Command runs still `running` past STALE_RUN_MS: the tick that claimed them stopped, so each is marked failed. */
+  reaped: Array<{ run_id: number; job_id: number; name: string; started_at: string }>;
+}
+
+/**
+ * How long a command run may stay `running` before a tick marks it failed. A claimed command runs for at most 5
+ * minutes after its tick's delivery pass; a run older than this has no tick left to finish it.
+ */
+export const STALE_RUN_MS = 30 * 60_000;
+
+/** The output a reaped run is left with. */
+const STALE_RUN_TEXT = `no outcome recorded within ${STALE_RUN_MS / 60_000} minutes: the tick that claimed it stopped before it finished`;
+
+/**
+ * Mark every `running` run that started before `now - STALE_RUN_MS` failed, once, and its job's last status with it
+ * when that run is still the job's last. Each run is its own compare-and-set on `status = 'running'`, so a finish
+ * that lands first wins and a late finish after the reap is refused.
+ */
+async function reapStaleRuns(s: Store, now: Date, out: ScheduleTickResult): Promise<void> {
+  const r = s.t.scheduledJobRun;
+  const t = s.t.scheduledJob;
+  const cutoff = new Date(now.getTime() - STALE_RUN_MS).toISOString();
+  const stamp = now.toISOString();
+  const stale = (await s.q
+    .select({ id: r.id, job_id: r.job_id, started_at: r.started_at, name: t.name })
+    .from(r)
+    .innerJoin(t, eq(t.id, r.job_id))
+    .where(and(eq(r.status, "running"), lt(r.started_at, cutoff)))
+    .orderBy(asc(r.id))) as Array<{ id: number; job_id: number; started_at: string; name: string }>;
+  for (const run of stale) {
+    const won = await s.txn("schedule reap", async (tx) => {
+      const rows = await tx.q
+        .update(tx.t.scheduledJobRun)
+        .set({ status: "failed", finished_at: stamp, output_tail: STALE_RUN_TEXT })
+        .where(and(eq(tx.t.scheduledJobRun.id, run.id), eq(tx.t.scheduledJobRun.status, "running")))
+        .returning({ id: tx.t.scheduledJobRun.id });
+      if (rows.length !== 1) return false;
+      const j = tx.t.scheduledJob;
+      await tx.q
+        .update(j)
+        .set({ last_status: "failed", last_error: STALE_RUN_TEXT, updated_at: nowIso() })
+        .where(and(eq(j.id, run.job_id), eq(j.last_status, "running"), eq(j.last_run_at, run.started_at)));
+      return true;
+    });
+    if (won) out.reaped.push({ run_id: run.id, job_id: run.job_id, name: run.name, started_at: run.started_at });
+  }
 }
 
 /** The next due time after a firing at `now`: none for `once` (the job is done), else the schedule's next from now. */
@@ -388,6 +434,8 @@ async function insertRun(tx: Store, values: Omit<ScheduledJobRun, "id">): Promis
  *   inbox message still waits for the lock to end, since the tick delivers nothing under it).
  * - A repeating job's next time is computed from `now`, never from the missed due time: one firing per pass.
  *
+ * - A command run left `running` past STALE_RUN_MS is marked failed first (its tick stopped before finishing it).
+ *
  * Nothing here runs a command: the API server calls this and only ever returns the claim.
  */
 export async function tickScheduledJobs(db: Database | Store, input: ScheduleTickInput): Promise<ScheduleTickResult> {
@@ -396,13 +444,14 @@ export async function tickScheduledJobs(db: Database | Store, input: ScheduleTic
   const stamp = now.toISOString();
   const host = input.host.trim();
   if (!host) throw new UsageError("the schedule tick needs the caller's host");
+  const out: ScheduleTickResult = { fired: [], commands: [], skipped: [], deferred: [], failed: [], reaped: [] };
+  await reapStaleRuns(s, now, out);
   const t = s.t.scheduledJob;
   const due = ((await s.q
     .select()
     .from(t)
     .where(and(eq(t.enabled, 1), isNotNull(t.next_run_at), lte(t.next_run_at, stamp)))
     .orderBy(asc(t.next_run_at), asc(t.id))) as Row[]).map(toJob);
-  const out: ScheduleTickResult = { fired: [], commands: [], skipped: [], deferred: [], failed: [] };
   // A team whose projects are moving to another server keeps its jobs due: a firing now would be left behind.
   const moving = new Set((await listProjects(s)).filter((p) => projectStatusOf(p) === "moving").map((p) => p.team_name));
   for (const job of due) {
@@ -438,7 +487,7 @@ async function tickJob(s: Store, job: ScheduledJob, now: Date, host: string, nig
       return;
     }
     const won = await s.txn("schedule skip", async (tx) => {
-      if (!(await advance(tx, job, next, { last_status: "skipped" }))) return false;
+      if (!(await advance(tx, job, next, { last_run_at: stamp, last_status: "skipped" }))) return false;
       await insertRun(tx, { job_id: job.id, started_at: stamp, finished_at: stamp, status: "skipped", host, exit_code: null, output_tail: "good night: skipped", role_message_id: null });
       return true;
     });

@@ -26,13 +26,15 @@ import {
   parseJobName,
   scheduleClientKey,
   ScheduledJobRunNotFoundError,
+  STALE_RUN_MS,
   tickScheduledJobs,
+  updateScheduledJob,
   type ScheduledJob,
   type ScheduledJobInput,
   type ScheduleTickResult,
 } from "../../../apps/cli/src/scheduled-jobs.ts";
-import { expandCwd, runClaimedCommand } from "../../../apps/cli/src/schedule-run.ts";
-import { renderSchedules, tickSchedules, type ScheduleBackend } from "../../../apps/cli/src/commands/role-tick.ts";
+import { expandCwd, keepTail, runClaimedCommand } from "../../../apps/cli/src/schedule-run.ts";
+import { renderSchedules, runRoleTick, tickSchedules, type ScheduleBackend, type TickBackend } from "../../../apps/cli/src/commands/role-tick.ts";
 import { createObApi } from "../../../apps/cli/src/api/server.ts";
 import { OB_API_PREFIX } from "../../../apps/cli/src/api/contract.ts";
 import { loadScopedTokens, sha256Hex } from "../../../apps/cli/src/api/scoped-tokens.ts";
@@ -253,6 +255,31 @@ describe("due evaluation (OS-311)", () => {
   });
 });
 
+/**
+ * Whether a process is gone within two seconds. Killed, it is gone once reaped. While it is reaped it shows as a zombie
+ * (Z), then dead (X), then its /proc entry fails to read (ESRCH or ENOENT) a moment before signal 0 stops answering:
+ * all of those are gone.
+ */
+async function goneSoon(pid: number): Promise<boolean> {
+  const alive = () => {
+    try {
+      process.kill(pid, 0);
+    } catch {
+      return false;
+    }
+    try {
+      const state = readFileSync(`/proc/${pid}/stat`, "utf8").split(") ")[1]?.[0];
+      return state !== "Z" && state !== "X";
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === "ESRCH" || (code === "ENOENT" && existsSync("/proc/self/stat"))) return false;
+      return true; // no /proc (macOS): a live pid counts as alive until reaped
+    }
+  };
+  for (let i = 0; i < 40 && alive(); i++) await Bun.sleep(50);
+  return !alive();
+}
+
 describe("running a claimed command on this machine (OS-311)", () => {
   test("it runs in the job's cwd, ~ read as home; a cwd that does not exist fails without throwing", async () => {
     const dir = mkdtempSync(join(scratch, "cwd-"));
@@ -274,35 +301,99 @@ describe("running a claimed command on this machine (OS-311)", () => {
   test("a command still running at its timeout is stopped with what it started, and fails", async () => {
     const pidFile = join(scratch, `pid-${Math.random().toString(36).slice(2)}`);
     const r = await runClaimedCommand({ command: `sleep 30 & echo $! > ${pidFile}; echo started; wait`, cwd: null }, { timeoutMs: 300 });
-    const child = Number(readFileSync(pidFile, "utf8").trim());
-    // Killed, it is gone once reaped. While it is reaped it shows as a zombie (Z), then dead (X), then its /proc entry
-    // fails to read (ESRCH or ENOENT) a moment before signal 0 stops answering: all of those are gone.
-    const alive = () => {
-      try {
-        process.kill(child, 0);
-      } catch {
-        return false;
-      }
-      try {
-        const state = readFileSync(`/proc/${child}/stat`, "utf8").split(") ")[1]?.[0];
-        return state !== "Z" && state !== "X";
-      } catch (err) {
-        const code = (err as NodeJS.ErrnoException).code;
-        if (code === "ESRCH" || (code === "ENOENT" && existsSync("/proc/self/stat"))) return false;
-        return true; // no /proc (macOS): a live pid counts as alive until reaped
-      }
-    };
-    for (let i = 0; i < 40 && alive(); i++) await Bun.sleep(50);
-    expect(alive()).toBe(false);
+    expect(await goneSoon(Number(readFileSync(pidFile, "utf8").trim()))).toBe(true);
     expect(r.status).toBe("failed");
     expect(r.exit_code).toBeNull();
     expect(r.output_tail).toContain("started");
     expect(r.output_tail).toContain("[stopped: still running after 0s]");
   }, 10_000);
+
+  test("a child the command put in the background is stopped when the shell exits", async () => {
+    const pidFile = join(scratch, `pid-${Math.random().toString(36).slice(2)}`);
+    const r = await runClaimedCommand({ command: `sleep 25 >/dev/null 2>&1 & echo $! > ${pidFile}; echo started`, cwd: null });
+    expect(r).toMatchObject({ status: "succeeded", exit_code: 0, output_tail: "started\n" });
+    expect(await goneSoon(Number(readFileSync(pidFile, "utf8").trim()))).toBe(true);
+  }, 10_000);
+
+  test("the output held while a command runs stays bounded, however much it prints", async () => {
+    let held = 0;
+    let most = 0;
+    const r = await runClaimedCommand(
+      { command: `for i in $(seq 1 200); do printf '%0999d\\n' "$i"; done`, cwd: null },
+      {
+        keepTail: (tail, chunk) => {
+          held++;
+          const kept = keepTail(tail, chunk);
+          most = Math.max(most, kept.length);
+          return kept;
+        },
+      },
+    );
+    expect(r.status).toBe("succeeded");
+    expect(held).toBeGreaterThan(0);
+    expect(most).toBeLessThanOrEqual(OUTPUT_TAIL_MAX * 2);
+    expect(r.output_tail.endsWith(`${"200".padStart(999, "0")}\n`)).toBe(true);
+  }, 10_000);
+});
+
+describe("stale runs, skips and the claim race", () => {
+  test("two ticks racing on one database claim a due command once", async () => {
+    const s = await store();
+    await due(s, { name: "once-only", target_kind: "command" });
+    const [a, b] = await Promise.all([tickScheduledJobs(s, { host: "a", now: NOW }), tickScheduledJobs(s, { host: "b", now: NOW })]);
+    expect([...a.commands, ...b.commands].map((c) => c.name)).toEqual(["once-only"]);
+    expect(await runsOf(s, "once-only")).toHaveLength(1);
+  });
+
+  test("a run left running past the bound is marked failed once, and its finish is then refused", async () => {
+    const s = await store();
+    await due(s, { name: "lost", target_kind: "command" });
+    await due(s, { name: "done", target_kind: "command" });
+    const { commands } = await tickScheduledJobs(s, { host: HOST, now: NOW });
+    const lost = commands.find((c) => c.name === "lost")!;
+    const done = commands.find((c) => c.name === "done")!;
+    await finishScheduledJobRun(s, done.run_id, { status: "succeeded", exit_code: 0, output_tail: "" }, new Date(NOW.getTime() + MIN));
+    // Paused, so the later ticks only reap: neither job comes due again.
+    for (const name of ["lost", "done"]) await updateScheduledJob(s, name, { enabled: false }, NOW);
+    const early = await tickScheduledJobs(s, { host: HOST, now: new Date(NOW.getTime() + STALE_RUN_MS - MIN) });
+    expect(early.reaped).toEqual([]);
+    const at = new Date(NOW.getTime() + STALE_RUN_MS + MIN);
+    const late = await tickScheduledJobs(s, { host: HOST, now: at });
+    expect(late.reaped).toEqual([{ run_id: lost.run_id, job_id: lost.job_id, name: "lost", started_at: NOW.toISOString() }]);
+    expect(renderSchedules({ host: HOST, night_locked: false, ...late, commands: [], error: null })).toEqual([
+      `role tick schedule: lost run ${lost.run_id} from ${NOW.toISOString()} never finished; marked failed`,
+    ]);
+    const [run] = await runsOf(s, "lost");
+    expect(run).toMatchObject({ status: "failed", finished_at: at.toISOString() });
+    expect(run!.output_tail).toContain("no outcome recorded within 30 minutes");
+    expect(await getScheduledJob(s, "lost")).toMatchObject({ last_status: "failed", last_error: expect.stringContaining("no outcome recorded") });
+    expect(await runsOf(s, "done")).toMatchObject([{ status: "succeeded" }]);
+    expect((await tickScheduledJobs(s, { host: HOST, now: new Date(at.getTime() + MIN) })).reaped).toEqual([]);
+    await expect(finishScheduledJobRun(s, lost.run_id, { status: "succeeded", exit_code: 0, output_tail: "" })).rejects.toThrow("already failed");
+  });
+
+  test("a reaped run leaves the job's status alone when a newer run is its last", async () => {
+    const s = await store();
+    await due(s, { name: "again", target_kind: "command", schedule_expr: "1m" });
+    await tickScheduledJobs(s, { host: HOST, now: NOW });
+    const later = new Date(NOW.getTime() + 20 * MIN);
+    expect((await tickScheduledJobs(s, { host: HOST, now: later })).commands.map((c) => c.name)).toEqual(["again"]);
+    await updateScheduledJob(s, "again", { enabled: false }, later);
+    expect((await tickScheduledJobs(s, { host: HOST, now: new Date(NOW.getTime() + STALE_RUN_MS + MIN) })).reaped).toHaveLength(1);
+    expect(await getScheduledJob(s, "again")).toMatchObject({ last_status: "running", last_run_at: later.toISOString() });
+  });
+
+  test("a good-night skip records when it skipped", async () => {
+    const s = await store();
+    await due(s, { name: "nightly" });
+    const r = await tickScheduledJobs(s, { host: HOST, now: NOW, night_locked: true });
+    expect(r.skipped.map((k) => k.name)).toEqual(["nightly"]);
+    expect(await getScheduledJob(s, "nightly")).toMatchObject({ last_status: "skipped", last_run_at: NOW.toISOString() });
+  });
 });
 
 describe("the tick's schedule pass (OS-311)", () => {
-  const empty: ScheduleTickResult = { fired: [], commands: [], skipped: [], deferred: [], failed: [] };
+  const empty: ScheduleTickResult = { fired: [], commands: [], skipped: [], deferred: [], failed: [], reaped: [] };
   const claim = (run_id: number, name: string) => ({ run_id, job_id: run_id, name, command: "x", cwd: null, due_at: NOW.toISOString() });
 
   test("a failing or throwing command is recorded and the next command still runs; a finish that fails is reported", async () => {
@@ -337,6 +428,18 @@ describe("the tick's schedule pass (OS-311)", () => {
     expect(renderSchedules(s)).toEqual([]);
     const quiet = await tickSchedules({ tick: async () => empty, finish: async () => {} }, { host: "desk" });
     expect(renderSchedules(quiet)).toEqual([]);
+  });
+
+  test("the claimed commands still run when the team pass throws", async () => {
+    const ran: string[] = [];
+    const finished: number[] = [];
+    const schedules: ScheduleBackend = { tick: async () => ({ ...empty, commands: [claim(1, "a")] }), finish: async (runId) => void finished.push(runId) };
+    const backend = { schedules, teams: async () => { throw new Error("teams unreachable"); } } as unknown as TickBackend;
+    const runCommand = async (job: { name: string }) => (ran.push(job.name), { status: "succeeded" as const, exit_code: 0, output_tail: "" });
+    const tick = runRoleTick({ mode: "json", flags: {} } as never, backend, async () => { throw new Error("no seam"); }, {}, { host: "desk", runCommand });
+    await expect(tick).rejects.toThrow("teams unreachable");
+    expect(ran).toEqual(["a"]);
+    expect(finished).toEqual([1]);
   });
 
   test("the claim is asked for this machine's host and the night lock", async () => {
@@ -450,9 +553,11 @@ async function dueNow(s: Store, input: Partial<ScheduledJobInput> & { name: stri
 }
 
 const endToEnd = async (h: Harness) => {
-  const f = (fake = installFakeT3([REPO]));
   const out = join(scratch, `out-${Math.random().toString(36).slice(2)}`);
   mkdirSync(out);
+  // Whether the command job had run yet, seen at each run the delivery opened.
+  const ranAtLaunch: boolean[] = [];
+  const f = (fake = installFakeT3([REPO], () => void ranAtLaunch.push(existsSync(join(out, "here.txt")))));
   await dueNow(h.store, { name: "arch-sweep", prompt: "Sweep the board" });
   await dueNow(h.store, { name: "sent-check", role: "sentinel", prompt: "Check the branches" });
   await dueNow(h.store, { name: "here", target_kind: "command", command: "echo ran > here.txt; echo done", cwd: out });
@@ -467,10 +572,14 @@ const endToEnd = async (h: Harness) => {
   expect(res.out).toContain(`role tick schedule: ran here on ${HOST}: succeeded (exit 0, run `);
   expect(res.out).toContain(`role tick schedule: ran broken on ${HOST}: failed (exit 4, run `);
   expect(res.out).not.toContain("elsewhere");
+  // The commands run after the teams' delivery, so a slow one never holds a delivery up.
+  expect(lines.findIndex((l) => l.startsWith("role tick schedule: ran "))).toBeGreaterThan(lines.findIndex((l) => l.startsWith("role tick t sentinel: run 2 opened")));
+  expect(lines.findIndex((l) => l.startsWith("role tick schedule: fired "))).toBeLessThan(lines.findIndex((l) => l.startsWith("role tick t architect: ")));
   // The same pass delivers both: each role's run opens with its prompt in the start brief.
   expect(res.out).toContain("role tick t architect: run 1 opened");
   expect(res.out).toContain("role tick t sentinel: run 2 opened");
   expect(f.launches).toHaveLength(2);
+  expect(ranAtLaunch).toEqual([false, false]);
   expect(f.launches[0]!.message).toContain("Sweep the board");
   expect(f.launches[1]!.message).toContain("Check the branches");
   expect(f.sends).toEqual([]);
