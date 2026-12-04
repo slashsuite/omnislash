@@ -74,6 +74,8 @@ import * as h from "./handlers.ts";
 import { parseAuditSince, parseStaleDays } from "../machine-audit.ts";
 import { kickLiveDeploy, type DeployKickDeps } from "./deploy-kick.ts";
 import {
+  hostJobFilesDir,
+  hostJobFilesStream,
   hostOutputSecretValues,
   hostSnapshotDir,
   listHostJobs,
@@ -1813,6 +1815,14 @@ async function route(
       const job = readHostJob(id, token ? [token, ...values] : values, deps.hostJobs);
       if (!job) throw new ApiFault("not_found", 404, `no host job '${id}' on this host`);
       return json({ job });
+    }
+    if (id !== undefined && segments.length === 3 && segments[2] === "files" && method === "GET") {
+      const known = readHostJob(id, [], deps.hostJobs);
+      if (!known) throw new ApiFault("not_found", 404, `no host job '${id}' on this host`);
+      if (known.status === "running") throw new ApiFault("refused", 409, `host job '${id}' is still running: fetch its files once it has finished`);
+      const out = hostJobFilesDir(known, deps.hostJobs);
+      if (!out) throw new ApiFault("not_found", 404, `host job '${id}' has no files to return: it wrote none, or did not succeed`);
+      return new Response(hostJobFilesStream(out), { headers: { "content-type": "application/gzip" } });
     }
   }
 

@@ -94,6 +94,7 @@ export const ENV_VARS: readonly EnvVarHelp[] = [
   { name: "OMNISLASH_WEB_TLS_KEY", description: "PEM private key for web (--tls-key wins)" },
   { name: "OMNISLASH_MASTER_KEY_FILE", description: "Base64 32-byte secret-store master key file, mode 0600" },
   { name: "OMNISLASH_OB_BIN", description: "Path to ob binary invoked by API host background jobs" },
+  { name: "OMNISLASH_HOST_JOB_OUT", description: "Where an API host job writes the files it returns" },
   { name: "OMNISLASH_CLAUDE_PROJECTS_DIR", description: "Override Claude transcripts dir for spinoff token backfill" },
   { name: "OMNISLASH_OPENCODE_DB_PATH", description: "Override OpenCode SQLite DB path for token backfill" },
   { name: "OMNISLASH_OPENCODE_API_SESSIONS", description: "Override OpenCode sessions JSON path for token backfill" },
@@ -2181,12 +2182,13 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
   jobs: {
     section: "Deploy & Ops",
     summary: "Show scheduled job health and API host background jobs",
-    usage: ["jobs", "jobs host [<id> | fetch <id>]"],
+    usage: ["jobs", "jobs host [<id> | fetch <id> [--out <dir>]]"],
     subcommands: {
       host: {
         summary: "List, inspect, or fetch files from API host jobs (db/backup/cert/sync)",
-        usage: ["jobs host", "jobs host <id>", "jobs host fetch <id>"],
-        examples: ["jobs host", "jobs host 14"],
+        usage: ["jobs host", "jobs host <id>", "jobs host fetch <id> [--out <dir>]"],
+        examples: ["jobs host", "jobs host hj-20261105101500-a1b2c3", "jobs host fetch hj-20261105101500-a1b2c3 --out ."],
+        notes: ["fetch unpacks a succeeded job's files into --out, or into ./<id> unless it already holds files."],
       },
     },
     examples: ["jobs", "jobs host"],

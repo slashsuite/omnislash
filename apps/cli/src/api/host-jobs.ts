@@ -8,7 +8,7 @@
 // THE CLIENT NAMES A KIND, NEVER AN ARGV. `hostJobArgv` builds the child's argv from a closed table and typed
 // options, and there is no shell between it and the child, so nothing a caller sends can become a command.
 //
-// STATE IS FILES ON THE HOST, no migration: <root>/<id>/{job.json,stdout,stderr,exit}. The `exit` file is
+// STATE IS FILES ON THE HOST, no migration: <root>/<id>/{job.json,stdout,stderr,exit,out/}. The `exit` file is
 // written by the wrapper around the child, not by the web process, so a job that finishes reports truthfully
 // after a dashboard restart. A restart that KILLS the job (systemd stops the whole cgroup, so a deploy does)
 // leaves no exit file and a dead pid, which reads `lost`: an honest answer, and the caller re-runs it.
@@ -31,6 +31,8 @@ type FlagSpec = { [K in keyof HostJobOptions]?: string };
 interface KindSpec {
 	base: readonly string[];
 	flags: FlagSpec;
+	/** The child writes a tree into the directory `HOST_JOB_OUT_ENV` names, which GET /host-jobs/:id/files returns. */
+	files?: true;
 }
 
 const DRY: FlagSpec = { dryRun: "--dry-run" };
@@ -116,6 +118,8 @@ const LIVE_SNAPSHOT_DIR = "/var/lib/omnislash/snapshots";
 /** The same ceiling omnislash-backup.service gives its own run: a hung pg_dump cannot hold a job forever. */
 const HOST_JOB_TIMEOUT_S = 3600;
 const KEEP_FINISHED = 20;
+/** Names the job's own out/ to a child whose kind returns files. */
+const HOST_JOB_OUT_ENV = "OMNISLASH_HOST_JOB_OUT";
 /** The tail a caller sees of each stream. Read wider than shown, so a secret the cut splits is still scrubbed. */
 const OUTPUT_SHOWN_BYTES = 64 * 1024;
 const OUTPUT_READ_BYTES = 128 * 1024;
@@ -181,14 +185,16 @@ function defaultSpawn(spec: HostJobSpawn): number {
  * - The API base goes too, variable and file: a child that found one would be an API client, and would ask this
  *   very server to start itself.
  * - OMNISLASH_UNATTENDED=1: nobody can answer a prompt, and it has to be said so (`isUnattended`).
+ * - A kind that returns files writes them under the job's out/, never into a checkout on the host.
  * - The snapshot dir is the timer's, which omnislash-api.service does not set, or `--list` would read an empty
  *   directory beside the real one and call that the answer.
  */
-function hostJobEnv(deps: HostJobDeps): Record<string, string | undefined> {
+function hostJobEnv(deps: HostJobDeps, out: string | null): Record<string, string | undefined> {
 	const env: Record<string, string | undefined> = { ...(deps.env ?? process.env), OMNISLASH_UNATTENDED: "1" };
 	delete env.OMNISLASH_DB;
 	delete env[API_BASE_ENV];
 	env[API_BASE_FILE_ENV] = "/dev/null";
+	if (out) env[HOST_JOB_OUT_ENV] = out;
 	const snapshots = hostSnapshotDirOverride(env);
 	if (snapshots) env.OMNISLASH_SNAPSHOT_DIR = snapshots;
 	return env;
@@ -212,6 +218,8 @@ interface JobRecord {
 	pid: number | null;
 	/** The pid's start identity, read right after spawn. Absent or null on a record written before OB-1932. */
 	pid_start?: string | null;
+	/** The job writes a tree under out/: its kind returns files and it is not a dry run. Absent on an older record. */
+	files?: boolean;
 }
 
 function readRecord(dir: string): JobRecord | null {
@@ -264,6 +272,7 @@ function rowOf(dir: string, record: JobRecord, deps: HostJobDeps): HostJobRow {
 		exit_code: code,
 		started_at: record.started_at,
 		finished_at: finished,
+		files: record.files === true && status === "ok",
 	};
 }
 
@@ -314,6 +323,9 @@ export function startHostJob(req: HostJobRequest, deps: HostJobDeps = {}): HostJ
 	const id = `hj-${timestamp(now)}-${crypto.randomUUID().replace(/-/g, "").slice(0, 6)}`;
 	const dir = join(root, id);
 	mkdirSync(dir, { recursive: true, mode: 0o700 });
+	const files = KINDS[req.kind].files === true && req.options?.dryRun !== true;
+	const out = files ? join(dir, "out") : null;
+	if (out) mkdirSync(out, { recursive: true, mode: 0o700 });
 
 	const record: JobRecord = {
 		id,
@@ -321,9 +333,10 @@ export function startHostJob(req: HostJobRequest, deps: HostJobDeps = {}): HostJ
 		argv,
 		started_at: now.toISOString(),
 		pid: null,
+		files,
 	};
 	writeRecordAtomic(dir, record);
-	const env = hostJobEnv(deps);
+	const env = hostJobEnv(deps, out);
 	const bin = env.OMNISLASH_OB_BIN ?? "ob";
 	try {
 		record.pid = (deps.spawn ?? defaultSpawn)({ argv: [bin, ...argv], dir, env });
@@ -430,6 +443,33 @@ export function readHostJob(id: string, secretValues: readonly string[], deps: H
 	};
 }
 
+/** The tree a job row says it returns, or null when it has none: not succeeded, or no files. */
+export function hostJobFilesDir(job: Pick<HostJobRow, "id" | "files">, deps: HostJobDeps = {}): string | null {
+	if (job.files !== true) return null;
+	const out = join(rootOf(deps), job.id, "out");
+	return existsSync(out) && readdirSync(out).length > 0 ? out : null;
+}
+
+/**
+ * tar.gz of a job's out/, streamed as tar writes it. The members are out/'s children, never `.`: a `./` entry would
+ * carry out/'s own mode and time, and unpacking it would set them on the directory the caller unpacks into.
+ */
+export function hostJobFilesStream(out: string): ReadableStream<Uint8Array> {
+	const members = readdirSync(out).map((name) => `./${name}`);
+	const proc = Bun.spawn(["tar", "-czf", "-", "-C", out, ...members], { stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+	return proc.stdout;
+}
+
+/**
+ * Unpack a fetched tar.gz into `into`, over what is there. GNU tar refuses a member that climbs out with `..` or
+ * starts at `/`, and `--no-same-owner` keeps the files the caller's own.
+ */
+export function extractHostJobFiles(archive: string, into: string): void {
+	const proc = Bun.spawnSync(["tar", "-xzf", archive, "--no-same-owner", "-C", into], { stdout: "ignore", stderr: "pipe" });
+	if (proc.exitCode !== 0) {
+		throw new Error(`could not unpack the returned files into ${into}: ${new TextDecoder().decode(proc.stderr).trim()}`);
+	}
+}
 
 export function renderHostJobs(rows: HostJobRow[]): string {
 	if (rows.length === 0) return "no host jobs yet";
@@ -457,6 +497,7 @@ export function renderHostJob(row: HostJobRow): string {
 	if (row.status === "lost") {
 		lines.push(`  ${hostJobLostReason(row.kind)}`);
 	}
+	if (row.files) lines.push(`  files: ob jobs host fetch ${row.id}`);
 	if (row.truncated) lines.push("  output cut to its last 64 KiB");
 	if (row.stdout) lines.push(row.stdout.trimEnd());
 	if (row.stderr) lines.push(row.stderr.trimEnd());

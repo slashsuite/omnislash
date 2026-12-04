@@ -1353,6 +1353,11 @@ export class ApiClient {
 		return this.call("GET", `${path.hostJobs}/${encodeURIComponent(id)}`);
 	}
 
+	/** The tree a succeeded host job wrote, as a tar.gz at `dest`. */
+	hostJobFiles(id: string, dest: string): Promise<number> {
+		return this.download(`${path.hostJobs}/${encodeURIComponent(id)}/files`, dest);
+	}
+
 	dbSnapshotFetch(name: string, dest: string): Promise<number> {
 		return this.download(`/db/snapshots/${encodeURIComponent(name)}`, dest);
 	}

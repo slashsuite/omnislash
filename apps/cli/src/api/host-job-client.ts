@@ -6,7 +6,7 @@
 //   KICK: start, say so and return, `--wait` follows instead. For a command whose point is its effect and which
 //     can take many minutes: `backup`, `db backup`, `db snapshot` (pg_dump) and `cert renew` (lego DNS-01).
 // Neither holds an HTTP request open: a poll is a short GET, and the job outlives a client that goes away.
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseSnapshotName } from "../commands/db.ts";
@@ -18,7 +18,7 @@ import { renderJobs } from "../commands/jobs.ts";
 import { ApiError } from "./client.ts";
 import type { ApiCtx } from "./client-handlers.ts";
 import type { HostJobKind, HostJobOptions, HostJobRow } from "./contract.ts";
-import { hostJobArgv, hostJobLostReason, renderHostJob, renderHostJobs } from "./host-jobs.ts";
+import { extractHostJobFiles, hostJobArgv, hostJobLostReason, renderHostJob, renderHostJobs } from "./host-jobs.ts";
 
 const POLL_MS = 1500;
 const DEFAULT_WAIT_LIMIT_MS = 15 * 60 * 1000;
@@ -167,7 +167,7 @@ export async function apiCert(ctx: ApiCtx): Promise<void> {
 	throw new UsageError(`unknown cert subcommand '${sub}' (status|renew)`);
 }
 
-/** `ob jobs`, plus `ob jobs host [<id>]`: what the host is running or ran for a client. */
+/** `ob jobs`, plus `ob jobs host [<id> | fetch <id>]`: what the host is running or ran for a client. */
 export async function apiJobs(ctx: ApiCtx): Promise<void> {
 	if (ctx.args[0] === "host") return apiJobsHost(ctx);
 	const res = await ctx.client.jobs();
@@ -176,8 +176,37 @@ export async function apiJobs(ctx: ApiCtx): Promise<void> {
 	else print(renderJobs(res.jobs, res.scheduled ?? []));
 }
 
+/**
+ * `ob jobs host fetch <id> [--out <dir>]`: the tree a succeeded job wrote on the host, downloaded again and unpacked
+ * into `--out`, over what is there, or into `./<id>`, which must not already hold anything.
+ */
+async function fetchHostJobFiles(ctx: ApiCtx): Promise<void> {
+	const id = ctx.args[2];
+	if (!id) throw new UsageError("jobs host fetch requires a job <id> (ob jobs host)");
+	const { job } = await ctx.client.hostJob(id);
+	if (job.files !== true) throw new AppError(`host job ${id} has no files to return (${job.status}, ${job.command})`);
+	const named = typeof ctx.flags.out === "string";
+	const dest = named ? resolve(ctx.cwd, expandHome(ctx.flags.out as string)) : join(ctx.cwd, id);
+	if (!named && existsSync(dest) && readdirSync(dest).length > 0) {
+		throw new AppError(`${dest} already holds files: pass --out <dir> to unpack over a directory`);
+	}
+	const scratch = mkdtempSync(join(tmpdir(), "ob-host-job-"));
+	try {
+		const archive = join(scratch, "files.tar.gz");
+		await ctx.client.hostJobFiles(id, archive);
+		mkdirSync(dest, { recursive: true });
+		extractHostJobFiles(archive, dest);
+	} finally {
+		rmSync(scratch, { recursive: true, force: true });
+	}
+	if (ctx.mode === "json") print(JSON.stringify({ id, path: dest }));
+	else if (ctx.mode === "quiet") print(dest);
+	else print(`files returned to ${dest}`);
+}
+
 async function apiJobsHost(ctx: ApiCtx): Promise<void> {
 	const first = ctx.args[1];
+	if (first === "fetch") return fetchHostJobFiles(ctx);
 	if (first) {
 		const { job } = await ctx.client.hostJob(first);
 		if (ctx.mode === "json") print(JSON.stringify(job, null, 2));

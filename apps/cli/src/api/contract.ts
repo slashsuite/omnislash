@@ -351,6 +351,7 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
   { method: "POST", path: "/host-jobs", family: "host-jobs", what: "start a host job, or return the identical one already running (OB-1808)" },
   { method: "GET", path: "/host-jobs", family: "host-jobs", what: "recent host jobs, newest first, without output (OB-1808)" },
   { method: "GET", path: "/host-jobs/:id", family: "host-jobs", what: "one host job: status, exit code and, once finished, its scrubbed output (OB-1808)" },
+  { method: "GET", path: "/host-jobs/:id/files", family: "host-jobs", what: "tar.gz of the tree a succeeded host job wrote; 409 while it runs, 404 when it has none" },
   { method: "GET", path: "/db/snapshots/:name", family: "db", what: "download one snapshot from the host's rotated history (OB-1808)" },
   // OB-2271: `ob tournament`, persona tournaments. ob validates and stores; it never decides a winner.
   { method: "GET", path: "/tournaments", family: "tournaments", what: "every tournament with its candidate and match counts (?repo=; OB-2271)" },
@@ -2642,6 +2643,8 @@ export interface HostJobRow {
   finished_at: string | null;
   /** This start joined an identical job already running. */
   reused?: boolean | undefined;
+  /** A tree is waiting at GET /host-jobs/:id/files. Absent from a server that returns no files. */
+  files?: boolean | undefined;
   /** Only on GET /host-jobs/:id, and only once the job has finished. Scrubbed. */
   stdout?: string | undefined;
   stderr?: string | undefined;
