@@ -235,11 +235,14 @@ describe("OS-130: antigravity (agy) skeptical-review leg", () => {
     const kimi = parseReviewReaders(JSON.stringify({ readers: { kimi: { model: "opencode:opencode-go/kimi" } }, tiers: [{ from: 1, to: 10, legs: ["kimi"] }] }));
     expect(() => legCommand("kimi", kimi)).toThrow(/^reader 'kimi' in `ob review readers`: model 'opencode:opencode-go\/kimi' runs on OpenCode/);
     expect(() => legCommand("claudeAgent:opencode-go/glm-5")).toThrow("runs on OpenCode");
-    // An OpenCode fallback is skipped; the reader that names it still runs.
+    // An OpenCode fallback is skipped; the reader that names it still runs. (opus may fall back only to Claude.)
     const withKimi = parseReviewReaders(
-      JSON.stringify({ readers: { opus: { model: "claude-opus-5-5", fallback: "kimi" }, kimi: { model: "opencode:opencode-go/kimi" } }, tiers: [{ from: 1, to: 10, legs: ["opus"] }] }),
+      JSON.stringify({
+        readers: { opus: { model: "claude-opus-5-5" }, neon: { model: "antigravity:gemini-4-neon", fallback: "kimi" }, kimi: { model: "opencode:opencode-go/kimi" } },
+        tiers: [{ from: 1, to: 10, legs: ["neon"] }],
+      }),
     );
-    expect(legAttempts("opus", withKimi)).toEqual(["opus"]);
+    expect(legAttempts("neon", withKimi)).toEqual(["neon"]);
 
     // The script itself: a fake claude on PATH records any call; the leg fails by name before it.
     await withScratch((dir) => {
