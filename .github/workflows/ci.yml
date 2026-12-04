@@ -2,7 +2,7 @@ name: ci
 
 on:
   pull_request:
-    # A title edit does not re-run the gate: the title is checked by pr-title.yml.
+    # A title edit does not re-run the gate: pr-title.yml checks the title again on each edit.
     types: [opened, synchronize, reopened]
   push:
     branches: [main]
@@ -28,6 +28,13 @@ jobs:
       # runs locally (`ob gate run`), so the local gate and CI cannot disagree. gate.json carries MOON_BASE and
       # the state-machine export check (OS-174) and the hosted-runner check.
       - run: bun apps/cli/src/index.ts gate run
+      # The title becomes the squash subject on main, and this repo is public: refuse a tracker ref in it.
+      # It stays in this job because gate is the check a merge requires; pr-title.yml repeats it on a title edit.
+      # The title comes in through the environment and is never written into the shell line.
+      - if: github.event_name == 'pull_request'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: bun scripts/check-refs.ts --title "$PR_TITLE"
 
   # OS-211 (OS-112): TLC model-checks the spinoff row lifecycle (platform/state-machine/model/Spinoff.tla).
   # The gate's state-machine tests keep the model's edges, states and events equal to the machine's; TLC then

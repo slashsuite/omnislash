@@ -122,6 +122,11 @@ describe("checkPaths", () => {
     expect(checkPaths(["apps/web/os365-flow.ts", `apps/web/${up}.ts`, `apps/web/${up}.ts.tmpl`], new Set()).map((h) => h.ref)).toEqual(["os365", up, up]);
   });
 
+  test("a plain extension is dropped but a ref in the extension place is read, after .tmpl or .example", () => {
+    const up = ref("OS", 12);
+    expect(checkPaths([`apps/web/foo.${up}.tmpl`, `apps/web/x.${up}.example`, `apps/web/y.${up}`], new Set()).map((h) => h.ref)).toEqual([up, up, up]);
+  });
+
   test("under test/ or docs/ any case and any number of digits is refused", () => {
     expect(checkPaths(["test/ss-1.png", "apps/cli/docs/ui2-dark.png", "test/install.ps1.tmpl", "docs/env.example"], new Set()).map((h) => h.ref)).toEqual(["ss-1", "ui2"]);
   });
@@ -134,13 +139,14 @@ describe("checkPaths", () => {
 describe("pull request title workflow", () => {
   const workflow = (name: string) => Bun.YAML.parse(readFileSync(join(import.meta.dir, "..", ".github", "workflows", name), "utf8")) as any;
 
-  test("its own workflow checks the title on every edit, and a title edit no longer re-runs the gate", () => {
+  test("the required gate job checks the title, its own workflow checks it again on every edit, and a title edit does not re-run the gate", () => {
     const title = workflow("pr-title.yml");
     expect(title.on.pull_request.types).toContain("edited");
     expect(title.concurrency.group).toContain("pull_request.number");
     expect(JSON.stringify(title.jobs)).toContain("check-refs.ts --title");
     const ci = workflow("ci.yml");
     expect(ci.on.pull_request.types).not.toContain("edited");
+    expect(JSON.stringify(ci.jobs.gate)).toContain("check-refs.ts --title");
   });
 });
 

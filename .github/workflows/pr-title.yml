@@ -1,7 +1,8 @@
 name: pr-title
 
 # The title becomes the squash subject on main, and this repo is public: refuse a tracker ref in it.
-# Its own workflow, so a title edit re-runs this check in seconds instead of the whole gate.
+# The required gate job checks it on each push; this workflow checks it again on a title edit, in seconds,
+# instead of re-running the whole gate.
 on:
   pull_request:
     types: [opened, edited, reopened, synchronize]

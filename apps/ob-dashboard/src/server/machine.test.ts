@@ -28,7 +28,7 @@ test("the server stamp equals machineStamp over the realtime snapshot's spinoffs
   expect(view.stamp).toBe(machineStamp(snap.spinoffs, snap.agents, snap.itemsStamp, snap.decisionsStamp));
 });
 
-test("the planning rows and their count hold only tasks: a learning, a job application and a decision stay out", async () => {
+test("the planning rows and their count hold only work items: a learning, a job application and a decision stay out", async () => {
   const db = freshDb();
   const add = (id: string, type: string, status: string) =>
     db

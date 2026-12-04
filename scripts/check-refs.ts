@@ -15,7 +15,8 @@
 // In an added file name under a test/ or docs/ directory the prefix is matched in any case, with or without the
 // dash (a test file or screenshot named after its ticket). Elsewhere a name needs the upper case prefix and a
 // dash, or two or more digits, so ac1-dashboard.png, ui2-dark.png and ss-1.png pass. A trailing .tmpl or
-// .example is dropped before the extension, so install.ps1.tmpl reads as install.
+// .example is dropped before the extension, so install.ps1.tmpl reads as install. Only a plain extension (letters and
+// digits) is dropped, so a ref in the extension place before .tmpl is still read.
 
 const PREFIXES = ["OS", "PS", "OB", "FL", "SS", "TK", "UI", "ST", "FS", "HK", "JH", "AC", "FC", "OMS", "TH", "BL"];
 const TEXT_REF = new RegExp(`\\b(?:${PREFIXES.join("|")})-[0-9]+\\b|\\bob [0-9]{3,}\\b`, "g");
@@ -128,7 +129,7 @@ export function checkPaths(paths: string[], baseDirs: Set<string>): Hit[] {
       const broad = parts.slice(0, i).some((p) => BROAD_DIRS.has(p));
       const prefix = parts.slice(0, i + 1).join("/");
       if (i < parts.length - 1 && baseDirs.has(prefix)) continue;
-      const name = i === parts.length - 1 ? parts[i]!.replace(/\.(?:tmpl|example)$/, "").replace(/\.[^.]*$/, "") : parts[i]!;
+      const name = i === parts.length - 1 ? parts[i]!.replace(/\.(?:tmpl|example)$/, "").replace(/\.[A-Za-z0-9]+$/, "") : parts[i]!;
       for (const ref of nameRefs(name, broad)) hits.push({ where: `${path} (file name)`, ref });
     }
   }
