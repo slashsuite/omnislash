@@ -5,6 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { chmodSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { eq } from "drizzle-orm";
 import { POSTGRES_SERVABLE_COMMANDS } from "../../../apps/cli/src/db/servable.ts";
 import { inMemoryMasterKey } from "../../../apps/cli/src/secrets.ts";
 import type { ApiTransport } from "../../../apps/cli/src/api/client.ts";
@@ -212,7 +213,7 @@ describe("ob env over the API", () => {
       await withScopedApi(
         [alice.entry],
         async ({ api }) => {
-          for (const bad of ["BAD-NAME", "BASH_FUNC_echo%%", "1ST", "A B"]) {
+          for (const bad of ["BAD-NAME", "BASH_FUNC_echo%%", "1ST", "A B", "A=B"]) {
             const r = await ob(api, ["env", "set", bad, "--project", "alpha"], { stdin: `${VALUE}\n` });
             expect(r.code, bad).toBe(1);
             expect(r.err).toContain("must match");
@@ -222,7 +223,11 @@ describe("ob env over the API", () => {
           expect(rot.code).toBe(1);
           expect(rot.err).toContain("must match");
 
-          const denied = ["PATH", "HOME", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "NODE_OPTIONS", "BASH_ENV", "ENV", "BASH_FUNC_x", "PS4", "SHELLOPTS", "IFS", "OB_API_TOKEN", "OMNISLASH_API"];
+          const denied = [
+            "PATH", "HOME", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "NODE_OPTIONS", "BASH_ENV", "ENV", "BASH_FUNC_x", "PS4", "SHELLOPTS", "IFS",
+            "OB_API_TOKEN", "OMNISLASH_API", "PYTHONPATH", "PYTHONSTARTUP", "PERL5LIB", "PERL5OPT", "RUBYOPT", "RUBYLIB",
+            "JAVA_TOOL_OPTIONS", "GIT_SSH_COMMAND", "GIT_EXEC_PATH", "PROMPT_COMMAND", "ZDOTDIR",
+          ];
           for (const n of denied) {
             expect((await ob(api, ["env", "set", n, "--project", "alpha"], { stdin: `${VALUE}\n` })).code, n).toBe(0);
           }
@@ -236,6 +241,40 @@ describe("ob env over the API", () => {
             const r = await ob(api, ["env", "run", "--project", "alpha", "--", "true"]);
             expect(r.code).toBe(1);
             for (const n of denied) expect(r.err).toContain(n);
+            expect(r.err).not.toContain(VALUE);
+            expect(started).toBe(false);
+          } finally {
+            envSeams.runChild = prevChild;
+          }
+        },
+        masterKey,
+      );
+    },
+    BUDGET,
+  );
+
+  test(
+    "env run refuses a bad name already stored, from before the name rule, without starting the child",
+    async () => {
+      await withScopedApi(
+        [alice.entry],
+        async ({ api, store }) => {
+          expect((await ob(api, ["env", "set", "LEGACY", "--project", "alpha"], { stdin: `${VALUE}\n` })).code).toBe(0);
+          // The server refuses this name on set, so write it under the row directly, as an old row would be.
+          await store.q.update(store.t.projectSecret).set({ name: "LEGACY-NAME" }).where(eq(store.t.projectSecret.name, "LEGACY"));
+          const listed = await ob(api, ["env", "list", "--project", "alpha", "--quiet"]);
+          expect(listed.out).toBe("LEGACY-NAME\n");
+
+          const prevChild = envSeams.runChild;
+          let started = false;
+          envSeams.runChild = async () => {
+            started = true;
+            return 0;
+          };
+          try {
+            const r = await ob(api, ["env", "run", "--project", "alpha", "--", "true"]);
+            expect(r.code).toBe(1);
+            expect(r.err).toContain("env run refuses to set LEGACY-NAME");
             expect(r.err).not.toContain(VALUE);
             expect(started).toBe(false);
           } finally {
