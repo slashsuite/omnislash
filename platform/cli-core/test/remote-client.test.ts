@@ -525,7 +525,9 @@ describe("remote client: dispatch through run() (183)", () => {
       // `close` is a write that is not rewritten before dispatch. `add` without --project is (243).
       const code = await run(["close", "1"], { exec });
       expect(code).toBe(0);
-      expect(exec.calls[0]).toEqual(["close", "1"]);
+      // A guarded command asks the server for the good-night lock first.
+      expect(exec.calls[0]).toEqual(["night", "status", "--json"]);
+      expect(exec.calls[1]).toEqual(["close", "1"]);
       expect(readMeta(dbPath).dirty).toBe(true);
     } finally {
       if (prev === undefined) delete process.env.OMNISLASH_DB;
@@ -663,7 +665,7 @@ describe("remote client: --db is local-only and never crosses the wire (213)", (
     process.env.OMNISLASH_DB = dbPath;
     try {
       expect(await run(["close", "1"], { exec })).toBe(0);
-      expect(exec.calls[0]).toEqual(["close", "1"]);
+      expect(exec.calls.filter((c) => c[0] !== "night")[0]).toEqual(["close", "1"]);
       expect(exec.calls.flat()).not.toContain("--db");
     } finally {
       if (prev === undefined) delete process.env.OMNISLASH_DB;

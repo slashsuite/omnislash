@@ -775,6 +775,8 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
     return 1;
   }
 
+  // This client's replica for the good-night lock when the server cannot answer, or null when none is on disk.
+  const replicaIfAny = () => (existsSync(replicaPath(dbPath)) ? openReplicaForRead(dbPath) : null);
   if (plan.mode === "remote" && plan.host) {
     // 217 / 243 / 308: machine-local values are resolved HERE, before the argv crosses the wire.
     // `spinoff --repo` becomes a slug (the server has none of these checkouts). `add` without
@@ -782,6 +784,16 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
     // or the ob user's home). 308: closed before the dispatch runs so a replica handle is not held
     // for the whole ssh call. A value the server cannot be asked about is refused rather than
     // dispatched: nothing runs and nothing is written.
+    const exec = deps.exec ?? sshExec();
+    // The good-night lock, asked first so a refused command never crosses the wire, and before the replica handle
+    // below is opened, so no handle is held through its ssh call.
+    try {
+      await refuseRemoteAtNight({ command, args: positionals.slice(1), host: plan.host, exec, replica: replicaIfAny, warn });
+    } catch (err) {
+      if (!(err instanceof AppError)) throw err;
+      process.stderr.write(`error: ${err.message}\n`);
+      return 1;
+    }
     const resolver = openForPathResolution(dbPath);
     let spinoff;
     try {
@@ -790,8 +802,6 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
         const raw = flags as unknown as Record<string, unknown>;
         const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
         await refuseOverUsageBeforeDispatch(resolver, command, positionals.slice(1), str(raw["over-usage"]), str(raw["no-pace"]));
-        // The good-night lock, asked here too so a refused command never crosses the wire.
-        await refuseRemoteAtNight(resolver, command, positionals.slice(1), warn);
       } catch (err) {
         if (!(err instanceof AppError) && !(err instanceof UsageError)) throw err;
         process.stderr.write(`error: ${err.message}\n`);
@@ -825,7 +835,6 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
       process.stderr.write(`error: ${dispatch.error}\n`);
       return 1;
     }
-    const exec = deps.exec ?? sshExec();
     const result = exec.stream(plan.host, dispatch.argv);
     if (result.connectionFailed) {
       // Offline writes REFUSE and are never queued: a replayed outbox against state that has moved on is
@@ -856,6 +865,17 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
     }
     const notice = stalenessNotice({ meta: readMeta(dbPath), unreachable });
     replicaStale = notice.message;
+    // The good-night lock for a split command (`spinoff drain`): asked of the server, since the replica may predate a
+    // lock started or ended elsewhere, and never read from an absent replica.
+    if (plan.mode === "split") {
+      try {
+        await refuseRemoteAtNight({ command, args: positionals.slice(1), host: plan.host, exec, replica: replicaIfAny, warn });
+      } catch (err) {
+        if (!(err instanceof AppError)) throw err;
+        process.stderr.write(`error: ${err.message}\n`);
+        return 1;
+      }
+    }
   }
 
   // openDb USED to run out here, outside the try (149). A concurrent-access failure inside it therefore
@@ -944,7 +964,8 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
   // The good-night lock refuses the commands that start or land work, before the handler or its job row. Only a
   // guarded command reads it, and a read that fails warns and lets the command run.
   try {
-    await refuseAtNight(command, ctx.args, async () => (await readNightLock(activeStore)).lock?.until ?? null, warn);
+    // A split command on a remote_host client was asked above, of the server.
+    if (!(plan.mode === "split" && plan.host)) await refuseAtNight(command, ctx.args, async () => (await readNightLock(activeStore)).lock?.until ?? null, warn);
   } catch (err) {
     if (!(err instanceof AppError)) throw err;
     process.stderr.write(`error: ${err.message}\n`);

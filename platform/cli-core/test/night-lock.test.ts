@@ -4,7 +4,13 @@ import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:tes
 import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { freshDbPath, runCli, type CliResult } from "../../../apps/cli/test/helpers.ts";
+import { Database } from "bun:sqlite";
+import { freshDbPath, migratedDbPath, runCli, type CliResult } from "../../../apps/cli/test/helpers.ts";
+import { syncAwait } from "../../../apps/cli/test/sync-await.ts";
+import { setConfig } from "../../../apps/cli/src/config.ts";
+import { dumpReplicaBytes, expectedFingerprint, gunzip, replicaPath, replicaToken } from "../../../apps/cli/src/replica.ts";
+import type { RemoteExec } from "../../../apps/cli/src/remote.ts";
+import { reclaimSpinoffs } from "../../cli-coord/src/commands/spinoff.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { sqliteStoreFor, type Store } from "../../../apps/cli/src/db/store.ts";
 import { queryItems } from "../../../apps/cli/src/items.ts";
@@ -55,6 +61,7 @@ async function as<T>(home: string, fn: () => Promise<T>): Promise<T> {
 interface Local {
   run(args: string[]): Promise<CliResult>;
   store: Store;
+  path: string;
 }
 
 async function local(): Promise<Local> {
@@ -63,7 +70,7 @@ async function local(): Promise<Local> {
   const store = sqliteStoreFor(openDb(p, { create: true }));
   const run = (args: string[]) => runCli(p, args);
   expect((await run(["project", "add", "proj", "--kind", "side"])).code).toBe(0);
-  return { run, store };
+  return { run, store, path: p };
 }
 
 async function addTask(run: Local["run"], title = "a task"): Promise<string> {
@@ -209,28 +216,43 @@ describe("ob night on a local store", () => {
   });
 });
 
-describe("refuseRemoteAtNight (an argv sent whole over ssh)", () => {
+describe("refuseRemoteAtNight (a remote_host client)", () => {
   const until = new Date(Date.now() + 5 * HOUR).toISOString();
+  const silent: Pick<RemoteExec, "capture"> = { capture: () => ({ code: 255, connectionFailed: true, stdout: "", stderr: "" }) };
+  const answering = (body: unknown): Pick<RemoteExec, "capture"> => ({ capture: () => ({ code: 0, connectionFailed: false, stdout: JSON.stringify(body), stderr: "" }) });
+  const guard = (exec: Pick<RemoteExec, "capture">, replica: () => Database | null, home: string, warn: (l: string) => void = () => {}) =>
+    refuseRemoteAtNight({ command: "close", args: ["APP-1"], host: "ob@server", exec, replica, warn, home });
 
-  test("a lock in the replica refuses before the argv crosses the wire", async () => {
-    const h = await local();
-    await startNight(h.store, { until, host: "desk" });
-    await expect(refuseRemoteAtNight(h.store, "close", ["OS-1"], () => {}, undefined, freshHome())).rejects.toThrow("ob close is off for the night");
+  test("the server's answer decides over a replica and a file that both say otherwise", async () => {
+    const home = freshHome();
+    writeNightFile(until, home);
+    await guard(answering({ locked: false, until: null }), () => { throw new Error("the replica is not read"); }, home);
+    await expect(guard(answering({ locked: true, until }), () => null, freshHome())).rejects.toThrow("ob close is off for the night");
+  });
+
+  test("a server that cannot answer leaves a lock in the replica to refuse", async () => {
+    const p = migratedDbPath();
+    paths.push(p);
+    await startNight(sqliteStoreFor(openDb(p)), { until, host: "desk" });
+    await expect(guard(silent, () => openDb(p), freshHome())).rejects.toThrow("ob close is off for the night");
   });
 
   test("a replica that cannot be read warns and leaves the file to decide", async () => {
-    const broken = { q: null, t: null } as unknown as Store;
     const warnings: string[] = [];
-    await refuseRemoteAtNight(broken, "close", ["OS-1"], (l) => warnings.push(l), undefined, freshHome());
+    const home = freshHome();
+    writeNightFile(until, home);
+    const broken = () => new Database(":memory:");
+    await expect(guard(silent, broken, home, (l) => warnings.push(l))).rejects.toThrow("ob close is off for the night");
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toStartWith("warning: could not read the good-night lock: ");
+  });
 
+  test("no replica on disk: the file decides and nothing warns", async () => {
+    const warnings: string[] = [];
     const home = freshHome();
-    await as(home, async () => {
-      const h = await local();
-      expect((await h.run(["night", "start"])).code).toBe(0);
-    });
-    await expect(refuseRemoteAtNight(broken, "close", ["OS-1"], () => {}, undefined, home)).rejects.toThrow("ob close is off for the night");
+    writeNightFile(until, home);
+    await expect(guard(silent, () => null, home, (l) => warnings.push(l))).rejects.toThrow("ob close is off for the night");
+    expect(warnings).toEqual([]);
   });
 
   test("a lock ended early in the replica wins over a stale file on this machine", async () => {
@@ -239,7 +261,103 @@ describe("refuseRemoteAtNight (an argv sent whole over ssh)", () => {
     await endNight(h.store, { why: "a prod fire", project: "proj" });
     const home = freshHome();
     writeNightFile(until, home);
-    await refuseRemoteAtNight(h.store, "close", ["OS-1"], () => {}, undefined, home);
+    await guard(silent, () => openDb(h.path), home);
+  });
+});
+
+/** A server reached over the injected ssh seam: it answers from its own database, and records every argv. */
+interface FakeServer extends RemoteExec {
+  calls: string[][];
+  store: Store;
+  db: Database;
+  path: string;
+}
+
+function fakeServer(): FakeServer {
+  const path = migratedDbPath();
+  paths.push(path);
+  const db = openDb(path);
+  const server: FakeServer = {
+    calls: [],
+    db,
+    path,
+    store: sqliteStoreFor(db),
+    stream(_host, argv) {
+      server.calls.push(argv);
+      return { code: 0, connectionFailed: false };
+    },
+    capture(_host, argv) {
+      server.calls.push(argv);
+      const ok = (value: unknown) => ({ code: 0, connectionFailed: false, stdout: JSON.stringify(value), stderr: "" });
+      if (argv[0] === "night" && argv[1] === "status") {
+        const lock = syncAwait(readNightLock(server.store)).lock;
+        return ok({ locked: lock !== null, until: lock?.until ?? null, started_host: lock?.started_host ?? null });
+      }
+      if (argv[0] === "replica" && argv[1] === "token") return ok(replicaToken(path));
+      if (argv[0] === "spinoff" && argv[1] === "reclaim") return ok({ reclaimed: syncAwait(reclaimSpinoffs(db)) });
+      return ok({});
+    },
+    fetch(_host, argv) {
+      server.calls.push(argv);
+      return { code: 0, connectionFailed: false, stderr: "", bytes: dumpReplicaBytes(db) };
+    },
+  };
+  return server;
+}
+
+/** A client whose `remote_host` is the fake server; `replica` seeds its replica from the server as it is now. */
+async function remoteClient(server: FakeServer, replica: boolean): Promise<string> {
+  // Its own directory: the replica sits beside the database, and a shared temp dir would hand it to other tests.
+  const p = migratedDbPath(join(mkdtempSync(join(scratch, "client-")), "omnislash.sqlite"));
+  const db = openDb(p);
+  await setConfig(db, "remote_host", "ob@server");
+  db.close();
+  expectedFingerprint(p);
+  if (replica) await Bun.write(replicaPath(p), gunzip(dumpReplicaBytes(server.db)));
+  return p;
+}
+
+describe("the good-night lock on a remote_host client, through run()", () => {
+  const until = new Date(Date.now() + 5 * HOUR).toISOString();
+  const offForTheNight = /ob (close|spinoff drain) is off for the night/;
+  const crossed = (server: FakeServer, cmd: string, sub?: string) =>
+    server.calls.some((c) => c[0] === cmd && (sub === undefined || c[1] === sub));
+
+  test("close and spinoff drain are refused while the server is locked, even from a replica that predates the lock", async () => {
+    const server = fakeServer();
+    expect((await runCli(server.path, ["project", "add", "proj", "--kind", "side"])).code).toBe(0);
+    // Seeded before the lock, and not dirty: the replica says nothing of it.
+    const p = await remoteClient(server, true);
+    await startNight(server.store, { until, host: "desk" });
+
+    const close = await runCli(p, ["close", "APP-1"], { exec: server });
+    expect(close.code).toBe(1);
+    expect(close.err).toMatch(offForTheNight);
+    expect(crossed(server, "close")).toBe(false);
+
+    const drain = await runCli(p, ["spinoff", "drain", "--all"], { exec: server });
+    expect(drain.code).toBe(1);
+    expect(drain.err).toMatch(offForTheNight);
+    expect(crossed(server, "spinoff", "reclaim")).toBe(false);
+  });
+
+  test("once the server is unlocked, close crosses the wire and spinoff drain runs", async () => {
+    const server = fakeServer();
+    expect((await runCli(server.path, ["project", "add", "proj", "--kind", "side"])).code).toBe(0);
+    await startNight(server.store, { until, host: "desk" });
+    // The replica still holds the lock; the server's end of it is what counts.
+    const p = await remoteClient(server, true);
+    await endNight(server.store, { why: "a prod fire", project: "proj" });
+
+    const close = await runCli(p, ["close", "APP-1"], { exec: server });
+    expect(close.err).not.toMatch(offForTheNight);
+    expect(close.code).toBe(0);
+    expect(crossed(server, "close")).toBe(true);
+
+    const drain = await runCli(p, ["spinoff", "drain", "--all"], { exec: server });
+    expect(drain.err).not.toMatch(offForTheNight);
+    expect(drain.code).toBe(0);
+    expect(crossed(server, "spinoff", "reclaim")).toBe(true);
   });
 });
 
