@@ -9,6 +9,7 @@ import { closeSync, openSync, renameSync, rmSync } from "node:fs";
 import { AppError, UsageError } from "../errors.ts";
 import { CallTimeoutError, timeoutFromEnv, withDeadline } from "../deadline.ts";
 import { resolveAccessCredentials } from "./config.ts";
+import type { DispatchUsage } from "../usage-gate.ts";
 import {
 	OB_API_AUTH_HEADER,
 	OB_API_PREFIX,
@@ -436,6 +437,13 @@ function fetchTransport(): ApiTransport {
 }
 
 type QueryValue = string | number | boolean | undefined | null;
+
+/** The tick's usage lines as one query value. Pure. */
+function usageParam(usage: DispatchUsage | undefined): string | undefined {
+	if (usage?.criticalOnly) return "critical";
+	if (usage?.paceAhead) return "pace";
+	return undefined;
+}
 
 function queryString(params: Record<string, QueryValue>): string {
 	const search = new URLSearchParams();
@@ -1295,8 +1303,9 @@ export class ApiClient {
 
 	// --- a role's start brief and successor note (`ob role brief`, `ob role note`) ---
 
-	roleTick(name: string): Promise<RoleTickResponse> {
-		return this.call("GET", `${path.teams}/${encodeURIComponent(name)}/tick`);
+	/** `usage`: the dispatch gate's lines as read on this machine, sent as `?usage=critical|pace` (none: no line applies). */
+	roleTick(name: string, usage?: DispatchUsage): Promise<RoleTickResponse> {
+		return this.call("GET", `${path.teams}/${encodeURIComponent(name)}/tick${queryString({ usage: usageParam(usage) })}`);
 	}
 
 	roleBrief(name: string, role: string): Promise<RoleBriefResponse> {

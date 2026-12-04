@@ -21,6 +21,7 @@ import { deliverToRole, nightLockedUntil, renderDelivery, type DeliverOutcome } 
 import { tickNightUntil, type NightRead } from "../night.ts";
 import { contextTokens, endPass, renderEndResult, ROLE_CONTEXT_END_TOKENS, type EndPassDeps, type EndPassResult } from "../role-end.ts";
 import { builderContextFindings, TICK_FROM, tickClientKey, type TickFinding } from "../role-tick.ts";
+import { dispatchUsage, type DispatchUsage } from "../usage-gate.ts";
 import { resolveRepoWith } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
 import {
   conflictKey,
@@ -89,7 +90,8 @@ export interface TickBackend {
   teams(): Promise<TeamView[]>;
   /** The `repo_checkouts` setting, parsed. */
   checkouts(): Promise<Record<string, string>>;
-  findings(team: string): Promise<TickFinding[]>;
+  /** `usage` is the dispatch gate's lines as read on this machine, where T3's usage cache is. */
+  findings(team: string, usage: DispatchUsage): Promise<TickFinding[]>;
   /** OS-48: the branch conflict check's rows, checkouts and notes; absent, the tick checks no branches. */
   conflicts: () => Promise<ConflictSource>;
   /** OS-311: the scheduled jobs; absent, the tick claims none. */
@@ -289,7 +291,7 @@ async function tickTeam(
   } catch (e) {
     result.conflict_warnings.push(`conflicts: ${e instanceof Error ? e.message : String(e)}`);
   }
-  const findings = (await backend.findings(team)).filter((f) => !(f.kind === "stale-builder" && paused.has(f.ref)));
+  const findings = (await backend.findings(team, dispatchUsage())).filter((f) => !(f.kind === "stale-builder" && paused.has(f.ref)));
   for (const f of [...findings, ...contextFindings]) {
     const { message, created } = await backend.inbox.send({
       team,

@@ -86,6 +86,41 @@ export function paceGate(now: Date = new Date(), file?: string, source: PacingSo
   return paceOf(readUsage(now, file, source), now);
 }
 
+/**
+ * The dispatch gate's usage lines as two flags, read once where T3's usage cache is (the machine running
+ * `ob role tick`) and handed to a reader that may run on the server. An unknown usage applies neither line, as
+ * the dispatch gate does.
+ */
+export interface DispatchUsage {
+  /** Past the critical-only line: only a critical item dispatches. */
+  criticalOnly: boolean;
+  /** More than the pace line ahead of the week: only critical, urgent, flake and high dispatch. */
+  paceAhead: boolean;
+}
+
+/** No usage line applies. */
+export const NO_USAGE_LINE: DispatchUsage = { criticalOnly: false, paceAhead: false };
+
+/** The dispatch gate's two lines now, from `readUsage`. */
+export function dispatchUsage(now: Date = new Date(), file?: string, source: PacingSource = pacingSource()): DispatchUsage {
+  const read = readUsage(now, file, source);
+  const gate = criticalOf(read, now);
+  if (gate.unknown) return NO_USAGE_LINE;
+  if (gate.active) return { criticalOnly: true, paceAhead: false };
+  const pace = paceOf(read, now);
+  return { criticalOnly: false, paceAhead: !pace.unknown && pace.ahead };
+}
+
+/**
+ * Whether an item gets past the dispatch gate's usage lines with no override: `critical` is its stored priority
+ * being critical, `effectivePriority` the name `ob show` prints. The same rule `refuseDispatchOverUsage` applies. Pure.
+ */
+export function dispatchesUnderUsage(usage: DispatchUsage, item: { critical: boolean; effectivePriority: string }): boolean {
+  if (usage.criticalOnly) return item.critical;
+  if (usage.paceAhead) return PACE_ALLOWED.has(item.effectivePriority);
+  return true;
+}
+
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 /** `Tue 03:00`, in local time. Pure. */

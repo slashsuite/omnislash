@@ -548,7 +548,7 @@ export function storeTickBackend(store: Database | Store): TickBackend {
     inbox: storeInboxBackend(store),
     teams: () => team.list(),
     checkouts: async () => parseJsonMap(await settingFor(store, "repo_checkouts")),
-    findings: (name) => tickFindings(store, name),
+    findings: (name, usage) => tickFindings(store, name, new Date(), usage),
     conflicts: async () => storeConflictSource(store),
     night: () => readNightLock(store),
     // OS-311: the scheduled jobs straight on the store.
