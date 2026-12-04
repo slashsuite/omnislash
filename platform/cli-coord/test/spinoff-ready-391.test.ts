@@ -258,8 +258,11 @@ describe("ob spinoff ready CLI (391)", () => {
     const wt = mkdtempSync(join(tmpdir(), "ob-wt-391-"));
     await seedLaunched(db, "391", "391", wt);
     // `status --porcelain` answers empty (a clean checkout) — the same stub shape the 471 dirty test uses.
+    // The worktree has the row's own branch checked out, so the handoff gates that branch.
     const restore = __setSh((cmd) =>
-      cmd.includes("--porcelain") ? { ok: true, err: "", out: "" } : { ok: true, err: "", out: "State: ready — gated\n" },
+      cmd.includes("--abbrev-ref")
+        ? { ok: true, err: "", out: "391\n" }
+        : cmd.includes("--porcelain") ? { ok: true, err: "", out: "" } : { ok: true, err: "", out: "State: ready — gated\n" },
     );
     try {
       const r = await runCli(dbPath, ["spinoff", "ready", "391"]);

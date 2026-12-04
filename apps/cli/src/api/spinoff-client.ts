@@ -101,6 +101,7 @@ import {
   assertHandoffWorktree,
   spikeDocFactsFor,
   assertHandoffCiForRow,
+  handoffBranchFor,
   noteWithCi,
   gateNoteWithCi,
   landCommitFor,
@@ -1534,7 +1535,10 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
     // that it commits documentation only (OB-2227). The client has no store, so it reads the item's own tags over the API, by the
     // item id or else the ticket ref (the host's fallback); the host decides again when it stamps (`markSpinoffReady`).
     const spikeTagged = isSpikeTagged(await apiItemTags(ctx.client, found));
-    assertHandoffWorktree(found, spikeTagged);
+    // A ticket shipped as several PRs: the branch this handoff gates, checked here, where the checkout is.
+    const branch = spikeTagged ? null : handoffBranchFor(found, flag(ctx, "branch"));
+    const target = branch ? { ...found, branch } : found;
+    assertHandoffWorktree(target, spikeTagged);
     // OB-1992: a clean repo's branch, commits and PR carry nothing of ob; checked here, where the checkout is.
     let report = handoffNoteWithReport(flag(ctx, "note"), flag(ctx, "report"));
     // 1552: the rating is parsed first, before the slower CI read, so a bad value is a usage error that does
@@ -1547,13 +1551,13 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
     // OB-2227: a spike may now push a doc commit and open a PR, so its branch, commits and PR are checked too.
     if (!gone) {
       const keys = await ctx.client.projects().then((r) => r.projects.map((p) => p.key).filter((k): k is string => !!k), () => []);
-      const leaks = cleanRepoLeakLines(found, keys);
+      const leaks = cleanRepoLeakLines(target, keys);
       if (leaks.length > 0) throw new AppError(cleanRepoLeakRefusal(found.ticket_ref, leaks));
     }
     if (!spikeTagged && !gone) {
       // A repeat that is `--no-note` announces nothing and stamps no new handoff, so there is no readying to gate.
-      if (!(repeat && ctx.flags["no-note"] === true)) {
-        ci = assertHandoffCiForRow(found, flag(ctx, "ci-unchecked"));
+      if (!((repeat && !branch) && ctx.flags["no-note"] === true)) {
+        ci = assertHandoffCiForRow(target, flag(ctx, "ci-unchecked"));
         report = noteWithCi(report, ci);
       }
     }
@@ -1562,6 +1566,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
       tier_fit: tierFit?.fit ?? null,
       tier_fit_why: tierFit?.why ?? null,
       note: report,
+      ...(branch ? { branch } : {}),
     });
     const tierFitRecorded = res.tierFit ?? null;
     // OB-2227: a spike may carry a documentation commit and its PR; read here, where the checkout is.

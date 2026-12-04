@@ -1517,6 +1517,7 @@ async function route(
           tier_fit_why: optString(body, "tier_fit_why") ?? null,
           note: optString(body, "note") ?? null,
           actor: optString(body, "actor") ?? null,
+          branch: optString(body, "branch"),
         }),
       );
     }

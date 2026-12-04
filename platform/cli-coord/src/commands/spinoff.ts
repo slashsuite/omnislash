@@ -4131,12 +4131,18 @@ export async function markSpinoffReady(
   row: SpinoffRow,
   decision: DecisionOpts = {},
   tierFit: TierFitRating | null = null,
+  /** The branch this handoff gates when it is not the row's: a later PR of the same ticket (`handoffBranchFor`). */
+  branch: string | null = null,
 ): Promise<ReadySpinoffResult> {
   if (row.status !== READY_FOR_GATE && row.status !== "launched") {
     throw new AppError(`spinoff #${row.id} is ${spinoffStatusWord(row.status)}, not building (cannot hand off)`);
   }
-  const already = row.status === READY_FOR_GATE;
+  const rebind = branch !== null && branch !== row.branch ? branch : null;
+  if (rebind !== null) assertHandoffBranchName(row, rebind);
   const s = asStore(db);
+  if (rebind !== null) await assertBranchFree(s, row, rebind);
+  // A handed-off row whose handoff names a new branch is a fresh handoff: its next PR goes to the gate.
+  const already = row.status === READY_FOR_GATE && rebind === null;
   let updated = row;
   // OB-1826: a spike answers on its parent and ends at `ob close`, so it is never handed off for a gate: the
   // row stays `launched` and `ob spinoff gateable` cannot list it. The host decides from the item's own tags,
@@ -4159,12 +4165,24 @@ export async function markSpinoffReady(
       });
     }
   } else if (!already) {
-    updated = await moveSpinoff(s, row.id, "handoff", {}, ["launched"]);
-    // OS-183: the handoff starts gating, unless the builder recorded needs-human first (`ob spinoff state`
-    // before the handoff, ob-spinoff's order): then the row waits on the owner's merge call.
-    if (updated.verdict === "needs-human") updated = (await setSpinoffPhase(s, row.id, "owner_merge_call", { actor: decision.actor ?? null })).row;
+    if (row.status === READY_FOR_GATE) {
+      updated = await rebindHandoffBranch(s, row, rebind!);
+      const phase: SpinoffPhase = updated.verdict === "needs-human" ? "owner_merge_call" : "gating";
+      if (heldPhase(updated.status, updated.phase) !== phase) updated = (await setSpinoffPhase(s, row.id, phase, { actor: decision.actor ?? null })).row;
+    } else {
+      updated = await moveSpinoff(s, row.id, "handoff", rebind ? { branch: rebind, agent_id: builderIdOf(row) } : {}, ["launched"]);
+      // The handoff starts gating, unless the builder recorded needs-human first (`ob spinoff state`
+      // before the handoff, ob-spinoff's order): then the row waits on the owner's merge call.
+      if (updated.verdict === "needs-human") updated = (await setSpinoffPhase(s, row.id, "owner_merge_call", { actor: decision.actor ?? null })).row;
+    }
     await recordRowDecision(s, row, spinoffStatusWord(row.status), spinoffStatusWord(READY_FOR_GATE), decision, "handoff");
-    await noteLegHandoff(s, row); // OB-1991: a trial leg's wall time ends at its handoff
+    if (rebind) {
+      await recordRowDecision(s, row, spinoffStatusWord(row.status), spinoffStatusWord(READY_FOR_GATE), {
+        ...decision,
+        note: `branch ${row.branch} → ${rebind}: this handoff gates the PR on ${rebind}`,
+      });
+    }
+    if (row.status === "launched") await noteLegHandoff(s, row); // a trial leg's wall time ends at its handoff
     const agentId = builderIdOf(row);
     const existing = await getAgent(s, agentId);
     if (existing) {
@@ -4172,11 +4190,13 @@ export async function markSpinoffReady(
         id: existing.id,
         status: "readying",
         note: "handed-off: the sentinel gates it",
+        ...(rebind ? { branch: rebind } : {}),
         ttlS: existing.ttl_s,
       });
     }
   }
-  const released = await releaseBuilderReadyLeases(s, updated);
+  // The builder's holds are named after the branch it built on, so a rebind releases them by the row as it was.
+  const released = await releaseBuilderReadyLeases(s, rebind ? { ...updated, branch: row.branch } : updated);
   // 1552: the builder's rating of its own tier goes on the SAME decisions trail `--note` writes, as its own
   // row whose note is the tier-fit line. Recorded on a repeat too: each handoff rates its own attempt, and
   // a repeat's rating is exactly the data the tier statistics must not lose.
@@ -4188,6 +4208,89 @@ export async function markSpinoffReady(
     });
   }
   return { row: updated, already, leasesReleased: released.length > 0, tierFit: tierFitRecorded, spike };
+}
+
+/** A handoff gates a PR branch: a name that is not a branch, and the trunk (`main`, `master`), are refused before anything is checked or stamped. */
+function assertHandoffBranchName(row: Pick<SpinoffRow, "ticket_ref" | "branch">, branch: string): void {
+  if (!isBranchName(branch)) {
+    throw new AppError(`${row.ticket_ref}: ${JSON.stringify(branch)} is not a branch name. Nothing was handed off`);
+  }
+  if (branch === "main" || branch === "master") {
+    throw new AppError(
+      `${row.ticket_ref}: cannot hand off ${branch}: a handoff gates a PR branch. Check out the PR's branch, or pass --branch ${row.branch}`,
+    );
+  }
+}
+
+/**
+ * Git's own branch name rules (`git check-ref-format --branch`), checked without git so the API host refuses a
+ * name it has no checkout to ask about: no leading `-`, no revision syntax (`~ ^ : @{`), no glob or space.
+ */
+export function isBranchName(name: string): boolean {
+  if (name === "" || name === "@" || name.startsWith("-")) return false;
+  for (const ch of name) {
+    const code = ch.charCodeAt(0);
+    if (code < 0x21 || code === 0x7f || "~^:?*[\\".includes(ch)) return false;
+  }
+  if (name.includes("..") || name.includes("@{") || name.includes("//")) return false;
+  if (name.startsWith("/") || name.endsWith("/") || name.endsWith(".")) return false;
+  return name.split("/").every((part) => !part.startsWith(".") && !part.endsWith(".lock"));
+}
+
+/**
+ * The branch a handoff gates when it is not the row's (a ticket shipped as several PRs, one after another): the
+ * `--branch` the builder named, or else the branch its worktree has checked out. Null when that is the row's own
+ * branch, or when the worktree is not on this disk and nothing was named. A named or checked-out branch is
+ * refused when it is the trunk or git does not have it, before the leak, CI and worktree checks read it.
+ */
+export function handoffBranchFor(row: Pick<SpinoffRow, "ticket_ref" | "branch" | "worktree">, named?: string | null): string | null {
+  const explicit = named?.trim() || null;
+  const here = existsSync(row.worktree);
+  const target = explicit ?? (here ? currentBranch(row.worktree) : null);
+  if (!target || target === row.branch) return null;
+  assertHandoffBranchName(row, target);
+  if (!here) throw new AppError(`${row.ticket_ref}: cannot check branch ${target}: the worktree ${row.worktree} is not on this disk`);
+  if (!sh(["git", "check-ref-format", "--branch", target]).ok) {
+    throw new AppError(`${row.ticket_ref}: ${JSON.stringify(target)} is not a branch name. Nothing was handed off`);
+  }
+  if (!sh(["git", "-C", row.worktree, "show-ref", "--verify", "--quiet", `refs/heads/${target}`]).ok) {
+    throw new AppError(`${row.ticket_ref}: no branch ${target} in ${row.worktree}. Nothing was handed off`);
+  }
+  return target;
+}
+
+/** One live row per branch of a repo: two rows on one branch would gate one PR twice. */
+async function assertBranchFree(s: Store, row: SpinoffRow, branch: string): Promise<void> {
+  const [holder] = (await s.q
+    .select()
+    .from(s.t.spinoff)
+    .where(
+      and(
+        eq(s.t.spinoff.repo, row.repo),
+        eq(s.t.spinoff.branch, branch),
+        inArray(s.t.spinoff.status, ["pending", "launching", "launched", READY_FOR_GATE]),
+      ),
+    )
+    .limit(1)) as SpinoffRow[];
+  if (holder) {
+    throw new AppError(
+      `${row.ticket_ref}: branch ${branch} is ${holder.ticket_ref}'s (#${holder.id}, ${spinoffStatusWord(holder.status)}). Nothing was handed off`,
+    );
+  }
+}
+
+/**
+ * A handed-off row's next PR: the row now names `branch`, and the watch reports the handoff again. Guarded on the
+ * row still being handed-off on the branch it was read with, so a row that moved in between is refused.
+ */
+async function rebindHandoffBranch(s: Store, row: SpinoffRow, branch: string): Promise<SpinoffRow> {
+  const rows = (await s.q
+    .update(s.t.spinoff)
+    .set({ branch, reported_at: null, agent_id: builderIdOf(row) })
+    .where(and(eq(s.t.spinoff.id, row.id), eq(s.t.spinoff.status, READY_FOR_GATE), eq(s.t.spinoff.branch, row.branch)))
+    .returning()) as SpinoffRow[];
+  if (!rows[0]) throw new AppError(`spinoff #${row.id} changed while it was handed off on ${branch}; read it again and retry`);
+  return rows[0];
 }
 
 /**
@@ -4366,7 +4469,7 @@ export function assertHandoffCiForRow(
     {
       worktree: row.worktree,
       branch: row.branch,
-      headSha: worktreeHeadSha(row.worktree),
+      headSha: branchHeadSha(row.worktree, row.branch),
       unchecked,
       commitsPastMain: () => commitsPastMainFor(row.worktree, row.branch),
       sh,
@@ -4375,9 +4478,17 @@ export function assertHandoffCiForRow(
   );
 }
 
-/** The full SHA of the worktree's checked-out HEAD (a detached checkout differs from its branch ref). Null when git cannot say. */
-function worktreeHeadSha(worktree: string): string | null {
-  const r = sh(["git", "-C", worktree, "rev-parse", "--verify", "--quiet", "HEAD^{commit}"]);
+/**
+ * The full SHA a handoff of `branch` gates: the worktree's checked-out HEAD (a detached checkout differs from its branch
+ * ref), or the branch's own tip when the worktree has another branch checked out. Null when git cannot say.
+ */
+function branchHeadSha(worktree: string, branch: string): string | null {
+  const here = currentBranch(worktree);
+  return worktreeHeadSha(worktree, here !== null && here !== branch ? `refs/heads/${branch}^{commit}` : "HEAD^{commit}");
+}
+
+function worktreeHeadSha(worktree: string, rev = "HEAD^{commit}"): string | null {
+  const r = sh(["git", "-C", worktree, "rev-parse", "--verify", "--quiet", rev]);
   const out = (r.out ?? "").trim();
   return r.ok && /^[0-9a-f]{40}$/.test(out) ? out : null;
 }
@@ -6809,7 +6920,11 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
     // OB-1826: a spike's worktree is dirty by design (it tries things), so the dirty rule does not apply; the
     // rule that does is that it commits documentation only (OB-2227).
     const spike = isSpikeTagged(await spinoffTicketTagsFor(store, found.ticket_ref, found.item_id));
-    assertHandoffWorktree(found, spike);
+    // A ticket shipped as several PRs: the branch this handoff gates (--branch, or the worktree's checkout), checked
+    // before the leak, CI and worktree checks read it, so they read the PR being handed off.
+    const branch = spike ? null : handoffBranchFor(found, flag(ctx, "branch"));
+    const target = branch ? { ...found, branch } : found;
+    assertHandoffWorktree(target, spike);
     // OB-1992: a clean repo's branch, commits and PR carry nothing of ob; a hit is refused before the stamp.
     let report = handoffNoteWithReport(flag(ctx, "note"), flag(ctx, "report"));
     // 1552: the builder rates its own tier. A bad value (or a why with no rating) is a usage error BEFORE
@@ -6819,20 +6934,20 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
     let ci: HandoffCiResult = { kind: "not-read", line: null };
     // OB-2227: a spike may now push a doc commit and open a PR, so its branch, commits and PR are checked too.
     if (!gone) {
-      const leaks = cleanRepoLeakLines(found, await projectRefKeys(store));
+      const leaks = cleanRepoLeakLines(target, await projectRefKeys(store));
       if (leaks.length > 0) throw new AppError(cleanRepoLeakRefusal(found.ticket_ref, leaks));
     }
     if (!spike && !gone) {
       // A repeat that is `--no-note` announces nothing and stamps no new handoff, so there is no readying to gate.
-      if (!(repeat && ctx.flags["no-note"] === true)) {
-        ci = assertHandoffCiForRow(found, flag(ctx, "ci-unchecked"));
+      if (!((repeat && !branch) && ctx.flags["no-note"] === true)) {
+        ci = assertHandoffCiForRow(target, flag(ctx, "ci-unchecked"));
         report = noteWithCi(report, ci);
       }
     }
     // Read the builder's own readying note BEFORE the stamp: the stamp rewrites that row's note to
     // "handed-off: the sentinel gates it", and the gate the builder reported would be lost.
     const builderNote = gateNoteWithCi((await getAgent(store, builderIdOf(found)))?.note ?? null, ci);
-    const result = await markSpinoffReady(store, found, { ...decisionOptsOf(ctx), note: report }, tierFit);
+    const result = await markSpinoffReady(store, found, { ...decisionOptsOf(ctx), note: report }, tierFit, branch);
     // OB-2227: a spike may carry a documentation commit and its PR; the note and the report name the PR.
     const spikeDoc = result.spike ? spikeDocFactsFor(result.row) : null;
     const state = rowVerdictState(result.row);

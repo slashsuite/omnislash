@@ -1003,14 +1003,17 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
           { flag: "--tier-fit-why <t>", description: "One-line reason for the tier-fit rating" },
           { flag: "--no-note", description: "Stamp handed-off without queueing a team notification" },
           { flag: "--ci-unchecked <w>", description: "Override unreadable CI with a recorded reason" },
+          { flag: "--branch <b>", description: "Gate this branch: a later PR of the same ticket" },
         ],
         examples: [
           'spinoff handoff APP-12 --note "Added unit tests" --tier-fit right --tier-fit-why "Fit well"',
+          "spinoff handoff APP-12 --branch app-12-part-2 --note 'Second PR'",
         ],
         notes: [
           "Alias: 'spinoff ready'. Releases builder ticket/worktree leases; needs-human does not block.",
           "Refuses dirty worktrees, missing checkouts, already-landed rows, or failing/pending PR CI.",
           "Repeat handoff on an already handed-off row with a removed checkout still releases builder leases.",
+          "A worktree on another branch than the row's hands that branch off; a handed-off row is gated again.",
           "A row a scoped token user dispatched is told in that user's dispatching thread, never the sentinel.",
         ],
       },

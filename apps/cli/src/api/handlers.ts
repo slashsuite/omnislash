@@ -1861,12 +1861,13 @@ export async function spinoffReady(store: Store, req: ReadySpinoffRequest): Prom
     const found = await findSpinoffForReady(store, { ref });
     // OB-1920: the same worktree checks the CLI handoff runs (dirty worktree, or a spike's commits), from the
     // one shared function. A worktree this host does not have is not a refusal: the client checked it.
-    assertHandoffWorktree(found, isSpikeTagged(await spinoffTicketTagsFor(store, found.ticket_ref, found.item_id)));
+    const branch = req.branch?.trim() || null;
+    assertHandoffWorktree(branch ? { ...found, branch } : found, isSpikeTagged(await spinoffTicketTagsFor(store, found.ticket_ref, found.item_id)));
     // 1133: read the builder's own readying note BEFORE the stamp, which rewrites that row's note to
     // "handed-off: the sentinel gates it". Done HERE rather than on the client so the read and
     // the overwrite cannot drift apart across two processes — the readying note is composed from this.
     const builderNote = (await getAgent(store, builderIdOf(found)))?.note ?? null;
-    const result = await markSpinoffReady(store, found, { note: req.note ?? null, actor: req.actor }, tierFit);
+    const result = await markSpinoffReady(store, found, { note: req.note ?? null, actor: req.actor }, tierFit, branch);
     return { ...result, builder_note: builderNote };
   } catch (e) {
     if (e instanceof ApiFault) throw e;
