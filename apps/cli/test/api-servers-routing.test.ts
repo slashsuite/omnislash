@@ -3,7 +3,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { homeApiClient, parseServersConfig, resolveApiMode, Servers } from "../src/api/servers.ts";
+import { chooseServer, homeApiClient, parseServersConfig, resolveApiMode, Servers } from "../src/api/servers.ts";
+import type { Flags } from "../src/ctx.ts";
 import { machineConfigIo } from "../src/model-routes-io.ts";
 import { freshDbPath, runCli } from "./helpers.ts";
 import { twoServers, type TwoServers } from "./support/two-servers.ts";
@@ -215,14 +216,19 @@ describe("home-only state", () => {
 		expect(s.team.writes()).toHaveLength(writes);
 	});
 
-	test("role tick on a team server reads the night lock from home", async () => {
+	test("role tick runs on home and reads its night lock there; --server team is a usage error", async () => {
 		s.home.nightUntil = "2099-01-01T07:00:00Z";
 		s.configure();
-		const res = await run(["role", "tick", "--server", "team", "--json"]);
+		const res = await run(["role", "tick", "--json"]);
 		expect(res.code).toBe(0);
 		expect((JSON.parse(res.out) as { schedules: { night_locked: boolean } }).schedules.night_locked).toBe(true);
 		expect(hit(s.home, "GET", "/night")).toBe(true);
-		expect(hit(s.team, "GET", "/night")).toBe(false);
+		expect(s.team.seen).toHaveLength(0);
+
+		const team = await run(["role", "tick", "--server", "team", "--json"]);
+		expect(team.code).toBe(2);
+		expect(team.err).toContain("ob role lives on the home server, so --server team does not apply");
+		expect(s.team.seen).toHaveLength(0);
 	});
 
 	test("with team only, a guarded command skips the night lock", async () => {
@@ -263,11 +269,52 @@ describe("home-only state", () => {
 	});
 });
 
-describe("list, search, agents, triage", () => {
+describe("agents, role, t3, send and inbox are home's", () => {
+	const HOME_ONLY: string[][] = [["agents"], ["role", "tick"], ["t3", "tree"], ["send", "core/architect", "hello"], ["inbox"]];
+
+	test("each goes to home with a team server configured, even with --project naming a team project", async () => {
+		s.configure();
+		const servers = new Servers(resolveApiModeConfig());
+		for (const [command, ...args] of HOME_ONLY) {
+			for (const flags of [{}, { project: "slashslash" }]) {
+				const route = await chooseServer(servers, { command: command!, args, flags: flags as unknown as Flags, cwd: s.dir });
+				expect(route.label, `ob ${[command, ...args].join(" ")} ${JSON.stringify(flags)}`).toBe("home");
+			}
+		}
+	});
+
+	test("ob agents reads home's registry and never asks team", async () => {
+		s.configure();
+		const res = await run(["agents", "--json"]);
+		expect(res.code, res.err).toBe(0);
+		expect(hit(s.home, "GET", "/agents")).toBe(true);
+		expect(s.team.seen).toHaveLength(0);
+	});
+
+	test("--server team on each is a usage error that reaches neither server", async () => {
+		s.configure();
+		for (const argv of HOME_ONLY) {
+			const res = await run([...argv, "--server", "team"]);
+			expect(res.code, argv.join(" ")).toBe(2);
+			expect(res.err).toContain(`ob ${argv[0]} lives on the home server`);
+		}
+		expect(s.team.seen).toHaveLength(0);
+		expect(s.home.seen.filter((r) => r.path !== "/night")).toHaveLength(0);
+	});
+
+	test("with team only, each is refused naming the setup", async () => {
+		const path = s.configure(["team"]);
+		const servers = new Servers(resolveApiModeConfig());
+		for (const [command, ...args] of HOME_ONLY) {
+			await expect(chooseServer(servers, { command: command!, args, flags: {} as Flags, cwd: s.dir })).rejects.toThrow(path);
+		}
+	});
+});
+
+describe("list, search, triage", () => {
 	const reads: Array<[string[], string]> = [
 		[["list"], "/items"],
 		[["search", "words"], "/search"],
-		[["agents"], "/agents"],
 		[["triage"], "/triage"],
 	];
 
