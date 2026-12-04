@@ -381,6 +381,25 @@ describe("POST /spinoffs refuses a dispatcher thread that is not the caller's", 
   );
 
   test(
+    "a row whose builder id names an existing agent does not earn that agent's thread",
+    async () => {
+      await withScopedApi([carol.entry], async ({ store, call }) => {
+        // On an ob repo the builder id is the branch the caller sends; here an agent row takes the row's id instead.
+        const ref = await ticket(store, "carol as architect");
+        const now = new Date().toISOString();
+        await store.q.insert(store.t.agent).values({ id: ref.toLowerCase(), status: "planning", started_at: now, heartbeat_at: now, ttl_s: 600, launcher: "t3", session_id: "thread-architect" });
+        const { row } = await queue(call, carol.bearer, ref);
+        await claim(call, carol.bearer, row.id);
+        const res = await stamp(call, carol.bearer, row.id, { t3_thread_id: "thread-architect", session_id: "thread-architect" });
+        expect(res.status, res.text).toBe(403);
+        expect(res.text).toContain("an agent's thread");
+        expect(await refused(call, carol.bearer, await ticket(store, "carol from architect"), "thread-architect")).toContain("not bound to 'carol'");
+      });
+    },
+    BUDGET,
+  );
+
+  test(
     "a scoped stamp checks session_id even when the body names no launcher",
     async () => {
       await withScopedApi([carol.entry, bob.entry], async ({ store, call }) => {

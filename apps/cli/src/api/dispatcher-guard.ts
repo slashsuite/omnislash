@@ -55,6 +55,19 @@ async function ownBuilderThread(store: Store, actor: string, threadId: string): 
   return false;
 }
 
+/** Whether `threadId` is the builder thread recorded on any of `actor`'s own spinoffs, live or archived, in any status. */
+async function recordedOnOwnRow(store: Store, actor: string, threadId: string): Promise<boolean> {
+  for (const s of spinoffTables(store)) {
+    const own = await store.q
+      .select({ id: s.id })
+      .from(s)
+      .where(and(eq(s.t3_thread_id, threadId), eq(s.dispatched_by, actor)))
+      .limit(1);
+    if (own.length > 0) return true;
+  }
+  return false;
+}
+
 /**
  * Why `threadId` is someone else's, or null. Always refused: bound to another token, recorded as the dispatcher or
  * builder thread of the owner's spinoff (no dispatched_by), live or archived, or a team role run's thread. Refused
@@ -131,8 +144,9 @@ export async function refuseForeignRow(store: Store, caller: ThreadCaller, rowId
 
 /**
  * Throws 403 when a scoped stamp of row `rowId` is not of the caller's own row, or records someone else's thread as
- * its builder thread or session. The row's own builder agent is left out of the agent check: the stamp registers it
- * again, and a relaunch adopts the thread an earlier row of the same ticket left open.
+ * its builder thread or session. The row's own builder agent is left out of the agent check when one of the caller's
+ * rows already records the thread: the stamp registers that agent again, and a relaunch adopts the thread an earlier
+ * row of the same ticket left open.
  */
 export async function refuseForeignStampThread(
   store: Store,
@@ -143,7 +157,10 @@ export async function refuseForeignStampThread(
   const builder = (await refuseForeignRow(store, caller, rowId, "stamps")) ?? undefined;
   for (const { field, id } of threads) {
     if (!id) continue;
-    const why = await foreignClaim(store, caller, id, builder);
+    // The builder id comes from the row's branch, which the caller chose, so it is left out only when one of the
+    // caller's own rows already records this thread: a role agent's id never earns its thread that way.
+    const except = builder !== undefined && (await recordedOnOwnRow(store, caller.actor, id)) ? builder : undefined;
+    const why = await foreignClaim(store, caller, id, except);
     if (why) refuse(field, id, why);
   }
 }
