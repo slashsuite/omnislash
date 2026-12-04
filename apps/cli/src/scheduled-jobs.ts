@@ -121,6 +121,16 @@ function blankToNull(v: string | null | undefined): string | null {
   return t.length === 0 ? null : t;
 }
 
+/**
+ * A `once` time that has already passed is refused: stored, it would be due at once and the next tick would fire it,
+ * which is never what a time in the past meant. Pure.
+ */
+function refusePastOnce(kind: ScheduleKind, expr: string, now: Date): void {
+  if (kind === "once" && Date.parse(expr) < now.getTime()) {
+    throw new UsageError(`once '${expr}' is in the past; give a future time, or use \`ob schedule run\` to run a job now`);
+  }
+}
+
 /** The checked, normalized columns of a job, before the team and role are looked up. Pure. */
 interface CheckedJob {
   schedule_kind: ScheduleKind;
@@ -202,6 +212,7 @@ export async function createScheduledJob(db: Database | Store, input: ScheduledJ
   const s = asStore(db);
   const name = parseJobName(input.name);
   const job = checkJob(input);
+  refusePastOnce(job.schedule_kind, job.schedule_expr, now);
   const nextRunAt = computeNextRunAt(job.schedule_kind, job.schedule_expr, now);
   if (job.team !== null && job.role !== null) await requireRecipient(s, job.team, job.role);
   const stamp = nowIso();
@@ -241,8 +252,10 @@ export async function updateScheduledJob(db: Database | Store, ref: string, patc
   const rescheduled = merged.schedule_kind !== cur.schedule_kind || merged.schedule_expr !== cur.schedule_expr;
   const resumed = enabled && !cur.enabled;
   let nextRunAt = cur.next_run_at;
-  if (rescheduled) nextRunAt = computeNextRunAt(merged.schedule_kind, merged.schedule_expr, now);
-  else if (resumed) nextRunAt = merged.schedule_kind === "once" && cur.last_run_at !== null ? null : computeNextRunAt(merged.schedule_kind, merged.schedule_expr, now);
+  if (rescheduled) {
+    refusePastOnce(merged.schedule_kind, merged.schedule_expr, now);
+    nextRunAt = computeNextRunAt(merged.schedule_kind, merged.schedule_expr, now);
+  } else if (resumed) nextRunAt = merged.schedule_kind === "once" && cur.last_run_at !== null ? null : computeNextRunAt(merged.schedule_kind, merged.schedule_expr, now);
   if (merged.team !== null && merged.role !== null && (merged.team !== cur.team || merged.role !== cur.role)) await requireRecipient(s, merged.team, merged.role);
   const t = s.t.scheduledJob;
   const rows = (await s.q

@@ -74,18 +74,43 @@ function Target({ j }: { j: ScheduledJobWithRuns }) {
   );
 }
 
+/** How often the relative times ("in 12 min") are read again, so they move without waiting for a realtime push. */
+export const CLOCK_TICK_MS = 60_000;
+
+/** One shared timer for every time on the page: started by the first subscriber, stopped with the last. */
+const clockListeners = new Set<() => void>();
+let clockTimer: ReturnType<typeof setInterval> | null = null;
+/** Counts the ticks from 1 on the client; the server and hydration read 0, so a mounted time renders again. */
+let clockTicks = 1;
+
+function subscribeClock(onTick: () => void): () => void {
+  clockListeners.add(onTick);
+  if (clockTimer === null) {
+    clockTimer = setInterval(() => {
+      clockTicks++;
+      for (const l of clockListeners) l();
+    }, CLOCK_TICK_MS);
+  }
+  return () => {
+    clockListeners.delete(onTick);
+    if (clockListeners.size === 0 && clockTimer !== null) {
+      clearInterval(clockTimer);
+      clockTimer = null;
+    }
+  };
+}
+
 /**
  * A stored time as a person reads it ("3 h ago, Mon 09:00"), the ISO in its title. The server renders it in its own
- * timezone, so it renders again once mounted, in the viewer's.
+ * timezone, so it renders again once mounted, in the viewer's, and again on each clock tick. A `next` time that has
+ * passed reads "overdue".
  */
-const noop = () => () => {};
-
-function When({ iso }: { iso: string }) {
-  // false on the server and during hydration, true after: the client renders again in its own timezone.
-  useSyncExternalStore(noop, () => true, () => false);
+function When({ iso, next = false }: { iso: string; next?: boolean }) {
+  // The tick count is read only to render again; whenText reads the clock itself.
+  useSyncExternalStore(subscribeClock, () => clockTicks, () => 0);
   return (
     <time dateTime={iso} title={iso} suppressHydrationWarning>
-      {whenText(iso)}
+      {whenText(iso, undefined, { next })}
     </time>
   );
 }
@@ -211,7 +236,7 @@ function JobCard({ j, onData }: { j: ScheduledJobWithRuns; onData: (d: Scheduled
         <Target j={j} />
         <Cluster gap="xs">
           <Text as="span" tone="muted">
-            Next {!j.enabled ? "paused" : j.next_run_at ? <When iso={j.next_run_at} /> : "never"}
+            Next {!j.enabled ? "paused" : j.next_run_at ? <When iso={j.next_run_at} next /> : "never"}
           </Text>
           <Text as="span" tone="muted">
             Last {j.last_run_at ? <When iso={j.last_run_at} /> : "never"}

@@ -75,7 +75,7 @@ function capture(): { out: string[]; err: string[]; restore: () => void } {
   };
 }
 
-describe("schedule parsing and computeNextRunAt (OS-310)", () => {
+describe("schedule parsing and computeNextRunAt", () => {
   test("parseInterval accepts valid durations >= 60s and refuses shorter or malformed ones", () => {
     expect(parseInterval("60s")).toBe(MIN_INTERVAL_MS);
     expect(parseInterval("90s")).toBe(90_000);
@@ -142,7 +142,7 @@ describe("schedule parsing and computeNextRunAt (OS-310)", () => {
   });
 });
 
-describe("scheduled jobs store and CLI (OS-310)", () => {
+describe("scheduled jobs store and CLI", () => {
   test("CRUD lifecycle for role and command jobs, runs listing, pause/resume, run-now, and cascade delete", async () => {
     const d = db();
     const s = asStore(d);
@@ -294,11 +294,11 @@ describe("scheduled jobs store and CLI (OS-310)", () => {
     process.env.OMNISLASH_STORE = "sqlite";
     const cap = capture();
     try {
-      const codeAdd = await runCliInProc(["--db", p, "schedule", "add", "once-job", "--once", "2026-12-01T07:00:00Z", "--cmd", "echo ok", "--json"]);
+      const codeAdd = await runCliInProc(["--db", p, "schedule", "add", "once-job", "--once", "2099-12-01T07:00:00Z", "--cmd", "echo ok", "--json"]);
       expect(codeAdd).toBe(0);
       const created = JSON.parse(cap.out.join("\n")) as ScheduledJob;
       expect(created.schedule_kind).toBe("once");
-      expect(created.next_run_at).toBe("2026-12-01T07:00:00.000Z");
+      expect(created.next_run_at).toBe("2099-12-01T07:00:00.000Z");
     } finally {
       cap.restore();
       if (prevCreate === undefined) delete process.env.OMNISLASH_DB_CREATE;
@@ -309,21 +309,21 @@ describe("scheduled jobs store and CLI (OS-310)", () => {
   });
 });
 
-describe("/schedules API and scoped-token 403 refusal (OS-310)", () => {
-  const ADMIN = "an-admin-bearer-token-that-is-long-enough";
-  const ALICE = "alice-scoped-token-0123456789abcdef0123456789";
+const ADMIN = "an-admin-bearer-token-that-is-long-enough";
+const ALICE = "alice-scoped-token-0123456789abcdef0123456789";
 
-  function serve(store: Store) {
-    const tokens = join(scratch, `tokens-${Math.random().toString(36).slice(2)}.json`);
-    writeFileSync(tokens, JSON.stringify([{ user: "alice", sha256: sha256Hex(ALICE), projects: ["alpha"], families: ["items", "next", "search", "projects"] }]));
-    chmodSync(tokens, 0o600);
-    return createObApi({
-      store: async () => store,
-      token: () => ({ token: ADMIN, path: "/nowhere/.ob_api_token", reason: null, message: null }),
-      scopedTokens: () => loadScopedTokens(tokens),
-    });
-  }
+function serve(store: Store) {
+  const tokens = join(scratch, `tokens-${Math.random().toString(36).slice(2)}.json`);
+  writeFileSync(tokens, JSON.stringify([{ user: "alice", sha256: sha256Hex(ALICE), projects: ["alpha"], families: ["items", "next", "search", "projects"] }]));
+  chmodSync(tokens, 0o600);
+  return createObApi({
+    store: async () => store,
+    token: () => ({ token: ADMIN, path: "/nowhere/.ob_api_token", reason: null, message: null }),
+    scopedTokens: () => loadScopedTokens(tokens),
+  });
+}
 
+describe("/schedules API and scoped-token 403 refusal", () => {
   test("full ob schedule round-trip over the API and 403 for scoped tokens", async () => {
     expect(isApiRouted("schedule")).toBe(true);
     expect(POSTGRES_SERVABLE_COMMANDS.has("schedule")).toBe(true);
@@ -420,5 +420,208 @@ describe("/schedules API and scoped-token 403 refusal (OS-310)", () => {
     const deleted = await callCli(["delete", "api-nightly"]);
     expect(deleted.code).toBe(0);
     expect(await listScheduledJobs(s, { all: true })).toHaveLength(0);
+  });
+});
+
+/** One request to the in-process API as the admin; the status and the parsed body. */
+async function call(api: ReturnType<typeof serve>, method: string, path: string, body?: unknown): Promise<{ status: number; body: Record<string, unknown> }> {
+  const res = await api(
+    new Request(`http://api-host.local${OB_API_PREFIX}${path}`, {
+      method,
+      headers: { authorization: `Bearer ${ADMIN}`, ...(body === undefined ? {} : { "content-type": "application/json" }) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }),
+  );
+  return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+}
+
+/** The ob CLI in process on a SQLite file, its stdout captured. */
+async function cliOn(p: string, args: string[]): Promise<{ code: number; out: string }> {
+  const prevCreate = process.env.OMNISLASH_DB_CREATE;
+  const prevStore = process.env.OMNISLASH_STORE;
+  process.env.OMNISLASH_DB_CREATE = "1";
+  process.env.OMNISLASH_STORE = "sqlite";
+  const cap = capture();
+  try {
+    const code = await runCliInProc(["--db", p, ...args]);
+    return { code, out: cap.out.join("\n") };
+  } finally {
+    cap.restore();
+    if (prevCreate === undefined) delete process.env.OMNISLASH_DB_CREATE;
+    else process.env.OMNISLASH_DB_CREATE = prevCreate;
+    if (prevStore === undefined) delete process.env.OMNISLASH_STORE;
+    else process.env.OMNISLASH_STORE = prevStore;
+  }
+}
+
+describe("schedule parsing edges", () => {
+  test("an interval too large for a number says it is too long, not that it is under the minimum", () => {
+    expect(() => parseInterval("99999999999999999999d")).toThrow("is too long");
+    // Safe as a number, but past the last date a run time can hold.
+    expect(() => parseInterval("100000000d")).toThrow("is too long: at most 3650d");
+    expect(parseInterval("3650d")).toBe(3650 * 86_400_000);
+    expect(() => parseInterval("99999999999999999999d")).not.toThrow("60 second minimum");
+  });
+
+  test("a day field that starts with * counts as a star for the day-of-month/day-of-week rule, as in Vixie cron", () => {
+    const sat = new Date("2026-11-28T03:00:00.000Z");
+    // Day-of-month */2 is a star: only Monday counts, so Sunday the 29th (an odd day) does not run.
+    expect(computeNextRunAt("cron", "0 0 */2 * 1", sat)).toBe("2026-11-30T00:00:00.000Z");
+    // Day-of-week */2 is a star: only the 15th counts, so Sunday the 29th does not run.
+    expect(computeNextRunAt("cron", "0 0 15 * */2", sat)).toBe("2026-12-15T00:00:00.000Z");
+    // Both restricted without a star: either day runs.
+    expect(computeNextRunAt("cron", "0 0 2-30/2 * 1", sat)).toBe("2026-11-30T00:00:00.000Z");
+    expect(computeNextRunAt("cron", "0 0 1-31/2 * 1", sat)).toBe("2026-11-29T00:00:00.000Z");
+  });
+});
+
+describe("scheduled job edits and refusals", () => {
+  const NOW = new Date("2026-11-28T10:00:00.000Z");
+
+  test("a once time in the past is refused on add and on edit, and nothing is written", async () => {
+    const d = db();
+    await expect(
+      createScheduledJob(d, { name: "late", schedule_kind: "once", schedule_expr: "2026-11-28T09:59:00Z", target_kind: "command", command: "true" }, NOW),
+    ).rejects.toThrow("in the past");
+    expect(await listScheduledJobs(d, { all: true })).toHaveLength(0);
+
+    await createScheduledJob(d, { name: "every", schedule_kind: "interval", schedule_expr: "15m", target_kind: "command", command: "true" }, NOW);
+    await expect(updateScheduledJob(d, "every", { schedule_kind: "once", schedule_expr: "2026-11-28T09:00:00Z" }, NOW)).rejects.toThrow("in the past");
+    expect(await getScheduledJob(d, "every")).toMatchObject({ schedule_kind: "interval", schedule_expr: "15m", next_run_at: "2026-11-28T10:15:00.000Z" });
+
+    // A future once time is kept as given.
+    const soon = await createScheduledJob(d, { name: "soon", schedule_kind: "once", schedule_expr: "2026-11-28T10:01:00Z", target_kind: "command", command: "true" }, NOW);
+    expect(soon.next_run_at).toBe("2026-11-28T10:01:00.000Z");
+  });
+
+  test("the CLI refuses a past once time with a usage error", async () => {
+    const p = freshDbPath();
+    paths.push(p);
+    openDb(p).close();
+    const res = await cliOn(p, ["schedule", "add", "late", "--once", "2001-01-01T00:00:00Z", "--cmd", "true", "--json"]);
+    expect(res.code).not.toBe(0);
+    const d = openDb(p);
+    expect(await listScheduledJobs(d, { all: true })).toHaveLength(0);
+    d.close();
+  });
+
+  test("an edit to a role nobody can receive is refused and the job keeps its role", async () => {
+    const d = db();
+    await addTeam(d, { name: "core" });
+    await createScheduledJob(d, { name: "brief", schedule_kind: "interval", schedule_expr: "1h", target_kind: "role", team: "core", role: "architect", prompt: "Plan" }, NOW);
+    await expect(updateScheduledJob(d, "brief", { role: "muse" }, NOW)).rejects.toThrow("has no muse bound");
+    await expect(updateScheduledJob(d, "brief", { team: "ghost" }, NOW)).rejects.toThrow("ghost");
+    expect(await getScheduledJob(d, "brief")).toMatchObject({ team: "core", role: "architect" });
+  });
+
+  test("resuming a once job that already ran leaves it with no next run", async () => {
+    const d = db();
+    const s = asStore(d);
+    const job = await createScheduledJob(d, { name: "one", schedule_kind: "once", schedule_expr: "2026-11-28T11:00:00Z", target_kind: "command", command: "true" }, NOW);
+    // As a tick leaves it once it has fired: disabled, no next run, a last run.
+    await s.q.update(s.t.scheduledJob).set({ enabled: 0, next_run_at: null, last_run_at: "2026-11-28T11:00:00.000Z" }).where(eq(s.t.scheduledJob.id, job.id));
+    const resumed = await updateScheduledJob(d, "one", { enabled: true }, new Date("2026-11-28T12:00:00.000Z"));
+    expect(resumed.enabled).toBe(true);
+    expect(resumed.next_run_at).toBeNull();
+  });
+
+  test("a schedule change is stored and moves the next run", async () => {
+    const d = db();
+    await createScheduledJob(d, { name: "every", schedule_kind: "interval", schedule_expr: "15m", target_kind: "command", command: "true" }, NOW);
+    const later = new Date("2026-11-28T10:05:00.000Z");
+    expect(await updateScheduledJob(d, "every", { schedule_expr: "1h" }, later)).toMatchObject({ schedule_expr: "1h", next_run_at: "2026-11-28T11:05:00.000Z" });
+    expect(await updateScheduledJob(d, "every", { schedule_kind: "cron", schedule_expr: "0 3 * * *" }, later)).toMatchObject({
+      schedule_kind: "cron",
+      schedule_expr: "0 3 * * *",
+      next_run_at: "2026-11-29T03:00:00.000Z",
+    });
+    expect(await getScheduledJob(d, "every")).toMatchObject({ schedule_kind: "cron", next_run_at: "2026-11-29T03:00:00.000Z" });
+  });
+
+  test("POST /schedules/:ref stores every field of the edit, and refuses an unknown field with nothing written", async () => {
+    const d = db();
+    const s = asStore(d);
+    await addTeam(s, { name: "core" });
+    await addTeam(s, { name: "ops" });
+    const api = serve(s);
+    await createScheduledJob(s, { name: "cmd", schedule_kind: "interval", schedule_expr: "15m", target_kind: "command", command: "true" });
+    await createScheduledJob(s, { name: "brief", schedule_kind: "interval", schedule_expr: "1h", target_kind: "role", team: "core", role: "architect", prompt: "Plan" });
+
+    const cmd = await call(api, "POST", "/schedules/cmd", { schedule_kind: "cron", schedule_expr: "0 4 * * *", command: "echo edited", cwd: "/srv", host: "box", respect_good_night: false, enabled: false });
+    expect(cmd.status).toBe(200);
+    expect(await getScheduledJob(s, "cmd")).toMatchObject({ schedule_kind: "cron", schedule_expr: "0 4 * * *", command: "echo edited", cwd: "/srv", host: "box", respect_good_night: false, enabled: false });
+
+    const brief = await call(api, "POST", "/schedules/brief", { team: "ops", role: "sentinel", prompt: "Watch" });
+    expect(brief.status).toBe(200);
+    expect(await getScheduledJob(s, "brief")).toMatchObject({ team: "ops", role: "sentinel", prompt: "Watch" });
+
+    const unknown = await call(api, "POST", "/schedules/brief", { prompt: "Changed", promt: "typo" });
+    expect(unknown.status).toBe(400);
+    expect(JSON.stringify(unknown.body)).toContain("'promt'");
+    expect((await getScheduledJob(s, "brief"))!.prompt).toBe("Watch");
+  });
+
+  test("GET /schedules/:ref caps runs at 500", async () => {
+    const d = db();
+    const s = asStore(d);
+    const api = serve(s);
+    await createScheduledJob(s, { name: "cmd", schedule_kind: "interval", schedule_expr: "15m", target_kind: "command", command: "true" });
+    expect((await call(api, "GET", "/schedules/cmd?runs=500")).status).toBe(200);
+    const over = await call(api, "GET", "/schedules/cmd?runs=501");
+    expect(over.status).toBe(400);
+    expect(JSON.stringify(over.body)).toContain("at most 500");
+  });
+
+  test("over HTTP a duplicate name is a 409 and an unknown team a 404, and neither writes anything", async () => {
+    const d = db();
+    const s = asStore(d);
+    await addTeam(s, { name: "core" });
+    const api = serve(s);
+    const job = { name: "dup", schedule_kind: "interval", schedule_expr: "5m", target_kind: "command", command: "true" };
+    expect((await call(api, "POST", "/schedules", job)).status).toBe(201);
+    const dup = await call(api, "POST", "/schedules", { ...job, schedule_expr: "10m", command: "echo second" });
+    expect(dup.status).toBe(409);
+    expect(JSON.stringify(dup.body)).toContain("already exists");
+    expect(await getScheduledJob(s, "dup")).toMatchObject({ schedule_expr: "5m", command: "true" });
+
+    const ghost = await call(api, "POST", "/schedules", { name: "ghost-job", schedule_kind: "interval", schedule_expr: "5m", target_kind: "role", team: "ghost", role: "architect", prompt: "hi" });
+    expect(ghost.status).toBe(404);
+    expect(await getScheduledJob(s, "ghost-job")).toBeNull();
+    expect((await listScheduledJobs(s, { all: true })).map((j) => j.name)).toEqual(["dup"]);
+  });
+
+  test("interval and cron command jobs are added through the CLI and over the API", async () => {
+    const p = freshDbPath();
+    paths.push(p);
+    openDb(p).close();
+    const every = await cliOn(p, ["schedule", "add", "cli-every", "--every", "15m", "--cmd", "echo every", "--host", "desk", "--json"]);
+    expect(every.code).toBe(0);
+    expect(JSON.parse(every.out)).toMatchObject({ schedule_kind: "interval", schedule_expr: "15m", target_kind: "command", command: "echo every", host: "desk" });
+    const cron = await cliOn(p, ["schedule", "add", "cli-cron", "--cron", "*/5 * * * *", "--cmd", "echo cron", "--cwd", "/srv", "--json"]);
+    expect(cron.code).toBe(0);
+    expect(JSON.parse(cron.out)).toMatchObject({ schedule_kind: "cron", schedule_expr: "*/5 * * * *", target_kind: "command", command: "echo cron", cwd: "/srv" });
+
+    const d = db();
+    const s = asStore(d);
+    const api = serve(s);
+    const transport: ApiTransport = async (req) => {
+      const res = await api(new Request(req.url, { method: req.method, headers: req.headers, body: req.body }));
+      return { status: res.status, body: await res.text() };
+    };
+    for (const [name, flags] of [
+      ["api-every", { every: "1h", cmd: "echo every" }],
+      ["api-cron", { cron: "0 3 * * 1-5", cmd: "echo cron" }],
+    ] as const) {
+      const cap = capture();
+      let code: number;
+      try {
+        code = await runApi({ command: "schedule", args: ["add", name], flags: { json: true, ...flags }, base: "http://api-host.local", token: ADMIN, transport });
+      } finally {
+        cap.restore();
+      }
+      expect(code).toBe(0);
+    }
+    expect(await getScheduledJob(s, "api-every")).toMatchObject({ schedule_kind: "interval", schedule_expr: "1h", target_kind: "command", command: "echo every" });
+    expect(await getScheduledJob(s, "api-cron")).toMatchObject({ schedule_kind: "cron", schedule_expr: "0 3 * * 1-5", target_kind: "command", command: "echo cron" });
   });
 });

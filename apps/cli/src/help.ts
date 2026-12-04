@@ -2213,7 +2213,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
           "schedule add <name> --once|--every|--cron <v> --cmd <shell> [--cwd <p>] [--host <h>]",
         ],
         flags: [
-          { flag: "--once <iso>", description: "Run once at an ISO-8601 UTC timestamp" },
+          { flag: "--once <iso>", description: "Run once at an ISO-8601 UTC timestamp; a time already past is refused" },
           { flag: "--every <dur>", description: "Repeat on an interval (e.g. 90s, 15m, 1h, 6h, 1d; min 60s)" },
           { flag: "--cron <expr>", description: "Repeat on a 5-field UTC cron expression" },
           { flag: "--team <name>", description: "Target team for a role job" },
