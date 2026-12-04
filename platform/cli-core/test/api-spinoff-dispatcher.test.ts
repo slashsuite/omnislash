@@ -177,6 +177,52 @@ describe("POST /spinoffs refuses a dispatcher thread that is not the caller's", 
   );
 
   test(
+    "a scoped user naming a builder's thread or a T3 agent's thread gets 403",
+    async () => {
+      await withScopedApi([alice.entry], async ({ store, call }) => {
+        const owner = await queue(call, ADMIN_TOKEN, await ticket(store, "owner build"));
+        await store.q.update(store.t.spinoff).set({ t3_thread_id: "thread-builder" }).where(eq(store.t.spinoff.id, owner.row.id));
+        expect(await refused(call, alice.bearer, await ticket(store, "alice into builder"), "thread-builder")).toContain("a builder's thread");
+        const now = new Date().toISOString();
+        await store.q.insert(store.t.agent).values({ id: "architect-alpha-team", status: "planning", started_at: now, heartbeat_at: now, ttl_s: 600, launcher: "t3", session_id: "thread-architect" });
+        expect(await refused(call, alice.bearer, await ticket(store, "alice into architect"), "thread-architect")).toContain("an agent's thread");
+      });
+    },
+    BUDGET,
+  );
+
+  test(
+    "a scoped user naming a thread recorded on another user's archived spinoff gets 403",
+    async () => {
+      await withScopedApi([alice.entry], async ({ store, call }) => {
+        // An archive table has its live table's columns, which its built type does not carry (schema.ts archiveOf).
+        const row = { dispatched_by: "bob", dispatcher_thread_id: "thread-moved", archived_at: new Date().toISOString() };
+        await store.q.insert(store.t.archiveSpinoff).values(row as unknown as { archived_at: string });
+        expect(await refused(call, alice.bearer, await ticket(store, "alice into moved"), "thread-moved")).toContain("another user's thread");
+      });
+    },
+    BUDGET,
+  );
+
+  test(
+    "a token bound to threads refuses any other thread, one the store has never seen included, and takes its own",
+    async () => {
+      const bound = { ...alice.entry, threads: ["thread-a"] };
+      await withScopedApi([bound, bob.entry], async ({ store, call }) => {
+        const before = (await listSpinoffs(store)).length;
+        expect(await refused(call, alice.bearer, await ticket(store, "alice into unseen"), "thread-unseen")).toContain("not one of the threads bound to 'alice'");
+        expect((await listSpinoffs(store)).length).toBe(before);
+        const { row } = await queue(call, alice.bearer, await ticket(store, "alice own"), { dispatcher_thread_id: "thread-a" });
+        expect((await rowOf(store, row.id)).dispatcher_thread_id).toBe("thread-a");
+        // A token with no list keeps the old rule: an unseen thread is taken as the caller's own.
+        const free = await queue(call, bob.bearer, await ticket(store, "bob unseen"), { dispatcher_thread_id: "thread-unseen" });
+        expect((await rowOf(store, free.row.id)).dispatcher_thread_id).toBe("thread-unseen");
+      });
+    },
+    BUDGET,
+  );
+
+  test(
     "a scoped user may name their own recorded thread again, and the admin token is not checked",
     async () => {
       await withScopedApi([alice.entry], async ({ store, call }) => {
@@ -308,6 +354,36 @@ describe("the readying note of a row queued over the API", () => {
         expect(out.outcome).toBe("sent");
         expect(fake.sends).toEqual([]);
         expect(paths.touched).toEqual(["inbox", "deliver"]);
+      });
+    },
+    BUDGET,
+  );
+});
+
+describe("POST /teams/:name/runs/:id and a role run's thread", () => {
+  test(
+    "a scoped token cannot set a run's thread_id; it may still record activity, and the admin token may set the thread",
+    async () => {
+      await withScopedApi([alice.entry], async ({ store, call }) => {
+        await addTeam(store, { name: "alpha-team", projects: ["alpha"] });
+        const now = new Date().toISOString();
+        const [run] = await store.q
+          .insert(store.t.roleRun)
+          .values({ team: "alpha-team", role: "architect", thread_id: "thread-role", t3_host: "http://t3.local", started_at: now, last_activity_at: now })
+          .returning({ id: store.t.roleRun.id });
+        const path = `/teams/alpha-team/runs/${run!.id}`;
+        for (const thread_id of ["thread-b", null, ""]) {
+          const res = await call(path, { token: alice.bearer, method: "POST", body: { thread_id } });
+          expect(res.status, res.text).toBe(403);
+          expect(res.body.error.message).toContain("thread_id");
+        }
+        const threadOf = async () => (await store.q.select({ t: store.t.roleRun.thread_id }).from(store.t.roleRun).where(eq(store.t.roleRun.id, run!.id)))[0]!.t;
+        expect(await threadOf()).toBe("thread-role");
+        const activity = await call(path, { token: alice.bearer, method: "POST", body: { item_count: 3 } });
+        expect(activity.status, activity.text).toBe(200);
+        const admin = await call(path, { token: ADMIN_TOKEN, method: "POST", body: { thread_id: "thread-next" } });
+        expect(admin.status, admin.text).toBe(200);
+        expect(await threadOf()).toBe("thread-next");
       });
     },
     BUDGET,

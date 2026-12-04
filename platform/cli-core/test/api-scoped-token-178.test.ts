@@ -203,6 +203,12 @@ describe("ob api-token (OS-178)", () => {
 
       await expect(run(["add", "carol"], { project: "alpha" })).rejects.toThrow("already has a token");
       await expect(run(["add", "dave"])).rejects.toThrow("--project is required");
+      await expect(run(["add", "dave"], { project: "alpha", thread: " , " })).rejects.toThrow("--thread names no thread");
+      out.length = 0;
+      await run(["add", "erin"], { project: "alpha", thread: "thread-1, thread-2" });
+      expect(readTokensForEdit(path).find((e) => e.user === "erin")?.threads).toEqual(["thread-1", "thread-2"]);
+      expect(loadScopedTokens(path).message).toBeNull();
+      await run(["revoke", "erin"]);
 
       out.length = 0;
       await run(["list"]);

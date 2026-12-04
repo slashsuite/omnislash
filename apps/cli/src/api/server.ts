@@ -220,12 +220,14 @@ async function isTeamServer(store: Store): Promise<boolean> {
 }
 
 /**
- * A scheduled command runs on the host as the owner, so on a team server a schedule whose command names team_server
- * is refused, as POST /config refuses the switch itself.
+ * A scheduled job runs on the host as the owner, so on a team server a schedule whose command, or whose role
+ * prompt, names team_server is refused, as POST /config refuses the switch itself. A plain substring test: a
+ * command that reaches the setting through a variable or a script file still gets past it.
  */
 async function refuseTeamServerSchedule(store: Store, body: Record<string, unknown>): Promise<void> {
-  if (typeof body.command !== "string" || !body.command.includes("team_server")) return;
-  if (await isTeamServer(store)) throw new ApiFault("forbidden", 403, `a schedule cannot run a command that changes team_server: ${TEAM_SERVER_SWITCH_REFUSAL}`);
+  const names = (v: unknown) => typeof v === "string" && v.includes("team_server");
+  if (!names(body.command) && !names(body.prompt)) return;
+  if (await isTeamServer(store)) throw new ApiFault("forbidden", 403, `a schedule cannot run a command or prompt that changes team_server: ${TEAM_SERVER_SWITCH_REFUSAL}`);
 }
 
 function fail(code: ObApiErrorCode, status: number, message: string, served?: string[]): Response {
@@ -418,6 +420,8 @@ function oneOf<T extends string>(value: string, allowed: readonly T[], key: stri
  * wherever the body carries one. The admin token's bodies are read as sent.
  */
 const actingAs = new WeakMap<Request, string>();
+/** The T3 threads a scoped request's token is bound to, when its entry names any (dispatcher-guard.ts). */
+const boundThreads = new WeakMap<Request, readonly string[]>();
 const ACTING_FIELDS = ["holder", "caller", "by", "from"] as const;
 
 function stampActor(body: Record<string, unknown>, user: string): Record<string, unknown> {
@@ -662,6 +666,7 @@ export function createObApi(deps: ObApiDeps): (req: Request) => Promise<Response
         }
         // OS-179: a scoped write is made as the token's user, whatever the request says.
         actingAs.set(req, principal.user);
+        if (principal.threads !== undefined) boundThreads.set(req, principal.threads);
         if (method === "DELETE" && segments[0] === "leases") {
           url.searchParams.set("holder", principal.user);
           url.searchParams.delete("force");
@@ -1424,7 +1429,7 @@ async function route(
       const model = modelAskOf(optString(body, "model")); // OS-132: its shape here; T3's catalog by the client, on its machine
       const dispatcherThreadId = optString(body, "dispatcher_thread_id")?.trim() || null;
       const dispatchedBy = actingAs.get(req) ?? null;
-      if (dispatchedBy) await refuseForeignDispatcherThread(store, dispatchedBy, dispatcherThreadId);
+      if (dispatchedBy) await refuseForeignDispatcherThread(store, dispatchedBy, dispatcherThreadId, boundThreads.get(req));
       return json(
         await h.enqueue(store, {
           ticket_ref: reqString(body, "ticket_ref"),
@@ -1774,6 +1779,11 @@ async function route(
         const id = Number(segments[3]);
         if (!Number.isInteger(id) || id <= 0) throw new ApiFault("invalid_request", 400, `run id '${segments[3]}' is not a positive integer`);
         const body = await readJson(req);
+        // A role run belongs to the server's team, so only the admin token may say which thread it is: a scoped
+        // token setting it could free a role thread for its own dispatch or point the run at another user's thread.
+        if (actingAs.has(req) && "thread_id" in body) {
+          throw new ApiFault("forbidden", 403, "a role run's thread_id is set by the server's own token, not a scoped one");
+        }
         const threadId = optString(body, "thread_id");
         const itemCount = optNullableInt(body, "item_count");
         const contextTokens = optNullableInt(body, "context_tokens");

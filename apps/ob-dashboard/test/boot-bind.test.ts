@@ -26,10 +26,10 @@ test("only the exact value true makes a team server", async () => {
   }
 });
 
-test("a store read that throws warns and keeps the asked host", async () => {
+test("a store read that throws warns and binds loopback in place of a LAN host", async () => {
   const w = collect();
   const host = await bootBind({
-    asked: "127.0.0.1",
+    asked: "0.0.0.0",
     readTeamServer: async () => {
       throw new Error("database is locked");
     },
@@ -37,13 +37,27 @@ test("a store read that throws warns and keeps the asked host", async () => {
   });
   expect(host).toBe("127.0.0.1");
   expect(w.lines.join("\n")).toContain("could not read the team_server setting (database is locked)");
+  expect(w.lines.join("\n")).toContain("in place of 0.0.0.0");
 });
 
-test("a store read that never answers is given up on after the timeout", async () => {
+test("a store read that throws keeps a loopback host as asked", async () => {
+  const w = collect();
+  const host = await bootBind({
+    asked: "::1",
+    readTeamServer: async () => {
+      throw new Error("database is locked");
+    },
+    warn: w.warn,
+  });
+  expect(host).toBe("::1");
+  expect(w.lines.join("\n")).toContain("could not read the team_server setting");
+});
+
+test("a store read that never answers is given up on after the timeout, and binds loopback", async () => {
   const w = collect();
   const started = Date.now();
   const host = await bootBind({ asked: "0.0.0.0", readTeamServer: () => new Promise<string>(() => {}), timeoutMs: 50, warn: w.warn });
-  expect(host).toBe("0.0.0.0");
+  expect(host).toBe("127.0.0.1");
   expect(Date.now() - started).toBeLessThan(2_000);
   expect(w.lines.join("\n")).toContain("no answer in 50ms");
 });

@@ -45,6 +45,14 @@ record no user, and a user named in the request body is ignored. Both are writte
 inserted: a second dispatch onto a live row, a send-back or a reopen leaves them as they are, and a new
 row after a finished one takes the new dispatcher's.
 
+A scoped token may name only a thread of its own user. The server refuses with 403, and queues nothing,
+a thread the store records for another user's spinoff (live or archived), a builder's thread, a T3 agent's
+thread (an architect, sentinel or muse) or a team role run's thread. A token issued with
+`ob api-token add <user> --project <p> --thread <id>[,<id>...]` may name only those threads, which also keeps
+out a thread of someone else's that the store has not seen yet; a token without `--thread` may name any
+thread the store does not record for someone else. A role run's `thread_id` is set only with the admin
+token: `POST /teams/:name/runs/:id` refuses it from a scoped token.
+
 `ob spinoff handoff` sends the readying note of a row a user dispatched straight to that user's thread,
 with one retry, and stores nothing in the team's inbox. A row with a user and no thread is not told
 anyone: the handoff records `no dispatcher thread` as the row's note failure, and the note never falls

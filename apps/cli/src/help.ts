@@ -1871,9 +1871,12 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     subcommands: {
       add: {
         summary: "Issue a token for <user>, printed once; only its sha256 is kept",
-        usage: ["api-token add <user> --project <p>[,<p>...]"],
-        flags: [{ flag: "--project <p>[,<p>...]", description: "The projects the token reaches (names or ids)" }],
-        examples: ["api-token add alice --project omnislash"],
+        usage: ["api-token add <user> --project <p>[,<p>...] [--thread <id>[,<id>...]]"],
+        flags: [
+          { flag: "--project <p>[,<p>...]", description: "The projects the token reaches (names or ids)" },
+          { flag: "--thread <id>[,<id>...]", description: "The only T3 threads the user may dispatch from (default: any unclaimed one)" },
+        ],
+        examples: ["api-token add alice --project omnislash", "api-token add alice --project omnislash --thread 7f3c2a"],
       },
       list: {
         summary: "Print each scoped user with its projects and families (never a hash)",

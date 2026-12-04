@@ -5,6 +5,7 @@ import { sqliteStoreFor } from "../../../apps/cli/src/db/store.ts";
 import { createSidecar, REALTIME_WS_PATH, sameSnapshot, snapshotFrom, type Snapshot } from "../../../apps/cli/src/realtime.ts";
 import { createItem, setBlocked } from "../../../apps/cli/src/items.ts";
 import { machineStamp } from "../../../apps/ob-dashboard/src/lib/machine.ts";
+import { setConfig } from "../../../apps/cli/src/config.ts";
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
 
@@ -313,4 +314,66 @@ describe("realtime snapshot size (OS-316)", () => {
     await step(`UPDATE spinoff SET verdict='landable' WHERE id=${id}`);
     await step(`UPDATE spinoff SET status='merged' WHERE id=${id}`);
   });
+});
+
+// On a team server the WhatsApp feed and Status tray are the owner's: the socket carries neither, and every
+// /api/whatsapp/* route, the preflight included, is a 403 with no CORS headers.
+describe("the sidecar on a team server", () => {
+  test("the pushed snapshot has no WhatsApp feed or Status tray; a personal install keeps them", async () => {
+    const db = freshDb();
+    const store = sqliteStoreFor(db);
+    const rt = serveSidecar(store);
+    const firstSnapshot = async () => {
+      const ws = new WebSocket(`ws://127.0.0.1:${rt.port}${REALTIME_WS_PATH}`);
+      try {
+        const msg = await new Promise<string>((resolve, reject) => {
+          ws.addEventListener("message", (e) => resolve(String(e.data)), { once: true });
+          ws.addEventListener("error", () => reject(new Error("ws failed")), { once: true });
+        });
+        return JSON.parse(msg).data as Record<string, unknown>;
+      } finally {
+        ws.close();
+      }
+    };
+    try {
+      const personal = await firstSnapshot();
+      expect(personal).toHaveProperty("whatsapp");
+      expect(personal).toHaveProperty("whatsappStatus");
+      await setConfig(store, "team_server", "true");
+      const team = await firstSnapshot();
+      expect(team).not.toHaveProperty("whatsapp");
+      expect(team).not.toHaveProperty("whatsappStatus");
+      expect(team).toHaveProperty("spinoffs");
+    } finally {
+      rt.stop();
+      db.close();
+    }
+  }, spawnBudget(2));
+
+  test("every /api/whatsapp route is a 403 with no CORS headers", async () => {
+    const db = freshDb();
+    const store = sqliteStoreFor(db);
+    await setConfig(store, "team_server", "true");
+    const rt = serveSidecar(store);
+    try {
+      const base = `http://127.0.0.1:${rt.port}/api/whatsapp`;
+      const calls: Array<[string, string]> = [
+        ["GET", "/media?chat_jid=a@s.whatsapp.net&id=1"],
+        ["GET", "/avatar?jid=a@s.whatsapp.net"],
+        ["GET", "/status"],
+        ["GET", "/thread?chat_jid=a@s.whatsapp.net"],
+        ["POST", "/transcribe"],
+        ["OPTIONS", "/media"],
+      ];
+      for (const [method, path] of calls) {
+        const res = await fetch(base + path, { method, headers: { origin: "http://elsewhere.example" }, ...(method === "POST" ? { body: "{}" } : {}) });
+        expect(res.status, `${method} ${path}`).toBe(403);
+        expect(res.headers.get("access-control-allow-origin"), `${method} ${path}`).toBeNull();
+        await res.body?.cancel();
+      }
+    } finally {
+      rt.stop();
+      db.close();
+    }
+  }, spawnBudget(2));
 });
