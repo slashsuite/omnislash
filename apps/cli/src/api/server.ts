@@ -55,6 +55,7 @@ import { ADMIN_PRINCIPAL, authenticate, loadScopedTokens, type Principal, type T
 import { projectScopeFor, type ProjectScope } from "../project-scope.ts";
 import { guardScopedRequest } from "./scope-guard.ts";
 import { refuseMovingProjectWrite } from "./moving-guard.ts";
+import { refuseForeignDispatcherThread } from "./dispatcher-guard.ts";
 import { agentInScope, filterAsync, itemIdInScope, leaseInScope, reposInScope, spinoffRowInScope, teamInScope } from "./scope-filter.ts";
 import type { RoleMessageRequest } from "./contract.ts";
 import type { ItemQuery, ItemSort } from "../worklist.ts";
@@ -1421,6 +1422,9 @@ async function route(
       const effort = optString(body, "effort")?.trim();
       if (effort) oneOf<SpinoffEffort>(effort, SPINOFF_EFFORTS, "effort");
       const model = modelAskOf(optString(body, "model")); // OS-132: its shape here; T3's catalog by the client, on its machine
+      const dispatcherThreadId = optString(body, "dispatcher_thread_id")?.trim() || null;
+      const dispatchedBy = actingAs.get(req) ?? null;
+      if (dispatchedBy) await refuseForeignDispatcherThread(store, dispatchedBy, dispatcherThreadId);
       return json(
         await h.enqueue(store, {
           ticket_ref: reqString(body, "ticket_ref"),
@@ -1445,10 +1449,10 @@ async function route(
           trial_leg: trialLegOf(optString(body, "trial_leg")),
           trial_model: optString(body, "trial_model")?.trim() || null,
           model,
-          dispatcher_thread_id: optString(body, "dispatcher_thread_id")?.trim() || null,
+          dispatcher_thread_id: dispatcherThreadId,
         },
         // Who dispatched comes from the token only: a body field of that name is ignored.
-        { dispatchedBy: actingAs.get(req) ?? null }),
+        { dispatchedBy }),
         201,
       );
     }
