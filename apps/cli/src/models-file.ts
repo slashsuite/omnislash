@@ -16,7 +16,7 @@ export const SPINOFF_TIERS = ["complex", "medium", "simple"] as const;
 export type SpinoffTier = (typeof SPINOFF_TIERS)[number];
 
 /**
- * A tier's model value split into its optional provider and its model (1549). `opencode:opencode-go/x`
+ * A tier's model value split into its optional provider and its model (1549). `antigravity:gemini-4-neon`
  * names the provider instance before the FIRST colon; a bare id names none. `null` is a malformed qualified
  * value (empty provider or model). Pure.
  */

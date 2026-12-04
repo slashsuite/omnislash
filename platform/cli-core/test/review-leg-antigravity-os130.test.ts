@@ -61,7 +61,7 @@ describe("OS-130: antigravity (agy) skeptical-review leg", () => {
     const raw = resolveLeg("antigravity:gemini-4-neon-preview");
     expect(raw).toEqual({ kind: "antigravity", model: "gemini-4-neon-preview" });
 
-    const cmd = legCommand("neon", "/tmp/unused-oc", READERS);
+    const cmd = legCommand("neon", READERS);
     expect(cmd.env).toEqual({});
     expect(cmd.argv[0]).toBe("agy");
     expect(cmd.argv.slice(1, 3)).toEqual(["--model", "gemini-4-neon"]);
@@ -103,7 +103,7 @@ describe("OS-130: antigravity (agy) skeptical-review leg", () => {
       const bigBrief = `${marker}\n${"x".repeat(205 * 1024)}\nEND`;
       expect(Buffer.byteLength(bigBrief)).toBeGreaterThan(200 * 1024);
 
-      const { argv } = legCommand("antigravity:gemini-4-neon", "/tmp/unused");
+      const { argv } = legCommand("antigravity:gemini-4-neon");
       const spawn = legSpawn(argv, bigBrief, { TMPDIR: customTmp });
       try {
         expect(spawn.stdin).toBe("");
@@ -148,10 +148,10 @@ describe("OS-130: antigravity (agy) skeptical-review leg", () => {
     expect(Object.keys(loaded.value.readers)).toEqual(["opus"]);
 
     // deepseek and luna are retired: naming either as a leg, or a model id that names one, is refused with a clear message.
-    expect(() => legCommand("deepseek", "/tmp/oc")).toThrow(/retired \(OS-206\)/);
-    expect(() => legCommand("luna", "/tmp/oc")).toThrow(/retired \(OS-206\)/);
-    expect(() => legCommand("opencode-go/gpt-6-luna#high", "/tmp/oc")).toThrow(/retired/);
-    expect(() => legCommand("opencode-go/deepseek-v4.1-flash#high", "/tmp/oc")).toThrow(/retired/);
+    expect(() => legCommand("deepseek")).toThrow(/retired \(OS-206\)/);
+    expect(() => legCommand("luna")).toThrow(/retired \(OS-206\)/);
+    expect(() => legCommand("antigravity:gpt-6-luna")).toThrow(/retired/);
+    expect(() => legCommand("antigravity:deepseek-v4.1-flash")).toThrow(/retired/);
 
     // End-to-end `ob review readers` CLI with review_readers unset.
     await withScratch((dir) => {
@@ -180,10 +180,9 @@ describe("OS-130: antigravity (agy) skeptical-review leg", () => {
   test("OS-295: a bare id any route prints runs as its own model; a reader name runs on its route's model, else it errors naming the route", () => {
     // `ob models get job.ux-hill-climb-first` prints a bare id: it runs on claude, on that model, with no reader named.
     expect(resolveLeg("claude-opus-5-5")).toEqual({ kind: "claude", model: "claude-opus-5-5" });
-    expect(legCommand("claude-opus-5-5", "/tmp/oc").argv.slice(0, 4)).toEqual(["claude", "-p", "--model", "claude-opus-5-5"]);
+    expect(legCommand("claude-opus-5-5").argv.slice(0, 4)).toEqual(["claude", "-p", "--model", "claude-opus-5-5"]);
     expect(resolveLeg("antigravity:gemini-4-neon")).toEqual({ kind: "antigravity", model: "gemini-4-neon" });
-    expect(legCommand("antigravity:gemini-4-neon", "/tmp/oc").argv.slice(0, 3)).toEqual(["agy", "--model", "gemini-4-neon"]);
-    expect(resolveLeg("opencode-go/glm-5#high")).toEqual({ kind: "opencode", model: "opencode-go/glm-5#high" });
+    expect(legCommand("antigravity:gemini-4-neon").argv.slice(0, 3)).toEqual(["agy", "--model", "gemini-4-neon"]);
     expect(resolveLeg("claudeAgent:claude-sonnet-5-5")).toEqual({ kind: "claude", model: "claude-sonnet-5-5" });
     // The leg runs on whatever the reader's route says, not on a name it knows.
     const moved = parseReviewReaders(JSON.stringify({ readers: { opus: { model: "antigravity:gemini-5" } }, tiers: [{ from: 1, to: 10, legs: ["opus"] }] }));
@@ -191,8 +190,8 @@ describe("OS-130: antigravity (agy) skeptical-review leg", () => {
     expect(resolveLeg("sonnet", moved)).toEqual({ kind: "antigravity", model: "gemini-5" });
     // No model nickname is a default: with no readers, `opus` and `neon` are unknown, and the error names the route.
     expect(resolveLeg("opus")).toBeUndefined();
-    expect(() => legCommand("opus", "/tmp/oc")).toThrow(/`ob review readers` names no readers, so there is no reader 'opus'/);
-    expect(() => legCommand("glm", "/tmp/oc", READERS)).toThrow(/`ob review readers` has no reader 'glm' \(its readers: neon, opus\)/);
+    expect(() => legCommand("opus")).toThrow(/`ob review readers` names no readers, so there is no reader 'opus'/);
+    expect(() => legCommand("glm", READERS)).toThrow(/`ob review readers` has no reader 'glm' \(its readers: neon, opus\)/);
     expect(unknownLegMessage("glm", READERS)).toContain("ob review readers set glm --model <id>");
   });
 
@@ -222,10 +221,46 @@ describe("OS-130: antigravity (agy) skeptical-review leg", () => {
 
   test("OS-295: a model id on a provider no leg runs is refused by name, never sent to claude", () => {
     expect(resolveLeg("codex:gpt-6")).toBeUndefined();
-    expect(() => legCommand("codex:gpt-6", "/tmp/oc")).toThrow(/^model 'codex:gpt-6' is on provider 'codex'\. No review leg runs that provider\. /);
+    expect(() => legCommand("codex:gpt-6")).toThrow(/^model 'codex:gpt-6' is on provider 'codex'\. No review leg runs that provider\. /);
     const codex = parseReviewReaders(JSON.stringify({ readers: { opus: { model: "codex:gpt-6" } }, tiers: [{ from: 1, to: 10, legs: ["opus"] }] }));
-    expect(() => legCommand("opus", "/tmp/oc", codex)).toThrow(/reader 'opus' in `ob review readers` has model 'codex:gpt-6'\. That model is on provider 'codex'\. No review leg runs that provider\. /);
+    expect(() => legCommand("opus", codex)).toThrow(/reader 'opus' in `ob review readers` has model 'codex:gpt-6'\. That model is on provider 'codex'\. No review leg runs that provider\. /);
     expect(resolveLeg("claude:claude-opus-5-5")).toEqual({ kind: "claude", model: "claude-opus-5-5" });
+  });
+
+  test("an OpenCode model id or reader is refused as a removed runner and never reaches claude", async () => {
+    for (const id of ["opencode:opencode-go/kimi", "opencode/glm-5", "opencode-go/glm-5#high"]) {
+      expect(() => resolveLeg(id)).toThrow(/runs on OpenCode, which is no longer a review runner/);
+      expect(() => legCommand(id)).toThrow(`model '${id}' runs on OpenCode`);
+    }
+    const kimi = parseReviewReaders(JSON.stringify({ readers: { kimi: { model: "opencode:opencode-go/kimi" } }, tiers: [{ from: 1, to: 10, legs: ["kimi"] }] }));
+    expect(() => legCommand("kimi", kimi)).toThrow(/^reader 'kimi' in `ob review readers`: model 'opencode:opencode-go\/kimi' runs on OpenCode/);
+    expect(() => legCommand("claudeAgent:opencode-go/glm-5")).toThrow("runs on OpenCode");
+    // An OpenCode fallback is skipped; the reader that names it still runs.
+    const withKimi = parseReviewReaders(
+      JSON.stringify({ readers: { opus: { model: "claude-opus-5-5", fallback: "kimi" }, kimi: { model: "opencode:opencode-go/kimi" } }, tiers: [{ from: 1, to: 10, legs: ["opus"] }] }),
+    );
+    expect(legAttempts("opus", withKimi)).toEqual(["opus"]);
+
+    // The script itself: a fake claude on PATH records any call; the leg fails by name before it.
+    await withScratch((dir) => {
+      const binDir = join(dir, "bin");
+      const called = join(dir, "claude-called");
+      mkdirSync(binDir, { recursive: true });
+      writeFileSync(join(binDir, "claude"), `#!/usr/bin/env bash\ntouch '${called}'\n`, "utf8");
+      chmodSync(join(binDir, "claude"), 0o755);
+      for (const id of ["opencode-go/glm-5#high", "opencode:opencode-go/kimi"]) {
+        const proc = Bun.spawnSync(["bun", REVIEW_LEG_SCRIPT, id], {
+          cwd: REPO_ROOT,
+          stdin: new Blob(["review this\n"]),
+          stdout: "pipe",
+          stderr: "pipe",
+          env: { ...process.env, PATH: `${binDir}:${process.env.PATH ?? ""}`, OB_MODELS_FILE: join(dir, "models.jsonc") },
+        });
+        expect(proc.exitCode).toBe(1);
+        expect(proc.stderr.toString()).toContain(`review-leg: ${id} failed: exit 1: model '${id}' runs on OpenCode`);
+        expect(existsSync(called)).toBe(false);
+      }
+    });
   });
 
   test("creditErrorOf recognises agy quota, rate limit, RESOURCE_EXHAUSTED, 429 and non-SUCCESS JSON without loosening non-agy rate limit", () => {

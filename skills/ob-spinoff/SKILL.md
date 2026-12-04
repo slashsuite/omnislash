@@ -189,7 +189,7 @@ is done" is not the trigger; a green PR is. The rest stays yours to run and repo
 - any CLI change updates the docs in the SAME change: `ob --help` (the HELP string in `apps/cli/src/cli.ts`,
   every HANDLERS command must appear) AND the CLI docs (`apps/cli/docs/commands.md` for a command, `apps/cli/docs/guide.md` for how it fits).
 - **ob-skeptical-review** before `State: landable`: one read-only leg **per model** on `git diff main...HEAD`,
-  each launched with the skill's `review-leg.ts` under the `ob-reviewer` profile (no edits, no writes, a read-only
+  each launched with the skill's `review-leg.ts` under its read-only profile (no edits, no writes, a read-only
   shell; not `delegate_task`, which cannot choose a tool profile). The legs are the ones the owner picked for your row's complexity range: `ob review readers --complexity <n> -q` (n is the `complexity N/10` that `ob spinoff show` prints), set on the dashboard; a row with no score reads as 5. Run exactly what it prints; never assume a reader or range from memory (OS-238). `deepseek` and `luna` are retired (OS-206) and refused. None is told what the others found. Readers presume every changed line is wrong and report
   `wrong` (a bug, with the failure), `stupid` or `overboard`: fix wrong, cut or justify the rest. Not nits. A secondary leg the builder itself ran is skipped (`+ <leg>: skipped (builder)`); the required leg (the first leg `ob review readers --complexity <n> -q` prints, ob-skeptical-review's Skip rule) is never skipped for independence. A failed
   secondary leg is reported, never blocking. A paid leg that fails because the account is out of credits (its stderr carries `review-leg: <leg>: out of credits on every reader tried`) is
