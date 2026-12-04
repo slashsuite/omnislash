@@ -1,8 +1,8 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkDiff, checkMessage, checkPaths, checkRange } from "./check-refs.ts";
+import { checkDiff, checkMessage, checkPaths, checkRange, MissingBaseError } from "./check-refs.ts";
 
 // Refs are built at run time so this file carries none for the check to find.
 const ref = (prefix: string, n: number) => `${prefix}-${n}`;
@@ -75,6 +75,26 @@ describe("checkDiff", () => {
     expect(checkDiff(diffOf("n.md", 1, [`+++ ${A} note`, "+ok"])).hits).toEqual([{ where: "n.md:1", ref: A }]);
   });
 
+  test("a ref the hunk's removed line already carried is not new; one added beside it is", () => {
+    const diff = [
+      "diff --git a/a.ts b/a.ts",
+      "--- a/a.ts",
+      "+++ b/a.ts",
+      "@@ -4 +4 @@",
+      `-// ${A}: old wording`,
+      `+// ${A}: new wording, see ${B}`,
+      "@@ -9 +9 @@",
+      `-// ${B}`,
+      "+// moved",
+      "@@ -20,0 +20 @@",
+      `+// ${A} again`,
+    ].join("\n");
+    expect(checkDiff(diff).hits).toEqual([
+      { where: "a.ts:4", ref: B },
+      { where: "a.ts:20", ref: A },
+    ]);
+  });
+
   test("APP-12 passes", () => {
     expect(checkDiff(diffOf("a.ts", 1, ['+const ticket = "APP-12";'])).hits).toEqual([]);
   });
@@ -95,8 +115,32 @@ describe("checkPaths", () => {
     expect(checkPaths(["docs/screenshots/os-186/new.png"], new Set(["docs", "docs/screenshots", "docs/screenshots/os-186"]))).toEqual([]);
   });
 
+  test("outside test/ and docs/ a name needs the upper case prefix and a dash, or two or more digits", () => {
+    const up = ref("OS", 1);
+    const ok = ["docs-site/ac1-dashboard.png", "apps/ac1-dashboard/test/a.ts", "apps/web/ui2-dark.png", "apps/web/ss-1.png", "scripts/install.ps1.tmpl", "apps/web/fs1.example"];
+    expect(checkPaths(ok, new Set())).toEqual([]);
+    expect(checkPaths(["apps/web/os365-flow.ts", `apps/web/${up}.ts`, `apps/web/${up}.ts.tmpl`], new Set()).map((h) => h.ref)).toEqual(["os365", up, up]);
+  });
+
+  test("under test/ or docs/ any case and any number of digits is refused", () => {
+    expect(checkPaths(["test/ss-1.png", "apps/cli/docs/ui2-dark.png", "test/install.ps1.tmpl", "docs/env.example"], new Set()).map((h) => h.ref)).toEqual(["ss-1", "ui2"]);
+  });
+
   test("ordinary names pass", () => {
     expect(checkPaths(["scripts/test1.ts", "apps/cli/src/status-ui.ts", "h264.ts", "scripts/install.ps1"], new Set())).toEqual([]);
+  });
+});
+
+describe("pull request title workflow", () => {
+  const workflow = (name: string) => Bun.YAML.parse(readFileSync(join(import.meta.dir, "..", ".github", "workflows", name), "utf8")) as any;
+
+  test("its own workflow checks the title on every edit, and a title edit no longer re-runs the gate", () => {
+    const title = workflow("pr-title.yml");
+    expect(title.on.pull_request.types).toContain("edited");
+    expect(title.concurrency.group).toContain("pull_request.number");
+    expect(JSON.stringify(title.jobs)).toContain("check-refs.ts --title");
+    const ci = workflow("ci.yml");
+    expect(ci.on.pull_request.types).not.toContain("edited");
   });
 });
 
@@ -131,5 +175,33 @@ describe("checkRange", () => {
     git("commit", "-qm", `feat(cli): more (${B})`);
     const hits = checkRange(dir, "main").hits.map((h) => `${h.where.replace(/commit \w+/, "commit")} ${h.ref}`);
     expect(hits.sort()).toEqual([`b.ts:1 ${A}`, `commit ${B}`, "test/foo-os365.test.ts (file name) os365"].sort());
+  });
+
+  test("a non-ASCII path is named as itself", () => {
+    mkdirSync(join(dir, "docs"));
+    writeFileSync(join(dir, "docs", "r\u00e9sum\u00e9-os367.md"), `${A}\n`);
+    git("add", "-A");
+    git("commit", "-qm", "docs(cli): notes");
+    const where = checkRange(dir, "main").hits.map((h) => h.where);
+    expect(where).toContain("docs/r\u00e9sum\u00e9-os367.md:1");
+    expect(where).toContain("docs/r\u00e9sum\u00e9-os367.md (file name)");
+  });
+
+  test("a merge commit's message is not read", () => {
+    const D = ref("OS", 368);
+    git("checkout", "-q", "main");
+    writeFileSync(join(dir, "c.ts"), "export const c = 1;\n");
+    git("add", "-A");
+    git("commit", "-qm", "feat(cli): c");
+    git("checkout", "-q", "topic");
+    git("merge", "-q", "--no-ff", "-m", `Merge main for ${D}`, "main");
+    expect(checkRange(dir, "main").hits.map((h) => h.ref)).not.toContain(D);
+  });
+
+  test("a base that is not in the clone throws a one-line hint, and the CLI prints it without a stack", () => {
+    expect(() => checkRange(dir, "origin/main")).toThrow(MissingBaseError);
+    const r = Bun.spawnSync(["bun", join(import.meta.dir, "check-refs.ts"), "--base", "origin/main"], { cwd: dir, stdout: "pipe", stderr: "pipe" });
+    expect(r.exitCode).toBe(2);
+    expect(r.stderr.toString()).toBe("check-refs: origin/main is not in this clone: run git fetch origin main and check again\n");
   });
 });

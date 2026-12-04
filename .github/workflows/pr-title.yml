@@ -1,0 +1,28 @@
+name: pr-title
+
+# The title becomes the squash subject on main, and this repo is public: refuse a tracker ref in it.
+# Its own workflow, so a title edit re-runs this check in seconds instead of the whole gate.
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-title-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  title:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      # The title comes in through the environment and is never written into the shell line.
+      - env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: bun scripts/check-refs.ts --title "$PR_TITLE"
