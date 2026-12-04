@@ -7,6 +7,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { openPage } from "./nav.ts";
+import { textCount, textUnder } from "./text-size.ts";
 import { cliEnv, MACHINE_PLANNING, MACHINE_ROWS, SEED_SCRIPT } from "./world.ts";
 
 const APP = fileURLToPath(new URL("..", import.meta.url));
@@ -41,4 +42,12 @@ test("an open ticket with no row sits on its planning state, and a click on a st
   const row = page.getByRole("button", { name: new RegExp(`${MACHINE_PLANNING.owner.title}$`) });
   await row.click();
   await expect(page.getByRole("dialog").getByText(MACHINE_PLANNING.owner.title)).toBeVisible();
+});
+
+test("no text on the page or in its header is under 14px", async ({ page }) => {
+  await openPage(page, "/overview");
+  await expect(page.getByRole("figure", { name: "Persona swimlanes" })).toBeVisible();
+  const shown = page.locator("header, main");
+  expect(await textCount(shown)).toBeGreaterThan(20);
+  expect(await textUnder(shown)).toEqual([]);
 });

@@ -13,7 +13,7 @@
     "test": "bun test ./test ./src && bun --bun vitest run"
   },
   "dependencies": {
-    "@slashsuite/themes": "^0.5.0",
+    "@slashsuite/themes": "^0.7.1",
     "@slashsuite/ui-react": "catalog:",
     "@tanstack/react-router": "catalog:",
     "@tanstack/react-start": "catalog:",
