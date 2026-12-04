@@ -35,7 +35,7 @@ const store = () => getStore({ migrate: false });
 provideStore(store);
 
 // A team server keeps the dashboard on loopback (boot-bind.ts); a store that fails or hangs is warned about and
-// the asked host is kept.
+// the dashboard binds loopback too.
 const HOST = await bootBind({ asked: ASKED_HOST, readTeamServer: async () => settingFor(await store(), "team_server") });
 
 // The same Sentry project (omnislash-web) as the personal dashboard; this app's unit sets its own

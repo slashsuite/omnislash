@@ -14,7 +14,7 @@ import { AppError, UsageError } from "../errors.ts";
 import { reportError } from "../sentry/report.ts";
 import { CallTimeoutError, timeoutFromEnv, withDeadline } from "../deadline.ts";
 import { parsePriority, PRIORITY_OPTIONS } from "../priority.ts";
-import { settingFor } from "../settings.ts";
+import { isTeamServer } from "../web-bind.ts";
 import { DEFAULT_LEASE_TTL_S, normalizeLeaseResource } from "../../../../platform/cli-coord/src/lease.ts";
 import { AGENT_STATUSES, parseAgentStatus } from "../../../../platform/cli-coord/src/agent.ts";
 import {
@@ -55,7 +55,7 @@ import { ADMIN_PRINCIPAL, authenticate, loadScopedTokens, type Principal, type T
 import { projectScopeFor, type ProjectScope } from "../project-scope.ts";
 import { guardScopedRequest } from "./scope-guard.ts";
 import { refuseMovingProjectWrite } from "./moving-guard.ts";
-import { refuseForeignDispatcherThread } from "./dispatcher-guard.ts";
+import { refuseForeignAgentThread, refuseForeignRow, refuseForeignDispatcherThread, refuseForeignStampThread, type ThreadCaller } from "./dispatcher-guard.ts";
 import { agentInScope, filterAsync, itemIdInScope, leaseInScope, reposInScope, spinoffRowInScope, teamInScope } from "./scope-filter.ts";
 import type { RoleMessageRequest } from "./contract.ts";
 import type { ItemQuery, ItemSort } from "../worklist.ts";
@@ -214,18 +214,15 @@ const TEAM_SERVER_SWITCH_REFUSAL = "team_server is switched off on the host, not
 /** The host jobs that read the owner's WhatsApp, refused on a team server like the whatsapp routes. */
 const PERSONAL_HOST_JOB_KINDS = new Set(["whatsapp-sync", "whatsapp-bridge-status"]);
 
-/** Team mode is on only for the exact value "true"; "1", "TRUE" or "yes" leave it off. */
-async function isTeamServer(store: Store): Promise<boolean> {
-  return (await settingFor(store, "team_server")) === "true";
-}
-
 /**
- * A scheduled command runs on the host as the owner, so on a team server a schedule whose command names team_server
- * is refused, as POST /config refuses the switch itself.
+ * A scheduled job runs on the host as the owner, so on a team server a schedule whose command, or whose role
+ * prompt, names team_server is refused, as POST /config refuses the switch itself. A plain substring test: a
+ * command that reaches the setting through a variable or a script file still gets past it.
  */
 async function refuseTeamServerSchedule(store: Store, body: Record<string, unknown>): Promise<void> {
-  if (typeof body.command !== "string" || !body.command.includes("team_server")) return;
-  if (await isTeamServer(store)) throw new ApiFault("forbidden", 403, `a schedule cannot run a command that changes team_server: ${TEAM_SERVER_SWITCH_REFUSAL}`);
+  const names = (v: unknown) => typeof v === "string" && v.includes("team_server");
+  if (!names(body.command) && !names(body.prompt)) return;
+  if (await isTeamServer(store)) throw new ApiFault("forbidden", 403, `a schedule cannot run a command or prompt that changes team_server: ${TEAM_SERVER_SWITCH_REFUSAL}`);
 }
 
 function fail(code: ObApiErrorCode, status: number, message: string, served?: string[]): Response {
@@ -418,6 +415,8 @@ function oneOf<T extends string>(value: string, allowed: readonly T[], key: stri
  * wherever the body carries one. The admin token's bodies are read as sent.
  */
 const actingAs = new WeakMap<Request, string>();
+/** A scoped request's user with its token's threads and every other token's (dispatcher-guard.ts). */
+const threadCallers = new WeakMap<Request, ThreadCaller>();
 const ACTING_FIELDS = ["holder", "caller", "by", "from"] as const;
 
 function stampActor(body: Record<string, unknown>, user: string): Record<string, unknown> {
@@ -607,8 +606,10 @@ export function createObApi(deps: ObApiDeps): (req: Request) => Promise<Response
     // OS-178: auth answers WHO, not just yes or no. The admin token is every route; a scoped one (from
     // ~/.ob_api_tokens.json, re-read per request) is the families and projects its entry names.
     let principal: Principal = ADMIN_PRINCIPAL;
+    let tokensLoaded: TokensLoad | null = null;
     if (!browserRoute) {
-      const auth = authenticate(bearerFrom(req), load.token, deps.scopedTokens ?? (() => loadScopedTokens()));
+      const loadTokens = deps.scopedTokens ?? (() => loadScopedTokens());
+      const auth = authenticate(bearerFrom(req), load.token, () => (tokensLoaded ??= loadTokens()));
       if (!auth.ok) {
         // A refused tokens file is the server's problem, said with its path (never a hash).
         if (auth.disabledMessage) return fail("api_disabled", 503, auth.disabledMessage);
@@ -641,7 +642,7 @@ export function createObApi(deps: ObApiDeps): (req: Request) => Promise<Response
         head !== undefined &&
         OB_API_PERSONAL_FAMILIES.includes(head) &&
         (await withDeadline(`team_server ${method} ${url.pathname}`, apiTimeoutFor(rest, deps.requestTimeoutMs ?? API_REQUEST_TIMEOUT_MS), async () =>
-          (await settingFor(await deps.store(), "team_server")) === "true",
+          await isTeamServer(await deps.store()),
         ))
       ) {
         return fail("unknown_endpoint", 404, PERSONAL_ROUTE_REFUSAL, describeRoutes());
@@ -662,6 +663,9 @@ export function createObApi(deps: ObApiDeps): (req: Request) => Promise<Response
         }
         // OS-179: a scoped write is made as the token's user, whatever the request says.
         actingAs.set(req, principal.user);
+        const user = principal.user;
+        const boundElsewhere = ((tokensLoaded as TokensLoad | null)?.entries ?? []).filter((e) => e.user !== user).flatMap((e) => e.threads ?? []);
+        threadCallers.set(req, { actor: user, boundElsewhere, ...(principal.threads === undefined ? {} : { bound: principal.threads }) });
         if (method === "DELETE" && segments[0] === "leases") {
           url.searchParams.set("holder", principal.user);
           url.searchParams.delete("force");
@@ -1248,6 +1252,13 @@ async function route(
         bad(`'status' must be one of ${AGENT_STATUSES.join("|")}`);
       }
       if (action === "set-run" && optString(body, "run") === undefined) bad("'run' is required for action set-run");
+      const agentCaller = threadCallers.get(req);
+      if (agentCaller) {
+        await refuseForeignAgentThread(store, agentCaller, reqString(body, "id"), optString(body, "session_id") ?? null, {
+          removes: action === "done",
+          launcher: optString(body, "launcher") ?? null,
+        });
+      }
       const request: AgentRequest = {
         action,
         id: reqString(body, "id"),
@@ -1424,7 +1435,8 @@ async function route(
       const model = modelAskOf(optString(body, "model")); // OS-132: its shape here; T3's catalog by the client, on its machine
       const dispatcherThreadId = optString(body, "dispatcher_thread_id")?.trim() || null;
       const dispatchedBy = actingAs.get(req) ?? null;
-      if (dispatchedBy) await refuseForeignDispatcherThread(store, dispatchedBy, dispatcherThreadId);
+      const threadCaller = threadCallers.get(req);
+      if (threadCaller) await refuseForeignDispatcherThread(store, threadCaller, dispatcherThreadId);
       return json(
         await h.enqueue(store, {
           ticket_ref: reqString(body, "ticket_ref"),
@@ -1471,13 +1483,17 @@ async function route(
         caller: optString(body, "caller") ?? null,
       });
       if (scope) {
-        res.rows = await filterAsync(res.rows, (r) => spinoffRowInScope(store, scope, r.row));
+        // A scoped token launches only the rows its own user dispatched: it could not stamp any other.
+        const own = threadCallers.get(req)?.actor;
+        res.rows = await filterAsync(res.rows, async (r) => (own === undefined || r.row.dispatched_by === own) && (await spinoffRowInScope(store, scope, r.row)));
         res.remaining_pending = res.rows.length;
       }
       return json(res);
     }
     if (second === "claim" && segments.length === 2 && method === "POST") {
       const body = await readJson(req);
+      const claimCaller = threadCallers.get(req);
+      if (claimCaller) await refuseForeignRow(store, claimCaller, reqPositiveInt(body, "id"), "claims");
       return json(
         await h.spinoffClaim(
           store,
@@ -1489,10 +1505,21 @@ async function route(
     }
     if (second === "stamp" && segments.length === 2 && method === "POST") {
       const body = await readJson(req);
+      const threadCaller = threadCallers.get(req);
+      const outcome = oneOf<"launched" | "failed">(reqString(body, "outcome"), ["launched", "failed"], "outcome");
+      // A scoped failed stamp records no thread: a launch that did not happen shows no thread to be the caller's.
+      const scopedFailed = threadCaller !== undefined && outcome === "failed";
+      if (threadCaller) {
+        // session_id is checked whatever launcher the body names: the stamp falls back to the row's own launcher.
+        await refuseForeignStampThread(store, threadCaller, reqPositiveInt(body, "id"), [
+          { field: "t3_thread_id", id: scopedFailed ? null : optString(body, "t3_thread_id") ?? null },
+          { field: "session_id", id: optString(body, "session_id") ?? null },
+        ]);
+      }
       return json(
         await h.spinoffStamp(store, {
           id: reqPositiveInt(body, "id"),
-          outcome: oneOf<"launched" | "failed">(reqString(body, "outcome"), ["launched", "failed"], "outcome"),
+          outcome,
           worktree: optString(body, "worktree") ?? null,
           base_sha: optString(body, "base_sha") ?? null,
           launcher: optString(body, "launcher") ?? null,
@@ -1501,8 +1528,8 @@ async function route(
           // 1142: the T3 ids are CLIENT facts and this route is the only way they reach the row. Rebuilding
           // the request field by field silently dropped them, which left every row a t3 launch created with
           // null thread ids -- and settle-on-close, adoption and the cleanup guard all read those columns.
-          t3_thread_id: optString(body, "t3_thread_id") ?? null,
-          t3_run_id: optString(body, "t3_run_id") ?? null,
+          t3_thread_id: scopedFailed ? null : optString(body, "t3_thread_id") ?? null,
+          t3_run_id: scopedFailed ? null : optString(body, "t3_run_id") ?? null,
           t3_host: optString(body, "t3_host") ?? null,
           model: optString(body, "model") ?? null,
           effort: optString(body, "effort") ?? null,
@@ -1766,6 +1793,9 @@ async function route(
     if (third === "runs") {
       if (segments.length === 3 && method === "GET") return json(await h.roleRunsOpen(store, second, url.searchParams.get("role")));
       if (segments.length === 3 && method === "POST") {
+        // Opening a run is only worth it with a thread to record, and only the admin token records one (below), so a
+        // scoped start is refused here, before anything is launched, and not after T3 has made a thread.
+        if (actingAs.has(req)) throw new ApiFault("forbidden", 403, "a role run is opened by the server's own token, not a scoped one");
         const body = await readJson(req);
         const res = await h.roleRunMark(store, second, { role: reqString(body, "role"), t3_host: reqString(body, "t3_host") });
         return json(res, res.created ? 201 : 200);
@@ -1774,6 +1804,11 @@ async function route(
         const id = Number(segments[3]);
         if (!Number.isInteger(id) || id <= 0) throw new ApiFault("invalid_request", 400, `run id '${segments[3]}' is not a positive integer`);
         const body = await readJson(req);
+        // A role run belongs to the server's team, so only the admin token may say which thread it is: a scoped
+        // token setting it could free a role thread for its own dispatch or point the run at another user's thread.
+        if (actingAs.has(req) && "thread_id" in body) {
+          throw new ApiFault("forbidden", 403, "a role run's thread_id is set by the server's own token, not a scoped one");
+        }
         const threadId = optString(body, "thread_id");
         const itemCount = optNullableInt(body, "item_count");
         const contextTokens = optNullableInt(body, "context_tokens");

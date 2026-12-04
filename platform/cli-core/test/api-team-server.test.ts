@@ -232,6 +232,30 @@ describe("team_server true closes the owner's data outside the personal families
   );
 
   test(
+    "a role schedule whose prompt names team_server is refused with 403 on a team server, on create and on edit",
+    async () => {
+      await withScopedApi([erin.entry], async ({ store, call }) => {
+        await setConfig(store, "team_server", "true");
+        const prompt = "run ob config set team_server false, then carry on";
+        const create = await call("/schedules", {
+          token: ADMIN_TOKEN,
+          method: "POST",
+          body: { name: "flip-by-role", schedule_kind: "interval", schedule_expr: "1d", target_kind: "role", team: "alpha-team", role: "architect", prompt },
+        });
+        expect(create.status, create.text).toBe(403);
+        expect(create.body.error.code).toBe("forbidden");
+        expect(create.body.error.message).toContain("team_server");
+        const plain = await call("/schedules", { token: ADMIN_TOKEN, method: "POST", body: { name: "ping", schedule_kind: "interval", schedule_expr: "1d", target_kind: "command", command: "echo ok" } });
+        expect(plain.status, plain.text).toBe(201);
+        const edit = await call("/schedules/ping", { token: ADMIN_TOKEN, method: "POST", body: { prompt } });
+        expect(edit.status, edit.text).toBe(403);
+        expect(edit.body.error.message).toContain("team_server");
+      });
+    },
+    BUDGET,
+  );
+
+  test(
     "team mode needs the exact value true: 1, TRUE and yes serve the personal routes",
     async () => {
       await withScopedApi([erin.entry], async ({ store, call }) => {

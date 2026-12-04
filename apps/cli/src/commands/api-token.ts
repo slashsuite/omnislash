@@ -17,7 +17,7 @@ import {
 } from "../api/scoped-tokens.ts";
 import { OB_API_SCOPABLE_FAMILIES } from "../api/contract.ts";
 
-const USAGE = ["ob api-token add <user> --project <p>[,<p>...]", "ob api-token list [--json]", "ob api-token revoke <user>"].join("\n");
+const USAGE = ["ob api-token add <user> --project <p>[,<p>...] [--thread <id>[,<id>...]]", "ob api-token list [--json]", "ob api-token revoke <user>"].join("\n");
 
 function read(path: string): ScopedTokenEntry[] {
   try {
@@ -42,16 +42,20 @@ export async function cmdApiToken(ctx: Ctx): Promise<void> {
     const user = userArg(ctx);
     const projects = (ctx.flags.project ?? "").split(",").map((p) => p.trim()).filter((p) => p.length > 0);
     if (projects.length === 0) throw new UsageError(`--project is required\n${USAGE}`);
+    const threads = ctx.flags.thread === undefined ? undefined : String(ctx.flags.thread).split(",").map((t) => t.trim()).filter((t) => t.length > 0);
+    if (threads !== undefined && threads.length === 0) throw new UsageError(`--thread names no thread\n${USAGE}`);
     const entries = read(path);
     if (entries.some((e) => e.user === user)) throw new AppError(`'${user}' already has a token; revoke it first (ob api-token revoke ${user})`);
     const token = newToken();
-    writeTokens([...entries, { user, sha256: sha256Hex(token), projects, families: [...OB_API_SCOPABLE_FAMILIES] }], path);
+    const entry: ScopedTokenEntry = { user, sha256: sha256Hex(token), projects, families: [...OB_API_SCOPABLE_FAMILIES] };
+    if (threads !== undefined) entry.threads = threads;
+    writeTokens([...entries, entry], path);
     // The one time the token is ever shown. stdout only, so it can be piped straight to its user.
     print(token);
     return;
   }
   if (sub === "list") {
-    const rows = read(path).map((e) => ({ user: e.user, projects: e.projects, families: e.families }));
+    const rows = read(path).map((e) => ({ user: e.user, projects: e.projects, families: e.families, ...(e.threads === undefined ? {} : { threads: e.threads }) }));
     if (ctx.flags.json) {
       print(JSON.stringify({ path, tokens: rows }, null, 2));
       return;
@@ -60,7 +64,7 @@ export async function cmdApiToken(ctx: Ctx): Promise<void> {
       print(`no scoped API tokens (${path})`);
       return;
     }
-    for (const r of rows) print(`${r.user}  projects: ${r.projects.join(", ")}  families: ${r.families.join(", ")}`);
+    for (const r of rows) print(`${r.user}  projects: ${r.projects.join(", ")}  families: ${r.families.join(", ")}${r.threads ? `  threads: ${r.threads.join(", ")}` : ""}`);
     return;
   }
   if (sub === "revoke") {

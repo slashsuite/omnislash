@@ -34,12 +34,18 @@ export interface ScopedTokenEntry {
   sha256: string;
   projects: string[];
   families: string[];
+  /**
+   * The T3 threads this user may dispatch from, besides their own launched builder threads. A listed thread outranks
+   * another scoped user's claim on it, not the owner's rows, a role run or another token's list. Absent: only those
+   * builder threads.
+   */
+  threads?: string[];
 }
 
 /** Who a request is. The admin token is `all`; a scoped one carries its projects and families. */
 export type Principal =
   | { user: "admin"; all: true }
-  | { user: string; all: false; projects: readonly string[]; families: readonly string[] };
+  | { user: string; all: false; projects: readonly string[]; families: readonly string[]; threads?: readonly string[] };
 
 export const ADMIN_PRINCIPAL: Principal = { user: "admin", all: true };
 
@@ -70,11 +76,13 @@ function parseEntries(raw: string): ScopedTokenEntry[] {
   return data.map((e, i) => {
     const o = e as Record<string, unknown>;
     const strings = (v: unknown) => Array.isArray(v) && v.every((s) => typeof s === "string" && s.length > 0);
-    if (!o || typeof o !== "object" || typeof o.user !== "string" || !o.user || typeof o.sha256 !== "string" || !HEX64.test(o.sha256) || !strings(o.projects) || !strings(o.families)) {
+    if (!o || typeof o !== "object" || typeof o.user !== "string" || !o.user || typeof o.sha256 !== "string" || !HEX64.test(o.sha256) || !strings(o.projects) || !strings(o.families) || (o.threads !== undefined && !strings(o.threads))) {
       // The entry index and the user (if any), never the hash.
-      throw new TokensFileError(`entry ${i} must be { user, sha256 (64 hex), projects: string[], families: string[] }`);
+      throw new TokensFileError(`entry ${i} must be { user, sha256 (64 hex), projects: string[], families: string[], threads?: string[] }`);
     }
-    return { user: o.user, sha256: o.sha256, projects: o.projects as string[], families: o.families as string[] };
+    const entry: ScopedTokenEntry = { user: o.user, sha256: o.sha256, projects: o.projects as string[], families: o.families as string[] };
+    if (o.threads !== undefined) entry.threads = o.threads as string[];
+    return entry;
   });
 }
 
@@ -133,7 +141,9 @@ export function authenticate(presented: string | null, adminToken: string, scope
   if (load.message) return { ok: false, disabledMessage: load.message };
   const entry = matchScoped(presented, load.entries);
   if (!entry) return { ok: false, disabledMessage: null };
-  return { ok: true, principal: { user: entry.user, all: false, projects: entry.projects, families: entry.families } };
+  const principal: Principal = { user: entry.user, all: false, projects: entry.projects, families: entry.families };
+  if (entry.threads !== undefined) principal.threads = entry.threads;
+  return { ok: true, principal };
 }
 
 // --- the issuing side (`ob api-token`) -------------------------------------------------------------------

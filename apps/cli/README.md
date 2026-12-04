@@ -45,6 +45,32 @@ record no user, and a user named in the request body is ignored. Both are writte
 inserted: a second dispatch onto a live row, a send-back or a reopen leaves them as they are, and a new
 row after a finished one takes the new dispatcher's.
 
+A scoped token may name only a thread bound to it, with
+`ob api-token add <user> --project <p> --thread <id>[,<id>...]`, or the builder thread of one of its user's own
+launched spinoffs (live or archived). Any other thread, one the server has never seen included, is refused with
+403 and nothing is queued; a dispatch that names no thread is not checked. A thread the token's own list binds
+outranks another scoped user's claim on it (their spinoff, its builder thread, or a T3 agent row's session), since
+the binding is the server owner's word. It is still refused when it is bound to another user's token, recorded on
+a spinoff the owner (the admin token) dispatched, live or archived, or a team role run's thread. A builder thread
+that is not bound is refused for any of those claims, and as a T3 agent's thread (an architect, sentinel or muse)
+that is not one of the user's own builder threads.
+
+A scoped token lists (`POST /spinoffs/launchable`), claims and stamps (`POST /spinoffs/stamp`) only the rows its own
+user dispatched, and the `t3_thread_id` and
+`session_id` it records are checked the same way, with or without a `launcher` in the body. A scoped stamp with
+outcome `failed` records no builder thread (so `spinoff cleanup` cannot hold its worktree on that thread; the lease,
+live row, in-use and dirty checks still apply), and only a launched row (launched, ready for gate or merged) counts as
+its user's builder thread. A scoped `POST /agents` that names a `session_id` is checked the same way, so a user
+cannot record another user's thread as their own, and neither it nor a stamp may change or finish an existing T3
+agent whose session is not the user's (recorded on one of their rows or bound to their token). Landing, retiring or
+ending a spike row finishes its builder agent only when that agent is not a T3 agent in a thread the row never
+recorded. The server cannot ask T3 who owns a thread, so a thread it has
+never seen is taken as the builder thread of the first user to stamp it onto their own launched row; binding each
+user's threads with `--thread` closes that. A role run is opened and its `thread_id` set only with the admin
+token: `POST /teams/:name/runs` and a `thread_id` in `POST /teams/:name/runs/:id` are refused from a scoped
+token, so a scoped `ob role start` fails before it launches a thread. The CLI prints the server's reason for a
+403, and falls back to its token hint only when the server gave none.
+
 `ob spinoff handoff` sends the readying note of a row a user dispatched straight to that user's thread,
 with one retry, and stores nothing in the team's inbox. A row with a user and no thread is not told
 anyone: the handoff records `no dispatcher thread` as the row's note failure, and the note never falls

@@ -23,6 +23,7 @@ import { getStore, type Store } from "./db/store.ts";
 import { computeAlerts, filterSnoozed } from "./commands/alerts.ts";
 import { getFocusProject } from "./config.ts";
 import { settingNumFor } from "./settings.ts";
+import { isTeamServer } from "./web-bind.ts";
 
 /** The stored standup doc (086) + its effective text, for the editable surface (088). */
 type StandupDoc = StandupRow & { effective_md: string | null };
@@ -71,12 +72,26 @@ export interface Snapshot {
   schedulesStamp: string; // (OS-312) the scheduled job count, newest job updated_at, newest run id and finished run count: moves on any job write or run, so /schedules re-reads
 }
 
+/** What the sidecar pushes: a team server's snapshot carries no WhatsApp feed and no Status tray. */
+export type PushedSnapshot = Omit<Snapshot, "whatsapp" | "whatsappStatus"> & Partial<Pick<Snapshot, "whatsapp" | "whatsappStatus">>;
+
+/**
+ * The snapshot the sidecar pushes over its socket. On a team server the WhatsApp feed and the Status tray are the
+ * owner's, so they are left out, as GET /snapshot leaves them out.
+ */
+async function pushedSnapshotFrom(store: Store, fetchIssues?: IssueFetcher): Promise<PushedSnapshot> {
+  const snapshot = await snapshotFrom(store, fetchIssues);
+  if (!(await isTeamServer(store))) return snapshot;
+  const { whatsapp: _feed, whatsappStatus: _tray, ...rest } = snapshot;
+  return rest;
+}
+
 /**
  * Whether two snapshots say the same thing (OB-1944). The top-level `at` is the read time, nowIso() on
  * every read, so it is left out; every other field, nested `at` values included, is compared, because a
  * nested `at` is real data (a message time) and a change in one is a change.
  */
-export function sameSnapshot(a: Snapshot, b: Snapshot): boolean {
+export function sameSnapshot(a: PushedSnapshot, b: PushedSnapshot): boolean {
   const { at: _a, ...restA } = a;
   const { at: _b, ...restB } = b;
   return JSON.stringify(restA) === JSON.stringify(restB);
@@ -131,7 +146,8 @@ function json(body: unknown, status = 200): Response {
 }
 
 // ── WhatsApp media + avatar + thread endpoints (158 voice notes + 162 images + 163 avatars + 168 thread + 629 status) ─
-// Shares this ob-side Bun.serve (CORS-open/LAN posture). Routes:
+// Shares this ob-side Bun.serve (CORS-open/LAN posture). On a team server every one of them, the OPTIONS preflight
+// included, is a 403 with no CORS headers: the WhatsApp data is the owner's. Routes:
 //   GET  /api/whatsapp/media?chat_jid=&id=   → streams a message's image/audio/video bytes (for <img>/<audio>/<video>).
 //   GET  /api/whatsapp/avatar?jid=           → streams a chat/group profile picture (163); 404 → initials.
 //   POST /api/whatsapp/transcribe {chat_jid,id} → on-demand voice-note STT; stores + returns the transcript.
@@ -164,11 +180,18 @@ export async function handleWhatsappRequest(
   const url = new URL(req.url);
   if (!url.pathname.startsWith("/api/whatsapp/")) return null;
 
+  // The whatsapp modules read and write through a Store (337), so this route needs nothing else.
+  const store = opts.store ?? (await getStore());
+  if (await isTeamServer(store)) {
+    return new Response(JSON.stringify({ error: "the WhatsApp routes are closed on a team server" }), {
+      status: 403,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS_HEADERS });
 
   const isTranscribe = url.pathname === "/api/whatsapp/transcribe";
-  // The whatsapp modules read and write through a Store (337), so this route needs nothing else.
-  const store = opts.store ?? (await getStore());
   {
     if (url.pathname === "/api/whatsapp/media" && req.method === "GET") {
       const chatJid = url.searchParams.get("chat_jid");
@@ -335,7 +358,7 @@ export function createSidecar(
   // the shared baseline every connected client is assumed to have caught up to, so only a broadcast
   // moves it (OB-1944). A connect that moved it would hide the change it just read from every client
   // that was already there.
-  let lastPushed: Snapshot | null = null;
+  let lastPushed: PushedSnapshot | null = null;
 
   // OB-1944: reads run one at a time. An interval tick, `poll()` and a connect each start a read, and a
   // slow read that began first could otherwise finish last and push an older snapshot after a newer one.
@@ -355,7 +378,7 @@ export function createSidecar(
     return run;
   };
 
-  const read = async (): Promise<Snapshot> => snapshotFrom(await storeFor());
+  const read = async (): Promise<PushedSnapshot> => pushedSnapshotFrom(await storeFor());
 
   const send = (ws: ServerWebSocket<unknown>) =>
     enqueue(async () => {
