@@ -392,7 +392,7 @@ describe("POST /spinoffs refuses a dispatcher thread that is not the caller's", 
         await claim(call, carol.bearer, row.id);
         const res = await stamp(call, carol.bearer, row.id, { t3_thread_id: "thread-architect", session_id: "thread-architect" });
         expect(res.status, res.text).toBe(403);
-        expect(res.text).toContain("an agent's thread");
+        expect(res.text).toContain("cannot move or finish it");
         expect(await refused(call, carol.bearer, await ticket(store, "carol from architect"), "thread-architect")).toContain("not bound to 'carol'");
       });
     },
@@ -411,13 +411,19 @@ describe("POST /spinoffs refuses a dispatcher thread that is not the caller's", 
         await claim(call, carol.bearer, row.id);
         const res = await stamp(call, carol.bearer, row.id, { t3_thread_id: "thread-decoy", session_id: "thread-decoy" });
         expect(res.status, res.text).toBe(403);
-        expect(res.text).toContain("cannot move it to another session");
+        expect(res.text).toContain("cannot move or finish it");
         const moved = await call("/agents", {
           token: carol.bearer,
           method: "POST",
           body: { action: "register", id: ref.toLowerCase(), ticket: ref, launcher: "t3", session_id: "thread-decoy", no_lease: true },
         });
         expect(moved.status, moved.text).toBe(403);
+        for (const body of [{ action: "register", launcher: "claude" }, { action: "done" }]) {
+          const res2 = await call("/agents", { token: carol.bearer, method: "POST", body: { id: ref.toLowerCase(), ticket: ref, no_lease: true, ...body } });
+          expect(res2.status, res2.text).toBe(403);
+        }
+        const relabel = await stamp(call, carol.bearer, row.id, { launcher: "claude" });
+        expect(relabel.status, relabel.text).toBe(403);
         const [agent] = await store.q.select({ session: store.t.agent.session_id }).from(store.t.agent).where(eq(store.t.agent.id, ref.toLowerCase()));
         expect(agent?.session).toBe("thread-architect");
         expect(await refused(call, carol.bearer, await ticket(store, "carol from architect"), "thread-architect")).toContain("not bound to 'carol'");

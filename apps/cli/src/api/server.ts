@@ -1253,7 +1253,12 @@ async function route(
       }
       if (action === "set-run" && optString(body, "run") === undefined) bad("'run' is required for action set-run");
       const agentCaller = threadCallers.get(req);
-      if (agentCaller) await refuseForeignAgentThread(store, agentCaller, reqString(body, "id"), optString(body, "session_id") ?? null);
+      if (agentCaller) {
+        await refuseForeignAgentThread(store, agentCaller, reqString(body, "id"), optString(body, "session_id") ?? null, {
+          removes: action === "done",
+          launcher: optString(body, "launcher") ?? null,
+        });
+      }
       const request: AgentRequest = {
         action,
         id: reqString(body, "id"),
