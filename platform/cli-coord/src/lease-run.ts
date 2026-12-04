@@ -51,8 +51,16 @@ const LEASE_RUN_HELD_ENV = "OB_LEASE_RUN_HELD";
 const CAUGHT_SIGNALS: NodeJS.Signals[] = ["SIGINT", "SIGTERM", "SIGHUP"];
 /** `0` never escapes T3's RLIMIT_RTTIME; `1` always does (tests); unset decides from the limit (OB-2161). */
 const LEASE_RUN_ESCAPE_ENV = "OB_LEASE_RUN_ESCAPE";
-/** A signalled escaped command gets this long to end before its unit is stopped outright. */
-const ESCAPE_STOP_AFTER_MS = 10_000;
+/** Overrides the grace below in milliseconds; only tests set it, so a SIGKILL escalation runs in a test's time. */
+const LEASE_RUN_GRACE_ENV = "OB_LEASE_RUN_GRACE_MS";
+/**
+ * How long a command (or its unit, or the TaskSlash client) gets to end after a SIGTERM before it is killed
+ * outright: 10 s, or a positive whole number of milliseconds in OB_LEASE_RUN_GRACE_MS.
+ */
+function stopAfterMs(): number {
+  const raw = process.env[LEASE_RUN_GRACE_ENV]?.trim();
+  return raw && /^[1-9][0-9]*$/.test(raw) ? Number(raw) : 10_000;
+}
 const SHIM = fileURLToPath(new URL("./lease-run-shim.ts", import.meta.url));
 
 export interface LeaseRunIo {
@@ -319,7 +327,7 @@ async function runThroughTaskslash(opts: LeaseRunOptions, bin: string, heldHere:
     signalled = signalled ?? sig;
     if (!first) return killClient();
     signalClient(sig);
-    if (sig === "SIGTERM") hardStop = setTimeout(killClient, ESCAPE_STOP_AFTER_MS);
+    if (sig === "SIGTERM") hardStop = setTimeout(killClient, stopAfterMs());
   };
   const handlers = CAUGHT_SIGNALS.map((sig) => {
     const h = () => onSignal(sig);
@@ -493,7 +501,7 @@ export async function runUnderLease(opts: LeaseRunOptions): Promise<number> {
         systemctl(["stop", "--no-block", unit]);
       } else {
         systemctl(["kill", "--kill-whom=main", `--signal=${sig}`, unit]);
-        if (sig === "SIGTERM") stopTimer = setTimeout(() => systemctl(["stop", "--no-block", unit]), ESCAPE_STOP_AFTER_MS);
+        if (sig === "SIGTERM") stopTimer = setTimeout(() => systemctl(["stop", "--no-block", unit]), stopAfterMs());
       }
     } else if (sig === "SIGTERM" || !terminalSignalsChild()) {
       try {
@@ -610,7 +618,7 @@ export async function runUnderLease(opts: LeaseRunOptions): Promise<number> {
             } catch {
               // already gone
             }
-          }, ESCAPE_STOP_AFTER_MS);
+          }, stopAfterMs());
         }
       }, capS * 1000);
     }
