@@ -41,11 +41,11 @@ describe("configurable review fallbacks", () => {
   test("the stored setting carries the fallback and refuses one that names no reader", () => {
     const ok = parseReviewReaders(
       JSON.stringify({
-        readers: { neon: { model: "antigravity:gemini-4-neon" }, opus: { model: "claude-opus-5-5", fallback: "neon" } },
+        readers: { neon: { model: "antigravity:gemini-4-neon", fallback: "opus" }, opus: { model: "claude-opus-5-5" } },
         tiers: [{ from: 1, to: 10, legs: ["neon", "opus"] }],
       }),
     );
-    expect(fallbackOf(ok, "opus")).toBe("neon");
+    expect(fallbackOf(ok, "neon")).toBe("opus");
     expect(() =>
       parseReviewReaders(
         JSON.stringify({
@@ -57,7 +57,35 @@ describe("configurable review fallbacks", () => {
   });
 
   test("removing a reader clears any fallback that named it", () => {
-    const v = withoutReader(withFallback(withNeon(), "opus", "neon"), "neon");
-    expect(fallbackOf(v, "opus")).toBeNull();
+    const v = withoutReader(withFallback(withReader(withNeon(), "flash", "antigravity:gemini-4-flash"), "neon", "flash"), "flash");
+    expect(fallbackOf(v, "neon")).toBeNull();
+  });
+
+  test("opus falls back only to a Claude model, bare or on the claude or claudeAgent provider", () => {
+    for (const model of ["claude-sonnet-5-5", "claude:claude-sonnet-5-5", "claudeAgent:claude-sonnet-5-5"]) {
+      const v = withFallback(withReader(defaultReviewReaders(), "sonnet", model), "opus", "sonnet");
+      expect(fallbackOf(v, "opus")).toBe("sonnet");
+    }
+    for (const model of ["antigravity:gemini-4-neon", "codex:gpt-6", "gemini-claude-5", "claudeAgent:gpt-6"]) {
+      const v = withReader(defaultReviewReaders(), "other", model);
+      expect(() => withFallback(v, "opus", "other")).toThrow(
+        `reader 'opus' cannot fall back to 'other': its model '${model}' is not a Claude model (claude-*, claude:claude-* or claudeAgent:claude-*)`,
+      );
+    }
+  });
+
+  test("the opus rule holds on a stored setting and when the fallback reader's model changes", () => {
+    expect(() =>
+      parseReviewReaders(
+        JSON.stringify({
+          readers: { neon: { model: "antigravity:gemini-4-neon" }, opus: { model: "claude-opus-5-5", fallback: "neon" } },
+          tiers: [{ from: 1, to: 10, legs: ["neon", "opus"] }],
+        }),
+      ),
+    ).toThrow(/reader 'opus' cannot fall back to 'neon': its model 'antigravity:gemini-4-neon' is not a Claude model/);
+    const v = withFallback(withReader(defaultReviewReaders(), "sonnet", "claude-sonnet-5-5"), "opus", "sonnet");
+    expect(() => withReader(v, "sonnet", "antigravity:gemini-4-neon")).toThrow(/reader 'opus' cannot fall back to 'sonnet'/);
+    // Another reader may still fall back across providers.
+    expect(fallbackOf(withFallback(withNeon(), "neon", "opus"), "neon")).toBe("opus");
   });
 });

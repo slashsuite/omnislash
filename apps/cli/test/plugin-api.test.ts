@@ -8,6 +8,7 @@ import type { ApiRequest } from "../src/api/client.ts";
 import { OB_API_AUTH_HEADER } from "../src/api/contract.ts";
 import { flushStdout } from "../src/output.ts";
 import { migratedDbPath, runCli } from "./helpers.ts";
+import { ECHO_SECRET } from "./fixtures/plugins/api-echo/plugin.ts";
 
 /** runCli captures console.log; printRaw writes through process.stdout and ob's queue, so catch that too. */
 async function runCapturingRaw(args: string[], deps: Parameters<typeof runCli>[2]) {
@@ -94,6 +95,22 @@ describe("plugin-api: a plugin calls its own routes and prints like a core comma
     expect(downloads[0]!.method).toBe("GET");
     expect(downloads[0]!.url.endsWith("/echo/file")).toBe(true);
     expect(downloads[0]!.headers[OB_API_AUTH_HEADER]).toBe("Bearer test-token");
+  });
+
+  test("apiRequest passes redact through: a declared value is scrubbed from the error the server echoes", async () => {
+    usePlugin();
+    const api = {
+      base: "https://ob.invalid",
+      token: "test-token",
+      transport: async (req: ApiRequest) => ({
+        status: 500,
+        body: JSON.stringify({ error: "internal", message: `could not store ${JSON.parse(req.body!).value}` }),
+      }),
+    };
+    const r = await runCli(migratedDbPath(), ["echo-secret"], { api });
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("could not store <redacted>");
+    expect(r.err).not.toContain(ECHO_SECRET);
   });
 
   test("a 400 wrapped in usageOn400 exits 2", async () => {

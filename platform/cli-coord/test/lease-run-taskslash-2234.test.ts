@@ -244,6 +244,41 @@ describe("lease run through TaskSlash (OB-2234)", () => {
     }
   }, 60_000);
 
+  test("one SIGTERM to ob kills a client that will not stop once the grace runs out, and ob exits 143", async () => {
+    const { bin, log } = fakeTaskslash(0, temp("taskslash"), true);
+    const db = temp("db.sqlite");
+    const ready = temp("ready");
+    const proc = Bun.spawn(["setsid", "bun", "run", INDEX, "lease", "run", "cpu:browser", "--", "sh", "-c", `touch '${ready}'; exec sleep 30`], {
+      env: obEnv(db, bin, { OB_LEASE_RUN_GRACE_MS: "150" }),
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    let client = 0;
+    try {
+      expect(await until(() => existsSync(ready) && existsSync(`${log}.client`), 30_000)).toBe(true);
+      client = Number(readFileSync(`${log}.client`, "utf8").trim());
+      const alive = () => {
+        try {
+          process.kill(client, 0);
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      const t0 = Date.now();
+      proc.kill("SIGTERM");
+      // The client ignores SIGTERM, so only the SIGKILL after the grace ends it and lets ob exit.
+      expect(await proc.exited).toBe(143);
+      const took = Date.now() - t0;
+      expect(took).toBeGreaterThanOrEqual(150);
+      expect(took).toBeLessThan(5_000);
+      expect(await until(() => !alive(), 5_000)).toBe(true);
+    } finally {
+      if (client) Bun.spawnSync(["pkill", "-KILL", "-g", String(client)]);
+      Bun.spawnSync(["pkill", "-f", `touch '${ready}'`]);
+    }
+  }, 60_000);
+
   const userManager =
     !!Bun.which("systemd-run") && Bun.spawnSync(["systemd-run", "--user", "--wait", "--quiet", "--collect", "--", "true"], { stdout: "ignore", stderr: "ignore" }).exitCode === 0;
   test.skipIf(!userManager)("under OB_LEASE_RUN_ESCAPE=1 the client and its job run in an ob-lease-run user service (OB-2161)", () => {

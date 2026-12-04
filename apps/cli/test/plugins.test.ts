@@ -8,7 +8,7 @@ import type { ApiRequest } from "../src/api/client.ts";
 import { HELP, type RunDeps } from "../src/cli.ts";
 import { setConfig } from "../src/config.ts";
 import { openDb } from "../src/db.ts";
-import { commandPluginsPath } from "../src/command-plugins.ts";
+import { commandPluginsPath, movedCommandHint } from "../src/command-plugins.ts";
 import { ACCESS_CLIENT_ID_ENV, ACCESS_CLIENT_SECRET_ENV } from "../src/api/config.ts";
 import { migratedDbPath, runCli } from "./helpers.ts";
 
@@ -36,6 +36,29 @@ describe("plugins.json location", () => {
     expect(commandPluginsPath({ OB_PLUGINS_FILE: "/x/p.json", XDG_CONFIG_HOME: "/xdg" })).toBe("/x/p.json");
     expect(commandPluginsPath({ XDG_CONFIG_HOME: "/xdg", HOME: "/h" })).toBe("/xdg/ob/plugins.json");
     expect(commandPluginsPath({ HOME: "/h" })).toBe("/h/.config/ob/plugins.json");
+  });
+});
+
+describe("a command that moved to a plugin", () => {
+  const env = { OB_PLUGINS_FILE: "/x/plugins.json" };
+  const REPO = join(import.meta.dir, "..", "..", "..");
+
+  test("from a checkout, the hint names the plugin file in that checkout", () => {
+    expect(movedCommandHint("slack", env)).toBe(
+      `ob: slack is a command plugin now; add ${join(REPO, "apps/cli/command-plugins/slack/plugin.ts")} to /x/plugins.json to use it`,
+    );
+    expect(movedCommandHint("list", env)).toBeNull();
+  });
+
+  test("from a compiled binary, the hint names no path on disk", () => {
+    for (const dir of ["/$bunfs/root", join(tmpdir(), "ob-no-such-dir", "apps", "cli", "src")]) {
+      const hint = movedCommandHint("gmail", env, dir)!;
+      expect(hint).toBe(
+        "ob: gmail is a command plugin now; add its plugin (apps/cli/command-plugins/google/plugin.ts in an OmniSlash checkout) to /x/plugins.json to use it",
+      );
+      expect(hint).not.toContain(dir);
+      expect(hint).not.toContain("$bunfs");
+    }
   });
 });
 
@@ -267,6 +290,26 @@ describe("API mode with an apiHandler", () => {
     expect(r.out).toContain(`echo-api api ${JSON.stringify(answer)}`);
     expect(requests).toHaveLength(1);
     expect(requests[0]!.url.endsWith("/slack/unread?limit=1")).toBe(true);
+  });
+});
+
+describe("--json with an apiHandler", () => {
+  test("a plugin apiHandler that writes nothing under --json is refused like a core API handler", async () => {
+    usePlugins([join(FIXTURES, "api-echo", "plugin.ts")]);
+    const api = {
+      base: "https://ob.invalid",
+      token: "test-token",
+      transport: async () => {
+        throw new Error("the fake transport was called");
+      },
+    };
+    const silent = await runCli(migratedDbPath(), ["echo-silent", "--json"], { api });
+    expect(silent.code).toBe(1);
+    expect(silent.err).toContain("error: 'echo-silent' produced no --json output");
+    // Without --json, printing nothing is fine.
+    const human = await runCli(migratedDbPath(), ["echo-silent"], { api });
+    expect(human.code).toBe(0);
+    expect(human.err).toBe("");
   });
 });
 

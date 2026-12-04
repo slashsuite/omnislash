@@ -51,10 +51,20 @@ export const envSeams: { runChild: RunChild } = { runChild: spawnChild };
 
 /**
  * Names `env run` never sets in a child: they change what the child runs or loads (PATH, the loader, shell
- * startup and exported functions), whose home it is, or where ob itself points. A project member could
+ * startup and exported functions, an interpreter's module path or startup options, the command git runs for
+ * ssh or its helpers), whose home it is, or where ob itself points. A project member could
  * otherwise run code on another member's machine through a secret's name.
  */
-const RUN_DENIED = /^(PATH|HOME|NODE_OPTIONS|BASH_ENV|ENV|PS4|SHELLOPTS|IFS|LD_.*|DYLD_.*|BASH_FUNC_.*|OB_.*|OMNISLASH_.*)$/;
+const RUN_DENIED = new RegExp(
+  "^(" +
+    [
+      "PATH", "HOME", "NODE_OPTIONS", "BASH_ENV", "ENV", "PS4", "SHELLOPTS", "IFS", "PROMPT_COMMAND", "ZDOTDIR",
+      "PYTHONPATH", "PYTHONSTARTUP", "PERL5LIB", "PERL5OPT", "RUBYOPT", "RUBYLIB", "JAVA_TOOL_OPTIONS",
+      "GIT_SSH_COMMAND", "GIT_EXEC_PATH",
+      "LD_.*", "DYLD_.*", "BASH_FUNC_.*", "OB_.*", "OMNISLASH_.*",
+    ].join("|") +
+    ")$",
+);
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 /** The value as piped: one trailing newline (what `echo` and most pipes add) is dropped, nothing else. */

@@ -114,6 +114,7 @@ export const ENV_VARS: readonly EnvVarHelp[] = [
   { name: "OB_WIKI_DIR", description: "Override checkout wiki/ directory for wiki commands" },
   { name: "OB_LEASE_RUN_TASKSLASH", description: "Set to 0 to bypass TaskSlash in lease run" },
   { name: "OB_LEASE_RUN_ESCAPE", description: "Control systemd-run escape in lease run (0 off, 1 always)" },
+  { name: "OB_LEASE_RUN_GRACE_MS", description: "Ms lease run waits after SIGTERM before SIGKILL (default 10000)" },
   { name: "OB_REMOTE", description: "Set to 0 to disable legacy remote_host SSH dispatch" },
   { name: "OB_REMOTE_HOP", description: "Loop guard set automatically on SSH hops (1)" },
 ];

@@ -86,6 +86,9 @@ function checkModel(leg: string, model: unknown): string {
   return m;
 }
 
+/** A Claude model id, bare or on the claude or claudeAgent provider. */
+const CLAUDE_MODEL = /^(?:(?:claude|claudeAgent):)?claude-/;
+
 /** A fallback names another reader (not the reader itself); whether that reader exists is checked with the set. */
 function checkFallback(leg: string, fallback: unknown): string {
   if (typeof fallback !== "string" || !LEG_NAME.test(fallback)) throw new ReviewReadersError(`reader '${leg}': fallback must be a reader name`);
@@ -131,6 +134,13 @@ export function validateReviewReaders(v: unknown): ReviewReaders {
   for (const [leg, spec] of Object.entries(readers)) {
     if (spec.fallback !== undefined && readers[spec.fallback] === undefined) {
       throw new ReviewReadersError(`reader '${leg}' falls back to '${spec.fallback}', which is not a reader`);
+    }
+    // Readers are Opus first: what stands in for opus must be Claude too, never a model on another provider.
+    const stand = spec.fallback === undefined ? undefined : readers[spec.fallback]!.model;
+    if (leg === DEFAULT_READER && stand !== undefined && !CLAUDE_MODEL.test(stand)) {
+      throw new ReviewReadersError(
+        `reader 'opus' cannot fall back to '${spec.fallback}': its model '${stand}' is not a Claude model (claude-*, claude:claude-* or claudeAgent:claude-*)`,
+      );
     }
   }
   const entries = Array.isArray(raw.tiers) ? raw.tiers : rangesOfTierObject(raw.tiers as Record<string, unknown>);

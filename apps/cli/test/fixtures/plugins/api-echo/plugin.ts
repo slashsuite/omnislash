@@ -2,6 +2,9 @@
 // plugin-api calls (apiRequest, apiDownload), and print through ob's own output queue.
 import { apiDownload, apiRequest, definePlugin, pluginFlag, printRaw, UsageError, usageOn400 } from "../../../../src/plugin-api.ts";
 
+/** The credential echo-secret sends; a test checks it never reaches stderr. */
+export const ECHO_SECRET = "echo-secret-value-9f3c";
+
 export default definePlugin({
   apiVersion: 1,
   name: "api-echo",
@@ -33,6 +36,18 @@ export default definePlugin({
         if (typeof dest !== "string") throw new UsageError("echo-download needs --dest");
         const bytes = await apiDownload(ctx, "/echo/file", dest);
         printRaw(`echo-download ${bytes} bytes\n`);
+      },
+    },
+    "echo-silent": {
+      help: { summary: "An API handler that prints nothing", usage: ["echo-silent"] },
+      handler: () => {},
+      apiHandler: () => {},
+    },
+    "echo-secret": {
+      help: { summary: "Send a credential in the body and declare it for redaction", usage: ["echo-secret"] },
+      handler: () => {},
+      apiHandler: async (ctx) => {
+        await apiRequest(ctx, "POST", "/echo/secret", { value: ECHO_SECRET }, [ECHO_SECRET]);
       },
     },
     "echo-usage": {
