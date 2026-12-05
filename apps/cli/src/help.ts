@@ -896,7 +896,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     usage: ["night <subcommand> [args]"],
     subcommands: {
       start: {
-        summary: "Lock work until the next 07:00 (or --until); a lock that is on only moves later",
+        summary: "Lock work until the next 07:00 (or --until), and list the scheduled T3 tasks due before then",
         usage: ["night start [--until <HH:MM>]"],
         flags: [{ flag: "--until <HH:MM>", description: "End at the next local HH:MM, 24 hour (default 07:00)" }],
         examples: ["night start", "night start --until 08:30"],
@@ -1528,6 +1528,13 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
           { flag: "--dry-run", description: "List recipients without sending" },
         ],
         examples: ['t3 broadcast architects "Freeze merges for deploy" --dry-run'],
+      },
+      night: {
+        summary: "Queue the good-night note (stop at the next checkpoint) to every active thread",
+        usage: ["t3 night [--dry-run]"],
+        flags: [{ flag: "--dry-run", description: "List recipients without sending" }],
+        examples: ["t3 night --dry-run", "t3 night"],
+        notes: ["Refused (exit 2) while good night is off: run ob night start first. A re-run delivers once per thread."],
       },
       "settle-sweep": {
         summary: "Settle every unsettled T3 thread whose work is over, in every T3 project",

@@ -353,6 +353,11 @@ export function broadcastInput(args: string[], flags: Pick<Flags, "message-file"
   return { audience, text };
 }
 
+/** `ob t3 night` sends a fixed note, so it takes no message. */
+export function refuseNightArgs(args: string[]): void {
+  if (args.length > 1) throw new UsageError(`t3 night takes no message (the note is fixed), got '${args.slice(1).join(" ")}'`);
+}
+
 /** Print a broadcast report in the run's mode; exit 1 if any send failed. Shared by the local and API paths. */
 export function emitBroadcast(ctx: { mode: Ctx["mode"]; exit?: number | undefined }, report: BroadcastReport): void {
   print(
@@ -672,6 +677,14 @@ export async function cmdT3(ctx: Ctx): Promise<void> {
     return;
   }
 
+  if (sub === "night") {
+    refuseNightArgs(ctx.args);
+    const { t3Night } = await import("../t3/night.ts");
+    const { readNightLock } = await import("../night.ts");
+    emitBroadcast(ctx, await t3Night({ until: (await readNightLock(store)).lock?.until ?? null, dryRun: ctx.flags["dry-run"] === true }));
+    return;
+  }
+
   if (sub === "settle-sweep") {
     refuseSweepArgs(ctx.args);
     emitSettleSweep(ctx, await settleSweep({ seam: await readT3Seam(), rows: await storeSweepRows(store), dryRun: ctx.flags["dry-run"] === true }));
@@ -688,5 +701,5 @@ export async function cmdT3(ctx: Ctx): Promise<void> {
     return;
   }
 
-  throw new UsageError(`unknown t3 subcommand '${sub}' (doctor, login, team, architect, sentinel, muse, broadcast, settle-sweep, status, projects, tree, open)`);
+  throw new UsageError(`unknown t3 subcommand '${sub}' (doctor, login, team, architect, sentinel, muse, broadcast, night, settle-sweep, status, projects, tree, open)`);
 }

@@ -58,6 +58,7 @@ import {
   type T3LaunchInput,
   type T3LaunchResult,
   type T3Project,
+  type T3ScheduledTask,
   type T3ProviderModel,
   type T3QueueRead,
   type T3SendInput,
@@ -83,6 +84,8 @@ export const T3_AGENT_TTL_S = 900;
 
 export interface T3Seam {
   projects(): Promise<T3Project[]>;
+  /** A project's scheduled tasks (`list_scheduled_tasks`); absent on a T3 without the tool. */
+  scheduledTasks?(projectId: string): Promise<T3ScheduledTask[]>;
   /** `search` (OB-1815) asks T3 for models its short default list omits; absent is the short list. */
   capabilities(search?: string): Promise<T3Capabilities>;
   list(opts: {
@@ -139,6 +142,7 @@ export async function connectedT3Seam(): Promise<T3Seam> {
   const client = await T3Client.connected();
   return {
     projects: () => client.projects(),
+    scheduledTasks: (projectId) => client.scheduledTasks(projectId),
     capabilities: (search) => client.capabilities(search),
     list: (opts) => client.list(opts),
     read: (threadId, opts) =>

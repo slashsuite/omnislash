@@ -606,6 +606,15 @@ export interface T3ProjectScript {
   command?: string;
 }
 
+/** One row of T3's `list_scheduled_tasks` (read live 2026-12-05); only the fields ob reads. */
+export interface T3ScheduledTask {
+  scheduledTaskId: string;
+  title: string;
+  enabled: boolean;
+  projectId: string;
+  nextRunAt: string | null;
+}
+
 export interface T3Project {
   id: string;
   title: string;
@@ -1020,6 +1029,12 @@ export class T3Client {
 
   environment(): Promise<T3Environment> {
     return this.callTool<T3Environment>("t3_environment_read");
+  }
+
+  /** A project's scheduled tasks (`list_scheduled_tasks`). Read only. */
+  async scheduledTasks(projectId: string): Promise<T3ScheduledTask[]> {
+    const out = await this.callTool<{ tasks?: T3ScheduledTask[] }>("list_scheduled_tasks", { projectId });
+    return out.tasks ?? [];
   }
 
   async projects(): Promise<T3Project[]> {
