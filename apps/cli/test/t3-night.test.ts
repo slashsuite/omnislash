@@ -11,7 +11,6 @@ import { goodNightMessage, scheduledBeforeLock, t3Night } from "../src/t3/night.
 // `ob t3 night` and the scheduled-task list `ob night start` prints, on a fake T3 seam. No live T3.
 
 const UNTIL = "2026-12-06T06:00:00.000Z";
-const NOW = new Date("2026-12-05T21:00:00.000Z");
 
 interface Fake {
   seam: T3Seam;
@@ -95,12 +94,12 @@ afterAll(() => {
 describe("ob t3 night", () => {
   test("with the lock on it queues the fixed note to every active thread but the caller's own", async () => {
     const f = fake();
-    const r = await t3Night({ until: UNTIL, self: "me", seam: f.seam, now: NOW });
+    const r = await t3Night({ until: UNTIL, self: "me", seam: f.seam });
     expect(f.delivered.map((s) => s.threadId).sort()).toEqual(["a", "b"]);
     expect(f.delivered.every((s) => s.mode === "queue")).toBe(true);
-    expect(f.delivered[0]!.message).toContain(goodNightMessage(UNTIL, NOW));
-    expect(goodNightMessage(UNTIL, NOW)).toBe(
-      "Good night is on until Sun 07:00. Stop at the next checkpoint and end your turn; a run that wakes before then ends its turn at once (skills/ob-good-night).",
+    expect(f.delivered[0]!.message).toContain(goodNightMessage(UNTIL));
+    expect(goodNightMessage(UNTIL)).toBe(
+      "Good night is on until 07:00. Stop at the next checkpoint and end your turn; a run that wakes before then ends its turn at once (skills/ob-good-night).",
     );
     expect(r.rows.find((x) => x.threadId === "me")?.action).toBe("skipped");
     expect(r.sent).toBe(2);
@@ -108,8 +107,8 @@ describe("ob t3 night", () => {
 
   test("a re-run delivers once per thread", async () => {
     const f = fake();
-    await t3Night({ until: UNTIL, self: "me", seam: f.seam, now: NOW });
-    await t3Night({ until: UNTIL, self: "me", seam: f.seam, now: NOW });
+    await t3Night({ until: UNTIL, self: "me", seam: f.seam });
+    await t3Night({ until: UNTIL, self: "me", seam: f.seam });
     expect(f.sends.length).toBe(4);
     expect(f.delivered.length).toBe(2);
   });
@@ -124,7 +123,7 @@ describe("ob t3 night", () => {
 
   test("--dry-run sends nothing and the report carries the same recipients", async () => {
     const f = fake();
-    const r = await t3Night({ until: UNTIL, self: "me", seam: f.seam, dryRun: true, now: NOW });
+    const r = await t3Night({ until: UNTIL, self: "me", seam: f.seam, dryRun: true });
     expect(f.sends.length).toBe(0);
     expect(r.recipients).toBe(2);
     expect(JSON.parse(JSON.stringify(r)).rows.filter((x: { action: string }) => x.action === "would-send").length).toBe(2);
@@ -198,8 +197,9 @@ describe("ob night start prints the scheduled list", () => {
   test("T3 unreachable: one warning line, exit 0", async () => {
     capture();
     const ctx: NightCtx = { args: ["start"], flags: {}, mode: "human" as never };
-    await runNight(ctx, backend(async () => { throw new T3Error("unreachable", "T3 is not running"); }));
+    await runNight(ctx, backend(async () => { throw new T3Error("unreachable", "T3 is not running\n<html>body</html>"); }));
     expect(err.filter((l) => l.includes("scheduled T3 tasks")).length).toBe(1);
+    expect(err.join("")).not.toContain("<html>");
     expect(ctx.exit).toBeUndefined();
     expect(out.join("\n")).not.toContain("Scheduled T3 tasks");
   });

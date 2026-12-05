@@ -86,7 +86,7 @@ export async function runNight(ctx: NightCtx, be: NightBackend): Promise<void> {
       try {
         scheduled = await be.scheduled(r.lock.until);
       } catch (e) {
-        warn(`warning: could not list the scheduled T3 tasks: ${e instanceof Error ? e.message : String(e)}`);
+        warn(`warning: could not list the scheduled T3 tasks: ${(e instanceof Error ? e.message : String(e)).split("\n")[0]}`);
       }
     }
     if (ctx.mode === "json") print(JSON.stringify({ locked: true, until: r.lock.until, started_host: r.lock.started_host, replaced_until: r.replaced_until, scheduled }, null, 2));

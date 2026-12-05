@@ -12,9 +12,12 @@ import { t3Seam, type T3Seam } from "./dispatch.ts";
 /** How long `ob night start` waits on T3 for the scheduled list: an unreachable T3 never stalls the lock. */
 export const SCHEDULED_TIMEOUT_MS = 5_000;
 
-/** The fixed note `ob t3 night` queues to every active thread. Pure. */
-export function goodNightMessage(until: string, now: Date = new Date()): string {
-  return `Good night is on until ${nightTime(until, now)}. Stop at the next checkpoint and end your turn; a run that wakes before then ends its turn at once (skills/ob-good-night).`;
+/**
+ * The fixed note `ob t3 night` queues to every active thread. The end is the lock's local HH:MM with no weekday, so
+ * the text (and with it the broadcast's retry key) does not change with the day the command runs. Pure.
+ */
+export function goodNightMessage(until: string): string {
+  return `Good night is on until ${nightTime(until, new Date(until))}. Stop at the next checkpoint and end your turn; a run that wakes before then ends its turn at once (skills/ob-good-night).`;
 }
 
 /**
@@ -22,11 +25,11 @@ export function goodNightMessage(until: string, now: Date = new Date()): string 
  * (same recipients, same queue mode, same retry key, so a re-run delivers once). With the lock off it refuses
  * and sends nothing.
  */
-export async function t3Night(opts: { until: string | null; dryRun?: boolean; self?: string | null; seam?: T3Seam; now?: Date }): Promise<BroadcastReport> {
+export async function t3Night(opts: { until: string | null; dryRun?: boolean; self?: string | null; seam?: T3Seam }): Promise<BroadcastReport> {
   if (!opts.until) throw new UsageError("t3 night: good night is off, so there is nothing to tell the threads; start it with `ob night start`");
   return broadcast({
     audience: "threads",
-    text: goodNightMessage(opts.until, opts.now),
+    text: goodNightMessage(opts.until),
     dryRun: opts.dryRun === true,
     ...(opts.self === undefined ? {} : { self: opts.self }),
     ...(opts.seam === undefined ? {} : { seam: opts.seam }),
