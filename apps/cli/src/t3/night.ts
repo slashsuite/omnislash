@@ -1,0 +1,94 @@
+import { UsageError } from "../errors.ts";
+import { nightTime } from "../night.ts";
+import { broadcast, type BroadcastReport } from "./broadcast.ts";
+import { T3Error, type T3ScheduledTask } from "./client.ts";
+import { t3Seam, type T3Seam } from "./dispatch.ts";
+
+// -----------------------------------------------------------------------------
+// The good-night lock's T3 half: `ob t3 night` tells every active thread to stop, and `ob night start` lists
+// the scheduled T3 tasks that would still run before the lock ends. Both run on the machine beside T3.
+// -----------------------------------------------------------------------------
+
+/** How long `ob night start` waits on T3 for the scheduled list: an unreachable T3 never stalls the lock. */
+export const SCHEDULED_TIMEOUT_MS = 5_000;
+
+/** The fixed note `ob t3 night` queues to every active thread. Pure. */
+export function goodNightMessage(until: string, now: Date = new Date()): string {
+  return `Good night is on until ${nightTime(until, now)}. Stop at the next checkpoint and end your turn; a run that wakes before then ends its turn at once (skills/ob-good-night).`;
+}
+
+/**
+ * `ob t3 night`: queue the good-night note to every active thread but the caller's own, through the broadcast
+ * (same recipients, same queue mode, same retry key, so a re-run delivers once). With the lock off it refuses
+ * and sends nothing.
+ */
+export async function t3Night(opts: { until: string | null; dryRun?: boolean; self?: string | null; seam?: T3Seam; now?: Date }): Promise<BroadcastReport> {
+  if (!opts.until) throw new UsageError("t3 night: good night is off, so there is nothing to tell the threads; start it with `ob night start`");
+  return broadcast({
+    audience: "threads",
+    text: goodNightMessage(opts.until, opts.now),
+    dryRun: opts.dryRun === true,
+    ...(opts.self === undefined ? {} : { self: opts.self }),
+    ...(opts.seam === undefined ? {} : { seam: opts.seam }),
+  });
+}
+
+/** One scheduled task that will run before the lock ends. */
+export interface ScheduledBeforeLock {
+  id: string;
+  title: string;
+  project: string;
+  nextRunAt: string;
+}
+
+async function withTimeout<T>(what: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new T3Error("timeout", `T3 did not list its scheduled tasks within ${ms / 1000}s`)), ms);
+  });
+  try {
+    return await Promise.race([what, limit]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The enabled tasks whose next run is before `until`, soonest first. Pure. */
+export function dueBefore(tasks: Array<T3ScheduledTask & { project: string }>, until: string): ScheduledBeforeLock[] {
+  const end = Date.parse(until);
+  const seen = new Set<string>();
+  const out: ScheduledBeforeLock[] = [];
+  for (const t of tasks) {
+    if (!t.enabled || !t.nextRunAt || seen.has(t.scheduledTaskId)) continue;
+    const at = Date.parse(t.nextRunAt);
+    if (!Number.isFinite(at) || at >= end) continue;
+    seen.add(t.scheduledTaskId);
+    out.push({ id: t.scheduledTaskId, title: t.title, project: t.project, nextRunAt: t.nextRunAt });
+  }
+  return out.sort((a, b) => Date.parse(a.nextRunAt) - Date.parse(b.nextRunAt) || a.title.localeCompare(b.title));
+}
+
+/**
+ * Every T3 project's scheduled tasks that will run before the lock ends (`list_scheduled_tasks` per project).
+ * Lists only: pausing them is the good-night skill's. Throws when T3 cannot answer within the timeout.
+ */
+export async function scheduledBeforeLock(until: string, opts: { seam?: T3Seam; timeoutMs?: number } = {}): Promise<ScheduledBeforeLock[]> {
+  const read = async () => {
+    const seam = opts.seam ?? (await t3Seam());
+    if (!seam.scheduledTasks) throw new T3Error("refused", "this T3 has no list_scheduled_tasks tool");
+    const projects = (await seam.projects()).filter((p) => !p.deletedAt);
+    const lists = await Promise.all(projects.map(async (p) => (await seam.scheduledTasks!(p.id)).map((t) => ({ ...t, project: p.title }))));
+    return dueBefore(lists.flat(), until);
+  };
+  return withTimeout(read(), opts.timeoutMs ?? SCHEDULED_TIMEOUT_MS);
+}
+
+/** The lines `ob night start` prints under the lock line. Pure. */
+export function renderScheduled(tasks: ScheduledBeforeLock[], until: string, now: Date = new Date()): string[] {
+  if (tasks.length === 0) return [`No scheduled T3 task runs before ${nightTime(until, now)}.`];
+  return [
+    `Scheduled T3 tasks that run before ${nightTime(until, now)}:`,
+    ...tasks.map((t) => `  ${nightTime(t.nextRunAt, now)}  ${t.title}  [${t.project}]  ${t.id}`),
+    "ob night start pauses none of them; the ob-good-night skill pauses each with schedule_task enabled: false.",
+  ];
+}

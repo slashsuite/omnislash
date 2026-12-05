@@ -21,11 +21,14 @@ import {
 } from "../night.ts";
 import { print, warn, type Mode } from "../output.ts";
 import { inferProjectSpec } from "../project.ts";
+import { renderScheduled, scheduledBeforeLock, type ScheduledBeforeLock } from "../t3/night.ts";
 
 export interface NightBackend {
   read(): Promise<NightRead>;
   start(input: { until: string; host: string }): Promise<NightStartResult>;
   end(input: { why: string | null; project: string | null }): Promise<NightEndResult>;
+  /** The scheduled T3 tasks that run before `until`, read on this machine beside T3; it pauses none. */
+  scheduled?(until: string): Promise<ScheduledBeforeLock[]>;
 }
 
 export interface NightCtx {
@@ -77,10 +80,21 @@ export async function runNight(ctx: NightCtx, be: NightBackend): Promise<void> {
     const until = nextUntil(flag(ctx, "until") ?? DEFAULT_UNTIL);
     const r = await localTimes(be.start({ until, host: hostname() }));
     mirror(() => writeNightFile(r.lock.until));
-    if (ctx.mode === "json") print(JSON.stringify({ locked: true, until: r.lock.until, started_host: r.lock.started_host, replaced_until: r.replaced_until }, null, 2));
+    // The lock is written and is what matters: a T3 that cannot list its tasks is one warning, never a failure.
+    let scheduled: ScheduledBeforeLock[] | null = null;
+    if (be.scheduled && ctx.mode !== "quiet") {
+      try {
+        scheduled = await be.scheduled(r.lock.until);
+      } catch (e) {
+        warn(`warning: could not list the scheduled T3 tasks: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+    if (ctx.mode === "json") print(JSON.stringify({ locked: true, until: r.lock.until, started_host: r.lock.started_host, replaced_until: r.replaced_until, scheduled }, null, 2));
     else if (ctx.mode === "quiet") print(r.lock.until);
-    else if (r.replaced_until !== null) print(`Good night moved from ${nightTime(r.replaced_until)} to ${nightTime(r.lock.until)}.`);
-    else print(nightLine(r.lock));
+    else {
+      print(r.replaced_until !== null ? `Good night moved from ${nightTime(r.replaced_until)} to ${nightTime(r.lock.until)}.` : nightLine(r.lock));
+      if (scheduled) print(renderScheduled(scheduled, r.lock.until).join("\n"));
+    }
     return;
   }
 
@@ -125,6 +139,7 @@ function storeNightBackend(store: NonNullable<Ctx["store"]> | Ctx["db"]): NightB
     read: () => readNightLock(store),
     start: (input) => startNight(store, input),
     end: (input) => endNight(store, input),
+    scheduled: (until) => scheduledBeforeLock(until),
   };
 }
 

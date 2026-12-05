@@ -720,6 +720,14 @@ async function apiT3(ctx: ApiCtx): Promise<void> {
 		emitBroadcast(ctx, await broadcast({ audience, text, rows, dryRun: ctx.flags["dry-run"] === true }));
 		return;
 	}
+	if (sub === "night") {
+		// The lock is read from home; the threads are read and sent to here, where T3 is.
+		const { emitBroadcast, refuseNightArgs } = await import("../commands/t3.ts");
+		const { t3Night } = await import("../t3/night.ts");
+		refuseNightArgs(ctx.args);
+		emitBroadcast(ctx, await t3Night({ until: (await homeNight(ctx)).lock?.until ?? null, dryRun: ctx.flags["dry-run"] === true }));
+		return;
+	}
 	if (sub === "settle-sweep") {
 		// OS-288: the rows come over the API, the threads are read and settled here, where T3 is.
 		const { emitSettleSweep } = await import("../commands/t3.ts");
@@ -2247,6 +2255,8 @@ async function apiNight(ctx: ApiCtx): Promise<void> {
 		read: () => c.night(),
 		start: (input) => usageOn400(c.nightStart(input)),
 		end: (input) => usageOn400(c.nightEnd(input)),
+		// Read here, beside T3, not on the server.
+		scheduled: async (until) => (await import("../t3/night.ts")).scheduledBeforeLock(until),
 	};
 	const nc: NightCtx = { args: ctx.args, flags: ctx.flags as unknown as Record<string, unknown>, mode: ctx.mode };
 	await runNight(nc, be);

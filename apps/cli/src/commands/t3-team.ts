@@ -59,6 +59,7 @@ export function t3SubcommandReads(args: readonly string[]): string[] {
     case "broadcast":
       return ["message-file", "dry-run"];
     case "settle-sweep":
+    case "night":
       return ["dry-run"];
     case "architect":
       return ["thread"];
