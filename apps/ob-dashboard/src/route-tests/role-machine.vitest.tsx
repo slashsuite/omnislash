@@ -32,7 +32,7 @@ describe("RoleMachine (OS-187, OS-308)", () => {
   it("puts a ticket's dot in its state", () => {
     render(<RoleMachine tickets={[{ ref: "OS-170", title: "Empty state", state: "owner_call" }]} />);
     // The dot is named after the box it sits in, so a wrong state (or the "Not in any state" box) fails here.
-    expect(screen.getByRole("img", { name: "OS-170 Empty state, in Owner answers the builder" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "OS-170 Empty state, in Owner answers the builder or signs off the PR" })).toBeTruthy();
   });
 
   it("keys every persona in the legend, the owner on his own pinned colour", () => {

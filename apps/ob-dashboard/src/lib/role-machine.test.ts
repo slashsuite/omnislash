@@ -11,12 +11,16 @@ describe("roleDefinition (fromXState over roleMachine)", () => {
   it("owns each state by its role", () => {
     expect(byId.get("drilling")?.owner).toBe("architect");
     expect(byId.get("queued")?.owner).toBe("system");
-    expect(byId.get("backlog")?.owner).toBe("system");
+    expect(byId.get("backlog")?.owner).toBe("architect");
+    expect(byId.get("checking")?.owner).toBe("architect");
+    expect(byId.get("failed")?.owner).toBe("architect");
+    expect(byId.get("partial")?.owner).toBe("owner");
   });
 
   it("marks human states human and keeps the failed end failed", () => {
     expect(byId.get("owner_plan_call")?.kind).toBe("human");
     expect(byId.get("owner_call")?.kind).toBe("human");
+    expect(byId.get("partial")?.kind).toBe("human");
     expect(byId.get("failed")?.kind).toBe("failed");
     expect(byId.get("closed")?.kind).toBe("terminal");
   });
@@ -40,9 +44,9 @@ describe("roleLanes (OS-261)", () => {
   });
 
   it("puts the owner in every stage he decides in", () => {
-    expect(cell("owner", "idea").map((s) => s.id)).toEqual(["confirm_complete"]);
+    expect(cell("owner", "idea").map((s) => s.id)).toEqual(["confirm_complete", "parked_idea"]);
     expect(cell("owner", "plan").map((s) => s.id)).toEqual(["owner_plan_call"]);
-    expect(cell("owner", "build").map((s) => s.id)).toEqual(["owner_call"]);
+    expect(cell("owner", "build").map((s) => s.id)).toEqual(["owner_call", "partial"]);
     expect(cell("owner", "ship").map((s) => s.id)).toEqual(["owner_merge_call"]);
   });
 

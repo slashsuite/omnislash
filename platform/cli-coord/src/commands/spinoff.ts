@@ -557,8 +557,8 @@ export async function moveSpinoff(
       const rows = (await s.q
         .update(s.t.spinoff)
         // A handoff and a merge are each reported once by the watch (OB-1924): re-arm reported_at on both.
-        // OS-183: every move but a stamp sets the phase it leaves the row in (a handoff starts gating, a
-        // sendback updating_pr, the rest clear it); a stamp keeps it.
+        // OS-183: every move but a stamp sets the phase it leaves the row in (a sendback updating_pr, the rest,
+        // the handoff included, clear it); a stamp keeps it.
         .set({
           ...set,
           status: to,
@@ -4191,14 +4191,13 @@ export async function markSpinoffReady(
     }
   } else if (!already) {
     if (row.status === READY_FOR_GATE) {
+      // A fresh handoff on a new branch clears the phase: the new PR waits for the sentinel like any handoff.
       updated = await rebindHandoffBranch(s, row, rebind!);
-      const phase: SpinoffPhase = updated.verdict === "needs-human" ? "owner_merge_call" : "gating";
-      if (heldPhase(updated.status, updated.phase) !== phase) updated = (await setSpinoffPhase(s, row.id, phase, { actor: decision.actor ?? null })).row;
     } else {
+      // The handoff leaves the row with no phase: it waits for the sentinel, which stamps `gating` when it starts the
+      // gate (`ob spinoff phase <ref> gating`). A needs-human build is handed off by the owner, so the handoff is
+      // the owner's yes and the row waits for the sentinel too, never back on the owner's merge call.
       updated = await moveSpinoff(s, row.id, "handoff", rebind ? { branch: rebind, agent_id: builderIdOf(row) } : {}, ["launched"]);
-      // The handoff starts gating, unless the builder recorded needs-human first (`ob spinoff state`
-      // before the handoff, ob-spinoff's order): then the row waits on the owner's merge call.
-      if (updated.verdict === "needs-human") updated = (await setSpinoffPhase(s, row.id, "owner_merge_call", { actor: decision.actor ?? null })).row;
     }
     await recordRowDecision(s, row, spinoffStatusWord(row.status), spinoffStatusWord(READY_FOR_GATE), decision, "handoff");
     if (rebind) {
@@ -4311,7 +4310,7 @@ async function assertBranchFree(s: Store, row: SpinoffRow, branch: string): Prom
 async function rebindHandoffBranch(s: Store, row: SpinoffRow, branch: string): Promise<SpinoffRow> {
   const rows = (await s.q
     .update(s.t.spinoff)
-    .set({ branch, reported_at: null, agent_id: builderIdOf(row) })
+    .set({ branch, reported_at: null, agent_id: builderIdOf(row), phase: null })
     .where(and(eq(s.t.spinoff.id, row.id), eq(s.t.spinoff.status, READY_FOR_GATE), eq(s.t.spinoff.branch, row.branch)))
     .returning()) as SpinoffRow[];
   if (!rows[0]) throw new AppError(`spinoff #${row.id} changed while it was handed off on ${branch}; read it again and retry`);
@@ -4441,8 +4440,8 @@ export async function restoreSentBackRow(
   db: Database | Store,
   id: number,
   decision: DecisionOpts = {},
-  /** OS-211: the verdict the send-back cleared, put back before the handoff so a needs-human row waits on the owner again. */
-  verdict?: RecordedVerdict,
+  /** OS-211: the verdict the send-back cleared, put back before the handoff; with the row's phase, the gate or the owner's merge call it was on. */
+  verdict?: RecordedVerdict & Partial<Pick<SpinoffRow, "phase">>,
 ): Promise<ReadySpinoffResult> {
   const s = asStore(db);
   let stored = await getSpinoffRow(s, id);
@@ -4456,7 +4455,12 @@ export async function restoreSentBackRow(
       .where(and(eq(s.t.spinoff.id, id), eq(s.t.spinoff.status, "launched"), isNull(s.t.spinoff.verdict)));
     stored = (await getSpinoffRow(s, id)) ?? stored;
   }
-  return markSpinoffReady(s, stored, decision);
+  const ready = await markSpinoffReady(s, stored, decision);
+  // The handoff leaves no phase; a row the sentinel was gating or the owner was deciding goes back to that phase. A row
+  // handed off again meanwhile (already) keeps the newer handoff's phase.
+  const phase = verdict?.phase;
+  if (ready.already || ready.spike || (phase !== "gating" && phase !== "owner_merge_call")) return ready;
+  return { ...ready, row: (await setSpinoffPhase(s, id, phase, { actor: decision.actor ?? null })).row };
 }
 
 /** The verdict columns a row records (`ob spinoff state`, OS-93). */
@@ -4615,7 +4619,7 @@ export async function recordSpinoffVerdict(
     throw new AppError(`${row.ticket_ref} (#${row.id}) moved to ${now ? spinoffStatusWord(now) : "nothing"} while the verdict was being recorded; nothing changed, re-run`);
   }
   // OS-183: on a handed-off row, a needs-human verdict waits on the owner's merge call, and any other verdict
-  // recorded after one goes back to gating. A launched row is still building: its handoff reads the verdict.
+  // recorded after one goes back to gating.
   if (row.status === READY_FOR_GATE) {
     const current = (await getSpinoffRow(s, row.id))?.phase ?? null;
     if (verdict === "needs-human") await setSpinoffPhase(s, row.id, "owner_merge_call");

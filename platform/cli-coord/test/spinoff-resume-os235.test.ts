@@ -28,8 +28,8 @@ async function ownerCallRow(d: Database): Promise<number> {
   const { row } = await enqueueSpinoff(d, { ticketRef: "PS-722", repo: "/r/ps", branch: "ps-722", mode: "interactive", brief: "b", launcher: "t3" });
   d.query("UPDATE spinoff SET status = 'launched', agent_id = 'ps-722', worktree = '/wt/ps-722' WHERE id = ?").run(row.id);
   await registerAgent(d, { id: "ps-722", ticket: "PS-722", branch: "ps-722", worktree: "/wt/ps-722", status: "working", ttlS: 900 });
-  await recordSpinoffVerdict(d, (await getSpinoffRow(d, row.id))!, { verdict: "needs-human", reason: "merge the design doc?" });
   await markSpinoffReady(d, (await getSpinoffRow(d, row.id))!);
+  await recordSpinoffVerdict(d, (await getSpinoffRow(d, row.id))!, { verdict: "needs-human", reason: "merge the design doc?" });
   const stored = (await getSpinoffRow(d, row.id))!;
   expect([stored.status, stored.phase]).toEqual(["ready-for-gate", "owner_merge_call"]);
   return row.id;

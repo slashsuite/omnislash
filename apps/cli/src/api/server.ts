@@ -307,8 +307,8 @@ function optRouteMoves(o: Record<string, unknown>): Array<{ from: string; to: st
   return v.map((m) => ({ from: m.from, to: m.to, note: m.note }));
 }
 
-/** OS-211: a send-back restore's `verdict`, `{verdict, verdict_reason, gate_line}` of strings or nulls; anything else is refused. */
-function sendBackVerdict(v: unknown): { verdict: string | null; verdict_reason: string | null; gate_line: string | null } | null {
+/** OS-211: a send-back restore's `verdict`, `{verdict, verdict_reason, gate_line, phase?}` of strings or nulls; anything else is refused. */
+function sendBackVerdict(v: unknown): { verdict: string | null; verdict_reason: string | null; gate_line: string | null; phase: string | null } | null {
   if (v === undefined || v === null) return null;
   if (typeof v !== "object" || Array.isArray(v)) bad("'verdict' must be {verdict, verdict_reason, gate_line}");
   const o = v as Record<string, unknown>;
@@ -318,7 +318,7 @@ function sendBackVerdict(v: unknown): { verdict: string | null; verdict_reason: 
     if (typeof x !== "string") bad(`'verdict.${k}' must be a string or null`);
     return x as string;
   };
-  return { verdict: field("verdict"), verdict_reason: field("verdict_reason"), gate_line: field("gate_line") };
+  return { verdict: field("verdict"), verdict_reason: field("verdict_reason"), gate_line: field("gate_line"), phase: field("phase") };
 }
 
 function optStringArray(o: Record<string, unknown>, key: string): string[] | undefined {

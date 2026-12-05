@@ -62,23 +62,23 @@ describe("markSpinoffReady on a later PR's branch", () => {
     const res = await markSpinoffReady(d, (await getSpinoffRow(d, id))!, { note: "second PR" }, null, "part-2");
     expect(res.already).toBe(false);
     const row = (await getSpinoffRow(d, id))!;
-    expect([row.status, row.branch, row.phase, row.reported_at]).toEqual(["ready-for-gate", "part-2", "gating", null]);
+    expect([row.status, row.branch, row.phase, row.reported_at]).toEqual(["ready-for-gate", "part-2", null, null]);
     expect((await getAgent(d, "app-12"))?.branch).toBe("part-2");
     expect(await notes(d, itemId)).toContain("branch part-1 → part-2: this handoff gates the PR on part-2");
     expect(await notes(d, itemId)).toContain("second PR");
   });
 
-  test("the new PR goes back to gating from the owner's merge call, and a needs-human verdict keeps it on the owner", async () => {
+  test("the new PR waits for the sentinel afresh, from the owner's merge call or with a needs-human verdict", async () => {
     const d = dbAt();
     const { id } = await seedHandedOff(d);
     await setSpinoffPhase(d, id, "owner_merge_call");
     await markSpinoffReady(d, (await getSpinoffRow(d, id))!, {}, null, "part-2");
-    expect((await getSpinoffRow(d, id))!.phase).toBe("gating");
+    expect((await getSpinoffRow(d, id))!.phase).toBeNull();
 
     await recordSpinoffVerdict(d, (await getSpinoffRow(d, id))!, { verdict: "needs-human" });
     await markSpinoffReady(d, (await getSpinoffRow(d, id))!, {}, null, "part-3");
     const row = (await getSpinoffRow(d, id))!;
-    expect([row.branch, row.phase]).toEqual(["part-3", "owner_merge_call"]);
+    expect([row.branch, row.phase]).toEqual(["part-3", null]);
   });
 
   test("a row whose builder id was its branch keeps that id when the branch moves", async () => {
@@ -96,7 +96,7 @@ describe("markSpinoffReady on a later PR's branch", () => {
     const res = await markSpinoffReady(d, (await getSpinoffRow(d, id))!, {}, null, "part-2");
     expect(res.already).toBe(false);
     const row = (await getSpinoffRow(d, id))!;
-    expect([row.status, row.branch, row.phase]).toEqual(["ready-for-gate", "part-2", "gating"]);
+    expect([row.status, row.branch, row.phase]).toEqual(["ready-for-gate", "part-2", null]);
     expect((await getAgent(d, "app-12"))?.branch).toBe("part-2");
   });
 

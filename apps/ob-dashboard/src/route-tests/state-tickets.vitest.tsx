@@ -27,7 +27,7 @@ describe("StateTickets (OS-241)", () => {
     expect(screen.getByRole("button", { name: /^Owner answers a planning question/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: /^Builder builds/ })).toBeTruthy();
     // A state with no tickets gets no list.
-    expect(screen.queryByRole("button", { name: /^Reviewer checks the brief for gaps/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Brief passed, waiting for the architect/ })).toBeNull();
     fireEvent.click(drilling);
     expect(onToggle).toHaveBeenCalledWith("drilling", true);
 

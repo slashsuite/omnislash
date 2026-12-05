@@ -59,6 +59,8 @@ ob lease acquire ticket:<n> --holder architect-<team> --ttl 1800   # <n> = the r
 ob lease acquire worktree:<builder-wt> --holder architect-<team> --ttl 1800
 # only when the row is NOT already handed-off and the human has said land:
 ob spinoff handoff <n> --no-note   # the CI guard applies: stamp only once the PR head's CI is green
+# then, handed off by you or by the builder:
+ob spinoff phase <n> gating        # the gate has started: the row leaves "Waiting for the sentinel"
 ```
 
 Same `--holder` on every later lease command. Heartbeat on a long gate. **`--no-note` when the architect

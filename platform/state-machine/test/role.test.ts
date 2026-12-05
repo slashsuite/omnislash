@@ -25,11 +25,11 @@ describe("the generated files", () => {
     }
   });
 
-  test("the JSON keeps the v1 shape: 21 states, 39 transitions, every endpoint a state", () => {
+  test("the JSON keeps the v1 shape: 21 states, 40 transitions, every endpoint a state", () => {
     const json = JSON.parse(renderAll()["docs/role-state-machine.json"]!);
     expect(json.version).toBe(1);
     expect(json.states).toHaveLength(21);
-    expect(json.transitions).toHaveLength(39);
+    expect(json.transitions).toHaveLength(40);
     const ids = new Set(json.states.map((s: { id: string }) => s.id));
     for (const t of json.transitions) {
       expect(Object.keys(t)).toEqual(["from", "to", "label", "event", "actor", "source"]);
@@ -136,20 +136,37 @@ describe("the persona labels and stages (OS-261)", () => {
   test("every state sits in one of the five stages", () => {
     for (const id of STATE_IDS) expect(STAGES, id).toContain(meta(id).stage);
     expect(meta("exploring").stage).toBe("idea");
-    expect(meta("backlog")).toMatchObject({ label: "Waiting for the architect", role: "system", stage: "plan" });
+    expect(meta("backlog")).toMatchObject({ label: "Waiting for the architect", role: "architect", stage: "plan" });
     expect(meta("closed").stage).toBe("done");
     expect(meta("failed").stage).toBe("done");
   });
 
-  test("the spike close, the reopen and the merge-call resume are gone; a parked idea goes back to the muse", () => {
-    expect(edge("spike", "closed")).toBeUndefined();
+  test("the reopen and the merge-call resume are gone, the spike close is the architect's; a parked idea goes back to the muse", () => {
+    expect(edge("spike", "closed")).toMatchObject({ actor: "architect", source: "platform/state-machine/src/item.ts#to:done" });
     expect(edge("closed", "building")).toBeUndefined();
     expect(edge("owner_merge_call", "building")).toBeUndefined();
     expect(edge("parked_idea", "confirm_complete")).toBeUndefined();
     expect(edge("parked_idea", "exploring")).toBeDefined();
     expect(edge("confirm_complete", "backlog")).toBeDefined();
     expect(edge("backlog", "drilling")).toBeDefined();
-    expect(edge("checking", "drilling")?.actor).toBe("reviewer");
+    expect(edge("checking", "drilling")?.actor).toBe("architect");
+  });
+
+  test("every waiting state sits in the lane of whoever acts next", () => {
+    expect(meta("backlog").role).toBe("architect");
+    expect(meta("checking")).toMatchObject({ label: "Brief passed, waiting for the architect", role: "architect" });
+    expect(meta("parked_idea").role).toBe("owner");
+    expect(meta("handed_off")).toMatchObject({ label: "Waiting for the sentinel", role: "sentinel" });
+    expect(meta("queued")).toMatchObject({ label: "Waiting for a free builder slot", role: "system" });
+    expect(meta("failed")).toMatchObject({ label: "Start failed or stuck", role: "architect" });
+    expect(meta("partial")).toMatchObject({ role: "owner", human_required: true });
+    expect(meta("closed").label).toBe("Closed");
+  });
+
+  test("each move is made by the persona that acts in it", () => {
+    expect(edge("reviewing", "building")?.actor).toBe("reviewer");
+    expect(edge("confirm_complete", "backlog")?.actor).toBe("owner");
+    expect(edge("handed_off", "gating")).toMatchObject({ actor: "sentinel", source: "platform/cli-coord/src/commands/spinoff.ts#setSpinoffPhase" });
   });
 
   test("every state is reachable from exploring, and only the two ends have no way out", () => {

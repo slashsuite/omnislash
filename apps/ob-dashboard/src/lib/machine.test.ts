@@ -1,7 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import machine from "../../../../docs/role-state-machine.json" with { type: "json" };
-import { BASE_PLACEMENT, inFlight, isNeedsHuman, landed, machineStamp, PHASE_STATES, placeOpen, placeRow, type MachineItem } from "./machine.ts";
-import { roleDefinition } from "./role-machine.ts";
+import { BASE_PLACEMENT, inFlight, isPartial, landed, machineStamp, PHASE_STATES, placeOpen, placeRow, type MachineItem } from "./machine.ts";
 
 // OS-165: the Machine page's placement of in-flight spinoff rows on the role machine, and its live stamp.
 
@@ -45,25 +44,32 @@ describe("placeRow (OS-165, section 7 of the role machine doc)", () => {
     expect(placeRow({ ...base, status: "failed", spike: true })).toBe("failed");
   });
 
-  it("puts a handed-off row whose verdict is needs-human on the owner's merge call, a human state", () => {
-    const human = new Set(roleDefinition().states.filter((s) => s.kind === "human").map((s) => s.id));
-    for (const verdict of ["State: needs-human - is the wording right?", "needs-human"]) {
-      const state = placeRow({ ...base, status: "ready-for-gate", verdict });
-      expect(state).toBe("owner_merge_call");
-      expect(human.has(state)).toBe(true);
+  it("puts a needs-human build the owner handed off on handed_off, waiting for the sentinel, not back on the owner's merge call", () => {
+    for (const verdict of ["State: needs-human - is the wording right?", "needs-human", "State: landable"]) {
+      expect(placeRow({ ...base, status: "ready-for-gate", verdict })).toBe("handed_off");
     }
-    expect(placeRow({ ...base, status: "ready-for-gate", verdict: "State: landable" })).toBe("handed_off");
-    expect(isNeedsHuman("State: needs-humane")).toBe(false);
+    // Only the sentinel puts it on the owner's merge call, by the phase.
+    expect(placeRow({ ...base, status: "ready-for-gate", phase: "owner_merge_call", verdict: "needs-human" })).toBe("owner_merge_call");
+    expect(placeRow({ ...base, status: "ready-for-gate", phase: "gating", verdict: "needs-human" })).toBe("gating");
   });
 
-  it("lets neither the handoff's gating phase nor a launched row's phase hide a person's turn", () => {
-    expect(placeRow({ ...base, status: "ready-for-gate", phase: "gating", verdict: "State: needs-human - x" })).toBe("owner_merge_call");
+  it("puts a building row whose verdict is partial on partial, whatever its builder or phase", () => {
+    for (const verdict of ["State: partial - two Done when items left", "partial"]) {
+      expect(placeRow({ ...base, status: "launched", builderStatus: "readying", verdict })).toBe("partial");
+      expect(placeRow({ ...base, status: "launched", builderStatus: "working", verdict })).toBe("partial");
+      expect(placeRow({ ...base, status: "launched", phase: "reviewing", verdict })).toBe("partial");
+    }
+    expect(placeRow({ ...base, status: "launched", verdict: "State: landable" })).toBe("building");
+    expect(isPartial("State: partially")).toBe(false);
+    expect(isPartial("State: partial-ish")).toBe(false);
+  });
+
+  it("lets no launched row's phase hide a person's turn", () => {
     expect(placeRow({ ...base, status: "launched", phase: "pr_ci", builderStatus: "needs-human" })).toBe("owner_call");
     expect(placeRow({ ...base, status: "launched", phase: "updating_pr", builderStatus: "blocked" })).toBe("owner_call");
   });
 
-  it("does not let a stale verdict hold a sent-back row: a launched row ignores the verdict", () => {
-    // A sendback leaves `verdict: needs-human` on the row and moves it back to launched with no phase.
+  it("places a launched row by its builder, not by a needs-human verdict", () => {
     expect(placeRow({ ...base, status: "launched", builderStatus: "working", verdict: "State: needs-human - x" })).toBe("building");
   });
 });
@@ -154,7 +160,7 @@ describe("placeOpen (OS-241): an open ticket with no row in flight, on its plann
     expect(placeOpen({ tags: [], check: null, drilled: true })).toBe("drilling");
   });
 
-  it("puts a ticket whose check on its current body ran and did not say no-go in the blind check", () => {
+  it("puts a ticket whose check on its current body ran and did not say no-go on checking, waiting for the architect", () => {
     expect(placeOpen({ tags: [], check: "go", drilled: true })).toBe("checking");
     expect(placeOpen({ tags: [], check: "investigate", drilled: true })).toBe("checking");
   });

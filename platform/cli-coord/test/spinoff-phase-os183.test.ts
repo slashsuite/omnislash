@@ -21,6 +21,7 @@ import {
   markSpinoffSentBack,
   moveSpinoff,
   recordSpinoffVerdict,
+  restoreSentBackRow,
   setSpinoffPhase,
 } from "../src/commands/spinoff.ts";
 
@@ -67,16 +68,19 @@ describe("OS-183 spinoff.phase", () => {
     // PR opened (pr-wait, run after `gh pr create`, runs `ob spinoff phase <id> pr_ci`: pr-wait-phase-os285.test.ts)
     await setSpinoffPhase(d, id, "pr_ci");
     seen.push(await phaseOf(d, id));
-    // ob spinoff handoff
+    // ob spinoff handoff: the row waits for the sentinel with no phase
     await markSpinoffReady(d, (await getSpinoffRow(d, id))!);
+    expect(await phaseOf(d, id)).toBeNull();
+    // the sentinel starts the gate (`ob spinoff phase <ref> gating`)
+    await setSpinoffPhase(d, id, "gating");
     seen.push(await phaseOf(d, id));
     // ob spinoff sendback
     await markSpinoffSentBack(d, (await getSpinoffRow(d, id))!, { note: "fix it" });
     seen.push(await phaseOf(d, id));
-    // ob-spinoff's order: the builder records needs-human while building, then hands off
-    await recordSpinoffVerdict(d, (await getSpinoffRow(d, id))!, { verdict: "needs-human", reason: "is the label right?" });
-    expect(await phaseOf(d, id)).toBe("updating_pr");
+    // the owner hands it off again, and a needs-human verdict recorded after that waits on the owner
     await markSpinoffReady(d, (await getSpinoffRow(d, id))!);
+    expect(await phaseOf(d, id)).toBeNull();
+    await recordSpinoffVerdict(d, (await getSpinoffRow(d, id))!, { verdict: "needs-human", reason: "is the label right?" });
     seen.push(await phaseOf(d, id));
     expect(seen).toEqual(["reviewing", "pr_ci", "gating", "updating_pr", "owner_merge_call"]);
     // landing clears it
@@ -85,16 +89,56 @@ describe("OS-183 spinoff.phase", () => {
     expect(refusals(d)).toEqual([]);
   });
 
-  test("on a handed-off row, a needs-human verdict waits on the owner and a later landable goes back to gating", async () => {
+  test("a handoff leaves no phase; after it a needs-human verdict waits on the owner and a later landable goes to gating", async () => {
     const { d } = dbAt();
     const id = await rowAt(d, "launched");
     await markSpinoffReady(d, (await getSpinoffRow(d, id))!);
-    expect(await phaseOf(d, id)).toBe("gating");
+    expect(await phaseOf(d, id)).toBeNull();
     await recordSpinoffVerdict(d, (await getSpinoffRow(d, id))!, { verdict: "needs-human" });
     expect(await phaseOf(d, id)).toBe("owner_merge_call");
     await recordSpinoffVerdict(d, (await getSpinoffRow(d, id))!, { verdict: "landable" });
     expect(await phaseOf(d, id)).toBe("gating");
     expect(refusals(d)).toEqual([]);
+  });
+
+  test("a needs-human build the owner hands off waits for the sentinel, not on the owner again", async () => {
+    const { d } = dbAt();
+    const id = await rowAt(d, "launched");
+    await recordSpinoffVerdict(d, (await getSpinoffRow(d, id))!, { verdict: "needs-human", reason: "merge the doc?" });
+    await markSpinoffReady(d, (await getSpinoffRow(d, id))!);
+    const row = (await getSpinoffRow(d, id))!;
+    expect([row.status, row.phase, row.verdict]).toEqual(["ready-for-gate", null, "needs-human"]);
+    await setSpinoffPhase(d, id, "gating");
+    expect(await phaseOf(d, id)).toBe("gating");
+    expect(refusals(d)).toEqual([]);
+  });
+
+  test("undoing a send-back over the API puts back the phase the row was on", async () => {
+    const { d } = dbAt();
+    const store = asStore(d);
+    for (const phase of ["gating", "owner_merge_call"] as const) {
+      const id = await rowAt(d, "launched");
+      await markSpinoffReady(d, (await getSpinoffRow(d, id))!);
+      await setSpinoffPhase(d, id, phase);
+      const before = (await getSpinoffRow(d, id))!;
+      await h.spinoffSendBack(store, { id, note: "fix it" });
+      const verdict = { verdict: before.verdict ?? null, verdict_reason: before.verdict_reason ?? null, gate_line: before.gate_line ?? null, phase: before.phase ?? null };
+      const res = await h.spinoffSendBack(store, { id, note: "", restore: true, verdict });
+      expect([res.row.status, res.row.phase]).toEqual(["ready-for-gate", phase]);
+    }
+    expect(refusals(d)).toEqual([]);
+  });
+
+  test("undoing a send-back leaves a row handed off again meanwhile on the newer handoff's phase", async () => {
+    const { d } = dbAt();
+    const id = await rowAt(d, "launched");
+    await markSpinoffReady(d, (await getSpinoffRow(d, id))!);
+    await setSpinoffPhase(d, id, "owner_merge_call");
+    const before = (await getSpinoffRow(d, id))!;
+    await markSpinoffSentBack(d, before, { note: "fix it" });
+    await markSpinoffReady(d, (await getSpinoffRow(d, id))!);
+    const res = await restoreSentBackRow(d, id, {}, before);
+    expect([res.already, res.row.status, res.row.phase]).toEqual([true, "ready-for-gate", null]);
   });
 
   test("a phase the status does not hold (an older writer's leftover) reads as the bare status, and a set repairs it", async () => {

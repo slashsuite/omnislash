@@ -24,9 +24,9 @@ test("each in-flight row sits in its state, and the one that waits on a person i
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
   await expect(page.getByRole("figure", { name: "Persona swimlanes" })).toBeVisible();
   await expect(page.getByText(/^3 in flight · \d+ in planning$/)).toBeVisible();
-  await expect(dot(page, MACHINE_ROWS.queued.title, "Waiting for a builder")).toHaveCount(1);
+  await expect(dot(page, MACHINE_ROWS.queued.title, "Waiting for a free builder slot")).toHaveCount(1);
   await expect(dot(page, MACHINE_ROWS.handed.title, "Waiting for the sentinel")).toHaveCount(1);
-  await expect(dot(page, MACHINE_ROWS.failed.title, "Architect called it off, or it failed to start")).toHaveCount(1);
+  await expect(dot(page, MACHINE_ROWS.failed.title, "Start failed or stuck")).toHaveCount(1);
   // The failed end and the owner's planning call are the states a person must act on.
   await expect(page.getByText("2 need a person", { exact: true })).toBeVisible();
 });

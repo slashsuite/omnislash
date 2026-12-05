@@ -4,25 +4,25 @@
 stateDiagram-v2
     state "Muse explores the idea (muse)" as exploring
     state "Owner confirms the idea is complete (owner)" as confirm_complete
-    state "Idea parked until the owner revisits it (muse)" as parked_idea
-    state "Waiting for the architect (system)" as backlog
+    state "Idea parked until the owner revisits it (owner)" as parked_idea
+    state "Waiting for the architect (architect)" as backlog
     state "Architect shapes the ticket (architect)" as drilling
-    state "Reviewer checks the brief for gaps (reviewer)" as checking
+    state "Brief passed, waiting for the architect (architect)" as checking
     state "Owner answers a planning question (owner)" as owner_plan_call
     state "Builder runs a spike (builder)" as spike
-    state "Waiting for a builder (system)" as queued
+    state "Waiting for a free builder slot (system)" as queued
     state "System starts the builder (system)" as launching
     state "Builder builds (builder)" as building
     state "Reviewer challenges the diff (reviewer)" as reviewing
     state "Builder waits on CI (builder)" as pr_ci
-    state "Owner answers the builder (owner)" as owner_call
-    state "Builder stopped short (builder)" as partial
+    state "Owner answers the builder or signs off the PR (owner)" as owner_call
+    state "Builder stopped short (owner)" as partial
     state "Waiting for the sentinel (sentinel)" as handed_off
     state "Sentinel checks the PR (sentinel)" as gating
     state "Builder fixes what was sent back (builder)" as updating_pr
     state "Owner makes the merge call (owner)" as owner_merge_call
-    state "Shipped (sentinel)" as closed
-    state "Architect called it off, or it failed to start (system)" as failed
+    state "Closed (sentinel)" as closed
+    state "Start failed or stuck (architect)" as failed
     [*] --> exploring
     exploring --> confirm_complete: idea looks complete
     confirm_complete --> exploring: needs more thought
@@ -39,6 +39,7 @@ stateDiagram-v2
     backlog --> queued: dispatch without check
     drilling --> spike: run a spike
     spike --> drilling: report findings
+    spike --> closed: close the spike
     drilling --> queued: dispatch without check
     queued --> launching: pick up from queue
     launching --> building: builder ready
@@ -67,5 +68,5 @@ stateDiagram-v2
     failed --> [*]
     classDef human fill:#ffe08a,stroke:#b8860b,stroke-width:3px,color:#000
     classDef terminal fill:#d9d9d9,stroke:#555,color:#000
-    class confirm_complete,owner_plan_call,owner_call,owner_merge_call human
+    class confirm_complete,owner_plan_call,owner_call,partial,owner_merge_call human
     class closed,failed terminal
