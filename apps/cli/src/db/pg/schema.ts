@@ -237,7 +237,8 @@ export const roleMessage = pgTable("role_message", {
 // `once` at an ISO time, `interval` every `15m`/`1h`/`1d`, or a five-field UTC `cron`. `next_run_at` is when it is
 // next due (null once a `once` job has run); `enabled` (0/1) pauses it; `respect_good_night` (0/1) holds it while
 // the good-night lock is on. A command job's `host` names the machine that runs it. The runner is OS-311; slice 1
-// stores the jobs and their runs. Removing a team drops its role jobs.
+// stores the jobs and their runs. `only_while_building` (0/1) skips a role job while its team has no build in flight.
+// Removing a team drops its role jobs.
 export const scheduledJob = pgTable("scheduled_job", {
 	id: integer().primaryKey().generatedByDefaultAsIdentity(),
 	name: text().notNull(),
@@ -258,6 +259,7 @@ export const scheduledJob = pgTable("scheduled_job", {
 	last_error: text("last_error"),
 	created_at: text("created_at").notNull(),
 	updated_at: text("updated_at").notNull(),
+	only_while_building: integer("only_while_building").notNull().default(0),
 },
 (table) => [
 	uniqueIndex("idx_scheduled_job_name").on(table.name),

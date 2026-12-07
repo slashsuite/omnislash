@@ -107,11 +107,12 @@ that names a decision, a destructive step (back up first, and say so), or anythi
   (hold it in a variable; never echo it), titled with your architect slug and one line saying what to act on.
   Never pick another person's device by guessing.
 - **A watchdog, while a builder runs:** an idle architect only wakes on a handoff note, so a builder that dies
-  silently would stall the queue unseen. On the first dispatch of a queue, schedule an hourly prompt to your own
-  role with `ob schedule add watchdog-<team> --every 1h --team <team> --role architect --prompt '<the watchdog run>'`
-  (see "Scheduled prompts" below). Use T3 `schedule_task` only where `ob schedule` cannot reach (no API, no tick on this machine). Each run gates and merges any handed-off PR (`ob-land` architect steps) and dispatches
+  silently would stall the queue unseen. Add an hourly prompt to your own role once per team, if `ob schedule list --all`
+  does not show it, and leave it: `ob schedule add watchdog-<team> --every 1h --team <team> --role architect --prompt '<the watchdog run>' --while-building`
+  (see "Scheduled prompts" below). It fires only while the team has a build launching, building or handed off. A watchdog whose `ob schedule show` lacks that line
+  was added without the flag: delete it and add it again. Use T3 `schedule_task` only where `ob schedule` cannot reach (no API, no tick on this machine). Each run gates and merges any handed-off PR (`ob-land` architect steps) and dispatches
   the next. When the builder is moving, it ends quietly. When the builder is stalled, blocked or needs the owner, it
-  pushes. When the queue is done, it runs `ob schedule delete watchdog-<team>` quietly, with no push.
+  pushes.
 - **Scheduled prompts are `ob schedule`, not T3 `schedule_task`.** A job lives in OmniSlash, not in a thread, so it
   outlives the run that made it and reaches the role's open run, or starts one. `ob schedule add <name> (--every 1h | --cron '0 7 * * 1-5' | --once <iso>) --team <t> --role architect|sentinel|muse --prompt '<text>'`
   queues the prompt into that role's inbox when it falls due, and the next `ob role tick` (every 15 minutes) delivers it,

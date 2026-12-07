@@ -7,20 +7,18 @@
 import type { Database } from "bun:sqlite";
 import type { Store } from "./db/store.ts";
 import { asStore } from "./db/store.ts";
-import { listProjects } from "./project.ts";
 import { isProjectHeld } from "./project-status.ts";
-import { getTeam, teamMembersIn, listTeams } from "./team.ts";
+import { getTeam } from "./team.ts";
+import { teamRows } from "./team-rows.ts";
 import { UnknownTeamError } from "./project.ts";
 import { nextWorklist } from "./worklist.ts";
 import { PRIORITY_CRITICAL, PRIORITY_FLAKE } from "./priority.ts";
 import { itemView } from "./output.ts";
 import { dispatchesUnderUsage, NO_USAGE_LINE, type DispatchUsage } from "./usage-gate.ts";
 import { getAgent } from "../../../platform/cli-coord/src/agent.ts";
-import { listSpinoffs, parseJsonMap, rowsInTeam } from "../../../platform/cli-coord/src/commands/spinoff.ts";
-import { IN_FLIGHT } from "../../../platform/cli-coord/src/spinoff-vocab.ts";
+import { rowsInTeam } from "../../../platform/cli-coord/src/commands/spinoff.ts";
 import { spinoffRowsServingItem } from "../../../platform/cli-coord/src/spinoff-item.ts";
 import { refuseUncheckedDispatch } from "../../../platform/cli-coord/src/spinoff-check.ts";
-import { settingFor } from "./settings.ts";
 import { AppError } from "./errors.ts";
 import { T3_LAUNCHER } from "./t3/dispatch.ts";
 
@@ -62,10 +60,7 @@ function olderThan(iso: string | null | undefined, now: Date, ms: number): boole
 export async function tickFindings(db: Database | Store, team: string, now: Date = new Date(), usage: DispatchUsage = NO_USAGE_LINE): Promise<TickFinding[]> {
   const s = asStore(db);
   if (!(await getTeam(s, team))) throw new UnknownTeamError(team);
-  const members = teamMembersIn(team, (await listTeams(s)).map((t) => t.name), await listProjects(s));
-  const checkouts = parseJsonMap(await settingFor(s, "repo_checkouts"));
-  const live = (await listSpinoffs(s)).filter((r) => IN_FLIGHT.has(r.status)).sort((a, b) => a.id - b.id);
-  const teamLive = rowsInTeam(live, members, checkouts);
+  const { members, checkouts, live, teamLive } = await teamRows(s, team);
   const out: TickFinding[] = [];
 
   // A `building` row (stored `launched`) whose builder has not beaten for an hour.

@@ -2229,6 +2229,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         summary: "Create a scheduled role-prompt or shell-command job",
         usage: [
           "schedule add <name> --once|--every|--cron <v> --team <t> --role <r> --prompt <p>",
+          "schedule add <name> --every|--cron <v> --team <t> --role <r> --prompt <p> --while-building",
           "schedule add <name> --once|--every|--cron <v> --cmd <shell> [--cwd <p>] [--host <h>]",
         ],
         flags: [
@@ -2242,9 +2243,11 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
           { flag: "--cwd <path>", description: "Working directory for a command job" },
           { flag: "--host <name>", description: "Client hostname filter for a command job" },
           { flag: "--ignore-good-night", description: "Run even while the good-night lock is active" },
+          { flag: "--while-building", description: "Role job: fire only while its team has a build in flight" },
         ],
         examples: [
           'schedule add sweep --cron "0 3 * * *" --team core --role architect --prompt "Sweep"',
+          'schedule add watchdog-core --every 1h --team core --role architect --prompt "Check" --while-building',
           'schedule add health-ping --every 15m --cmd "echo ok" --host desk',
         ],
       },
@@ -2291,6 +2294,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       "Admin-only over the API (/schedules): scoped API tokens are refused with 403.",
       "`ob role tick` (every 15 min) runs due jobs; the server only claims, a command runs where it was claimed.",
       "Under good night an interval/cron job is skipped to its next time; a --once job waits for the lock to end.",
+      "A --while-building job is skipped while no build is launching, building or handed off (`run` too).",
       "The names tick and runs are reserved.",
     ],
   },

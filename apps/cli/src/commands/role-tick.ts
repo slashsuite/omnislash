@@ -394,7 +394,7 @@ export function renderSchedules(s: ScheduleTickSummary): string[] {
   if (s.error) return lines;
   for (const f of s.fired) lines.push(`role tick schedule: fired ${f.name} -> ${f.team} ${f.role} (message #${f.message_id}, run ${f.run_id})`);
   lines.push(...renderCommands(s));
-  for (const k of s.skipped) lines.push(`role tick schedule: skipped ${k.name} for good night; next ${k.next_run_at ?? "none"}`);
+  for (const k of s.skipped) lines.push(`role tick schedule: skipped ${k.name} ${k.reason === "no-build" ? "with no build in flight" : "for good night"}; next ${k.next_run_at ?? "none"}`);
   for (const d of s.deferred) {
     lines.push(
       d.reason === "moving"

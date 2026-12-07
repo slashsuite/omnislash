@@ -26,6 +26,7 @@ const base = {
   cwd: null,
   host: null,
   respect_good_night: true,
+  only_while_building: false,
   next_run_at: "2026-11-28T11:00:00.000Z",
   last_run_at: null,
   last_status: null,
@@ -62,6 +63,7 @@ function jobs(): ScheduledJobWithRuns[] {
       team: "slash",
       role: "architect",
       prompt: "Read the queue and plan the day.",
+      only_while_building: true,
       last_run_at: "2026-11-28T09:00:00.000Z",
       last_status: "succeeded",
       runs: [run(9, { job_id: 1, status: "succeeded", host: null, exit_code: null, role_message_id: 42 })],
@@ -126,12 +128,14 @@ describe("the Schedules page (OS-312)", () => {
     expect(next.textContent).not.toContain("2026-11-28T");
     expect(brief.getAllByText("succeeded").length).toBeGreaterThan(0);
     expect(brief.queryByText("runs through good night")).toBeNull();
+    expect(brief.getByText("only while building")).toBeTruthy();
 
     const copy = card("db-copy");
     expect(copy.getByText("every 1h")).toBeTruthy();
     expect(copy.getByText("ob backup run")).toBeTruthy();
     expect(copy.getByText("on desk in ~/dev")).toBeTruthy();
     expect(copy.getByText("runs through good night")).toBeTruthy();
+    expect(copy.queryByText("only while building")).toBeNull();
     expect(copy.getByText("exit 1: disk full")).toBeTruthy();
     expect(copy.getByText("2 failures in a row")).toBeTruthy();
 
