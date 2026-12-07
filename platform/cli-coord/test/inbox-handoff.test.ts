@@ -63,7 +63,7 @@ function fakeGit(): void {
   );
 }
 
-const REPO = "/r/omnislash";
+const REPO = "/r/omnibus";
 /** The checkout a started run opens in: the cwd's repo, as `ob role start` resolves it. */
 const CWD_REPO = worktreeRepoOf(checkoutOf(process.cwd())) ?? checkoutOf(process.cwd());
 

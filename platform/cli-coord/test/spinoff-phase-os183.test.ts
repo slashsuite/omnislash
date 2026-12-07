@@ -105,7 +105,7 @@ describe("OS-183 spinoff.phase", () => {
     const { d } = dbAt();
     const id = await rowAt(d, "launched");
     await recordSpinoffVerdict(d, (await getSpinoffRow(d, id))!, { verdict: "needs-human", reason: "merge the doc?" });
-    await markSpinoffReady(d, (await getSpinoffRow(d, id))!);
+    await markSpinoffReady(d, (await getSpinoffRow(d, id))!, {}, null, null, "given");
     const row = (await getSpinoffRow(d, id))!;
     expect([row.status, row.phase, row.verdict]).toEqual(["ready-for-gate", null, "needs-human"]);
     await setSpinoffPhase(d, id, "gating");

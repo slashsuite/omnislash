@@ -31,7 +31,7 @@ import { compareFiles, filesLine, type FilesComparison } from "../spinoff-files.
 import { overlapFor, printOverlap, warnDispatchOverlap } from "../spinoff-overlap.ts";
 import { findBranchConflicts, renderConflictCheck, type ConflictSource } from "../spinoff-conflicts.ts";
 import { stateDisplayLines } from "../spinoff-state-reason.ts";
-import { BRANCH_SLUG_MAX, branchSlug, builderIdOf, cleanRepoLaunchLine, isObRepo, legRef, obLeaks, omnislashVerdictLaunchLine, parseRecordableVerdict, refKey, renderLeaks, rowStateText, uniqueBranch, verdictInGit, verdictStateFor, type RowVerdict } from "../clean-repo.ts";
+import { BRANCH_SLUG_MAX, branchSlug, builderIdOf, cleanRepoLaunchLine, isObRepo, leakCheckFor, legRef, obLeaks, omnislashVerdictLaunchLine, parseRecordableVerdict, refKey, renderLeaks, rowStateText, uniqueBranch, verdictInGit, verdictLines, verdictStateFor, type RowVerdict } from "../clean-repo.ts";
 import { IN_FLIGHT, STATE_VERDICT_TOKENS, spinoffStatusWord, toStoredSpinoffStatus, withStatusWord } from "../spinoff-vocab.ts";
 import {
   acquireLeases,
@@ -80,7 +80,7 @@ import { abandonSpinoff, renderAbandon, type AbandonDeps } from "../spinoff-aban
 import { assertSpikeDocsOnly, formatSpikeReport, isSpikeTagged, spikeClaimsReviewMissing, spikeEndError } from "../spinoff-spike.ts";
 import { renderSendBack, sendBackSpinoff, type SendBackDeps } from "../spinoff-sendback.ts";
 import { renderReopen, reopenSpinoff, type ReopenDeps } from "../spinoff-reopen.ts";
-import { isLandable, noteErrorLine, reportGateable, type GateableFacts, type GateableSource, type PlannedFiles } from "../spinoff-gateable.ts";
+import { isLandable, isNeedsHuman, noteErrorLine, reportGateable, type GateableFacts, type GateableSource, type PlannedFiles } from "../spinoff-gateable.ts";
 import { DEFAULT_COMPLEXITY, TIER_COMPLEXITY, URGENT_COMPLEXITY, complexityLabel, complexityOf, emptyHalfOf, splitTierModel, tierOfComplexity, withModelAt, type RangeModel } from "../../../../apps/cli/src/models-file.ts";
 import {
   T3_LAUNCHER,
@@ -4158,6 +4158,8 @@ export async function markSpinoffReady(
   tierFit: TierFitRating | null = null,
   /** The branch this handoff gates when it is not the row's: a later PR of the same ticket (`handoffBranchFor`). */
   branch: string | null = null,
+  /** The owner's yes to a needs-human build: `given` on this handoff (`--owner-yes`), or `restored` with an undone send-back. */
+  ownerYes: "given" | "restored" | null = null,
 ): Promise<ReadySpinoffResult> {
   if (row.status !== READY_FOR_GATE && row.status !== "launched") {
     throw new AppError(`spinoff #${row.id} is ${spinoffStatusWord(row.status)}, not building (cannot hand off)`);
@@ -4190,16 +4192,21 @@ export async function markSpinoffReady(
       });
     }
   } else if (!already) {
+    // The stored verdict, not the caller's copy: a handoff reads CI between finding the row and this stamp.
+    assertOwnerYes(row, rowStateText((await getSpinoffRow(s, row.id)) ?? row), ownerYes !== null);
     if (row.status === READY_FOR_GATE) {
       // A fresh handoff on a new branch clears the phase: the new PR waits for the sentinel like any handoff.
       updated = await rebindHandoffBranch(s, row, rebind!);
     } else {
       // The handoff leaves the row with no phase: it waits for the sentinel, which stamps `gating` when it starts the
-      // gate (`ob spinoff phase <ref> gating`). A needs-human build is handed off by the owner, so the handoff is
-      // the owner's yes and the row waits for the sentinel too, never back on the owner's merge call.
+      // gate (`ob spinoff phase <ref> gating`). A needs-human build got here on the owner's yes (checked
+      // above), so the row waits for the sentinel too, never back on the owner's merge call.
       updated = await moveSpinoff(s, row.id, "handoff", rebind ? { branch: rebind, agent_id: builderIdOf(row) } : {}, ["launched"]);
     }
     await recordRowDecision(s, row, spinoffStatusWord(row.status), spinoffStatusWord(READY_FOR_GATE), decision, "handoff");
+    if (ownerYes === "given") {
+      await recordRowDecision(s, row, spinoffStatusWord(row.status), spinoffStatusWord(READY_FOR_GATE), { ...decision, note: OWNER_YES_NOTE });
+    }
     if (rebind) {
       await recordRowDecision(s, row, spinoffStatusWord(row.status), spinoffStatusWord(READY_FOR_GATE), {
         ...decision,
@@ -4232,6 +4239,25 @@ export async function markSpinoffReady(
     });
   }
   return { row: updated, already, leasesReleased: released.length > 0, tierFit: tierFitRecorded, spike };
+}
+
+/** The Decisions trail line of a handoff made with `--owner-yes`. */
+const OWNER_YES_NOTE = "the owner's yes was given for this handoff (--owner-yes)";
+
+/**
+ * A needs-human build is handed off only on the owner's yes, named with `--owner-yes`. The host calls this on the
+ * recorded verdict; the command and the API client call `assertOwnerYesForRow`, which can read git too.
+ */
+function assertOwnerYes(row: Pick<SpinoffRow, "ticket_ref">, state: string | null, ownerYes: boolean): void {
+  if (ownerYes || !isNeedsHuman(state)) return;
+  throw new AppError(
+    `${row.ticket_ref} is needs-human: only the owner's yes hands it off. Nothing was handed off. Once the owner has said yes, run the handoff again with --owner-yes; a builder never passes it on its own`,
+  );
+}
+
+/** `assertOwnerYes` where the checkout is: the recorded verdict, or else the `State:` line on the branch being handed off. */
+export function assertOwnerYesForRow(target: SpinoffRow, ownerYes: boolean): void {
+  if (!ownerYes) assertOwnerYes(target, rowVerdictState(target), false);
 }
 
 /** A handoff gates a PR branch: a name that is not a branch, and the trunk (`main`, `master`), are refused before anything is checked or stamped. */
@@ -4454,7 +4480,8 @@ export async function restoreSentBackRow(
       .where(and(eq(s.t.spinoff.id, id), eq(s.t.spinoff.status, "launched"), isNull(s.t.spinoff.verdict)));
     stored = (await getSpinoffRow(s, id)) ?? stored;
   }
-  const ready = await markSpinoffReady(s, stored, decision);
+  // The row was handed off before the send-back, so a needs-human build already had its yes.
+  const ready = await markSpinoffReady(s, stored, decision, null, null, "restored");
   // The handoff leaves no phase; a row the sentinel was gating or the owner was deciding goes back to that phase. A row
   // handed off again meanwhile (already) keeps the newer handoff's phase.
   const phase = verdict?.phase;
@@ -4648,8 +4675,9 @@ function readPrText(worktree: string, branch: string): { title: string; body: st
 }
 
 /**
- * What of ob a clean repo's branch, commits and PR carry (OB-1992), one refusal line per hit; empty for OmniSlash
- * and for a clean PR. The branch name is read as words (so `ps-12` is the ref it is); the commits are the
+ * What of ob a clean repo's branch, commits and PR carry (OB-1992), one refusal line per hit; empty for a clean PR.
+ * OmniSlash is read for verdict lines only, in its commits and PR, and its PR is skipped when gh cannot read it (the
+ * gate job checks the body); omnibus is not read. The branch name is read as words (so `ps-12` is the ref it is); the commits are the
  * messages past main; the PR is read only when one exists. A git or gh read that fails is a line too (it fails
  * closed): the guard exists to keep ob out of a public PR. The diff itself is never read.
  */
@@ -4657,13 +4685,16 @@ export function cleanRepoLeakLines(
   row: { repo: string; branch: string; worktree: string; ticket_ref: string },
   keys: readonly string[],
 ): string[] {
-  if (isObRepo(row.repo)) return [];
+  const check = leakCheckFor(row.repo);
+  if (check === "none") return [];
+  const verdictOnly = check === "verdict";
+  const leaksIn = (text: string) => (verdictOnly ? verdictLines(text) : obLeaks(text, keys));
   const lines: string[] = [];
   const pr = readPrText(row.worktree, row.branch);
   // OS-211 (OS-40): a run with no commit past main and no PR (a scan, a measurement) never publishes its branch:
   // there is nothing to push or merge, so its name (`fl-10`, the lowercase ref) is not a leak.
-  const unpublished = pr === null && commitsPastMainFor(row.worktree, row.branch) === 0;
-  if (!unpublished) {
+  const branchUnread = verdictOnly || (pr === null && commitsPastMainFor(row.worktree, row.branch) === 0);
+  if (!branchUnread) {
     const words = row.branch.split(/[^A-Za-z0-9]+/).filter(Boolean);
     const branchLeaks = obLeaks(words.join(" "), keys).filter((l) => l.kind !== "ref");
     const key = refKey(row.ticket_ref);
@@ -4671,20 +4702,28 @@ export function cleanRepoLeakLines(
     lines.push(...renderLeaks(`branch ${row.branch}`, branchLeaks));
   }
   const log = sh(["git", "-C", row.worktree, "log", "--format=%B", `${mainRefFor(row.worktree)}..${row.branch}`]);
-  if (log.ok) lines.push(...renderLeaks("commits", obLeaks(log.out ?? "", keys)));
+  if (log.ok) lines.push(...renderLeaks("commits", leaksIn(log.out ?? "")));
   else lines.push(`  commits: could not read them (${(log.err ?? "").trim().split("\n")[0] || "git log failed"}), so they were not checked`);
-  if (pr && "error" in pr) lines.push(`  PR: could not read it (${pr.error}), so its title and body were not checked`);
-  else if (pr) {
-    lines.push(...renderLeaks("PR title", obLeaks(pr.title, keys)));
-    lines.push(...renderLeaks("PR body", obLeaks(pr.body, keys)));
+  if (pr && "error" in pr) {
+    if (!verdictOnly) lines.push(`  PR: could not read it (${pr.error}), so its title and body were not checked`);
+  } else if (pr) {
+    lines.push(...renderLeaks("PR title", leaksIn(pr.title)));
+    lines.push(...renderLeaks("PR body", leaksIn(pr.body)));
   }
   return lines;
 }
 
-/** The refusal `ob spinoff handoff` gives when a clean repo's PR carries ob. Nothing is stamped. */
-export function cleanRepoLeakRefusal(ticket: string, lines: string[]): string {
+/** The refusal `ob spinoff handoff` gives when `cleanRepoLeakLines` found something. Nothing is stamped. */
+export function cleanRepoLeakRefusal(row: Pick<SpinoffRow, "ticket_ref" | "repo">, lines: string[]): string {
+  if (leakCheckFor(row.repo) === "verdict") {
+    return [
+      `${row.ticket_ref} is in OmniSlash, which is public, and its commits or PR carry a verdict line (or the commits could not be read). Nothing was handed off:`,
+      ...lines,
+      "The verdict goes on the row with `ob spinoff state`. Take the line out, push, and hand off again.",
+    ].join("\n");
+  }
   return [
-    `${ticket} is in a clean repo, and its branch, commits or PR carry ob (or could not be read). Nothing was handed off:`,
+    `${row.ticket_ref} is in a clean repo, and its branch, commits or PR carry ob (or could not be read). Nothing was handed off:`,
     ...lines,
     "Reword them (subjects are `<type>(<area>): ...`, no ref; the verdict goes on the row with `ob spinoff state`,",
     "the Done check and review on the ticket with `--report <file>`), push, and hand off again.",
@@ -6954,6 +6993,9 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
     const branch = spike ? null : handoffBranchFor(found, flag(ctx, "branch"));
     const target = branch ? { ...found, branch } : found;
     assertHandoffWorktree(target, spike);
+    // A needs-human build needs the owner's yes; a spike and a repeat that moves nothing do not ask for it.
+    const ownerYes = ctx.flags["owner-yes"] === true;
+    if (!spike && !(repeat && !branch)) assertOwnerYesForRow(target, ownerYes);
     // OB-1992: a clean repo's branch, commits and PR carry nothing of ob; a hit is refused before the stamp.
     let report = handoffNoteWithReport(flag(ctx, "note"), flag(ctx, "report"));
     // 1552: the builder rates its own tier. A bad value (or a why with no rating) is a usage error BEFORE
@@ -6964,7 +7006,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
     // OB-2227: a spike may now push a doc commit and open a PR, so its branch, commits and PR are checked too.
     if (!gone) {
       const leaks = cleanRepoLeakLines(target, await projectRefKeys(store));
-      if (leaks.length > 0) throw new AppError(cleanRepoLeakRefusal(found.ticket_ref, leaks));
+      if (leaks.length > 0) throw new AppError(cleanRepoLeakRefusal(found, leaks));
     }
     if (!spike && !gone) {
       // A repeat that is `--no-note` announces nothing and stamps no new handoff, so there is no readying to gate.
@@ -6976,7 +7018,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
     // Read the builder's own readying note BEFORE the stamp: the stamp rewrites that row's note to
     // "handed-off: the sentinel gates it", and the gate the builder reported would be lost.
     const builderNote = gateNoteWithCi((await getAgent(store, builderIdOf(found)))?.note ?? null, ci);
-    const result = await markSpinoffReady(store, found, { ...decisionOptsOf(ctx), note: report }, tierFit, branch);
+    const result = await markSpinoffReady(store, found, { ...decisionOptsOf(ctx), note: report }, tierFit, branch, ownerYes ? "given" : null);
     // OB-2227: a spike may carry a documentation commit and its PR; the note and the report name the PR.
     const spikeDoc = result.spike ? spikeDocFactsFor(result.row) : null;
     const state = rowVerdictState(result.row);
@@ -7051,6 +7093,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
         await (await t3Seam()).send({ threadId, message, mode: "queue", clientRequestId });
       },
       headSha: (r) => headShaFor(r.worktree, r.branch),
+      state: rowVerdictState,
     };
     const res = await sendBackSpinoff(row, deps, note);
     if (overUsage) await recordOverUsage(store, row.ticket_ref, overUsage, { actor: decisionOptsOf(ctx).actor, spinoffRow: row.id, itemId: sendbackItem });

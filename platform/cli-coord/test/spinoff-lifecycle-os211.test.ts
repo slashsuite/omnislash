@@ -166,7 +166,7 @@ describe("send-back and its restore (OS-211)", () => {
   test("the restore puts the cleared verdict back, so a needs-human row waits on the owner again", async () => {
     const { db, id } = await seed("launched");
     await recordSpinoffVerdict(db, await stored(db, id), { verdict: "needs-human", reason: "is the label right?", gate: "green" });
-    await markSpinoffReady(db, await stored(db, id));
+    await markSpinoffReady(db, await stored(db, id), {}, null, null, "given");
     await recordSpinoffVerdict(db, await stored(db, id), { verdict: "needs-human", reason: "is the label right?", gate: "green" });
     const before = await stored(db, id);
     expect(before.phase).toBe("owner_merge_call");

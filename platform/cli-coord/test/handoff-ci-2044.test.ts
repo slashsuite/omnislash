@@ -260,7 +260,7 @@ async function seedHandoff(dbPath: string): Promise<{ itemId: string; wt: string
   workflowOnPullRequest(wt);
   const db = openDb(dbPath, { create: true });
   const itemId = await createItem(db, { type: "task", title: "Hand off on green CI" });
-  const { row } = await enqueueSpinoff(db, { ticketRef: itemId, repo: "/r/omnislash", branch: "ob-2044", mode: "interactive", brief: "b", worktree: wt });
+  const { row } = await enqueueSpinoff(db, { ticketRef: itemId, repo: "/r/omnibus", branch: "ob-2044", mode: "interactive", brief: "b", worktree: wt });
   db.query("UPDATE spinoff SET status = 'launched', worktree = ?, item_id = ?, base_sha = 'base123' WHERE id = ?").run(wt, itemId, row.id);
   db.close();
   return { itemId, wt };
@@ -515,7 +515,8 @@ describe("ob spinoff handoff reads the PR's CI (OB-2044, local path)", () => {
     let ghCalled = false;
     restores.push(
       __setSh((cmd) => {
-        if (cmd[0] === "gh") ghCalled = true;
+        // The PR text read (`gh pr view`) is the verdict-line check, not CI.
+        if (cmd[0] === "gh" && cmd[2] !== "view") ghCalled = true;
         return { ok: true, err: "", out: cmd.join(" ").includes("rev-list") ? "0\n" : "" };
       }),
     );

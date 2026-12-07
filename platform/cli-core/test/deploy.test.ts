@@ -340,6 +340,22 @@ describe("ob deploy run over ssh: no host", () => {
   });
 });
 
+describe("ob deploy run over ssh: a host ssh would read as an option", () => {
+  useEnv({ OMNISLASH_DEPLOY_SSH_HOST: "-oProxyCommand=true" });
+
+  test("it exits 2 before ssh runs", async () => {
+    let calls = 0;
+    const r = await runCli(freshDbPath(), ["deploy", "run", "--ssh"], {
+      deploySsh: () => {
+        calls += 1;
+        return { code: 0 };
+      },
+    });
+    expect([r.code, calls]).toEqual([2, 0]);
+    expect(r.err).toContain("OMNISLASH_DEPLOY_SSH_HOST starts with '-'");
+  });
+});
+
 // The live API deploys this repo, so a pin is kicked as it is: no checkout is read and no git is asked.
 describe("ob deploy run --sha kicks any commit id (store path)", () => {
   useEnv({ OMNISLASH_DEPLOY_SSH_HOST: HOST, OMNISLASH_DEPLOY_TARGET: undefined });

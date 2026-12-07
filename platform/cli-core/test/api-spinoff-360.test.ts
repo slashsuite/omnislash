@@ -1642,6 +1642,27 @@ describe("the served queue, against a real store (360)", () => {
   );
 
   test(
+    "POST /spinoffs/ready on a needs-human row is a 409 without owner_yes and hands off with it",
+    async () => {
+      await withApi(async ({ call }) => {
+        const created = await call("/spinoffs", {
+          body: { no_check: "a test fixture", ticket_ref: "391", repo: "omnislash", branch: "391", mode: "interactive", brief: "wording" },
+        });
+        const id = created.body.row.id as number;
+        await call("/spinoffs/claim", { body: { id } });
+        await call("/spinoffs/stamp", { body: { id, outcome: "launched", worktree: "/tmp/wt-391" } });
+        await call("/spinoffs/verdict", { body: { id, verdict: "needs-human" } });
+        const refused = await call("/spinoffs/ready", { body: { id } });
+        expect(refused.status).toBe(409);
+        expect(refused.body.error.message).toContain("--owner-yes");
+        const ready = await call("/spinoffs/ready", { body: { id, owner_yes: true } });
+        expect([ready.status, ready.body.row.status]).toEqual([200, "ready-for-gate"]);
+      });
+    },
+    BUDGET,
+  );
+
+  test(
     "POST /spinoffs/ready with a branch hands a handed-off row off afresh on that branch",
     async () => {
       await withApi(async ({ store, call }) => {
@@ -1766,7 +1787,7 @@ describe("ob spinoff ready over the API client (391)", () => {
     // which is the guard that stops a woken builder announcing landed work.
     const wt = mkdtempSync(join(tmpdir(), "ob-wt-391-api-"));
     // omnislash: the State line in git is the verdict there (OB-1992), which is what this stub's git answers.
-    const launched = row({ status: "launched", ticket_ref: "391", branch: "391", worktree: wt, launcher: "t3", repo: "/tmp/fake/omnislash" });
+    const launched = row({ status: "launched", ticket_ref: "391", branch: "391", worktree: wt, launcher: "t3", repo: "/tmp/fake/omnibus" });
     const s = stub({
       "GET /spinoffs": { spinoffs: [launched] },
       "POST /spinoffs/ready": {
@@ -1791,7 +1812,7 @@ describe("ob spinoff ready over the API client (391)", () => {
       const r = await runCli(freshDbPath(), ["spinoff", "ready", "391"], api(s));
       expect(r.code).toBe(0);
       expect(r.out).toContain("391 handed off");
-      expect(r.out).toContain("omnislash is in no team: ob t3 team join <team> omnislash, or ob t3 architect in its checkout");
+      expect(r.out).toContain("omnislash is in no team: ob t3 team join <team> omnislash, then ob role start <team> architect");
       expect(s.calls.some((c) => c.url.endsWith("/spinoffs/ready"))).toBe(true);
       expect(s.calls.some((c) => c.url.endsWith("/spinoffs/land"))).toBe(false);
       const body = s.bodies[s.calls.findIndex((c) => c.url.endsWith("/spinoffs/ready"))]!;
@@ -1814,6 +1835,7 @@ describe("ob spinoff ready over the API client (391)", () => {
     });
     const prHeads: string[] = [];
     const restore = __setSh((cmd) => {
+      if (cmd[0] === "gh" && cmd[2] === "view") return { ok: false, err: "no pull requests found", out: "" };
       if (cmd[0] === "gh") {
         prHeads.push(cmd[cmd.indexOf("--head") + 1] ?? "");
         return { ok: true, err: "", out: "[]" };
@@ -1848,7 +1870,7 @@ describe("ob spinoff ready over the API client (391)", () => {
     // pins the strongest form of "no note": the announce machinery is never even reached, so nothing
     // resolves the architect's grouping, reads its registry row, or opens a T3 seam.
     const wt = mkdtempSync(join(tmpdir(), "ob-wt-1205-api-"));
-    const launched = row({ status: "launched", ticket_ref: "1205", branch: "1205", worktree: wt, launcher: "t3", repo: "/tmp/fake/omnislash" });
+    const launched = row({ status: "launched", ticket_ref: "1205", branch: "1205", worktree: wt, launcher: "t3", repo: "/tmp/fake/omnibus" });
     const s = stub({
       "GET /spinoffs": { spinoffs: [launched] },
       "POST /spinoffs/ready": {
@@ -1889,7 +1911,7 @@ describe("ob spinoff handoff reads the PR's CI over the API client (OB-2044)", (
   /** A launched omnislash row in a real worktree, the stubbed transport, and a git/gh seam answering the given `gh pr list`. */
   function setup(ghOut: string | { err: string }) {
     const wt = mkdtempSync(join(tmpdir(), "ob-wt-2044-api-"));
-    const launched = row({ status: "launched", ticket_ref: "2044", branch: "2044", worktree: wt, launcher: "t3", repo: "/tmp/fake/omnislash" });
+    const launched = row({ status: "launched", ticket_ref: "2044", branch: "2044", worktree: wt, launcher: "t3", repo: "/tmp/fake/omnibus" });
     const s = stub({
       "GET /spinoffs": { spinoffs: [launched] },
       "POST /spinoffs/ready": { row: { ...launched, status: "ready-for-gate" }, already: false, leasesReleased: true, builder_note: "moon clean; skeptical-review: 0 cut, 0 open" },
@@ -1987,7 +2009,7 @@ describe("the API readying note carries the ci line (OB-2044)", () => {
   test("the note sent to the dispatcher's thread has the ci line on its gate line", async () => {
     const HEAD = "a".repeat(40);
     const wt = mkdtempSync(join(tmpdir(), "ob-wt-2044-api-note-"));
-    const launched = row({ status: "launched", ticket_ref: "2044", branch: "2044", worktree: wt, launcher: "t3", repo: "/tmp/fake/omnislash", dispatched_by: "alice", dispatcher_thread_id: "thread-a" });
+    const launched = row({ status: "launched", ticket_ref: "2044", branch: "2044", worktree: wt, launcher: "t3", repo: "/tmp/fake/omnibus", dispatched_by: "alice", dispatcher_thread_id: "thread-a" });
     const s = stub({
       "GET /spinoffs": { spinoffs: [launched] },
       "POST /spinoffs/ready": { row: { ...launched, status: "ready-for-gate" }, already: false, leasesReleased: true, builder_note: "moon clean; skeptical-review: 0 cut, 0 open" },

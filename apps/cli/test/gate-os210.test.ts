@@ -41,7 +41,7 @@ describe("gate.json", () => {
     expect(() => parseGateFile('{"steps":[{"name":"a","run":"x","env":{"A":1}}]}')).toThrow("env");
   });
 
-  test("the repo's own gate.json parses, and CI's gate job runs it through `ob gate run` and only adds the pull request title check", () => {
+  test("the repo's own gate.json parses, and CI's gate job runs it through `ob gate run` and only adds the pull request title and body checks", () => {
     const steps = parseGateFile(readFileSync(join(REPO, "gate.json"), "utf8"));
     expect(steps.map((s) => s.name)).toEqual(["moon", "state-machine", "workflows", "refs", "knip", "audit"]);
     const ci = readFileSync(join(REPO, ".github/workflows/ci.yml"), "utf8");
@@ -51,6 +51,7 @@ describe("gate.json", () => {
       "bun install --frozen-lockfile",
       "bun apps/cli/src/index.ts gate run",
       'bun scripts/check-refs.ts --title "$PR_TITLE"',
+      "bun scripts/check-refs.ts --body",
     ]);
   });
 

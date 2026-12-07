@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkDiff, checkMessage, checkPaths, checkRange, MissingBaseError } from "./check-refs.ts";
+import { checkBody, checkDiff, checkMessage, checkPaths, checkRange, MissingBaseError } from "./check-refs.ts";
 
 // Refs are built at run time so this file carries none for the check to find.
 const ref = (prefix: string, n: number) => `${prefix}-${n}`;
@@ -42,6 +42,39 @@ describe("checkMessage", () => {
 
   test("a refs-allowed comment does not let a ref into the title", () => {
     expect(checkMessage("pull request title", `feat(cli): x ${A} # refs-allowed`, { allowMarker: false }).hits).toHaveLength(1);
+  });
+});
+
+describe("verdict lines", () => {
+  test("a State:, Gate: or Visual: line in a message is refused, and a refs-allowed comment does not excuse it", () => {
+    const r = checkMessage("commit message", "feat(cli): x\n\nState: landable # refs-allowed\n- Gate: green\nVisual: none");
+    expect(r.hits).toEqual([
+      { where: "commit message line 3", ref: "State:", kind: "verdict" },
+      { where: "commit message line 4", ref: "Gate:", kind: "verdict" },
+      { where: "commit message line 5", ref: "Visual:", kind: "verdict" },
+    ]);
+    expect(checkMessage("commit message", "feat(cli): x\n\nThe State: line is gone.").hits).toEqual([]);
+  });
+
+  test("a body is read for verdict lines, not refs, and a Dependabot body is skipped", () => {
+    expect(checkBody(`Adds x.\r\n\r\nGate: green`, "someone").hits).toEqual([{ where: "pull request body line 3", ref: "Gate:", kind: "verdict" }]);
+    expect(checkBody(`Adds x for ${A}.`, "someone").hits).toEqual([]);
+    expect(checkBody("State: landable", "dependabot[bot]").hits).toEqual([]);
+  });
+
+  test("--body reads PR_BODY and PR_AUTHOR, and its failure names the verdict line, not a ref", () => {
+    const run = (env: Record<string, string>) => {
+      const r = Bun.spawnSync(["bun", join(import.meta.dir, "check-refs.ts"), "--body"], { env: { PATH: process.env.PATH ?? "", ...env }, stdout: "pipe", stderr: "pipe" });
+      return { code: r.exitCode, err: r.stderr.toString() };
+    };
+    const bad = run({ PR_BODY: "State: landable", PR_AUTHOR: "someone" });
+    expect(bad.code).toBe(1);
+    expect(bad.err).toContain("verdict line State:");
+    expect(bad.err).toContain("ob spinoff state");
+    expect(bad.err).not.toContain("tracker ref");
+    expect(run({ PR_BODY: "" }).code).toBe(0);
+    expect(run({ PR_BODY: "State: landable", PR_AUTHOR: "dependabot[bot]" }).code).toBe(0);
+    expect(run({}).code).toBe(2);
   });
 });
 
@@ -148,6 +181,14 @@ describe("pull request title workflow", () => {
     expect(ci.on.pull_request.types).not.toContain("edited");
     expect(JSON.stringify(ci.jobs.gate)).toContain("check-refs.ts --title");
   });
+
+  test("both jobs check the body, passed by the environment only", () => {
+    for (const job of [workflow("ci.yml").jobs.gate, workflow("pr-title.yml").jobs.title]) {
+      const step = job.steps.find((s: { run?: string }) => s.run === "bun scripts/check-refs.ts --body");
+      expect(step.env).toEqual({ PR_BODY: "${{ github.event.pull_request.body }}", PR_AUTHOR: "${{ github.event.pull_request.user.login }}" });
+      expect(job.steps.some((s: { run?: string }) => s.run?.includes("github.event"))).toBe(false);
+    }
+  });
 });
 
 describe("checkRange", () => {
@@ -181,6 +222,11 @@ describe("checkRange", () => {
     git("commit", "-qm", `feat(cli): more (${B})`);
     const hits = checkRange(dir, "main").hits.map((h) => `${h.where.replace(/commit \w+/, "commit")} ${h.ref}`);
     expect(hits.sort()).toEqual([`b.ts:1 ${A}`, `commit ${B}`, "test/foo-os365.test.ts (file name) os365"].sort());
+  });
+
+  test("a verdict line in a commit on the branch is named", () => {
+    git("commit", "-q", "--allow-empty", "-m", "feat(cli): y\n\nGate: green");
+    expect(checkRange(dir, "main").hits.filter((h) => h.kind === "verdict").map((h) => h.ref)).toEqual(["Gate:"]);
   });
 
   test("a non-ASCII path is named as itself", () => {

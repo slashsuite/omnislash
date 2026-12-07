@@ -9,7 +9,8 @@ type CommitState = (typeof COMMIT_STATES)[number];
 const COMMIT_STATE_ACTION: Record<CommitState, { status: string; spinoffReady: boolean }> = {
   landable: { status: "readying", spinoffReady: true },
   ready: { status: "readying", spinoffReady: true },
-  "needs-human": { status: "needs-human", spinoffReady: true },
+  // Its handoff needs the owner's yes (`--owner-yes`), which is never this plugin's to give.
+  "needs-human": { status: "needs-human", spinoffReady: false },
   blocked: { status: "blocked", spinoffReady: false },
   partial: { status: "needs-human", spinoffReady: false },
 };

@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { isObRepo, obLeaks, renderLeaks, type Leak } from "./clean-repo.ts";
+import { leakCheckFor, obLeaks, renderLeaks, verdictLines, type Leak } from "./clean-repo.ts";
 import { checkSubject, type SubjectCheck } from "./conventional-commit.ts";
 
 // 1657: the land guard. Run in the land worktree on the squash commit, BEFORE `git push origin HEAD:main`.
@@ -33,10 +33,11 @@ import { checkSubject, type SubjectCheck } from "./conventional-commit.ts";
 //  3. SUBJECT (always, 1666): the land commit's subject is a Conventional Commit, by the same validator the
 //     commit-msg hook uses (conventional-commit.ts). The hook is bypassable with --no-verify and absent in a
 //     checkout that never ran `bun install`; this is the check that cannot be skipped by accident.
-//  4. CLEAN REPO (OB-1992): in every repo but OmniSlash, the squash subject and body carry nothing of ob (no
+//  4. CLEAN REPO (OB-1992): in every repo but OmniSlash and omnibus, the squash subject and body carry nothing of ob (no
 //     ticket ref, no State:/Gate:/Visual: line, no architect, spinoff, omnibus, ob command or AGENTS.md). The
 //     repo is told by its origin url; one with no origin cannot be told apart and is not checked unless
-//     `--clean` says so. The diff itself is never read.
+//     `--clean` says so. OmniSlash's squash is refused only for a State:/Gate:/Visual: line, because its verdict goes
+//     on the spinoff row; omnibus keeps its verdict in git and is not checked. The diff itself is never read.
 // Before the checks, the CLI asks `ob night status --json`: while the good-night lock is on nothing lands, and a lock
 // it cannot read warns and goes on (`nightDecision`). `checkLand` itself stays pure git.
 
@@ -61,7 +62,7 @@ export interface GuardReport {
   base: string | null;
   /** The land commit's subject against the Conventional Commits rule (1666). */
   subject: SubjectCheck;
-  /** OB-1992: whether the repo is a clean one (not OmniSlash), and what of ob its squash subject and body carry. */
+  /** OB-1992: whether the whole clean-repo check ran. `leaks` is what it found, or OmniSlash's verdict lines when it did not. */
   clean: boolean;
   leaks: { where: string; leaks: Leak[] }[];
 }
@@ -93,10 +94,10 @@ export interface GuardOptions {
   keys?: string[];
 }
 
-/** Is `repo` a clean one (OB-1992)? Told by its origin url; no origin means it cannot be told, so not checked. */
-function isCleanCheckout(repo: string): boolean {
+/** Which leak check `repo` gets (OB-1992). Told by its origin url; no origin means it cannot be told, so not checked. */
+function checkoutLeakCheck(repo: string): ReturnType<typeof leakCheckFor> {
   const origin = gitOrNull(repo, ["remote", "get-url", "origin"]);
-  return origin !== null && !isObRepo(origin);
+  return origin === null ? "none" : leakCheckFor(origin);
 }
 
 const ZERO = /^0+$/;
@@ -186,12 +187,13 @@ export function checkLand(opts: GuardOptions): GuardReport {
   const subjectText = opts.subject ?? git(repo, ["log", "-1", "--format=%s", head]).trim();
   const subject = checkSubject(subjectText);
 
-  const clean = opts.clean ?? isCleanCheckout(repo);
+  const check = opts.clean === undefined ? checkoutLeakCheck(repo) : opts.clean ? "all" : "none";
+  const clean = check === "all";
   const leaks: GuardReport["leaks"] = [];
-  if (clean) {
+  if (check !== "none") {
     const body = opts.body ?? git(repo, ["log", "-1", "--format=%b", head]);
     for (const [where, text] of [["subject", subjectText], ["body", body]] as const) {
-      const hits = obLeaks(text, opts.keys ?? []);
+      const hits = clean ? obLeaks(text, opts.keys ?? []) : verdictLines(text);
       if (hits.length > 0) leaks.push({ where, leaks: hits });
     }
   }
@@ -214,9 +216,13 @@ export function renderReport(r: GuardReport): string {
     lines.push("  Fix: amend it (`git commit --amend`), or pass a conforming `--subject \"<type>(PS-12): <subject>\"` for a PR squash, then rerun the guard.");
   }
   if (r.leaks.length > 0) {
-    lines.push("  this is a clean repo (not OmniSlash), and the squash carries ob:");
+    lines.push(r.clean ? "  this is a clean repo (not OmniSlash), and the squash carries ob:" : "  OmniSlash is public, and the squash carries a verdict line:");
     for (const l of r.leaks) lines.push(...renderLeaks(l.where, l.leaks).map((x) => `  ${x}`));
-    lines.push("  Fix: a `<type>(<area>): <subject>` subject with no ref and a plain body (`--subject`, `--body`), then rerun the guard.");
+    lines.push(
+      r.clean
+        ? "  Fix: a `<type>(<area>): <subject>` subject with no ref and a plain body (`--subject`, `--body`), then rerun the guard."
+        : "  Fix: take the line out (amend the commit, or pass `--subject` and `--body`) and record the verdict on the row with `ob spinoff state`, then rerun the guard.",
+    );
   }
   for (const v of r.reverts) {
     lines.push(`  reverts ${short(v.commit)} ${v.subject}`);

@@ -3,6 +3,7 @@
 //   bun scripts/check-refs.ts [--base <ref>]   what this branch adds over <ref> (default origin/main)
 //   bun scripts/check-refs.ts --message <file> a commit message file (the commit-msg hook)
 //   bun scripts/check-refs.ts --title <text>   a pull request title (CI)
+//   bun scripts/check-refs.ts --body           a pull request body, from PR_BODY and PR_AUTHOR in the environment (CI)
 //
 // OmniSlash is public, so what a branch adds carries no tracker ref: a project prefix, a dash and digits
 // in upper case, or "ob" and three or more digits. The check reads only what the branch adds: refs that are
@@ -17,6 +18,13 @@
 // dash, or two or more digits, so ac1-dashboard.png, ui2-dark.png and ss-1.png pass. A trailing .tmpl or
 // .example is dropped before the extension, so install.ps1.tmpl reads as install. Only a plain extension (letters and
 // digits) is dropped, so a ref in the extension place before .tmpl is still read.
+//
+// A commit message and a pull request body also carry no verdict line (State:, Gate: or Visual: at a line start): a
+// verdict is recorded with `ob spinoff state`. A refs-allowed comment never excuses one. The body is read for verdict
+// lines only, not refs, and Dependabot's is skipped: it quotes other projects' release notes. The rule comes from
+// clean-repo.ts, which needs no install.
+
+import { verdictLines } from "../platform/cli-coord/src/clean-repo.ts";
 
 const PREFIXES = ["OS", "PS", "OB", "FL", "SS", "TK", "UI", "ST", "FS", "HK", "JH", "AC", "FC", "OMS", "TH", "BL"];
 const TEXT_REF = new RegExp(`\\b(?:${PREFIXES.join("|")})-[0-9]+\\b|\\bob [0-9]{3,}\\b`, "g");
@@ -25,7 +33,8 @@ const NAME_REF = new RegExp(`(?<![a-z0-9])(${PREFIXES.join("|")})([-_]?)([0-9]+)
 const BROAD_DIRS = new Set(["test", "docs"]);
 const ALLOW = /(?:\/\/|#|<!--|\/\*)\s*refs-allowed\s*(?:-->|\*\/)?\s*$/;
 
-export type Hit = { where: string; ref: string };
+/** `ref` is the tracker ref found, or the word of a verdict line (`State:`) when `kind` says so. */
+export type Hit = { where: string; ref: string; kind?: "verdict" };
 export type Result = { hits: Hit[]; allowed: number };
 
 export function textRefs(text: string): string[] {
@@ -52,8 +61,13 @@ function newRefs(text: string, pool: string[]): string[] {
   });
 }
 
+/** The verdict line on one line of text, as a hit. */
+function verdictHits(where: string, line: string): Hit[] {
+  return verdictLines(line).map((l) => ({ where, ref: l.match, kind: "verdict" }));
+}
+
 /**
- * A commit message or PR title. With \`fromEditor\` (the commit-msg hook, before git's cleanup) git's comment
+ * A commit message or PR title, for tracker refs and verdict lines. With \`fromEditor\` (the commit-msg hook, before git's cleanup) git's comment
  * lines and anything below the scissors line are not read; a stored message keeps them, so they are read there.
  * With \`allowMarker\` false (the title, which becomes the squash subject) a refs-allowed comment does not help.
  */
@@ -65,15 +79,23 @@ export function checkMessage(label: string, message: string, opts: { fromEditor?
   for (const [i, line] of lines.entries()) {
     if (fromEditor && /^# -+ >8 -+$/.test(line)) break;
     if (fromEditor && line.startsWith("#")) continue;
+    const where = lines.length > 1 ? `${label} line ${i + 1}` : label;
+    hits.push(...verdictHits(where, line));
     const refs = textRefs(line);
     if (refs.length === 0) continue;
     if (allowMarker && ALLOW.test(line)) {
       allowed++;
       continue;
     }
-    for (const ref of refs) hits.push({ where: lines.length > 1 ? `${label} line ${i + 1}` : label, ref });
+    for (const ref of refs) hits.push({ where, ref });
   }
   return { hits, allowed };
+}
+
+/** A pull request body, for verdict lines only. Dependabot's body is not read. */
+export function checkBody(body: string, author: string): Result {
+  if (author === "dependabot[bot]") return { hits: [], allowed: 0 };
+  return { hits: body.split("\n").flatMap((line, i) => verdictHits(`pull request body line ${i + 1}`, line)), allowed: 0 };
 }
 
 /**
@@ -172,13 +194,17 @@ export function checkRange(cwd: string, base: string): Result {
   return { hits, allowed };
 }
 
-function report(result: Result, what: string): number {
+function report(result: Result, what: string, looked = "tracker refs or verdict lines"): number {
   if (result.allowed > 0) console.log(`skipped ${result.allowed} line(s) marked refs-allowed`);
   if (result.hits.length === 0) {
-    console.log(`ok: no tracker refs in ${what}`);
+    console.log(`ok: no ${looked} in ${what}`);
     return 0;
   }
-  for (const hit of result.hits) console.error(`FAIL ${hit.where}: tracker ref ${hit.ref}`);
+  for (const hit of result.hits) console.error(`FAIL ${hit.where}: ${hit.kind === "verdict" ? "verdict line" : "tracker ref"} ${hit.ref}`);
+  if (result.hits.some((hit) => hit.kind === "verdict")) {
+    console.error("This repo is public: take the verdict line out and record the verdict with `ob spinoff state`. A refs-allowed comment does not excuse it.");
+  }
+  if (result.hits.every((hit) => hit.kind === "verdict")) return 1;
   console.error(
     "This repo is public: name the change by what it does. Use a generic example (APP-12) in a fixture, or end a line that must carry a real ref with a refs-allowed comment.",
   );
@@ -192,6 +218,8 @@ if (import.meta.main) {
     code = report(checkMessage("commit message", await Bun.file(value).text(), { fromEditor: true }), "the commit message");
   } else if (flag === "--title" && value !== undefined) {
     code = report(checkMessage("pull request title", value, { allowMarker: false }), "the pull request title");
+  } else if (flag === "--body" && process.env.PR_BODY !== undefined) {
+    code = report(checkBody(process.env.PR_BODY, process.env.PR_AUTHOR ?? ""), "the pull request body", "verdict lines");
   } else if (flag === undefined || (flag === "--base" && value)) {
     const base = value ?? "origin/main";
     try {
@@ -202,7 +230,7 @@ if (import.meta.main) {
       code = 2;
     }
   } else {
-    console.error("usage: bun scripts/check-refs.ts [--base <ref> | --message <file> | --title <text>]");
+    console.error("usage: bun scripts/check-refs.ts [--base <ref> | --message <file> | --title <text> | --body (reads PR_BODY and PR_AUTHOR)]");
     code = 2;
   }
   process.exit(code);

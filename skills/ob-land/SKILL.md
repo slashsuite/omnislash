@@ -59,6 +59,7 @@ ob lease acquire ticket:<n> --holder architect-<team> --ttl 1800   # <n> = the r
 ob lease acquire worktree:<builder-wt> --holder architect-<team> --ttl 1800
 # only when the row is NOT already handed-off and the human has said land:
 ob spinoff handoff <n> --no-note   # the CI guard applies: stamp only once the PR head's CI is green
+# a needs-human build is refused without --owner-yes: add it only after the owner's yes to this build
 # then, handed off by you or by the builder:
 ob spinoff phase <n> gating        # the gate has started: the row leaves "Waiting for the sentinel"
 ```
@@ -147,7 +148,7 @@ push after a review round marks it again. A sent-back row stays in `updating_pr`
 The body is the problem, the change and how it was tested, with no `State:`, `Gate:` or `Visual:` line, no architect, builder, spinoff, OmniSlash, `ob` or `AGENTS.md`.
 The verdict goes on the row (`ob spinoff state <ticket> <verdict> --gate '<line>'`, as on OmniSlash), and the Done check and review go on the
 ticket with `ob spinoff handoff <ticket> --report <file>`, where the architect reads them (`ob-spinoff` §4c). The handoff
-refuses a branch, commit or PR that carries ob, and the land guard refuses the same in a squash subject or body.
+refuses a branch, commit or PR that carries ob, and the land guard refuses the same in a squash subject or body. On OmniSlash both refuse only a `State:`, `Gate:` or `Visual:` line.
 
 **Wait for CI before the handoff.** `~/.claude/skills/ob-babysit-pr/scripts/pr-wait <N> --until green` until every check on the PR head is green (PixelSlash is a review, not CI: `ob-babysit-pr`): a pending PixelSlash review is named as owed, not waited on; a failed one blocks. A failing check
 is fixed on the branch (push, watch again) or reported as a flake (`ob-spinoff` §3), never handed off, and "I think it is done" is not
@@ -155,7 +156,7 @@ the trigger. `ob spinoff handoff` reads the rollup and refuses a pending or fail
 cannot read (`COULD NOT READ CI`); `--ci-unchecked '<why>'` is the recorded override for a CI that cannot be read at all.
 
 Then `ob spinoff handoff <n> --note '<one-line summary>'` for a `landable` verdict (a `needs-human` row waits for
-the human's `/ob-spinoff-handoff`), and **hand off with the PR URL. Stop.** The builder runs no `gh pr merge`,
+the human's `/ob-spinoff-handoff`, which passes `--owner-yes`; a builder never passes it on its own), and **hand off with the PR URL. Stop.** The builder runs no `gh pr merge`,
 no `ob deploy run` and no `ob close`, however green its gate and however much of the turn is left. If it
 merged, it skipped the architect's gate (one builder merged its own PR past the PixelSlash check this way).
 `blocked` / `partial` open no PR.

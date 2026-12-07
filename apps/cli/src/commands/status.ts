@@ -398,7 +398,7 @@ export function renderStatusReport(s: StatusReport): string {
   );
 
   if (liveDeploy) {
-    out.push("", "Live deploy");
+    out.push("", "Deploy");
     out.push(`  ${liveDeploy.result}  ${liveDeploy.target}  ${liveDeploy.host}  ${liveDeploy.unit}  ${liveDeploy.sha}  ${liveDeploy.at}`);
   }
 

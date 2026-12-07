@@ -29,12 +29,18 @@ jobs:
       # the state-machine export check (OS-174) and the hosted-runner check.
       - run: bun apps/cli/src/index.ts gate run
       # The title becomes the squash subject on main, and this repo is public: refuse a tracker ref in it.
-      # It stays in this job because gate is the check a merge requires; pr-title.yml repeats it on a title edit.
-      # The title comes in through the environment and is never written into the shell line.
+      # It stays in this job because gate is the check a merge requires; pr-title.yml repeats it on an edit.
+      # The title and the body come in through the environment and are never written into a shell line.
       - if: github.event_name == 'pull_request'
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
         run: bun scripts/check-refs.ts --title "$PR_TITLE"
+      # The body is read for State:, Gate: and Visual: lines only; the script skips Dependabot's, told by the author's login.
+      - if: github.event_name == 'pull_request'
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: bun scripts/check-refs.ts --body
 
   # OS-211 (OS-112): TLC model-checks the spinoff row lifecycle (platform/state-machine/model/Spinoff.tla).
   # The gate's state-machine tests keep the model's edges, states and events equal to the machine's; TLC then

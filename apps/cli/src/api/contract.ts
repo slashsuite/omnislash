@@ -223,12 +223,12 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
   { method: "POST", path: "/spinoffs/stamp", family: "spinoffs", what: "record the outcome of a launch the caller performed", scoped: "write" },
   { method: "POST", path: "/spinoffs/land", family: "spinoffs", what: "retire a merged row: status, tokens, its agent and leases", scoped: "write" },
   { method: "POST", path: "/spinoffs/tokens", family: "spinoffs", what: "record the token count a client read for a landed row that has none (OB-1993)", scoped: "write" },
-  { method: "POST", path: "/spinoffs/ready", family: "spinoffs", what: "mark a launched row ready-for-gate, printed handed-off (human declared; no merge, no lease release)", scoped: "write" },
+  { method: "POST", path: "/spinoffs/ready", family: "spinoffs", what: "mark a launched row ready-for-gate, printed handed-off (a needs-human row needs `owner_yes`; no merge; the builder's ticket and worktree leases are released)", scoped: "write" },
   { method: "POST", path: "/spinoffs/sendback", family: "spinoffs", what: "move a handed-off row back to building (architect send-back; the T3 note to the builder is sent by the client)", scoped: "write" },
   { method: "POST", path: "/spinoffs/resume", family: "spinoffs", what: "move a handed-off row back to building because the work continues on the same row (OS-235), not a send-back", scoped: "write" },
   { method: "POST", path: "/spinoffs/reopen", family: "spinoffs", what: "move a landed row back to building (OB-2180: a wrong land; the client has already checked main for a landing commit)" },
   { method: "POST", path: "/spinoffs/note-error", family: "spinoffs", what: "record or clear why a row's readying note did not reach the architect (OB-2172)", scoped: "write" },
-  { method: "POST", path: "/spinoffs/verdict", family: "spinoffs", what: "record a clean repo's verdict on its row (`ob spinoff state`, OB-1992)", scoped: "write" },
+  { method: "POST", path: "/spinoffs/verdict", family: "spinoffs", what: "record a build's verdict on its row, in every repo but omnibus (`ob spinoff state`, OB-1992)", scoped: "write" },
   { method: "POST", path: "/spinoffs/phase", family: "spinoffs", what: "move a row's role phase inside its status through the phase machine (`ob spinoff phase`, OS-183)", scoped: "write" },
   { method: "POST", path: "/spinoffs/trial", family: "spinoffs", what: "one model-trial operation: start, status, stop, a pair's open/attach/void, record, report (OB-1991)" },
   { method: "POST", path: "/spinoffs/reclaim", family: "spinoffs", what: "take back rows claimed by a drain that never stamped them" },
@@ -1563,6 +1563,8 @@ export interface LandSpinoffResponse {
 }
 
 export interface ReadySpinoffRequest {
+  /** The owner's yes to a needs-human build (`--owner-yes`). Without it a row whose recorded verdict is needs-human is a 409. */
+  owner_yes?: boolean | undefined;
   /** Spinoff row id. Preferred when the client already resolved the row. */
   id?: number | undefined;
   /** Ticket ref (or `#<n>`) when the client has no id. */

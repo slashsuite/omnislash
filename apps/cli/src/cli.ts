@@ -291,6 +291,8 @@ export const FLAGS = {
   "tier-fit-why": { type: "string" },
   // OB-2044: `ob spinoff handoff --ci-unchecked '<why>'` hands off without reading the PR's CI, and records the reason.
   "ci-unchecked": { type: "string" },
+  // `ob spinoff handoff --owner-yes`: the owner said yes to this needs-human build.
+  "owner-yes": { type: "boolean" },
   // OB-1992: `ob spinoff handoff --report <file>` (Done check and review onto the Decisions trail), and
   // `ob spinoff state <ref> <verdict> --gate <line>` (a clean repo's verdict, recorded on its row).
   report: { type: "string" },

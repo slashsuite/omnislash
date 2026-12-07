@@ -109,6 +109,8 @@ export function deploySshHost(env: Record<string, string | undefined> = process.
       `deploy run --ssh needs ${DEPLOY_SSH_HOST_ENV}: the ssh destination of the deploy user on the API host (for example omnislash@<api host>)`,
     );
   }
+  // ssh would read it as an option (`-oProxyCommand=...` runs a command here), not as a host.
+  if (host.startsWith("-")) throw new UsageError(`${DEPLOY_SSH_HOST_ENV} starts with '-', which ssh reads as an option: set it to a host`);
   return host;
 }
 
