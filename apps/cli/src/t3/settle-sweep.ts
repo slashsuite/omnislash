@@ -84,6 +84,11 @@ export function refuseSweepArgs(args: string[]): void {
 /** A team role thread's title (`teamThreadTitle`): `<icon> <name> · <role>`. */
 const ROLE_TITLE = / · (architect|sentinel|muse)\s*$/;
 
+/** The role a team thread's title names, or null. Pure. */
+export function titledRole(title: string): string | null {
+  return ROLE_TITLE.exec(title)?.[1] ?? null;
+}
+
 type Keep = { rule: SweepRule; reason: string };
 
 /** The keep rule that needs no T3 read: a role thread, a live spinoff row, a live ticket lease. Pure. */
@@ -92,8 +97,8 @@ function rowRuleFor(threadId: string, title: string, rows: SweepRows): Keep | nu
     if (a.session_id === threadId && teamRoleOf(a.id)) return { rule: "role", reason: `role thread (${a.id})` };
   }
   if (rows.roleThreads.includes(threadId)) return { rule: "role", reason: "an open role run's thread" };
-  const titled = ROLE_TITLE.exec(title);
-  if (titled) return { rule: "role", reason: `titled as a team ${titled[1]} thread` };
+  const titled = titledRole(title);
+  if (titled) return { rule: "role", reason: `titled as a team ${titled} thread` };
   const mine = rows.spinoffs.filter((s) => s.t3_thread_id === threadId);
   for (const s of mine) {
     if (IN_FLIGHT.has(s.status)) return { rule: "row", reason: `spinoff #${s.id} ${s.ticket_ref} is ${spinoffStatusWord(s.status)}` };
@@ -140,7 +145,7 @@ function worktreeRuleFor(worktreePath: string | null | undefined, rows: SweepRow
 }
 
 /** The keep rule a thread's own header gives: a live run in any state, a pending request. Pure. */
-function headerRuleFor(thread: Pick<T3Thread, "activeRunId" | "status" | "pendingRequestCount">): Keep | null {
+export function headerRuleFor(thread: Pick<T3Thread, "activeRunId" | "status" | "pendingRequestCount">): Keep | null {
   // A status ob does not know may be a live one it has not learned yet: keep the thread rather than guess.
   if (!isT3ThreadStatus(thread.status)) return { rule: "run", reason: `its status ${JSON.stringify(thread.status)} is not one ob knows` };
   if (thread.status === "waiting") return { rule: "pending", reason: "its run is waiting on you" };
@@ -200,17 +205,17 @@ async function userMessagesFrom(seam: T3Seam, threadId: string, start: number | 
 
 type Listed = T3ThreadSummary & { project: string };
 
-/** Every unsettled thread T3 lists in every project, subagents included, paged to the end. */
-async function unsettledThreads(seam: T3Seam, projects: T3Project[]): Promise<Listed[]> {
+/** Every thread T3 lists in these projects, settled or not as `filter` says, subagents included, paged to the end. */
+export async function listThreads(seam: T3Seam, projects: T3Project[], filter: { settled: boolean; statuses?: string[]; includeSubagents?: boolean }): Promise<Listed[]> {
   const out: Listed[] = [];
   // A thread on two pages (the list moved under the read) is judged, and settled, once.
   const seen = new Set<string>();
   for (const p of projects) {
     let cursor: number | undefined;
     for (;;) {
-      const page = await seam.list({ projectId: p.id, settled: false, limit: PAGE, ...(cursor === undefined ? {} : { cursor }) });
+      const page = await seam.list({ projectId: p.id, ...filter, limit: PAGE, ...(cursor === undefined ? {} : { cursor }) });
       for (const t of page.threads) {
-        if (t.settled || seen.has(t.threadId)) continue;
+        if (t.settled !== filter.settled || seen.has(t.threadId)) continue;
         seen.add(t.threadId);
         out.push({ ...t, projectId: t.projectId ?? p.id, project: p.title });
       }
@@ -321,7 +326,7 @@ export async function settleSweep(opts: { seam: T3Seam; rows: SweepRows; dryRun?
   const nowMs = opts.nowMs ?? Date.now();
   const cutoff = nowMs - SETTLE_SWEEP_QUIET_MS;
   const projects = (await seam.projects()).filter((p) => !p.deletedAt);
-  const threads = await unsettledThreads(seam, projects);
+  const threads = await listThreads(seam, projects, { settled: false });
   const verdicts = new Map<string, Verdict>();
   const parents = new Map<string, string | null>();
   for (const t of threads) {

@@ -105,6 +105,7 @@ test("restores its stub", () => {
 
 test("every exported test seam is defined with defineSeam", async () => {
   await import("../src/commands/spinoff.ts");
+  await import("../src/worktree-sweep.ts");
   await import("../../../apps/cli/src/tracker-link.ts");
   await import("../../../apps/cli/src/github-issues.ts");
   await import("../../../apps/cli/src/t3/dispatch.ts");
@@ -114,6 +115,8 @@ test("every exported test seam is defined with defineSeam", async () => {
     expect.arrayContaining([
       "cli-coord/spinoff.sh",
       "cli-coord/spinoff.mergedPrRead",
+      "cli-coord/worktree-sweep.processes",
+      "cli-coord/worktree-sweep.prs",
       "tracker-link.sh",
       "tracker-link.listIssues",
       "github-issues.githubGql",

@@ -1,0 +1,89 @@
+import { isT3ThreadStatus, T3_LIVE_STATUSES, T3Error, type T3Project, type T3Thread, type T3ThreadSummary } from "./client.ts";
+import { canonicalPath, readThreadHeader, type T3Seam } from "./dispatch.ts";
+import { headerRuleFor, listThreads, titledRole } from "./settle-sweep.ts";
+
+// Which T3 threads work in which folder, for `ob spinoff sweep`. The folder is on a thread's header only, so a header
+// is read for every thread that could hold one: each unsettled thread, a settled one T3 lists as live (settled is
+// organisational, a settled thread can still run), each role thread, and an idle subagent under a live thread,
+// because T3 shows a working subagent as idle. A settled thread that finished is idle and holds nothing.
+
+/** A thread and the folder it works in. */
+export interface BoundThread {
+  threadId: string;
+  title: string;
+  /** Canonical: its worktree, else its project's root. */
+  path: string;
+  settled: boolean;
+  /** Why the folder must stay, or null for an idle thread. */
+  hold: string | null;
+}
+
+/** How many headers are read at once. */
+const HEADERS_AT_ONCE = 16;
+
+function mayBeLive(status: string): boolean {
+  return !isT3ThreadStatus(status) || T3_LIVE_STATUSES.includes(status);
+}
+
+/**
+ * Every thread that could hold a folder, each with why it does or null. Throws when T3 cannot answer any part of it.
+ * `known` names threads whose header is read whatever the list says; one T3 no longer has is left out. `quick` asks
+ * T3 for the settled threads in a live status only, where the full read pages through every settled thread.
+ */
+export async function worktreeThreads(seam: T3Seam, opts: { roleThreads: string[]; known?: string[]; quick?: boolean }): Promise<BoundThread[]> {
+  const projects = (await seam.projects()).filter((p) => !p.deletedAt);
+  const [open, settled] = await Promise.all([
+    listEach(seam, projects, { settled: false }),
+    listEach(seam, projects, { settled: true, ...(opts.quick ? { statuses: [...T3_LIVE_STATUSES] } : {}) }),
+  ]);
+  const listed = new Map<string, T3ThreadSummary>();
+  // A thread settled or reopened between the two lists is on both: the open reading wins.
+  for (const t of [...settled, ...open]) listed.set(t.threadId, t);
+  const roles = new Set(opts.roleThreads);
+  const asked = new Set([...roles, ...(opts.known ?? [])]);
+  const heads = new Map<string, T3Thread>();
+  const read = async (ids: string[]) => {
+    const queue = ids.filter((id) => !heads.has(id));
+    await Promise.all(
+      Array.from({ length: Math.min(HEADERS_AT_ONCE, queue.length) }, async () => {
+        for (let id = queue.pop(); id !== undefined; id = queue.pop()) {
+          try {
+            heads.set(id, await readThreadHeader(seam, id));
+          } catch (err) {
+            // Deleted: it works nowhere. Anything else is "could not look", which is the caller's failed read.
+            if (!(err instanceof T3Error && err.code === "thread_not_found")) throw err;
+          }
+        }
+      }),
+    );
+  };
+  await read([...new Set([...asked, ...[...listed.values()].filter((t) => !t.settled || mayBeLive(t.status)).map((t) => t.threadId)])]);
+
+  const live = new Set([...heads.values()].filter((h) => headerRuleFor(h)).map((h) => h.threadId));
+  const parentOf = (id: string) => heads.get(id)?.parentThreadId ?? listed.get(id)?.parentThreadId ?? null;
+  const liveAncestor = (id: string): string | null => {
+    const seen = new Set([id]);
+    for (let cur = parentOf(id); cur && !seen.has(cur); cur = parentOf(cur)) {
+      if (live.has(cur)) return cur;
+      seen.add(cur);
+    }
+    return null;
+  };
+  await read([...listed.values()].filter((t) => t.status === "idle" && t.parentThreadId && liveAncestor(t.threadId)).map((t) => t.threadId));
+
+  const roots = new Map(projects.map((p) => [p.id, p.workspaceRoot]));
+  const out: BoundThread[] = [];
+  for (const h of heads.values()) {
+    const path = h.worktreePath ?? roots.get(h.projectId);
+    if (!path) continue;
+    const role = roles.has(h.threadId) || (!h.settled && titledRole(h.title));
+    const parent = h.status === "idle" ? liveAncestor(h.threadId) : null;
+    const hold = headerRuleFor(h)?.reason ?? (role ? "it is a role's thread" : parent ? `its parent ${parent} is running` : null);
+    out.push({ threadId: h.threadId, title: h.title, path: canonicalPath(path), settled: h.settled || h.archived, hold });
+  }
+  return out;
+}
+
+async function listEach(seam: T3Seam, projects: T3Project[], filter: { settled: boolean; statuses?: string[] }): Promise<T3ThreadSummary[]> {
+  return (await Promise.all(projects.map((p) => listThreads(seam, [p], { ...filter, includeSubagents: true })))).flat();
+}
