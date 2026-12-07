@@ -453,11 +453,45 @@ export function hostJobFilesDir(job: Pick<HostJobRow, "id" | "files">, deps: Hos
 /**
  * tar.gz of a job's out/, streamed as tar writes it. The members are out/'s children, never `.`: a `./` entry would
  * carry out/'s own mode and time, and unpacking it would set them on the directory the caller unpacks into.
+ *
+ * A tar that fails errors the stream, so the client sees a download that broke off and never an archive with files
+ * missing from it. A client that stops the download kills tar.
  */
-export function hostJobFilesStream(out: string): ReadableStream<Uint8Array> {
+export function hostJobFilesStream(id: string, out: string, deps: HostJobDeps = {}): ReadableStream<Uint8Array> {
 	const members = readdirSync(out).map((name) => `./${name}`);
-	const proc = Bun.spawn(["tar", "-czf", "-", "-C", out, ...members], { stdin: "ignore", stdout: "pipe", stderr: "ignore" });
-	return proc.stdout;
+	const proc = Bun.spawn(["tar", "-czf", "-", "-C", out, ...members], { env: deps.env ?? process.env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+	const said = new Response(proc.stderr).text();
+	const reader = proc.stdout.getReader();
+	let stopped = false;
+	let sent = false;
+	return new ReadableStream<Uint8Array>({
+		async pull(controller) {
+			const { done, value } = await reader.read();
+			if (stopped) return;
+			if (!done) {
+				sent = true;
+				controller.enqueue(value);
+				return;
+			}
+			const code = await proc.exited;
+			if (stopped) return;
+			if (code === 0) {
+				controller.close();
+				return;
+			}
+			console.error(`host job ${id}: tar exited ${code} before its files were archived: ${(await said).trim()}`);
+			// Bun sends the headers with the first byte, a tick or two later. Failing before that closes the connection with
+			// no answer at all, which the client reads as a server it could not reach.
+			if (!sent) controller.enqueue(new Uint8Array(1));
+			await Bun.sleep(20);
+			controller.error(new Error(`tar exited ${code}`));
+		},
+		cancel() {
+			stopped = true;
+			proc.kill();
+			void reader.cancel();
+		},
+	});
 }
 
 /**

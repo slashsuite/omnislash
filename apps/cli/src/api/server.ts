@@ -1887,7 +1887,7 @@ async function route(
       if (known.status === "running") throw new ApiFault("refused", 409, `host job '${id}' is still running: fetch its files once it has finished`);
       const out = hostJobFilesDir(known, deps.hostJobs);
       if (!out) throw new ApiFault("not_found", 404, `host job '${id}' has no files to return: it wrote none, or did not succeed`);
-      return new Response(hostJobFilesStream(out), { headers: { "content-type": "application/gzip" } });
+      return new Response(hostJobFilesStream(id, out, deps.hostJobs), { headers: { "content-type": "application/gzip" } });
     }
   }
 

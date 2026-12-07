@@ -3,11 +3,11 @@
 // Hermetic: the client goes through a transport and a download seam into a REAL createObApi with a fake store. No kind
 // in this repo writes files, so each job here is laid out on disk as the host leaves one. A real tar runs, on temp
 // directories, because the stream and the unpack ARE tar.
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ApiDownload, ApiTransport } from "../../../apps/cli/src/api/client.ts";
+import { ApiClient, type ApiDownload, type ApiTransport } from "../../../apps/cli/src/api/client.ts";
 import { OB_API_PREFIX } from "../../../apps/cli/src/api/contract.ts";
 import { hostJobFilesDir, readHostJob, renderHostJob, startHostJob, type HostJobDeps } from "../../../apps/cli/src/api/host-jobs.ts";
 import { createObApi } from "../../../apps/cli/src/api/server.ts";
@@ -65,7 +65,7 @@ function wire(hostJobs: HostJobDeps) {
 		return obApi(new Request(req.url, { method: req.method, headers: req.headers }));
 	};
 	const get = (path: string) => obApi(new Request(`${BASE}${OB_API_PREFIX}${path}`, { headers: { authorization: `Bearer ${TOKEN}` } }));
-	return { seen, get, api: { base: BASE, token: TOKEN, transport, download } };
+	return { seen, get, obApi, api: { base: BASE, token: TOKEN, transport, download } };
 }
 
 function ob(args: string[], w: ReturnType<typeof wire>, cwd = scratch) {
@@ -140,6 +140,126 @@ describe("ob jobs host fetch", () => {
 		const r = await ob(["jobs", "host", "fetch"], wire(deps()));
 		expect(r.code).toBe(2);
 		expect(r.err).toContain("jobs host fetch requires a job <id>");
+	});
+});
+
+describe("a host whose tar fails partway", () => {
+	const undo: Array<() => void> = [];
+	afterEach(() => {
+		while (undo.length > 0) undo.pop()!();
+	});
+
+	/** A host whose `tar` runs `script`, where `$TAR` is the real one. */
+	function withTar(script: string): HostJobDeps {
+		const bin = join(scratch, "bin");
+		mkdirSync(bin);
+		writeFileSync(join(bin, "tar"), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+		return { ...deps(), env: { PATH: `${bin}:${process.env.PATH}`, TAR: Bun.which("tar")! } };
+	}
+
+	/** The same API behind a real socket, as a client downloads from it. */
+	function served(w: ReturnType<typeof wire>, busyMs = 0): ReturnType<typeof wire> {
+		const server = Bun.serve({
+			port: 0,
+			hostname: "127.0.0.1",
+			async fetch(req) {
+				const res = await w.obApi(req);
+				Bun.sleepSync(busyMs);
+				return res;
+			},
+		});
+		undo.push(() => void server.stop(true));
+		const download: ApiDownload = (req) => fetch(req.url.replace(BASE, server.url.origin), { headers: req.headers, signal: req.signal ?? null });
+		return { ...w, api: { ...w.api, download } };
+	}
+
+	function serverLog(): string[] {
+		const lines: string[] = [];
+		const spy = spyOn(console, "error").mockImplementation((...args: unknown[]) => void lines.push(args.join(" ")));
+		undo.push(() => spy.mockRestore());
+		return lines;
+	}
+
+	test.each([
+		// The archive it sends is whole, so only tar's exit code says that a file is missing from it.
+		["it sent an archive", '"$TAR" "$@"', 0],
+		["it was done before the server sent its headers", '"$TAR" "$@"', 150],
+		["it wrote nothing", ":", 0],
+	] as const)("the fetch says the server did not finish the archive, names the job and unpacks nothing: %s", async (_when, writes, busyMs) => {
+		const w = wire(withTar(writes + '; echo "tar: ./mirror/b.yaml: Read error" >&2; exit 2'));
+		job();
+		const logged = serverLog();
+		const r = await ob(["jobs", "host", "fetch", ID], served(w, busyMs));
+		expect(r.code).toBe(1);
+		expect(r.err).toContain(`the server did not finish the archive of host job ${ID}`);
+		expect(r.err).toContain("Nothing was unpacked");
+		expect(existsSync(join(scratch, ID))).toBe(false);
+		expect(logged).toEqual([`host job ${ID}: tar exited 2 before its files were archived: tar: ./mirror/b.yaml: Read error`]);
+	});
+
+	test("a client that stops the download ends tar and the child that compresses for it, and the log stays quiet", async () => {
+		const pidFile = join(scratch, "tar.pids");
+		// `yes` stands in for gzip: tar's child, blocked on a pipe the client reads no further.
+		const w = wire(withTar(`yes & echo $$ $! > ${pidFile}; exec sleep 60`));
+		job();
+		const logged = serverLog();
+		const abort = new AbortController();
+		const res = await served(w).api.download({ method: "GET", url: `${BASE}${OB_API_PREFIX}/host-jobs/${ID}/files`, headers: { authorization: `Bearer ${TOKEN}` }, signal: abort.signal });
+		await res.body!.getReader().read();
+		while (!existsSync(pidFile) || !readFileSync(pidFile, "utf8").endsWith("\n")) await Bun.sleep(5);
+		const pids = readFileSync(pidFile, "utf8").trim().split(" ").map(Number);
+		const alive = () =>
+			pids.filter((pid) => {
+				try {
+					return process.kill(pid, 0);
+				} catch {
+					return false;
+				}
+			});
+		expect(alive()).toEqual(pids);
+		abort.abort();
+		const until = Date.now() + 4000;
+		while (alive().length > 0 && Date.now() < until) await Bun.sleep(10);
+		const left = alive();
+		for (const pid of left) process.kill(pid);
+		expect(left).toEqual([]);
+		expect(logged).toEqual([]);
+	});
+
+	test("a connection that fails and a full disk keep their own messages", async () => {
+		job();
+		const w = wire(deps());
+		const refused: ApiDownload = async () => {
+			throw new Error("certificate has expired");
+		};
+		const down = await ob(["jobs", "host", "fetch", ID], { ...w, api: { ...w.api, download: refused } });
+		expect(down.code).toBe(1);
+		expect(down.err).toContain(`could not fetch from the ob API at ${BASE}: certificate has expired`);
+		const full: ApiDownload = async () =>
+			new Response(
+				new ReadableStream({
+					pull(c) {
+						c.error(Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC", syscall: "write" }));
+					},
+				}),
+			);
+		const disk = await ob(["jobs", "host", "fetch", ID], { ...w, api: { ...w.api, download: full } });
+		expect(disk.code).toBe(1);
+		expect(disk.err).toContain("did not finish: ENOSPC");
+		for (const r of [down, disk]) expect(r.err).not.toContain("the server did not finish");
+	});
+
+	test("another download that is cut off keeps the plain message", async () => {
+		const cut: ApiDownload = async () =>
+			new Response(
+				new ReadableStream({
+					pull(c) {
+						c.error(new Error("socket closed"));
+					},
+				}),
+			);
+		const client = new ApiClient({ base: BASE, token: TOKEN, download: cut });
+		await expect(client.dbSnapshotFetch("x.dump", join(scratch, "x.dump"))).rejects.toThrow(`the download from the ob API at ${BASE} did not finish: socket closed`);
 	});
 });
 

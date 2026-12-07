@@ -298,10 +298,13 @@ export class ApiError extends AppError {
 	 * False for a call timeout and for every HTTP status.
 	 */
 	readonly unreachable: boolean;
-	constructor(message: string, status: number, opts: { unreachable?: boolean } = {}) {
+	/** Why the other end stopped sending partway through a download. Null for every other failure, a full disk here included. */
+	readonly cutOff: string | null;
+	constructor(message: string, status: number, opts: { unreachable?: boolean; cutOff?: string | null } = {}) {
 		super(message);
 		this.status = status;
 		this.unreachable = opts.unreachable ?? false;
+		this.cutOff = opts.cutOff ?? null;
 	}
 }
 /**
@@ -795,7 +798,10 @@ export class ApiClient {
 			return bytes;
 		} catch (err) {
 			rmSync(part, { force: true });
-			throw new ApiError(`the download from the ob API at ${base} did not finish: ${scrub((err as Error).message)}`, 0);
+			const why = scrub((err as Error).message);
+			// A failed write on this disk names its system call; a body that broke off does not.
+			const cutOff = (err as NodeJS.ErrnoException).syscall === undefined ? why : null;
+			throw new ApiError(`the download from the ob API at ${base} did not finish: ${why}`, 0, { cutOff });
 		}
 	}
 
@@ -1376,9 +1382,17 @@ export class ApiClient {
 		return this.call("GET", `${path.hostJobs}/${encodeURIComponent(id)}`);
 	}
 
-	/** The tree a succeeded host job wrote, as a tar.gz at `dest`. */
-	hostJobFiles(id: string, dest: string): Promise<number> {
-		return this.download(`${path.hostJobs}/${encodeURIComponent(id)}/files`, dest);
+	/** The tree a succeeded host job wrote, as a tar.gz at `dest`. The server breaks the download off when its tar fails. */
+	async hostJobFiles(id: string, dest: string): Promise<number> {
+		try {
+			return await this.download(`${path.hostJobs}/${encodeURIComponent(id)}/files`, dest);
+		} catch (err) {
+			if (!(err instanceof ApiError) || err.cutOff === null) throw err;
+			throw new ApiError(
+				`the server did not finish the archive of host job ${id}: the download was cut off partway (${err.cutOff}). Nothing was unpacked. If tar failed there, the server's log says why`,
+				err.status,
+			);
+		}
 	}
 
 	dbSnapshotFetch(name: string, dest: string): Promise<number> {
