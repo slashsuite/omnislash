@@ -8,12 +8,15 @@
 // plus the hash of gate.json: a second run at the same sha and file hash prints the stored result without
 // running anything. A worktree with uncommitted or untracked changes is not the sha, so it is run and never
 // cached. Red results are cached too (a red sha stays red); `--force` reruns and stores the new result.
+//
+// Every run, a dirty one too, keeps each step's whole output under `ob-gate/logs/` (gate-log.ts).
 
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import type { Ctx } from "../ctx.ts";
 import { AppError, UsageError } from "../errors.ts";
+import { openRunLogs, runLogged, safeName, stderrLine } from "../gate-log.ts";
 import { print } from "../output.ts";
 
 const GATE_FILE = "gate.json";
@@ -32,9 +35,12 @@ interface GateResult {
   ok: boolean;
   /** The step that failed, null on green. */
   failed: string | null;
-  steps: Array<{ name: string; code: number; wall_s: number }>;
+  /** `log`: the file with the step's whole output, when one was kept. */
+  steps: Array<{ name: string; code: number; wall_s: number; log?: string }>;
   start: string;
   end: string;
+  /** The directory of the run's step logs, when there is one. */
+  log_dir?: string;
 }
 
 export interface GateOutcome {
@@ -74,15 +80,15 @@ function git(cwd: string, args: string[]): string {
   return p.stdout.toString().trim();
 }
 
-/** The cache file for (sha, file hash), under the repo's git common dir. */
-function gateCachePath(root: string, sha: string, fileHash: string): string {
+/** Where the gate keeps its results and logs: `ob-gate/` under the repo's git common dir. */
+function gateDir(root: string): string {
   const common = git(root, ["rev-parse", "--git-common-dir"]);
-  const dir = isAbsolute(common) ? common : join(root, common);
-  return join(dir, "ob-gate", `${sha}-${fileHash.slice(0, 16)}.json`);
+  return join(isAbsolute(common) ? common : join(root, common), "ob-gate");
 }
 
 export interface RunStep {
-  (step: GateStep, root: string): Promise<number>;
+  /** `log` is the file to keep the output in, null for none; `warn` reports a log that failed. */
+  (step: GateStep, root: string, log: string | null, warn: (what: string, err: unknown) => void): Promise<number>;
 }
 
 /**
@@ -93,17 +99,20 @@ export function gateEnv(env: Record<string, string | undefined>): Record<string,
   return Object.fromEntries(Object.entries(env).filter(([k]) => !k.startsWith("OMNISLASH_")));
 }
 
-/** Run one step with `bash -c` from the repo root. Its stdout goes to our stderr, so `--json` stdout stays one JSON document. */
-const runStepLive: RunStep = async (step, root) => {
-  const proc = Bun.spawn(["bash", "-c", step.run], {
-    cwd: root,
-    env: { ...gateEnv(process.env), ...step.env },
-    stdin: "ignore",
-    stdout: 2,
-    stderr: "inherit",
-  });
-  return await proc.exited;
-};
+/** Run one step with `bash -c` from the repo root, its output kept in `log`. Its stdout goes to our stderr, so `--json` stdout stays one JSON document. */
+const runStepLive: RunStep = (step, root, log, warn) =>
+  runLogged(
+    log,
+    (fd) =>
+      Bun.spawn(["bash", "-c", step.run], {
+        cwd: root,
+        env: { ...gateEnv(process.env), ...step.env },
+        stdin: "ignore",
+        stdout: fd,
+        stderr: fd,
+      }),
+    warn,
+  );
 
 /**
  * Run the gate of the repo holding `cwd`. Reads the cache unless `force`; writes it unless the worktree is
@@ -113,7 +122,7 @@ export async function runGate(
   cwd: string,
   opts: { force?: boolean; log?: (line: string) => void; runStep?: RunStep; now?: () => Date } = {},
 ): Promise<GateOutcome> {
-  const log = opts.log ?? ((l: string) => process.stderr.write(`${l}\n`));
+  const log = opts.log ?? stderrLine;
   const now = opts.now ?? (() => new Date());
   const root = git(cwd, ["rev-parse", "--show-toplevel"]);
   const file = join(root, GATE_FILE);
@@ -124,7 +133,9 @@ export async function runGate(
   const sha = git(root, ["rev-parse", "HEAD"]);
   const dirty = git(root, ["status", "--porcelain"]) !== "";
   const uncached = dirty ? "the worktree has uncommitted or untracked changes, so it is not the commit" : null;
-  const cachePath = gateCachePath(root, sha, fileHash);
+  const store = gateDir(root);
+  const key = `${sha}-${fileHash.slice(0, 16)}`;
+  const cachePath = join(store, `${key}.json`);
   if (!dirty && !opts.force && existsSync(cachePath)) {
     try {
       const result = JSON.parse(readFileSync(cachePath, "utf8")) as GateResult;
@@ -137,22 +148,36 @@ export async function runGate(
   const start = now();
   const done: GateResult["steps"] = [];
   let failed: string | null = null;
-  for (const step of steps) {
+  let warned = false;
+  const warn = (what: string, err: unknown) => {
+    if (!warned) log(`gate: warning: ${what}: ${err instanceof Error ? err.message : String(err)}`);
+    warned = true;
+  };
+  const logDir = openRunLogs(join(store, "logs"), `${key}-${safeName(start.toISOString())}-${process.pid}`, warn);
+  for (const [i, step] of steps.entries()) {
     log(`gate: ${step.name}: ${step.run}`);
     const t0 = now();
-    const code = await run(step, root);
-    done.push({ name: step.name, code, wall_s: Math.round((now().getTime() - t0.getTime()) / 100) / 10 });
+    const stepLog = logDir && join(logDir, `${i + 1}-${safeName(step.name)}.log`);
+    const code = await run(step, root, stepLog, warn);
+    const wall_s = Math.round((now().getTime() - t0.getTime()) / 100) / 10;
+    done.push({ name: step.name, code, wall_s, ...(stepLog && existsSync(stepLog) ? { log: stepLog } : {}) });
     if (code !== 0) {
       failed = step.name;
       break;
     }
   }
-  const result: GateResult = { v: 1, sha, file_hash: fileHash, ok: failed === null, failed, steps: done, start: start.toISOString(), end: now().toISOString() };
+  const result: GateResult = { v: 1, sha, file_hash: fileHash, ok: failed === null, failed, steps: done, start: start.toISOString(), end: now().toISOString(), ...(logDir ? { log_dir: logDir } : {}) };
   if (!dirty) {
-    mkdirSync(join(cachePath, ".."), { recursive: true });
+    mkdirSync(store, { recursive: true });
     writeFileSync(cachePath, JSON.stringify(result, null, 2) + "\n");
   }
   return { result, cached: false, uncached };
+}
+
+/** What a red gate's message ends with: `; log: <the failed step's log>`, or nothing once that file is gone. */
+export function failedLogSuffix(r: GateResult): string {
+  const path = r.ok ? undefined : r.steps.at(-1)?.log;
+  return path && existsSync(path) ? `; log: ${path}` : "";
 }
 
 /** The one line a gate outcome prints: `gate green at <sha7> (cached ...)`. */
@@ -161,8 +186,8 @@ export function gateLine(o: GateOutcome): string {
   const where = `at ${r.sha.slice(0, 7)} (${GATE_FILE} ${r.file_hash.slice(0, 7)})`;
   const verdict = r.ok ? `gate green ${where}` : `gate red ${where}: step '${r.failed}' exited ${r.steps.at(-1)?.code}`;
   const steps = r.steps.map((s) => `${s.name} ${s.wall_s}s`).join(", ");
-  if (o.cached) return `${verdict}; cached from ${r.end} (--force reruns)`;
-  return `${verdict}; ${steps}${o.uncached ? `; not cached: ${o.uncached}` : ""}`;
+  if (o.cached) return `${verdict}; cached from ${r.end} (--force reruns)${failedLogSuffix(r)}`;
+  return `${verdict}; ${steps}${o.uncached ? `; not cached: ${o.uncached}` : ""}${failedLogSuffix(r)}`;
 }
 
 export async function cmdGate(ctx: Ctx): Promise<void> {
