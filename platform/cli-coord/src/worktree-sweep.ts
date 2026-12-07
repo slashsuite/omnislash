@@ -350,7 +350,7 @@ async function findRepos(opts: SweepOptions): Promise<Found> {
   );
   const want = opts.project?.toLowerCase();
   const isGit = (p: string | undefined): p is string => !!p && existsSync(join(p, ".git"));
-  const found: Array<{ project: string; checkout: string; swept: boolean; names: string[] }> = [];
+  const found: Array<{ project: string | null; checkout: string; swept: boolean; names: string[] }> = [];
   // Protected whether or not a .git is there: a checkout that lost its .git file is still a checkout.
   const checkouts = new Set<string>();
   let unlisted = false;
@@ -374,6 +374,10 @@ async function findRepos(opts: SweepOptions): Promise<Found> {
       found.push({ project: p.id, checkout, swept: asked && source.swept, names });
     }
   }
+  // A configured checkout no project resolves to is listed too, never swept: its worktrees can be inside a doomed one.
+  for (const checkout of read.flatMap((r) => Object.values(r.map)).filter(isGit)) {
+    if (!found.some((f) => f.checkout === checkout)) found.push({ project: null, checkout, swept: false, names: [] });
+  }
   if (want !== undefined && !known) throw new AppError(`no project '${opts.project}' (see \`ob project list\`)`);
   if (want !== undefined && !found.some((f) => f.swept)) throw new AppError(`project '${opts.project}' has no checkout on this machine`);
   const lists = await Promise.all(found.map((f) => listWorktrees(f.checkout).catch((e: unknown) => (e as Error).message)));
@@ -383,12 +387,12 @@ async function findRepos(opts: SweepOptions): Promise<Found> {
     const worktrees = lists[i]!;
     if (typeof worktrees === "string") {
       unlisted = true;
-      if (f.swept && !broken.some((b) => b.checkout === f.checkout)) broken.push({ project: f.project, checkout: f.checkout, error: worktrees });
+      if (f.project !== null && f.swept && !broken.some((b) => b.checkout === f.checkout)) broken.push({ project: f.project, checkout: f.checkout, error: worktrees });
       return;
     }
     const main = worktrees[0]!.repo;
     const repo = repos.get(main) ?? { main, projects: [], swept: false, names: new Set([basename(main).toLowerCase()]), bases: new Set([main]), worktrees, error: null };
-    if (!repo.projects.includes(f.project)) repo.projects.push(f.project);
+    if (f.project !== null && !repo.projects.includes(f.project)) repo.projects.push(f.project);
     repo.swept ||= f.swept;
     for (const n of [...f.names, basename(f.checkout)]) repo.names.add(n.toLowerCase());
     repo.bases.add(f.checkout.replace(/\/+$/, ""));

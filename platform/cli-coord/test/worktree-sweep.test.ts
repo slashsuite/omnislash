@@ -557,6 +557,17 @@ describe("sweepWorktrees on real repos", () => {
     }
   });
 
+  test("a worktree of a configured checkout no project has keeps the doomed one around it, and is not swept", async () => {
+    const main = repo();
+    const outer = worktree(main, "outer");
+    const tools = repo("tools");
+    const inner = worktree(tools, "inner", join(outer, "inner"));
+    const own = worktree(tools, "own");
+    const r = await sweep([source({}, { checkouts: async () => ({ fixture: main, tools }) })]);
+    expect([r.removed, r.kept.map((k) => k.rule).sort(), r.projects.map((p) => p.project)]).toEqual([[], ["contains", "main"], ["fixture"]]);
+    expect([existsSync(inner), existsSync(own)]).toEqual([true, true]);
+  });
+
   test("an archived project is swept only when it is named", async () => {
     const a = worktree(repo(), "a");
     const s = source({}, { projects: async () => [{ id: "fixture", name: "fixture", git_remote: null, key: null, status: "archived" }] });
