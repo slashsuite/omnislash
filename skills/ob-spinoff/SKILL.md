@@ -249,7 +249,7 @@ Once the build is committed, finish in this order. It is the only normal complet
     rollup itself and refuses a pending or failing PR, naming the checks (OS-211: a branch with commits past main and no open PR is refused; only a run with no commit past main, a scan or a
     measurement, hands off without one). A failing check is fixed on the branch or reported as a flake, never handed off. If CI genuinely cannot be
     read (no `gh`, no network), `--ci-unchecked '<why>'` hands off and records the reason; do not use it to skip a wait or a failure.
-  - **The human**, via `/ob-spinoff-handoff`, for a `needs-human` verdict. The human's yes is the handoff; `needs-human` does not block land.
+  - **The human**, via `/ob-spinoff-handoff`, for a `needs-human` verdict. The handoff is refused without `--owner-yes`, which says the owner said yes to this build; never pass it on your own.
   - Not for a `blocked`, `partial` or missing verdict. Those stop at (b) with the matching `--status` and wait.
   - **Whoever built the work rates its tier** on that handoff: add `--tier-fit <lower|right|higher> --tier-fit-why '<one line>'`. Be candid; the architect uses this to route future tickets to cheaper models, and overstating difficulty wastes money.
     - `lower`: a cheaper tier would have done it cleanly.

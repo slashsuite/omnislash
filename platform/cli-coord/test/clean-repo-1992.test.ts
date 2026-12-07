@@ -40,7 +40,7 @@ import {
   spinoffAskFor,
   worktreeKeyOf,
 } from "../src/commands/spinoff.ts";
-import { checkLand, parseArgs } from "../src/land-guard.ts";
+import { checkLand, parseArgs, renderReport } from "../src/land-guard.ts";
 
 const restores: Array<() => void> = [];
 afterEach(() => {
@@ -390,6 +390,65 @@ describe("ob spinoff handoff in a clean repo (designs 4 and 6)", () => {
   });
 });
 
+describe("ob spinoff handoff in omnislash and omnibus", () => {
+  /** A launched row on branch `app-12` of `repo`, in a real empty worktree. */
+  async function seed(repo: string): Promise<string> {
+    const dbPath = freshDbPath();
+    const wt = tempDir("ob-wt-verdict-");
+    const db = openDb(dbPath, { create: true });
+    const { row } = await enqueueSpinoff(db, { ticketRef: "APP-12", repo, branch: "app-12", mode: "interactive", brief: "b", worktree: wt });
+    db.query("UPDATE spinoff SET status = 'launched', worktree = ? WHERE id = ?").run(wt, row.id);
+    db.close();
+    return dbPath;
+  }
+  const statusIn = async (dbPath: string) => (await listSpinoffs(openDb(dbPath)))[0]!.status;
+
+  test("a State: or Gate: line in an omnislash commit or PR body is refused, and the text sends the verdict to the row", async () => {
+    for (const word of ["State", "Gate"]) {
+      for (const where of ["commits", "PR body"]) {
+        const dbPath = await seed("/r/omnislash");
+        const text = `Adds x.\n\n${word}: landable\n`;
+        fakeGitGh(where === "commits" ? text : "Adds x.\n", { title: "feat(cli): x", body: where === "commits" ? "Adds x." : text });
+        const r = await runCli(dbPath, ["spinoff", "handoff", "APP-12"]);
+        expect(r.code).not.toBe(0);
+        expect(r.err).toContain(`${where}: state-line '${word}:'`);
+        expect(r.err).toContain("ob spinoff state");
+        expect(r.err).not.toContain("clean repo");
+        expect(await statusIn(dbPath)).toBe("launched");
+      }
+    }
+  });
+
+  test("an omnislash text that names a ref and an ob command hands off", async () => {
+    const dbPath = await seed("/r/omnislash");
+    fakeGitGh("feat(APP-12): ob spinoff x\n", { title: "feat(APP-12): x", body: "Run `ob spinoff list` for APP-12." });
+    expect((await runCli(dbPath, ["spinoff", "handoff", "APP-12"])).code).toBe(0);
+    expect(await statusIn(dbPath)).toBe("ready-for-gate");
+  });
+
+  test("omnislash commits git cannot read are refused; a PR gh cannot read is not, so --ci-unchecked works without gh", async () => {
+    for (const [broken, code] of [["git", 1], ["gh", 0]] as const) {
+      const dbPath = await seed("/r/omnislash");
+      restores.push(
+        __setSh((cmd) => {
+          if (cmd[0] === "gh" || (broken === "git" && cmd.includes("--format=%B") && cmd.some((a) => a.includes("..")))) return { ok: false, err: "broken", out: "" };
+          return { ok: true, err: "", out: "" };
+        }),
+      );
+      const r = await runCli(dbPath, ["spinoff", "handoff", "APP-12", "--ci-unchecked", "no gh here"]);
+      expect(r.code).toBe(code);
+      if (broken === "git") expect(r.err).toContain("could not read them");
+    }
+  });
+
+  test("omnibus keeps its verdict in git, so its State: and Gate: lines hand off", async () => {
+    const dbPath = await seed("/r/omnibus");
+    fakeGitGh("feat(APP-12): x\n\nState: landable\nGate: green\n", { title: "feat(APP-12): x", body: "State: landable\nGate: green" });
+    expect((await runCli(dbPath, ["spinoff", "handoff", "APP-12"])).code).toBe(0);
+    expect(await statusIn(dbPath)).toBe("ready-for-gate");
+  });
+});
+
 // --- 6: the leak check itself and the land guard ------------------------------------------------------------
 
 describe("obLeaks (design 6)", () => {
@@ -466,11 +525,22 @@ describe("the land guard refuses ob in a clean repo's squash (design 5 and 6)", 
     expect(r.leaks).toEqual([{ where: "body", leaks: [{ kind: "state-line", match: "State:" }] }]);
   });
 
-  test("omnislash is not checked: its subjects carry the ref by design", () => {
+  test("omnislash is refused for a verdict line only, and told to record the verdict on the row", () => {
     const repo = gitRepo("git@github.com:x/omnislash.git");
-    const r = checkLand({ repo, head: "HEAD", against: "HEAD~1", subject: "feat(OB-1992): b" });
-    expect(r.clean).toBe(false);
-    expect(r.ok).toBe(true);
+    const land = (body?: string) => checkLand({ repo, head: "HEAD", against: "HEAD~1", subject: "feat(APP-12): b", ...(body === undefined ? {} : { body }) });
+    const state = land();
+    expect([state.ok, state.clean]).toEqual([false, false]);
+    expect(state.leaks).toEqual([{ where: "body", leaks: [{ kind: "state-line", match: "State:" }] }]);
+    expect(renderReport(state)).toContain("ob spinoff state");
+    expect(renderReport(state)).not.toContain("clean repo");
+    expect(land("Adds b.\n\nGate: green").leaks[0]!.leaks).toEqual([{ kind: "state-line", match: "Gate:" }]);
+    expect(land("Run `ob spinoff list` for APP-12.").ok).toBe(true);
+  });
+
+  test("omnibus is not checked: it keeps its verdict in git", () => {
+    const repo = gitRepo("git@github.com:x/omnibus.git");
+    const r = checkLand({ repo, head: "HEAD", against: "HEAD~1", subject: "feat(APP-12): b" });
+    expect([r.ok, r.clean, r.leaks]).toEqual([true, false, []]);
   });
 
   test("parseArgs reads --body-file, --keys and --clean", () => {

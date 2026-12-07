@@ -242,7 +242,7 @@ function heldNote(ticket: string, runId: string): T3QueuedMessage {
   };
 }
 
-const REPO = "/r/omnislash";
+const REPO = "/r/omnibus";
 /** OS-181: the note went to the ticket's team's sentinel, so that is where a close withdraws it. */
 const SENTINEL = { kind: "team" as const, target: { agentId: "sentinel-omnislash", label: "omnislash sentinel", team: "omnislash" } };
 const SENTINEL_THREAD = "sentinel-thread-1";

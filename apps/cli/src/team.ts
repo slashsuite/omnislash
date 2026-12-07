@@ -314,7 +314,7 @@ interface TeamHandoffInput {
 
 /** The one line a project in no team prints at its handoff (OB-2255). Pure. */
 function noTeamLine(project: string): string {
-  return `${project} is in no team: ob t3 team join <team> ${project}, or ob t3 architect in its checkout`;
+  return `${project} is in no team: ob t3 team join <team> ${project}, then ob role start <team> architect`;
 }
 
 /**

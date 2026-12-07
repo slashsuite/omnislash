@@ -117,7 +117,7 @@ describe("CLI: ob status", () => {
     const dbPath = freshDbPath();
     const empty = JSON.parse((await runCli(dbPath, ["status", "--json"])).out);
     expect(empty.live_deploy).toBeNull();
-    expect((await runCli(dbPath, ["status"])).out).not.toContain("Live deploy");
+    expect((await runCli(dbPath, ["status"])).out).not.toContain("\nDeploy\n");
 
     await runCli(dbPath, [
       "deploy", "record", "--target", "omnislash", "--host", "api-host", "--unit", "omnislash-api.service",
@@ -125,7 +125,7 @@ describe("CLI: ob status", () => {
     ]);
     const ok = JSON.parse((await runCli(dbPath, ["status", "--json"])).out);
     expect(ok.live_deploy).toBeNull();
-    expect((await runCli(dbPath, ["status"])).out).not.toContain("Live deploy");
+    expect((await runCli(dbPath, ["status"])).out).not.toContain("\nDeploy\n");
 
     await runCli(dbPath, [
       "deploy", "record", "--target", "live", "--host", "other-api-host", "--unit", "omnislash-web.service",
@@ -146,7 +146,7 @@ describe("CLI: ob status", () => {
       result: "rolled-back",
     });
     const human = (await runCli(dbPath, ["status"])).out;
-    expect(human).toContain("Live deploy");
+    expect(human).toContain("\nDeploy\n");
     expect(human).toContain("rolled-back");
     expect(human).toContain("0dfd09b9c8d7e6f5a4b3c2d1e0f1029384756aabb");
   });

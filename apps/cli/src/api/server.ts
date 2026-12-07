@@ -1568,6 +1568,7 @@ async function route(
           note: optString(body, "note") ?? null,
           actor: optString(body, "actor") ?? null,
           branch: optString(body, "branch"),
+          owner_yes: optBool(body, "owner_yes"),
         }),
       );
     }

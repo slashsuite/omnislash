@@ -83,7 +83,7 @@ function fakeGit(): void {
   );
 }
 
-const REPO = "/r/omnislash";
+const REPO = "/r/omnibus";
 const input = (over: Partial<EnqueueInput> = {}): EnqueueInput => ({
   ticketRef: "1",
   repo: REPO,
@@ -224,7 +224,7 @@ describe("a handoff goes to the team's sentinel, never its architect (OB-2255 Do
     expect(res.code).toBe(0);
     expect(fake.sends).toEqual([]);
     const all = res.out + res.err;
-    expect(all.split("loose is in no team: ob t3 team join <team> loose, or ob t3 architect in its checkout").length - 1).toBe(1);
+    expect(all.split("loose is in no team: ob t3 team join <team> loose, then ob role start <team> architect").length - 1).toBe(1);
   });
 
   test("a team with neither thread bound starts the sentinel's run, not the architect's (OS-56, OS-181)", async () => {

@@ -1074,7 +1074,7 @@ ob spinoff cleanup             # remove merged+clean worktrees and dangling merg
 
 ### A PR outside OmniSlash carries nothing of ob (OB-1992)
 
-ob is private, so a PR in any other repo (a *clean* repo; `isObRepo` is true only for OmniSlash) reads like an ordinary
+ob is private, so a PR in any other repo (a *clean* repo; `isObRepo` is true for OmniSlash and omnibus, ob's own two) reads like an ordinary
 open-source PR. OmniSlash keeps its ref branch and builder id, but records its verdict on the row (below).
 
 - **Branch:** a slug of the ticket title, at most 40 characters, with refs and ob's own words dropped; `-2`, `-3` when the
@@ -1088,7 +1088,8 @@ open-source PR. OmniSlash keeps its ref branch and builder id, but records its v
 - **Leak check:** the handoff reads the branch, each commit message and the PR title and body, and refuses on any hit.
   `land-guard.ts` runs the same check on the squash subject and body (`--body`/`--body-file`; default the head commit's
   body; `--keys PS,HC` narrows what counts as a ref; `--clean` forces the check when the origin url does not tell). The diff is
-  never scanned.
+  never scanned. In OmniSlash both look only for a `State:`/`Gate:`/`Visual:` line (refs and `ob` commands are fine there, and the
+  branch name is not read); omnibus is not checked.
 - **Landed:** `ob issue landed` answers from the row and the merged branch it recorded.
 
 ### Hold the ticket while you gate it (#97)

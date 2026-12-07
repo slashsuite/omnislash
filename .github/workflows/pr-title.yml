@@ -1,7 +1,8 @@
 name: pr-title
 
 # The title becomes the squash subject on main, and this repo is public: refuse a tracker ref in it.
-# The required gate job checks it on each push; this workflow checks it again on a title edit, in seconds,
+# The body carries no verdict line (State:, Gate: or Visual:) either.
+# The required gate job checks both on each push; this workflow checks them again on an edit, in seconds,
 # instead of re-running the whole gate.
 on:
   pull_request:
@@ -23,7 +24,12 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .bun-version
-      # The title comes in through the environment and is never written into the shell line.
+      # The title and the body come in through the environment and are never written into a shell line.
       - env:
           PR_TITLE: ${{ github.event.pull_request.title }}
         run: bun scripts/check-refs.ts --title "$PR_TITLE"
+      # The body is read for State:, Gate: and Visual: lines only; the script skips Dependabot's, told by the author's login.
+      - env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: bun scripts/check-refs.ts --body

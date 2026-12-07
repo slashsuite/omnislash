@@ -76,7 +76,9 @@ describe("markSpinoffReady on a later PR's branch", () => {
     expect((await getSpinoffRow(d, id))!.phase).toBeNull();
 
     await recordSpinoffVerdict(d, (await getSpinoffRow(d, id))!, { verdict: "needs-human" });
-    await markSpinoffReady(d, (await getSpinoffRow(d, id))!, {}, null, "part-3");
+    await expect(markSpinoffReady(d, (await getSpinoffRow(d, id))!, {}, null, "part-3")).rejects.toThrow("--owner-yes");
+    expect((await getSpinoffRow(d, id))!.branch).toBe("part-2");
+    await markSpinoffReady(d, (await getSpinoffRow(d, id))!, {}, null, "part-3", "given");
     const row = (await getSpinoffRow(d, id))!;
     expect([row.branch, row.phase]).toEqual(["part-3", null]);
   });

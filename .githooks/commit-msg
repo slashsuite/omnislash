@@ -1,7 +1,7 @@
 #!/bin/sh
 # ob 1666: refuse a commit whose subject is not a Conventional Commit. The rule lives in
 # platform/cli-coord/src/conventional-commit.ts, shared with the land guard.
-# Then refuse a tracker ref in the subject or body: this repo is public (scripts/check-refs.ts).
+# Then refuse a tracker ref or a State:/Gate:/Visual: line in the subject or body: this repo is public (scripts/check-refs.ts).
 # Installed by `bun scripts/install-git-hooks.ts` (runs from `bun install`). Bypass: `git commit --no-verify`;
 # the land guard still checks the squash subject, and the gate checks every commit message on the branch.
 root=$(git rev-parse --show-toplevel) || exit 0

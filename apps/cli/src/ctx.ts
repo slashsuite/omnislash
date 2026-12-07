@@ -161,6 +161,8 @@ export interface Flags {
   "spawn-failed"?: boolean;
   /** 1205: `ob spinoff handoff --no-note`, stamp only; the caller IS the architect the note would go to. */
   "no-note"?: boolean;
+  /** `ob spinoff handoff`: the owner said yes to this needs-human build. */
+  "owner-yes"?: boolean;
   /** OS-145: `ob models set <route> <models> --effort <lvl> --profile <p>` (spinoff reads --effort too). */
   effort?: string;
   profile?: string;

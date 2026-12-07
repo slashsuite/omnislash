@@ -62,7 +62,7 @@ describe("handoff, gateable, show, sendback and spike text (OB-2256 Done when 4)
 
   test("the send-back message names the sentinel", async () => {
     const sent: string[] = [];
-    await sendBackSpinoff(row, { flip: async () => {}, restore: async () => {}, send: async (_t, m) => void sent.push(m), headSha: () => "abc" }, "fix the test");
+    await sendBackSpinoff(row, { flip: async () => {}, restore: async () => {}, send: async (_t, m) => void sent.push(m), headSha: () => "abc", state: () => null }, "fix the test");
     expect(sent[0]).toContain("The sentinel gated your PR");
     expect(sent[0]).not.toMatch(PLANNER);
   });

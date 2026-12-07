@@ -1926,8 +1926,8 @@ export function storeT3HoldProbe(db: Database | Store): (worktreePath: string) =
 //   * `ob close` (the land) tells the BUILDER's thread the sentence it otherwise has to infer: landed in
 //     <sha>, thread settled. It rides beside the settle 1120 already does.
 //
-// Both are notifications. The verdict stays the `State:` line in git, read by `ob spinoff gateable` and
-// ob-land — nothing here parses a thread for landability (the map settled that on 2026-10-17). A send
+// Both are notifications. The verdict stays on the spinoff row (omnibus: the `State:` line in git), read by
+// `ob spinoff gateable` and ob-land — nothing here parses a thread for landability (the map settled that on 2026-10-17). A send
 // that fails is a loud, named warning and never a rollback of the stamp or the close.
 //
 // Idempotence is the `clientRequestId`, which `t3_thread_send` really does declare (unlike

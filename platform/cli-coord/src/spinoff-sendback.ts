@@ -1,6 +1,7 @@
 import { AppError } from "../../../apps/cli/src/errors.ts";
 import { hashText } from "../../../apps/cli/src/t3/dispatch.ts";
 import type { SpinoffRow } from "./commands/spinoff.ts";
+import { isNeedsHuman } from "./spinoff-gateable.ts";
 import { spinoffStatusWord } from "./spinoff-vocab.ts";
 
 const HANDED_OFF_STORED = "ready-for-gate"; // READY_FOR_GATE in commands/spinoff.ts, kept local so this module imports only types from it
@@ -58,6 +59,8 @@ export interface SendBackDeps {
   send(threadId: string, message: string, clientRequestId: string): Promise<void>;
   /** Head SHA of the row's branch, or null. */
   headSha(row: SpinoffRow): string | null;
+  /** The row's verdict as its `State:` text (`rowVerdictState`), for the restore command a failed undo prints. */
+  state(row: SpinoffRow): string | null;
 }
 
 interface SendBackResult {
@@ -100,7 +103,7 @@ export async function sendBackSpinoff(row: SpinoffRow, deps: SendBackDeps, note:
     }
     throw new AppError(
       `could not tell the builder thread ${threadId}: ${(err as Error).message}. ` +
-        (restored ? `The row is still handed-off; nothing was changed.` : `The row was moved to building and could NOT be put back: run 'ob spinoff handoff ${row.ticket_ref} --no-note' to restore it.`),
+        (restored ? `The row is still handed-off; nothing was changed.` : `The row was moved to building and could NOT be put back: run 'ob spinoff handoff ${row.ticket_ref} --no-note${isNeedsHuman(deps.state(row)) ? " --owner-yes" : ""}' to restore it.`),
     );
   }
   return { id: row.id, ticket: row.ticket_ref, branch: row.branch, threadId, status: spinoffStatusWord("launched"), note: text };

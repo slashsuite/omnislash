@@ -45,7 +45,7 @@ afterEach(() => {
 
 const input = (over: Partial<EnqueueInput> = {}): EnqueueInput => ({
   ticketRef: "1552",
-  repo: "/r/omnislash",
+  repo: "/r/omnibus",
   branch: "1552",
   mode: "interactive",
   brief: "rate the tier on handoff",

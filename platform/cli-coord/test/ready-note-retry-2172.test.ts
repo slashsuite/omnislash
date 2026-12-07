@@ -131,8 +131,8 @@ describe("announceReadyNote retries once (OB-2172)", () => {
   test("a trial pair's leg prints its own architect note line on gateable", () => {
     const out = reportGateable(
       [
-        { id: 1, ticket_ref: "OB-9", branch: "ob-9", worktree: "/w/a", repo: "/r/omnislash", note_error: "2026-11-15T10:38:34.000Z T3 refused it" },
-        { id: 2, ticket_ref: "OB-9", branch: "ob-9-b", worktree: "/w/b", repo: "/r/omnislash" },
+        { id: 1, ticket_ref: "OB-9", branch: "ob-9", worktree: "/w/a", repo: "/r/omnibus", note_error: "2026-11-15T10:38:34.000Z T3 refused it" },
+        { id: 2, ticket_ref: "OB-9", branch: "ob-9-b", worktree: "/w/b", repo: "/r/omnibus" },
       ],
       () => ({ missing: false, state: "State: landable", paths: [] }),
       "human" as never,
@@ -161,7 +161,7 @@ async function seed(dbPath: string): Promise<ReturnType<typeof openDb>> {
   const db = openDb(dbPath, { create: true });
   const wt = mkdtempSync(join(tmpdir(), "ob-wt-2172-"));
   restores.push(() => rmSync(wt, { recursive: true, force: true }));
-  const { row } = await enqueueSpinoff(db, { ticketRef: "2172", repo: "/r/omnislash", branch: "ob-2172", mode: "interactive", brief: "retry the note", worktree: wt });
+  const { row } = await enqueueSpinoff(db, { ticketRef: "2172", repo: "/r/omnibus", branch: "ob-2172", mode: "interactive", brief: "retry the note", worktree: wt });
   db.query("UPDATE spinoff SET status = 'launched', agent_id = ?, launcher = 't3', t3_thread_id = 'builder-thread', base_sha = 'base123' WHERE id = ?").run("ob-2172", row.id);
   await registerAgent(db, { id: "ob-2172", ticket: "2172", branch: "ob-2172", worktree: wt, status: "readying", note: "gate green", ttlS: 900 });
   // OB-2255: the note goes to the ticket's team, so the row serves an omnislash item and omnislash is a team.

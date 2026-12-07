@@ -76,7 +76,7 @@ describe("ob spinoff queue records the dispatching thread", () => {
 describe("the dispatcher columns are written on insert only", () => {
   test("a second dispatcher's dedup keeps the first; a new row after a failed one takes the new dispatcher", async () => {
     const db = openDb(freshDbPath(), { create: true });
-    const base = { ticketRef: "OS-1", repo: "/r/omnislash", branch: "os-1", mode: "interactive" as const, brief: "b" };
+    const base = { ticketRef: "OS-1", repo: "/r/omnibus", branch: "os-1", mode: "interactive" as const, brief: "b" };
     const first = await enqueueSpinoff(db, { ...base, dispatchedBy: "alice", dispatcherThreadId: "thread-a" });
     const again = await enqueueSpinoff(db, { ...base, dispatchedBy: "bob", dispatcherThreadId: "thread-b" });
     expect(again.deduped).toBe(true);
@@ -144,7 +144,7 @@ async function launchedRow(db: Db, ref: string, dispatch: { by: string | null; t
   const branch = `ob-${ref}`;
   const { row } = await enqueueSpinoff(db, {
     ticketRef: ref,
-    repo: "/r/omnislash",
+    repo: "/r/omnibus",
     branch,
     mode: "interactive",
     brief: "b",

@@ -100,6 +100,7 @@ import {
   landArgv,
   pickSpinoffForReady,
   assertHandoffWorktree,
+  assertOwnerYesForRow,
   spikeDocFactsFor,
   assertHandoffCiForRow,
   handoffBranchFor,
@@ -1552,6 +1553,9 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
     const branch = spikeTagged ? null : handoffBranchFor(found, flag(ctx, "branch"));
     const target = branch ? { ...found, branch } : found;
     assertHandoffWorktree(target, spikeTagged);
+    // A needs-human build needs the owner's yes, checked here too: omnibus's verdict is in git, which the host has not got.
+    const ownerYes = ctx.flags["owner-yes"] === true;
+    if (!spikeTagged && !(repeat && !branch)) assertOwnerYesForRow(target, ownerYes);
     // OB-1992: a clean repo's branch, commits and PR carry nothing of ob; checked here, where the checkout is.
     let report = handoffNoteWithReport(flag(ctx, "note"), flag(ctx, "report"));
     // 1552: the rating is parsed first, before the slower CI read, so a bad value is a usage error that does
@@ -1565,7 +1569,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
     if (!gone) {
       const keys = await ctx.client.projects().then((r) => r.projects.map((p) => p.key).filter((k): k is string => !!k), () => []);
       const leaks = cleanRepoLeakLines(target, keys);
-      if (leaks.length > 0) throw new AppError(cleanRepoLeakRefusal(found.ticket_ref, leaks));
+      if (leaks.length > 0) throw new AppError(cleanRepoLeakRefusal(found, leaks));
     }
     if (!spikeTagged && !gone) {
       // A repeat that is `--no-note` announces nothing and stamps no new handoff, so there is no readying to gate.
@@ -1580,6 +1584,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
       tier_fit_why: tierFit?.why ?? null,
       note: report,
       ...(branch ? { branch } : {}),
+      ...(ownerYes ? { owner_yes: true } : {}),
     });
     const tierFitRecorded = res.tierFit ?? null;
     // OB-2227: a spike may carry a documentation commit and its PR; read here, where the checkout is.
@@ -1657,6 +1662,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
         await (await t3Seam()).send({ threadId, message, mode: "queue", clientRequestId });
       },
       headSha: (r) => headShaFor(r.worktree, r.branch),
+      state: rowVerdictState,
     };
     const res = await sendBackSpinoff(row, deps, flag(ctx, "note") ?? "");
     print(renderSendBack(res, ctx.mode === "json"));

@@ -79,7 +79,7 @@ describe("opencode heartbeat plugin stamps State: (534)", () => {
     expect(argv.filter((a) => a[0] === "spinoff")).toEqual([["spinoff", "ready"]]);
   });
 
-  test("commit with State: needs-human registers needs-human and spinoff ready", async () => {
+  test("commit with State: needs-human registers needs-human and does not hand off: that needs the owner's yes", async () => {
     const { bin, log } = fixtureOb([{ id: "534", worktree: WT }]);
     process.env.OB_BIN = bin;
     const hooks = createHeartbeatHooks({ directory: WT, worktree: WT });
@@ -88,7 +88,7 @@ describe("opencode heartbeat plugin stamps State: (534)", () => {
     expect(argv.filter((a) => a[1] === "register" && a.includes("--status"))).toEqual([
       ["agent", "register", "--id", "534", "--status", "needs-human"],
     ]);
-    expect(argv.filter((a) => a[0] === "spinoff")).toEqual([["spinoff", "ready"]]);
+    expect(argv.filter((a) => a[0] === "spinoff")).toEqual([]);
   });
 
   test("a session with no agent row is silent", async () => {

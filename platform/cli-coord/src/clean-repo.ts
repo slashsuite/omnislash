@@ -32,6 +32,16 @@ export function verdictInGit(repo: string | null | undefined): boolean {
   return VERDICT_IN_GIT_REPOS.has(repoName(repo));
 }
 
+/**
+ * How much of `obLeaks` a repo's commits and PR are held to: `all` in a clean repo, `verdict` (only a verdict
+ * line) in OmniSlash, whose refs and commands are its own but whose verdict goes on the row, and `none` in omnibus,
+ * which keeps its verdict in git. Pure.
+ */
+export function leakCheckFor(repo: string | null | undefined): "all" | "verdict" | "none" {
+  if (!isObRepo(repo)) return "all";
+  return verdictInGit(repo) ? "none" : "verdict";
+}
+
 /** The bare repo name of a project id, slug, checkout or worktree path, or remote url (`omnislash`). Pure. */
 function repoName(repo: string | null | undefined): string {
   if (!repo) return "";
@@ -93,6 +103,15 @@ export interface Leak {
 const NOT_A_REF = new Set(["UTF", "SHA", "ISO", "RFC", "CVE", "PEP", "TLS", "ES", "HTTP", "MD", "UTC", "GMT", "IEC"]);
 
 /**
+ * The verdict lines in a text (`State:`, `Gate:` or `Visual:` at a line start, behind a quote or list mark too), each
+ * word once. The one definition: the handoff, the land guard and scripts/check-refs.ts all read it. Pure.
+ */
+export function verdictLines(text: string): Leak[] {
+  const words = new Set([...text.matchAll(/^[ \t>*-]*(State|Gate|Visual):/gm)].map((m) => `${m[1]}:`));
+  return [...words].map((match) => ({ kind: "state-line", match }));
+}
+
+/**
  * What of ob a clean repo's text carries (OB-1992). `keys` are the `ob project` keys (`OB`, `PS`, …); with
  * them a ref is `<KEY>-<n>` for one of those keys, without them any `[A-Z]{2,4}-<n>` that is not a known
  * standard (`UTF-8`, `SHA-256`). Flags a ref, a `State:`/`Gate:`/`Visual:` line, the word `ob` (alone or as
@@ -112,7 +131,7 @@ export function obLeaks(text: string, keys: readonly string[] = []): Leak[] {
     const prefix = m[1]!;
     if (keySet.size > 0 ? keySet.has(prefix) : !NOT_A_REF.has(prefix)) add("ref", m[0]);
   }
-  for (const m of text.matchAll(/^[ \t>*-]*(State|Gate|Visual):/gm)) add("state-line", `${m[1]}:`);
+  leaks.push(...verdictLines(text));
   for (const m of text.matchAll(/(?<![\w./-])ob(?:\s+[a-z][\w-]*)?(?![\w./-])/g)) {
     add(/\s/.test(m[0]) ? "ob-command" : "word", m[0].replace(/\s+/g, " "));
   }

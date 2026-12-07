@@ -102,7 +102,7 @@ describe("a heartbeat tells the builder its lease was taken (OS-110)", () => {
 
 describe("`ob spinoff handoff` is fenced on the lease (OS-110)", () => {
   async function launchedRow(db: Db, worktree: string): Promise<void> {
-    const { row } = await enqueueSpinoff(db, { ticketRef: "OS-1", repo: "/r/omnislash", branch: "os-1", worktree, mode: "interactive", brief: "lease fence" });
+    const { row } = await enqueueSpinoff(db, { ticketRef: "OS-1", repo: "/r/omnibus", branch: "os-1", worktree, mode: "interactive", brief: "lease fence" });
     db.query("UPDATE spinoff SET status = 'launched', agent_id = 'os-1' WHERE id = ?").run(row.id);
     await lapsedBuilder(db, worktree);
   }

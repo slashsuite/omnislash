@@ -97,6 +97,11 @@ export function isLandable(state: string | null, opts: { handedOff: boolean }): 
   return isLandableToken(token) || (opts.handedOff && token === "needs-human");
 }
 
+/** Is this `State:` text a needs-human verdict? Its handoff needs the owner's yes. Pure. */
+export function isNeedsHuman(state: string | null): boolean {
+  return stateToken(state) === "needs-human";
+}
+
 function hasPrefix(path: string, prefix: string): boolean {
   const p = prefix.endsWith("/") ? prefix.slice(0, -1) : prefix;
   return path === p || path.startsWith(`${p}/`);
