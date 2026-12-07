@@ -1,5 +1,6 @@
 import { UsageError } from "../errors.ts";
 import { nightTime } from "../night.ts";
+import { warn } from "../output.ts";
 import { broadcast, type BroadcastReport } from "./broadcast.ts";
 import { T3Error, type T3ScheduledTask } from "./client.ts";
 import { t3Seam, type T3Seam } from "./dispatch.ts";
@@ -36,12 +37,18 @@ export async function t3Night(opts: { until: string | null; dryRun?: boolean; se
   });
 }
 
-/** One scheduled task that will run before the lock ends. */
+/** One scheduled task that will run before the lock ends, or may: `nextRunAt` is null when T3 gave a time ob cannot read. */
 export interface ScheduledBeforeLock {
   id: string;
   title: string;
   project: string;
-  nextRunAt: string;
+  nextRunAt: string | null;
+}
+
+/** T3's answer is not checked against its type. A next run that is neither a string nor absent is a time ob does not guess at. */
+function unreadableNextRun(t: T3ScheduledTask): boolean {
+  const at: unknown = t.nextRunAt;
+  return at !== null && at !== undefined && typeof at !== "string";
 }
 
 async function withTimeout<T>(what: Promise<T>, ms: number): Promise<T> {
@@ -56,24 +63,27 @@ async function withTimeout<T>(what: Promise<T>, ms: number): Promise<T> {
   }
 }
 
-/** The enabled tasks whose next run is before `until`, soonest first. Pure. */
+/** The enabled tasks whose next run is before `until`, soonest first, then those whose next run ob cannot read. Pure. */
 export function dueBefore(tasks: Array<T3ScheduledTask & { project: string }>, until: string): ScheduledBeforeLock[] {
   const end = Date.parse(until);
   const seen = new Set<string>();
   const out: ScheduledBeforeLock[] = [];
   for (const t of tasks) {
-    if (!t.enabled || !t.nextRunAt || seen.has(t.scheduledTaskId)) continue;
-    const at = Date.parse(t.nextRunAt);
-    if (!Number.isFinite(at) || at >= end) continue;
+    if (!t.enabled || seen.has(t.scheduledTaskId)) continue;
+    const nextRunAt = unreadableNextRun(t) ? null : t.nextRunAt;
+    // Written so that an absent or unparseable time (NaN) is skipped too.
+    if (!unreadableNextRun(t) && !(Date.parse(nextRunAt ?? "") < end)) continue;
     seen.add(t.scheduledTaskId);
-    out.push({ id: t.scheduledTaskId, title: t.title, project: t.project, nextRunAt: t.nextRunAt });
+    out.push({ id: t.scheduledTaskId, title: t.title, project: t.project, nextRunAt });
   }
-  return out.sort((a, b) => Date.parse(a.nextRunAt) - Date.parse(b.nextRunAt) || a.title.localeCompare(b.title));
+  const order = (t: ScheduledBeforeLock) => (t.nextRunAt === null ? Number.MAX_VALUE : Date.parse(t.nextRunAt));
+  return out.sort((a, b) => order(a) - order(b) || a.title.localeCompare(b.title));
 }
 
 /**
  * Every T3 project's scheduled tasks that will run before the lock ends (`list_scheduled_tasks` per project).
- * Lists only: pausing them is the good-night skill's. Throws when T3 cannot answer within the timeout.
+ * Lists only: pausing them is the good-night skill's. Warns once for each task whose next run ob cannot read, and
+ * throws when T3 cannot answer within the timeout.
  */
 export async function scheduledBeforeLock(until: string, opts: { seam?: T3Seam; timeoutMs?: number } = {}): Promise<ScheduledBeforeLock[]> {
   const read = async () => {
@@ -81,9 +91,13 @@ export async function scheduledBeforeLock(until: string, opts: { seam?: T3Seam; 
     if (!seam.scheduledTasks) throw new T3Error("refused", "this T3 has no list_scheduled_tasks tool");
     const projects = (await seam.projects()).filter((p) => !p.deletedAt);
     const lists = await Promise.all(projects.map(async (p) => (await seam.scheduledTasks!(p.id)).map((t) => ({ ...t, project: p.title }))));
-    return dueBefore(lists.flat(), until);
+    return lists.flat();
   };
-  return withTimeout(read(), opts.timeoutMs ?? SCHEDULED_TIMEOUT_MS);
+  const tasks = await withTimeout(read(), opts.timeoutMs ?? SCHEDULED_TIMEOUT_MS);
+  for (const t of new Map(tasks.filter(unreadableNextRun).map((t) => [t.scheduledTaskId, t])).values()) {
+    warn(`warning: T3 gave a next run ob cannot read for the scheduled task ${t.title} (${t.scheduledTaskId}): expected a string, got ${typeof t.nextRunAt}`);
+  }
+  return dueBefore(tasks, until);
 }
 
 /** The lines `ob night start` prints under the lock line. Pure. */
@@ -91,7 +105,7 @@ export function renderScheduled(tasks: ScheduledBeforeLock[], until: string, now
   if (tasks.length === 0) return [`No scheduled T3 task runs before ${nightTime(until, now)}.`];
   return [
     `Scheduled T3 tasks that run before ${nightTime(until, now)}:`,
-    ...tasks.map((t) => `  ${nightTime(t.nextRunAt, now)}  ${t.title}  [${t.project}]  ${t.id}`),
+    ...tasks.map((t) => `  ${t.nextRunAt === null ? "time unknown" : nightTime(t.nextRunAt, now)}  ${t.title}  [${t.project}]  ${t.id}`),
     "ob night start pauses none of them; the ob-good-night skill pauses each with schedule_task enabled: false.",
   ];
 }

@@ -1658,6 +1658,11 @@ describe("the served queue, against a real store (360)", () => {
         expect(second.body.already).toBe(false);
         expect([second.body.row.status, second.body.row.branch, second.body.row.reported_at]).toEqual(["ready-for-gate", "391-part-2", null]);
         expect((await listSpinoffs(store, "ready-for-gate")).find((r) => r.id === id)?.branch).toBe("391-part-2");
+
+        const trunk = await call("/spinoffs/ready", { body: { id, branch: "refs/heads/main" } });
+        expect(trunk.status).toBe(409);
+        expect(trunk.body.error.message).toContain('"refs/heads/main" is not a branch name. Nothing was handed off');
+        expect((await listSpinoffs(store, "ready-for-gate")).find((r) => r.id === id)?.branch).toBe("391-part-2");
       });
     },
     BUDGET,
@@ -1719,6 +1724,8 @@ describe("the served queue, against a real store (360)", () => {
         const rows = await listSpinoffs(store, "launched");
         expect(rows[0]!.t3_thread_id).toBe("mcp:t3-1142");
         expect(rows[0]!.t3_run_id).toBe("run-1142");
+        // The launching machine sent no T3 address, and this server's own would be the wrong one.
+        expect(rows[0]!.t3_host).toBeNull();
 
         // The read surface is the other half of the wire: adoption (dispatch.ts) and the live-run refusal
         // in `spinoff cleanup` look rows up through the API, so a column persisted but not listed would
@@ -1730,6 +1737,27 @@ describe("the served queue, against a real store (360)", () => {
     },
     BUDGET,
   );
+});
+
+describe("ob spinoff stamp over the API client", () => {
+  test("sends the --t3-host it was given, this machine's T3 with only --t3-thread, and none without a thread", async () => {
+    const before = process.env.T3_BASE_URL;
+    process.env.T3_BASE_URL = "http://this-machine.test:3773";
+    try {
+      const s = stub({ "POST /spinoffs/stamp": (body: Record<string, unknown>) => ({ id: body.id, outcome: body.outcome }) });
+      const stamp = async (...flags: string[]) => {
+        const r = await runCli(freshDbPath(), ["spinoff", "stamp", "--id", "7", "--outcome", "launched", ...flags], api(s));
+        expect([r.code, r.err]).toEqual([0, ""]);
+        return s.bodies.at(-1)!.t3_host;
+      };
+      expect(await stamp("--t3-thread", "thr-1", "--t3-host", "http://launcher.test:3773")).toBe("http://launcher.test:3773");
+      expect(await stamp("--t3-thread", "thr-1")).toBe("http://this-machine.test:3773");
+      expect(await stamp()).toBeNull();
+    } finally {
+      if (before === undefined) delete process.env.T3_BASE_URL;
+      else process.env.T3_BASE_URL = before;
+    }
+  });
 });
 
 describe("ob spinoff ready over the API client (391)", () => {

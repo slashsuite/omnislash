@@ -47,7 +47,7 @@ describe("sort (OB-2083)", () => {
   test("inside a band, ranked items come first ascending, then unranked by recency", async () => {
     const { store, mk } = await world();
     const a = await mk("a", "alpha", MEDIUM);
-    const b = await mk("b", "alpha", MEDIUM);
+    await mk("b", "alpha", MEDIUM);
     const c = await mk("c", "alpha", MEDIUM);
     const d = await mk("d", "alpha", MEDIUM);
     await store.q.update(store.t.item).set({ queue_rank: 2 }).where(eq(store.t.item.id, a));
@@ -55,7 +55,6 @@ describe("sort (OB-2083)", () => {
     // d was touched last, so among the unranked it comes before b.
     await appendNote(store, d, "touched");
     expect(await queue(store, "alpha")).toEqual(["c", "a", "d", "b"]);
-    void b;
   });
 
   test("a note or edit on a ranked item no longer moves it, while an unranked one jumps to the top of the band", async () => {
@@ -181,7 +180,7 @@ describe("setQueueOrder (OB-2083)", () => {
     await setConfig(store, "focus_project", "alpha");
     const unset = await mk("unset", "alpha", null);
     const high = await mk("high", "alpha", HIGH);
-    const medium = await mk("medium", "alpha", MEDIUM);
+    await mk("medium", "alpha", MEDIUM);
     expect((await queue(store, "alpha"))[2]).toBe("medium");
     const res = await setQueueOrder(store, unset, { after: high });
     expect(res).toMatchObject({ priority: HIGH, priorityChanged: false });
@@ -190,7 +189,6 @@ describe("setQueueOrder (OB-2083)", () => {
     await setQueueOrder(store, unset, { top: true });
     expect((await getItem(store, unset))!.priority).toBeNull();
     expect(await queue(store, "alpha")).toEqual(["unset", "high", "medium"]);
-    void medium;
   });
 
   test("--top --priority high on an unset item in the focus project writes the priority; a plain move never does", async () => {
@@ -413,10 +411,9 @@ describe("POST /items/:id/order (OB-2083)", () => {
     });
     expect(top.code).toBe(0);
     expect(JSON.parse(calls[1]!.body as string)).toEqual({ top: true, priority: "high" });
-    const next = await runCli(freshDbPath(), ["next", "--project", "alpha"], {
+    await runCli(freshDbPath(), ["next", "--project", "alpha"], {
       api: { base: "https://ob.example.test", token: "t".repeat(24), transport },
     });
     expect(calls[2]!.url).toBe(`https://ob.example.test${OB_API_PREFIX}/next?project=alpha`);
-    void next;
   });
 });

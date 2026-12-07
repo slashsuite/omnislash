@@ -4248,10 +4248,12 @@ function assertHandoffBranchName(row: Pick<SpinoffRow, "ticket_ref" | "branch">,
 
 /**
  * Git's own branch name rules (`git check-ref-format --branch`), checked without git so the API host refuses a
- * name it has no checkout to ask about: no leading `-`, no revision syntax (`~ ^ : @{`), no glob or space.
+ * name it has no checkout to ask about: no leading `-`, no revision syntax (`~ ^ : @{`), no glob or space. Stricter
+ * than git on a ref path (`refs/heads/main`, `heads/main`), which git resolves to the trunk the name check refuses.
  */
 export function isBranchName(name: string): boolean {
-  if (name === "" || name === "@" || name.startsWith("-")) return false;
+  if (name === "" || name === "@" || name === "HEAD" || name.startsWith("-")) return false;
+  if (name.startsWith("refs/") || name.startsWith("heads/")) return false;
   for (const ch of name) {
     const code = ch.charCodeAt(0);
     if (code < 0x21 || code === 0x7f || "~^:?*[\\".includes(ch)) return false;
@@ -4274,9 +4276,6 @@ export function handoffBranchFor(row: Pick<SpinoffRow, "ticket_ref" | "branch" |
   if (!target || target === row.branch) return null;
   assertHandoffBranchName(row, target);
   if (!here) throw new AppError(`${row.ticket_ref}: cannot check branch ${target}: the worktree ${row.worktree} is not on this disk`);
-  if (!sh(["git", "check-ref-format", "--branch", target]).ok) {
-    throw new AppError(`${row.ticket_ref}: ${JSON.stringify(target)} is not a branch name. Nothing was handed off`);
-  }
   if (!sh(["git", "-C", row.worktree, "show-ref", "--verify", "--quiet", `refs/heads/${target}`]).ok) {
     throw new AppError(`${row.ticket_ref}: no branch ${target} in ${row.worktree}. Nothing was handed off`);
   }
@@ -6877,8 +6876,9 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
       engine: flag(ctx, "engine") ?? null,
       t3_thread_id: flag(ctx, "t3-thread") ?? null,
       t3_run_id: flag(ctx, "t3-run") ?? null,
-      // The T3 the launching machine reached, sent by it: a split launch is stamped here, on the server.
-      t3_host: flag(ctx, "t3-host") ?? (flag(ctx, "t3-thread") ? t3BaseUrl() : null),
+      // The T3 the launching machine reached, sent by it: a split launch is stamped here, on the server. A stamp that
+      // came over the ssh hop without one records none, because this machine's T3 is not the one it launched on.
+      t3_host: flag(ctx, "t3-host") ?? (flag(ctx, "t3-thread") && !isHop() ? t3BaseUrl() : null),
       model: flag(ctx, "model") ?? null,
       effort: flag(ctx, "effort") ?? null, // the stamped text (`high`, `default (high)`), not a flag a human types
       raised: ctx.flags.raised === true,

@@ -337,7 +337,9 @@ describe("HttpGoogleClient invalid_grant (OB-1950)", () => {
       persisted,
       marks: () => marks,
       persist: (t: GoogleToken) => void persisted.push(t),
-      onInvalidGrant: () => void marks++,
+      onInvalidGrant: () => {
+        marks++;
+      },
     };
   }
 

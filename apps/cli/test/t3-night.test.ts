@@ -5,8 +5,9 @@ import { join } from "node:path";
 import { runNight, type NightBackend, type NightCtx } from "../src/commands/night.ts";
 import { UsageError } from "../src/errors.ts";
 import { T3Error, type T3ScheduledTask, type T3SendInput } from "../src/t3/client.ts";
-import type { T3Seam } from "../src/t3/dispatch.ts";
+import { __setT3Seam, type T3Seam } from "../src/t3/dispatch.ts";
 import { goodNightMessage, scheduledBeforeLock, t3Night } from "../src/t3/night.ts";
+import { freshDbPath, runCli } from "./helpers.ts";
 
 // `ob t3 night` and the scheduled-task list `ob night start` prints, on a fake T3 seam. No live T3.
 
@@ -37,7 +38,7 @@ function fake(tasks: Record<string, T3ScheduledTask[]> = {}, withTool = true): F
   };
   f.seam = {
     projects: async () => {
-      if (f.unreachable) throw new T3Error("unreachable", "T3 is not running");
+      if (f.unreachable) throw new T3Error("unreachable", "T3 is not running\n<html>body</html>");
       if (f.hang) await new Promise(() => {});
       return [
         { id: "p1", title: "omnislash", workspaceRoot: "/r/a" },
@@ -128,6 +129,31 @@ describe("ob t3 night", () => {
     expect(r.recipients).toBe(2);
     expect(JSON.parse(JSON.stringify(r)).rows.filter((x: { action: string }) => x.action === "would-send").length).toBe(2);
   });
+
+  test("the command: exit 2 with the lock off, then the send report as --json with it on", async () => {
+    const f = fake();
+    const restore = __setT3Seam(f.seam);
+    const db = freshDbPath();
+    try {
+      const off = await runCli(db, ["t3", "night", "--json"]);
+      expect(off.code).toBe(2);
+      expect(off.err).toContain("ob night start");
+      expect(f.sends).toEqual([]);
+
+      const started = await runCli(db, ["night", "start", "--json"]);
+      expect(started.code).toBe(0);
+      const { until } = JSON.parse(started.out) as { until: string };
+      const on = await runCli(db, ["t3", "night", "--json"]);
+      expect(on.code).toBe(0);
+      const report = JSON.parse(on.out) as { sent: number; failed: number; rows: Array<{ threadId: string; action: string }> };
+      expect(report).toMatchObject({ sent: 3, failed: 0 });
+      expect(report.rows.map((r) => `${r.threadId} ${r.action}`).sort()).toEqual(["a sent", "b sent", "me sent"]);
+      expect(f.delivered.length).toBe(3);
+      expect(f.delivered[0]!.message).toContain(goodNightMessage(until));
+    } finally {
+      restore();
+    }
+  });
 });
 
 describe("scheduled tasks before the lock ends", () => {
@@ -197,9 +223,10 @@ describe("ob night start prints the scheduled list", () => {
   test("T3 unreachable: one warning line, exit 0", async () => {
     capture();
     const ctx: NightCtx = { args: ["start"], flags: {}, mode: "human" as never };
-    await runNight(ctx, backend(async () => { throw new T3Error("unreachable", "T3 is not running\n<html>body</html>"); }));
-    expect(err.filter((l) => l.includes("scheduled T3 tasks")).length).toBe(1);
-    expect(err.join("")).not.toContain("<html>");
+    const f = fake();
+    f.unreachable = true;
+    await runNight(ctx, backend((until) => scheduledBeforeLock(until, { seam: f.seam })));
+    expect(err).toEqual(["warning: could not list the scheduled T3 tasks: T3 is not running\n"]);
     expect(ctx.exit).toBeUndefined();
     expect(out.join("\n")).not.toContain("Scheduled T3 tasks");
   });
@@ -211,5 +238,44 @@ describe("ob night start prints the scheduled list", () => {
     const j = JSON.parse(out.join("\n"));
     expect(j.locked).toBe(true);
     expect(j.scheduled).toEqual(due);
+  });
+
+  describe("a next run that is not a string", () => {
+    // What T3 could answer whatever its type says: an epoch number, one past the lock's end, and no field at all.
+    const at = (nextRunAt: unknown) => ({ nextRunAt }) as Partial<T3ScheduledTask>;
+    const { nextRunAt: _none, ...missing } = task("missing");
+    const tasks = {
+      p1: [
+        task("ms", { title: "zeta", ...at(1) }),
+        task("late", { title: "alpha", ...at(Date.parse(UNTIL) + 86_400_000) }),
+        task("off", { enabled: false, ...at(0) }),
+        task("none", { nextRunAt: null }),
+        missing as T3ScheduledTask,
+        task("due", { title: "watchdog" }),
+      ],
+    };
+    const scheduled = (until: string) => scheduledBeforeLock(until, { seam: fake(tasks).seam });
+
+    test("--json: an enabled one is listed last with a null time, each is one warning, exit 0", async () => {
+      capture();
+      const ctx: NightCtx = { args: ["start"], flags: {}, mode: "json" };
+      await runNight(ctx, backend(scheduled));
+      expect(JSON.parse(out.join("\n")).scheduled).toEqual([
+        { id: "due", title: "watchdog", project: "omnislash", nextRunAt: "2026-12-05T23:00:00.000Z" },
+        { id: "late", title: "alpha", project: "omnislash", nextRunAt: null },
+        { id: "ms", title: "zeta", project: "omnislash", nextRunAt: null },
+      ]);
+      expect(err).toEqual(
+        ["zeta (ms)", "alpha (late)", "off (off)"].map((t) => `warning: T3 gave a next run ob cannot read for the scheduled task ${t}: expected a string, got number\n`),
+      );
+      expect(ctx.exit).toBeUndefined();
+    });
+
+    test("human: the line says time unknown", async () => {
+      capture();
+      await runNight({ args: ["start"], flags: {}, mode: "human" as never }, backend(scheduled));
+      const lines = out.join("\n").split("\n");
+      expect(lines.filter((l) => l.includes("time unknown"))).toEqual(["  time unknown  alpha  [omnislash]  late", "  time unknown  zeta  [omnislash]  ms"]);
+    });
   });
 });
