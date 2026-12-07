@@ -1908,7 +1908,7 @@ describe("ob spinoff handoff reads the PR's CI over the API client (OB-2044)", (
   const prList = (checks: unknown[], headRefOid = HEAD) => JSON.stringify([{ number: 431, url: "https://github.com/o/r/pull/431", headRefOid, statusCheckRollup: checks }]);
   const check = (name: string, status: string, conclusion: string) => ({ __typename: "CheckRun", name, status, conclusion, detailsUrl: `https://github.com/o/r/actions/runs/${name}` });
 
-  /** A launched omnislash row in a real worktree, the stubbed transport, and a git/gh seam answering the given `gh pr list`. */
+  /** A launched omnibus row in a real worktree, the stubbed transport, and a git/gh seam answering the given `gh pr list`. */
   function setup(ghOut: string | { err: string }) {
     const wt = mkdtempSync(join(tmpdir(), "ob-wt-2044-api-"));
     const launched = row({ status: "launched", ticket_ref: "2044", branch: "2044", worktree: wt, launcher: "t3", repo: "/tmp/fake/omnibus" });
