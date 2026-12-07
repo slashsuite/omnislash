@@ -1,7 +1,7 @@
 // `ob spinoff sweep`: the keep or delete table, then the runner on real temp repos. HOME is never read here: every run
 // is given its own home folder, so a checkout under the developer's ~/dev cannot be reached.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { installFakeT3, type FakeT3Install } from "../../../apps/cli/test/fake-t3.ts";
@@ -379,6 +379,14 @@ describe("sweepWorktrees on real repos", () => {
     expect(branches(main)).toEqual(["b", "main"]);
   });
 
+  test("a row that names its repo by a repo_checkouts key keeps its branch, though another repo has that name", async () => {
+    const main = repo();
+    const a = worktree(main, "a");
+    repo("other");
+    const s = source({ spinoffs: [liveRow("a", { repo: "other", worktree: null })] }, { checkouts: async () => ({ other: main }) }, ["fixture"]);
+    expect([(await sweep([s])).removed, existsSync(a)]).toEqual([[], true]);
+  });
+
   test("an archived project is swept only when it is named", async () => {
     const a = worktree(repo(), "a");
     const s = source({}, { projects: async () => [{ id: "fixture", name: "fixture", git_remote: null, key: null, status: "archived" }] });
@@ -483,6 +491,39 @@ describe("no answer means no delete", () => {
     };
     const r = await sweep([s], { t3: async () => ({ ...t3.seam, list }) });
     expect([r.removed, existsSync(a)]).toEqual([[], true]);
+  });
+
+  test("a settled subagent whose parent starts running after the plan keeps its worktree", async () => {
+    const main = repo();
+    const a = worktree(main, "a");
+    t3.threads.push(thread("parent", main), thread("child", a, { parentThreadId: "parent", settled: true }));
+    restores.push(__setSweepProcesses(async () => (Object.assign(t3.threads[0]!, { status: "running", activeRunId: "r1" }), [])));
+    const r = await sweep([source()]);
+    expect([r.removed, r.kept.find((k) => k.path === a)?.rule]).toEqual([[], "thread"]);
+  });
+
+  test("a file that will not go: the branch, lease and agent are still cleaned up, and the folder is the failure", async () => {
+    const main = repo();
+    const [a, b] = [worktree(main, "a"), worktree(main, "b")];
+    const stuck = join(a, "stuck");
+    mkdirSync(stuck);
+    writeFileSync(join(stuck, "file"), "x");
+    chmodSync(stuck, 0o500);
+    const s = source({ leases: [{ resource: `worktree:${a}`, holder: "app-12", expired: true }], agents: [{ id: "app-12", worktree: a }] });
+    const r = await sweep([s]);
+    chmodSync(stuck, 0o700);
+    expect([paths(r.failed), paths(r.removed), branches(main)]).toEqual([[a], [b], ["main"]]);
+    expect(r.failed[0]!.error).toContain("delete it by hand");
+    expect([s.released, s.done]).toEqual([[`worktree:${a}`], ["app-12"]]);
+  });
+
+  test("a folder that cannot be opened does not stop the rest", async () => {
+    const main = repo();
+    const [a, b] = [worktree(main, "a"), worktree(main, "b")];
+    chmodSync(a, 0o000);
+    const r = await sweep([source()]);
+    chmodSync(a, 0o700);
+    expect([paths(r.failed), paths(r.removed)]).toEqual([[a], [b]]);
   });
 
   test("a read that fails part way stops the sweep: the rest are failed, not deleted", async () => {

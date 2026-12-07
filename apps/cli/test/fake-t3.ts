@@ -85,6 +85,7 @@ export function installFakeT3(
       projectId: o.projectId ?? "proj-0",
       threads: threads
         .filter((t) => (o.settled === false ? !t.settled : true))
+        .filter((t) => (o.statuses ? o.statuses.includes(t.status) : true))
         .filter((t) => (o.titleContains ? t.title.includes(o.titleContains) : true))
         .map((t) => ({
           threadId: t.threadId,

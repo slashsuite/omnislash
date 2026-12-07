@@ -18,6 +18,12 @@ export interface BoundThread {
   hold: string | null;
 }
 
+/** The threads that could hold a folder, and every thread T3 listed on the way. */
+export interface ThreadFacts {
+  threads: BoundThread[];
+  listed: T3ThreadSummary[];
+}
+
 /** How many headers are read at once. */
 const HEADERS_AT_ONCE = 16;
 
@@ -34,8 +40,9 @@ function mayBeLive(status: string): boolean {
  * Every thread that could hold a folder, each with why it does or null. Throws when T3 cannot answer any part of it.
  * A thread T3 no longer has is left out. `again` is the small read before one delete: of the threads `known` from the
  * full read, only those bound inside `path`, the threads above them and those listed as live have their header read.
+ * Its settled list is short, so the rest come from `known`: a settled subagent counts once its parent runs again.
  */
-export async function worktreeThreads(seam: T3Seam, opts: { roleThreads: string[]; again?: { path: string; known: BoundThread[] } }): Promise<BoundThread[]> {
+export async function worktreeThreads(seam: T3Seam, opts: { roleThreads: string[]; again?: { path: string; known: ThreadFacts } }): Promise<ThreadFacts> {
   const { again } = opts;
   const projects = (await seam.projects()).filter((p) => !p.deletedAt);
   const [open, settled] = await Promise.all([
@@ -44,10 +51,10 @@ export async function worktreeThreads(seam: T3Seam, opts: { roleThreads: string[
   ]);
   const listed = new Map<string, T3ThreadSummary>();
   // A thread settled or reopened between the two lists is on both: the open reading wins.
-  for (const t of [...settled, ...open]) listed.set(t.threadId, t);
+  for (const t of [...(again?.known.listed.filter((k) => k.settled) ?? []), ...settled, ...open]) listed.set(t.threadId, t);
   const roles = new Set(opts.roleThreads);
-  const bound = again ? again.known.filter((t) => inside(again.path, t.path)).map((t) => t.threadId) : [];
-  const elsewhere = new Set(again?.known.map((t) => t.threadId).filter((id) => !bound.includes(id)));
+  const bound = again ? again.known.threads.filter((t) => inside(again.path, t.path)).map((t) => t.threadId) : [];
+  const elsewhere = new Set(again?.known.threads.map((t) => t.threadId).filter((id) => !bound.includes(id)));
   const heads = new Map<string, T3Thread>();
   const read = async (ids: string[]) => {
     const queue = ids.filter((id) => !heads.has(id));
@@ -94,7 +101,7 @@ export async function worktreeThreads(seam: T3Seam, opts: { roleThreads: string[
     const hold = headerRuleFor(h)?.reason ?? (role ? "it is a role's thread" : parent ? `its parent ${parent} is running` : null);
     out.push({ threadId: h.threadId, title: h.title, path: canonicalPath(path), settled: h.settled || h.archived, hold });
   }
-  return out;
+  return { threads: out, listed: [...listed.values()] };
 }
 
 async function listEach(seam: T3Seam, projects: T3Project[], filter: { settled: boolean; statuses?: string[] }): Promise<T3ThreadSummary[]> {

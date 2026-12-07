@@ -11,7 +11,7 @@ import { print } from "../../../apps/cli/src/output.ts";
 import { projectStatusOf } from "../../../apps/cli/src/project-status.ts";
 import type { Project } from "../../../apps/cli/src/project.ts";
 import { canonicalPath, type T3Seam } from "../../../apps/cli/src/t3/dispatch.ts";
-import { inside, worktreeThreads, type BoundThread } from "../../../apps/cli/src/t3/worktree-threads.ts";
+import { inside, worktreeThreads, type BoundThread, type ThreadFacts } from "../../../apps/cli/src/t3/worktree-threads.ts";
 import { defineSeam } from "../../../apps/cli/src/test-seams.ts";
 import type { LiveRow, SpinoffLive } from "./spinoff-live.ts";
 import { spinoffStatusWord } from "./spinoff-vocab.ts";
@@ -350,6 +350,11 @@ async function findRepos(opts: SweepOptions): Promise<Found> {
     for (const n of [...f.names, basename(f.checkout)]) repo.names.add(n.toLowerCase());
     repos.set(main, repo);
   });
+  // A row can also name its repo by a `repo_checkouts` key that no project is called.
+  for (const [key, path] of read.flatMap((r) => Object.entries(r.map))) {
+    const at = canonicalPath(path);
+    for (const r of repos.values()) if (r.worktrees.some((w) => w.path === at)) r.names.add(lastSegment(key).toLowerCase());
+  }
   return { repos: [...repos.values()], checkouts: [...checkouts], broken };
 }
 
@@ -371,11 +376,13 @@ async function readLive(sources: SweepSource[]): Promise<Live> {
   return Promise.all(sources.map(async (source) => ({ source, live: await reading(`the live spinoff rows of ${source.label}`, () => source.live()) })));
 }
 
+type Read = { facts: SweepFacts; live: Live; known: ThreadFacts };
+
 /** The facts, read now. `again` makes it the small read before one delete. */
-async function readFacts(opts: SweepOptions, seam: T3Seam, repos: SweepRepo[], checkouts: string[], prs: Map<string, SweepPr[] | null>, again?: { path: string; known: BoundThread[] }): Promise<{ facts: SweepFacts; live: Live }> {
+async function readFacts(opts: SweepOptions, seam: T3Seam, repos: SweepRepo[], checkouts: string[], prs: Map<string, SweepPr[] | null>, again?: { path: string; known: ThreadFacts }): Promise<Read> {
   let live = await readLive(opts.sources);
   const roleThreads = live.flatMap((l) => l.live.role_threads);
-  const threads = await reading("T3's threads", () => worktreeThreads(seam, { roleThreads, ...(again ? { again } : {}) }));
+  const known = await reading("T3's threads", () => worktreeThreads(seam, { roleThreads, ...(again ? { again } : {}) }));
   const processes = await processSeam.get()();
   if (processes === null) throw new AppError("could not read the process table");
   // T3 can take seconds, and a row can go live meanwhile: before a delete the rows are the last thing read.
@@ -392,27 +399,35 @@ async function readFacts(opts: SweepOptions, seam: T3Seam, repos: SweepRepo[], c
     r.pr = prStateFor(r, r.repo === null ? null : (prs.get(r.repo) ?? null));
   }
   const leases = live.flatMap((l) => l.live.leases).map((l) => ({ path: canonicalPath(l.resource.slice("worktree:".length)), holder: l.holder, expired: l.expired }));
-  return { facts: { cwd: canonicalPath(opts.cwd), checkouts, rows, threads, leases, processes }, live };
+  return { facts: { cwd: canonicalPath(opts.cwd), checkouts, rows, threads: known.threads, leases, processes }, live, known };
 }
 
-/** Delete the folder through git. Null when it is gone, else why not. */
-async function removeWorktree(wt: SweepWorktree): Promise<string | null> {
+function isMissing(path: string): boolean {
+  try {
+    return lstatSync(path, { throwIfNoEntry: false }) === undefined;
+  } catch {
+    return false; // unreadable is not missing
+  }
+}
+
+/** Delete the folder through git. `error` is null when it is gone; `unlisted` when git no longer has its record. */
+async function removeWorktree(wt: SweepWorktree): Promise<{ error: string | null; unlisted: boolean }> {
   // One --force: it takes a dirty worktree, and still refuses one locked since the check.
   const r = await run(["git", "-C", wt.repo, "worktree", "remove", "--force", wt.listed]);
-  if (r.ok) return null;
+  if (r.ok) return { error: null, unlisted: true };
   // git drops its record even when a file would not go, and a folder git does not list is never swept again.
   const now = await listWorktrees(wt.repo).then((l) => l.find((w) => w.listed === wt.listed) ?? null, () => undefined);
   // git also refuses a folder whose .git file is gone, which is what a delete cut short leaves behind.
-  const cutShort = now && now.locked === null && !now.symlink && lstatSync(join(wt.listed, ".git"), { throwIfNoEntry: false }) === undefined;
-  if (now !== null && !cutShort) return r.err;
+  const cutShort = now && now.locked === null && !now.symlink && isMissing(join(wt.listed, ".git"));
+  if (now !== null && !cutShort) return { error: r.err, unlisted: false };
   try {
     rmSync(wt.listed, { recursive: true, force: true });
   } catch (e) {
-    return `its folder is still there (${(e as Error).message}): delete it by hand`;
+    return { error: `its folder is still there (${(e as Error).message}): delete it by hand`, unlisted: now === null };
   }
-  if (!cutShort) return null;
+  if (now === null) return { error: null, unlisted: true };
   const record = await run(["git", "-C", wt.repo, "worktree", "remove", "--force", wt.listed]);
-  return record.ok ? null : record.err;
+  return { error: record.ok ? null : record.err, unlisted: record.ok };
 }
 
 /** Delete the worktree's local branch, unless it is a default branch or checked out elsewhere. */
@@ -467,7 +482,7 @@ export async function sweepWorktrees(opts: SweepOptions): Promise<WorktreeSweepR
   await readLive(opts.sources);
   const { repos, checkouts, broken } = await findRepos(opts);
   const prs = new Map<string, SweepPr[] | null>();
-  const { facts } = await readFacts(opts, seam, repos, checkouts, prs);
+  const { facts, known } = await readFacts(opts, seam, repos, checkouts, prs);
   let all = repos.flatMap((r) => r.worktrees);
   const plan = planSweep(all, facts);
   const repoOf = new Map(repos.map((r) => [r.main, r]));
@@ -498,9 +513,9 @@ export async function sweepWorktrees(opts: SweepOptions): Promise<WorktreeSweepR
       continue;
     }
     all = [...all.filter((w) => w.repo !== planned.repo), ...fresh];
-    let now: { facts: SweepFacts; live: Live };
+    let now: Read;
     try {
-      now = await readFacts(opts, seam, repos, checkouts, prs, { path: planned.path, known: facts.threads });
+      now = await readFacts(opts, seam, repos, checkouts, prs, { path: planned.path, known });
     } catch (e) {
       stopped = (e as Error).message;
       report.failed.push({ ...line(planned), error: `not deleted: ${stopped}` });
@@ -520,15 +535,17 @@ export async function sweepWorktrees(opts: SweepOptions): Promise<WorktreeSweepR
       continue;
     }
     const leftovers = leftoversOf(wt, now.live);
-    const error = await removeWorktree(wt);
-    if (error !== null) {
-      report.failed.push({ ...line(wt), error });
+    const { error, unlisted } = await removeWorktree(wt);
+    if (!unlisted) {
+      report.failed.push({ ...line(wt), error: error ?? "not deleted" });
       continue;
     }
     all = others;
     const branch = await removeBranch(wt, others);
     const warnings = [...(branch.warning ? [branch.warning] : []), ...(await afterDelete(wt, seam, leftovers, now.facts.threads))];
-    report.removed.push({ ...line(wt), reason: decided.reason, branch_deleted: branch.deleted, warnings });
+    // The next sweep no longer sees a worktree git dropped, so the rest is cleaned up even when its folder would not go.
+    if (error !== null) report.failed.push({ ...line(wt), error: [error, ...warnings].join("; ") });
+    else report.removed.push({ ...line(wt), reason: decided.reason, branch_deleted: branch.deleted, warnings });
   }
   for (const b of broken) {
     report.failed.push({ project: b.project, path: b.checkout, branch: null, error: b.error });
