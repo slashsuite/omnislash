@@ -2,9 +2,11 @@
 // with a placeholder for each `:param`, and the answer says whether the server serves that route at all.
 //
 // The server answers a route it does not serve with 404 `unknown_endpoint` (server.ts) and every other refusal
-// with another code (invalid_request, not_found, forbidden, timeout). So any answer below 500 that is not
-// `unknown_endpoint` proves the route is served: a 404 `not_found` for the placeholder id is the route working.
-// A 5xx, a timeout or a body that is not JSON is a fault, reported apart from a gap.
+// with another code (invalid_request, not_found, forbidden, timeout). A 401 or 403, from the server or from
+// Cloudflare Access in front of it, is refused: the credentials were turned away, so it proves nothing about the
+// route. Any other answer below 500 that is not `unknown_endpoint` proves the route is served: a 404 `not_found`
+// for the placeholder id is the route working. A 5xx, a timeout or a body that is not JSON is a fault, reported
+// apart from a gap.
 //
 // GET only, on purpose: a POST or DELETE probe against a live tracker writes. The two Google browser routes are
 // skipped too, because they start an OAuth flow and burn its one-time state.
@@ -49,10 +51,14 @@ export function planSweep(routes: readonly ObApiRoute[] = OB_API_ROUTES): SweepP
 export type SweepVerdict =
   | { kind: "served" }
   | { kind: "gap" }
+  | { kind: "refused"; why: string }
   | { kind: "fault"; why: string };
 
-/** One answer: served, a gap (the server does not serve the route), or a fault (it broke answering). */
+/** One answer: served, a gap (the server does not serve the route), refused (a 401 or 403), or a fault (it broke answering). */
 export function classify(status: number, body: string): SweepVerdict {
+  // Before the parse: Cloudflare Access refuses with an HTML page.
+  if (status === 401) return { kind: "refused", why: "401, the credentials were not accepted" };
+  if (status === 403) return { kind: "refused", why: "403, the credentials do not allow this route" };
   let parsed: unknown;
   try {
     parsed = JSON.parse(body);
@@ -83,6 +89,7 @@ export interface SweepDeps {
 export interface SweepResult {
   served: string[];
   gaps: string[];
+  refused: { path: string; why: string }[];
   faults: { path: string; why: string }[];
   skipped: string[];
 }
@@ -97,7 +104,7 @@ export async function sweep(base: string, deps: SweepDeps, plan: SweepPlan = pla
     headers["CF-Access-Client-Id"] = deps.access.id;
     headers["CF-Access-Client-Secret"] = deps.access.secret;
   }
-  const result: SweepResult = { served: [], gaps: [], faults: [], skipped: plan.skipped.map((s) => s.route.path) };
+  const result: SweepResult = { served: [], gaps: [], refused: [], faults: [], skipped: plan.skipped.map((s) => s.route.path) };
   const verdicts: SweepVerdict[] = Array.from({ length: plan.probes.length });
   let next = 0;
   const worker = async (): Promise<void> => {
@@ -123,6 +130,7 @@ export async function sweep(base: string, deps: SweepDeps, plan: SweepPlan = pla
     const v = verdicts[i]!;
     if (v.kind === "served") result.served.push(probe.route.path);
     else if (v.kind === "gap") result.gaps.push(probe.route.path);
+    else if (v.kind === "refused") result.refused.push({ path: probe.route.path, why: v.why });
     else result.faults.push({ path: probe.route.path, why: v.why });
   });
   return result;
@@ -131,8 +139,8 @@ export async function sweep(base: string, deps: SweepDeps, plan: SweepPlan = pla
 const USAGE = "usage: bun scripts/route-sweep.ts <base-url>   for example https://api.example.org:5050";
 
 /**
- * The command: `argv` is the arguments after the script. Exit 0 when every route is served, 1 on any gap or
- * fault, 2 on a usage error (no url, a bad url, or no API token). The token is read the way `ob` reads it and
+ * The command: `argv` is the arguments after the script. Exit 0 when every route is served, 1 on any gap,
+ * refusal or fault, 2 on a usage error (no url, a bad url, or no API token). The token is read the way `ob` reads it and
  * is never printed.
  */
 export async function runSweep(argv: readonly string[], deps: Partial<SweepDeps> = {}): Promise<number> {
@@ -156,9 +164,10 @@ export async function runSweep(argv: readonly string[], deps: Partial<SweepDeps>
   const access = deps.access === undefined ? resolveAccessCredentials() : deps.access;
   const result = await sweep(base, { ...deps, token, access });
   for (const path of result.gaps) out(`gap    GET ${OB_API_PREFIX}${path}  not served (unknown_endpoint)`);
+  for (const r of result.refused) out(`refused GET ${OB_API_PREFIX}${r.path}  ${r.why}`);
   for (const f of result.faults) out(`fault  GET ${OB_API_PREFIX}${f.path}  ${f.why}`);
   out(
-    `${base}: ${result.served.length} served, ${result.gaps.length} gaps, ${result.faults.length} faults, ${result.skipped.length} skipped (${result.skipped.join(", ")})`,
+    `${base}: ${result.served.length} served, ${result.gaps.length} gaps, ${result.refused.length} refused, ${result.faults.length} faults, ${result.skipped.length} skipped (${result.skipped.join(", ")})`,
   );
-  return result.gaps.length + result.faults.length === 0 ? 0 : 1;
+  return result.gaps.length + result.refused.length + result.faults.length === 0 ? 0 : 1;
 }

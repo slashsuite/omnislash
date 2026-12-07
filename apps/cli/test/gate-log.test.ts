@@ -1,0 +1,191 @@
+// The gate keeps each step's whole output in a log, names the failed step's log, and no log problem or background
+// child changes the verdict or holds the gate open.
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
+import { gateLine, runGate } from "../src/commands/gate.ts";
+import { pruneRunLogs } from "../src/gate-log.ts";
+import { reviewRun, type ReviewRunDeps } from "../src/review-run.ts";
+
+const CLI = join(import.meta.dir, "../src/index.ts");
+
+let dir: string;
+let out: string;
+const git = (...args: string[]) => {
+  const p = Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: dir, stdout: "pipe", stderr: "pipe" });
+  if (p.exitCode !== 0) throw new Error(p.stderr.toString());
+};
+/** Commit a gate.json with these steps, each `[name, run]`. */
+const steps = (...list: [string, string][]) => {
+  writeFileSync(join(dir, "gate.json"), JSON.stringify({ steps: list.map(([name, run]) => ({ name, run, env: { OUT: out } })) }));
+  git("add", "-A");
+  git("commit", "-qm", "gate");
+};
+const quiet = { log: () => {} };
+const logs = () => join(dir, ".git", "ob-gate", "logs");
+
+/** `ob gate run` in its own process, stdout and stderr in files so a background child cannot hold the read open. */
+async function cli(...args: string[]) {
+  const [o, e] = [join(out, "stdout"), join(out, "stderr")];
+  const proc = Bun.spawn(["bun", CLI, "gate", "run", ...args], { cwd: dir, stdin: "ignore", stdout: Bun.file(o), stderr: Bun.file(e) });
+  const code = await proc.exited;
+  return { code, stdout: readFileSync(o, "utf8"), stderr: readFileSync(e, "utf8") };
+}
+
+async function until(what: string, done: () => boolean) {
+  for (let i = 0; i < 500; i++) {
+    if (done()) return;
+    await Bun.sleep(20);
+  }
+  throw new Error(`never happened: ${what}`);
+}
+
+beforeEach(() => {
+  const tmp = process.env.TMPDIR || tmpdir();
+  dir = mkdtempSync(join(tmp, "ob-gate-log-"));
+  out = mkdtempSync(join(tmp, "ob-gate-log-out-"));
+  git("init", "-q");
+});
+afterEach(() => {
+  for (const d of [dir, out]) rmSync(d, { recursive: true, force: true });
+});
+
+describe("a step's log", () => {
+  test("a red step's whole output is in its log and on stderr in order, and the red line names the log, fresh and cached", async () => {
+    steps(["ok", "echo fine"], ["unit tests/a", "echo first; seq 1 300000; echo mid >&2; seq 1 10; echo last >&2; exit 3"]);
+    const red = await cli();
+    expect(red.code).toBe(1);
+    const path = red.stdout.trim().split("; log: ")[1]!;
+    expect(basename(path)).toBe("2-unit-tests-a.log");
+    const seq = (n: number) => Array.from({ length: n }, (_, i) => `${i + 1}\n`).join("");
+    const whole = `first\n${seq(300000)}mid\n${seq(10)}last\n`;
+    expect(whole.length).toBeGreaterThan(1024 * 1024);
+    expect(readFileSync(path, "utf8") === whole).toBe(true);
+    expect(red.stderr.endsWith(whole)).toBe(true);
+    expect(red.stderr).toStartWith("gate: ok: echo fine\nfine\ngate: unit tests/a: ");
+    expect(statSync(path).mode & 0o777).toBe(0o600);
+    expect(statSync(dirname(path)).mode & 0o777).toBe(0o700);
+    expect(statSync(logs()).mode & 0o777).toBe(0o700);
+    expect(readdirSync(dirname(path)).sort()).toEqual(["1-ok.log", "2-unit-tests-a.log"]);
+
+    const cached = await runGate(dir, quiet);
+    expect(cached.cached).toBe(true);
+    expect(gateLine(cached)).toEndWith(`(--force reruns); log: ${path}`);
+    rmSync(path);
+    expect(gateLine(await runGate(dir, quiet))).toEndWith("(--force reruns)");
+  });
+
+  test("output is on stderr while the step still runs", async () => {
+    steps(["live", 'echo early; until test -e "$OUT/go"; do sleep 0.02; done']);
+    const run = cli();
+    await until("early output", () => existsSync(join(out, "stderr")) && readFileSync(join(out, "stderr"), "utf8").includes("\nearly\n"));
+    writeFileSync(join(out, "go"), "");
+    expect((await run).code).toBe(0);
+  });
+
+  test("--json stdout is one document with the log paths; a dirty run is logged too; a green line names no log", async () => {
+    steps(["a", "echo out; echo err >&2"]);
+    writeFileSync(join(dir, "new.txt"), "x");
+    const json = JSON.parse((await cli("--json")).stdout);
+    expect(json).toMatchObject({ v: 1, ok: true, cached: false, uncached: expect.stringContaining("uncommitted") });
+    expect(json.steps[0].log).toBe(join(json.log_dir, "1-a.log"));
+    expect(readFileSync(json.steps[0].log, "utf8")).toBe("out\nerr\n");
+    expect(gateLine(await runGate(dir, quiet))).not.toContain("log:");
+  });
+
+  test("a step that writes to /dev/stderr by name does not wipe what came before", async () => {
+    steps(["a", "echo before; echo named > /dev/stderr; echo after; exit 1"]);
+    const { result } = await runGate(dir, quiet);
+    expect(readFileSync(result.steps[0]!.log!, "utf8")).toBe("before\nnamed\nafter\n");
+  });
+
+  test("`ob review run` on a red gate names the failed step's log", async () => {
+    steps(["a", "exit 1"]);
+    const gate = await runGate(dir, quiet);
+    const d = { now: () => new Date(), log: () => {}, cwd: dir, ob: () => ({ code: 0, out: "", err: "" }), gate: async () => gate } as unknown as ReviewRunDeps;
+    await expect(reviewRun("APP-12", {}, d)).rejects.toThrow(`no leg ran; log: ${gate.result.steps[0]!.log}`);
+  });
+});
+
+describe("a background child a step leaves behind", () => {
+  test("a quiet one does not hold the gate open", async () => {
+    steps(["a", 'sleep 30 & echo $! > "$OUT/pid"'], ["b", "echo next"]);
+    const t0 = performance.now();
+    const { code } = await cli();
+    const wall = performance.now() - t0;
+    process.kill(Number(readFileSync(join(out, "pid"), "utf8")));
+    expect(code).toBe(0);
+    expect(wall).toBeLessThan(15_000);
+  });
+
+  test("one that never stops writing does not hold the gate open", async () => {
+    steps(["a", '(while :; do echo noise; done) & echo $! > "$OUT/pid"']);
+    try {
+      expect((await cli()).code).toBe(0);
+    } finally {
+      process.kill(Number(readFileSync(join(out, "pid"), "utf8")), "SIGKILL");
+    }
+  }, 15_000);
+
+  test("one that writes after the gate has exited lives on, and its output is in the log", async () => {
+    steps(["a", '(until test -e "$OUT/go"; do sleep 0.02; done; /bin/echo late && /bin/echo later && touch "$OUT/survived") & exit 0']);
+    const { result } = JSON.parse(`{"result":${(await cli("--json")).stdout}}`);
+    expect(result.ok).toBe(true);
+    writeFileSync(join(out, "go"), "");
+    await until("the child got past its writes", () => existsSync(join(out, "survived")));
+    await until("the late output is in the log", () => readFileSync(result.steps[0].log, "utf8") === "late\nlater\n");
+  }, 20_000);
+});
+
+describe("log upkeep", () => {
+  test("pruning keeps the newest 20 runs and anything under 24 hours old", () => {
+    const root = join(out, "logs");
+    const hour = 3600;
+    const make = (name: string, ageHours: number) => {
+      mkdirSync(join(root, name), { recursive: true });
+      writeFileSync(join(root, name, "1-a.log"), "x");
+      const at = Date.now() / 1000 - ageHours * hour;
+      utimesSync(join(root, name), at, at);
+    };
+    for (let i = 0; i < 25; i++) make(`old-${i}`, 48 + i);
+    pruneRunLogs(root);
+    expect(readdirSync(root).sort()).toEqual(Array.from({ length: 20 }, (_, i) => `old-${i}`).sort());
+    for (let i = 0; i < 25; i++) make(`new-${i}`, i / 2);
+    pruneRunLogs(root);
+    expect(readdirSync(root).sort()).toEqual(Array.from({ length: 25 }, (_, i) => `new-${i}`).sort());
+  });
+
+  test.each([
+    ["true", true],
+    ["exit 4", false],
+  ])("a log directory that cannot be made is one warning and `%s` keeps its verdict", async (run, ok) => {
+    steps(["a", "true"], ["b", run]);
+    mkdirSync(join(dir, ".git", "ob-gate"));
+    writeFileSync(logs(), "a file, not a directory");
+    const lines: string[] = [];
+    const o = await runGate(dir, { log: (l) => lines.push(l) });
+    expect(o.result.ok).toBe(ok);
+    expect(o.result.log_dir).toBeUndefined();
+    expect(gateLine(o)).not.toContain("log:");
+    expect(lines.filter((l) => l.includes("warning"))).toHaveLength(1);
+  });
+
+  test("a step log that cannot be opened is one warning and the step still runs", async () => {
+    steps(["a", "true"], ["b", 'touch "$OUT/ran"; exit 4']);
+    const lines: string[] = [];
+    const start = new Date();
+    const o = await runGate(dir, {
+      now: () => start,
+      log: (l) => {
+        lines.push(l);
+        // the run directory goes away before the first step opens its log
+        for (const run of readdirSync(logs())) rmSync(join(logs(), run), { recursive: true });
+      },
+    });
+    expect(o.result).toMatchObject({ ok: false, failed: "b" });
+    expect(existsSync(join(out, "ran"))).toBe(true);
+    expect(o.result.steps.every((s) => s.log === undefined)).toBe(true);
+    expect(lines.filter((l) => l.includes("warning"))).toHaveLength(1);
+  });
+});

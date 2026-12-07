@@ -20,7 +20,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { AppError, UsageError } from "./errors.ts";
-import { runGate, type GateOutcome } from "./commands/gate.ts";
+import { failedLogSuffix, runGate, type GateOutcome } from "./commands/gate.ts";
 import { loadReview } from "./model-routes-io.ts";
 import { parseComplexity } from "./models-file.ts";
 import { print, type Mode } from "./output.ts";
@@ -314,7 +314,7 @@ export async function reviewRun(ticket: string, flags: Flags, d: ReviewRunDeps):
 
   const gate = await d.gate(d.cwd);
   const gateRec = { ok: gate.result.ok, cached: gate.cached, sha: gate.result.sha };
-  if (!gate.result.ok) throw new AppError(`the gate is red at ${gate.result.sha.slice(0, 7)} (step '${gate.result.failed}'): fix it before the review; no leg ran`);
+  if (!gate.result.ok) throw new AppError(`the gate is red at ${gate.result.sha.slice(0, 7)} (step '${gate.result.failed}'): fix it before the review; no leg ran${failedLogSuffix(gate.result)}`);
   d.log(`review: gate green at ${gate.result.sha.slice(0, 7)}${gate.cached ? " (cached)" : ""}`);
 
   let complexity: number | null = null;

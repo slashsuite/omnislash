@@ -1,4 +1,4 @@
-// The route sweep: every GET route asked of a server, sorted into served, gap and fault.
+// The route sweep: every GET route asked of a server, sorted into served, gap, refused and fault.
 
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -41,11 +41,11 @@ describe("planSweep", () => {
 });
 
 describe("classify", () => {
-  test("unknown_endpoint is a gap; any other answer below 500 is served", () => {
+  test("unknown_endpoint is a gap; any other answer below 500 but a 401 or 403 is served", () => {
     expect(classify(404, JSON.stringify({ error: { code: "unknown_endpoint", message: "x" } }))).toEqual({ kind: "gap" });
     expect(classify(404, JSON.stringify({ error: { code: "not_found", message: "x" } }))).toEqual({ kind: "served" });
     expect(classify(400, JSON.stringify({ error: { code: "invalid_request", message: "x" } }))).toEqual({ kind: "served" });
-    expect(classify(403, JSON.stringify({ error: { code: "forbidden", message: "x" } }))).toEqual({ kind: "served" });
+    expect(classify(403, JSON.stringify({ error: { code: "forbidden", message: "x" } })).kind).toBe("refused");
     expect(classify(200, JSON.stringify({ ok: true }))).toEqual({ kind: "served" });
   });
 
@@ -76,13 +76,35 @@ describe("runSweep against a server", () => {
       expect(code).toBe(1);
       expect(lines.filter((l) => l.startsWith("gap"))).toEqual([`gap    GET ${OB_API_PREFIX}/standup/latest  not served (unknown_endpoint)`]);
       expect(lines.filter((l) => l.startsWith("fault"))).toEqual([`fault  GET ${OB_API_PREFIX}/status  500 internal: boom`]);
-      expect(lines.at(-1)).toContain("1 gaps, 1 faults, 2 skipped");
+      expect(lines.at(-1)).toContain("1 gaps, 0 refused, 1 faults, 2 skipped");
       expect(new Set(seen.map((s) => s.method))).toEqual(new Set(["GET"]));
       expect(seen.every((s) => s.auth === `Bearer ${TOKEN}`)).toBe(true);
       expect(lines.join("\n")).not.toContain(TOKEN);
     } finally {
       void server.stop(true);
     }
+  });
+
+  test.each([
+    [401, "json"],
+    [401, "html"],
+    [403, "json"],
+    [403, "html"],
+  ] as const)("one route answered %i with a %s body is reported as refused and the exit is 1", async (status, kind) => {
+    const { lines, out } = captured();
+    const code = await runSweep(["http://api-host.local"], {
+      token: TOKEN,
+      access: null,
+      out,
+      fetch: async (url) => {
+        if (!url.endsWith(`${OB_API_PREFIX}/status`)) return Response.json({ ok: true });
+        return kind === "json" ? Response.json({ error: { code: "forbidden", message: "no" } }, { status }) : new Response("<html>Access</html>", { status });
+      },
+    });
+    expect(code).toBe(1);
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toStartWith(`refused GET ${OB_API_PREFIX}/status  ${status}`);
+    expect(lines[1]).toContain("0 gaps, 1 refused, 0 faults");
   });
 
   test("a server that answers no route at all is a fault per route, not served", async () => {

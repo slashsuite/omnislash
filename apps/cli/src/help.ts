@@ -2615,7 +2615,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         usage: ["gate run", "gate run --force"],
         flags: [
           { flag: "--force", description: "Run even when this sha and gate.json hash have a stored result, and store the new one" },
-          { flag: "--json", description: "Print the result: sha, file_hash, ok, failed, steps with exit and wall time, cached" },
+          { flag: "--json", description: "Print the result: sha, file_hash, ok, failed, steps (exit, wall time, log), log_dir, cached" },
         ],
         examples: ["gate run", "gate run --force"],
       },
@@ -2625,6 +2625,8 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       "Results are stored in <git common dir>/ob-gate/ by HEAD sha and gate.json hash, red ones too.",
       "A second run at the same pair prints the stored result and runs nothing.",
       "A dirty worktree is run and never stored. Exit 1 on red. Needs no tracker.",
+      "Each step's whole output is kept in ob-gate/logs/<run>/; a red line ends with the failed step's log.",
+      "The newest 20 runs and every run under 24 hours old are kept.",
     ],
     examples: ["gate run"],
   },
