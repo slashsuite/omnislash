@@ -3,9 +3,9 @@
 // The spinoff row decides, never git: a dirty or unpushed worktree goes like any other, with its local branch, and
 // nothing is stashed, pushed or copied. `decideWorktree` is the whole choice, pure over facts read in bulk; the runner
 // reads those facts again before each delete. Any read that fails deletes nothing (or nothing more).
-import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, isAbsolute, join, resolve } from "node:path";
 import { AppError, UsageError } from "../../../apps/cli/src/errors.ts";
 import { print } from "../../../apps/cli/src/output.ts";
 import { projectStatusOf } from "../../../apps/cli/src/project-status.ts";
@@ -508,52 +508,6 @@ function isMissing(path: string): boolean {
   }
 }
 
-/** What a worktree's folder was just before its delete. */
-export interface FolderProof {
-  /** Device, inode and birth time. */
-  id: string;
-  /** The text of its `.git` file. */
-  git: string;
-}
-
-const idOf = (path: string) => {
-  const s = lstatSync(path, { bigint: true });
-  return s.isDirectory() ? `${s.dev}:${s.ino}:${s.birthtimeNs}` : null;
-};
-
-/**
- * Show that the folder git lists is still that worktree: its `.git` file names a record of this repo, and the record
- * names this folder. `gone` when there is no folder, so only git's record is left; null when it cannot be shown.
- */
-export function proveFolder(wt: Pick<SweepWorktree, "path" | "listed" | "repo">): FolderProof | "gone" | null {
-  if (isMissing(wt.listed)) return "gone";
-  try {
-    const id = idOf(wt.listed);
-    const git = readText(join(wt.listed, ".git"));
-    const to = gitdirOf(wt.listed);
-    if (id === null || git === null || to === null || realpathSync(wt.listed) !== wt.path) return null;
-    const admin = realpathSync(to);
-    const back = readText(join(admin, "gitdir"));
-    // Compared as written: two records can reach one folder through a symlink, and only one of them is its own.
-    if (!back || (isAbsolute(back) ? back !== join(wt.listed, ".git") : canonicalPath(dirname(resolve(admin, back))) !== wt.path)) return null;
-    const dotGit = join(wt.repo, ".git");
-    const common = !existsSync(dotGit) ? wt.repo : statSync(dotGit).isDirectory() ? dotGit : gitdirOf(wt.repo);
-    return common !== null && dirname(admin) === join(realpathSync(common), "worktrees") ? { id, git } : null;
-  } catch {
-    return null;
-  }
-}
-
-/** Is the folder still the one `proof` is of, with its `.git` file untouched or already deleted? */
-export function sameFolder(wt: Pick<SweepWorktree, "path" | "listed">, proof: FolderProof): boolean {
-  try {
-    const dotGit = join(wt.listed, ".git");
-    return idOf(wt.listed) === proof.id && realpathSync(wt.listed) === wt.path && (isMissing(dotGit) || readText(dotGit) === proof.git);
-  } catch {
-    return false;
-  }
-}
-
 /** A worktree somewhere under `root` that no list has, or a folder that cannot be looked into; else null. */
 function strayIn(root: string, known: Set<string>): string | null {
   const queue = [root];
@@ -574,22 +528,14 @@ function strayIn(root: string, known: Set<string>): string | null {
   return null;
 }
 
-/** Delete the folder through git. `error` is null when it is gone; `unlisted` when git no longer has its record. */
-async function removeWorktree(wt: SweepWorktree, proof: FolderProof | "gone"): Promise<{ error: string | null; unlisted: boolean }> {
+/**
+ * Delete the worktree through git alone, which first checks that the folder's `.git` file is of this worktree. Null when
+ * it is gone, else git's message: whatever is left then stays, because a leftover folder is better than a wrong delete.
+ */
+async function removeWorktree(wt: SweepWorktree): Promise<string | null> {
   // One --force: it takes a dirty worktree, and still refuses one locked since the check.
   const r = await run(["git", "-C", wt.repo, "worktree", "remove", "--force", wt.listed]);
-  if (r.ok) return { error: null, unlisted: true };
-  // git drops its record even when a file would not go, and a folder git does not list is never swept again.
-  const listed = await listWorktrees(wt.repo).then((l) => l.some((w) => w.listed === wt.listed), () => true);
-  if (listed) return { error: r.err, unlisted: false };
-  if (isMissing(wt.listed)) return { error: null, unlisted: true };
-  if (proof === "gone" || !sameFolder(wt, proof)) return { error: "git dropped its record, and the folder there now is another one: it was left", unlisted: true };
-  try {
-    rmSync(wt.listed, { recursive: true, force: true });
-    return { error: null, unlisted: true };
-  } catch (e) {
-    return { error: `its folder is still there (${(e as Error).message}): delete it by hand`, unlisted: true };
-  }
+  return r.ok ? null : r.err;
 }
 
 /** Delete the worktree's local branch, unless it is a default branch or checked out elsewhere. */
@@ -727,28 +673,21 @@ export async function sweepWorktrees(opts: SweepOptions): Promise<WorktreeSweepR
       report.kept.push({ ...line(wt), rule: "contains", reason });
       continue;
     }
-    const proof = proveFolder(wt);
-    if (proof === null) {
-      fail("what is there now cannot be shown to be this worktree, so it was left: look at it, then delete it by hand or run git worktree prune");
-      continue;
-    }
     if (dryRun) {
       report.removed.push({ ...line(wt), reason: decided.reason, branch_deleted: false, warnings: [] });
       all = others;
       continue;
     }
     const leftovers = leftoversOf(wt, now.live, repos);
-    const { error, unlisted: dropped } = await removeWorktree(wt, proof);
-    if (!dropped) {
-      fail(error ?? "not deleted");
+    const error = await removeWorktree(wt);
+    if (error !== null) {
+      fail(error);
       continue;
     }
     repo.worktrees = repo.worktrees.filter((w) => w !== wt);
     const branch = await removeBranch(wt, others);
     const warnings = [...(branch.warning ? [branch.warning] : []), ...(await afterDelete(wt, seam, leftovers, now.facts.threads))];
-    // The next sweep no longer sees a worktree git dropped, so the rest is cleaned up even when its folder would not go.
-    if (error !== null) report.failed.push({ ...line(wt), error: [error, ...warnings].join("; ") });
-    else report.removed.push({ ...line(wt), reason: decided.reason, branch_deleted: branch.deleted, warnings });
+    report.removed.push({ ...line(wt), reason: decided.reason, branch_deleted: branch.deleted, warnings });
   }
   for (const b of broken) {
     report.failed.push({ project: b.project, checkout: b.checkout, path: b.checkout, branch: null, error: b.error });

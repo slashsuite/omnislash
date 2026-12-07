@@ -14,13 +14,10 @@ import {
   decideWorktree,
   parseWorktrees,
   planSweep,
-  proveFolder,
   prStateFor,
   renderWorktreeSweep,
-  sameFolder,
   sweepArgs,
   sweepWorktrees,
-  type FolderProof,
   type KeepRule,
   type PrState,
   type ProcessTable,
@@ -398,7 +395,7 @@ describe("sweepWorktrees on real repos", () => {
     expect([r.removed.length, r.failed, branches(main)]).toEqual([1, [], ["main"]]);
   });
 
-  test("a folder that cannot be shown to be the worktree is a failed line, in a dry run too, and is left with its branch", async () => {
+  test("a folder git will not take for the worktree is a failed line with git's message, and is left with its branch", async () => {
     const main = repo();
     const at = (n: string) => join(home, "wt", n);
     // No .git file; a clone; an ordinary folder with a clone inside; another repo's worktree; a folder now reached through a symlink.
@@ -416,27 +413,10 @@ describe("sweepWorktrees on real repos", () => {
     mkdirSync(join(home, "new", "far"), { recursive: true });
     writeFileSync(join(home, "new", "far", "mine"), "kept");
     symlinkSync(join(home, "new"), join(home, "old"));
-    for (const dryRun of [true, false]) {
-      const r = await sweep([source()], { dryRun });
-      expect([dryRun, r.removed, r.failed.length]).toEqual([dryRun, [], 5]);
-      expect(r.failed.every((f) => f.error.includes("cannot be shown to be this worktree"))).toBe(true);
-    }
+    const r = await sweep([source()]);
+    expect([r.removed, r.failed.length, r.failed.filter((f) => !f.error.includes("validation failed, cannot remove working tree"))]).toEqual([[], 5, []]);
     expect([at("bare"), join(at("clone"), ".git"), join(at("plain"), "inner", ".git"), join(at("foreign"), ".git"), join(far, "mine")].map((p) => existsSync(p))).toEqual([true, true, true, true, true]);
     expect(branches(main).length).toBe(6);
-  });
-
-  test("what git left of a worktree is deleted only while it is that folder", () => {
-    const main = repo();
-    const wt = (n: string) => ({ path: worktree(main, n), listed: join(home, "wt", n), repo: main });
-    const [cut, swapped, cloned] = [wt("cut"), wt("swapped"), wt("cloned")];
-    const proofs = [cut, swapped, cloned].map((w) => proveFolder(w) as FolderProof);
-    expect([cut, swapped, cloned].map((w, i) => sameFolder(w, proofs[i]!))).toEqual([true, true, true]);
-    rmSync(join(cut.path, ".git"));
-    rmSync(swapped.path, { recursive: true });
-    mkdirSync(swapped.path);
-    rmSync(join(cloned.path, ".git"));
-    git(cloned.path, "init", "-q");
-    expect([cut, swapped, cloned].map((w, i) => sameFolder(w, proofs[i]!))).toEqual([true, false, false]);
   });
 
   test("a live row with a relative path keeps its worktree in the middle of a rebase", async () => {
@@ -711,7 +691,7 @@ describe("no answer means no delete", () => {
     expect([r.removed, r.kept.find((k) => k.path === a)?.rule]).toEqual([[], "thread"]);
   });
 
-  test("a file that will not go: the branch, lease and agent are still cleaned up, and the folder is the failure", async () => {
+  test("a file that will not go is a failed line with git's message: the folder, branch, lease and agent are left, and the rest go", async () => {
     const main = repo();
     const [a, b] = [worktree(main, "a"), worktree(main, "b")];
     const stuck = join(a, "stuck");
@@ -721,9 +701,9 @@ describe("no answer means no delete", () => {
     const s = source({ leases: [{ resource: `worktree:${a}`, holder: "app-12", expired: true }], agents: [{ id: "app-12", worktree: a }] });
     const r = await sweep([s]);
     chmodSync(stuck, 0o700);
-    expect([paths(r.failed), paths(r.removed), branches(main)]).toEqual([[a], [b], ["main"]]);
-    expect(r.failed[0]!.error).toContain("delete it by hand");
-    expect([s.released, s.done]).toEqual([[`worktree:${a}`], ["app-12"]]);
+    expect([paths(r.failed), paths(r.removed), branches(main), existsSync(join(stuck, "file"))]).toEqual([[a], [b], ["a", "main"], true]);
+    expect(r.failed[0]!.error).toContain("failed to delete");
+    expect([s.released, s.done]).toEqual([[], []]);
   });
 
   test("a folder that cannot be opened does not stop the rest", async () => {
