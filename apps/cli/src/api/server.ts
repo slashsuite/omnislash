@@ -453,7 +453,7 @@ async function readJsonAsSent(req: Request, maxBytes: number): Promise<Record<st
 const SCHEDULE_MAX_RUNS = 500;
 
 /** The fields `POST /schedules/:ref` edits; any other key is refused rather than silently dropped. */
-const SCHEDULE_EDIT_KEYS = new Set(["enabled", "schedule_kind", "schedule_expr", "team", "role", "prompt", "command", "cwd", "host", "respect_good_night"]);
+const SCHEDULE_EDIT_KEYS = new Set(["enabled", "schedule_kind", "schedule_expr", "team", "role", "prompt", "command", "cwd", "host", "respect_good_night", "only_while_building"]);
 
 /** A positive integer query param. Absent is undefined; present-but-not-positive is a 400. */
 function queryPositiveInt(params: URLSearchParams, key: string): number | undefined {
@@ -2238,6 +2238,7 @@ async function route(
         cwd: optString(body, "cwd") ?? null,
         host: optString(body, "host") ?? null,
         respect_good_night: optBool(body, "respect_good_night"),
+        only_while_building: optBool(body, "only_while_building"),
       });
       return json(res, 201);
     }
@@ -2273,7 +2274,7 @@ async function route(
       for (const key of ["schedule_kind", "schedule_expr", "team", "role", "prompt", "command", "cwd", "host"] as const) {
         if (key in body) patch[key] = body[key] === null ? null : optString(body, key);
       }
-      for (const key of ["enabled", "respect_good_night"] as const) {
+      for (const key of ["enabled", "respect_good_night", "only_while_building"] as const) {
         const v = optBool(body, key);
         if (v !== undefined) patch[key] = v;
       }

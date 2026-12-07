@@ -472,6 +472,7 @@ export const FLAGS = {
   cmd: { type: "string" },
   cwd: { type: "string" },
   "ignore-good-night": { type: "boolean" },
+  "while-building": { type: "boolean" },
   runs: { type: "string" },
 } as const;
 

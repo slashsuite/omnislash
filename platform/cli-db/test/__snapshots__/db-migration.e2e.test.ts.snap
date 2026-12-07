@@ -1438,6 +1438,13 @@ exports[`DB migration safety-net (097) schema fingerprint is stable (golden the 
       "pk": 0,
       "type": "TEXT",
     },
+    {
+      "dflt": null,
+      "name": "only_while_building",
+      "notnull": 0,
+      "pk": 0,
+      "type": "INTEGER",
+    },
   ],
   "archive_scheduled_job_run": [
     {
@@ -4524,6 +4531,13 @@ exports[`DB migration safety-net (097) schema fingerprint is stable (golden the 
       "notnull": 1,
       "pk": 0,
       "type": "TEXT",
+    },
+    {
+      "dflt": "0",
+      "name": "only_while_building",
+      "notnull": 1,
+      "pk": 0,
+      "type": "INTEGER",
     },
   ],
   "scheduled_job_run": [

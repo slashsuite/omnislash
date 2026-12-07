@@ -62,6 +62,7 @@ export interface Flags {
   cmd?: string;
   cwd?: string;
   "ignore-good-night"?: boolean;
+  "while-building"?: boolean;
   /** OS-310: `ob schedule show --runs <n>`. */
   runs?: string;
   by?: string;

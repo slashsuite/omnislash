@@ -40,7 +40,7 @@ export interface ScheduleCtx {
 
 const SCHEDULE_USAGE = [
   "ob schedule add <name> (--once <iso> | --every <dur> | --cron <expr>)",
-  "    (--team <t> --role <r> --prompt <text> | --cmd <shell> [--cwd <path>] [--host <name>]) [--ignore-good-night] [--json]",
+  "    (--team <t> --role <r> --prompt <text> [--while-building] | --cmd <shell> [--cwd <path>] [--host <name>]) [--ignore-good-night] [--json]",
   "ob schedule list [--all] [--json]",
   "ob schedule show <name|id> [--runs <n>] [--json]",
   "ob schedule pause|resume|delete|run <name|id>",
@@ -105,10 +105,11 @@ function scheduleInputFromFlags(name: string | undefined, flags: Flags): Schedul
     throw new UsageError("schedule add needs a target: --team <t> --role <r> --prompt <text>, or --cmd <shell>");
   }
   const respect_good_night = flags["ignore-good-night"] !== true;
+  const only_while_building = flags["while-building"] === true;
   if (cmdFlags.length > 0) {
-    return { name: jobName, schedule_kind: kind, schedule_expr: expr, target_kind: "command", command: flags.cmd ?? null, cwd: flags.cwd ?? null, host: flags.host ?? null, respect_good_night };
+    return { name: jobName, schedule_kind: kind, schedule_expr: expr, target_kind: "command", command: flags.cmd ?? null, cwd: flags.cwd ?? null, host: flags.host ?? null, respect_good_night, only_while_building };
   }
-  return { name: jobName, schedule_kind: kind, schedule_expr: expr, target_kind: "role", team: flags.team ?? null, role: flags.role ?? null, prompt: flags.prompt ?? null, respect_good_night };
+  return { name: jobName, schedule_kind: kind, schedule_expr: expr, target_kind: "role", team: flags.team ?? null, role: flags.role ?? null, prompt: flags.prompt ?? null, respect_good_night, only_while_building };
 }
 
 function scheduleText(j: ScheduledJob): string {
@@ -140,6 +141,7 @@ function renderJob(j: ScheduledJob, runs: ScheduledJobRun[]): string {
   if (j.cwd) lines.push(`  cwd:      ${j.cwd}`);
   if (j.host) lines.push(`  host:     ${j.host}`);
   lines.push(`  good night: ${j.respect_good_night ? "held while the lock is on" : "ignored"}`);
+  if (j.only_while_building) lines.push("  fires only while its team has a build in flight");
   lines.push(`  next run: ${j.next_run_at ?? "none"}`);
   if (j.last_run_at) lines.push(`  last run: ${j.last_status} at ${j.last_run_at}${j.last_error ? ` (${j.last_error})` : ""}`);
   lines.push(runs.length === 0 ? "  runs: none yet" : `  runs (newest first):`);
@@ -171,7 +173,7 @@ export async function runSchedule(ctx: ScheduleCtx, backend: ScheduleBackend): P
     throw new UsageError(`${sub ? `unknown schedule subcommand '${sub}'` : "schedule needs a subcommand"} (${SUBCOMMANDS.join("|")})\n${SCHEDULE_USAGE}`);
   }
   if (sub === "add") {
-    refuseUnreadFlags("ob schedule add", ctx.flags, ["once-at", "every", "cron", "team", "role", "prompt", "cmd", "cwd", "host", "ignore-good-night"]);
+    refuseUnreadFlags("ob schedule add", ctx.flags, ["once-at", "every", "cron", "team", "role", "prompt", "cmd", "cwd", "host", "ignore-good-night", "while-building"]);
     if (ctx.args.length > 2) throw new UsageError(`schedule add takes one <name>; quote the prompt or command (got: ${ctx.args.slice(1).join(" ")})`);
     const job = await backend.create(scheduleInputFromFlags(ctx.args[1], ctx.flags));
     emitJob(ctx, job, "added");

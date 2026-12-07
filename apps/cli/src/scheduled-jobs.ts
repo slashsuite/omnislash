@@ -14,6 +14,7 @@ import { requireRecipient, sendRoleMessage } from "./inbox.ts";
 import { listProjects } from "./project.ts";
 import { projectStatusOf } from "./project-status.ts";
 import { computeNextRunAt, normalizeScheduleExpr, parseScheduleKind, type ScheduleKind } from "./schedule.ts";
+import { teamHasBuildInFlight } from "./team-rows.ts";
 import { parseTeamRole, type TeamRole } from "./team.ts";
 
 const JOB_TARGET_KINDS = ["role", "command"] as const;
@@ -35,6 +36,8 @@ export interface ScheduledJob {
   cwd: string | null;
   host: string | null;
   respect_good_night: boolean;
+  /** A repeating role job that fires only while its team has a build in flight. */
+  only_while_building: boolean;
   next_run_at: string | null;
   last_run_at: string | null;
   last_status: string | null;
@@ -68,6 +71,7 @@ export interface ScheduledJobInput {
   cwd?: string | null | undefined;
   host?: string | null | undefined;
   respect_good_night?: boolean | undefined;
+  only_while_building?: boolean | undefined;
 }
 
 /** An edit: any field of the input but the name and the target kind, plus `enabled` (pause and resume). */
@@ -82,6 +86,7 @@ export interface ScheduledJobPatch {
   cwd?: string | null | undefined;
   host?: string | null | undefined;
   respect_good_night?: boolean | undefined;
+  only_while_building?: boolean | undefined;
 }
 
 /** No job by that name or id. 404 over the API. */
@@ -143,6 +148,7 @@ interface CheckedJob {
   cwd: string | null;
   host: string | null;
   respect_good_night: boolean;
+  only_while_building: boolean;
 }
 
 function checkJob(input: Omit<ScheduledJobInput, "name">): CheckedJob {
@@ -157,21 +163,26 @@ function checkJob(input: Omit<ScheduledJobInput, "name">): CheckedJob {
   const command = input.command == null || input.command.trim().length === 0 ? null : input.command;
   const cwd = blankToNull(input.cwd);
   const host = blankToNull(input.host);
+  const onlyWhileBuilding = input.only_while_building ?? false;
+  if (onlyWhileBuilding && target !== "role") throw new UsageError("--while-building is for a role job (--team, --role and --prompt), not a command job");
+  if (onlyWhileBuilding && kind === "once") throw new UsageError("--while-building needs a repeating schedule (--every or --cron), not --once");
   if (target === "role") {
     if (command !== null || cwd !== null || host !== null) throw new UsageError("a role job takes --team, --role and --prompt, not --cmd, --cwd or --host");
     if (team === null) throw new UsageError("a role job needs --team <team>");
     if (prompt === null) throw new UsageError("a role job needs --prompt <text>");
-    return { schedule_kind: kind, schedule_expr: expr, target_kind: target, team, role: parseTeamRole(input.role, "--role"), prompt, command: null, cwd: null, host: null, respect_good_night: input.respect_good_night ?? true };
+    return { schedule_kind: kind, schedule_expr: expr, target_kind: target, team, role: parseTeamRole(input.role, "--role"), prompt, command: null, cwd: null, host: null, respect_good_night: input.respect_good_night ?? true, only_while_building: onlyWhileBuilding };
   }
   if (team !== null || (input.role != null && input.role !== "") || prompt !== null) throw new UsageError("a command job takes --cmd, --cwd and --host, not --team, --role or --prompt");
   if (command === null) throw new UsageError("a command job needs --cmd <shell>");
-  return { schedule_kind: kind, schedule_expr: expr, target_kind: target, team: null, role: null, prompt: null, command, cwd, host, respect_good_night: input.respect_good_night ?? true };
+  return { schedule_kind: kind, schedule_expr: expr, target_kind: target, team: null, role: null, prompt: null, command, cwd, host, respect_good_night: input.respect_good_night ?? true, only_while_building: onlyWhileBuilding };
 }
 
-type Row = Omit<ScheduledJob, "enabled" | "respect_good_night"> & { enabled: number | boolean; respect_good_night: number | boolean };
+type JobFlag = "enabled" | "respect_good_night" | "only_while_building";
+type Row = Omit<ScheduledJob, JobFlag> & Record<JobFlag, number | boolean>;
 
 function toJob(row: Row): ScheduledJob {
-  return { ...row, enabled: row.enabled === 1 || row.enabled === true, respect_good_night: row.respect_good_night === 1 || row.respect_good_night === true };
+  const on = (v: number | boolean): boolean => v === 1 || v === true;
+  return { ...row, enabled: on(row.enabled), respect_good_night: on(row.respect_good_night), only_while_building: on(row.only_while_building) };
 }
 
 /** A job by id (digits) or name, or null. */
@@ -220,7 +231,7 @@ export async function createScheduledJob(db: Database | Store, input: ScheduledJ
   try {
     const rows = (await s.q
       .insert(t)
-      .values({ name, enabled: 1, ...job, respect_good_night: job.respect_good_night ? 1 : 0, next_run_at: nextRunAt, created_at: stamp, updated_at: stamp })
+      .values({ name, enabled: 1, ...job, respect_good_night: job.respect_good_night ? 1 : 0, only_while_building: job.only_while_building ? 1 : 0, next_run_at: nextRunAt, created_at: stamp, updated_at: stamp })
       .returning()) as Row[];
     return toJob(rows[0]!);
   } catch (err) {
@@ -247,6 +258,7 @@ export async function updateScheduledJob(db: Database | Store, ref: string, patc
     cwd: patch.cwd !== undefined ? patch.cwd : cur.cwd,
     host: patch.host !== undefined ? patch.host : cur.host,
     respect_good_night: patch.respect_good_night ?? cur.respect_good_night,
+    only_while_building: patch.only_while_building ?? cur.only_while_building,
   });
   const enabled = patch.enabled ?? cur.enabled;
   const rescheduled = merged.schedule_kind !== cur.schedule_kind || merged.schedule_expr !== cur.schedule_expr;
@@ -260,7 +272,7 @@ export async function updateScheduledJob(db: Database | Store, ref: string, patc
   const t = s.t.scheduledJob;
   const rows = (await s.q
     .update(t)
-    .set({ ...merged, enabled: enabled ? 1 : 0, respect_good_night: merged.respect_good_night ? 1 : 0, next_run_at: nextRunAt, updated_at: nowIso() })
+    .set({ ...merged, enabled: enabled ? 1 : 0, respect_good_night: merged.respect_good_night ? 1 : 0, only_while_building: merged.only_while_building ? 1 : 0, next_run_at: nextRunAt, updated_at: nowIso() })
     .where(eq(t.id, cur.id))
     .returning()) as Row[];
   return toJob(rows[0]!);
@@ -335,8 +347,8 @@ export interface ScheduleTickResult {
   fired: Array<{ job_id: number; name: string; team: string; role: TeamRole; due_at: string; run_id: number; message_id: number }>;
   /** Command jobs claimed for the caller to run. */
   commands: ClaimedCommand[];
-  /** Repeating jobs skipped under the good-night lock: their window is passed over, not fired at 07:00. */
-  skipped: Array<{ job_id: number; name: string; due_at: string; next_run_at: string | null }>;
+  /** Repeating jobs whose window was passed over: under the good-night lock, or `no-build` when an only-while-building job's team has no build in flight. */
+  skipped: Array<{ job_id: number; name: string; due_at: string; next_run_at: string | null; reason?: "no-build" }>;
   /** `once` jobs held under the good-night lock: still due, they fire on the first pass after it. */
   /** Due jobs kept due: held for good night, or `moving` while their team's projects move to another server. */
   deferred: Array<{ job_id: number; name: string; due_at: string; reason?: "moving" }>;
@@ -432,6 +444,8 @@ async function insertRun(tx: Store, values: Omit<ScheduledJobRun, "id">): Promis
  *   pass after the lock; an `interval` or `cron` job records a `skipped` run and moves to its next time after now,
  *   so a night of missed windows is not a storm at 07:00. A job with `respect_good_night` off fires as usual (its
  *   inbox message still waits for the lock to end, since the tick delivers nothing under it).
+ * - A job with `only_while_building` on whose team has no build in flight is skipped the same way: a `skipped` run, no
+ *   message, its next time after now.
  * - A repeating job's next time is computed from `now`, never from the missed due time: one firing per pass.
  *
  * - A command run left `running` past STALE_RUN_MS is marked failed first (its tick stopped before finishing it).
@@ -474,24 +488,9 @@ async function tickJob(s: Store, job: ScheduledJob, now: Date, host: string, nig
   const stamp = now.toISOString();
   const dueAt = job.next_run_at!;
   if (job.target_kind === "command" && job.host !== null && job.host !== host) return;
-  if (nightLocked && job.respect_good_night) {
-    if (job.schedule_kind === "once") {
-      out.deferred.push({ job_id: job.id, name: job.name, due_at: dueAt });
-      return;
-    }
-    let next: string | null;
-    try {
-      next = nextAfter(job, now);
-    } catch (err) {
-      await failJob(s, job, now, errText(err), out);
-      return;
-    }
-    const won = await s.txn("schedule skip", async (tx) => {
-      if (!(await advance(tx, job, next, { last_run_at: stamp, last_status: "skipped" }))) return false;
-      await insertRun(tx, { job_id: job.id, started_at: stamp, finished_at: stamp, status: "skipped", host, exit_code: null, output_tail: "good night: skipped", role_message_id: null });
-      return true;
-    });
-    if (won) out.skipped.push({ job_id: job.id, name: job.name, due_at: dueAt, next_run_at: next });
+  const held = nightLocked && job.respect_good_night;
+  if (held && job.schedule_kind === "once") {
+    out.deferred.push({ job_id: job.id, name: job.name, due_at: dueAt });
     return;
   }
   let next: string | null;
@@ -501,6 +500,16 @@ async function tickJob(s: Store, job: ScheduledJob, now: Date, host: string, nig
     await failJob(s, job, now, errText(err), out);
     return;
   }
+  const skip = async (text: string, reason?: "no-build"): Promise<void> => {
+    const won = await s.txn("schedule skip", async (tx) => {
+      if (!(await advance(tx, job, next, { last_run_at: stamp, last_status: "skipped" }))) return false;
+      await insertRun(tx, { job_id: job.id, started_at: stamp, finished_at: stamp, status: "skipped", host, exit_code: null, output_tail: text, role_message_id: null });
+      return true;
+    });
+    if (won) out.skipped.push({ job_id: job.id, name: job.name, due_at: dueAt, next_run_at: next, ...(reason ? { reason } : {}) });
+  };
+  if (held) return skip("good night: skipped");
+  if (job.only_while_building && !(await teamHasBuildInFlight(s, job.team!))) return skip("no build in flight: skipped", "no-build");
   if (job.target_kind === "role") {
     try {
       const fired = await s.txn("schedule fire", async (tx) => {
@@ -617,7 +626,7 @@ export function failureStreak(runs: readonly ScheduledJobRun[]): { consecutive_f
   let count = 0;
   let latest: number | null = null;
   for (const r of runs) {
-    // A run still going, or one the good-night lock skipped, says nothing about whether the job works.
+    // A run still going, or a skipped one (good night, no build in flight), says nothing about whether the job works.
     if (r.status === "running" || r.status === "skipped") continue;
     if (r.status !== "failed") break;
     count++;

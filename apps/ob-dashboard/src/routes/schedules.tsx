@@ -232,6 +232,11 @@ function JobCard({ j, onData }: { j: ScheduledJobWithRuns; onData: (d: Scheduled
               runs through good night
             </Pill>
           )}
+          {j.only_while_building && (
+            <Pill size="lg" tone="neutral">
+              only while building
+            </Pill>
+          )}
         </Cluster>
         <Target j={j} />
         <Cluster gap="xs">
