@@ -1,20 +1,24 @@
 # The state machine model
 
-TLC checks one TLA+ model here, `Spinoff.tla`, with its own `.cfg`. It is the spinoff row lifecycle. It models one row, the commits its branch has past main, its PR and its recorded verdict. Its `Edges` set is `SPINOFF_EDGES` (`../src/spinoff.ts`) written out as triples.
+TLC checks two TLA+ models here, each with its own `.cfg`:
+
+- `Spinoff.tla` is the spinoff row lifecycle. It models one row, the commits its branch has past main, its PR and its recorded verdict. Its `Edges` set is `SPINOFF_EDGES` (`../src/spinoff.ts`) written out as triples.
+- `RoleRun.tla` is one team role's runs. It models two messages, two deliveries, the tick that ends a run, a person's `ob role end` and one crash. Each T3 call and each store write is its own step, so TLC tries a send at every point of an end.
 
 ## Run it
 
 ```sh
 bunx moon run state-machine:tlc
-bash platform/state-machine/model/tlc.sh Spinoff   # the same, run directly
+bash platform/state-machine/model/tlc.sh RoleRun   # one model, run directly
 ```
 
-`tlc.sh` fetches `tla2tools.jar` v1.7.4 into `~/.cache/tla` on its first run and checks the file's sha256. It uses the `java` on PATH, and falls back to mise's `temurin-17` when there is none. To use another copy of the jar, set `TLA2TOOLS_JAR`. The model takes a second or two.
+`tlc.sh` fetches `tla2tools.jar` v1.7.4 into `~/.cache/tla` on its first run and checks the file's sha256. It uses the `java` on PATH, and falls back to mise's `temurin-17` when there is none. To use another copy of the jar, set `TLA2TOOLS_JAR`. `Spinoff` takes a second or two and `RoleRun` about 10 seconds (92,774 distinct states).
 
 ## What keeps it honest
 
 - `../test/tla-parity.test.ts` runs in `state-machine:test` and fails when `Spinoff.tla`'s `Edges`, `States` or `Events` differ from the machine. An edge added in `spinoff.ts` therefore fails the gate until the model has the same edge.
-- CI's `tla` job runs the model on every PR. A lifecycle change that breaks one of the rules fails that job and prints TLC's shortest trace.
+- `RoleRun.tla` has no parity test: its steps are code, not a table. Change it with `apps/cli/src/role-hold.ts`, `role-deliver.ts`, `role-end.ts` and `commands/role.ts`; `platform/cli-core/test/role-end.test.ts` runs the two breaks it found on the real functions.
+- CI's `tla` job runs both models on every PR. A lifecycle change that breaks one of the rules fails that job and prints TLC's shortest trace.
 
 ## The spinoff rules
 
@@ -27,6 +31,36 @@ bash platform/state-machine/model/tlc.sh Spinoff   # the same, run directly
 
 To check that the model catches real breaks, delete the handoff's PR guard: TLC then breaks `HandedOffHasPR` in 5 steps. Keep a send-back's verdict instead of clearing it, and TLC breaks `VerdictFresh` in 6.
 
+## The role run rules
+
+| Rule | Kind | What it says |
+|---|---|---|
+| `NeverLost` | invariant | A message marked read was listed in a start brief, was taken by a turn of a run that was open then, or is still queued in an open run's unsettled thread. |
+| `NoSendToEnded` | invariant | No message is sent into a run that has ended or whose thread is settled. |
+| `OneOpenRun` | invariant | A role has at most one run that is launching or open. |
+| `EventuallyRead` | property | A stored message is read in the end. |
+
+Two constants in `RoleRun.cfg` switch off the guards: `Hold` (the lease both sides take) and `Recheck` (the tick's second look before it settles). With both `FALSE` the model is the code as it was before them, and with one message, one delivery, no person and no crash TLC breaks `NeverLost` in 11 steps and `NoSendToEnded` in 10. With only `Hold` off it breaks `NoSendToEnded` in 8 steps, and with only `Recheck` off `NeverLost` in 12.
+
+Each rule has a one-line change that breaks it. Steps are counted after the initial state, with one worker (`-workers 1`), which makes TLC's trace the shortest:
+
+| Change in `RoleRun.tla` | Breaks | Steps |
+|---|---|---|
+| `TQueue`: replace `Queued(cur["tick"]) # {}` with `FALSE` | `NeverLost` | 15 |
+| `DStart`: replace `Take(d)` with `UNCHANGED hold` | `NoSendToEnded` | 8 |
+| `Active`: count only `{"open"}` | `OneOpenRun` | 9 |
+| `Lapse`: add `FALSE /\` in front | `EventuallyRead` | a loop after 5 |
+
+### What the role run model assumes
+
+- T3 settles a thread that has a queued message, and still starts a turn on that message later. That turn belongs to an ended run, so `NeverLost` counts the message as lost.
+- A live holder never outlasts the hold's 5 minutes: the hold lapses only after a crash. The code beats it before each send and settle and stops when it is lost. Let it lapse under a live holder and TLC breaks `NoSendToEnded` in 9 steps.
+- Deliveries and the tick keep coming, turns end, and a person clears a launch that died. `EventuallyRead` needs all three.
+- A message that a person's `ob role end` leaves in the queue is that person's choice, not a loss.
+- The last run never ends or crashes, so the bound on runs does not look like a lost message.
+- A thread T3 no longer knows is modelled as settled. `context` also stands for an idle end under the night lock, since neither looks at unread messages.
+- The tick's first check and its note request are one step. Both come before the hold, and the second look repeats the check.
+
 ## Not modelled
 
 - The ticket lease and the close. Those are in the OS-104 spike's model (OS-109, OS-110).
@@ -35,3 +69,11 @@ To check that the model catches real breaks, delete the handoff's PR guard: TLC 
 - The overrides around the PR guard: a spike hands off without one (it commits no code), and `--ci-unchecked '<why>'` records a reason and skips the CI read. The model's `HandedOffHasPR` is the rule for a build that uses neither.
 - The guards' code. The parity test checks the spinoff edges, states and events; that `noPr` and the verdict clear are wired in is pinned by `platform/cli-coord/test/spinoff-lifecycle-os211.test.ts` and `handoff-ci-2044.test.ts`.
 - Timing.
+
+For the role runs:
+
+- Sends that bypass `deliverToRole`: the CI notifier and the good-night broadcast queue straight into a thread.
+- A thread settled by hand in T3.
+- A run on another machine's T3, and the scheduled jobs' own claims.
+- T3's dedup on request ids. A resend after a crash counts as a second send.
+- `ob role start` with an empty inbox, and adopting a thread, as actors of their own. Both take the same hold.

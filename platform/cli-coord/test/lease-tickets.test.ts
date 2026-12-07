@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { fakeRepoDir, freshDb, freshDbPath, psTable, runCli } from "../../../apps/cli/test/helpers.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
+import { sqliteStoreFor } from "../../../apps/cli/src/db/store.ts";
 import {
   acquireLease,
   acquireLeases,
@@ -19,6 +20,7 @@ import {
   liveHold,
   normalizeLeaseResource,
   recordedHold,
+  releaseLease,
   releaseLeasesByHolder,
   ticketLeaseKey,
   worktreeLeaseKey,
@@ -116,6 +118,7 @@ describe("lease key classes (#97): pure", () => {
     expect(leaseKeyClass("worktree:/a/b")).toBe("worktree");
     expect(leaseKeyClass("app:widget")).toBe("app");
     expect(leaseKeyClass("port:3000")).toBe("port");
+    expect(leaseKeyClass("role-delivery:acme:architect")).toBe("role-delivery");
     expect(leaseKeyClass("nonsense:1")).toBeNull();
     expect(leaseKeyClass("bare")).toBeNull();
     expect(leaseKeyClass(":leading")).toBeNull();
@@ -1064,5 +1067,23 @@ describe("ob spinoff <ref> under a foreign hold refuses before it queues (1589)"
     expect(rows[0].t3_thread_id).toBeTruthy();
     const leases = JSON.parse((await runCli(dbPath, ["lease", "status", "--json"])).out);
     expect(leases.find((l: { resource: string }) => l.resource === "ticket:136").holder).toBe("architect-omnislash");
+  });
+});
+
+describe("a late release", () => {
+  test("does not delete a hold another call took after the release read the row", async () => {
+    const store = sqliteStoreFor(freshDb());
+    const key = "role-delivery:t:architect";
+    await acquireLease(store, key, "first", 300);
+    // The first hold lapsed, and the second call takes it between the release's read and its delete.
+    const q = new Proxy(store.q, {
+      get(target, prop) {
+        if (prop === "delete") store.sqlite!.query("update lease set holder = 'second'").run();
+        const v = Reflect.get(target, prop) as unknown;
+        return typeof v === "function" ? v.bind(target) : v;
+      },
+    });
+    expect(await releaseLease({ ...store, q }, key, "first")).toBe(false);
+    expect((await leaseStatus(store)).map((l) => l.holder)).toEqual(["second"]);
   });
 });

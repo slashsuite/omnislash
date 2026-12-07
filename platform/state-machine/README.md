@@ -20,7 +20,7 @@ This package imports nothing else from the repo.
   machine between them.
 - `src/export.ts`: writes `docs/role-state-machine.json` and `docs/role-state-machine.mmd` from
   `role.ts`.
-- `model/`: a TLA+ model of the spinoff row and the script that runs TLC on it. See
+- `model/`: TLA+ models of the spinoff row and of a team role's runs, and the script that runs TLC on them. See
   [model/README.md](model/README.md).
 
 ## Dependencies
@@ -34,7 +34,7 @@ This package imports nothing else from the repo.
 bunx moon run state-machine:test        # vitest
 bunx moon run state-machine:export      # rewrite docs/role-state-machine.*
 bunx moon run state-machine:export -- --check   # fail if those files are out of date
-bunx moon run state-machine:tlc         # run TLC on model/Spinoff.tla (needs java)
+bunx moon run state-machine:tlc         # run TLC on model/*.tla (needs java)
 ```
 
 The gate runs `test` and `export -- --check`. CI also runs `tlc` on every pull request.

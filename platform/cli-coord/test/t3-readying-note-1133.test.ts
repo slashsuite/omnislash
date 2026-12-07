@@ -277,6 +277,16 @@ describe("announceReadyNote (1133)", () => {
     expect(fake.sends).toHaveLength(0);
   });
 
+  test("a role whose run is ending is a named skip: the handoff is stored for the next tick, never reported as sent", async () => {
+    const fake = fakeSeam();
+    const out = await announceReadyNote({ ...baseInput, seam: fake.seam, inbox: async () => ({}), deliver: async () => ({ kind: "held" }) });
+    expect(out).toMatchObject({
+      outcome: "skipped",
+      reason: "omnislash sentinel: its run is ending or taking another delivery; message stored, the next tick delivers it",
+    });
+    expect(fake.sends).toHaveLength(0);
+  });
+
   test("a project in no team is a named skip, and sends nothing", async () => {
     const fake = fakeSeam();
     const out = await announceReadyNote({ ...baseInput, route: { kind: "skip", reason: "loose is in no team" }, seam: fake.seam });
