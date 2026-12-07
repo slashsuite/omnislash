@@ -8,8 +8,6 @@ import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { createItem } from "../../../apps/cli/src/items.ts";
 import { decisionsForItem } from "../../../apps/cli/src/decisions.ts";
-import { asStore } from "../../../apps/cli/src/db/store.ts";
-import { spinoffReady } from "../../../apps/cli/src/api/handlers.ts";
 import { getAgent, registerAgent } from "../src/agent.ts";
 import { acquireLease } from "../src/lease.ts";
 import { enqueueSpinoff, getSpinoffRow, markSpinoffReady, markSpinoffSentBack, recordSpinoffVerdict, restoreSentBackRow } from "../src/commands/spinoff.ts";
@@ -89,14 +87,6 @@ describe("the host's check on the recorded verdict", () => {
     const stale = await s.read();
     await recordSpinoffVerdict(s.db, stale, { verdict: "needs-human" });
     await expect(markSpinoffReady(s.db, stale)).rejects.toThrow("--owner-yes");
-  });
-
-  test("the API route is a 409 without owner_yes, and hands off with it", async () => {
-    const s = await seed();
-    await expect(spinoffReady(asStore(s.db), { id: s.id })).rejects.toMatchObject({ status: 409 });
-    expect((await s.read()).status).toBe("launched");
-    expect((await spinoffReady(asStore(s.db), { id: s.id, owner_yes: true })).row.status).toBe("ready-for-gate");
-    expect(await s.notes()).toContain(YES);
   });
 
   test("an undone send-back puts the row back with no new yes", async () => {

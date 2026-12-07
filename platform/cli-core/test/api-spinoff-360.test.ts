@@ -1786,7 +1786,7 @@ describe("ob spinoff ready over the API client (391)", () => {
     // A REAL directory since 1188: `spinoff ready` (here over the API) refuses a row whose worktree is gone,
     // which is the guard that stops a woken builder announcing landed work.
     const wt = mkdtempSync(join(tmpdir(), "ob-wt-391-api-"));
-    // omnislash: the State line in git is the verdict there (OB-1992), which is what this stub's git answers.
+    // omnibus: the State line in git is the verdict there (OB-1992), which is what this stub's git answers.
     const launched = row({ status: "launched", ticket_ref: "391", branch: "391", worktree: wt, launcher: "t3", repo: "/tmp/fake/omnibus" });
     const s = stub({
       "GET /spinoffs": { spinoffs: [launched] },
@@ -1846,10 +1846,10 @@ describe("ob spinoff ready over the API client (391)", () => {
       return { ok: true, err: "", out: "" };
     });
     try {
-      const r = await runCli(freshDbPath(), ["spinoff", "handoff", "391", "--branch", "391-part-2", "--note", "second PR"], api(s));
+      const r = await runCli(freshDbPath(), ["spinoff", "handoff", "391", "--branch", "391-part-2", "--note", "second PR", "--owner-yes"], api(s));
       expect(r.code, r.err).toBe(0);
       const body = s.bodies[s.calls.findIndex((c) => c.url.endsWith("/spinoffs/ready"))]!;
-      expect(body.branch).toBe("391-part-2");
+      expect([body.branch, body.owner_yes]).toEqual(["391-part-2", true]);
       // The CI read was of the new branch's PR.
       expect(prHeads).toEqual(["391-part-2"]);
 
