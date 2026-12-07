@@ -109,6 +109,20 @@ for (const over of ["the local store", "the API"] as const) {
   });
 }
 
+for (const over of ["the local store", "the API"] as const) {
+  test(`over ${over}: a broken repo_checkouts deletes nothing and exits 1`, async () => {
+    addWorktree("a");
+    for (const bad of ["{not json", "[]", '{"app":1}']) {
+      await withStore((s) => setConfig(s, "repo_checkouts", bad));
+      const h = over === "the API" ? host() : null;
+      const r = await runCli(dbPath, ["spinoff", "sweep", "--project", PROJECT], h ? { api: h.api, cwd: home } : {});
+      h?.close();
+      expect([r.code, existsSync(at("a"))]).toEqual([1, true]);
+      expect(r.err).toContain("the repo_checkouts setting is not a JSON object of paths");
+    }
+  });
+}
+
 test("a failed T3 read deletes nothing and exits 1", async () => {
   addWorktree("a");
   t3.seam.list = async () => {

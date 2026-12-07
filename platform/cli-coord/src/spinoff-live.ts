@@ -3,6 +3,8 @@
 import type { Database } from "bun:sqlite";
 import { inArray, isNull } from "drizzle-orm";
 import { asStore, type Store } from "../../../apps/cli/src/db/store.ts";
+import { AppError } from "../../../apps/cli/src/errors.ts";
+import { settingFor } from "../../../apps/cli/src/settings.ts";
 import { teamRoleOf } from "../../../apps/cli/src/team.ts";
 import { leaseStatus } from "./lease.ts";
 import { IN_FLIGHT } from "./spinoff-vocab.ts";
@@ -29,8 +31,25 @@ export interface SpinoffLive {
   agents: Array<{ id: string; worktree: string }>;
 }
 
+/**
+ * Every other reader takes a broken `repo_checkouts` as empty. Here that would leave a configured checkout unprotected.
+ */
+async function checkCheckouts(s: Store): Promise<void> {
+  const raw = await settingFor(s, "repo_checkouts");
+  let map: unknown;
+  try {
+    map = JSON.parse(raw || "{}");
+  } catch {
+    map = null;
+  }
+  if (map === null || typeof map !== "object" || Array.isArray(map) || Object.values(map).some((v) => typeof v !== "string")) {
+    throw new AppError("the repo_checkouts setting is not a JSON object of paths: fix it with ob config set");
+  }
+}
+
 export async function spinoffLive(db: Database | Store): Promise<SpinoffLive> {
   const s = asStore(db);
+  await checkCheckouts(s);
   const sp = s.t.spinoff;
   const ag = s.t.agent;
   const rr = s.t.roleRun;

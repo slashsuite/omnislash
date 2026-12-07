@@ -382,9 +382,19 @@ describe("sweepWorktrees on real repos", () => {
   test("a row that names its repo by a repo_checkouts key keeps its branch, though another repo has that name", async () => {
     const main = repo();
     const a = worktree(main, "a");
-    repo("other");
-    const s = source({ spinoffs: [liveRow("a", { repo: "other", worktree: null })] }, { checkouts: async () => ({ other: main }) }, ["fixture"]);
+    const second = repo("other");
+    const s = source({ spinoffs: [liveRow("a", { repo: "other", worktree: null })] }, { checkouts: async () => ({ other: main, second }) }, ["fixture", "second"]);
     expect([(await sweep([s])).removed, existsSync(a)]).toEqual([[], true]);
+  });
+
+  test("with --project, a worktree around another project's is kept, in a dry run too", async () => {
+    const outer = worktree(repo(), "outer");
+    const inner = worktree(repo("other"), "inner", join(outer, "inner"));
+    const s = source({}, {}, ["fixture", "other"]);
+    for (const dryRun of [true, false]) {
+      const r = await sweep([s], { project: "fixture", dryRun });
+      expect([r.removed, r.kept.map((k) => k.rule).sort(), existsSync(inner)]).toEqual([[], ["contains", "main"], true]);
+    }
   });
 
   test("an archived project is swept only when it is named", async () => {

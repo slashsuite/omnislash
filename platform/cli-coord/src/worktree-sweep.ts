@@ -94,11 +94,11 @@ export function decideWorktree(wt: SweepWorktree, facts: SweepFacts): SweepDecis
 
 /**
  * One decision per worktree, in order. A worktree with a kept one inside it is kept too, whichever repo the inner one
- * is of, because deleting the outer folder would delete both. Pure.
+ * is of, because deleting the outer folder would delete both. A repo that is not `swept` keeps all of its own. Pure.
  */
-export function planSweep(worktrees: SweepWorktree[], facts: SweepFacts): SweepDecision[] {
+export function planSweep(worktrees: SweepWorktree[], facts: SweepFacts, swept: (repo: string) => boolean = () => true): SweepDecision[] {
   const plan = worktrees.map((wt) => decideWorktree(wt, facts));
-  const kept = worktrees.filter((_, i) => plan[i]!.keep !== null);
+  const kept = worktrees.filter((wt, i) => plan[i]!.keep !== null || !swept(wt.repo));
   return plan.map((d, i) => {
     const inner = d.keep === null ? kept.find((k) => inside(worktrees[i]!.path, k.path)) : undefined;
     return inner ? { keep: "contains", reason: `${inner.path} is inside it and is kept` } : d;
@@ -484,8 +484,8 @@ export async function sweepWorktrees(opts: SweepOptions): Promise<WorktreeSweepR
   const prs = new Map<string, SweepPr[] | null>();
   const { facts, known } = await readFacts(opts, seam, repos, checkouts, prs);
   let all = repos.flatMap((r) => r.worktrees);
-  const plan = planSweep(all, facts);
   const repoOf = new Map(repos.map((r) => [r.main, r]));
+  const plan = planSweep(all, facts, (repo) => repoOf.get(repo)!.swept);
   const line = (wt: SweepWorktree): SweepLine => ({ project: repoOf.get(wt.repo)!.projects.join(", "), path: wt.path, branch: wt.branch });
   const report: WorktreeSweepReport = { dry_run: dryRun, projects: [], removed: [], kept: [], failed: [] };
   const doomed: Array<{ wt: SweepWorktree; reason: string }> = [];
