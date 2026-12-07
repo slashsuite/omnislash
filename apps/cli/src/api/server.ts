@@ -1376,6 +1376,7 @@ async function route(
       if (scope) res.spinoffs = await filterAsync(res.spinoffs, (r) => spinoffRowInScope(store, scope, r));
       return json(res);
     }
+    if (second === "live" && segments.length === 2 && method === "GET") return json(await h.spinoffLive(store));
     // 1226: the rows that SERVE one item, resolved on this host because it holds the store. A POST body,
     // like every other id on this route: a url is logged in Cloudflare's own request logging, in any proxy
     // in front and in whatever the host keeps.

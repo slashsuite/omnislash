@@ -177,6 +177,7 @@ describe("the classification, which was the bug (360)", () => {
     expect(spinoffRoutes.map((r) => `${r.method} ${r.path}`).sort()).toEqual([
       "GET /spinoffs",
       "GET /spinoffs/config",
+      "GET /spinoffs/live",
       "POST /spinoffs",
       "POST /spinoffs/check",
       "POST /spinoffs/claim",

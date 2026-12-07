@@ -138,6 +138,7 @@ export const SPINOFF_SUBCOMMANDS: ReadonlySet<string> = new Set([
   "reclaim",
   "watch",
   "cleanup",
+  "sweep",
   "brief",
   "check",
   "overlap",
@@ -249,6 +250,11 @@ export const REFUSED_COMMANDS: Record<string, { rule: InvocationRule; why: strin
   lease: {
     rule: { subs: ["run"] },
     why: "it runs its command on this machine while the lease table is the server's, so one ssh hop would run the command on the wrong machine. Unset remote_host and use OMNISLASH_API",
+  },
+  // It deletes worktrees on this disk by the server's live rows, read again before each delete.
+  spinoff: {
+    rule: { subs: ["sweep"] },
+    why: "it deletes worktrees on this machine while the live rows are the server's, so one ssh hop would sweep the wrong disk. Unset remote_host and use OMNISLASH_API",
   },
 };
 

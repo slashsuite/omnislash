@@ -123,6 +123,7 @@ import {
 import { isSpikeTagged } from "../../../../platform/cli-coord/src/spinoff-spike.ts";
 import { runTrialOp } from "../../../../platform/cli-coord/src/spinoff-trial.ts";
 import { tierFitOf, type SpinoffEffort, type SpinoffTier } from "../t3/dispatch.ts";
+import { spinoffLive as readSpinoffLive, type SpinoffLive } from "../../../../platform/cli-coord/src/spinoff-live.ts";
 import { spinoffRowsServingItem } from "../../../../platform/cli-coord/src/spinoff-item.ts";
 import { toStoredSpinoffStatus } from "../../../../platform/cli-coord/src/spinoff-vocab.ts";
 import { claimTicketLease, finishAgent, legTicketFor } from "../../../../platform/cli-coord/src/agent-register.ts";
@@ -1655,6 +1656,11 @@ export async function spinoffConfig(store: Store): Promise<SpinoffConfigResponse
       tier_models: cfg.tierModels ?? "",
     },
   };
+}
+
+/** What is live now, for `ob spinoff sweep`, which deletes everything this does not name. */
+export async function spinoffLive(store: Store): Promise<SpinoffLive> {
+  return readSpinoffLive(store);
 }
 
 export async function spinoffs(store: Store, query: SpinoffsQuery): Promise<SpinoffsResponse> {

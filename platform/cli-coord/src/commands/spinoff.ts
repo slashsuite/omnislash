@@ -7113,6 +7113,28 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
     return;
   }
 
+  if (sub === "sweep") {
+    const { emitWorktreeSweep, sweepArgs, sweepWorktrees } = await import("../worktree-sweep.ts");
+    const args = sweepArgs(ctx);
+    // OB_REMOTE=0 opens this file on a remote_host client, where it is not the tracker and its rows are stale.
+    if (await settingFor(store, "remote_host")) throw new AppError("spinoff sweep does not run with remote_host set: this database is not the tracker. Unset remote_host and use OMNISLASH_API");
+    const source = {
+      label: "the local store",
+      swept: true,
+      live: async () => (await import("../spinoff-live.ts")).spinoffLive(store),
+      projects: () => listProjects(store),
+      checkouts: async () => parseJsonMap(await settingFor(store, "repo_checkouts")),
+      releaseExpired: (resource: string) => releaseLease(store, resource, leaseHolderId()),
+      agentDone: async (id: string) => {
+        await finishAgent(store, id, { noLease: true });
+        return null;
+      },
+    };
+    const { readT3Seam } = await import("../../../../apps/cli/src/t3/read.ts");
+    emitWorktreeSweep(ctx, await sweepWorktrees({ ...args, sources: [source], t3: () => readT3Seam(), cwd: process.cwd() }));
+    return;
+  }
+
   if (sub === "cleanup") {
     const repo = flag(ctx, "repo") ?? process.cwd();
     const dryRun = ctx.flags["dry-run"] === true;
@@ -7300,7 +7322,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
   // the way to park a row for a later `spinoff drain`.
   if (!sub || (sub === "queue" && !ctx.args[1])) {
     throw new UsageError(
-      "spinoff requires a <ticket-ref> (or 'queue'/'drain'/'list'/'show'/'mix'/'gateable'/'phase'/'abandon'/'sendback'/'resume'/'reopen'/'reconcile'/'watch'/'handoff'/'brief'/'check'/'cleanup'/'reclaim'/'claim'/'stamp'/'land'; 'ready' is an alias of 'handoff')",
+      "spinoff requires a <ticket-ref> (or 'queue'/'drain'/'list'/'show'/'mix'/'gateable'/'phase'/'abandon'/'sendback'/'resume'/'reopen'/'reconcile'/'watch'/'handoff'/'brief'/'check'/'cleanup'/'sweep'/'reclaim'/'claim'/'stamp'/'land'; 'ready' is an alias of 'handoff')",
     );
   }
   const queueOnly = sub === "queue";

@@ -113,7 +113,7 @@ export function parseServersConfig(text: string, path: string): ServersConfig {
 }
 
 /** The servers file, or null when there is none. */
-function loadServersConfig(env: NodeJS.ProcessEnv = process.env): ServersConfig | null {
+export function loadServersConfig(env: NodeJS.ProcessEnv = process.env): ServersConfig | null {
 	const path = serversFilePath(env);
 	if (!existsSync(path)) return null;
 	return parseServersConfig(readFileSync(path, "utf8"), path);
@@ -531,11 +531,11 @@ const SPINOFF_REF_SUBS = new Set([
 const SPINOFF_ROW_SUBS = new Set(["claim", "stamp", "land"]);
 /**
  * `spinoff` loops over every row. `drain` and `reconcile` run once on each server with both configured and no
- * `--server`; `watch` is refused over the API, so it goes to the default server only to be refused there.
+ * `--server`; `sweep` runs once, over both servers' projects; `watch` is refused over the API, so it goes to the default server only to be refused there.
  */
-const SPINOFF_LOOPS = new Set(["watch", "drain", "reconcile"]);
-/** The loops that run a pass on each server in turn. */
-const SPINOFF_LOOPED = new Set(["drain", "reconcile"]);
+const SPINOFF_LOOPS = new Set(["watch", "drain", "reconcile", "sweep"]);
+/** The loops that cover both servers. */
+const SPINOFF_LOOPED = new Set(["drain", "reconcile", "sweep"]);
 
 export interface RouteInput {
 	command: string;

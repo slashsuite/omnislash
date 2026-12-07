@@ -217,6 +217,7 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
   { method: "POST", path: "/spinoffs/overlap", family: "spinoffs", what: "a ticket's declared files (op declared), or one overlap decision recorded on its trail (op record), for the dispatch overlap warning (OS-47)", scoped: "write" },
   { method: "POST", path: "/spinoffs/planned-files", family: "spinoffs", what: "each row's planned files from its ticket's newest go check, for the files: line of gateable and show (OB-2131)", scoped: "write" },
   { method: "POST", path: "/spinoffs/serving", family: "spinoffs", what: "the rows that SERVE one item — the join settle-on-close uses, resolved where the store is (1226)", scoped: "write" },
+  { method: "GET", path: "/spinoffs/live", family: "spinoffs", what: "what is live now, for `ob spinoff sweep`: the in-flight rows, the worktree leases, the role threads and the agents' worktrees" },
   { method: "GET", path: "/spinoffs/config", family: "spinoffs", what: "the launcher configuration the launching machine needs", scoped: "read" },
   { method: "POST", path: "/spinoffs/launchable", family: "spinoffs", what: "what a drain could launch now: live counts, pending rows, holds", scoped: "write" },
   { method: "POST", path: "/spinoffs/claim", family: "spinoffs", what: "claim ONE pending row for the caller (the atomic exclusion)", scoped: "write" },

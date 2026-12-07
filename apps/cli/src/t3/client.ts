@@ -700,6 +700,8 @@ export interface T3ThreadSummary {
   parentThreadId: string | null;
   /** `subagent` on a delegated child; null on a thread a human or ob launched. */
   relationshipToParent?: string | null;
+  /** `provider` on a subagent the provider started itself. */
+  creationSource?: string;
   snoozed?: boolean;
   snoozedUntil?: string | null;
   createdAt?: string;

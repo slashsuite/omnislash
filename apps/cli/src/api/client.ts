@@ -10,6 +10,7 @@ import { AppError, UsageError } from "../errors.ts";
 import { CallTimeoutError, timeoutFromEnv, withDeadline } from "../deadline.ts";
 import { resolveAccessCredentials } from "./config.ts";
 import type { DispatchUsage } from "../usage-gate.ts";
+import type { SpinoffLive } from "../../../../platform/cli-coord/src/spinoff-live.ts";
 import {
 	OB_API_AUTH_HEADER,
 	OB_API_PREFIX,
@@ -576,6 +577,7 @@ const path = {
 	spinoffPlannedFiles: "/spinoffs/planned-files",
 	spinoffOverlap: "/spinoffs/overlap",
 	spinoffConfig: "/spinoffs/config",
+	spinoffLive: "/spinoffs/live",
 	spinoffLaunchable: "/spinoffs/launchable",
 	spinoffClaim: "/spinoffs/claim",
 	spinoffStamp: "/spinoffs/stamp",
@@ -1159,6 +1161,11 @@ export class ApiClient {
 
 	spinoffConfig(): Promise<SpinoffConfigResponse> {
 		return this.call("GET", path.spinoffConfig);
+	}
+
+	/** What is live now, for `ob spinoff sweep`. */
+	spinoffLive(): Promise<SpinoffLive> {
+		return this.call("GET", path.spinoffLive);
 	}
 
 	spinoffs(query: SpinoffsQuery): Promise<SpinoffsResponse> {

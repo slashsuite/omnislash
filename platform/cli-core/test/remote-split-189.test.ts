@@ -170,12 +170,14 @@ describe("split class: classification (189)", () => {
     expect(planExecution({ command: "spinoff", args: ["show", "1"], flags: {}, host: "h" }).mode).toBe("replica");
   });
 
-  test("only `ports` and `lease run` are refused: 191 separated the spinoff member, 2041 and 2071 added the ones that cannot split", () => {
+  test("only `ports`, `lease run` and `spinoff sweep` are refused: 191 separated the spinoff member, 2041 and 2071 added the ones that cannot split", () => {
     // 189 refused `spinoff drain|cleanup`. 191 gave drain a claim/stamp protocol and made cleanup a
     // split member. OB-2041's `ports` reads ss/ufw/route here and leases on the server, which one ssh hop
     // cannot do, so it is refused by name under `remote_host`.
     // OB-2071: `lease run` starts its command on this machine, so over ssh it would run on the server.
-    expect(Object.keys(REFUSED_COMMANDS)).toEqual(["ports", "lease"]);
+    // `spinoff sweep` deletes worktrees on this disk by the server's rows, read again before each delete.
+    expect(Object.keys(REFUSED_COMMANDS)).toEqual(["ports", "lease", "spinoff"]);
+    expect(refusalWhy("spinoff", ["sweep"])).not.toBeNull();
     expect(refusalWhy("lease", ["run", "cpu:browser", "--", "true"])).not.toBeNull();
     for (const sub of ["acquire", "release", "heartbeat", "status"]) expect(refusalWhy("lease", [sub])).toBeNull();
     for (const sub of ["drain", "cleanup", "reconcile", "list"]) {

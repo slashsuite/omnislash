@@ -1192,6 +1192,23 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         ],
         examples: ["spinoff cleanup --dry-run", "spinoff cleanup"],
       },
+      sweep: {
+        summary: "Delete every worktree on this machine that no live spinoff row holds, dirty ones included",
+        usage: ["spinoff sweep [--project <slug>] [--dry-run] [--json]"],
+        flags: [
+          { flag: "--project <slug>", description: "Sweep one project (default: every project with a checkout on this machine)" },
+          { flag: "--dry-run", description: "Print what would be deleted and kept, and change nothing" },
+          { flag: "--json", description: "Script output: projects, removed, kept and failed" },
+        ],
+        examples: ["spinoff sweep --dry-run", "spinoff sweep --project app", "spinoff sweep"],
+        notes: [
+          "Deletes the folder and its local branch with no stash, push or copy. Remote branches stay.",
+          "Keeps the worktree of a queued, launching, building or handed-off row, until a handed-off PR ends.",
+          "Keeps the main and configured checkouts, locked or leased worktrees and the one it runs from.",
+          "Keeps one with a running thread, a thread waiting on a person, a role's thread or a process in it.",
+          "If the rows, T3 or the process table cannot be read it deletes nothing and exits 1.",
+        ],
+      },
       claim: {
         summary: "Server-side atomic claim moving one queued row to launching",
         usage: ["spinoff claim --id <n> [--holder <id>]"],

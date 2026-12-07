@@ -1701,6 +1701,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
   }
 
   if (sub === "cleanup") return apiCleanup(ctx);
+  if (sub === "sweep") return (await import("./spinoff-sweep.ts")).apiWorktreeSweep(ctx);
 
   if (sub === "brief") {
     const rawRef = ctx.args[1];
@@ -1885,7 +1886,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
 
   if (!sub) {
     throw new UsageError(
-      "spinoff requires a <ticket-ref> (or 'drain'/'list'/'show'/'mix'/'gateable'/'phase'/'abandon'/'sendback'/'resume'/'reopen'/'reconcile'/'watch'/'handoff'/'brief'/'cleanup'/'reclaim'/'claim'/'stamp'/'land'; 'ready' is an alias of 'handoff')",
+      "spinoff requires a <ticket-ref> (or 'drain'/'list'/'show'/'mix'/'gateable'/'phase'/'abandon'/'sendback'/'resume'/'reopen'/'reconcile'/'watch'/'handoff'/'brief'/'cleanup'/'sweep'/'reclaim'/'claim'/'stamp'/'land'; 'ready' is an alias of 'handoff')",
     );
   }
   if (sub === "queue") {
