@@ -481,6 +481,10 @@ describe("obLeaks (design 6)", () => {
     expect(kinds).not.toContain("word:OmniSlash");
   });
 
+  test("an advisory id is not a ticket ref", () => {
+    expect(obLeaks("fix(deps): pin minimatch for GHSA-3924-r96c-gp9w and CVE-2026-1234")).toEqual([]);
+  });
+
   test("a plain open-source PR body has none, standards and paths included", () => {
     const body = "The zoom level reset on reload. It is now kept in UTF-8 local storage, hashed with SHA-256.\n\nTested: bun test (12 pass), see docs/ob/notes.md and the job blob.";
     expect(obLeaks(body)).toEqual([]);

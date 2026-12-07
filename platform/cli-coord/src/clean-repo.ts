@@ -100,7 +100,7 @@ export interface Leak {
 }
 
 /** Prefixes that look like a ref but are standards or hashes, used only when no project keys are given. */
-const NOT_A_REF = new Set(["UTF", "SHA", "ISO", "RFC", "CVE", "PEP", "TLS", "ES", "HTTP", "MD", "UTC", "GMT", "IEC"]);
+const NOT_A_REF = new Set(["UTF", "SHA", "ISO", "RFC", "CVE", "GHSA", "PEP", "TLS", "ES", "HTTP", "MD", "UTC", "GMT", "IEC"]);
 
 /**
  * The verdict lines in a text (`State:`, `Gate:` or `Visual:` at a line start, behind a quote or list mark too), each
