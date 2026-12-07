@@ -183,3 +183,24 @@ test("two servers: the rows of both are read whatever --server says, and one fai
     s.close();
   }
 });
+
+test("OMNISLASH_API beside a servers file is refused: the other server's rows would go unread", async () => {
+  addWorktree("a");
+  const s = twoServers();
+  const prev = process.env.OMNISLASH_API;
+  try {
+    s.configure();
+    s.home.projects.push({ id: PROJECT, name: PROJECT, key: null });
+    s.home.routes.set("GET /spinoffs/live", () => NONE);
+    s.home.routes.set("GET /spinoffs/config", () => ({ config: { repo_checkouts: {} } }));
+    process.env.OMNISLASH_API = s.home.url;
+    process.env.OMNISLASH_API_TOKEN = "t";
+    const r = await runCli(dbPath, ["spinoff", "sweep"], { cwd: home });
+    expect([r.code, existsSync(at("a"))]).toEqual([1, true]);
+    expect(r.err).toContain("unset it and run again");
+  } finally {
+    if (prev === undefined) delete process.env.OMNISLASH_API;
+    else process.env.OMNISLASH_API = prev;
+    s.close();
+  }
+});

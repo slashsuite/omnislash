@@ -6,6 +6,7 @@ import { AppError } from "../errors.ts";
 import { readT3Seam } from "../t3/read.ts";
 import { ApiError, type ApiClient } from "./client.ts";
 import type { ApiCtx } from "./client-handlers.ts";
+import { loadServersConfig } from "./servers.ts";
 import { apiSpinoffSteps, launchConfig } from "./spinoff-client.ts";
 
 /** The live read. Only a whole answer counts: an old host or a scoped token must never read as "nothing is live". */
@@ -36,6 +37,9 @@ function source(client: ApiClient, label: string, swept: boolean): SweepSource {
 
 export async function apiWorktreeSweep(ctx: ApiCtx): Promise<void> {
   const { servers } = ctx;
+  // OMNISLASH_API wins over the servers file, which would leave the rows of the servers it names unread.
+  const unread = servers ? null : loadServersConfig();
+  if (unread) throw new AppError(`spinoff sweep reads the rows of every server in ${unread.path}, and OMNISLASH_API hides that file: unset it and run again. Nothing was deleted`);
   // `--server` picks whose projects are swept. The rows of both are read either way.
   const chosen = ctx.looped ? null : (servers?.labelOf(ctx.client) ?? null);
   const sources = servers

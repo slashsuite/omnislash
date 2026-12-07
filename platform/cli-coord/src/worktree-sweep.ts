@@ -8,9 +8,10 @@ import { homedir } from "node:os";
 import { basename, isAbsolute, join } from "node:path";
 import { AppError, UsageError } from "../../../apps/cli/src/errors.ts";
 import { print } from "../../../apps/cli/src/output.ts";
+import { projectStatusOf } from "../../../apps/cli/src/project-status.ts";
 import type { Project } from "../../../apps/cli/src/project.ts";
 import { canonicalPath, type T3Seam } from "../../../apps/cli/src/t3/dispatch.ts";
-import { worktreeThreads, type BoundThread } from "../../../apps/cli/src/t3/worktree-threads.ts";
+import { inside, worktreeThreads, type BoundThread } from "../../../apps/cli/src/t3/worktree-threads.ts";
 import { defineSeam } from "../../../apps/cli/src/test-seams.ts";
 import type { LiveRow, SpinoffLive } from "./spinoff-live.ts";
 import { spinoffStatusWord } from "./spinoff-vocab.ts";
@@ -59,13 +60,8 @@ export interface SweepFacts {
 export type KeepRule = "main" | "checkout" | "cwd" | "symlink" | "locked" | "row" | "thread" | "lease" | "process" | "contains";
 export type SweepDecision = { keep: KeepRule; reason: string } | { keep: null; reason: string };
 
-/** Is `path` the folder `root`, or inside it? Both canonical. Pure. */
-export function inside(root: string, path: string): boolean {
-  return path === root || path.startsWith(root.endsWith("/") ? root : `${root}/`);
-}
-
 function ownsWorktree(row: SweepRowFact, wt: SweepWorktree): boolean {
-  if (row.worktree === wt.path) return true;
+  if (row.worktree !== null && inside(wt.path, row.worktree)) return true;
   return wt.branch !== null && row.branch === wt.branch && (row.repo === null || row.repo === wt.repo);
 }
 
@@ -249,7 +245,7 @@ export interface SweepSource {
   /** Whether its projects are swept. Its rows are read either way. */
   swept: boolean;
   live(): Promise<SpinoffLive>;
-  projects(): Promise<Array<Pick<Project, "id" | "name" | "git_remote" | "key">>>;
+  projects(): Promise<Array<Pick<Project, "id" | "name" | "git_remote" | "key" | "status">>>;
   /** `repo_checkouts`. */
   checkouts(): Promise<Record<string, string>>;
   /** Release a lease that has expired; false when another holder's is live. */
@@ -301,8 +297,15 @@ async function reading<T>(what: string, read: () => Promise<T>): Promise<T> {
   }
 }
 
+interface Found {
+  repos: SweepRepo[];
+  checkouts: string[];
+  /** A swept checkout git could not list. The other projects are still swept. */
+  broken: Array<{ project: string; checkout: string; error: string }>;
+}
+
 /** Every repo with a checkout here, across all sources, and the configured checkouts. */
-async function findRepos(opts: SweepOptions): Promise<{ repos: SweepRepo[]; checkouts: string[] }> {
+async function findRepos(opts: SweepOptions): Promise<Found> {
   const home = opts.home ?? (process.env.HOME || homedir());
   const read = await Promise.all(
     opts.sources.map(async (source) => ({
@@ -319,7 +322,8 @@ async function findRepos(opts: SweepOptions): Promise<{ repos: SweepRepo[]; chec
   for (const { source, projects, map } of read) {
     for (const path of Object.values(map)) if (isGit(path)) checkouts.add(canonicalPath(path));
     for (const p of projects) {
-      const asked = want === undefined || [p.id, p.name, p.key].some((n) => n?.toLowerCase() === want);
+      // As `ob project list`: an archived project is swept only when it is named.
+      const asked = want === undefined ? projectStatusOf(p) !== "archived" : [p.id, p.name, p.key].some((n) => n?.toLowerCase() === want);
       if (want !== undefined && asked && source.swept) known = true;
       const names = [...new Set([p.id, p.name, ...(p.git_remote ? [lastSegment(p.git_remote)] : [])])];
       const checkout = [...names.map((n) => map[n]), ...names.map((n) => join(home, "dev", n))].find(isGit);
@@ -330,10 +334,15 @@ async function findRepos(opts: SweepOptions): Promise<{ repos: SweepRepo[]; chec
   }
   if (want !== undefined && !known) throw new AppError(`no project '${opts.project}' (see \`ob project list\`)`);
   if (want !== undefined && !found.some((f) => f.swept)) throw new AppError(`project '${opts.project}' has no checkout on this machine`);
-  const lists = await Promise.all(found.map((f) => listWorktrees(f.checkout)));
+  const lists = await Promise.all(found.map((f) => listWorktrees(f.checkout).catch((e: unknown) => (e as Error).message)));
   const repos = new Map<string, SweepRepo>();
+  const broken: Found["broken"] = [];
   found.forEach((f, i) => {
     const worktrees = lists[i]!;
+    if (typeof worktrees === "string") {
+      if (f.swept) broken.push({ project: f.project, checkout: f.checkout, error: worktrees });
+      return;
+    }
     const main = worktrees[0]!.repo;
     const repo = repos.get(main) ?? { main, projects: [], swept: false, names: new Set([basename(main).toLowerCase()]), worktrees };
     if (!repo.projects.includes(f.project)) repo.projects.push(f.project);
@@ -341,7 +350,7 @@ async function findRepos(opts: SweepOptions): Promise<{ repos: SweepRepo[]; chec
     for (const n of [...f.names, basename(f.checkout)]) repo.names.add(n.toLowerCase());
     repos.set(main, repo);
   });
-  return { repos: [...repos.values()], checkouts: [...checkouts] };
+  return { repos: [...repos.values()], checkouts: [...checkouts], broken };
 }
 
 function repoOfRow(row: LiveRow, repos: SweepRepo[]): string | null {
@@ -362,15 +371,17 @@ async function readLive(sources: SweepSource[]): Promise<Live> {
   return Promise.all(sources.map(async (source) => ({ source, live: await reading(`the live spinoff rows of ${source.label}`, () => source.live()) })));
 }
 
-/** The facts, read now. `known` (the threads found so far) makes it the quick read before a delete. */
-async function readFacts(opts: SweepOptions, seam: T3Seam, repos: SweepRepo[], checkouts: string[], prs: Map<string, SweepPr[] | null>, known?: string[]): Promise<{ facts: SweepFacts; live: Live }> {
-  const live = await readLive(opts.sources);
+/** The facts, read now. `again` makes it the small read before one delete. */
+async function readFacts(opts: SweepOptions, seam: T3Seam, repos: SweepRepo[], checkouts: string[], prs: Map<string, SweepPr[] | null>, again?: { path: string; known: BoundThread[] }): Promise<{ facts: SweepFacts; live: Live }> {
+  let live = await readLive(opts.sources);
   const roleThreads = live.flatMap((l) => l.live.role_threads);
-  const threads = await reading("T3's threads", () => worktreeThreads(seam, { roleThreads, ...(known ? { known, quick: true } : {}) }));
+  const threads = await reading("T3's threads", () => worktreeThreads(seam, { roleThreads, ...(again ? { again } : {}) }));
   const processes = await processSeam.get()();
   if (processes === null) throw new AppError("could not read the process table");
+  // T3 can take seconds, and a row can go live meanwhile: before a delete the rows are the last thing read.
+  if (again) live = await readLive(opts.sources);
   const rows = live.flatMap((l) => l.live.spinoffs).map((r): SweepRowFact => ({ ...r, repo: repoOfRow(r, repos), worktree: r.worktree ? canonicalPath(r.worktree) : null, pr: "unreadable" }));
-  if (!known) {
+  if (!again) {
     // One gh call per repo, and only where a handed-off row would otherwise hold a worktree.
     const ask = repos.filter((repo) => repo.swept && repo.worktrees.some((w) => !w.isMain && rows.some((r) => r.status === "ready-for-gate" && ownsWorktree(r, w))));
     await Promise.all(ask.map(async (repo) => prs.set(repo.main, await prSeam.get()(repo.main))));
@@ -390,14 +401,18 @@ async function removeWorktree(wt: SweepWorktree): Promise<string | null> {
   const r = await run(["git", "-C", wt.repo, "worktree", "remove", "--force", wt.listed]);
   if (r.ok) return null;
   // git drops its record even when a file would not go, and a folder git does not list is never swept again.
-  const still = await listWorktrees(wt.repo).then((l) => l.some((w) => w.listed === wt.listed), () => true);
-  if (still) return r.err;
+  const now = await listWorktrees(wt.repo).then((l) => l.find((w) => w.listed === wt.listed) ?? null, () => undefined);
+  // git also refuses a folder whose .git file is gone, which is what a delete cut short leaves behind.
+  const cutShort = now && now.locked === null && !now.symlink && lstatSync(join(wt.listed, ".git"), { throwIfNoEntry: false }) === undefined;
+  if (now !== null && !cutShort) return r.err;
   try {
     rmSync(wt.listed, { recursive: true, force: true });
-    return null;
   } catch (e) {
-    return `git no longer lists it, but its folder is still there (${(e as Error).message}): delete it by hand`;
+    return `its folder is still there (${(e as Error).message}): delete it by hand`;
   }
+  if (!cutShort) return null;
+  const record = await run(["git", "-C", wt.repo, "worktree", "remove", "--force", wt.listed]);
+  return record.ok ? null : record.err;
 }
 
 /** Delete the worktree's local branch, unless it is a default branch or checked out elsewhere. */
@@ -412,19 +427,28 @@ async function removeBranch(wt: SweepWorktree, others: SweepWorktree[]): Promise
   return { deleted: r.ok, warning: r.ok ? null : `branch ${branch} not deleted: ${r.err}` };
 }
 
+type Leftover = { source: SweepSource; leases: string[]; agents: string[] };
+
+/** The worktree's leases and agents. Asked before the delete: a path through a symlink resolves only while it exists. */
+function leftoversOf(wt: SweepWorktree, live: Live): Leftover[] {
+  const here = (path: string) => inside(wt.path, canonicalPath(path));
+  return live.map(({ source, live: l }) => ({
+    source,
+    leases: l.leases.map((x) => x.resource).filter((r) => here(r.slice("worktree:".length))),
+    agents: l.agents.filter((a) => here(a.worktree)).map((a) => a.id),
+  }));
+}
+
 /** Release the worktree's leases, mark its agents done and settle its idle threads. Each failure is a line. */
-async function afterDelete(wt: SweepWorktree, seam: T3Seam, live: Live, threads: BoundThread[]): Promise<string[]> {
+async function afterDelete(wt: SweepWorktree, seam: T3Seam, leftovers: Leftover[], threads: BoundThread[]): Promise<string[]> {
   const warnings: string[] = [];
   const attempt = async (what: string, step: () => Promise<string | null>) => {
     const failed = await step().catch((e: unknown) => (e as Error).message);
     if (failed !== null) warnings.push(`${what}: ${failed}`);
   };
-  const here = (path: string) => inside(wt.path, canonicalPath(path));
-  for (const { source, live: l } of live) {
-    for (const lease of l.leases.filter((x) => here(x.resource.slice("worktree:".length)))) {
-      await attempt(`${lease.resource} not released`, async () => ((await source.releaseExpired(lease.resource)) ? null : "another holder has it, or it is gone"));
-    }
-    for (const a of l.agents.filter((x) => here(x.worktree))) await attempt(`agent ${a.id} not marked done`, () => source.agentDone(a.id));
+  for (const { source, leases, agents } of leftovers) {
+    for (const lease of leases) await attempt(`${lease} not released`, async () => ((await source.releaseExpired(lease)) ? null : "another holder has it, or it is gone"));
+    for (const id of agents) await attempt(`agent ${id} not marked done`, () => source.agentDone(id));
   }
   for (const t of threads.filter((x) => !x.settled && inside(wt.path, x.path))) {
     await attempt(`T3 thread ${t.threadId} not settled`, async () => {
@@ -441,10 +465,9 @@ export async function sweepWorktrees(opts: SweepOptions): Promise<WorktreeSweepR
   const seam = await reading("T3", opts.t3);
   // The rows first: a token or a host that cannot serve them is refused before anything else is asked.
   await readLive(opts.sources);
-  const { repos, checkouts } = await findRepos(opts);
+  const { repos, checkouts, broken } = await findRepos(opts);
   const prs = new Map<string, SweepPr[] | null>();
   const { facts } = await readFacts(opts, seam, repos, checkouts, prs);
-  const known = facts.threads.map((t) => t.threadId);
   let all = repos.flatMap((r) => r.worktrees);
   const plan = planSweep(all, facts);
   const repoOf = new Map(repos.map((r) => [r.main, r]));
@@ -469,11 +492,15 @@ export async function sweepWorktrees(opts: SweepOptions): Promise<WorktreeSweepR
       report.failed.push({ ...line(planned), error: `not deleted: ${stopped}` });
       continue;
     }
+    const fresh = await listWorktrees(planned.repo).catch((e: unknown) => (e as Error).message);
+    if (typeof fresh === "string") {
+      report.failed.push({ ...line(planned), error: `not deleted: ${fresh}` });
+      continue;
+    }
+    all = [...all.filter((w) => w.repo !== planned.repo), ...fresh];
     let now: { facts: SweepFacts; live: Live };
     try {
-      const fresh = await listWorktrees(planned.repo);
-      all = [...all.filter((w) => w.repo !== planned.repo), ...fresh];
-      now = await readFacts(opts, seam, repos, checkouts, prs, known);
+      now = await readFacts(opts, seam, repos, checkouts, prs, { path: planned.path, known: facts.threads });
     } catch (e) {
       stopped = (e as Error).message;
       report.failed.push({ ...line(planned), error: `not deleted: ${stopped}` });
@@ -492,6 +519,7 @@ export async function sweepWorktrees(opts: SweepOptions): Promise<WorktreeSweepR
       report.kept.push({ ...line(wt), rule: "contains", reason: `${inner.path} is inside it and is still there` });
       continue;
     }
+    const leftovers = leftoversOf(wt, now.live);
     const error = await removeWorktree(wt);
     if (error !== null) {
       report.failed.push({ ...line(wt), error });
@@ -499,8 +527,12 @@ export async function sweepWorktrees(opts: SweepOptions): Promise<WorktreeSweepR
     }
     all = others;
     const branch = await removeBranch(wt, others);
-    const warnings = [...(branch.warning ? [branch.warning] : []), ...(await afterDelete(wt, seam, now.live, now.facts.threads))];
+    const warnings = [...(branch.warning ? [branch.warning] : []), ...(await afterDelete(wt, seam, leftovers, now.facts.threads))];
     report.removed.push({ ...line(wt), reason: decided.reason, branch_deleted: branch.deleted, warnings });
+  }
+  for (const b of broken) {
+    report.failed.push({ project: b.project, path: b.checkout, branch: null, error: b.error });
+    report.projects.push({ project: b.project, checkout: b.checkout, removed: 0, kept: 0, failed: 1 });
   }
   const count = (list: SweepLine[], project: string) => list.filter((l) => l.project === project).length;
   for (const r of repos.filter((x) => x.swept)) {

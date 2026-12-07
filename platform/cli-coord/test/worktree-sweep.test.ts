@@ -6,12 +6,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { installFakeT3, type FakeT3Install } from "../../../apps/cli/test/fake-t3.ts";
 import { T3Error, type T3Thread } from "../../../apps/cli/src/t3/client.ts";
+import { inside } from "../../../apps/cli/src/t3/worktree-threads.ts";
 import type { LiveRow, SpinoffLive } from "../src/spinoff-live.ts";
 import {
   __setSweepProcesses,
   __setSweepPrs,
   decideWorktree,
-  inside,
   parseWorktrees,
   planSweep,
   prStateFor,
@@ -56,6 +56,7 @@ describe("decideWorktree", () => {
     ["a handed-off row, PR merged", tree(), handed("merged"), null],
     ["a handed-off row, PR closed", tree(), handed("closed"), null],
     ["a building row on a merged branch", tree(), facts({ rows: [row("launched", { pr: "merged" })] }), "row"],
+    ["a live row on a worktree inside it", tree(), facts({ rows: [row("launched", { branch: "x", worktree: "/w/a/inner" })] }), "row"],
     ["no row", tree(), facts(), null],
     ["a detached head, no row", tree({ branch: null }), facts(), null],
     ["a detached head, matched by path", tree({ branch: null }), facts({ rows: [row("launched")] }), "row"],
@@ -197,7 +198,7 @@ function source(now: Partial<SpinoffLive> = {}, over: Partial<SweepSource> = {},
     label: "the store",
     swept: true,
     live: async () => s.now,
-    projects: async () => projects.map((p) => ({ id: p, name: p, git_remote: null, key: null })),
+    projects: async () => projects.map((p) => ({ id: p, name: p, git_remote: null, key: null, status: "active" })),
     checkouts: async () => ({}),
     releaseExpired: async (r) => (s.released.push(r), true),
     agentDone: async (id) => (s.done.push(id), null),
@@ -253,6 +254,27 @@ describe("sweepWorktrees on real repos", () => {
     expect([s.released, s.done, t3.threads[0]!.settled]).toEqual([[`worktree:${a}`], ["app-12"], true]);
     expect([existsSync(a), existsSync(b)]).toEqual([false, false]);
     expect(r.removed.find((l) => l.path === b)!.warnings).toEqual(["agent app-13 not marked done: host said no"]);
+  });
+
+  test("a lease and an agent recorded through a symlinked folder are found after the delete", async () => {
+    const a = worktree(repo(), "a");
+    symlinkSync(join(home, "wt"), join(home, "link"));
+    const via = join(home, "link", "a");
+    const s = source({ leases: [{ resource: `worktree:${via}`, holder: "app-12", expired: true }], agents: [{ id: "app-12", worktree: via }] });
+    expect(paths((await sweep([s])).removed)).toEqual([a]);
+    expect([s.released, s.done]).toEqual([[`worktree:${via}`], ["app-12"]]);
+  });
+
+  test("before a delete only the threads of that worktree, and those above them, are read again", async () => {
+    const main = repo();
+    const a = worktree(main, "a");
+    const kept = worktree(main, "kept");
+    t3.threads.push(thread("parent", main), thread("child", a, { parentThreadId: "parent" }), ...["x", "y", "z"].map((id) => thread(id, kept)));
+    const asked: string[] = [];
+    const read: typeof t3.seam.read = (id, o) => (asked.push(id), t3.seam.read(id, o));
+    const s = source({ spinoffs: [liveRow("kept")] });
+    const r = await sweep([s], { t3: async () => ({ ...t3.seam, read }) });
+    expect([paths(r.removed), asked.sort()]).toEqual([[a], ["child", "child", "parent", "parent", "x", "y", "z"]]);
   });
 
   test("keeps a live lease, a locked worktree, a running thread, a thread with a question and an idle role run", async () => {
@@ -330,7 +352,7 @@ describe("sweepWorktrees on real repos", () => {
     const main = repo();
     const outer = worktree(main, "outer");
     const inner = worktree(main, "inner", join(outer, ".worktrees", "inner"));
-    const held = await sweep([source({ spinoffs: [liveRow("inner", { worktree: inner })] })]);
+    const held = await sweep([source({ spinoffs: [liveRow("inner", { worktree: null })] })]);
     expect(held.kept.map((k) => k.rule).sort()).toEqual(["contains", "main", "row"]);
     expect(paths((await sweep([source()])).removed)).toEqual([outer, inner].sort());
   });
@@ -340,6 +362,40 @@ describe("sweepWorktrees on real repos", () => {
     rmSync(worktree(main, "a"), { recursive: true });
     const r = await sweep([source()]);
     expect([r.removed.length, r.failed, branches(main)]).toEqual([1, [], ["main"]]);
+  });
+
+  test("a folder whose .git file is gone is deleted with its record; one with another .git is left", async () => {
+    const main = repo();
+    const [a, b] = [worktree(main, "a"), worktree(main, "b")];
+    const cache = join(home, "cache");
+    mkdirSync(cache);
+    writeFileSync(join(cache, "big"), "kept");
+    symlinkSync(cache, join(a, "node_modules"));
+    rmSync(join(a, ".git"));
+    rmSync(join(b, ".git"));
+    git(b, "init", "-q");
+    const r = await sweep([source()]);
+    expect([paths(r.removed), paths(r.failed), existsSync(a), existsSync(b), existsSync(join(cache, "big"))]).toEqual([[a], [b], false, true, true]);
+    expect(branches(main)).toEqual(["b", "main"]);
+  });
+
+  test("an archived project is swept only when it is named", async () => {
+    const a = worktree(repo(), "a");
+    const s = source({}, { projects: async () => [{ id: "fixture", name: "fixture", git_remote: null, key: null, status: "archived" }] });
+    expect([(await sweep([s])).removed, existsSync(a)]).toEqual([[], true]);
+    expect(paths((await sweep([s], { project: "fixture" })).removed)).toEqual([a]);
+  });
+
+  test("a checkout git cannot list is a failed line, and the other projects are still swept", async () => {
+    const a = worktree(repo(), "a");
+    const broken = join(home, "dev", "broken");
+    mkdirSync(broken);
+    writeFileSync(join(broken, ".git"), "gitdir: /nowhere\n");
+    const s = source({}, {}, ["broken", "fixture"]);
+    const r = await sweep([s]);
+    expect([paths(r.removed), paths(r.failed)]).toEqual([[a], [broken]]);
+    expect(renderWorktreeSweep(r)).toContain("total: 1 deleted, 1 kept, 1 failed");
+    expect((await sweep([s], { project: "fixture" })).failed).toEqual([]);
   });
 
   test("two projects on one checkout are swept once; --project leaves the other repos alone", async () => {
@@ -416,14 +472,27 @@ describe("no answer means no delete", () => {
     }
   });
 
+  test("a row that goes live while T3 is being read before the delete keeps the worktree", async () => {
+    const a = worktree(repo(), "a");
+    const s = source();
+    let planned = false;
+    restores.push(__setSweepProcesses(async () => ((planned = true), [])));
+    const list: typeof t3.seam.list = async (o) => {
+      if (planned) s.now = { ...s.now, spinoffs: [liveRow("a")] };
+      return t3.seam.list(o);
+    };
+    const r = await sweep([s], { t3: async () => ({ ...t3.seam, list }) });
+    expect([r.removed, existsSync(a)]).toEqual([[], true]);
+  });
+
   test("a read that fails part way stops the sweep: the rest are failed, not deleted", async () => {
     const main = repo();
     for (const n of ["a", "b", "c"]) worktree(main, n);
     const s = source();
     let reads = 0;
-    // Two reads for the plan, one per delete.
+    // Two reads for the plan, two per delete.
     s.live = async () => {
-      if (++reads > 3) throw new Error("the store went away");
+      if (++reads > 4) throw new Error("the store went away");
       return s.now;
     };
     const r = await sweep([s]);

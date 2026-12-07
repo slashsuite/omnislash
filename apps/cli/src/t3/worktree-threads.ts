@@ -21,26 +21,33 @@ export interface BoundThread {
 /** How many headers are read at once. */
 const HEADERS_AT_ONCE = 16;
 
+/** Is `path` the folder `root`, or inside it? Both canonical. Pure. */
+export function inside(root: string, path: string): boolean {
+  return path === root || path.startsWith(root.endsWith("/") ? root : `${root}/`);
+}
+
 function mayBeLive(status: string): boolean {
   return !isT3ThreadStatus(status) || T3_LIVE_STATUSES.includes(status);
 }
 
 /**
  * Every thread that could hold a folder, each with why it does or null. Throws when T3 cannot answer any part of it.
- * `known` names threads whose header is read whatever the list says; one T3 no longer has is left out. `quick` asks
- * T3 for the settled threads in a live status only, where the full read pages through every settled thread.
+ * A thread T3 no longer has is left out. `again` is the small read before one delete: of the threads `known` from the
+ * full read, only those bound inside `path`, the threads above them and those listed as live have their header read.
  */
-export async function worktreeThreads(seam: T3Seam, opts: { roleThreads: string[]; known?: string[]; quick?: boolean }): Promise<BoundThread[]> {
+export async function worktreeThreads(seam: T3Seam, opts: { roleThreads: string[]; again?: { path: string; known: BoundThread[] } }): Promise<BoundThread[]> {
+  const { again } = opts;
   const projects = (await seam.projects()).filter((p) => !p.deletedAt);
   const [open, settled] = await Promise.all([
     listEach(seam, projects, { settled: false }),
-    listEach(seam, projects, { settled: true, ...(opts.quick ? { statuses: [...T3_LIVE_STATUSES] } : {}) }),
+    listEach(seam, projects, { settled: true, ...(again ? { statuses: [...T3_LIVE_STATUSES] } : {}) }),
   ]);
   const listed = new Map<string, T3ThreadSummary>();
   // A thread settled or reopened between the two lists is on both: the open reading wins.
   for (const t of [...settled, ...open]) listed.set(t.threadId, t);
   const roles = new Set(opts.roleThreads);
-  const asked = new Set([...roles, ...(opts.known ?? [])]);
+  const bound = again ? again.known.filter((t) => inside(again.path, t.path)).map((t) => t.threadId) : [];
+  const elsewhere = new Set(again?.known.map((t) => t.threadId).filter((id) => !bound.includes(id)));
   const heads = new Map<string, T3Thread>();
   const read = async (ids: string[]) => {
     const queue = ids.filter((id) => !heads.has(id));
@@ -57,10 +64,16 @@ export async function worktreeThreads(seam: T3Seam, opts: { roleThreads: string[
       }),
     );
   };
-  await read([...new Set([...asked, ...[...listed.values()].filter((t) => !t.settled || mayBeLive(t.status)).map((t) => t.threadId)])]);
+  const listedLive = [...listed.values()].filter((t) => mayBeLive(t.status)).map((t) => t.threadId);
+  const unsettled = [...listed.values()].filter((t) => !t.settled).map((t) => t.threadId);
+  await read([...new Set([...listedLive, ...bound, ...[...roles, ...unsettled].filter((id) => !elsewhere.has(id))])]);
+  const parentOf = (id: string) => heads.get(id)?.parentThreadId ?? listed.get(id)?.parentThreadId ?? null;
+  for (let ids = bound; ids.length > 0; ) {
+    ids = [...new Set(ids.map(parentOf))].filter((id): id is string => id !== null && !heads.has(id));
+    await read(ids);
+  }
 
   const live = new Set([...heads.values()].filter((h) => headerRuleFor(h)).map((h) => h.threadId));
-  const parentOf = (id: string) => heads.get(id)?.parentThreadId ?? listed.get(id)?.parentThreadId ?? null;
   const liveAncestor = (id: string): string | null => {
     const seen = new Set([id]);
     for (let cur = parentOf(id); cur && !seen.has(cur); cur = parentOf(cur)) {
@@ -69,7 +82,7 @@ export async function worktreeThreads(seam: T3Seam, opts: { roleThreads: string[
     }
     return null;
   };
-  await read([...listed.values()].filter((t) => t.status === "idle" && t.parentThreadId && liveAncestor(t.threadId)).map((t) => t.threadId));
+  await read([...listed.values()].filter((t) => t.status === "idle" && t.parentThreadId && !elsewhere.has(t.threadId) && liveAncestor(t.threadId)).map((t) => t.threadId));
 
   const roots = new Map(projects.map((p) => [p.id, p.workspaceRoot]));
   const out: BoundThread[] = [];

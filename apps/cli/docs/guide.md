@@ -1077,8 +1077,8 @@ ob spinoff cleanup --dry-run   # preview what would be removed / skipped
 ob spinoff cleanup             # remove merged+clean worktrees and dangling merged branches
 ```
 
-**Delete everything no live work holds.** `ob spinoff sweep` covers every project with a checkout on this machine and
-asks the spinoff rows, never git: a worktree with no live row is deleted with its local branch, **dirty and unpushed
+**Delete everything no live work holds.** `ob spinoff sweep` covers every project with a checkout on this machine (an
+archived one only when `--project` names it) and asks the spinoff rows, never git: a worktree with no live row is deleted with its local branch, **dirty and unpushed
 work included**, and nothing is stashed, pushed or copied. To keep one that has no row, run `git worktree lock <path>`.
 It also keeps a worktree that is leased, that a running T3 thread, a role's thread or a process works in, or that it
 runs from. When the rows, T3 or the process table cannot be read it deletes nothing and exits 1. Nothing schedules it.
@@ -1453,7 +1453,7 @@ state, and **team**, which holds a team's projects. `servers.jsonc` names them; 
 | `spinoff claim`, `stamp`, `land` (a row by `--id`) | The only server; with both set they need `--server`. |
 | `spinoff queue <ref>`, `spinoff handoff`, `spinoff ready` | The ticket's server, like any command on one item. |
 | `spinoff drain`, `spinoff reconcile` | Home, then team: one pass per server, one after the other, never at once. Each pass prints under `[home]` or `[team]`, and `--json` is `{servers: [{server, ...}]}`. A server that fails is named on stderr, the other's pass still runs and the command exits 1; both failing is one error naming both. A `drain --repo <slug>` that one server's checkouts do not map skips that server with a `note:` line on stderr (stdout and `--json` keep the other server's pass alone) and exits as that pass does; neither mapping it is a usage error (exit 2), and so is any other usage refusal, worded as with one server. A looped pass keeps the default client deadline and retry, not the shorter ones of a merged read. Nothing falls back to the other server. A `NOT RECORDED` recovery line (`ob spinoff land`, `stamp`, `reclaim`) ends with `--server <label>`. `--server` runs one pass, in the one-server shape. |
-| `spinoff sweep` | Both, once: the live rows of both servers are read and joined before anything is deleted, and either one failing deletes nothing. It sweeps the projects of both; `--server` picks whose projects are swept, never whose rows are read. |
+| `spinoff sweep` | Both, once: the live rows of both servers are read and joined before anything is deleted, and either one failing deletes nothing. It sweeps the projects of both; `--server` picks whose projects are swept, never whose rows are read. With `OMNISLASH_API` set beside a servers file it is refused, since that hides the other server's rows. |
 | `night`, `secret`, `creds`, `ports`, `memory`, `agents`, `role`, `t3`, `send`, `inbox`, and the night lock every command reads | Home, whatever `--project` says: the agent registry, role threads and inboxes are the user's. `--server team` is a usage error (exit 2) that reaches neither server. With team only these are refused naming the servers file, except `ob memory add`, which writes the local file, skips the learning item and says so, and the night lock, which is not read. |
 | `ob usage` thread names and `ob models` routes | Home (team when there is no home). |
 

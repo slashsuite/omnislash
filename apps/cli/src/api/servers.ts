@@ -113,7 +113,7 @@ export function parseServersConfig(text: string, path: string): ServersConfig {
 }
 
 /** The servers file, or null when there is none. */
-function loadServersConfig(env: NodeJS.ProcessEnv = process.env): ServersConfig | null {
+export function loadServersConfig(env: NodeJS.ProcessEnv = process.env): ServersConfig | null {
 	const path = serversFilePath(env);
 	if (!existsSync(path)) return null;
 	return parseServersConfig(readFileSync(path, "utf8"), path);
