@@ -530,6 +530,11 @@ describe("sweepWorktrees on real repos", () => {
       const r = await sweep([source({ leases: [{ resource: `worktree:${key}`, holder: "x", expired: false }] }, { checkouts: async () => named })]);
       expect([key, r.removed, r.kept.map((k) => k.rule).sort()]).toEqual([key, [], ["lease", "main"]]);
     }
+    // A launch adopts the branch's worktree wherever it already is.
+    const adopted = [worktree(main, "c", join(home, "wt", "foo")), worktree(main, "feat/x", join(home, "wt", "bar"))];
+    const leases = ["fixture.c", "fixture.feat/x", "fixture.b"].map((k) => ({ resource: `worktree:${k}`, holder: "x", expired: false }));
+    expect((await sweep([source({ leases })])).removed).toEqual([]);
+    for (const path of adopted) git(main, "worktree", "remove", path);
     const s = source({ leases: [{ resource: "worktree:fixture.b", holder: "x", expired: true }], agents: [{ id: "app-12", worktree: "fixture.b" }] });
     expect([paths((await sweep([s])).removed), s.released, s.done]).toEqual([[at], ["worktree:fixture.b"], ["app-12"]]);
   });
@@ -569,6 +574,16 @@ describe("sweepWorktrees on real repos", () => {
     expect([paths(r.removed), paths(r.failed)]).toEqual([[a], [broken]]);
     expect(renderWorktreeSweep(r)).toContain("total: 1 deleted, 1 kept, 1 failed");
     expect((await sweep([s], { project: "fixture" })).failed).toEqual([]);
+    const both = await sweep([s, source({}, {}, ["broken"])]);
+    expect([both.failed.length, renderWorktreeSweep(both).match(/FAILED/g)]).toEqual([1, ["FAILED"]]);
+  });
+
+  test("two servers with one project id on different checkouts: each is counted and printed on its own", async () => {
+    const [one, two] = [repo("one"), repo("two")];
+    const of = (path: string) => source({}, { checkouts: async () => ({ fixture: path }) });
+    const r = await sweep([of(one), of(two)]);
+    expect(r.projects.map((p) => [p.checkout, p.kept])).toEqual([[one, 1], [two, 1]]);
+    expect(renderWorktreeSweep(r).match(/^ {2}kept/gm)).toHaveLength(2);
   });
 
   test("two projects on one checkout are swept once; --project leaves the other repos alone", async () => {

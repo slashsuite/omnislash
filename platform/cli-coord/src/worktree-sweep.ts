@@ -291,6 +291,8 @@ export interface SweepOptions {
 
 interface SweepLine {
   project: string;
+  /** The main checkout, which a project's own line is matched by: two servers can have a project of one id. */
+  checkout: string;
   path: string;
   branch: string | null;
 }
@@ -381,7 +383,7 @@ async function findRepos(opts: SweepOptions): Promise<Found> {
     const worktrees = lists[i]!;
     if (typeof worktrees === "string") {
       unlisted = true;
-      if (f.swept) broken.push({ project: f.project, checkout: f.checkout, error: worktrees });
+      if (f.swept && !broken.some((b) => b.checkout === f.checkout)) broken.push({ project: f.project, checkout: f.checkout, error: worktrees });
       return;
     }
     const main = worktrees[0]!.repo;
@@ -418,7 +420,7 @@ function repoOfRow(row: LiveRow, repos: SweepRepo[]): string | null {
 
 /**
  * The paths a lease, an agent or a row can mean by `raw`. A full path is itself. A short name is every worktree it fits:
- * its folder (`app.b`, or `b` for `app.b`), its branch, or `<a name of the repo>.<rest>`.
+ * its folder (`app.b`, or `b` for `app.b`), its branch, or `<a name of the repo>.<branch>`, wherever that branch's worktree is.
  */
 function placesNamed(raw: string, repos: SweepRepo[]): string[] {
   if (isAbsolute(raw)) return [canonicalPath(raw)];
@@ -426,9 +428,10 @@ function placesNamed(raw: string, repos: SweepRepo[]): string[] {
   const last = basename(name);
   if (!/[^.]/.test(last)) return [];
   return repos.flatMap((r) => {
+    const branches = [name, ...[...r.names].filter((n) => name.startsWith(`${n}.`)).map((n) => name.slice(n.length + 1))];
     const launched = [...r.names].filter((n) => last.startsWith(`${n}.`)).flatMap((n) => [...r.bases].map((b) => canonicalPath(worktreePath(b, last.slice(n.length + 1))).toLowerCase()));
     const fits = (w: SweepWorktree) =>
-      [w.path, w.listed].map((p) => basename(p).toLowerCase()).some((f) => f === last || f.endsWith(`.${last}`)) || (w.branch ?? w.midway)?.toLowerCase() === name || launched.includes(w.path.toLowerCase());
+      [w.path, w.listed].map((p) => basename(p).toLowerCase()).some((f) => f === last || f.endsWith(`.${last}`)) || branches.includes((w.branch ?? w.midway)?.toLowerCase() ?? "") || launched.includes(w.path.toLowerCase());
     return r.worktrees.filter(fits).map((w) => w.path);
   });
 }
@@ -666,7 +669,7 @@ export async function sweepWorktrees(opts: SweepOptions): Promise<WorktreeSweepR
     known.threads.push(...(await reading("T3's threads", () => settledWaiting(seam, known, oldestOf(going)))));
     plan = planSweep(all, { ...facts, threads: known.threads }, swept);
   }
-  const line = (wt: SweepWorktree): SweepLine => ({ project: repoOf.get(wt.repo)!.projects.join(", "), path: wt.path, branch: wt.branch });
+  const line = (wt: SweepWorktree): SweepLine => ({ project: repoOf.get(wt.repo)!.projects.join(", "), checkout: wt.repo, path: wt.path, branch: wt.branch });
   const report: WorktreeSweepReport = { dry_run: dryRun, projects: [], removed: [], kept: [], failed: [] };
   const doomed: SweepWorktree[] = [];
   all.forEach((wt, i) => {
@@ -744,13 +747,12 @@ export async function sweepWorktrees(opts: SweepOptions): Promise<WorktreeSweepR
     else report.removed.push({ ...line(wt), reason: decided.reason, branch_deleted: branch.deleted, warnings });
   }
   for (const b of broken) {
-    report.failed.push({ project: b.project, path: b.checkout, branch: null, error: b.error });
+    report.failed.push({ project: b.project, checkout: b.checkout, path: b.checkout, branch: null, error: b.error });
     report.projects.push({ project: b.project, checkout: b.checkout, removed: 0, kept: 0, failed: 1 });
   }
-  const count = (list: SweepLine[], project: string) => list.filter((l) => l.project === project).length;
-  for (const r of repos.filter((x) => x.swept)) {
-    const project = r.projects.join(", ");
-    report.projects.push({ project, checkout: r.main, removed: count(report.removed, project), kept: count(report.kept, project), failed: count(report.failed, project) });
+  for (const { main, projects } of repos.filter((r) => r.swept)) {
+    const count = (list: SweepLine[]) => list.filter((l) => l.checkout === main).length;
+    report.projects.push({ project: projects.join(", "), checkout: main, removed: count(report.removed), kept: count(report.kept), failed: count(report.failed) });
   }
   return report;
 }
@@ -760,7 +762,7 @@ export function renderWorktreeSweep(r: WorktreeSweepReport): string {
   const verb = r.dry_run ? "would delete" : "deleted";
   const name = (l: SweepLine) => `${l.path} [${l.branch ?? "detached"}]`;
   const lines = r.projects.flatMap((p) => {
-    const mine = <T extends SweepLine>(list: T[]) => list.filter((l) => l.project === p.project);
+    const mine = <T extends SweepLine>(list: T[]) => list.filter((l) => l.checkout === p.checkout);
     return [
       `${p.project}: ${p.removed} ${verb}, ${p.kept} kept, ${p.failed} failed`,
       ...mine(r.removed).flatMap((l) => [`  ${verb} ${name(l)}: ${l.reason}`, ...l.warnings.map((w) => `    WARNING: ${w}`)]),
