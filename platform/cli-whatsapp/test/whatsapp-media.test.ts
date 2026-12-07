@@ -630,10 +630,9 @@ describe("whatsapp voice-note transcription — whisper.cpp engine (201)", () =>
     }, PG_BUDGET);
 
     test("whisper-cli succeeds but produces no .txt → ok:false", async () => {
-      const { lease, db, ffmpegPath } = await cppDb();
+      const { lease, db } = await cppDb();
       const spy = spyOn(Bun, "spawn").mockImplementation((_cmd: any) => {
         // both exit 0, but nothing writes the output file
-        void ffmpegPath;
         return fakeProc(0) as any;
       });
       try {

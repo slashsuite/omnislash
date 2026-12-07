@@ -96,8 +96,7 @@ async function op(dbPath: string, req: TrialOpRequest, now?: () => number) {
 }
 
 async function pairRow(dbPath: string): Promise<PairRow> {
-  const res = await op(dbPath, { op: "report" });
-  void res;
+  await op(dbPath, { op: "report" });
   const db = openDb(dbPath);
   try {
     return db.query("SELECT * FROM spinoff_trial_pair ORDER BY id DESC LIMIT 1").get() as PairRow;
@@ -420,7 +419,7 @@ describe("Done when 7: the target ends the trial (OB-1991)", () => {
   });
 
   test("start refuses while a trial is active; stop voids open pairs and names them", async () => {
-    const { dbPath, id } = await pairedTicket(20);
+    const { dbPath } = await pairedTicket(20);
     const again = await start(dbPath, "--target", "5");
     expect(again.code).not.toBe(0);
     expect(again.err).toMatch(/still active/);
@@ -430,7 +429,6 @@ describe("Done when 7: the target ends the trial (OB-1991)", () => {
     const ticketRef = (db.query("SELECT ticket_ref FROM spinoff_trial_pair").get() as { ticket_ref: string }).ticket_ref;
     db.close();
     expect(stop.out).toContain(ticketRef);
-    void id;
     expect((await pairRow(dbPath)).status).toBe("void");
   });
 });

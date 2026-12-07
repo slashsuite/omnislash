@@ -38,11 +38,7 @@ function fakeProc(stdoutText: string, stderrText = "", exitCode: number | null =
 function recordSpawn(...procs: ProcLike[]): SpawnProc {
   const calls: ProcLike[] = [...procs];
   let i = 0;
-  return (cmd, opts) => {
-    void cmd;
-    void opts;
-    return calls[i++] ?? fakeProc("NONE");
-  };
+  return () => calls[i++] ?? fakeProc("NONE");
 }
 
 const INBOX_LIGHTER: CompareDiff = { where: "Inbox title", what: "lighter grey than the build" };

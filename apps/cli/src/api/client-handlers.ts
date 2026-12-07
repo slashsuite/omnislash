@@ -1899,7 +1899,9 @@ async function kickOverSsh(ctx: ApiCtx, pin: string | undefined): Promise<string
 	try {
 		const outcome = await runLiveDeploy({
 			list: async () => (await ctx.client.deploys()).deploys,
-			record: async (input) => void (await ctx.client.deployRecord(input)),
+			record: async (input) => {
+				await ctx.client.deployRecord(input);
+			},
 			ssh: ctx.deploySsh ?? defaultLiveDeploySsh,
 			host,
 			target,

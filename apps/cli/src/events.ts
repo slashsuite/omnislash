@@ -25,7 +25,6 @@ export interface EventInput {
  */
 export function recordEvent(db: Database, e: EventInput): void {
   const payload = e.payload === undefined ? null : JSON.stringify(e.payload);
-  const key = eventKey(e.source, e.type, e.ts, payload);
   const existing = orm(db)
     .select({ one: sql`1` })
     .from(event)
@@ -53,11 +52,6 @@ export function recordEvent(db: Database, e: EventInput): void {
       payload,
     })
     .run();
-  void key;
-}
-
-function eventKey(source: string, type: string, ts: string, payload: string | null): string {
-  return `${source}|${type}|${ts}|${payload ?? ""}`;
 }
 
 export interface EventRow {
