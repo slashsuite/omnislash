@@ -122,4 +122,36 @@ describe("the help text and the parser's flag table agree (1301)", () => {
     rmSync(worktree, { recursive: true, force: true });
     expect(rows.map((r) => [r.t3_thread_id, r.t3_host])).toEqual([["thr-1", "http://client.test:3773"]]);
   });
+
+  test.each([
+    ["sent over the ssh hop records no T3", "1", null],
+    ["run on this machine records this machine's T3", undefined, "http://this-machine.test:3773"],
+  ] as const)("a stamp with a thread and no --t3-host, %s", async (_what, hop, host) => {
+    const dbPath = freshDbPath();
+    const db = openDb(dbPath);
+    const { row } = syncAwait(
+      enqueueSpinoff(db, { ticketRef: "APP-12", repo: fakeRepoDir(), branch: "app-12", worktree: tmpdir(), mode: "agent", brief: "b", launcher: "t3" }),
+    );
+    db.query("UPDATE spinoff SET status = 'launching' WHERE id = ?").run(row.id);
+    db.close();
+
+    const before = { OB_REMOTE_HOP: process.env.OB_REMOTE_HOP, T3_BASE_URL: process.env.T3_BASE_URL };
+    const set = (env: Record<string, string | undefined>) => {
+      for (const [k, v] of Object.entries(env)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    };
+    set({ OB_REMOTE_HOP: hop, T3_BASE_URL: "http://this-machine.test:3773" });
+    try {
+      const res = await runCli(dbPath, ["spinoff", "stamp", "--id", String(row.id), "--outcome", "launched", "--t3-thread", "thr-1"]);
+      expect([res.code, res.err]).toEqual([0, ""]);
+    } finally {
+      set(before);
+    }
+    const after = openDb(dbPath);
+    const rows = syncAwait(listSpinoffs(after, "launched"));
+    after.close();
+    expect(rows.map((r) => [r.t3_thread_id, r.t3_host])).toEqual([["thr-1", host]]);
+  });
 });

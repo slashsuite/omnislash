@@ -1212,7 +1212,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
           { flag: "--engine <eng>", description: "Harness engine (claude or opencode)" },
           { flag: "--t3-thread <id>", description: "T3 thread id" },
           { flag: "--t3-run <id>", description: "T3 run id" },
-          { flag: "--t3-host <url>", description: "The T3 the launch reached (default: this machine's, with --t3-thread)" },
+          { flag: "--t3-host <url>", description: "The T3 the launch reached (default: this machine's, with --t3-thread; none over ssh)" },
           { flag: "--model <id>", description: "Resolved model id" },
           { flag: "--effort <text>", description: "Stamped effort description" },
           { flag: "--raised", description: "Mark complexity as raised (urgent, to 7 or more)" },

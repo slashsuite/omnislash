@@ -15,7 +15,7 @@ import { decisionsForItem } from "../../../apps/cli/src/decisions.ts";
 import { __setT3Seam, type T3Seam } from "../../../apps/cli/src/t3/dispatch.ts";
 import type { T3SendInput } from "../../../apps/cli/src/t3/client.ts";
 import { getAgent, registerAgent } from "../src/agent.ts";
-import { __setSh, assertHandoffCiForRow, enqueueSpinoff, getSpinoffRow, handoffBranchFor, markSpinoffReady, recordSpinoffVerdict, setSpinoffPhase } from "../src/commands/spinoff.ts";
+import { __setSh, assertHandoffCiForRow, enqueueSpinoff, getSpinoffRow, handoffBranchFor, isBranchName, markSpinoffReady, recordSpinoffVerdict, setSpinoffPhase } from "../src/commands/spinoff.ts";
 
 const restores: Array<() => void> = [];
 afterEach(() => {
@@ -123,10 +123,15 @@ describe("markSpinoffReady on a later PR's branch", () => {
   test("a name that is not a branch is refused on the host, without git", async () => {
     const d = dbAt();
     const { id } = await seedHandedOff(d);
-    for (const bad of ["-x", "--help", "main~0", "main^0", "part-1:x", "a..b", "@{-1}", "a b", "x.lock", "x/", "/x", ".x"]) {
+    const bads = ["-x", "--help", "main~0", "main^0", "part-1:x", "a..b", "a@{b", "a b", "a\tb", "a\x7fb", "a?b", "a*b", "a[b", "a\\b", "a//b", "x.lock", "x.lock/y", "x/", "/x", "x.", ".x", "x/.y", "@"];
+    // Git resolves these to another branch or to the checked-out commit, so refs/heads/main would pass for a branch that is not the trunk.
+    const refs = ["refs/heads/main", "refs/heads/part-2", "heads/main", "HEAD"];
+    for (const bad of [...bads, ...refs]) {
       await expect(markSpinoffReady(d, (await getSpinoffRow(d, id))!, {}, null, bad)).rejects.toThrow("is not a branch name");
     }
     expect((await getSpinoffRow(d, id))!.branch).toBe("part-1");
+    expect(isBranchName("")).toBe(false);
+    for (const good of ["part-2", "feat/refs/heads", "head", "refs-cleanup", "heads-up", "a/HEAD"]) expect([good, isBranchName(good)]).toEqual([good, true]);
   });
 
   test("a branch another live row of the repo holds is refused; a landed row's branch is free", async () => {
@@ -174,7 +179,7 @@ describe("handoffBranchFor reads the branch in the worktree", () => {
     const wt = repo();
     expect(() => handoffBranchFor(row(wt), "part-9")).toThrow(`no branch part-9 in ${wt}. Nothing was handed off`);
     expect(() => handoffBranchFor(row(wt), "main")).toThrow("cannot hand off main");
-    for (const bad of ["main~0", "main^0", "-q"]) expect(() => handoffBranchFor(row(wt), bad)).toThrow("is not a branch name");
+    for (const bad of ["main~0", "main^0", "-q", "refs/heads/part-2", "heads/part-2", "HEAD"]) expect(() => handoffBranchFor(row(wt), bad)).toThrow("is not a branch name");
     Bun.spawnSync(["git", "-C", wt, "checkout", "-q", "main"]);
     expect(() => handoffBranchFor(row(wt))).toThrow("cannot hand off main");
     expect(handoffBranchFor(row("/nowhere/app-12"))).toBeNull();
@@ -220,7 +225,6 @@ describe("ob spinoff handoff --branch", () => {
         if (line.includes("--porcelain")) return { ok: true, err: "", out: "" };
         if (line.includes("rev-list --count")) return { ok: true, err: "", out: "1\n" };
         if (line.includes("rev-parse --verify")) return { ok: true, err: "", out: `${HEAD}\n` };
-        if (cmd[1] === "check-ref-format") return { ok: true, err: "", out: `${cmd.at(-1)}\n` };
         return { ok: true, err: "", out: "" };
       }),
     );
