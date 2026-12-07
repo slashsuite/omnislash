@@ -7125,7 +7125,10 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
       projects: () => listProjects(store),
       checkouts: async () => parseJsonMap(await settingFor(store, "repo_checkouts")),
       releaseExpired: (resource: string) => releaseLease(store, resource, leaseHolderId()),
-      agentDone: async (id: string) => (await spinoffSteps(ctx).agentDone(id)).error,
+      agentDone: async (id: string) => {
+        await finishAgent(store, id, { noLease: true });
+        return null;
+      },
     };
     const { readT3Seam } = await import("../../../../apps/cli/src/t3/read.ts");
     emitWorktreeSweep(ctx, await sweepWorktrees({ ...args, sources: [source], t3: () => readT3Seam(), cwd: process.cwd() }));

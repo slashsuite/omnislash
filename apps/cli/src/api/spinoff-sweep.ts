@@ -7,7 +7,7 @@ import { readT3Seam } from "../t3/read.ts";
 import { ApiError, type ApiClient } from "./client.ts";
 import type { ApiCtx } from "./client-handlers.ts";
 import { loadServersConfig } from "./servers.ts";
-import { apiSpinoffSteps, launchConfig } from "./spinoff-client.ts";
+import { launchConfig } from "./spinoff-client.ts";
 
 /** The live read. An old host or a scoped token is refused by name: neither may read as "nothing is live". */
 async function liveOf(client: ApiClient): Promise<SpinoffLive> {
@@ -28,7 +28,10 @@ function source(client: ApiClient, label: string, swept: boolean): SweepSource {
     projects: async () => (await client.projects()).projects,
     checkouts: async () => launchConfig((await client.spinoffConfig()).config).repoCheckouts,
     releaseExpired: async (resource) => (await client.releaseLease(resource, { holder: leaseHolderId() })).released,
-    agentDone: async (id) => (await apiSpinoffSteps(client).agentDone(id)).error,
+    agentDone: async (id) => {
+      await client.agent({ action: "done", id, no_lease: true });
+      return null;
+    },
   };
 }
 

@@ -4,7 +4,9 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { getAgent, registerAgent } from "../../../platform/cli-coord/src/agent.ts";
 import { getSpinoffRow, markSpinoffReady, markSpinoffSentBack } from "../../../platform/cli-coord/src/commands/spinoff.ts";
+import { acquireLease, listLeasesByHolder } from "../../../platform/cli-coord/src/lease.ts";
 import { spinoffLive } from "../../../platform/cli-coord/src/spinoff-live.ts";
 import { __setSweepProcesses, __setSweepPrs } from "../../../platform/cli-coord/src/worktree-sweep.ts";
 import type { ApiTransport } from "../src/api/client.ts";
@@ -124,6 +126,22 @@ for (const over of ["the local store", "the API"] as const) {
       expect([r.code, existsSync(at("a"))]).toEqual([1, true]);
       expect(r.err).toContain("the repo_checkouts setting is not a JSON object of paths");
     }
+  });
+}
+
+for (const over of ["the local store", "the API"] as const) {
+  test(`over ${over}: the agent of a deleted worktree goes, and a live lease it holds on another one stays`, async () => {
+    for (const n of ["old", "leased"]) addWorktree(n);
+    await withStore(async (s) => {
+      await registerAgent(s, { id: "worker", worktree: at("old"), ttlS: 900 });
+      await acquireLease(s, `worktree:${at("leased")}`, "worker", 900);
+    });
+    const h = over === "the API" ? host() : null;
+    // The second sweep would delete what the first one unleased.
+    for (let i = 0; i < 2; i++) expect((await runCli(dbPath, ["spinoff", "sweep", "--project", PROJECT], h ? { api: h.api, cwd: home } : {})).code).toBe(0);
+    h?.close();
+    expect([existsSync(at("old")), existsSync(at("leased"))]).toEqual([false, true]);
+    expect(await withStore(async (s) => [await getAgent(s, "worker"), await listLeasesByHolder(s, "worker")])).toEqual([null, [`worktree:${at("leased")}`]]);
   });
 }
 

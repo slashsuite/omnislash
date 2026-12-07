@@ -276,7 +276,7 @@ export interface SweepSource {
   checkouts(): Promise<Record<string, string>>;
   /** Release a lease that has expired; false when another holder's is live. */
   releaseExpired(resource: string): Promise<boolean>;
-  /** Null when done, else the failure. */
+  /** Drops the agent row alone: a live lease the agent holds on other work stays. The error, or null. */
   agentDone(id: string): Promise<string | null>;
 }
 
