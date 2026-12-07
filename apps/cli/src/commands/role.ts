@@ -21,6 +21,7 @@ import {
   type RoleRunEndReason,
   type RoleRunPatch,
 } from "../role-run.ts";
+import { keepRoleHold, requireRoleHold, type RoleHold, type RoleHoldBackend, type RoleHoldWait } from "../role-hold.ts";
 import { gatherRoleBrief, readPacing, renderRoleBrief, roleBriefStoreFacts, type BriefRow, type RoleBriefFacts, type RoleBriefStoreFacts } from "../role-brief.ts";
 import { bodyFromFlags } from "./doc.ts";
 import type { Database } from "bun:sqlite";
@@ -31,6 +32,7 @@ import { resolveRoute } from "../model-routes.ts";
 import { loadRouteInputs, storeConfigIo } from "../model-routes-io.ts";
 import type { ConfigIO } from "../review-readers.ts";
 import { existsSync } from "node:fs";
+import { acquireLease, heartbeatLease, LeaseExpiredError, releaseLease } from "../../../../platform/cli-coord/src/lease.ts";
 import { rowVerdictState } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
 import { parseTeamRole, teamRoleAgentId, teamThreadTitle, type TeamRole, type TeamView } from "../team.ts";
 import { t3BaseUrl, T3Error } from "../t3/client.ts";
@@ -38,7 +40,6 @@ import {
   readTeamThread,
   readThreadHeader,
   resolveModelAndEffort,
-  settleThreadWithRetry,
   t3ProjectFor,
   t3Seam,
   teamAutoSettleOff,
@@ -75,6 +76,8 @@ export interface RoleBackend {
   note(team: string, role: TeamRole, body: string): Promise<RoleRun>;
   /** OS-56: mark inbox messages read by a run, once its start brief listed them. */
   readMessages(team: string, role: TeamRole, ids: number[], by: string): Promise<unknown>;
+  /** The hold a delivery, a start and an end of one role's run take in turn (role-hold.ts). */
+  hold: RoleHoldBackend;
   /** OS-145: the config `model_routes` is read from (absent: this machine's models file and the defaults only). */
   configIo?: ConfigIO;
 }
@@ -209,9 +212,13 @@ function noThreadRefusal(run: RoleRun, title: string): string {
   );
 }
 
-/** `ob role start`: reuse the role's open run while its thread is live, else open a run. Also the delivery path. */
-export async function startRoleRun(backend: RoleBackend, teamName: string, role: TeamRole, seam: T3Seam): Promise<RoleStartOutcome> {
+/**
+ * `ob role start`: reuse the role's open run while its thread is live, else open a run. Also the delivery path, which
+ * passes the role's hold it already has; without one the start takes it.
+ */
+export async function startRoleRun(backend: RoleBackend, teamName: string, role: TeamRole, seam: T3Seam, hold?: RoleHold): Promise<RoleStartOutcome> {
   const team = await requireTeam(backend, teamName);
+  if (!hold) return requireRoleHold(backend, team.name, role, {}, (h) => startRoleRun(backend, team.name, role, seam, h));
   const local = t3BaseUrl();
   const title = teamThreadTitle(team, role);
   const repoPath = () => backend.team.cwdRepo();
@@ -250,6 +257,7 @@ export async function startRoleRun(backend: RoleBackend, teamName: string, role:
     throw new AppError(`${resolved.refusal.reason}; a role run opens on ${roleModel}, which this machine's T3 must list (\`ob t3 doctor\`)`);
   }
 
+  await keepRoleHold(hold, team.name, role, "no run was opened");
   const marked = await backend.mark(team.name, role, local);
   if (!marked.created) {
     // Another start opened a run since the read above: report it, never launch a second.
@@ -321,8 +329,9 @@ export async function startRoleRun(backend: RoleBackend, teamName: string, role:
  * thread, and ended as gone when its thread is not live. The thread is titled, pinned and kept from auto-settling, as
  * a launched run's is.
  */
-export async function adoptRoleRun(backend: RoleBackend, teamName: string, role: TeamRole, threadId: string, seam: T3Seam): Promise<RoleStartOutcome> {
+export async function adoptRoleRun(backend: RoleBackend, teamName: string, role: TeamRole, threadId: string, seam: T3Seam, hold?: RoleHold): Promise<RoleStartOutcome> {
   const team = await requireTeam(backend, teamName);
+  if (!hold) return requireRoleHold(backend, team.name, role, {}, (h) => adoptRoleRun(backend, team.name, role, threadId, seam, h));
   const local = t3BaseUrl();
   const title = teamThreadTitle(team, role);
   const live = await readTeamThread(seam, threadId);
@@ -335,7 +344,7 @@ export async function adoptRoleRun(backend: RoleBackend, teamName: string, role:
   if (open) {
     if (open.t3_host !== local) throw new AppError(otherHostRefusal(open, local));
     if (!open.thread_id) throw new AppError(noThreadRefusal(open, title));
-    if (open.thread_id === threadId) return startRoleRun(backend, team.name, role, seam);
+    if (open.thread_id === threadId) return startRoleRun(backend, team.name, role, seam, hold);
     if (await readTeamThread(seam, open.thread_id)) {
       throw new AppError(`${team.name} ${role} already has run ${open.id} live in thread ${open.thread_id}; end it first with \`ob role end ${team.name} ${role}\``);
     }
@@ -399,47 +408,47 @@ function renderStatus(team: string, entries: readonly RoleStatusEntry[], mode: M
     .join("\n");
 }
 
-/** `ob role end`: end the role's open run on this machine's T3; refused when it has none or it is on another machine. */
-export async function endOpenRoleRun(backend: RoleBackend, teamName: string, role: TeamRole, reasonRaw: string | undefined, seam: () => Promise<T3Seam>): Promise<RoleRun> {
+/**
+ * `ob role end`: end the role's open run on this machine's T3; refused when it has none or it is on another machine. It
+ * waits for the role's hold, so it never settles a thread a delivery is sending into, and a message in the thread's T3
+ * queue does not refuse it: a person asked.
+ */
+export async function endOpenRoleRun(
+  backend: RoleBackend,
+  teamName: string,
+  role: TeamRole,
+  reasonRaw: string | undefined,
+  seam: () => Promise<T3Seam>,
+  wait: RoleHoldWait = {},
+): Promise<RoleRun> {
   const reason = parseEndReason(reasonRaw ?? "manual");
   const team = await requireTeam(backend, teamName);
-  const [run] = await backend.open(team.name, role);
-  if (!run) throw new AppError(`${team.name} ${role} has no open run`);
-  const local = t3BaseUrl();
-  if (run.t3_host !== local) throw new AppError(otherHostRefusal(run, local));
-  return endRoleRun(backend, team.name, run, reason, run.thread_id ? await seam() : null);
+  return requireRoleHold(backend, team.name, role, wait, async (hold) => {
+    const [run] = await backend.open(team.name, role);
+    if (!run) throw new AppError(`${team.name} ${role} has no open run`);
+    const local = t3BaseUrl();
+    if (run.t3_host !== local) throw new AppError(otherHostRefusal(run, local));
+    if (!run.thread_id) return recordRoleEnd(backend, team.name, run, reason, null);
+    const s = await seam();
+    await keepRoleHold(hold, team.name, role, `run ${run.id} was not ended`);
+    try {
+      await s.settle(run.thread_id);
+    } catch (err) {
+      // A thread T3 no longer knows needs no settle; anything else (T3 unreachable) changes nothing.
+      if (!(err instanceof T3Error && err.kind === "refused")) throw err;
+    }
+    return recordRoleEnd(backend, team.name, run, reason, s);
+  });
 }
 
 /**
- * End one open run on this machine's T3: settle and unpin its thread, record the end (which releases the lease), and
- * drop the role's agent row when it still points at the thread. `retrySettle` (the tick) settles through
- * `settleThreadWithRetry`, so a run that is just finishing its turn does not fail the settle; `ob role end` settles once.
+ * Record the end of a run whose thread is settled or gone: unpin the thread (`s` null: nothing to unpin), record the end
+ * (which releases the run's lease), and drop the role's agent row when it still points at the thread. The caller has the
+ * role's hold.
  */
-export async function endRoleRun(
-  backend: RoleBackend,
-  team: string,
-  run: RoleRun,
-  reason: RoleRunEndReason,
-  s: T3Seam | null,
-  opts: { retrySettle?: boolean } = {},
-): Promise<RoleRun> {
+export async function recordRoleEnd(backend: RoleBackend, team: string, run: RoleRun, reason: RoleRunEndReason, s: T3Seam | null): Promise<RoleRun> {
   if (run.thread_id && s) {
-    if (opts.retrySettle) {
-      const settled = await settleThreadWithRetry(s, run.thread_id);
-      if (!settled.settled) throw new AppError(`thread ${run.thread_id} would not settle (${settled.error}); run ${run.id} stays open`);
-    } else {
-      try {
-        await s.settle(run.thread_id);
-      } catch (err) {
-        // A thread T3 no longer knows needs no settle; anything else (T3 unreachable) changes nothing.
-        if (!(err instanceof T3Error && err.kind === "refused")) throw err;
-      }
-    }
-    try {
-      await s.unpin(run.thread_id);
-    } catch (err) {
-      warn(`role: thread ${run.thread_id} is settled but still pinned: ${(err as Error).message}`);
-    }
+    await s.unpin(run.thread_id).catch((err: unknown) => warn(`role: thread ${run.thread_id} is settled but still pinned: ${(err as Error).message}`));
   }
   const ended = await backend.update(team, run.id, { end_reason: reason });
   // A row left on the settled thread would keep catching handoff notes (a sentinel outranks the architect).
@@ -525,6 +534,19 @@ function renderBriefOutput(facts: RoleBriefFacts, mode: Mode): string {
   return renderRoleBrief(facts);
 }
 
+/** The role hold as a lease in the store. */
+function storeRoleHold(store: Database | Store): RoleHoldBackend {
+  return {
+    acquire: async (resource, holder, ttlS) => (await acquireLease(store, resource, holder, ttlS)).ok,
+    refresh: (resource, holder) =>
+      heartbeatLease(store, resource, holder).catch((err: unknown) => {
+        if (err instanceof LeaseExpiredError) return false;
+        throw err;
+      }),
+    release: (resource, holder) => releaseLease(store, resource, holder),
+  };
+}
+
 /** The role backend on this machine: the runs, the team and the inbox from the store. */
 export function storeRoleBackend(store: Database | Store): RoleBackend {
   return {
@@ -536,6 +558,7 @@ export function storeRoleBackend(store: Database | Store): RoleBackend {
     noteShown: (team, runId) => markRoleNoteShown(store, team, runId),
     note: (team, role, body) => writeRoleNote(store, team, role, body),
     readMessages: (team, role, ids, by) => markRoleMessagesRead(store, team, role, ids, by),
+    hold: storeRoleHold(store),
     configIo: storeConfigIo(store),
   };
 }

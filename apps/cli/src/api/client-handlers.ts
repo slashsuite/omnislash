@@ -789,6 +789,11 @@ export function apiRoleBackend(ctx: ApiCtx): import("../commands/role.ts").RoleB
 		},
 		note: async (team, role, body) => (await client.roleNote(team, { role, body })).run,
 		readMessages: async (team, role, ids, by) => (await client.roleMessagesRead(team, role, ids, by)).messages,
+		hold: {
+			acquire: async (resource, holder, ttlS) => (await client.acquireLease({ resource, holder, ttl_s: ttlS })).ok,
+			refresh: async (resource, holder) => (await client.acquireLease({ resource, holder, ttl_s: DEFAULT_LEASE_TTL_S, heartbeat: true })).ok,
+			release: (resource, holder) => client.releaseLease(resource, { holder }),
+		},
 		// OS-145: `model_routes` is the server's config row.
 		configIo: apiConfigIo(client),
 	};

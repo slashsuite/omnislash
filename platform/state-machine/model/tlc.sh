@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run TLC on each model here (the spinoff row, Spinoff.tla), each with its own .cfg.
+# Run TLC on each model here (the spinoff row, Spinoff.tla, and a role's runs, RoleRun.tla), each with its own .cfg.
 # `tlc.sh <Model>...` runs only those. Exits non-zero when an invariant or property breaks, printing TLC's
 # shortest trace. `bunx moon run state-machine:tlc` runs it, and CI's `tla` job runs it on every PR.
 #
@@ -31,7 +31,7 @@ fi
 tmp="${TMPDIR:-$HOME/.cache/tmp}"
 mkdir -p "$tmp"
 MODELS=("$@")
-[ ${#MODELS[@]} -gt 0 ] || MODELS=(Spinoff)
+[ ${#MODELS[@]} -gt 0 ] || MODELS=(Spinoff RoleRun)
 for model in "${MODELS[@]}"; do
   meta="$(mktemp -d "$tmp/tlc-$model-XXXXXX")"
   echo "tlc.sh: $model"

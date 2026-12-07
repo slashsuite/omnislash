@@ -2,7 +2,7 @@
 // after asking it for its successor note. `endCheck` is tested as a table on a fixed clock; `contextTokens` against a
 // temp sqlite file shaped like T3's state db; the end pass against a throwaway SQLite store and the fake T3 seam, with an
 // injected clock and sleep (the sleep is where the run "writes" its note).
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -11,15 +11,15 @@ import { freshDbPath, runCli, type CliResult } from "../../../apps/cli/test/help
 import { installFakeT3, type FakeT3Install } from "../../../apps/cli/test/fake-t3.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { t3Seam, worktreeRepoOf, type T3Seam } from "../../../apps/cli/src/t3/dispatch.ts";
-import { t3BaseUrl, type T3Thread } from "../../../apps/cli/src/t3/client.ts";
+import { t3BaseUrl, T3Error, type T3Thread } from "../../../apps/cli/src/t3/client.ts";
 import { checkoutOf } from "../../../apps/cli/src/commands/t3-team.ts";
 import { sendRoleMessage, type RoleMessage } from "../../../apps/cli/src/inbox.ts";
 import { markRoleRun, openRoleRuns, updateRoleRun, writeRoleNote, type RoleRun } from "../../../apps/cli/src/role-run.ts";
 import { sqliteStoreFor, type Store } from "../../../apps/cli/src/db/store.ts";
-import { leaseStatus } from "../../cli-coord/src/lease.ts";
+import { acquireLease, leaseStatus, releaseLease } from "../../cli-coord/src/lease.ts";
 import { setConfig } from "../../../apps/cli/src/config.ts";
-import { storeRoleBackend, storeTickBackend } from "../../../apps/cli/src/commands/role.ts";
-import { storeInboxBackend } from "../../../apps/cli/src/commands/inbox.ts";
+import { endOpenRoleRun, storeRoleBackend, storeTickBackend } from "../../../apps/cli/src/commands/role.ts";
+import { runSend, storeInboxBackend } from "../../../apps/cli/src/commands/inbox.ts";
 import { runRoleTick } from "../../../apps/cli/src/commands/role-tick.ts";
 import {
   contextTokens,
@@ -29,7 +29,9 @@ import {
   roleNoteRequestMessage,
   type EndCheckInput,
   type EndPassDeps,
+  type EndPassResult,
 } from "../../../apps/cli/src/role-end.ts";
+import { deliverToRole, type DeliverOutcome } from "../../../apps/cli/src/role-deliver.ts";
 import type { TeamRole } from "../../../apps/cli/src/team.ts";
 
 const REPO = worktreeRepoOf(checkoutOf(process.cwd())) ?? checkoutOf(process.cwd());
@@ -315,6 +317,286 @@ describe("the end pass", () => {
     const res = await endPass(storeRoleBackend(h.store), storeInboxBackend(h.store), () => t3Seam(), "t", deps(c, { contextTokens: () => 200_000 }));
     expect(res).toMatchObject([{ result: "ended", end_reason: "context" }]);
     expect(fake!.sends[0]!.message).toContain("passed 200k tokens");
+  });
+});
+
+// --- a send that meets an end ------------------------------------------------------------------------------------
+// The first two are the model's two traces of the code before the hold (platform/state-machine/model/README.md).
+
+describe("a send that meets the tick's end", () => {
+  const CONTEXT = { contextTokens: () => 200_000 };
+  const send = (h: Harness, body: string) => sendRoleMessage(h.store, { team: "t", role: "architect", from: "someone", kind: "message", body });
+  const deliver = (h: Harness, seam: T3Seam = fake!.seam) => deliverToRole(storeRoleBackend(h.store), storeInboxBackend(h.store), async () => seam, "t", "architect", { waitMs: 0 });
+  const end = (h: Harness, c: ReturnType<typeof clock>, patch: Partial<EndPassDeps> = {}, seam: T3Seam = fake!.seam) =>
+    endPass(storeRoleBackend(h.store), storeInboxBackend(h.store), async () => seam, "t", deps(c, patch));
+  const writesNote = (h: Harness) => clock(async () => {
+    await writeRoleNote(h.store, "t", "architect", "n\n");
+  });
+
+  /** The fake's seam, keeping each queued inbox message in the thread's T3 queue, with `before` run ahead of a call. */
+  function queueing(before: Partial<Record<"send" | "settle", () => Promise<void>>> = {}): T3Seam {
+    const f = fake!;
+    return {
+      ...f.seam,
+      send: async (input) => {
+        await before.send?.();
+        await f.seam.send(input);
+        // The note request is taken by the turn the tick waits for; an inbox message stays queued.
+        if (input.clientRequestId?.startsWith("ob-role-msg-")) f.queued.set(input.threadId, [...(f.queued.get(input.threadId) ?? []), { id: input.clientRequestId } as never]);
+      },
+      settle: async (id) => {
+        await before.settle?.();
+        await f.seam.settle(id);
+      },
+    };
+  }
+
+  test("a message queued during the note turn keeps the run open", async () => {
+    const h = await local();
+    const { run, thread } = await openRun(h, "architect");
+    const c = clock(async () => {
+      await writeRoleNote(h.store, "t", "architect", "n\n");
+      await send(h, "late");
+      expect(await deliver(h, queueing())).toMatchObject({ kind: "queued", run: { id: run.id } });
+    });
+    const res = await end(h, c);
+    expect(thread.settled).toBe(false);
+    expect(res).toMatchObject([{ result: "kept", reason: "it holds 1 queued message(s)", end_reason: null }]);
+    expect(await openRoleRuns(h.store, "t")).toHaveLength(1);
+  });
+
+  test("an end that meets a delivery about to send keeps the run, so the send reaches a live thread", async () => {
+    const h = await local();
+    const { thread } = await openRun(h, "architect");
+    await send(h, "hello");
+    let settledAtSend = null as boolean | null;
+    let ended: EndPassResult[] = [];
+    const seam = queueing({
+      send: async () => {
+        ended = await end(h, writesNote(h), CONTEXT);
+        settledAtSend = thread.settled;
+      },
+    });
+    expect(await deliver(h, seam)).toMatchObject({ kind: "queued" });
+    expect(settledAtSend).toBe(false);
+    expect(ended).toMatchObject([{ result: "kept", reason: "a delivery or another end holds it" }]);
+    expect(await allRuns(h.store)).toMatchObject([{ ended_at: null }]);
+  });
+
+  test("a send that meets the end is stored, unread, and delivered by the next one", async () => {
+    const h = await local();
+    const { run } = await openRun(h, "architect");
+    let met: DeliverOutcome | null = null;
+    const seam = queueing({
+      settle: async () => {
+        await send(h, "just too late");
+        met = await deliver(h);
+      },
+    });
+    expect(await end(h, writesNote(h), {}, seam)).toMatchObject([{ result: "ended", end_reason: "idle" }]);
+    expect(met as DeliverOutcome | null).toEqual({ kind: "held" });
+    expect(await messages(h.store)).toMatchObject([{ read_at: null }]);
+
+    const next = await deliver(h);
+    expect(next.kind).toBe("started");
+    expect(next).not.toMatchObject({ run: { id: run.id } });
+    expect(fake!.launches.at(-1)!.message).toContain("just too late");
+    expect((await messages(h.store))[0]!.read_at).not.toBeNull();
+  });
+
+  test("a message stored during the note turn keeps an idle run, not one over the context cap", async () => {
+    for (const [patch, want] of [[{}, { result: "kept", reason: "1 unread message" }], [CONTEXT, { result: "ended", end_reason: "context" }]] as const) {
+      const h = await local();
+      fake?.restore();
+      fake = null;
+      await openRun(h, "architect");
+      const c = clock(async () => {
+        await writeRoleNote(h.store, "t", "architect", "n\n");
+        await send(h, "stored only");
+      });
+      expect(await end(h, c, patch)).toMatchObject([want]);
+      expect(await messages(h.store)).toMatchObject([{ read_at: null }]);
+    }
+  });
+
+  test("a settle T3 refuses is asked once and keeps the run", async () => {
+    const h = await local();
+    await openRun(h, "architect");
+    let asked = 0;
+    const seam = queueing({
+      settle: async () => {
+        asked++;
+        throw new T3Error("refused", "a run is active");
+      },
+    });
+    expect(await end(h, writesNote(h), {}, seam)).toMatchObject([{ result: "kept" }]);
+    expect(asked).toBe(1);
+    expect(await openRoleRuns(h.store, "t")).toHaveLength(1);
+  });
+
+  test("a run ended by hand while the tick waits for its note is not ended again", async () => {
+    const h = await local();
+    const { run } = await openRun(h, "architect");
+    let settles = 0;
+    const c = clock(async () => {
+      await writeRoleNote(h.store, "t", "architect", "n\n");
+    });
+    const seam: T3Seam = {
+      ...fake!.seam,
+      settle: async () => {
+        settles++;
+      },
+      wait: async (...a) => {
+        await updateRoleRun(h.store, "t", run.id, { end_reason: "manual" });
+        return fake!.seam.wait(...a);
+      },
+    };
+    expect(await end(h, c, {}, seam)).toMatchObject([{ result: "skipped", reason: `run ${run.id} ended while the tick checked it` }]);
+    expect(settles).toBe(0);
+    expect(await allRuns(h.store)).toMatchObject([{ end_reason: "manual" }]);
+  });
+
+  // --- the hold itself ---
+
+  const KEY = "role-delivery:t:architect";
+  /** Another process's hold, last beaten `agoMs` ago. */
+  async function heldElsewhere(h: Harness, agoMs = 0): Promise<void> {
+    const { eq } = await import("drizzle-orm");
+    const l = h.store.t.lease;
+    await h.store.q.delete(l).where(eq(l.resource, KEY));
+    await acquireLease(h.store, KEY, "someone-else", 300);
+    const beat = new Date(Date.now() - agoMs).toISOString();
+    await h.store.q.update(l).set({ heartbeat_at: beat, acquired_at: beat }).where(eq(l.resource, KEY));
+  }
+  const holdRow = async (h: Harness) => (await leaseStatus(h.store)).filter((l) => l.resource === KEY).map((l) => l.holder);
+
+  test("an expired hold blocks neither a delivery nor an end, and each releases its own", async () => {
+    const h = await local();
+    await openRun(h, "architect");
+    await send(h, "hello");
+    await heldElsewhere(h, 301_000);
+    expect(await deliver(h)).toMatchObject({ kind: "queued" });
+    expect(await holdRow(h)).toEqual([]);
+    await heldElsewhere(h, 301_000);
+    expect(await end(h, writesNote(h))).toMatchObject([{ result: "ended" }]);
+    expect(await holdRow(h)).toEqual([]);
+  });
+
+  test("a delivery waits for a live hold, and goes through once it is released", async () => {
+    const h = await local();
+    await openRun(h, "architect");
+    await send(h, "hello");
+    await heldElsewhere(h);
+    const c = clock(async (elapsed) => {
+      if (elapsed >= 3_000) await releaseLease(h.store, KEY, "someone-else");
+    });
+    const got = await deliverToRole(storeRoleBackend(h.store), storeInboxBackend(h.store), async () => fake!.seam, "t", "architect", { now: c.now, sleep: c.sleep });
+    expect(got.kind).toBe("queued");
+    expect(c.elapsed()).toBe(4_000);
+  });
+
+  test("an end waits for a brief hold, so an idle run does not stay for another hour", async () => {
+    const h = await local();
+    await openRun(h, "architect");
+    let sleeps = 0;
+    const c = clock(async () => {
+      if (sleeps++ === 0) {
+        await writeRoleNote(h.store, "t", "architect", "n\n");
+        await heldElsewhere(h);
+      } else await releaseLease(h.store, KEY, "someone-else");
+    });
+    expect(await end(h, c)).toMatchObject([{ result: "ended", end_reason: "idle" }]);
+    expect(sleeps).toBe(2);
+  });
+
+  test("a delivery that waited 30 seconds leaves the message unread, and the other holder keeps the hold", async () => {
+    const h = await local();
+    await openRun(h, "architect");
+    await send(h, "hello");
+    await heldElsewhere(h);
+    const c = clock();
+    const got = await deliverToRole(storeRoleBackend(h.store), storeInboxBackend(h.store), async () => fake!.seam, "t", "architect", { now: c.now, sleep: c.sleep });
+    expect(got).toEqual({ kind: "held" });
+    expect(c.elapsed()).toBe(30_000);
+    expect(fake!.sends).toEqual([]);
+    expect(await messages(h.store)).toMatchObject([{ read_at: null }]);
+    expect(await holdRow(h)).toEqual(["someone-else"]);
+  });
+
+  test("ob send says the next tick delivers a message whose role is held, and exits 0", async () => {
+    const h = await local();
+    await openRun(h, "architect");
+    await heldElsewhere(h);
+    const ctx: Parameters<typeof runSend>[0] = { mode: "human", flags: {}, args: ["t", "architect", "hello"] };
+    const out = spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await runSend(ctx, storeInboxBackend(h.store), () => deliver(h));
+      expect(out.mock.calls.flat()).toEqual(["t architect: message #1 stored; its run is ending or taking another delivery; message stored, the next tick delivers it"]);
+    } finally {
+      out.mockRestore();
+    }
+    expect(ctx.exit).toBeUndefined();
+    expect(await messages(h.store)).toMatchObject([{ read_at: null }]);
+  });
+
+  test("a delivery that lost its hold stops before the next send, with what it sent marked read", async () => {
+    const h = await local();
+    await openRun(h, "architect");
+    await send(h, "one");
+    await send(h, "two");
+    const seam = queueing({ send: () => heldElsewhere(h) });
+    await expect(deliver(h, seam)).rejects.toThrow("lost its hold");
+    expect(fake!.sends).toHaveLength(1);
+    expect((await messages(h.store)).map((m) => m.read_at !== null)).toEqual([true, false]);
+  });
+
+  test("an end that lost its hold does not settle", async () => {
+    const h = await local();
+    const { thread } = await openRun(h, "architect");
+    let queueReads = 0;
+    const seam: T3Seam = {
+      ...fake!.seam,
+      queue: async (id) => {
+        if (++queueReads === 2) await heldElsewhere(h);
+        return fake!.seam.queue(id);
+      },
+    };
+    expect(await end(h, writesNote(h), {}, seam)).toMatchObject([{ result: "kept", reason: "the tick lost its hold on it" }]);
+    expect(thread.settled).toBe(false);
+  });
+
+  test("a message that arrives while a delivery sends goes out in its second look", async () => {
+    const h = await local();
+    await openRun(h, "architect");
+    await send(h, "one");
+    let more = true;
+    const seam = queueing({
+      send: async () => {
+        if (more) await send(h, "two");
+        more = false;
+      },
+    });
+    const got = await deliver(h, seam);
+    expect(got).toMatchObject({ kind: "queued" });
+    expect(fake!.sends.map((s) => s.message.split("\n")[0])).toEqual(["one", "two"]);
+    expect((await messages(h.store)).every((m) => m.read_at !== null)).toBe(true);
+  });
+
+  test("ob role end waits for the hold, is refused when it stays taken, and is not refused for a queued message", async () => {
+    const h = await local();
+    const { thread } = await openRun(h, "architect");
+    fake!.queued.set(thread.threadId, [{ id: "q1" } as never]);
+    await heldElsewhere(h);
+    const manual = () => {
+      const c = clock();
+      return endOpenRoleRun(storeRoleBackend(h.store), "t", "architect", undefined, async () => fake!.seam, { now: c.now, sleep: c.sleep });
+    };
+    await expect(manual()).rejects.toThrow("another delivery or end");
+    expect(thread.settled).toBe(false);
+    await releaseLease(h.store, KEY, "someone-else");
+    expect(await manual()).toMatchObject({ end_reason: "manual" });
+    expect(thread.settled).toBe(true);
+    expect(await holdRow(h)).toEqual([]);
   });
 });
 

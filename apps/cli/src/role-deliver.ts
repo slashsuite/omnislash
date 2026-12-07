@@ -4,6 +4,9 @@
 // first). With no open run, `ob role start`'s path opens one whose start brief lists every unread message. A run open on
 // another machine's T3 is left alone: the messages stay unread for that run, or the next one, to read.
 //
+// All of it runs under the role's hold (role-hold.ts), so no run is ended between the read of the open run and the mark.
+// A hold that stays taken leaves the messages stored and unread for the next delivery.
+//
 // The store half (rows, runs) goes through the backends, so the same procedure serves the store and the API client;
 // T3 is always the caller's own.
 import { readFileSync } from "node:fs";
@@ -12,6 +15,7 @@ import { join } from "node:path";
 import type { InboxBackend } from "./commands/inbox.ts";
 import type { RoleBackend } from "./commands/role.ts";
 import type { RoleMessage } from "./inbox.ts";
+import { keepRoleHold, withRoleHold, type RoleHold, type RoleHoldWait } from "./role-hold.ts";
 import { roleRunHolder, type RoleRun } from "./role-run.ts";
 import { t3BaseUrl } from "./t3/client.ts";
 import type { T3Seam } from "./t3/dispatch.ts";
@@ -20,6 +24,8 @@ import type { TeamRole } from "./team.ts";
 /** What a delivery did. `ids` are the messages marked read by the run. */
 export type DeliverOutcome =
   | { kind: "idle" }
+  /** The role's hold stayed taken: nothing was sent, and the messages are still unread. */
+  | { kind: "held" }
   | { kind: "other-host"; run: RoleRun; host: string }
   | { kind: "started"; run: RoleRun; thread_id: string; ids: number[]; auto_settle_warning: string | null }
   | { kind: "queued"; run: RoleRun; thread_id: string; ids: number[] };
@@ -52,8 +58,24 @@ export async function deliverToRole(
   seam: () => Promise<T3Seam>,
   team: string,
   role: TeamRole,
+  wait: RoleHoldWait = {},
 ): Promise<DeliverOutcome> {
-  if ((await inbox.list(team, role, false)).length === 0) return { kind: "idle" };
+  const unread = async () => (await inbox.list(team, role, false)).length > 0;
+  if (!(await unread())) return { kind: "idle" };
+  const got = await withRoleHold(backend, team, role, wait, async (hold) => ((await unread()) ? deliverHeld(backend, inbox, seam, team, role, hold) : ({ kind: "idle" } as const)));
+  if (got.taken) return got.value;
+  // The holder may have been another delivery, which took these messages too.
+  return (await unread()) ? { kind: "held" } : { kind: "idle" };
+}
+
+async function deliverHeld(
+  backend: RoleBackend,
+  inbox: Pick<InboxBackend, "list" | "read">,
+  seam: () => Promise<T3Seam>,
+  team: string,
+  role: TeamRole,
+  hold: RoleHold,
+): Promise<DeliverOutcome> {
   const local = t3BaseUrl();
   const [open] = await backend.open(team, role);
   if (open && open.t3_host !== local) return { kind: "other-host", run: open, host: open.t3_host };
@@ -62,25 +84,32 @@ export async function deliverToRole(
   // Imported here, not at the top: the handoff (t3/dispatch.ts) imports this module, and commands/role.ts imports dispatch.
   const { startRoleRun } = await import("./commands/role.ts");
   const s = await seam();
-  const started = await startRoleRun(backend, team, role, s);
+  const started = await startRoleRun(backend, team, role, s, hold);
   const reader = roleRunHolder(started.run.id);
   const briefIds = started.inbox_ids;
-  // Anything still unread and not in the brief: every message for a reused run, and only a late arrival for a new one.
-  const pending = (await inbox.list(team, role, false)).filter((m) => !briefIds.includes(m.id));
   const queued: number[] = [];
-  let sendError: unknown = null;
-  for (const m of pending) {
-    try {
-      await s.send({ threadId: started.thread_id, message: queuedText(m), mode: "queue", clientRequestId: roleMessageRequestId(started.thread_id, m.id) });
-    } catch (err) {
-      sendError = err;
-      break;
+  // Two looks: the second takes a message whose own delivery is waiting for this hold.
+  for (let look = 0; look < 2; look++) {
+    // Anything still unread and not in the brief: every message for a reused run, and only a late arrival for a new one.
+    const pending = (await inbox.list(team, role, false)).filter((m) => !briefIds.includes(m.id) && !queued.includes(m.id));
+    if (pending.length === 0) break;
+    const took: number[] = [];
+    let sendError: unknown = null;
+    for (const m of pending) {
+      try {
+        await keepRoleHold(hold, team, role, `message ${m.id} was not sent and stays unread`);
+        await s.send({ threadId: started.thread_id, message: queuedText(m), mode: "queue", clientRequestId: roleMessageRequestId(started.thread_id, m.id) });
+      } catch (err) {
+        sendError = err;
+        break;
+      }
+      took.push(m.id);
     }
-    queued.push(m.id);
+    // What T3 took is marked read before a send error is raised, so a retry sends only the rest.
+    if (took.length > 0) await inbox.read(team, role, took, reader);
+    if (sendError !== null) throw sendError;
+    queued.push(...took);
   }
-  // What T3 took is marked read before a send error is raised, so a retry sends only the rest.
-  if (queued.length > 0) await inbox.read(team, role, queued, reader);
-  if (sendError !== null) throw sendError;
   const ids = [...briefIds, ...queued];
   return started.created
     ? { kind: "started", run: started.run, thread_id: started.thread_id, ids, auto_settle_warning: started.auto_settle_warning }
@@ -90,6 +119,7 @@ export async function deliverToRole(
 /** One line for what a delivery did, after `<team> <role>: `. Pure. */
 export function renderDelivery(d: DeliverOutcome): string {
   if (d.kind === "idle") return "nothing unread to deliver";
+  if (d.kind === "held") return "its run is ending or taking another delivery; message stored, the next tick delivers it";
   if (d.kind === "other-host") return `run ${d.run.id} is open on ${d.host}; message stored`;
   const n = `${d.ids.length} message${d.ids.length === 1 ? "" : "s"}`;
   if (d.kind === "started") return `run ${d.run.id} opened, thread ${d.thread_id}, with ${n} in its start brief, marked read by ${roleRunHolder(d.run.id)}`;

@@ -644,7 +644,7 @@ export async function chooseServer(servers: Servers, input: RouteInput): Promise
 				if (server) return { label: server };
 				if (cls === "ticket" && value) return { label: await servers.refServer(isKeyRef(value) ? value.toUpperCase() : value) };
 				if (cls === "repo" && value) return { label: await servers.serverForProject(value) };
-				if (cls === "worktree" || cls === "spinoff") return { label: soleServer(servers, `a ${cls}: lease (${resource})`) };
+				if (cls === "worktree" || cls === "spinoff" || cls === "role-delivery") return { label: soleServer(servers, `a ${cls}: lease (${resource})`) };
 			}
 			return { label: await byFlags(servers, flags, server) };
 		}

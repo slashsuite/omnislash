@@ -20,7 +20,7 @@ tasks:
     options:
       cache: false
   # OS-211 (OS-112): TLC on the spinoff row model (model/Spinoff.tla); test/tla-parity.test.ts keeps its edges
-  # equal to SPINOFF_EDGES. Needs java and fetches tla2tools.jar once (model/tlc.sh), so it is not part of :test; CI's `tla` job runs it on every PR.
+  # equal to SPINOFF_EDGES. Also model/RoleRun.tla, a team role's runs and deliveries. Needs java and fetches tla2tools.jar once (model/tlc.sh), so it is not part of :test; CI's `tla` job runs it on every PR.
   tlc:
     script: 'bash model/tlc.sh'
     inputs:

@@ -58,6 +58,7 @@ describe("lease routing", () => {
 		expect(res.code).toBe(2);
 		expect(res.err).toContain("--server");
 		expect((await acquire("worktree:/tmp/wt", ["--server", "team"])).code).toBe(0);
+		expect((await acquire("role-delivery:acme:architect")).code).toBe(res.code);
 		expect(leaseWrites(s.team)).toHaveLength(1);
 		expect(leaseWrites(s.home)).toHaveLength(0);
 	});

@@ -46,6 +46,7 @@ jobs:
   # The gate's state-machine tests keep the model's edges, states and events equal to the machine's; TLC then
   # checks the rules (no handoff of commits without a PR, no stale verdict, failed stays failed) over those
   # edges. The guards in code are pinned by cli-coord's tests, not by this job. About a second.
+  # It also checks a team role's runs (RoleRun.tla): no message lost and none sent to a run that is ending. About 10 seconds.
   tla:
     runs-on: ubuntu-latest
     timeout-minutes: 10

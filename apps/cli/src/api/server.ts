@@ -15,7 +15,7 @@ import { reportError } from "../sentry/report.ts";
 import { CallTimeoutError, timeoutFromEnv, withDeadline } from "../deadline.ts";
 import { parsePriority, PRIORITY_OPTIONS } from "../priority.ts";
 import { isTeamServer } from "../web-bind.ts";
-import { DEFAULT_LEASE_TTL_S, normalizeLeaseResource } from "../../../../platform/cli-coord/src/lease.ts";
+import { DEFAULT_LEASE_TTL_S, leaseKeyClass, normalizeLeaseResource } from "../../../../platform/cli-coord/src/lease.ts";
 import { AGENT_STATUSES, parseAgentStatus } from "../../../../platform/cli-coord/src/agent.ts";
 import {
   LAUNCHER_NAMES,
@@ -419,9 +419,19 @@ const actingAs = new WeakMap<Request, string>();
 const threadCallers = new WeakMap<Request, ThreadCaller>();
 const ACTING_FIELDS = ["holder", "caller", "by", "from"] as const;
 
+/**
+ * The lease holder a scoped request acts as: its user. A `role-delivery:` hold keeps the holder the call sent behind the
+ * user, since two calls of one user must exclude each other there.
+ */
+function scopedHolder(user: string, resource: unknown, sent: unknown): string {
+  const perCall = typeof resource === "string" && leaseKeyClass(resource) === "role-delivery" && typeof sent === "string" && sent.trim() !== "";
+  return perCall ? `${user}:${sent.trim()}` : user;
+}
+
 function stampActor(body: Record<string, unknown>, user: string): Record<string, unknown> {
   const out: Record<string, unknown> = { ...body, actor: user };
   for (const k of ACTING_FIELDS) if (k in out) out[k] = user;
+  if ("holder" in out) out.holder = scopedHolder(user, body.resource, body.holder);
   return out;
 }
 
@@ -667,7 +677,7 @@ export function createObApi(deps: ObApiDeps): (req: Request) => Promise<Response
         const boundElsewhere = ((tokensLoaded as TokensLoad | null)?.entries ?? []).filter((e) => e.user !== user).flatMap((e) => e.threads ?? []);
         threadCallers.set(req, { actor: user, boundElsewhere, ...(principal.threads === undefined ? {} : { bound: principal.threads }) });
         if (method === "DELETE" && segments[0] === "leases") {
-          url.searchParams.set("holder", principal.user);
+          url.searchParams.set("holder", scopedHolder(principal.user, segments[1], url.searchParams.get("holder")));
           url.searchParams.delete("force");
         }
       }

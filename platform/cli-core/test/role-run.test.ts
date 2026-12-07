@@ -1,6 +1,7 @@
 // `ob role start|status|end`: one run per team role, on a fake T3 seam that records every launch, pin and settle.
 // Every case runs twice: locally against a throwaway SQLite store through `runCli`, and over the API, where the CLI's
 // own requests go through `createObApi` on a real Postgres store (a local cluster, no network, no live database).
+import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
 import { freshDbPath, runCli, type CliResult } from "../../../apps/cli/test/helpers.ts";
 import { installFakeT3, type FakeT3Install } from "../../../apps/cli/test/fake-t3.ts";
@@ -83,12 +84,20 @@ async function withApi(fn: (h: Harness) => Promise<void>): Promise<void> {
   }
 }
 
-/** Run two `ob` invocations concurrently in this process, capturing their combined output once (as runCli does for one). */
+/**
+ * Run two `ob` invocations concurrently in this process, capturing their combined output once (as runCli does for one).
+ * Their SQLite handles open with busy_timeout 0, so a contended BEGIN IMMEDIATE comes back BUSY and the store's async
+ * retry waits it out: the default 5s blocks the one thread both handles share, so the holder could never commit.
+ */
 async function together(dbPath: string, a: string[], b: string[], deps: Parameters<typeof runOb>[1]): Promise<{ codes: number[]; out: string; err: string }> {
   const prevDb = process.env.OMNISLASH_DB;
   process.env.OMNISLASH_DB = dbPath;
   const origLog = console.log;
   const origErr = process.stderr.write.bind(process.stderr);
+  const origExec = Database.prototype.exec;
+  Database.prototype.exec = function (this: Database, sql: string, ...rest: never[]) {
+    return origExec.call(this, sql.replace("busy_timeout = 5000", "busy_timeout = 0"), ...rest);
+  } as typeof origExec;
   let out = "";
   let err = "";
   console.log = (...x: unknown[]) => {
@@ -103,6 +112,7 @@ async function together(dbPath: string, a: string[], b: string[], deps: Paramete
     return { codes, out, err };
   } finally {
     console.log = origLog;
+    Database.prototype.exec = origExec;
     (process.stderr.write as unknown) = origErr;
     if (prevDb === undefined) delete process.env.OMNISLASH_DB;
     else process.env.OMNISLASH_DB = prevDb;

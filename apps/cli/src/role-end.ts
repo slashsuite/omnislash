@@ -7,12 +7,17 @@
 // context cap: those rows stay unread for the successor. Under the good-night lock nothing is delivered, so unread
 // rows do not keep a run then.
 //
+// The note can take 10 minutes, and a message can arrive in them. So the end itself runs under the role's hold
+// (role-hold.ts), which every delivery takes too: it reads the thread, its queue and the inbox again and settles only a
+// run that is still quiet. A run that is not, or whose hold stays taken, is kept, and the next tick checks it again.
+//
 // One wait per pass: every run due to end is asked first, then the pass polls them together for at most 10 minutes.
 import { Database } from "bun:sqlite";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { InboxBackend } from "./commands/inbox.ts";
 import type { RoleBackend } from "./commands/role.ts";
+import { withRoleHold, type RoleHoldWait } from "./role-hold.ts";
 import { roleNoteLines, type RoleRun, type RoleRunEndReason } from "./role-run.ts";
 import { busyReason } from "./role-busy.ts";
 import { PAST_THE_END, t3BaseUrl, T3Error, type T3Thread, type T3ThreadRun } from "./t3/client.ts";
@@ -115,7 +120,7 @@ export function roleNoteRequestMessage(team: string, role: TeamRole, reason: "id
     "",
     `Write your successor note now: \`ob role note ${team} ${role} --body-file <file>\`. Put in only what the next run needs and cannot read in ob (what you were in the middle of, what you were about to do, what you learned). The next run's start brief shows it.`,
     "",
-    "Then end your turn. Do not start new work: this thread is settled once the note is stored.",
+    "Then end your turn. Do not start new work: this thread is settled once the note is stored. If a message arrives after this one, handle it as normal, then write the note again if anything changed: the thread can still be settled once it is quiet.",
   ].join("\n");
 }
 
@@ -156,6 +161,93 @@ interface Due {
   result: EndPassResult;
 }
 
+type ThreadRead = Awaited<ReturnType<T3Seam["read"]>>;
+
+/** The run's thread, or null when T3 no longer knows it. An unreachable T3 throws. */
+async function readThread(s: T3Seam, threadId: string): Promise<ThreadRead | null> {
+  try {
+    return await s.read(threadId, { afterPosition: PAST_THE_END, limit: 1 });
+  } catch (err) {
+    if (err instanceof T3Error && err.kind === "refused") return null;
+    throw err;
+  }
+}
+
+/** How many messages the thread's T3 queue holds; null when it could not be read. */
+async function queuedCount(s: T3Seam, threadId: string): Promise<number | null> {
+  try {
+    return (await s.queue(threadId)).items.length;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * End one run under the role's hold, or say in `r` why it is kept. Everything is read again inside the hold, since a
+ * delivery may have run since the check. `noted` is false for a thread the check found settled or gone: it was never
+ * asked for a note, so it is kept if it is live after all. `wait` is how long a taken hold is waited for: the default for
+ * a noted run, since its note turn counts as activity and a kept idle run stays another hour.
+ */
+async function endHeld(
+  backend: RoleBackend,
+  inbox: Pick<InboxBackend, "list">,
+  s: T3Seam,
+  team: string,
+  d: { run: RoleRun; reason: "idle" | "context"; noted: boolean; result: EndPassResult },
+  nightLocked: boolean,
+  wait: RoleHoldWait,
+): Promise<void> {
+  const r = d.result;
+  const threadId = d.run.thread_id!;
+  const kept = (reason: string): void => {
+    r.result = "kept";
+    r.reason = reason;
+  };
+  const got = await withRoleHold(backend, team, d.run.role, wait, async (hold) => {
+    const run = (await backend.open(team, d.run.role)).find((o) => o.id === d.run.id);
+    if (!run) {
+      r.result = "skipped";
+      r.reason = `run ${d.run.id} ended while the tick checked it`;
+      return;
+    }
+    const ended = async (reason: RoleRunEndReason, why: string, unpin: T3Seam | null): Promise<void> => {
+      await recordEnd(backend, team, run, reason, unpin);
+      r.result = "ended";
+      r.end_reason = reason;
+      r.reason = why;
+      if (d.noted && run.successor_note) r.note_lines = roleNoteLines(run.successor_note);
+    };
+    const read = await readThread(s, threadId);
+    // T3 no longer knows the thread: the run ends as gone, with nothing to settle.
+    if (!read) return ended("gone", `thread ${threadId} is gone`, null);
+    const { thread } = read;
+    if (thread.settled || thread.archived) return ended(d.reason, `thread ${threadId} was already ${thread.archived ? "archived" : "settled"}`, null);
+    if (!d.noted) return kept("its thread is live again");
+    const busy = busyReason(thread, await queuedCount(s, threadId));
+    if (busy) return kept(busy);
+    if (d.reason === "idle" && !nightLocked) {
+      const unread = (await inbox.list(team, run.role, false)).length;
+      if (unread > 0) return kept(plural(unread, "unread message"));
+    }
+    if (!(await hold.refresh())) return kept("the tick lost its hold on it");
+    try {
+      await s.settle(threadId);
+    } catch (err) {
+      // T3 refuses to settle a thread with a run in flight: a turn started since the read.
+      if (err instanceof T3Error && err.kind === "refused") return kept(`thread ${threadId} would not settle: ${oneLine(err)}`);
+      throw err;
+    }
+    await ended(d.reason, "", s);
+  });
+  if (!got.taken) kept("a delivery or another end holds it");
+}
+
+/** `recordRoleEnd`, imported at the call: commands/role.ts imports the tick, which imports this module. */
+async function recordEnd(...args: Parameters<typeof import("./commands/role.ts").recordRoleEnd>): Promise<void> {
+  const { recordRoleEnd } = await import("./commands/role.ts");
+  await recordRoleEnd(...args);
+}
+
 /**
  * The end pass over a team's open role runs: check each, ask every run due to end for its note, wait for the notes
  * together (at most `noteWaitMs` in all), then end each run that wrote one. A run with no open runs makes no T3 call.
@@ -172,7 +264,6 @@ export async function endPass(
   const readContext = deps.contextTokens ?? ((id: string) => contextTokens(id));
   const runs = await backend.open(team);
   if (runs.length === 0) return [];
-  const { endRoleRun } = await import("./commands/role.ts");
   const local = t3BaseUrl();
   const results: EndPassResult[] = [];
   const due: Due[] = [];
@@ -196,24 +287,12 @@ export async function endPass(
     }
     try {
       s ??= await seam();
-      let read: Awaited<ReturnType<T3Seam["read"]>>;
-      try {
-        read = await s.read(run.thread_id, { afterPosition: PAST_THE_END, limit: 1 });
-      } catch (err) {
-        if (!(err instanceof T3Error && err.kind === "refused")) throw err;
-        // T3 no longer knows the thread: the run ends as gone, with nothing to settle or ask.
-        await endRoleRun(backend, team, run, "gone", null);
-        r.result = "ended";
-        r.end_reason = "gone";
-        r.reason = `thread ${run.thread_id} is gone`;
+      const read = await readThread(s, run.thread_id);
+      if (!read) {
+        await endHeld(backend, inbox, s, team, { run, reason: "idle", noted: false, result: r }, deps.nightLocked, { waitMs: 0 });
         continue;
       }
-      let queued: number | null;
-      try {
-        queued = (await s.queue(run.thread_id)).items.length;
-      } catch {
-        queued = null;
-      }
+      const queued = await queuedCount(s, run.thread_id);
       const tokens = readContext(run.thread_id);
       r.context_tokens = tokens;
       r.context_unknown = tokens === null;
@@ -240,10 +319,7 @@ export async function endPass(
         continue;
       }
       if (read.thread.settled || read.thread.archived) {
-        await endRoleRun(backend, team, run, verdict.end, null);
-        r.result = "ended";
-        r.end_reason = verdict.end;
-        r.reason = `thread ${run.thread_id} was already ${read.thread.archived ? "archived" : "settled"}`;
+        await endHeld(backend, inbox, s, team, { run, reason: verdict.end, noted: false, result: r }, deps.nightLocked, { waitMs: 0 });
         continue;
       }
       await s.send({ threadId: run.thread_id, message: roleNoteRequestMessage(team, run.role, verdict.end), mode: "queue", clientRequestId: `ob-role-end-${run.id}-${now()}` });
@@ -259,13 +335,13 @@ export async function endPass(
   const waitMs = deps.noteWaitMs ?? ROLE_NOTE_WAIT_MS;
   const pollMs = deps.pollMs ?? ROLE_NOTE_POLL_MS;
   const start = now();
-  const noted = new Map<number, RoleRun>();
+  const noted = new Set<number>();
   for (;;) {
     const open = await backend.open(team);
     for (const d of due) {
       if (noted.has(d.run.id)) continue;
       const cur = open.find((o) => o.id === d.run.id);
-      if (cur && cur.note_at && cur.note_at !== d.noteBefore && cur.successor_note) noted.set(d.run.id, cur);
+      if (cur && cur.note_at && cur.note_at !== d.noteBefore && cur.successor_note) noted.add(d.run.id);
     }
     if (noted.size === due.length || now() - start >= waitMs) break;
     await sleep(pollMs);
@@ -280,14 +356,8 @@ export async function endPass(
   // Let every noted run finish its note turn, together (not one after another), before the settles.
   await Promise.all(ending.map((d) => s!.wait(d.run.thread_id!, ROLE_END_IDLE_WAIT_MS).catch(() => null)));
   for (const d of ending) {
-    const cur = noted.get(d.run.id)!;
     try {
-      // the settle retries on the run ending, and says why when it cannot
-      await endRoleRun(backend, team, cur, d.reason, s, { retrySettle: true });
-      d.result.result = "ended";
-      d.result.end_reason = d.reason;
-      d.result.note_lines = roleNoteLines(cur.successor_note!);
-      d.result.reason = "";
+      await endHeld(backend, inbox, s!, team, { run: d.run, reason: d.reason, noted: true, result: d.result }, deps.nightLocked, { now, sleep });
     } catch (err) {
       d.result.result = "error";
       d.result.reason = oneLine(err);

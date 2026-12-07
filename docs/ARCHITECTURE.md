@@ -18,7 +18,7 @@ is a moon project with the same id as its folder name, except `apps/cli`, whose 
 | `platform/cli-sources` | Google connectors: Gmail and Calendar. See [README](../platform/cli-sources/README.md). |
 | `platform/cli-whatsapp` | The WhatsApp connector and its local bridge. See [README](../platform/cli-whatsapp/README.md). |
 | `platform/dashboard-kit` | Shared dashboard parts: realtime hook, item drawer, PWA parts, guarded writes. See [README](../platform/dashboard-kit/README.md). |
-| `platform/state-machine` | Item, spinoff and role lifecycles as XState machines, plus a TLA+ model. See [README](../platform/state-machine/README.md). |
+| `platform/state-machine` | Item, spinoff and role lifecycles as XState machines, plus two TLA+ models (the spinoff row and a role's runs). See [README](../platform/state-machine/README.md). |
 | `platform/cli-core` | Test suite only: behaviour tests for `apps/cli`. See [README](../platform/cli-core/README.md). |
 | `platform/cli-db` | Test suite only: store and migration tests. See [README](../platform/cli-db/README.md). |
 | `skills` | Agent skills, one folder per skill with a `SKILL.md`. See [skills/README.md](../skills/README.md). |

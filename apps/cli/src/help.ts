@@ -1634,7 +1634,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       { flag: "--no-deliver", description: "Store in inbox without delivering or starting a run" },
     ],
     examples: ['send core architect "Prioritize APP-12 next"'],
-    notes: ["Role must be architect or a bound role on the team."],
+    notes: ["Role must be architect or a bound role on the team.", "A run that is ending gets nothing: the message stays stored and the next role tick delivers it (exit 0)."],
   },
 
   inbox: {
