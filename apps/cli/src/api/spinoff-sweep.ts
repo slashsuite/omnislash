@@ -9,18 +9,15 @@ import type { ApiCtx } from "./client-handlers.ts";
 import { loadServersConfig } from "./servers.ts";
 import { apiSpinoffSteps, launchConfig } from "./spinoff-client.ts";
 
-/** The live read. Only a whole answer counts: an old host or a scoped token must never read as "nothing is live". */
+/** The live read. An old host or a scoped token is refused by name: neither may read as "nothing is live". */
 async function liveOf(client: ApiClient): Promise<SpinoffLive> {
-  let live: Partial<SpinoffLive> | null;
   try {
-    live = await client.spinoffLive();
+    return await client.spinoffLive();
   } catch (e) {
     if (e instanceof ApiError && e.status === 403) throw new AppError(`a project-scoped token cannot run spinoff sweep, it does not see every row (${e.message})`);
     if (e instanceof ApiError && (e.status === 404 || e.status === 400)) throw new AppError(`the host is too old for spinoff sweep, deploy it first (${e.message.split("\n")[0]})`);
     throw e;
   }
-  if (![live?.spinoffs, live?.leases, live?.role_threads, live?.agents].every(Array.isArray)) throw new AppError("the host's answer is not a live-rows answer");
-  return live as SpinoffLive;
 }
 
 function source(client: ApiClient, label: string, swept: boolean): SweepSource {

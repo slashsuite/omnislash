@@ -4,6 +4,8 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { getSpinoffRow, markSpinoffReady, markSpinoffSentBack } from "../../../platform/cli-coord/src/commands/spinoff.ts";
+import { spinoffLive } from "../../../platform/cli-coord/src/spinoff-live.ts";
 import { __setSweepProcesses, __setSweepPrs } from "../../../platform/cli-coord/src/worktree-sweep.ts";
 import type { ApiTransport } from "../src/api/client.ts";
 import { OB_API_PREFIX } from "../src/api/contract.ts";
@@ -11,7 +13,9 @@ import { sha256Hex } from "../src/api/scoped-tokens.ts";
 import { createObApi } from "../src/api/server.ts";
 import { setConfig } from "../src/config.ts";
 import { openDb } from "../src/db.ts";
+import { eq } from "../src/db/orm.ts";
 import { asStore, type Store } from "../src/db/store.ts";
+import { createItem } from "../src/items.ts";
 import { registerProject } from "../src/project.ts";
 import { installFakeT3, type FakeT3Install } from "./fake-t3.ts";
 import { freshDbPath, runCli } from "./helpers.ts";
@@ -123,6 +127,27 @@ for (const over of ["the local store", "the API"] as const) {
   });
 }
 
+test("a handed-off row's handoff time is its newest handoff, and is unknown when the trail has none", async () => {
+  await withStore(async (s) => {
+    const item_id = await createItem(s, { type: "task", title: "one" });
+    const values = { repo: PROJECT, mode: "interactive", brief: "b", request_at: "2026-12-01T00:00:00Z", launched_at: "2026-12-01T00:00:00Z" };
+    await s.q.insert(s.t.spinoff).values([
+      { ...values, ticket_ref: "APP-12", branch: "a", worktree: at("a"), status: "launched", item_id },
+      { ...values, ticket_ref: "APP-13", branch: "b", worktree: at("b"), status: "ready-for-gate" },
+    ]);
+    const now = async () => Object.fromEntries((await spinoffLive(s)).spinoffs.map((r) => [r.branch, r.handed_off_at]));
+    const rowA = async () => (await getSpinoffRow(s, 1))!;
+    const ev = s.t.event;
+    await markSpinoffReady(s, await rowA());
+    await s.q.update(ev).set({ ts: "2026-12-01T01:00:00Z" }).where(eq(ev.item_id, item_id));
+    expect(await now()).toEqual({ a: "2026-12-01T01:00:00Z", b: null });
+    await markSpinoffSentBack(s, await rowA());
+    expect(await now()).toEqual({ a: null, b: null });
+    await markSpinoffReady(s, await rowA());
+    expect((await now()).a! > "2026-12-01T01:00:00Z").toBe(true);
+  });
+});
+
 test("a failed T3 read deletes nothing and exits 1", async () => {
   addWorktree("a");
   t3.seam.list = async () => {
@@ -187,7 +212,7 @@ test("two servers: the rows of both are read whatever --server says, and one fai
     expect([failed.code, existsSync(at("a")), existsSync(at("b"))]).toEqual([1, true, true]);
     expect(failed.err).toContain("team is broken");
 
-    s.team.routes.set("GET /spinoffs/live", () => ({ ...NONE, spinoffs: [{ id: 3, ticket_ref: "APP-12", status: "launched", repo: PROJECT, branch: "a", worktree: at("a"), since: null }] }));
+    s.team.routes.set("GET /spinoffs/live", () => ({ ...NONE, spinoffs: [{ id: 3, ticket_ref: "APP-12", status: "launched", repo: PROJECT, branch: "a", worktree: at("a"), trial_leg: null, handed_off_at: null }] }));
     const other = await runCli(dbPath, ["spinoff", "sweep", "--server", "team"], { cwd: home });
     expect([other.code, existsSync(at("b"))]).toEqual([0, true]);
     const r = await runCli(dbPath, ["spinoff", "sweep"], { cwd: home });

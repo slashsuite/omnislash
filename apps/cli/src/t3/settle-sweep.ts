@@ -215,7 +215,8 @@ export async function listThreads(seam: T3Seam, projects: T3Project[], filter: {
     for (;;) {
       const page = await seam.list({ projectId: p.id, ...filter, limit: PAGE, ...(cursor === undefined ? {} : { cursor }) });
       for (const t of page.threads) {
-        if (t.settled !== filter.settled || seen.has(t.threadId)) continue;
+        // T3 filters already. A summary with no `settled` field counts on both lists, so no reader loses the thread.
+        if (t.settled === !filter.settled || seen.has(t.threadId)) continue;
         seen.add(t.threadId);
         out.push({ ...t, projectId: t.projectId ?? p.id, project: p.title });
       }

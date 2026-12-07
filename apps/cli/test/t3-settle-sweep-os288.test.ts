@@ -77,6 +77,17 @@ describe("settle-sweep keeps a thread a rule names (OS-288)", () => {
     expect(settledIds(f)).toEqual([]);
   });
 
+  test("a thread whose list summary has no settled field is still judged", async () => {
+    const f = world([thread("t")]);
+    const list = f.seam.list.bind(f.seam);
+    f.seam.list = async (...args) => {
+      const page = await list(...args);
+      return { ...page, threads: page.threads.map(({ settled: _, ...t }) => t as (typeof page.threads)[number]) };
+    };
+    expect(rowOf(await sweep(f), "t")).toMatchObject({ action: "settled" });
+    expect(settledIds(f)).toEqual(["t"]);
+  });
+
   test("role: a thread titled as a team role thread with no agent row", async () => {
     const f = world([thread("t", { title: "⚔️ Slash · sentinel" })]);
     expect(rowOf(await sweep(f), "t")).toMatchObject({ action: "kept", rule: "role" });
