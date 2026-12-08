@@ -230,10 +230,12 @@ test("archive moves exactly the exported rows out of live, and keeps an item add
   }
 }, 120_000);
 
-test("an item changed since the export stays live with its details, refs and tags, and is reported", async () => {
+test("an item changed since the export stays live with its details, refs, tags, events and build rows, and is reported", async () => {
   const source = await db();
   try {
     await seed(source);
+    await source.run(`INSERT INTO spinoff (id, ticket_ref, repo, branch, worktree, mode, brief, status, request_at, item_id) VALUES
+      (72, 'BET-1', 'beta', 'bet-1', '/w/beta.bet-1', 'interactive', 'build it', 'landed', '${NOW}', 'b1')`);
     const out = scratch();
     await exportMove(source.store, ["alpha", "beta"], out);
     await source.run(`UPDATE item SET title = 'edited during the move' WHERE id = 'b1'`);
@@ -246,9 +248,84 @@ test("an item changed since the export stays live with its details, refs and tag
     expect(await count(source, `SELECT count(*) AS n FROM decision_detail WHERE item_id = 'b1'`)).toBe(1);
     expect(await count(source, `SELECT count(*) AS n FROM item_ref WHERE item_id = 'b1'`)).toBe(1);
     expect(await count(source, `SELECT count(*) AS n FROM item_tag WHERE item_id = 'b1'`)).toBe(1);
+    expect(archived.report).toContain("event 901: kept live with item b1");
+    expect(archived.report).toContain("spinoff 72: kept live with item b1");
+    expect(await source.run(`SELECT id, item_id FROM event ORDER BY id`)).toEqual([{ id: 901, item_id: "b1" }, { id: 902, item_id: "h1" }]);
+    expect(await source.run(`SELECT id FROM spinoff ORDER BY id`)).toEqual([{ id: 71 }, { id: 72 }]);
+    // a1, which nobody touched, is archived with its event and its build row.
+    expect(await source.run(`SELECT id FROM archive_event`)).toEqual([{ id: 900 }]);
+    expect(await source.run(`SELECT id FROM archive_spinoff`)).toEqual([{ id: 70 }]);
     expect(await source.run(`SELECT id FROM project ORDER BY id`)).toEqual([{ id: "beta" }, { id: "home" }]);
     expect(await count(source, `SELECT count(*) AS n FROM project_group WHERE name = 'crew'`)).toBe(1);
     expect(await source.run(`SELECT id FROM archive_item ORDER BY id`)).toEqual([{ id: "a1" }, { id: "a2" }]);
+  } finally {
+    await done(source);
+  }
+}, 120_000);
+
+test("an item moved to a project that stays after the export keeps its details, refs, tags, events and build rows", async () => {
+  const source = await db();
+  try {
+    await seed(source);
+    // Build rows with no item recorded: one by an old ref of a1, one by its id, one by the ref of an item nobody touches.
+    await source.run(`INSERT INTO spinoff (id, ticket_ref, repo, branch, worktree, mode, brief, status, request_at) VALUES
+      (72, 'OLD-1', 'alpha', 'old-1', '/w/alpha.old-1', 'interactive', 'build it', 'landed', '${NOW}'),
+      (73, 'a1', 'alpha', 'a1', '/w/alpha.a1', 'interactive', 'build it', 'landed', '${NOW}'),
+      (74, 'BET-1', 'beta', 'bet-1', '/w/beta.bet-1', 'interactive', 'build it', 'landed', '${NOW}')`);
+    // Without its link to a1, b1 has nothing that holds it live.
+    await source.run(`DELETE FROM item_link WHERE from_item = 'a1'`);
+    const out = scratch();
+    await exportMove(source.store, ["alpha", "beta"], out);
+    await source.run(`INSERT INTO item_ref (ref, item_id, created_at) VALUES ('HOM-2', 'a1', '${NOW}')`);
+    await source.run(`UPDATE item SET project_id = 'home', ref = 'HOM-2' WHERE id = 'a1'`);
+
+    const archived = await archiveMove(source.store, join(out, "manifest.json"));
+    expect(archived.ok).toBe(false);
+    expect(await source.run(`SELECT id, project_id FROM item ORDER BY id`)).toEqual([
+      { id: "a1", project_id: "home" },
+      { id: "h1", project_id: "home" },
+    ]);
+    expect(await source.run(`SELECT item_id FROM task_detail ORDER BY item_id`)).toEqual([{ item_id: "a1" }, { item_id: "h1" }]);
+    expect(await source.run(`SELECT ref FROM item_ref WHERE item_id = 'a1' ORDER BY ref`)).toEqual([{ ref: "ALP-1" }, { ref: "HOM-2" }, { ref: "OLD-1" }]);
+    expect(await source.run(`SELECT tag_id FROM item_tag WHERE item_id = 'a1'`)).toEqual([{ tag_id: 50 }]);
+    expect(await source.run(`SELECT id, item_id FROM event ORDER BY id`)).toEqual([{ id: 900, item_id: "a1" }, { id: 902, item_id: "h1" }]);
+    expect(await source.run(`SELECT id FROM spinoff ORDER BY id`)).toEqual([{ id: 70 }, { id: 71 }, { id: 72 }, { id: 73 }]);
+    for (const t of ["task_detail", "item_ref", "item_tag", "event"]) {
+      expect(await count(source, `SELECT count(*) AS n FROM archive_${t} WHERE item_id = 'a1'`)).toBe(0);
+    }
+    for (const row of ["task_detail a1", "item_ref ALP-1", "item_ref OLD-1", "item_tag a1/shared", "event 900", "spinoff 70", "spinoff 72", "spinoff 73"]) {
+      expect(archived.report).toContain(`  ${row}: kept live with item a1`);
+    }
+    // The items nobody touched are archived whole.
+    expect(await source.run(`SELECT id FROM archive_item ORDER BY id`)).toEqual([{ id: "a2" }, { id: "b1" }]);
+    expect(await source.run(`SELECT item_id FROM archive_decision_detail`)).toEqual([{ item_id: "b1" }]);
+    expect(await source.run(`SELECT id FROM archive_event`)).toEqual([{ id: 901 }]);
+    expect(await source.run(`SELECT id FROM archive_spinoff`)).toEqual([{ id: 74 }]);
+  } finally {
+    await done(source);
+  }
+}, 120_000);
+
+test("a scheduled job moved to another team after the export keeps its runs", async () => {
+  const source = await db();
+  try {
+    await seed(source);
+    await source.run(`INSERT INTO project_group (name, created_at) VALUES ('other', '${NOW}')`);
+    await source.run(`INSERT INTO scheduled_job (id, name, schedule_kind, schedule_expr, target_kind, team, role, prompt, created_at, updated_at) VALUES
+      (30, 'moved', 'cron', '0 7 * * *', 'role', 'crew', 'muse', 'go', '${NOW}', '${NOW}'),
+      (31, 'untouched', 'cron', '0 7 * * *', 'role', 'crew', 'muse', 'go', '${NOW}', '${NOW}')`);
+    await source.run(`INSERT INTO scheduled_job_run (id, job_id, started_at, status) VALUES (40, 30, '${NOW}', 'ok'), (41, 30, '${NOW}', 'ok'), (42, 31, '${NOW}', 'ok')`);
+    const out = scratch();
+    await exportMove(source.store, ["alpha", "beta"], out);
+    await source.run(`UPDATE scheduled_job SET team = 'other' WHERE id = 30`);
+
+    const archived = await archiveMove(source.store, join(out, "manifest.json"));
+    expect(archived.ok).toBe(false);
+    expect(await source.run(`SELECT id, team FROM scheduled_job`)).toEqual([{ id: 30, team: "other" }]);
+    expect(await source.run(`SELECT id FROM scheduled_job_run ORDER BY id`)).toEqual([{ id: 40 }, { id: 41 }]);
+    expect(await source.run(`SELECT id FROM archive_scheduled_job_run`)).toEqual([{ id: 42 }]);
+    expect(archived.report).toContain("scheduled_job_run 40: kept live with job 30");
+    expect(archived.report).toContain("scheduled_job_run 41: kept live with job 30");
   } finally {
     await done(source);
   }
