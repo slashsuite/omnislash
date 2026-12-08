@@ -12,14 +12,7 @@ company zone, with no `wrangler login` anywhere in the loop.
 
 Do not assume `wrangler login` is set up, and do not send anyone to an
 interactive device flow first. Check the secret store (the `ob-infra` skill names
-your own accounts and zones):
-
-```bash
-ob secret get cloudflare-api-token   # -> CLOUDFLARE_API_TOKEN
-ob secret get cloudflare-account-id  # -> CLOUDFLARE_ACCOUNT_ID
-```
-
-Export both and wrangler behaves as if logged in:
+your own accounts and zones). Export both and wrangler behaves as if logged in:
 
 ```bash
 export CLOUDFLARE_API_TOKEN="$(ob secret get cloudflare-api-token)"
@@ -49,7 +42,7 @@ curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
 
 Classify the zone before you plan anything:
 
-- **Alternatively: is this a live company zone?** If it carries a site and email
+- **Is this a live company zone?** If it carries a site and email
   (MX, SPF, DKIM, DMARC, a sending subdomain), then **every change must be
   additive**. Never edit or delete an existing record to make a deploy work:
   you will take down mail, not just a website.
@@ -68,15 +61,15 @@ Add a route to `wrangler.jsonc`:
 provisions the certificate, and cleans both up if the route is removed.
 
 **The trap.** Because Cloudflare owns that record, a hand-added CNAME in the
-dashboard is not "also fine": it makes the *next* deploy fail with a confusing
-`hostname already has a DNS record` error. If you see that error, the fix is to
-find the record Cloudflare manages (it will be a proxied `AAAA 100::` for a
-Worker custom domain) and remove only that, not to start crafting DNS.
+dashboard is not "also fine": the *next* deploy fails with `hostname already has a
+DNS record`, or, with no TTY, wrangler overwrites the record without asking. So
+deploy only when the named query in step 2 came back empty or shows this Worker's
+own proxied `AAAA 100::`. Any other record: stop and ask the zone's owner.
 
 ## 4. Deploy, then actually look at it
 
 ```bash
-npm run deploy     # or: npx wrangler deploy
+npm run deploy     # or, after the app's build: npx wrangler deploy
 ```
 
 A success line is not proof. The failure mode this class of change has is a
@@ -98,7 +91,7 @@ So, in order:
 ## 5. Record it before you finish
 
 Update the repo's own docs in the same commit: the live URL, the credential
-path, and the two traps above. A README that still says `wrangler login` and
+path, and the trap above. A README that still says `wrangler login` and
 `<name>.<subdomain>.workers.dev` sends the next person down a path that does not
 exist.
 
@@ -107,6 +100,6 @@ exist.
 - Credentials from a secret store, not a login: survives being run by an agent
   with no TTY, and leaves nothing on disk.
 - `custom_domain` over a manual DNS record: one source of truth for the record
-  and the certificate, and no drift when the Worker is renamed or removed.
+  and the certificate, and no drift when the Worker is removed.
 - Additive-only on live zones: the blast radius of a mistake is someone's email,
   which is a far worse outcome than a failed deploy.

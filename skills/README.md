@@ -36,7 +36,7 @@ Run either from the root of your OmniSlash checkout. A linked skill follows the 
 | `ob-ux-hill-climb` | Scores a site's UI against rivals and re-scores until it wins every cell |
 | `ob-going-to-bed` | Works the buildable queue unattended overnight, logging every call |
 | `ob-good-night` | Stops every thread and locks work until 07:00 |
-| `ob-muse` | Opens a thread to explore one thought with the owner, tickets it once confirmed, then closes |
+| `ob-muse` | Explores one thought with the owner in a fresh thread, tickets it once confirmed, then closes the thread |
 | `ob-usage-review` | Daily token review: at most three levers, each adopted or skipped |
 | `ob-resolving-merge-conflicts` | Resolves an in-progress merge or rebase conflict |
 | `ob-vision-understand` | Reads screenshots and images with a local vision model |

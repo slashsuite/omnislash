@@ -13,9 +13,9 @@ config write all landed on the real tracker before the run was noticed).
 On a machine where `~/.omnislash_api_url` names your tracker's API (`https://<your-api-host>`), the
 on-PATH `ob` is an API client by default and every data command it runs is a request to the live tracker.
 
-`ob --local` skips the API outright, but only for reads from the local read replica, so it is no substitute for the recipe below. The recipe proves
-*this checkout's* code, so every command in it runs `bun "$WT/apps/cli/src/index.ts" …`, never the bare `ob`, which runs the installed code.
-Once Rule 1's exports are set, read an `ob` in the examples below that way.
+`ob --local` does not skip the API: an API client ignores the flag, so a write under it still reaches the live tracker. The recipe proves
+*this checkout's* code, so every command in it runs `bun "$WT/apps/cli/src/index.ts" …`, where `$WT` is its path: the bare `ob` runs the installed code.
+Once Rule 1's exports are set, read an `ob` in the examples below that way, except in Rule 3's leg 1 (`main`'s code) and in reads of the live tracker, which run without the exports.
 
 ## Rule 1: `OB_REMOTE=0` does NOT make ob local
 
@@ -179,7 +179,7 @@ A proof has three halves and only two of them are redirectable:
 - **the seam: real** (Rule 3/4): the T3 credential, the thread, `announceReadyNote`'s compose and its
   `mode: queue` send, the queue read and the withdrawal.
 - **the launch: NOT redirectable.** `ob spinoff <ref>` and the manual `ob spinoff drain` open a real T3
-  thread from the authoritative store, so a launch cannot be aimed at the temp database; a proof whose
+  thread from the authoritative store, so a spinoff launch cannot be aimed at the temp database; a proof whose
   subject really is the launch proves it on the live queue or it does not prove it at all (the drain daemon
   is retired). What this recipe does instead is seed the row with `claim` + `stamp` (Rule 4), which is
   exactly what `ob spinoff <ref>` does around its launch.

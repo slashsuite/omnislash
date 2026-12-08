@@ -99,8 +99,8 @@ const theme = useSyncExternalStore(subscribeToClassChanges, currentTheme, () => 
 ```
 
 `useSyncExternalStore` hydrates from the server snapshot (`"light"`) and then
-reconciles to what the class actually says, so you get no hydration mismatch and
-no wrong-icon flash. The server snapshot must not be read from `window`.
+reconciles to what the class actually says, so you get no hydration
+mismatch. The server snapshot must not be read from `window`.
 
 Consequences worth internalising:
 

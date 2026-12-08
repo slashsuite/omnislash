@@ -11,7 +11,7 @@ Two modes: **write** (the project has no verify section) and **upkeep** (it has 
 
 ## Where it lives
 
-In your main repo (the one `ob project rules` reads from), beside the repo's private rules: `repos/<project>/verify/README.md` (the verify section) and `repos/<project>/verify/features/` (one file per user feature, plus a `README.md` index). For the main repo itself, `repos/<main project>/verify/`. Add one line to `repos/<project>/AGENTS.md` pointing at it, so `ob project rules <project>` and every builder brief reach it. For the main repo itself the pointer goes in its root `CLAUDE.md` instead: never create a `repos/<main project>/AGENTS.md`, since it is appended to every builder brief of that repo. A public repo carries none of this.
+In your main repo (the one `ob project rules` reads from), beside the repo's private rules: `repos/<project>/verify/README.md` (the verify section) and `repos/<project>/verify/features/` (one file per user feature, plus a `README.md` index). For the main repo itself, `repos/<main project>/verify/`. Add one line to `repos/<project>/AGENTS.md` pointing at it, so `ob project rules <project>` and every builder brief reach it. For the main repo itself the pointer goes in its root `CLAUDE.md` instead: never create a `repos/<main project>/AGENTS.md`. A public repo carries none of this.
 
 ## Write mode
 
@@ -30,7 +30,7 @@ In your main repo (the one `ob project rules` reads from), beside the repo's pri
 4. **Prove it before you ship it.** Run your own section once end to end: launch, doctor, drive one mapped feature, capture evidence, clean up, then confirm the evidence still exists where the section says. Fix what fails, and run cleanup after every failed attempt. A verify section that was never run is a draft.
 5. **Land it** on a `chart/…` branch and its PR (`docs(<project>): verify section and feature map`). It is prose, so it needs no ticket (CLAUDE.md, skill text), but a helper script it ships is code and goes through a ticket and a builder.
 
-**Done when:** `verify/README.md` has all five sections with real commands, the feature map has 3 to 5 feature files, `AGENTS.md` points at it, and the PR body names the feature driven in step 4 and where its evidence is.
+**Done when:** `verify/README.md` has all five sections with real commands, the feature map has 3 to 5 feature files, `AGENTS.md` (main repo: `CLAUDE.md`) points at it, and the PR body names the feature driven in step 4 and where its evidence is.
 
 ## Upkeep mode (the docs-match-code pass)
 
@@ -44,6 +44,6 @@ A feature map goes stale the moment the app changes. Run this on a project whose
    - **Doc out of date:** the map or the commands are wrong. Fix them in this pass.
    - **Drive gap:** the feature works but the recipe cannot drive it. Fix the recipe and drive it again.
    - **Product broken:** the app no longer does what it should. File a ticket on the project; never change the docs to match broken behaviour.
-6. **Finish with one outcome, said plainly:** `clean` (every feature read and driven, nothing to change, no PR), `changed` (one PR of proven fixes to the verify files only, never product code), or `blocked` (what stopped it).
+6. **Finish with one outcome, said plainly:** `clean` (every feature read, and driven or `unreachable`, nothing to change, no PR), `changed` (one PR of proven fixes to the verify files only, never product code), or `blocked` (what stopped it).
 
-**Done when:** every feature file was read against the source and driven once, each problem is sorted into one of the three kinds, product breaks are ticketed, and the outcome is reported.
+**Done when:** every feature file was read against the source and driven once or named `unreachable`, each problem is sorted into one of the three kinds, product breaks are ticketed, and the outcome is reported.

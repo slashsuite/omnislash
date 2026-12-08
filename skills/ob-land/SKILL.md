@@ -21,7 +21,7 @@ Land one ob ticket onto `main` through a pull request; the architect does the me
   squash-merges with `gh pr merge --squash --delete-branch`, then deploys and closes. The architect merges only a
   PR whose verdict is `landable` (step 1) or whose row is `handed-off`; a `needs-human` PR waits for the owner's handoff.
 
-The merge is a GitHub squash of the PR, never a local squash pushed to `main`. Nobody pushes to `main`.
+Except while GitHub is down (below), the merge is a GitHub squash of the PR, never a local squash pushed to `main`, and nobody pushes to `main`.
 
 **While GitHub is down, land without a PR.** When githubstatus.com shows an outage, or `gh` keeps failing, gated work may land without a PR: the architect or sentinel that gates it squashes it onto `main` and pushes. Every other step still applies: the gate, the verdict (step 1), the deploy and `ob close`. The handoff says it landed without a PR because GitHub was down. A builder still never lands its own work.
 
@@ -58,7 +58,7 @@ Criterion: every refuse is false, or you stopped.
 <someone>`, a session is mid-gate: do not proceed and do not force it.
 
 ```
-ob lease acquire ticket:<n> --holder architect-<team> --ttl 1800   # <n> = the row's ticket ref (a per-project ref, else the bare number; or sentinel-<team> when gating as sentinel)
+ob lease acquire ticket:<n> --holder architect-<team> --ttl 1800   # <n> = the row's ticket ref (a per-project ref, else the bare number); --holder sentinel-<team> when gating as sentinel
 ob lease acquire worktree:<builder-wt> --holder architect-<team> --ttl 1800
 # only when the row is NOT already handed-off and the human has said land:
 ob spinoff handoff <n> --no-note   # the CI guard applies: stamp only once the PR head's CI is green
@@ -218,7 +218,7 @@ Read the result of `pr-wait`:
   stylesheet, a look-alike `@hackcove/ui` component) means send it back to the builder (`ob spinoff sendback <ref> --note '<the failing rule and the lines>'`) to fix on the branch,
   not merge:** the fix is the lines the PR adds; the gate runs again, the builder pushes, and you wait again.
 - **A rule is a false positive:** leave the PR open and unmerged and file the rule to the UISlash architect.
-  The architect decides; a `needs-human` handoff would merge past the failure.
+  That architect decides; a `needs-human` handoff would merge past the failure.
 - **No checks listed yet:** `pr-wait` reads that as pending and keeps waiting until the `gate` check appears.
   An empty list is not a pass and not a failure.
 
@@ -232,7 +232,7 @@ gh pr merge <pr> --squash --delete-branch \
 A `/ob-spinoff-handoff` land adds `Approved by <owner> via /ob-spinoff-handoff <YYYY-MM-DD>.` to the body.
 
 **Every repo except omnibus:** the subject is the PR title plus ` (#<pr>)`, with no ticket ref. `--body-file` holds the PR body
-and nothing else: no `State:` line, no approval line, nothing of ob. Read the Done check and review from the ticket
+and nothing else: no `State:` line, no approval line, nothing of ob (step 4a's OmniSlash exception holds). Read the Done check and review from the ticket
 (`ob show <ticket>`), not the PR. A PR whose title or body leaks ob goes back to the builder, or you fix the title and body
 with `gh pr edit` before the merge. Run the land guard with the same text it will write:
 `bun platform/cli-coord/src/land-guard.ts --repo <checkout> --head <pr head> --squash --subject '<subject>' --body-file <file>`
@@ -258,7 +258,7 @@ Confirm the landing first:
 
 ```
 git fetch origin
-git log --oneline -1 origin/main   # must name the ticket you are landing
+git log --oneline -1 origin/main   # must be the squash you just merged
 ```
 
 **Then deploy that SHA. Deploy is the last step of a land, not a timer.** The thread that gated and merged the PR runs it (the team's sentinel, or the architect for a project in no team, its own chart and `docs(skill)` PRs, and a spike's report PR), along with any repo-specific deploy its `repos/<project>/AGENTS.md` names:
@@ -291,7 +291,7 @@ only what is still yours). When the builder is gone, also run `ob agent done <bu
 `ob close` closes the linked GitHub issue too, and **records WHY on the ticket's Decisions trail**,
 which `ob show <n>` prints. Say what was gated and anything waived in one line. The note stays local.
 
-**That note is the sign-off.** Read the PR's `## Done check` against the ticket's `## Done when` before you merge: each item is either passed with evidence or sent back. The note names what you checked yourself, what you took on the builder's evidence, anything waived and why, and whose yes each taste item got.
+**That note is the sign-off.** Read the builder's `## Done check` against the ticket's `## Done when` before you merge: each item is either passed with evidence or sent back. The note names what you checked yourself, what you took on the builder's evidence, anything waived and why, and whose yes each taste item got.
 
 **A gap beside the change: ticket it and merge, or send it back.** When the gate turns up something the Done items did not ask for (a test that cannot catch a regression, a bug the change did not cause, an extra fix or install step another repo needs), the gating thread decides itself. When the change is wrong or a Done item is unmet, send it back (`ob spinoff sendback`). When the change is right and the gap sits beside it, file the follow-up ticket yourself on that repo's tracker (`ob add ... --project <slug>`, with what you saw and its own `## Done when`), merge the change, and name the new ticket in the close note. Do not leave it as a suggestion for another thread to file.
 

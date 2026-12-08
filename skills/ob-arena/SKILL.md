@@ -1,6 +1,6 @@
 ---
 name: ob-arena
-description: "Opt-in: several candidates attempt the same artifact, a judge from another vendor scores them, and the best one takes the strongest parts of the others. Only when the owner types /ob-arena."
+description: "Opt-in: several candidates attempt the same artifact, a judge from another vendor scores them, and the best one takes the strongest parts of the others. Only when the owner types /ob-arena or says yes to an architect's suggestion."
 disable-model-invocation: true
 ---
 
@@ -12,7 +12,7 @@ Use it when one attempt would lock in the wrong shape: a schema, an API surface,
 
 ## 0. Say the cost, then go
 
-Read the weekly pace as in `ob-swarm` step 0 and tell the owner in one line: the candidates, their models, the pace. They chose to run it, so go on.
+Read the weekly pace as in `ob-swarm` step 0 and, before step 2, tell the owner in one line: the candidates, their models, the pace. They chose to run it, so go on.
 
 ## 1. Frame
 
@@ -29,7 +29,7 @@ Start every candidate at once as a T3 delegate (`delegate_task`), each with the 
 
 ## 3. Judge
 
-Once all are in, one read-only judge from a vendor other than this thread's (so not Claude when this thread runs on Claude) scores each letter on each rubric criterion and names a base. Meanwhile you read every candidate end to end and score it criterion by criterion yourself, without looking at the judge's sheet first.
+Once all are in, one read-only judge from a vendor other than this thread's (so not Claude when this thread runs on Claude) scores each letter on each rubric criterion, with its reasons, and names a base. Meanwhile you read every candidate end to end and score it criterion by criterion yourself, without looking at the judge's sheet first.
 
 ## 4. Pick a base
 

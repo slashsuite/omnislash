@@ -53,11 +53,11 @@ A wake is news, not a merge decision. Check the state yourself before you act.
 
 | Wake | Action |
 | --- | --- |
-| `gate` check green on the head SHA, PR mergeable | Run the local-only checks (ob-land step 3), plus any visual gate the repo's `AGENTS.md` names. If the verdict is `landable` or the row is `handed-off`, merge with ob-land step 4b. |
+| `gate` check green on the head SHA, PR mergeable | Run the local-only checks (ob-land step 3), plus any visual gate the repo's `AGENTS.md` names. If the verdict is `landable`, the row is `handed-off` or the PR is the architect's own, merge with ob-land step 4b. |
 | `PixelSlash review owed: ...` lines on a green wake | The visual review is yours: review it in PixelSlash (the link) as the repo's `AGENTS.md` "Visual check" says, then merge. |
 | `gate` (or another check) failed | Back to the builder. Send the failing check and its link; the builder fixes it on the branch, re-gates, pushes and hands off again. |
 | `DIRTY` (conflicts with base) or `BEHIND` | The gating thread updates it itself: rebase it or merge `origin/main` into it, resolve the conflicts (`ob-resolving-merge-conflicts`), push, and re-gate the new head (`ob-land` step 3; this replaces sending it back to the builder). The `pr-wait` script's wording still says "back to the builder". |
-| A comment or review from someone else | Read it. Act only on comments newer than the latest push. Verify a finding against the source before you change code. |
+| A comment or review from someone else (printed, but it does not end `--until ready`) | Read it. Act only on comments newer than the latest push. Verify a finding against the source before you change code. |
 | Merged or closed | Stop. A merge runs ob-land step 5 (deploy and close); a close without merge is the owner's call. |
 
 Keep the PR at the size the goal needs. Decline a finding that widens scope with a written reason
@@ -93,7 +93,7 @@ left alone, so the architect's watch changes nothing, and so is a sent-back row 
 When the architect hands a gate back or stops watching a PR for another reason, it stops that PR's background
 `pr-wait`. A merge or close ends it on its own.
 
-- **A `pr-wait` that cannot read the PR** usually means GitHub's GraphQL rate limit is used up. Check
+- **A `pr-wait` that cannot read the PR** has a wrong `--repo` or number, or GitHub's GraphQL rate limit is used up. Check
   `gh api rate_limit --jq .resources.graphql`. If `remaining` is near 0, wait for `reset` once, then watch again.
   Never watch again in a tight loop.
 - `gh pr create`, `gh pr view` and `gh pr checks` use GraphQL. `gh api repos/<owner>/<repo>/pulls/<n>` and

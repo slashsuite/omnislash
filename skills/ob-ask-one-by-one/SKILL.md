@@ -5,7 +5,7 @@ description: "How to put ANY question, decision, approval or review item to the 
 
 # Ask with the question tool, one by one
 
-**Every question for the owner goes through the question tool, every time, in every circumstance, except on Gemini models.**
+**Every question for the owner goes through the question tool, every time, in every circumstance, except on a Gemini model or a harness with no question tool.**
 One question or many, in any session (architect, builder, overnight morning, a grilling round, a one-off chat):
 if the owner is expected to answer, they get the question screen, not a question written in the message. A message that
 ends "Decision for you: ...?" or "Want me to ...?" in plain text breaks this rule. The only plain-text questions
@@ -80,7 +80,7 @@ Items the owner did not answer (skipped or stopped) appear in the table with `no
 ## Rules
 
 - **Never ask in plain text where a question tool exists, except on a Gemini model.** Not a closing "shall I...?", not a "decision for you" line, not a builder's "needs you" in its final message. A builder that needs the owner's call asks with the tool in its own thread (and still marks `--status needs-human`); an architect relaying a builder's "needs you" asks with the tool.
-- **On a Gemini model, never call the question tool** (`ask_question` or `AskUserQuestion`). Use the plain-text fallback, one numbered question at a time.
+- **On a Gemini model, never call the question tool** (`ask_question` or `AskUserQuestion`). Use section 2's plain-text forms.
 - **Overnight, the one-by-one walk waits for the morning.** When the owner is asleep, nobody answers: log the items and do
   not ask (see `ob-going-to-bed`). The walk happens when they are back.
 - **Never invent an answer.** If an item gets no answer, it stays open and is recorded as `no answer`.

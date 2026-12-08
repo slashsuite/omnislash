@@ -30,13 +30,13 @@ and the simpler move. A suspicion you could not turn into evidence after reading
 out, or name it once as `unproven:` with what would settle it. Inventing findings to look adversarial costs a review
 round and the builder's time (review cost), and a reader that does it is noise.
 
-**A `wrong` finding carries a command that shows it.** Give the failing test, or the exact command and input, that makes the wrong result appear on the PR head. Readers are read-only, so the builder runs it before fixing or rebutting: a command that does not fail on the PR head turns the finding into `unproven`, and the builder says so in the `## Skeptical review` section. A `wrong` finding with no command is `unproven` from the start.
+**A `wrong` finding carries a command that shows it.** Give the failing test, or the exact command and input, that makes the wrong result appear on the worktree under review. Readers are read-only, so the builder runs it before fixing or rebutting: a command that does not fail there turns the finding into `unproven`, and the builder says so in its answer for the next round. A `wrong` finding with no command is `unproven` from the start.
 
 Not style. Not nits. Not "add coverage for completeness." Not "extract this for cleanliness."
 
 ## Always check
 
-These count as **stupid** or **overboard** in any repo on the standard stack
+These count as **stupid**, **overboard** or, where marked, **wrong** in any repo on the standard stack
 (`STANDARD-STACK.md` in your `ob-new-project` skill):
 
 - **Test bloat** (overboard). A test that duplicates a higher layer's coverage: a unit test for a path an
@@ -88,7 +88,7 @@ Every leg run is recorded: `review-leg.ts` writes one line per attempt (wall tim
   rule below.
 - **Fallback first.** `review-leg.ts` already reruns a reader that ends on a credit or quota error on its route's
   fallback reader (`ob review readers fallback <leg> <other>`), then that reader's, skipping one with the same (kind, model),
-  and says so on stderr. `ob review run` sets `OB_REVIEW_NO_FALLBACK=1`, so each of its seats makes one attempt. A review leg run by hand sets it too, so no fallback stands in (OS-247). No reader has a fallback by default. A reader's credit error is recorded as a credit hit in `models-state.json` against the active models profile (the `profile` that `ob review readers --json` prints), as a spinoff's is; `ob models show --json` carries it as `credit_hits`, and `ob models list` marks the profile when it is in this machine's models file (OS-299). A leg given as a bare model id is no reader of any profile and records none. For `agy` (`antigravity:` legs), quota, rate limit, `RESOURCE_EXHAUSTED`, `429` or a JSON `status` other than `SUCCESS` with such text triggers the same fallback. The rule below applies only once the leg has exited non-zero after that.
+  and says so on stderr. `ob review run` sets `OB_REVIEW_NO_FALLBACK=1`, so each of its seats makes one attempt. Set it on a leg you run by hand too, so no fallback stands in (OS-247). No reader has a fallback by default. A reader's credit error is recorded as a credit hit in `models-state.json` against the active models profile (the `profile` that `ob review readers --json` prints), as a spinoff's is; `ob models show --json` carries it as `credit_hits`, and `ob models list` marks the profile when it is in this machine's models file (OS-299). A leg given as a bare model id is no reader of any profile and records none. For `agy` (`antigravity:` legs), quota, rate limit, `RESOURCE_EXHAUSTED`, `429` or a JSON `status` other than `SUCCESS` with such text triggers the same fallback. The rule below applies only once the leg has exited non-zero after that.
 - **Out of credits rule.** No required reader is paid, so a paid
   leg out of credits reports `skipped (no credits)` and files nothing; the owed-review
   steps below apply only if a paid reader is made required again. When a required paid reader
@@ -220,7 +220,7 @@ one line each, before any new finding and before the score:
 - `accepted` / `rejected: <the concrete input and wrong result the answer misses>`: one line per prior
   finding, in the order the brief listed them (rebuttal rounds only). A `stupid` or `overboard` finding has no
   wrong result, so its rejection names the simpler move the answer waves away.
-- `wrong:` file:line: what breaks, the inputs or state that break it, the fix
+- `wrong:` file:line: what breaks, the command and input or state that show it, the fix
 - `stupid:` file:line: what, why, the simpler move
 - `overboard:` file:line: what could go; the small change that was enough
 - `unproven:` file:line: a suspicion the reader could not settle, and what would settle it (at most two; never counts as a cut)
@@ -261,7 +261,7 @@ Fetch first, because readers cannot:
 
 ```bash
 R=~/.claude/skills/ob-skeptical-review
-D="${TMPDIR:-$HOME/.cache/tmp}"
+D="${TMPDIR:-$HOME/.cache/tmp}"; mkdir -p "$D"
 C=<the row's complexity, else 5>
 git fetch origin
 SHA=$(git rev-parse origin/main)

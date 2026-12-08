@@ -1,6 +1,6 @@
 ---
 name: ob-swarm
-description: "Opt-in: fan out N parallel workers on slices of one job (or race them on one brief), then return one report. Only when the owner types /ob-swarm."
+description: "Opt-in: fan out N parallel workers on slices of one job (or race them on one brief), then return one report. Only when the owner types /ob-swarm or says yes to an architect's suggestion."
 disable-model-invocation: true
 ---
 
@@ -12,7 +12,7 @@ A swarm costs about N times one run. Never use an em dash or an en dash in anyth
 
 ## 0. Say the cost, then go
 
-Read the weekly pace (`jq '.usageLimits.windows[] | select(.id=="seven_day")' ~/.t3/caches/claudeAgent.json`, weekday share as in `skills/ob-architect`, Claude usage pacing). Tell the owner in one line: N, the model, and the pace (for example "6 workers on Opus, week at 52% used with 60% of weekdays gone"). They chose to run it, so go on; if the pace is more than 10 points ahead, say so plainly in that line.
+Read the weekly pace (`jq '.usageLimits.windows[] | select(.id=="seven_day")' ~/.t3/caches/claudeAgent.json`, weekday share as in `skills/ob-architect`, Claude usage pacing). Before step 2, tell the owner in one line: N, the model, and the pace (for example "6 workers on Opus, week at 52% used with 60% of weekdays gone"). They chose to run it, so go on; if the pace is more than 10 points ahead, say so plainly in that line.
 
 ## 1. Frame
 
@@ -31,8 +31,8 @@ A worker that drops out: go on with N-1 and say so.
 
 ## 3. Aggregate
 
-Read every result. A result missing the SHAs or method its brief named is sent back once; a second miss is a gap, and a gap never counts as a pass. For coverage, every slice needs a result. For a race, apply the rule chosen in step 1. Do not paste raw worker output.
+Read every result. A result missing the SHAs or method its brief named is sent back once; a second miss is a gap, and a gap never counts as a pass. For coverage, a slice with no result is a gap. For a race, apply the rule chosen in step 1. Do not paste raw worker output.
 
 ## 4. Report
 
-One report: a table of results (slice or arm, verdict, evidence), the issues one line each, the gaps and dropouts, and the race rule when one ran. Work that should ship goes through the normal flow: a ticket, a builder, a PR. Remove the worktrees the swarm made.
+One report: a table of results (slice or arm, verdict, evidence), the issues one line each, the gaps and dropouts, and the race rule when one ran. Work that should ship goes through the normal flow: a ticket, a builder, a PR. Remove the worktrees the swarm made, but keep one whose code should ship until its builder has the code.
