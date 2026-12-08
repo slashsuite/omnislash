@@ -88,7 +88,7 @@ Every leg run is recorded: `review-leg.ts` writes one line per attempt (wall tim
   rule below.
 - **Fallback first.** `review-leg.ts` already reruns a reader that ends on a credit or quota error on its route's
   fallback reader (`ob review readers fallback <leg> <other>`), then that reader's, skipping one with the same (kind, model),
-  and says so on stderr. That is only for a leg run by hand: `ob review run` sets OB_REVIEW_NO_FALLBACK=1, so each of its seats makes one attempt (OS-247). No reader has a fallback by default. A reader's credit error is recorded as a credit hit in `models-state.json` against the active models profile (the `profile` that `ob review readers --json` prints), as a spinoff's is; `ob models show --json` carries it as `credit_hits`, and `ob models list` marks the profile when it is in this machine's models file (OS-299). A leg given as a bare model id is no reader of any profile and records none. For `agy` (`antigravity:` legs), quota, rate limit, `RESOURCE_EXHAUSTED`, `429` or a JSON `status` other than `SUCCESS` with such text triggers the same fallback. The rule below applies only once the leg has exited non-zero after that.
+  and says so on stderr. `ob review run` sets `OB_REVIEW_NO_FALLBACK=1`, so each of its seats makes one attempt. A review leg run by hand sets it too, so no fallback stands in (OS-247). No reader has a fallback by default. A reader's credit error is recorded as a credit hit in `models-state.json` against the active models profile (the `profile` that `ob review readers --json` prints), as a spinoff's is; `ob models show --json` carries it as `credit_hits`, and `ob models list` marks the profile when it is in this machine's models file (OS-299). A leg given as a bare model id is no reader of any profile and records none. For `agy` (`antigravity:` legs), quota, rate limit, `RESOURCE_EXHAUSTED`, `429` or a JSON `status` other than `SUCCESS` with such text triggers the same fallback. The rule below applies only once the leg has exited non-zero after that.
 - **Out of credits rule.** No required reader is paid, so a paid
   leg out of credits reports `skipped (no credits)` and files nothing; the owed-review
   steps below apply only if a paid reader is made required again. When a required paid reader
@@ -260,6 +260,9 @@ On a rebuttal brief (round 2 on) it first answers each prior finding, one line e
 Fetch first, because readers cannot:
 
 ```bash
+R=~/.claude/skills/ob-skeptical-review
+D="${TMPDIR:-$HOME/.cache/tmp}"
+C=<the row's complexity, else 5>
 git fetch origin
 SHA=$(git rev-parse origin/main)
 legs=$(ob review readers --complexity "$C" -q) && [ -n "$legs" ] || { echo "ob review readers failed: report the review as blocked" >&2; exit 1; }
@@ -270,7 +273,7 @@ for leg in $legs; do
     echo; echo "## The report"; cat docs/<the report>.md
     echo; echo "## The notes on the parent"; ob show <parent>
   } > "$D/review-<spike>-$leg.brief.md"
-  bun "$R/review-leg.ts" "$leg" < "$D/review-<spike>-$leg.brief.md" > "$D/review-<spike>-$leg.txt" 2>&1 &
+  OB_REVIEW_NO_FALLBACK=1 bun "$R/review-leg.ts" "$leg" < "$D/review-<spike>-$leg.brief.md" > "$D/review-<spike>-$leg.txt" 2>&1 &
 done; wait
 ```
 

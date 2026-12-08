@@ -17,7 +17,7 @@ Land one ob ticket onto `main` through a pull request; the architect does the me
 
 - **Builder** (steps 1, 2, 3, 4a): refuse checks, rebase, gate, land guard, push, `gh pr create`, `ob spinoff
   handoff`, hand off with the PR URL, then **stop**. No `gh pr merge`, no `ob deploy run`, no `ob close`.
-- **Architect** (steps 2, 3, 4b, 5): holds the ticket, gates the PR head (plus any visual gate the repo requires),
+- **Architect** (steps 2, 3, 4b, 5; in a team its sentinel runs these, and "the architect" in them means the sentinel, except for the architect's own chart and `docs(skill)` PRs and a spike's report PR): holds the ticket, gates the PR head (plus any visual gate the repo requires),
   squash-merges with `gh pr merge --squash --delete-branch`, then deploys and closes. The architect merges only a
   PR whose verdict is `landable` (step 1) or whose row is `handed-off`; a `needs-human` PR waits for the owner's handoff.
 
@@ -131,7 +131,7 @@ on CI's `gate` for the pushed head (or, with no usable CI, on the local gate); g
 
 **A flaky test.** A test that fails and then passes on the same code is not a gate result either
 way. The builder reports it to the architect (`ob-spinoff`, step 3) instead of rerunning past it; the architect tickets it at
-priority `flake` (its own level, between urgent and high) and puts it at the front of the queue, behind only an urgent (`ob-architect`, Flaky tests come first).
+priority `flake` (its own level, between urgent and high) and puts it at the front of the queue, behind only a critical or an urgent (`ob-architect`, Flaky tests come first).
 
 ## 4a. Builder: push, open, hand off, stop
 
@@ -261,7 +261,7 @@ git fetch origin
 git log --oneline -1 origin/main   # must name the ticket you are landing
 ```
 
-**Then deploy that SHA. Deploy is the last step of a land, not a timer.** The thread that gated and merged the PR runs it (the team's sentinel, else its architect), along with any repo-specific deploy its `repos/<project>/AGENTS.md` names:
+**Then deploy that SHA. Deploy is the last step of a land, not a timer.** The thread that gated and merged the PR runs it (the team's sentinel, or the architect for a project in no team, its own chart and `docs(skill)` PRs, and a spike's report PR), along with any repo-specific deploy its `repos/<project>/AGENTS.md` names:
 
 ```
 ob deploy run --sha <the squash SHA>
