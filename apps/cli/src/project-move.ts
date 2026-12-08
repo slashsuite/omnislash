@@ -791,8 +791,9 @@ export async function archiveMove(store: Store, manifestPath: string, now: () =>
     // scheduled job that stays keeps its runs. The live table says what stays, because an item now in another
     // project, or a job now in another team, is no longer in the selection.
     const stayingIds = async (t: "item" | "scheduled_job"): Promise<Set<string>> => {
-      const known = [...manifest.tables[t]!.keys.map((k) => k[0]!), ...ids(sel.rows.get(t)!)];
-      const live = ids(await run(sql`SELECT id FROM ${sql.raw(ident(t))} WHERE ${inList("id", known)}`)).map(String);
+      const entry = manifest.tables[t]!;
+      const exported = (await liveRows(run, t, entry)).map((r) => liveKey(t, entry, r)[0]!);
+      const live = [...exported, ...ids(sel.rows.get(t)!).map(String)];
       return new Set(live.filter((id) => !archive.get(t)!.has(JSON.stringify([id]))));
     };
     const keepWith = async (t: MovedTable, what: string, owners: Set<string>, ownerOf: (row: Row) => Value | undefined | Promise<Value>) => {
