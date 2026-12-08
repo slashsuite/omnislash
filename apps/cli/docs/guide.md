@@ -1080,8 +1080,10 @@ ob spinoff cleanup             # remove merged+clean worktrees and dangling merg
 **Delete everything no live work holds.** `ob spinoff sweep` covers every project with a checkout on this machine (an
 archived one only when `--project` names it) and asks the spinoff rows, never git: a worktree with no live row is deleted with its local branch, **dirty and unpushed
 work included**, and nothing is stashed, pushed or copied. To keep one that has no row, run `git worktree lock <path>`.
-It also keeps a worktree that is leased, that a running T3 thread, a role's thread or a process works in, or that it
-runs from. When the rows, T3 or the process table cannot be read it deletes nothing and exits 1. Nothing schedules it.
+It also keeps a worktree that is leased, that a running T3 thread, a thread waiting on a person (settled or not, however
+old), a role's thread or a process works in, that has another worktree it keeps or does not know inside it, or that it
+runs from. The local branch stays when another worktree uses it, when it gained a commit during the delete, or when the
+repo has an `origin` remote and `origin/HEAD` is not set. When the rows, T3 or the process table cannot be read it deletes nothing and exits 1. Nothing schedules it.
 
 ```sh
 ob spinoff sweep --dry-run        # a line per worktree: would delete, or kept and why

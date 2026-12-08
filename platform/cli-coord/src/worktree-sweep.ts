@@ -13,8 +13,9 @@ import type { Project } from "../../../apps/cli/src/project.ts";
 import { canonicalPath, type T3Seam } from "../../../apps/cli/src/t3/dispatch.ts";
 import { inside, settledWaiting, worktreeThreads, type BoundThread, type ThreadFacts } from "../../../apps/cli/src/t3/worktree-threads.ts";
 import { defineSeam } from "../../../apps/cli/src/test-seams.ts";
+import { builderIdOf, legRef, refKey } from "./clean-repo.ts";
 import { worktreeKeyOf, worktreePath } from "./commands/spinoff.ts";
-import { checkLive, type LiveRow, type SpinoffLive } from "./spinoff-live.ts";
+import { branchName, checkLive, type LiveRow, type SpinoffLive } from "./spinoff-live.ts";
 import { spinoffStatusWord } from "./spinoff-vocab.ts";
 
 // --- the choice --------------------------------------------------------------
@@ -64,10 +65,13 @@ export interface SweepFacts {
 export type KeepRule = "main" | "checkout" | "cwd" | "symlink" | "locked" | "row" | "thread" | "lease" | "process" | "contains";
 export type SweepDecision = { keep: KeepRule; reason: string } | { keep: null; reason: string };
 
+/** A row's branch as written and as git names it. Both match: git allows a branch that is itself called `refs/heads/a`. */
+const branchesOf = (row: Pick<LiveRow, "branch">) => [...new Set([row.branch ?? "", branchName(row.branch)])];
+
 function ownsWorktree(row: SweepRowFact, wt: SweepWorktree): boolean {
   if (row.places.some((p) => inside(wt.path, p))) return true;
   const branch = wt.branch ?? wt.midway;
-  return branch !== null && row.branch === branch && (row.repo === null || row.repo === wt.repo);
+  return branch !== null && branchesOf(row).includes(branch) && (row.repo === null || row.repo === wt.repo);
 }
 
 /** Keep one worktree, and why, or delete it. Pure. */
@@ -166,11 +170,17 @@ function gitdirOf(folder: string): string | null {
   return to === undefined ? null : resolve(folder, to);
 }
 
+/** The branches a rebase or bisect will go back to or move, from a worktree's git folder. */
+function midwayIn(admin: string, read: (path: string) => string | null = readText): string[] {
+  const names = ["rebase-merge/head-name", "rebase-apply/head-name", "BISECT_START"].map((f) => read(join(admin, f)) ?? "");
+  // `rebase --update-refs` lists the other branches it will move, each above its old and new commit.
+  const moved = (read(join(admin, "rebase-merge/update-refs")) ?? "").split("\n").filter((l) => l.startsWith("refs/heads/"));
+  return [...names, ...moved].filter(Boolean).map((n) => n.replace(/^refs\/heads\//, ""));
+}
+
 function midwayBranch(folder: string): string | null {
   const admin = gitdirOf(folder);
-  if (admin === null) return null;
-  const name = ["rebase-merge/head-name", "rebase-apply/head-name", "BISECT_START"].map((f) => readText(join(admin, f))).find(Boolean);
-  return name?.replace(/^refs\/heads\//, "") ?? null;
+  return admin === null ? null : (midwayIn(admin)[0] ?? null);
 }
 
 async function listWorktrees(checkout: string): Promise<SweepWorktree[]> {
@@ -334,8 +344,6 @@ interface Found {
   checkouts: string[];
   /** A swept checkout git could not list. The other projects are still swept. */
   broken: Array<{ project: string; checkout: string; error: string }>;
-  /** Some checkout here could not be listed, swept or not, so a worktree can exist that is in no list. */
-  unlisted: boolean;
 }
 
 /** Every repo with a checkout here, across all sources, and the configured checkouts. */
@@ -353,11 +361,8 @@ async function findRepos(opts: SweepOptions): Promise<Found> {
   const found: Array<{ project: string | null; checkout: string; swept: boolean; names: string[] }> = [];
   // Protected whether or not a .git is there: a checkout that lost its .git file is still a checkout.
   const checkouts = new Set<string>();
-  let unlisted = false;
   const protect = (path: string) => {
-    if (!path.trim()) return;
-    checkouts.add(canonicalPath(path));
-    unlisted ||= !isGit(path) && existsSync(path);
+    if (path.trim()) checkouts.add(canonicalPath(path));
   };
   let known = false;
   for (const { source, projects, map } of read) {
@@ -386,7 +391,6 @@ async function findRepos(opts: SweepOptions): Promise<Found> {
   found.forEach((f, i) => {
     const worktrees = lists[i]!;
     if (typeof worktrees === "string") {
-      unlisted = true;
       if (f.project !== null && f.swept && !broken.some((b) => b.checkout === f.checkout)) broken.push({ project: f.project, checkout: f.checkout, error: worktrees });
       return;
     }
@@ -407,7 +411,7 @@ async function findRepos(opts: SweepOptions): Promise<Found> {
       r.bases.add(path.replace(/\/+$/, ""));
     }
   }
-  return { repos: [...repos.values()], checkouts: [...checkouts], broken, unlisted };
+  return { repos: [...repos.values()], checkouts: [...checkouts], broken };
 }
 
 function repoOfRow(row: LiveRow, repos: SweepRepo[]): string | null {
@@ -440,13 +444,20 @@ function placesNamed(raw: string, repos: SweepRepo[]): string[] {
   });
 }
 
+/** The paths a live lease or row holds by `raw`: a short name can go on into a folder (`app.b/apps`), so each leading part counts. */
+function placesHeld(raw: string, repos: SweepRepo[]): string[] {
+  if (isAbsolute(raw)) return placesNamed(raw, repos);
+  const parts = raw.split("/");
+  return [...new Set(parts.flatMap((_, i) => placesNamed(parts.slice(0, i + 1).join("/"), repos)))];
+}
+
 /** Where a row's worktree is. Without a full path that is also where a launch would put it, beside its repo's checkout. */
 function placesOfRow(row: LiveRow, repo: string | null, repos: SweepRepo[]): string[] {
   const raw = row.worktree ?? "";
   if (isAbsolute(raw)) return [canonicalPath(raw)];
-  const key = worktreeKeyOf({ ...row, branch: row.branch ?? "" });
+  const keys = [...new Set(branchesOf(row).map((branch) => worktreeKeyOf({ ...row, branch })))].filter(Boolean);
   const bases = [...repos.filter((r) => repo === null || r.main === repo).flatMap((r) => [...r.bases]), ...(isAbsolute(row.repo) ? [row.repo.replace(/\/+$/, "")] : [])];
-  return [...placesNamed(raw, repos), ...(key ? bases.map((b) => canonicalPath(worktreePath(b, key))) : [])];
+  return [...placesHeld(raw, repos), ...keys.flatMap((key) => bases.map((b) => canonicalPath(worktreePath(b, key))))];
 }
 
 type Live = Array<{ source: SweepSource; live: SpinoffLive }>;
@@ -496,7 +507,7 @@ async function readFacts(opts: SweepOptions, seam: T3Seam, repos: SweepRepo[], c
     // A row of no known repo has no pull request to ask for, so it stays live.
     r.pr = prStateFor(r, r.repo === null ? null : (prs.get(r.repo) ?? null));
   }
-  const leases = live.flatMap((l) => l.live.leases).flatMap((l) => placesNamed(l.resource.slice("worktree:".length), repos).map((path) => ({ path, holder: l.holder, expired: l.expired })));
+  const leases = live.flatMap((l) => l.live.leases).flatMap((l) => placesHeld(l.resource.slice("worktree:".length), repos).map((path) => ({ path, holder: l.holder, expired: l.expired })));
   return { facts: { cwd: canonicalPath(opts.cwd), checkouts, rows, threads: known.threads, leases, processes }, live, known };
 }
 
@@ -520,9 +531,8 @@ function strayIn(root: string, known: Set<string>): string | null {
       return dir;
     }
     for (const e of entries) {
-      if (e.name !== ".git") {
-        if (e.isDirectory()) queue.push(join(dir, e.name));
-      } else if (e.isFile() && !known.has(dir) && /\/worktrees\/[^/]+\/?$/.test(gitdirOf(dir) ?? "")) return dir;
+      if (e.isDirectory()) queue.push(join(dir, e.name));
+      else if (e.name === ".git" && e.isFile() && !known.has(dir) && /\/worktrees\/[^/]+\/?$/.test(gitdirOf(dir) ?? "")) return dir;
     }
   }
   return null;
@@ -538,31 +548,74 @@ async function removeWorktree(wt: SweepWorktree): Promise<string | null> {
   return r.ok ? null : r.err;
 }
 
-/** Delete the worktree's local branch, unless it is a default branch or checked out elsewhere. */
-async function removeBranch(wt: SweepWorktree, others: SweepWorktree[]): Promise<{ deleted: boolean; warning: string | null }> {
+/** The commit the worktree's branch is at, or null when it has no branch or no commit. */
+async function branchTip(wt: SweepWorktree): Promise<string | null> {
+  if (wt.branch === null) return null;
+  const r = await run(["git", "-C", wt.repo, "rev-parse", "--verify", "--quiet", `refs/heads/${wt.branch}`]);
+  return (r.ok && r.out.trim()) || null;
+}
+
+/** May this be the repo's default branch? With an `origin` whose HEAD is not set the default is not known, so any may be. */
+async function maybeDefault(repo: string, branch: string): Promise<boolean> {
+  if (branch === "main" || branch === "master") return true;
+  const head = await run(["git", "-C", repo, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]);
+  if (head.ok) return head.out.trim() === `refs/remotes/origin/${branch}`;
+  const remotes = await run(["git", "-C", repo, "remote"]);
+  return !remotes.ok || remotes.out.split("\n").includes("origin");
+}
+
+/**
+ * Does a worktree of the repo, as git lists them now, have the branch checked out or in a rebase or bisect? Those are read
+ * from the repo's own records, so the main checkout counts, and so does a worktree whose folder is away. True when it
+ * cannot be read.
+ */
+async function branchInUse(repo: string, branch: string): Promise<boolean> {
+  try {
+    if ((await listWorktrees(repo)).some((w) => w.branch === branch)) return true;
+    const common = await run(["git", "-C", repo, "rev-parse", "--git-common-dir"]);
+    if (!common.ok) return true;
+    const admin = resolve(repo, common.out.replace(/\n$/, ""));
+    const linked = join(admin, "worktrees");
+    const read = (path: string) => (isMissing(path) ? null : readFileSync(path, "utf8").trim()); // throws when unreadable
+    return [admin, ...(isMissing(linked) ? [] : readdirSync(linked).map((d) => join(linked, d)))].some((d) => midwayIn(d, read).includes(branch));
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Delete the removed worktree's local branch, unless it may be the default branch or another worktree uses it. Only at
+ * `tip`, read before the remove: a commit made since then keeps it. `git branch -D` has no such check, and `update-ref`
+ * has none for a branch in use.
+ */
+async function removeBranch(wt: SweepWorktree, tip: string | null): Promise<{ deleted: boolean; warning: string | null }> {
   const branch = wt.branch;
-  if (branch === null || branch === "main" || branch === "master") return { deleted: false, warning: null };
-  if (others.some((w) => w.repo === wt.repo && w.branch === branch)) return { deleted: false, warning: null };
-  const head = await run(["git", "-C", wt.repo, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]);
-  if (head.ok && head.out.trim() === `refs/remotes/origin/${branch}`) return { deleted: false, warning: null };
-  if (!(await run(["git", "-C", wt.repo, "show-ref", "--verify", "--quiet", `refs/heads/${branch}`])).ok) return { deleted: false, warning: null };
-  const r = await run(["git", "-C", wt.repo, "branch", "-D", "--", branch]);
-  return { deleted: r.ok, warning: r.ok ? null : `branch ${branch} not deleted: ${r.err}` };
+  if (branch === null || tip === null || (await maybeDefault(wt.repo, branch)) || (await branchInUse(wt.repo, branch))) return { deleted: false, warning: null };
+  const r = await run(["git", "-C", wt.repo, "update-ref", "--no-deref", "-d", `refs/heads/${branch}`, tip]);
+  if (!r.ok) return { deleted: false, warning: `branch ${branch} not deleted: ${r.err}` };
+  await run(["git", "-C", wt.repo, "config", "--local", "--remove-section", `branch.${branch}`]); // fails when it has none
+  return { deleted: true, warning: null };
 }
 
 type Leftover = { source: SweepSource; leases: string[]; agents: string[] };
 
-/** The worktree's leases and agents. Asked before the delete: a path through a symlink resolves only while it exists. */
+/**
+ * The worktree's leases and agents, but for the builder of any row the servers still give as live, one whose pull request
+ * ended included: closing the row ends that agent. Asked before the delete: a path through a symlink resolves only while
+ * it exists.
+ */
 function leftoversOf(wt: SweepWorktree, live: Live, repos: SweepRepo[]): Leftover[] {
   // A short name that also fits another worktree is left alone.
   const here = (raw: string) => {
     const places = placesNamed(raw, repos);
     return places.length > 0 && places.every((p) => inside(wt.path, p));
   };
+  // The ref too: a row handed off on a new branch keeps the builder id it had.
+  const builders = new Set(live.flatMap((l) => l.live.spinoffs).flatMap((r) => [refKey(legRef(r.ticket_ref, r.trial_leg)), ...branchesOf(r).map((branch) => builderIdOf({ ...r, branch }))]));
   return live.map(({ source, live: l }) => ({
     source,
     leases: l.leases.map((x) => x.resource).filter((r) => here(r.slice("worktree:".length))),
-    agents: l.agents.filter((a) => here(a.worktree)).map((a) => a.id),
+    agents: l.agents.filter((a) => !builders.has(a.id) && here(a.worktree)).map((a) => a.id),
   }));
 }
 
@@ -586,37 +639,22 @@ async function afterDelete(wt: SweepWorktree, seam: T3Seam, leftovers: Leftover[
   return warnings;
 }
 
-/** When the oldest of these folders was made, in ms: no thread last touched before that works in one. */
-function oldestOf(worktrees: SweepWorktree[]): number {
-  return Math.min(
-    ...worktrees.map((w) => {
-      try {
-        const s = lstatSync(w.listed, { throwIfNoEntry: false });
-        return s ? Math.min(s.birthtimeMs, s.mtimeMs) : Infinity;
-      } catch {
-        return 0;
-      }
-    }),
-  );
-}
-
 /** Plan, then delete one at a time, reading every fact again before each. Throws when a read fails before any delete. */
 export async function sweepWorktrees(opts: SweepOptions): Promise<WorktreeSweepReport> {
   const dryRun = opts.dryRun === true;
   const seam = await reading("T3", opts.t3);
   // The rows first: a token or a host that cannot serve them is refused before anything else is asked.
   await readLive(opts.sources);
-  const { repos, checkouts, broken, unlisted } = await findRepos(opts);
+  const { repos, checkouts, broken } = await findRepos(opts);
   const prs = new Map<string, SweepPr[] | null>();
   const { facts, known } = await readFacts(opts, seam, repos, checkouts, prs);
   let all = repos.flatMap((r) => r.worktrees);
   const repoOf = new Map(repos.map((r) => [r.main, r]));
   const swept = (repo: string) => repoOf.get(repo)!.swept;
   let plan = planSweep(all, facts, swept);
-  const going = all.filter((wt, i) => swept(wt.repo) && plan[i]!.keep === null);
-  if (going.length > 0) {
+  if (all.some((wt, i) => swept(wt.repo) && plan[i]!.keep === null)) {
     // The slow part of T3, asked only when something would go. `known` gets them too: the read before a delete asks again.
-    known.threads.push(...(await reading("T3's threads", () => settledWaiting(seam, known, oldestOf(going)))));
+    known.threads.push(...(await reading("T3's threads", () => settledWaiting(seam, known))));
     plan = planSweep(all, { ...facts, threads: known.threads }, swept);
   }
   const line = (wt: SweepWorktree): SweepLine => ({ project: repoOf.get(wt.repo)!.projects.join(", "), checkout: wt.repo, path: wt.path, branch: wt.branch });
@@ -630,7 +668,6 @@ export async function sweepWorktrees(opts: SweepOptions): Promise<WorktreeSweepR
   });
   // An inner worktree goes before the one around it, so the outer one sees whether it went.
   doomed.sort((a, b) => b.path.length - a.path.length);
-  const blind = () => unlisted || repos.some((r) => r.error !== null);
   let stopped: string | null = null;
   for (const planned of doomed) {
     const repo = repoOf.get(planned.repo)!;
@@ -639,10 +676,10 @@ export async function sweepWorktrees(opts: SweepOptions): Promise<WorktreeSweepR
       fail(`not deleted: ${stopped}`);
       continue;
     }
-    // A repo git cannot list can have a worktree in here that no list shows, so the folder itself is searched. That
-    // can take seconds, so it comes before the facts are read again.
-    const searched = blind();
-    const stray = searched ? strayIn(planned.path, new Set(repos.flatMap((r) => r.worktrees.map((w) => w.path)))) : null;
+    // A repo ob does not know, or git cannot list, can have a worktree in here that no list shows, so the folder itself
+    // is searched. That can take seconds, so it comes before the facts are read again.
+    const stray = strayIn(planned.path, new Set(repos.flatMap((r) => r.worktrees.map((w) => w.path))));
+    const listable = repos.filter((r) => r.error === null);
     let now: Pick<Read, "facts" | "live"> = { facts: { ...facts, threads: known.threads }, live: [] };
     if (!dryRun) {
       try {
@@ -653,7 +690,8 @@ export async function sweepWorktrees(opts: SweepOptions): Promise<WorktreeSweepR
         continue;
       }
       all = repos.flatMap((r) => r.worktrees);
-      const error = repo.error ?? (searched ? null : repos.find((r) => r.error !== null)?.error);
+      // A repo that stopped listing since the search can have a new worktree in here.
+      const error = repo.error ?? listable.find((r) => r.error !== null)?.error;
       if (error) {
         fail(`not deleted: ${error}`);
         continue;
@@ -669,7 +707,7 @@ export async function sweepWorktrees(opts: SweepOptions): Promise<WorktreeSweepR
     }
     const inner = others.find((w) => inside(wt.path, w.path))?.path;
     if (inner !== undefined || stray !== null) {
-      const reason = inner !== undefined ? `${inner} is inside it and is still there` : `${stray} is inside it, and is a worktree of a repo that could not be listed or a folder that cannot be read`;
+      const reason = inner !== undefined ? `${inner} is inside it and is still there` : stray === wt.path ? "its folder cannot be read" : `${stray} is inside it, and is a worktree in no list or a folder that cannot be read`;
       report.kept.push({ ...line(wt), rule: "contains", reason });
       continue;
     }
@@ -679,13 +717,14 @@ export async function sweepWorktrees(opts: SweepOptions): Promise<WorktreeSweepR
       continue;
     }
     const leftovers = leftoversOf(wt, now.live, repos);
+    const tip = await branchTip(wt);
     const error = await removeWorktree(wt);
     if (error !== null) {
       fail(error);
       continue;
     }
     repo.worktrees = repo.worktrees.filter((w) => w !== wt);
-    const branch = await removeBranch(wt, others);
+    const branch = await removeBranch(wt, tip);
     const warnings = [...(branch.warning ? [branch.warning] : []), ...(await afterDelete(wt, seam, leftovers, now.facts.threads))];
     report.removed.push({ ...line(wt), reason: decided.reason, branch_deleted: branch.deleted, warnings });
   }
