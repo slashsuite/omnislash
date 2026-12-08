@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { AppError } from "./errors.ts";
-import { worktreeRepoOf } from "./t3/dispatch.ts";
+import { checkoutRootOf, worktreeRepoOf } from "./t3/dispatch.ts";
 import type { TeamView } from "./team.ts";
 
 const BLOCK_START = "<!-- ob team home: start (written by `ob t3 team home`; edit outside this block) -->";
@@ -32,6 +32,12 @@ export function homeTeamOf(repo: string): string | null {
   if (!existsSync(config)) return null;
   const r = spawnSync("git", ["config", "--file", config, "--get", "ob.team"], { encoding: "utf8" });
   return (r.status === 0 && r.stdout.trim()) || null;
+}
+
+/** The team whose home `path` is in (the home, a directory inside it or a worktree of it), or null. */
+export function homeTeamAt(path: string): string | null {
+  const root = checkoutRootOf(path);
+  return root ? homeTeamOf(worktreeRepoOf(root) ?? root) : null;
 }
 
 /** The team's home on this machine, or null when it has none. */
@@ -73,11 +79,14 @@ function homeBlock(team: TeamView, checkouts: Record<string, string>): string {
   ].join("\n");
 }
 
-/** `text` with its block replaced, or the block put first when it has none. Text outside the block is kept. Pure. */
+/**
+ * `text` with its block replaced, or the block put first when it has none. Text outside the block is kept: the block
+ * starts at the last start marker before its end, so a stray start marker above it is text. Pure.
+ */
 function withBlock(text: string, block: string): string {
-  const start = text.indexOf(BLOCK_START);
-  const end = start < 0 ? -1 : text.indexOf(BLOCK_END, start);
-  if (end >= 0) return text.slice(0, start) + block + text.slice(end + BLOCK_END.length);
+  const first = text.indexOf(BLOCK_START);
+  const end = first < 0 ? -1 : text.indexOf(BLOCK_END, first);
+  if (end >= 0) return text.slice(0, text.lastIndexOf(BLOCK_START, end)) + block + text.slice(end + BLOCK_END.length);
   return text ? `${block}\n\n${text}` : `${block}\n`;
 }
 

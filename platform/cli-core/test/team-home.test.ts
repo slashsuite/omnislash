@@ -13,6 +13,7 @@ import { setConfig } from "../../../apps/cli/src/config.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { openStore, sqliteStoreFor, type Store } from "../../../apps/cli/src/db/store.ts";
 import { listAgents } from "../../cli-coord/src/agent.ts";
+import { listSpinoffs, repoDispatchSlugWith } from "../../cli-coord/src/commands/spinoff.ts";
 import { worktreeRepoOf } from "../../../apps/cli/src/t3/dispatch.ts";
 import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
 
@@ -97,7 +98,7 @@ async function local(): Promise<Harness> {
   return seed((...args) => runCli(dbPath, args), store);
 }
 
-const seat = async (h: Harness) => (await listAgents(h.store)).find((a) => a.id === "architect-crew")?.worktree;
+const seat = async (h: Harness, team = "crew") => (await listAgents(h.store)).find((a) => a.id === `architect-${team}`)?.worktree;
 
 /** The first run makes everything, the second changes nothing. */
 async function makesThenKeeps(h: Harness): Promise<void> {
@@ -166,6 +167,19 @@ describe("ob t3 team home", () => {
     expect(readFileSync(join(home, "CLAUDE.md"), "utf8")).toBe("Mine.\n");
     expect(commits()).toHaveLength(2);
     expect(git(home, "status", "--porcelain")).toBe("A  notes.md");
+  }, spawnBudget(40));
+
+  test("a start marker with no end above the block is kept as text, with the text around it", async () => {
+    const h = await local();
+    await h.ok("t3", "team", "home", "crew");
+    const file = join(home, "AGENTS.md");
+    const block = readFileSync(file, "utf8");
+    const text = `${block.split("\n")[0]}\nMine above.\n\n${block}\nMine below.\n`;
+    writeFileSync(file, text);
+    await h.ok("t3", "team", "home", "crew");
+    expect(readFileSync(file, "utf8")).toBe(text);
+    expect(JSON.parse((await h.ok("t3", "team", "home", "crew", "--json")).out).changed).toBe(false);
+    expect(readFileSync(file, "utf8")).toBe(text);
   }, spawnBudget(40));
 
   test("a directory that is not the home is refused untouched, inside another home too", async () => {
@@ -255,5 +269,94 @@ describe("role runs open in the home", () => {
     git(home, "worktree", "add", "-q", worktree);
     process.chdir(worktree);
     expect(JSON.parse((await h.ok("t3", "architect", "--json")).out)).toMatchObject({ team: "crew", created: false, team_created: false });
+  }, spawnBudget(40));
+});
+
+describe("commands run from inside a home", () => {
+  /** Crew's home is made and is the cwd; team `boat` has no home and the one member given. */
+  async function inHome(boatMember: string): Promise<Harness> {
+    const h = await local();
+    await h.ok("project", "add", "hull", "--kind", "side");
+    await setConfig(h.store, "repo_checkouts", JSON.stringify({ oar: REPO, hull: REPO }));
+    await h.ok("t3", "team", "add", "boat", "--projects", boatMember);
+    await h.ok("t3", "team", "home", "crew");
+    process.chdir(home);
+    return h;
+  }
+
+  test("a message to a team with no home opens its run in a member's checkout", async () => {
+    const h = await inHome("hull");
+    await h.ok("send", "boat", "architect", "hello", "--from", "tester");
+    expect(fake.launches.map((l) => l.projectId)).toEqual(["proj-0"]);
+    expect(await seat(h, "boat")).toBe(REPO);
+  }, spawnBudget(40));
+
+  test("with no member checkout the message is stored, nothing is launched and the error names the fix", async () => {
+    const h = await inHome("keel");
+    const res = await h.run("send", "boat", "architect", "hello", "--from", "tester");
+    expect(res.code).toBe(1);
+    expect(res.out + res.err).toContain("ob t3 team home boat");
+    expect(fake.launches).toEqual([]);
+    expect((await h.ok("inbox", "boat", "architect")).out).toContain("hello");
+  }, spawnBudget(40));
+
+  test("a message to the home's own team is delivered when T3 has no project for the home", async () => {
+    const h = await inHome("hull");
+    rmSync(addLog);
+    await h.ok("send", "crew", "architect", "hello", "--from", "tester");
+    expect(fake.launches.map((l) => l.projectId)).toEqual(["proj-0"]);
+    expect(await seat(h)).toBe(REPO);
+  }, spawnBudget(40));
+
+  test("a home, a directory in it and a worktree of it are refused as the repo to build in", async () => {
+    const h = await inHome("hull");
+    const ref = (await h.ok("add", "Mend the keel", "--project", "keel", "-q")).out.trim();
+    expect(ref).not.toBe("");
+    const worktree = join(root, "t3-worktree");
+    git(home, "worktree", "add", "-q", worktree);
+    const inside = join(home, "notes");
+    mkdirSync(inside);
+    const before = git(home, "worktree", "list");
+    const refused = async (...args: string[]) => {
+      const res = await h.run("spinoff", ...args, "--no-check", "test");
+      expect(res.code).not.toBe(0);
+      expect(res.err).toContain("is team crew's home");
+      expect(res.err).toContain("--repo <member checkout>");
+    };
+    for (const dir of [home, worktree, inside]) {
+      process.chdir(dir);
+      await refused(ref);
+      await refused("queue", ref);
+    }
+    process.chdir(REPO);
+    await refused(ref, "--repo", home);
+    await refused("queue", ref, "--repo", worktree);
+    expect(await listSpinoffs(h.store)).toEqual([]);
+    expect(git(home, "worktree", "list")).toBe(before);
+    expect(fake.launches).toEqual([]);
+    for (const dir of [home, worktree]) {
+      const { slug, error } = repoDispatchSlugWith({}, dir, dir, root);
+      expect(slug).toBeNull();
+      expect(error).toContain("is team crew's home");
+      expect(error).not.toContain("repo_checkouts");
+    }
+  }, spawnBudget(60));
+
+  test("`ob spinoff drain` exits 2 and names the flags, with --repo naming the home too", async () => {
+    const h = await inHome("hull");
+    for (const args of [[], ["--repo", home]]) {
+      const res = await h.run("spinoff", "drain", ...args);
+      expect(res.code).toBe(2);
+      expect(res.err).toContain("is team crew's home");
+      expect(res.err).toContain("--repo <slug|path>");
+      expect(res.err).toContain("--all");
+    }
+  }, spawnBudget(40));
+
+  test("`ob add` with no --project still exits 2 naming --project", async () => {
+    const h = await inHome("hull");
+    const res = await h.run("add", "Mend the keel");
+    expect(res.code).toBe(2);
+    expect(res.err).toContain("--project");
   }, spawnBudget(40));
 });
