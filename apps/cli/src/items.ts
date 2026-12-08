@@ -733,7 +733,7 @@ export interface ListFilters {
  * work, so every open list and count leaves it out: `ob list --open` (unless `--decisions`), `ob next`, the
  * `ob status` count and the aging alert. A `draft` decision is still open, so `ob list --open` shows it, but
  * `ob next` and the queue pages leave out every decision, draft or not (`NOT_WORK_TYPES` in worklist.ts): a
- * draft that needs the owner reaches them through the needs-jacobus tag and the morning review.
+ * draft that needs the owner reaches them through the needs-owner tag and the morning review.
  */
 export function notDecidedDecision(s: Store) {
   return or(ne(s.t.item.type, "decision"), not(inArray(s.t.item.status, [...closedStatuses("decision")])));
