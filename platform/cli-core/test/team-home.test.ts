@@ -346,7 +346,8 @@ describe("commands run from inside a home", () => {
 
   test("`ob spinoff drain` exits 2 and names the flags, with --repo naming the home too", async () => {
     const h = await inHome("hull");
-    for (const args of [[], ["--repo", home]]) {
+    for (const [cwd, args] of [[home, []], [REPO, ["--repo", home]]] as const) {
+      process.chdir(cwd);
       const res = await h.run("spinoff", "drain", ...args);
       expect(res.code).toBe(2);
       expect(res.err).toContain("is team crew's home");

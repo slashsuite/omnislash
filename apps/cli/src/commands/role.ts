@@ -166,8 +166,8 @@ async function pointSeat(registry: AgentRegistry, team: string, role: TeamRole, 
 
 /**
  * The checkout a team's run belongs to: the team's home when T3 has a project for it, else the cwd's checkout, else (the
- * cwd is in a team home, this team's or another's) a member project's checkout. A home T3 does not know only warns, so
- * a message is not left undelivered while another checkout can take the run.
+ * cwd is in a team home, this team's or another's) a member project's checkout. A home T3 does not know only
+ * warns, so the run can still open in one of the others.
  */
 async function runCheckout(backend: RoleBackend, view: TeamView, seam: T3Seam): Promise<string> {
   const team = view.name;
