@@ -552,7 +552,7 @@ green. The same holds in every repo: a check that passed on the current PR head 
 through `ob-land`'s architect steps (`gh pr merge --squash --delete-branch`, then `ob deploy run --sha`, `ob close`). The deploy belongs to whoever gated and merged: a team's sentinel runs it too, plus any deploy the repo's `AGENTS.md` names. Publishing a package release stays where the repo's rules put it.
 A builder's "green" is evidence; the merged PR plus `ob deploy status` is the record.
 
-**While GitHub is down, land without a PR.** When githubstatus.com shows an outage, or `gh` keeps failing, gated work may land without a PR: the architect or sentinel that gates it squashes it onto `main` and pushes. Every other step still applies: the gate, the verdict (`ob-land` step 1), the deploy and `ob close`. The handoff says it landed without a PR because GitHub was down. A builder still never lands its own work.
+**While GitHub is down, land without a PR.** When githubstatus.com shows an outage, or `gh` keeps failing, gated work may land without a PR: the architect or sentinel that gates it squashes it onto `main` and pushes. Every other step still applies: the gate, the verdict (`ob-land` step 1), the deploy and `ob close`. The closing note (`ob close --note`) says it landed without a PR because GitHub was down. A builder still never lands its own work.
 
 Do not open a sentinel thread by hand unless the owner asks; ob starts the team's sentinel run itself when a handoff needs one.
 
