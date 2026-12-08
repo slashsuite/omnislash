@@ -12,9 +12,9 @@ A **climb** compares our site against rivals until ours wins every cell. The cal
 - **Cell**: one metric, in one theme, for one site.
 - **Leg**: steps 1 to 6. **A climb is one kit per leg**: a leg captures afresh into its own kit and reads no earlier kit's PNGs.
 - **Kit**: `~/dev/ux-hill-climb/<us>-vs-<rival>-<date>/`, outside any repo, because many repos are public and scores must not reach them. The PNGs sit in `shots/`; briefs, `rounds/` and `report.md` sit beside it.
-- **Stage**: how many readers a leg runs. Stage 1 is the first reader alone, the model `ob models get job.ux-hill-climb-first` prints, round 1 only. Stage 2 adds the second reader, the model `ob models get job.ux-hill-climb-second` prints, and runs round 1 and round 2. If either route prints nothing, stop and tell Jacobus; never pick a reader yourself.
-- **Reader swap.** Older kits may have run `deepseek` or `luna` as readers. Their comparisons stand until a new first leg re-baselines with the two routes' readers.
-- **Comparison**: the latest two-reader result, from stage 2 or from a first leg. **First leg**: a leg while no comparison exists yet (no earlier kit, or only provisional ones). It runs stage 2 outright, and its result is the comparison once both readers ran.
+- **Stage**: how many readers a leg runs. Stage 1 is the first reader alone, the model `ob models get job.ux-hill-climb-first` prints, round 1 only. Stage 2 adds the second reader, the model `ob models get job.ux-hill-climb-second` prints, and runs round 1 and round 2. If either route prints nothing, stop and tell the owner; never pick a reader yourself.
+- **Reader swap.** Older kits may have run `deepseek` or `luna` as readers. Their comparisons stand until a stage 2 result re-baselines with the two routes' readers.
+- **Comparison**: the latest result in which every reader of the full stage ran: two readers from stage 2 or a first leg, or three in an older kit. **First leg**: a leg while no comparison exists yet (no earlier kit, or only provisional ones). It runs stage 2 outright, and its result is the comparison once both readers ran.
 - **Bar**: for each theme, the best rival's cell in the comparison. A theme where a rival is `n/a` skips that rival; a theme where our site is `n/a` (or every rival is) is skipped in the bar check and the stop test.
 - **Our score** for a cell: stage 1, the one reader's round 1 score. Stage 2, the median of the readers' round 2 scores (with two readers, their midpoint). When a reader did not run, the round 1 scores of the readers that did (the median again).
 - **`provisional`**: a reader the stage needed did not run. A planned smaller stage is not provisional.
@@ -64,7 +64,7 @@ Run each reader the leg has not yet run, independently, on the same brief, in th
 
 ```bash
 R1=$(ob models get job.ux-hill-climb-first); R2=$(ob models get job.ux-hill-climb-second)
-[ -n "$R1" ] && [ -n "$R2" ] || { echo "missing ux-hill-climb route: tell Jacobus" >&2; exit 1; }
+[ -n "$R1" ] && [ -n "$R2" ] || { echo "missing ux-hill-climb route: tell the owner" >&2; exit 1; }
 R1=${R1%%,*}; R2=${R2%%,*}; R1=${R1%%" (effort"*}; R2=${R2%%" (effort"*}   # first entry only, on purpose; review-leg.ts takes any id a route prints (OS-295)
 K=<kit>; W=$TMPDIR/uxr-$RANDOM; cp -r $K/shots $W; cd $W
 for leg in "$R1" "$R2"; do   # stage 1 loops over "$R1" only; only readers with no round 1 answer yet

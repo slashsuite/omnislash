@@ -14,16 +14,17 @@ The review itself must be cheap. Run it in a fresh thread, start no subagents, a
 ## Steps
 
 1. **Read the numbers.** `ob usage day --compare` (last 24 hours against the 24 before). Note the total, the weekly window line (points ahead or behind pace), and the biggest rows in each section.
+1b. **Read CodeBurn as a second source.** From `$TMPDIR`, run `npx -y codeburn optimize --period week`. It reads the session files on disk and only reads them: never `optimize --apply`, and no CodeBurn plugin, hooks, MCP server, menubar or desktop app. Take from it what `ob usage day` does not show: the optimize findings with a measured dollar figure (one-hour cache writes never read, context-heavy sessions, high-cost outliers, the long-context price line). An `estimated` finding is a lead, not a lever. Its `.cache` read ban does not apply when `$TMPDIR` is under `~/.cache`: the scratch is there on purpose. Its prices differ from `ob usage day`'s (another window, other rates), so compare like with like and name the source of every figure: a CodeBurn figure's share is of the week's total in `optimize`'s header, never of the day's.
 2. **Read the last levers.** The levers log in your main repo (for example `docs/usage-levers.md`): what was adopted on which day, and the numbers it was meant to move. If a lever's figure did not move in the `--compare` deltas, say so; it is a candidate to drop or redo.
 3. **Name at most three levers**, largest dollar size first. Each one is:
    - the figure it moves, with its dollars and its share of the day from today's report (`cache read $516, 65%`); state the saving as a share of the day's usage too, not only dollars, and say it is the total across threads, not per ticket,
    - the cause read off the report (a session whose peak context sits at 360k, one thread doing most of the cost, subagents above 15%, a higher-range model on work a lower range could do),
-   - one concrete change: a rule (compact or start fresh past a context size, a tier for a kind of ticket), a polling or watchdog loop to cut or slow, a role thread to retire, a skill to make shorter.
+   - one concrete change: a rule (an auto compaction size, a complexity range for a kind of ticket), a polling or watchdog loop to cut or slow, a role thread to retire, a skill to make shorter.
    A lever with no dollar figure behind it is not a lever. Skip anything under 5% of the day.
 4. **Ask the owner about each lever** through the question tool (`AskUserQuestion`, `skills/ob-ask-one-by-one`), one question per lever: adopt, change, or skip. Put your recommendation first.
 5. **Make each adopted lever real the same day.**
    - A rule for agents goes into the skill or `CLAUDE.md` that the affected thread reads, on a branch and its PR (`docs(skill): …`).
-   - Code (a loop in `ob`, a default tier) becomes a ticket: `ob add "<title>" --project <project> --body "<lever, figure, dollars>"`, on the project whose code it changes (OmniSlash's own for a change to `ob`).
+   - Code (a loop in `ob`, a default model route) becomes a ticket: `ob add "<title>" --project <project> --body "<lever, figure, dollars>"`, on the project whose code it changes (OmniSlash's own for a change to `ob`).
 6. **Log it.** Append one entry per lever (adopted or skipped) to the levers log, in the same PR when there is one:
 
    ```
@@ -35,13 +36,27 @@ The review itself must be cheap. Run it in a fresh thread, start no subagents, a
 
 7. **Close short.** One line per lever (adopted, ticket or PR, or skipped) and the total. No tables of every figure: the report has them.
 
+## The breakdown (when the owner asks for one)
+
+When the owner asks where the tokens went, or for a breakdown, answer with these tables, each a markdown table, then three or four lines of what stands out:
+
+1. **By role:** builders, architects, personal one-off threads, other (cost, share, sessions).
+2. **Architects by team** (`ob t3 team list`): cost, sessions, peak context range.
+3. **Builders by project key:** cost, sessions, the biggest tickets with cost and peak context.
+4. **Personal one-off threads:** each by what it was (its opening prompt), cost, peak context.
+5. **Context bands:** under 100k, 100k to 200k, 200k to 300k, 300k and over: share of calls, of cache reads, of cache writes; then the dollars past 200k.
+6. **Thread starts:** cache writes under 100k in dollars, and the cost per start.
+7. The weekly line on weekdays only.
+
+Until `ob usage day` prints these itself, build them from `ob usage day --since <s> --until <u> --json` (`.sessions[]`: session, name, cost, calls, peakContext) with jq and awk in `$TMPDIR`, never reading a transcript into context. A session is an architect only when its file names its team (`architect of team`, `ob t3 architect <team>`, a start brief opening `Brief for <team> architect`, or the retired team-restart seed in transcripts from before role runs). A name or opening prompt starting `<KEY>-<n> ·` is a builder of that project. Sentinel, muse and scheduled runs are other. The rest are one-off threads, named by `rg` of the first user message cut to 150 characters. Do not trust an `architect-<project>` label in the report: it can hold builders and one-off threads. The bands come from the `.message.usage` lines of the window's transcripts, summed by `jq` and `awk` with duplicates removed by message id.
+
 ## Reading the report
 
 | Line | Usually means | Typical lever |
 |---|---|---|
-| cache read is most of the cost | long contexts re-read on every call | compact or start a fresh thread past a size; shorter skill loads |
+| cache read is most of the cost | long contexts re-read on every call | a lower auto compaction size; shorter skill loads |
 | cache write is high | contexts rebuilt often (new threads, cache expiry) | fewer short-lived threads; avoid idle gaps longer than the cache life |
-| one architect session leads | the planning thread rides a big context all day | hand off to a fresh thread at a context size |
+| one architect session leads | the planning thread rides a big context all day | check auto compaction is on at 200k (`autoCompactWindow`), and move side work out of the planning thread |
 | subagents above 15% | review legs or explorers fanned out | fewer legs, or a cheaper model for them |
 | a higher-range model on most calls | builders on 4-6 or 7-10 by default | a lower range for a kind of ticket |
 | a session named by its slug | a thread `ob` cannot map (scratch, another tool) | find out what it was before calling it waste |

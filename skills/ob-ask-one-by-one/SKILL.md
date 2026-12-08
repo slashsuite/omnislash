@@ -1,15 +1,16 @@
 ---
 name: ob-ask-one-by-one
-description: "How to put ANY question, decision, approval or review item to the owner: always through the harness's question tool (AskUserQuestion), never as plain text, and one question at a time when there are several. Use every time you are about to ask the owner anything, one question or twenty: a yes/no, a pick between options, a \"needs you\" from a builder, a good morning, a batch of PRs or tickets to approve, a grilling round. Triggers: ask the owner, question for the owner, decision for you, needs you, approve, one by one, review these, morning review, going to bed review, a pile of decisions."
+description: "How to put ANY question, decision, approval or review item to the owner: through the harness's question tool (AskUserQuestion), or as plain-text numbered questions on Gemini models and harnesses without a question tool, and one question at a time when there are several. Use every time you are about to ask the owner anything, one question or twenty: a yes/no, a pick between options, a \"needs you\" from a builder, a good morning, a batch of PRs or tickets to approve, a grilling round. Triggers: ask the owner, question for the owner, decision for you, needs you, approve, one by one, review these, morning review, going to bed review, a pile of decisions."
 ---
 
 # Ask with the question tool, one by one
 
-**Every question for the owner goes through the question tool, every time, in every circumstance.**
+**Every question for the owner goes through the question tool, every time, in every circumstance, except on a Gemini model or a harness with no question tool.**
 One question or many, in any session (architect, builder, overnight morning, a grilling round, a one-off chat):
 if the owner is expected to answer, they get the question screen, not a question written in the message. A message that
 ends "Decision for you: ...?" or "Want me to ...?" in plain text breaks this rule. The only plain-text questions
-are on a harness that has no question tool (section 2's fallback).
+are on **Gemini models** (such as Antigravity or `gemini-4-neon`), which must not call `ask_question` or
+`AskUserQuestion`, and on a harness that has no question tool. Both use section 2's plain-text fallback.
 
 When there are several things to answer, ask them one at a time, record each answer as you go, and close with a
 table (three or more; one or two need no table).
@@ -24,13 +25,15 @@ first. One item is one call; there is no "small enough to ask inline".
 
 Use the harness's question tool, one call per item.
 
-- **Claude Code, or a T3 thread on the Claude lane:** `AskUserQuestion`. One question per call, 2 to 4 options. A T3 thread on the OpenCode lane has no such tool: use the no-tool fallback below.
-- **Another harness:** its own question tool, the same shape.
-- **No question tool:** send one numbered question per message, with its options as lettered choices, and wait
+- **Claude Code, or a T3 thread on the Claude lane:** `AskUserQuestion`. One question per call, 2 to 4 options. A T3 thread on the OpenCode lane has no such tool: use the plain-text fallback below.
+- **Gemini models (such as Antigravity or `gemini-4-neon`):** never call `ask_question` or `AskUserQuestion`. Always use the plain-text fallback below.
+- **Another non-Gemini harness with a question tool:** its own question tool, the same shape.
+- **Plain-text fallback (Gemini models, or no question tool):** send one numbered question per message, with its options as lettered choices (the recommended one first, marked `(Recommended)`), and wait
   for the answer before the next one.
 
 **A grilling round uses the tool too.** A grilling skill asks its whole frontier in one round: send that round as
 one `AskUserQuestion` call with up to 4 questions (the tool's limit), and split a bigger frontier over several calls.
+On a Gemini model or a harness without a question tool, write the round as plain text, as the grilling skill says.
 This method covers every question, grilling included.
 
 Do not batch unrelated items into one call. Two closely tied items (the same ticket, or one decision that
@@ -43,6 +46,7 @@ Each question stands on its own. The owner should be able to answer it without o
 - **The item:** its ticket ref or PR URL, and a short name (for example `ABC-12 · the docs pointer`).
 - **The facts the owner needs:** what the item is, what was found, and what each choice costs or changes. Plain words,
   no file lists, no history. If a command or URL lets them check it, give that.
+- **The risk, even when it is low:** one plain line on what could go wrong on a yes, for example "Low risk: only the colours change." For a pick between options, each option's description carries its cost instead.
 - **2 to 4 options.** The recommended one comes first and is marked `(Recommended)` in its label. Each option has
   a one-line description of what happens if it is picked.
 
@@ -75,7 +79,8 @@ Items the owner did not answer (skipped or stopped) appear in the table with `no
 
 ## Rules
 
-- **Never ask in plain text where a question tool exists.** Not a closing "shall I...?", not a "decision for you" line, not a builder's "needs you" in its final message. A builder that needs the owner's call asks with the tool in its own thread (and still marks `--status needs-human`); an architect relaying a builder's "needs you" asks with the tool.
+- **Never ask in plain text where a question tool exists, except on a Gemini model.** Not a closing "shall I...?", not a "decision for you" line, not a builder's "needs you" in its final message. A builder that needs the owner's call asks with the tool in its own thread (and still marks `--status needs-human`); an architect relaying a builder's "needs you" asks with the tool.
+- **On a Gemini model, never call the question tool** (`ask_question` or `AskUserQuestion`). Use section 2's plain-text forms.
 - **Overnight, the one-by-one walk waits for the morning.** When the owner is asleep, nobody answers: log the items and do
   not ask (see `ob-going-to-bed`). The walk happens when they are back.
 - **Never invent an answer.** If an item gets no answer, it stays open and is recorded as `no answer`.

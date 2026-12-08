@@ -30,11 +30,13 @@ and the simpler move. A suspicion you could not turn into evidence after reading
 out, or name it once as `unproven:` with what would settle it. Inventing findings to look adversarial costs a review
 round and the builder's time (review cost), and a reader that does it is noise.
 
+**A `wrong` finding carries a command that shows it.** Give the failing test, or the exact command and input, that makes the wrong result appear on the worktree under review. Readers are read-only, so the builder runs it before fixing or rebutting: a command that does not show the wrong result there turns the finding into `unproven`, and the builder says so in its answer for the next round. Only where no command can show it (a race, a check that cannot fail or that nobody has seen fail), a code trace that quotes each file line it rests on counts; a `wrong` finding with neither is `unproven` from the start.
+
 Not style. Not nits. Not "add coverage for completeness." Not "extract this for cleanliness."
 
 ## Always check
 
-These count as **stupid** or **overboard** in any repo on the standard stack
+These count as **stupid**, **overboard** or, where marked, **wrong** in any repo on the standard stack
 (`STANDARD-STACK.md` in your `ob-new-project` skill):
 
 - **Test bloat** (overboard). A test that duplicates a higher layer's coverage: a unit test for a path an
@@ -46,6 +48,9 @@ These count as **stupid** or **overboard** in any repo on the standard stack
   joined the exclusion test.
 - **A payment path that can be reached unguarded** (stupid). A charge, payout or refund call that does not
   go through `guardedPayment`, a smoke test that needs live keys, or a "smoke" test that makes a real charge.
+- **A check nobody has seen fail** (wrong). A new lint rule, guard test, hook or static check with no proof in the diff, the ticket or a commit message that it fails on a real past mistake (where there is none, the fix reverted or a broken variant in scratch). A check that cannot fail gates nothing.
+- **A new lint or type suppression** (stupid). An added `eslint-disable`, `oxlint-disable`, `@ts-ignore`, `@ts-expect-error` or `biome-ignore`. Look up the rule: if it catches real bugs, the fix is the code, not the suppression. One stays only when the rule is wrong for that line, with the reason on the line.
+- **A comment that narrates or apologises** (stupid). A comment that restates the code, a banner, commented-out code, or a "temporary", "do not remove" or "fine for now" note about our own code: delete it, or fix what it excuses. Kept: licence headers, a quirk of a vendor or platform we cannot change, public API docs, a link to the issue behind a constraint.
 - **What the linter cannot see** (stupid). New exports that nothing imports, and a catch that swallows
   the error (holds only a comment, or logs and carries on where the caller needed to know).
 
@@ -83,7 +88,7 @@ Every leg run is recorded: `review-leg.ts` writes one line per attempt (wall tim
   rule below.
 - **Fallback first.** `review-leg.ts` already reruns a reader that ends on a credit or quota error on its route's
   fallback reader (`ob review readers fallback <leg> <other>`), then that reader's, skipping one with the same (kind, model),
-  and says so on stderr. That is only for a leg run by hand: `ob review run` sets OB_REVIEW_NO_FALLBACK=1, so each of its seats makes one attempt (OS-247). No reader has a fallback by default. A reader's credit error is recorded as a credit hit in `models-state.json` against the active models profile (the `profile` that `ob review readers --json` prints), as a spinoff's is; `ob models show --json` carries it as `credit_hits`, and `ob models list` marks the profile when it is in this machine's models file (OS-299). A leg given as a bare model id is no reader of any profile and records none. For `agy` (`antigravity:` legs), quota, rate limit, `RESOURCE_EXHAUSTED`, `429` or a JSON `status` other than `SUCCESS` with such text triggers the same fallback. The rule below applies only once the leg has exited non-zero after that.
+  and says so on stderr. `ob review run` sets `OB_REVIEW_NO_FALLBACK=1`, so each of its seats makes one attempt. Set it on a leg you run by hand too, so no fallback stands in (OS-247). No reader has a fallback by default. A reader's credit error is recorded as a credit hit in `models-state.json` against the active models profile (the `profile` that `ob review readers --json` prints), as a spinoff's is; `ob models show --json` carries it as `credit_hits`, and `ob models list` marks the profile when it is in this machine's models file (OS-299). A leg given as a bare model id is no reader of any profile and records none. For `agy` (`antigravity:` legs), quota, rate limit, `RESOURCE_EXHAUSTED`, `429` or a JSON `status` other than `SUCCESS` with such text triggers the same fallback. The rule below applies only once the leg has exited non-zero after that.
 - **Out of credits rule.** No required reader is paid, so a paid
   leg out of credits reports `skipped (no credits)` and files nothing; the owed-review
   steps below apply only if a paid reader is made required again. When a required paid reader
@@ -215,7 +220,7 @@ one line each, before any new finding and before the score:
 - `accepted` / `rejected: <the concrete input and wrong result the answer misses>`: one line per prior
   finding, in the order the brief listed them (rebuttal rounds only). A `stupid` or `overboard` finding has no
   wrong result, so its rejection names the simpler move the answer waves away.
-- `wrong:` file:line: what breaks, the inputs or state that break it, the fix
+- `wrong:` file:line: what breaks, the command and input that show it (the code trace where no command can), the fix
 - `stupid:` file:line: what, why, the simpler move
 - `overboard:` file:line: what could go; the small change that was enough
 - `unproven:` file:line: a suspicion the reader could not settle, and what would settle it (at most two; never counts as a cut)
@@ -255,6 +260,9 @@ On a rebuttal brief (round 2 on) it first answers each prior finding, one line e
 Fetch first, because readers cannot:
 
 ```bash
+R=~/.claude/skills/ob-skeptical-review
+D="${TMPDIR:-$HOME/.cache/tmp}"; mkdir -p "$D"
+C=<the row's complexity, else 5>
 git fetch origin
 SHA=$(git rev-parse origin/main)
 legs=$(ob review readers --complexity "$C" -q) && [ -n "$legs" ] || { echo "ob review readers failed: report the review as blocked" >&2; exit 1; }
@@ -265,7 +273,7 @@ for leg in $legs; do
     echo; echo "## The report"; cat docs/<the report>.md
     echo; echo "## The notes on the parent"; ob show <parent>
   } > "$D/review-<spike>-$leg.brief.md"
-  bun "$R/review-leg.ts" "$leg" < "$D/review-<spike>-$leg.brief.md" > "$D/review-<spike>-$leg.txt" 2>&1 &
+  OB_REVIEW_NO_FALLBACK=1 bun "$R/review-leg.ts" "$leg" < "$D/review-<spike>-$leg.brief.md" > "$D/review-<spike>-$leg.txt" 2>&1 &
 done; wait
 ```
 
@@ -356,7 +364,7 @@ Open: 0.
   landable until it is fixed or accepted.
 - Add the section when you open the PR. Once it exists, edit the body with `gh pr edit <pr> --body-file <file>`. Do not
   post a comment for this. The commit body carries no review section: the squash would copy it into `main`.
-- **Every repo except OmniSlash:** the section goes in the `--report <file>` of `ob spinoff handoff`, onto the
+- **Every repo except omnibus:** the section goes in the `--report <file>` of `ob spinoff handoff`, onto the
   ticket's Decisions trail, never in the PR body. Its model names would read as ob in an open-source PR, and the handoff
   refuses a PR body that carries ob.
 - The section carries no AI attribution (ob-spinoff §4: no `Created with` footer, no `Co-Authored-By`). The model names

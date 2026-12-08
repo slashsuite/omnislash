@@ -8,14 +8,14 @@ description: "The ob spinoff operating procedure. A spun-off ob agent runs THIS 
 You are a spun-off agent on an ob ticket. This is the OmniSlash monorepo (the `ob` tracker):
 no external issue tracker, no web dev-server, no design/screenshot gates. **You ship your work through a
 PR and you never merge it:** you gate, commit, rebase, push, open the PR and hand off
-with its URL, then stop. The architect gates the PR head, merges it, deploys and closes. Follow this repo's build->land flow
+with its URL, then stop. The architect (in a team, its sentinel) gates the PR head, merges it, deploys and closes. Follow this repo's build->land flow
 (its agent rules). Run this in order and REPORT each gate via your ob status before reporting done. No AI/Claude
 attribution anywhere.
 
 ## 0. Orient + stay visible
 - Nobody is there to answer a permission prompt. Use absolute paths in destructive shell commands, and do not wait on a prompt. Take another way, or record `blocked` (§2) and say what was refused.
 - **A planned change to the owner's own accounts is not asked step by step.** When your ticket lists the steps of a cut-over or setup on the owner's own infrastructure (Cloudflare, their GitHub repos and secrets, DNS) and the owner has said go on it, run the listed steps in order without asking again, and report each one in your handoff. Ask only for a step that is not on the list, anything destructive with no way back, or a message to another person.
-- **`<branch>` in an `ob agent` command means your builder id:** the branch in OmniSlash, the lowercase ticket ref (`hc-7`) in any other repo, whose branch is a title slug. The launch prompt names it.
+- **`<branch>` in an `ob agent` command means your builder id:** the branch in OmniSlash and omnibus, the lowercase ticket ref (`hc-7`) in any other repo, whose branch is a title slug. The launch prompt names it.
 - Heartbeat while working: `ob agent heartbeat <branch>`. Keep status current. Do not prompt `/rename`.
   `ob agent register --id <branch> --status <status> --note "<what>"` (on a t3 thread, `needs-human` also puts `🙋` in front of the thread title and the next status that is not `needs-human` takes it off). Stamp the
   status BEFORE the phase starts, so the sidebar is true while you are in it:
@@ -56,7 +56,7 @@ on loopback shows as `loopback only` in `ob ports` and the tablet gets nothing, 
 LAN URL `ob ports next` prints, `http://<lan-ip>:<port>`, never `localhost` or `127.0.0.1`.** Internal client endpoints and test `baseURL`s are not dev
 server printouts and stay as they are. If the ufw rule for the range is missing, `ob ports` prints the one `sudo` line for the owner; never run it yourself.
 
-**Past 200k context, checkpoint and start fresh.** In one usage review, builders in the day's top ten rode to 363k to 366k context, 11% of a day's usage, re-reading all of it on every call. Watch the context meter T3 shows for your thread. Past 200k: commit a WIP checkpoint on your own branch (a Conventional Commit, no `State:` line yet), `ob note <ref> "<where you are, what is left, what you learned>"`, then ask the owner with the question tool to open a fresh thread on this worktree seeded with `/ob-spinoff <ref>` and that note. The fresh thread reads the note and the branch and carries on; nothing in the old context needs to survive.
+**Context is compacted, not checkpointed.** Claude Code auto compaction keeps a builder under 200k, so you do not checkpoint or start a fresh thread for context.
 
 **You are a T3 thread: there is no app to restart.** T3 Code is the only harness. `ob spinoff` resolves to the `t3` launcher, which opens a thread bound to the row's worktree on
 the model the architect's **complexity score** picked (the builder range's route, `ob models get builder.<from>-<to>`, on the T3
@@ -70,14 +70,12 @@ never `ob lease release <resource> --force` a live holder.
 ## 2. COMMIT with a state line; push only your branch, never merge
 Commit your work on your own branch. You push only that branch and open its PR (§4, `ob-land`); the architect merges it.
 
-**Commit and push after every step (Jacobus, 2026-11-27).** Each step that leaves the tree working (a test passing, a self-contained change that builds, a pre-handoff review finding fixed) is its own commit, pushed to your branch at once (`git push -u origin HEAD` the first time, `git push` after), so the architect's conflict check (`git merge-tree` against `origin/<branch>`) sees what you touch while you build, not only at handoff. Pushing early does not open the PR; that still waits for §4. Each subject is a Conventional Commit: on omnibus its scope is your ticket id (`refactor(APP-12): split the upload loop`), and on a public repo, OmniSlash included, it is the area you changed with no ticket ref (`refactor(cli): split the upload loop`). Step commits carry no `State:` line. On omnibus the commit you hand off with carries it, and so does any commit you add after handoff (such as a PR review fix): the newest `State:` line is the one read. Everywhere else the verdict is on the row (§2).
+**Commit and push after every step.** Each step that leaves the tree working (a test passing, a self-contained change that builds, a pre-handoff review finding fixed) is its own commit, pushed to your branch at once (`git push -u origin HEAD` the first time, `git push` after), so the architect's conflict check (`git merge-tree` against `origin/<branch>`) and `ob spinoff overlap` see what you touch while you build, not only at handoff, and a pushed step survives a lost worktree or a compacted thread. Pushing early does not open the PR; that still waits for §4. Each subject is a Conventional Commit: on omnibus its scope is your ticket ref (`refactor(APP-12): split the upload loop`), and on every other repo, OmniSlash included, it is the area you changed with no ticket ref (`refactor(cli): split the upload loop`). Step commits carry no `State:` line. On omnibus the commit you hand off with carries it, and so does any commit you add after handoff (such as a PR review fix): the newest `State:` line is the one read. Everywhere else the verdict is on the row (§2).
 
 You never merge, never push to `main` and never commit on it. **Never `git reset --soft main` or `commit-tree` onto `main` yourself**: that keeps your
 stale tree and turns what `main` gained since your fork into your own diff, which is how one land once undid an earlier one. Leave your commits as they are;
 the PR's GitHub squash merge folds them into one (except the rebase below). Stage with `git add -A` or explicit paths, **NEVER `git commit -am`**, which stages
 only modified tracked files and silently drops new ones.
-
-**Commit and push at every working step.** Each time a piece works (a test passes, a module is wired, the docs are written), commit it on your own branch as a Conventional Commit with **no `State:` line**, and push that branch (`git push -u origin <branch>` the first time). Your branch on origin is what other builders' overlap checks read (`ob spinoff overlap`), and a pushed step survives a lost worktree or a compacted thread. On omnibus only the final commit carries `State:` and `Gate:` (§2); the PR's squash merge folds every step into one.
 
 **The rebase you run.** A real `git rebase origin/main` of your own commits: every PR land does it before the push (`ob-land` step 3),
 and a gate that needs origin/main's tip (the PixelSlash visual upload) does it earlier. Run `git fetch origin` first, so origin/main is current, then `git rebase origin/main`. Resolve conflicts by hand
@@ -99,9 +97,9 @@ your last push). Push with `git push --force-with-lease=<branch>:<that SHA>`, ne
 someone pushed to your branch: fetch, look at what they pushed, and reassess before you overwrite it.
 
 **Visual repos.** A repo with a visual check (the UISlash repo, for example) documents it in its `AGENTS.md` "Visual check" section. Read that section and follow
-it, including the upload when the commit carries a `Visual:` line. The visual-review host and its token come from your own config or `ob secret get <name>`.
+it, including any upload it asks for. The visual-review host and its token come from your own config or `ob secret get <name>`.
 
-**A ticket tagged `spike` answers instead of committing.** It may edit, test and run commands in its worktree. It may commit documentation but never code: when its ticket asks for a report under `docs/`, it commits that file, plus any `.mmd` or `.json` file it documents under `docs/` (a diagram, a data file), as `docs(<ref>): ...`, rebases, pushes and opens a PR, and otherwise it never commits, pushes or opens a PR. It answers the ticket's `## Questions` with `ob note` on the parent ticket: each answer with evidence, what is still unknown, the size it now expects, whether to split. It stops at its `## Box`. **Before the handoff it runs the claims review (OS-180)**, `ob-skeptical-review`'s `## Claims review (spikes)`: every claim in its `docs/` report and its notes on the parent is wrong until evidence clears it. It runs every leg `ob review readers --complexity <n> -q` lists for its row's score, as for a diff review, and fixes or strikes each finding, for at most 3 rounds as for a build: in the report by editing it, in a note with a new `ob note` on the parent that corrects or withdraws the claim. When it has answered, it runs `ob spinoff handoff <ticket> --note '<one line>; claims-review: <N> cut, 0 open (<leg>: <n>, ...)'`, naming each leg that ran (the line may come from `--report` instead). The handoff refuses a spike without that line, or with open findings. It skips the dirty-worktree check (a spike tries things), refuses naming each path if the branch changes anything but documentation past `base_sha` (a `.md` file outside `apps/`, `platform/`, `domains/`, `skills/` and `ops/`, or a `.mmd` or `.json` file under the repo-root `docs/`; drop those changes and hand off again), names the open doc PR in the architect's note, and stamps nothing, so there is no `State:` line and no gate. It then stops. The architect reads the notes on the parent, closes the spike and removes its worktree. The rest of this section is for builds.
+**A ticket tagged `spike` answers instead of committing.** It may edit, test and run commands in its worktree. It may commit documentation but never code: when its ticket asks for a report under `docs/`, it commits that file, plus any `.mmd` or `.json` file it documents under `docs/` (a diagram, a data file), as `docs(<ref>): ...` on omnibus and `docs(<area>): ...` with no ref elsewhere, rebases, pushes and opens a PR, and otherwise it never commits, pushes or opens a PR. It answers the ticket's `## Questions` with `ob note` on the parent ticket: each answer with evidence, what is still unknown, the size it now expects, whether to split. It stops at its `## Box`. **Before the handoff it runs the claims review (OS-180)**, `ob-skeptical-review`'s `## Claims review (spikes)`: every claim in its `docs/` report and its notes on the parent is wrong until evidence clears it. It runs every leg `ob review readers --complexity <n> -q` lists for its row's score, and fixes or strikes each finding, for at most 3 rounds as for a build: in the report by editing it, in a note with a new `ob note` on the parent that corrects or withdraws the claim. When it has answered, it runs `ob spinoff handoff <ticket> --note '<one line>; claims-review: <N> cut, 0 open (<leg>: <n>, ...)'`, naming each leg that ran (the line may come from `--report` instead). The handoff refuses a spike without that line, or with open findings. It skips the dirty-worktree check (a spike tries things), refuses naming each path if the branch changes anything but documentation past `base_sha` (a `.md` file outside `apps/`, `platform/`, `domains/`, `skills/` and `ops/`, or a `.mmd` or `.json` file under the repo-root `docs/`; drop those changes and hand off again), names the open doc PR in the architect's note, and stamps nothing, so there is no `State:` line and no gate. It then stops. The architect reads the notes on the parent, closes the spike and removes its worktree. The rest of this section is for builds.
 
 **Where the verdict goes, by repo kind.** One rule, stated once:
 
@@ -111,8 +109,8 @@ it, including the upload when the commit carries a `Visual:` line. The visual-re
 The words below (the four verdicts, the one-line reason, the gate line) are the same in both: on omnibus they are the `State:` and `Gate:` lines, everywhere else the verdict, `--reason` and `--gate` of `ob spinoff state`. A later fix after the handoff records the verdict again the same way.
 
 **The verdict is the first thing the architect reads.** An architect scanning
-`git log --format='%s%n%b'` across several worktrees must be able to tell, without opening a diff, which builds
-are mergeable, which are waiting on a human, and which stopped. Use exactly one of:
+several builds (`git log --format='%s%n%b'` on omnibus, `ob spinoff gateable` everywhere) must be able to tell, without opening a diff, which builds
+are mergeable, which are waiting on a human, and which stopped. Use exactly one of (written here as omnibus's `State:` line; elsewhere the same verdict and reason go to `ob spinoff state`):
 
 **The State line carries the reason only.** One short line, about 100 characters or less, phrased as what
 the owner must decide or look at. The gate result and the review tallies go on their own `Gate:` line beneath it,
@@ -120,11 +118,11 @@ and `Look at:` / `Run:` lines give the files and the command. `ob spinoff gateab
 readying note and `ob agents` print the reason on its own marked line and never the paragraph, so a reason buried
 behind the gate result is a reason nobody sees (a longer one is cut at a word boundary).
 
-- `State: landable`: Done when items met, gate green, mergeable as-is. Put the gate result on the `Gate:` line.
+- `State: landable`: every Done when item met, gate green, mergeable as-is. Put the gate result on the `Gate:` line.
   (`State: ready` is the older spelling; old commits that carry it stay landable, but write `landable`.)
 - `State: needs-human: <what to decide or look at>`: built and gated, but the human must judge it (feel, wording,
   anything visual). Write the reason as the question the owner answers, not as a status report: `is the empty-state wording
-  right?`, never `judge home` or `added the band; gate green`. If you can decide it yourself, decide it and do not park. Shown as `🙋 needs you: <reason>`. When you put the question to the owner in your thread, ask it with the question tool (`AskUserQuestion`), never as plain text in your final message (`skills/ob-ask-one-by-one`). Also `--status needs-human`, which marks your thread title `🙋`; once the owner has replied, your first act is `ob agent register --id <branch> --status working` to clear it.
+  right?`, never `judge home` or `added the band; gate green`. If you can decide it yourself, decide it and do not park. Shown as `🙋 needs you: <reason>`. When you put the question to the owner in your thread, ask it with the question tool (`AskUserQuestion`), never as plain text in your final message (`skills/ob-ask-one-by-one`; a Gemini model asks in plain text, one numbered question at a time). Also `--status needs-human`, which marks your thread title `🙋`; once the owner has replied, your first act is `ob agent register --id <branch> --status working` to clear it.
 - `State: blocked: <what decision or access, from whom>`: stopped and cannot proceed. Shown as `⛔ blocked on: <reason>`.
   Also `--status blocked`.
 - `State: partial: <what is missing>`: some criteria met, others not. Shown as `🧩 missing: <reason>`. Stay
@@ -133,7 +131,9 @@ behind the gate result is a reason nobody sees (a longer one is cut at a word bo
 An old commit whose State line is the wall of text (gate result first) still reads: the reader falls back to the
 first sentence that is not the gate result or a review tally, and failing that prints the State text as it was.
 
-**The subject is a Conventional Commit** (`<type>(<KEY>-1234): <subject>`, or `<type>(<PROJECT>-12): <subject>`, where type is one of `feat fix docs chore refactor test perf build ci style revert`, plus `!` for a breaking change). The scope is the **ref shown on your ticket**. Never `(ob N)` with a bare number: that is the internal item id, a different item from the ref once the sequences drifted, so it claims another ticket's work; the hook warns on it. The architect's squash keeps your type, so pick the right one: `fix` for a bug, `feat` for new behaviour, `chore` for removals and housekeeping.
+**The subject is a Conventional Commit** (`<type>(<KEY>-1234): <subject>`, or `<type>(<PROJECT>-12): <subject>`, where type is one of `feat fix docs chore refactor test perf build ci style revert`, plus `!` for a breaking change). On omnibus the scope is the **ref shown on your ticket**; on every other repo it is the area you changed, with no ref (§4c). Never `(ob N)` with a bare number: that is the internal item id, a different item from the ref once the sequences drifted, so it claims another ticket's work; the hook warns on it. The architect's squash keeps your type, so pick the right one: `fix` for a bug, `feat` for new behaviour, `chore` for removals and housekeeping.
+
+An omnibus commit (on another repo the same verdict is `ob spinoff state <ticket> needs-human --reason '<the question>' --gate '<gate line>'`):
 
 ```
 feat(<KEY>-234): nest agent rows and give them a two-line label
@@ -188,13 +188,12 @@ is done" is not the trigger; a green PR is. The rest stays yours to run and repo
   ADDITIVE diff (columns/tables added, none altered or dropped), or not at all.
 - any CLI change updates the docs in the SAME change: `ob --help` (the HELP string in `apps/cli/src/cli.ts`,
   every HANDLERS command must appear) AND the CLI docs (`apps/cli/docs/commands.md` for a command, `apps/cli/docs/guide.md` for how it fits).
-- **ob-skeptical-review** before `State: landable`: one read-only leg **per model** on `git diff main...HEAD`,
-  each launched with the skill's `review-leg.ts` under its read-only profile (no edits, no writes, a read-only
-  shell; not `delegate_task`, which cannot choose a tool profile). The legs are the ones the owner picked for your row's complexity range: `ob review readers --complexity <n> -q` (n is the `complexity N/10` that `ob spinoff show` prints), set on the dashboard; a row with no score reads as 5. Run exactly what it prints; never assume a reader or range from memory (OS-238). `deepseek` and `luna` are retired (OS-206) and refused. None is told what the others found. Readers presume every changed line is wrong and report
+- **ob-skeptical-review** before a `landable` verdict: run `ob review run <ticket>` from the worktree (round 1 is one read-only reader, and it adds one more
+  only when round 1 calls for it; not `delegate_task`, which cannot choose a tool profile). The readers come from the ones the owner picked for your row's complexity range: `ob review readers --complexity <n> -q` (n is the `complexity N/10` that `ob spinoff show` prints), set on the dashboard; a row with no score reads as 5. Never assume a reader or range from memory (OS-238). `deepseek` and `luna` are retired (OS-206) and refused. None is told what the others found. Readers presume every changed line is wrong and report
   `wrong` (a bug, with the failure), `stupid` or `overboard`: fix wrong, cut or justify the rest. Not nits. A secondary leg the builder itself ran is skipped (`+ <leg>: skipped (builder)`); the required leg (the first leg `ob review readers --complexity <n> -q` prints, ob-skeptical-review's Skip rule) is never skipped for independence. A failed
   secondary leg is reported, never blocking. A paid leg that fails because the account is out of credits (its stderr carries `review-leg: <leg>: out of credits on every reader tried`) is
-  `skipped (no credits)` and owes nothing (ob-skeptical-review's Out of credits rule). An unavailable leg is never stood in for by its configured `fallback`, another model or a hand-run pass (ob-skeptical-review, A leg unavailable; the required and secondary legs are defined under its Skip rule): when the required leg or every leg failed, wait for the reader and run the review again; a failed secondary leg is reported failed with its reason and does not block the land. Report each leg separately: `skeptical-review: N cut, 0 open (<leg>: <n>, ...)`, naming each leg as `ob review readers` names it. From round 2, hand each leg its
-  own previous findings and your `fixed` / `rebutted` answer to each, and a `rejected` answer keeps the finding open
+  `skipped (no credits)` and owes nothing (ob-skeptical-review's Out of credits rule). An unavailable leg is never stood in for by its configured `fallback`, another model or a hand-run pass (ob-skeptical-review, A leg unavailable; the required and secondary legs are defined under its Skip rule): when the required leg or every leg failed, wait for the reader and run the review again; a failed secondary leg is reported failed with its reason and does not block the land. Report each leg separately: `skeptical-review: N cut, 0 open (<leg>: <n>, ...)`, naming each leg as `ob review readers` names it. From round 2, run
+  `ob review run <ticket> --answers <file>` with a `fixed` or `rebutted` answer to each finding; a `rejected` answer keeps the finding open
   (ob-skeptical-review, the rebuttal pass).
 Report each gate result: `ob agent register --id <branch> --status readying --note "moon typecheck clean; cli:test 1040 pass x2; migration fingerprint additive"`.
 That `readying` status is the sidebar's in-progress phase. The `--note` is the PAYLOAD, not the announcement:
@@ -215,7 +214,7 @@ Once the build is committed, finish in this order. It is the only normal complet
 - **(a) Record the verdict** (§2): on omnibus the final commit ends in `State:`; on every other repo, OmniSlash included, run `ob spinoff state`.
 - **(b) Register the gate facts** as the payload (§3): `ob agent register --id <branch> --status readying --note '<gate facts; review line>'`
   (or `--status needs-human` when §2 says so).
-  The `--note` on `needs-human` is the same question as the State reason, not a progress report.
+  The `--note` on `needs-human` is the same question as the verdict's reason, not a progress report.
 - **(c) Open the PR: load `ob-land` and follow its builder steps (1 to 3, 4a) up to `gh pr create`.** `git fetch origin && git rebase origin/main`,
   re-run the local-only checks (§3) if the rebase brought anything in (CI re-runs typecheck and test on the pushed head), run the land guard with `--subject`, `git push -u origin <branch>` (a branch
   pushed before uses `--force-with-lease` against the pre-rebase SHA, above), and `gh pr create --base main`; on a T3 thread register it with
@@ -224,20 +223,20 @@ Once the build is committed, finish in this order. It is the only normal complet
     matters**, not what it touches. `fix(<KEY>-1234): my new-worktree default was ignored on existing worktrees`, not
     `fix(<KEY>-1234): remove buildContextualThreadOptions`. Keep the builder's type.
   - **Body (file-pr, adapted; the PR body is the commit body, ob-land 4a, so this is the same rule).** Open with the problem in the user's terms, from the ticket's brief. Then one or two sentences on
-    the solution. Do not lead with an inventory of files and functions; the diff already has that. On omnibus the body ends with the
+    the solution. Do not lead with an inventory of files and functions; the diff already has that. Plain words: none of the AI tells listed in `ob-marketing-copy` (AI tells). On omnibus the body ends with the
     `State:` and `Gate:` lines from the commit, and a `## Skeptical review` section once the review has run (ob-skeptical-review).
   - **`## Done check`, the last section of the body.** Every `## Done when` item on the ticket, pass or fail, with its evidence: test name, command output, or screenshot path and what it shows. A failed or unchecked item is stated, not omitted.
-  - **Every repo except OmniSlash: nothing of ob in the PR.** ob is your private workflow, so a PR in any other
-    repo reads like an ordinary open-source PR. This overrides the title and body rules above, and any `repos/<project>/AGENTS.md` line that says otherwise:
+  - **Every repo except omnibus: nothing of ob in the PR.** ob is your private workflow, so a PR in any other
+    repo reads like an ordinary open-source PR. On OmniSlash, whose product is `ob`, the text may name an `ob` command or file the change is about; a ticket ref, a verdict line and the process words stay out. This overrides the title and body rules above, and any `repos/<project>/AGENTS.md` line that says otherwise:
     - Title and every commit subject: `<type>(<area>): <subject>`, where the area is the code it touches (`engine`, `web`, `ui-react`). No ticket ref.
-    - Body: the problem, what changed and why, and how it was tested (commands and results in plain words, plus screenshots or visual results where the repo has them).
-    - Never in the title, body or commit subjects: a ticket ref, a `State:`, `Gate:` or `Visual:` line, the words architect, builder, spinoff or OmniSlash, an `ob` command, or `AGENTS.md`.
-    - Branch: `ob spinoff` already named it a slug of the ticket title (no ref). Keep it; your builder id stays the lowercase ref (`hc-7`).
-    - Commit bodies carry no `State:` or `Gate:` line. Record the verdict on the row instead, as on OmniSlash (§2):
+    - Body, in the same plain words: the problem, what changed and why, and how it was tested (commands and results in plain words, plus screenshots or visual results where the repo has them).
+    - Never in the title, body or commit messages: a ticket ref, a `State:`, `Gate:` or `Visual:` line, the words architect, builder, spinoff or omnibus (on OmniSlash, only where they name the process), or (outside OmniSlash) an `ob` command or `AGENTS.md`.
+    - Branch: `ob spinoff` already named it: a slug of the ticket title (no ref), or on OmniSlash the lowercase ref. Keep it; your builder id is the lowercase ref (`hc-7`).
+    - Commit bodies carry no `State:` or `Gate:` line. Record the verdict on the row instead (§2):
       `ob spinoff state <ticket> landable --gate '<gate result; review line>'` (or `needs-human|blocked|partial --reason '<the question>'`).
       Every reader (the handoff, `gateable`, `show`, the readying note) reads that first.
     - Your `## Done check` and `## Skeptical review` go in a file and onto the ticket with `ob spinoff handoff <ticket> --report <file>`, not in the PR.
-    - The handoff refuses, naming each hit, when the branch, a commit message or the PR title or body carries ob. Fix it (`git commit --amend`, `gh pr edit`) and hand off again.
+    - The handoff refuses, naming each hit, when the branch, a commit message or the PR title or body carries ob (on OmniSlash, only a verdict line in a commit or the PR). Fix it and hand off again: `gh pr edit` for the PR, `git commit --amend` for the last commit, and for an earlier one, with the new message in `<file>`, `GIT_SEQUENCE_EDITOR="sed -i '1s/^pick/reword/'" GIT_EDITOR="cp <file>" git rebase -i <sha>^` (it opens no editor). After a commit fix, push with `--force-with-lease` and wait for `pr-wait <N> --until green` first.
   - **No attribution (hard line).** No `Created with <model>` footer, no `🤖 Generated with` line, no `Co-Authored-By`, in the
     title, the body or the commit. This replaces file-pr's footer and the takeover attribution rules, which are not used here.
 - **(d) `ob spinoff handoff <ticket> --note '<one-line summary>'`: the handoff.** The `--note` is your own
@@ -269,7 +268,7 @@ Once the build is committed, finish in this order. It is the only normal complet
   "note: queued for <sha7>" because T3 does not say when it dropped a repeat. Until you hand off again the architect is not
   told, so do not stop at the push.
 
-One word per step: `State: landable` → `ob spinoff handoff` (row `handed-off`) → `landed` (the architect's PR merge). The older
+One word per step: `landable` (the verdict, §2) → `ob spinoff handoff` (row `handed-off`) → `landed` (the architect's PR merge). The older
 spellings `State: ready`, `ob spinoff ready` and `/ob-spinoff-done` still work as aliases; use the new words.
 
 If `ob spinoff handoff` refuses (dirty worktree, no worktree, already landed), it has handed off nothing: read the reason it

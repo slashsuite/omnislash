@@ -49,7 +49,8 @@ must run, use the `ob-spinoff` skill instead.
   `-q/--quiet` = ids only (scripts).
 - **Exit codes:** `0` success (including a clean empty result: empty is not an error,
   test output not exit); `1` runtime error; `2` usage error.
-- **Global flags:** `--db PATH` (or `OMNISLASH_DB`) and `--no-daemon` (open
+- **Global flags:** `--db PATH` (or `OMNISLASH_DB`), `--local` (answer from the
+  local read replica, not over ssh; an API client ignores it) and `--no-daemon` (open
   SQLite directly, bypass the daemon) are always accepted.
 - **Two trackers, one truth:** `ob` item numbers and GitHub issue numbers
   on the linked repo are **independent sequences that collide**. Never assume
