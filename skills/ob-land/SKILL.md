@@ -23,7 +23,7 @@ Land one ob ticket onto `main` through a pull request; the architect does the me
 
 Except while GitHub is down (below), the merge is a GitHub squash of the PR, never a local squash pushed to `main`, and nobody pushes to `main`.
 
-**While GitHub is down, land without a PR.** When githubstatus.com shows an outage, or `gh` keeps failing, gated work may land without a PR: the architect or sentinel that gates it squashes it onto `main` and pushes. Every other step still applies: the gate, the verdict (step 1), the deploy and `ob close`. The handoff says it landed without a PR because GitHub was down. A builder still never lands its own work.
+**While GitHub is down, land without a PR.** When githubstatus.com shows an outage, or `gh` keeps failing, gated work may land without a PR: the architect or sentinel that gates it squashes it onto `main` and pushes. Every other step still applies: the gate, the verdict (step 1), the deploy and `ob close`. The closing note (`ob close --note`) says it landed without a PR because GitHub was down. A builder still never lands its own work.
 
 **CI replaces the local typecheck and test re-run.** `.github/workflows/ci.yml` runs the `gate` job on
 every PR: `ob gate run`, the repo's `gate.json` (moon `:typecheck :test :lint`, the state-machine check and the workflow check, OS-210). A green `gate` check on the **current PR head SHA** is the gate for
