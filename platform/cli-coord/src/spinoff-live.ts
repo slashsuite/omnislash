@@ -34,6 +34,14 @@ export interface SpinoffLive {
   agents: Array<{ id: string; worktree: string }>;
 }
 
+/** A row's branch as git names it: no space around it and no `refs/heads/` before it. `""` when it names none. Pure. */
+export function branchName(raw: string | null): string {
+  return (raw ?? "").trim().replace(/^refs\/heads\//, "").trim();
+}
+
+/** Does a lease's or a row's worktree name a folder? `""`, `.` and `../` do not. */
+const namesFolder = (raw: string) => /[^\s./]/.test(raw);
+
 /** The answer, when every element of it is whole. One that is not could match no worktree, and so protect none. */
 export function checkLive(answer: unknown): SpinoffLive {
   const live = answer as Record<keyof SpinoffLive, unknown> | null;
@@ -41,14 +49,16 @@ export function checkLive(answer: unknown): SpinoffLive {
   const orNull = (v: unknown) => v === null || typeof v === "string";
   const each = (list: unknown, ok: (x: Record<string, unknown>) => boolean) => Array.isArray(list) && list.every((x) => typeof x === "object" && x !== null && ok(x as Record<string, unknown>));
   const whole =
-    each(live?.spinoffs, (r) => Number.isInteger(r.id) && text(r.ticket_ref) && text(r.status) && typeof r.repo === "string" && [r.branch, r.worktree, r.trial_leg, r.handed_off_at].every(orNull) && (text(r.branch) || text(r.worktree))) &&
-    // A live lease has to name something: `worktree:` and `worktree:.` do not.
-    each(live?.leases, (l) => typeof l.resource === "string" && l.resource.startsWith("worktree:") && typeof l.expired === "boolean" && orNull(l.holder) && (l.expired || /[^\s./]/.test(l.resource.slice("worktree:".length)))) &&
+    each(live?.spinoffs, (r) => Number.isInteger(r.id) && text(r.ticket_ref) && text(r.status) && typeof r.repo === "string" && [r.branch, r.worktree, r.trial_leg, r.handed_off_at].every(orNull)) &&
+    each(live?.leases, (l) => typeof l.resource === "string" && l.resource.startsWith("worktree:") && typeof l.expired === "boolean" && orNull(l.holder) && (l.expired || namesFolder(l.resource.slice("worktree:".length)))) &&
     Array.isArray(live?.role_threads) &&
     live.role_threads.every(text) &&
     each(live.agents, (a) => text(a.id) && typeof a.worktree === "string");
   if (!whole) throw new AppError("it is not a live-rows answer, or a part of it is malformed");
-  return answer as SpinoffLive;
+  const checked = answer as SpinoffLive;
+  const blank = checked.spinoffs.find((r) => !branchName(r.branch) && !namesFolder(r.worktree ?? ""));
+  if (blank) throw new AppError(`it is not a live-rows answer to delete by: spinoff #${blank.id} ${blank.ticket_ref} names no branch and no worktree`);
+  return checked;
 }
 
 /**

@@ -65,13 +65,13 @@ function bindHeads(heads: Map<string, T3Thread>, projects: T3Project[], otherwis
 
 /**
  * The threads the full read left out: settled and not running. T3 settles a thread with a question still open, so each
- * has its header read, but for one last touched before `sinceMs` (the oldest folder in question is younger) and a
- * subagent the provider runs inside its own turn, whose questions T3 puts on the parent.
+ * has its header read, however old it is, but for a subagent the provider runs inside its own turn, whose questions T3
+ * puts on the parent.
  */
-export async function settledWaiting(seam: T3Seam, known: ThreadFacts, sinceMs: number): Promise<BoundThread[]> {
+export async function settledWaiting(seam: T3Seam, known: ThreadFacts): Promise<BoundThread[]> {
   const have = new Set(known.threads.map((t) => t.threadId));
   const native = (t: T3ThreadSummary) => t.creationSource === "provider" && t.relationshipToParent === "subagent" && !t.latestRunId;
-  const ids = known.listed.filter((t) => !have.has(t.threadId) && !native(t) && !(Date.parse(t.updatedAt ?? "") < sinceMs)).map((t) => t.threadId);
+  const ids = known.listed.filter((t) => !have.has(t.threadId) && !native(t)).map((t) => t.threadId);
   const heads = new Map<string, T3Thread>();
   await readHeads(seam, ids, heads);
   return bindHeads(heads, (await seam.projects()).filter((p) => !p.deletedAt), () => null);

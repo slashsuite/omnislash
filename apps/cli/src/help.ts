@@ -1203,6 +1203,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         examples: ["spinoff sweep --dry-run", "spinoff sweep --project app", "spinoff sweep"],
         notes: [
           "Deletes the folder and its local branch with no stash, push or copy. Remote branches stay.",
+          "Keeps a branch in use elsewhere, and every branch when origin/HEAD is not set on an origin remote.",
           "Keeps the worktree of a queued, launching, building or handed-off row, until a handed-off PR ends.",
           "Keeps the main and configured checkouts, locked or leased worktrees and the one it runs from.",
           "Keeps one with a running thread, a thread waiting on a person, a role's thread or a process in it.",
