@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
 import { eq } from "drizzle-orm";
 import type { Ctx } from "../ctx.ts";
+import { checkoutCandidates } from "../dev-folders.ts";
 import { AppError, UsageError } from "../errors.ts";
 import { listProjects, type Project } from "../project.ts";
 import { asStore, type Store } from "../db/store.ts";
@@ -190,12 +191,12 @@ interface Live {
 }
 
 /**
- * The project's checkout on THIS machine: its `repo_checkouts` entry, else `~/dev/<slug>`, each only when it is a
- * git repo. Not `resolveRepoWith`, whose first step takes the slug as a path relative to the cwd and so would
+ * The project's checkout on THIS machine: its `repo_checkouts` entry, else in a team folder or at
+ * `~/dev/<slug>`, each only when it is a git repo. Not `resolveRepoWith`, whose first step takes the slug as a path relative to the cwd and so would
  * answer `omnislash` (or another repo of that name) when `ob wiki` runs from a directory that holds one.
  */
 export function localCheckout(checkouts: Record<string, string>, slug: string, home: string = homedir()): string | null {
-  for (const dir of [checkouts[slug], join(home, "dev", slug)]) {
+  for (const dir of [checkouts[slug], ...checkoutCandidates(slug, home)]) {
     if (dir && isAbsolute(dir) && existsSync(join(dir, ".git"))) return dir;
   }
   return null;

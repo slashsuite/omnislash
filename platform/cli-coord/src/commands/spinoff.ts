@@ -60,6 +60,7 @@ import { isTeamRoleAgent, listTeams, storeTeamOf, teamHandoffTarget, teamMembers
 import { PRIORITY_CRITICAL, PRIORITY_URGENT } from "../../../../apps/cli/src/priority.ts";
 import { NO_PACE_FROM, NO_PACE_TO, OVER_USAGE_FROM, OVER_USAGE_TO, refuseDispatchOverUsage, refuseNoPaceOnSendBack, refuseOverUsage } from "../../../../apps/cli/src/usage-gate.ts";
 import { getProject, listProjects } from "../../../../apps/cli/src/project.ts";
+import { checkoutCandidates } from "../../../../apps/cli/src/dev-folders.ts";
 import { homeTeamAt } from "../../../../apps/cli/src/team-home.ts";
 import { equivalentRefs, normalizeRef } from "../../../../apps/cli/src/refs.ts";
 import { decisionOptsOf, recordDecision, type DecisionOpts } from "../../../../apps/cli/src/decisions.ts";
@@ -5885,8 +5886,9 @@ export async function cleanupWorktrees(
 // acmecorp/cue-frontend) would only fail much later, at launch, with a confusing "cannot change to …:
 // No such file or directory". resolveRepo validates + resolves --repo up front, in order: (1) an
 // existing local directory that is itself a git repo, used as-is; (2) a configured `repo_checkouts`
-// map (slug or its last path segment -> absolute path); (3) ~/dev/<name> (the last path segment) if
-// that is a git repo. If nothing resolves, it throws a clear error naming everything it tried.
+// map (slug or its last path segment -> absolute path); (3) the last path segment in
+// a team folder (~/dev/<team>/<name>), then ~/dev/<name>, if that is a git repo (dev-folders.ts). If nothing resolves,
+// it throws a clear error naming everything it tried.
 
 function isGitRepoDir(p: string): boolean {
   if (!p) return false;
@@ -5930,9 +5932,11 @@ export function resolveRepoWith(checkouts: Record<string, string>, input: string
   const name = lastRepoSegment(input);
   const mapped = checkouts[input] ?? checkouts[name];
   if (mapped && isGitRepoDir(mapped)) return mapped;
-  const devPath = join(home, "dev", name);
-  if (isGitRepoDir(devPath)) return devPath;
-  throw new AppError(`repo '${input}' not found: not a local path, no repo_checkouts entry, and ${devPath} is not a git repo`);
+  const candidates = checkoutCandidates(name, home);
+  const found = candidates.find(isGitRepoDir);
+  if (found) return found;
+  const tried = candidates.length === 1 ? `${candidates[0]} is not a git repo` : `none of ${candidates.join(", ")} is a git repo`;
+  throw new AppError(`repo '${input}' not found: not a local path, no repo_checkouts entry, and ${tried}`);
 }
 
 /**
@@ -6393,16 +6397,18 @@ export function rowsInTeam<T extends { repo: string }>(
       }
     }
   }
-  return rows.filter((row) => {
-    if (slugs.has(row.repo) || slugs.has(lastRepoSegment(row.repo))) return true;
-    let dir: string | null = null;
+  const inTeam = (repo: string): boolean => {
+    if (slugs.has(repo) || slugs.has(lastRepoSegment(repo))) return true;
     try {
-      dir = canonicalDir(isAbsolute(row.repo) ? row.repo : resolveRepoWith(checkouts, row.repo, home));
+      const dir = canonicalDir(isAbsolute(repo) ? repo : resolveRepoWith(checkouts, repo, home));
+      return dir !== null && dirs.has(dir);
     } catch {
-      dir = null;
+      return false;
     }
-    return dir !== null && dirs.has(dir);
-  });
+  };
+  // Each repo once: thousands of rows share a few, and a lookup reads the team folders.
+  const repos = new Map([...new Set(rows.map((r) => r.repo))].map((repo) => [repo, inTeam(repo)]));
+  return rows.filter((row) => repos.get(row.repo));
 }
 
 /** `rowLauncherName()` against a config: the row's own launcher still wins over both settings (#135). */

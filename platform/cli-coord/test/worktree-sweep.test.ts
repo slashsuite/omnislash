@@ -374,6 +374,20 @@ describe("sweepWorktrees on real repos", () => {
     expect(r.kept.find((k) => k.path === configured)!.rule).toBe("checkout");
   });
 
+  test("a project in a team folder is swept like one in ~/dev; its checkout and the team's home stay", async () => {
+    const teamHome = repo("crew/home");
+    git(teamHome, "config", "ob.team", "crew");
+    const main = repo("crew/fixture");
+    const gone = worktree(main, "gone", join(home, "dev", "crew", "fixture.gone"));
+    // A team's home that is inside a doomed worktree keeps it.
+    const around = worktree(main, "around", join(home, "dev", "boat"));
+    git(repo("boat/home"), "config", "ob.team", "boat");
+    const res = await sweep([source()]);
+    expect(paths(res.removed)).toEqual([gone]);
+    expect([gone, main, teamHome, around, join(around, "home")].map((p) => existsSync(p))).toEqual([false, true, true, true, true]);
+    expect(branches(main)).toEqual(["around", "main"]);
+  });
+
   test("the worktree the command runs from is kept", async () => {
     const a = worktree(repo(), "a");
     expect((await sweep([source()], { cwd: a })).removed).toEqual([]);

@@ -34,11 +34,11 @@ function skill(repo: string, name: string, body: string, date: string): void {
  *   busonly   only in omnibus                      -> left alone
  * plus a link outside both checkouts and a plain directory, which are not listed.
  */
-function fakeHome(): { home: string; bus: string; slash: string; links: string } {
+function fakeHome(folder = "dev"): { home: string; bus: string; slash: string; links: string } {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "ob-os182-")));
   cleanups.push(() => rmSync(home, { recursive: true, force: true }));
-  const bus = join(home, "dev", "omnibus");
-  const slash = join(home, "dev", "omnislash");
+  const bus = join(home, folder, "omnibus");
+  const slash = join(home, folder, "omnislash");
   for (const repo of [bus, slash]) {
     mkdirSync(repo, { recursive: true });
     git(repo, ["init", "-q"]);
@@ -82,6 +82,17 @@ test("doctor lists every link into a checkout with its state and changes nothing
     `same ${join(bus, "skills", "same")} same`,
   ]);
   for (const name of ["same", "newer", "older", "busonly"]) expect(readlinkSync(join(links, name))).toBe(join(bus, "skills", name));
+}, spawnBudget(20));
+
+test("doctor finds both checkouts in a team folder", async () => {
+  const { home, bus } = fakeHome("dev/crew");
+  const teamHome = join(home, "dev", "crew", "home");
+  mkdirSync(teamHome);
+  git(teamHome, ["init", "-q"]);
+  git(teamHome, ["config", "ob.team", "crew"]);
+  const res = await doctor(home);
+  expect(res.code).toBe(0);
+  expect(res.out).toContain(`newer ${join(bus, "skills", "newer")} differs (omnislash newer)`);
 }, spawnBudget(20));
 
 test("--fix repoints only the link omnislash is newer on", async () => {

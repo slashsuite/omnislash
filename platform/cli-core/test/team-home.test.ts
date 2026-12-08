@@ -31,7 +31,7 @@ let fake: FakeT3Install;
 beforeEach(() => {
   saved = ENV.map((k) => process.env[k]);
   root = realpathSync(mkdtempSync(join(tmpdir(), "ob-team-home-")));
-  home = join(root, "dev", "teams", "crew");
+  home = join(root, "dev", "crew", "home");
   addLog = join(root, "t3-add.log");
   const bin = join(root, "t3");
   writeFileSync(bin, `#!/bin/sh\nprintf '%s\\n' "$*" >> '${addLog}'\n`);
@@ -182,13 +182,57 @@ describe("ob t3 team home", () => {
     expect(readFileSync(file, "utf8")).toBe(text);
   }, spawnBudget(40));
 
+  test("goes beside the member checkouts, and AGENTS.md lists each member's on the first run", async () => {
+    const h = await local();
+    const dev = join(root, "dev");
+    for (const p of ["mast", "rope", "home"]) await h.ok("project", "add", p, "--kind", "side");
+    await h.ok("t3", "team", "join", "crew", "keel", "mast", "rope", "home");
+    const at = (...path: string[]) => {
+      mkdirSync(join(dev, ...path), { recursive: true });
+      git(join(dev, ...path), "init", "-q");
+      return join(dev, ...path);
+    };
+    at("oar"); // mapped to REPO, which beats both places
+    at("crew", "oar");
+    const sail = at("crew", "sail");
+    at("keel");
+    const keel = at("crew", "keel");
+    const mast = at("mast");
+    at("scratch", "rope");
+    await setConfig(h.store, "repo_checkouts", JSON.stringify({ oar: REPO, sail: join(root, "gone") }));
+    expect(JSON.parse((await h.ok("t3", "team", "home", "crew", "--json")).out).path).toBe(home);
+    const lines = readFileSync(join(home, "AGENTS.md"), "utf8").split("\n");
+    for (const [id, path] of Object.entries({ oar: REPO, sail, keel, mast })) expect(lines).toContain(`- ${id}: \`${path}\``);
+    for (const id of ["rope", "home"]) expect(lines).toContain(`- ${id}: not on this machine`);
+    expect(readdirSync(join(dev, "crew")).sort()).toEqual(["home", "keel", "oar", "sail"]);
+  }, spawnBudget(60));
+
+  test("a team folder that is itself a git repo is refused, changing nothing", async () => {
+    const h = await local();
+    const folder = join(root, "dev", "crew");
+    mkdirSync(folder, { recursive: true });
+    git(folder, "init", "-q");
+    const res = await h.run("t3", "team", "home", "crew");
+    expect(res.code).toBe(1);
+    expect(res.err).toContain(`${folder} is a git repo`);
+    expect(readdirSync(folder)).toEqual([".git"]);
+    expect(adds()).toEqual([]);
+  }, spawnBudget(20));
+
+  test("OB_TEAM_HOMES_DIR is the parent of the team folders", async () => {
+    const h = await local();
+    process.env.OB_TEAM_HOMES_DIR = join(root, "homes");
+    home = join(root, "homes", "crew", "home");
+    expect((await h.ok("t3", "team", "home", "crew", "--quiet")).out).toBe(`${home}\n`);
+  }, spawnBudget(20));
+
   test("a directory that is not the home is refused untouched, inside another home too", async () => {
     const h = await local();
     mkdirSync(home, { recursive: true });
     writeFileSync(join(home, "keep.txt"), "x");
-    // The parent carries the marker: a plain directory inside it must not read as the home.
-    git(join(home, ".."), "init", "-q");
-    git(join(home, ".."), "config", "ob.team", "crew");
+    // A repo above carries the marker: a plain directory inside it must not read as the home.
+    git(root, "init", "-q");
+    git(root, "config", "ob.team", "crew");
     const res = await h.run("t3", "team", "home", "crew");
     expect(res.code).toBe(1);
     expect(res.err).toContain(`${home} exists and is not team crew's home`);

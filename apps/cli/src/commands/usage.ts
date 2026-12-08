@@ -2,6 +2,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import type { Ctx } from "../ctx.ts";
+import { TEAM_HOME_DIR, teamFolders } from "../dev-folders.ts";
 import { UsageError } from "../errors.ts";
 import { print } from "../output.ts";
 import { defineSeam } from "../test-seams.ts";
@@ -301,9 +302,10 @@ export function buildNamer(rows: NameRow[], agents: NameAgent[]): (slug: string)
  * cwd -> the ob project whose checkout holds it (#610: "every project" is `ob project list`, nothing else).
  * A project's checkouts are `<home>/dev/<name>`, any `<home>/dev/<name>.<branch>` worktree,
  * `<home>/.t3/worktrees/<name>/...`, and the worktree of a spinoff row whose repo is the project; a cwd
- * anywhere inside one of them belongs to it. Names compare case-insensitively. Anything else is null. Pure.
+ * anywhere inside one of them belongs to it. The first two also count in a team folder, `<home>/dev/<team>` for each
+ * of `teams`, except the team's home. Names compare case-insensitively. Anything else is null. Pure.
  */
-export function buildProjectOf(projects: string[], rows: NameRow[], home: string): (cwd: string | null) => string | null {
+export function buildProjectOf(projects: string[], rows: NameRow[], home: string, teams: string[]): (cwd: string | null) => string | null {
   const byLower = new Map(projects.map((p) => [p.toLowerCase(), p]));
   const rowRoots: Array<[string, string]> = [];
   for (const r of rows) {
@@ -314,12 +316,18 @@ export function buildProjectOf(projects: string[], rows: NameRow[], home: string
   /** The first path segment under `base`, lowercased; null when cwd is not below it. */
   const leafUnder = (cwd: string, base: string) => (cwd.startsWith(`${base}/`) ? cwd.slice(base.length + 1).split("/")[0]!.toLowerCase() : null);
   const dev = join(home, "dev");
+  /** `<name>` or `<name>.<branch>`. */
+  const ofLeaf = (leaf: string) => byLower.get(leaf) ?? byLower.get(leaf.split(".")[0]!) ?? null;
   const t3 = join(home, ".t3", "worktrees");
   return (cwd) => {
     if (!cwd) return null;
     for (const [dir, proj] of rowRoots) if (inside(cwd, dir)) return proj;
     const d = leafUnder(cwd, dev);
-    if (d) return byLower.get(d) ?? byLower.get(d.split(".")[0]!) ?? null; // `<name>` or `<name>.<branch>`
+    const team = teams.find((name) => cwd.startsWith(`${dev}/${name}/`));
+    const member = team ? leafUnder(cwd, join(dev, team)) : null;
+    if (member?.split(".")[0] === TEAM_HOME_DIR) return null;
+    // A project can have the team's name: usage from when its checkout was the folder itself still counts for it.
+    if (d) return (member && ofLeaf(member)) || ofLeaf(d);
     const t = leafUnder(cwd, t3);
     return t ? (byLower.get(t) ?? null) : null;
   };
@@ -368,7 +376,8 @@ async function lookups(ctx: Ctx): Promise<ScanOptions & { note: string | null }>
   try {
     const src = nameSourcesSeam.get() ?? (await realNameSources(ctx));
     const [rows, agents, projects] = await Promise.all([src.rows(), src.agents(), src.projects()]);
-    return { name: buildNamer(rows, agents), project: buildProjectOf(projects, rows, src.home ?? homedir()), note: null };
+    const home = src.home ?? homedir();
+    return { name: buildNamer(rows, agents), project: buildProjectOf(projects, rows, home, teamFolders(home)), note: null };
   } catch (e) {
     return { note: `thread names and ob projects unavailable (${(e as Error).message}); slugs shown, every session under '${NOT_OB_PROJECT}'` };
   }

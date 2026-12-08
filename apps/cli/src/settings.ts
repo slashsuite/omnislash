@@ -158,7 +158,7 @@ export const DEFAULTS: Record<string, string> = {
   spinoff_tier_models: "",
   // Spinoff --repo slug resolution (#61): a JSON object mapping a slug (or its last path segment) to an
   // absolute local checkout, e.g. {"owner/app": "/Users/j/dev/app"}. Consulted when
-  // --repo is not itself an existing git-repo directory, before the ~/dev/<name> fallback.
+  // --repo is not itself an existing git-repo directory, before the ~/dev/<team>/<name> and ~/dev/<name> fallbacks.
   repo_checkouts: "{}",
   // WhatsApp Go bridge binary (161) — `ob whatsapp bridge start|stop|status` manages its lifecycle and
   // the `whatsapp-bridge` daemon slot (KeepAlive + RunAtLoad) keeps it up. Spawned detached with cwd =

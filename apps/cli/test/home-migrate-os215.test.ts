@@ -128,6 +128,17 @@ describe("write the standalone config files once from omnibus's", () => {
     expect(statSync(join(h, ".omnibus_api_url")).mode & 0o777).toBe(0o644);
   });
 
+  test("omnibus in a team folder gives its repos dir", () => {
+    const h = home();
+    const repos = join(h, "dev", "crew", "omnibus", "repos");
+    mkdirSync(repos, { recursive: true });
+    expect(migrateStandaloneConfig(h, {})).toEqual([]);
+    mkdirSync(join(h, "dev", "crew", "home", ".git"), { recursive: true });
+    writeFileSync(join(h, "dev", "crew", "home", ".git", "config"), "[ob]\n\tteam = crew\n");
+    expect(migrateStandaloneConfig(h, {})).toEqual([{ created: "~/.omnislash_repos_dir", from: "~/dev/crew/omnibus/repos" }]);
+    expect(readFileSync(join(h, ".omnislash_repos_dir"), "utf8")).toBe(`${repos}\n`);
+  });
+
   test("an existing target is left alone, and a second run creates nothing", () => {
     const h = omnibusConfigHome();
     writeFileSync(join(h, ".omnislash_api_url"), "https://mine.example.org\n");

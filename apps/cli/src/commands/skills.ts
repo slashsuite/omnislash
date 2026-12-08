@@ -2,6 +2,7 @@ import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, realpat
 import { homedir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import type { Ctx } from "../ctx.ts";
+import { checkoutCandidates, teamFolders } from "../dev-folders.ts";
 import { UsageError } from "../errors.ts";
 import { print } from "../output.ts";
 import { machineConfigIo } from "../model-routes-io.ts";
@@ -37,8 +38,8 @@ interface Checkouts {
 
 /**
  * The two checkouts: the `repo_checkouts` setting (what `ob spinoff` resolves a repo with), else
- * `$HOME/dev/<name>`. On an API client the setting is read over the API. A read that fails says so on stderr
- * and falls back.
+ * the one in a team folder, else `$HOME/dev/<name>`. On an API client the setting is read over the API. A
+ * read that fails says so on stderr and falls back.
  */
 async function skillCheckouts(ctx: Ctx, home: string): Promise<Checkouts> {
   let map: Record<string, string> = {};
@@ -49,9 +50,10 @@ async function skillCheckouts(ctx: Ctx, home: string): Promise<Checkouts> {
   } catch (e) {
     console.error(`skills: could not read repo_checkouts (${(e as Error).message}); using ~/dev`);
   }
+  const teams = teamFolders(home);
   const pick = (name: string): string => {
-    const mapped = map[name];
-    return mapped && existsSync(mapped) ? mapped : join(home, "dev", name);
+    const candidates = checkoutCandidates(name, home, teams);
+    return [map[name], ...candidates].find((p) => p && existsSync(join(p, ".git"))) ?? candidates.at(-1)!;
   };
   return { omnibus: pick("omnibus"), omnislash: pick("omnislash") };
 }
