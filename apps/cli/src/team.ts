@@ -65,11 +65,16 @@ function teamNameProblem(name: string): string | null {
   return null;
 }
 
-/** The thread title for a team role: `<icon> <display name or name> · <role>`. Pure. */
-export function teamThreadTitle(team: Pick<Team, "name" | "icon" | "display_name">, role: TeamRole): string {
+/** A team's label: `<icon> <display name or name>`. Pure. */
+export function teamLabel(team: Pick<Team, "name" | "icon" | "display_name">): string {
   const icon = team.icon?.trim();
   const name = team.display_name?.trim() || team.name;
-  return `${icon ? `${icon} ` : ""}${name} · ${role}`;
+  return `${icon ? `${icon} ` : ""}${name}`;
+}
+
+/** The thread title for a team role: `<icon> <display name or name> · <role>`. Pure. */
+export function teamThreadTitle(team: Pick<Team, "name" | "icon" | "display_name">, role: TeamRole): string {
+  return `${teamLabel(team)} · ${role}`;
 }
 
 export async function getTeam(db: Database | Store, name: string): Promise<Team | null> {

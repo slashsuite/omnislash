@@ -316,7 +316,7 @@ async function tickTeam(
   result.muse_unread = (await backend.inbox.list(team, MUSE_ROLE, false)).length;
   result.night_lock_until = nightUntil;
   if (result.unread + result.sentinel_unread + result.muse_unread === 0 || result.night_lock_until) return;
-  // A run opens in the team's checkout, not the job's cwd (a timer runs from $HOME).
+  // With no team home, a run opens in the team's checkout, not the job's cwd (a timer runs from $HOME).
   const role: RoleBackend = { ...backend.role, team: { ...backend.role.team, cwdRepo: async () => checkout } };
   if (result.unread > 0) result.delivery = await deliverToRole(role, backend.inbox, seam, team, TICK_ROLE);
   // OS-48: the sentinel's unread messages (a conflict, a held handoff) are delivered as the architect's are; this

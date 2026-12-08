@@ -85,8 +85,8 @@ function storeCiBackend(store: Store): CiBackend {
 
 /**
  * OS-181: the catch-up starts a team's sentinel (`ob role start <team> sentinel`) on this machine's T3 when it has no
- * thread, so a red `main` is never told to the architect. The run opens in the team's checkout, as `ob role tick`'s
- * does, not the job's cwd (a timer runs from $HOME). Imported here: role.ts reaches back into dispatch.
+ * thread, so a red `main` is never told to the architect. With no team home, the run opens in the team's checkout, as
+ * `ob role tick`'s does, not the job's cwd (a timer runs from $HOME). Imported here: role.ts reaches back into dispatch.
  */
 function startSentinelIn(store: Store): (team: string) => Promise<string> {
   return async (team) => {

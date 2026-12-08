@@ -142,6 +142,12 @@ process.env.OB_MODELS_FILE = join(scratch, "no-models-file.jsonc");
 process.env.OB_PLUGINS_FILE = join(scratch, "no-plugins.json");
 
 /**
+ * Where team homes are looked up (team-home.ts). A developer's real `~/dev/teams/<team>` would move a test's role run
+ * into it. A test of homes sets its own directory.
+ */
+process.env.OB_TEAM_HOMES_DIR = join(scratch, "no-team-homes");
+
+/**
  * OB-2173: a review-leg.ts a test spawns would otherwise start `ob review readers --json` to read the
  * review_readers setting. No test's leg is the owner's choice, so the read is skipped (a unit test injects its own).
  */

@@ -111,6 +111,7 @@ export const ENV_VARS: readonly EnvVarHelp[] = [
   { name: "OB_REVIEW_DIFF_BASE", description: "Override diff base ref for review telemetry (origin/main)" },
   { name: "OB_USAGE_TRANSCRIPTS", description: "Override Claude transcript directory for usage day" },
   { name: "OB_USAGE_T3_CACHE", description: "Override T3 usage cache JSON file for weekly pacing" },
+  { name: "OB_TEAM_HOMES_DIR", description: "Override ~/dev/teams, the parent of the team home repos" },
   { name: "OB_WIKI_DIR", description: "Override checkout wiki/ directory for wiki commands" },
   { name: "OB_LEASE_RUN_TASKSLASH", description: "Set to 0 to bypass TaskSlash in lease run" },
   { name: "OB_LEASE_RUN_ESCAPE", description: "Control systemd-run escape in lease run (0 off, 1 always)" },
@@ -1501,6 +1502,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
           "t3 team edit <name> [--icon <e>] [--display-name <t>]",
           "t3 team join <name> <project>... | t3 team leave <project>...",
           "t3 team list | t3 team show <name> | t3 team rm <name> [--force]",
+          "t3 team home <team>",
         ],
         flags: [
           { flag: "--projects <csv>", description: "Initial member projects for team add" },
@@ -1511,6 +1513,12 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         examples: [
           "t3 team list",
           "t3 team join core web api",
+          "t3 team home core",
+        ],
+        notes: [
+          "home makes or updates the team's home repo, ~/dev/teams/<team>, and adds it to T3 as a project",
+          "Run home again after a member joins or leaves",
+          "New role runs open in the team's home; with no home, in the cwd's checkout",
         ],
       },
       architect: {

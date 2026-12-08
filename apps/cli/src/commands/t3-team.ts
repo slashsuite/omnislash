@@ -8,12 +8,15 @@ import type { Flags } from "../ctx.ts";
 import { AppError, UsageError } from "../errors.ts";
 import { print, warn, type Mode } from "../output.ts";
 import type { Project } from "../project.ts";
-import { parseProjectList, parseTeamLabel, TEAM_ROLES, teamRoleAgentId, type Team, type TeamRole, type TeamView } from "../team.ts";
+import { shellWords } from "../remote.ts";
+import { T3_BIN_ENV } from "../t3/client.ts";
+import { homeTeamOf, writeTeamHome } from "../team-home.ts";
+import { parseProjectList, parseTeamLabel, TEAM_ROLES, teamLabel, teamRoleAgentId, type Team, type TeamRole, type TeamView } from "../team.ts";
 import { unpinTeamThreads } from "../team-thread.ts";
-import { t3Seam, type AgentRegistry, type T3Seam } from "../t3/dispatch.ts";
+import { t3ProjectFor, t3Seam, type AgentRegistry, type T3Seam } from "../t3/dispatch.ts";
 import { adoptRoleRun, endOpenRoleRun, renderStart, startRoleRun, type RoleBackend, type RoleStartOutcome } from "./role.ts";
 
-const TEAM_SUBCOMMANDS = "add|edit|join|leave|list|show|rm";
+const TEAM_SUBCOMMANDS = "add|edit|join|leave|list|show|home|rm";
 
 /** Where a team's data lives: the store on this machine, or the API. The T3 half is the caller's. */
 export interface TeamBackend {
@@ -31,6 +34,10 @@ export interface TeamBackend {
   registry: AgentRegistry;
   /** The repo checkout the cwd belongs to (a `wt` worktree resolves to its repo). */
   cwdRepo(): Promise<string>;
+  /** The team's home repo on this machine (see ../team-home.ts), or null when it has none. */
+  homeOf(team: string): string | null;
+  /** The `repo_checkouts` map: project id to its checkout on this machine. */
+  checkouts(): Promise<Record<string, string>>;
   projects(): Promise<Project[]>;
 }
 
@@ -138,6 +145,29 @@ async function requireTeam(backend: TeamBackend, name: string): Promise<TeamView
   return t;
 }
 
+/**
+ * `ob t3 team home <team>`: make or update the team's home repo and register it as a T3 project. Each step is skipped
+ * when it is already done, so a second run changes nothing.
+ */
+async function runTeamHome(ctx: TeamRunCtx, backend: TeamBackend, name: string): Promise<void> {
+  const team = await requireTeam(backend, name);
+  const { path, changed } = writeTeamHome(team, await backend.checkouts());
+  const seam = await t3Seam();
+  let project = t3ProjectFor(await seam.projects(), path);
+  const registered = project !== null;
+  if (!project) {
+    const add = [process.env[T3_BIN_ENV] ?? "t3", "project", "add", "--title", teamLabel(team), path];
+    const r = spawnSync(add[0]!, add.slice(1), { encoding: "utf8" });
+    project = t3ProjectFor(await seam.projects(), path);
+    if (!project) {
+      const why = r.error?.message ?? (r.stderr.trim() || r.stdout.trim() || `exit ${r.status}`);
+      throw new AppError(`${path} is ready, but T3 has no project for it (${why}); run \`${shellWords(add)}\``);
+    }
+  }
+  if (ctx.mode === "json") print(JSON.stringify({ team: team.name, path, project_id: project.id, changed: changed || !registered }, null, 2));
+  else print(path);
+}
+
 /** `ob t3 team <sub>`. */
 export async function runTeam(ctx: TeamRunCtx, backend: TeamBackend): Promise<void> {
   const sub = ctx.args[1] ?? "list";
@@ -192,6 +222,11 @@ export async function runTeam(ctx: TeamRunCtx, backend: TeamBackend): Promise<vo
     else print(renderTeamShow(t));
     return;
   }
+  if (sub === "home") {
+    if (!name) throw new UsageError("t3 team home requires a <team>");
+    await runTeamHome(ctx, backend, name);
+    return;
+  }
   if (sub === "rm") {
     if (!name) throw new UsageError("t3 team rm requires a <name>");
     const force = ctx.flags.force === true;
@@ -225,7 +260,7 @@ function roleAliasDeprecation(role: TeamRole, team: string | undefined): string 
  * aliases of the role run commands. With no flag it starts (or reuses) the role's run, as `ob role start` does; with
  * `--thread` it adopts that live thread as the role's open run; `--remove` ends the open run, as `ob role end` does.
  *
- * With no team (architect only), the team is the cwd's project's; a project in no team gets a team of one named
+ * With no team (architect only), the team is the one whose home holds the cwd, else the cwd's project's; a project in no team gets a team of one named
  * by its id, with its icon and display name, and the command says so on stdout.
  */
 export async function runRole(ctx: TeamRunCtx, backend: TeamBackend, role: TeamRole, roles: RoleBackend, seam?: T3Seam): Promise<void> {
@@ -263,10 +298,11 @@ export async function runRole(ctx: TeamRunCtx, backend: TeamBackend, role: TeamR
   let teamCreated: string | null = null;
   // How to take back the team write made below for a project in no team, should the run then be refused.
   let undoTeam: (() => Promise<unknown>) | null = null;
-  if (teamArg) {
-    team = await requireTeam(backend, teamArg);
+  const repoPath = teamArg ? "" : await backend.cwdRepo();
+  const named = teamArg ?? homeTeamOf(repoPath);
+  if (named) {
+    team = await requireTeam(backend, named);
   } else {
-    const repoPath = await backend.cwdRepo();
     const project = projectOfRepo(await backend.projects(), repoPath);
     if (!project) {
       throw new AppError(`no ob project for ${repoPath}, so there is no team to take; name one (\`ob t3 architect <team>\`) or register the project (\`ob project add\`)`);

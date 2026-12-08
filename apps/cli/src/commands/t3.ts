@@ -5,9 +5,11 @@ import { AppError, UsageError } from "../errors.ts";
 import { print, warn, type Mode } from "../output.ts";
 import { listProjects } from "../project.ts";
 import { storeAgentRegistry, worktreeRepoOf } from "../t3/dispatch.ts";
-import { resolveRepoFor } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
+import { parseJsonMap, resolveRepoFor } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
 import { doneAgent } from "../../../../platform/cli-coord/src/agent.ts";
 import { addTeam, editTeam, getTeam, joinTeam, leaveTeam, listTeams, listTeamViews, removeTeam, teamInUseRefusal, teamView } from "../team.ts";
+import { settingFor } from "../settings.ts";
+import { teamHomeOf } from "../team-home.ts";
 import { refuseUnreadFlags } from "./capture.ts";
 import { storeRoleBackend } from "./role.ts";
 import { checkoutOf, runRole, runTeam, t3SubcommandReads, type TeamBackend } from "./t3-team.ts";
@@ -539,6 +541,8 @@ export function storeTeamBackend(store: Ctx["db"] | NonNullable<Ctx["store"]>): 
       const resolved = await resolveRepoFor(store, checkoutOf(process.cwd()));
       return worktreeRepoOf(resolved) ?? resolved;
     },
+    homeOf: teamHomeOf,
+    checkouts: async () => parseJsonMap(await settingFor(store, "repo_checkouts")),
     projects: () => listProjects(store),
   };
 }
