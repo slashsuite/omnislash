@@ -30,7 +30,7 @@ and the simpler move. A suspicion you could not turn into evidence after reading
 out, or name it once as `unproven:` with what would settle it. Inventing findings to look adversarial costs a review
 round and the builder's time (review cost), and a reader that does it is noise.
 
-**A `wrong` finding carries a command that shows it.** Give the failing test, or the exact command and input, that makes the wrong result appear on the worktree under review. Readers are read-only, so the builder runs it before fixing or rebutting: a command that does not fail there turns the finding into `unproven`, and the builder says so in its answer for the next round. A `wrong` finding with no command is `unproven` from the start.
+**A `wrong` finding carries a command that shows it.** Give the failing test, or the exact command and input, that makes the wrong result appear on the worktree under review. Readers are read-only, so the builder runs it before fixing or rebutting: a command that does not fail there turns the finding into `unproven`, and the builder says so in its answer for the next round. Only where no command can show it (a race, a check that cannot fail), a code trace that quotes each file line it rests on counts; a `wrong` finding with neither is `unproven` from the start.
 
 Not style. Not nits. Not "add coverage for completeness." Not "extract this for cleanliness."
 
@@ -48,9 +48,9 @@ These count as **stupid**, **overboard** or, where marked, **wrong** in any repo
   joined the exclusion test.
 - **A payment path that can be reached unguarded** (stupid). A charge, payout or refund call that does not
   go through `guardedPayment`, a smoke test that needs live keys, or a "smoke" test that makes a real charge.
-- **A check nobody has seen fail** (wrong). A new lint rule, guard test, hook or static check with no proof in the PR that it fails on a broken variant: a real past mistake, or the fix reverted in scratch. A check that cannot fail gates nothing.
+- **A check nobody has seen fail** (wrong). A new lint rule, guard test, hook or static check with no proof in the diff or a commit message that it fails on a broken variant: a real past mistake, or the fix reverted in scratch. A check that cannot fail gates nothing.
 - **A new lint or type suppression** (stupid). An added `eslint-disable`, `oxlint-disable`, `@ts-ignore`, `@ts-expect-error` or `biome-ignore`. Look up the rule: if it catches real bugs, the fix is the code, not the suppression. One stays only when the rule is wrong for that line, with the reason on the line.
-- **A comment that narrates or apologises** (stupid). A comment that restates the code, a banner, commented-out code, or a "temporary", "do not remove" or "fine for now" note about our own code: rename, extract or restructure until the code says it. Kept: licence headers, a quirk of a vendor or platform we cannot change, public API docs, a link to the issue behind a constraint.
+- **A comment that narrates or apologises** (stupid). A comment that restates the code, a banner, commented-out code, or a "temporary", "do not remove" or "fine for now" note about our own code: delete it, or fix what it excuses. Kept: licence headers, a quirk of a vendor or platform we cannot change, public API docs, a link to the issue behind a constraint.
 - **What the linter cannot see** (stupid). New exports that nothing imports, and a catch that swallows
   the error (holds only a comment, or logs and carries on where the caller needed to know).
 

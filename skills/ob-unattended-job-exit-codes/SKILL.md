@@ -12,8 +12,7 @@ An unattended job has two answers: what it found (the monitored thing's health) 
 - **0**: a verdict was reached and every notice it owed was delivered, or none was owed, or the throttle says it was already told. Healthy, broken-and-told, broken-and-quiet and recovered are all 0.
 - **non-zero**: the job could not do its job. Either no verdict (a probe unreachable, output unparsable or missing the expected field), or an owed notice that was not delivered (no token, the notifier refused it, a non-2xx). Print the reason on the line before the exit.
 
-**The one exception: the exit is the delivery channel.** When nothing else carries the alert and the runner turns a failed exit into the notice (a systemd unit with `OnFailure=<your job-failed unit>@%n.service`, which files the ticket), an unhealthy verdict exits non-zero on purpose. Say so in the script header. If the runner should not see that as failure, list the code in `SuccessExitStatus=` and keep a separate code for "could not deliver", for example 1 unhealthy with `SuccessExitStatus=1`, and 2 when the notifier did not take it.
-
+**The one exception: the exit is the delivery channel.** When nothing else carries the alert and the runner turns a failed exit into the notice (a systemd unit with `OnFailure=<your job-failed unit>@%n.service`, which files the ticket), an unhealthy verdict exits non-zero on purpose. Say so in the script header.
 **An on-demand check is a different kind of command.** A script a person or a pipeline runs to ask "is it fine?" (a backup status script, a cache check, a `--guard` flag) has the verdict as its exit: 0 fine, 1 not fine, 2 could not read. It is not a watcher, so the contract above does not apply to it.
 
 ## Building one

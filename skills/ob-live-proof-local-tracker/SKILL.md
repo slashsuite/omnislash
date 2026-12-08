@@ -212,5 +212,5 @@ leg C (the negative): on the LIVE tracker (no overrides): items matching the pro
 A proof that starts a role run (`ob role start`, `ob send`, a handoff that starts a run) opens a real T3 thread on the real model, seeded with the scratch brief and `/ob-<role>`. Left open, that thread works the made-up brief as if it were real, and can reach the owner with it.
 
 - Name the proof team so it reads as a test: `<ticket>-proof`, for example `app12-proof`.
-- Before the handoff, end every run the proof started with `ob role end <team> <role>` against the scratch store, then confirm with `t3_thread_list` (`titleContains` the team) that each thread reads `settled: true`.
+- As soon as the proof has its result, end every run it started with `ob role end <team> <role>` against the scratch store, then confirm with `t3_thread_list` (`titleContains` the team) that each thread reads `settled: true`.
 - List the thread ids started and settled in the handoff report, beside leg C.

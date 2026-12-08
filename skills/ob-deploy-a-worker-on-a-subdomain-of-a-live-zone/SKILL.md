@@ -91,7 +91,7 @@ So, in order:
 ## 5. Record it before you finish
 
 Update the repo's own docs in the same commit: the live URL, the credential
-path, and the trap above. A README that still says `wrangler login` and
+path (in a public repo, put it in `repos/<project>/AGENTS.md` instead), and the trap above. A README that still says `wrangler login` and
 `<name>.<subdomain>.workers.dev` sends the next person down a path that does not
 exist.
 

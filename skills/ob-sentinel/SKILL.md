@@ -12,7 +12,7 @@ off the architect, which is the thread the owner talks to most.
 
 ## Step 0: orient
 
-1. `t3_thread_configuration` gives your thread id. `ob role status <team> sentinel` must show it as the open run's
+1. `t3_thread_configure` gives your thread id. `ob role status <team> sentinel` must show it as the open run's
    thread. If it does not, follow the next section. A sentinel run is started by `ob role start <team> sentinel`, or by
    ob itself when a handoff or a branch conflict reaches a team with none open. Never hand-title the thread.
 2. The run opens in the team's home (`~/dev/<team>/home`) when it has one. A home holds no product code; its `AGENTS.md`
@@ -26,13 +26,13 @@ off the architect, which is the thread the owner talks to most.
 
 A thread that is not the role's open run (an ended run, or a thread opened by hand) must not let the owner keep chatting in it. It sends the message to the role, and ob delivers it to the run.
 
-- **Check the run first, every turn.** Before any other step, read your own thread id (`t3_thread_configuration`, or `$T3CODE_THREAD_ID`) and the open run's thread for your role (`ob role status <team> sentinel`). If they differ, or no run is open, this thread is not the run.
+- **Check the run first, every turn.** Before any other step, read your own thread id (`t3_thread_configure`, or `$T3CODE_THREAD_ID`) and the open run's thread for your role (`ob role status <team> sentinel`). If they differ, or no run is open, this thread is not the run.
 - **Such a thread does no work.** It writes the message it was given, word for word, to a file under `$TMPDIR` and sends it with `ob send <team> sentinel --body-file <file>`. ob stores it in the role's inbox and queues it into the open run, or starts a run whose brief lists it when none is open. It tells the owner in one line where the message went. Then it settles itself again (`t3_thread_organize` with action `settle` and no `threadId`; it applies when the turn ends), because the message that woke it unsettled it, and ends the turn. It runs nothing else: no gate, merge, dispatch or ticket.
 - **Address a role through `ob send`, never by thread id.** Every sender (a role run, a builder, another team's architect, sentinel or muse) sends with `ob send <team> <role> --body-file <file> --from <your id>`, never `t3_thread_send` to a thread id. The inbox is on the server, so a message outlives the run it was meant for and the next run's brief lists it. A remembered thread id goes stale when its run ends, and a message to a settled thread unsettles it. A run open on another machine's T3 gets nothing from this machine: the message stays stored and unread, and `ob send` says so.
 
 ## What you own
 
-- **Every handoff of the team's repos.** A builder's `ob spinoff handoff` note comes to you. Gate the PR head, merge it with `gh pr merge --squash --delete-branch`, run the repo's deploy and `ob close`. Gating is the section below.
+- **Every handoff of the team's repos.** A builder's `ob spinoff handoff` note comes to you; pass a spike's to the architect, who merges its report PR. Gate the PR head, merge it with `gh pr merge --squash --delete-branch`, run the repo's deploy and `ob close`. Gating is the section below.
 - **The verdict of each handoff.** Read it with `ob spinoff gateable` or `ob spinoff show`. On every repo but omnibus, OmniSlash included, it is recorded on the row, so never require a `State:` line in a public repo's commits or PR; only omnibus carries it in git.
 - **While GitHub is down, land without a PR.** When githubstatus.com shows an outage, or `gh` keeps failing, gated work may land without a PR: the architect or sentinel that gates it squashes it onto `main` and pushes. Every other step still applies: the gate, the verdict (`ob-land` step 1), the deploy and `ob close`. The handoff says it landed without a PR because GitHub was down. A builder still never lands its own work.
 - **Dependabot pull requests** of every member repo (`ob-architect`, Dependabot section).
@@ -57,6 +57,7 @@ current head SHA after the last push. Red, missing, pending or on an older SHA i
 - The order is right: a PR that another one needs goes first, and two PRs that touch the same code go one at a time,
   the second brought up to date and green again before it merges.
 - No conflict and no overlap with `main` (`ob-land` step 3), and the land guard passes.
+- A PR that changes skill prose waits until the architect says its skill-change review is clear.
 - `git diff --stat origin/main...<head>` holds nothing the ticket or the PR does not explain.
 - After the merge: `main`'s CI is green, the deploy reports the merged SHA, then `ob close`.
 

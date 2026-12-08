@@ -37,7 +37,7 @@ Agreement with the judge confirms the base. Disagreement means a bias or a vague
 
 ## 5. Graft
 
-Walk each losing candidate once more for what is worth taking into the base: usually one or two things each. Fold each in by hand so the result reads as one design. If the candidates converge, say so and ship that shape with no graft. If they diverge wildly, the frame was too loose: tighten step 1 and run again rather than averaging.
+Walk each losing candidate once more for what is worth taking into the base: usually one or two things each. Fold each in by hand so the result reads as one design. If the candidates converge, say so and ship that shape with no graft. If they diverge wildly, the frame was too loose: tighten step 1 and ask the owner before running again, rather than averaging.
 
 ## 6. Verify and land
 
