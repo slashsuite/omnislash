@@ -307,6 +307,19 @@ describe("spinoff list|gateable --team (OB-2255 Done when 8)", () => {
     expect(rowsInTeam(rows, members, { pixel: checkout }, "/nonexistent-home")).toEqual([{ repo: checkout }, { repo: "/home/x/dev/flakeslash" }]);
   });
 
+  test("rowsInTeam reads the team folders once, however many members and repos it looks up", () => {
+    const home = mkdtempSync(join(tmpdir(), "rows-in-team-"));
+    restores.push(() => rmSync(home, { recursive: true, force: true }));
+    Bun.spawnSync(["mkdir", "-p", join(home, "dev", "crew", "oar", ".git")]);
+    Bun.spawnSync(["ln", "-s", "oar", join(home, "dev", "crew", "paddle")]);
+    let reads = 0;
+    const rows = ["paddle", "sail", "mast"].map((repo) => ({ repo }));
+    const members = ["oar", "hull"].map((id) => ({ id, name: id }));
+    // `paddle` is the member's checkout under another name, found only through the folders that were read.
+    expect(rowsInTeam(rows, members, {}, home, () => (reads++, ["crew"]))).toEqual([{ repo: "paddle" }]);
+    expect(reads).toBe(1);
+  });
+
   test("the commands keep only the team's rows, and refuse an unknown team", async () => {
     const dbPath = freshDbPath();
     const db = openDb(dbPath, { create: true });

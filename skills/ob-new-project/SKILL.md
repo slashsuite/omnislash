@@ -16,16 +16,16 @@ needs a `moon.yml` with `typecheck` / `lint` / `test` / `build` tasks, its id in
 
 ## 1. Pin the name and shape
 
-Ask for anything not given: the name (kebab-case), the `ob` kind (`side` / `home` / `personal` /
+Ask for anything not given: the name (kebab-case), the team it belongs to, the `ob` kind (`side` / `home` / `personal` /
 `business`), and whether it is a web app or a CLI/library (see the standard). Check that
-`~/dev/<name>` is free and that the name is not in `ob project list`.
+`~/dev/<team>/<name>` is free and that the name is not in `ob project list`.
 
-Done when: the name, kind and shape are settled and the path is free.
+Done when: the name, team, kind and shape are settled and the path is free.
 
 ## 2. Scaffold locally
 
 ```bash
-cd ~/dev
+mkdir -p ~/dev/<team> && cd ~/dev/<team>
 CREATE_CLOUDFLARE_TELEMETRY_DISABLED=1 bun create cloudflare@latest <name> \
   --framework=tanstack-start --platform=workers --no-deploy --no-git --no-open < /dev/null
 cd <name>

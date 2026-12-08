@@ -35,6 +35,8 @@ export interface SweepWorktree {
   locked: string | null;
   /** The folder's own path is a symlink, so a delete would empty what it points at. */
   symlink: boolean;
+  /** Nothing is at its path: the folder was moved or deleted, and the two look the same from here. */
+  missing: boolean;
   /** The main checkout's canonical path, which names the repo. */
   repo: string;
 }
@@ -63,7 +65,7 @@ export interface SweepFacts {
   processes: Array<{ pid: number; paths: string[] }>;
 }
 
-export type KeepRule = "main" | "checkout" | "cwd" | "symlink" | "locked" | "row" | "thread" | "lease" | "process" | "contains";
+export type KeepRule = "main" | "checkout" | "cwd" | "symlink" | "locked" | "row" | "thread" | "lease" | "process" | "missing" | "contains";
 export type SweepDecision = { keep: KeepRule; reason: string } | { keep: null; reason: string };
 
 /** A row's branch as written and as git names it. Both match: git allows a branch that is itself called `refs/heads/a`. */
@@ -98,6 +100,7 @@ export function decideWorktree(wt: SweepWorktree, facts: SweepFacts): SweepDecis
   if (lease) return { keep: "lease", reason: `leased to ${lease.holder ?? "someone"}` };
   const proc = facts.processes.find((p) => p.paths.some((at) => inside(wt.path, at)));
   if (proc) return { keep: "process", reason: `process ${proc.pid} runs in it` };
+  if (wt.missing) return { keep: "missing", reason: `its folder is not there (from ${wt.repo}: git worktree repair <new path> if it was moved, git worktree prune if it was deleted)` };
   const done = rows[0];
   return { keep: null, reason: done ? `spinoff #${done.id} ${done.ticket_ref} is handed-off and its PR is ${done.pr}` : "no live spinoff row" };
 }
@@ -189,7 +192,7 @@ async function listWorktrees(checkout: string): Promise<SweepWorktree[]> {
   const found = r.ok ? parseWorktrees(r.out) : [];
   if (found.length === 0) throw new AppError(`could not list the worktrees of ${checkout}: ${r.ok ? "git listed none" : r.err}`);
   const repo = canonicalPath(found[0]!.path);
-  return found.map((w, i) => ({ path: canonicalPath(w.path), listed: w.path, branch: w.branch, midway: w.branch === null ? midwayBranch(w.path) : null, isMain: i === 0, locked: w.locked, symlink: isSymlink(w.path), repo }));
+  return found.map((w, i) => ({ path: canonicalPath(w.path), listed: w.path, branch: w.branch, midway: w.branch === null ? midwayBranch(w.path) : null, isMain: i === 0, locked: w.locked, symlink: isSymlink(w.path), missing: isMissing(w.path), repo }));
 }
 
 export type ProcessTable = Array<{ pid: number; paths: string[] }>;
@@ -377,7 +380,8 @@ async function findRepos(opts: SweepOptions): Promise<Found> {
       const names = [...new Set([p.id, p.name, ...(p.git_remote ? [lastSegment(p.git_remote)] : [])])];
       const guesses = names.flatMap((n) => checkoutCandidates(n, home, teams));
       const checkout = [...names.map((n) => map[n]), ...guesses].find(isGit);
-      for (const path of checkout ? [checkout] : guesses) protect(path);
+      // Every place one could be, not only the one found: another can hold a second copy.
+      for (const path of checkout ? [checkout, ...guesses] : guesses) protect(path);
       if (!checkout) continue;
       found.push({ project: p.id, checkout, swept: asked && source.swept, names });
     }
