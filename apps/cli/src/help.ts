@@ -1208,7 +1208,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
           "Keeps the worktree of a queued, launching, building or handed-off row, until a handed-off PR ends.",
           "Keeps the main and configured checkouts, locked or leased worktrees and the one it runs from.",
           "Keeps one with a running thread, a thread waiting on a person, a role's thread or a process in it.",
-          "Keeps one whose folder is missing: git worktree repair if it was moved, git worktree prune if deleted.",
+          "Keeps one whose folder is missing: git worktree repair each moved one, then git worktree prune the deleted.",
           "If the rows, T3 or the process table cannot be read it deletes nothing and exits 1.",
         ],
       },

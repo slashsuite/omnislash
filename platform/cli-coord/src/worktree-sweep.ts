@@ -57,7 +57,7 @@ export interface SweepRowFact extends Omit<LiveRow, "repo" | "worktree"> {
 /** Every path in here is canonical. */
 export interface SweepFacts {
   cwd: string;
-  /** The checkouts the projects are configured with, never deleted. */
+  /** The checkouts the projects are configured with and every place one is looked for, never deleted. */
   checkouts: string[];
   rows: SweepRowFact[];
   threads: BoundThread[];
@@ -80,7 +80,7 @@ function ownsWorktree(row: SweepRowFact, wt: SweepWorktree): boolean {
 /** Keep one worktree, and why, or delete it. Pure. */
 export function decideWorktree(wt: SweepWorktree, facts: SweepFacts): SweepDecision {
   if (wt.isMain) return { keep: "main", reason: "the main checkout" };
-  if (facts.checkouts.some((c) => inside(wt.path, c))) return { keep: "checkout", reason: "a project's configured checkout" };
+  if (facts.checkouts.some((c) => inside(wt.path, c))) return { keep: "checkout", reason: "where a project's checkout is, or is looked for" };
   if (inside(wt.path, facts.cwd)) return { keep: "cwd", reason: "this command runs from it" };
   if (wt.symlink) return { keep: "symlink", reason: "its path is a symlink, and a delete would reach what it points at" };
   if (wt.locked !== null) return { keep: "locked", reason: `locked with git worktree lock${wt.locked ? `: ${wt.locked}` : ""}` };
@@ -100,7 +100,7 @@ export function decideWorktree(wt: SweepWorktree, facts: SweepFacts): SweepDecis
   if (lease) return { keep: "lease", reason: `leased to ${lease.holder ?? "someone"}` };
   const proc = facts.processes.find((p) => p.paths.some((at) => inside(wt.path, at)));
   if (proc) return { keep: "process", reason: `process ${proc.pid} runs in it` };
-  if (wt.missing) return { keep: "missing", reason: `its folder is not there (from ${wt.repo}: git worktree repair <new path> if it was moved, git worktree prune if it was deleted)` };
+  if (wt.missing) return { keep: "missing", reason: `its folder is not there (from ${wt.repo}: git worktree repair <new path> if it was moved; git worktree prune if it was deleted, after repairing every moved one)` };
   const done = rows[0];
   return { keep: null, reason: done ? `spinoff #${done.id} ${done.ticket_ref} is handed-off and its PR is ${done.pr}` : "no live spinoff row" };
 }
@@ -381,7 +381,7 @@ async function findRepos(opts: SweepOptions): Promise<Found> {
       const guesses = names.flatMap((n) => checkoutCandidates(n, home, teams));
       const checkout = [...names.map((n) => map[n]), ...guesses].find(isGit);
       // Every place one could be, not only the one found: another can hold a second copy.
-      for (const path of checkout ? [checkout, ...guesses] : guesses) protect(path);
+      for (const path of guesses) protect(path);
       if (!checkout) continue;
       found.push({ project: p.id, checkout, swept: asked && source.swept, names });
     }

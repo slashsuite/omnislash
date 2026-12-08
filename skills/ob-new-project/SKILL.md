@@ -103,7 +103,8 @@ Done when: `ob project list` shows the row.
 ## 6. Hand off
 
 Load `ob-wire-ob-architect-into-a-repo` and follow it from step 2 (`AGENTS.md` exists). Its standard
-check should file nothing for a repo built here. The first deploy is its own ticket, using
+check should file nothing for a repo built here. Once the project is in its team, run `ob t3 team home <team>` if
+`~/dev/<team>/home` is not there: `ob` looks for checkouts in `~/dev/<team>` only when the team's home is in it. The first deploy is its own ticket, using
 `deploy-a-worker-on-a-subdomain-of-a-live-zone`. That ticket adds the D1 binding, applies the
 migrations, seeds the smoke accounts and stores their credentials (see "Deploy order" in the
 standard).
