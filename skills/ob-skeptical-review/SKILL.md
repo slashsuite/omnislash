@@ -30,7 +30,7 @@ and the simpler move. A suspicion you could not turn into evidence after reading
 out, or name it once as `unproven:` with what would settle it. Inventing findings to look adversarial costs a review
 round and the builder's time (review cost), and a reader that does it is noise.
 
-**A `wrong` finding carries a command that shows it.** Give the failing test, or the exact command and input, that makes the wrong result appear on the worktree under review. Readers are read-only, so the builder runs it before fixing or rebutting: a command that does not show the wrong result there turns the finding into `unproven`, and the builder says so in its answer for the next round. Only where no command can show it (a race, a check that cannot fail or that nobody has seen fail), a code trace that quotes each file line it rests on counts; a `wrong` finding with neither is `unproven` from the start.
+**A `wrong` finding carries a command that shows it.** Give the failing test, or the exact command and input, that makes the wrong result appear on the worktree under review. Readers are read-only, so the builder runs it before fixing or rebutting: a command that does not show the wrong result there turns the finding into `unproven`, and the builder says so in its answer for the next round. Only where no command can show it (a race, a check that cannot fail), a code trace that quotes each file line it rests on counts. For a check nobody has seen fail, the evidence is the new check's `file:line` and where you looked for the proof: the diff, the ticket and the commit messages. A `wrong` finding with none of these is `unproven` from the start.
 
 Not style. Not nits. Not "add coverage for completeness." Not "extract this for cleanliness."
 
@@ -220,7 +220,7 @@ one line each, before any new finding and before the score:
 - `accepted` / `rejected: <the concrete input and wrong result the answer misses>`: one line per prior
   finding, in the order the brief listed them (rebuttal rounds only). A `stupid` or `overboard` finding has no
   wrong result, so its rejection names the simpler move the answer waves away.
-- `wrong:` file:line: what breaks, the command and input that show it (the code trace where no command can), the fix
+- `wrong:` file:line: what breaks, the command and input that show it (where no command can, the evidence the rule above names), the fix
 - `stupid:` file:line: what, why, the simpler move
 - `overboard:` file:line: what could go; the small change that was enough
 - `unproven:` file:line: a suspicion the reader could not settle, and what would settle it (at most two; never counts as a cut)
