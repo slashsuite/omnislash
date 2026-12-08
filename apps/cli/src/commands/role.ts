@@ -62,7 +62,7 @@ import { readNightLock } from "../night.ts";
 
 /** Where the runs live: the store on this machine, or the API. The T3 half is the caller's. */
 export interface RoleBackend {
-  team: Pick<TeamBackend, "show" | "registry" | "cwdRepo" | "dropRow">;
+  team: Pick<TeamBackend, "show" | "registry" | "cwdRepo" | "homeOf" | "dropRow">;
   /** The team's open runs, one role's when `role` is named. An unknown team throws. */
   open(team: string, role?: TeamRole): Promise<RoleRun[]>;
   /** Insert the role's marker and take its lease, or answer the open run (`created` false). */
@@ -164,6 +164,19 @@ async function pointSeat(registry: AgentRegistry, team: string, role: TeamRole, 
 }
 
 /**
+ * The checkout a team's run belongs to: the team's home when T3 has a project for it, else the cwd's checkout. A home T3
+ * does not know only warns, so a message is never left undelivered over it.
+ */
+async function runCheckout(backend: RoleBackend, team: string, seam: T3Seam): Promise<string> {
+  const home = backend.team.homeOf(team);
+  if (home) {
+    if (t3ProjectFor(await seam.projects(), home)) return home;
+    warn(`role: T3 has no project for ${team}'s home ${home}, so the cwd's checkout is used; register it with \`ob t3 team home ${team}\``);
+  }
+  return backend.team.cwdRepo();
+}
+
+/**
  * The T3 request id a run's launch carries. Unique across stores and launches: role_run ids start at 1 in every store,
  * and T3 dedups a launch on its request id (OB-2128), so `ob-role-run-<id>` alone handed a new run an old proof's
  * thread (OS-82). A retry never relaunches the same run (an open run with no thread refuses), so the time part loses
@@ -221,7 +234,7 @@ export async function startRoleRun(backend: RoleBackend, teamName: string, role:
   if (!hold) return requireRoleHold(backend, team.name, role, {}, (h) => startRoleRun(backend, team.name, role, seam, h));
   const local = t3BaseUrl();
   const title = teamThreadTitle(team, role);
-  const repoPath = () => backend.team.cwdRepo();
+  const repoPath = () => runCheckout(backend, team.name, seam);
   let ended: RoleRun | null = null;
 
   const reuse = async (run: RoleRun): Promise<RoleStartOutcome | null> => {
@@ -358,7 +371,7 @@ export async function adoptRoleRun(backend: RoleBackend, teamName: string, role:
   if (live.title !== title) await seam.rename(threadId, title).catch((err: unknown) => warn(`role: thread ${threadId} keeps its title: ${(err as Error).message}`));
   await seam.pin(threadId).catch((err: unknown) => warn(`role: thread ${threadId} is not pinned: ${(err as Error).message}`));
   const settle = await teamAutoSettleOff(seam, threadId);
-  await pointSeat(backend.team.registry, team.name, role, threadId, () => backend.team.cwdRepo()).catch((err: unknown) =>
+  await pointSeat(backend.team.registry, team.name, role, threadId, () => runCheckout(backend, team.name, seam)).catch((err: unknown) =>
     warn(`role: ${teamRoleAgentId(team.name, role)} still points elsewhere: ${(err as Error).message}`),
   );
   return { team: team.name, role, run: recorded, thread_id: threadId, created: true, adopted: true, ended, auto_settle_warning: settle.autoSettleWarning, inbox_ids: [] };

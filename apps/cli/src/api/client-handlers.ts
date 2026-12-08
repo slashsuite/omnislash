@@ -14,6 +14,7 @@
 // There is no database here and no fallback to one. An unreachable API is an error (map decision D2).
 import { apiConfigIo } from "../model-routes-io.ts";
 import { stageIn } from "../stage.ts";
+import { teamHomeOf } from "../team-home.ts";
 import { checkoutOf, runRole, runTeam, t3SubcommandReads, type TeamBackend } from "../commands/t3-team.ts";
 import { AppError, UsageError } from "../errors.ts";
 import { emitId, print, printRaw, renderItems, warn, type Mode } from "../output.ts";
@@ -703,6 +704,8 @@ function apiTeamBackend(ctx: ApiCtx): TeamBackend {
 			const resolved = resolveRepoIn(cfg, checkoutOf(ctx.cwd), homedir());
 			return worktreeRepoOf(resolved) ?? resolved;
 		},
+		homeOf: teamHomeOf,
+		checkouts: async () => launchConfig((await client.spinoffConfig()).config).repoCheckouts,
 		projects: async () => (await client.projects()).projects,
 	};
 }
