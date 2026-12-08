@@ -173,7 +173,7 @@ blind verdict first (`ob spinoff trial record <ref> ...`, see `ob-architect`, Mo
 `lost trial pair <n>`. Close the loser's PR with `gh pr close <pr> --delete-branch --comment 'lost trial pair <n>'`, then gate and
 merge the winner's PR as below. Never merge both legs.
 
-Merge only when the verdict is `landable` or the row is `handed-off`, and all of these hold: you read a builder's `## Done check` against the ticket's `## Done when` (step 5), the PR head passed the CI gate (below) and the
+Merge only when the verdict is `landable` or the row is `handed-off`, and all of these hold: on a builder's PR, every `## Done when` item passes against the builder's `## Done check` or is waived (an unmet one goes back, step 5), the PR head passed the CI gate (below) and the
 local-only checks in step 3, plus any visual gate the repo's `AGENTS.md` names, and the UI review wait (if it applied)
 passed.
 
@@ -264,7 +264,7 @@ git log --oneline -5 origin/main   # must list the squash you just merged
 **Then deploy that SHA. Deploy is the last step of a land, not a timer.** The thread that gated and merged the PR runs it (the team's sentinel, or the architect for a project in no team, its own chart and `docs(skill)` PRs, and a spike's report PR), along with any repo-specific deploy its `repos/<project>/AGENTS.md` names:
 
 ```
-ob deploy run --sha <the squash SHA>
+ob deploy run --sha <the squash SHA>   # newer commits above it: the current tip's SHA
 ```
 
 **Production is the gating thread's call, not the owner's.** A ticket or rule that says only the owner deploys a site or service does not hold: the gating thread decides whether a merged change goes to production, runs the deploy itself (`deploy.sh --production`, `wrangler deploy`, the repo's own), then runs the post-deploy smoke and reads the live result. Deploy when the change is merged, gated and safe to show; hold it, and say why on the ticket, when it is not (a half-built feature, a data migration that needs a backup first). Asking the owner whether to deploy is not needed; a cost or account change (a plan upgrade, a new paid service) still is.

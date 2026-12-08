@@ -71,7 +71,7 @@ Put the result in the copy file (the winner, each persona's vote and reasons, an
 
 Ask the owner which draft they take (the winner first, the runner up second, with the copy file's path). They edit it in the copy file as much as they like. Then ask them whether the text in the copy file is final.
 
-**Done when:** the owner has said the copy file's text is final. That text, as it stands at their yes, is the approved copy: commit and push it to the copy file's PR, which merges then.
+**Done when:** the owner has said the copy file's text is final. That text, as it stands at their yes, is the approved copy, committed and pushed to the copy file's PR. The architect merges that PR as its own (`ob-land`); step 6 does not wait for it.
 
 ## 6. Transcription by a builder
 

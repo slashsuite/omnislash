@@ -57,7 +57,7 @@ current head SHA after the last push. Red, missing, pending or on an older SHA i
 - The order is right: a PR that another one needs goes first, and two PRs that touch the same code go one at a time,
   the second brought up to date and green again before it merges.
 - No conflict and no overlap with `main` (`ob-land` step 3), and the land guard passes.
-- A PR that changes skill prose waits for its skill-change review: send the PR and its head to the architect with `ob send`, and merge only the head the architect cleared.
+- A PR that changes skill prose waits for its skill-change review: unless its current head SHA is already cleared, send the PR and that SHA to the architect with `ob send`, and merge only the head SHA the architect cleared.
 - `git diff --stat origin/main...<head>` holds nothing the ticket or the PR does not explain.
 - After the merge: `main`'s CI is green, the deploy reports the merged SHA, then `ob close`.
 

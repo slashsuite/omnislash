@@ -236,7 +236,7 @@ Once the build is committed, finish in this order. It is the only normal complet
       `ob spinoff state <ticket> landable --gate '<gate result; review line>'` (or `needs-human|blocked|partial --reason '<the question>'`).
       Every reader (the handoff, `gateable`, `show`, the readying note) reads that first.
     - Your `## Done check` and `## Skeptical review` go in a file and onto the ticket with `ob spinoff handoff <ticket> --report <file>`, not in the PR.
-    - The handoff refuses, naming each hit, when the branch, a commit message or the PR title or body carries ob (on OmniSlash, only a verdict line in a commit or the PR). Fix it (`git commit --amend` and a push with `--force-with-lease`, `gh pr edit`) and hand off again.
+    - The handoff refuses, naming each hit, when the branch, a commit message or the PR title or body carries ob (on OmniSlash, only a verdict line in a commit or the PR). Fix it and hand off again: `gh pr edit` for the PR, `git commit --amend` for the last commit, and for an earlier one, with the new message in `<file>`, `GIT_SEQUENCE_EDITOR="sed -i '1s/^pick/reword/'" GIT_EDITOR="cp <file>" git rebase -i <sha>^` (it opens no editor). After a commit fix, push with `--force-with-lease` and wait for `pr-wait <N> --until green` first.
   - **No attribution (hard line).** No `Created with <model>` footer, no `🤖 Generated with` line, no `Co-Authored-By`, in the
     title, the body or the commit. This replaces file-pr's footer and the takeover attribution rules, which are not used here.
 - **(d) `ob spinoff handoff <ticket> --note '<one-line summary>'`: the handoff.** The `--note` is your own

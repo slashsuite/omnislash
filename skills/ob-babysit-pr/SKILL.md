@@ -53,7 +53,7 @@ A wake is news, not a merge decision. Check the state yourself before you act.
 
 | Wake | Action |
 | --- | --- |
-| `gate` check green on the head SHA, PR mergeable | Run the local-only checks (ob-land step 3), plus any visual gate the repo's `AGENTS.md` names. If they pass and the verdict is `landable`, the row is `handed-off` or the PR is the architect's own, merge with ob-land step 4b. |
+| `gate` check green on the head SHA, PR mergeable | Run the local-only checks (ob-land step 3), plus any visual gate the repo's `AGENTS.md` names. If they pass, the verdict is `landable`, and either the row is `handed-off` or the PR is the architect's own, merge with ob-land step 4b. |
 | `PixelSlash review owed: ...` lines on a green wake | The visual review is yours: review it in PixelSlash (the link) as the repo's `AGENTS.md` "Visual check" says, then merge. |
 | `gate` (or another check) failed | Back to the builder. Send the failing check and its link; the builder fixes it on the branch, re-gates, pushes and hands off again. |
 | `DIRTY` (conflicts with base) or `BEHIND` | The gating thread updates it itself: rebase it or merge `origin/main` into it, resolve the conflicts (`ob-resolving-merge-conflicts`), push, and re-gate the new head (`ob-land` step 3; this replaces sending it back to the builder). The `pr-wait` script's wording still says "back to the builder". |

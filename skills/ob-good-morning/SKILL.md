@@ -35,7 +35,7 @@ Collect every item that waits on the owner, from all five sources. Read only. Lo
 2. **Every live architect thread.** `t3_thread_list` with `allProjects: true` and `titleContains: "· architect"`; skip cancelled or settled ones. `t3_thread_read` each and read its messages since yesterday evening: the morning summary (`ob-going-to-bed` ends with one) and any question or "needs you" line that has no `needs-owner` ticket yet. An architect that wrote its question only in its thread still counts; you file the ticket for it in step 2.
 3. **Overnight runs.** `ob overnight list --since <yesterday>` lists every architect's runs (a run that started before midnight carries yesterday's date); `ob overnight show --project <p> --date <d>` prints each one's morning summary and its decisions. Read "Review these" and "Skipped / needs you".
 4. **Builds waiting on the owner's yes.** `ob agents` rows reading `needs-human`, and `ob spinoff gateable` entries whose state is `needs-human` (those wait for the owner's `/ob-spinoff-handoff`).
-5. **The latest day reports.** `ob-good-night` saves each night's report (what shipped, the day's token usage, a retro of the day) as an ob item tagged `day-report`: `ob list --tag day-report --by created --limit 5`, then `ob show <ref>` for each. Each retro finding in them with no answer noted on its report is an item: the question is "adopt this change?", with the finding's evidence and proposed change. On a yes, the change goes to the architect that owns the rules (a rule or skill change it makes itself, or a ticket). Note the answer on the day report (`ob note <ref> "<finding>: adopted as <ref> | skipped: <why>"`).
+5. **The latest day reports.** `ob-good-night` saves each night's report (what shipped, the day's token usage, a retro of the day) as an ob item tagged `day-report`: `ob list --tag day-report --by created --limit 5` (a higher limit after more than 5 nights away), then `ob show <ref>` for each. Each retro finding in them with no answer noted on its report is an item: the question is "adopt this change?", with the finding's evidence and proposed change. On a yes, the change goes to the architect that owns the rules (a rule or skill change it makes itself, or a ticket). Note the answer on the day report (`ob note <ref> "<finding>: adopted as <ref> | skipped: <why>"`).
 
 Then de-duplicate: the same question can show up in a ticket, a thread and a log. One item per decision, with every source noted.
 
@@ -64,7 +64,7 @@ An item that needs no decision (pure information: "this ticket stays open until 
 
 One message, short, before the first question of step 4:
 
-- When the owner was away more than one night (a weekend), first one line per day report since the last good morning (the date of the `day-focus` item closed in step 0): its date, ref, shipped count and usage total, so they can open any with `ob show <ref>`.
+- When the owner was away more than one night (a weekend), first one line per day report from the last good morning on, that day included (the date of the `day-focus` item closed in step 0): its date, ref, shipped count and usage total, so they can open any with `ob show <ref>`.
 - Per architect, one line: what shipped overnight (refs, not prose) and how many items wait on the owner.
 - Anything already pushed to the owner's phone overnight, so they know it is covered here.
 - The order you will ask in: anything urgent or blocking a builder first, then decisions that unblock queued work, then reviews and taste calls, then housekeeping. Within a level, the oldest first.
