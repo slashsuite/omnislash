@@ -13,7 +13,7 @@ import type { Project } from "../../../apps/cli/src/project.ts";
 import { canonicalPath, type T3Seam } from "../../../apps/cli/src/t3/dispatch.ts";
 import { inside, settledWaiting, worktreeThreads, type BoundThread, type ThreadFacts } from "../../../apps/cli/src/t3/worktree-threads.ts";
 import { defineSeam } from "../../../apps/cli/src/test-seams.ts";
-import { builderIdOf } from "./clean-repo.ts";
+import { builderIdOf, legRef, refKey } from "./clean-repo.ts";
 import { worktreeKeyOf, worktreePath } from "./commands/spinoff.ts";
 import { branchName, checkLive, type LiveRow, type SpinoffLive } from "./spinoff-live.ts";
 import { spinoffStatusWord } from "./spinoff-vocab.ts";
@@ -171,10 +171,10 @@ function gitdirOf(folder: string): string | null {
 }
 
 /** The branches a rebase or bisect will go back to or move, from a worktree's git folder. */
-function midwayIn(admin: string): string[] {
-  const names = ["rebase-merge/head-name", "rebase-apply/head-name", "BISECT_START"].map((f) => readText(join(admin, f)) ?? "");
+function midwayIn(admin: string, read: (path: string) => string | null = readText): string[] {
+  const names = ["rebase-merge/head-name", "rebase-apply/head-name", "BISECT_START"].map((f) => read(join(admin, f)) ?? "");
   // `rebase --update-refs` lists the other branches it will move, each above its old and new commit.
-  const moved = (readText(join(admin, "rebase-merge/update-refs")) ?? "").split("\n").filter((l) => l.startsWith("refs/heads/"));
+  const moved = (read(join(admin, "rebase-merge/update-refs")) ?? "").split("\n").filter((l) => l.startsWith("refs/heads/"));
   return [...names, ...moved].filter(Boolean).map((n) => n.replace(/^refs\/heads\//, ""));
 }
 
@@ -576,7 +576,8 @@ async function branchInUse(repo: string, branch: string): Promise<boolean> {
     if (!common.ok) return true;
     const admin = resolve(repo, common.out.replace(/\n$/, ""));
     const linked = join(admin, "worktrees");
-    return [admin, ...(isMissing(linked) ? [] : readdirSync(linked).map((d) => join(linked, d)))].some((d) => midwayIn(d).includes(branch));
+    const read = (path: string) => (isMissing(path) ? null : readFileSync(path, "utf8").trim()); // throws when unreadable
+    return [admin, ...(isMissing(linked) ? [] : readdirSync(linked).map((d) => join(linked, d)))].some((d) => midwayIn(d, read).includes(branch));
   } catch {
     return true;
   }
@@ -599,8 +600,9 @@ async function removeBranch(wt: SweepWorktree, tip: string | null): Promise<{ de
 type Leftover = { source: SweepSource; leases: string[]; agents: string[] };
 
 /**
- * The worktree's leases and agents, but for the builder of a live row on any server: it works elsewhere now. Asked before
- * the delete: a path through a symlink resolves only while it exists.
+ * The worktree's leases and agents, but for the builder of any row the servers still give as live, one whose pull request
+ * ended included: closing the row ends that agent. Asked before the delete: a path through a symlink resolves only while
+ * it exists.
  */
 function leftoversOf(wt: SweepWorktree, live: Live, repos: SweepRepo[]): Leftover[] {
   // A short name that also fits another worktree is left alone.
@@ -608,7 +610,8 @@ function leftoversOf(wt: SweepWorktree, live: Live, repos: SweepRepo[]): Leftove
     const places = placesNamed(raw, repos);
     return places.length > 0 && places.every((p) => inside(wt.path, p));
   };
-  const builders = new Set(live.flatMap((l) => l.live.spinoffs).flatMap((r) => branchesOf(r).map((branch) => builderIdOf({ ...r, branch }))));
+  // The ref too: a row handed off on a new branch keeps the builder id it had.
+  const builders = new Set(live.flatMap((l) => l.live.spinoffs).flatMap((r) => [refKey(legRef(r.ticket_ref, r.trial_leg)), ...branchesOf(r).map((branch) => builderIdOf({ ...r, branch }))]));
   return live.map(({ source, live: l }) => ({
     source,
     leases: l.leases.map((x) => x.resource).filter((r) => here(r.slice("worktree:".length))),

@@ -519,7 +519,7 @@ describe("sweepWorktrees on real repos", () => {
     expect([r.removed, r.kept.map((k) => k.rule).sort(), existsSync(inner)]).toEqual([[], ["contains", "main"], true]);
   });
 
-  test("a repo that stops listing after the folder was searched: nothing more goes", async () => {
+  test("a repo that stops listing after the folder was searched: that folder stays", async () => {
     const a = worktree(repo(), "a");
     const other = repo("other");
     let reads = 0;
@@ -536,13 +536,15 @@ describe("sweepWorktrees on real repos", () => {
   test("the builder of a live row on any server is not ended with the old worktree its agent row names", async () => {
     const main = repo();
     const old = worktree(main, "old");
-    const ids = ["app-12", "app-13-b", "app-14", "os-x", "idle"];
+    const ids = ["app-12", "app-13-b", "app-14", "app-15", "os-x", "idle"];
     const s = source({ agents: ids.map((id) => ({ id, worktree: old })), spinoffs: [liveRow("new")] });
     const team = source(
       {
         spinoffs: [
           liveRow("leg", { id: 2, ticket_ref: "APP-13", trial_leg: "b" }),
           liveRow("x", { id: 3, repo: "omnislash", branch: "refs/heads/os-x" }),
+          // Handed off on a new branch: its builder is still named by the ref.
+          liveRow("app-15-fix", { id: 4, repo: "omnislash", ticket_ref: "APP-15" }),
         ],
         agents: [{ id: "app-12", worktree: old }],
       },
@@ -570,7 +572,7 @@ describe("sweepWorktrees on real repos", () => {
     const bin = join(home, "bin");
     mkdirSync(bin, { recursive: true });
     const real = `${Bun.which("git")} -c user.name=t -c user.email=t@example.com`;
-    writeFileSync(join(bin, "git"), `#!/bin/sh\nreal="${real}"\nif [ "$3 $4" != "worktree remove" ]; then exec $real "$@"; fi\nmain=$2; at=$6\nremove() { $real -C "$main" worktree remove --force "$at"; }\nexec 3>&1 >/dev/null\n${script}\n`);
+    writeFileSync(join(bin, "git"), `#!/bin/sh\nreal="${real}"\nif [ "$3 $4" != "worktree remove" ]; then exec $real "$@"; fi\nmain=$2; at=$6\nremove() { $real -C "$main" worktree remove --force "$at"; }\nexec >/dev/null\n${script}\n`);
     chmodSync(join(bin, "git"), 0o755);
     const prev = process.env.PATH;
     process.env.PATH = `${bin}:${prev}`;
@@ -613,6 +615,16 @@ describe("sweepWorktrees on real repos", () => {
     const r = await sweep([source()]);
     expect(new Map(r.removed.map((l) => [l.branch, [l.branch_deleted, l.warnings]]))).toEqual(new Map(["bisected", "low", "top"].map((b) => [b, [false, []]])));
     expect(branches(main)).toEqual(["bisected", "low", "main", "top"]);
+  });
+
+  test("a branch stays when a rebase record of its repo cannot be read", async () => {
+    const main = repo();
+    worktree(main, "a");
+    const record = join(main, ".git", "rebase-merge");
+    mkdirSync(record);
+    chmodSync(record, 0o000);
+    restores.push(() => chmodSync(record, 0o755));
+    expect((await sweep([source()])).removed.map((l) => [l.branch_deleted, l.warnings])).toEqual([[false, []]]);
   });
 
   test("two doomed worktrees on one branch: the last one removed deletes it, with its config and not its neighbour's", async () => {
