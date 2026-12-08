@@ -30,7 +30,7 @@ and the simpler move. A suspicion you could not turn into evidence after reading
 out, or name it once as `unproven:` with what would settle it. Inventing findings to look adversarial costs a review
 round and the builder's time (review cost), and a reader that does it is noise.
 
-**A `wrong` finding carries a command that shows it.** Give the failing test, or the exact command and input, that makes the wrong result appear on the worktree under review. Readers are read-only, so the builder runs it before fixing or rebutting: a command that does not fail there turns the finding into `unproven`, and the builder says so in its answer for the next round. Only where no command can show it (a race, a check that cannot fail), a code trace that quotes each file line it rests on counts; a `wrong` finding with neither is `unproven` from the start.
+**A `wrong` finding carries a command that shows it.** Give the failing test, or the exact command and input, that makes the wrong result appear on the worktree under review. Readers are read-only, so the builder runs it before fixing or rebutting: a command that does not show the wrong result there turns the finding into `unproven`, and the builder says so in its answer for the next round. Only where no command can show it (a race, a check that cannot fail or that nobody has seen fail), a code trace that quotes each file line it rests on counts; a `wrong` finding with neither is `unproven` from the start.
 
 Not style. Not nits. Not "add coverage for completeness." Not "extract this for cleanliness."
 
@@ -48,7 +48,7 @@ These count as **stupid**, **overboard** or, where marked, **wrong** in any repo
   joined the exclusion test.
 - **A payment path that can be reached unguarded** (stupid). A charge, payout or refund call that does not
   go through `guardedPayment`, a smoke test that needs live keys, or a "smoke" test that makes a real charge.
-- **A check nobody has seen fail** (wrong). A new lint rule, guard test, hook or static check with no proof in the diff or a commit message that it fails on a broken variant: a real past mistake, or the fix reverted in scratch. A check that cannot fail gates nothing.
+- **A check nobody has seen fail** (wrong). A new lint rule, guard test, hook or static check with no proof in the diff, the ticket or a commit message that it fails on a real past mistake (the fix reverted in scratch where there is none). A check that cannot fail gates nothing.
 - **A new lint or type suppression** (stupid). An added `eslint-disable`, `oxlint-disable`, `@ts-ignore`, `@ts-expect-error` or `biome-ignore`. Look up the rule: if it catches real bugs, the fix is the code, not the suppression. One stays only when the rule is wrong for that line, with the reason on the line.
 - **A comment that narrates or apologises** (stupid). A comment that restates the code, a banner, commented-out code, or a "temporary", "do not remove" or "fine for now" note about our own code: delete it, or fix what it excuses. Kept: licence headers, a quirk of a vendor or platform we cannot change, public API docs, a link to the issue behind a constraint.
 - **What the linter cannot see** (stupid). New exports that nothing imports, and a catch that swallows
@@ -220,7 +220,7 @@ one line each, before any new finding and before the score:
 - `accepted` / `rejected: <the concrete input and wrong result the answer misses>`: one line per prior
   finding, in the order the brief listed them (rebuttal rounds only). A `stupid` or `overboard` finding has no
   wrong result, so its rejection names the simpler move the answer waves away.
-- `wrong:` file:line: what breaks, the command and input or state that show it, the fix
+- `wrong:` file:line: what breaks, the command and input that show it (the code trace where no command can), the fix
 - `stupid:` file:line: what, why, the simpler move
 - `overboard:` file:line: what could go; the small change that was enough
 - `unproven:` file:line: a suspicion the reader could not settle, and what would settle it (at most two; never counts as a cut)

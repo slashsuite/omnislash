@@ -12,7 +12,7 @@ company zone, with no `wrangler login` anywhere in the loop.
 
 Do not assume `wrangler login` is set up, and do not send anyone to an
 interactive device flow first. Check the secret store (the `ob-infra` skill names
-your own accounts and zones). Export both and wrangler behaves as if logged in:
+your own accounts and zones). Export the API token and the account id and wrangler behaves as if logged in:
 
 ```bash
 export CLOUDFLARE_API_TOKEN="$(ob secret get cloudflare-api-token)"
@@ -64,7 +64,8 @@ provisions the certificate, and cleans both up if the route is removed.
 dashboard is not "also fine": the *next* deploy fails with `hostname already has a
 DNS record`, or, with no TTY, wrangler overwrites the record without asking. So
 deploy only when the named query in step 2 came back empty or shows this Worker's
-own proxied `AAAA 100::`. Any other record: stop and ask the zone's owner.
+own proxied `AAAA 100::` (it is this Worker's only when `GET /accounts/<account-id>/workers/domains`
+lists the hostname under it). Any other record: stop and ask the zone's owner.
 
 ## 4. Deploy, then actually look at it
 
@@ -91,7 +92,7 @@ So, in order:
 ## 5. Record it before you finish
 
 Update the repo's own docs in the same commit: the live URL, the credential
-path (in a public repo, put it in `repos/<project>/AGENTS.md` instead), and the trap above. A README that still says `wrangler login` and
+path (for a public repo, put it in your private `repos/<project>/AGENTS.md`, outside that repo), and the trap above. A README that still says `wrangler login` and
 `<name>.<subdomain>.workers.dev` sends the next person down a path that does not
 exist.
 

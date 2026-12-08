@@ -13,12 +13,12 @@ Never use an em dash or an en dash in anything this skill writes (questions, not
 
 ## 0. Set today's focus
 
-"Today's focus" is the work of the day. Across every team only the focus is done, unless an urgent (or a flake) comes in. It is not planned out long before: good morning names it and tags the obvious tickets, and more are added during the day as they are needed (`skills/ob-architect`, Picking the next ticket, item 6). It replaces the older `day-theme`, which only broke ties.
+"Today's focus" is the work of the day. Across every team only the focus is done, unless a critical, an urgent or a flake comes in. It is not planned out long before: good morning names it and tags the obvious tickets, and more are added during the day as they are needed (`skills/ob-architect`, Picking the next ticket, item 6). It replaces the older `day-theme`, which only broke ties.
 
 **Each user has their own focus.** Every focus tag carries the user it belongs to: `focus:<user>` on a ticket, `day-focus:<user>` on the day's focus item, `next-focus:<user>` on tomorrow's. `<user>` is the user's ob handle, lowercase. Good morning sets the focus of the user who runs it and touches no other user's tags. The user lives in the tag until OmniSlash gives focus a real owner.
 
 1. **Ask before anything else**, through `AskUserQuestion`: "What is today's focus?" Offer yesterday's focus (`ob list --open --tag day-focus:<user>`) as "Keep yesterday's: <focus>", fill up to at least two options from the top of `ob list --open --by priority`, and let the owner type their own through Other. If they named tomorrow's focus the evening before (on a ticket, a handoff line or in a thread, recorded as below), offer that one first, marked (Recommended).
-2. **Yesterday's unfinished focus tickets.** If any open ticket still carries the `focus:<user>` tag (`ob list --open --tag focus:<user>`), ask once, through `AskUserQuestion` with `multiSelect` (up to three tickets a question, plus "None of these"), which to keep. Each one not kept loses the tag (`ob untag <ref> focus:<user>`).
+2. **Yesterday's unfinished focus tickets.** If any open ticket still carries the `focus:<user>` tag (`ob list --open --tag focus:<user>`), ask through `AskUserQuestion` with `multiSelect` (up to three tickets a question, plus "None of these", and as many questions as it takes) which to keep. Each one not kept loses the tag (`ob untag <ref> focus:<user>`).
 3. **Tag the obvious.** `ob tag <ref> focus:<user>` on every ticket the owner named and every open ticket across `ob project list` that clearly fits the focus (`ob search <words>`, `ob list --open --by priority`). Keep it light: no per-team walk, no ticket that only might fit. The rest is added during the day.
 4. **Record it where every machine reads it.** Close yesterday's focus item (`ob close <ref> --note "superseded by <date>'s focus"`; also close any open `day-theme` item), then `ob add "Focus for <YYYY-MM-DD>: <focus>" --project <your main project> --tag day-focus:<user> --body "Owner, <YYYY-MM-DD>: <their words>. Tickets tagged this morning: <refs>."`.
 5. **Tell every architect at once.** For each team in `ob t3 team list`, `ob send <team> architect --body-file <file>`, which stores it in the architect's inbox and queues it into the open run, or starts a run whose brief lists it: `Today's focus (<date>, <ref>): <focus>. Your tickets in it: <refs, or none>. Work only tickets in a user's focus (this one: ob list --open --tag focus:<user>), plus any critical, urgent or flake. To add one, ask the owner with the question tool and tag it focus:<user> on their yes.` A send that exits 1 (T3 unreachable, or the run is open on another machine) leaves the message stored and unread; name that team in the closing table.
@@ -64,7 +64,7 @@ An item that needs no decision (pure information: "this ticket stays open until 
 
 One message, short, before the first question of step 4:
 
-- When the owner was away more than one night (a weekend), first one line per day report: its date, ref, shipped count and usage total, so they can open any with `ob show <ref>`.
+- When the owner was away more than one night (a weekend), first one line per day report since the last good morning (the date of the `day-focus` item closed in step 0): its date, ref, shipped count and usage total, so they can open any with `ob show <ref>`.
 - Per architect, one line: what shipped overnight (refs, not prose) and how many items wait on the owner.
 - Anything already pushed to the owner's phone overnight, so they know it is covered here.
 - The order you will ask in: anything urgent or blocking a builder first, then decisions that unblock queued work, then reviews and taste calls, then housekeeping. Within a level, the oldest first.

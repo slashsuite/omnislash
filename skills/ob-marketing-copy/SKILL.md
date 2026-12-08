@@ -41,7 +41,7 @@ No prose yet. Send the owner the file's path and PR link and ask whether the out
 
 Write at least three drafts, each from a separate run in its own T3 delegate (`delegate_task` on the model `ob models get job.marketing-draft` prints, so the architect stays free to take messages; if that route prints nothing, stop and tell the owner; read its output as ob-architect's Measure twice says: entries in order, moving to the next only on a model error; if an entry's provider `delegate_task` cannot run, stop and tell the owner) that gets only the approved outline, the `FACTS.md` files and its own **style brief**, and never sees another draft. Give each run a different style brief (for example: plain and direct; warm and story led; terse and technical), and say in each brief: no claim beyond the facts, no em or en dashes, never the words Tesla or WhatsApp, one headline.
 
-Add each draft to the copy file as its own section, labelled with a neutral letter (Draft A, B, C), and keep the style briefs in a section of their own at the end.
+Add each draft to the copy file as its own section, labelled with a neutral letter (Draft A, B, C), and keep the style briefs, without their ban lists, in a section of their own at the end.
 
 **Done when:** the copy file holds three or more complete drafts, each covering every section of the outline, each checked line by line against the facts (a claim the facts do not back is cut before the knockout).
 
@@ -71,7 +71,7 @@ Put the result in the copy file (the winner, each persona's vote and reasons, an
 
 Ask the owner which draft they take (the winner first, the runner up second, with the copy file's path). They edit it in the copy file as much as they like. Then ask them whether the text in the copy file is final.
 
-**Done when:** the owner has said the copy file's text is final. That text, as it stands at their yes, is the approved copy, and the copy file's PR merges then.
+**Done when:** the owner has said the copy file's text is final. That text, as it stands at their yes, is the approved copy: commit and push it to the copy file's PR, which merges then.
 
 ## 6. Transcription by a builder
 

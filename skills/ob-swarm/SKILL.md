@@ -35,4 +35,4 @@ Read every result. A result missing the SHAs or method its brief named is sent b
 
 ## 4. Report
 
-One report: a table of results (slice or arm, verdict, evidence), the issues one line each, the gaps and dropouts, and the race rule when one ran. Work that should ship goes through the normal flow: a ticket, a builder, a PR. Remove the worktrees the swarm made, but keep one whose code should ship until its builder has the code.
+One report: a table of results (slice or arm, verdict, evidence), the issues one line each, the gaps and dropouts, and the race rule when one ran. Work that should ship goes through the normal flow: a ticket, a builder, a PR. Remove the worktrees the swarm made, except any whose code should ship: name each in the report, and remove it once its builder has the code.

@@ -87,10 +87,10 @@ OWNER=<your-account>        # anything else
 gh repo create "$OWNER/<name>" --private --source . --remote origin --push
 ```
 
-Always `--private`. If they decline, say in `AGENTS.md` that the architect lands work by squashing it onto local `main` after the gate, commit that, and stop with a local-only repo. Step 5 still works
+Always `--private`. If they decline, change the landing rule in the repo's `AGENTS.md` to say that the architect lands work by squashing it onto local `main` after the gate, commit that, and keep the repo local-only. Step 5 still works
 without `--remote`.
 
-Done when: `gh repo view "$OWNER/<name>" --json visibility` reads `PRIVATE`.
+Done when: `gh repo view "$OWNER/<name>" --json visibility` reads `PRIVATE`, or the human declined and the landing rule is committed.
 
 ## 5. Register with ob
 

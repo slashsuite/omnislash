@@ -44,6 +44,6 @@ A feature map goes stale the moment the app changes. Run this on a project whose
    - **Doc out of date:** the map or the commands are wrong. Fix them in this pass.
    - **Drive gap:** the feature works but the recipe cannot drive it. Fix the recipe and drive it again.
    - **Product broken:** the app no longer does what it should. File a ticket on the project; never change the docs to match broken behaviour.
-6. **Finish with one outcome, said plainly:** `clean` (every feature read, and driven or `unreachable`, nothing to change, no PR), `changed` (one PR of proven fixes to the verify files only, never product code), or `blocked` (what stopped it).
+6. **Finish with one outcome, said plainly:** `clean` (every feature read, each driven or `unreachable` and at least one driven, nothing to change, no PR), `changed` (one PR of proven fixes to the verify files only, never product code), or `blocked` (what stopped it; no feature could be driven counts).
 
-**Done when:** every feature file was read against the source and driven once or named `unreachable`, each problem is sorted into one of the three kinds, product breaks are ticketed, and the outcome is reported.
+**Done when:** every feature file was read against the source and driven once or named `unreachable` with its prerequisite, each problem is sorted into one of the three kinds, product breaks are ticketed, and the outcome is reported.

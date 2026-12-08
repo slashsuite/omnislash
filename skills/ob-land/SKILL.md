@@ -173,7 +173,7 @@ blind verdict first (`ob spinoff trial record <ref> ...`, see `ob-architect`, Mo
 `lost trial pair <n>`. Close the loser's PR with `gh pr close <pr> --delete-branch --comment 'lost trial pair <n>'`, then gate and
 merge the winner's PR as below. Never merge both legs.
 
-Merge only when the verdict is `landable`, or the row is `handed-off`, the PR head passed the CI gate (below) and the
+Merge only when the verdict is `landable` or the row is `handed-off`, and all of these hold: you read a builder's `## Done check` against the ticket's `## Done when` (step 5), the PR head passed the CI gate (below) and the
 local-only checks in step 3, plus any visual gate the repo's `AGENTS.md` names, and the UI review wait (if it applied)
 passed.
 
@@ -258,7 +258,7 @@ Confirm the landing first:
 
 ```
 git fetch origin
-git log --oneline -1 origin/main   # must be the squash you just merged
+git log --oneline -5 origin/main   # must list the squash you just merged
 ```
 
 **Then deploy that SHA. Deploy is the last step of a land, not a timer.** The thread that gated and merged the PR runs it (the team's sentinel, or the architect for a project in no team, its own chart and `docs(skill)` PRs, and a spike's report PR), along with any repo-specific deploy its `repos/<project>/AGENTS.md` names:
