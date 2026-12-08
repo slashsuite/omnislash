@@ -588,7 +588,7 @@ export interface RunDeps {
  * before any database is open and while the invocation is still headed for the server. The replica is the
  * client's copy of the authoritative config, so it answers first; the local database answers when there is
  * no replica yet (pre-cutover), and an empty in-memory one when neither can be opened, which degrades to
- * the `~/dev/<name>` lookup rather than failing a dispatch over a config read.
+ * the `~/dev` lookup rather than failing a dispatch over a config read.
  */
 function openForPathResolution(dbPath: string): Database {
   try {

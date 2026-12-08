@@ -31,7 +31,7 @@ const ROWS = [
   { ticket_ref: "OB-2276", repo: "acme", worktree: "/home/u/dev/acme.ob-2276", brief: "OB-2276 · GitHub webhooks into ob\n\n## Problem" },
 ];
 const PROJECTS = ["acme", "hackcove", "StayAwake"];
-const projectOf = buildProjectOf(PROJECTS, ROWS, "/home/u");
+const projectOf = buildProjectOf(PROJECTS, ROWS, "/home/u", []);
 const SOURCES = { rows: async () => ROWS, agents: async () => AGENTS, projects: async () => PROJECTS, home: "/home/u" };
 const AGENTS = [{ id: "architect-acme", worktree: "/home/u/dev/acme" }, { id: "ob-2276", worktree: "/home/u/dev/acme.ob-2276" }];
 
@@ -135,7 +135,18 @@ describe("ob projects (#610)", () => {
 
   test("a spinoff row's worktree outside ~/dev belongs to its repo's project", () => {
     const rows = [{ ticket_ref: "HC-9", repo: "owner/hackcove", worktree: "/srv/wt/hc-9", brief: null }];
-    expect(buildProjectOf(PROJECTS, rows, "/home/u")("/srv/wt/hc-9/packages/ui")).toBe("hackcove");
+    expect(buildProjectOf(PROJECTS, rows, "/home/u", [])("/srv/wt/hc-9/packages/ui")).toBe("hackcove");
+  });
+
+  test("a checkout in a team folder, and its worktree, belong to the project; other folders' do not", () => {
+    // Team `hackcove` has a project's name: its old checkout was the folder itself.
+    const of = buildProjectOf(PROJECTS, [], "/home/u", ["crew", "hackcove"]);
+    expect(of("/home/u/dev/crew/acme")).toBe("acme");
+    expect(of("/home/u/dev/crew/stayawake.app-12/src")).toBe("StayAwake");
+    expect(of("/home/u/dev/hackcove/acme/src")).toBe("acme");
+    expect(of("/home/u/dev/acme/src")).toBe("acme");
+    expect(of("/home/u/dev/hackcove/packages/ui")).toBe("hackcove");
+    for (const cwd of ["scratch/acme", "crew", "crew/home", "crew/other", "hackcove/home"]) expect(of(`/home/u/dev/${cwd}`)).toBeNull();
   });
 });
 

@@ -1,10 +1,11 @@
-// A team's home: the local git repo its role threads (architect, sentinel, muse) open in, at `~/dev/teams/<team>`.
-// Nothing about it is stored on the server, because teams are shared between machines and a path is not. The repo is
-// the team's home when its own git config has `ob.team=<team>`; a worktree of it shares that config.
+// A team's home: the local git repo its role threads (architect, sentinel, muse) open in, at `~/dev/<team>/home`, beside
+// the member checkouts. Nothing about it is stored on the server, because teams are shared between machines and a path
+// is not. The repo is the team's home when its own git config has `ob.team=<team>`; a worktree of it shares that config.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { checkoutCandidates, homeTeamOf, TEAM_HOME_DIR, teamFolders } from "./dev-folders.ts";
 import { AppError } from "./errors.ts";
 import { checkoutRootOf, worktreeRepoOf } from "./t3/dispatch.ts";
 import type { TeamView } from "./team.ts";
@@ -18,20 +19,9 @@ function userHome(): string {
   return process.env.HOME || homedir();
 }
 
-/** Where a team's home is on this machine, made or not. `OB_TEAM_HOMES_DIR` moves the parent (the test suite sets it). */
+/** Where a team's home is on this machine, made or not. `OB_TEAM_HOMES_DIR` replaces `~/dev` (the test suite sets it). */
 function teamHomePath(team: string): string {
-  return join(process.env.OB_TEAM_HOMES_DIR || join(userHome(), "dev", "teams"), team);
-}
-
-/**
- * The team a repo checkout is the home of, or null. Reads the repo's own config file, so a plain directory inside
- * another repo never answers with that repo's marker.
- */
-export function homeTeamOf(repo: string): string | null {
-  const config = join(repo, ".git", "config");
-  if (!existsSync(config)) return null;
-  const r = spawnSync("git", ["config", "--file", config, "--get", "ob.team"], { encoding: "utf8" });
-  return (r.status === 0 && r.stdout.trim()) || null;
+  return join(process.env.OB_TEAM_HOMES_DIR || join(userHome(), "dev"), team, TEAM_HOME_DIR);
 }
 
 /** The team whose home `path` is in (the home, a directory inside it or a worktree of it), or null. */
@@ -47,23 +37,25 @@ export function teamHomeOf(team: string): string | null {
 }
 
 /**
- * A member project's checkout: its `repo_checkouts` entry, else `~/dev/<id>`, a worktree read as its repo. Unlike
- * `resolveRepoWith` it never tries the id as a path, so the answer is the same from every cwd.
+ * A member project's checkout: its `repo_checkouts` entry, else the first of `checkoutCandidates`, a worktree read as
+ * its repo. Unlike `resolveRepoWith` it never tries the id as a path, so the answer is the same from every cwd.
  */
-function memberCheckout(id: string, checkouts: Record<string, string>): string | null {
-  const found = [checkouts[id], join(userHome(), "dev", id)].find((p) => p && existsSync(join(p, ".git")));
+function memberCheckout(id: string, checkouts: Record<string, string>, teams: string[]): string | null {
+  const found = [checkouts[id], ...checkoutCandidates(id, userHome(), teams)].find((p) => p && existsSync(join(p, ".git")));
   return found ? (worktreeRepoOf(found) ?? found) : null;
 }
 
 /** The first member checkout on this machine that is not itself a team's home, or null. */
 export function memberCheckoutOf(team: TeamView, checkouts: Record<string, string>): string | null {
-  return team.members.map((id) => memberCheckout(id, checkouts)).find((path) => path && !homeTeamOf(path)) ?? null;
+  const teams = teamFolders(userHome());
+  return team.members.map((id) => memberCheckout(id, checkouts, teams)).find((path) => path && !homeTeamOf(path)) ?? null;
 }
 
 /** The generated part of a home's AGENTS.md, markers included. */
 function homeBlock(team: TeamView, checkouts: Record<string, string>): string {
+  const teams = teamFolders(userHome());
   const members = team.members.map((id) => {
-    const path = memberCheckout(id, checkouts);
+    const path = memberCheckout(id, checkouts, teams);
     return `- ${id}: ${path ? `\`${path}\`` : "not on this machine"}`;
   });
   return [
@@ -107,10 +99,15 @@ function git(path: string, args: string[], okCodes: number[] = [0]): number {
 
 /**
  * Make or update the team's home and commit what changed; false when nothing did. A path that is neither empty nor
- * this team's home is refused before anything is written. A run that stopped before its commit is finished.
+ * this team's home, or a team folder that is itself a repo, is refused before anything is written. A run that stopped
+ * before its commit is finished.
  */
 export function writeTeamHome(team: TeamView, checkouts: Record<string, string>): { path: string; changed: boolean } {
   const path = teamHomePath(team.name);
+  const folder = dirname(path);
+  if (existsSync(join(folder, ".git"))) {
+    throw new AppError(`${folder} is a git repo, so team ${team.name}'s home cannot go in it and nothing was changed; move that repo away and re-run`);
+  }
   if (!teamHomeOf(team.name)) {
     if (existsSync(path) && !isEmptyDir(path)) {
       throw new AppError(`${path} exists and is not team ${team.name}'s home, so nothing in it was changed; move it away and re-run`);

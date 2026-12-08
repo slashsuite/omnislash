@@ -6,6 +6,7 @@
 import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, resolve } from "node:path";
+import { checkoutCandidates, TEAM_HOME_DIR, teamFolders } from "../../../apps/cli/src/dev-folders.ts";
 import { AppError, UsageError } from "../../../apps/cli/src/errors.ts";
 import { print } from "../../../apps/cli/src/output.ts";
 import { projectStatusOf } from "../../../apps/cli/src/project-status.ts";
@@ -364,6 +365,8 @@ async function findRepos(opts: SweepOptions): Promise<Found> {
   const protect = (path: string) => {
     if (path.trim()) checkouts.add(canonicalPath(path));
   };
+  const teams = teamFolders(home);
+  for (const team of teams) protect(join(home, "dev", team, TEAM_HOME_DIR));
   let known = false;
   for (const { source, projects, map } of read) {
     for (const path of Object.values(map)) protect(path);
@@ -372,7 +375,7 @@ async function findRepos(opts: SweepOptions): Promise<Found> {
       const asked = want === undefined ? projectStatusOf(p) !== "archived" : [p.id, p.name, p.key].some((n) => n?.toLowerCase() === want);
       if (want !== undefined && asked && source.swept) known = true;
       const names = [...new Set([p.id, p.name, ...(p.git_remote ? [lastSegment(p.git_remote)] : [])])];
-      const guesses = names.map((n) => join(home, "dev", n));
+      const guesses = names.flatMap((n) => checkoutCandidates(n, home, teams));
       const checkout = [...names.map((n) => map[n]), ...guesses].find(isGit);
       for (const path of checkout ? [checkout] : guesses) protect(path);
       if (!checkout) continue;

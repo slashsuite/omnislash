@@ -7,6 +7,7 @@ import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { API_BASE_FILE_ENV } from "./api/config.ts";
+import { checkoutCandidates } from "./dev-folders.ts";
 import { REPOS_DIR_FILE_ENV } from "./repo-private.ts";
 
 const OMNISLASH_HOME_DIR = ".omnislash";
@@ -102,8 +103,8 @@ export interface StandaloneFile {
 
 /**
  * Create ~/.omnislash_api_url from ~/.omnibus_api_url, and ~/.omnislash_repos_dir pointing at omnibus's repos/
- * (`$OMNIBUS_HOME/repos`, else ~/dev/omnibus/repos), each only when absent. The repos file is skipped when
- * `OB_REPOS_DIR` is set or that directory does not exist. A file whose path an env var moves elsewhere
+ * (`$OMNIBUS_HOME/repos`, else that of omnibus in a team folder or at ~/dev/omnibus), each only when absent.
+ * The repos file is skipped when `OB_REPOS_DIR` is set or that directory does not exist. A file whose path an env var moves elsewhere
  * (`OMNISLASH_API_URL_FILE`, `OMNISLASH_REPOS_DIR_FILE`) is not written: ob would not read it.
  */
 export function migrateStandaloneConfig(home: string = homedir(), env: NodeJS.ProcessEnv = process.env): StandaloneFile[] {
@@ -120,8 +121,10 @@ export function migrateStandaloneConfig(home: string = homedir(), env: NodeJS.Pr
     const target = join(home, ".omnislash_repos_dir");
     const omnibusHome = env.OMNIBUS_HOME?.trim();
     // Resolved, so a relative OMNIBUS_HOME is written as the absolute path reposDir() accepts.
-    const repos = resolve(omnibusHome || join(home, "dev", "omnibus"), "repos");
-    if (!present(target) && existsSync(repos) && statSync(repos).isDirectory()) {
+    // Looked up only when the file is absent: this runs at every start.
+    const checkouts = present(target) ? [] : omnibusHome ? [omnibusHome] : checkoutCandidates("omnibus", home);
+    const repos = checkouts.map((dir) => resolve(dir, "repos")).find((dir) => existsSync(dir) && statSync(dir).isDirectory());
+    if (repos) {
       if (createOnce(target, `${repos}\n`)) out.push({ created: "~/.omnislash_repos_dir", from: repos.startsWith(`${home}/`) ? `~/${repos.slice(home.length + 1)}` : repos });
     }
   }

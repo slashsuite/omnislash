@@ -142,7 +142,7 @@ process.env.OB_MODELS_FILE = join(scratch, "no-models-file.jsonc");
 process.env.OB_PLUGINS_FILE = join(scratch, "no-plugins.json");
 
 /**
- * Where team homes are looked up (team-home.ts). A developer's real `~/dev/teams/<team>` would move a test's role run
+ * Where team homes are looked up (team-home.ts). A developer's real `~/dev/<team>/home` would move a test's role run
  * into it. A test of homes sets its own directory.
  */
 process.env.OB_TEAM_HOMES_DIR = join(scratch, "no-team-homes");

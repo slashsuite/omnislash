@@ -523,7 +523,7 @@ the endpoint does not exist yet, so the flag or ref is refused rather than silen
 | `ob api-token` | runs here | it writes the scoped API tokens file on this machine (`~/.ob_api_tokens.json`), which the API host reads per request; a token never crosses HTTP (OS-178) |
 | `ob usage` | runs here | reads the Claude transcripts on this machine (`~/.claude/projects`); only the thread names and `ob project list` come over the API, and a failed read prints slugs (OB-2278) |
 | `ob gate` | runs here | it runs the `gate.json` of the checkout it is run in, with no tracker; CI runs it the same way (OS-210) |
-| `ob skills` | runs here | reads and repoints the skill links in `~/.claude/skills` on this machine; only the `repo_checkouts` setting comes over the API, and without it the checkouts are `~/dev/omnibus` and `~/dev/omnislash` (OS-182) |
+| `ob skills` | runs here | reads and repoints the skill links in `~/.claude/skills` on this machine; only the `repo_checkouts` setting comes over the API, and without it the checkouts are `omnibus` and `omnislash` in a team folder (`~/dev/<team>`), else in `~/dev` (OS-182) |
 | `ob web` | refused — API host | it starts the dashboard, and the dashboard reads the store the API host holds |
 
 *Refused inside a SPLIT handler (the served half goes over the API; this half is local):*
@@ -1353,8 +1353,8 @@ Links that point anywhere else, and plain directories, are not listed. `--fix` r
 omnislash copy only when omnislash is newer, and says `repointed to <path>`; a link omnibus is newer on says
 `left as is`, and an `omnibus-only` link is left alone. Nothing else is deleted or written. `--json` prints the rows.
 
-The checkouts come from the `repo_checkouts` setting (what `ob spinoff` resolves a repo with), else `$HOME/dev/omnibus`
-and `$HOME/dev/omnislash`. `HOME` is honoured, so a test runs it against a temp home.
+The checkouts come from the `repo_checkouts` setting (what `ob spinoff` resolves a repo with), else `omnibus`
+and `omnislash` in a team folder (`$HOME/dev/<team>`), else in `$HOME/dev`. `HOME` is honoured, so a test runs it against a temp home.
 
 ### Launch the dashboard
 
@@ -1463,7 +1463,7 @@ state, and **team**, which holds a team's projects. `servers.jsonc` names them; 
 
 **The first run writes two of these from an omnibus install.** When `~/.omnislash_api_url` is absent and
 `~/.omnibus_api_url` exists, it is copied across. When `~/.omnislash_repos_dir` is absent, `OB_REPOS_DIR` is
-unset and omnibus's `repos/` exists (`$OMNIBUS_HOME/repos`, else `~/dev/omnibus/repos`), the file is written
+unset and omnibus's `repos/` exists (`$OMNIBUS_HOME/repos`, else `~/dev/<team>/omnibus/repos` in a team folder, else `~/dev/omnibus/repos`), the file is written
 pointing at it. Each new file is mode 600 and gets one stderr line, for example
 `ob: first run here: created ~/.omnislash_api_url from ~/.omnibus_api_url; the source is left as it was`. An
 existing file, in any form, is never overwritten, and a file moved by its `*_FILE` variable is not written. A
@@ -1522,7 +1522,7 @@ are not read. A machine that has only those writes them into `~/.ob_access_servi
 | `opencode_spinoff_agent_cmd` | `.opencode/spinoff-tui.sh` | opencode's builder command, the counterpart of `spinoff_agent_cmd` under `spinoff_engine=opencode`. V2 TUI `--prompt` only fills the composer; `--auto` is auto-approve, not auto-run. The wrapper creates a session, `POST /api/session/{id}/model` pins the session to `opencode-go/deepseek-v4.1-flash` and refuses to continue unless the stamp took, `POST /api/session/{id}/prompt` `{text}` starts the turn, then execs the full TUI with `--session`. The pin is a session API call, not a `--model` flag on the command. Resume is `--session` with no brief. A stored `opencode --auto` is upgraded the same way the architect cmd is. Headless still spawns `opencode run --auto` (the wrapper is not a headless verb). Without the pin an unset machine default falls through to the free `mimo-v2.6-flash-free`, which emits hundreds of empty shell calls (ob 846/848/871). Server headless jobs pin via `opencode_headless_model` instead. |
 | `opencode_headless_model` | `opencode-go/deepseek-v4-flash` | Model pin for server headless `opencode run` jobs: whatsapp describe / suggest / converse. Not the builder command — do **not** put `--model` on `opencode_spinoff_agent_cmd`. describe (images) uses `opencode-go/deepseek-v4-flash-vision-exp`, not this row. |
 | `opencode_architect_cmd` | `.opencode/architect-tui.sh` | opencode's architect command. V2 TUI has no `--agent` (`run`/`mini` only). Mini is the wrong UI. The wrapper creates a session, `POST /api/session/{id}/agent` `{agent:architect}`, `POST /api/session/{id}/model` pins the session to `opencode-go/deepseek-v4.1-flash` and refuses to continue unless the stamp took, then execs the full TUI with `--session`. A `--prompt` kickoff stays on the build agent. Without the pin a fresh `--auto` architect fell back to the free `mimo-v2.6-flash-free`, which never registered (ob 846/848). |
-| `repo_checkouts` | `{}` | A JSON object mapping a `--repo` slug (or its last path segment) to an absolute local checkout, e.g. `{"owner/app": "/Users/j/dev/app"}`. Consulted when `--repo` isn't itself an existing git-repo directory, before the `~/dev/<name>` fallback (#61). |
+| `repo_checkouts` | `{}` | A JSON object mapping a `--repo` slug (or its last path segment) to an absolute local checkout, e.g. `{"owner/app": "/Users/j/dev/app"}`. Consulted when `--repo` isn't itself an existing git-repo directory, before the fallbacks: `~/dev/<team>/<name>` in each team folder (a `~/dev/<team>` whose `home` is that team's home repo, `ob t3 team home`), then `~/dev/<name>` (#61). An entry whose path is not a git repo is skipped. |
 | `backup_repo` | *(empty)* | Private repo for backups (public is refused). |
 | `wayfinder_repo` | *(empty)* | The GitHub repo whose `wayfinder:task`/`wayfinder:epic` issues are the takeable-ticket **frontier** shown in `ob status` (221). Only the frontier is sourced from GitHub; the maps stay markdown. |
 | `ha_host` / `ha_user` | *(empty)* / `root` | The Home Assistant host. |
