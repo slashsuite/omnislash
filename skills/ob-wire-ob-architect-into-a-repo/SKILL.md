@@ -159,7 +159,9 @@ That opens the architect run in a new T3 thread, titled `<icon> <display name> Â
 `/ob-architect` and the start brief. It records the thread on `architect-<team>`. **Never hand-title the thread.**
 `ob` routes by the run's thread id, not the title. Re-running while the run is open must print
 `run <id> is open, thread <id>; nothing launched`. `ob role status <team>` shows the open runs. The sentinel run
-starts by itself when the first handoff arrives; a muse is the owner's call: `ob role start <team> muse`.
+starts by itself when the first handoff arrives; the muse is a run-and-close skill: the owner
+starts `/ob-muse` in a fresh thread for one exploration. To make an existing thread the architect's run,
+`ob t3 architect <team> --thread <threadId>` adopts it.
 
 ## Gotchas
 

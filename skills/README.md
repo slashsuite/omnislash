@@ -36,7 +36,7 @@ Run either from the root of your OmniSlash checkout. A linked skill follows the 
 | `ob-ux-hill-climb` | Scores a site's UI against rivals and re-scores until it wins every cell |
 | `ob-going-to-bed` | Works the buildable queue unattended overnight, logging every call |
 | `ob-good-night` | Stops every thread and locks work until 07:00 |
-| `ob-muse` | Primes a thread as a team's explorer, which hands over a design only once confirmed |
+| `ob-muse` | Opens a thread to explore one thought with the owner, tickets it once confirmed, then closes |
 | `ob-usage-review` | Daily token review: at most three levers, each adopted or skipped |
 | `ob-resolving-merge-conflicts` | Resolves an in-progress merge or rebase conflict |
 | `ob-vision-understand` | Reads screenshots and images with a local vision model |
@@ -56,9 +56,16 @@ Run either from the root of your OmniSlash checkout. A linked skill follows the 
 | `ob-live-proof-local-tracker` | Runs a real end-to-end `ob` proof against a throwaway tracker, never the live one |
 | `ob-take-a-site-to-production` | Takes a website live on its real domain, or audits one that is, ending on a go-live report |
 | `ob-architect` | Primes a thread as a team's architect: plans, drills and dispatches every build, then gates and merges |
+| `ob-add-a-second-theme-to-a-tailwind-v4-app` | Adds a dark or other second theme to a Tailwind v4 app through role-named tokens |
+| `ob-deploy-a-worker-on-a-subdomain-of-a-live-zone` | Deploys a Cloudflare Worker to a subdomain of a live zone, with credentials from `ob secret` |
+| `ob-model-a-state-machine` | Models a lifecycle in TLA+ so TLC finds the shortest path that breaks each rule |
+| `ob-unattended-job-exit-codes` | The exit-code contract for a cron job, timer or watcher |
+| `ob-verify-a-project` | Writes and keeps honest a project's verify section and feature map |
+| `ob-arena` | Opt-in: several candidates attempt one artifact, a judge scores them, the best takes the others' strongest parts |
+| `ob-swarm` | Opt-in: parallel workers on slices of one job, or racing on one brief, ending in one report |
 
-Two skills that others refer to, `ob-infra` and `ob-deploy-a-worker-on-a-subdomain-of-a-live-zone`, are not in this folder.
+One skill that others refer to, `ob-infra`, is not in this folder: it holds your own hosts and addresses.
 
 ## Credits
 
-`ob-babysit-pr` (and its `pr-wait` script) and `ob-leaving-pr-comments` are adapted from [t3dotgg/tstack](https://github.com/t3dotgg/tstack)'s `babysit-pr` and `leaving-pr-comments`.
+`ob-babysit-pr` (and its `pr-wait` script) and `ob-leaving-pr-comments` are adapted from [t3dotgg/tstack](https://github.com/t3dotgg/tstack)'s `babysit-pr` and `leaving-pr-comments`. `ob-arena`, `ob-swarm` and `ob-verify-a-project` are adapted from Cursor's pstack.

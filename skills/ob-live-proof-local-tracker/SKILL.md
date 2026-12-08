@@ -13,6 +13,10 @@ config write all landed on the real tracker before the run was noticed).
 On a machine where `~/.omnislash_api_url` names your tracker's API (`https://<your-api-host>`), the
 on-PATH `ob` is an API client by default and every data command it runs is a request to the live tracker.
 
+`ob --local` skips the API outright, but only for reads from the local read replica, so it is no substitute for the recipe below. The recipe proves
+*this checkout's* code, so every command in it runs `bun "$WT/apps/cli/src/index.ts" …`, never the bare `ob`, which runs the installed code.
+Once Rule 1's exports are set, read an `ob` in the examples below that way.
+
 ## Rule 1: `OB_REMOTE=0` does NOT make ob local
 
 On an API client (`OMNISLASH_API`, or `~/.omnislash_api_url`) every data command goes over HTTP whatever
@@ -52,7 +56,7 @@ never mistaken for a fresh one.
 ob config get repo_checkouts   # the live value, read while still on the API: your "before" copy
 export ...                     # Rule 1
 bun "$WT/apps/cli/src/index.ts" add "scratch" --type task --project <project> --kind side ; echo "exit=$?"
-ls -la "$PROOF/proof.sqlite" ; ob list -q
+ls -la "$PROOF/proof.sqlite" ; bun "$WT/apps/cli/src/index.ts" list -q
 ```
 
 What the probe has to show:
@@ -202,3 +206,11 @@ leg B (the REAL seam): ob spinoff handoff 1 -> "note:      queued for <sha7> on 
 leg C (the negative): on the LIVE tracker (no overrides): items matching the proof 0, spinoff rows 0,
    agents 0, repo_checkouts unchanged
 ```
+
+## Rule 7: leave no live thread behind
+
+A proof that starts a role run (`ob role start`, `ob send`, a handoff that starts a run) opens a real T3 thread on the real model, seeded with the scratch brief and `/ob-<role>`. Left open, that thread works the made-up brief as if it were real, and can reach the owner with it.
+
+- Name the proof team so it reads as a test: `<ticket>-proof`, for example `app12-proof`.
+- Before the handoff, end every run the proof started with `ob role end <team> <role>` against the scratch store, then confirm with `t3_thread_list` (`titleContains` the team) that each thread reads `settled: true`.
+- List the thread ids started and settled in the handoff report, beside leg C.

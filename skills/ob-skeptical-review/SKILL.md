@@ -30,6 +30,8 @@ and the simpler move. A suspicion you could not turn into evidence after reading
 out, or name it once as `unproven:` with what would settle it. Inventing findings to look adversarial costs a review
 round and the builder's time (review cost), and a reader that does it is noise.
 
+**A `wrong` finding carries a command that shows it.** Give the failing test, or the exact command and input, that makes the wrong result appear on the PR head. Readers are read-only, so the builder runs it before fixing or rebutting: a command that does not fail on the PR head turns the finding into `unproven`, and the builder says so in the `## Skeptical review` section. A `wrong` finding with no command is `unproven` from the start.
+
 Not style. Not nits. Not "add coverage for completeness." Not "extract this for cleanliness."
 
 ## Always check
@@ -46,6 +48,9 @@ These count as **stupid** or **overboard** in any repo on the standard stack
   joined the exclusion test.
 - **A payment path that can be reached unguarded** (stupid). A charge, payout or refund call that does not
   go through `guardedPayment`, a smoke test that needs live keys, or a "smoke" test that makes a real charge.
+- **A check nobody has seen fail** (wrong). A new lint rule, guard test, hook or static check with no proof in the PR that it fails on a broken variant: a real past mistake, or the fix reverted in scratch. A check that cannot fail gates nothing.
+- **A new lint or type suppression** (stupid). An added `eslint-disable`, `oxlint-disable`, `@ts-ignore`, `@ts-expect-error` or `biome-ignore`. Look up the rule: if it catches real bugs, the fix is the code, not the suppression. One stays only when the rule is wrong for that line, with the reason on the line.
+- **A comment that narrates or apologises** (stupid). A comment that restates the code, a banner, commented-out code, or a "temporary", "do not remove" or "fine for now" note about our own code: rename, extract or restructure until the code says it. Kept: licence headers, a quirk of a vendor or platform we cannot change, public API docs, a link to the issue behind a constraint.
 - **What the linter cannot see** (stupid). New exports that nothing imports, and a catch that swallows
   the error (holds only a comment, or logs and carries on where the caller needed to know).
 
@@ -356,7 +361,7 @@ Open: 0.
   landable until it is fixed or accepted.
 - Add the section when you open the PR. Once it exists, edit the body with `gh pr edit <pr> --body-file <file>`. Do not
   post a comment for this. The commit body carries no review section: the squash would copy it into `main`.
-- **Every repo except OmniSlash:** the section goes in the `--report <file>` of `ob spinoff handoff`, onto the
+- **Every repo except omnibus:** the section goes in the `--report <file>` of `ob spinoff handoff`, onto the
   ticket's Decisions trail, never in the PR body. Its model names would read as ob in an open-source PR, and the handoff
   refuses a PR body that carries ob.
 - The section carries no AI attribution (ob-spinoff §4: no `Created with` footer, no `Co-Authored-By`). The model names

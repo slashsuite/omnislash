@@ -12,10 +12,14 @@ head is ready to gate, and when it has come back to its builder.
 
 ## Who watches
 
-- **The architect watches.** After a builder hands off a PR URL (`ob spinoff handoff`, the readying note), the
-  architect calls `watch_pull_request` on that PR and ends its turn. The watch is per PR, owned by the architect thread.
+- **The architect watches every PR it gates, its own `chart/` and `docs(skill)` PRs included** (a chart PR left to an hourly
+  watchdog can sit green for most of an hour). After a builder hands off a PR URL (`ob spinoff handoff`, the readying note), or the
+  moment the architect opens its own PR, it starts `pr-wait` on that PR as a background command (below) and ends its turn;
+  `pr-wait` exiting wakes the thread. The watch is per PR, owned by the architect thread.
+- **`pr-wait`, never T3's `watch_pull_request`,** which works only in T3. The architect calls neither `watch_pull_request` nor
+  `link_pull_request` on a PR. A builder's one `link_pull_request` call, which registers the PR it opened (`ob-land` step 4a), is not a watch.
 - **Builders never watch and never merge.** A builder opens its PR, hands off with the URL and stops (ob-land
-  step 4a). A builder that calls `watch_pull_request` is wrong: the architect owns the PR. Its one foreground `pr-wait --until green` for the CI wait before the handoff is not a watch.
+  step 4a). A builder that runs `pr-wait` as a watch is wrong: the architect owns the PR. Its one foreground `pr-wait --until green` for the CI wait before the handoff is not a watch.
 - **Child tasks never watch.** A `delegate_task` child (a skeptical reader, for example) does not own a PR.
 - **Only one watcher per PR, and none on the same PR from two places.** Every watcher on a GitHub account shares one
   rate limit.
@@ -49,7 +53,7 @@ A wake is news, not a merge decision. Check the state yourself before you act.
 
 | Wake | Action |
 | --- | --- |
-| `gate` check green on the head SHA, PR mergeable | Run the local-only checks (ob-land step 3), plus any visual gate the repo's `AGENTS.md` names. If `State: landable` or the row is `handed-off`, merge with ob-land step 4b. |
+| `gate` check green on the head SHA, PR mergeable | Run the local-only checks (ob-land step 3), plus any visual gate the repo's `AGENTS.md` names. If the verdict is `landable` or the row is `handed-off`, merge with ob-land step 4b. |
 | `PixelSlash review owed: ...` lines on a green wake | The visual review is yours: review it in PixelSlash (the link) as the repo's `AGENTS.md` "Visual check" says, then merge. |
 | `gate` (or another check) failed | Back to the builder. Send the failing check and its link; the builder fixes it on the branch, re-gates, pushes and hands off again. |
 | `DIRTY` (conflicts with base) or `BEHIND` | The gating thread updates it itself: rebase it or merge `origin/main` into it, resolve the conflicts (`ob-resolving-merge-conflicts`), push, and re-gate the new head (`ob-land` step 3; this replaces sending it back to the builder). The `pr-wait` script's wording still says "back to the builder". |
@@ -59,9 +63,9 @@ A wake is news, not a merge decision. Check the state yourself before you act.
 Keep the PR at the size the goal needs. Decline a finding that widens scope with a written reason
 (`ob-leaving-pr-comments`), and list it as a follow-up.
 
-## Waiting by hand: `pr-wait`
+## Waiting: `pr-wait`
 
-Outside a T3 thread, wait with `scripts/pr-wait` from this skill's directory (use its absolute path):
+Wait with `scripts/pr-wait` from this skill's directory (use its absolute path), in any harness:
 
 ```bash
 pr-wait <pr> [--repo owner/name] [--until ready|green|any-change] [--gate gate]
@@ -69,19 +73,27 @@ pr-wait <pr> [--repo owner/name] [--until ready|green|any-change] [--gate gate]
 
 It prints one line per real event and exits: `0` when the `--until` condition is met or the PR merged, `1` when it
 needs action (a check failed, a failed PixelSlash status included, conflicts, BEHIND, closed); `green` and `ready` print a `PixelSlash review owed:` line for each pending PixelSlash status before the last line, `2` on bad input or when another `pr-wait` already watches
-the PR. Run it under a monitor, or as one long command; it ends on its own. Start it again after a push or a resume;
+the PR. Run it as a background command (Claude: Bash `run_in_background`, which re-invokes the thread when it exits), with its output teed to a log under `~/.cache/task-logs/`; it ends on its own. Run it exactly like this, with
+`pipefail`, so its exit code survives the `tee` (without it the pipeline exits 0 whatever `pr-wait` returned, and a
+`cannot read` exit 2 from a wrong `--repo` wakes the thread as if the PR were ready):
+
+```bash
+mkdir -p ~/.cache/task-logs; set -o pipefail; ~/.claude/skills/ob-babysit-pr/scripts/pr-wait <pr> --repo <owner/name> --until ready 2>&1 | tee ~/.cache/task-logs/<project>-pr-<pr>-$(date -u +%Y%m%dT%H%M%SZ).log
+```
+
+Read the exit code when it wakes you, not only the last line. Start it again after a push or a resume;
 it remembers what it already reported. A second `pr-wait` on the same PR exits at once. Do not start a second one.
 On start it moves the building spinoff row whose branch and repo are the PR head to phase `pr_ci` (OS-285). A handed-off row is
 left alone, so the architect's watch changes nothing, and so is a sent-back row in `updating_pr`.
 
-**Only the architect runs it as a watch**, and never beside `watch_pull_request` on the same PR. The one builder use is the CI wait before its handoff: `pr-wait <N> --until green` in the foreground (`ob-spinoff` §3).
+**Only the architect runs it as a watch.** The one builder use is the CI wait before its handoff: `pr-wait <N> --until green` in the foreground, with no `tee` and no background run (`ob-spinoff` §3).
 
-## Unwatch before you stop
+## Stop the wait when you stop
 
-A watched thread stays in Working and out of the user's inbox. When the architect stops (gate handed back, merged,
-or asking the owner a question), call `unwatch_pull_request` first. A merge or close ends the watch on its own.
+When the architect hands a gate back or stops watching a PR for another reason, it stops that PR's background
+`pr-wait`. A merge or close ends it on its own.
 
-- **"Stopped watching, could not read it"** usually means GitHub's GraphQL rate limit is used up. Check
+- **A `pr-wait` that cannot read the PR** usually means GitHub's GraphQL rate limit is used up. Check
   `gh api rate_limit --jq .resources.graphql`. If `remaining` is near 0, wait for `reset` once, then watch again.
   Never watch again in a tight loop.
 - `gh pr create`, `gh pr view` and `gh pr checks` use GraphQL. `gh api repos/<owner>/<repo>/pulls/<n>` and

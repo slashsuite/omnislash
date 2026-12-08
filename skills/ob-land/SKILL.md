@@ -2,7 +2,8 @@
 name: ob-land
 description: >
   Land an ob ticket through its GitHub PR. Triggers: land it, merge it,
-  squash it, open the PR, State: landable (or its old alias State: ready),
+  squash it, open the PR, State: landable (or its old alias State: ready, or
+  a landable verdict on the row outside omnibus),
   handed-off after /ob-spinoff-handoff (or /ob-spinoff-done). Not blocked or
   partial. needs-human + handed-off is landable. The BUILDER runs steps
   1-4a on its own branch (rebase, gate, push, open the PR, hand off with the
@@ -21,6 +22,8 @@ Land one ob ticket onto `main` through a pull request; the architect does the me
   PR whose verdict is `landable` (step 1) or whose row is `handed-off`; a `needs-human` PR waits for the owner's handoff.
 
 The merge is a GitHub squash of the PR, never a local squash pushed to `main`. Nobody pushes to `main`.
+
+**While GitHub is down, land without a PR.** When githubstatus.com shows an outage, or `gh` keeps failing, gated work may land without a PR: the architect or sentinel that gates it squashes it onto `main` and pushes. Every other step still applies: the gate, the verdict (step 1), the deploy and `ob close`. The handoff says it landed without a PR because GitHub was down. A builder still never lands its own work.
 
 **CI replaces the local typecheck and test re-run.** `.github/workflows/ci.yml` runs the `gate` job on
 every PR: `ob gate run`, the repo's `gate.json` (moon `:typecheck :test :lint`, the state-machine check and the workflow check, OS-210). A green `gate` check on the **current PR head SHA** is the gate for
@@ -55,7 +58,7 @@ Criterion: every refuse is false, or you stopped.
 <someone>`, a session is mid-gate: do not proceed and do not force it.
 
 ```
-ob lease acquire ticket:<n> --holder architect-<team> --ttl 1800   # <n> = the row's ticket ref (a per-project ref, else the bare number)
+ob lease acquire ticket:<n> --holder architect-<team> --ttl 1800   # <n> = the row's ticket ref (a per-project ref, else the bare number; or sentinel-<team> when gating as sentinel)
 ob lease acquire worktree:<builder-wt> --holder architect-<team> --ttl 1800
 # only when the row is NOT already handed-off and the human has said land:
 ob spinoff handoff <n> --no-note   # the CI guard applies: stamp only once the PR head's CI is green
@@ -69,7 +72,7 @@ stamps:** the note goes into the architect thread, and when you ARE that thread 
 to yourself, delivered after the land. A builder's own handoff keeps announcing: that note is how the
 architect learns the PR exists.
 
-Criterion: builder, you hold the ticket and worktree; architect, you hold both under `architect-<team>`.
+Criterion: builder, you hold the ticket and worktree; gating seat, you hold both under `architect-<team>` (or `sentinel-<team>`).
 
 ## 3. Rebase and gate
 
@@ -92,13 +95,13 @@ If the rebase brought anything in, the push puts the new tree in front of CI, wh
   A green `gate` on the current head SHA is the gate for those two targets (step 4b reads it). Your local run while
   building is your own feedback, not a second required pass. Only when there is no CI, the `gate` is red, or it is
   missing or on an older SHA: run the local gate, `taskslash moon :typecheck :test` where `taskslash status --json` exits 0
-  (the TaskSlash daemon admits each task against the machine; the client on PATH is used only when its `status --json` answers),
+  (the TaskSlash daemon admits each task against the machine; the client on PATH is used only when its `status --json` answers, else `~/.cargo/bin/taskslash`),
   else `ob gate run` (a commit already gated here is a cache hit; unchanged moon tasks are cache hits; `TMPDIR=~/.cache/tmp` for a long run).
 - **A cache hit IS a gate result, local or remote.** moon keys each task on a hash of its command, args, declared inputs, env, dependencies and toolchain, and replays the recorded result, so a task shown as `cached` means *exactly these inputs already passed here*, and `cached from remote` means *exactly these inputs already passed in main's CI* (only a push to `main` can write the remote cache host; a pull request or a local run cannot). Reach for `--force` only on a *suspected* stale or foreign cache (a moon upgrade, a remote entry you have reason to doubt). What no cache answers stays below: the docs, the migration fingerprint read, the second cli-db run and the visual gates.
 - **Local-only checks, run by hand on every land (CI does not run them):**
   - App change: `bunx moon run <app>:build`.
   - CLI db/store (`apps/cli/src/db/**`, the store, or `platform/cli-db`): `bunx moon run cli-db:test` **twice**, the second with `--force` (otherwise it is a cache hit). CI runs it once; the second run is the flake check.
-  - The CLI docs surface matches (`ob --help` + `apps/cli/docs/`); the migration fingerprint moved only additively; the `State:` line is landable.
+  - The CLI docs surface matches (`ob --help` + `apps/cli/docs/`); the migration fingerprint moved only additively; the verdict (step 1) is landable.
   - Visual gates, where the repo has one (step 6 and the repo's `AGENTS.md`).
   - When you ran the local gate instead of CI: that the affected *set* is the one you meant, and that any failing test NAMES match `origin/main`'s (run main's failing projects: that turns "3 tasks failed" into "no new failures").
 
@@ -144,9 +147,9 @@ title or the body. A builder on a T3 thread then registers the PR with `link_pul
 (`pr-wait`) marks the row as waiting on CI (phase `pr_ci`, OS-285) when it starts on a building row's PR, so a
 push after a review round marks it again. A sent-back row stays in `updating_pr`; a refusal is one stderr line, not a stop.
 
-**Every repo except OmniSlash: nothing of ob in the PR.** The title is `<type>(<area>): <subject>` with no ticket ref.
-The body is the problem, the change and how it was tested, with no `State:`, `Gate:` or `Visual:` line, no architect, builder, spinoff, OmniSlash, `ob` or `AGENTS.md`.
-The verdict goes on the row (`ob spinoff state <ticket> <verdict> --gate '<line>'`, as on OmniSlash), and the Done check and review go on the
+**Every repo except omnibus: nothing of ob in the PR.** The title is `<type>(<area>): <subject>` with no ticket ref.
+The body is the problem, the change and how it was tested, with no `State:`, `Gate:` or `Visual:` line, no architect, builder, spinoff, omnibus, `ob` or `AGENTS.md`. On OmniSlash, whose product is `ob`, the text may name an `ob` command or file the change is about; a ticket ref, a verdict line and the process words stay out.
+The verdict goes on the row (`ob spinoff state <ticket> <verdict> --gate '<line>'`), and the Done check and review go on the
 ticket with `ob spinoff handoff <ticket> --report <file>`, where the architect reads them (`ob-spinoff` §4c). The handoff
 refuses a branch, commit or PR that carries ob, and the land guard refuses the same in a squash subject or body. On OmniSlash both refuse only a `State:`, `Gate:` or `Visual:` line.
 
@@ -170,7 +173,7 @@ blind verdict first (`ob spinoff trial record <ref> ...`, see `ob-architect`, Mo
 `lost trial pair <n>`. Close the loser's PR with `gh pr close <pr> --delete-branch --comment 'lost trial pair <n>'`, then gate and
 merge the winner's PR as below. Never merge both legs.
 
-Merge only when the State is `landable`, or the row is `handed-off`, the PR head passed the CI gate (below) and the
+Merge only when the verdict is `landable`, or the row is `handed-off`, the PR head passed the CI gate (below) and the
 local-only checks in step 3, plus any visual gate the repo's `AGENTS.md` names, and the UI review wait (if it applied)
 passed.
 
@@ -217,6 +220,7 @@ Read the result of `pr-wait`:
 - **A rule is a false positive:** leave the PR open and unmerged and file the rule to the UISlash architect.
   The architect decides; a `needs-human` handoff would merge past the failure.
 - **No checks listed yet:** `pr-wait` reads that as pending and keeps waiting until the `gate` check appears.
+  An empty list is not a pass and not a failure.
 
 Layer 2 (the model review) is advisory and warns or skips, so it never fails the wait.
 
@@ -227,7 +231,7 @@ gh pr merge <pr> --squash --delete-branch \
 
 A `/ob-spinoff-handoff` land adds `Approved by <owner> via /ob-spinoff-handoff <YYYY-MM-DD>.` to the body.
 
-**Every repo except OmniSlash:** the subject is the PR title plus ` (#<pr>)`, with no ticket ref. `--body-file` holds the PR body
+**Every repo except omnibus:** the subject is the PR title plus ` (#<pr>)`, with no ticket ref. `--body-file` holds the PR body
 and nothing else: no `State:` line, no approval line, nothing of ob. Read the Done check and review from the ticket
 (`ob show <ticket>`), not the PR. A PR whose title or body leaks ob goes back to the builder, or you fix the title and body
 with `gh pr edit` before the merge. Run the land guard with the same text it will write:
@@ -257,7 +261,7 @@ git fetch origin
 git log --oneline -1 origin/main   # must name the ticket you are landing
 ```
 
-**Then deploy that SHA. Deploy is the last step of a land, not a timer.** The thread that gated and merged the PR runs it (the team's sentinel), along with any repo-specific deploy its `repos/<project>/AGENTS.md` names:
+**Then deploy that SHA. Deploy is the last step of a land, not a timer.** The thread that gated and merged the PR runs it (the team's sentinel, else its architect), along with any repo-specific deploy its `repos/<project>/AGENTS.md` names:
 
 ```
 ob deploy run --sha <the squash SHA>
