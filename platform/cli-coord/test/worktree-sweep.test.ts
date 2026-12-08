@@ -31,7 +31,7 @@ import {
 
 // --- the table ---------------------------------------------------------------
 
-const tree = (over: Partial<SweepWorktree> = {}): SweepWorktree => ({ path: "/w/a", listed: "/w/a", branch: "a", isMain: false, midway: null, locked: null, symlink: false, repo: "/r", ...over });
+const tree = (over: Partial<SweepWorktree> = {}): SweepWorktree => ({ path: "/w/a", listed: "/w/a", branch: "a", isMain: false, midway: null, locked: null, symlink: false, missing: false, repo: "/r", ...over });
 const row = (status: string, over: Partial<SweepRowFact> = {}): SweepRowFact => ({ id: 1, ticket_ref: "APP-12", status, repo: "/r", branch: "a", places: ["/w/a"], trial_leg: null, handed_off_at: null, pr: "unreadable", ...over });
 const facts = (over: Partial<SweepFacts> = {}): SweepFacts => ({ cwd: "/r", checkouts: ["/r"], rows: [], threads: [], leases: [], processes: [], ...over });
 const bound = (hold: string | null, path = "/w/a") => ({ threadId: "t1", title: "work", path, settled: false, hold });
@@ -73,6 +73,8 @@ describe("decideWorktree", () => {
     ["a live lease", tree(), facts({ leases: [{ path: "/w/a", holder: "app-12", expired: false }] }), "lease"],
     ["an expired lease", tree(), facts({ leases: [{ path: "/w/a", holder: "app-12", expired: true }] }), null],
     ["a process inside it", tree(), facts({ processes: [{ pid: 7, paths: ["/usr/bin", "/w/a/bin/x"] }] }), "process"],
+    ["a missing folder", tree({ missing: true }), facts(), "missing"],
+    ["a missing folder with a live row", tree({ missing: true }), facts({ rows: [row("launched")] }), "row"],
     ["a process next door", tree(), facts({ processes: [{ pid: 7, paths: ["/w/ab"] }] }), null],
   ];
   for (const [name, wt, f, keep] of table) {
@@ -388,6 +390,29 @@ describe("sweepWorktrees on real repos", () => {
     expect(branches(main)).toEqual(["around", "main"]);
   });
 
+  test("every place a project's checkout can be stays, not only the one found", async () => {
+    for (const team of ["boat", "crew"]) git(repo(`${team}/home`), "config", "ob.team", team);
+    const at = (...to: string[]) => join(home, "dev", ...to);
+    const dirty = (path: string) => (writeFileSync(join(path, "dirty"), "x"), join(path, "dirty"));
+    // ~/dev/one is a worktree of the team's checkout.
+    const one = repo("boat/one");
+    const loose = dirty(worktree(one, "loose", at("one")));
+    // The second team's copy is a worktree of the first's.
+    const two = repo("boat/two");
+    const copy = dirty(worktree(two, "copy", at("crew", "two")));
+    // ~/dev/three links to a main checkout inside another project's worktree.
+    repo("boat/three");
+    const other = repo("other");
+    const around = worktree(other, "around");
+    git(around, "init", "-q", "-b", "main", "three");
+    symlinkSync(join(around, "three"), at("three"));
+    const linked = dirty(join(around, "three"));
+    for (const [project, main, file, branch] of [["one", one, loose, "loose"], ["two", two, copy, "copy"], ["other", other, linked, "around"]] as const) {
+      const r = await sweep([source({}, {}, ["one", "two", "three", "other"])], { project });
+      expect([project, r.removed, r.failed, r.kept.map((k) => k.rule).sort(), existsSync(file), branches(main)]).toEqual([project, [], [], ["checkout", "main"], true, [branch, "main"].sort()]);
+    }
+  });
+
   test("the worktree the command runs from is kept", async () => {
     const a = worktree(repo(), "a");
     expect((await sweep([source()], { cwd: a })).removed).toEqual([]);
@@ -402,11 +427,33 @@ describe("sweepWorktrees on real repos", () => {
     expect(paths((await sweep([source()])).removed)).toEqual([outer, inner].sort());
   });
 
-  test("a worktree whose folder is already gone loses its record and its branch", async () => {
+  test("a worktree whose folder is already gone is kept, with its record and its branch", async () => {
     const main = repo();
-    rmSync(worktree(main, "a"), { recursive: true });
-    const r = await sweep([source()]);
-    expect([r.removed.length, r.failed, branches(main)]).toEqual([1, [], ["main"]]);
+    const a = worktree(main, "a");
+    rmSync(a, { recursive: true });
+    for (const dryRun of [true, false]) {
+      const r = await sweep([source()], { dryRun });
+      expect([r.removed, r.failed, r.kept.map((k) => [k.path, k.rule]), branches(main)]).toEqual([[], [], [[main, "main"], [a, "missing"]], ["a", "main"]]);
+    }
+    expect(git(main, "worktree", "list")).toContain(a);
+  });
+
+  test("a checkout and its worktrees moved by hand, swept from one of them: every record and branch stays", async () => {
+    git(repo("crew/home"), "config", "ob.team", "crew");
+    const main = repo();
+    const names = ["clean", "dirty", "unpushed"];
+    const old = names.map((n) => worktree(main, n, join(home, "dev", `fixture.${n}`)));
+    writeFileSync(join(old[1]!, "file"), "x");
+    git(old[2]!, "commit", "-q", "--allow-empty", "-m", "unpushed");
+    const to = (n: string) => join(home, "dev", "crew", n);
+    renameSync(main, to("fixture"));
+    for (const [i, n] of names.entries()) renameSync(old[i]!, to(`fixture.${n}`));
+    const r = await sweep([source()], { cwd: to("fixture.clean") });
+    expect([r.removed, r.failed, branches(to("fixture"))]).toEqual([[], [], ["clean", "dirty", "main", "unpushed"]]);
+    // The records still work: git finds each worktree again.
+    git(to("fixture"), "worktree", "repair", ...names.map((n) => to(`fixture.${n}`)));
+    expect(names.map((n) => git(to(`fixture.${n}`), "branch", "--show-current").trim())).toEqual(names);
+    expect(git(to("fixture.dirty"), "status", "--porcelain").trim()).toBe("?? file");
   });
 
   test("a folder git will not take for the worktree is a failed line with git's message, and is left with its branch", async () => {

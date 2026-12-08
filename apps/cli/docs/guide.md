@@ -1082,8 +1082,10 @@ archived one only when `--project` names it) and asks the spinoff rows, never gi
 work included**, and nothing is stashed, pushed or copied. To keep one that has no row, run `git worktree lock <path>`.
 It also keeps a worktree that is leased, that a running T3 thread, a thread waiting on a person (settled or not, however
 old), a role's thread or a process works in, that has another worktree it keeps or does not know inside it, or that it
-runs from. The local branch stays when another worktree uses it, when it gained a commit during the delete, or when the
-repo has an `origin` remote and `origin/HEAD` is not set. When the rows, T3 or the process table cannot be read it deletes nothing and exits 1. Nothing schedules it.
+runs from. A worktree whose folder is missing is kept too, with its record and branch, since it may have been moved: from
+the main checkout run `git worktree repair <new path>` if it was, or `git worktree prune` if it was deleted. Repair
+every moved one first: prune drops the record of each missing folder. The local branch stays when another worktree uses
+it, when it gained a commit during the delete, or when the repo has an `origin` remote and `origin/HEAD` is not set. When the rows, T3 or the process table cannot be read it deletes nothing and exits 1. Nothing schedules it.
 
 ```sh
 ob spinoff sweep --dry-run        # a line per worktree: would delete, or kept and why

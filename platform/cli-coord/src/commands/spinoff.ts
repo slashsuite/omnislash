@@ -60,7 +60,7 @@ import { isTeamRoleAgent, listTeams, storeTeamOf, teamHandoffTarget, teamMembers
 import { PRIORITY_CRITICAL, PRIORITY_URGENT } from "../../../../apps/cli/src/priority.ts";
 import { NO_PACE_FROM, NO_PACE_TO, OVER_USAGE_FROM, OVER_USAGE_TO, refuseDispatchOverUsage, refuseNoPaceOnSendBack, refuseOverUsage } from "../../../../apps/cli/src/usage-gate.ts";
 import { getProject, listProjects } from "../../../../apps/cli/src/project.ts";
-import { checkoutCandidates } from "../../../../apps/cli/src/dev-folders.ts";
+import { checkoutCandidates, teamFolders } from "../../../../apps/cli/src/dev-folders.ts";
 import { homeTeamAt } from "../../../../apps/cli/src/team-home.ts";
 import { equivalentRefs, normalizeRef } from "../../../../apps/cli/src/refs.ts";
 import { decisionOptsOf, recordDecision, type DecisionOpts } from "../../../../apps/cli/src/decisions.ts";
@@ -5926,13 +5926,13 @@ export async function resolveRepoFor(
   return resolveRepoWith(parseJsonMap(await settingFor(db, "repo_checkouts")), input, home);
 }
 
-/** The resolution order itself, given the configured checkouts. Pure aside from the directory tests. */
-export function resolveRepoWith(checkouts: Record<string, string>, input: string, home: string): string {
+/** The resolution order itself, given the configured checkouts. Pure aside from the directory tests. Pass `teams` to look up many names. */
+export function resolveRepoWith(checkouts: Record<string, string>, input: string, home: string, teams?: string[]): string {
   if (isGitRepoDir(input)) return input;
   const name = lastRepoSegment(input);
   const mapped = checkouts[input] ?? checkouts[name];
   if (mapped && isGitRepoDir(mapped)) return mapped;
-  const candidates = checkoutCandidates(name, home);
+  const candidates = checkoutCandidates(name, home, teams);
   const found = candidates.find(isGitRepoDir);
   if (found) return found;
   const tried = candidates.length === 1 ? `${candidates[0]} is not a git repo` : `none of ${candidates.join(", ")} is a git repo`;
@@ -6383,14 +6383,16 @@ export function rowsInTeam<T extends { repo: string }>(
   members: ReadonlyArray<{ id: string; name: string }>,
   checkouts: Record<string, string>,
   home: string = homedir(),
+  readTeams: (home: string) => string[] = teamFolders,
 ): T[] {
+  const teams = readTeams(home);
   const slugs = new Set<string>();
   const dirs = new Set<string>();
   for (const m of members) {
     for (const n of [m.id, m.name]) {
       slugs.add(n);
       try {
-        const dir = canonicalDir(resolveRepoWith(checkouts, n, home));
+        const dir = canonicalDir(resolveRepoWith(checkouts, n, home, teams));
         if (dir) dirs.add(dir);
       } catch {
         // no checkout for this member here: its slug still matches
@@ -6400,13 +6402,13 @@ export function rowsInTeam<T extends { repo: string }>(
   const inTeam = (repo: string): boolean => {
     if (slugs.has(repo) || slugs.has(lastRepoSegment(repo))) return true;
     try {
-      const dir = canonicalDir(isAbsolute(repo) ? repo : resolveRepoWith(checkouts, repo, home));
+      const dir = canonicalDir(isAbsolute(repo) ? repo : resolveRepoWith(checkouts, repo, home, teams));
       return dir !== null && dirs.has(dir);
     } catch {
       return false;
     }
   };
-  // Each repo once: thousands of rows share a few, and a lookup reads the team folders.
+  // Each repo once: thousands of rows share a few.
   const repos = new Map([...new Set(rows.map((r) => r.repo))].map((repo) => [repo, inTeam(repo)]));
   return rows.filter((row) => repos.get(row.repo));
 }

@@ -16,16 +16,16 @@ needs a `moon.yml` with `typecheck` / `lint` / `test` / `build` tasks, its id in
 
 ## 1. Pin the name and shape
 
-Ask for anything not given: the name (kebab-case), the `ob` kind (`side` / `home` / `personal` /
+Ask for anything not given: the name (kebab-case), the team it belongs to, the `ob` kind (`side` / `home` / `personal` /
 `business`), and whether it is a web app or a CLI/library (see the standard). Check that
-`~/dev/<name>` is free and that the name is not in `ob project list`.
+`~/dev/<team>/<name>` is free and that the name is not in `ob project list`.
 
-Done when: the name, kind and shape are settled and the path is free.
+Done when: the name, team, kind and shape are settled and the path is free.
 
 ## 2. Scaffold locally
 
 ```bash
-cd ~/dev
+mkdir -p ~/dev/<team> && cd ~/dev/<team>
 CREATE_CLOUDFLARE_TELEMETRY_DISABLED=1 bun create cloudflare@latest <name> \
   --framework=tanstack-start --platform=workers --no-deploy --no-git --no-open < /dev/null
 cd <name>
@@ -103,7 +103,8 @@ Done when: `ob project list` shows the row.
 ## 6. Hand off
 
 Load `ob-wire-ob-architect-into-a-repo` and follow it from step 2 (`AGENTS.md` exists). Its standard
-check should file nothing for a repo built here. The first deploy is its own ticket, using
+check should file nothing for a repo built here. Once the project is in its team, run `ob t3 team home <team>` if
+`~/dev/<team>/home` is not there: `ob` looks for checkouts in `~/dev/<team>` only when the team's home is in it. The first deploy is its own ticket, using
 `deploy-a-worker-on-a-subdomain-of-a-live-zone`. That ticket adds the D1 binding, applies the
 migrations, seeds the smoke accounts and stores their credentials (see "Deploy order" in the
 standard).
