@@ -96,7 +96,7 @@ export function phaseOf(row: { phase?: unknown }): string | null {
 }
 
 /** The tag that puts an undispatched ticket on the owner's planning call (OS-241). */
-const OWNER_PLAN_TAG = "needs-jacobus";
+const OWNER_PLAN_TAG = "needs-owner";
 /** The tag that parks a raw idea (skills/ob-muse: `ob tag idea`). */
 const IDEA_TAG = "idea";
 /** The check verdict that sends a checked ticket back to drilling (role machine: checking -> drilling on no-go). */
@@ -105,7 +105,7 @@ const NO_GO = "no-go";
 /**
  * OS-241: the planning state of an open ticket with no row in flight. Pure.
  *
- * - Tagged needs-jacobus: the planning call only the owner can make.
+ * - Tagged needs-owner: the planning call only the owner can make.
  * - Tagged idea: a parked idea.
  * - A check on its current body that did not say no-go (go, waiting to be dispatched, or an older verdict still to
  *   resolve): the brief passed and waits for the architect.

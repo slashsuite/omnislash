@@ -170,9 +170,9 @@ describe("placeOpen (OS-241): an open ticket with no row in flight, on its plann
     expect(placeOpen({ tags: [], check: "no-go", drilled: false })).toBe("drilling");
   });
 
-  it("puts a ticket tagged needs-jacobus on the owner's planning call, checked or not", () => {
-    expect(placeOpen({ tags: ["needs-jacobus"], check: null, drilled: true })).toBe("owner_plan_call");
-    expect(placeOpen({ tags: ["ui", "needs-jacobus"], check: "go", drilled: true })).toBe("owner_plan_call");
+  it("puts a ticket tagged needs-owner on the owner's planning call, checked or not", () => {
+    expect(placeOpen({ tags: ["needs-owner"], check: null, drilled: true })).toBe("owner_plan_call");
+    expect(placeOpen({ tags: ["ui", "needs-owner"], check: "go", drilled: true })).toBe("owner_plan_call");
   });
 
   it("parks a ticket tagged idea", () => {

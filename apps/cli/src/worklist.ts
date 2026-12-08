@@ -54,7 +54,7 @@ export interface WorklistResult {
  * Open item types that are never picked up as work: a learning, a job application, a roadmap or a decision is
  * open for months, so none is in `ob next`, the API's /next, the Queue page or the Machine page's planning rows.
  * A deny list, so a work type such as `linear_ref` stays in the worklist. A draft decision that needs the
- * owner reaches them through the needs-jacobus tag and the morning review, not through `ob next`.
+ * owner reaches them through the needs-owner tag and the morning review, not through `ob next`.
  */
 const NOT_WORK_TYPES: ReadonlySet<string> = new Set(["learning", "hunt_application", "roadmap", "decision"]);
 
