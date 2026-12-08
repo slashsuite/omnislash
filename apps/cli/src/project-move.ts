@@ -20,6 +20,7 @@ import { canonicalRow, RowHash } from "./pgexport.ts";
 import { parseRemote } from "./project.ts";
 import type { ProjectScope } from "./project-scope.ts";
 import { TEAM_ROLES, teamRoleAgentId } from "./team.ts";
+import { ticketItemIdFor } from "../../../platform/cli-coord/src/spinoff-item.ts";
 import { agentInScope, leaseInScope, refInScope, spinoffRowInScope } from "./api/scope-filter.ts";
 
 type Value = string | number | null;
@@ -786,16 +787,28 @@ export async function archiveMove(store: Store, manifestPath: string, now: () =>
         if (parentRow) hold(parent, k, parentRow, `${child} ${keyText(child, row)}`);
       }
     }
-    // An item that stays keeps its details, refs and tags, so what is left live is whole.
-    const archivedItemIds = new Set([...archive.get("item")!.keys()].map((k) => (JSON.parse(k) as string[])[0]));
-    const stayingItems = new Set(sel.rows.get("item")!.map((r) => String(r.id)).filter((id) => !archivedItemIds.has(id)));
-    for (const t of [...DETAIL_TABLES, "item_ref", "item_tag"] as MovedTable[]) {
+    // What is left live is whole: an item that stays keeps its details, refs, tags, events and build rows, and a
+    // scheduled job that stays keeps its runs. The live table says what stays, because an item now in another
+    // project, or a job now in another team, is no longer in the selection.
+    const stayingIds = async (t: "item" | "scheduled_job"): Promise<Set<string>> => {
+      const entry = manifest.tables[t]!;
+      const exported = (await liveRows(run, t, entry)).map((r) => liveKey(t, entry, r)[0]!);
+      const live = [...exported, ...ids(sel.rows.get(t)!).map(String)];
+      return new Set(live.filter((id) => !archive.get(t)!.has(JSON.stringify([id]))));
+    };
+    const keepWith = async (t: MovedTable, what: string, owners: Set<string>, ownerOf: (row: Row) => Value | undefined | Promise<Value>) => {
       for (const [k, row] of archive.get(t)!) {
-        if (!stayingItems.has(String(row.item_id))) continue;
+        const owner = String(await ownerOf(row));
+        if (!owners.has(owner)) continue;
         archive.get(t)!.delete(k);
-        held.push(`  ${t} ${keyText(t, row)}: kept live with item ${row.item_id}`);
+        held.push(`  ${t} ${(JSON.parse(k) as string[]).join("/")}: kept live with ${what} ${owner}`);
       }
-    }
+    };
+    const stayingItems = await stayingIds("item");
+    for (const t of [...DETAIL_TABLES, "item_tag", "event"] as const) await keepWith(t, "item", stayingItems, (r) => r.item_id);
+    // A build row with no item recorded belongs to the item its ticket ref names, as it did when the export chose it.
+    await keepWith("spinoff", "item", stayingItems, (r) => r.item_id || ticketItemIdFor(s, String(r.ticket_ref)));
+    await keepWith("scheduled_job_run", "job", await stayingIds("scheduled_job"), (r) => r.job_id);
     const archivedProjects = new Set([...archive.get("project")!.keys()].map((k) => (JSON.parse(k) as string[])[0]));
     for (const p of manifest.projects) {
       if (archivedProjects.has(p.id) || p.key === null) continue;
