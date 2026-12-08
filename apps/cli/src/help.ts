@@ -111,7 +111,7 @@ export const ENV_VARS: readonly EnvVarHelp[] = [
   { name: "OB_REVIEW_DIFF_BASE", description: "Override diff base ref for review telemetry (origin/main)" },
   { name: "OB_USAGE_TRANSCRIPTS", description: "Override Claude transcript directory for usage day" },
   { name: "OB_USAGE_T3_CACHE", description: "Override T3 usage cache JSON file for weekly pacing" },
-  { name: "OB_TEAM_HOMES_DIR", description: "Override ~/dev as the parent of the team folders a team's home repo is in" },
+  { name: "OB_TEAM_HOMES_DIR", description: "Override ~/dev, the parent of <team>/home, for team home repos" },
   { name: "OB_WIKI_DIR", description: "Override checkout wiki/ directory for wiki commands" },
   { name: "OB_LEASE_RUN_TASKSLASH", description: "Set to 0 to bypass TaskSlash in lease run" },
   { name: "OB_LEASE_RUN_ESCAPE", description: "Control systemd-run escape in lease run (0 off, 1 always)" },
@@ -2673,7 +2673,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       },
     },
     notes: [
-      "Checkouts: the repo_checkouts setting, else omnibus and omnislash in a team folder (~/dev/<team>), else in ~/dev. Honours HOME.",
+      "Checkouts: the repo_checkouts setting, else ~/dev/<team>/<name>, else ~/dev/<name>. Honours HOME.",
       "A link omnibus is newer on is listed, not changed; omnibus-only links are left alone.",
       "Nothing else is written.",
     ],

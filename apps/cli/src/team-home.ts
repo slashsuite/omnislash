@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { checkoutCandidates, homeTeamOf, TEAM_HOME_DIR } from "./dev-folders.ts";
+import { checkoutCandidates, homeTeamOf, TEAM_HOME_DIR, teamFolders } from "./dev-folders.ts";
 import { AppError } from "./errors.ts";
 import { checkoutRootOf, worktreeRepoOf } from "./t3/dispatch.ts";
 import type { TeamView } from "./team.ts";
@@ -40,20 +40,22 @@ export function teamHomeOf(team: string): string | null {
  * A member project's checkout: its `repo_checkouts` entry, else the first of `checkoutCandidates`, a worktree read as
  * its repo. Unlike `resolveRepoWith` it never tries the id as a path, so the answer is the same from every cwd.
  */
-function memberCheckout(id: string, checkouts: Record<string, string>): string | null {
-  const found = [checkouts[id], ...checkoutCandidates(id, userHome())].find((p) => p && existsSync(join(p, ".git")));
+function memberCheckout(id: string, checkouts: Record<string, string>, teams: string[]): string | null {
+  const found = [checkouts[id], ...checkoutCandidates(id, userHome(), teams)].find((p) => p && existsSync(join(p, ".git")));
   return found ? (worktreeRepoOf(found) ?? found) : null;
 }
 
 /** The first member checkout on this machine that is not itself a team's home, or null. */
 export function memberCheckoutOf(team: TeamView, checkouts: Record<string, string>): string | null {
-  return team.members.map((id) => memberCheckout(id, checkouts)).find((path) => path && !homeTeamOf(path)) ?? null;
+  const teams = teamFolders(userHome());
+  return team.members.map((id) => memberCheckout(id, checkouts, teams)).find((path) => path && !homeTeamOf(path)) ?? null;
 }
 
 /** The generated part of a home's AGENTS.md, markers included. */
 function homeBlock(team: TeamView, checkouts: Record<string, string>): string {
+  const teams = teamFolders(userHome());
   const members = team.members.map((id) => {
-    const path = memberCheckout(id, checkouts);
+    const path = memberCheckout(id, checkouts, teams);
     return `- ${id}: ${path ? `\`${path}\`` : "not on this machine"}`;
   });
   return [
