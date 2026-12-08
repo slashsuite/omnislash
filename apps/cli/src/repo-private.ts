@@ -24,7 +24,7 @@ import { stageLine } from "./stage.ts";
 const SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 /** The env var naming the file that holds the repos dir; the file is `~/.omnislash_repos_dir` when unset. */
-export const REPOS_DIR_FILE_ENV = "OMNISLASH_REPOS_DIR_FILE";
+const REPOS_DIR_FILE_ENV = "OMNISLASH_REPOS_DIR_FILE";
 
 /** Where the repos-dir file is read from. */
 function reposDirFilePath(env: NodeJS.ProcessEnv = process.env): string {

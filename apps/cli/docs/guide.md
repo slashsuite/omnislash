@@ -1463,15 +1463,6 @@ state, and **team**, which holds a team's projects. `servers.jsonc` names them; 
 
 `--server` is read by `ob` and never sent to a server; it is refused on a machine with no servers file.
 
-**The first run writes two of these from an omnibus install.** When `~/.omnislash_api_url` is absent and
-`~/.omnibus_api_url` exists, it is copied across. When `~/.omnislash_repos_dir` is absent, `OB_REPOS_DIR` is
-unset and omnibus's `repos/` exists (`$OMNIBUS_HOME/repos`, else `~/dev/<team>/omnibus/repos` in a team folder, else `~/dev/omnibus/repos`), the file is written
-pointing at it. Each new file is mode 600 and gets one stderr line, for example
-`ob: first run here: created ~/.omnislash_api_url from ~/.omnibus_api_url; the source is left as it was`. An
-existing file, in any form, is never overwritten, and a file moved by its `*_FILE` variable is not written. A
-machine that uses the Postgres path on purpose but still has `~/.omnibus_api_url` keeps it by creating an empty
-`~/.omnislash_api_url` first: the copy then skips it, and an empty file means no API base.
-
 **The Access pair is not migrated.** Omnibus's `OMNIBUS_API_ACCESS_CLIENT_ID` and `OMNIBUS_API_ACCESS_CLIENT_SECRET`
 are not read. A machine that has only those writes them into `~/.ob_access_service_token.json` (mode 600, as
 `{"client_id": "<id>", "client_secret": "<secret>"}`), or exports them under the `OMNISLASH_` names.

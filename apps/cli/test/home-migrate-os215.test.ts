@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
-import { migrateOmnibusHome, migrateStandaloneConfig } from "../src/home-migrate.ts";
+import { join } from "node:path";
+import { migrateOmnibusHome } from "../src/home-migrate.ts";
 import { base64UrlEncode, credentialPath, readCredential, type T3Credential } from "../src/t3/client.ts";
 
 // OS-215: a machine moved from omnibus has its T3 credential and Google OAuth state in ~/.omnibus. The first
@@ -100,90 +100,5 @@ describe("migrate ~/.omnibus into ~/.omnislash once (OS-215)", () => {
     expect(credentialPath({} as NodeJS.ProcessEnv)).toEndWith(join(".omnislash", "t3-mcp-credential.json"));
     const env = { OB_T3_CREDENTIAL_FILE: join(h, ".omnislash", "t3-mcp-credential.json") } as NodeJS.ProcessEnv;
     expect(readCredential(env)?.accessToken).toBe(token);
-  });
-});
-
-// Standalone config: the API base and the private repos dir, which omnibus's swap hands over in the env, are
-// written once into OmniSlash's own files from what omnibus left on the machine.
-describe("write the standalone config files once from omnibus's", () => {
-  const API = "https://ob.example.org\n";
-  /** A home with ~/.omnibus_api_url and ~/dev/omnibus/repos, as this desktop has. */
-  function omnibusConfigHome(): string {
-    const h = home();
-    writeFileSync(join(h, ".omnibus_api_url"), API, { mode: 0o644 });
-    mkdirSync(join(h, "dev", "omnibus", "repos"), { recursive: true });
-    return h;
-  }
-
-  test("absent targets are created from omnibus's, mode 600, and the source is left as it was", () => {
-    const h = omnibusConfigHome();
-    expect(migrateStandaloneConfig(h, {})).toEqual([
-      { created: "~/.omnislash_api_url", from: "~/.omnibus_api_url" },
-      { created: "~/.omnislash_repos_dir", from: "~/dev/omnibus/repos" },
-    ]);
-    expect(readFileSync(join(h, ".omnislash_api_url"), "utf8")).toBe(API);
-    expect(readFileSync(join(h, ".omnislash_repos_dir"), "utf8")).toBe(`${join(h, "dev", "omnibus", "repos")}\n`);
-    for (const f of [".omnislash_api_url", ".omnislash_repos_dir"]) expect(statSync(join(h, f)).mode & 0o777).toBe(0o600);
-    expect(readFileSync(join(h, ".omnibus_api_url"), "utf8")).toBe(API);
-    expect(statSync(join(h, ".omnibus_api_url")).mode & 0o777).toBe(0o644);
-  });
-
-  test("omnibus in a team folder gives its repos dir", () => {
-    const h = home();
-    const repos = join(h, "dev", "crew", "omnibus", "repos");
-    mkdirSync(repos, { recursive: true });
-    expect(migrateStandaloneConfig(h, {})).toEqual([]);
-    mkdirSync(join(h, "dev", "crew", "home", ".git"), { recursive: true });
-    writeFileSync(join(h, "dev", "crew", "home", ".git", "config"), "[ob]\n\tteam = crew\n");
-    expect(migrateStandaloneConfig(h, {})).toEqual([{ created: "~/.omnislash_repos_dir", from: "~/dev/crew/omnibus/repos" }]);
-    expect(readFileSync(join(h, ".omnislash_repos_dir"), "utf8")).toBe(`${repos}\n`);
-  });
-
-  test("an existing target is left alone, and a second run creates nothing", () => {
-    const h = omnibusConfigHome();
-    writeFileSync(join(h, ".omnislash_api_url"), "https://mine.example.org\n");
-    symlinkSync(join(h, "elsewhere"), join(h, ".omnislash_repos_dir"));
-    expect(migrateStandaloneConfig(h, {})).toEqual([]);
-    expect(readFileSync(join(h, ".omnislash_api_url"), "utf8")).toBe("https://mine.example.org\n");
-    expect(lstatSync(join(h, ".omnislash_repos_dir")).isSymbolicLink()).toBe(true);
-    const h2 = omnibusConfigHome();
-    expect(migrateStandaloneConfig(h2, {})).toHaveLength(2);
-    expect(migrateStandaloneConfig(h2, {})).toEqual([]);
-  });
-
-  test("OB_REPOS_DIR set writes no repos-dir file", () => {
-    const h = omnibusConfigHome();
-    expect(migrateStandaloneConfig(h, { OB_REPOS_DIR: "/somewhere" })).toEqual([{ created: "~/.omnislash_api_url", from: "~/.omnibus_api_url" }]);
-    expect(existsSync(join(h, ".omnislash_repos_dir"))).toBe(false);
-  });
-
-  test("OMNIBUS_HOME moves the repos dir it points at; a missing one writes nothing", () => {
-    const h = omnibusConfigHome();
-    const other = join(h, "omnibus-elsewhere");
-    mkdirSync(join(other, "repos"), { recursive: true });
-    expect(migrateStandaloneConfig(h, { OMNIBUS_HOME: other })[1]).toEqual({ created: "~/.omnislash_repos_dir", from: "~/omnibus-elsewhere/repos" });
-    expect(readFileSync(join(h, ".omnislash_repos_dir"), "utf8")).toBe(`${join(other, "repos")}\n`);
-    const h2 = omnibusConfigHome();
-    expect(migrateStandaloneConfig(h2, { OMNIBUS_HOME: join(h2, "nope") })).toEqual([{ created: "~/.omnislash_api_url", from: "~/.omnibus_api_url" }]);
-  });
-
-  test("a relative OMNIBUS_HOME is written as an absolute path", () => {
-    const h = omnibusConfigHome();
-    const other = join(h, "omni");
-    mkdirSync(join(other, "repos"), { recursive: true });
-    migrateStandaloneConfig(h, { OMNIBUS_HOME: relative(process.cwd(), other) });
-    expect(readFileSync(join(h, ".omnislash_repos_dir"), "utf8")).toBe(`${join(other, "repos")}\n`);
-  });
-
-  test("a machine with no omnibus files gets nothing created", () => {
-    const h = home();
-    expect(migrateStandaloneConfig(h, {})).toEqual([]);
-    expect(readdirSync(h)).toEqual([]);
-  });
-
-  test("a file moved elsewhere by its env var is not written", () => {
-    const h = omnibusConfigHome();
-    expect(migrateStandaloneConfig(h, { OMNISLASH_API_URL_FILE: join(h, "x"), OMNISLASH_REPOS_DIR_FILE: join(h, "y") })).toEqual([]);
-    expect(existsSync(join(h, ".omnislash_api_url"))).toBe(false);
   });
 });
