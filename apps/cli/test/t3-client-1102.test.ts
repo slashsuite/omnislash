@@ -281,6 +281,46 @@ describe("T3Client error surfacing (1102)", () => {
   });
 });
 
+describe("T3Client.projects paging", () => {
+  /** A fake T3 whose `t3_project_list` serves `pages` in order and records each call's arguments. */
+  function pagedClient(pages: Array<{ ids: string[]; nextCursor: number | null }>) {
+    const calls: Array<Record<string, unknown>> = [];
+    const fetchImpl = stubFetch({
+      "/mcp": (init) => {
+        const body = JSON.parse(String(init?.body));
+        if (body.method === "initialize") return json({ jsonrpc: "2.0", id: 1, result: { serverInfo: { name: "T3 Code", version: "0.1.0" } } });
+        if (body.method === "notifications/initialized") return new Response(null, { status: 202 });
+        expect(body.params.name).toBe("t3_project_list");
+        const page = pages[calls.length];
+        if (!page) throw new Error("read past the last page");
+        calls.push(body.params.arguments ?? {});
+        const projects = page.ids.map((id) => ({ id, title: id, workspaceRoot: `/repos/${id}` }));
+        return json({ jsonrpc: "2.0", id: body.id, result: { structuredContent: { projects, nextCursor: page.nextCursor } } });
+      },
+    });
+    return { client: new T3Client({ baseUrl: "http://127.0.0.1:3773", env: tmpEnv(), credential: cred(), fetchImpl }), calls };
+  }
+
+  test("reads every page in order, and the first call carries no cursor", async () => {
+    const { client, calls } = pagedClient([{ ids: ["a", "b"], nextCursor: 2 }, { ids: ["c"], nextCursor: null }]);
+    expect((await client.projects()).map((p) => p.id)).toEqual(["a", "b", "c"]);
+    expect(calls).toEqual([{}, { cursor: 2 }]);
+  });
+
+  test("a project repeated on the second page comes back once", async () => {
+    const { client } = pagedClient([{ ids: ["a", "b"], nextCursor: 2 }, { ids: ["b", "c"], nextCursor: null }]);
+    expect((await client.projects()).map((p) => p.id)).toEqual(["a", "b", "c"]);
+  });
+
+  test("a cursor that does not advance is refused by name, never a partial list", async () => {
+    const { client } = pagedClient([{ ids: ["a"], nextCursor: 1 }, { ids: ["b"], nextCursor: 1 }]);
+    const err = await fails(client.projects());
+    expect(err).toBeInstanceOf(T3Error);
+    expect(err.kind).toBe("refused");
+    expect(err.message).toContain("t3_project_list");
+  });
+});
+
 describe("pure helpers (1102)", () => {
   test("channelForVersion derives the release channel", () => {
     expect(channelForVersion("0.1.0")).toBe("release");

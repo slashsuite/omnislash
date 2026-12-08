@@ -1039,9 +1039,25 @@ export class T3Client {
     return out.tasks ?? [];
   }
 
+  /** Every project, across all of `t3_project_list`'s pages. Throws rather than return part of the list. */
   async projects(): Promise<T3Project[]> {
-    const out = await this.callTool<{ projects: T3Project[] }>("t3_project_list");
-    return out.projects ?? [];
+    // Keyed by id: the list is a live offset page, so a project added between two reads repeats one.
+    const byId = new Map<string, T3Project>();
+    let cursor: number | undefined;
+    for (;;) {
+      const page: { projects?: T3Project[]; nextCursor?: number | null } = await this.callTool(
+        "t3_project_list",
+        cursor === undefined ? undefined : { cursor },
+      );
+      for (const p of page.projects ?? []) if (!byId.has(p.id)) byId.set(p.id, p);
+      const next = page.nextCursor ?? null;
+      if (next === null) return [...byId.values()];
+      // A cursor that does not move forward would page forever.
+      if (!(next > (cursor ?? 0))) {
+        throw new T3Error("refused", `t3_project_list returned cursor ${next} after ${cursor ?? 0}, so the project list cannot be read to the end`);
+      }
+      cursor = next;
+    }
   }
 
   /**
