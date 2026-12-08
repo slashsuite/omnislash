@@ -857,6 +857,31 @@ describe("no answer means no delete", () => {
     expect([r.removed, r.kept.find((k) => k.path === a)?.rule]).toEqual([[], "thread"]);
   });
 
+  for (const kind of ["with a question waiting", "as an open role run's thread", "with a question waiting and reopened before the plan read its header"] as const) {
+    test(`an old settled thread reopened and, after the plan, moved to a doomed worktree, idle, ${kind}, keeps it`, async () => {
+      const main = repo();
+      const a = worktree(main, "a");
+      const s = source();
+      t3.threads.push(thread("moved", main, { settled: true }));
+      const updatedAt = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+      const list: typeof t3.seam.list = async (o) => {
+        const page = await t3.seam.list(o);
+        return { ...page, threads: page.threads.map((t) => ({ ...t, updatedAt })) };
+      };
+      // The plan reads a settled thread's header last: what changes now is seen only by the read before the delete.
+      const read: typeof t3.seam.read = async (id, o) => {
+        if (kind.endsWith("read its header")) t3.threads[0]!.settled = false;
+        const planned = structuredClone(await t3.seam.read(id, o));
+        const asks = kind.startsWith("with a question waiting");
+        Object.assign(t3.threads[0]!, { settled: false, worktreePath: a, pendingRequestCount: asks ? 1 : 0 });
+        if (!asks) s.now = { ...s.now, role_threads: ["moved"] };
+        return planned;
+      };
+      const r = await sweep([s], { t3: async () => ({ ...t3.seam, list, read }) });
+      expect([r.removed, r.kept.find((k) => k.path === a)?.rule, existsSync(a)]).toEqual([[], "thread", true]);
+    });
+  }
+
   test("a file that will not go is a failed line with git's message: the folder, branch, lease and agent are left, and the rest go", async () => {
     const main = repo();
     const [a, b] = [worktree(main, "a"), worktree(main, "b")];

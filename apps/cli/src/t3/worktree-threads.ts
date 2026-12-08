@@ -79,8 +79,10 @@ export async function settledWaiting(seam: T3Seam, known: ThreadFacts): Promise<
 
 /**
  * Every thread that could hold a folder, each with why it does or null. Throws when T3 cannot answer any part of it.
- * A thread T3 no longer has is left out. `again` is the small read before one delete: of the threads `known` from the
- * full read, only those bound inside `path`, the threads above them and those listed as live have their header read.
+ * A thread T3 no longer has is left out. `again` is the small read before one delete. It reads the header of each thread
+ * bound inside `path` and those above it, each listed as live, each role thread, each unsettled now and each idle subagent
+ * under a live thread. Of the last two it skips one that `known`, the full read, had unsettled in another folder, unless
+ * it is a role's. One that was settled there is read: it can have been reopened and moved to `path` since.
  * Its settled list is short, so the rest come from `known`: a settled subagent counts once its parent runs again.
  */
 export async function worktreeThreads(seam: T3Seam, opts: { roleThreads: string[]; again?: { path: string; known: ThreadFacts } }): Promise<ThreadFacts> {
@@ -95,7 +97,9 @@ export async function worktreeThreads(seam: T3Seam, opts: { roleThreads: string[
   for (const t of [...(again?.known.listed.filter((k) => k.settled !== false) ?? []), ...settled, ...open]) listed.set(t.threadId, t);
   const roles = new Set(opts.roleThreads);
   const bound = again ? again.known.threads.filter((t) => inside(again.path, t.path)).map((t) => t.threadId) : [];
-  const elsewhere = new Set(again?.known.threads.map((t) => t.threadId).filter((id) => !bound.includes(id)));
+  // By the full read's list: a header read after it can show a thread reopened since.
+  const wasOpen = new Set(again?.known.listed.filter((t) => t.settled === false).map((t) => t.threadId));
+  const elsewhere = new Set(again?.known.threads.filter((t) => !inside(again.path, t.path) && !t.settled && wasOpen.has(t.threadId) && !roles.has(t.threadId)).map((t) => t.threadId));
   const heads = new Map<string, T3Thread>();
   const read = (ids: string[]) => readHeads(seam, ids, heads);
   const listedLive = [...listed.values()].filter((t) => mayBeLive(t.status)).map((t) => t.threadId);
