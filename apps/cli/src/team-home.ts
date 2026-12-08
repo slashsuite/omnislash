@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { AppError } from "./errors.ts";
-import { worktreeRepoOf } from "./t3/dispatch.ts";
+import { checkoutRootOf, worktreeRepoOf } from "./t3/dispatch.ts";
 import type { TeamView } from "./team.ts";
 
 const BLOCK_START = "<!-- ob team home: start (written by `ob t3 team home`; edit outside this block) -->";
@@ -34,6 +34,12 @@ export function homeTeamOf(repo: string): string | null {
   return (r.status === 0 && r.stdout.trim()) || null;
 }
 
+/** The team whose home `path` is in (the home, a directory inside it or a worktree of it), or null. */
+export function homeTeamAt(path: string): string | null {
+  const root = checkoutRootOf(path);
+  return root ? homeTeamOf(worktreeRepoOf(root) ?? root) : null;
+}
+
 /** The team's home on this machine, or null when it has none. */
 export function teamHomeOf(team: string): string | null {
   const path = teamHomePath(team);
@@ -42,11 +48,16 @@ export function teamHomeOf(team: string): string | null {
 
 /**
  * A member project's checkout: its `repo_checkouts` entry, else `~/dev/<id>`, a worktree read as its repo. Unlike
- * `resolveRepoWith` it never tries the id as a path, so the block reads the same from every cwd.
+ * `resolveRepoWith` it never tries the id as a path, so the answer is the same from every cwd.
  */
 function memberCheckout(id: string, checkouts: Record<string, string>): string | null {
   const found = [checkouts[id], join(userHome(), "dev", id)].find((p) => p && existsSync(join(p, ".git")));
   return found ? (worktreeRepoOf(found) ?? found) : null;
+}
+
+/** The first member checkout on this machine that is not itself a team's home, or null. */
+export function memberCheckoutOf(team: TeamView, checkouts: Record<string, string>): string | null {
+  return team.members.map((id) => memberCheckout(id, checkouts)).find((path) => path && !homeTeamOf(path)) ?? null;
 }
 
 /** The generated part of a home's AGENTS.md, markers included. */
@@ -73,11 +84,14 @@ function homeBlock(team: TeamView, checkouts: Record<string, string>): string {
   ].join("\n");
 }
 
-/** `text` with its block replaced, or the block put first when it has none. Text outside the block is kept. Pure. */
+/**
+ * `text` with its block replaced, or the block put first when it has none. Text outside the block is kept: the block
+ * starts at the last start marker before its end, so a stray start marker above it is text. Pure.
+ */
 function withBlock(text: string, block: string): string {
-  const start = text.indexOf(BLOCK_START);
-  const end = start < 0 ? -1 : text.indexOf(BLOCK_END, start);
-  if (end >= 0) return text.slice(0, start) + block + text.slice(end + BLOCK_END.length);
+  const first = text.indexOf(BLOCK_START);
+  const end = first < 0 ? -1 : text.indexOf(BLOCK_END, first);
+  if (end >= 0) return text.slice(0, text.lastIndexOf(BLOCK_START, end)) + block + text.slice(end + BLOCK_END.length);
   return text ? `${block}\n\n${text}` : `${block}\n`;
 }
 

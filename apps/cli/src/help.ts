@@ -1519,6 +1519,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
           "home makes or updates the team's home repo, ~/dev/teams/<team>, and adds it to T3 as a project",
           "Run home again after a member joins or leaves",
           "New role runs open in the team's home; with no home, in the cwd's checkout",
+          "From inside a team home, a team with no usable home gets a member project's checkout",
         ],
       },
       architect: {

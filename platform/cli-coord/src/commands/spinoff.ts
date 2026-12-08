@@ -60,6 +60,7 @@ import { isTeamRoleAgent, listTeams, storeTeamOf, teamHandoffTarget, teamMembers
 import { PRIORITY_CRITICAL, PRIORITY_URGENT } from "../../../../apps/cli/src/priority.ts";
 import { NO_PACE_FROM, NO_PACE_TO, OVER_USAGE_FROM, OVER_USAGE_TO, refuseDispatchOverUsage, refuseNoPaceOnSendBack, refuseOverUsage } from "../../../../apps/cli/src/usage-gate.ts";
 import { getProject, listProjects } from "../../../../apps/cli/src/project.ts";
+import { homeTeamAt } from "../../../../apps/cli/src/team-home.ts";
 import { equivalentRefs, normalizeRef } from "../../../../apps/cli/src/refs.ts";
 import { decisionOptsOf, recordDecision, type DecisionOpts } from "../../../../apps/cli/src/decisions.ts";
 import {
@@ -2901,6 +2902,8 @@ export function resolveDrainScope(
     }
     if (!target) throw new DrainRepoUnmapped(`spinoff drain launched nothing: repo '${input}' has no checkout on this machine; ${hint}`, input);
   }
+  const homeTeam = homeTeamAt(target);
+  if (homeTeam) throw new UsageError(`spinoff drain launched nothing: ${target} is team ${homeTeam}'s home, where nothing is built; ${hint}`);
   const slug = looksLikeRepoPath(input, opts.cwd) ? basename(target) : input;
   return { kind: "repo", slug, target, checkouts: cfg.repoCheckouts, home };
 }
@@ -6158,6 +6161,8 @@ export function repoDispatchSlugWith(
   const worktreeOf = mainOf ? canonicalDir(mainOf) : null;
   const fromName = basename(worktreeOf ?? abs);
   const target = worktreeOf ?? abs;
+  const homeRefusal = teamHomeRefusal(target);
+  if (homeRefusal) return { slug: null, error: homeRefusal };
 
   // The slug has to resolve BACK to this same checkout, or it names a different repo on the machine that
   // reads the row. The basename is tried first (it is the slug a reader expects to see on the row); a
@@ -6284,6 +6289,21 @@ export function rewriteSpinoffRepoArgv(input: {
  */
 async function repoForRow(db: Database | Store, input: string): Promise<string> {
   return isHop() ? input : resolveRepoFor(db, input);
+}
+
+/** Why `path` cannot be built in when it is in a team's home (or a worktree of one), else null. */
+function teamHomeRefusal(path: string): string | null {
+  const team = homeTeamAt(path);
+  return team && `${path} is team ${team}'s home, which holds no product code, so nothing is built there; pass --repo <member checkout>`;
+}
+
+/** The repo a dispatch builds in: `--repo`, else the ticket's project checkout, else the cwd. A team's home is refused. */
+async function dispatchRepo(db: Database | Store, repoFlag: string | undefined, fromProject: TicketProjectRepo | null): Promise<string> {
+  const repo = repoFlag ? await repoForRow(db, repoFlag) : (fromProject?.repo ?? process.cwd());
+  // Over the wire `--repo` is a slug, not a path on this machine.
+  const refusal = repoFlag && isHop() ? null : teamHomeRefusal(resolve(repo));
+  if (refusal) throw new AppError(refusal);
+  return repo;
 }
 
 // --- the launch half, given the config rather than the store (360) ----------
@@ -7164,7 +7184,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
     // The repo's checkout is where the ticket file is read from.
     // OB-2130: resolved as the dispatch resolves it, so the brief checked is the brief the builder gets.
     const fromProject = repoFlag ? null : await ticketProjectRepoFor(store, ticketRef);
-    const repo = repoFlag ? await repoForRow(store, repoFlag) : (fromProject?.repo ?? process.cwd());
+    const repo = await dispatchRepo(store, repoFlag, fromProject);
     if (fromProject) warn(fromProject.notice);
     const branch = flag(ctx, "branch") ?? (isObRepo(repo) ? resolved?.branch : undefined) ?? (await defaultBranchFor(store, repo, ticketRef)); // OB-1992: a clean repo never takes the issue-number branch
     let custom = flag(ctx, "brief");
@@ -7357,7 +7377,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
   const repoFlag = flag(ctx, "repo");
   // OB-2130: with no --repo, the ticket's own project names the repo before the cwd does.
   const fromProject = repoFlag ? null : await ticketProjectRepoFor(store, ticketRef);
-  const repo = repoFlag ? await repoForRow(store, repoFlag) : (fromProject?.repo ?? process.cwd());
+  const repo = await dispatchRepo(store, repoFlag, fromProject);
   if (fromProject) warn(fromProject.notice);
   // A checkout T3 has no project for would fail at launch, after the row and the worktree exist: refuse now.
   // `queue` skips it: that is the server's DB half, and T3 is on the caller's machine, which ran the check.
@@ -7546,7 +7566,7 @@ async function enqueueAndLaunchSplit(
   // OB-2130: the ticket's project names the repo before the cwd does; checked against T3 here, where T3 is.
   const fromProject = repoFlag ? null : await ticketProjectRepoFor(ctx.db, rawRef);
   if (fromProject) warn(fromProject.notice);
-  const repo = repoFlag ? await repoForRow(ctx.db, repoFlag) : (fromProject?.repo ?? process.cwd());
+  const repo = await dispatchRepo(ctx.db, repoFlag, fromProject);
   // A checkout T3 has no project for would fail at launch, after the server made the row: refuse here, where T3 is.
   await refuseUnregisteredT3Project(await t3Seam(), repo);
   // The usage cache is on THIS machine, so the critical-only and pace lines are checked here; --over-usage
