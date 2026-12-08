@@ -196,7 +196,7 @@ export const ROLE_TRANSITIONS: readonly RoleTransition[] = [
   { from: "handed_off", to: "gating", label: "start check", event: "the sentinel (else the architect) reads its inbox, oldest first, and starts the gate: ob spinoff phase <ref> gating", actor: "sentinel", source: code("platform/cli-coord/src/commands/spinoff.ts", "setSpinoffPhase") },
   { from: "gating", to: "updating_pr", label: "send back to fix", event: "red CI, a Done when item unmet, a claim it cannot verify, or a PR that conflicts (or is behind main with an overlap): ob spinoff sendback to the builder", actor: "sentinel", source: rowEvent("sendback") },
   { from: "updating_pr", to: "handed_off", label: "fixed, hand off again", event: "builder fixes it on the branch, pushes, CI green: ob spinoff handoff again", actor: "builder", source: rowEvent("handoff") },
-  { from: "gating", to: "owner_merge_call", label: "ask owner to call it", event: "a taste call, a waived check, or a known flake", actor: "sentinel", source: "skills/ob-sentinel/SKILL.md:51" },
+  { from: "gating", to: "owner_merge_call", label: "ask owner to call it", event: "a taste call, a waived check, or a known flake", actor: "sentinel", source: "skills/ob-sentinel/SKILL.md:79" },
   { from: "owner_merge_call", to: "gating", label: "owner decides", event: "owner answers", actor: "owner", source: "skills/ob-land/SKILL.md:198" },
   { from: "gating", to: "closed", label: "merge and ship", event: "every gate question yes: gh pr merge --squash, ob deploy run --sha, then ob close (ticket done, rows landed, unread handoffs withdrawn)", actor: "sentinel", source: taskMove("done") },
 ];

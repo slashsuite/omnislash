@@ -225,7 +225,7 @@ A **team** is one or more projects with one **architect** thread, plus an option
 | Role | Persona | Does |
 |---|---|---|
 | **Architect** (`ob-architect`, this skill) | The coordinator: makes sure the pieces fit together. | The core thread, the one the owner talks to most. Charts, drills, dispatches and keeps the queue moving. With no sentinel it also gates, merges and deploys; with no muse it also holds the owner's thinking until they say it is complete. |
-| **Sentinel** (`ob-sentinel`) | The skeptic: reluctant to merge anything that does not look right. | Gates, merges and deploys every PR of the team's repos, Dependabot's included. Handoffs go to it. |
+| **Sentinel** (`ob-sentinel`) | Relies on CI, keeps the merges in order and correct, and blocks high-risk changes. | Gates, merges and deploys every PR of the team's repos, Dependabot's included. Handoffs go to it. |
 | **Muse** (`ob-muse`) | The explorer: keen on exploring, discovering and coming up with ideas. | Takes the owner's rambling, explores it with them, and passes a design to the architect only once they confirm it is complete. |
 
 The sentinel and the muse are there to take load off the architect, which a single architect thread cannot carry while the owner discusses new projects and work is being landed. Handoffs go to the sentinel, which ob starts when the team has none (OS-181); a project in no team gets no note, and `ob` prints the `ob t3 team join` line for it.
