@@ -48,11 +48,16 @@ export function teamHomeOf(team: string): string | null {
 
 /**
  * A member project's checkout: its `repo_checkouts` entry, else `~/dev/<id>`, a worktree read as its repo. Unlike
- * `resolveRepoWith` it never tries the id as a path, so the block reads the same from every cwd.
+ * `resolveRepoWith` it never tries the id as a path, so the answer is the same from every cwd.
  */
 function memberCheckout(id: string, checkouts: Record<string, string>): string | null {
   const found = [checkouts[id], join(userHome(), "dev", id)].find((p) => p && existsSync(join(p, ".git")));
   return found ? (worktreeRepoOf(found) ?? found) : null;
+}
+
+/** The first member checkout on this machine that is not itself a team's home, or null. */
+export function memberCheckoutOf(team: TeamView, checkouts: Record<string, string>): string | null {
+  return team.members.map((id) => memberCheckout(id, checkouts)).find((path) => path && !homeTeamOf(path)) ?? null;
 }
 
 /** The generated part of a home's AGENTS.md, markers included. */

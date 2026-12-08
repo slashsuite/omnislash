@@ -52,8 +52,8 @@ import {
 import { refuseUnreadFlags } from "./capture.ts";
 import type { TeamBackend } from "./t3-team.ts";
 import { storeTeamBackend } from "./t3.ts";
-import { runRoleTick, teamCheckout, type TickBackend } from "./role-tick.ts";
-import { homeTeamOf } from "../team-home.ts";
+import { runRoleTick, type TickBackend } from "./role-tick.ts";
+import { homeTeamOf, memberCheckoutOf } from "../team-home.ts";
 import { storeInboxBackend } from "./inbox.ts";
 import { tickFindings } from "../role-tick.ts";
 import { parseJsonMap, storeConflictSource } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
@@ -179,8 +179,8 @@ async function runCheckout(backend: RoleBackend, view: TeamView, seam: T3Seam): 
   const cwd = await backend.team.cwdRepo();
   const cwdTeam = homeTeamOf(cwd);
   if (!cwdTeam) return cwd;
-  const member = teamCheckout(view, await backend.team.checkouts());
-  if (member && !homeTeamOf(member)) return member;
+  const member = memberCheckoutOf(view, await backend.team.checkouts());
+  if (member) return member;
   throw new AppError(`${cwd} is team ${cwdTeam}'s home and no member project of ${team} has a checkout on this machine, so ${team}'s run has nowhere to open; give it a home with \`ob t3 team home ${team}\``);
 }
 

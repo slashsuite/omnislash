@@ -286,6 +286,7 @@ describe("commands run from inside a home", () => {
 
   test("a message to a team with no home opens its run in a member's checkout", async () => {
     const h = await inHome("hull");
+    git(home, "init", "-q", "hull"); // a clone in the cwd named like the member is not its checkout
     await h.ok("send", "boat", "architect", "hello", "--from", "tester");
     expect(fake.launches.map((l) => l.projectId)).toEqual(["proj-0"]);
     expect(await seat(h, "boat")).toBe(REPO);
@@ -303,6 +304,7 @@ describe("commands run from inside a home", () => {
   test("a message to the home's own team is delivered when T3 has no project for the home", async () => {
     const h = await inHome("hull");
     rmSync(addLog);
+    await setConfig(h.store, "repo_checkouts", JSON.stringify({ oar: home, sail: REPO })); // a member mapped to a home is skipped
     await h.ok("send", "crew", "architect", "hello", "--from", "tester");
     expect(fake.launches.map((l) => l.projectId)).toEqual(["proj-0"]);
     expect(await seat(h)).toBe(REPO);
