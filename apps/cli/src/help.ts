@@ -105,7 +105,6 @@ export const ENV_VARS: readonly EnvVarHelp[] = [
   { name: "OB_T3_SETTINGS", description: "settings.json models sync-favorites reads (~/.t3/userdata/settings.json)" },
   { name: "OB_REPOS_DIR", description: "Override private repo rules directory" },
   { name: "OMNISLASH_REPOS_DIR_FILE", description: "File holding the private repos dir (~/.omnislash_repos_dir)" },
-  { name: "OMNIBUS_HOME", description: "omnibus checkout whose repos/ a first run writes there" },
   { name: "OB_GITHUB_OWNER", description: "Default GitHub owner for project remote inference" },
   { name: "OB_GITHUB_PR_READ", description: "Set to 'off' to skip live GitHub PR checks in spinoff" },
   { name: "OB_REVIEW_DIFF_BASE", description: "Override diff base ref for review telemetry (origin/main)" },

@@ -3,12 +3,9 @@
 // machine copies those files into a new ~/.omnislash and leaves ~/.omnibus as it was; from then on only
 // ~/.omnislash is read. A ~/.omnislash that exists in any form (a directory, or the hand-made symlink to
 // ~/.omnibus on the desktop that predates this) is never touched.
-import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
-import { API_BASE_FILE_ENV } from "./api/config.ts";
-import { checkoutCandidates } from "./dev-folders.ts";
-import { REPOS_DIR_FILE_ENV } from "./repo-private.ts";
+import { join } from "node:path";
 
 const OMNISLASH_HOME_DIR = ".omnislash";
 const OMNIBUS_HOME_DIR = ".omnibus";
@@ -75,69 +72,5 @@ export function migrateOmnibusHomeOnStartup(home: string = homedir()): void {
     }
   } catch (err) {
     process.stderr.write(`ob: could not migrate ~/${OMNIBUS_HOME_DIR} into ~/${OMNISLASH_HOME_DIR}: ${(err as Error).message}\n`);
-  }
-}
-
-// Standalone config: under omnibus's swap, OmniSlash is handed its API base and private repos dir in the
-// environment. A machine that runs OmniSlash on its own reads them from ~/.omnislash_api_url and
-// ~/.omnislash_repos_dir, so the first run writes those once from what omnibus left: its ~/.omnibus_api_url and
-// its repos/ directory. A target that exists in any form is never touched, and nothing here overwrites.
-
-/** Write `content` to `path` mode 600 only if `path` does not exist yet; true when this call created it. */
-function createOnce(path: string, content: string): boolean {
-  try {
-    writeFileSync(path, content, { mode: 0o600, flag: "wx" });
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "EEXIST") return false;
-    throw err;
-  }
-  chmodSync(path, 0o600);
-  return true;
-}
-
-/** One file the standalone migration created, and where its value came from. */
-export interface StandaloneFile {
-  created: string;
-  from: string;
-}
-
-/**
- * Create ~/.omnislash_api_url from ~/.omnibus_api_url, and ~/.omnislash_repos_dir pointing at omnibus's repos/
- * (`$OMNIBUS_HOME/repos`, else that of omnibus in a team folder or at ~/dev/omnibus), each only when absent.
- * The repos file is skipped when `OB_REPOS_DIR` is set or that directory does not exist. A file whose path an env var moves elsewhere
- * (`OMNISLASH_API_URL_FILE`, `OMNISLASH_REPOS_DIR_FILE`) is not written: ob would not read it.
- */
-export function migrateStandaloneConfig(home: string = homedir(), env: NodeJS.ProcessEnv = process.env): StandaloneFile[] {
-  const out: StandaloneFile[] = [];
-  if (!env[API_BASE_FILE_ENV]?.trim()) {
-    const source = join(home, ".omnibus_api_url");
-    const target = join(home, ".omnislash_api_url");
-    if (!present(target) && existsSync(source) && statSync(source).isFile()) {
-      const base = readFileSync(source, "utf8");
-      if (base.trim() && createOnce(target, base)) out.push({ created: "~/.omnislash_api_url", from: "~/.omnibus_api_url" });
-    }
-  }
-  if (!env.OB_REPOS_DIR?.trim() && !env[REPOS_DIR_FILE_ENV]?.trim()) {
-    const target = join(home, ".omnislash_repos_dir");
-    const omnibusHome = env.OMNIBUS_HOME?.trim();
-    // Resolved, so a relative OMNIBUS_HOME is written as the absolute path reposDir() accepts.
-    // Looked up only when the file is absent: this runs at every start.
-    const checkouts = present(target) ? [] : omnibusHome ? [omnibusHome] : checkoutCandidates("omnibus", home);
-    const repos = checkouts.map((dir) => resolve(dir, "repos")).find((dir) => existsSync(dir) && statSync(dir).isDirectory());
-    if (repos) {
-      if (createOnce(target, `${repos}\n`)) out.push({ created: "~/.omnislash_repos_dir", from: repos.startsWith(`${home}/`) ? `~/${repos.slice(home.length + 1)}` : repos });
-    }
-  }
-  return out;
-}
-
-/** The entry point's call for the standalone files: one stderr line per file created, never stopping `ob`. */
-export function migrateStandaloneConfigOnStartup(home: string = homedir()): void {
-  try {
-    for (const f of migrateStandaloneConfig(home)) {
-      process.stderr.write(`ob: first run here: created ${f.created} from ${f.from}; the source is left as it was\n`);
-    }
-  } catch (err) {
-    process.stderr.write(`ob: could not write OmniSlash's standalone config: ${(err as Error).message}\n`);
   }
 }
