@@ -9,7 +9,7 @@ Unlike going to bed, good night works no tickets. It shuts down all the architec
 
 The owner chose a hard lock, and asked to be called out when a request made during the lock is not urgent.
 
-It also closes the day: the owner sees what was done, the token usage and a retro of the day as a whole, not of each thread. Good morning can reopen that report after a night or a weekend, and the retro findings wait for it.
+It also closes the day: the owner sees what was done, the token usage and a retro of the day as a whole, not of each thread. Good morning can reopen that report after a night or a weekend, and the retro findings wait for it. A night with no good night gets its report in the morning from `ob-morning-planning`.
 
 This skill runs no tickets, lands nothing and dispatches nothing. Use `ob-going-to-bed` for a night of work; use this one for a night of sleep.
 
