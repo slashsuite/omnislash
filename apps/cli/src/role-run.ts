@@ -9,6 +9,7 @@
 // `role-run-<id>` so any ob process can release it, is the start mutex `ob lease status` shows; its long TTL is only a
 // backstop, since nothing runs in a T3 thread to heartbeat it, so it is never read as liveness.
 import type { Database } from "bun:sqlite";
+import { hostname } from "node:os";
 import { and, asc, desc, eq, isNotNull, isNull } from "drizzle-orm";
 import { nowIso } from "./db.ts";
 import { asStore, type Store } from "./db/store.ts";
@@ -139,6 +140,11 @@ export async function markRoleRun(
  * is on loopback, so the URL alone never tells machines apart). An unknown run is judged by reading its thread. Pure.
  */
 export type RunPlace = "here" | "elsewhere" | "unknown";
+/** This machine's name as the backend reports it, else `os.hostname()`. */
+export function roleHost(backend: { host?: () => string }): string {
+  return backend.host ? backend.host() : hostname();
+}
+
 export function runPlace(run: Pick<RoleRun, "machine" | "t3_host">, host: string, t3: string): RunPlace {
   if (run.machine === null) return run.t3_host === t3 ? "unknown" : "elsewhere";
   if (machineKey(run.machine) !== machineKey(host)) return "elsewhere";

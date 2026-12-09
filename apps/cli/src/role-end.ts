@@ -13,12 +13,12 @@
 //
 // One wait per pass: every run due to end is asked first, then the pass polls them together for at most 10 minutes.
 import { Database } from "bun:sqlite";
-import { homedir, hostname } from "node:os";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import type { InboxBackend } from "./commands/inbox.ts";
 import type { RoleBackend } from "./commands/role.ts";
 import { withRoleHold, type RoleHoldWait } from "./role-hold.ts";
-import { roleNoteLines, runLocation, runPlace, type RoleRun, type RoleRunEndReason } from "./role-run.ts";
+import { roleHost, roleNoteLines, runLocation, runPlace, type RoleRun, type RoleRunEndReason } from "./role-run.ts";
 import { busyReason } from "./role-busy.ts";
 import { PAST_THE_END, t3BaseUrl, T3Error, type T3Thread, type T3ThreadRun } from "./t3/client.ts";
 import type { T3Seam } from "./t3/dispatch.ts";
@@ -265,8 +265,7 @@ export async function endPass(
   const runs = await backend.open(team);
   if (runs.length === 0) return [];
   const local = t3BaseUrl();
-  // `roleHost` lives in commands/role.ts, which imports this module through the tick.
-  const host = backend.host ? backend.host() : hostname();
+  const host = roleHost(backend);
   const results: EndPassResult[] = [];
   const due: Due[] = [];
   let s: T3Seam | null = null;

@@ -22,6 +22,7 @@ import {
   type RoleRun,
   type RoleRunEndReason,
   type RoleRunPatch,
+  roleHost,
 } from "../role-run.ts";
 import { keepRoleHold, requireRoleHold, type RoleHold, type RoleHoldBackend, type RoleHoldWait } from "../role-hold.ts";
 import { gatherRoleBrief, readPacing, renderRoleBrief, roleBriefStoreFacts, type BriefRow, type RoleBriefFacts, type RoleBriefStoreFacts } from "../role-brief.ts";
@@ -34,7 +35,6 @@ import { resolveRoute } from "../model-routes.ts";
 import { loadRouteInputs, storeConfigIo } from "../model-routes-io.ts";
 import type { ConfigIO } from "../review-readers.ts";
 import { existsSync } from "node:fs";
-import { hostname } from "node:os";
 import { acquireLease, heartbeatLease, LeaseExpiredError, releaseLease } from "../../../../platform/cli-coord/src/lease.ts";
 import { rowVerdictState } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
 import { parseTeamRole, teamMachineRefusal, teamRoleAgentId, teamThreadTitle, type TeamRole, type TeamView } from "../team.ts";
@@ -89,10 +89,6 @@ export interface RoleBackend {
   host?: () => string;
 }
 
-/** This machine's name as the backend reports it, else `os.hostname()`. */
-export function roleHost(backend: Pick<RoleBackend, "host">): string {
-  return backend.host ? backend.host() : hostname();
-}
 
 /** Refuse a run on a machine the team does not run on. */
 function requireTeamMachine(backend: RoleBackend, team: TeamView): void {
@@ -160,9 +156,9 @@ function otherHostRefusal(run: Pick<RoleRun, "id" | "t3_host" | "machine">, host
 }
 
 /** The refusal for a run with no machine recorded whose thread this machine's T3 does not know. Pure. */
-function unknownMachineRefusal(run: Pick<RoleRun, "id" | "thread_id" | "team" | "role">, host: string): string {
+function unknownMachineRefusal(run: Pick<RoleRun, "id" | "thread_id" | "team" | "role">, host: string, local: string): string {
   return (
-    `run ${run.id} has no machine recorded and this machine's T3 (${host}) does not know its thread ${run.thread_id}, so it is taken to be open on another machine; ` +
+    `run ${run.id} has no machine recorded and the T3 of this machine (${host}, T3 ${local}) does not know its thread ${run.thread_id}, so it is taken to be open on another machine; ` +
     `run this there, or end it with \`ob role end ${run.team} ${run.role}\` if its thread is gone`
   );
 }
@@ -284,7 +280,7 @@ export async function startRoleRun(backend: RoleBackend, teamName: string, role:
     // An unreachable T3 throws here and nothing changes.
     const read = await readTeamThread(seam, run.thread_id);
     // A run with no machine recorded whose thread this T3 does not know may be live on another machine: never end it.
-    if (read.kind === "refused" && place === "unknown") throw new AppError(unknownMachineRefusal(run, host));
+    if (read.kind === "refused" && place === "unknown") throw new AppError(unknownMachineRefusal(run, host, local));
     if (read.kind !== "live") {
       ended = await backend.update(team.name, run.id, { end_reason: "gone" });
       if (read.kind === "ended") await unpinEnded(seam, run.thread_id);
@@ -409,7 +405,7 @@ export async function adoptRoleRun(backend: RoleBackend, teamName: string, role:
     if (prev.kind === "live") {
       throw new AppError(`${team.name} ${role} already has run ${open.id} live in thread ${open.thread_id}; end it first with \`ob role end ${team.name} ${role}\``);
     }
-    if (prev.kind === "refused" && place === "unknown") throw new AppError(unknownMachineRefusal(open, host));
+    if (prev.kind === "refused" && place === "unknown") throw new AppError(unknownMachineRefusal(open, host, local));
     ended = await backend.update(team.name, open.id, { end_reason: "gone" });
     if (prev.kind === "ended") await unpinEnded(seam, open.thread_id);
   }
@@ -454,7 +450,7 @@ async function statusOf(run: RoleRun, local: string, seam: () => Promise<T3Seam>
   } catch (err) {
     if (err instanceof T3Error && err.kind === "refused") {
       // A run with no machine recorded may be live on another machine's T3.
-      return place === "unknown" ? { run, thread: "other-host", error: unknownMachineRefusal(run, host) } : { run, thread: "gone", error: null };
+      return place === "unknown" ? { run, thread: "other-host", error: unknownMachineRefusal(run, host, local) } : { run, thread: "gone", error: null };
     }
     return { run, thread: "unread", error: `could not read thread ${run.thread_id}: ${(err as Error).message}` };
   }

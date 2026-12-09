@@ -381,6 +381,20 @@ const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
     },
   ],
   [
+    "adopting a thread refuses while the open run has no machine recorded and this T3 does not know its thread",
+    async (h) => {
+      const f = t3();
+      expect((await h.run(["role", "start", "t", "architect"])).code).toBe(0);
+      await setMachine(h.store, 1, null);
+      // This T3 knows only another live thread, not the run's own.
+      f.threads.splice(0, 1, { ...f.threads[0]!, threadId: "t3-9" });
+      const res = await h.run(["t3", "architect", "t", "--thread", "t3-9"]);
+      expect(res.code).toBe(1);
+      expect(res.err).toContain("run 1 has no machine recorded");
+      expect((await openRoleRuns(h.store, "t")).map((r) => r.id)).toEqual([1]);
+    },
+  ],
+  [
     "a run ended as gone because its thread was settled has that thread unpinned",
     async (h) => {
       const f = t3();
