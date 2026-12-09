@@ -14,6 +14,8 @@ import { apiTimeoutFor, OB_API_PREFIX, OB_API_ROUTES } from "../../../apps/cli/s
 import type { SttEngine } from "../../cli-whatsapp/src/whatsapp/transcribe.ts";
 import { cliDocs } from "../../../apps/cli/test/support/cli-docs.ts";
 import { scopedUser, withScopedApi } from "./scoped-api-harness.ts";
+import { STATUS_JID } from "../../cli-whatsapp/src/whatsapp/status.ts";
+import { existsSync, readdirSync } from "node:fs";
 
 const TOKEN = "a-test-bearer-token-that-is-long-enough";
 const BRIDGE_TOKEN = "bridge-secret-token-QQQ-never-leaves";
@@ -78,7 +80,7 @@ async function storedTranscript(store: Store, id: string): Promise<string | null
 type Reply = { status: number; text: string; headers: Headers; body: any };
 type Call = (method: string, path: string, opts?: { token?: string | null; body?: unknown }) => Promise<Reply>;
 
-async function withApi(engine: SttEngine | undefined, fn: (ctx: { store: Store; call: Call }) => Promise<void>) {
+async function withApi(engine: SttEngine | undefined, fn: (ctx: { store: Store; call: Call; cache: string }) => Promise<void>) {
   const lease = await freshPgStore();
   const store = lease.store;
   const cache = mkdtempSync(join(dir, "cache-"));
@@ -108,7 +110,7 @@ async function withApi(engine: SttEngine | undefined, fn: (ctx: { store: Store; 
     return { status: res.status, text, headers: res.headers, body };
   };
   try {
-    await fn({ store, call });
+    await fn({ store, call, cache });
   } finally {
     await lease.release();
   }
@@ -153,6 +155,22 @@ describe("POST /whatsapp/transcribe", () => {
 
       const thread = await call("GET", `/whatsapp/thread?chat_jid=${encodeURIComponent(ALICE)}`);
       expect(thread.body.items.find((i: any) => i.id === "v1")?.transcript).toBe("hello from a voice note");
+    });
+  });
+
+  test("a Status voice note from someone who is not a favourite is transcribed but its audio is not kept", async () => {
+    const engine = stub(async () => ({ ok: true, text: "status words" }));
+    await withApi(engine, async ({ store, call, cache }) => {
+      const ts = new Date(Date.now() - 60_000).toISOString();
+      await store.q.insert(store.t.whatsappMessage).values({
+        id: "s1", chat_jid: STATUS_JID, chat_name: "Status", sender_jid: ALICE, content: null,
+        ts, is_from_me: 0, media_type: "audio", created_at: ts,
+      });
+      download = downloadOk();
+      const r = await call("POST", "/whatsapp/transcribe", { body: { chat_jid: STATUS_JID, id: "s1" } });
+      expect(r.body).toEqual({ ok: true, transcript: "status words" });
+      const media = join(cache, "media");
+      expect(existsSync(media) ? readdirSync(media, { recursive: true }).length : 0).toBe(0);
     });
   });
 
