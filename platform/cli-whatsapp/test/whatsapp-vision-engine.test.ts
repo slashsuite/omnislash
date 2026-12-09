@@ -254,7 +254,7 @@ describe("claude opt-in engine (explicit vision_engine=claude only)", () => {
     expect(cmd[cmd.indexOf("--allowedTools") + 1]).toBe("Read");
     expect(cmd.some((a) => a.includes(DESCRIBE_PROMPT))).toBe(false);
     expect(opts?.cwd).toBe(dirname(IMG));
-    const stdin = await (opts?.stdin as Blob).text();
+    const stdin = await (opts!.stdin as Blob).text();
     expect(stdin).toContain(DESCRIBE_PROMPT);
     expect(stdin).toContain(basename(IMG));
     await lease.release();
