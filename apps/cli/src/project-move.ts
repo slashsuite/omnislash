@@ -840,7 +840,7 @@ export async function archiveMove(store: Store, manifestPath: string, now: () =>
     // stays live with both. Each one with an item left live is reported.
     const links: string[] = [];
     const isArchived = (end: Value) => archivedItems.has(JSON.stringify([String(end)]));
-    for (const [k, l] of [...archive.get("item_link")!]) {
+    for (const [k, l] of archive.get("item_link")!) {
       if (!exportedLinks.has(k)) continue;
       const ends = [l.from_item, l.to_item];
       const gone = ends.filter(isArchived).map(String);
