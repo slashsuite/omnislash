@@ -137,7 +137,6 @@ import {
   teamInUseRefusal,
   teamView,
   listTeamViews,
-  parseMachineList,
   parseTeamLabel,
   parseTeamRole,
   removeTeam,
@@ -2263,7 +2262,7 @@ export async function teamEdit(store: Store, name: string, req: TeamEditRequest)
     editTeam(store, name, {
       ...(req.icon !== undefined ? { icon: parseTeamLabel("icon", req.icon) } : {}),
       ...(req.display_name !== undefined ? { display_name: parseTeamLabel("display-name", req.display_name) } : {}),
-      ...(req.machines !== undefined ? { machines: parseMachineList(req.machines.join(",")) } : {}),
+      ...(req.machines !== undefined ? { machines: req.machines } : {}),
     }),
   );
   if (!t) throw new ApiFault("not_found", 404, `no team '${name}'`);

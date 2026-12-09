@@ -12,7 +12,7 @@ import { shellWords } from "../remote.ts";
 import { T3_BIN_ENV } from "../t3/client.ts";
 import { homeTeamOf } from "../dev-folders.ts";
 import { writeTeamHome } from "../team-home.ts";
-import { parseMachineList, parseProjectList, parseTeamLabel, TEAM_ROLES, teamLabel, teamRoleAgentId, type Team, type TeamRole, type TeamView } from "../team.ts";
+import { parseProjectList, parseTeamLabel, TEAM_ROLES, teamLabel, teamRoleAgentId, type Team, type TeamRole, type TeamView } from "../team.ts";
 import { unpinTeamThreads } from "../team-thread.ts";
 import { t3ProjectFor, t3Seam, type AgentRegistry, type T3Seam } from "../t3/dispatch.ts";
 import { adoptRoleRun, endOpenRoleRun, renderStart, startRoleRun, type RoleBackend, type RoleStartOutcome } from "./role.ts";
@@ -92,7 +92,7 @@ function machinesLabel(machines: readonly string[]): string {
 }
 
 /** One tab-separated line per team: name, icon, display name, member ids, role threads as `role=thread`, machines (empty for
- * any, so a line for a team with none reads as it did before the column). Pure. */
+ * any, so such a line ends in a tab). Pure. */
 function renderTeamList(teams: TeamView[]): string {
   return teams
     .map((t) =>
@@ -200,7 +200,7 @@ export async function runTeam(ctx: TeamRunCtx, backend: TeamBackend): Promise<vo
   if (sub === "edit") {
     if (!name) throw new UsageError("t3 team edit requires a <name>");
     const machines = ctx.flags.machines;
-    const t = await backend.edit(name, { ...labelFlags(ctx.flags), ...(machines !== undefined ? { machines: parseMachineList(machines) } : {}) });
+    const t = await backend.edit(name, { ...labelFlags(ctx.flags), ...(machines !== undefined ? { machines: machines.split(",").map((m) => m.trim()).filter(Boolean) } : {}) });
     if (!t) throw new AppError(`no team '${name}'`);
     emitTeam(t);
     return;

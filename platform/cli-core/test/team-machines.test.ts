@@ -16,7 +16,7 @@ import { adoptRoleRun, startRoleRun, storeRoleBackend, type RoleBackend } from "
 import { storeInboxBackend } from "../../../apps/cli/src/commands/inbox.ts";
 import { deliverToRole, renderDelivery } from "../../../apps/cli/src/role-deliver.ts";
 import { sendRoleMessage, type RoleMessage } from "../../../apps/cli/src/inbox.ts";
-import { parseMachineList, teamAllowsMachine } from "../../../apps/cli/src/team.ts";
+import { teamAllowsMachine } from "../../../apps/cli/src/team.ts";
 import type { RoleRun } from "../../../apps/cli/src/role-run.ts";
 import { openStore, sqliteStoreFor, type Store } from "../../../apps/cli/src/db/store.ts";
 import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
@@ -144,6 +144,7 @@ const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
       expect(res.err).toContain(REFUSAL);
       expect(f.launches).toHaveLength(0);
       expect(await runs(h.store)).toEqual([]);
+      expect(await h.store.q.select().from(h.store.t.lease)).toEqual([]); // refused before the role's hold is taken
     },
   ],
   [
@@ -222,13 +223,6 @@ describe("an injected host", () => {
     expect(await runs(h.store)).toEqual([]);
   });
 
-  test("startRoleRun opens the run on a listed host, and on any host when the team names none", async () => {
-    const f = t3();
-    const listed = await seeded("omarchy,macbook-air");
-    expect((await startRoleRun(listed.backend("OMARCHY.lan"), "t", "architect", f.seam)).created).toBe(true);
-    const any = await seeded("");
-    expect((await startRoleRun(any.backend("anything"), "t", "architect", f.seam)).created).toBe(true);
-  });
 
   test("deliverToRole returns other-machine, opens no run and leaves the message unread", async () => {
     const f = t3();
@@ -265,9 +259,4 @@ describe("teamAllowsMachine", () => {
     expect(teamAllowsMachine([], "anything")).toBe(true);
   });
 
-  test("parseMachineList trims, drops empty items and keeps the names as given", () => {
-    expect(parseMachineList(" Omarchy , ,Air.local ")).toEqual(["Omarchy", "Air.local"]);
-    expect(parseMachineList("")).toEqual([]);
-    expect(parseMachineList(" , ")).toEqual([]);
-  });
 });

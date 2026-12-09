@@ -41,11 +41,6 @@ function teamMachinesOf(raw: string | null | undefined): string[] {
     .filter(Boolean);
 }
 
-/** `--machines a,b` as the list to store: split on commas, trimmed, empty items dropped. `''` is the empty list (any machine). Pure. */
-export function parseMachineList(raw: string): string[] {
-  return teamMachinesOf(raw);
-}
-
 /** A machine name as matched: lower case, everything from the first dot dropped (`Air.local` is `air`). Pure. */
 function machineKey(name: string): string {
   return name.trim().toLowerCase().split(".")[0] ?? "";
