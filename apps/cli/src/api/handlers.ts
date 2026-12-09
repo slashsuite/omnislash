@@ -750,7 +750,7 @@ export async function whatsappThread(store: Store, query: WhatsappThreadQuery): 
 }
 
 /** Bytes for the server to send as they are, with their headers. */
-export interface WhatsappBytes {
+interface WhatsappBytes {
   bytes: Uint8Array<ArrayBuffer>;
   headers: Record<string, string>;
 }
@@ -769,7 +769,7 @@ export async function whatsappMedia(store: Store, query: { chat_jid: string; id:
       headers: {
         "content-type": media.contentType,
         "cache-control": persist ? "private, max-age=86400" : "private, no-store",
-        "content-disposition": `inline; filename="${media.filename.replace(/["\\\r\n]/g, "_")}"`,
+        "content-disposition": `inline; filename="${media.filename.replace(/[^\x20-\x7e]|["\\]/g, "_")}"`,
       },
     };
   } catch (e) {

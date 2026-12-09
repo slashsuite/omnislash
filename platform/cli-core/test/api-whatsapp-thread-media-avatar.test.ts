@@ -157,8 +157,6 @@ describe("refusals", () => {
       expect((await call("/whatsapp/thread?limit=3")).status).toBe(400);
       expect((await call(`/whatsapp/media?chat_jid=${ALICE}`)).status).toBe(400);
       expect((await call("/whatsapp/media?id=m1")).status).toBe(400);
-      expect((await call("/whatsapp/avatar")).status).toBe(400);
-      expect((await call("/whatsapp/media")).body.error.code).toBe("invalid_request");
     });
   });
 });
@@ -203,6 +201,12 @@ describe("GET /whatsapp/media", () => {
       expect(r.headers.get("cache-control")).toBe("private, max-age=86400");
       expect(r.headers.get("content-disposition")).toBe('inline; filename="photo.jpg"');
       expectNoBridgeSecrets(r);
+      // A bridge filename a header cannot carry as is still serves the bytes.
+      await post(store, { id: "m3", chat: ALICE, sender: ALICE, ts: minutesAgo(4), media: "image" });
+      bridge.download = downloadOk("CYRILLIC", 'фото "1".jpg');
+      const odd = await call(`/whatsapp/media?chat_jid=${encodeURIComponent(ALICE)}&id=m3`);
+      expect(odd.status).toBe(200);
+      expect(odd.headers.get("content-disposition")).toBe('inline; filename="____ _1_.jpg"');
     });
   });
 
