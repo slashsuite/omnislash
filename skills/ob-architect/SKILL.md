@@ -116,10 +116,10 @@ that names a decision, a destructive step (back up first, and say so), or anythi
   silently would stall the queue unseen. Add an hourly prompt to your own role once per team, if `ob schedule list --all`
   does not show it, and leave it: `ob schedule add watchdog-<team> --every 1h --team <team> --role architect --prompt '<the watchdog run>' --while-building`
   (see "Scheduled prompts" below). It fires only while the team has a build launching, building or handed off. A watchdog whose `ob schedule show` lacks that line
-  was added without the flag: delete it and add it again. Use T3 `schedule_task` only where `ob schedule` cannot reach (no API, no tick on this machine). Each run checks that every handed-off PR is moving through the sentinel and dispatches
+  was added without the flag: delete it and add it again. Each run checks that every handed-off PR is moving through the sentinel and dispatches
   the next. When the builder is moving, it ends quietly. When the builder is stalled, blocked or needs the owner, it
   pushes.
-- **Scheduled prompts are `ob schedule`, not T3 `schedule_task`.** A job lives in OmniSlash, not in a thread, so it
+- **Scheduled prompts are `ob schedule`, never T3 `schedule_task`, on every machine.** A watchdog or other recurring prompt bound to a thread dies with its run and duplicates the ob job, so there is no fallback: where `ob schedule` cannot reach, ask the owner instead. A job lives in OmniSlash, not in a thread, so it
   outlives the run that made it and reaches the role's open run, or starts one. `ob schedule add <name> (--every 1h | --cron '0 7 * * 1-5' | --once <iso>) --team <t> --role architect|sentinel|muse --prompt '<text>'`
   queues the prompt into that role's inbox when it falls due, and the next `ob role tick` (every 15 minutes) delivers it,
   so a job fires up to 15 minutes late. Cron times are UTC: `0 7 * * 1-5` fires at 07:00 UTC, so write the hour in UTC. `--cmd '<shell>' [--cwd <dir>] [--host <machine>]` runs a command on that machine's
