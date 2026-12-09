@@ -127,6 +127,8 @@ interface Manifest {
   tables: Record<string, ManifestTable>;
   /** Links between a moved item and one that stays: not exported, archived with the moved end. */
   dropped: { item_link: Row[] };
+  /** The item each build row with no item recorded was exported for, by build row id. Older manifests have none. */
+  build_items?: Record<string, string>;
 }
 
 export interface StepResult {
@@ -475,6 +477,13 @@ export async function exportMove(store: Store, projectIds: string[], outDir: str
     if (refusals.length > 0) throw refused(outDir, "export", ["nothing was exported:", ...refusals]);
 
     const tagNames = tagNamesOf(sel.rows.get("tag")!);
+    // A build row with no item recorded is bound by its ticket ref; record the item it names now, as the tracker may change.
+    const buildItems: Record<string, string> = {};
+    for (const build of sel.rows.get("spinoff")!) {
+      if (build.item_id) continue;
+      const item = await ticketItemIdFor(s, String(build.ticket_ref));
+      if (item !== null) buildItems[String(build.id)] = item;
+    }
     const tables: Record<string, ManifestTable> = {};
     for (const t of MOVED_TABLES) {
       const columns = columnsOf(meta, t);
@@ -488,6 +497,7 @@ export async function exportMove(store: Store, projectIds: string[], outDir: str
       projects: sel.projects.map((p) => ({ id: String(p.id), name: String(p.name), key: (p.key as string | null) ?? null })),
       tables,
       dropped: { item_link: sel.dropped },
+      build_items: buildItems,
     };
     return { manifest, files: sel.rows, notes: sel.notes };
   });
@@ -757,10 +767,12 @@ export async function archiveMove(store: Store, manifestPath: string, now: () =>
       left.push(...named("added after the export, left live", leftover.map(([k]) => k)), ...named("changed after the export, left live", changed), ...named("gone before the archive", gone));
     }
 
-    // A link to an item that stays, made after the export, stays live with its moved item.
+    // A link to an item that stays, made after the export, stays live with its moved item. A link that was exported is
+    // already on the target, so it holds nothing live; it is settled with its items below.
     const linkKey = (l: Row) => JSON.stringify(keyOf(keyColumns("item_link"), l));
+    const exportedLinks = new Set(manifest.tables.item_link!.keys.map((k) => JSON.stringify(k)));
     const knownCross = new Set(manifest.dropped.item_link.map(linkKey));
-    const newCross = sel.dropped.filter((l) => !knownCross.has(linkKey(l)));
+    const newCross = sel.dropped.filter((l) => !knownCross.has(linkKey(l)) && !exportedLinks.has(linkKey(l)));
     if (newCross.length > 0) {
       staying.get("item_link")!.push(...newCross);
       left.push(`  item_link: ${newCross.length} link(s) to items that stay, added after the export, left live: ${first20(newCross.map((l) => keyOf(keyColumns("item_link"), l)))}`);
@@ -796,19 +808,22 @@ export async function archiveMove(store: Store, manifestPath: string, now: () =>
       const live = [...exported, ...ids(sel.rows.get(t)!).map(String)];
       return new Set(live.filter((id) => !archive.get(t)!.has(JSON.stringify([id]))));
     };
-    const keepWith = async (t: MovedTable, what: string, owners: Set<string>, ownerOf: (row: Row) => Value | undefined | Promise<Value>) => {
+    const keepWith = async (t: MovedTable, what: string, owners: Set<string>, ownersOf: (row: Row) => Promise<unknown[]> | unknown[]) => {
       for (const [k, row] of archive.get(t)!) {
-        const owner = String(await ownerOf(row));
-        if (!owners.has(owner)) continue;
+        const owner = (await ownersOf(row)).map(String).find((o) => owners.has(o));
+        if (owner === undefined) continue;
         archive.get(t)!.delete(k);
         held.push(`  ${t} ${(JSON.parse(k) as string[]).join("/")}: kept live with ${what} ${owner}`);
       }
     };
     const stayingItems = await stayingIds("item");
-    for (const t of [...DETAIL_TABLES, "item_tag", "event"] as const) await keepWith(t, "item", stayingItems, (r) => r.item_id);
-    // A build row with no item recorded belongs to the item its ticket ref names, as it did when the export chose it.
-    await keepWith("spinoff", "item", stayingItems, (r) => r.item_id || ticketItemIdFor(s, String(r.ticket_ref)));
-    await keepWith("scheduled_job_run", "job", await stayingIds("scheduled_job"), (r) => r.job_id);
+    for (const t of [...DETAIL_TABLES, "item_tag", "event"] as const) await keepWith(t, "item", stayingItems, (r) => [r.item_id]);
+    // A build row with no item recorded belongs to the item the export resolved its ticket ref to, and to the item the
+    // ref names today: it stays live when either one does.
+    await keepWith("spinoff", "item", stayingItems, async (r) =>
+      r.item_id ? [r.item_id] : [manifest.build_items?.[String(r.id)], await ticketItemIdFor(s, String(r.ticket_ref))].filter((x) => x != null),
+    );
+    await keepWith("scheduled_job_run", "job", await stayingIds("scheduled_job"), (r) => [r.job_id]);
     const archivedProjects = new Set([...archive.get("project")!.keys()].map((k) => (JSON.parse(k) as string[])[0]));
     for (const p of manifest.projects) {
       if (archivedProjects.has(p.id) || p.key === null) continue;
@@ -821,6 +836,22 @@ export async function archiveMove(store: Store, manifestPath: string, now: () =>
       [l.from_item, l.to_item].every((end) => !exportedItems.has(String(end)) || archivedItems.has(JSON.stringify([String(end)]))),
     );
     for (const l of manifest.dropped.item_link) if (!crossLinks.includes(l)) archive.get("item_link")!.delete(linkKey(l));
+    // An exported link is archived when either of its items is (the delete would cascade it anyway), and otherwise
+    // stays live with both. Each one with an item left live is reported.
+    const links: string[] = [];
+    const isArchived = (end: string) => archivedItems.has(JSON.stringify([end]));
+    for (const [k, l] of archive.get("item_link")!) {
+      if (!exportedLinks.has(k)) continue;
+      const ends = [String(l.from_item), String(l.to_item)];
+      const gone = ends.filter(isArchived);
+      if (gone.length === 2) continue;
+      const name = `  item_link ${(JSON.parse(k) as string[]).join("/")}: exported, `;
+      if (gone.length === 1) links.push(`${name}archived with item ${gone[0]}; item ${ends.find((e) => e !== gone[0])} stays`);
+      else {
+        archive.get("item_link")!.delete(k);
+        links.push(`${name}left live: both its items stay`);
+      }
+    }
 
     const at = now().toISOString();
     const counts: string[][] = [];
@@ -845,6 +876,7 @@ export async function archiveMove(store: Store, manifestPath: string, now: () =>
       ...table(["table", "archived", "left live"], counts),
     );
     if (crossLinks.length > 0) report.push("", `archived ${crossLinks.length} dropped link(s) with their moved item`);
+    if (links.length > 0) report.push("", "EXPORTED LINKS with an item left live:", ...links);
     if (left.length > 0 || held.length > 0) report.push("", "LEFT LIVE, not on the target:", ...left, ...held);
     report.push(...STAYS_BEHIND);
     return { ok: left.length === 0 && held.length === 0, report: report.join("\n") };
