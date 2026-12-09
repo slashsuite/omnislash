@@ -14,6 +14,7 @@ attribution anywhere.
 
 ## 0. Orient + stay visible
 - Nobody is there to answer a permission prompt. Use absolute paths in destructive shell commands, and do not wait on a prompt. Take another way, or record `blocked` (§2) and say what was refused.
+- **A step only the owner can do comes before the verdict, never in it.** Some work needs the owner to act: a Google sign-in, a device in their hand, a web page you cannot drive. (A planned account change you can run yourself stays yours, next bullet.) Stamp `ob agent register --id <branch> --status needs-human --note '<the step, no link>'` first, then ask in your thread as a plain instruction, not through the question tool: what to do, where, and what it proves (`Sign in to Google once at <url>, so we can see the new sign-in path work.`). No gate line or PR footer, and no `/ob-spinoff-handoff`: nothing is ready yet. Once they reply, register `--status working`, then check the result yourself. If it failed, fix it, stamp `needs-human` again and ask again. If it worked, finish the build and gate (§1 to §3), then run §4 in order from (a), recording the verdict for what is left: `landable` when nothing needs their judgment, so you hand off yourself. If the owner cannot do it, stop on `blocked` (§2). If the step can only run after the merge and deploy, do not ask for it now: name it in the PR body and the handoff as the check after deploy.
 - **A planned change to the owner's own accounts is not asked step by step.** When your ticket lists the steps of a cut-over or setup on the owner's own infrastructure (Cloudflare, their GitHub repos and secrets, DNS) and the owner has said go on it, run the listed steps in order without asking again, and report each one in your handoff. Ask only for a step that is not on the list, anything destructive with no way back, or a message to another person.
 - **`<branch>` in an `ob agent` command means your builder id:** the branch in OmniSlash and omnibus, the lowercase ticket ref (`hc-7`) in any other repo, whose branch is a title slug. The launch prompt names it.
 - Heartbeat while working: `ob agent heartbeat <branch>`. Keep status current. Do not prompt `/rename`.
@@ -123,6 +124,7 @@ behind the gate result is a reason nobody sees (a longer one is cut at a word bo
 - `State: needs-human: <what to decide or look at>`: built and gated, but the human must judge it (feel, wording,
   anything visual). Write the reason as the question the owner answers, not as a status report: `is the empty-state wording
   right?`, never `judge home` or `added the band; gate green`. If you can decide it yourself, decide it and do not park. Shown as `🙋 needs you: <reason>`. When you put the question to the owner in your thread, ask it with the question tool (`AskUserQuestion`), never as plain text in your final message (`skills/ob-ask-one-by-one`; a Gemini model asks in plain text, one numbered question at a time). Also `--status needs-human`, which marks your thread title `🙋`; once the owner has replied, your first act is `ob agent register --id <branch> --status working` to clear it.
+  Never put a step only the owner can do in a `needs-human` reason; it comes before the verdict (§0). A reason naming a step already done keeps telling the owner, through `🙋 needs you`, to do it again.
 - `State: blocked: <what decision or access, from whom>`: stopped and cannot proceed. Shown as `⛔ blocked on: <reason>`.
   Also `--status blocked`.
 - `State: partial: <what is missing>`: some criteria met, others not. Shown as `🧩 missing: <reason>`. Stay
@@ -290,6 +292,7 @@ Gate green. PR: <url>
 ```
 
 - **First line: done or not, and whether the owner must act.**
+- **Unmerged is not live.** While the PR is unmerged, say it is ready to merge, never that it is live. If a server, DNS or account change (§0) already runs before the merge, say what runs now and what still waits on the merge.
 - **Then what changed for whoever uses it, in a sentence or two,** and why to trust it (it passed, how a fix was proven). No headings, no bullet lists of results, no test counts, file names or run-by-run detail.
 - **Only what the owner would want to know:** a real catch from the review, a reviewer that did not run, a deviation from the brief (that is an ask, below).
 - **The rest goes in the PR body and the ticket,** where the architect reads it. The architect wants the detail; the owner does not.
@@ -311,7 +314,7 @@ Gate green. PR: <url>
 ```
 
 - **Open with the ask.** Nothing goes above it.
-- **Each ask is a yes/no or A/B question,** with your recommendation and the command or URL to check. "Judge X" is not an ask.
+- **Each decision ask is a yes/no or A/B question** (a step only the owner can do is not one: §0), with your recommendation and the command or URL to check. "Judge X" is not an ask.
 - **Short sentences, no jargon.** No file lists, test counts, measurements or history. If the owner must know it to answer, say it in a few words.
 - **Only real asks.** If you can decide it, decide it. A deviation from the brief is an ask; anything the owner need not act on is not.
 - **Below the rule, one line:** gate result and PR link. All other detail goes in the PR body.
