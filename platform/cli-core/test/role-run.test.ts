@@ -2,6 +2,8 @@
 // Every case runs twice: locally against a throwaway SQLite store through `runCli`, and over the API, where the CLI's
 // own requests go through `createObApi` on a real Postgres store (a local cluster, no network, no live database).
 import { Database } from "bun:sqlite";
+import { hostname } from "node:os";
+import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, test } from "bun:test";
 import { freshDbPath, runCli, type CliResult } from "../../../apps/cli/test/helpers.ts";
 import { installFakeT3, type FakeT3Install } from "../../../apps/cli/test/fake-t3.ts";
@@ -138,6 +140,12 @@ async function withHost<T>(host: string, fn: () => Promise<T>): Promise<T> {
 async function runs(store: Store): Promise<RoleRun[]> {
   const t = store.t.roleRun;
   return (await store.q.select().from(t).orderBy(t.id)) as RoleRun[];
+}
+
+/** Set a run's recorded machine, as another machine's start (or an older build, with null) would have left it. */
+async function setMachine(store: Store, id: number, machine: string | null): Promise<void> {
+  const t = store.t.roleRun;
+  await store.q.update(t).set({ machine }).where(eq(t.id, id));
 }
 
 async function leaseHolder(store: Store, resource: string): Promise<string | null> {
@@ -309,7 +317,7 @@ const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
     async (h) => {
       t3();
       expect((await withHost(OTHER_HOST, () => h.run(["role", "start", "t", "muse"]))).code).toBe(0);
-      const refusal = `run 1 was opened on ${OTHER_HOST}; this machine's T3 is ${t3BaseUrl()}`;
+      const refusal = `run 1 was opened on ${hostname()} (T3 ${OTHER_HOST}); this machine is ${hostname()} (T3 ${t3BaseUrl()})`;
       const status = await h.run(["role", "status", "t", "muse"]);
       expect(status.code).toBe(1);
       expect(status.err).toContain(refusal);
@@ -321,6 +329,67 @@ const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
       expect(start.err).toContain(refusal);
       expect((await openRoleRuns(h.store, "t", "muse")).map((r) => r.id)).toEqual([1]);
       expect(fake!.launches).toHaveLength(1);
+    },
+  ],
+  [
+    "a run on another machine with the same loopback T3 is not ended as gone: start, status and end refuse by name",
+    async (h) => {
+      const f = t3();
+      expect((await h.run(["role", "start", "t", "muse"])).code).toBe(0);
+      await setMachine(h.store, 1, "other-laptop");
+      // This machine's T3 does not know the other machine's thread.
+      f.threads.splice(0);
+      const refusal = `run 1 was opened on other-laptop (T3 ${t3BaseUrl()}); this machine is ${hostname()}`;
+      for (const args of [["role", "start", "t", "muse"], ["role", "status", "t", "muse"], ["role", "end", "t", "muse"]]) {
+        const res = await h.run(args);
+        expect(res.code).toBe(1);
+        expect(res.err).toContain(refusal);
+      }
+      expect((await openRoleRuns(h.store, "t", "muse")).map((r) => r.id)).toEqual([1]);
+      expect(f.launches).toHaveLength(1);
+    },
+  ],
+  [
+    "a run records this machine, and one with no machine recorded gets it when its thread is live here",
+    async (h) => {
+      const f = t3();
+      expect((await h.run(["role", "start", "t", "architect"])).code).toBe(0);
+      expect((await runs(h.store))[0]!.machine).toBe(hostname());
+      await setMachine(h.store, 1, null);
+      const again = await h.run(["role", "start", "t", "architect"]);
+      expect(again.code).toBe(0);
+      expect(f.launches).toHaveLength(1);
+      expect((await runs(h.store))[0]).toMatchObject({ id: 1, ended_at: null, machine: hostname() });
+    },
+  ],
+  [
+    "a run with no machine recorded whose thread this T3 does not know is kept open, and a person can still end it",
+    async (h) => {
+      const f = t3();
+      expect((await h.run(["role", "start", "t", "architect"])).code).toBe(0);
+      await setMachine(h.store, 1, null);
+      f.threads.splice(0);
+      const start = await h.run(["role", "start", "t", "architect"]);
+      expect(start.code).toBe(1);
+      expect(start.err).toContain("run 1 has no machine recorded");
+      const status = await h.run(["role", "status", "t", "--json"]);
+      expect(status.out).toContain('"thread": "other-host"');
+      expect(f.launches).toHaveLength(1);
+      expect((await openRoleRuns(h.store, "t")).map((r) => r.id)).toEqual([1]);
+      expect((await h.run(["role", "end", "t", "architect"])).code).toBe(0);
+      expect((await runs(h.store))[0]).toMatchObject({ end_reason: "manual" });
+    },
+  ],
+  [
+    "a run ended as gone because its thread was settled has that thread unpinned",
+    async (h) => {
+      const f = t3();
+      expect((await h.run(["role", "start", "t", "architect"])).code).toBe(0);
+      f.threads[0]!.settled = true;
+      expect((await h.run(["role", "start", "t", "architect"])).code).toBe(0);
+      expect(f.launches).toHaveLength(2);
+      expect(f.unpinned).toEqual(["t3-1"]);
+      expect((await runs(h.store))[0]).toMatchObject({ id: 1, end_reason: "gone" });
     },
   ],
   [

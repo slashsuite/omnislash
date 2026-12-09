@@ -145,6 +145,11 @@ export function runPlace(run: Pick<RoleRun, "machine" | "t3_host">, host: string
   return run.t3_host === t3 ? "here" : "elsewhere";
 }
 
+/** Where a run is, for a message: its machine when that is not `host`, else its T3 URL. Pure. */
+export function runLocation(run: Pick<RoleRun, "machine" | "t3_host">, host: string): string {
+  return run.machine !== null && machineKey(run.machine) !== machineKey(host) ? run.machine : run.t3_host;
+}
+
 /** What a run's update may carry: the thread a launch got, the activity a read saw, or the end. */
 export interface RoleRunPatch {
   thread_id?: string;

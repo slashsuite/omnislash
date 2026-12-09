@@ -16,7 +16,7 @@ import type { InboxBackend } from "./commands/inbox.ts";
 import type { RoleBackend } from "./commands/role.ts";
 import type { RoleMessage } from "./inbox.ts";
 import { keepRoleHold, withRoleHold, type RoleHold, type RoleHoldWait } from "./role-hold.ts";
-import { roleRunHolder, runPlace, type RoleRun } from "./role-run.ts";
+import { roleRunHolder, runLocation, runPlace, type RoleRun } from "./role-run.ts";
 import { t3BaseUrl } from "./t3/client.ts";
 import type { T3Seam } from "./t3/dispatch.ts";
 import { teamAllowsMachine, type TeamRole } from "./team.ts";
@@ -84,7 +84,7 @@ async function deliverHeld(
   const host = roleHost(backend);
   const [open] = await backend.open(team, role);
   const place = open ? runPlace(open, host, local) : "here";
-  if (open && place === "elsewhere") return { kind: "other-host", run: open, host: open.machine ?? open.t3_host };
+  if (open && place === "elsewhere") return { kind: "other-host", run: open, host: runLocation(open, host) };
   // A run with no machine recorded whose thread this T3 does not know may be live on another machine: leave it be.
   if (open?.thread_id && place === "unknown") {
     const { readTeamThread } = await import("./t3/dispatch.ts");

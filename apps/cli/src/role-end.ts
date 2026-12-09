@@ -18,7 +18,7 @@ import { join } from "node:path";
 import type { InboxBackend } from "./commands/inbox.ts";
 import type { RoleBackend } from "./commands/role.ts";
 import { withRoleHold, type RoleHoldWait } from "./role-hold.ts";
-import { roleNoteLines, runPlace, type RoleRun, type RoleRunEndReason } from "./role-run.ts";
+import { roleNoteLines, runLocation, runPlace, type RoleRun, type RoleRunEndReason } from "./role-run.ts";
 import { busyReason } from "./role-busy.ts";
 import { PAST_THE_END, t3BaseUrl, T3Error, type T3Thread, type T3ThreadRun } from "./t3/client.ts";
 import type { T3Seam } from "./t3/dispatch.ts";
@@ -277,7 +277,7 @@ export async function endPass(
     const place = runPlace(run, host, local);
     if (place === "elsewhere") {
       r.result = "skipped";
-      r.reason = `run on ${run.machine ?? run.t3_host}`;
+      r.reason = `run on ${runLocation(run, host)}`;
       continue;
     }
     if (!run.thread_id) {
