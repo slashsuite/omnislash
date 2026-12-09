@@ -133,6 +133,8 @@ export interface ObApiDeps {
   projectSecrets?: h.ProjectSecretDeps;
   /** The WhatsApp bridge fetch a send uses. Left undefined in production (global fetch); tests inject a fixture. */
   whatsappSend?: h.WhatsappSendDeps;
+  /** The STT engine a voice-note transcription uses. Left undefined in production (local whisper); tests inject a stub. */
+  whatsappTranscribe?: h.WhatsappTranscribeDeps;
   /** OB-1808: where host jobs live and how they start. Left undefined in production; tests inject a fake spawn. */
   hostJobs?: HostJobDeps;
   /** OB-1809: what POST /deploys/run runs. Left undefined in production; tests inject a fake so nothing reaches systemd. */
@@ -1052,6 +1054,10 @@ async function route(
       if (!jid) bad("'jid' is required");
       const avatar = await h.whatsappAvatar(store, { jid });
       return new Response(avatar.bytes, { headers: avatar.headers });
+    }
+    if (second === "transcribe" && segments.length === 2 && method === "POST") {
+      const body = await readJson(req);
+      return json(await h.whatsappTranscribe(store, { chat_jid: reqString(body, "chat_jid"), id: reqString(body, "id") }, deps.whatsappTranscribe));
     }
     // OB-1809: the rest of `ob whatsapp`. The cap is the draft one: a base64 attachment is not a small JSON body.
     if (second === "send" && segments.length === 2 && method === "POST") {
