@@ -62,7 +62,6 @@ export const DEFAULTS: Record<string, string> = {
   // opencode-go/deepseek-v4.1-flash (refusing to continue if the stamp did not take),
   // POST /prompt `{text}` to start the turn, then execs the full TUI with `--session`.
   // Resume is `--session` with no brief. The pin is a session API call, not a `--model` flag.
-  // Headless still spawns `opencode run --auto` (the wrapper is not a headless verb).
   opencode_spinoff_agent_cmd: ".opencode/spinoff-tui.sh",
   // Model for the server headless `claude -p` jobs: whatsapp suggest, converse, and describe under
   // vision_engine=claude.

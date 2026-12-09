@@ -7,7 +7,6 @@ export const HEADLESS_MODEL = "claude-haiku-5-5";
 export type HeadlessRunOpts = {
   prompt: string;
   model?: string;
-  tools?: string[];
   cwd?: string;
   timeout?: number;
 };
@@ -48,7 +47,7 @@ export function headlessRunArgv(opts: { model?: string | undefined; tools?: stri
 export async function runHeadless(opts: HeadlessRunOpts): Promise<string> {
   // The prompt goes on stdin, never in argv: Linux caps one argv string at 128 KiB (MAX_ARG_STRLEN),
   // so a long day summary in argv failed to spawn with E2BIG.
-  const proc = Bun.spawn(headlessRunArgv({ model: opts.model, tools: opts.tools }), {
+  const proc = Bun.spawn(headlessRunArgv({ model: opts.model }), {
     cwd: opts.cwd ?? homedir(),
     stdin: new Blob([opts.prompt]),
     stdout: "pipe",

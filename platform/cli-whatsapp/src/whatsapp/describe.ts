@@ -1,5 +1,5 @@
 import type { Store } from "../../../../apps/cli/src/db/store.ts";
-import { basename, dirname } from "node:path";
+import { dirname } from "node:path";
 import { and, eq } from "drizzle-orm";
 import { AppError } from "../../../../apps/cli/src/errors.ts";
 import { headlessRunArgv } from "../../../../apps/cli/src/headless-run.ts";
@@ -251,7 +251,7 @@ async function claudeVisionEngine(store: Store, spawn: SpawnProc, which: WhichFn
       const pre = available();
       if (!pre.ok) return pre;
       try {
-        const prompt = `${DESCRIBE_PROMPT}\n\nThe image is the file ${basename(imagePath)} in the current directory. Read it.`;
+        const prompt = `${DESCRIBE_PROMPT}\n\nThe image is the file ${imagePath}. Read it.`;
         const proc = spawn(headlessRunArgv({ model, tools: ["Read"] }), {
           cwd: dirname(imagePath),
           stdin: new Blob([prompt]),

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { freshPgStore, type PgStoreLease } from "../../../apps/cli/test/pg/store.ts";
 import { spawnBudget } from "../../../apps/cli/test/helpers.ts";
@@ -256,7 +256,7 @@ describe("claude opt-in engine (explicit vision_engine=claude only)", () => {
     expect(opts?.cwd).toBe(dirname(IMG));
     const stdin = await (opts!.stdin as Blob).text();
     expect(stdin).toContain(DESCRIBE_PROMPT);
-    expect(stdin).toContain(basename(IMG));
+    expect(stdin).toContain(IMG);
     await lease.release();
   }, PG_BUDGET);
 
