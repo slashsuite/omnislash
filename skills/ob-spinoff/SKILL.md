@@ -224,14 +224,19 @@ Once the build is committed, finish in this order. It is the only normal complet
   - **Title.** The title is the squash subject: a Conventional Commit (scoped by the ticket ref on omnibus, by the area everywhere else, see below) that says **why the change
     matters**, not what it touches. `fix(worktree): new-worktree default was ignored on existing worktrees` (`fix(<KEY>-1234): …` on omnibus), not
     `fix(worktree): remove buildContextualThreadOptions`. Use the type that fits the whole change, not the type of a later `test` or fixup commit.
-  - **Body.** When the architect squash-merges, the PR body becomes the commit body on `main` (see `ob-land`), so write all of it as plain commit prose, not a PR template. Open with the problem in the user's terms, from the ticket's brief. Then one or two sentences on
-    the solution. Do not lead with an inventory of files and functions; the diff already has that. Plain words: none of the AI tells listed in `ob-marketing-copy` (AI tells). On omnibus, after the prose comes a
+  - **Body.** When the architect squash-merges, the PR body becomes the commit body on `main` (see `ob-land`). Write it in plain words, with none of the AI tells listed in `ob-marketing-copy` (AI tells), and in these parts, in this order:
+    1. **An opening paragraph, no heading:** the problem in the user's terms, from the ticket's brief.
+    2. **`## Before`:** what the user or the system saw before the change, shown on one real case: a command and its output, a number, or a screenshot.
+    3. **`## After`:** the same case after the change, so a reader compares the two side by side. Then one or two sentences on how the change does it, and any design choice a reviewer must know (an option you did not take, and why).
+    4. **`## Testing`:** how it was tested, the commands and their results in plain words.
+
+    Never write a `## What changed` section or a list of files and functions: the diff already has that. On omnibus, after `## Testing` comes a
     `## Skeptical review` section once the review has run (ob-skeptical-review), then `## Done check` as the last section, then the `State:` and `Gate:` lines from the commit as the last lines (§2).
   - **`## Done check`.** Every `## Done when` item on the ticket, pass or fail, with its evidence: test name, command output, or screenshot path and what it shows. A failed or unchecked item is stated, not omitted. On omnibus it goes in the PR body (above); everywhere else it goes in the `--report` file (below), not in the PR.
   - **Every repo except omnibus: nothing of ob in the PR.** ob is your private workflow, so a PR in any other
     repo reads like an ordinary open-source PR. On OmniSlash, whose product is `ob`, the text may name an `ob` command or file the change is about; a ticket ref, a verdict line and the process words stay out. The shared title and body rules above still apply. The rules below replace the omnibus-only parts above, and override any `repos/<project>/AGENTS.md` line that says otherwise:
     - Title and every commit subject: `<type>(<area>): <subject>`, where the area is the code it touches (`engine`, `web`, `ui-react`). No ticket ref.
-    - Body, in the same plain words: the problem, what changed and why, and how it was tested (commands and results in plain words, plus screenshots or visual results where the repo has them).
+    - Body: the same four parts (the opening, `## Before`, `## After`, `## Testing`), with screenshots or visual results in Before and After where the repo has them.
     - Never in the title, body or commit messages: a ticket ref, a `State:`, `Gate:` or `Visual:` line, the words architect, builder, spinoff or omnibus (on OmniSlash, only where they name the process), or (outside OmniSlash) an `ob` command or `AGENTS.md`.
     - Branch: `ob spinoff` already named it: a slug of the ticket title (no ref), or on OmniSlash the lowercase ref. Keep it; your builder id is the lowercase ref (`hc-7`).
     - Commit bodies carry no `State:` or `Gate:` line. Record the verdict on the row instead (§2):

@@ -142,7 +142,7 @@ gh pr create --base main --head <branch> --title "<type>(<REF>-N): <title>" --bo
 
 The PR title is the squash subject, so it is a ticket-scoped Conventional Commit and keeps the builder's
 type (`feat` / `fix` / `chore` / …; the scope may be the per-project ref, `feat(<REF>-12)`). The body
-is the commit body: what changed and why, and on omnibus the `State:` and `Gate:` lines (step 1). **No AI attribution** in the
+is the commit body: the problem, `## Before`, `## After` and `## Testing` (ob-spinoff 4c), never a `## What changed` list, and on omnibus the `State:` and `Gate:` lines (step 1). **No AI attribution** in the
 title or the body. A builder on a T3 thread then registers the PR with `link_pull_request`. The CI wait below
 (`pr-wait`) marks the row as waiting on CI (phase `pr_ci`, OS-285) when it starts on a building row's PR, so a
 push after a review round marks it again. A sent-back row stays in `updating_pr`; a refusal is one stderr line, not a stop.
