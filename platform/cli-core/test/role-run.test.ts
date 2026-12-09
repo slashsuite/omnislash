@@ -14,7 +14,7 @@ import { t3BaseUrl, T3Error, T3_BASE_URL_ENV } from "../../../apps/cli/src/t3/cl
 import { checkoutOf } from "../../../apps/cli/src/commands/t3-team.ts";
 import { teamHandoffTarget } from "../../../apps/cli/src/team.ts";
 import { roleRunRequestId } from "../../../apps/cli/src/commands/role.ts";
-import { openRoleRuns, updateRoleRun, type RoleRun } from "../../../apps/cli/src/role-run.ts";
+import { openRoleRuns, runPlace, updateRoleRun, type RoleRun } from "../../../apps/cli/src/role-run.ts";
 import { openStore, sqliteStoreFor, type Store } from "../../../apps/cli/src/db/store.ts";
 import { leaseStatus } from "../../cli-coord/src/lease.ts";
 import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
@@ -584,5 +584,25 @@ describe("OS-129: role start follows the active models profile", () => {
       else process.env.OB_MODELS_FILE = saved;
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("runPlace", () => {
+  const LOOP = "http://127.0.0.1:3773";
+  test("a loopback t3_host with no machine recorded is unknown, never here", () => {
+    expect(runPlace({ machine: null, t3_host: LOOP }, "air", LOOP)).toBe("unknown");
+  });
+  test("another machine on the same loopback T3 is elsewhere", () => {
+    expect(runPlace({ machine: "other-box", t3_host: LOOP }, "air", LOOP)).toBe("elsewhere");
+  });
+  test("a machine name that only starts with this one is elsewhere", () => {
+    expect(runPlace({ machine: "air2", t3_host: LOOP }, "air", LOOP)).toBe("elsewhere");
+  });
+  test("the same machine across case and a .local suffix on the same T3 is here", () => {
+    expect(runPlace({ machine: "Air.local", t3_host: LOOP }, "air", LOOP)).toBe("here");
+  });
+  test("a different T3 URL is elsewhere, with or without a machine recorded", () => {
+    expect(runPlace({ machine: null, t3_host: "http://localhost:3773" }, "air", LOOP)).toBe("elsewhere");
+    expect(runPlace({ machine: "air", t3_host: "http://localhost:3773" }, "air", LOOP)).toBe("elsewhere");
   });
 });

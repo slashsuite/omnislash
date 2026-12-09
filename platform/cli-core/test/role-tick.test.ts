@@ -32,6 +32,7 @@ import { nightLockedUntil } from "../../../apps/cli/src/role-deliver.ts";
 import { endNight, startNight } from "../../../apps/cli/src/night.ts";
 import { recordSpinoffCheck } from "../../cli-coord/src/spinoff-check.ts";
 import { eq } from "drizzle-orm";
+import { t3BaseUrl } from "../../../apps/cli/src/t3/client.ts";
 
 /** The checkout a role run opens in: this repo, which the fake T3 lists as a project. */
 const REPO = worktreeRepoOf(checkoutOf(process.cwd())) ?? checkoutOf(process.cwd());
@@ -409,6 +410,33 @@ describe("ob role tick with a live bound thread", () => {
     expect(all[0]!.thread_id).not.toBe("seat-1");
     expect((await storeAgentRegistry(h.store).read("architect-t"))?.session_id).toBe(all[0]!.thread_id);
     expect((await messages(h.store))[0]).toMatchObject({ read_by: "role-run-1" });
+  });
+});
+
+describe("ob role tick with a run open on another machine", () => {
+  test("role tick on a machine sharing a loopback T3 with another machine's open architect run writes the idle-repo message, leaves it unread and opens no second run", async () => {
+    const h = await local();
+    const f = t3();
+    expect((await h.run(["role", "start", "t", "architect"])).code).toBe(0);
+    // The run belongs to another machine whose T3 has the same loopback URL as this one.
+    const [opened] = await runs(h.store);
+    expect(opened!.t3_host).toBe(t3BaseUrl());
+    await h.store.q.update(h.store.t.roleRun).set({ machine: "other-box" }).where(eq(h.store.t.roleRun.id, opened!.id));
+    // Its thread lives on the other box, so this T3 refuses to read it, as on the day of the incident.
+    f.threads.splice(f.threads.findIndex((th) => th.threadId === opened!.thread_id), 1);
+    await dispatchReady(h.store, "tickp", "ready work");
+    const res = await h.run(["role", "tick"]);
+    expect(res.err).toBe("");
+    expect(res.code).toBe(0);
+    expect(res.out).toContain("run 1 is open on other-box; message stored");
+    const rows = await messages(h.store);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.client_key).toStartWith("tick:t:idle-repo:tickp:");
+    expect(rows[0]!.read_by).toBeNull();
+    const open = await runs(h.store);
+    expect(open.map((r) => [r.id, r.ended_at])).toEqual([[1, null]]);
+    expect(f.launches).toHaveLength(1);
+    expect(f.sends).toHaveLength(0);
   });
 });
 
