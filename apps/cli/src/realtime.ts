@@ -160,10 +160,10 @@ function json(body: unknown, status = 200): Response {
 // falls through. The thread is on-demand (keyed by chat_jid) so the WS snapshot never carries every
 // chat's history — only the chat-list (latest-per-chat) rides the snapshot.
 
-/** Hard cap on messages the thread endpoint returns per page — never load the whole history at once (168). */
-const WHATSAPP_THREAD_CAP = 15;
+/** Hard cap on messages a thread page returns (here and on the ob API) — never load the whole history at once (168). */
+export const WHATSAPP_THREAD_CAP = 15;
 /** Default thread window when the caller omits `limit` (the UI opens with the last 5). */
-const WHATSAPP_THREAD_DEFAULT = 5;
+export const WHATSAPP_THREAD_DEFAULT = 5;
 /** Hard cap on Status history items per page (629). */
 export const WHATSAPP_STATUS_CAP = 30;
 export const WHATSAPP_STATUS_DEFAULT = 20;

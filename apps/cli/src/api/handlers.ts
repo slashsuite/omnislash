@@ -35,7 +35,7 @@ import { triageSnippet } from "../commands/triage.ts";
 import { itemView } from "../output.ts";
 import { dependencyRaises, NO_RAISES } from "../dep-priority.ts";
 import { itemDetail } from "../detail.ts";
-import { snapshotFrom, WHATSAPP_STATUS_CAP, WHATSAPP_STATUS_DEFAULT } from "../realtime.ts";
+import { snapshotFrom, WHATSAPP_STATUS_CAP, WHATSAPP_STATUS_DEFAULT, WHATSAPP_THREAD_CAP, WHATSAPP_THREAD_DEFAULT } from "../realtime.ts";
 import { listWorklist, nextWorklist, type ItemQuery } from "../worklist.ts";
 import { searchItemIds } from "../search.ts";
 import { getFocusProject, getConfig, setConfig, deleteConfig, allConfig } from "../config.ts";
@@ -366,7 +366,9 @@ import type {
   SlackUnreadQuery,
   SlackUnreadResponse,
 } from "./contract.ts";
-import { latestPerChat, recentWhatsapp, searchWhatsapp } from "../../../../platform/cli-whatsapp/src/ingest/whatsapp.ts";
+import { latestPerChat, recentWhatsapp, searchWhatsapp, threadPageForChat } from "../../../../platform/cli-whatsapp/src/ingest/whatsapp.ts";
+import { fetchWhatsappMedia } from "../../../../platform/cli-whatsapp/src/whatsapp/media.ts";
+import { fetchWhatsappAvatar } from "../../../../platform/cli-whatsapp/src/whatsapp/avatar.ts";
 import { recentEmail, searchEmail, syncGmail } from "../../../../platform/cli-sources/src/ingest/gmail.ts";
 import { agendaToday, syncCalendar } from "../../../../platform/cli-sources/src/ingest/calendar.ts";
 import { mergeGoogleToken, previousGoogleToken, type GmailDraftClient, type GoogleClient } from "../../../../platform/cli-sources/src/google.ts";
@@ -739,6 +741,55 @@ export async function whatsappStatus(store: Store, query: WhatsappStatusQuery): 
 export async function whatsappChats(store: Store, query: WhatsappChatsQuery): Promise<WhatsappChatsResponse> {
   const limit = Math.min(query.limit ?? WHATSAPP_CHATS_DEFAULT, WHATSAPP_CHATS_CAP);
   return { chats: await latestPerChat(store, { limit, includeHidden: query.hidden === true }) };
+}
+
+/** One chat's thread page, the sidecar's /api/whatsapp/thread with the same default and cap. Read-only. */
+export async function whatsappThread(store: Store, query: WhatsappThreadQuery): Promise<WhatsappThreadResponse> {
+  const limit = Math.min(query.limit ?? WHATSAPP_THREAD_DEFAULT, WHATSAPP_THREAD_CAP);
+  return threadPageForChat(store, query.chat_jid, { limit, ...(query.before !== undefined && { before: query.before }) });
+}
+
+/** Bytes for the server to send as they are, with their headers. */
+export interface WhatsappBytes {
+  bytes: Uint8Array<ArrayBuffer>;
+  headers: Record<string, string>;
+}
+
+/**
+ * A message's media bytes, as the sidecar's /api/whatsapp/media serves them. Any failure is a 404: an
+ * AppError keeps its message (it names the message, never the bridge's address or token), anything else
+ * gets a fixed one, since a raw error can carry a path or the bridge URL.
+ */
+export async function whatsappMedia(store: Store, query: { chat_jid: string; id: string }): Promise<WhatsappBytes> {
+  try {
+    const persist = await shouldPersistWhatsappMedia(store, query.chat_jid, query.id);
+    const media = await fetchWhatsappMedia(store, { chatJid: query.chat_jid, id: query.id, persist });
+    return {
+      bytes: media.bytes as Uint8Array<ArrayBuffer>,
+      headers: {
+        "content-type": media.contentType,
+        "cache-control": persist ? "private, max-age=86400" : "private, no-store",
+        "content-disposition": `inline; filename="${media.filename.replace(/["\\\r\n]/g, "_")}"`,
+      },
+    };
+  } catch (e) {
+    throw new ApiFault("not_found", 404, e instanceof AppError ? e.message : "media download failed");
+  }
+}
+
+/** A chat's profile picture bytes, as the sidecar's /api/whatsapp/avatar serves them. No picture is a 404. */
+export async function whatsappAvatar(store: Store, query: { jid: string }): Promise<WhatsappBytes> {
+  let avatar: Awaited<ReturnType<typeof fetchWhatsappAvatar>>;
+  try {
+    avatar = await fetchWhatsappAvatar(store, { jid: query.jid });
+  } catch (e) {
+    throw new ApiFault("not_found", 404, e instanceof AppError ? e.message : "avatar fetch failed");
+  }
+  if (!avatar) throw new ApiFault("not_found", 404, "no avatar");
+  return {
+    bytes: avatar.bytes as Uint8Array<ArrayBuffer>,
+    headers: { "content-type": avatar.contentType, "cache-control": "private, max-age=86400" },
+  };
 }
 
 // --- /gmail + /cal (415) ------------------------------------------------------------------------------
@@ -2585,7 +2636,7 @@ import {
   setTestUserSecret,
   testUserSecretPresent,
 } from "../commands/testuser.ts";
-import { statusHistoryPage, statusTray } from "../../../../platform/cli-whatsapp/src/whatsapp/status.ts";
+import { shouldPersistWhatsappMedia, statusHistoryPage, statusTray } from "../../../../platform/cli-whatsapp/src/whatsapp/status.ts";
 import { BridgeOutcomeUnknown, SendMaybeAlreadyGone, describeAttachment, sendWhatsapp, type WhatsappAttachment } from "../../../../platform/cli-whatsapp/src/whatsapp/send.ts";
 import {
   applyChatPref,
@@ -2602,6 +2653,8 @@ import {
   type WhatsappChatsResponse,
   type WhatsappStatusQuery,
   type WhatsappStatusResponse,
+  type WhatsappThreadQuery,
+  type WhatsappThreadResponse,
 } from "./contract.ts";
 import type {
   CursorGetResponse,

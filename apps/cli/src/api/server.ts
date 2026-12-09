@@ -1023,6 +1023,29 @@ async function route(
       const limit = queryPositiveInt(url.searchParams, "limit");
       return json(await h.whatsappChats(store, { limit, hidden: queryBool(url.searchParams, "hidden") }));
     }
+    // The dashboard's WhatsApp page: a chat's thread, a message's media and a profile picture. Read-only; the
+    // bridge token stays in the cli-whatsapp fetches, sent only to the loopback bridge.
+    if (second === "thread" && segments.length === 2 && method === "GET") {
+      const chatJid = url.searchParams.get("chat_jid")?.trim();
+      if (!chatJid) bad("'chat_jid' is required");
+      const limit = queryPositiveInt(url.searchParams, "limit");
+      const before = url.searchParams.get("before")?.trim() || undefined;
+      if (before && !Number.isFinite(Date.parse(before))) bad("'before' must be an ISO timestamp");
+      return json(await h.whatsappThread(store, { chat_jid: chatJid, limit, before }));
+    }
+    if (second === "media" && segments.length === 2 && method === "GET") {
+      const chatJid = url.searchParams.get("chat_jid")?.trim();
+      const id = url.searchParams.get("id")?.trim();
+      if (!chatJid || !id) bad("'chat_jid' and 'id' are required");
+      const media = await h.whatsappMedia(store, { chat_jid: chatJid, id });
+      return new Response(media.bytes, { headers: media.headers });
+    }
+    if (second === "avatar" && segments.length === 2 && method === "GET") {
+      const jid = url.searchParams.get("jid")?.trim();
+      if (!jid) bad("'jid' is required");
+      const avatar = await h.whatsappAvatar(store, { jid });
+      return new Response(avatar.bytes, { headers: avatar.headers });
+    }
     // OB-1809: the rest of `ob whatsapp`. The cap is the draft one: a base64 attachment is not a small JSON body.
     if (second === "send" && segments.length === 2 && method === "POST") {
       const body = await readJson(req, MAX_DRAFT_BODY_BYTES);
