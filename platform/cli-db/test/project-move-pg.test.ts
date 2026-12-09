@@ -355,6 +355,93 @@ test("a link made after the export from a moved item to one that stays is kept l
   }
 }, 120_000);
 
+test("an exported link whose item moved to a project that stays is left live with both items, and the report says why", async () => {
+  const source = await db();
+  try {
+    await seed(source);
+    const out = scratch();
+    await exportMove(source.store, ["alpha", "beta"], out);
+    await source.run(`INSERT INTO item_ref (ref, item_id, created_at) VALUES ('HOM-2', 'a1', '${NOW}')`);
+    await source.run(`UPDATE item SET project_id = 'home', ref = 'HOM-2' WHERE id = 'a1'`);
+    await source.run(`UPDATE item SET title = 'edited during the move' WHERE id = 'b1'`);
+
+    const archived = await archiveMove(source.store, join(out, "manifest.json"));
+    expect(await source.run(`SELECT from_item, to_item, rel_type FROM item_link WHERE from_item = 'a1'`)).toEqual([
+      { from_item: "a1", to_item: "b1", rel_type: "blocks" },
+    ]);
+    expect(await count(source, `SELECT count(*) AS n FROM archive_item_link WHERE from_item = 'a1'`)).toBe(0);
+    expect(archived.report).not.toMatch(/added after the export, left live: [^\n]*a1\/b1\/blocks/);
+    expect(archived.report).toContain("item_link a1/b1/blocks: exported, left live: both its items stay");
+  } finally {
+    await done(source);
+  }
+}, 120_000);
+
+test("an exported link does not keep an untouched item, its project or its team live", async () => {
+  const source = await db();
+  try {
+    await seed(source);
+    const out = scratch();
+    await exportMove(source.store, ["alpha", "beta"], out);
+    await source.run(`INSERT INTO item_ref (ref, item_id, created_at) VALUES ('HOM-2', 'a1', '${NOW}')`);
+    await source.run(`UPDATE item SET project_id = 'home', ref = 'HOM-2' WHERE id = 'a1'`);
+
+    const archived = await archiveMove(source.store, join(out, "manifest.json"));
+    expect(await source.run(`SELECT id FROM item ORDER BY id`)).toEqual([{ id: "a1" }, { id: "h1" }]);
+    expect(await source.run(`SELECT id FROM archive_item ORDER BY id`)).toEqual([{ id: "a2" }, { id: "b1" }]);
+    expect(await source.run(`SELECT id FROM project ORDER BY id`)).toEqual([{ id: "home" }]);
+    expect(await count(source, `SELECT count(*) AS n FROM project_group WHERE name = 'crew'`)).toBe(0);
+    expect(await count(source, `SELECT count(*) AS n FROM archive_item_link WHERE from_item = 'a1' AND to_item = 'b1'`)).toBe(1);
+    expect(await count(source, `SELECT count(*) AS n FROM item_link WHERE from_item = 'a1'`)).toBe(0);
+    expect(archived.report).toContain("item_link a1/b1/blocks: exported, archived with item b1; item a1 stays");
+    expect(archived.report).not.toContain("kept live for item_link");
+  } finally {
+    await done(source);
+  }
+}, 120_000);
+
+test("an exported link whose items both moved to a project that stays is left live", async () => {
+  const source = await db();
+  try {
+    await seed(source);
+    const out = scratch();
+    await exportMove(source.store, ["alpha", "beta"], out);
+    await source.run(`INSERT INTO item_ref (ref, item_id, created_at) VALUES ('HOM-2', 'a1', '${NOW}')`);
+    await source.run(`UPDATE item SET project_id = 'home', ref = 'HOM-2' WHERE id = 'a1'`);
+    await source.run(`UPDATE item SET project_id = 'home' WHERE id = 'b1'`);
+
+    const archived = await archiveMove(source.store, join(out, "manifest.json"));
+    expect(await source.run(`SELECT from_item, to_item FROM item_link WHERE from_item = 'a1'`)).toEqual([{ from_item: "a1", to_item: "b1" }]);
+    expect(await count(source, `SELECT count(*) AS n FROM archive_item_link WHERE from_item = 'a1'`)).toBe(0);
+    expect(archived.report).toContain("item_link a1/b1/blocks: exported, left live: both its items stay");
+  } finally {
+    await done(source);
+  }
+}, 120_000);
+
+test("a build row with no item stays with the item it was exported for when a ticket path claims its ref later", async () => {
+  const source = await db();
+  try {
+    await seed(source);
+    await source.run(`INSERT INTO item (id, type, title, status, project_id, created_at, updated_at) VALUES
+      ('1133', 'task', 'numbered', 'open', 'alpha', '${NOW}', '${NOW}')`);
+    await source.run(`INSERT INTO spinoff (id, ticket_ref, repo, branch, worktree, mode, brief, status, request_at) VALUES
+      (75, '1133', 'alpha', 'n-1133', '/w/alpha.1133', 'interactive', 'build it', 'landed', '${NOW}')`);
+    const out = scratch();
+    await exportMove(source.store, ["alpha", "beta"], out);
+    expect(JSON.parse(readFileSync(join(out, "manifest.json"), "utf8")).build_items).toEqual({ "75": "1133" });
+    await source.run(`UPDATE item SET project_id = 'home' WHERE id = '1133'`);
+    await source.run(`UPDATE item SET body = 'see wayfinder/tickets/1133-x.md' WHERE id = 'h1'`);
+
+    const archived = await archiveMove(source.store, join(out, "manifest.json"));
+    expect(await count(source, `SELECT count(*) AS n FROM spinoff WHERE id = 75`)).toBe(1);
+    expect(await count(source, `SELECT count(*) AS n FROM archive_spinoff WHERE id = 75`)).toBe(0);
+    expect(archived.report).toContain("spinoff 75: kept live with item 1133");
+  } finally {
+    await done(source);
+  }
+}, 120_000);
+
 test("a team message added after the export keeps the moved team live", async () => {
   const source = await db();
   try {
