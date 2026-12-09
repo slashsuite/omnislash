@@ -839,14 +839,14 @@ export async function archiveMove(store: Store, manifestPath: string, now: () =>
     // An exported link is archived when either of its items is (the delete would cascade it anyway), and otherwise
     // stays live with both. Each one with an item left live is reported.
     const links: string[] = [];
-    const isArchived = (end: Value) => archivedItems.has(JSON.stringify([String(end)]));
+    const isArchived = (end: string) => archivedItems.has(JSON.stringify([end]));
     for (const [k, l] of archive.get("item_link")!) {
       if (!exportedLinks.has(k)) continue;
-      const ends = [l.from_item, l.to_item];
-      const gone = ends.filter(isArchived).map(String);
+      const ends = [String(l.from_item), String(l.to_item)];
+      const gone = ends.filter(isArchived);
       if (gone.length === 2) continue;
       const name = `  item_link ${(JSON.parse(k) as string[]).join("/")}: exported, `;
-      if (gone.length === 1) links.push(`${name}archived with item ${gone[0]}; item ${ends.map(String).find((e) => e !== gone[0])} stays`);
+      if (gone.length === 1) links.push(`${name}archived with item ${gone[0]}; item ${ends.find((e) => e !== gone[0])} stays`);
       else {
         archive.get("item_link")!.delete(k);
         links.push(`${name}left live: both its items stay`);
