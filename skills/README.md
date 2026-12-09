@@ -50,6 +50,7 @@ Run either from the root of your OmniSlash checkout. A linked skill follows the 
 | `ob-ui-testing` | How UI tests are written, configured and run in every repo, with evals |
 | `ob-sentinel` | Primes a team's sentinel thread, which relies on CI, blocks high-risk changes, and merges and deploys every PR |
 | `ob-good-morning` | Morning catch-up: one digest across every architect, then each open item asked and routed back |
+| `ob-morning-planning` | Writes the day report and retro a night without good night skipped, then runs good morning |
 | `ob-marketing-copy` | Writes marketing site copy from agreed facts, through an approved outline, drafts and a persona knockout |
 | `ob-new-project` | Scaffolds a new project on the standard stack, with the stack's standard and template |
 | `ob-wire-ob-architect-into-a-repo` | Sets up another repo so the architect, its plugins and `ob agents` work in it |
