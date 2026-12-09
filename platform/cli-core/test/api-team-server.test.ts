@@ -34,6 +34,7 @@ const PERSONAL_CALLS: Array<[string, string, unknown?]> = [
   ["GET", "/cal/agenda"],
   ["POST", "/google/auth-url", {}],
   ["GET", "/whatsapp/recent"],
+  ["POST", "/whatsapp/transcribe", { chat_jid: "x", id: "y" }],
   ["GET", "/slack/unread"],
   ["GET", "/%73ecrets"],
   ["GET", "/secrets/anything"],

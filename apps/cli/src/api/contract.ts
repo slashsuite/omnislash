@@ -136,7 +136,7 @@ export interface ObApiErrorBody {
  * live credential check. They get SLOW_ROUTE_TIMEOUT_FACTOR times the ordinary request/client deadline, on
  * both ends, so a long sync is not turned into a 504 and then retried on top of itself.
  */
-const OB_API_SLOW_ROUTES = ["/gmail/sync", "/cal/sync", "/sync", "/creds/check", "/whatsapp/send"] as const;
+const OB_API_SLOW_ROUTES = ["/gmail/sync", "/cal/sync", "/sync", "/creds/check", "/whatsapp/send", "/whatsapp/transcribe"] as const;
 export const SLOW_ROUTE_TIMEOUT_FACTOR = 10;
 
 /** `route` is the path under the prefix, with or without a query string. */
@@ -405,6 +405,7 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
   { method: "GET", path: "/whatsapp/thread", family: "whatsapp", what: "one chat's thread page, oldest to newest, paging upward with ?before= (?chat_jid=&limit=&before=)" },
   { method: "GET", path: "/whatsapp/media", family: "whatsapp", what: "a message's media bytes through this host's bridge (?chat_jid=&id=)" },
   { method: "GET", path: "/whatsapp/avatar", family: "whatsapp", what: "a chat's profile picture bytes through this host's bridge (?jid=)" },
+  { method: "POST", path: "/whatsapp/transcribe", family: "whatsapp", what: "transcribe a voice note on this host and store the transcript on the message ({chat_jid, id})" },
   { method: "POST", path: "/sync", family: "sync", what: "GitHub ingest on the API host" },
 ] as const;
 
@@ -1778,6 +1779,15 @@ export interface WhatsappThreadQuery {
   before?: string | undefined;
 }
 export type { ThreadPage as WhatsappThreadResponse };
+
+/** POST /whatsapp/transcribe: the message's own chat_jid and id, as for media. */
+export interface WhatsappTranscribeRequest {
+  chat_jid: string;
+  id: string;
+}
+
+/** A refusal (not a voice note, no such message, media missing, STT failed) is `ok: false` with a reason, never an error status. */
+export type WhatsappTranscribeResponse = { ok: true; transcript: string } | { ok: false; reason: string };
 export type WhatsappRecentResponse = WhatsappHitsResponse;
 
 // --- the rest of `ob whatsapp` (OB-1809) ----------------------------------------------------------------

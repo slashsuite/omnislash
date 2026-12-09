@@ -369,6 +369,7 @@ import type {
 import { latestPerChat, recentWhatsapp, searchWhatsapp, threadPageForChat } from "../../../../platform/cli-whatsapp/src/ingest/whatsapp.ts";
 import { fetchWhatsappMedia } from "../../../../platform/cli-whatsapp/src/whatsapp/media.ts";
 import { fetchWhatsappAvatar } from "../../../../platform/cli-whatsapp/src/whatsapp/avatar.ts";
+import { transcribeWhatsappMessage, type SttEngine } from "../../../../platform/cli-whatsapp/src/whatsapp/transcribe.ts";
 import { recentEmail, searchEmail, syncGmail } from "../../../../platform/cli-sources/src/ingest/gmail.ts";
 import { agendaToday, syncCalendar } from "../../../../platform/cli-sources/src/ingest/calendar.ts";
 import { mergeGoogleToken, previousGoogleToken, type GmailDraftClient, type GoogleClient } from "../../../../platform/cli-sources/src/google.ts";
@@ -790,6 +791,24 @@ export async function whatsappAvatar(store: Store, query: { jid: string }): Prom
     bytes: avatar.bytes as Uint8Array<ArrayBuffer>,
     headers: { "content-type": avatar.contentType, "cache-control": "private, max-age=86400" },
   };
+}
+
+/**
+ * Transcribe a voice note on this host (the one with the bridge) and store the transcript on the message; a
+ * stored transcript comes back without running the engine again. Every failure is `ok: false`: an AppError
+ * keeps its message, anything else gets a fixed one, since a raw error can carry the bridge URL.
+ */
+export async function whatsappTranscribe(
+  store: Store,
+  req: WhatsappTranscribeRequest,
+  deps: WhatsappTranscribeDeps = {},
+): Promise<WhatsappTranscribeResponse> {
+  try {
+    const result = await transcribeWhatsappMessage(store, { chatJid: req.chat_jid, id: req.id, ...(deps.engine && { engine: deps.engine }) });
+    return result.ok ? { ok: true, transcript: result.text } : { ok: false, reason: result.reason };
+  } catch (e) {
+    return { ok: false, reason: e instanceof AppError ? e.message : "transcription failed" };
+  }
 }
 
 // --- /gmail + /cal (415) ------------------------------------------------------------------------------
@@ -2657,6 +2676,8 @@ import {
   type WhatsappStatusResponse,
   type WhatsappThreadQuery,
   type WhatsappThreadResponse,
+  type WhatsappTranscribeRequest,
+  type WhatsappTranscribeResponse,
 } from "./contract.ts";
 import type {
   CursorGetResponse,
@@ -2908,6 +2929,12 @@ export async function testUserCheck(store: Store, req: TestUserCheckRequest): Pr
 export interface WhatsappSendDeps {
   /** The WhatsApp bridge transport. Production leaves it unset: global fetch. */
   fetch?: typeof fetch;
+}
+
+/** The seam a voice-note transcription runs through; tests inject a stub engine. */
+export interface WhatsappTranscribeDeps {
+  /** The STT engine. Production leaves it unset: the configured local whisper. */
+  engine?: SttEngine;
 }
 
 const BASE64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
