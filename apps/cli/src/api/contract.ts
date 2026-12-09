@@ -56,7 +56,7 @@ import type { JobHealth } from "../jobs.ts";
 import type { Alert } from "../commands/alerts.ts";
 import type { Snapshot } from "../realtime.ts";
 import type { StatusPage } from "../../../../platform/cli-whatsapp/src/whatsapp/status.ts";
-import type { WhatsappChatItem } from "../../../../platform/cli-whatsapp/src/ingest/whatsapp.ts";
+import type { ThreadPage, WhatsappChatItem } from "../../../../platform/cli-whatsapp/src/ingest/whatsapp.ts";
 import type { StandupRow } from "../commands/standup.ts";
 import type { SlackMessageRow } from "../commands/slack.ts";
 import type { RoadmapMember, Progress, OnTrack } from "../commands/roadmap.ts";
@@ -402,6 +402,9 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
   // OB-1765 (OB-1760 phase 0d): the native WhatsApp screen's reads. Read-only; sends stay confirm-gated and local.
   { method: "GET", path: "/whatsapp/status", family: "whatsapp", what: "the current WhatsApp Status tray, or a history page when ?before= is set (?limit=&before=&sender=; OB-1765)" },
   { method: "GET", path: "/whatsapp/chats", family: "whatsapp", what: "the chat list: the latest message per chat, newest first (?limit=&hidden=; OB-1765)" },
+  { method: "GET", path: "/whatsapp/thread", family: "whatsapp", what: "one chat's thread page, oldest to newest, paging upward with ?before= (?chat_jid=&limit=&before=)" },
+  { method: "GET", path: "/whatsapp/media", family: "whatsapp", what: "a message's media bytes through this host's bridge (?chat_jid=&id=)" },
+  { method: "GET", path: "/whatsapp/avatar", family: "whatsapp", what: "a chat's profile picture bytes through this host's bridge (?jid=)" },
   { method: "POST", path: "/sync", family: "sync", what: "GitHub ingest on the API host" },
 ] as const;
 
@@ -1767,6 +1770,14 @@ export interface WhatsappChatsQuery {
 export interface WhatsappChatsResponse {
   chats: WhatsappChatItem[];
 }
+export interface WhatsappThreadQuery {
+  chat_jid: string;
+  /** Default 5, capped at 15. */
+  limit?: number | undefined;
+  /** An ISO ts: the page of messages strictly older than it (the "load earlier" cursor). */
+  before?: string | undefined;
+}
+export type { ThreadPage as WhatsappThreadResponse };
 export type WhatsappRecentResponse = WhatsappHitsResponse;
 
 // --- the rest of `ob whatsapp` (OB-1809) ----------------------------------------------------------------

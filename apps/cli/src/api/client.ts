@@ -122,6 +122,8 @@ type SpinoffsQuery,
   type TriageActionResponse,
   type TriageResponse,
   type WhatsappRecentResponse,
+  type WhatsappThreadQuery,
+  type WhatsappThreadResponse,
   type WhatsappSendRequest,
   type WhatsappSendResponse,
   type WhatsappPrefRequest,
@@ -503,6 +505,7 @@ const path = {
 	triageReject: (id: string) => `/triage/${encodeURIComponent(id)}/reject`,
 	whatsappSearch: "/whatsapp/search",
 	whatsappRecent: "/whatsapp/recent",
+	whatsappThread: "/whatsapp/thread",
 	whatsappSend: "/whatsapp/send",
 	whatsappPrefs: "/whatsapp/prefs",
 	gmailSearch: "/gmail/search",
@@ -1071,6 +1074,10 @@ export class ApiClient {
 
   whatsappSearch(q: string, limit?: number): Promise<WhatsappSearchResponse> {
     return this.call("GET", `${path.whatsappSearch}${queryString({ q, limit })}`);
+  }
+
+  whatsappThread(query: WhatsappThreadQuery): Promise<WhatsappThreadResponse> {
+    return this.call("GET", `${path.whatsappThread}${queryString({ chat_jid: query.chat_jid, limit: query.limit, before: query.before })}`);
   }
 
   whatsappRecent(query: { limit?: number | undefined; since?: string | undefined } = {}): Promise<WhatsappRecentResponse> {
