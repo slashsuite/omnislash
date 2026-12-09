@@ -34,7 +34,7 @@ export interface Team {
 }
 
 /** A team's stored machines as a list: empty for any machine. Pure. */
-export function teamMachinesOf(raw: string | null | undefined): string[] {
+function teamMachinesOf(raw: string | null | undefined): string[] {
   return (raw ?? "")
     .split(",")
     .map((m) => m.trim())
