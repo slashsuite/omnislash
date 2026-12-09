@@ -44,6 +44,8 @@ manager is Bun. DB is Drizzle (`drizzle-orm/bun-sqlite`) via the `orm()` builder
 new table is an ADDITIVE, non-destructive migration in `apps/cli/src/db`. Tests use fresh in-memory / temp DBs
 only, NO live network and NO live DB.
 
+**Capture the Before case first.** Before your first edit, run one real case of the problem and keep it (a short command excerpt and its output, a number, or a screenshot). The PR body's `## Before` shows it (§4c).
+
 **A change that adds or touches a browser test (Playwright, Storybook, a DOM route test) follows `ob-ui-testing`**, its Done when list included.
 
 **Browser test runs take the `cpu:browser` lease.** Run every local Storybook or Playwright command as `ob lease run cpu:browser -- <command>`, never bare: it waits for the machine-wide slot, so one browser run loads the desktop at a time, and it always releases it. Wrap the whole command that starts the browsers, a moon gate that includes an e2e task too. Your repo's `AGENTS.md` (`ob project rules`) lists its commands. CI is out of scope. Marketing sites are exempt and run them bare.
@@ -226,17 +228,19 @@ Once the build is committed, finish in this order. It is the only normal complet
     `fix(worktree): remove buildContextualThreadOptions`. Use the type that fits the whole change, not the type of a later `test` or fixup commit.
   - **Body.** When the architect squash-merges, the PR body becomes the commit body on `main` (see `ob-land`). Write it in plain words, with none of the AI tells listed in `ob-marketing-copy` (AI tells), and in these parts, in this order:
     1. **An opening paragraph, no heading:** the problem in the user's terms, from the ticket's brief.
-    2. **`## Before`:** what the user or the system saw before the change, shown on one real case: a command and its output, a number, or a screenshot.
-    3. **`## After`:** the same case after the change, so a reader compares the two side by side. Then one or two sentences on how the change does it, and any design choice a reviewer must know (an option you did not take, and why).
-    4. **`## Testing`:** how it was tested, the commands and their results in plain words.
+    2. **`## Before`:** what the user or the system saw before the change, on one real case: a short command excerpt and its output, a number, or a screenshot. Use the case you captured before your first edit (§1). If you did not capture one, use the ticket's reproduction or describe the old behaviour in words. Never invent output, and never check out `main` again to make one.
+    3. **`## After`:** the same case after the change, in the same form as Before, so a reader compares the two directly. Then one or two sentences on how the change does it. Name a rejected option only when there was a real design choice.
+    4. **`## Testing`:** what you ran and the results in plain words, from the gate you already ran (§3); do not run it again for this section. Outside OmniSlash, name the repo's own commands, never an `ob` wrapper. End with the check after deploy (§0), if there is one.
 
+    A new feature has no old behaviour: Before says in one sentence what the user could not do, or the workaround. A change with no visible behaviour (a refactor, a chore, docs) says in one sentence each what a reader of the code or the doc saw before and sees after.
+    A screenshot goes in only as a URL that the repo's visual check or upload recipe gives, never a local path or a PNG committed for the PR. Without one, describe the visual difference in words.
     Never write a `## What changed` section or a list of files and functions: the diff already has that. On omnibus, after `## Testing` comes a
     `## Skeptical review` section once the review has run (ob-skeptical-review), then `## Done check` as the last section, then the `State:` and `Gate:` lines from the commit as the last lines (§2).
   - **`## Done check`.** Every `## Done when` item on the ticket, pass or fail, with its evidence: test name, command output, or screenshot path and what it shows. A failed or unchecked item is stated, not omitted. On omnibus it goes in the PR body (above); everywhere else it goes in the `--report` file (below), not in the PR.
   - **Every repo except omnibus: nothing of ob in the PR.** ob is your private workflow, so a PR in any other
     repo reads like an ordinary open-source PR. On OmniSlash, whose product is `ob`, the text may name an `ob` command or file the change is about; a ticket ref, a verdict line and the process words stay out. The shared title and body rules above still apply. The rules below replace the omnibus-only parts above, and override any `repos/<project>/AGENTS.md` line that says otherwise:
     - Title and every commit subject: `<type>(<area>): <subject>`, where the area is the code it touches (`engine`, `web`, `ui-react`). No ticket ref.
-    - Body: the same four parts (the opening, `## Before`, `## After`, `## Testing`), with screenshots or visual results in Before and After where the repo has them.
+    - Body: the same four parts (the opening, `## Before`, `## After`, `## Testing`), with the repo's visual results in Before and After where it has them.
     - Never in the title, body or commit messages: a ticket ref, a `State:`, `Gate:` or `Visual:` line, the words architect, builder, spinoff or omnibus (on OmniSlash, only where they name the process), or (outside OmniSlash) an `ob` command or `AGENTS.md`.
     - Branch: `ob spinoff` already named it: a slug of the ticket title (no ref), or on OmniSlash the lowercase ref. Keep it; your builder id is the lowercase ref (`hc-7`).
     - Commit bodies carry no `State:` or `Gate:` line. Record the verdict on the row instead (§2):

@@ -142,13 +142,13 @@ gh pr create --base main --head <branch> --title "<type>(<REF>-N): <title>" --bo
 
 The PR title is the squash subject, so it is a ticket-scoped Conventional Commit and keeps the builder's
 type (`feat` / `fix` / `chore` / …; the scope may be the per-project ref, `feat(<REF>-12)`). The body
-is the commit body: the problem, `## Before`, `## After` and `## Testing` (ob-spinoff 4c), never a `## What changed` list, and on omnibus the `State:` and `Gate:` lines (step 1). **No AI attribution** in the
+is the commit body: the problem, `## Before`, `## After` and `## Testing` (ob-spinoff 4c), never a `## What changed` list, and on omnibus then `## Skeptical review`, `## Done check` and the `State:` and `Gate:` lines (step 1). **No AI attribution** in the
 title or the body. A builder on a T3 thread then registers the PR with `link_pull_request`. The CI wait below
 (`pr-wait`) marks the row as waiting on CI (phase `pr_ci`, OS-285) when it starts on a building row's PR, so a
 push after a review round marks it again. A sent-back row stays in `updating_pr`; a refusal is one stderr line, not a stop.
 
 **Every repo except omnibus: nothing of ob in the PR.** The title is `<type>(<area>): <subject>` with no ticket ref.
-The body is the problem, the change and how it was tested, with no `State:`, `Gate:` or `Visual:` line, no architect, builder, spinoff, omnibus, `ob` or `AGENTS.md`. On OmniSlash, whose product is `ob`, the text may name an `ob` command or file the change is about; a ticket ref, a verdict line and the process words stay out.
+The body has the same four parts (the problem, `## Before`, `## After`, `## Testing`), never a `## What changed` list, with no `State:`, `Gate:` or `Visual:` line, no architect, builder, spinoff, omnibus, `ob` or `AGENTS.md`. On OmniSlash, whose product is `ob`, the text may name an `ob` command or file the change is about; a ticket ref, a verdict line and the process words stay out.
 The verdict goes on the row (`ob spinoff state <ticket> <verdict> --gate '<line>'`), and the Done check and review go on the
 ticket with `ob spinoff handoff <ticket> --report <file>`, where the architect reads them (`ob-spinoff` §4c). The handoff
 refuses a branch, commit or PR that carries ob, and the land guard refuses the same in a squash subject or body. On OmniSlash both refuse only a `State:`, `Gate:` or `Visual:` line.
