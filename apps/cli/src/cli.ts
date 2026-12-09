@@ -183,6 +183,7 @@ export const FLAGS = {
   icon: { type: "string" },
   "display-name": { type: "string" },
   stage: { type: "string" },
+  machines: { type: "string" },
   // OB-2255: teams. `--team` on list, spinoff list and spinoff gateable; `--projects` on t3 team add; `--remove` on t3 sentinel|muse.
   team: { type: "string" },
   projects: { type: "string" },

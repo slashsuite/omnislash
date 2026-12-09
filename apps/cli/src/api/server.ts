@@ -1772,7 +1772,13 @@ async function route(
     if (segments.length === 2 && method === "GET") return json(await h.teamRead(store, second));
     if (segments.length === 3 && third === "edit" && method === "POST") {
       const body = await readJson(req);
-      return json(await h.teamEdit(store, second, { icon: optString(body, "icon"), display_name: optString(body, "display_name") }));
+      return json(
+        await h.teamEdit(store, second, {
+          icon: optString(body, "icon"),
+          display_name: optString(body, "display_name"),
+          machines: optStringArray(body, "machines"),
+        }),
+      );
     }
     if (segments.length === 3 && third === "join" && method === "POST") {
       const body = await readJson(req);

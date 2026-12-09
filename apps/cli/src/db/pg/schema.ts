@@ -163,6 +163,8 @@ export const team = pgTable("project_group", {
 	icon: text(),
 	display_name: text("display_name"),
 	created_at: text("created_at").notNull(),
+	// The machines (hostnames, comma-separated) the team's role runs may open on; null is any machine.
+	machines: text(),
 });
 
 // No longer written: the team role seats this table fed are gone, and role runs carry their own notes. The table

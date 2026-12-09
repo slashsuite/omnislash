@@ -32,9 +32,10 @@ import { resolveRoute } from "../model-routes.ts";
 import { loadRouteInputs, storeConfigIo } from "../model-routes-io.ts";
 import type { ConfigIO } from "../review-readers.ts";
 import { existsSync } from "node:fs";
+import { hostname } from "node:os";
 import { acquireLease, heartbeatLease, LeaseExpiredError, releaseLease } from "../../../../platform/cli-coord/src/lease.ts";
 import { rowVerdictState } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
-import { parseTeamRole, teamRoleAgentId, teamThreadTitle, type TeamRole, type TeamView } from "../team.ts";
+import { parseTeamRole, teamMachineRefusal, teamRoleAgentId, teamThreadTitle, type TeamRole, type TeamView } from "../team.ts";
 import { t3BaseUrl, T3Error } from "../t3/client.ts";
 import {
   readTeamThread,
@@ -82,6 +83,19 @@ export interface RoleBackend {
   hold: RoleHoldBackend;
   /** OS-145: the config `model_routes` is read from (absent: this machine's models file and the defaults only). */
   configIo?: ConfigIO;
+  /** This machine's name, matched against the team's machines (absent: `os.hostname()`). */
+  host?: () => string;
+}
+
+/** This machine's name as the backend reports it, else `os.hostname()`. */
+export function roleHost(backend: Pick<RoleBackend, "host">): string {
+  return backend.host ? backend.host() : hostname();
+}
+
+/** Refuse a run on a machine the team does not run on. */
+function requireTeamMachine(backend: RoleBackend, team: TeamView): void {
+  const refusal = teamMachineRefusal(team, roleHost(backend));
+  if (refusal) throw new AppError(refusal);
 }
 
 export interface RoleRunCtx {
@@ -240,6 +254,7 @@ function noThreadRefusal(run: RoleRun, title: string): string {
  */
 export async function startRoleRun(backend: RoleBackend, teamName: string, role: TeamRole, seam: T3Seam, hold?: RoleHold): Promise<RoleStartOutcome> {
   const team = await requireTeam(backend, teamName);
+  requireTeamMachine(backend, team);
   if (!hold) return requireRoleHold(backend, team.name, role, {}, (h) => startRoleRun(backend, team.name, role, seam, h));
   const local = t3BaseUrl();
   const title = teamThreadTitle(team, role);
@@ -353,6 +368,7 @@ export async function startRoleRun(backend: RoleBackend, teamName: string, role:
  */
 export async function adoptRoleRun(backend: RoleBackend, teamName: string, role: TeamRole, threadId: string, seam: T3Seam, hold?: RoleHold): Promise<RoleStartOutcome> {
   const team = await requireTeam(backend, teamName);
+  requireTeamMachine(backend, team);
   if (!hold) return requireRoleHold(backend, team.name, role, {}, (h) => adoptRoleRun(backend, team.name, role, threadId, seam, h));
   const local = t3BaseUrl();
   const title = teamThreadTitle(team, role);

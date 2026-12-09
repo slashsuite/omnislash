@@ -78,6 +78,8 @@ export interface Flags {
   "display-name"?: string;
   /** OB-2103: `project edit --stage alpha|beta|rc|stable|legacy|none`. */
   stage?: string;
+  /** `t3 team edit --machines a,b`: the machines a team's role runs may open on; '' clears (any machine). */
+  machines?: string;
   /** OB-2255: the `--team` filter on `list`, `spinoff list` and `spinoff gateable`. */
   team?: string;
   /** OB-2255: `t3 team add <name> --projects a,b`. */

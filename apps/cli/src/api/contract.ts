@@ -302,7 +302,7 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
   { method: "POST", path: "/teams", family: "teams", what: "add a team (optionally with its first projects)" },
   { method: "POST", path: "/teams/leave", family: "teams", what: "take projects out of whatever team they are in" },
   { method: "GET", path: "/teams/:name", family: "teams", what: "one team with its members and role threads", scoped: "read" },
-  { method: "POST", path: "/teams/:name/edit", family: "teams", what: "change a team's icon and/or display name" },
+  { method: "POST", path: "/teams/:name/edit", family: "teams", what: "change a team's icon, display name and/or machines" },
   { method: "POST", path: "/teams/:name/join", family: "teams", what: "put projects into a team (refused for a project in another team)" },
   { method: "DELETE", path: "/teams/:name", family: "teams", what: "remove a team (?force=true clears its members and role rows)" },
   { method: "GET", path: "/teams/:name/runs", family: "teams", what: "the team's open role runs (?role= keeps one role's)", scoped: "read" },
@@ -1991,6 +1991,8 @@ export interface TeamCreateRequest {
 export interface TeamEditRequest {
   icon?: string | undefined;
   display_name?: string | undefined;
+  /** The machines the team's role runs may open on; an empty list clears it (any machine). */
+  machines?: string[] | undefined;
 }
 
 export interface TeamJoinRequest {
