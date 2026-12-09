@@ -2017,6 +2017,8 @@ export interface TeamLeaveResponse {
 export interface RoleRunMarkRequest {
   role: string;
   t3_host: string;
+  /** The machine the run opens on; an older client sends none and the run's machine stays unknown. */
+  machine?: string | undefined;
 }
 
 export interface RoleRunUpdateRequest {
@@ -2025,6 +2027,8 @@ export interface RoleRunUpdateRequest {
   context_tokens?: number | null | undefined;
   last_activity_at?: string | undefined;
   end_reason?: string | undefined;
+  /** Recorded only on a run that has no machine yet. */
+  machine?: string | undefined;
 }
 
 // `ob role tick`'s findings (OS-67), read on the server where the store is.

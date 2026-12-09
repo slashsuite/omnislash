@@ -780,8 +780,8 @@ export function apiRoleBackend(ctx: ApiCtx): import("../commands/role.ts").RoleB
 	return {
 		team: apiTeamBackend(ctx),
 		open: async (team, role) => (await client.roleRuns(team, role)).runs,
-		mark: async (team, role, t3Host) => {
-			const res = await client.roleRunMark(team, { role, t3_host: t3Host });
+		mark: async (team, role, t3Host, machine) => {
+			const res = await client.roleRunMark(team, { role, t3_host: t3Host, machine });
 			return { run: res.run, created: res.created === true };
 		},
 		update: async (team, id, patch) => (await client.roleRunUpdate(team, id, patch)).run,

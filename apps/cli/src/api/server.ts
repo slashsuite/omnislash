@@ -1838,7 +1838,7 @@ async function route(
         // scoped start is refused here, before anything is launched, and not after T3 has made a thread.
         if (actingAs.has(req)) throw new ApiFault("forbidden", 403, "a role run is opened by the server's own token, not a scoped one");
         const body = await readJson(req);
-        const res = await h.roleRunMark(store, second, { role: reqString(body, "role"), t3_host: reqString(body, "t3_host") });
+        const res = await h.roleRunMark(store, second, { role: reqString(body, "role"), t3_host: reqString(body, "t3_host"), machine: optString(body, "machine") });
         return json(res, res.created ? 201 : 200);
       }
       if (segments.length === 4 && method === "POST") {
@@ -1855,6 +1855,7 @@ async function route(
         const contextTokens = optNullableInt(body, "context_tokens");
         const lastActivity = optString(body, "last_activity_at");
         const endReason = optString(body, "end_reason");
+        const machine = optString(body, "machine");
         return json(
           await h.roleRunUpdate(store, second, id, {
             ...(threadId === undefined ? {} : { thread_id: threadId }),
@@ -1862,6 +1863,7 @@ async function route(
             ...(contextTokens === undefined ? {} : { context_tokens: contextTokens }),
             ...(lastActivity === undefined ? {} : { last_activity_at: lastActivity }),
             ...(endReason === undefined ? {} : { end_reason: endReason }),
+            ...(machine === undefined ? {} : { machine }),
           }),
         );
       }

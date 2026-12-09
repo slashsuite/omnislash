@@ -128,7 +128,8 @@ export const teamHandoff = sqliteTable("team_handoff", {
 // One role run per team role: a T3 thread opened (or reused) by `ob role start <team> <role>`. The row is the
 // run's record (when it started, its last activity, why it ended); the partial unique index on (team, role)
 // where `ended_at` IS NULL is the one-open-run rule. `thread_id` is null only while the launch is in flight.
-// `t3_host` is the T3 base URL the run was opened on, so another machine never judges it gone. Removing a
+// `t3_host` is the T3 base URL the run was opened on and `machine` the machine; every T3 is on loopback, so the
+// machine is what keeps another machine from judging the run gone. Removing a
 // team (`t3 team rm --force`) drops its runs with it.
 export const roleRun = sqliteTable("role_run", {
 	id: integer().primaryKey({ autoIncrement: true }),
@@ -136,6 +137,8 @@ export const roleRun = sqliteTable("role_run", {
 	role: text().notNull(),
 	thread_id: text("thread_id"),
 	t3_host: text("t3_host").notNull(),
+	// The machine the run was opened on (`os.hostname()`); null on rows made before it was recorded.
+	machine: text("machine"),
 	started_at: text("started_at").notNull(),
 	last_activity_at: text("last_activity_at").notNull(),
 	item_count: integer("item_count"),
