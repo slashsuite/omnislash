@@ -222,14 +222,14 @@ Once the build is committed, finish in this order. It is the only normal complet
   pushed before uses `--force-with-lease` against the pre-rebase SHA, above), and `gh pr create --base main`; on a T3 thread register it with
   `link_pull_request`. The CI wait that follows (`pr-wait`, §4d) moves the row to phase `pr_ci` itself, and again after every later push (OS-285), so the dashboard shows it waiting on CI (a sent-back row stays in `updating_pr`). `blocked` / `partial`: no PR.
   - **Title.** The title is the squash subject: a Conventional Commit (scoped by the ticket ref on omnibus, by the area everywhere else, see below) that says **why the change
-    matters**, not what it touches. `fix(<KEY>-1234): my new-worktree default was ignored on existing worktrees`, not
-    `fix(<KEY>-1234): remove buildContextualThreadOptions`. Keep your commit type.
-  - **Body.** The squash merge uses the PR body as the commit body on `main` (ob-land 4a), so write it as that commit body. Open with the problem in the user's terms, from the ticket's brief. Then one or two sentences on
+    matters**, not what it touches. `fix(worktree): my new-worktree default was ignored on existing worktrees` (`fix(<KEY>-1234): …` on omnibus), not
+    `fix(worktree): remove buildContextualThreadOptions`. Use the type that fits the whole change, not the type of a later `test` or fixup commit.
+  - **Body.** When the architect squash-merges, the PR body becomes the commit body on `main` (see `ob-land`), so write its opening as commit prose. Open with the problem in the user's terms, from the ticket's brief. Then one or two sentences on
     the solution. Do not lead with an inventory of files and functions; the diff already has that. Plain words: none of the AI tells listed in `ob-marketing-copy` (AI tells). On omnibus the body ends with the
     `State:` and `Gate:` lines from the commit, and a `## Skeptical review` section once the review has run (ob-skeptical-review).
-  - **`## Done check`, the last section of the body.** Every `## Done when` item on the ticket, pass or fail, with its evidence: test name, command output, or screenshot path and what it shows. A failed or unchecked item is stated, not omitted.
+  - **On omnibus, `## Done check` is the last section of the body.** Every `## Done when` item on the ticket, pass or fail, with its evidence: test name, command output, or screenshot path and what it shows. A failed or unchecked item is stated, not omitted.
   - **Every repo except omnibus: nothing of ob in the PR.** ob is your private workflow, so a PR in any other
-    repo reads like an ordinary open-source PR. On OmniSlash, whose product is `ob`, the text may name an `ob` command or file the change is about; a ticket ref, a verdict line and the process words stay out. This overrides the title and body rules above, and any `repos/<project>/AGENTS.md` line that says otherwise:
+    repo reads like an ordinary open-source PR. On OmniSlash, whose product is `ob`, the text may name an `ob` command or file the change is about; a ticket ref, a verdict line and the process words stay out. This overrides the omnibus-only parts of the title and body rules above, and any `repos/<project>/AGENTS.md` line that says otherwise:
     - Title and every commit subject: `<type>(<area>): <subject>`, where the area is the code it touches (`engine`, `web`, `ui-react`). No ticket ref.
     - Body, in the same plain words: the problem, what changed and why, and how it was tested (commands and results in plain words, plus screenshots or visual results where the repo has them).
     - Never in the title, body or commit messages: a ticket ref, a `State:`, `Gate:` or `Visual:` line, the words architect, builder, spinoff or omnibus (on OmniSlash, only where they name the process), or (outside OmniSlash) an `ob` command or `AGENTS.md`.
