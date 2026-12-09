@@ -221,10 +221,10 @@ Once the build is committed, finish in this order. It is the only normal complet
   re-run the local-only checks (§3) if the rebase brought anything in (CI re-runs typecheck and test on the pushed head), run the land guard with `--subject`, `git push -u origin <branch>` (a branch
   pushed before uses `--force-with-lease` against the pre-rebase SHA, above), and `gh pr create --base main`; on a T3 thread register it with
   `link_pull_request`. The CI wait that follows (`pr-wait`, §4d) moves the row to phase `pr_ci` itself, and again after every later push (OS-285), so the dashboard shows it waiting on CI (a sent-back row stays in `updating_pr`). `blocked` / `partial`: no PR.
-  - **Title (file-pr, adapted).** The title is the squash subject: a ticket-scoped Conventional Commit that says **why the change
+  - **Title.** The title is the squash subject: a ticket-scoped Conventional Commit that says **why the change
     matters**, not what it touches. `fix(<KEY>-1234): my new-worktree default was ignored on existing worktrees`, not
     `fix(<KEY>-1234): remove buildContextualThreadOptions`. Keep the builder's type.
-  - **Body (file-pr, adapted; the PR body is the commit body, ob-land 4a, so this is the same rule).** Open with the problem in the user's terms, from the ticket's brief. Then one or two sentences on
+  - **Body (the PR body is the commit body, ob-land 4a, so this is the same rule).** Open with the problem in the user's terms, from the ticket's brief. Then one or two sentences on
     the solution. Do not lead with an inventory of files and functions; the diff already has that. Plain words: none of the AI tells listed in `ob-marketing-copy` (AI tells). On omnibus the body ends with the
     `State:` and `Gate:` lines from the commit, and a `## Skeptical review` section once the review has run (ob-skeptical-review).
   - **`## Done check`, the last section of the body.** Every `## Done when` item on the ticket, pass or fail, with its evidence: test name, command output, or screenshot path and what it shows. A failed or unchecked item is stated, not omitted.
@@ -240,7 +240,7 @@ Once the build is committed, finish in this order. It is the only normal complet
     - Your `## Done check` and `## Skeptical review` go in a file and onto the ticket with `ob spinoff handoff <ticket> --report <file>`, not in the PR.
     - The handoff refuses, naming each hit, when the branch, a commit message or the PR title or body carries ob (on OmniSlash, only a verdict line in a commit or the PR). Fix it and hand off again: `gh pr edit` for the PR, `git commit --amend` for the last commit, and for an earlier one, with the new message in `<file>`, `GIT_SEQUENCE_EDITOR="sed -i '1s/^pick/reword/'" GIT_EDITOR="cp <file>" git rebase -i <sha>^` (it opens no editor). After a commit fix, push with `--force-with-lease` and wait for `pr-wait <N> --until green` first.
   - **No attribution (hard line).** No `Created with <model>` footer, no `🤖 Generated with` line, no `Co-Authored-By`, in the
-    title, the body or the commit. This replaces file-pr's footer and the takeover attribution rules, which are not used here.
+    title, the body or the commit.
 - **(d) `ob spinoff handoff <ticket> --note '<one-line summary>'`: the handoff.** The `--note` is your own
   one-line summary of what landed, recorded on the ticket's Decisions trail (`ob show <ticket>`) so the decision
   outlives the chat, e.g. `--note 'verification rung: admin page + migration 0011; 25 tests x2'`. Optional, and
