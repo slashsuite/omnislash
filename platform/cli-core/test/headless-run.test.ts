@@ -1,39 +1,33 @@
 import { describe, expect, test } from "bun:test";
-import {
-  headlessRunArgv,
-  OPENCODE_HEADLESS_MODEL,
-  OPENCODE_HEADLESS_VISION_MODEL,
-} from "../../../apps/cli/src/headless-run.ts";
+import { HEADLESS_MODEL, headlessRunArgv } from "../../../apps/cli/src/headless-run.ts";
 import { DEFAULTS } from "../../../apps/cli/src/settings.ts";
 
-describe("headlessRunArgv (536) — shared opencode run fixture", () => {
-  test("argv includes run and -m opencode-go/deepseek-v4-flash", () => {
-    const argv = headlessRunArgv({ prompt: "ping" });
-    expect(argv).toContain("run");
-    expect(argv[argv.indexOf("-m") + 1]).toBe("opencode-go/deepseek-v4-flash");
-    expect(argv[0]).toBe("opencode");
-    expect(argv).toContain("--auto");
-    expect(argv.at(-1)).toBe("ping");
+describe("headlessRunArgv — the shared claude -p runner", () => {
+  test("argv is claude -p --model claude-haiku-5-5 --restricted with no tools", () => {
+    const argv = headlessRunArgv({});
+    expect(argv.slice(0, 4)).toEqual(["claude", "-p", "--model", "claude-haiku-5-5"]);
+    expect(argv).toContain("--restricted");
+    expect(argv).toContain("--strict-mcp-config");
+    expect(argv[argv.indexOf("--permission-mode") + 1]).toBe("dontAsk");
+    expect(argv[argv.indexOf("--permission-prompts") + 1]).toBe("none");
+    expect(argv[argv.indexOf("--tools") + 1]).toBe("");
+    expect(argv).not.toContain("--allowedTools");
   });
 
-  test("setting default matches the pinned flash id", () => {
-    expect(DEFAULTS.opencode_headless_model).toBe(OPENCODE_HEADLESS_MODEL);
-    expect(OPENCODE_HEADLESS_MODEL).toBe("opencode-go/deepseek-v4-flash");
+  test("setting default headless_model is claude-haiku-5-5", () => {
+    expect(DEFAULTS.headless_model).toBe(HEADLESS_MODEL);
+    expect(HEADLESS_MODEL).toBe("claude-haiku-5-5");
+    expect(DEFAULTS).not.toHaveProperty("opencode_headless_model");
   });
 
-  test("describe (images) pins the vision-exp model and attaches --file", () => {
-    const argv = headlessRunArgv({
-      model: OPENCODE_HEADLESS_VISION_MODEL,
-      prompt: "describe this",
-      files: ["/tmp/pic.jpg"],
-    });
-    expect(argv).toContain("run");
-    expect(argv[argv.indexOf("-m") + 1]).toBe("opencode-go/deepseek-v4-flash-vision-exp");
-    expect(argv[argv.indexOf("--file") + 1]).toBe("/tmp/pic.jpg");
+  test("an empty model falls back to claude-haiku-5-5", () => {
+    const argv = headlessRunArgv({ model: "  " });
+    expect(argv[argv.indexOf("--model") + 1]).toBe("claude-haiku-5-5");
   });
 
-  test("an empty model falls back to the flash pin", () => {
-    const argv = headlessRunArgv({ model: "  ", prompt: "x" });
-    expect(argv[argv.indexOf("-m") + 1]).toBe(OPENCODE_HEADLESS_MODEL);
+  test("vision argv grants only Read", () => {
+    const argv = headlessRunArgv({ tools: ["Read"] });
+    expect(argv[argv.indexOf("--tools") + 1]).toBe("Read");
+    expect(argv[argv.indexOf("--allowedTools") + 1]).toBe("Read");
   });
 });
