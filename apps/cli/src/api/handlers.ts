@@ -804,7 +804,14 @@ export async function whatsappTranscribe(
   deps: WhatsappTranscribeDeps = {},
 ): Promise<WhatsappTranscribeResponse> {
   try {
-    const result = await transcribeWhatsappMessage(store, { chatJid: req.chat_jid, id: req.id, ...(deps.engine && { engine: deps.engine }) });
+    // A Status voice note from someone who is not a favourite is not kept on disk, as GET /whatsapp/media does.
+    const persist = await shouldPersistWhatsappMedia(store, req.chat_jid, req.id);
+    const result = await transcribeWhatsappMessage(store, {
+      chatJid: req.chat_jid,
+      id: req.id,
+      persist,
+      ...(deps.engine && { engine: deps.engine }),
+    });
     return result.ok ? { ok: true, transcript: result.text } : { ok: false, reason: result.reason };
   } catch (e) {
     return { ok: false, reason: e instanceof AppError ? e.message : "transcription failed" };
