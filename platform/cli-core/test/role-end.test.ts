@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { freshDbPath, runCli, type CliResult } from "../../../apps/cli/test/helpers.ts";
 import { installFakeT3, type FakeT3Install } from "../../../apps/cli/test/fake-t3.ts";
@@ -165,9 +165,9 @@ async function local(): Promise<Harness> {
 }
 
 /** An open run for `role` on `host`, bound to a quiet fake thread, started `startedMins` before NOW. */
-async function openRun(h: Harness, role: TeamRole, opts: { host?: string; startedMins?: number } = {}): Promise<{ run: RoleRun; thread: T3Thread }> {
+async function openRun(h: Harness, role: TeamRole, opts: { host?: string; machine?: string | null; startedMins?: number } = {}): Promise<{ run: RoleRun; thread: T3Thread }> {
   const f = fake ?? (fake = installFakeT3([REPO]));
-  const { run } = await markRoleRun(h.store, { team: "t", role, t3Host: opts.host ?? t3BaseUrl() });
+  const { run } = await markRoleRun(h.store, { team: "t", role, t3Host: opts.host ?? t3BaseUrl(), machine: opts.machine === undefined ? hostname() : opts.machine });
   const threadId = `th-${role}`;
   const thread: T3Thread = {
     threadId,
@@ -270,6 +270,38 @@ describe("the end pass", () => {
     const res = await endPass(storeRoleBackend(h.store), storeInboxBackend(h.store), async () => seam, "t", deps(c));
     expect(calls).toEqual([]);
     expect(renderEndResult("t", res[0]!)).toEqual(["skip t architect: run on http://other-machine.test:3773"]);
+  });
+
+  test("a run on another machine on the same loopback T3 is skipped by machine and its thread is never read", async () => {
+    const h = await local();
+    await openRun(h, "architect", { machine: "other-laptop" });
+    const calls: string[] = [];
+    const seam = new Proxy({} as T3Seam, {
+      get: (_t, prop) => async () => {
+        calls.push(String(prop));
+        throw new Error(`unexpected T3 call: ${String(prop)}`);
+      },
+    });
+    const res = await endPass(storeRoleBackend(h.store), storeInboxBackend(h.store), async () => seam, "t", deps(clock()));
+    expect(calls).toEqual([]);
+    expect(renderEndResult("t", res[0]!)).toEqual(["skip t architect: run on other-laptop"]);
+    expect(await openRoleRuns(h.store, "t")).toHaveLength(1);
+  });
+
+  test("a run with no machine recorded whose thread this T3 does not know is skipped and kept open", async () => {
+    const h = await local();
+    await openRun(h, "architect", { machine: null });
+    fake!.threads.splice(0);
+    const res = await endPass(storeRoleBackend(h.store), storeInboxBackend(h.store), () => t3Seam(), "t", deps(clock()));
+    expect(res).toMatchObject([{ result: "skipped", reason: "machine unknown" }]);
+    expect((await openRoleRuns(h.store, "t"))[0]).toMatchObject({ machine: null, ended_at: null });
+  });
+
+  test("a run with no machine recorded whose thread is live here gets this machine", async () => {
+    const h = await local();
+    await openRun(h, "architect", { machine: null, startedMins: 1 });
+    await endPass(storeRoleBackend(h.store), storeInboxBackend(h.store), () => t3Seam(), "t", deps(clock()));
+    expect((await openRoleRuns(h.store, "t"))[0]).toMatchObject({ machine: hostname() });
   });
 
   test("a busy run is kept, with its reason, and is not asked", async () => {

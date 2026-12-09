@@ -1,8 +1,9 @@
 // `ob role start|status|end`: one run per team role (see ../role-run.ts for the record and its guards).
 //
 // One procedure serves the store and the API client: each passes a `RoleBackend` for the data, and the T3 half (read
-// the thread, launch, pin, settle) runs here, where T3 is. A run records the T3 it was opened on (`t3_host`); a machine
-// whose T3 is another never reads that run's thread, so it never judges it gone.
+// the thread, launch, pin, settle) runs here, where T3 is. A run records the machine and the T3 it was opened on
+// (`machine`, `t3_host`). Every T3 is on loopback, so the machine is what tells them apart: another machine never
+// reads that run's thread, so it never judges it gone.
 import type { Ctx, Flags } from "../ctx.ts";
 import { AppError, UsageError } from "../errors.ts";
 import { print, warn, type Mode } from "../output.ts";
@@ -10,6 +11,7 @@ import {
   checkRoleNote,
   markRoleNoteShown,
   markRoleRun,
+  runPlace,
   openRoleRuns,
   parseEndReason,
   roleNoteLines,
@@ -20,6 +22,7 @@ import {
   type RoleRun,
   type RoleRunEndReason,
   type RoleRunPatch,
+  roleHost,
 } from "../role-run.ts";
 import { keepRoleHold, requireRoleHold, type RoleHold, type RoleHoldBackend, type RoleHoldWait } from "../role-hold.ts";
 import { gatherRoleBrief, readPacing, renderRoleBrief, roleBriefStoreFacts, type BriefRow, type RoleBriefFacts, type RoleBriefStoreFacts } from "../role-brief.ts";
@@ -32,7 +35,6 @@ import { resolveRoute } from "../model-routes.ts";
 import { loadRouteInputs, storeConfigIo } from "../model-routes-io.ts";
 import type { ConfigIO } from "../review-readers.ts";
 import { existsSync } from "node:fs";
-import { hostname } from "node:os";
 import { acquireLease, heartbeatLease, LeaseExpiredError, releaseLease } from "../../../../platform/cli-coord/src/lease.ts";
 import { rowVerdictState } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
 import { parseTeamRole, teamMachineRefusal, teamRoleAgentId, teamThreadTitle, type TeamRole, type TeamView } from "../team.ts";
@@ -69,7 +71,7 @@ export interface RoleBackend {
   /** The team's open runs, one role's when `role` is named. An unknown team throws. */
   open(team: string, role?: TeamRole): Promise<RoleRun[]>;
   /** Insert the role's marker and take its lease, or answer the open run (`created` false). */
-  mark(team: string, role: TeamRole, t3Host: string): Promise<{ run: RoleRun; created: boolean }>;
+  mark(team: string, role: TeamRole, t3Host: string, machine: string): Promise<{ run: RoleRun; created: boolean }>;
   update(team: string, id: number, patch: RoleRunPatch): Promise<RoleRun>;
   /** OS-55: the store half of a brief (a read: the note stays waiting). */
   briefFacts(team: string, role: TeamRole): Promise<RoleBriefStoreFacts>;
@@ -87,10 +89,6 @@ export interface RoleBackend {
   host?: () => string;
 }
 
-/** This machine's name as the backend reports it, else `os.hostname()`. */
-export function roleHost(backend: Pick<RoleBackend, "host">): string {
-  return backend.host ? backend.host() : hostname();
-}
 
 /** Refuse a run on a machine the team does not run on. */
 function requireTeamMachine(backend: RoleBackend, team: TeamView): void {
@@ -152,9 +150,22 @@ async function seedBrief(backend: RoleBackend, team: string, role: TeamRole): Pr
   }
 }
 
-/** The refusal for a run another machine's T3 holds. Pure. */
-function otherHostRefusal(run: Pick<RoleRun, "id" | "t3_host">, local: string): string {
-  return `run ${run.id} was opened on ${run.t3_host}; this machine's T3 is ${local}`;
+/** The refusal for a run another machine holds. Pure. */
+function otherHostRefusal(run: Pick<RoleRun, "id" | "t3_host" | "machine">, host: string, local: string): string {
+  return `run ${run.id} was opened on ${run.machine ?? "a machine not recorded"} (T3 ${run.t3_host}); this machine is ${host} (T3 ${local})`;
+}
+
+/** The refusal for a run with no machine recorded whose thread this machine's T3 does not know. Pure. */
+function unknownMachineRefusal(run: Pick<RoleRun, "id" | "thread_id" | "team" | "role">, host: string, local: string): string {
+  return (
+    `run ${run.id} has no machine recorded and the T3 of this machine (${host}, T3 ${local}) does not know its thread ${run.thread_id}, so it is taken to be open on another machine; ` +
+    `run this there, or end it with \`ob role end ${run.team} ${run.role}\` if its thread is gone`
+  );
+}
+
+/** Take an ended run's thread off the pinned list; a refusal only warns. */
+async function unpinEnded(seam: T3Seam, threadId: string): Promise<void> {
+  await seam.unpin(threadId).catch((err: unknown) => warn(`role: thread ${threadId} stays pinned: ${(err as Error).message}`));
 }
 
 function flagsFor(sub: string): string[] {
@@ -257,20 +268,25 @@ export async function startRoleRun(backend: RoleBackend, teamName: string, role:
   requireTeamMachine(backend, team);
   if (!hold) return requireRoleHold(backend, team.name, role, {}, (h) => startRoleRun(backend, team.name, role, seam, h));
   const local = t3BaseUrl();
+  const host = roleHost(backend);
   const title = teamThreadTitle(team, role);
   const repoPath = () => runCheckout(backend, team, seam);
   let ended: RoleRun | null = null;
 
   const reuse = async (run: RoleRun): Promise<RoleStartOutcome | null> => {
-    if (run.t3_host !== local) throw new AppError(otherHostRefusal(run, local));
+    const place = runPlace(run, host, local);
+    if (place === "elsewhere") throw new AppError(otherHostRefusal(run, host, local));
     if (!run.thread_id) throw new AppError(noThreadRefusal(run, title));
     // An unreachable T3 throws here and nothing changes.
-    const live = await readTeamThread(seam, run.thread_id);
-    if (!live) {
+    const read = await readTeamThread(seam, run.thread_id);
+    // A run with no machine recorded whose thread this T3 does not know may be live on another machine: never end it.
+    if (read.kind === "refused" && place === "unknown") throw new AppError(unknownMachineRefusal(run, host, local));
+    if (read.kind !== "live") {
       ended = await backend.update(team.name, run.id, { end_reason: "gone" });
+      if (read.kind === "ended") await unpinEnded(seam, run.thread_id);
       return null;
     }
-    const touched = await backend.update(team.name, run.id, activityOf(live));
+    const touched = await backend.update(team.name, run.id, { ...activityOf(read.thread), ...(place === "unknown" ? { machine: host } : {}) });
     // The run stands whatever this does: repointing the role's agent row needs a checkout (the row's worktree), which the cwd may not be.
     await pointSeat(backend.team.registry, team.name, role, run.thread_id, repoPath).catch((err: unknown) =>
       warn(`role: ${teamRoleAgentId(team.name, role)} still points elsewhere: ${(err as Error).message}`),
@@ -295,7 +311,7 @@ export async function startRoleRun(backend: RoleBackend, teamName: string, role:
   }
 
   await keepRoleHold(hold, team.name, role, "no run was opened");
-  const marked = await backend.mark(team.name, role, local);
+  const marked = await backend.mark(team.name, role, local, host);
   if (!marked.created) {
     // Another start opened a run since the read above: report it, never launch a second.
     const reused = await reuse(marked.run);
@@ -371,29 +387,34 @@ export async function adoptRoleRun(backend: RoleBackend, teamName: string, role:
   requireTeamMachine(backend, team);
   if (!hold) return requireRoleHold(backend, team.name, role, {}, (h) => adoptRoleRun(backend, team.name, role, threadId, seam, h));
   const local = t3BaseUrl();
+  const host = roleHost(backend);
   const title = teamThreadTitle(team, role);
-  const live = await readTeamThread(seam, threadId);
-  if (!live) throw new AppError(`thread ${threadId} is not a live T3 thread (settled, archived or unknown), so it cannot hold the ${team.name} ${role} run`);
+  const read = await readTeamThread(seam, threadId);
+  if (read.kind !== "live") throw new AppError(`thread ${threadId} is not a live T3 thread (settled, archived or unknown), so it cannot hold the ${team.name} ${role} run`);
   let ended: RoleRun | null = null;
   const runs = await backend.open(team.name);
   const holder = runs.find((r) => r.role !== role && r.thread_id === threadId);
   if (holder) throw new AppError(`thread ${threadId} is already the ${team.name} ${holder.role}'s run ${holder.id}, so it cannot hold the ${role} run too`);
   const open = runs.find((r) => r.role === role);
   if (open) {
-    if (open.t3_host !== local) throw new AppError(otherHostRefusal(open, local));
+    const place = runPlace(open, host, local);
+    if (place === "elsewhere") throw new AppError(otherHostRefusal(open, host, local));
     if (!open.thread_id) throw new AppError(noThreadRefusal(open, title));
     if (open.thread_id === threadId) return startRoleRun(backend, team.name, role, seam, hold);
-    if (await readTeamThread(seam, open.thread_id)) {
+    const prev = await readTeamThread(seam, open.thread_id);
+    if (prev.kind === "live") {
       throw new AppError(`${team.name} ${role} already has run ${open.id} live in thread ${open.thread_id}; end it first with \`ob role end ${team.name} ${role}\``);
     }
+    if (prev.kind === "refused" && place === "unknown") throw new AppError(unknownMachineRefusal(open, host, local));
     ended = await backend.update(team.name, open.id, { end_reason: "gone" });
+    if (prev.kind === "ended") await unpinEnded(seam, open.thread_id);
   }
-  const marked = await backend.mark(team.name, role, local);
+  const marked = await backend.mark(team.name, role, local, host);
   if (!marked.created) throw new AppError(`another start opened run ${marked.run.id} for ${team.name} ${role} while this one ran; re-run`);
-  const recorded = await backend.update(team.name, marked.run.id, { thread_id: threadId, ...activityOf(live) });
+  const recorded = await backend.update(team.name, marked.run.id, { thread_id: threadId, ...activityOf(read.thread) });
   if (recorded.ended_at) throw new AppError(`run ${recorded.id} was ended while thread ${threadId} was being adopted; re-run`);
   // The run is recorded, so nothing after this fails the adopt: each step that is refused is a warning.
-  if (live.title !== title) await seam.rename(threadId, title).catch((err: unknown) => warn(`role: thread ${threadId} keeps its title: ${(err as Error).message}`));
+  if (read.thread.title !== title) await seam.rename(threadId, title).catch((err: unknown) => warn(`role: thread ${threadId} keeps its title: ${(err as Error).message}`));
   await seam.pin(threadId).catch((err: unknown) => warn(`role: thread ${threadId} is not pinned: ${(err as Error).message}`));
   const settle = await teamAutoSettleOff(seam, threadId);
   await pointSeat(backend.team.registry, team.name, role, threadId, () => runCheckout(backend, team, seam)).catch((err: unknown) =>
@@ -419,17 +440,22 @@ interface RoleStatusEntry {
 }
 
 async function statusOf(run: RoleRun, local: string, seam: () => Promise<T3Seam>, backend: RoleBackend): Promise<RoleStatusEntry> {
-  if (run.t3_host !== local) return { run, thread: "other-host", error: otherHostRefusal(run, local) };
+  const host = roleHost(backend);
+  const place = runPlace(run, host, local);
+  if (place === "elsewhere") return { run, thread: "other-host", error: otherHostRefusal(run, host, local) };
   if (!run.thread_id) return { run, thread: "launching", error: null };
   let header: Awaited<ReturnType<typeof readThreadHeader>>;
   try {
     header = await readThreadHeader(await seam(), run.thread_id);
   } catch (err) {
-    if (err instanceof T3Error && err.kind === "refused") return { run, thread: "gone", error: null };
+    if (err instanceof T3Error && err.kind === "refused") {
+      // A run with no machine recorded may be live on another machine's T3.
+      return place === "unknown" ? { run, thread: "other-host", error: unknownMachineRefusal(run, host, local) } : { run, thread: "gone", error: null };
+    }
     return { run, thread: "unread", error: `could not read thread ${run.thread_id}: ${(err as Error).message}` };
   }
   const thread = header.archived ? "archived" : header.settled ? "settled" : header.status;
-  return { run: await backend.update(run.team, run.id, activityOf(header)), thread, error: null };
+  return { run: await backend.update(run.team, run.id, { ...activityOf(header), ...(place === "unknown" ? { machine: host } : {}) }), thread, error: null };
 }
 
 function renderStatus(team: string, entries: readonly RoleStatusEntry[], mode: Mode): string {
@@ -465,7 +491,9 @@ export async function endOpenRoleRun(
     const [run] = await backend.open(team.name, role);
     if (!run) throw new AppError(`${team.name} ${role} has no open run`);
     const local = t3BaseUrl();
-    if (run.t3_host !== local) throw new AppError(otherHostRefusal(run, local));
+    const host = roleHost(backend);
+    // A run with no machine recorded may still be ended here: a person asked, and it is the way out for one whose thread is gone.
+    if (runPlace(run, host, local) === "elsewhere") throw new AppError(otherHostRefusal(run, host, local));
     if (!run.thread_id) return recordRoleEnd(backend, team.name, run, reason, null);
     const s = await seam();
     await keepRoleHold(hold, team.name, role, `run ${run.id} was not ended`);
@@ -590,7 +618,7 @@ export function storeRoleBackend(store: Database | Store): RoleBackend {
   return {
     team: storeTeamBackend(store),
     open: (team, role) => openRoleRuns(store, team, role),
-    mark: (team, role, t3Host) => markRoleRun(store, { team, role, t3Host }),
+    mark: (team, role, t3Host, machine) => markRoleRun(store, { team, role, t3Host, machine }),
     update: (team, id, patch) => updateRoleRun(store, team, id, patch),
     briefFacts: (team, role) => roleBriefStoreFacts(store, team, role),
     noteShown: (team, runId) => markRoleNoteShown(store, team, runId),

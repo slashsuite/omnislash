@@ -290,6 +290,13 @@ function optString(o: Record<string, unknown>, key: string): string | undefined 
   return v as string;
 }
 
+/** An optional machine name: trimmed, and never empty, since an empty one would match no machine. */
+function optMachine(o: Record<string, unknown>, key: string): string | undefined {
+  const v = optString(o, key)?.trim();
+  if (v === "") bad(`'${key}' must not be empty`);
+  return v;
+}
+
 function optBool(o: Record<string, unknown>, key: string): boolean | undefined {
   const v = o[key];
   if (v === undefined || v === null) return undefined;
@@ -1838,7 +1845,7 @@ async function route(
         // scoped start is refused here, before anything is launched, and not after T3 has made a thread.
         if (actingAs.has(req)) throw new ApiFault("forbidden", 403, "a role run is opened by the server's own token, not a scoped one");
         const body = await readJson(req);
-        const res = await h.roleRunMark(store, second, { role: reqString(body, "role"), t3_host: reqString(body, "t3_host") });
+        const res = await h.roleRunMark(store, second, { role: reqString(body, "role"), t3_host: reqString(body, "t3_host"), machine: optMachine(body, "machine") });
         return json(res, res.created ? 201 : 200);
       }
       if (segments.length === 4 && method === "POST") {
@@ -1855,6 +1862,7 @@ async function route(
         const contextTokens = optNullableInt(body, "context_tokens");
         const lastActivity = optString(body, "last_activity_at");
         const endReason = optString(body, "end_reason");
+        const machine = optMachine(body, "machine");
         return json(
           await h.roleRunUpdate(store, second, id, {
             ...(threadId === undefined ? {} : { thread_id: threadId }),
@@ -1862,6 +1870,7 @@ async function route(
             ...(contextTokens === undefined ? {} : { context_tokens: contextTokens }),
             ...(lastActivity === undefined ? {} : { last_activity_at: lastActivity }),
             ...(endReason === undefined ? {} : { end_reason: endReason }),
+            ...(machine === undefined ? {} : { machine }),
           }),
         );
       }

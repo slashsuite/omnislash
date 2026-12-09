@@ -9,12 +9,13 @@
 // `role-run-<id>` so any ob process can release it, is the start mutex `ob lease status` shows; its long TTL is only a
 // backstop, since nothing runs in a T3 thread to heartbeat it, so it is never read as liveness.
 import type { Database } from "bun:sqlite";
+import { hostname } from "node:os";
 import { and, asc, desc, eq, isNotNull, isNull } from "drizzle-orm";
 import { nowIso } from "./db.ts";
 import { asStore, type Store } from "./db/store.ts";
 import { AppError, UsageError } from "./errors.ts";
 import { UnknownTeamError } from "./project.ts";
-import { getTeam, type TeamRole } from "./team.ts";
+import { getTeam, machineKey, type TeamRole } from "./team.ts";
 import { acquireLease, releaseLease } from "../../../platform/cli-coord/src/lease.ts";
 
 export interface RoleRun {
@@ -25,6 +26,8 @@ export interface RoleRun {
   thread_id: string | null;
   /** The T3 base URL the run was opened on. */
   t3_host: string;
+  /** The machine the run was opened on (`os.hostname()`); null on a run recorded before machines were. */
+  machine: string | null;
   started_at: string;
   last_activity_at: string;
   item_count: number | null;
@@ -94,7 +97,7 @@ function runIdOfHolder(holder: string): number | null {
  */
 export async function markRoleRun(
   db: Database | Store,
-  input: { team: string; role: TeamRole; t3Host: string },
+  input: { team: string; role: TeamRole; t3Host: string; machine?: string | null },
 ): Promise<{ run: RoleRun; created: boolean }> {
   const s = asStore(db);
   await requireTeam(s, input.team);
@@ -102,7 +105,7 @@ export async function markRoleRun(
   const now = nowIso();
   const inserted = (await s.q
     .insert(t)
-    .values({ team: input.team, role: input.role, t3_host: input.t3Host, started_at: now, last_activity_at: now })
+    .values({ team: input.team, role: input.role, t3_host: input.t3Host, machine: input.machine ?? null, started_at: now, last_activity_at: now })
     .onConflictDoNothing()
     .returning()) as RoleRun[];
   const run = inserted[0];
@@ -131,6 +134,28 @@ export async function markRoleRun(
   return { run, created: true };
 }
 
+/**
+ * Where a run is, seen from machine `host` with T3 `t3`: `here` when both match, `elsewhere` when its machine (or,
+ * on one machine, its T3) differs, and `unknown` when it has no machine recorded and the T3 URL cannot tell (every T3
+ * is on loopback, so the URL alone never tells machines apart). An unknown run is judged by reading its thread. Pure.
+ */
+export type RunPlace = "here" | "elsewhere" | "unknown";
+/** This machine's name as the backend reports it, else `os.hostname()`. */
+export function roleHost(backend: { host?: () => string }): string {
+  return backend.host ? backend.host() : hostname();
+}
+
+export function runPlace(run: Pick<RoleRun, "machine" | "t3_host">, host: string, t3: string): RunPlace {
+  if (run.machine === null) return run.t3_host === t3 ? "unknown" : "elsewhere";
+  if (machineKey(run.machine) !== machineKey(host)) return "elsewhere";
+  return run.t3_host === t3 ? "here" : "elsewhere";
+}
+
+/** Where a run is, for a message: its machine when that is not `host`, else its T3 URL. Pure. */
+export function runLocation(run: Pick<RoleRun, "machine" | "t3_host">, host: string): string {
+  return run.machine !== null && machineKey(run.machine) !== machineKey(host) ? run.machine : run.t3_host;
+}
+
 /** What a run's update may carry: the thread a launch got, the activity a read saw, or the end. */
 export interface RoleRunPatch {
   thread_id?: string;
@@ -139,6 +164,8 @@ export interface RoleRunPatch {
   context_tokens?: number | null;
   last_activity_at?: string;
   end_reason?: RoleRunEndReason;
+  /** The machine, written once on a run recorded before machines were, when its thread is found live here. */
+  machine?: string;
 }
 
 /**
@@ -156,6 +183,7 @@ export async function updateRoleRun(db: Database | Store, team: string, id: numb
   if (patch.item_count !== undefined) set.item_count = patch.item_count;
   if (patch.context_tokens !== undefined) set.context_tokens = patch.context_tokens;
   if (patch.last_activity_at !== undefined) set.last_activity_at = patch.last_activity_at;
+  if (patch.machine !== undefined && run.machine === null) set.machine = patch.machine;
   if (patch.end_reason !== undefined) {
     set.ended_at = nowIso();
     set.end_reason = patch.end_reason;

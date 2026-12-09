@@ -16,7 +16,7 @@ import type { InboxBackend } from "./commands/inbox.ts";
 import type { RoleBackend } from "./commands/role.ts";
 import type { RoleMessage } from "./inbox.ts";
 import { keepRoleHold, withRoleHold, type RoleHold, type RoleHoldWait } from "./role-hold.ts";
-import { roleRunHolder, type RoleRun } from "./role-run.ts";
+import { roleHost, roleRunHolder, runLocation, runPlace, type RoleRun } from "./role-run.ts";
 import { t3BaseUrl } from "./t3/client.ts";
 import type { T3Seam } from "./t3/dispatch.ts";
 import { teamAllowsMachine, type TeamRole } from "./team.ts";
@@ -79,15 +79,22 @@ async function deliverHeld(
   hold: RoleHold,
 ): Promise<DeliverOutcome> {
   const local = t3BaseUrl();
-  const [open] = await backend.open(team, role);
-  if (open && open.t3_host !== local) return { kind: "other-host", run: open, host: open.t3_host };
-
   // Imported here, not at the top: the handoff (t3/dispatch.ts) imports this module, and commands/role.ts imports dispatch.
-  const { roleHost, startRoleRun } = await import("./commands/role.ts");
+  const { startRoleRun } = await import("./commands/role.ts");
+  const host = roleHost(backend);
+  const [open] = await backend.open(team, role);
+  const place = open ? runPlace(open, host, local) : "here";
+  if (open && place === "elsewhere") return { kind: "other-host", run: open, host: runLocation(open, host) };
+
   // A team that runs only on other machines gets nothing here: the allowed machine's next delivery takes the messages.
   const view = await backend.team.show(team);
-  const host = roleHost(backend);
   if (view && !teamAllowsMachine(view.machines, host)) return { kind: "other-machine", team, host, machines: view.machines };
+
+  // A run with no machine recorded whose thread this T3 does not know may be live on another machine: leave it be.
+  if (open?.thread_id && place === "unknown") {
+    const { readTeamThread } = await import("./t3/dispatch.ts");
+    if ((await readTeamThread(await seam(), open.thread_id)).kind === "refused") return { kind: "other-host", run: open, host: "a machine not recorded" };
+  }
 
   // Reuses the open run while its thread is live, else ends it as gone and opens one (whose brief marks its inbox read).
   const s = await seam();

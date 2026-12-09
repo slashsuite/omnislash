@@ -2292,7 +2292,7 @@ export async function roleRunsOpen(store: Store, name: string, role: string | nu
 }
 
 export async function roleRunMark(store: Store, name: string, req: RoleRunMarkRequest): Promise<RoleRunResponse> {
-  return teamFault(() => markRoleRun(store, { team: name, role: parseTeamRole(req.role, "'role'"), t3Host: req.t3_host }));
+  return teamFault(() => markRoleRun(store, { team: name, role: parseTeamRole(req.role, "'role'"), t3Host: req.t3_host, machine: req.machine ?? null }));
 }
 
 export async function roleRunUpdate(store: Store, name: string, id: number, req: RoleRunUpdateRequest): Promise<RoleRunResponse> {
@@ -2304,6 +2304,7 @@ export async function roleRunUpdate(store: Store, name: string, id: number, req:
         ...(req.context_tokens === undefined ? {} : { context_tokens: req.context_tokens }),
         ...(req.last_activity_at === undefined ? {} : { last_activity_at: req.last_activity_at }),
         ...(req.end_reason === undefined ? {} : { end_reason: parseEndReason(req.end_reason, "'end_reason'") }),
+        ...(req.machine === undefined ? {} : { machine: req.machine }),
       }),
     ),
   };

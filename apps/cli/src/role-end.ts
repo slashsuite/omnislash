@@ -18,7 +18,7 @@ import { join } from "node:path";
 import type { InboxBackend } from "./commands/inbox.ts";
 import type { RoleBackend } from "./commands/role.ts";
 import { withRoleHold, type RoleHoldWait } from "./role-hold.ts";
-import { roleNoteLines, type RoleRun, type RoleRunEndReason } from "./role-run.ts";
+import { roleHost, roleNoteLines, runLocation, runPlace, type RoleRun, type RoleRunEndReason } from "./role-run.ts";
 import { busyReason } from "./role-busy.ts";
 import { PAST_THE_END, t3BaseUrl, T3Error, type T3Thread, type T3ThreadRun } from "./t3/client.ts";
 import type { T3Seam } from "./t3/dispatch.ts";
@@ -265,6 +265,7 @@ export async function endPass(
   const runs = await backend.open(team);
   if (runs.length === 0) return [];
   const local = t3BaseUrl();
+  const host = roleHost(backend);
   const results: EndPassResult[] = [];
   const due: Due[] = [];
   let s: T3Seam | null = null;
@@ -272,9 +273,10 @@ export async function endPass(
   for (const run of runs) {
     const r: EndPassResult = { role: run.role, run_id: run.id, thread_id: run.thread_id, result: "kept", reason: "", end_reason: null, note_lines: null, context_tokens: null, context_unknown: false };
     results.push(r);
-    if (run.t3_host !== local) {
+    const place = runPlace(run, host, local);
+    if (place === "elsewhere") {
       r.result = "skipped";
-      r.reason = `run on ${run.t3_host}`;
+      r.reason = `run on ${runLocation(run, host)}`;
       continue;
     }
     if (!run.thread_id) {
@@ -287,6 +289,16 @@ export async function endPass(
     }
     try {
       s ??= await seam();
+      if (place === "unknown") {
+        // No machine recorded: a thread this T3 does not know may be live on another machine, so the run is never ended.
+        const { readTeamThread } = await import("./t3/dispatch.ts");
+        if ((await readTeamThread(s, run.thread_id)).kind === "refused") {
+          r.result = "skipped";
+          r.reason = "machine unknown";
+          continue;
+        }
+        await backend.update(team, run.id, { machine: host });
+      }
       const read = await readThread(s, run.thread_id);
       if (!read) {
         await endHeld(backend, inbox, s, team, { run, reason: "idle", noted: false, result: r }, deps.nightLocked, { waitMs: 0 });

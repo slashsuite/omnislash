@@ -6,6 +6,7 @@
 // own requests go through `createObApi` on a real Postgres store (a local cluster, no network, no live database). T3 is
 // the fake seam, which records every launch and send.
 import { afterEach, describe, expect, test } from "bun:test";
+import { eq } from "drizzle-orm";
 import { freshDbPath, runCli, type CliResult } from "../../../apps/cli/test/helpers.ts";
 import { installFakeT3, type FakeT3Install } from "../../../apps/cli/test/fake-t3.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
@@ -181,6 +182,39 @@ const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
       expect(f.sends.map((s) => [s.threadId, s.mode, s.clientRequestId])).toEqual([["t3-1", "queue", "ob-role-msg-t3-1-1"]]);
       expect(f.sends[0]!.message).toBe("second\n\n(inbox #1 from sentinel-t, message; marked read by this run)");
       expect((await messages(h.store))[0]).toMatchObject({ read_by: "role-run-1" });
+    },
+  ],
+  [
+    "with a run open on another machine on the same loopback T3, send sends nothing, starts nothing, leaves the message unread and names the machine",
+    async (h) => {
+      const f = t3();
+      expect((await h.run(["role", "start", "t", "architect"])).code).toBe(0);
+      const t = h.store.t.roleRun;
+      await h.store.q.update(t).set({ machine: "other-laptop" }).where(eq(t.id, 1));
+      f.threads.splice(0);
+      const res = await h.run(["send", "t", "architect", "x"]);
+      expect(res.code).toBe(0);
+      expect(res.out).toContain("t architect: message #1 stored; run 1 is open on other-laptop; message stored");
+      expect(f.launches).toHaveLength(1);
+      expect(f.sends).toHaveLength(0);
+      expect((await messages(h.store))[0]).toMatchObject({ read_at: null, read_by: null });
+      expect((await runs(h.store)).map((r) => [r.id, r.ended_at])).toEqual([[1, null]]);
+    },
+  ],
+  [
+    "with a run whose machine is not recorded and whose thread this T3 does not know, send leaves it open and the message unread",
+    async (h) => {
+      const f = t3();
+      expect((await h.run(["role", "start", "t", "architect"])).code).toBe(0);
+      const t = h.store.t.roleRun;
+      await h.store.q.update(t).set({ machine: null }).where(eq(t.id, 1));
+      f.threads.splice(0);
+      const res = await h.run(["send", "t", "architect", "x"]);
+      expect(res.code).toBe(0);
+      expect(res.out).toContain("run 1 is open on a machine not recorded; message stored");
+      expect(f.launches).toHaveLength(1);
+      expect((await messages(h.store))[0]).toMatchObject({ read_at: null, read_by: null });
+      expect((await runs(h.store)).map((r) => [r.id, r.ended_at])).toEqual([[1, null]]);
     },
   ],
   [

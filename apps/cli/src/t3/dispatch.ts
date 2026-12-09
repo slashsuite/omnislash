@@ -1274,19 +1274,22 @@ export function storeAgentRegistry(db: Database | Store): AgentRegistry {
   };
 }
 
+/** What a read of a recorded team thread found: live, ended (settled or archived, so this T3 knows it), or refused. */
+export type TeamThreadRead = { kind: "live"; thread: T3Thread } | { kind: "ended"; thread: T3Thread } | { kind: "refused" };
+
 /**
- * The team thread a recorded id points at, when it is still LIVE (not settled, not archived). A thread T3 no
- * longer knows (T3 refusing the read, whatever its wording) is null, which lets the caller replace it; any
- * OTHER failure (an unreachable server, a rejected credential) is rethrown unchanged.
+ * Read the team thread a recorded id points at. A thread this T3 does not know (T3 refusing the read, whatever its
+ * wording) is `refused`: it may be gone, or on another machine's T3, which the caller tells apart. Any OTHER failure
+ * (an unreachable server, a rejected credential) is rethrown unchanged.
  */
-export async function readTeamThread(seam: T3Seam, threadId: string): Promise<T3Thread | null> {
+export async function readTeamThread(seam: T3Seam, threadId: string): Promise<TeamThreadRead> {
   try {
     const thread = await readThreadHeader(seam, threadId);
-    return thread.settled || thread.archived ? null : thread;
+    return thread.settled || thread.archived ? { kind: "ended", thread } : { kind: "live", thread };
   } catch (err) {
     if (err instanceof T3Error && err.kind === "refused") {
-      warn(`t3: the recorded team thread ${threadId} is no longer available to T3 (${err.message})`);
-      return null;
+      warn(`t3: the recorded team thread ${threadId} is not available to this T3 (${err.message})`);
+      return { kind: "refused" };
     }
     throw err;
   }

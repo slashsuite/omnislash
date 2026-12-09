@@ -42,7 +42,7 @@ function teamMachinesOf(raw: string | null | undefined): string[] {
 }
 
 /** A machine name as matched: lower case, everything from the first dot dropped (`Air.local` is `air`). Pure. */
-function machineKey(name: string): string {
+export function machineKey(name: string): string {
   return name.trim().toLowerCase().split(".")[0] ?? "";
 }
 
