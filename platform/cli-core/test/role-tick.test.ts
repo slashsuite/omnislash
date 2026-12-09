@@ -422,7 +422,8 @@ describe("ob role tick with a run open on another machine", () => {
     const [opened] = await runs(h.store);
     expect(opened!.t3_host).toBe(t3BaseUrl());
     await h.store.q.update(h.store.t.roleRun).set({ machine: "other-box" }).where(eq(h.store.t.roleRun.id, opened!.id));
-    const launches = f.launches.length;
+    // Its thread lives on the other box, so this T3 refuses to read it, as on the day of the incident.
+    f.threads.splice(f.threads.findIndex((th) => th.threadId === opened!.thread_id), 1);
     await dispatchReady(h.store, "tickp", "ready work");
     const res = await h.run(["role", "tick"]);
     expect(res.err).toBe("");
@@ -434,7 +435,7 @@ describe("ob role tick with a run open on another machine", () => {
     expect(rows[0]!.read_by).toBeNull();
     const open = await runs(h.store);
     expect(open.map((r) => [r.id, r.ended_at])).toEqual([[1, null]]);
-    expect(f.launches).toHaveLength(launches);
+    expect(f.launches).toHaveLength(1);
     expect(f.sends).toHaveLength(0);
   });
 });
