@@ -26,7 +26,7 @@ export interface TeamBackend {
   show(name: string): Promise<TeamView | null>;
   add(input: { name: string; icon?: string; display_name?: string; projects?: string[] }): Promise<TeamView>;
   /** Null when there is no such team. */
-  edit(name: string, patch: { icon?: string; display_name?: string }): Promise<TeamView | null>;
+  edit(name: string, patch: { icon?: string; display_name?: string; machines?: string[] }): Promise<TeamView | null>;
   join(name: string, projects: string[]): Promise<{ team: TeamView; joined: string[] }>;
   leave(projects: string[]): Promise<Array<{ project: string; team: string | null }>>;
   remove(name: string, force: boolean): Promise<{ team: Team; members: string[]; threads: string[] }>;
@@ -77,7 +77,7 @@ export function t3SubcommandReads(args: readonly string[]): string[] {
     case "team": {
       const t = args[1] ?? "list";
       if (t === "add") return ["icon", "display-name", "projects"];
-      if (t === "edit") return ["icon", "display-name"];
+      if (t === "edit") return ["icon", "display-name", "machines"];
       if (t === "rm") return ["force"];
       return [];
     }
@@ -86,11 +86,24 @@ export function t3SubcommandReads(args: readonly string[]): string[] {
   }
 }
 
-/** One tab-separated line per team: name, icon, display name, member ids, role threads as `role=thread`. Pure. */
+/** A team's machines as printed: the list, or `any` when it has none. Pure. */
+function machinesLabel(machines: readonly string[]): string {
+  return machines.length > 0 ? machines.join(",") : "any";
+}
+
+/** One tab-separated line per team: name, icon, display name, member ids, role threads as `role=thread`, machines (empty for
+ * any, so such a line ends in a tab). Pure. */
 function renderTeamList(teams: TeamView[]): string {
   return teams
     .map((t) =>
-      [t.name, t.icon ?? "", t.display_name ?? "", t.members.join(",") || "-", t.threads.map((x) => `${x.role}=${x.thread_id}`).join(",") || "-"].join("\t"),
+      [
+        t.name,
+        t.icon ?? "",
+        t.display_name ?? "",
+        t.members.join(",") || "-",
+        t.threads.map((x) => `${x.role}=${x.thread_id}`).join(",") || "-",
+        t.machines.join(","),
+      ].join("\t"),
     )
     .join("\n");
 }
@@ -100,6 +113,7 @@ function renderTeamShow(t: TeamView): string {
   const lines = [
     `team:      ${t.icon ? `${t.icon} ` : ""}${t.display_name ?? t.name} (${t.name})`,
     `members:   ${t.members.length > 0 ? t.members.join(", ") : "(none)"}`,
+    `machines:  ${machinesLabel(t.machines)}`,
   ];
   for (const role of TEAM_ROLES) {
     const x = t.threads.find((y) => y.role === role);
@@ -185,7 +199,8 @@ export async function runTeam(ctx: TeamRunCtx, backend: TeamBackend): Promise<vo
   }
   if (sub === "edit") {
     if (!name) throw new UsageError("t3 team edit requires a <name>");
-    const t = await backend.edit(name, labelFlags(ctx.flags));
+    const machines = ctx.flags.machines;
+    const t = await backend.edit(name, { ...labelFlags(ctx.flags), ...(machines !== undefined ? { machines: machines.split(",").map((m) => m.trim()).filter(Boolean) } : {}) });
     if (!t) throw new AppError(`no team '${name}'`);
     emitTeam(t);
     return;

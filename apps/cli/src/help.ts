@@ -1499,7 +1499,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         summary: "Create, edit and inspect project teams",
         usage: [
           "t3 team add <name> [--projects <a,b>] [--icon <e>] [--display-name <t>]",
-          "t3 team edit <name> [--icon <e>] [--display-name <t>]",
+          "t3 team edit <name> [--icon <e>] [--display-name <t>] [--machines <a,b>]",
           "t3 team join <name> <project>... | t3 team leave <project>...",
           "t3 team list | t3 team show <name> | t3 team rm <name> [--force]",
           "t3 team home <team>",
@@ -1508,11 +1508,13 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
           { flag: "--projects <csv>", description: "Initial member projects for team add" },
           { flag: "--icon <emoji>", description: "Team icon label" },
           { flag: "--display-name <t>", description: "Team display name" },
+          { flag: "--machines <a,b>", description: "Machines (hostnames) the team's role runs may open on; '' for any" },
           { flag: "--force", description: "Remove a team that still has threads bound" },
         ],
         examples: [
           "t3 team list",
           "t3 team join core web api",
+          "t3 team edit core --machines omarchy,macbook-air",
           "t3 team home core",
         ],
         notes: [

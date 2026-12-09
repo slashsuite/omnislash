@@ -29,6 +29,34 @@ export interface Team {
   icon: string | null;
   display_name: string | null;
   created_at: string;
+  /** The machines the team's role runs may open on, comma-separated as given; null is any machine. */
+  machines: string | null;
+}
+
+/** A team's stored machines as a list: empty for any machine. Pure. */
+function teamMachinesOf(raw: string | null | undefined): string[] {
+  return (raw ?? "")
+    .split(",")
+    .map((m) => m.trim())
+    .filter(Boolean);
+}
+
+/** A machine name as matched: lower case, everything from the first dot dropped (`Air.local` is `air`). Pure. */
+function machineKey(name: string): string {
+  return name.trim().toLowerCase().split(".")[0] ?? "";
+}
+
+/** Whether a team whose machines are `machines` may run on `host`: any host when the list is empty. Pure. */
+export function teamAllowsMachine(machines: readonly string[], host: string): boolean {
+  if (machines.length === 0) return true;
+  const key = machineKey(host);
+  return machines.some((m) => machineKey(m) === key);
+}
+
+/** The refusal a role run gets on a machine its team does not run on, or null when the machine is allowed. Pure. */
+export function teamMachineRefusal(team: Pick<TeamView, "name" | "machines">, host: string): string | null {
+  if (teamAllowsMachine(team.machines, host)) return null;
+  return `team ${team.name} runs only on ${team.machines.join(", ")}; this machine is ${host}`;
 }
 
 /** The roles, the architect first: it is the one every team has, and the one the owner talks to. */
@@ -113,7 +141,9 @@ async function teamThreads(db: Database | Store, name: string): Promise<TeamThre
 }
 
 /** What `ob t3 team list|show` print, and the API returns: the team, its member ids and its bound threads. */
-export interface TeamView extends Team {
+export interface TeamView extends Omit<Team, "machines"> {
+  /** The machines its role runs may open on; empty for any machine. */
+  machines: string[];
   members: string[];
   threads: TeamThread[];
 }
@@ -121,6 +151,7 @@ export interface TeamView extends Team {
 export async function teamView(db: Database | Store, team: Team): Promise<TeamView> {
   return {
     ...team,
+    machines: teamMachinesOf(team.machines),
     members: (await teamMembers(db, team.name)).map((p) => p.id),
     threads: await teamThreads(db, team.name),
   };
@@ -202,20 +233,21 @@ export async function addTeam(
   });
 }
 
-/** Edit a team's icon or display name ('' clears). Null when there is no such team. */
+/** Edit a team's icon, display name ('' clears) or machines (an empty list clears: any machine). Null when there is no such team. */
 export async function editTeam(
   db: Database | Store,
   name: string,
-  patch: { icon?: string; display_name?: string },
+  patch: { icon?: string; display_name?: string; machines?: string[] },
 ): Promise<Team | null> {
-  if (patch.icon === undefined && patch.display_name === undefined) {
-    throw new UsageError("team edit needs at least one of --icon <emoji> or --display-name <text>");
+  if (patch.icon === undefined && patch.display_name === undefined && patch.machines === undefined) {
+    throw new UsageError("team edit needs at least one of --icon <emoji>, --display-name <text> or --machines <a,b>");
   }
   return asStore(db).txn("edit the team", async (s) => {
     if (!(await getTeam(s, name))) return null;
-    const set: { icon?: string | null; display_name?: string | null } = {};
+    const set: { icon?: string | null; display_name?: string | null; machines?: string | null } = {};
     if (patch.icon !== undefined) set.icon = patch.icon || null;
     if (patch.display_name !== undefined) set.display_name = patch.display_name || null;
+    if (patch.machines !== undefined) set.machines = teamMachinesOf(patch.machines.join(",")).join(",") || null;
     await s.q.update(s.t.team).set(set).where(eq(s.t.team.name, name));
     return (await getTeam(s, name))!;
   });

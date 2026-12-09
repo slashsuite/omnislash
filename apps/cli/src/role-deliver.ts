@@ -19,7 +19,7 @@ import { keepRoleHold, withRoleHold, type RoleHold, type RoleHoldWait } from "./
 import { roleRunHolder, type RoleRun } from "./role-run.ts";
 import { t3BaseUrl } from "./t3/client.ts";
 import type { T3Seam } from "./t3/dispatch.ts";
-import type { TeamRole } from "./team.ts";
+import { teamAllowsMachine, type TeamRole } from "./team.ts";
 
 /** What a delivery did. `ids` are the messages marked read by the run. */
 export type DeliverOutcome =
@@ -27,6 +27,8 @@ export type DeliverOutcome =
   /** The role's hold stayed taken: nothing was sent, and the messages are still unread. */
   | { kind: "held" }
   | { kind: "other-host"; run: RoleRun; host: string }
+  /** The team does not run on this machine: nothing was started or sent, and the messages are still unread. */
+  | { kind: "other-machine"; team: string; host: string; machines: string[] }
   | { kind: "started"; run: RoleRun; thread_id: string; ids: number[]; auto_settle_warning: string | null }
   | { kind: "queued"; run: RoleRun; thread_id: string; ids: number[] };
 
@@ -80,9 +82,14 @@ async function deliverHeld(
   const [open] = await backend.open(team, role);
   if (open && open.t3_host !== local) return { kind: "other-host", run: open, host: open.t3_host };
 
-  // Reuses the open run while its thread is live, else ends it as gone and opens one (whose brief marks its inbox read).
   // Imported here, not at the top: the handoff (t3/dispatch.ts) imports this module, and commands/role.ts imports dispatch.
-  const { startRoleRun } = await import("./commands/role.ts");
+  const { roleHost, startRoleRun } = await import("./commands/role.ts");
+  // A team that runs only on other machines gets nothing here: the allowed machine's next delivery takes the messages.
+  const view = await backend.team.show(team);
+  const host = roleHost(backend);
+  if (view && !teamAllowsMachine(view.machines, host)) return { kind: "other-machine", team, host, machines: view.machines };
+
+  // Reuses the open run while its thread is live, else ends it as gone and opens one (whose brief marks its inbox read).
   const s = await seam();
   const started = await startRoleRun(backend, team, role, s, hold);
   const reader = roleRunHolder(started.run.id);
@@ -121,6 +128,7 @@ export function renderDelivery(d: DeliverOutcome): string {
   if (d.kind === "idle") return "nothing unread to deliver";
   if (d.kind === "held") return "its run is ending or taking another delivery; message stored, the next tick delivers it";
   if (d.kind === "other-host") return `run ${d.run.id} is open on ${d.host}; message stored`;
+  if (d.kind === "other-machine") return `team ${d.team} runs only on ${d.machines.join(", ")}; message stored`;
   const n = `${d.ids.length} message${d.ids.length === 1 ? "" : "s"}`;
   if (d.kind === "started") return `run ${d.run.id} opened, thread ${d.thread_id}, with ${n} in its start brief, marked read by ${roleRunHolder(d.run.id)}`;
   return `${n} queued into run ${d.run.id}, thread ${d.thread_id}, marked read by ${roleRunHolder(d.run.id)}`;
