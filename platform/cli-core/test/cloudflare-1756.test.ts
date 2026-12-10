@@ -484,4 +484,125 @@ describe("tunnels through the CLI as a recorded job (1643 + 218)", () => {
     expect(row.consecutive_failures).toBe(0);
     expect(row.last_error).toBeNull();
   });
+
+  const DEC: FakeTunnel[] = [
+    { id: "t1", name: "ob-api", clients: [{ version: "2026.12.0" }] },
+    { id: "t2", name: "homeassistant", clients: [{ version: "2026.11.2" }] },
+  ];
+  const HA_TOKEN = "ha-secret-token-do-not-print";
+  async function seedHa(dbPath: string, host = true): Promise<void> {
+    const db = openDb(dbPath);
+    const store = sqliteStoreFor(db);
+    await setSecret(store, "ha", HA_TOKEN, inMemoryMasterKey().get());
+    db.close();
+    if (host) await runCli(dbPath, ["config", "set", "ha_host", "ha.test"]);
+  }
+  const haFake = (state: string | null, status = 200) => {
+    const seen: string[] = [];
+    const impl = async (input: string | URL | Request, init?: RequestInit) => {
+      seen.push(`${String(input)} ${new Headers(init?.headers).get("authorization")}`);
+      return new Response(state === null ? "{}" : JSON.stringify({ entity_id: "update.cloudflared_update", state }), { status });
+    };
+    return { seen, fetch: impl as unknown as typeof fetch };
+  };
+
+  test("homeassistant behind with no add-on update: exits 0, a success recorded, the warning printed", async () => {
+    const { dbPath, keyFile } = localSeam();
+    await seed(dbPath);
+    await seedHa(dbPath);
+    const ha = haFake("off");
+    const r = await withKey(keyFile, () => runCli(dbPath, ["cloudflare", "tunnels"], { cloudflareFetch: fakeTunnels(DEC).fetch, haFetch: ha.fetch }));
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("no update available");
+    expect(r.out).not.toContain("STALE");
+    expect(r.out + r.err).not.toContain(HA_TOKEN);
+    expect(ha.seen[0]).toBe(`http://ha.test:8123/api/states/update.cloudflared_update Bearer ${HA_TOKEN}`);
+    const row = await jobRow(dbPath);
+    expect(row.last_success_at).not.toBeNull();
+    expect(row.consecutive_failures).toBe(0);
+    expect(row.last_error).toBeNull();
+  });
+
+  test("homeassistant behind with an add-on update: exits 1 with the add-on fix", async () => {
+    const { dbPath, keyFile } = localSeam();
+    await seed(dbPath);
+    await seedHa(dbPath);
+    const r = await withKey(keyFile, () => runCli(dbPath, ["cloudflare", "tunnels"], { cloudflareFetch: fakeTunnels(DEC).fetch, haFetch: haFake("on").fetch }));
+    expect(r.code).toBe(1);
+    const row = await jobRow(dbPath);
+    expect(row.last_error).toContain("homeassistant at 2026.11.2");
+    expect(row.last_error).toContain("ha apps update 9074a9fa_cloudflared");
+  });
+
+  for (const [name, setup, fake] of [
+    ["no ha token", async (_p: string) => {}, haFake("off")],
+    ["no ha_host", (p: string) => seedHa(p, false), haFake("off")],
+    ["a non-2xx", (p: string) => seedHa(p), haFake("off", 401)],
+    ["a reply without a state", (p: string) => seedHa(p), haFake(null)],
+  ] as const) {
+    test(`the add-on state cannot be read (${name}): exits 1 as could not check, never stale, token never shown`, async () => {
+      const { dbPath, keyFile } = localSeam();
+      await seed(dbPath);
+      await setup(dbPath);
+      const r = await withKey(keyFile, () => runCli(dbPath, ["cloudflare", "tunnels"], { cloudflareFetch: fakeTunnels(DEC).fetch, haFetch: fake.fetch }));
+      expect(r.code).toBe(1);
+      const row = await jobRow(dbPath);
+      expect(row.last_error).toContain("could not check");
+      expect(row.last_error).not.toContain("stale cloudflared");
+      expect(r.out + r.err + row.last_error).not.toContain(HA_TOKEN);
+    });
+  }
+});
+
+describe("tunnels: a homeassistant tunnel the add-on cannot upgrade", () => {
+  const DEC: FakeTunnel[] = [
+    { id: "t1", name: "ob-api", clients: [{ version: "2026.12.0" }] },
+    { id: "t2", name: "homeassistant", clients: [{ version: "2026.11.2" }] },
+  ];
+  const withAddon = (f: { fetch: typeof fetch }, addonUpdate: () => Promise<boolean>): CloudflareDeps => ({ ...tdeps(f), addonUpdate });
+
+  test("no add-on update: a warning line, no STALE, no throw", async () => {
+    const f = fakeTunnels(DEC);
+    let asked = 0;
+    const out = await capture(() => runCloudflare(["tunnels"], {}, "human", withAddon(f, async () => { asked++; return false; })));
+    expect(out).toContain("homeassistant\thealthy\t1 connector\t2026.11.2\tWARNING (");
+    expect(out).toContain("no update available");
+    expect(out).not.toContain("STALE");
+    expect(asked).toBe(1);
+  });
+
+  test("an add-on update is available: still stale, names the version and the add-on fix", async () => {
+    const f = fakeTunnels(DEC);
+    const err = await runCloudflare(["tunnels"], {}, "human", withAddon(f, async () => true)).then(() => "", (e: Error) => e.message);
+    expect(err).toContain("homeassistant at 2026.11.2");
+    expect(err).toContain("ha apps update 9074a9fa_cloudflared");
+  });
+
+  test("the add-on state cannot be read: could not check, never a pass and never stale", async () => {
+    const f = fakeTunnels(DEC);
+    const err = await runCloudflare(["tunnels"], {}, "human", withAddon(f, async () => { throw new Error("HTTP 503"); })).then(() => "", (e: Error) => e.message);
+    expect(err).toContain("could not check");
+    expect(err).toContain("HTTP 503");
+    expect(err).not.toContain("stale cloudflared");
+  });
+
+  test("a clean fleet never asks Home Assistant, and a stale ob-api is not excused", async () => {
+    let asked = 0;
+    const ask = async () => { asked++; return false; };
+    await capture(() => runCloudflare(["tunnels"], {}, "human", withAddon(fakeTunnels(LIVE), ask)));
+    expect(asked).toBe(0);
+    const f = fakeTunnels([{ id: "t1", name: "ob-api", clients: [{ version: "2026.11.2" }] }, { id: "t2", name: "homeassistant", clients: [{ version: "2026.12.0" }] }]);
+    const err = await runCloudflare(["tunnels"], {}, "human", withAddon(f, ask)).then(() => "", (e: Error) => e.message);
+    expect(err).toContain("ob-api at 2026.11.2");
+    expect(asked).toBe(0);
+  });
+
+  test("--json carries the warning", async () => {
+    const f = fakeTunnels(DEC);
+    const out = await capture(() => runCloudflare(["tunnels"], {}, "json", withAddon(f, async () => false)));
+    const rows = JSON.parse(out) as Array<{ name: string; stale: boolean; warning: string | null }>;
+    expect(rows.find((r) => r.name === "homeassistant")).toMatchObject({ stale: false });
+    expect(rows.find((r) => r.name === "homeassistant")!.warning).toContain("no update available");
+    expect(rows.find((r) => r.name === "ob-api")!.warning).toBeNull();
+  });
 });

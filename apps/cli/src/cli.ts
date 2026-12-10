@@ -576,6 +576,8 @@ export interface RunDeps {
   deploySsh?: (argv: readonly string[]) => { code: number };
   /** ob 1756: the fetch `ob cloudflare` uses, injected by tests so nothing reaches Cloudflare. */
   cloudflareFetch?: typeof fetch;
+  /** The fetch the tunnel check asks Home Assistant with, injected by tests so nothing reaches it. */
+  haFetch?: typeof fetch;
   /** OB-1808: how an API client waits on a host job. Tests inject; production omits. */
   hostJobWait?: HostJobWait;
   /** ob 1655: the fetch `ob creds check` uses, injected by tests so nothing reaches GitHub. */
@@ -949,6 +951,7 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
     args: positionals.slice(1),
     deploySsh: deps.deploySsh,
     cloudflareFetch: deps.cloudflareFetch,
+    haFetch: deps.haFetch,
     credsFetch: deps.credsFetch,
     notifyFetch: deps.notifyFetch,
     // Only in split mode. Absent means there is no server, and the handler writes to `db` as it always

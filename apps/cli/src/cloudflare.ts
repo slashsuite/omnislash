@@ -18,7 +18,9 @@ import { print, type Mode } from "./output.ts";
 // 2026.8.2 and 2026.10.1 until Cloudflare's advisory email found them, because nothing here looked at
 // what cloudflared each host actually runs. It reads the fleet's tunnels and their connectors, marks a
 // tunnel STALE when a connector drifts, and exits 1 — a verdict the `tunnel-check` daemon job and its
-// alert rules stand on. It is a read: no tunnel, DNS or cloudflared is changed here.
+// alert rules stand on. A homeassistant tunnel that is behind while the add-on has no update to install is a
+// warning line, not drift: nobody can install that version, so failing on it pages every morning for nothing.
+// When Home Assistant cannot say, the run exits 1 as "could not check", never a pass. It is a read: no tunnel, DNS or cloudflared is changed here.
 //
 // The fetch and the secret read are injected: the local command reads the secret from the store, the API
 // client reads it over POST /secrets/read, and the tests hand in a fake fetch so nothing reaches the net.
@@ -38,6 +40,13 @@ export interface CloudflareDeps {
   fetch: typeof fetch;
   /** The secret's value, or null when the store has no such name. */
   secret: (name: string) => Promise<string | null>;
+  /**
+   * Whether the Home Assistant Cloudflared add-on has an update to install. Asked only when the
+   * homeassistant tunnel is a release-month behind, because that tunnel can move only when the add-on
+   * ships a newer cloudflared. Throws an AppError naming why when it cannot tell. Without it (the API
+   * client) a month-behind homeassistant tunnel fails like any other.
+   */
+  addonUpdate?: () => Promise<boolean>;
 }
 
 interface CfZone {
@@ -316,6 +325,8 @@ interface TunnelRow {
   stale_reason: string | null;
   /** The per-host remediation hint; null when fresh. */
   hint: string | null;
+  /** Set when the tunnel is behind but no newer version can be installed: printed, never a failure. */
+  warning: string | null;
 }
 
 /**
@@ -350,8 +361,35 @@ function markTunnels(
       stale,
       stale_reason: stale ? clauses.join(", ") : null,
       hint: stale ? tunnelHint(t.name) : null,
+      warning: null,
     };
   });
+}
+
+/** The tunnel the Cloudflared add-on runs: it can move only when the add-on publishes an update. */
+const ADDON_TUNNEL = "homeassistant";
+
+/**
+ * A homeassistant tunnel that is only a release-month behind, with no add-on update to install, becomes a
+ * warning. Lazy: Home Assistant is asked only when that tunnel is stale, so an HA outage never fails a
+ * clean fleet. A --floor breach stays stale: an advisory cutoff is a question the human asked on purpose.
+ */
+async function excuseUninstallable(rows: TunnelRow[], floor: string | null, deps: CloudflareDeps): Promise<void> {
+  const row = rows.find((r) => r.name === ADDON_TUNNEL && r.stale);
+  if (!row || !deps.addonUpdate) return;
+  const floorParts = floor !== null ? parseVersion(floor)! : null;
+  if (floorParts !== null && row.versions.some((v) => { const p = parseVersion(v); return p !== null && compareVersions(p, floorParts) < 0; })) return;
+  let available: boolean;
+  try {
+    available = await deps.addonUpdate();
+  } catch (e) {
+    throw new AppError(`could not check: ${ADDON_TUNNEL} at ${row.versions.join(", ")} is behind and the add-on update state is unknown: ${(e as Error).message}`);
+  }
+  if (available) return;
+  row.warning = `${row.stale_reason}; no update available for the Cloudflared add-on`;
+  row.stale = false;
+  row.stale_reason = null;
+  row.hint = null;
 }
 
 function renderTunnels(rows: TunnelRow[], mode: Mode): string {
@@ -361,7 +399,8 @@ function renderTunnels(rows: TunnelRow[], mode: Mode): string {
   const lines: string[] = [];
   for (const r of rows) {
     const count = r.connectors === 1 ? "1 connector" : `${r.connectors} connectors`;
-    lines.push(`${r.name}\t${r.status}\t${count}\t${r.versions.join(", ") || "-"}${r.stale ? `\tSTALE (${r.stale_reason})` : ""}`);
+    const mark = r.stale ? `\tSTALE (${r.stale_reason})` : r.warning ? `\tWARNING (${r.warning})` : "";
+    lines.push(`${r.name}\t${r.status}\t${count}\t${r.versions.join(", ") || "-"}${mark}`);
     if (r.hint) lines.push(`  fix: ${r.hint}`);
   }
   return lines.join("\n");
@@ -408,6 +447,7 @@ export async function runCloudflare(
       fleet.push({ id: t.id, name: t.name, status: t.status, clients: conns.result ?? [] });
     }
     const rows = markTunnels(fleet, floor);
+    await excuseUninstallable(rows, floor, deps);
     // The table prints BEFORE the drift is thrown, so stdout always carries the whole fleet — a human
     // and the job's journal both see what was seen, not only what was wrong with it.
     print(renderTunnels(rows, mode));
