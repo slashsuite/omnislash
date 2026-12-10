@@ -325,7 +325,9 @@ interface TunnelRow {
   stale_reason: string | null;
   /** The per-host remediation hint; null when fresh. */
   hint: string | null;
-  /** Set when the tunnel is behind but no newer version can be installed: printed, never a failure. */
+  /** A connector is below --floor: an advisory breach, which no add-on state excuses. */
+  below_floor: boolean;
+  /** Set when the tunnel is behind but no newer version can be installed (printed, never a failure), or when that could not be checked. */
   warning: string | null;
 }
 
@@ -343,13 +345,17 @@ function markTunnels(
   return fleet.map((t) => {
     const versions = versionsOfTunnel(t.clients);
     const clauses: string[] = [];
+    let belowFloor = false;
     for (const v of versions) {
       const p = parseVersion(v);
       if (p === null) continue;
       if (newestMonth !== null && compareVersions(p.slice(0, 2), newestMonth) < 0) {
         clauses.push(`${v} is a release-month behind the fleet (newest ${newest})`);
       }
-      if (floorParts !== null && compareVersions(p, floorParts) < 0) clauses.push(`${v} is below the --floor ${floor}`);
+      if (floorParts !== null && compareVersions(p, floorParts) < 0) {
+        belowFloor = true;
+        clauses.push(`${v} is below the --floor ${floor}`);
+      }
     }
     const stale = clauses.length > 0;
     return {
@@ -361,6 +367,7 @@ function markTunnels(
       stale,
       stale_reason: stale ? clauses.join(", ") : null,
       hint: stale ? tunnelHint(t.name) : null,
+      below_floor: belowFloor,
       warning: null,
     };
   });
@@ -373,23 +380,28 @@ const ADDON_TUNNEL = "homeassistant";
  * A homeassistant tunnel that is only a release-month behind, with no add-on update to install, becomes a
  * warning. Lazy: Home Assistant is asked only when that tunnel is stale, so an HA outage never fails a
  * clean fleet. A --floor breach stays stale: an advisory cutoff is a question the human asked on purpose.
+ * Returns why the add-on state could not be read, or null; the row then stays stale-free but unproven.
  */
-async function excuseUninstallable(rows: TunnelRow[], floor: string | null, deps: CloudflareDeps): Promise<void> {
-  const row = rows.find((r) => r.name === ADDON_TUNNEL && r.stale);
-  if (!row || !deps.addonUpdate) return;
-  const floorParts = floor !== null ? parseVersion(floor)! : null;
-  if (floorParts !== null && row.versions.some((v) => { const p = parseVersion(v); return p !== null && compareVersions(p, floorParts) < 0; })) return;
+async function excuseUninstallable(rows: TunnelRow[], deps: CloudflareDeps): Promise<string | null> {
+  const row = rows.find((r) => r.name === ADDON_TUNNEL && r.stale && !r.below_floor);
+  if (!row || !deps.addonUpdate) return null;
   let available: boolean;
   try {
     available = await deps.addonUpdate();
   } catch (e) {
-    throw new AppError(`could not check: ${ADDON_TUNNEL} at ${row.versions.join(", ")} is behind and the add-on update state is unknown: ${(e as Error).message}`);
+    const why = `could not check: ${ADDON_TUNNEL} at ${row.versions.join(", ")} is behind and the add-on update state is unknown: ${(e as Error).message}`;
+    row.warning = why;
+    row.stale = false;
+    row.stale_reason = null;
+    row.hint = null;
+    return why;
   }
-  if (available) return;
+  if (available) return null;
   row.warning = `${row.stale_reason}; no update available for the Cloudflared add-on`;
   row.stale = false;
   row.stale_reason = null;
   row.hint = null;
+  return null;
 }
 
 function renderTunnels(rows: TunnelRow[], mode: Mode): string {
@@ -447,12 +459,13 @@ export async function runCloudflare(
       fleet.push({ id: t.id, name: t.name, status: t.status, clients: conns.result ?? [] });
     }
     const rows = markTunnels(fleet, floor);
-    await excuseUninstallable(rows, floor, deps);
+    const unchecked = await excuseUninstallable(rows, deps);
     // The table prints BEFORE the drift is thrown, so stdout always carries the whole fleet — a human
     // and the job's journal both see what was seen, not only what was wrong with it.
     print(renderTunnels(rows, mode));
     const stale = rows.filter((r) => r.stale);
-    if (stale.length > 0) throw new AppError(`stale cloudflared: ${tunnelDriftMessage(stale)}`);
+    const failures = [...(stale.length > 0 ? [`stale cloudflared: ${tunnelDriftMessage(stale)}`] : []), ...(unchecked ? [unchecked] : [])];
+    if (failures.length > 0) throw new AppError(failures.join("; "));
     return;
   }
 

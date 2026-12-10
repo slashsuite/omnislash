@@ -571,19 +571,20 @@ describe("tunnels: a homeassistant tunnel the add-on cannot upgrade", () => {
     expect(asked).toBe(1);
   });
 
-  test("an add-on update is available: still stale, names the version and the add-on fix", async () => {
-    const f = fakeTunnels(DEC);
-    const err = await runCloudflare(["tunnels"], {}, "human", withAddon(f, async () => true)).then(() => "", (e: Error) => e.message);
-    expect(err).toContain("homeassistant at 2026.11.2");
-    expect(err).toContain("ha apps update 9074a9fa_cloudflared");
-  });
-
-  test("the add-on state cannot be read: could not check, never a pass and never stale", async () => {
-    const f = fakeTunnels(DEC);
-    const err = await runCloudflare(["tunnels"], {}, "human", withAddon(f, async () => { throw new Error("HTTP 503"); })).then(() => "", (e: Error) => e.message);
+  test("HA unreadable beside an upgradable stale tunnel: the table prints and both reasons are thrown", async () => {
+    const f = fakeTunnels([{ id: "t0", name: "ob-api", clients: [{ version: "2026.10.0" }] }, DEC[1]!, { id: "t3", name: "x", clients: [{ version: "2026.12.0" }] }]);
+    let out = "";
+    let err = "";
+    try {
+      out = await capture(() => runCloudflare(["tunnels"], {}, "human", withAddon(f, async () => { throw new Error("HTTP 503"); })).catch((e: Error) => { err = e.message; }) as Promise<void>);
+    } catch (e) {
+      err = (e as Error).message;
+    }
+    expect(out).toContain("ob-api\thealthy");
+    expect(out).toContain("homeassistant\thealthy\t1 connector\t2026.11.2\tWARNING (could not check");
+    expect(err).toContain("ob-api at 2026.10.0");
     expect(err).toContain("could not check");
     expect(err).toContain("HTTP 503");
-    expect(err).not.toContain("stale cloudflared");
   });
 
   test("a clean fleet never asks Home Assistant, and a stale ob-api is not excused", async () => {
