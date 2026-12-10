@@ -1482,7 +1482,7 @@ function mainRefFor(repo: string): string {
 const triedBaseFetch = new Set<string>();
 
 /** What a `gh pr view --json baseRefName` read gave: the base, no PR (null), or why it failed. */
-export type PrBaseRead = { base: string } | { error: string } | null;
+type PrBaseRead = { base: string } | { error: string } | null;
 
 /**
  * The base a branch is measured against: its PR's base when that is not main. Order: the PR's base (`pr`, a read
