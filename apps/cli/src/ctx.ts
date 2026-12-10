@@ -362,6 +362,8 @@ export interface Ctx {
   deploySsh?: ((argv: readonly string[]) => { code: number }) | undefined;
   /** ob 1756: the fetch `ob cloudflare` uses. Tests inject; production omits (global fetch). */
   cloudflareFetch?: typeof fetch | undefined;
+  /** The fetch `ob cloudflare tunnels` asks Home Assistant for the add-on update state with. Tests inject; production omits. */
+  haFetch?: typeof fetch | undefined;
   /** ob 1655: the fetch `ob creds check` makes its provider call with. Tests inject; production omits (global fetch). */
   credsFetch?: typeof fetch | undefined;
   /** ob 1655: the fetch the `alerts --notify` Home Assistant push uses. Tests inject; production omits (global fetch). */
