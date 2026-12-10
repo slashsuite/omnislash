@@ -60,7 +60,6 @@ export async function sendHaNotify(
   try {
     await haCall(store, `/api/services/notify/${service}`, "the notify call", { method: "POST", body: JSON.stringify({ title: message.title, message: message.body }) }, deps.fetch ?? fetch);
   } catch (e) {
-    const m = (e as Error).message;
-    throw new AppError(m.startsWith("no ") ? `cannot notify: ${m}` : m);
+    throw new AppError(`cannot notify: ${(e as Error).message}`);
   }
 }
