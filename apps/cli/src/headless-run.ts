@@ -1,38 +1,53 @@
 import { homedir } from "node:os";
 import { AppError } from "./errors.ts";
 
-export const OPENCODE_HEADLESS_MODEL = "opencode-go/deepseek-v4-flash";
-export const OPENCODE_HEADLESS_VISION_MODEL = "opencode-go/deepseek-v4-flash-vision-exp";
+/** The model the server headless jobs run on (WhatsApp suggest, converse, describe). */
+export const HEADLESS_MODEL = "claude-haiku-5-5";
 
 export type HeadlessRunOpts = {
   prompt: string;
   model?: string;
-  files?: string[];
   cwd?: string;
   timeout?: number;
 };
 
 function resolveModel(model?: string): string {
   const t = (model ?? "").trim();
-  return t || OPENCODE_HEADLESS_MODEL;
+  return t || HEADLESS_MODEL;
 }
 
-export function headlessRunArgv(opts: {
-  model?: string | undefined;
-  prompt?: string | undefined;
-  files?: string[] | undefined;
-}): string[] {
-  const argv = ["opencode", "run", "-m", resolveModel(opts.model), "--auto"];
-  for (const f of opts.files ?? []) argv.push("--file", f);
-  if (opts.prompt !== undefined) argv.push(opts.prompt);
+/**
+ * The `claude -p` argv for a headless job. The prompt never goes in argv (it is read from stdin).
+ * `tools` is the only tool set the run may use, and each one is also pre-approved, because
+ * `dontAsk` refuses anything not allowed. An empty list runs with no tools at all.
+ */
+export function headlessRunArgv(opts: { model?: string | undefined; tools?: string[] | undefined }): string[] {
+  const tools = opts.tools ?? [];
+  const argv = [
+    "claude",
+    "-p",
+    "--model",
+    resolveModel(opts.model),
+    "--restricted",
+    "--strict-mcp-config",
+    "--permission-mode",
+    "dontAsk",
+    "--permission-prompts",
+    "none",
+    "--no-session-persistence",
+    "--output-format",
+    "text",
+    "--tools",
+    tools.join(","),
+  ];
+  if (tools.length > 0) argv.push("--allowedTools", tools.join(","));
   return argv;
 }
 
 export async function runHeadless(opts: HeadlessRunOpts): Promise<string> {
-  // OB-1982: the prompt goes on stdin, never in argv. Linux caps one argv string at 128 KiB
-  // (MAX_ARG_STRLEN), so a day summary over that failed to spawn with E2BIG. `opencode run`
-  // with no message argument reads the message from piped stdin (proven in OB-1981).
-  const proc = Bun.spawn(headlessRunArgv({ model: opts.model, files: opts.files }), {
+  // The prompt goes on stdin, never in argv: Linux caps one argv string at 128 KiB (MAX_ARG_STRLEN),
+  // so a long day summary in argv failed to spawn with E2BIG.
+  const proc = Bun.spawn(headlessRunArgv({ model: opts.model }), {
     cwd: opts.cwd ?? homedir(),
     stdin: new Blob([opts.prompt]),
     stdout: "pipe",

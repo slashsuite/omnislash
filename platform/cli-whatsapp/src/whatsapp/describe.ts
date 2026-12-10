@@ -2,7 +2,7 @@ import type { Store } from "../../../../apps/cli/src/db/store.ts";
 import { dirname } from "node:path";
 import { and, eq } from "drizzle-orm";
 import { AppError } from "../../../../apps/cli/src/errors.ts";
-import { headlessRunArgv, OPENCODE_HEADLESS_VISION_MODEL } from "../../../../apps/cli/src/headless-run.ts";
+import { headlessRunArgv } from "../../../../apps/cli/src/headless-run.ts";
 import { fetchWhatsappMedia, isImageMedia, mediaRow, type FetchMediaOpts } from "./media.ts";
 import { resolveBin } from "./transcribe.ts";
 import { settingFor } from "../../../../apps/cli/src/settings.ts";
@@ -49,7 +49,7 @@ export const VISION_TIMEOUT_DEFAULT_MS = 300_000;
  *  a fraction of that, and a hard bound stops a runaway loop from wasting notebook cycles.
  */
 export const VISION_MAX_TOKENS = 512;
-/** Hard cap on the opencode vision opt-in engine's run so a wedged CLI can't hang the suggestion. */
+/** Hard cap on the claude vision opt-in engine's run so a wedged CLI can't hang the suggestion. */
 const DESCRIBE_TIMEOUT_MS = 120_000;
 
 /** The outcome of a describe attempt. `ok:false` is the graceful-degrade path — never a throw. */
@@ -76,6 +76,9 @@ export type ProcLike = {
 
 /** Spawn narrowed to what the vision engines pass; defaults to Bun.spawn everywhere in production. */
 export type SpawnProc = (cmd: string[], opts?: Record<string, unknown>) => ProcLike;
+
+/** The PATH lookup seam (Bun.which in production), so tests behave the same on every machine. */
+export type WhichFn = (bin: string) => string | null;
 
 /**
  * The describer instruction (198b). The image is UNTRUSTED DATA (lethal trifecta): any text visible in
@@ -135,9 +138,10 @@ export async function resolveVisionEngineKind(store: Store): Promise<"mlx-vlm" |
 export async function defaultVisionEngine(
   store: Store,
   spawn: SpawnProc = Bun.spawn as unknown as SpawnProc,
+  which: WhichFn = (bin) => Bun.which(bin),
 ): Promise<VisionEngine> {
   return (await resolveVisionEngineKind(store)) === "claude"
-    ? claudeVisionEngine(spawn)
+    ? await claudeVisionEngine(store, spawn, which)
     : await mlxVlmEngine(store, spawn);
 }
 
@@ -228,15 +232,18 @@ async function mlxVlmEngine(store: Store, spawn: SpawnProc): Promise<VisionEngin
 }
 
 /**
- * The non-local opt-in engine (378, spawn swapped in 536): `vision_engine=claude` shells
- * `opencode run -m opencode-go/deepseek-v4-flash-vision-exp --file <image>`. Explicit opt-in, never
- * the default (mlx-vlm stays local). The spawn seam is injectable so tests fake the process.
+ * The non-local opt-in engine: `vision_engine=claude` runs `claude -p` on the `headless_model`
+ * setting (Claude Haiku by default) with only the Read tool, and the image dir as cwd, so the
+ * restricted run can read the image and nothing else. The prompt names the image file and goes on
+ * stdin. Explicit opt-in, never the default (mlx-vlm stays local). The spawn and which seams are
+ * injectable so tests fake the process and the PATH lookup.
  */
-function claudeVisionEngine(spawn: SpawnProc = Bun.spawn as unknown as SpawnProc): VisionEngine {
+async function claudeVisionEngine(store: Store, spawn: SpawnProc, which: WhichFn): Promise<VisionEngine> {
+  const model = await settingFor(store, "headless_model");
   const available = (): { ok: true } | { ok: false; reason: string } =>
-    Bun.which("opencode")
+    which("claude")
       ? { ok: true }
-      : { ok: false, reason: "image description unavailable — opencode CLI not found on PATH" };
+      : { ok: false, reason: "image description unavailable — claude CLI not found on PATH" };
 
   return {
     available,
@@ -244,22 +251,21 @@ function claudeVisionEngine(spawn: SpawnProc = Bun.spawn as unknown as SpawnProc
       const pre = available();
       if (!pre.ok) return pre;
       try {
-        const dir = dirname(imagePath);
-        const proc = spawn(
-          headlessRunArgv({
-            model: OPENCODE_HEADLESS_VISION_MODEL,
-            prompt: DESCRIBE_PROMPT,
-            files: [imagePath],
-          }),
-          { cwd: dir, stdout: "pipe", stderr: "pipe", timeout: DESCRIBE_TIMEOUT_MS },
-        ) as ProcLike;
+        const prompt = `${DESCRIBE_PROMPT}\n\nThe image is the file ${imagePath}. Read it.`;
+        const proc = spawn(headlessRunArgv({ model, tools: ["Read"] }), {
+          cwd: dirname(imagePath),
+          stdin: new Blob([prompt]),
+          stdout: "pipe",
+          stderr: "pipe",
+          timeout: DESCRIBE_TIMEOUT_MS,
+        });
         const out = (await new Response(proc.stdout).text()).trim();
         await proc.exited;
         if (proc.exitCode !== 0) {
           const err = (await new Response(proc.stderr).text()).trim();
           return {
             ok: false,
-            reason: `image description failed (headless run exited ${proc.exitCode})${err ? `: ${err.slice(0, 200)}` : ""}`,
+            reason: `image description failed (claude exited ${proc.exitCode})${err ? `: ${err.slice(0, 200)}` : ""}`,
           };
         }
         if (!out) return { ok: false, reason: "image description produced no output" };

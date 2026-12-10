@@ -43,7 +43,7 @@ import {
 //
 // WEB ACCESS (#121) is granted HERE AND ONLY HERE: this path's headless run gets WebSearch + WebFetch, so
 // "is that a good restaurant?" can be answered from sources instead of guessed. The sibling helpers
-// (describe.ts's `--allowedTools Read`, suggest.ts's tool-less run, summarize-day) are UNCHANGED - the
+// (describe.ts's Read-only run, suggest.ts's tool-less run) are UNCHANGED - the
 // panel has its own argv, its own timeout and its own guard. Because a query is egress, every query and
 // URL passes the search-guard PreToolUse hook first (blocked before the network if it carries local
 // private detail), is re-checked in process afterwards, and is surfaced in the panel with its sources.
@@ -194,7 +194,7 @@ const MAX_LOOKUP_SOURCES = 6;
 
 /**
  * The Claude-era panel argv (web tools + settings isolation). Kept so the fail-closed grant tests stay
- * assertable; the default spawn is the shared `opencode run` runner.
+ * assertable; the default spawn is the shared tool-less `claude -p` runner (headless-run.ts).
  */
 export function converseClaudeArgs(settingsPath: string | null): string[] {
   const args = [
@@ -537,7 +537,7 @@ export async function converseWhatsappAgent(
       (async (p, ctx) => {
         const text = await runHeadless({
           prompt: p,
-          model: await settingFor(store, "opencode_headless_model"),
+          model: await settingFor(store, "headless_model"),
           ...(ctx.web.dir != null ? { cwd: ctx.web.dir } : {}),
           timeout: CONVERSE_TIMEOUT_MS,
         });

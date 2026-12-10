@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { freshPgStore, type PgStoreLease } from "../../../apps/cli/test/pg/store.ts";
 import { spawnBudget } from "../../../apps/cli/test/helpers.ts";
@@ -236,43 +236,51 @@ describe("default mlx-vlm engine (378)", () => {
   }, PG_BUDGET);
 });
 
-describe("claude opt-in engine (378 — explicit vision_engine=claude only; 536 opencode spawn)", () => {
-  test("uses opencode run with the vision-exp model and --file", async () => {
+describe("claude opt-in engine (explicit vision_engine=claude only)", () => {
+  const onPath = (bin: string) => (bin === "claude" ? "/usr/bin/claude" : null);
+
+  test("claude engine runs claude -p on claude-haiku-5-5 with Read and the image dir as cwd", async () => {
     const { lease, db } = await setup();
     await setConfig(db, "vision_engine", "claude");
-    if (!Bun.which("opencode")) {
-      const engine = await defaultVisionEngine(db, () => fakeProc(""));
-      expect((await engine.describe(IMG, "image/jpeg")).ok).toBe(false);
-      expect(engine.available().ok).toBe(false);
-      await lease.release();
-      return;
-    }
     const { spawn, calls } = recordSpawn(fakeProc("A birthday cake with lit candles."));
-    const engine = await defaultVisionEngine(db, spawn);
+    const engine = await defaultVisionEngine(db, spawn, onPath);
     const res = await engine.describe(IMG, "image/jpeg");
     expect(res).toEqual({ ok: true, text: "A birthday cake with lit candles." });
     expect(calls).toHaveLength(1);
-    const cmd = calls[0]!.cmd;
-    expect(cmd[0]).toBe("opencode");
-    expect(cmd).toContain("run");
-    expect(cmd[cmd.indexOf("-m") + 1]).toBe("opencode-go/deepseek-v4-flash-vision-exp");
-    expect(cmd[cmd.indexOf("--file") + 1]).toBe(IMG);
-    expect(cmd).toContain(DESCRIBE_PROMPT);
+    const { cmd, opts } = calls[0]!;
+    expect(cmd.slice(0, 4)).toEqual(["claude", "-p", "--model", "claude-haiku-5-5"]);
+    expect(cmd).toContain("--restricted");
+    expect(cmd[cmd.indexOf("--tools") + 1]).toBe("Read");
+    expect(cmd[cmd.indexOf("--allowedTools") + 1]).toBe("Read");
+    expect(cmd.some((a) => a.includes(DESCRIBE_PROMPT))).toBe(false);
+    expect(opts?.cwd).toBe(dirname(IMG));
+    const stdin = await (opts!.stdin as Blob).text();
+    expect(stdin).toContain(DESCRIBE_PROMPT);
+    expect(stdin).toContain(IMG);
     await lease.release();
   }, PG_BUDGET);
 
-  test("a non-zero opencode exit still returns a graceful ok:false", async () => {
+  test("a non-zero claude exit still returns a graceful ok:false", async () => {
     const { lease, db } = await setup();
     await setConfig(db, "vision_engine", "claude");
-    if (!Bun.which("opencode")) {
-      await lease.release();
-      return;
-    }
     const { spawn } = recordSpawn(exitProc(2, "auth expired"));
-    const engine = await defaultVisionEngine(db, spawn);
+    const engine = await defaultVisionEngine(db, spawn, onPath);
     const res = await engine.describe(IMG, "image/jpeg");
     expect(res.ok).toBe(false);
-    if (!res.ok) expect(res.reason).toMatch(/headless run exited 2/);
+    if (!res.ok) expect(res.reason).toMatch(/claude exited 2\): auth expired/);
+    await lease.release();
+  }, PG_BUDGET);
+
+  test("no claude on PATH degrades to ok:false and never spawns", async () => {
+    const { lease, db } = await setup();
+    await setConfig(db, "vision_engine", "claude");
+    const { spawn, calls } = recordSpawn(fakeProc("ignored"));
+    const engine = await defaultVisionEngine(db, spawn, () => null);
+    const avail = engine.available();
+    expect(avail.ok).toBe(false);
+    if (!avail.ok) expect(avail.reason).toMatch(/claude CLI not found on PATH/);
+    expect((await engine.describe(IMG, "image/jpeg")).ok).toBe(false);
+    expect(calls).toHaveLength(0);
     await lease.release();
   }, PG_BUDGET);
 });

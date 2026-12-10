@@ -5,7 +5,7 @@ import { nowIso } from "./db.ts";
 import { orm } from "./db/orm.ts";
 import { asStore, type Store } from "./db/store.ts";
 import { config } from "./db/schema.ts";
-import { OPENCODE_HEADLESS_MODEL } from "./headless-run.ts";
+import { HEADLESS_MODEL } from "./headless-run.ts";
 
 export const DEFAULTS: Record<string, string> = {
   github_login: "",
@@ -62,13 +62,10 @@ export const DEFAULTS: Record<string, string> = {
   // opencode-go/deepseek-v4.1-flash (refusing to continue if the stamp did not take),
   // POST /prompt `{text}` to start the turn, then execs the full TUI with `--session`.
   // Resume is `--session` with no brief. The pin is a session API call, not a `--model` flag.
-  // Headless still spawns `opencode run --auto` (the wrapper is not a headless verb).
-  // Server headless jobs (suggest, standup, …) pin via opencode_headless_model instead.
   opencode_spinoff_agent_cmd: ".opencode/spinoff-tui.sh",
-  // Model pin for server headless `opencode run` jobs (whatsapp describe/suggest/family-update/
-  // summarize-day/converse). Not the builder command — do not put `--model` on
-  // opencode_spinoff_agent_cmd. describe (images) uses the vision-exp id, not this row.
-  opencode_headless_model: OPENCODE_HEADLESS_MODEL,
+  // Model for the server headless `claude -p` jobs: whatsapp suggest, converse, and describe under
+  // vision_engine=claude.
+  headless_model: HEADLESS_MODEL,
   // opencode's architect command, the counterpart of architect_cmd. V2 TUI has no `--agent`
   // (that flag is `run`/`mini` only; passing it prints help). Mini is the wrong UI.
   // `.opencode/architect-tui.sh` creates a session, POST /agent architect, POST /model
