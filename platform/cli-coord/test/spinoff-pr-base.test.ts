@@ -36,10 +36,10 @@ function fakeGh(gh: Gh): { calls: string[][] } {
       if (cmd[0] === "gh") {
         calls.push(cmd);
         if (gh.fail) return { ok: false, out: "", err: gh.fail };
-        if (cmd.includes("baseRefName") && gh.base) return { ok: true, out: JSON.stringify({ baseRefName: gh.base }) };
+        if (cmd.includes("baseRefName") && gh.base) return { ok: true, out: JSON.stringify({ baseRefName: gh.base }), err: "" };
         return { ok: false, out: "", err: 'no pull requests found for branch "feat"' };
       }
-      const p = Bun.spawnSync(cmd, { cwd, env: ENV });
+      const p = Bun.spawnSync(cmd, cwd === undefined ? { env: ENV } : { cwd, env: ENV });
       return { ok: p.exitCode === 0, out: p.stdout.toString(), err: p.stderr.toString().trim() };
     }),
   );
