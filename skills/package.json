@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "devDependencies": {
-    "@cloudflare/vite-plugin": "^1.70.2",
+    "@cloudflare/vite-plugin": "^1.72.1",
     "@playwright/test": "catalog:",
     "@storybook/react-vite": "catalog:",
     "@tailwindcss/vite": "catalog:",
