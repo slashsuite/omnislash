@@ -1502,7 +1502,7 @@ export function baseRefFor(
   const key = `branch.${branch}.ob-base`;
   const unset = () => sh(["git", "-C", worktree, "config", "--unset", key]);
   // A checkout with no origin has no PR to ask about, so gh is not asked.
-  const asked = opts.pr !== undefined || (opts.gh === true && sh(["git", "-C", worktree, "remote", "get-url", "origin"]).ok);
+  const asked = (opts.pr !== undefined || opts.gh === true) && sh(["git", "-C", worktree, "remote", "get-url", "origin"]).ok;
   const read: PrBaseRead = opts.pr !== undefined ? opts.pr : asked ? readPrBase(worktree, branch) : null;
   let base: string | null = null;
   let source: "pr" | "ob-base" | "main" = "main";
