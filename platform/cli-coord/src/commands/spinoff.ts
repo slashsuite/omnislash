@@ -1501,7 +1501,7 @@ export function baseRefFor(worktree: string, branch: string, opts: { gh?: boolea
     } else {
       try {
         const name = (JSON.parse(r.out ?? "") as { baseRefName?: unknown }).baseRefName;
-        if (typeof name === "string" && name.trim()) base = name.trim();
+        if (typeof name === "string" && isBranchName(name.trim())) base = name.trim();
         else why = "gh pr view gave no baseRefName";
       } catch {
         why = "gh pr view printed something that is not JSON";
@@ -1516,7 +1516,7 @@ export function baseRefFor(worktree: string, branch: string, opts: { gh?: boolea
   if (!base) {
     const cfg = sh(["git", "-C", worktree, "config", "--get", key]);
     const v = cfg.ok ? (cfg.out ?? "").trim() : "";
-    if (v) {
+    if (isBranchName(v)) {
       base = v;
       source = "ob-base";
     }

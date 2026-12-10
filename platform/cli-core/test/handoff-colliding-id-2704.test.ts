@@ -129,8 +129,7 @@ describe("a handoff whose row's item id is also another project's number (OB-270
       process.chdir(wt);
       restores.push(() => process.chdir(here));
       const res = await cli(["spinoff", "handoff", ...(ref ? [ref] : []), "--note", "done"]);
-      expect(res.err).not.toMatch(/ambiguous/);
-      expect(res.out).toContain("PS-1 handed off");
+      expect(res.err).not.toMatch(/ambiguous/);      expect(res.out).toContain("PS-1 handed off");
       expect(status()).toBe("ready-for-gate");
     });
   }
