@@ -10,7 +10,7 @@ import { settingFor } from "./settings.ts";
 // failure names the host and the HTTP status only.
 // -----------------------------------------------------------------------------
 
-export const ADDON_UPDATE_ENTITY = "update.cloudflared_update";
+const ADDON_UPDATE_ENTITY = "update.cloudflared_update";
 
 export async function cloudflaredAddonUpdate(store: Store, http: typeof fetch = fetch): Promise<boolean> {
   const token = await getSecret(store, "ha", defaultMasterKey().get());
