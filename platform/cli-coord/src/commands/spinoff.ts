@@ -1492,7 +1492,8 @@ export function baseRefFor(worktree: string, branch: string, opts: { gh?: boolea
   let base: string | null = null;
   let source: "pr" | "ob-base" | "main" = "main";
   let why: string | null = null;
-  if (opts.gh) {
+  // A checkout with no origin has no PR to ask about, so gh is not asked.
+  if (opts.gh && sh(["git", "-C", worktree, "remote", "get-url", "origin"]).ok) {
     const r = sh(["gh", "pr", "view", branch, "--json", "baseRefName"], worktree, 30_000);
     if (!r.ok) {
       const err = (r.err ?? "").trim();
