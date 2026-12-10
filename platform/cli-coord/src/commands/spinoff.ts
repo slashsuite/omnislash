@@ -1479,6 +1479,62 @@ function mainRefFor(repo: string): string {
 }
 
 /**
+ * The base a branch is measured against: its PR's base when that is not main. Order: `gh pr view --json
+ * baseRefName` (only with `gh`), then the `branch.<branch>.ob-base` key a gh read wrote, then `mainRefFor`. A
+ * non-main base is `origin/<base>`, fetched once when missing. A fallback to main that gh or the fetch caused
+ * says so in one stderr line and never refuses on its own; `wanted` names the base a failed fetch meant to use.
+ * A gh read stores a non-main base in the worktree's git config (and clears it for main), so a later read with
+ * no gh call (`gateable`) finds it.
+ */
+export function baseRefFor(worktree: string, branch: string, opts: { gh?: boolean } = {}): { ref: string; base: string; source: "pr" | "ob-base" | "main"; wanted?: string } {
+  const main = mainRefFor(worktree);
+  const key = `branch.${branch}.ob-base`;
+  let base: string | null = null;
+  let source: "pr" | "ob-base" | "main" = "main";
+  let why: string | null = null;
+  if (opts.gh) {
+    const r = sh(["gh", "pr", "view", branch, "--json", "baseRefName"], worktree, 30_000);
+    if (!r.ok) {
+      const err = (r.err ?? "").trim();
+      why = /no pull requests? found/i.test(err) ? `no pull request for ${branch}` : err.split("\n")[0] || "gh pr view failed";
+    } else {
+      try {
+        const name = (JSON.parse(r.out ?? "") as { baseRefName?: unknown }).baseRefName;
+        if (typeof name === "string" && name.trim()) base = name.trim();
+        else why = "gh pr view gave no baseRefName";
+      } catch {
+        why = "gh pr view printed something that is not JSON";
+      }
+      if (base) {
+        source = "pr";
+        if (base === MAIN_BRANCH) sh(["git", "-C", worktree, "config", "--unset", key]);
+        else sh(["git", "-C", worktree, "config", key, base]);
+      }
+    }
+  }
+  if (!base) {
+    const cfg = sh(["git", "-C", worktree, "config", "--get", key]);
+    const v = cfg.ok ? (cfg.out ?? "").trim() : "";
+    if (v) {
+      base = v;
+      source = "ob-base";
+    }
+  }
+  if (!base || base === MAIN_BRANCH) {
+    if (!base && why) process.stderr.write(`base: could not read the PR base (${why}); measuring against ${main}\n`);
+    return { ref: main, base: MAIN_BRANCH, source: base ? source : "main" };
+  }
+  const ref = `origin/${base}`;
+  const has = () => sh(["git", "-C", worktree, "rev-parse", "--verify", "--quiet", `refs/remotes/${ref}^{commit}`]).ok;
+  if (has()) return { ref, base, source };
+  const f = sh(["git", "-C", worktree, "fetch", "origin", base], worktree, 30_000);
+  if (f.ok && has()) return { ref, base, source };
+  const fwhy = f.ok ? `${ref} is still missing` : (f.err ?? "").trim().split("\n")[0] || "git fetch failed";
+  process.stderr.write(`base: could not fetch ${ref} (${fwhy}); measuring against ${main}\n`);
+  return { ref: main, base: MAIN_BRANCH, source: "main", wanted: base };
+}
+
+/**
  * Ensure a worktree exists for this spinoff, driving `git` directly, NOT `wt`. `wt` is a zsh shell
  * function (not a binary on PATH), so `Bun.spawnSync(["wt", …])` fails headless with ENOENT; `git` is a
  * real binary and works in any environment (daemon, background session). Returns the RESOLVED path,
@@ -4695,6 +4751,7 @@ export function cleanRepoLeakLines(
   const leaksIn = (text: string) => (verdictOnly ? verdictLines(text) : obLeaks(text, keys));
   const lines: string[] = [];
   const pr = readPrText(row.worktree, row.branch);
+  const base = baseRefFor(row.worktree, row.branch, { gh: true });
   // OS-211 (OS-40): a run with no commit past main and no PR (a scan, a measurement) never publishes its branch:
   // there is nothing to push or merge, so its name (`fl-10`, the lowercase ref) is not a leak.
   const branchUnread = verdictOnly || (pr === null && commitsPastMainFor(row.worktree, row.branch) === 0);
@@ -4705,7 +4762,7 @@ export function cleanRepoLeakLines(
     if (`-${row.branch.toLowerCase()}-`.replace(/[^a-z0-9.]+/g, "-").includes(`-${key}-`)) branchLeaks.unshift({ kind: "ref", match: key });
     lines.push(...renderLeaks(`branch ${row.branch}`, branchLeaks));
   }
-  const log = sh(["git", "-C", row.worktree, "log", "--format=%B", `${mainRefFor(row.worktree)}..${row.branch}`]);
+  const log = sh(["git", "-C", row.worktree, "log", "--format=%B", `${base.ref}..${row.branch}`]);
   if (log.ok) lines.push(...renderLeaks("commits", leaksIn(log.out ?? "")));
   else lines.push(`  commits: could not read them (${(log.err ?? "").trim().split("\n")[0] || "git log failed"}), so they were not checked`);
   if (pr && "error" in pr) {
@@ -4713,6 +4770,9 @@ export function cleanRepoLeakLines(
   } else if (pr) {
     lines.push(...renderLeaks("PR title", leaksIn(pr.title)));
     lines.push(...renderLeaks("PR body", leaksIn(pr.body)));
+  }
+  if (lines.length > 0 && base.wanted) {
+    lines.push(`  base: the PR targets ${base.wanted}, but origin/${base.wanted} could not be fetched, so the commits were read against ${base.ref}; run \`git fetch origin ${base.wanted}\` and hand off again`);
   }
   return lines;
 }
@@ -4774,7 +4834,7 @@ export function renderRecordedVerdict(row: SpinoffRow): string[] {
  * that happens to start `State:` (a wrapped commit body) is skipped, or it would be read as the verdict.
  */
 export function readCommitState(worktree: string, branch: string): string | null {
-  const ranged = sh(["git", "-C", worktree, "log", "--format=%B", `${mainRefFor(worktree)}..${branch}`]);
+  const ranged = sh(["git", "-C", worktree, "log", "--format=%B", `${baseRefFor(worktree, branch).ref}..${branch}`]);
   // OB-2228: a range that was read and is empty means the branch has no commit past main. Its HEAD is a main
   // commit, so reading HEAD would borrow main's own State line and call a no-change branch landable. Only a
   // range git could not read (no main ref) falls back to HEAD.
@@ -4876,7 +4936,7 @@ export function spikeDocFactsFor(row: Pick<SpinoffRow, "worktree" | "branch" | "
  * own commits as its work.
  */
 export function commitsPastMainFor(worktree: string, branch: string): number | null {
-  const r = sh(["git", "-C", worktree, "rev-list", "--count", `${mainRefFor(worktree)}..${branch}`]);
+  const r = sh(["git", "-C", worktree, "rev-list", "--count", `${baseRefFor(worktree, branch).ref}..${branch}`]);
   if (!r.ok) return null;
   const out = (r.out ?? "").trim();
   return /^\d+$/.test(out) ? Number(out) : null;
@@ -4941,14 +5001,14 @@ export function rowRelandReason(repo: string, row: Pick<SpinoffRow, "ticket_ref"
   return null;
 }
 
-export function readChangedPaths(worktree: string, branch: string, baseSha: string | null): string[] {
-  return diffPathsFor(worktree, branch, baseSha, []) ?? [];
+export function readChangedPaths(worktree: string, branch: string, baseSha: string | null, opts: { gh?: boolean } = {}): string[] {
+  return diffPathsFor(worktree, branch, baseSha, [], opts) ?? [];
 }
 
-/** The paths `main...branch` changes (base_sha when there is no main), or null when there is no range or git fails. */
-function diffPathsFor(worktree: string, branch: string, baseSha: string | null, extra: readonly string[]): string[] | null {
+/** The paths `<base>...branch` changes (`baseRefFor`: the PR base, else main; base_sha when there is no main), or null when there is no range or git fails. */
+function diffPathsFor(worktree: string, branch: string, baseSha: string | null, extra: readonly string[], opts: { gh?: boolean } = {}): string[] | null {
   const mainOk = sh(["git", "-C", worktree, "rev-parse", "--verify", MAIN_BRANCH]);
-  const range = mainOk.ok ? `${mainRefFor(worktree)}...${branch}` : baseSha ? `${baseSha}...${branch}` : null;
+  const range = mainOk.ok ? `${baseRefFor(worktree, branch, opts).ref}...${branch}` : baseSha ? `${baseSha}...${branch}` : null;
   if (!range) return null;
   const r = sh(["git", "-C", worktree, "diff", "--name-only", ...extra, range]);
   if (!r.ok) return null;
@@ -4961,7 +5021,7 @@ function diffPathsFor(worktree: string, branch: string, baseSha: string | null, 
 /** OB-2131: the `files:` comparison for `ob spinoff show`: the go check's planned files against the branch diff. */
 export function showFilesFor(row: { worktree: string; branch: string; base_sha?: string | null }, planned: PlannedFiles): FilesComparison {
   const missing = !existsSync(row.worktree);
-  return compareFiles(planned, missing ? [] : readChangedPaths(row.worktree, row.branch, row.base_sha ?? null), missing);
+  return compareFiles(planned, missing ? [] : readChangedPaths(row.worktree, row.branch, row.base_sha ?? null, { gh: true }), missing);
 }
 
 export function gateableFactsFor(row: GateableSource & RowVerdict & { base_sha?: string | null }): GateableFacts {
