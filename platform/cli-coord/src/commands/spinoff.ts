@@ -1478,42 +1478,47 @@ function mainRefFor(repo: string): string {
   return sharedMainRefFor(repo, (cmd) => sh(cmd));
 }
 
+/** The `origin/<base>` fetches this process already tried, so one command fetches a base at most once. */
+const triedBaseFetch = new Set<string>();
+
+/** What a `gh pr view --json baseRefName` read gave: the base, no PR (null), or why it failed. */
+export type PrBaseRead = { base: string } | { error: string } | null;
+
 /**
- * The base a branch is measured against: its PR's base when that is not main. Order: `gh pr view --json
- * baseRefName` (only with `gh`), then the `branch.<branch>.ob-base` key a gh read wrote, then `mainRefFor`. A
- * non-main base is `origin/<base>`, fetched once when missing. A fallback to main that gh or the fetch caused
- * says so in one stderr line and never refuses on its own; `wanted` names the base a failed fetch meant to use.
- * A gh read stores a non-main base in the worktree's git config (and clears it for main), so a later read with
- * no gh call (`gateable`) finds it.
+ * The base a branch is measured against: its PR's base when that is not main. Order: the PR's base (`pr`, a read
+ * the caller already made, else `gh pr view --json baseRefName` when `gh` is set), then the
+ * `branch.<branch>.ob-base` key a gh read wrote, then `mainRefFor`. A non-main base is `origin/<base>`; a read
+ * with gh fetches it once when missing, a read without gh never touches the network. A fall back to main that gh
+ * or a missing base caused says so in one stderr line and never refuses on its own; `wanted` names the base a
+ * failed fetch meant to use. A gh read stores a non-main base that resolved in the worktree's git config, and
+ * clears it for main or for a PR that is gone, so a later read with no gh call (`gateable`) finds it.
  */
-export function baseRefFor(worktree: string, branch: string, opts: { gh?: boolean } = {}): { ref: string; base: string; source: "pr" | "ob-base" | "main"; wanted?: string } {
+export function baseRefFor(
+  worktree: string,
+  branch: string,
+  opts: { gh?: boolean; pr?: PrBaseRead } = {},
+): { ref: string; base: string; source: "pr" | "ob-base" | "main"; wanted?: string } {
   const main = mainRefFor(worktree);
   const key = `branch.${branch}.ob-base`;
+  const unset = () => sh(["git", "-C", worktree, "config", "--unset", key]);
+  // A checkout with no origin has no PR to ask about, so gh is not asked.
+  const asked = opts.pr !== undefined || (opts.gh === true && sh(["git", "-C", worktree, "remote", "get-url", "origin"]).ok);
+  const read: PrBaseRead = opts.pr !== undefined ? opts.pr : asked ? readPrBase(worktree, branch) : null;
   let base: string | null = null;
   let source: "pr" | "ob-base" | "main" = "main";
   let why: string | null = null;
-  // A checkout with no origin has no PR to ask about, so gh is not asked.
-  if (opts.gh && sh(["git", "-C", worktree, "remote", "get-url", "origin"]).ok) {
-    const r = sh(["gh", "pr", "view", branch, "--json", "baseRefName"], worktree, 30_000);
-    if (!r.ok) {
-      const err = (r.err ?? "").trim();
-      why = /no pull requests? found/i.test(err) ? `no pull request for ${branch}` : err.split("\n")[0] || "gh pr view failed";
-    } else {
-      try {
-        const name = (JSON.parse(r.out ?? "") as { baseRefName?: unknown }).baseRefName;
-        if (typeof name === "string" && isBranchName(name.trim())) base = name.trim();
-        else why = "gh pr view gave no baseRefName";
-      } catch {
-        why = "gh pr view printed something that is not JSON";
-      }
-      if (base) {
-        source = "pr";
-        if (base === MAIN_BRANCH) sh(["git", "-C", worktree, "config", "--unset", key]);
-        else sh(["git", "-C", worktree, "config", key, base]);
-      }
+  if (asked) {
+    if (read === null) {
+      why = `no pull request for ${branch}`;
+      unset(); // a base kept for a PR that is gone no longer applies
+    } else if ("error" in read) why = read.error;
+    else {
+      base = read.base;
+      source = "pr";
+      if (base === MAIN_BRANCH) unset();
     }
   }
-  if (!base) {
+  if (!base && !(asked && read === null)) {
     const cfg = sh(["git", "-C", worktree, "config", "--get", key]);
     const v = cfg.ok ? (cfg.out ?? "").trim() : "";
     if (isBranchName(v)) {
@@ -1527,12 +1532,40 @@ export function baseRefFor(worktree: string, branch: string, opts: { gh?: boolea
   }
   const ref = `origin/${base}`;
   const has = () => sh(["git", "-C", worktree, "rev-parse", "--verify", "--quiet", `refs/remotes/${ref}^{commit}`]).ok;
-  if (has()) return { ref, base, source };
+  const found = () => {
+    if (source === "pr") sh(["git", "-C", worktree, "config", key, base]);
+    return { ref, base, source };
+  };
+  if (has()) return found();
+  const tryKey = `${worktree}\0${base}`;
+  if (!asked || triedBaseFetch.has(tryKey)) return { ref: main, base: MAIN_BRANCH, source: "main", wanted: base };
+  triedBaseFetch.add(tryKey);
   const f = sh(["git", "-C", worktree, "fetch", "origin", base], worktree, 30_000);
-  if (f.ok && has()) return { ref, base, source };
+  if (f.ok && has()) return found();
   const fwhy = f.ok ? `${ref} is still missing` : (f.err ?? "").trim().split("\n")[0] || "git fetch failed";
   process.stderr.write(`base: could not fetch ${ref} (${fwhy}); measuring against ${main}\n`);
   return { ref: main, base: MAIN_BRANCH, source: "main", wanted: base };
+}
+
+/** `gh pr view <branch> --json baseRefName`: the base, null when gh says there is no PR, else why it failed. */
+function readPrBase(worktree: string, branch: string): PrBaseRead {
+  const r = sh(["gh", "pr", "view", branch, "--json", "baseRefName"], worktree, 30_000);
+  if (!r.ok) {
+    const err = (r.err ?? "").trim();
+    return /no pull requests? found/i.test(err) ? null : { error: err.split("\n")[0] || "gh pr view failed" };
+  }
+  return prBaseOf(r.out ?? "");
+}
+
+/** The base in a `gh pr view --json ...baseRefName` answer, or why there is none. Pure. */
+function prBaseOf(out: string): { base: string } | { error: string } {
+  try {
+    const name = (JSON.parse(out) as { baseRefName?: unknown }).baseRefName;
+    const base = typeof name === "string" ? name.trim() : "";
+    return isBranchName(base) ? { base } : { error: "gh pr view gave no baseRefName" };
+  } catch {
+    return { error: "gh pr view printed something that is not JSON" };
+  }
 }
 
 /**
@@ -4720,8 +4753,8 @@ export async function recordSpinoffVerdict(
  * no PR; any other failure (auth, network, rate limit, output that is not JSON) is `{ error }`, so the leak
  * check fails closed instead of reading "could not look" as "nothing there".
  */
-function readPrText(worktree: string, branch: string): { title: string; body: string } | { error: string } | null {
-  const r = sh(["gh", "pr", "view", branch, "--json", "title,body"], worktree, 30_000);
+function readPrText(worktree: string, branch: string): { title: string; body: string; base: PrBaseRead } | { error: string } | null {
+  const r = sh(["gh", "pr", "view", branch, "--json", "title,body,baseRefName"], worktree, 30_000);
   if (!r.ok) {
     const why = (r.err ?? "").trim();
     if (/no pull requests? found/i.test(why)) return null;
@@ -4729,7 +4762,7 @@ function readPrText(worktree: string, branch: string): { title: string; body: st
   }
   try {
     const j = JSON.parse(r.out ?? "") as { title?: unknown; body?: unknown };
-    return { title: String(j.title ?? ""), body: String(j.body ?? "") };
+    return { title: String(j.title ?? ""), body: String(j.body ?? ""), base: prBaseOf(r.out ?? "") };
   } catch {
     return { error: "gh pr view printed something that is not JSON" };
   }
@@ -4752,7 +4785,8 @@ export function cleanRepoLeakLines(
   const leaksIn = (text: string) => (verdictOnly ? verdictLines(text) : obLeaks(text, keys));
   const lines: string[] = [];
   const pr = readPrText(row.worktree, row.branch);
-  const base = baseRefFor(row.worktree, row.branch, { gh: true });
+  // The PR read above carries its base too, so the base costs no second gh call.
+  const base = baseRefFor(row.worktree, row.branch, { pr: pr === null ? null : "error" in pr ? pr : pr.base });
   // OS-211 (OS-40): a run with no commit past main and no PR (a scan, a measurement) never publishes its branch:
   // there is nothing to push or merge, so its name (`fl-10`, the lowercase ref) is not a leak.
   const branchUnread = verdictOnly || (pr === null && commitsPastMainFor(row.worktree, row.branch) === 0);
@@ -4764,7 +4798,8 @@ export function cleanRepoLeakLines(
     lines.push(...renderLeaks(`branch ${row.branch}`, branchLeaks));
   }
   const log = sh(["git", "-C", row.worktree, "log", "--format=%B", `${base.ref}..${row.branch}`]);
-  if (log.ok) lines.push(...renderLeaks("commits", leaksIn(log.out ?? "")));
+  const commitLeaks = log.ok ? renderLeaks("commits", leaksIn(log.out ?? "")) : [];
+  if (log.ok) lines.push(...commitLeaks);
   else lines.push(`  commits: could not read them (${(log.err ?? "").trim().split("\n")[0] || "git log failed"}), so they were not checked`);
   if (pr && "error" in pr) {
     if (!verdictOnly) lines.push(`  PR: could not read it (${pr.error}), so its title and body were not checked`);
@@ -4772,7 +4807,7 @@ export function cleanRepoLeakLines(
     lines.push(...renderLeaks("PR title", leaksIn(pr.title)));
     lines.push(...renderLeaks("PR body", leaksIn(pr.body)));
   }
-  if (lines.length > 0 && base.wanted) {
+  if (commitLeaks.length > 0 && base.wanted) {
     lines.push(`  base: the PR targets ${base.wanted}, but origin/${base.wanted} could not be fetched, so the commits were read against ${base.ref}; run \`git fetch origin ${base.wanted}\` and hand off again`);
   }
   return lines;

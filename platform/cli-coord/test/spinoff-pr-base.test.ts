@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { __setSh, baseRefFor, cleanRepoLeakLines, readChangedPaths, showFilesFor } from "../src/commands/spinoff.ts";
+import { __setSh, baseRefFor, cleanRepoLeakLines, commitsPastMainFor, readChangedPaths, showFilesFor } from "../src/commands/spinoff.ts";
 
 const restores: Array<() => void> = [];
 afterEach(() => {
@@ -29,21 +29,23 @@ function commit(dir: string, file: string, msg: string): void {
 type Gh = { base?: string; fail?: string };
 
 /** Real shell for everything but gh, which answers `baseRefName` from `gh` and has no PR text. */
-function fakeGh(gh: Gh): { calls: string[][] } {
+function fakeGh(gh: Gh): { calls: string[][]; fetches: () => number } {
   const calls: string[][] = [];
+  let fetches = 0;
   restores.push(
     __setSh((cmd, cwd) => {
       if (cmd[0] === "gh") {
         calls.push(cmd);
         if (gh.fail) return { ok: false, out: "", err: gh.fail };
-        if (cmd.includes("baseRefName") && gh.base) return { ok: true, out: JSON.stringify({ baseRefName: gh.base }), err: "" };
+        if (cmd.some((a) => a.includes("baseRefName")) && gh.base) return { ok: true, out: JSON.stringify({ baseRefName: gh.base }), err: "" };
         return { ok: false, out: "", err: 'no pull requests found for branch "feat"' };
       }
+      if (cmd.includes("fetch")) fetches++;
       const p = Bun.spawnSync(cmd, cwd === undefined ? { env: ENV } : { cwd, env: ENV });
       return { ok: p.exitCode === 0, out: p.stdout.toString(), err: p.stderr.toString().trim() };
     }),
   );
-  return { calls };
+  return { calls, fetches: () => fetches };
 }
 
 function captureStderr(): () => string {
@@ -86,14 +88,15 @@ function seed(opts: { pushDev?: boolean; ownMsg?: string } = {}): string {
 const rowFor = (dir: string) => ({ repo: "igrow-app", branch: "feat", worktree: dir, ticket_ref: "APP-12" });
 
 describe("the PR base, not main", () => {
-  test("a dev-based PR whose base carries a foreign ref passes the commit guard", () => {
+  test("a dev-based PR whose base carries a foreign ref passes the commit guard, with one gh call", () => {
     const dir = seed();
-    fakeGh({ base: "dev" });
+    const sh = fakeGh({ base: "dev" });
     const err = captureStderr();
     expect(cleanRepoLeakLines(rowFor(dir), ["APP"])).toEqual([]);
     expect(err()).toBe("");
-    // Measured against main, the same branch is refused for dev's commit.
     expect(baseRefFor(dir, "feat").ref).toBe("origin/dev");
+    expect(commitsPastMainFor(dir, "feat")).toBe(1);
+    expect(sh.calls).toHaveLength(1);
   });
 
   test("a foreign ref in the PR's own commits is still refused, by name", () => {
@@ -161,10 +164,41 @@ describe("the fallbacks to main, each said on stderr", () => {
     expect(lines).toContain("git fetch origin dev");
   });
 
+  test("a base that cannot be fetched is tried once per command, and never stored", () => {
+    const dir = seed({ pushDev: false });
+    const sh = fakeGh({ base: "dev" });
+    const err = captureStderr();
+    cleanRepoLeakLines(rowFor(dir), ["APP"]);
+    commitsPastMainFor(dir, "feat");
+    baseRefFor(dir, "feat", { gh: true });
+    expect(sh.fetches()).toBe(1);
+    expect(err().match(/base: could not fetch/g)).toHaveLength(1);
+    expect(Bun.spawnSync(["git", "-C", dir, "config", "--get", "branch.feat.ob-base"]).exitCode).not.toBe(0);
+  });
+
+  test("a read without gh never fetches a kept base that is gone", () => {
+    const dir = seed({ pushDev: false });
+    git(dir, "config", "branch.feat.ob-base", "dev");
+    const sh = fakeGh({ fail: "gh must not be called" });
+    expect(readChangedPaths(dir, "feat", null).sort()).toEqual(["dev.ts", "own.ts"]);
+    expect(sh.fetches()).toBe(0);
+    expect(sh.calls).toEqual([]);
+  });
+
+  test("a PR that is gone clears the kept base", () => {
+    const dir = seed();
+    git(dir, "config", "branch.feat.ob-base", "dev");
+    fakeGh({});
+    captureStderr();
+    expect(baseRefFor(dir, "feat", { gh: true }).ref).toBe("main");
+    expect(Bun.spawnSync(["git", "-C", dir, "config", "--get", "branch.feat.ob-base"]).exitCode).not.toBe(0);
+  });
+
   test("origin/<base> missing locally is fetched once", () => {
     const dir = seed();
     git(dir, "update-ref", "-d", "refs/remotes/origin/dev");
-    fakeGh({ base: "dev" });
+    const sh = fakeGh({ base: "dev" });
     expect(baseRefFor(dir, "feat", { gh: true }).ref).toBe("origin/dev");
+    expect(sh.fetches()).toBe(1);
   });
 });
