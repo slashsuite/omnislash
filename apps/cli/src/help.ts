@@ -1601,7 +1601,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
 
   role: {
     section: "T3 & Teams",
-    summary: "Manage team role runs, start briefs, successor notes, and ticks",
+    summary: "Manage team role runs, briefs, successor notes, planned steps, and ticks",
     usage: ["role <subcommand> [args]"],
     subcommands: {
       start: {
@@ -1635,6 +1635,28 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         ],
         examples: ["role note core architect --body-file note.md"],
       },
+      next: {
+        summary: "Store, list or close a role's planned next steps",
+        usage: [
+          "role next <team> <role>",
+          'role next <team> <role> add "<step>" [--ticket <ref>]',
+          'role next <team> <role> done <id> [--note "<text>"]',
+          'role next <team> <role> drop <id> --note "<why>"',
+        ],
+        flags: [
+          { flag: "--ticket <ref>", description: "The ticket the step is about (add)" },
+          { flag: "--note <text>", description: "Why the step closed (done; required for drop)" },
+        ],
+        examples: ['role next core architect add "rebase the open branches" --ticket APP-12', "role next core architect", "role next core architect done 3"],
+        notes: [
+          "A step is one line, at most 300 characters. -q on add prints its id.",
+          "The start brief lists every open step under Planned next steps until it is closed.",
+          "role tick sends due steps as one inbox message: to a role with no open run (it starts one),",
+          "or to a quiet run 15 minutes after its last turn. A step goes to at most 2 runs.",
+          "Nothing is sent under the good-night lock.",
+          "Closing another role's or team's step, or a closed one, exits 1.",
+        ],
+      },
       tick: {
         summary: "Run one pass: due scheduled jobs, stale builders, flakes, idle repos, conflicts, quiet runs",
         usage: ["role tick [--team <t>[,<t>...]]"],
@@ -1650,7 +1672,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         ],
       },
     },
-    examples: ["role status core", "role brief core architect --peek", "role tick"],
+    examples: ["role status core", "role brief core architect --peek", "role next core architect", "role tick"],
   },
 
   send: {

@@ -292,7 +292,7 @@ function focusLines(d: DayFocus): string[] {
   return out;
 }
 
-/** The brief as text: nine sections (ten with a day focus) in a fixed order. Pure. */
+/** The brief as text: nine sections (plus a day focus and planned next steps when there are any) in a fixed order. Pure. */
 export function renderRoleBrief(f: RoleBriefFacts): string {
   const L: string[] = [];
   const section = (title: string, body: string[]) => {

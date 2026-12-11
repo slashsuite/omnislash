@@ -17,6 +17,7 @@ bash platform/state-machine/model/tlc.sh RoleRun   # one model, run directly
 ## What keeps it honest
 
 - `../test/tla-parity.test.ts` runs in `state-machine:test` and fails when `Spinoff.tla`'s `Edges`, `States` or `Events` differ from the machine. An edge added in `spinoff.ts` therefore fails the gate until the model has the same edge.
+- `RoleRun.tla` leaves out the tick's planned-step wake (`role next`) on purpose. The wake only stores one inbox message and hands it to the same delivery, and the model's `Store(m)` step already stores a message at any point, before or during an end. Which runs a step was sent to decides only whether a later tick stores another message, which no rule here reads.
 - `RoleRun.tla` has no parity test: its steps are code, not a table. Change it with `apps/cli/src/role-hold.ts`, `role-deliver.ts`, `role-end.ts` and `commands/role.ts`; `platform/cli-core/test/role-end.test.ts` runs the two breaks it found on the real functions.
 - CI's `tla` job runs both models on every PR. A lifecycle change that breaks one of the rules fails that job and prints TLC's shortest trace.
 
