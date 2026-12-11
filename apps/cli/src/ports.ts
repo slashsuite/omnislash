@@ -104,7 +104,7 @@ export function parseLsof(text: string): Listener[] {
 }
 
 /** A bare IPv4 address, as `ipconfig getifaddr <if>` prints it, or null. */
-export function parseIpconfig(text: string): string | null {
+function parseIpconfig(text: string): string | null {
   const m = text.trim().match(/^(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/);
   return m ? m[1]! : null;
 }
@@ -334,8 +334,8 @@ export interface PortsIo {
   defaultHolder(): string;
 }
 
-export type ListenTool = "ss" | "lsof";
-export type LanTool = "ip" | "ipconfig";
+type ListenTool = "ss" | "lsof";
+type LanTool = "ip" | "ipconfig";
 export type MachineIo = Pick<PortsIo, "listeners" | "lanIp" | "ufw" | "firewallTool" | "tailscaleIp">;
 /** Run a command; null only when the binary could not start. */
 export type SpawnRaw = (argv: string[]) => { exitCode: number; stdout: string } | null;
