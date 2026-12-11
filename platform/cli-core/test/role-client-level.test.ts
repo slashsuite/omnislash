@@ -144,6 +144,8 @@ describe("a role-run write from a current client", () => {
     const cleared = await h.post(`/teams/t/runs/${id}`, { missing_since: null, role_client: ROLE_CLIENT_LEVEL });
     expect(cleared.status, JSON.stringify(cleared.body)).toBe(200);
     expect(cleared.body.run.missing_since).toBeNull();
+    const garbage = await h.post(`/teams/t/runs/${id}`, { missing_since: "x", role_client: ROLE_CLIENT_LEVEL });
+    expect(garbage.status).toBe(400);
     const [run] = await runRows(h.s);
     expect(run!.missing_since).toBeNull();
   });
