@@ -76,7 +76,7 @@ const FULL_SHA = /^[0-9a-f]{40}$/;
  * fetch, or local `main` in a repo with no origin. A full sha is returned. A full sha with no checkout here is
  * taken as given: the server's `queue` half has no checkout, and the client resolved it.
  */
-export function resolveDemoSha(sh: DemoSh, repoPath: string, sha: string | undefined): string {
+function resolveDemoSha(sh: DemoSh, repoPath: string, sha: string | undefined): string {
   const want = sha?.trim();
   if (!existsSync(repoPath)) {
     if (want && FULL_SHA.test(want)) return want;
@@ -104,7 +104,7 @@ export function resolveDemoSha(sh: DemoSh, repoPath: string, sha: string | undef
  * disk at the path, and a `demo/<ref>` branch (git would check that branch out, at its own commit, in place of
  * a new one). Any other commit is a different demo, so the dispatch refuses and names it (exit 1, before any row).
  */
-export function refuseStaleDemoWorktree(sh: DemoSh, repoPath: string, path: string, branch: string, baseSha: string): void {
+function refuseStaleDemoWorktree(sh: DemoSh, repoPath: string, path: string, branch: string, baseSha: string): void {
   const cleanUp = `Remove it (git -C ${repoPath} worktree remove --force ${path}; git -C ${repoPath} branch -D ${branch}) or pin the demo to its commit with --sha`;
   if (existsSync(path)) {
     const head = sh(["git", "-C", path, "rev-parse", "HEAD"]);
@@ -216,7 +216,7 @@ export function pidAlive(pid: number): boolean {
  * thread, whose shell and agent have their cwd in the worktree: none of them may be signalled. Elsewhere, the
  * parent alone.
  */
-export function ownProcessChain(): number[] {
+function ownProcessChain(): number[] {
   const chain = [process.pid];
   let pid = process.pid;
   for (let i = 0; i < 128; i++) {
