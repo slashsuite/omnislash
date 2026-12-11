@@ -819,6 +819,8 @@ export const emailMessage = pgTable("email_message", {
 	labels: text(),                          // json array of Gmail label ids
 	person_id: integer("person_id").references(() => person.id, { onDelete: "set null" }),
 	raw: text(),                             // json of the raw Gmail message
+	// The Google account the message was synced from: `personal` (secret google) or a named one.
+	account: text().notNull().default("personal"),
 	// 322: replaces email_fts(subject, body).
 	search_vec: tsvector("search_vec").generatedAlwaysAs(() => searchVector("subject", "body")),
 },

@@ -18,6 +18,9 @@ import { draftEditFromFlags, draftRequestFromFlags, renderDeleted, renderSent } 
 import { GoogleHttpError, type GmailDraft } from "../src/google.ts";
 import { FakeDraftClient } from "./fake-draft-client.ts";
 
+/** The draft routes require an account; these tests draft on the personal one. */
+const onPersonal = (path: string) => `${path}${path.includes("?") ? "&" : "?"}account=personal`;
+
 const b64u = (s: string) => Buffer.from(s).toString("base64url");
 const decodeRaw = (raw: string) => Buffer.from(raw, "base64url").toString("utf8");
 const headerLine = (raw: string, name: string) => new RegExp(`^${name}: (.*)$`, "mi").exec(decodeRaw(raw))?.[1];
@@ -197,7 +200,7 @@ describe("the API route carries from end to end (OB-1961)", () => {
   }
   const post = async (a: ReturnType<typeof app>, path: string, body: unknown) => {
     const res = await a(
-      new Request(`http://api-host.local${OB_API_PREFIX}${path}`, {
+      new Request(`http://api-host.local${OB_API_PREFIX}${onPersonal(path)}`, {
         method: "POST",
         headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" },
         body: JSON.stringify(body),

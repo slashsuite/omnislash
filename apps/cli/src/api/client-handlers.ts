@@ -1356,7 +1356,7 @@ async function apiCreds(ctx: ApiCtx): Promise<void> {
 	if (sub === "check") {
 		const name = ctx.args[1];
 		const all = ctx.flags.all === true;
-		if (!name && !all) throw new UsageError(`creds check requires a <name> (${CREDENTIAL_NAMES.join("|")}) or --all`);
+		if (!name && !all) throw new UsageError(`creds check requires a <name> (${CREDENTIAL_NAMES.join("|")}|google-account-<name>) or --all`);
 		// The check runs where the credentials are, which is the API host. That is the point rather than a
 		// limitation: a laptop asking Cloudflare with a token it cannot read would be checking nothing.
 		const res = await ctx.client.credsCheck(all ? { all: true } : { name });

@@ -846,6 +846,8 @@ export const emailMessage = sqliteTable("email_message", {
 	labels: text(),                          // json array of Gmail label ids
 	person_id: integer("person_id").references(() => person.id, { onDelete: "set null" }),
 	raw: text(),                             // json of the raw Gmail message
+	// The Google account the message was synced from: `personal` (secret google) or a named one.
+	account: text().notNull().default("personal"),
 },
 (table) => [
 	index("idx_email_message_thread").on(table.thread_id),

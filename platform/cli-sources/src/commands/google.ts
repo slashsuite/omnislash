@@ -8,6 +8,7 @@ import { expandHome } from "../../../../apps/cli/src/net.ts";
 import { setting } from "../../../../apps/cli/src/settings.ts";
 import { clearCredentialCheck, getSecret, masterKeyForWrite, setSecret, type MasterKey } from "../../../../apps/cli/src/secrets.ts";
 import { mergeGoogleToken, previousGoogleToken, type GoogleToken } from "../google.ts";
+import { assertAccountName, googleSecretName, PERSONAL_ACCOUNT } from "../google-accounts.ts";
 
 // -----------------------------------------------------------------------------
 // `ob google auth` (129): installed-app loopback OAuth 2.0 flow that mints the
@@ -303,6 +304,8 @@ export interface GoogleAuthDeps {
  * the code on the callback, exchange it (injectable seam), and write the token file (chmod 600).
  */
 export async function runGoogleAuth(ctx: Ctx, deps: GoogleAuthDeps = {}): Promise<{ scopes: string[] }> {
+  // The account picks only where the token is stored; the client creds still come from secret google.
+  const secret = googleSecretName(assertAccountName(ctx.flags.account ?? PERSONAL_ACCOUNT));
   const creds = deps.creds ?? resolveClientCreds(ctx);
   const scopes = resolveScopes(ctx.flags.scopes);
   const exchange = deps.exchange ?? httpExchangeAuthCode;
@@ -331,7 +334,7 @@ export async function runGoogleAuth(ctx: Ctx, deps: GoogleAuthDeps = {}): Promis
     if (!resp.access_token) throw new AppError("token exchange returned no access_token");
 
     const token = tokenResponseToGoogleToken(resp, creds);
-    // Store the token encrypted (secret `google`) — never a loose ~/.google_token file.
+    // Store the token encrypted (secret `google`, or `google-account-<name>` for --account) — never a loose ~/.google_token file.
     // 420: the API-client path injects persist → POST /secrets (it merges itself). Local path still uses
     // the store, merged over the stored token so a response with no refresh_token keeps it (OB-1916).
     if (deps.persist) {
@@ -341,13 +344,13 @@ export async function runGoogleAuth(ctx: Ctx, deps: GoogleAuthDeps = {}): Promis
       const masterKey = deps.masterKey ?? (await masterKeyForWrite(store));
       let prevRaw: string | null = null;
       try {
-        prevRaw = await getSecret(store, "google", masterKey.get());
+        prevRaw = await getSecret(store, secret, masterKey.get());
       } catch {
         prevRaw = null; // no readable previous token means no merge, never an error
       }
       const merged = mergeGoogleToken(previousGoogleToken(prevRaw), token);
-      await setSecret(store, "google", JSON.stringify(merged, null, 2), masterKey.get());
-      await clearCredentialCheck(store, "google");
+      await setSecret(store, secret, JSON.stringify(merged, null, 2), masterKey.get());
+      await clearCredentialCheck(store, secret);
     }
     return { scopes };
   } finally {
@@ -355,11 +358,18 @@ export async function runGoogleAuth(ctx: Ctx, deps: GoogleAuthDeps = {}): Promis
   }
 }
 
+/** What `ob google auth` prints once the token is stored, naming the account's secret. */
+export function googleAuthStored(account: string | undefined, scopes: string[]): string {
+  const secret = googleSecretName(account ?? PERSONAL_ACCOUNT);
+  const sync = account && account !== PERSONAL_ACCOUNT ? `ob gmail sync --account ${account}` : "ob gmail sync";
+  return `stored Google token as secret \`${secret}\` (scopes: ${scopes.join(", ")}). Run \`${sync}\`.`;
+}
+
 export async function cmdGoogle(ctx: Ctx): Promise<void> {
   const sub = ctx.args[0];
   if (sub === "auth") {
     const { scopes } = await runGoogleAuth(ctx);
-    print(`stored Google token as secret \`google\` (scopes: ${scopes.join(", ")}). Run \`ob gmail sync\`.`);
+    print(googleAuthStored(ctx.flags.account, scopes));
     return;
   }
   if (sub === "auth-url") {

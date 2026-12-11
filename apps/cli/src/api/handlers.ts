@@ -168,6 +168,7 @@ import {
 } from "../../../../platform/cli-sources/src/google-hosted.ts";
 import {
   CREDENTIAL_NAMES,
+  credentialSpecFor,
   credentialInventory,
   redactDetail,
   runCredentialCheck,
@@ -375,7 +376,20 @@ import { latestPerChat, recentWhatsapp, searchWhatsapp, threadPageForChat } from
 import { fetchWhatsappMedia } from "../../../../platform/cli-whatsapp/src/whatsapp/media.ts";
 import { fetchWhatsappAvatar } from "../../../../platform/cli-whatsapp/src/whatsapp/avatar.ts";
 import { transcribeWhatsappMessage, type SttEngine } from "../../../../platform/cli-whatsapp/src/whatsapp/transcribe.ts";
-import { recentEmail, searchEmail, syncGmail } from "../../../../platform/cli-sources/src/ingest/gmail.ts";
+import {
+  recentEmail,
+  resolveMessageAccount,
+  searchEmail,
+  syncGmailAccounts,
+  type GmailClientSource,
+} from "../../../../platform/cli-sources/src/ingest/gmail.ts";
+import {
+  assertAccountName,
+  googleSecretName,
+  PERSONAL_ACCOUNT,
+  requireGoogleAccount,
+  resolveGoogleAccount,
+} from "../../../../platform/cli-sources/src/google-accounts.ts";
 import { agendaToday, syncCalendar } from "../../../../platform/cli-sources/src/ingest/calendar.ts";
 import { mergeGoogleToken, previousGoogleToken, type GmailDraftClient, type GoogleClient } from "../../../../platform/cli-sources/src/google.ts";
 import {
@@ -829,30 +843,46 @@ export async function whatsappTranscribe(
 // tests inject a fixture and never hit Google; production leaves it undefined and the ingest layer
 // builds HttpGoogleClient from secret `google` (or the host token file).
 
-/** `ob gmail search <query>`: FTS over ingested email. */
+/** A test seam: one client for every account, or one per account. Production passes nothing. */
+type PerAccount<T> = T | ((account: string) => T);
+
+async function draftClient(store: Store, account: string, client?: PerAccount<GmailDraftClient>): Promise<GmailDraftClient> {
+  if (typeof client === "function") return client(account);
+  return client ?? (await gmailDraftClientFor(store, { account }));
+}
+
+/** `ob gmail search <query>`: FTS over ingested email, all accounts or the one `account`. */
 export async function gmailSearch(store: Store, query: GmailSearchQuery): Promise<GmailSearchResponse> {
-  const hits = await searchEmail(store, query.q, query.limit ?? 20);
+  if (query.account) await resolveGoogleAccount(store, query.account);
+  const hits = await searchEmail(store, query.q, query.limit ?? 20, query.account);
   return { hits };
 }
 
-/** `ob gmail list [--limit] [--since]`: most-recent ingested email. */
+/** `ob gmail list [--limit] [--since] [--account]`: most-recent ingested email. */
 export async function gmailList(store: Store, query: GmailListQuery): Promise<GmailListResponse> {
-  const hits = await recentEmail(store, { since: query.since, limit: query.limit ?? 20 });
+  if (query.account) await resolveGoogleAccount(store, query.account);
+  const hits = await recentEmail(store, { since: query.since, limit: query.limit ?? 20, account: query.account });
   return { hits };
 }
 
-/** `ob gmail sync`: poll Gmail on THIS host using secret `google`. `client` is the test seam. */
+/** `ob gmail sync`: poll every account (or `req.account`) on THIS host. `client` is the test seam. */
 export async function gmailSync(
   store: Store,
   req: GmailSyncRequest = {},
-  client?: GoogleClient,
+  client?: GmailClientSource,
 ): Promise<GmailSyncResponse> {
-  return syncGmail(store, req, client);
+  if (req.account) await resolveGoogleAccount(store, req.account);
+  return syncGmailAccounts(store, req, client);
 }
 
-/** `ob gmail read <id>`: one message's headers, text and attachment list. Read-only. */
-export async function gmailMessageRead(store: Store, id: string, client?: GmailDraftClient): Promise<GmailMessageRead> {
-  return readGmailMessage(client ?? (await gmailDraftClientFor(store)), id);
+/** `ob gmail read <id>`: one message's headers, text and attachment list, through the row's account. */
+export async function gmailMessageRead(
+  store: Store,
+  id: string,
+  client?: PerAccount<GmailDraftClient>,
+  account?: string,
+): Promise<GmailMessageRead> {
+  return readGmailMessage(await draftClient(store, await resolveMessageAccount(store, id, account), client), id);
 }
 
 /** `ob gmail attachment <id>`: the attachments' bytes (all, or the one `name`). The CLI saves them. */
@@ -860,33 +890,44 @@ export async function gmailMessageAttachments(
   store: Store,
   id: string,
   name?: string,
-  client?: GmailDraftClient,
+  client?: PerAccount<GmailDraftClient>,
+  account?: string,
 ): Promise<GmailAttachmentsResult> {
-  return fetchGmailAttachments(client ?? (await gmailDraftClientFor(store)), id, name);
+  return fetchGmailAttachments(await draftClient(store, await resolveMessageAccount(store, id, account), client), id, name);
 }
 
-/** `ob gmail draft`: create a Gmail DRAFT on THIS host. Never sends. `client` is the test seam. */
+/** `ob gmail draft --account <name>`: create a Gmail DRAFT on THIS host. Never sends. */
 export async function gmailDraftCreate(
   store: Store,
   req: GmailDraftRequest,
-  client?: GmailDraftClient,
+  client?: PerAccount<GmailDraftClient>,
+  account?: string,
 ): Promise<GmailDraftPreview> {
-  return createGmailDraft(client ?? (await gmailDraftClientFor(store)), req);
+  const a = await requireGoogleAccount(store, account, "draft");
+  return createGmailDraft(await draftClient(store, a, client), req);
 }
 
-/** OB-1750 `ob gmail drafts`: the newest drafts with their recipients and subjects. Reads only. */
-export async function gmailDraftList(store: Store, limit?: number, client?: GmailDraftClient): Promise<{ drafts: GmailDraftPreview[] }> {
-  return { drafts: await listGmailDrafts(client ?? (await gmailDraftClientFor(store)), limit) };
+/** OB-1750 `ob gmail drafts --account <name>`: the newest drafts with their recipients and subjects. Reads only. */
+export async function gmailDraftList(
+  store: Store,
+  limit?: number,
+  client?: PerAccount<GmailDraftClient>,
+  account?: string,
+): Promise<{ drafts: GmailDraftPreview[] }> {
+  const a = await requireGoogleAccount(store, account, "drafts");
+  return { drafts: await listGmailDrafts(await draftClient(store, a, client), limit) };
 }
 
-/** OB-1750 `ob gmail draft-edit <id>`: replace fields of an EXISTING draft in place. Never sends. */
+/** OB-1750 `ob gmail draft-edit <id> --account <name>`: replace fields of an EXISTING draft in place. Never sends. */
 export async function gmailDraftEdit(
   store: Store,
   id: string,
   edit: GmailDraftEdit,
-  client?: GmailDraftClient,
+  client?: PerAccount<GmailDraftClient>,
+  account?: string,
 ): Promise<GmailDraftPreview> {
-  return editGmailDraft(client ?? (await gmailDraftClientFor(store)), id, edit);
+  const a = await requireGoogleAccount(store, account, "draft-edit");
+  return editGmailDraft(await draftClient(store, a, client), id, edit);
 }
 
 /** OB-1750 `ob gmail draft-delete <id> --confirm`: remove a draft outright. `confirm` must be literally true. */
@@ -894,29 +935,39 @@ export async function gmailDraftDelete(
   store: Store,
   id: string,
   confirm: boolean,
-  client?: GmailDraftClient,
+  client?: PerAccount<GmailDraftClient>,
+  account?: string,
 ): Promise<GmailDeleteDraftResult> {
-  return deleteGmailDraft(client ?? (await gmailDraftClientFor(store)), id, confirm);
+  const a = await requireGoogleAccount(store, account, "draft-delete");
+  return deleteGmailDraft(await draftClient(store, a, client), id, confirm);
 }
 
 /** `ob gmail send-draft <id>` without --confirm reads this: what WOULD be sent. */
-export async function gmailDraftShow(store: Store, id: string, client?: GmailDraftClient): Promise<GmailDraftPreview> {
-  return showGmailDraft(client ?? (await gmailDraftClientFor(store)), id);
+export async function gmailDraftShow(
+  store: Store,
+  id: string,
+  client?: PerAccount<GmailDraftClient>,
+  account?: string,
+): Promise<GmailDraftPreview> {
+  const a = await requireGoogleAccount(store, account, "draft-delete or send-draft");
+  return showGmailDraft(await draftClient(store, a, client), id);
 }
 
 /**
- * `ob gmail send-draft <id> --confirm --hash <hex>`: send an EXISTING draft. `confirm` must be literally
- * true, and OB-1910: the draft is re-read here and sends only while it still hashes to `hash`.
+ * `ob gmail send-draft <id> --confirm --hash <hex> --account <name>`: send an EXISTING draft. `confirm`
+ * must be literally true, and OB-1910: the draft is re-read here and sends only while it still hashes to `hash`.
  */
 export async function gmailSendDraft(
   store: Store,
   id: string,
   confirm: boolean,
   hash: string,
-  client?: GmailDraftClient,
+  client?: PerAccount<GmailDraftClient>,
+  account?: string,
 ): Promise<GmailSendDraftResult> {
+  const a = await requireGoogleAccount(store, account, "send-draft");
   // sendGmailDraft refuses confirm !== true or an empty hash (UsageError → 400) before Gmail is asked to send.
-  return sendGmailDraft(client ?? (await gmailDraftClientFor(store)), id, confirm, hash);
+  return sendGmailDraft(await draftClient(store, a, client), id, confirm, hash);
 }
 
 /** `ob cal agenda` / `ob agenda` / `ob cal`: today's events. */
@@ -1009,11 +1060,14 @@ export async function googleAuthStart(
   store: Store,
   redirectUri: string,
   deps: GoogleHostedDeps,
+  account: string = PERSONAL_ACCOUNT,
 ): Promise<GoogleAuthUrlResponse> {
+  // The account rides in the minted state, never in a URL: the callback stores where the mint said.
+  assertAccountName(account);
   const creds = await hostedClientCreds(store, deps);
   let state: string;
   try {
-    state = deps.states.mint(redirectUri, deps.now?.() ?? Date.now());
+    state = deps.states.mint(redirectUri, deps.now?.() ?? Date.now(), account);
   } catch (e) {
     // OB-1935: the persisted store could not be locked, read or saved. A 503 with the sentence, not a stack.
     if (e instanceof GoogleStateBusyError) throw new ApiFault("busy", 503, e.message);
@@ -1022,7 +1076,7 @@ export async function googleAuthStart(
   return { url: buildAuthUrl({ clientId: creds.clientId, redirectUri, scopes: DEFAULT_SCOPES, state }) };
 }
 
-export type GoogleCallbackOutcome = { ok: true; refreshToken: boolean } | { ok: false; reason: string };
+export type GoogleCallbackOutcome = { ok: true; refreshToken: boolean; secret: string } | { ok: false; reason: string };
 
 /**
  * Verify + burn the state, exchange the code, and persist through the existing secret path.
@@ -1062,10 +1116,13 @@ export async function googleCallback(
   const token = tokenResponseToGoogleToken(resp, creds, deps.now?.() ?? Date.now());
   // Merge over the stored token so a response with no refresh_token keeps the stored one (OB-1916).
   // previousGoogleToken parses in a try/catch: an unparseable stored value means no merge, never an error.
-  const merged = mergeGoogleToken(previousGoogleToken(stored), token);
-  await setSecret(store, "google", JSON.stringify(merged, null, 2), (await writeKeyOf(deps.secrets, store)).get());
-  await clearCredentialCheck(store, "google");
-  return { ok: true, refreshToken: Boolean(resp.refresh_token) };
+  // The client creds always come from `google`; the token goes to the account the state was minted for.
+  const secret = googleSecretName(burned.account);
+  const previous = secret === "google" ? stored : await getSecret(store, secret, keyOf(deps.secrets).get());
+  const merged = mergeGoogleToken(previous ? previousGoogleToken(previous) : null, token);
+  await setSecret(store, secret, JSON.stringify(merged, null, 2), (await writeKeyOf(deps.secrets, store)).get());
+  await clearCredentialCheck(store, secret);
+  return { ok: true, refreshToken: Boolean(resp.refresh_token), secret };
 }
 
 export async function next(store: Store, project?: string, scope?: ProjectScope): Promise<NextResponse> {
@@ -2127,8 +2184,8 @@ export async function credsCheck(
     : [req.name!];
   const checks = [];
   for (const target of targets) {
-    if (!CREDENTIAL_NAMES.includes(target)) {
-      throw new ApiFault("invalid_request", 400, `'${target}' is not a known credential (${CREDENTIAL_NAMES.join("|")})`);
+    if (credentialSpecFor(target) === null) {
+      throw new ApiFault("invalid_request", 400, `'${target}' is not a known credential (${CREDENTIAL_NAMES.join("|")}|google-account-<name>)`);
     }
     checks.push(await runCredentialCheck(store, target, deps?.check ?? {}));
   }
