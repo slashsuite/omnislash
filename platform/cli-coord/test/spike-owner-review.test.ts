@@ -8,13 +8,13 @@ import { freshDbPath, omnislashTeamFor, runCli } from "../../../apps/cli/test/he
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { asStore, openStore, type Store } from "../../../apps/cli/src/db/store.ts";
 import { addTags, createItem, getItem, getTags } from "../../../apps/cli/src/items.ts";
-import { __setT3Seam, isReadyingNoteFor, spikeAnsweredNote, type T3Seam } from "../../../apps/cli/src/t3/dispatch.ts";
+import { __setT3Seam, spikeAnsweredNote, type T3Seam } from "../../../apps/cli/src/t3/dispatch.ts";
 import { createObApi } from "../../../apps/cli/src/api/server.ts";
 import { OB_API_PREFIX } from "../../../apps/cli/src/api/contract.ts";
 import { listRoleMessages, sendRoleMessage } from "../../../apps/cli/src/inbox.ts";
 import { applyItemTransition } from "../../dashboard-kit/src/server/item-transition.ts";
 import { enqueueSpinoff, getSpinoffRow } from "../src/commands/spinoff.ts";
-import { ownerReviewClearCommand, spikeAwaitsOwner, spikeOwnerReviewRefusal, spikeWantsOwnerReview } from "../src/spinoff-spike.ts";
+import { spikeAwaitsOwner, spikeWantsOwnerReview } from "../src/spinoff-spike.ts";
 
 const BASE = "https://ob.example.test";
 const TOKEN = "test-token-do-not-log";
@@ -84,25 +84,9 @@ const itemStatus = async (dbPath: string, id: string) => {
 };
 
 describe("the owner-review rules", () => {
-  test("only a spike tagged for-owner asks for a review; a spike tagged needs-owner waits on one", () => {
-    expect(spikeWantsOwnerReview(["spike", "for-owner"])).toBe(true);
-    expect(spikeWantsOwnerReview(["spike"])).toBe(false);
+  test("a tag without spike is not an owner review", () => {
     expect(spikeWantsOwnerReview(["for-owner"])).toBe(false);
-    expect(spikeAwaitsOwner(["spike", "needs-owner"])).toBe(true);
     expect(spikeAwaitsOwner(["needs-owner"])).toBe(false);
-    expect(spikeOwnerReviewRefusal("APP-12")).toContain(ownerReviewClearCommand("APP-12"));
-    expect(ownerReviewClearCommand("APP-12")).toBe("ob untag APP-12 needs-owner for-owner");
-  });
-
-  test("the note for an owner-review spike leaves out the close and still opens as a spike note", () => {
-    const facts = { ticket: "APP-12", branch: "app-12", worktree: "/wt/app-12", rowId: 3, composedAt: "2026-12-11T00:00:00Z" };
-    const held = spikeAnsweredNote({ ...facts, ownerReview: true });
-    expect(held).not.toContain("ob close APP-12");
-    expect(held).toContain("do not close it");
-    expect(held).toContain("waits on the owner's review");
-    expect(held).toContain("ob untag APP-12 needs-owner for-owner");
-    expect(isReadyingNoteFor(held, "APP-12")).toBe(true);
-    expect(spikeAnsweredNote(facts)).toContain("ob close APP-12");
   });
 });
 

@@ -4404,10 +4404,12 @@ export async function markSpinoffReady(
       const itemId = row.item_id ?? (await ticketItemIdFor(s, row.ticket_ref));
       if (itemId) {
         await addTags(s, itemId, [NEEDS_OWNER_TAG]);
-        await appendNote(s, itemId, ownerReviewItemNote(row.ticket_ref));
+        const project = (await getItem(s, itemId))?.project_id ?? null;
+        const team = project ? await storeTeamOf(s)(project) : null;
+        await appendNote(s, itemId, ownerReviewItemNote(row.ticket_ref, { team, thread: row.t3_thread_id }));
       }
     }
-    const ownerReview = spikeAwaitsOwner(await spinoffTicketTagsFor(s, row.ticket_ref, row.item_id));
+    const ownerReview = spikeWantsOwnerReview(tags) || spikeAwaitsOwner(tags);
     const existing = await getAgent(s, builderIdOf(row));
     if (existing) {
       await registerAgent(s, {

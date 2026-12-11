@@ -658,6 +658,7 @@ describe("a spike whose output is for the owner waits on the owner's review", ()
     db.close();
     const ref = item.ref ?? s.spike;
     expect(item.body).toContain("Question: does the owner accept this spike's output?");
+    expect(item.body).toMatch(/Architect: \S+, thread /);
     expect(item.body).toContain(`ob untag ${ref} needs-owner for-owner`);
     expect(fake.sends).toHaveLength(1);
     expect(fake.sends[0]!.message).toContain("do not close it");
@@ -672,8 +673,10 @@ describe("a spike whose output is for the owner waits on the owner's review", ()
     expect(fake.sends[0]!.message).toContain("Then close the spike");
   });
 
-  test("a repeat handoff keeps needs-owner", async () => {
+  test("a repeat handoff puts needs-owner back after it was removed", async () => {
     const { s } = await handoffWith(["for-owner"]);
+    expect((await runCli(s.dbPath, ["untag", s.spike, "needs-owner"])).code).toBe(0);
+    expect(await tagsOf(s.dbPath, s.spike)).not.toContain("needs-owner");
     const again = await runCli(s.dbPath, ["spinoff", "handoff", s.spike, ...CLAIMS]);
     expect(again.code).toBe(0);
     expect(await tagsOf(s.dbPath, s.spike)).toContain("needs-owner");

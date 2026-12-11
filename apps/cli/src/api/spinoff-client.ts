@@ -1644,7 +1644,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
     const tierFitRecorded = res.tierFit ?? null;
     // OB-2227: a spike may carry a documentation commit and its PR; read here, where the checkout is.
     // After the stamp the tags are read again: the host may have put the spike on the owner's review.
-    const spikeDoc = res.spike ? { ...spikeDocFactsFor(res.row), ownerReview: spikeAwaitsOwner(await apiItemTags(ctx.client, res.row)) } : null;
+    const spikeDoc = res.spike ? { ...spikeDocFactsFor(res.row), ownerReview: spikeAwaitsOwner(await apiItemTags(ctx.client, res.row).catch(() => [])) } : null;
     const state = rowVerdictState(res.row);
     // 1133: the builder's readying note comes back WITH the stamp (the host read it before overwriting it),
     // so the client never has to read the registry before the stamp and cannot get that order wrong.

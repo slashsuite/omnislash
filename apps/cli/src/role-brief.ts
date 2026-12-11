@@ -10,8 +10,7 @@ import type { Store } from "./db/store.ts";
 import { complexityLabel, complexityOf } from "./models-file.ts";
 import { asStore } from "./db/store.ts";
 import { getFocusProject } from "./config.ts";
-import { queryItems, tagsForItems, type ItemRow } from "./items.ts";
-import { resolveItemId } from "./refs.ts";
+import { queryItems, type ItemRow } from "./items.ts";
 import { spikeAwaitsOwner } from "../../../platform/cli-coord/src/spinoff-spike.ts";
 import { listRoleMessages, type RoleMessage } from "./inbox.ts";
 import { effectivePriority, priorityName } from "./priority.ts";
@@ -28,7 +27,7 @@ import { pacingSource, type PacingSource } from "./commands/usage.ts";
 import { paceGate } from "./usage-gate.ts";
 import { listAgents } from "../../../platform/cli-coord/src/agent.ts";
 import { builderIdOf } from "../../../platform/cli-coord/src/clean-repo.ts";
-import { listSpinoffs, parseJsonMap, rowsInTeam } from "../../../platform/cli-coord/src/commands/spinoff.ts";
+import { listSpinoffs, parseJsonMap, rowsInTeam, spinoffTicketTagsFor } from "../../../platform/cli-coord/src/commands/spinoff.ts";
 import { spinoffStatusWord } from "../../../platform/cli-coord/src/spinoff-vocab.ts";
 
 /** An inbox line's text: the body's first non-empty line, cut to 160 characters. Pure. */
@@ -170,6 +169,11 @@ function isBuildable(item: ItemRow, inFlight: ReadonlySet<string>): boolean {
   return !inFlight.has(item.id) && !(item.ref !== null && inFlight.has(item.ref));
 }
 
+/** Does this row's spike wait on the owner's review? Its item's tags, resolved the way a handoff resolves them. */
+export async function rowAwaitsOwner(s: Store, row: { ticket_ref: string; item_id: string | null }): Promise<boolean> {
+  return spikeAwaitsOwner(await spinoffTicketTagsFor(s, row.ticket_ref, row.item_id));
+}
+
 /**
  * The store half of a brief. A read only: the note stays waiting until the caller has printed it and calls
  * `markRoleNoteShown`, so a lost reply or a failed print never loses a note.
@@ -189,10 +193,8 @@ export async function roleBriefStoreFacts(db: Database | Store, teamName: string
 
   const teamRows = rowsInTeam(await listSpinoffs(s), members, parseJsonMap(await settingFor(s, "repo_checkouts")));
   const active = teamRows.filter((r) => !DONE_STATUSES.has(r.status));
-  // Tags by the row's item id, else its ticket ref (the fallback spinoffTicketTagsFor uses).
-  const rowItem = new Map<number, string | null>();
-  for (const r of active) rowItem.set(r.id, r.item_id ?? (await resolveItemId(s, r.ticket_ref)));
-  const rowTags = await tagsForItems(s, [...new Set([...rowItem.values()].filter((x): x is string => !!x))]);
+  const ownerReview = new Map<number, boolean>();
+  for (const r of active) ownerReview.set(r.id, await rowAwaitsOwner(s, r));
   const rows: BriefRow[] = active.map((r) => ({
       id: r.id,
       ticket_ref: r.ticket_ref,
@@ -206,7 +208,7 @@ export async function roleBriefStoreFacts(db: Database | Store, teamName: string
       verdict_reason: r.verdict_reason ?? null,
       gate_line: r.gate_line ?? null,
       base_sha: r.base_sha,
-      owner_review: spikeAwaitsOwner(rowTags.get(rowItem.get(r.id) ?? "") ?? []),
+      owner_review: ownerReview.get(r.id) ?? false,
     }));
 
   const askIds = new Set<string>([...TEAM_ROLES.map((r) => teamRoleAgentId(team.name, r)), ...teamRows.map((r) => builderIdOf(r))]);

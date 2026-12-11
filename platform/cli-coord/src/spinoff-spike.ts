@@ -50,18 +50,21 @@ export function spikeOwnerReviewRefusal(ref: string): string {
   );
 }
 
-/** The note a spike gets when its handoff puts it on the owner's review: the question in the owner's item block form. Pure. */
-export function ownerReviewItemNote(ref: string): string {
+/** The note a spike gets when its handoff puts it on the owner's review: the owner's item block (Architect, Question,
+ * Options), so good morning can route the answer to the team's architect and the spike's thread. Pure. */
+export function ownerReviewItemNote(ref: string, where: { team: string | null; thread: string | null }): string {
+  const architect = where.team ? `architect-${where.team}` : "the project's architect";
+  const thread = where.thread ?? "none recorded";
   return [
-    "Architect, thread: this spike's output waits on the owner's review (needs-owner); it is not closed until the owner accepts it.",
-    "Question: does the owner accept this spike's output?",
-    `Options: A accept, then ${ownerReviewClearCommand(ref)}; B give feedback, which goes to the spike's builder thread for a re-run (the tag stays).`,
+    `Architect: ${architect}, thread ${thread}`,
+    "Question: does the owner accept this spike's output? It waits on the owner's review (needs-owner) and is not closed until then.",
+    `Options: A accept, then ${ownerReviewClearCommand(ref)}; B give feedback, which goes to the spike's thread (${thread}) for a re-run (the tag stays).`,
   ].join("\n");
 }
 
 /** Is this item a spike? The tag is matched exactly: `spike-mechanism` is not one. Pure. */
 export function isSpikeTagged(tags: readonly string[]): boolean {
-  return tags.some((t) => t.trim().toLowerCase() === SPIKE_TAG);
+  return hasTag(tags, SPIKE_TAG);
 }
 
 /** The `[<iso time>] ` stamp `ob note` puts in front of a note's first line (OS-86): a heading behind it is still a heading. */
