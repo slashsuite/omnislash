@@ -15,6 +15,7 @@ import { asStore, type Store } from "../../../apps/cli/src/db/store.ts";
 import { IN_FLIGHT } from "./spinoff-vocab.ts";
 import { refuseAmbiguousDispatchRef, spinoffRowsServingItem, ticketItemIdFor } from "./spinoff-item.ts";
 import { SPIKE_LINK, isSpikeTagged, sectionItems, spikeGateMissing } from "./spinoff-spike.ts";
+import { DEMO_SECTION, isDemoTagged } from "./spinoff-demo.ts";
 
 const CHECK_CRITERIA = ["problem", "scope", "done", "design", "proof", "unknowns", "size"] as const;
 type CheckCriterion = (typeof CHECK_CRITERIA)[number];
@@ -382,6 +383,15 @@ export async function refuseUncheckedDispatch(
     throw new AppError(
       `not dispatched: '${ref}' resolves to no single ob item, so there is no body to check. Nothing was queued. ` +
         `File it with 'ob add' (a GitHub issue: 'ob issue link'), or override with 'ob spinoff ${ref} --no-check '<why>''`,
+    );
+  }
+  // A demo runs a pinned copy and builds nothing, so it takes no measure-twice score; it needs its
+  // '## Demo' section, which says what to run and show.
+  if (isDemoTagged(await getTags(store, item.id))) {
+    if (sectionItems(item.body, DEMO_SECTION).length > 0) return null;
+    throw new AppError(
+      `not dispatched: ${ref} is tagged demo and has no '## ${DEMO_SECTION}' section. Nothing was queued. ` +
+        `Add '## ${DEMO_SECTION}' to the body: what to start and what to show.`,
     );
   }
   if (await hasSpinoffRow(store, item)) return null;

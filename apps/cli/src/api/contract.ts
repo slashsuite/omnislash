@@ -1339,6 +1339,8 @@ export interface SpinoffsResponse {
 export interface EnqueueSpinoffRequest {  ticket_ref: string;
   repo: string;
   branch: string;
+  /** A demo's pinned commit, a full sha the client resolved in its checkout. Required for a demo, refused for any other ticket. */
+  base_sha?: string | null | undefined;
   worktree?: string | null | undefined;
   mode: SpinoffMode;
   brief: string;

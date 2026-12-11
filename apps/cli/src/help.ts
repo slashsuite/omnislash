@@ -376,6 +376,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     notes: [
       "Marks active spinoff rows landed, settles builder T3 threads, and withdraws queued handoff notes.",
       "Closing a spike retires its spinoff row as failed without marking it landed.",
+      "A ticket with a live demo row is not closed; end the demo with spinoff demo-done <ticket>.",
     ],
   },
 
@@ -1059,6 +1060,17 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         examples: ['spinoff abandon APP-12 --note "Wrong repo"'],
         notes: ["Interrupts the T3 thread, releases builder leases, and refuses rows with commits past base_sha."],
       },
+      "demo-done": {
+        summary: "End a demo: stop its processes, remove its worktree and branch, close the ticket",
+        usage: ["spinoff demo-done <ticket> [--note <why>]"],
+        flags: [{ flag: "--note <why>", description: "Stored on the row as demo: <why> (default done)" }],
+        examples: ['spinoff demo-done APP-12 --note "shown to the owner"'],
+        notes: [
+          "Runs on the machine that holds the demo's worktree; elsewhere it exits 1 and names the path.",
+          "Each process whose cwd or binary is inside the worktree gets SIGTERM, then SIGKILL after 10 s.",
+          "Every step can run again: a second run reports what is already done.",
+        ],
+      },
       sendback: {
         summary: "Return a handed-off spinoff to its builder with feedback",
         usage: ['spinoff sendback <ticket|id> --note "<what to fix>" [--over-usage <why>]'],
@@ -1292,6 +1304,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       { flag: "--no-pace <why>", description: "Dispatch below high while usage runs ahead of the week; on the trail" },
       { flag: "--allow-paused <w>", description: "Dispatch a paused or archived project's ticket; the reason goes on the trail" },
       { flag: "--no-trial", description: "Run a single build while a model trial is active" },
+      { flag: "--sha <sha>", description: "Pin a demo ticket's worktree at this commit (default origin/main)" },
     ],
     examples: [
       "spinoff APP-12 --complexity 5",

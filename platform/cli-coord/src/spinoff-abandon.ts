@@ -1,6 +1,7 @@
 import { builderIdOf } from "./clean-repo.ts";
 import { AppError } from "../../../apps/cli/src/errors.ts";
 import type { SpinoffRow, StampInput } from "./commands/spinoff.ts";
+import { isDemoRow } from "./spinoff-demo.ts";
 import { spinoffStatusWord } from "./spinoff-vocab.ts";
 
 // `ob spinoff abandon` (ob 1697): retire a launched-but-unbuilt spinoff the architect started by mistake.
@@ -57,6 +58,7 @@ export interface AbandonDeps {
  */
 export function abandonRefusal(row: SpinoffRow, commits: number | null, force: boolean): string | null {
   if (row.status === "merged") return `spinoff #${row.id} (${row.ticket_ref}) is already landed; there is nothing to abandon`;
+  if (isDemoRow(row) && row.status !== "failed") return `a demo is not abandoned; end it with ob spinoff demo-done ${row.ticket_ref}`;
   if (row.status === "failed") {
     return isAbandoned(row)
       ? `spinoff #${row.id} (${row.ticket_ref}) is already abandoned`
