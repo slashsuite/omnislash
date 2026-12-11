@@ -88,16 +88,21 @@ const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
     },
   ],
   [
-    "a step with no open run has no writer; an empty, multi-line or 301 character body is refused with exit 2",
+    "a step with no open run has no writer; a step for an unbound muse exits 1; an empty, multi-line or 301 character body is refused with exit 2",
     async (h) => {
-      await ok(h, ["role", "next", "t", "muse", "add", "draft the idea"]);
-      expect((await openRoleSteps(h.store, "t", "muse"))[0]!.written_by_run).toBeNull();
+      await ok(h, ["role", "next", "t", "sentinel", "add", "draft the idea"]);
+      expect((await openRoleSteps(h.store, "t", "sentinel"))[0]!.written_by_run).toBeNull();
       for (const body of ["   ", "one\ntwo", "x".repeat(301)]) {
-        const res = await h.run(["role", "next", "t", "muse", "add", body]);
+        const res = await h.run(["role", "next", "t", "sentinel", "add", body]);
         expect(res.code).toBe(2);
       }
-      expect(await openRoleSteps(h.store, "t", "muse")).toHaveLength(1);
-      expect((await h.run(["role", "next", "t", "muse", "add", "x".repeat(300)])).code).toBe(0);
+      expect(await openRoleSteps(h.store, "t", "sentinel")).toHaveLength(1);
+      expect((await h.run(["role", "next", "t", "sentinel", "add", "x".repeat(300)])).code).toBe(0);
+      // The tick could never send a step to a muse with no thread bound, so it is refused, and nothing is stored.
+      const muse = await h.run(["role", "next", "t", "muse", "add", "draft the idea"]);
+      expect(muse.code).toBe(1);
+      expect(muse.err).toContain("team 't' has no muse bound");
+      expect(await openRoleSteps(h.store, "t", "muse")).toEqual([]);
     },
   ],
   [
@@ -172,9 +177,10 @@ describe("the step line and the wake message", () => {
     expect(stepLine({ ...step, ticket_ref: null, sent_runs: [7] })).toBe("#3 watch the merge order (sent to runs 7)");
   });
 
-  test("the key sorts the ids and names the run, or none", () => {
-    expect(stepWakeKey("t", "sentinel", [{ id: 9 }, { id: 3 }], 4)).toBe("role-step:t:sentinel:3,9:4");
-    expect(stepWakeKey("t", "sentinel", [{ id: 3 }], null)).toBe("role-step:t:sentinel:3:none");
+  test("the key sorts the ids and names the run, or none with the send counts", () => {
+    expect(stepWakeKey("t", "sentinel", [{ id: 9, sent_runs: [] }, { id: 3, sent_runs: [] }], 4)).toBe("role-step:t:sentinel:3,9:4");
+    expect(stepWakeKey("t", "sentinel", [{ id: 3, sent_runs: [] }], null)).toBe("role-step:t:sentinel:3:none@0");
+    expect(stepWakeKey("t", "sentinel", [{ id: 9, sent_runs: [] }, { id: 3, sent_runs: [1] }], null)).toBe("role-step:t:sentinel:3,9:none@1,0");
   });
 
   test("the message lists each step and says how to close it", () => {

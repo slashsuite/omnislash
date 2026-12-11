@@ -163,7 +163,7 @@ interface Due {
   result: EndPassResult;
 }
 
-export type ThreadRead = Awaited<ReturnType<T3Seam["read"]>>;
+type ThreadRead = Awaited<ReturnType<T3Seam["read"]>>;
 
 /** The run's thread, or null when T3 no longer knows it. An unreachable T3 throws. */
 export async function readThread(s: T3Seam, threadId: string): Promise<ThreadRead | null> {

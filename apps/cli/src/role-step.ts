@@ -8,6 +8,7 @@ import { asStore, type Store } from "./db/store.ts";
 import { AppError, UsageError } from "./errors.ts";
 import { UnknownTeamError } from "./project.ts";
 import { getTeam, type TeamRole } from "./team.ts";
+import { requireRecipient } from "./inbox.ts";
 import { openRoleRuns } from "./role-run.ts";
 
 /** The longest step body: one line a reader takes in at a glance. */
@@ -66,9 +67,9 @@ export function parseCloseReason(raw: string | undefined | null): RoleStepCloseR
 }
 
 /** A step id from an argument: a positive whole number. Pure. */
-export function parseStepId(raw: string | number | undefined | null, what = "<id>"): number {
+export function parseStepId(raw: string | number | undefined | null): number {
   const id = typeof raw === "number" ? raw : /^\d+$/.test(raw ?? "") ? Number(raw) : NaN;
-  if (!Number.isSafeInteger(id) || id < 1) throw new UsageError(`${what} must be a step id (a positive number)${raw === undefined || raw === null ? "" : `, got '${raw}'`}`);
+  if (!Number.isSafeInteger(id) || id < 1) throw new UsageError(`<id> must be a step id (a positive number)${raw === undefined || raw === null ? "" : `, got '${raw}'`}`);
   return id;
 }
 
@@ -94,6 +95,8 @@ export async function addRoleStep(db: Database | Store, team: string, role: Team
   const ticket = step.ticket?.trim() || null;
   const s = asStore(db);
   await requireTeam(s, team);
+  // A step for a role the tick cannot send to (a muse with no thread bound) would stop the team's tick every time.
+  await requireRecipient(s, team, role);
   const [open] = await openRoleRuns(s, team, role);
   const t = s.t.roleStep;
   const rows = (await s.q
@@ -166,10 +169,12 @@ export async function markRoleStepSent(db: Database | Store, team: string, role:
 /** A step's wake is due for a run once its last turn completed this long ago. */
 export const ROLE_STEP_WAKE_MS = 15 * 60_000;
 
-/** The client key of a step wake message: one per set of steps and run. Pure. */
-export function stepWakeKey(team: string, role: string, steps: readonly Pick<RoleStep, "id">[], runId: number | null): string {
-  const ids = steps.map((s) => s.id).sort((a, b) => a - b).join(",");
-  return `role-step:${team}:${role}:${ids}:${runId ?? "none"}`;
+/** The client key of a step wake message: one per set of steps and run (or, with no run, per set of send counts). Pure. */
+export function stepWakeKey(team: string, role: string, steps: readonly Pick<RoleStep, "id" | "sent_runs">[], runId: number | null): string {
+  const sorted = [...steps].sort((a, b) => a.id - b.id);
+  const ids = sorted.map((s) => s.id).join(",");
+  // With no run, the send counts keep a later wake (after the started run ended) from matching the first message.
+  return `role-step:${team}:${role}:${ids}:${runId ?? `none@${sorted.map((s) => s.sent_runs.length).join(",")}`}`;
 }
 
 /** The inbox message that sends a role its due steps. Pure. */

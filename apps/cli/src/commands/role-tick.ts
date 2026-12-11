@@ -22,7 +22,7 @@ import { tickNightUntil, type NightRead } from "../night.ts";
 import { contextTokens, endPass, newestCompletedAt, queuedCount, readThread, renderEndResult, ROLE_CONTEXT_END_TOKENS, type EndPassDeps, type EndPassResult } from "../role-end.ts";
 import { busyReason } from "../role-busy.ts";
 import { roleHost, runPlace } from "../role-run.ts";
-import { ROLE_STEP_MAX_SENDS, ROLE_STEP_WAKE_MS, stepWakeKey, stepWakeMessage } from "../role-step.ts";
+import { ROLE_STEP_MAX_SENDS, ROLE_STEP_WAKE_MS, stepWakeKey, stepWakeMessage, type RoleStep } from "../role-step.ts";
 import { t3BaseUrl } from "../t3/client.ts";
 import { builderContextFindings, TICK_FROM, tickClientKey, type TickFinding } from "../role-tick.ts";
 import { dispatchUsage, type DispatchUsage } from "../usage-gate.ts";
@@ -276,7 +276,7 @@ interface StepWake {
  * Each role with due steps gets one inbox message, which the delivery below sends. A role with no open step costs no T3
  * call; a run on another machine is skipped before anything is written.
  */
-async function tickSteps(backend: TickBackend, team: string, seam: () => Promise<T3Seam>, now: () => number): Promise<StepWake[]> {
+async function tickSteps(backend: TickBackend, team: string, seam: () => Promise<T3Seam>, now: () => number, warnings: string[]): Promise<StepWake[]> {
   const open = (await backend.role.steps.open(team)).filter((s) => s.sent_runs.length < ROLE_STEP_MAX_SENDS);
   if (open.length === 0) return [];
   const wakes: StepWake[] = [];
@@ -285,32 +285,54 @@ async function tickSteps(backend: TickBackend, team: string, seam: () => Promise
   for (const role of STEP_ROLES) {
     const steps = open.filter((s) => s.role === role);
     if (steps.length === 0) continue;
-    const [run] = await backend.role.open(team, role);
-    let due = steps;
-    if (run) {
-      if (runPlace(run, host, local) === "elsewhere" || !run.thread_id) continue;
-      const s = await seam();
-      const read = await readThread(s, run.thread_id);
-      // A thread T3 no longer knows, or one already settled, is the end pass's to record; the next tick starts a run.
-      if (!read || read.thread.settled || read.thread.archived) continue;
-      if (busyReason(read.thread, await queuedCount(s, run.thread_id)) !== null) continue;
-      const last = Date.parse(newestCompletedAt(read.recentRuns ?? []) ?? run.started_at);
-      if (now() - last < ROLE_STEP_WAKE_MS) continue;
-      due = steps.filter((st) => !st.sent_runs.includes(run.id));
+    // One role's failure (T3 out of reach, a role no longer bound) is a warning, so the team's findings still go out.
+    try {
+      const wake = await stepWake(backend, team, role, steps, seam, now, host, local);
+      if (wake) wakes.push(wake);
+    } catch (e) {
+      warnings.push(`steps: ${role}: ${oneLine(e)}`);
     }
-    if (due.length === 0) continue;
-    const { message } = await backend.inbox.send({
-      team,
-      role,
-      from: STEP_FROM,
-      kind: "message",
-      ref: null,
-      body: stepWakeMessage(team, role, due),
-      clientKey: stepWakeKey(team, role, due, run?.id ?? null),
-    });
-    wakes.push({ role, message_id: message.id, step_ids: due.map((st) => st.id), run_id: run?.id ?? null });
   }
   return wakes;
+}
+
+/** One role's wake: its due steps stored as one inbox message, or null when none is due. */
+async function stepWake(
+  backend: TickBackend,
+  team: string,
+  role: TeamRole,
+  steps: RoleStep[],
+  seam: () => Promise<T3Seam>,
+  now: () => number,
+  host: string,
+  local: string,
+): Promise<StepWake | null> {
+  const [run] = await backend.role.open(team, role);
+  let due = steps;
+  if (run) {
+    if (runPlace(run, host, local) === "elsewhere" || !run.thread_id) return null;
+    const s = await seam();
+    const read = await readThread(s, run.thread_id);
+    // A thread T3 no longer knows, or one already settled, is the end pass's to record; the next tick starts a run.
+    if (!read || read.thread.settled || read.thread.archived) return null;
+    if (busyReason(read.thread, await queuedCount(s, run.thread_id)) !== null) return null;
+    const last = Date.parse(newestCompletedAt(read.recentRuns ?? []) ?? run.started_at);
+    if (now() - last < ROLE_STEP_WAKE_MS) return null;
+    due = steps.filter((st) => !st.sent_runs.includes(run.id));
+  }
+  if (due.length === 0) return null;
+  const { message, created } = await backend.inbox.send({
+    team,
+    role,
+    from: STEP_FROM,
+    kind: "message",
+    ref: null,
+    body: stepWakeMessage(team, role, due),
+    clientKey: stepWakeKey(team, role, due, run?.id ?? null),
+  });
+  // A message stored and read before is not a new wake: the delivery below has nothing to carry.
+  if (!created && message.read_at !== null) return null;
+  return { role, message_id: message.id, step_ids: due.map((st) => st.id), run_id: run?.id ?? null };
 }
 
 /** Record each woken step as sent to the run its role's delivery reached, when that delivery carried the wake message. */
@@ -389,7 +411,7 @@ async function tickTeam(
     result.conflict_warnings.push(`conflicts: ${e instanceof Error ? e.message : String(e)}`);
   }
   // A planned next step is written before the unread count, so its message counts and is delivered below.
-  if (!nightUntil) result.steps = await tickSteps(backend, team, seam, now);
+  if (!nightUntil) result.steps = await tickSteps(backend, team, seam, now, result.conflict_warnings);
   result.unread = (await backend.inbox.list(team, TICK_ROLE, false)).length;
   result.sentinel_unread = (await backend.inbox.list(team, CONFLICT_ROLE, false)).length;
   result.muse_unread = (await backend.inbox.list(team, MUSE_ROLE, false)).length;

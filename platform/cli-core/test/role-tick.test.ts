@@ -478,7 +478,7 @@ const stepStart = async (h: Harness) => {
   expect(f.launches).toHaveLength(1);
   expect(f.launches[0]!.message).toContain(`#${id} rebase the open branches [APP-12]`);
   const [msg] = await messages(h.store);
-  expect(msg).toMatchObject({ from_actor: "ob role tick", client_key: `role-step:t:architect:${id}:none`, read_by: "role-run-1" });
+  expect(msg).toMatchObject({ from_actor: "ob role tick", client_key: `role-step:t:architect:${id}:none@0`, read_by: "role-run-1" });
   expect((await stepRows(h.store)).map((s) => s.sent_runs)).toEqual(["[1]"]);
 };
 
@@ -534,6 +534,53 @@ describe("ob role tick sends a role its planned next steps", () => {
 
   test("a role with no open run and an open step gets a started run, and the step records it", async () => {
     await stepStart(await local());
+  });
+
+  test("a step outlives an idle end: the next tick starts a second run, and after two runs it is not sent again", async () => {
+    const h = await local();
+    const f = t3();
+    const id = await addStep(h, "rebase the open branches");
+    const endRun = (runId: number) =>
+      h.store.q.update(h.store.t.roleRun).set({ ended_at: new Date().toISOString(), end_reason: "idle" }).where(eq(h.store.t.roleRun.id, runId));
+    expect((await h.run(["role", "tick"])).code).toBe(0);
+    await endRun(1);
+
+    const second = await h.run(["role", "tick"]);
+    expect(second.err).toBe("");
+    expect(second.code).toBe(0);
+    expect(second.out).toContain(`role tick t: wrote #2 architect next steps #${id}`);
+    expect(f.launches).toHaveLength(2);
+    expect((await messages(h.store)).map((m) => m.client_key)).toEqual([`role-step:t:architect:${id}:none@0`, `role-step:t:architect:${id}:none@1`]);
+    expect((await stepRows(h.store)).map((s) => s.sent_runs)).toEqual(["[1,2]"]);
+    await endRun(2);
+
+    const third = await h.run(["role", "tick"]);
+    expect(third.code).toBe(0);
+    expect(f.launches).toHaveLength(2);
+    expect(await messages(h.store)).toHaveLength(2);
+    expect((await h.run(["role", "next", "t", "architect"])).out).toContain("sent twice, not done");
+  });
+
+  test("a T3 read that fails is a warning for that role, and the rest of the tick still runs", async () => {
+    const h = await local();
+    const f = t3();
+    await quietRun(h, f, 30);
+    await addStep(h, "check the deploy");
+    const read = f.seam.read;
+    f.seam.read = async () => {
+      throw new Error("T3 is out of reach");
+    };
+    try {
+      const res = await h.run(["role", "tick"]);
+      expect(res.err).toContain("role tick t: steps: architect: T3 is out of reach");
+      // The findings pass still ran; the exit 1 is the end pass, which could not check the run either.
+      expect(res.out).toContain("role tick t: nothing new");
+      expect(res.out).toContain("role tick t architect: run 1 not checked (T3 is out of reach)");
+      expect(res.code).toBe(1);
+      expect(await messages(h.store)).toEqual([]);
+    } finally {
+      f.seam.read = read;
+    }
   });
 
   test("a step already sent to two runs is not sent again, and no T3 call is made", async () => {
