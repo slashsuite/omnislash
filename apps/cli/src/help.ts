@@ -2442,7 +2442,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         usage: ["ci main [--project <slug>] [--notify]"],
         flags: [
           { flag: "--project <slug>", description: "Check a single project" },
-          { flag: "--notify", description: "Notify the team's sentinel/architect on red runs and recovery" },
+          { flag: "--notify", description: "Store a note in the team's sentinel inbox on a red run and its recovery" },
         ],
         examples: ["ci main", "ci main --project app --notify"],
       },
