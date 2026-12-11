@@ -375,20 +375,22 @@ describe("a failed send and the catch-up (Done when 4)", () => {
     expect(r.sent).toHaveLength(1);
   });
 
-  test("ob ci main lists the latest push run per workflow; a repo with none, or no remote, is a named line", async () => {
+  test("ob ci main lists the latest gate run per workflow; a repo with none, or no remote, is a named line", async () => {
     const r = await rig();
     r.rest.runs["acme/app"] = [
       rawRun({ id: 100, conclusion: "success" }),
       rawRun({ id: 99, conclusion: "failure" }),
       rawRun({ id: 98, workflow_id: 8, name: "Docs", conclusion: "success" }),
       rawRun({ id: 97, head_branch: "main", event: "workflow_dispatch", workflow_id: 9, name: "Manual" }),
+      rawRun({ id: 96, head_branch: "main", event: "pull_request", workflow_id: 10, name: "PR only" }),
     ];
     const res = await runCli(r.dbPath, ["ci", "main"]);
     expect(res.code).toBe(0);
     expect(res.out).toContain("app (acme/app)");
     expect(res.out).toMatch(/CI\s+success\s+abcdef1/);
     expect(res.out).toMatch(/Docs\s+success/);
-    expect(res.out).not.toContain("Manual");
+    expect(res.out).toMatch(/Manual\s+failure/); // a dispatch run is main's gate too
+    expect(res.out).not.toContain("PR only");
     expect(res.out).not.toMatch(/CI\s+failure/);
     expect(res.out).toContain("site: no runs on main");
     expect(res.out).toContain("notes: no GitHub remote recorded");
@@ -396,7 +398,7 @@ describe("a failed send and the catch-up (Done when 4)", () => {
 
     const json = JSON.parse((await runCli(r.dbPath, ["ci", "main", "--json", "--project", "app"])).out);
     expect(json).toHaveLength(1);
-    expect(json[0].runs.map((x: CiRun) => x.workflow)).toEqual(["CI", "Docs"]);
+    expect(json[0].runs.map((x: CiRun) => x.workflow)).toEqual(["CI", "Docs", "Manual"]);
 
     r.rest.failRepo = "lone/site";
     const failed = await runCli(r.dbPath, ["ci", "main"]);

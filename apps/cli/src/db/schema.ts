@@ -356,6 +356,7 @@ export const ciMainNotice = sqliteTable("ci_main_notice", {
 	target: text(),                              // the agent row told (sentinel-<team> | architect-<team>), null = nobody
 	told_at: text("told_at").notNull(),
 	recovered_at: text("recovered_at"),
+	ticket_id: text("ticket_id"),                // the open audit ticket this red run names, null = none
 },
 (table) => [
 	index("idx_ci_main_notice_open").on(table.repo, table.workflow_id, table.recovered_at),
