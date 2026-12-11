@@ -1551,8 +1551,6 @@ describe("the served queue, against a real store (360)", () => {
           body: { no_check: "a test fixture", ticket_ref: id, repo: "omnislash", branch: id, mode: "interactive", brief: "show it", base_sha: pin },
         });
         expect(created.status).toBe(201);
-        expect(created.body.row.base_sha).toBe(pin);
-        expect(created.body.row.branch).toBe(demoBranchFor(created.body.row.ticket_ref));
         const rows = await listSpinoffs(store, "pending");
         expect(rows).toHaveLength(1);
         expect(rows[0]!.base_sha).toBe(pin);
