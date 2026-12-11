@@ -46,6 +46,7 @@ import { itemDispatchRefs, spinoffRowsServingItem, type ServingRows } from "../.
 import { NEEDS_YOU_MARKER, stateDisplayLines } from "../../../../platform/cli-coord/src/spinoff-state-reason.ts";
 import { spinoffStatusWord } from "../../../../platform/cli-coord/src/spinoff-vocab.ts";
 import { isSpikeEnd, isSpikeTagged } from "../../../../platform/cli-coord/src/spinoff-spike.ts";
+import { isDemoEnd } from "../../../../platform/cli-coord/src/spinoff-demo.ts";
 import {
   PAST_THE_END,
   T3Client,
@@ -2611,6 +2612,15 @@ export function spikeClosedNote(input: { ticket: string }): string {
   ].join("\n");
 }
 
+/** What a demo's thread is told when `ob spinoff demo-done` closes its ticket: it ended, nothing landed. Pure. */
+export function demoClosedNote(input: { ticket: string }): string {
+  return [
+    `closed: ${input.ticket} was a demo, and ob spinoff demo-done has ended it. Its server is stopped and its copy removed. Nothing was merged.`,
+    "  INFORMATIONAL: nothing further is needed from this thread.",
+    "  Do not start or continue any work, do not reply, end your turn now.",
+  ].join("\n");
+}
+
 export function landedNote(input: { ticket: string; sha: string | null }): string {
   const landed = input.sha
     ? `landed: ${input.ticket} is on main (squash ${input.sha}).`
@@ -2749,9 +2759,11 @@ export async function replyLandedToBuilders(
       }
     }
     // OB-1826: a closed spike merged nothing, so it is told it is closed, never that it landed.
-    const spike = row.spike === true || isSpikeEnd({ status: row.status ?? "", error: row.error ?? null });
+    // A demo ended by demo-done merged nothing either: it is told it ended, like a spike.
+    const demo = isDemoEnd({ status: row.status ?? "", error: row.error ?? null });
+    const spike = row.spike === true || isSpikeEnd({ status: row.status ?? "", error: row.error ?? null }) || demo;
     const sha = spike ? null : (opts.landShaFor?.(row) ?? null);
-    const message = spike ? spikeClosedNote({ ticket: ticketRef }) : landedNote({ ticket: ticketRef, sha });
+    const message = demo ? demoClosedNote({ ticket: ticketRef }) : spike ? spikeClosedNote({ ticket: ticketRef }) : landedNote({ ticket: ticketRef, sha });
     try {
       await seam.send({ threadId, message, mode: "queue", clientRequestId: spike ? `ob-spike-closed-${row.id}` : landedNoteRequestId(row.id, sha) });
     } catch (err) {
@@ -2846,7 +2858,9 @@ export function splitOwnRows<R extends { worktree: string; status?: string | nul
     // re-activates it) or settle it a second time: the close marks only landable rows `landed`, and the
     // notify follows the same line. Its readying note is still withdrawn, which reads `rows`, not `others`.
     // OB-1826: a closed spike is `failed` too, but its thread is still running and is the close's to settle.
-    if (row.status === "failed" && !isSpikeEnd({ status: row.status, error: row.error ?? null })) retired.push(row);
+    // A demo ended by demo-done is the same: its thread is still open and is the close's to settle.
+    const ended = { status: row.status ?? "", error: row.error ?? null };
+    if (row.status === "failed" && !isSpikeEnd(ended) && !isDemoEnd(ended)) retired.push(row);
     else if (here && canonicalPath(row.worktree) === here) own.push(row);
     else others.push(row);
   }

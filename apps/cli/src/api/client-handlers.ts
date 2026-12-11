@@ -520,6 +520,14 @@ async function apiClose(ctx: ApiCtx): Promise<void> {
 	await settleClosedTicketThreads(ctx, id);
 }
 
+/** The same close as `ob close <id> --note <note>`, for a command that closes a ticket as its last step. */
+export async function apiCloseWithNote(ctx: ApiCtx, id: string, note: string): Promise<void> {
+	const landById = await closeLandById(ctx, id);
+	const res = await ctx.client.close(id, { note, actor: ctx.flags.holder, landById });
+	emitMove(ctx, id, "closed", res);
+	await settleClosedTicketThreads(ctx, id);
+}
+
 /**
  * Settle every T3 thread this ticket's spinoff rows opened (1120). The rows come over the API (they are
  * tracker data); the threads are settled here, because this is the machine with the T3 server.

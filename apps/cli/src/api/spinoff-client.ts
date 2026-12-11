@@ -153,6 +153,7 @@ import {
   renderResume,
 } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
 import { spinoffStatusWord } from "../../../../platform/cli-coord/src/spinoff-vocab.ts";
+import { demoBranchFor, demoDone, demoHandoffRefusal, isDemoRow, isDemoTagged, liveDemoRefusal, pickDemoRow, pidAlive, pidKill, refuseStaleDemoWorktree, resolveDemoSha } from "../../../../platform/cli-coord/src/spinoff-demo.ts";
 import { refuseDispatchOverUsage, refuseNoPaceOnSendBack, refuseOverUsage } from "../usage-gate.ts";
 import { readRowTokens, type TokenUsage } from "../../../../platform/cli-coord/src/spinoff-tokens.ts";
 import { parseIssueRef } from "../github-issues.ts";
@@ -633,6 +634,7 @@ async function apiReconcile(
   const originDone = await apiLandedRefs(ctx, cfg, rows, doneIds);
   const landing = new Set<number>(); // OS-226: rows the land pass acted on are not judged for an ended builder
   for (const row of rows) {
+    if (isDemoRow(row)) continue; // a demo has nothing to land; only demo-done ends it
     const repo = rowRepoPathIn(cfg, row.repo); // a slug row (217) names its checkout on THIS machine
     const branchDone = isMerged(repo, row.branch) && countUnique(repo, row.base_sha, row.branch) > 0;
     const signalled = row.status === READY_FOR_GATE ? doneIds.has(row.ticket_ref) : originDone.has(row.id);
@@ -1166,7 +1168,22 @@ async function apiEnqueue(ctx: ApiCtx, sub: string, queueOnly: boolean): Promise
   const { slug: repo, fromProject } = await repoSlug(ctx, cfg, "spinoff", ticketRef);
   // OB-2130: a checkout T3 has no project for would fail at launch, after the row and the worktree exist.
   if (!queueOnly) await refuseUnregisteredT3Project(await t3Seam(), fromProject?.repo ?? rowRepoPathIn(cfg, repo));
-  const branch = flag(ctx, "branch") ?? (await apiDefaultBranch(ctx, cfg, repo, ticketRef));
+  // A demo (a ticket tagged demo) runs on demo/<ref> at a pinned commit, resolved here where the checkout is.
+  const shaFlag = flag(ctx, "sha");
+  const demo = isDemoTagged(await apiItemTags(ctx.client, ticketRef));
+  if (shaFlag !== undefined && !demo) throw new UsageError(`--sha pins a demo; ${ticketRef} is not tagged demo`);
+  if (demo && flag(ctx, "branch") !== undefined) throw new UsageError(`a demo runs on ${demoBranchFor(ticketRef)}; drop --branch`);
+  const branch = demo ? demoBranchFor(ticketRef) : (flag(ctx, "branch") ?? (await apiDefaultBranch(ctx, cfg, repo, ticketRef)));
+  let baseSha: string | null = null;
+  if (demo) {
+    const live = (await ctx.client.spinoffs({})).spinoffs
+      .filter((r) => r.ticket_ref === ticketRef && isDemoRow(r) && IN_FLIGHT.has(r.status))
+      .sort((a, b) => b.id - a.id)[0];
+    if (live) throw new AppError(liveDemoRefusal(ticketRef, live));
+    const repoPath = rowRepoPathIn(cfg, repo);
+    baseSha = resolveDemoSha(overlapSh, repoPath, shaFlag);
+    refuseStaleDemoWorktree(overlapSh, flag(ctx, "worktree") ?? `${repoPath}.${worktreeKeyOf({ repo, branch, ticket_ref: ticketRef })}`, baseSha);
+  }
   // OS-177: `--complexity` is the routing key; `--tier` is its alias, with one stderr note. Both: exit 2.
   const complexity = dispatchComplexityFlags(flag(ctx, "complexity"), flag(ctx, "tier"));
   const effort = effortFlag(flag(ctx, "effort")); // OB-1815
@@ -1215,6 +1232,7 @@ async function apiEnqueue(ctx: ApiCtx, sub: string, queueOnly: boolean): Promise
     ticket_ref: ticketRef,
     repo,
     branch,
+    base_sha: baseSha,
     worktree: flag(ctx, "worktree") ?? null,
     mode,
     brief,
@@ -1240,7 +1258,7 @@ async function apiEnqueue(ctx: ApiCtx, sub: string, queueOnly: boolean): Promise
   // OB-1991: while a model trial is active, a dispatch at its tier runs twice, same brief, one row per leg.
   // The pair's store work is the server's (POST /spinoffs/trial); each leg launches HERE, like any dispatch.
   // OS-132: a --model dispatch runs no trial: the model was named, so there is nothing to trial.
-  if (!queueOnly && ctx.flags["no-trial"] !== true && model === undefined) {
+  if (!queueOnly && ctx.flags["no-trial"] !== true && model === undefined && !demo) {
     const paired = await dispatchTrialPair({
       plan: async () => {
         // an older server without the trial route has no trial: a single build
@@ -1542,6 +1560,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
       cwd: process.cwd(),
       landedShaFor: (row) => landCommitFor(worktreeRepoOf(row.worktree) ?? row.worktree, row.ticket_ref),
     });
+    if (isDemoRow(found)) throw new AppError(demoHandoffRefusal(found.ticket_ref));
     const repeat = found.status === READY_FOR_GATE;
     const gone = !existsSync(found.worktree);
     if (gone && !repeat) throw new AppError(missingWorktreeRefusal(found.worktree));
@@ -1818,6 +1837,42 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
       throw e;
     });
     print(reportGateable(rows, gateableFactsFor, ctx.mode, open?.op === "open-pairs" ? open.pairs : [], await apiPlannedFiles(ctx, rows)));
+    return;
+  }
+
+  if (sub === "demo-done") {
+    // The same sequence the local command runs: the processes and the copy are on THIS machine, so they are
+    // stopped and removed here; the row stamp, the agent and the close go to the server.
+    const ref = ctx.args[1];
+    if (!ref) throw new UsageError("spinoff demo-done requires a <ticket>");
+    const item = await apiItemOrNull(ctx.client, ref);
+    const rows = (await ctx.client.spinoffs({})).spinoffs.filter((r) => r.ticket_ref === ref || (item !== null && (r.item_id === item.id || r.ticket_ref === item.id)));
+    const row = pickDemoRow(rows, ref);
+    const { processTable } = await import("../../../../platform/cli-coord/src/worktree-sweep.ts");
+    const { apiCloseWithNote } = await import("./client-handlers.ts");
+    const res = await demoDone(
+      row,
+      builderIdOf(row),
+      {
+        sh: overlapSh,
+        repoPath: rowRepoPathIn(await config(ctx), row.repo),
+        processes: processTable,
+        kill: pidKill,
+        alive: pidAlive,
+        stamp: apiSpinoffSteps(ctx.client).stamp,
+        finishAgent: async (agentId) => {
+          try {
+            return { done: (await ctx.client.agent({ action: "done", id: agentId })).found, error: null };
+          } catch (e) {
+            return { done: false, error: (e as Error).message };
+          }
+        },
+        closed: async () => (await apiItemOrNull(ctx.client, row.item_id ?? row.ticket_ref))?.status === "done",
+        close: (note) => apiCloseWithNote(ctx, row.item_id ?? item?.id ?? row.ticket_ref, note),
+      },
+      { note: flag(ctx, "note") },
+    );
+    print(ctx.mode === "json" ? JSON.stringify(res) : res.lines.join("\n"));
     return;
   }
 
