@@ -328,6 +328,7 @@ export const FLAGS = {
   confirm: { type: "boolean" },
   // OB-1910: `gmail send-draft --confirm --hash <hex>` binds the send to the draft the human read.
   hash: { type: "string" },
+  account: { type: "string" },
   attach: { type: "string", multiple: true },
   "no-attach": { type: "boolean" },
   name: { type: "string" },

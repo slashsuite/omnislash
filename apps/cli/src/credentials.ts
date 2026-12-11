@@ -19,6 +19,7 @@ import {
   type MasterKey,
 } from "./secrets.ts";
 import { parseGoogleToken, type GoogleToken } from "../../../platform/cli-sources/src/google.ts";
+import { accountOfSecret, googleSecretName, listGoogleAccounts, PERSONAL_ACCOUNT } from "../../../platform/cli-sources/src/google-accounts.ts";
 import { bridgeConfig, bridgeStatus, bridgeStatusHeadline, type BridgeDeps } from "../../../platform/cli-whatsapp/src/whatsapp/bridge.ts";
 import { readBridgeToken } from "../../../platform/cli-whatsapp/src/whatsapp/send.ts";
 
@@ -150,10 +151,36 @@ export const CREDENTIALS: CredentialSpec[] = [
 
 export const CREDENTIAL_NAMES = CREDENTIALS.map((c) => c.name);
 
-function credentialSpec(name: string): CredentialSpec {
+/** A Google account beside the personal one: secret `google-account-<name>`, checked like `google`. */
+function googleAccountSpec(account: string): CredentialSpec {
+  return {
+    name: googleSecretName(account),
+    label: `Google account ${account} (Gmail)`,
+    home: "store",
+    refresh: "oauth",
+    command: `ob google auth --account ${account}`,
+    purpose: `Gmail ingestion for the ${account} account.`,
+  };
+}
+
+/** The spec for a credential name, or null: the fixed list, then a `google-account-<name>` secret's. */
+export function credentialSpecFor(name: string): CredentialSpec | null {
   const spec = CREDENTIALS.find((c) => c.name === name);
+  if (spec) return spec;
+  const account = accountOfSecret(name);
+  return account && account !== PERSONAL_ACCOUNT ? googleAccountSpec(account) : null;
+}
+
+function credentialSpec(name: string): CredentialSpec {
+  const spec = credentialSpecFor(name);
   if (!spec) throw new AppError(`unknown credential '${name}' (${CREDENTIAL_NAMES.join(", ")})`);
   return spec;
+}
+
+/** The live check for a credential: a named Google account shares the personal one's, on its own secret. */
+function checkerFor(spec: CredentialSpec): Checker | undefined {
+  if (CHECKERS[spec.name]) return CHECKERS[spec.name];
+  return accountOfSecret(spec.name) ? (store, deps) => checkGoogleToken(store, spec.name, deps) : undefined;
 }
 
 /** The store credentials a pasted value can refresh: everything the store holds except the OAuth one. */
@@ -320,7 +347,8 @@ export async function credentialInventory(
 ): Promise<CredentialStatus[]> {
   const checks = new Map((await lastCredentialChecks(store)).map((c) => [c.name, c]));
   const out: CredentialStatus[] = [];
-  for (const spec of CREDENTIALS) {
+  const accounts = (await listGoogleAccounts(store)).filter((a) => a !== PERSONAL_ACCOUNT);
+  for (const spec of [...CREDENTIALS, ...accounts.map(googleAccountSpec)]) {
     let presence: { present: boolean; detail: string; updated_at?: string | null };
     if (spec.name === "github") presence = await githubPresence(store, probes);
     else if (spec.home === "store") presence = await storePresence(store, spec.name);
@@ -333,7 +361,7 @@ export async function credentialInventory(
       presence_detail: presence.detail,
       updated_at: presence.updated_at ?? null,
       writable: isPasteRefreshable(spec),
-      checkable: spec.name in CHECKERS,
+      checkable: checkerFor(spec) !== undefined,
       last_check: checks.get(spec.name) ?? null,
     });
   }
@@ -373,16 +401,25 @@ export async function recordCredentialCheck(
   return { name, checked_at: at, ok: result.ok, detail };
 }
 
-/** The check detail for a refresh token Google refused (OB-1950). */
-const GOOGLE_INVALID_GRANT_DETAIL = "Google refused the refresh token (invalid_grant): run `ob google auth`";
+/** The check detail for a refresh token Google refused (OB-1950), naming the account's sign-in command. */
+function googleInvalidGrantDetail(secretName: string): string {
+  return `Google refused the refresh token (invalid_grant): run \`${googleAuthCommand(secretName)}\``;
+}
+
+/** The command that signs in the account a Google token secret holds. */
+function googleAuthCommand(secretName: string): string {
+  const account = accountOfSecret(secretName) ?? PERSONAL_ACCOUNT;
+  return account === PERSONAL_ACCOUNT ? "ob google auth" : `ob google auth --account ${account}`;
+}
 
 /**
  * The `onInvalidGrant` hook for an HttpGoogleClient (OB-1950): records the google credential as failing,
  * so alert rule 11 fires from a sync. google.ts cannot import this module (this one imports it).
  */
-export function googleInvalidGrantRecorder(store: Store): () => Promise<void> {
+export function googleInvalidGrantRecorder(store: Store, account: string = PERSONAL_ACCOUNT): () => Promise<void> {
+  const name = googleSecretName(account);
   return async () => {
-    await recordCredentialCheck(store, "google", { ok: false, detail: GOOGLE_INVALID_GRANT_DETAIL });
+    await recordCredentialCheck(store, name, { ok: false, detail: googleInvalidGrantDetail(name) });
   };
 }
 
@@ -506,6 +543,58 @@ interface ResolvedDeps {
 
 type Checker = (store: Store, deps: ResolvedDeps) => Promise<CheckResult>;
 
+/** The live check of one Google token secret (`google` or `google-account-<name>`). */
+async function checkGoogleToken(store: Store, secretName: string, { http, masterKey, now }: ResolvedDeps): Promise<CheckResult> {
+  const command = googleAuthCommand(secretName);
+    const raw = await storedValue(store, secretName, masterKey);
+    if (!raw) return { ok: false, detail: `not in the store (run \`${command}\`)` };
+    let token: GoogleToken;
+    try {
+      token = parseGoogleToken(raw, `secret ${secretName}`);
+    } catch (err) {
+      return { ok: false, detail: `the stored token is unusable: ${(err as Error).message}` };
+    }
+    // A grant Google already refused is dead until a re-auth: no tokeninfo, no refresh POST.
+    if (token.refresh_invalid_at) return { ok: false, detail: googleInvalidGrantDetail(secretName) };
+    const at = now ? Date.parse(now) : Date.now();
+    const expiry = token.expiry ? Date.parse(token.expiry) : token.expiry_ms ?? null;
+    const values = [token.access_token, token.refresh_token, token.client_secret];
+    // An unexpired access token answers the question outright, and tokeninfo neither mutates nor costs
+    // quota. An expired one does not mean broken: the connectors refresh, so the real question becomes
+    // whether the refresh token still works, which the refresh grant answers without persisting anything.
+    if (token.access_token && (expiry === null || expiry > at)) {
+      const res = await http(`https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token.access_token)}`);
+      if (STATUS_OK(res.status)) {
+        const body = (await res.json()) as { scope?: string };
+        const scopes = (body.scope ?? "").split(/\s+/).filter(Boolean).length;
+        return { ok: true, detail: redactDetail(`Google accepted the access token (${scopes} scopes)`, values) };
+      }
+      if (!token.refresh_token) {
+        return { ok: false, detail: redactDetail(`Google rejected the access token (HTTP ${res.status}) and there is no refresh token`, values) };
+      }
+    }
+    if (!token.refresh_token) {
+      return { ok: false, detail: `the access token has expired and there is no refresh token: run \`${command}\`` };
+    }
+    if (!token.client_id || !token.client_secret) {
+      return { ok: false, detail: `a refresh token with no client credentials beside it: run \`${command}\`` };
+    }
+    const res = await http(token.token_uri ?? "https://oauth2.googleapis.com/token", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        refresh_token: token.refresh_token,
+        client_id: token.client_id,
+        client_secret: token.client_secret,
+      }),
+    });
+    if (!STATUS_OK(res.status)) {
+      return { ok: false, detail: redactDetail(`Google refused to refresh the token (HTTP ${res.status}): run \`${command}\``, values) };
+    }
+    return { ok: true, detail: redactDetail("the access token had expired and the refresh token still works", values) };
+}
+
 const CHECKERS: Record<string, Checker> = {
   async github(store, { http, masterKey, probes }) {
     const token = await storedValue(store, "github", masterKey);
@@ -560,54 +649,8 @@ const CHECKERS: Record<string, Checker> = {
     return { ok: true, detail: redactDetail(`Cloudflare account ${body.result?.name ?? "resolved"}`, [id, token]) };
   },
 
-  async google(store, { http, masterKey, now }) {
-    const raw = await storedValue(store, "google", masterKey);
-    if (!raw) return { ok: false, detail: "not in the store (run `ob google auth`)" };
-    let token: GoogleToken;
-    try {
-      token = parseGoogleToken(raw, "secret google");
-    } catch (err) {
-      return { ok: false, detail: `the stored token is unusable: ${(err as Error).message}` };
-    }
-    // A grant Google already refused (OB-1950) is dead until a re-auth: no tokeninfo, no refresh POST.
-    if (token.refresh_invalid_at) return { ok: false, detail: GOOGLE_INVALID_GRANT_DETAIL };
-    const at = now ? Date.parse(now) : Date.now();
-    const expiry = token.expiry ? Date.parse(token.expiry) : token.expiry_ms ?? null;
-    const values = [token.access_token, token.refresh_token, token.client_secret];
-    // An unexpired access token answers the question outright, and tokeninfo neither mutates nor costs
-    // quota. An expired one does not mean broken: the connectors refresh, so the real question becomes
-    // whether the refresh token still works, which the refresh grant answers without persisting anything.
-    if (token.access_token && (expiry === null || expiry > at)) {
-      const res = await http(`https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token.access_token)}`);
-      if (STATUS_OK(res.status)) {
-        const body = (await res.json()) as { scope?: string };
-        const scopes = (body.scope ?? "").split(/\s+/).filter(Boolean).length;
-        return { ok: true, detail: redactDetail(`Google accepted the access token (${scopes} scopes)`, values) };
-      }
-      if (!token.refresh_token) {
-        return { ok: false, detail: redactDetail(`Google rejected the access token (HTTP ${res.status}) and there is no refresh token`, values) };
-      }
-    }
-    if (!token.refresh_token) {
-      return { ok: false, detail: "the access token has expired and there is no refresh token: run `ob google auth`" };
-    }
-    if (!token.client_id || !token.client_secret) {
-      return { ok: false, detail: "a refresh token with no client credentials beside it: run `ob google auth`" };
-    }
-    const res = await http(token.token_uri ?? "https://oauth2.googleapis.com/token", {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        grant_type: "refresh_token",
-        refresh_token: token.refresh_token,
-        client_id: token.client_id,
-        client_secret: token.client_secret,
-      }),
-    });
-    if (!STATUS_OK(res.status)) {
-      return { ok: false, detail: redactDetail(`Google refused to refresh the token (HTTP ${res.status}): run \`ob google auth\``, values) };
-    }
-    return { ok: true, detail: redactDetail("the access token had expired and the refresh token still works", values) };
+  google(store, deps) {
+    return checkGoogleToken(store, "google", deps);
   },
 
   async "opencode-zen"(store, { http, masterKey }) {
@@ -670,7 +713,7 @@ export async function runCredentialCheck(
   deps: CheckDeps = {},
 ): Promise<CredentialCheckRow> {
   const spec = credentialSpec(name);
-  const checker = CHECKERS[spec.name];
+  const checker = checkerFor(spec);
   if (!checker) throw new AppError(`\`${name}\` has no live check: ${spec.purpose}`);
   const resolved = {
     http: deps.http ?? fetch,

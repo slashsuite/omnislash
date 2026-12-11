@@ -15,12 +15,13 @@ import { existsSync } from "node:fs";
 import { inArray } from "drizzle-orm";
 import { AppError, UsageError } from "../../../apps/cli/src/errors.ts";
 import { asStore, type Store } from "../../../apps/cli/src/db/store.ts";
-import { getItem } from "../../../apps/cli/src/items.ts";
+import { getItem, getTags } from "../../../apps/cli/src/items.ts";
 import { PRIORITY_FLAKE } from "../../../apps/cli/src/priority.ts";
 import { decisionsForItem, recordDecision } from "../../../apps/cli/src/decisions.ts";
 import { defineSeam } from "../../../apps/cli/src/test-seams.ts";
 import { builderIdOf } from "./clean-repo.ts";
 import { liveHold } from "./lease.ts";
+import { isDemoTagged } from "./spinoff-demo.ts";
 import { rowItemId, ticketItemIdFor } from "./spinoff-item.ts";
 
 /** The one machine-wide flake fix slot. */
@@ -57,7 +58,8 @@ export function __setFlakeBoxPresent(fn: () => boolean): () => void {
 /** Is this item at priority `flake`? */
 async function itemIsFlake(db: Database | Store, itemId: string | null | undefined): Promise<boolean> {
   // No catch: a store that cannot answer must not launch a flake row without its slot.
-  return itemId ? (await getItem(db, itemId))?.priority === PRIORITY_FLAKE : false;
+  if (!itemId || (await getItem(db, itemId))?.priority !== PRIORITY_FLAKE) return false;
+  return !isDemoTagged(await getTags(db, itemId)); // a demo serves a pinned copy: it fixes no flake and takes no slot
 }
 
 /** Is the ticket behind this ref at priority `flake`? */

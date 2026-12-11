@@ -11,6 +11,9 @@ import {
   checkRoleNote,
   markRoleNoteShown,
   markRoleRun,
+  found,
+  MissingThreadError,
+  missStep,
   runPlace,
   openRoleRuns,
   parseEndReason,
@@ -64,6 +67,29 @@ import { parseJsonMap, storeConflictSource } from "../../../../platform/cli-coor
 import { settingFor } from "../settings.ts";
 import { finishScheduledJobRun, tickScheduledJobs } from "../scheduled-jobs.ts";
 import { readNightLock } from "../night.ts";
+import {
+  addRoleStep,
+  checkStepBody,
+  closeRoleStep,
+  markRoleStepSent,
+  openRoleSteps,
+  parseStepId,
+  stepLine,
+  type NewRoleStep,
+  type RoleStep,
+  type RoleStepCloseReason,
+} from "../role-step.ts";
+
+/** A role's planned next steps, in the store or over the API. Each call refuses an unknown team. */
+interface RoleStepBackend {
+  add(team: string, role: TeamRole, step: NewRoleStep): Promise<RoleStep>;
+  /** The open steps, oldest first; one role's when `role` is named. */
+  open(team: string, role?: TeamRole): Promise<RoleStep[]>;
+  /** Close an open step of (team, role); another role's or team's step, or a closed one, is refused. */
+  close(team: string, role: TeamRole, id: number, reason: RoleStepCloseReason, note?: string | null): Promise<RoleStep>;
+  /** Record that the tick sent the step to run `runId`. */
+  sent(team: string, role: TeamRole, id: number, runId: number): Promise<RoleStep>;
+}
 
 /** Where the runs live: the store on this machine, or the API. The T3 half is the caller's. */
 export interface RoleBackend {
@@ -81,6 +107,8 @@ export interface RoleBackend {
   note(team: string, role: TeamRole, body: string): Promise<RoleRun>;
   /** OS-56: mark inbox messages read by a run, once its start brief listed them. */
   readMessages(team: string, role: TeamRole, ids: number[], by: string): Promise<unknown>;
+  /** The role's planned next steps (`ob role next`). */
+  steps: RoleStepBackend;
   /** The hold a delivery, a start and an end of one role's run take in turn (role-hold.ts). */
   hold: RoleHoldBackend;
   /** OS-145: the config `model_routes` is read from (absent: this machine's models file and the defaults only). */
@@ -104,7 +132,7 @@ export interface RoleRunCtx {
   exit?: number | undefined;
 }
 
-const ROLE_SUBCOMMANDS = "start|status|end|brief|note|tick";
+const ROLE_SUBCOMMANDS = "start|status|end|brief|note|next|tick";
 
 /**
  * The model a role run opens on (OS-145): route `role.<role>` of the active models profile, whose default is the
@@ -172,6 +200,7 @@ function flagsFor(sub: string): string[] {
   if (sub === "end") return ["reason"];
   if (sub === "brief") return ["peek"];
   if (sub === "note") return ["body", "body-file"];
+  if (sub === "next") return ["ticket", "note"];
   if (sub === "tick") return ["team"];
   return [];
 }
@@ -281,12 +310,22 @@ export async function startRoleRun(backend: RoleBackend, teamName: string, role:
     const read = await readTeamThread(seam, run.thread_id);
     // A run with no machine recorded whose thread this T3 does not know may be live on another machine: never end it.
     if (read.kind === "refused" && place === "unknown") throw new AppError(unknownMachineRefusal(run, host, local));
+    // A refused read is a miss: the first keeps the run and refuses, and only a miss 10 minutes after it ends the run.
+    if (read.kind === "refused") {
+      const step = missStep(run, new Date());
+      if (step === "mark") {
+        const since = new Date().toISOString();
+        await backend.update(team.name, run.id, { missing_since: since });
+        throw new MissingThreadError({ ...run, missing_since: since }, since);
+      }
+      if (step === "wait") throw new MissingThreadError(run, String(run.missing_since));
+    }
     if (read.kind !== "live") {
       ended = await backend.update(team.name, run.id, { end_reason: "gone" });
       if (read.kind === "ended") await unpinEnded(seam, run.thread_id);
       return null;
     }
-    const touched = await backend.update(team.name, run.id, { ...activityOf(read.thread), ...(place === "unknown" ? { machine: host } : {}) });
+    const touched = await backend.update(team.name, run.id, { ...activityOf(read.thread), ...found(run), ...(place === "unknown" ? { machine: host } : {}) });
     // The run stands whatever this does: repointing the role's agent row needs a checkout (the row's worktree), which the cwd may not be.
     await pointSeat(backend.team.registry, team.name, role, run.thread_id, repoPath).catch((err: unknown) =>
       warn(`role: ${teamRoleAgentId(team.name, role)} still points elsewhere: ${(err as Error).message}`),
@@ -455,7 +494,8 @@ async function statusOf(run: RoleRun, local: string, seam: () => Promise<T3Seam>
     return { run, thread: "unread", error: `could not read thread ${run.thread_id}: ${(err as Error).message}` };
   }
   const thread = header.archived ? "archived" : header.settled ? "settled" : header.status;
-  return { run: await backend.update(run.team, run.id, { ...activityOf(header), ...(place === "unknown" ? { machine: host } : {}) }), thread, error: null };
+  const live = !header.archived && !header.settled;
+  return { run: await backend.update(run.team, run.id, { ...activityOf(header), ...(live ? found(run) : {}), ...(place === "unknown" ? { machine: host } : {}) }), thread, error: null };
 }
 
 function renderStatus(team: string, entries: readonly RoleStatusEntry[], mode: Mode): string {
@@ -467,7 +507,8 @@ function renderStatus(team: string, entries: readonly RoleStatusEntry[], mode: M
       const r = e.run;
       const items = r.item_count === null ? "" : `, ${r.item_count} items`;
       const context = r.context_tokens === null ? "" : `, ${r.context_tokens} context tokens`;
-      return `${team} ${r.role}: run ${r.id}, thread ${r.thread_id ?? "(none)"} ${e.thread}${items}${context}; started ${r.started_at}, last activity ${r.last_activity_at}`;
+      const missing = e.thread === "gone" && r.missing_since ? `, missing since ${r.missing_since}` : "";
+      return `${team} ${r.role}: run ${r.id}, thread ${r.thread_id ?? "(none)"} ${e.thread}${missing}${items}${context}; started ${r.started_at}, last activity ${r.last_activity_at}`;
     })
     .join("\n");
 }
@@ -530,7 +571,7 @@ export async function recordRoleEnd(backend: RoleBackend, team: string, run: Rol
 export async function runRoleCommand(ctx: RoleRunCtx, backend: RoleBackend, seam?: T3Seam, tick?: TickBackend): Promise<void> {
   const sub = ctx.args[0];
   if (!sub) throw new UsageError(`role needs a subcommand: ${ROLE_SUBCOMMANDS}`);
-  if (!["start", "status", "end", "brief", "note", "tick"].includes(sub)) throw new UsageError(`unknown role subcommand '${sub}' (${ROLE_SUBCOMMANDS})`);
+  if (!["start", "status", "end", "brief", "note", "next", "tick"].includes(sub)) throw new UsageError(`unknown role subcommand '${sub}' (${ROLE_SUBCOMMANDS})`);
   refuseUnreadFlags(`ob role ${sub}`, ctx.flags, flagsFor(sub));
   const lazySeam = async () => seam ?? (await t3Seam());
   if (sub === "tick") {
@@ -542,6 +583,10 @@ export async function runRoleCommand(ctx: RoleRunCtx, backend: RoleBackend, seam
   const team = ctx.args[1];
   if (!team) throw new UsageError(`role ${sub} requires a <team>`);
   const roleArg = ctx.args[2];
+  if (sub === "next") {
+    await runRoleNext(ctx, backend, team, parseTeamRole(roleArg, "<role>"));
+    return;
+  }
   if (ctx.args.length > 3) throw new UsageError(`role ${sub} takes <team> <role>, got: ${ctx.args.slice(1).join(" ")}`);
 
   if (sub === "status") {
@@ -595,6 +640,45 @@ export async function runRoleCommand(ctx: RoleRunCtx, backend: RoleBackend, seam
   }
 }
 
+const ROLE_NEXT_USAGE = 'role next <team> <role> [add "<step>" [--ticket <ref>] | done <id> [--note "<text>"] | drop <id> --note "<why>"]';
+
+/** `ob role next <team> <role> [add|done|drop ...]`: store, list or close a role's planned next steps. */
+async function runRoleNext(ctx: RoleRunCtx, backend: RoleBackend, team: string, role: TeamRole): Promise<void> {
+  const [, , , action, arg, ...rest] = ctx.args;
+  if (rest.length > 0) throw new UsageError(`${ROLE_NEXT_USAGE}; got extra: ${rest.join(" ")}`);
+  const note = typeof ctx.flags.note === "string" ? ctx.flags.note : undefined;
+  const ticket = typeof ctx.flags.ticket === "string" ? ctx.flags.ticket : undefined;
+  if (action === undefined) {
+    if (ctx.flags.note !== undefined || ctx.flags.ticket !== undefined) throw new UsageError(`listing takes no flags (${ROLE_NEXT_USAGE})`);
+    const steps = await backend.steps.open(team, role);
+    if (ctx.mode === "json") print(JSON.stringify({ team, role, steps }, null, 2));
+    else if (ctx.mode === "quiet") print(steps.map((s) => String(s.id)).join("\n"));
+    else print(steps.length === 0 ? `${team} ${role}: no open steps` : steps.map(stepLine).join("\n"));
+    return;
+  }
+  if (action === "add") {
+    if (arg === undefined) throw new UsageError(`role next add needs the step text (${ROLE_NEXT_USAGE})`);
+    if (note !== undefined) throw new UsageError("role next add takes --ticket, not --note");
+    // Refused here too, so a client never sends a step the server would refuse.
+    const body = checkStepBody(arg);
+    const step = await backend.steps.add(team, role, { body, ticket: ticket ?? null });
+    if (ctx.mode === "json") print(JSON.stringify(step, null, 2));
+    else if (ctx.mode === "quiet") print(String(step.id));
+    else print(`${team} ${role}: step ${step.id} stored; the brief lists it and the tick sends it until it is closed`);
+    return;
+  }
+  if (action === "done" || action === "drop") {
+    if (ticket !== undefined) throw new UsageError(`role next ${action} takes --note, not --ticket`);
+    const id = parseStepId(arg);
+    if (action === "drop" && !note?.trim()) throw new UsageError(`role next drop needs --note "<why>"`);
+    const step = await backend.steps.close(team, role, id, action === "done" ? "done" : "dropped", note ?? null);
+    if (ctx.mode === "json") print(JSON.stringify(step, null, 2));
+    else if (ctx.mode !== "quiet") print(`${team} ${role}: step ${step.id} ${step.close_reason}`);
+    return;
+  }
+  throw new UsageError(`unknown role next action '${action}' (${ROLE_NEXT_USAGE})`);
+}
+
 function renderBriefOutput(facts: RoleBriefFacts, mode: Mode): string {
   if (mode === "json") return JSON.stringify(facts, null, 2);
   return renderRoleBrief(facts);
@@ -624,6 +708,12 @@ export function storeRoleBackend(store: Database | Store): RoleBackend {
     noteShown: (team, runId) => markRoleNoteShown(store, team, runId),
     note: (team, role, body) => writeRoleNote(store, team, role, body),
     readMessages: (team, role, ids, by) => markRoleMessagesRead(store, team, role, ids, by),
+    steps: {
+      add: (team, role, step) => addRoleStep(store, team, role, step),
+      open: (team, role) => openRoleSteps(store, team, role),
+      close: (team, role, id, reason, note) => closeRoleStep(store, team, role, id, reason, note),
+      sent: (team, role, id, runId) => markRoleStepSent(store, team, role, id, runId),
+    },
     hold: storeRoleHold(store),
     configIo: storeConfigIo(store),
   };

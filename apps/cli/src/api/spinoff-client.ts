@@ -153,6 +153,9 @@ import {
   renderResume,
 } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
 import { spinoffStatusWord } from "../../../../platform/cli-coord/src/spinoff-vocab.ts";
+import { demoCopies, demoEnvFor, demoShowLines, releaseDemoLeases, pinDemoBefore, prepareDemoCopies, refuseLongDemoPaths, type DemoPortsIo } from "../../../../platform/cli-coord/src/spinoff-demo-copies.ts";
+import { machineIo } from "../ports.ts";
+import { demoBranchFor, demoDone, demoHandoffRefusal, isDemoRow, isDemoTagged, pickDemoRow, pidAlive, pidKill, pinDemoDispatch } from "../../../../platform/cli-coord/src/spinoff-demo.ts";
 import { refuseDispatchOverUsage, refuseNoPaceOnSendBack, refuseOverUsage } from "../usage-gate.ts";
 import { readRowTokens, type TokenUsage } from "../../../../platform/cli-coord/src/spinoff-tokens.ts";
 import { parseIssueRef } from "../github-issues.ts";
@@ -245,10 +248,10 @@ async function readStdin(): Promise<string> {
 async function apiItemBriefSource(
   client: ApiClient,
   ticketRef: string,
-): Promise<{ title: string | null; body: string | null } | null> {
+): Promise<{ title: string | null; body: string | null; tags?: string[]; ref?: string | null } | null> {
   try {
     const { item } = await client.item(ticketRef);
-    return { title: item.title, body: item.body };
+    return { title: item.title, body: item.body, tags: item.tags ?? [], ref: item.ref ?? null };
   } catch (e) {
     if (e instanceof ApiError && e.status === 404) return null;
     throw e;
@@ -369,6 +372,22 @@ export function launchConfig(wire: SpinoffConfig): SpinoffLaunchConfig {
     launcherByRepo: wire.launcher_by_repo ?? {},
     engine: wire.engine === "opencode" ? "opencode" : "claude", // missing/wrong engine on the wire predates 0023: those launches all were claude
     tierModels: wire.tier_models ?? "", // a host older than 1480 sends none: the defaults
+    demoEnvByRepo: wire.demo_env_by_repo ?? "{}",
+  };
+}
+
+/** A demo's port seam over the API: this machine's listeners (ss or lsof), LAN address and tailscale, and the server's lease table. */
+export function apiDemoPortsIo(client: ApiClient): DemoPortsIo {
+  return {
+    ...machineIo,
+    leases: async () => (await client.leases()).leases,
+    acquire: async (resource, holder, ttlS) => {
+      const r = await client.acquireLease({ resource, holder, ttl_s: ttlS });
+      return { ok: r.ok, holder: r.holder };
+    },
+    release: async (resource, holder) => {
+      await client.releaseLease(resource, { holder });
+    },
   };
 }
 
@@ -633,6 +652,7 @@ async function apiReconcile(
   const originDone = await apiLandedRefs(ctx, cfg, rows, doneIds);
   const landing = new Set<number>(); // OS-226: rows the land pass acted on are not judged for an ended builder
   for (const row of rows) {
+    if (isDemoRow(row)) continue; // a demo has nothing to land; only demo-done ends it
     const repo = rowRepoPathIn(cfg, row.repo); // a slug row (217) names its checkout on THIS machine
     const branchDone = isMerged(repo, row.branch) && countUnique(repo, row.base_sha, row.branch) > 0;
     const signalled = row.status === READY_FOR_GATE ? doneIds.has(row.ticket_ref) : originDone.has(row.id);
@@ -1044,6 +1064,7 @@ async function launchEntryOverApi(
   const routeMoves: Array<{ from: string; to: string; note: string }> = []; // OS-145: written on the trail by the host
   try {
     prep = prepareLaunchIn(cfg, row);
+    if (isDemoRow(row)) await prepareDemoCopies(row, demoEnvFor(cfg.demoEnvByRepo ?? "{}", row.repo), apiDemoPortsIo(ctx.client), overlapSh);
     const launcher = prep.launcher;
     const beat = apiSpinoffSteps(ctx.client).heartbeatClaim;
     // OB-2075: the claim hands back the stored row; an urgent one launches on the tier the host listed.
@@ -1166,7 +1187,37 @@ async function apiEnqueue(ctx: ApiCtx, sub: string, queueOnly: boolean): Promise
   const { slug: repo, fromProject } = await repoSlug(ctx, cfg, "spinoff", ticketRef);
   // OB-2130: a checkout T3 has no project for would fail at launch, after the row and the worktree exist.
   if (!queueOnly) await refuseUnregisteredT3Project(await t3Seam(), fromProject?.repo ?? rowRepoPathIn(cfg, repo));
-  const branch = flag(ctx, "branch") ?? (await apiDefaultBranch(ctx, cfg, repo, ticketRef));
+  // A demo (a ticket tagged demo) runs on demo/<ref> at a pinned commit, resolved here where the checkout is.
+  // One item read serves the kind check here and the brief below; a failed read is reported by the brief and
+  // falls through as an ordinary build, as a brief never fails a dispatch.
+  let itemRead: ReturnType<typeof apiItemBriefSource> | undefined;
+  const itemOnce = () => (itemRead ??= apiItemBriefSource(ctx.client, ticketRef));
+  const shaFlag = flag(ctx, "sha");
+  const kindRead = await itemOnce().then(
+    (i) => ({ tags: i?.tags ?? [], ref: i?.ref ?? null, error: null as string | null }),
+    (e: unknown) => ({ tags: [] as string[], ref: null, error: (e as Error).message }),
+  );
+  const demo = isDemoTagged(kindRead.tags);
+  // The server keys a demo's branch, worktree and row by the item's ref, not by the ref as typed (a bare id).
+  const demoRef = kindRead.ref ?? ticketRef;
+  if (shaFlag !== undefined && kindRead.error !== null) throw new AppError(`could not read ob item ${ticketRef} to confirm it is a demo: ${kindRead.error}`);
+  if (shaFlag !== undefined && !demo) throw new UsageError(`--sha pins a demo; ${ticketRef} is not tagged demo`);
+  if (demo && flag(ctx, "branch") !== undefined) throw new UsageError(`a demo runs on ${demoBranchFor(ticketRef)}; drop --branch`);
+  const branch = demo ? demoBranchFor(demoRef) : (flag(ctx, "branch") ?? (await apiDefaultBranch(ctx, cfg, repo, ticketRef)));
+  const beforeFlag = flag(ctx, "before");
+  if (beforeFlag !== undefined && !demo) throw new UsageError(`--before adds a demo's before copy; ${ticketRef} is not tagged demo`);
+  let baseSha: string | null = null;
+  let demoBeforeSha: string | null = null;
+  if (demo) {
+    const live = (await ctx.client.spinoffs({})).spinoffs
+      .filter((r) => r.ticket_ref === demoRef && isDemoRow(r) && IN_FLIGHT.has(r.status))
+      .sort((a, b) => b.id - a.id)[0];
+    const repoPath = rowRepoPathIn(cfg, repo);
+    const path = flag(ctx, "worktree") ?? `${repoPath}.${worktreeKeyOf({ repo, branch, ticket_ref: demoRef })}`;
+    baseSha = pinDemoDispatch(overlapSh, { ref: demoRef, repoPath, branch, worktree: path, sha: shaFlag, live });
+    demoBeforeSha = pinDemoBefore(overlapSh, { ref: demoRef, repoPath, branch, worktree: path, before: beforeFlag, after: baseSha, live });
+    refuseLongDemoPaths(demoCopies({ ticket_ref: demoRef, worktree: path, demo_before_sha: demoBeforeSha }).map((c) => c.path), demoEnvFor(cfg.demoEnvByRepo ?? "{}", repo).maxPathBytes);
+  }
   // OS-177: `--complexity` is the routing key; `--tier` is its alias, with one stderr note. Both: exit 2.
   const complexity = dispatchComplexityFlags(flag(ctx, "complexity"), flag(ctx, "tier"));
   const effort = effortFlag(flag(ctx, "effort")); // OB-1815
@@ -1207,7 +1258,7 @@ async function apiEnqueue(ctx: ApiCtx, sub: string, queueOnly: boolean): Promise
   // wins, and a failed read still falls through to the pointer.
   const brief = await spinoffAskFor(null, rowRepoPathIn(cfg, repo), ticketRef, {
     brief: custom,
-    readItem: () => apiItemBriefSource(ctx.client, ticketRef),
+    readItem: itemOnce,
     readStage: (slug) => apiProjectStage(ctx.client, slug),
     project: repo,
   });
@@ -1215,6 +1266,8 @@ async function apiEnqueue(ctx: ApiCtx, sub: string, queueOnly: boolean): Promise
     ticket_ref: ticketRef,
     repo,
     branch,
+    base_sha: baseSha,
+    demo_before_sha: demoBeforeSha,
     worktree: flag(ctx, "worktree") ?? null,
     mode,
     brief,
@@ -1240,7 +1293,7 @@ async function apiEnqueue(ctx: ApiCtx, sub: string, queueOnly: boolean): Promise
   // OB-1991: while a model trial is active, a dispatch at its tier runs twice, same brief, one row per leg.
   // The pair's store work is the server's (POST /spinoffs/trial); each leg launches HERE, like any dispatch.
   // OS-132: a --model dispatch runs no trial: the model was named, so there is nothing to trial.
-  if (!queueOnly && ctx.flags["no-trial"] !== true && model === undefined) {
+  if (!queueOnly && ctx.flags["no-trial"] !== true && model === undefined && !demo) {
     const paired = await dispatchTrialPair({
       plan: async () => {
         // an older server without the trial route has no trial: a single build
@@ -1542,6 +1595,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
       cwd: process.cwd(),
       landedShaFor: (row) => landCommitFor(worktreeRepoOf(row.worktree) ?? row.worktree, row.ticket_ref),
     });
+    if (isDemoRow(found)) throw new AppError(demoHandoffRefusal(found.ticket_ref));
     const repeat = found.status === READY_FOR_GATE;
     const gone = !existsSync(found.worktree);
     if (gone && !repeat) throw new AppError(missingWorktreeRefusal(found.worktree));
@@ -1793,6 +1847,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
     else {
       const planned = await apiPlannedFiles(ctx, [row]); // OB-2131: the files: line
       print(renderSpinoffShow(row, ctx.mode === "json", ctx.mode === "json" ? undefined : showStateFor(row), showFilesFor(row, planned(row))));
+      if (ctx.mode !== "json" && isDemoRow(row)) for (const line of demoShowLines(row, (await ctx.client.leases()).leases)) print(line);
     }
     return;
   }
@@ -1818,6 +1873,44 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
       throw e;
     });
     print(reportGateable(rows, gateableFactsFor, ctx.mode, open?.op === "open-pairs" ? open.pairs : [], await apiPlannedFiles(ctx, rows)));
+    return;
+  }
+
+  if (sub === "demo-done") {
+    // The same sequence the local command runs: the processes and the copy are on THIS machine, so they are
+    // stopped and removed here; the row stamp, the agent and the close go to the server.
+    const ref = ctx.args[1];
+    if (!ref) throw new UsageError("spinoff demo-done requires a <ticket>");
+    const item = await apiItemOrNull(ctx.client, ref);
+    const rows = (await ctx.client.spinoffs({})).spinoffs.filter((r) => r.ticket_ref === ref || (item !== null && (r.item_id === item.id || r.ticket_ref === item.id)));
+    const row = pickDemoRow(rows, ref);
+    const { processTable } = await import("../../../../platform/cli-coord/src/worktree-sweep.ts");
+    const { apiCloseWithNote } = await import("./client-handlers.ts");
+    let closeJson: string | null = null; // --json prints one document: the close's own line is folded into it
+    const res = await demoDone(
+      row,
+      builderIdOf(row),
+      {
+        sh: overlapSh,
+        repoPath: rowRepoPathIn(await config(ctx), row.repo),
+        processes: processTable,
+        kill: pidKill,
+        alive: pidAlive,
+        stamp: apiSpinoffSteps(ctx.client).stamp,
+        finishAgent: async (agentId) => {
+          try {
+            return { done: (await ctx.client.agent({ action: "done", id: agentId })).found, error: null };
+          } catch (e) {
+            return { done: false, error: (e as Error).message };
+          }
+        },
+        releaseLeases: (holders) => releaseDemoLeases(apiDemoPortsIo(ctx.client), holders),
+        closed: async () => (await apiItemOrNull(ctx.client, row.item_id ?? row.ticket_ref))?.status === "done",
+        close: (note) => apiCloseWithNote(ctx, row.item_id ?? item?.id ?? row.ticket_ref, note, { out: ctx.mode === "json" ? (s) => (closeJson = s) : undefined }),
+      },
+      { note: flag(ctx, "note") },
+    );
+    print(ctx.mode === "json" ? JSON.stringify({ ...res, close: closeJson === null ? null : JSON.parse(closeJson) }) : res.lines.join("\n"));
     return;
   }
 

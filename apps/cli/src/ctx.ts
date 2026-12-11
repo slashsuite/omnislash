@@ -229,6 +229,8 @@ export interface Flags {
   confirm?: boolean;
   /** OB-1910: `gmail send-draft --confirm --hash <hex>`: the hash of the draft the human read. */
   hash?: string;
+  /** `gmail` and `google auth`/`auth-url`: the Google account (`personal` or a `google-account-<name>` secret). */
+  account?: string;
   /** ob 1680: `gmail draft --attach <file>` (repeatable); `gmail attachment --name <filename>`. */
   attach?: string[];
   /** OB-1750: `gmail draft-edit --no-attach` drops the draft's files. */

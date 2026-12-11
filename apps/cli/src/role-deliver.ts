@@ -16,7 +16,7 @@ import type { InboxBackend } from "./commands/inbox.ts";
 import type { RoleBackend } from "./commands/role.ts";
 import type { RoleMessage } from "./inbox.ts";
 import { keepRoleHold, withRoleHold, type RoleHold, type RoleHoldWait } from "./role-hold.ts";
-import { roleHost, roleRunHolder, runLocation, runPlace, type RoleRun } from "./role-run.ts";
+import { MissingThreadError, roleHost, roleRunHolder, runLocation, runPlace, type RoleRun } from "./role-run.ts";
 import { t3BaseUrl } from "./t3/client.ts";
 import type { T3Seam } from "./t3/dispatch.ts";
 import { teamAllowsMachine, type TeamRole } from "./team.ts";
@@ -29,6 +29,8 @@ export type DeliverOutcome =
   | { kind: "other-host"; run: RoleRun; host: string }
   /** The team does not run on this machine: nothing was started or sent, and the messages are still unread. */
   | { kind: "other-machine"; team: string; host: string; machines: string[] }
+  /** The run's thread was missing on a first read: nothing was sent or opened, and the messages are still unread. */
+  | { kind: "missing"; run: RoleRun; since: string }
   | { kind: "started"; run: RoleRun; thread_id: string; ids: number[]; auto_settle_warning: string | null }
   | { kind: "queued"; run: RoleRun; thread_id: string; ids: number[] };
 
@@ -98,7 +100,14 @@ async function deliverHeld(
 
   // Reuses the open run while its thread is live, else ends it as gone and opens one (whose brief marks its inbox read).
   const s = await seam();
-  const started = await startRoleRun(backend, team, role, s, hold);
+  let started: Awaited<ReturnType<typeof startRoleRun>>;
+  try {
+    started = await startRoleRun(backend, team, role, s, hold);
+  } catch (err) {
+    // A first miss keeps the run: the messages wait for the next tick, and no second run is opened early.
+    if (err instanceof MissingThreadError) return { kind: "missing", run: err.run, since: err.since };
+    throw err;
+  }
   const reader = roleRunHolder(started.run.id);
   const briefIds = started.inbox_ids;
   const queued: number[] = [];
@@ -135,6 +144,7 @@ export function renderDelivery(d: DeliverOutcome): string {
   if (d.kind === "idle") return "nothing unread to deliver";
   if (d.kind === "held") return "its run is ending or taking another delivery; message stored, the next tick delivers it";
   if (d.kind === "other-host") return `run ${d.run.id} is open on ${d.host}; message stored`;
+  if (d.kind === "missing") return `run ${d.run.id}'s thread is missing (first seen ${d.since}); the message stays unread and the next tick retries`;
   if (d.kind === "other-machine") return `team ${d.team} runs only on ${d.machines.join(", ")}; message stored`;
   const n = `${d.ids.length} message${d.ids.length === 1 ? "" : "s"}`;
   if (d.kind === "started") return `run ${d.run.id} opened, thread ${d.thread_id}, with ${n} in its start brief, marked read by ${roleRunHolder(d.run.id)}`;

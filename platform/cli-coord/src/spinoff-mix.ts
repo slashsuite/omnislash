@@ -6,6 +6,7 @@ import { WORK_TAGS } from "../../../apps/cli/src/work-tags.ts";
 import type { SpinoffRow } from "./commands/spinoff.ts";
 import { isAbandoned } from "./spinoff-abandon.ts";
 import { isSpikeEnd } from "./spinoff-spike.ts";
+import { isDemoEnd } from "./spinoff-demo.ts";
 import { IN_FLIGHT } from "./spinoff-vocab.ts";
 
 // `ob spinoff mix` (ob 1550): is the dispatch mix what the 50/30/20 target says, and which model's
@@ -146,7 +147,8 @@ export function buildMix(everyRow: MixSource[], tags: MixTags, since: string | n
   // re-dispatch (a ticket re-dispatched after an abandon was not escalated by it).
   // A closed spike (OB-1826) is the same: it committed nothing and merged nothing, so it is neither a launch nor
   // a failure of the tier that ran it.
-  const excluded = (r: MixSource) => isAbandoned(r) || isSpikeEnd(r);
+  // An ended demo is not a build either: it ran a pinned copy and built nothing.
+  const excluded = (r: MixSource) => isAbandoned(r) || isSpikeEnd(r) || isDemoEnd(r);
   const allRows = everyRow.filter((r) => !excluded(r));
   const abandoned = everyRow.filter((r) => isAbandoned(r) && (!since || r.request_at >= since)).length;
   const spikes = everyRow.filter((r) => isSpikeEnd(r) && (!since || r.request_at >= since)).length;

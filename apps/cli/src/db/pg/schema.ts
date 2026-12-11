@@ -207,6 +207,8 @@ export const roleRun = pgTable("role_run", {
 	successor_note: text("successor_note"),
 	note_at: text("note_at"),
 	note_shown_at: text("note_shown_at"),
+	// The first time a read found the run's thread missing from its T3; a second miss 10 minutes later ends it as gone.
+	missing_since: text("missing_since"),
 },
 (table) => [
 	uniqueIndex("idx_role_run_open")
@@ -236,6 +238,27 @@ export const roleMessage = pgTable("role_message", {
 (table) => [
 	uniqueIndex("idx_role_message_client_key").on(table.client_key),
 	index("idx_role_message_unread").on(table.team, table.role, table.read_at, table.id),
+]);
+
+// A team role's planned next step (`ob role next`): one line the role means to do, kept past the run that wrote it.
+// `written_by_run` is the role's open run when it was stored; `sent_runs` is a JSON array of the run ids the tick
+// sent it to (at most 2). A step is open until `closed_at`, with `close_reason` done or dropped. Removing a team
+// drops its steps with it.
+export const roleStep = pgTable("role_step", {
+	id: integer().primaryKey().generatedByDefaultAsIdentity(),
+	team: text().notNull().references(() => team.name, { onDelete: "cascade" }),
+	role: text().notNull(),
+	body: text().notNull(),
+	ticket_ref: text("ticket_ref"),
+	written_by_run: integer("written_by_run"),
+	created_at: text("created_at").notNull(),
+	sent_runs: text("sent_runs").notNull().default("[]"),
+	closed_at: text("closed_at"),
+	close_reason: text("close_reason"),
+	close_note: text("close_note"),
+},
+(table) => [
+	index("idx_role_step_open").on(table.team, table.role, table.closed_at, table.id),
 ]);
 
 // OS-310: scheduled jobs. A job runs a role prompt (`ob send` to a team role) or a shell command on a schedule:
@@ -391,6 +414,7 @@ export const ciMainNotice = pgTable("ci_main_notice", {
 	target: text(),                              // the agent row told (sentinel-<team> | architect-<team>), null = nobody
 	told_at: text("told_at").notNull(),
 	recovered_at: text("recovered_at"),
+	ticket_id: text("ticket_id"),                // the open audit ticket this red run names, null = none
 },
 (table) => [
 	index("idx_ci_main_notice_open").on(table.repo, table.workflow_id, table.recovered_at),
@@ -705,6 +729,9 @@ export const spinoff = pgTable("spinoff", {
 	// launched it. Reconcile reads a thread its own T3 does not have as gone only when this is its own T3.
 	// NULL = not launched on T3, and every row from before this column (reconcile then asks whether the worktree is here).
 	t3_host: text("t3_host"),
+	// a demo's BEFORE commit (full sha): a second worktree at <worktree>-before is made from it. base_sha holds the after.
+	// NULL = one copy only.
+	demo_before_sha: text("demo_before_sha"),
 },
 (table) => [
 	// PARTIAL, matching the SQLite original: only ONE active spinoff per ticket, while any
@@ -795,6 +822,8 @@ export const emailMessage = pgTable("email_message", {
 	labels: text(),                          // json array of Gmail label ids
 	person_id: integer("person_id").references(() => person.id, { onDelete: "set null" }),
 	raw: text(),                             // json of the raw Gmail message
+	// The Google account the message was synced from: `personal` (secret google) or a named one.
+	account: text().notNull().default("personal"),
 	// 322: replaces email_fts(subject, body).
 	search_vec: tsvector("search_vec").generatedAlwaysAs(() => searchVector("subject", "body")),
 },
@@ -1029,5 +1058,6 @@ export const archiveTeam = archiveOf(team);
 export const archiveTeamHandoff = archiveOf(teamHandoff);
 export const archiveRoleRun = archiveOf(roleRun);
 export const archiveRoleMessage = archiveOf(roleMessage);
+export const archiveRoleStep = archiveOf(roleStep);
 export const archiveScheduledJob = archiveOf(scheduledJob);
 export const archiveScheduledJobRun = archiveOf(scheduledJobRun);

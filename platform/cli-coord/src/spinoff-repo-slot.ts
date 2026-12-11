@@ -23,18 +23,21 @@ import { decisionsForItem, recordDecision } from "../../../apps/cli/src/decision
 import { liveHold, repoSlotKey } from "./lease.ts";
 import { flakeSlotRefFor } from "./spinoff-flake.ts";
 import { isSpikeTagged } from "./spinoff-spike.ts";
+import { isDemoTagged } from "./spinoff-demo.ts";
 import { rowItemId, ticketItemIdFor } from "./spinoff-item.ts";
 
 /** The trail's `from` and `to` for a `--parallel` override. */
 const REPO_SLOT_FROM = "repo-slot";
 const PARALLEL_TO = "parallel";
 
-/** The slot an item's builder takes, or null for an item with no project, a flake fix or a spike. */
+/** The slot an item's builder takes, or null for an item with no project, a flake fix, a spike or a demo. */
 async function itemRepoSlotKey(db: Database | Store, itemId: string | null | undefined): Promise<string | null> {
   if (!itemId) return null;
   const item = await getItem(db, itemId);
   if (!item?.project_id || item.priority === PRIORITY_FLAKE) return null;
-  if (isSpikeTagged(await getTags(db, item.id))) return null;
+  const tags = await getTags(db, item.id);
+  // A spike reads and a demo serves a pinned copy; neither builds, so neither takes the slot.
+  if (isSpikeTagged(tags) || isDemoTagged(tags)) return null;
   return repoSlotKey(item.project_id);
 }
 

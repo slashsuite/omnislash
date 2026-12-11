@@ -470,9 +470,9 @@ async function apiUntag(ctx: ApiCtx): Promise<void> {
 }
 
 /** A landing verb and its GitHub mirror, rendered from the outcome the server reports. */
-function emitMove(ctx: ApiCtx, id: string, want: "closed" | "open", res: Parameters<typeof outcomeFrom>[0]): void {
+function emitMove(ctx: ApiCtx, id: string, want: "closed" | "open", res: Parameters<typeof outcomeFrom>[0], out: (text: string) => void = print): void {
 	const outcome = outcomeFrom(res);
-	print(renderIssueSync(res.id ?? id, outcome, want, ctx.mode, res.ref));
+	out(renderIssueSync(res.id ?? id, outcome, want, ctx.mode, res.ref));
 	const drift = mirrorDriftWarning(id, outcome, want);
 	if (drift) {
 		warn(drift);
@@ -511,9 +511,22 @@ function refuseDryRun(ctx: ApiCtx, command: string): void {
 async function apiClose(ctx: ApiCtx): Promise<void> {
 	const id = requireId(ctx, "close");
 	refuseDryRun(ctx, "close");
+	await apiCloseWithNote(ctx, id, ctx.flags.note, { github: ctx.flags["no-github"] ? false : undefined });
+}
+
+/**
+ * `ob close <id> --note <note>`, also for a command that closes a ticket as its last step. `out` takes the
+ * close's stdout line (default: printed), for a command that folds it into its own output.
+ */
+export async function apiCloseWithNote(
+	ctx: ApiCtx,
+	id: string,
+	note: typeof ctx.flags.note,
+	opts: { github?: false | undefined; out?: ((text: string) => void) | undefined } = {},
+): Promise<void> {
 	const landById = await closeLandById(ctx, id);
-	const res = await ctx.client.close(id, { github: ctx.flags["no-github"] ? false : undefined, note: ctx.flags.note, actor: ctx.flags.holder, landById });
-	emitMove(ctx, id, "closed", res);
+	const res = await ctx.client.close(id, { github: opts.github, note, actor: ctx.flags.holder, landById });
+	emitMove(ctx, id, "closed", res, opts.out);
 	// 1120: landing also retires the ticket's T3 threads, and T3 is on THIS machine, so the settle runs
 	// here rather than on the host that performed the close. Best effort and loud: the close has already
 	// happened, so a settle that cannot run is a warning, never a rollback.
@@ -792,6 +805,12 @@ export function apiRoleBackend(ctx: ApiCtx): import("../commands/role.ts").RoleB
 		},
 		note: async (team, role, body) => (await client.roleNote(team, { role, body })).run,
 		readMessages: async (team, role, ids, by) => (await client.roleMessagesRead(team, role, ids, by)).messages,
+		steps: {
+			add: async (team, role, step) => (await client.roleStepAdd(team, { role, body: step.body, ticket: step.ticket ?? null })).step,
+			open: async (team, role) => (await client.roleSteps(team, role)).steps,
+			close: async (team, role, id, reason, note) => (await client.roleStepUpdate(team, id, { role, reason, note: note ?? null })).step,
+			sent: async (team, role, id, runId) => (await client.roleStepUpdate(team, id, { role, sent_run: runId })).step,
+		},
 		hold: {
 			acquire: async (resource, holder, ttlS) => (await client.acquireLease({ resource, holder, ttl_s: ttlS })).ok,
 			refresh: async (resource, holder) => (await client.acquireLease({ resource, holder, ttl_s: DEFAULT_LEASE_TTL_S, heartbeat: true })).ok,
@@ -1082,7 +1101,7 @@ function notHeldWithoutRow(verb: "release" | "heartbeat", resource: string, call
 	return `${resource} is not ${caller}'s to ${verb}, ${nothing}: run 'ob lease status' to see who the row names`;
 }
 
-/** OB-2041: `ob ports` reads THIS machine (ss, ufw, route) and the shared lease table over the API. */
+/** OB-2041: `ob ports` reads THIS machine (ss or lsof, ufw, the LAN address) and the shared lease table over the API. */
 async function apiPorts(ctx: ApiCtx): Promise<void> {
 	const io: PortsIo = {
 		...machineIo,
@@ -1090,6 +1109,9 @@ async function apiPorts(ctx: ApiCtx): Promise<void> {
 		acquire: async (resource, holder, ttlS) => {
 			const r = await ctx.client.acquireLease({ resource, holder, ttl_s: ttlS });
 			return { ok: r.ok, holder: r.holder };
+		},
+		release: async (resource, holder) => {
+			await ctx.client.releaseLease(resource, { holder });
 		},
 		defaultHolder: leaseHolderId,
 	};
@@ -1334,7 +1356,7 @@ async function apiCreds(ctx: ApiCtx): Promise<void> {
 	if (sub === "check") {
 		const name = ctx.args[1];
 		const all = ctx.flags.all === true;
-		if (!name && !all) throw new UsageError(`creds check requires a <name> (${CREDENTIAL_NAMES.join("|")}) or --all`);
+		if (!name && !all) throw new UsageError(`creds check requires a <name> (${CREDENTIAL_NAMES.join("|")}|google-account-<name>) or --all`);
 		// The check runs where the credentials are, which is the API host. That is the point rather than a
 		// limitation: a laptop asking Cloudflare with a token it cannot read would be checking nothing.
 		const res = await ctx.client.credsCheck(all ? { all: true } : { name });

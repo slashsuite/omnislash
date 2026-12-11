@@ -144,3 +144,33 @@ test("a dangling link into omnibus whose skill omnislash still has is differs, a
   await doctor(home, ["--fix"]);
   expect(readlinkSync(join(links, "gone"))).toBe(join(home, "dev", "omnislash", "skills", "gone"));
 }, spawnBudget(20));
+
+/** A home with ~/dev/omnislash and a private checkout under each of `names`, each with a skill linked from ~/.claude/skills. */
+function privateHome(names: string[]): { home: string; repos: Record<string, string> } {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "ob-os182-")));
+  cleanups.push(() => rmSync(home, { recursive: true, force: true }));
+  const repos: Record<string, string> = {};
+  for (const n of ["omnislash", ...names]) {
+    repos[n] = join(home, "dev", n);
+    mkdirSync(repos[n]!, { recursive: true });
+    git(repos[n]!, ["init", "-q"]);
+    skill(repos[n]!, `mine-${n}`, `${n}\n`, "2026-11-01T00:00:00Z");
+  }
+  mkdirSync(join(home, ".claude", "skills"), { recursive: true });
+  for (const n of names) symlinkSync(join(repos[n]!, "skills", `mine-${n}`), join(home, ".claude", "skills", `mine-${n}`));
+  return { home, repos };
+}
+
+test("a home with ~/dev/personal and no omnibus: the doctor compares against personal", async () => {
+  const { home, repos } = privateHome(["personal"]);
+  const res = await doctor(home);
+  expect(res.code).toBe(0);
+  expect(res.out.trim()).toBe(`mine-personal ${join(repos.personal!, "skills", "mine-personal")} omnibus-only`);
+}, spawnBudget(20));
+
+test("with both personal and omnibus present, personal wins", async () => {
+  const { home, repos } = privateHome(["personal", "omnibus"]);
+  const res = await doctor(home);
+  expect(res.code).toBe(0);
+  expect(res.out.trim()).toBe(`mine-personal ${join(repos.personal!, "skills", "mine-personal")} omnibus-only`);
+}, spawnBudget(20));

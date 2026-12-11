@@ -46,6 +46,7 @@ import { itemDispatchRefs, spinoffRowsServingItem, type ServingRows } from "../.
 import { NEEDS_YOU_MARKER, stateDisplayLines } from "../../../../platform/cli-coord/src/spinoff-state-reason.ts";
 import { spinoffStatusWord } from "../../../../platform/cli-coord/src/spinoff-vocab.ts";
 import { isSpikeEnd, isSpikeTagged } from "../../../../platform/cli-coord/src/spinoff-spike.ts";
+import { isDemoEnd } from "../../../../platform/cli-coord/src/spinoff-demo.ts";
 import {
   PAST_THE_END,
   T3Client,
@@ -2354,7 +2355,7 @@ export async function announceReadyNote(input: ReadyNoteInput): Promise<ReadyNot
         await (input.sleep ?? defaultSleep)(readyNoteRetryMs);
         d = await once();
       }
-      if (d.kind === "other-host" || d.kind === "other-machine" || d.kind === "held") return skipped(`${label}: ${renderDelivery(d)}`);
+      if (d.kind === "other-host" || d.kind === "other-machine" || d.kind === "held" || d.kind === "missing") return skipped(`${label}: ${renderDelivery(d)}`);
       if (d.kind === "started" && d.auto_settle_warning) warn(d.auto_settle_warning);
       // `idle` is a handoff already read by a run (stored on an earlier handoff, delivered then or by a later send): it
       // reached the role, so it counts as sent and clears any note failure the row still records.
@@ -2611,6 +2612,15 @@ export function spikeClosedNote(input: { ticket: string }): string {
   ].join("\n");
 }
 
+/** What a demo's thread is told when `ob spinoff demo-done` closes its ticket: it ended, nothing landed. Pure. */
+function demoClosedNote(input: { ticket: string }): string {
+  return [
+    `closed: ${input.ticket} was a demo, and ob spinoff demo-done has ended it. Its server is stopped and its copy removed. Nothing was merged.`,
+    "  INFORMATIONAL: nothing further is needed from this thread.",
+    "  Do not start or continue any work, do not reply, end your turn now.",
+  ].join("\n");
+}
+
 export function landedNote(input: { ticket: string; sha: string | null }): string {
   const landed = input.sha
     ? `landed: ${input.ticket} is on main (squash ${input.sha}).`
@@ -2749,9 +2759,11 @@ export async function replyLandedToBuilders(
       }
     }
     // OB-1826: a closed spike merged nothing, so it is told it is closed, never that it landed.
-    const spike = row.spike === true || isSpikeEnd({ status: row.status ?? "", error: row.error ?? null });
+    // A demo ended by demo-done merged nothing either: it is told it ended, like a spike.
+    const demo = isDemoEnd({ status: row.status ?? "", error: row.error ?? null });
+    const spike = row.spike === true || isSpikeEnd({ status: row.status ?? "", error: row.error ?? null }) || demo;
     const sha = spike ? null : (opts.landShaFor?.(row) ?? null);
-    const message = spike ? spikeClosedNote({ ticket: ticketRef }) : landedNote({ ticket: ticketRef, sha });
+    const message = demo ? demoClosedNote({ ticket: ticketRef }) : spike ? spikeClosedNote({ ticket: ticketRef }) : landedNote({ ticket: ticketRef, sha });
     try {
       await seam.send({ threadId, message, mode: "queue", clientRequestId: spike ? `ob-spike-closed-${row.id}` : landedNoteRequestId(row.id, sha) });
     } catch (err) {
@@ -2833,9 +2845,12 @@ export function checkoutRootOf(cwd: string = process.cwd()): string | null {
  * so it is left out of both and named once (`ownCloseLine`). The architect closes from `main`, never a builder worktree, so its close is
  * unchanged. A `failed` row (an abandoned spinoff, OB-1685) goes to `retired`: not told, not settled. Pure.
  */
-export function splitOwnRows<R extends { worktree: string; status?: string | null; error?: string | null }>(
+export function splitOwnRows<R extends { worktree: string; status?: string | null; error?: string | null; t3_thread_id?: string | null }>(
   rows: R[],
   here: string | null,
+  // The thread this shell runs in is the close's own too, wherever its cwd is: demo-done leaves the worktree
+  // it removes, and a land reply queued to the thread that waits on it only times out.
+  thread: string | null = process.env.T3CODE_THREAD_ID?.trim() || null,
 ): { own: R[]; others: R[]; retired: R[] } {
   const own: R[] = [];
   const others: R[] = [];
@@ -2846,8 +2861,10 @@ export function splitOwnRows<R extends { worktree: string; status?: string | nul
     // re-activates it) or settle it a second time: the close marks only landable rows `landed`, and the
     // notify follows the same line. Its readying note is still withdrawn, which reads `rows`, not `others`.
     // OB-1826: a closed spike is `failed` too, but its thread is still running and is the close's to settle.
-    if (row.status === "failed" && !isSpikeEnd({ status: row.status, error: row.error ?? null })) retired.push(row);
-    else if (here && canonicalPath(row.worktree) === here) own.push(row);
+    // A demo ended by demo-done is the same: its thread is still open and is the close's to settle.
+    const ended = { status: row.status ?? "", error: row.error ?? null };
+    if (row.status === "failed" && !isSpikeEnd(ended) && !isDemoEnd(ended)) retired.push(row);
+    else if ((here && canonicalPath(row.worktree) === here) || (thread !== null && row.t3_thread_id === thread)) own.push(row);
     else others.push(row);
   }
   return { own, others, retired };

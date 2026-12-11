@@ -41,6 +41,8 @@ import {
   holderRemedy,
   leaseHolderId,
   leaseKeyClass,
+  acquireLease,
+  leaseStatus,
   listLeasesByHolder,
   liveHold,
   recordedHold,
@@ -51,6 +53,7 @@ import {
   type LeaseHold,
 } from "../lease.ts";
 import { isHop, shellWords, splitPartialFailure, SPINOFF_SUBCOMMANDS, type RemoteWriter } from "../../../../apps/cli/src/remote.ts";
+import { machineIo } from "../../../../apps/cli/src/ports.ts";
 import { expandHome } from "../../../../apps/cli/src/net.ts";
 import { installOpencodeWiring, rulesBlock } from "../../../../apps/cli/src/repo-private.ts";
 import { asStore, SQLITE_ESCAPE_HATCH, STORE_ENV, type Store } from "../../../../apps/cli/src/db/store.ts";
@@ -126,6 +129,23 @@ import {
 import { pausedRowReason, recordAllowPaused, refusePausedProject } from "../spinoff-paused.ts";
 import { FLAKE_BOX_MARKER, FLAKE_SLOT_KEY, FLAKE_SLOT_TTL_S, flakeBoxParagraph, flakeBoxPresent, flakeSlotHeldMessage, flakeSlotKeyFor, flakeSlotRefFor, noFlakeBoxWarning, recordNoFlakeSlot, refuseHeldFlakeSlot, ticketIsFlake, withFlakeParagraph } from "../spinoff-flake.ts";
 import { describeRepoSlotHold, recordParallel, refuseHeldRepoSlot, repoSlotKeyFor } from "../spinoff-repo-slot.ts";
+import {
+  demoBranchFor,
+  demoDone,
+  demoEndError,
+  demoHandoffRefusal,
+  isDemoBranch,
+  isDemoRow,
+  isDemoTagged,
+  liveDemoRefusal,
+  pickDemoRow,
+  pidAlive,
+  pidKill,
+  pinDemoDispatch,
+  beforeBranchOf,
+  beforeWorktreeOf,
+} from "../spinoff-demo.ts";
+import { demoCopies, demoEnvFor, demoShowLines, pinDemoBefore, prepareDemoCopies, queuedBeforeRefusal, refuseLongDemoPaths, releaseDemoLeases, type DemoPortsIo } from "../spinoff-demo-copies.ts";
 import { collidingRefWarning, dispatchRefFor, refuseAmbiguousDispatchRef, rowItemId, spinoffRowsServingItem, ticketItemIdFor } from "../spinoff-item.ts";
 import { attachLegs, dispatchTrialPair, legBranch, noteLegHandoff, openPairs, noteLegSendback, noteTrialLanded, openPair, runTrialOp, trialPlanFor, voidPair, type TrialDeps } from "../spinoff-trial.ts";
 import { gitLegDiff, liveFileIO, liveMeasureDeps, runTrialCli } from "../spinoff-trial-cli.ts";
@@ -692,6 +712,8 @@ export interface SpinoffRow {
   cache_read_tokens: number | null;
   total_tokens: number | null;
   base_sha: string | null;
+  /** A demo's before commit: a second worktree at `<worktree>-before` is made from it (NULL = one copy). */
+  demo_before_sha?: string | null;
   reported_at: string | null;
   launcher: string | null; // t3, stamped at launch (#125); null = pre-0020 row; may read a legacy value on an old row (#79)
   launch_attempts: number | null; // launch attempts: counted once per claim (OB-1921; was per `launched`, #151); null = pre-0021 row
@@ -743,6 +765,8 @@ export interface EnqueueInput {
   model?: string | null | undefined; // --model (OS-132): this row's model over the band's; absent = the band's, nothing recorded
   dispatchedBy?: string | null | undefined; // the scoped token user enqueuing (the server's, from the token); absent = the owner
   dispatcherThreadId?: string | null | undefined; // the T3 thread the dispatch came from; blank or absent = not known
+  baseSha?: string | null | undefined; // --sha: the commit a demo is pinned to; only a demo ticket takes one
+  demoBeforeSha?: string | null | undefined; // --before: a demo's second copy, at this commit
 }
 
 /**
@@ -786,6 +810,8 @@ export function worktreePath(repo: string, branch: string): string {
  * in a clean repo, whose branch is a title slug. The worktree is local and never shown, so it keeps the ref. Pure.
  */
 export function worktreeKeyOf(row: { repo: string; branch: string; ticket_ref: string; trial_leg?: string | null | undefined }): string {
+  // A demo's worktree is `<repo>.demo-<ref>` in every repo: its `demo/<ref>` branch would nest a folder.
+  if (isDemoBranch(row.branch)) return `demo-${refKey(row.ticket_ref)}`;
   return isObRepo(row.repo) ? row.branch : refKey(legRef(row.ticket_ref, row.trial_leg));
 }
 
@@ -1017,6 +1043,17 @@ export async function enqueueSpinoff(
   // stale, 1226); another name only counts when the row is bound to this item or to none, since a bare `1133`
   // row bound to item 1135 is another item's row.
   const typedItem = await ticketItemIdFor(s, input.ticketRef);
+  // A demo is pinned to one commit and runs on `demo/<ref>`; only a demo ticket takes a pinned commit.
+  const demo = typedItem ? isDemoTagged(await getTags(s, typedItem)) : false;
+  if (input.baseSha && !demo) throw new UsageError(`--sha pins a demo; ${input.ticketRef} is not tagged demo`);
+  if (input.demoBeforeSha && !demo) throw new UsageError(`--before adds a demo's before copy; ${input.ticketRef} is not tagged demo`);
+  // The dispatching client resolves it in its checkout; the store takes only a full sha, never a branch name.
+  if (input.demoBeforeSha && !/^[0-9a-f]{40}$/.test(input.demoBeforeSha)) throw new UsageError(`demo_before_sha must be a full commit sha, not '${input.demoBeforeSha}'`);
+  if (!demo && isDemoBranch(input.branch)) throw new UsageError(`${input.branch}: a demo/ branch is for a ticket tagged demo; ${input.ticketRef} is not`);
+  if (demo) {
+    if (!input.baseSha) throw new AppError(`demo ${input.ticketRef}: no commit to pin it to (the dispatch resolves --sha or origin/main); nothing was queued`);
+    input = { ...input, branch: demoBranchFor(input.ticketRef), trialLeg: null, trialModel: null };
+  }
   // OB-2075: an urgent item always builds on complex (Opus), whatever tier was named. The rule lives HERE,
   // where every dispatch goes through (the local `ob spinoff` and the API's enqueue alike). A trial leg
   // (OB-1991) keeps its recorded tier.
@@ -1043,6 +1080,11 @@ export async function enqueueSpinoff(
     .where(and(sameTicket, inArray(s.t.spinoff.status, [...IN_FLIGHT]), legOf))
     .limit(1)) as SpinoffRow[];
   const active = actives[0];
+  // One live demo per ticket: a second dispatch is refused by name, never deduped onto the running one.
+  if (demo && active && active.status !== "pending") throw new AppError(liveDemoRefusal(input.ticketRef, active)); // a queued one launches
+  if (demo && active && input.demoBeforeSha && (active.demo_before_sha ?? null) !== input.demoBeforeSha) {
+    throw queuedBeforeRefusal(input.ticketRef, active.id, active.demo_before_sha ?? null, input.demoBeforeSha);
+  }
   if (active) {
     // 1226: a DEDUPED dispatch hands back a row that may have been queued under the old bare-id rule, and
     // every join reads that row's RECORDED identity. Re-resolve it here — this is a write path, and the row
@@ -1132,6 +1174,8 @@ export async function enqueueSpinoff(
       // Written on insert only: a dedup onto a live row, a sendback and a reopen keep the first dispatcher.
       dispatched_by: input.dispatchedBy?.trim() || null,
       dispatcher_thread_id: input.dispatcherThreadId?.trim() || null,
+      base_sha: input.baseSha ?? null, // a demo's pinned commit; every other row records its base at launch
+      demo_before_sha: input.demoBeforeSha ?? null,
       status: "pending",
       request_at: nowIso(),
     })
@@ -1585,12 +1629,32 @@ function prBaseOf(out: string): { base: string } | { error: string } {
  * doesn't exist after the attempt.
  */
 export function ensureWorktree(row: SpinoffRow): string {
+  const path = ensureOneWorktree(row);
+  // A demo with a before commit gets its second copy beside the first, on its own branch. The thread binds to the after copy.
+  if (isDemoBranch(row.branch) && row.demo_before_sha) {
+    ensureOneWorktree({ ...row, worktree: beforeWorktreeOf(path), branch: beforeBranchOf(row.branch), base_sha: row.demo_before_sha, demo_before_sha: null });
+  }
+  return path;
+}
+
+function ensureOneWorktree(row: SpinoffRow): string {
   const path = row.worktree || worktreePath(row.repo, worktreeKeyOf(row));
-  if (existsSync(path)) return path;
+  // A demo starts at the commit it is pinned to, never at main, and adopts only a worktree at that commit.
+  const pinned = isDemoBranch(row.branch) && row.base_sha ? row.base_sha : null;
+  const atPin = (p: string): string => {
+    if (!pinned) return p;
+    const head = sh(["git", "-C", p, "rev-parse", "HEAD"]);
+    const at = head.ok ? (head.out ?? "").trim() : "";
+    if (at !== pinned) {
+      throw new AppError(`demo ${row.ticket_ref}: the worktree at ${p} is at ${at.slice(0, 12) || "no readable commit"}, not the pinned ${pinned.slice(0, 12)}; remove it (git -C ${row.repo} worktree remove --force ${p}; git -C ${row.repo} branch -D ${row.branch}) and dispatch again`);
+    }
+    return p;
+  };
+  if (existsSync(path)) return atPin(path);
   const adopted = findWorktreeForBranch(row.repo, row.branch);
-  if (adopted) return adopted;
-  fetchOriginMain(row.repo);
-  const start = mainRefFor(row.repo);
+  if (adopted) return atPin(adopted);
+  if (!pinned) fetchOriginMain(row.repo);
+  const start = pinned ?? mainRefFor(row.repo);
   let cmd = ["git", "-C", row.repo, "worktree", "add", path, "-b", row.branch, start];
   let r = sh(cmd);
   if (!r.ok && !existsSync(path)) {
@@ -1598,7 +1662,7 @@ export function ensureWorktree(row: SpinoffRow): string {
     r = sh(cmd);
   }
   if (!existsSync(path)) throw new AppError(`worktree create failed: ${describeShFailure(cmd, r)}`);
-  return path;
+  return atPin(path); // the -b fallback attaches an existing branch, which may sit at another commit
 }
 
 // --- launcher seam (154/G5; warp removed: #79, the interactive app retired: ob 1109, headless: ob 1589) ---
@@ -1927,6 +1991,27 @@ export async function spinoffTicketTagsFor(
   }
 }
 
+/** Is this ticket a demo (tagged `demo`, matched exactly)? */
+async function ticketIsDemo(db: Database | Store, ticketRef: string): Promise<boolean> {
+  return isDemoTagged(await spinoffTicketTagsFor(db, ticketRef));
+}
+
+/** The item's live demo row, or null: what `ob close` refuses while the demo still runs. */
+export async function liveDemoRowForItem(db: Database | Store, itemId: string): Promise<SpinoffRow | null> {
+  const item = await getItem(db, itemId);
+  if (!item) return null;
+  const live = (await listSpinoffs(db)).filter((r) => isDemoRow(r) && IN_FLIGHT.has(r.status));
+  if (live.length === 0) return null;
+  const { rows } = await spinoffRowsServingItem(db, live, item);
+  return rows.sort((a, b) => b.id - a.id)[0] ?? null;
+}
+
+/** The ticket's newest live row (queued, launching, building or handed off), or null. */
+async function liveSpinoffRowFor(db: Database | Store, ticketRef: string): Promise<SpinoffRow | null> {
+  const rows = (await listSpinoffs(db)).filter((r) => r.ticket_ref === ticketRef && IN_FLIGHT.has(r.status));
+  return rows.sort((a, b) => b.id - a.id)[0] ?? null;
+}
+
 /**
  * The ob item's own TITLE for a spinoff row's ticket, or null when the ref resolves to no tracker item
  * (1143). Exactly the shape of `spinoffTicketTagsFor`, through the same resolution and with the same
@@ -2165,6 +2250,22 @@ export async function launchClaimKeys(
   return kept;
 }
 
+/** A demo's port seam over this process's own store: this machine's listeners (ss or lsof), LAN address and tailscale, and the store's leases. */
+export function storeDemoPortsIo(store: Store): DemoPortsIo {
+  return {
+    ...machineIo,
+    leases: () => leaseStatus(store),
+    acquire: async (resource, holder, ttlS) => {
+      const r = await acquireLease(store, resource, holder, ttlS);
+      return { ok: r.ok, holder: r.holder };
+    },
+    release: async (resource, holder) => {
+      await releaseLease(store, resource, holder);
+    },
+    releaseHolder: (holder) => releaseLeasesByHolder(store, holder),
+  };
+}
+
 /** What the LOCAL half of a launch resolved before spawning: the stamp persists it, here or there. */
 export interface LaunchPrep {
   worktree: string;
@@ -2201,7 +2302,7 @@ export function prepareLaunchWith(repo: string, launcherName: LauncherName, engi
   const worktree = row.worktree && isAbsolute(row.worktree) ? row.worktree : worktreePath(repo, worktreeKeyOf(row));
   const resolvedWorktree = ensureWorktree({ ...row, repo, worktree }); // may differ from row.worktree when an existing worktree was adopted (#61)
   installRepoWiring(projectSlugOf(row.repo), resolvedWorktree);
-  const baseSha = computeBaseSha(repo, row.branch);
+  const baseSha = isDemoBranch(row.branch) && row.base_sha ? row.base_sha : computeBaseSha(repo, row.branch);
   row.worktree = resolvedWorktree;
   if (baseSha) row.base_sha = baseSha;
   row.launcher = launcherName;
@@ -3084,6 +3185,7 @@ export async function launchQueuedRow(
   let prep: LaunchPrep | null = null;
   try {
     prep = await prepareLaunch(db, row);
+    if (isDemoRow(row)) await prepareDemoCopies(row, demoEnvFor(await settingFor(db, "demo_env_by_repo"), row.repo), storeDemoPortsIo(asStore(db)), sh);
     const launcher = ASYNC_LAUNCHERS[prep.launcher]!;
     // The prep is synchronous git (its fetch capped at 30s), so only the launcher can outlive the claim TTL.
     const effect = await withClaimHeartbeat(() => steps.heartbeatClaim(row), () => launcher(db, row));
@@ -3489,6 +3591,7 @@ export interface LandedRow {
   ticket_ref: string;
   repo: string;
   base_sha?: string | null;
+  branch?: string | null;
 }
 
 /**
@@ -3510,6 +3613,7 @@ export async function landedTicketRefsVia(
   const landed = new Set<number>();
   const commitsByRepo = new Map<string, Commit[]>();
   for (const row of rows) {
+    if (isDemoBranch(row.branch)) continue; // a demo has nothing to land; only demo-done ends it
     const status = await read.status(row.ticket_ref);
     const repo = await read.repoPath(row.repo);
     if (!commitsByRepo.has(repo)) {
@@ -3654,6 +3758,10 @@ export async function settleStuckSpinoffs(
         if (done) await fail(row, spikeEndError("closed"));
         continue;
       }
+      if (isDemoRow(row)) {
+        if (done) await fail(row, demoEndError("closed"));
+        continue;
+      }
       // A landed row is stamped as it is: the landing pass ends it merged this same reconcile. A verdict row is
       // stamped only with its thread; a throw (T3 cannot say) leaves it for the next pass.
       let thread = row.t3_thread_id ? { threadId: row.t3_thread_id, runId: row.t3_run_id ?? null } : null;
@@ -3742,6 +3850,7 @@ export async function settleEndedBuilders(
   const out: { retired: Array<{ ticket: string; error: string }>; db_failures: DbHalfFailure[] } = { retired: [], db_failures: [] };
   for (const row of rows) {
     if (row.status !== "launched" || row.launcher !== T3_LAUNCHER || !row.t3_thread_id) continue;
+    if (isDemoRow(row)) continue; // a demo stays building until demo-done, whatever its thread does
     try {
       if (row.verdict || (await read.committed(row))) continue;
       const why = await read.ended(row);
@@ -3887,6 +3996,7 @@ export async function reconcileSpinoffs(
   const landed = await landedTicketRefs(db, rows, readOriginCommits);
   const landing = new Set<number>(); // OS-226: rows the land pass acted on are not judged for an ended builder
   for (const row of rows) {
+    if (isDemoRow(row)) continue; // a demo is pinned at a commit main already has; only demo-done ends it
     const repo = await rowRepoPathFor(db, row.repo); // a slug row (217) names its checkout on this machine
     const branchDone = isMerged(repo, row.branch) && countUnique(repo, row.base_sha, row.branch) > 0;
     // A LANDING commit on origin/main, or a done ticket, counts even when local main has
@@ -4258,6 +4368,7 @@ export async function markSpinoffReady(
   if (row.status !== READY_FOR_GATE && row.status !== "launched") {
     throw new AppError(`spinoff #${row.id} is ${spinoffStatusWord(row.status)}, not building (cannot hand off)`);
   }
+  if (isDemoRow(row)) throw new AppError(demoHandoffRefusal(row.ticket_ref));
   const rebind = branch !== null && branch !== row.branch ? branch : null;
   if (rebind !== null) assertHandoffBranchName(row, rebind);
   const s = asStore(db);
@@ -6432,6 +6543,8 @@ export interface SpinoffLaunchConfig {
   engine: Engine;
   /** `spinoff_tier_models` (1480), raw: parsed at launch so a malformed value fails that row by name. */
   tierModels?: string;
+  /** `demo_env_by_repo`, raw: a demo's port names, env templates and path limit per repo. */
+  demoEnvByRepo?: string;
 }
 
 /** Read the launch config off a store. The API host runs this; the client is handed the result. */
@@ -6443,6 +6556,7 @@ export async function readSpinoffLaunchConfig(db: Database | Store): Promise<Spi
     launcherByRepo: parseJsonMap(await settingFor(db, "spinoff_launcher_by_repo")),
     engine,
     tierModels: await settingFor(db, "spinoff_tier_models"),
+    demoEnvByRepo: await settingFor(db, "demo_env_by_repo"),
   };
 }
 
@@ -7099,6 +7213,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
       // still answers when that row's worktree is gone.
       landedShaFor: (row) => landCommitFor(worktreeRepoOf(row.worktree) ?? row.worktree, row.ticket_ref),
     });
+    if (isDemoRow(found)) throw new AppError(demoHandoffRefusal(found.ticket_ref));
     // 1188: no stamp and no note without the checkout the decision is about. A row ALREADY ready-for-gate
     // is the exception, because a repeat exists for its 426 cleanup (the stuck-lease class) and only the
     // ANNOUNCE is unsafe with the checkout gone — so the dirty rule still refuses for it, a missing
@@ -7363,6 +7478,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
     else {
       const files = showFilesFor(row, await plannedFilesFor(store, row.ticket_ref, row.item_id ?? null)); // OB-2131
       print(renderSpinoffShow(row, ctx.mode === "json", ctx.mode === "json" ? undefined : showStateFor(row), files));
+      if (ctx.mode !== "json" && isDemoRow(row)) for (const line of demoShowLines(row, await leaseStatus(store))) print(line);
     }
     return;
   }
@@ -7380,6 +7496,49 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
     const planned = new Map<number, string[] | null>();
     for (const row of rows) planned.set(row.id, await plannedFilesFor(store, row.ticket_ref, row.item_id ?? null));
     print(reportGateable(rows, gateableFactsFor, ctx.mode, await openPairs(store), (row) => planned.get(row.id) ?? null)); // OB-1991: a pair is one entry
+    return;
+  }
+
+  if (sub === "demo-done") {
+    // End a demo on this machine: stop its processes, remove its copy, stamp the row, close the ticket.
+    const ref = ctx.args[1];
+    if (!ref) throw new UsageError("spinoff demo-done requires a <ticket>");
+    const itemId = await ticketItemIdFor(store, ref);
+    const all = await listSpinoffs(store);
+    const own = itemId ? (await spinoffRowsServingItem(store, all, (await getItem(store, itemId))!)).rows : all.filter((r) => r.ticket_ref === ref);
+    const row = pickDemoRow(own, ref);
+    const { processTable } = await import("../worktree-sweep.ts");
+    const { closeLocally } = await import("../../../../apps/cli/src/commands/state.ts");
+    const note = flag(ctx, "note");
+    let closeJson: string | null = null; // --json prints one document: the close's own line is folded into it
+    const res = await demoDone(
+      row,
+      builderIdOf(row),
+      {
+        sh,
+        repoPath: await rowRepoPathFor(store, row.repo),
+        processes: processTable,
+        kill: pidKill,
+        alive: pidAlive,
+        stamp: localSpinoffSteps(store, "", decisionOptsOf(ctx)).stamp,
+        finishAgent: async (agentId) => {
+          try {
+            return { done: (await finishAgent(store, agentId)).done, error: null };
+          } catch (e) {
+            return { done: false, error: (e as Error).message }; // reported with its retry, as on the API path
+          }
+        },
+        releaseLeases: (holders) => releaseDemoLeases(storeDemoPortsIo(store), holders),
+        closed: async () => (await getItem(store, row.item_id ?? itemId ?? row.ticket_ref))?.status === "done",
+        close: async (text) => {
+          const closeCtx = { ...ctx, flags: { ...ctx.flags, note: text } } as unknown as Parameters<typeof closeLocally>[0];
+          await closeLocally(closeCtx, row.item_id ?? itemId ?? row.ticket_ref, ctx.mode === "json" ? (s) => (closeJson = s) : undefined);
+          if (closeCtx.exit) ctx.exit = closeCtx.exit; // a GitHub mirror drift exits 1, as ob close does
+        },
+      },
+      { note },
+    );
+    print(ctx.mode === "json" ? JSON.stringify({ ...res, close: closeJson === null ? null : JSON.parse(closeJson) }) : res.lines.join("\n"));
     return;
   }
 
@@ -7446,7 +7605,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
   // the way to park a row for a later `spinoff drain`.
   if (!sub || (sub === "queue" && !ctx.args[1])) {
     throw new UsageError(
-      "spinoff requires a <ticket-ref> (or 'queue'/'drain'/'list'/'show'/'mix'/'gateable'/'phase'/'abandon'/'sendback'/'resume'/'reopen'/'reconcile'/'watch'/'handoff'/'brief'/'check'/'cleanup'/'sweep'/'reclaim'/'claim'/'stamp'/'land'; 'ready' is an alias of 'handoff')",
+      "spinoff requires a <ticket-ref> (or 'queue'/'drain'/'list'/'show'/'mix'/'gateable'/'phase'/'abandon'/'demo-done'/'sendback'/'resume'/'reopen'/'reconcile'/'watch'/'handoff'/'brief'/'check'/'cleanup'/'sweep'/'reclaim'/'claim'/'stamp'/'land'; 'ready' is an alias of 'handoff')",
     );
   }
   const queueOnly = sub === "queue";
@@ -7486,8 +7645,27 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
   // A checkout T3 has no project for would fail at launch, after the row and the worktree exist: refuse now.
   // `queue` skips it: that is the server's DB half, and T3 is on the caller's machine, which ran the check.
   if (!queueOnly) await refuseUnregisteredT3Project(await t3Seam(), await rowRepoPathFor(store, repo));
-  const branch = flag(ctx, "branch") ?? (isObRepo(repo) ? resolved?.branch : undefined) ?? (await defaultBranchFor(store, repo, ticketRef)); // OB-1992: a clean repo never takes the issue-number branch
+  // A demo (a ticket tagged demo) runs on demo/<ref> at a pinned commit: --sha, else origin/main after a fetch.
+  const shaFlag = flag(ctx, "sha");
+  const demo = await ticketIsDemo(store, ticketRef);
+  if (shaFlag !== undefined && !demo) throw new UsageError(`--sha pins a demo; ${ticketRef} is not tagged demo`);
+  if (demo && flag(ctx, "branch") !== undefined) throw new UsageError(`a demo runs on ${demoBranchFor(ticketRef)}; drop --branch`);
+  const branch = demo
+    ? demoBranchFor(ticketRef)
+    : (flag(ctx, "branch") ?? (isObRepo(repo) ? resolved?.branch : undefined) ?? (await defaultBranchFor(store, repo, ticketRef))); // OB-1992: a clean repo never takes the issue-number branch
   const worktree = flag(ctx, "worktree"); // explicit checkout override (#61), takes precedence over the derived path
+  const beforeFlag = flag(ctx, "before");
+  if (beforeFlag !== undefined && !demo) throw new UsageError(`--before adds a demo's before copy; ${ticketRef} is not tagged demo`);
+  let baseSha: string | undefined;
+  let demoBeforeSha: string | null = null;
+  if (demo) {
+    const repoPath = await rowRepoPathFor(store, repo);
+    const path = worktree ?? worktreePath(repoPath, worktreeKeyOf({ repo, branch, ticket_ref: ticketRef }));
+    const live = await liveSpinoffRowFor(store, ticketRef);
+    baseSha = pinDemoDispatch(sh, { ref: ticketRef, repoPath, branch, worktree: path, sha: shaFlag, live });
+    demoBeforeSha = pinDemoBefore(sh, { ref: ticketRef, repoPath, branch, worktree: path, before: beforeFlag, after: baseSha, live });
+    refuseLongDemoPaths(demoCopies({ ticket_ref: ticketRef, worktree: path, demo_before_sha: demoBeforeSha }).map((c) => c.path), demoEnvFor(await settingFor(store, "demo_env_by_repo"), repo).maxPathBytes);
+  }
   // 1589: a foreign ticket:/worktree: hold refuses BEFORE the row exists, so a refusal leaves nothing pending
   // for a later drain to launch behind the holder's back. `--holder` names a hold that is the caller's own.
   // `queue` refuses too: it is the split client's DB half, and only here, on the server, are the leases real.
@@ -7533,7 +7711,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
   // `queue` is the split client's DB half and stays single; so does `--no-trial`.
   // OB-2230: a flake ticket runs no trial either: two legs would be two flake fixes on one machine.
   // OS-132: nor does a --model dispatch: the model was named, so there is nothing to trial.
-  if (!queueOnly && ctx.flags["no-trial"] !== true && !flake && model === undefined) {
+  if (!queueOnly && ctx.flags["no-trial"] !== true && !flake && !demo && model === undefined) {
     const paired = await dispatchTrialPair({
       plan: async () => refuseOpusHighTrial(await trialPlanFor(store, complexity ?? DEFAULT_COMPLEXITY), complexity ?? DEFAULT_COMPLEXITY, flag(ctx, "opus-high")),
       open: (plan) => openPair(store, { trial_id: plan.trial.id, ticket_ref: ticketRef, repo }),
@@ -7598,6 +7776,8 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
     model,
     dispatcherThreadId: process.env.T3CODE_THREAD_ID,
     decision: dispatchDecisionOf(ctx), // OB-2107: carries the --opus-high quote
+    baseSha,
+    demoBeforeSha,
   });
   // 1226: a ref two sequences both claim — the mirror whose ticket path names it, and the item whose id it
   // is — was bound to the PATH. Say so, here, where the human who typed it can act: decided by the enqueue,
@@ -7685,6 +7865,23 @@ async function enqueueAndLaunchSplit(
     await refuseUnusableEffortFor(ctx.db, repo, urgent ? Math.max(named, URGENT_COMPLEXITY) : named, opts.effort, flag(ctx, "opus-high"), opts.model);
   }
   if (repoFlag !== undefined) argv.push("--repo", repoFlag);
+  // A demo's commit is resolved HERE, where the checkout is, and crosses as a full sha the server takes as given.
+  const shaFlag = flag(ctx, "sha");
+  const demoTicket = await ticketIsDemo(ctx.db, rawRef);
+  if (shaFlag !== undefined && !demoTicket) throw new UsageError(`--sha pins a demo; ${rawRef} is not tagged demo`);
+  if (demoTicket) {
+    const ref = await dispatchRefFor(ctx.db, rawRef);
+    const branch = demoBranchFor(ref);
+    const path = flag(ctx, "worktree") ?? worktreePath(repo, worktreeKeyOf({ repo, branch, ticket_ref: ref }));
+    const live = await liveSpinoffRowFor(ctx.db, ref);
+    const after = pinDemoDispatch(sh, { ref, repoPath: repo, branch, worktree: path, sha: shaFlag, live });
+    argv.push("--sha", after);
+    const before = pinDemoBefore(sh, { ref, repoPath: repo, branch, worktree: path, before: flag(ctx, "before"), after, live });
+    if (before) argv.push("--before", before);
+    refuseLongDemoPaths(demoCopies({ ticket_ref: ref, worktree: path, demo_before_sha: before }).map((c) => c.path), demoEnvFor(await settingFor(ctx.db, "demo_env_by_repo"), repo).maxPathBytes);
+  } else if (flag(ctx, "before") !== undefined) {
+    throw new UsageError(`--before adds a demo's before copy; ${rawRef} is not tagged demo`);
+  }
   // OB-2107: --opus-high crosses too: the server's `queue` re-checks it and puts the quote on the trail note.
   for (const name of ["branch", "worktree", "holder", "note", "no-check", "no-flake-slot", "opus-high", "over-usage", "no-pace", "allow-paused", "parallel"] as const) {
     const value = flag(ctx, name);

@@ -17,6 +17,7 @@ import { freshDb, freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts"
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { T3Error, type T3SendInput } from "../../../apps/cli/src/t3/client.ts";
 import { teamThreadIdOf } from "../../../apps/cli/src/team.ts";
+import type { RoleRun } from "../../../apps/cli/src/role-run.ts";
 import {
   __setReadyNoteRetryMs,
   __setT3Seam,
@@ -283,6 +284,17 @@ describe("announceReadyNote (1133)", () => {
     expect(out).toMatchObject({
       outcome: "skipped",
       reason: "omnislash sentinel: its run is ending or taking another delivery; message stored, the next tick delivers it",
+    });
+    expect(fake.sends).toHaveLength(0);
+  });
+
+  test("a role whose run's thread is missing on a first read is a named skip: the handoff stays unread for the next tick", async () => {
+    const fake = fakeSeam();
+    const run = { id: 4, missing_since: "2026-12-11T10:00:00.000Z" } as RoleRun;
+    const out = await announceReadyNote({ ...baseInput, seam: fake.seam, inbox: async () => ({}), deliver: async () => ({ kind: "missing", run, since: run.missing_since! }) });
+    expect(out).toMatchObject({
+      outcome: "skipped",
+      reason: "omnislash sentinel: run 4's thread is missing (first seen 2026-12-11T10:00:00.000Z); the message stays unread and the next tick retries",
     });
     expect(fake.sends).toHaveLength(0);
   });

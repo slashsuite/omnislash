@@ -12,11 +12,12 @@ bunx moon run state-machine:tlc
 bash platform/state-machine/model/tlc.sh RoleRun   # one model, run directly
 ```
 
-`tlc.sh` fetches `tla2tools.jar` v1.7.4 into `~/.cache/tla` on its first run and checks the file's sha256. It uses the `java` on PATH, and falls back to mise's `temurin-17` when there is none. To use another copy of the jar, set `TLA2TOOLS_JAR`. `Spinoff` takes a second or two and `RoleRun` about 10 seconds (92,774 distinct states).
+`tlc.sh` fetches `tla2tools.jar` v1.7.4 into `~/.cache/tla` on its first run and checks the file's sha256. It uses the `java` on PATH, and falls back to mise's `temurin-17` when there is none. To use another copy of the jar, set `TLA2TOOLS_JAR`. `Spinoff` takes a second or two and `RoleRun` about a minute (1,593,547 distinct states).
 
 ## What keeps it honest
 
 - `../test/tla-parity.test.ts` runs in `state-machine:test` and fails when `Spinoff.tla`'s `Edges`, `States` or `Events` differ from the machine. An edge added in `spinoff.ts` therefore fails the gate until the model has the same edge.
+- `RoleRun.tla` leaves out the tick's planned-step wake (`role next`) on purpose. The wake only stores one inbox message and hands it to the same delivery, and the model's `Store(m)` step already stores a message at any point, before or during an end. Which runs a step was sent to decides only whether a later tick stores another message, which no rule here reads.
 - `RoleRun.tla` has no parity test: its steps are code, not a table. Change it with `apps/cli/src/role-hold.ts`, `role-deliver.ts`, `role-end.ts` and `commands/role.ts`; `platform/cli-core/test/role-end.test.ts` runs the two breaks it found on the real functions.
 - CI's `tla` job runs both models on every PR. A lifecycle change that breaks one of the rules fails that job and prints TLC's shortest trace.
 
@@ -50,6 +51,8 @@ Each rule has a one-line change that breaks it. Steps are counted after the init
 | `DStart`: replace `Take(d)` with `UNCHANGED hold` | `NoSendToEnded` | 8 |
 | `Active`: count only `{"open"}` | `OneOpenRun` | 9 |
 | `Lapse`: add `FALSE /\` in front | `EventuallyRead` | a loop after 5 |
+| `DThread`: replace `lost[cur[d]] = "lost" /\ ~miss[cur[d]]` with `FALSE` | `GoneOnSecondMiss` | 5 |
+| `TMiss`: replace `IF miss[n]` with `IF TRUE` | `GoneOnSecondMiss` | 2 |
 
 ### What the role run model assumes
 
@@ -57,6 +60,8 @@ Each rule has a one-line change that breaks it. Steps are counted after the init
 - A live holder never outlasts the hold's 5 minutes: the hold lapses only after a crash. The code beats it before each send and settle and stops when it is lost. Let it lapse under a live holder and TLC breaks `NoSendToEnded` in 9 steps.
 - Deliveries and the tick keep coming, turns end, and a person clears a launch that died. `EventuallyRead` needs all three.
 - A message that a person's `ob role end` leaves in the queue is that person's choice, not a loss.
+- A message queued on a thread T3 stops knowing goes with that thread. That is T3's loss, so `Vanish` moves it to `dropped` and `NeverLost` does not count it.
+- The model folds the 10-minute grace between two misses into one step: a recorded miss ends the run on the next refused read. `missStep` in `apps/cli/src/role-run.ts` keeps the grace, and the role tests cover it.
 - The last run never ends or crashes, so the bound on runs does not look like a lost message.
 - A thread T3 no longer knows is modelled as settled. `context` also stands for an idle end under the night lock, since neither looks at unread messages.
 - The tick's first check and its note request are one step. Both come before the hold, and the second look repeats the check.

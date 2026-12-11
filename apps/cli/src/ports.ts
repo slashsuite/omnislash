@@ -2,7 +2,7 @@
 //
 // Three facts meet here and none of them is the whole answer:
 //   - the lease table says who has CLAIMED `port:<n>` (shared across machines and sessions, over the ob API);
-//   - `ss` says what is actually LISTENING on this machine, and on which address;
+//   - `ss` (Linux) or `lsof` (macOS) says what is actually LISTENING on this machine, and on which address;
 //   - the ufw rules say whether the range is open to the LAN at all.
 // Everything below the seams is pure, so the states are tested from fixtures with no live network.
 // This module never runs sudo and never changes the firewall: when the rule is missing it prints the line.
@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { UsageError } from "./errors.ts";
 import { print, warn } from "./output.ts";
 import type { Mode } from "./output.ts";
-import { acquireLease, leaseHolderId, leaseStatus, type LeaseStatusRow } from "../../../platform/cli-coord/src/lease.ts";
+import { acquireLease, leaseHolderId, leaseStatus, releaseLease, type LeaseStatusRow } from "../../../platform/cli-coord/src/lease.ts";
 import { refKey } from "../../../platform/cli-coord/src/clean-repo.ts";
 import type { Ctx } from "./ctx.ts";
 
@@ -75,6 +75,38 @@ export function parseSs(text: string): Listener[] {
     });
   }
   return out;
+}
+
+/**
+ * Parse `lsof -nP +c 0 -iTCP -sTCP:LISTEN` (macOS). One line per listening socket, after a header:
+ *   node      11740 me  142u  IPv4 0x5c83  0t0  TCP 127.0.0.1:7265 (LISTEN)
+ *   rapportd    423 me   15u  IPv6 0x7bda  0t0  TCP *:50146 (LISTEN)
+ *   T3\x20Code 72854 me  27u  IPv4 0x8150  0t0  TCP [::1]:3773 (LISTEN)
+ * lsof writes a space in a command name as `\x20`, so a line still splits on whitespace.
+ */
+export function parseLsof(text: string): Listener[] {
+  const out: Listener[] = [];
+  for (const raw of text.split("\n")) {
+    const cols = raw.trim().split(/\s+/);
+    const at = cols.indexOf("(LISTEN)");
+    if (at < 1) continue;
+    const local = cols[at - 1]!;
+    const cut = local.lastIndexOf(":");
+    if (cut < 0) continue;
+    const port = Number(local.slice(cut + 1));
+    const pid = Number(cols[1]);
+    if (!Number.isInteger(port) || port <= 0 || !Number.isInteger(pid)) continue;
+    let address = local.slice(0, cut);
+    if (address.startsWith("[") && address.endsWith("]")) address = address.slice(1, -1);
+    out.push({ address, port, pid, process: cols[0]!.replace(/\\x20/g, " ") });
+  }
+  return out;
+}
+
+/** A bare IPv4 address, as `ipconfig getifaddr <if>` prints it, or null. */
+function parseIpconfig(text: string): string | null {
+  const m = text.trim().match(/^(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/);
+  return m ? m[1]! : null;
 }
 
 /**
@@ -240,17 +272,21 @@ export interface PortsReport {
   range: { first: number; last: number; cidr: string | null };
   firewall: FirewallState;
   firewall_fix: string | null;
-  /** "unavailable" when the lease API could not be read; "unknown" for ss. */
+  /** The ufw tool the firewall state came from; null where it is not checked (macOS). */
+  firewall_tool: "ufw" | null;
+  /** "unavailable" when the lease API could not be read; "unknown" when the listen tool could not run. */
   leases: "ok" | "unavailable";
   listening: "ok" | "unknown";
+  listen_tool: ListenTool;
   ports: PortRow[];
 }
 
 export function formatReport(report: PortsReport, all: boolean): string {
   const lines: string[] = [];
   lines.push(`range ${report.range.first}-${report.range.last} (${report.range.cidr ?? "lan unknown"}) · lan ${report.lan_ip ?? "unknown"}`);
-  lines.push(`firewall: ${report.firewall}`);
-  if (report.firewall !== "present") {
+  if (report.firewall_tool === null) lines.push("firewall: not checked on macOS");
+  else lines.push(`firewall: ${report.firewall}`);
+  if (report.firewall_tool !== null && report.firewall !== "present") {
     lines.push(
       report.firewall === "missing"
         ? `  there is no LAN-only allow rule for the range yet. Run this once yourself (ob never runs sudo):`
@@ -259,7 +295,7 @@ export function formatReport(report: PortsReport, all: boolean): string {
     lines.push(report.firewall_fix ? `  ${report.firewall_fix}` : "  (no LAN address, so no rule can be named: connect to the LAN and run ob ports again)");
   }
   if (report.leases === "unavailable") lines.push("leases: unavailable (the lease API could not be read), showing listening state only");
-  if (report.listening === "unknown") lines.push("listening: unknown (ss could not run), showing lease state only");
+  if (report.listening === "unknown") lines.push(`listening: unknown (${report.listen_tool} could not run), showing lease state only`);
   for (const r of report.ports) {
     if ((r.state === "free" || r.state === "unknown") && !all) continue;
     lines.push(describeRow(r, report.lan_ip));
@@ -282,38 +318,92 @@ export interface PortsIo {
   leases(): Promise<LeaseStatusRow[]>;
   /** Take `resource` for `holder`; ok false means it is held by another live holder. */
   acquire(resource: string, holder: string, ttlS: number): Promise<{ ok: boolean; holder: string }>;
-  /** `ss -ltnpH` text, or null when it cannot run. */
-  ss(): string | null;
-  /** `ip -4 route get 1.1.1.1` text, or null. */
-  route(): string | null;
+  /** This machine's listening sockets and the tool that read them; list null when the tool could not run. */
+  listeners(): { tool: ListenTool; list: Listener[] | null };
+  /** This machine's LAN address and the tool that read it; ip null when no address was found. */
+  lanIp(): { tool: LanTool; ip: string | null };
   /** /etc/ufw/user.rules text, or null when unreadable. */
   ufw(): string | null;
+  /** "ufw" where the firewall is read; null where it is not checked (macOS). */
+  firewallTool: "ufw" | null;
+  /** Give `resource` back when `holder` holds it; a lease `holder` does not hold is left as it is. */
+  release(resource: string, holder: string): Promise<void>;
+  /** The first line of `tailscale ip -4`, or null when tailscale is missing or prints nothing. */
+  tailscaleIp(): string | null;
   /** Fallback holder when none is given. */
   defaultHolder(): string;
 }
 
-function spawnText(argv: string[]): string | null {
+type ListenTool = "ss" | "lsof";
+type LanTool = "ip" | "ipconfig";
+type MachineIo = Pick<PortsIo, "listeners" | "lanIp" | "ufw" | "firewallTool" | "tailscaleIp">;
+/** Run a command; null only when the binary could not start. */
+type SpawnRaw = (argv: string[]) => { exitCode: number; stdout: string } | null;
+
+function spawnRaw(argv: string[]): { exitCode: number; stdout: string } | null {
   try {
     const p = Bun.spawnSync(argv, { stdout: "pipe", stderr: "ignore" });
-    if (p.exitCode !== 0) return null;
-    return new TextDecoder().decode(p.stdout);
+    return { exitCode: p.exitCode ?? -1, stdout: new TextDecoder().decode(p.stdout) };
   } catch {
     return null;
   }
 }
 
-/** The real machine reads. The lease halves are added by the caller (local store or API client). */
-export const machineIo: Pick<PortsIo, "ss" | "route" | "ufw"> = {
-  ss: () => spawnText(["ss", "-ltnpH"]),
-  route: () => spawnText(["ip", "-4", "route", "get", "1.1.1.1"]),
-  ufw: () => {
-    try {
-      return readFileSync("/etc/ufw/user.rules", "utf8");
-    } catch {
-      return null;
-    }
-  },
-};
+/**
+ * The real machine reads for `platform`. macOS has no `ss` or `ip`: it reads listeners with `lsof`, which without
+ * root lists only this user's sockets (dev ports are), and the LAN address with `ipconfig` (en0, then en1), and it
+ * does not read ufw. Every other platform uses the Linux tools. The lease halves are added by the caller.
+ */
+export function machineIoFor(platform: string = process.platform, spawn: SpawnRaw = spawnRaw): MachineIo {
+  const text = (argv: string[]): string | null => {
+    const r = spawn(argv);
+    return r && r.exitCode === 0 ? r.stdout : null;
+  };
+  const tailscaleIp = () => text(["tailscale", "ip", "-4"])?.split("\n")[0]?.trim() || null;
+  if (platform === "darwin") {
+    return {
+      tailscaleIp,
+      listeners: () => {
+        const r = spawn(["lsof", "-nP", "+c", "0", "-iTCP", "-sTCP:LISTEN"]);
+        if (r && r.exitCode === 0) return { tool: "lsof", list: parseLsof(r.stdout) };
+        // lsof exits 1 when nothing matched.
+        if (r && r.exitCode === 1 && !r.stdout.trim()) return { tool: "lsof", list: [] };
+        return { tool: "lsof", list: null };
+      },
+      lanIp: () => {
+        for (const iface of ["en0", "en1"]) {
+          const out = text(["ipconfig", "getifaddr", iface]);
+          const ip = out === null ? null : parseIpconfig(out);
+          if (ip) return { tool: "ipconfig", ip };
+        }
+        return { tool: "ipconfig", ip: null };
+      },
+      ufw: () => null,
+      firewallTool: null,
+    };
+  }
+  return {
+    tailscaleIp,
+    listeners: () => {
+      const out = text(["ss", "-ltnpH"]);
+      return { tool: "ss", list: out === null ? null : parseSs(out) };
+    },
+    lanIp: () => {
+      const out = text(["ip", "-4", "route", "get", "1.1.1.1"]);
+      return { tool: "ip", ip: out === null ? null : parseRouteSrc(out) };
+    },
+    ufw: () => {
+      try {
+        return readFileSync("/etc/ufw/user.rules", "utf8");
+      } catch {
+        return null;
+      }
+    },
+    firewallTool: "ufw",
+  };
+}
+
+export const machineIo: MachineIo = machineIoFor();
 
 export async function gather(io: PortsIo): Promise<PortsReport> {
   let leases: LeaseStatusRow[] | null = null;
@@ -322,20 +412,21 @@ export async function gather(io: PortsIo): Promise<PortsReport> {
   } catch {
     leases = null;
   }
-  const ssText = io.ss();
-  const listeners = ssText === null ? null : parseSs(ssText);
-  const routeText = io.route();
-  const lanIp = routeText === null ? null : parseRouteSrc(routeText);
-  const ufwText = io.ufw();
+  const { tool: listenTool, list: listeners } = io.listeners();
+  const lanIp = io.lanIp().ip;
+  const firewallTool = io.firewallTool;
+  const ufwText = firewallTool === null ? null : io.ufw();
   const cidr = lanCidrOf(lanIp);
   const firewall: FirewallState = ufwText === null || cidr === null ? "unknown" : parseUfwRules(ufwText, cidr);
   return {
     lan_ip: lanIp,
     range: { first: DEV_PORT_FIRST, last: DEV_PORT_LAST, cidr },
     firewall,
-    firewall_fix: firewall === "present" || cidr === null ? null : ufwAllowLine(cidr),
+    firewall_fix: firewallTool === null || firewall === "present" || cidr === null ? null : ufwAllowLine(cidr),
+    firewall_tool: firewallTool,
     leases: leases === null ? "unavailable" : "ok",
     listening: listeners === null ? "unknown" : "ok",
+    listen_tool: listenTool,
     ports: mergePorts({ leases, listeners, lanIp }),
   };
 }
@@ -353,7 +444,7 @@ export interface ClaimResult {
  * but not yet listening is never a candidate, because `mergePorts` marks it leased.
  */
 export async function claimNext(
-  io: PortsIo,
+  io: Pick<PortsIo, "leases" | "acquire" | "listeners" | "lanIp">,
   opts: { holder: string; ttlS: number },
 ): Promise<ClaimResult> {
   let leases: LeaseStatusRow[];
@@ -362,12 +453,13 @@ export async function claimNext(
   } catch (err) {
     throw new Error(`ob ports next needs the lease API to claim a port, and it could not be read: ${(err as Error).message}`);
   }
-  const ssText = io.ss();
-  const listeners = ssText === null ? null : parseSs(ssText);
-  if (listeners === null) warn("note: ss could not run, so listening ports are not checked; the lease alone decides");
-  const routeText = io.route();
-  const lanIp = routeText === null ? null : parseRouteSrc(routeText);
-  if (lanIp === null) warn("note: this machine's LAN address could not be found, so no URL is printed");
+  const { tool: listenTool, list: listeners } = io.listeners();
+  if (listeners === null) warn(`note: ${listenTool} could not run, so listening ports are not checked; the lease alone decides`);
+  const lan = io.lanIp();
+  const lanIp = lan.ip;
+  if (lanIp === null) {
+    warn(`note: this machine's LAN address could not be found, so no URL is printed${lan.tool === "ipconfig" ? " (ipconfig gave no address on en0 or en1)" : ""}`);
+  }
   const rows = mergePorts({ leases, listeners, lanIp });
   for (const port of freeCandidates(rows)) {
     const got = await io.acquire(`port:${port}`, opts.holder, opts.ttlS);
@@ -431,6 +523,9 @@ export async function cmdPorts(ctx: Ctx): Promise<void> {
     acquire: async (resource, holder, ttlS) => {
       const r = await acquireLease(store, resource, holder, ttlS);
       return { ok: r.ok, holder: r.holder };
+    },
+    release: async (resource, holder) => {
+      await releaseLease(store, resource, holder);
     },
     defaultHolder: leaseHolderId,
   };

@@ -16,9 +16,12 @@ beforeEach(() => {
   process.env.HOME = join(tmp, "home"); // so "not found on this machine" never depends on a ~/dev/<slug> here
   process.env.OB_WIKI_DIR = join(tmp, "wiki");
   process.env.OB_REPOS_DIR = join(tmp, "repos");
+  // A real ~/.omnislash_wiki_dir on this machine must not change these results.
+  process.env.OMNISLASH_WIKI_DIR_FILE = join(tmp, "no-wiki-dir-file");
   db = freshDbPath();
 });
 afterEach(() => {
+  delete process.env.OMNISLASH_WIKI_DIR_FILE;
   if (realHome === undefined) delete process.env.HOME;
   else process.env.HOME = realHome;
   delete process.env.OB_WIKI_DIR;

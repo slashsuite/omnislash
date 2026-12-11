@@ -14,6 +14,9 @@ import type { ApiRequest, ApiTransport } from "../../../apps/cli/src/api/client.
 import { FakeDraftClient } from "../../cli-sources/test/fake-draft-client.ts";
 import { cliDocs } from "../../../apps/cli/test/support/cli-docs.ts";
 
+/** The draft routes require an account; these tests draft on the personal one. */
+const onPersonal = (path: string) => `${path}${path.includes("?") ? "&" : "?"}account=personal`;
+
 /** gmail, cal, agenda and google are the bundled google command plugin: these tests turn it on through the shared fixture plugins file. */
 const INTEGRATION_PLUGINS = join(import.meta.dir, "../../../apps/cli/test/fixtures/integration-plugins.json");
 
@@ -77,7 +80,7 @@ describe("docs (OB-1750)", () => {
 describe("`ob gmail drafts` over a stub transport (OB-1750)", () => {
   test("GETs /gmail/drafts?limit and prints id, to, subject", async () => {
     const s = stub({ "GET /gmail/drafts": { drafts: [PREVIEW, { ...PREVIEW, id: "d2", subject: "" }] } });
-    const r = await runCli(freshDbPath(), ["gmail", "drafts", "--limit", "5"], api(s));
+    const r = await runCli(freshDbPath(), ["gmail", "drafts", "--account", "personal", "--limit", "5"], api(s));
     expect(r.code).toBe(0);
     expect(s.calls[0]!.method).toBe("GET");
     expect(s.calls[0]!.url).toContain("/gmail/drafts?limit=5");
@@ -89,7 +92,7 @@ describe("`ob gmail drafts` over a stub transport (OB-1750)", () => {
 describe("`ob gmail draft-edit` over a stub transport (OB-1750)", () => {
   test("POSTs only the flags passed to /gmail/drafts/d1/edit and says nothing was sent", async () => {
     const s = stub({ "POST /gmail/drafts/d1/edit": { ...PREVIEW, subject: "Fixed" } });
-    const r = await runCli(freshDbPath(), ["gmail", "draft-edit", "d1", "--subject", "Fixed"], api(s));
+    const r = await runCli(freshDbPath(), ["gmail", "draft-edit", "--account", "personal", "d1", "--subject", "Fixed"], api(s));
     expect(r.code).toBe(0);
     expect(s.calls).toHaveLength(1);
     expect(JSON.parse(s.calls[0]!.body!)).toEqual({ subject: "Fixed" });
@@ -105,18 +108,18 @@ describe("`ob gmail draft-edit` over a stub transport (OB-1750)", () => {
     writeFileSync(body, "new words\n");
     writeFileSync(file, "hello");
     const s = stub({ "POST /gmail/drafts/d1/edit": PREVIEW });
-    expect((await runCli(freshDbPath(), ["gmail", "draft-edit", "d1", "--body-file", body, "--attach", file], api(s))).code).toBe(0);
+    expect((await runCli(freshDbPath(), ["gmail", "draft-edit", "--account", "personal", "d1", "--body-file", body, "--attach", file], api(s))).code).toBe(0);
     expect(JSON.parse(s.calls[0]!.body!)).toEqual({
       body: "new words\n",
       attachments: [{ filename: "n.txt", mime: "text/plain", data_base64: Buffer.from("hello").toString("base64") }],
     });
     const t = stub({ "POST /gmail/drafts/d1/edit": PREVIEW });
-    expect((await runCli(freshDbPath(), ["gmail", "draft-edit", "d1", "--no-attach"], api(t))).code).toBe(0);
+    expect((await runCli(freshDbPath(), ["gmail", "draft-edit", "--account", "personal", "d1", "--no-attach"], api(t))).code).toBe(0);
     expect(JSON.parse(t.calls[0]!.body!)).toEqual({ attachments: [] });
   });
 
   test("no id, nothing to change, or --attach with --no-attach is a usage error BEFORE any request", async () => {
-    for (const args of [["gmail", "draft-edit", "--subject", "x"], ["gmail", "draft-edit", "d1", "--attach", "/etc/hostname", "--no-attach"]]) {
+    for (const args of [["gmail", "draft-edit", "--account", "personal", "--subject", "x"], ["gmail", "draft-edit", "--account", "personal", "d1", "--attach", "/etc/hostname", "--no-attach"]]) {
       const s = stub({});
       const r = await runCli(freshDbPath(), args, api(s));
       expect(r.code).toBe(2);
@@ -129,7 +132,7 @@ describe("`ob gmail draft-delete` over a stub transport (OB-1750)", () => {
   test("without --confirm (--yes is not it) it shows the draft, refuses (exit 2) and never DELETEs", async () => {
     for (const extra of [[], ["--yes"]]) {
       const s = stub({ "GET /gmail/drafts/d1": PREVIEW });
-      const r = await runCli(freshDbPath(), ["gmail", "draft-delete", "d1", ...extra], api(s));
+      const r = await runCli(freshDbPath(), ["gmail", "draft-delete", "--account", "personal", "d1", ...extra], api(s));
       expect(r.code).toBe(2);
       expect(r.out).toContain("subject: Invoice");
       expect(r.err).toContain("refuses without --confirm");
@@ -139,7 +142,7 @@ describe("`ob gmail draft-delete` over a stub transport (OB-1750)", () => {
 
   test("with --confirm it DELETEs /gmail/drafts/d1?confirm=true and says which draft went", async () => {
     const s = stub({ "DELETE /gmail/drafts/d1": { ...PREVIEW, deleted: true } });
-    const r = await runCli(freshDbPath(), ["gmail", "draft-delete", "d1", "--confirm"], api(s));
+    const r = await runCli(freshDbPath(), ["gmail", "draft-delete", "--account", "personal", "d1", "--confirm"], api(s));
     expect(r.code).toBe(0);
     expect(s.calls).toHaveLength(1);
     expect(s.calls[0]!.url).toContain("/gmail/drafts/d1?confirm=true");
@@ -164,7 +167,7 @@ async function withApi(fn: (call: Call, g: FakeDraftClient) => Promise<void>): P
   });
   const call: Call = async (method, path, body) => {
     const res = await app(
-      new Request(`http://api-host.local${OB_API_PREFIX}${path}`, {
+      new Request(`http://api-host.local${OB_API_PREFIX}${onPersonal(path)}`, {
         method,
         headers: { authorization: `Bearer ${TOKEN_S}`, ...(body === undefined ? {} : { "content-type": "application/json" }) },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -198,12 +201,12 @@ const seed = (g: FakeDraftClient, id: string, subject = "S") =>
 describe("`ob gmail drafts` marks a trashed draft (OB-1752)", () => {
   test("text output appends [trash]; --json keeps the flag", async () => {
     const s = stub({ "GET /gmail/drafts": { drafts: [{ ...PREVIEW, id: "d2", trashed: true }, PREVIEW] } });
-    const r = await runCli(freshDbPath(), ["gmail", "drafts"], api(s));
+    const r = await runCli(freshDbPath(), ["gmail", "drafts", "--account", "personal"], api(s));
     expect(r.code).toBe(0);
     expect(r.out).toContain("d2\tbob@example.com\tInvoice\t[trash]");
     expect(r.out).toContain("d1\tbob@example.com\tInvoice");
     expect(r.out).not.toContain("d1\tbob@example.com\tInvoice\t[trash]");
-    const j = await runCli(freshDbPath(), ["gmail", "drafts", "--json"], api(s));
+    const j = await runCli(freshDbPath(), ["gmail", "drafts", "--account", "personal", "--json"], api(s));
     expect(JSON.parse(j.out)[0].trashed).toBe(true);
   });
 });

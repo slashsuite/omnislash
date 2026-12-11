@@ -8,7 +8,6 @@
     { "name": "state-machine", "run": "bunx moon run state-machine:export -- --check" },
     { "name": "workflows", "run": "bun scripts/check-workflows.ts .github/workflows/*.yml" },
     { "name": "refs", "run": "bun scripts/check-refs.ts --base origin/main" },
-    { "name": "knip", "run": "bun run knip" },
-    { "name": "audit", "run": "bun run audit" }
+    { "name": "knip", "run": "bun run knip" }
   ]
 }

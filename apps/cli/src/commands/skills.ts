@@ -55,7 +55,9 @@ async function skillCheckouts(ctx: Ctx, home: string): Promise<Checkouts> {
     const candidates = checkoutCandidates(name, home, teams);
     return [map[name], ...candidates].find((p) => p && existsSync(join(p, ".git"))) ?? candidates.at(-1)!;
   };
-  return { omnibus: pick("omnibus"), omnislash: pick("omnislash") };
+  const personal = pick("personal");
+  const priv = existsSync(join(personal, ".git")) ? personal : pick("omnibus");
+  return { omnibus: priv, omnislash: pick("omnislash") };
 }
 
 /** The real path; for a path that does not exist (a dangling link's target), its deepest existing ancestor's real path plus the rest. */

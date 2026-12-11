@@ -72,6 +72,7 @@ import {
 	type FocusRequest,
 	type FocusResponse,
 	type GithubIssuesResponse,
+	type GoogleAuthUrlRequest,
 	type GoogleAuthUrlResponse,
 	type ItemLinkRequest,
 	type ItemLinkResponse,
@@ -168,6 +169,10 @@ type SpinoffsQuery,
   type RoleBriefResponse,
   type RoleTickResponse,
   type RoleNoteRequest,
+  type RoleStepAddRequest,
+  type RoleStepResponse,
+  type RoleStepsResponse,
+  type RoleStepUpdateRequest,
   type RoleMessageRequest,
   type RoleMessageResponse,
   type RoleMessagesResponse,
@@ -271,6 +276,7 @@ type SpinoffsQuery,
 	type TagCountsResponse,
 	type TrackerMoveRequest,
 	type TrackerMoveResponse,
+	ROLE_CLIENT_LEVEL,
 } from "./contract.ts";
 
 export interface ApiRequest {
@@ -982,8 +988,8 @@ export class ApiClient {
 	}
 
 	/** 1305: mint a hosted OAuth state on the server and get Google's consent URL for it. */
-	googleAuthUrl(): Promise<GoogleAuthUrlResponse> {
-		return this.call("POST", path.googleAuthUrl);
+	googleAuthUrl(body: GoogleAuthUrlRequest = {}): Promise<GoogleAuthUrlResponse> {
+		return this.call("POST", path.googleAuthUrl, body);
 	}
 
 	creds(): Promise<CredsResponse> {
@@ -1102,12 +1108,17 @@ export class ApiClient {
   // Store reads plus sync ON THE HOST. `ob google auth` never reaches these (420: persist is POST /secrets);
   // `ob google auth-url` (1305) is its own endpoint, above.
 
-  gmailSearch(q: string, limit?: number): Promise<GmailSearchResponse> {
-    return this.call("GET", `${path.gmailSearch}${queryString({ q, limit })}`);
+  gmailSearch(q: string, limit?: number, account?: string): Promise<GmailSearchResponse> {
+    return this.call("GET", `${path.gmailSearch}${queryString({ q, limit, account })}`);
   }
 
-  gmailList(query: { limit?: number | undefined; since?: string | undefined } = {}): Promise<GmailListResponse> {
-    return this.call("GET", `${path.gmailList}${queryString({ limit: query.limit, since: query.since })}`);
+  gmailList(
+    query: { limit?: number | undefined; since?: string | undefined; account?: string | undefined } = {},
+  ): Promise<GmailListResponse> {
+    return this.call(
+      "GET",
+      `${path.gmailList}${queryString({ limit: query.limit, since: query.since, account: query.account })}`,
+    );
   }
 
   gmailSync(body: GmailSyncRequest = {}): Promise<GmailSyncResponse> {
@@ -1115,42 +1126,45 @@ export class ApiClient {
   }
 
   /** 1680: read one message (headers, text, attachment list) on the host. Read-only. */
-  gmailMessage(id: string): Promise<GmailMessageResponse> {
-    return this.call("GET", path.gmailMessage(id));
+  gmailMessage(id: string, account?: string): Promise<GmailMessageResponse> {
+    return this.call("GET", `${path.gmailMessage(id)}${queryString({ account })}`);
   }
 
   /** 1680: a message's attachments with their bytes (`name` picks one); the caller writes the files. */
-  gmailAttachments(id: string, name?: string): Promise<GmailAttachmentsResponse> {
-    return this.call("GET", `${path.gmailAttachments(id)}${queryString({ name })}`);
+  gmailAttachments(id: string, name?: string, account?: string): Promise<GmailAttachmentsResponse> {
+    return this.call("GET", `${path.gmailAttachments(id)}${queryString({ name, account })}`);
   }
 
   /** 1757: create a Gmail DRAFT on the host. Never sends. */
-  gmailDraftCreate(body: GmailDraftCreateRequest): Promise<GmailDraftResponse> {
-    return this.call("POST", path.gmailDrafts, body);
+  gmailDraftCreate(body: GmailDraftCreateRequest, account: string): Promise<GmailDraftResponse> {
+    return this.call("POST", `${path.gmailDrafts}${queryString({ account })}`, body);
   }
 
-  gmailDraftShow(id: string): Promise<GmailDraftResponse> {
-    return this.call("GET", path.gmailDraft(id));
+  gmailDraftShow(id: string, account: string): Promise<GmailDraftResponse> {
+    return this.call("GET", `${path.gmailDraft(id)}${queryString({ account })}`);
   }
 
   /** OB-1750: the newest drafts. Reads only. */
-  gmailDraftList(limit?: number): Promise<GmailDraftListResponse> {
-    return this.call("GET", `${path.gmailDrafts}${queryString({ limit })}`);
+  gmailDraftList(account: string, limit?: number): Promise<GmailDraftListResponse> {
+    return this.call("GET", `${path.gmailDrafts}${queryString({ limit, account })}`);
   }
 
   /** OB-1750: edit a draft in place. Never sends. */
-  gmailDraftEdit(id: string, body: GmailDraftEditRequest): Promise<GmailDraftResponse> {
-    return this.call("POST", path.gmailEditDraft(id), body);
+  gmailDraftEdit(id: string, body: GmailDraftEditRequest, account: string): Promise<GmailDraftResponse> {
+    return this.call("POST", `${path.gmailEditDraft(id)}${queryString({ account })}`, body);
   }
 
   /** OB-1750: delete a draft outright. The `confirm: true` literal is the type: there is no unconfirmed call. */
-  gmailDraftDelete(id: string, opts: { confirm: true }): Promise<GmailDraftDeleteResponse> {
-    return this.call("DELETE", `${path.gmailDraft(id)}${queryString({ confirm: opts.confirm ? "true" : undefined })}`);
+  gmailDraftDelete(id: string, opts: { confirm: true; account: string }): Promise<GmailDraftDeleteResponse> {
+    return this.call(
+      "DELETE",
+      `${path.gmailDraft(id)}${queryString({ confirm: opts.confirm ? "true" : undefined, account: opts.account })}`,
+    );
   }
 
   /** 1757: send an EXISTING draft. The `confirm: true` literal is the type: there is no unconfirmed call. */
-  gmailSendDraft(id: string, body: GmailSendDraftRequest): Promise<GmailSendDraftResponse> {
-    return this.call("POST", path.gmailSendDraft(id), body);
+  gmailSendDraft(id: string, body: GmailSendDraftRequest, account: string): Promise<GmailSendDraftResponse> {
+    return this.call("POST", `${path.gmailSendDraft(id)}${queryString({ account })}`, body);
   }
 
   calAgenda(): Promise<AgendaResponse> {
@@ -1328,11 +1342,11 @@ export class ApiClient {
 	}
 
 	roleRunMark(name: string, body: RoleRunMarkRequest): Promise<RoleRunResponse> {
-		return this.call("POST", `${path.teams}/${encodeURIComponent(name)}/runs`, body);
+		return this.call("POST", `${path.teams}/${encodeURIComponent(name)}/runs`, { ...body, role_client: ROLE_CLIENT_LEVEL });
 	}
 
 	roleRunUpdate(name: string, id: number, body: RoleRunUpdateRequest): Promise<RoleRunResponse> {
-		return this.call("POST", `${path.teams}/${encodeURIComponent(name)}/runs/${id}`, body);
+		return this.call("POST", `${path.teams}/${encodeURIComponent(name)}/runs/${id}`, { ...body, role_client: ROLE_CLIENT_LEVEL });
 	}
 
 	// --- a role's start brief and successor note (`ob role brief`, `ob role note`) ---
@@ -1352,6 +1366,20 @@ export class ApiClient {
 
 	roleNoteShown(name: string, runId: number): Promise<{ ok: true }> {
 		return this.call("POST", `${path.teams}/${encodeURIComponent(name)}/runs/${runId}/note-shown`, {});
+	}
+
+	// --- a role's planned next steps (`ob role next`) ---
+
+	roleSteps(name: string, role?: string): Promise<RoleStepsResponse> {
+		return this.call("GET", `${path.teams}/${encodeURIComponent(name)}/steps${queryString({ role })}`);
+	}
+
+	roleStepAdd(name: string, body: RoleStepAddRequest): Promise<RoleStepResponse> {
+		return this.call("POST", `${path.teams}/${encodeURIComponent(name)}/steps`, body);
+	}
+
+	roleStepUpdate(name: string, id: number, body: RoleStepUpdateRequest): Promise<RoleStepResponse> {
+		return this.call("POST", `${path.teams}/${encodeURIComponent(name)}/steps/${id}`, body);
 	}
 
 	// --- a team role's inbox (`ob send`, `ob inbox`) ---

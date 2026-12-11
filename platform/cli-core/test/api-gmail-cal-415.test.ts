@@ -77,6 +77,7 @@ function api(s: Stub) {
 function hit(over: Partial<EmailHit> = {}): EmailHit {
   return {
     id: "m1",
+    account: "personal",
     from_addr: "alice@example.com",
     subject: "Quarterly planning",
     ts: "2026-08-20T10:00:00.000Z",
@@ -162,7 +163,7 @@ describe("`ob gmail` over a stub transport (415)", () => {
     const s = stub({ "GET /gmail/search": { hits: [hit()] } });
     const r = await runCli(freshDbPath(), ["gmail", "search", "Quarterly"], api(s));
     expect(r.code).toBe(0);
-    expect(r.out).toContain("m1\t2026-08-20T10:00:00.000Z\talice@example.com\tQuarterly planning");
+    expect(r.out).toContain("m1\tpersonal\t2026-08-20T10:00:00.000Z\talice@example.com\tQuarterly planning");
     expect(s.calls).toHaveLength(1);
     expect(s.calls[0]!.method).toBe("GET");
     expect(s.calls[0]!.url).toBe(`${BASE}${OB_API_PREFIX}/gmail/search?q=Quarterly`);
@@ -174,7 +175,7 @@ describe("`ob gmail` over a stub transport (415)", () => {
     });
     const r = await runCli(freshDbPath(), ["gmail", "search", "x"], api(s));
     expect(r.code).toBe(0);
-    expect(r.out).toContain("m1\t2026-08-20T10:00:00.000Z\t-\t(no subject)");
+    expect(r.out).toContain("m1\tpersonal\t2026-08-20T10:00:00.000Z\t-\t(no subject)");
   });
 
   test("search --json prints the SAME array the local command prints", async () => {
@@ -197,7 +198,7 @@ describe("`ob gmail` over a stub transport (415)", () => {
     const s = stub({ "GET /gmail/list": { hits: [hit()] } });
     const r = await runCli(freshDbPath(), ["gmail", "list"], api(s));
     expect(r.code).toBe(0);
-    expect(r.out).toContain("m1\t2026-08-20T10:00:00.000Z\talice@example.com\tQuarterly planning");
+    expect(r.out).toContain("m1\tpersonal\t2026-08-20T10:00:00.000Z\talice@example.com\tQuarterly planning");
     expect(s.calls).toHaveLength(1);
     expect(s.calls[0]!.url).toBe(`${BASE}${OB_API_PREFIX}/gmail/list`);
   });
@@ -211,11 +212,17 @@ describe("`ob gmail` over a stub transport (415)", () => {
 
   test("`gmail sync` POSTs /gmail/sync and renders the local line", async () => {
     const s = stub({
-      "POST /gmail/sync": { messages: 3, skipped: 1, ingested: 2, cursor: "9001" },
+      "POST /gmail/sync": {
+        messages: 3,
+        skipped: 1,
+        ingested: 2,
+        cursor: "9001",
+        accounts: [{ account: "personal", messages: 3, skipped: 1, ingested: 2, cursor: "9001" }],
+      },
     });
     const r = await runCli(freshDbPath(), ["gmail", "sync", "--backfill", "--max", "10"], api(s));
     expect(r.code).toBe(0);
-    expect(r.out).toContain("gmail sync — 3 fetched, 1 skipped, 2 new (cursor 9001)");
+    expect(r.out).toContain("gmail sync [personal]: 3 fetched, 1 skipped, 2 new (cursor 9001)");
     expect(s.calls).toHaveLength(1);
     expect(s.calls[0]!.method).toBe("POST");
     expect(s.calls[0]!.url).toBe(`${BASE}${OB_API_PREFIX}/gmail/sync`);
@@ -476,7 +483,13 @@ describe("POST /gmail/sync and /cal/sync use the injected Google client (415)", 
       const res = await call("/gmail/sync", { method: "POST", body: {} });
       expect(res.status).toBe(200);
       // An empty first backfill is complete, so it stores the profile historyId (OB-1914).
-      expect(res.body).toEqual({ messages: 0, skipped: 0, ingested: 0, cursor: "4242" });
+      expect(res.body).toEqual({
+        messages: 0,
+        skipped: 0,
+        ingested: 0,
+        cursor: "4242",
+        accounts: [{ account: "personal", messages: 0, skipped: 0, ingested: 0, cursor: "4242" }],
+      });
       expect(google.listCalls).toBe(1);
     });
   }, PG_BUDGET);

@@ -18,7 +18,7 @@ import { join } from "node:path";
 import type { InboxBackend } from "./commands/inbox.ts";
 import type { RoleBackend } from "./commands/role.ts";
 import { withRoleHold, type RoleHoldWait } from "./role-hold.ts";
-import { roleHost, roleNoteLines, runLocation, runPlace, type RoleRun, type RoleRunEndReason } from "./role-run.ts";
+import { found, missStep, roleHost, roleNoteLines, runLocation, runPlace, type RoleRun, type RoleRunEndReason } from "./role-run.ts";
 import { busyReason } from "./role-busy.ts";
 import { PAST_THE_END, t3BaseUrl, T3Error, type T3Thread, type T3ThreadRun } from "./t3/client.ts";
 import type { T3Seam } from "./t3/dispatch.ts";
@@ -70,7 +70,7 @@ export function endCheck(input: EndCheckInput, now: Date): EndVerdict {
 }
 
 /** The newest `completedAt` among a thread's recent runs, or null. Pure. */
-function newestCompletedAt(runs: readonly T3ThreadRun[]): string | null {
+export function newestCompletedAt(runs: readonly T3ThreadRun[]): string | null {
   let best: string | null = null;
   for (const r of runs) {
     if (r.completedAt && (best === null || Date.parse(r.completedAt) > Date.parse(best))) best = r.completedAt;
@@ -118,7 +118,9 @@ export function roleNoteRequestMessage(team: string, role: TeamRole, reason: "id
   return [
     `ob is ending this ${team} ${role} run: ${why}.`,
     "",
-    `Write your successor note now: \`ob role note ${team} ${role} --body-file <file>\`. Put in only what the next run needs and cannot read in ob (what you were in the middle of, what you were about to do, what you learned). The next run's start brief shows it.`,
+    `Write your successor note now: \`ob role note ${team} ${role} --body-file <file>\`. Put in only what the next run needs and cannot read in ob (what you were in the middle of, what you learned). The next run's start brief shows it.`,
+    "",
+    `Store each planned next step with \`ob role next ${team} ${role} add "<step>"\` (one line each), not in the note: the tick sends an open step to the next run until it is closed. Keep only context in the note.`,
     "",
     "Then end your turn. Do not start new work: this thread is settled once the note is stored. If a message arrives after this one, handle it as normal, then write the note again if anything changed: the thread can still be settled once it is quiet.",
   ].join("\n");
@@ -164,7 +166,7 @@ interface Due {
 type ThreadRead = Awaited<ReturnType<T3Seam["read"]>>;
 
 /** The run's thread, or null when T3 no longer knows it. An unreachable T3 throws. */
-async function readThread(s: T3Seam, threadId: string): Promise<ThreadRead | null> {
+export async function readThread(s: T3Seam, threadId: string): Promise<ThreadRead | null> {
   try {
     return await s.read(threadId, { afterPosition: PAST_THE_END, limit: 1 });
   } catch (err) {
@@ -174,7 +176,7 @@ async function readThread(s: T3Seam, threadId: string): Promise<ThreadRead | nul
 }
 
 /** How many messages the thread's T3 queue holds; null when it could not be read. */
-async function queuedCount(s: T3Seam, threadId: string): Promise<number | null> {
+export async function queuedCount(s: T3Seam, threadId: string): Promise<number | null> {
   try {
     return (await s.queue(threadId)).items.length;
   } catch {
@@ -196,6 +198,7 @@ async function endHeld(
   d: { run: RoleRun; reason: "idle" | "context"; noted: boolean; result: EndPassResult },
   nightLocked: boolean,
   wait: RoleHoldWait,
+  now: () => number,
 ): Promise<void> {
   const r = d.result;
   const threadId = d.run.thread_id!;
@@ -218,11 +221,23 @@ async function endHeld(
       if (d.noted && run.successor_note) r.note_lines = roleNoteLines(run.successor_note);
     };
     const read = await readThread(s, threadId);
-    // T3 no longer knows the thread: the run ends as gone, with nothing to settle.
-    if (!read) return ended("gone", `thread ${threadId} is gone`, null);
+    // T3 no longer knows the thread: the first miss is recorded and kept, and a miss 10 minutes after it ends the run as gone.
+    if (!read) {
+      const step = missStep(run, new Date(now()));
+      if (step === "mark") {
+        const since = new Date(now()).toISOString();
+        await backend.update(team, run.id, { missing_since: since });
+        return kept(`thread ${threadId} is missing (first seen ${since}); a later tick ends the run if it is still missing`);
+      }
+      if (step === "wait") return kept(`thread ${threadId} is missing since ${run.missing_since}; a later tick ends the run if it is still missing`);
+      return ended("gone", `thread ${threadId} is gone (missing since ${run.missing_since})`, null);
+    }
     const { thread } = read;
-    if (thread.settled || thread.archived) return ended(d.reason, `thread ${threadId} was already ${thread.archived ? "archived" : "settled"}`, null);
-    if (!d.noted) return kept("its thread is live again");
+    if (thread.settled || thread.archived) return ended(d.reason, `thread ${threadId} was already ${thread.archived ? "archived" : "settled"}`, s);
+    if (!d.noted) {
+      if (run.missing_since !== null) await backend.update(team, run.id, { missing_since: null });
+      return kept("its thread is live again");
+    }
     const busy = busyReason(thread, await queuedCount(s, threadId));
     if (busy) return kept(busy);
     if (d.reason === "idle" && !nightLocked) {
@@ -301,7 +316,7 @@ export async function endPass(
       }
       const read = await readThread(s, run.thread_id);
       if (!read) {
-        await endHeld(backend, inbox, s, team, { run, reason: "idle", noted: false, result: r }, deps.nightLocked, { waitMs: 0 });
+        await endHeld(backend, inbox, s, team, { run, reason: "idle", noted: false, result: r }, deps.nightLocked, { waitMs: 0 }, now);
         continue;
       }
       const queued = await queuedCount(s, run.thread_id);
@@ -310,6 +325,7 @@ export async function endPass(
       r.context_unknown = tokens === null;
       await backend.update(team, run.id, {
         context_tokens: tokens,
+        ...found(run),
         ...(read.thread.itemCount === undefined ? {} : { item_count: read.thread.itemCount }),
         ...(read.thread.updatedAt ? { last_activity_at: read.thread.updatedAt } : {}),
       });
@@ -331,7 +347,7 @@ export async function endPass(
         continue;
       }
       if (read.thread.settled || read.thread.archived) {
-        await endHeld(backend, inbox, s, team, { run, reason: verdict.end, noted: false, result: r }, deps.nightLocked, { waitMs: 0 });
+        await endHeld(backend, inbox, s, team, { run, reason: verdict.end, noted: false, result: r }, deps.nightLocked, { waitMs: 0 }, now);
         continue;
       }
       await s.send({ threadId: run.thread_id, message: roleNoteRequestMessage(team, run.role, verdict.end), mode: "queue", clientRequestId: `ob-role-end-${run.id}-${now()}` });
@@ -369,7 +385,7 @@ export async function endPass(
   await Promise.all(ending.map((d) => s!.wait(d.run.thread_id!, ROLE_END_IDLE_WAIT_MS).catch(() => null)));
   for (const d of ending) {
     try {
-      await endHeld(backend, inbox, s!, team, { run: d.run, reason: d.reason, noted: true, result: d.result }, deps.nightLocked, { now, sleep });
+      await endHeld(backend, inbox, s!, team, { run: d.run, reason: d.reason, noted: true, result: d.result }, deps.nightLocked, { now, sleep }, now);
     } catch (err) {
       d.result.result = "error";
       d.result.reason = oneLine(err);

@@ -105,13 +105,14 @@ export const ENV_VARS: readonly EnvVarHelp[] = [
   { name: "OB_T3_SETTINGS", description: "settings.json models sync-favorites reads (~/.t3/userdata/settings.json)" },
   { name: "OB_REPOS_DIR", description: "Override private repo rules directory" },
   { name: "OMNISLASH_REPOS_DIR_FILE", description: "File holding the private repos dir (~/.omnislash_repos_dir)" },
+  { name: "OMNISLASH_WIKI_DIR_FILE", description: "File holding the default wiki dir (~/.omnislash_wiki_dir)" },
   { name: "OB_GITHUB_OWNER", description: "Default GitHub owner for project remote inference" },
   { name: "OB_GITHUB_PR_READ", description: "Set to 'off' to skip live GitHub PR checks in spinoff" },
   { name: "OB_REVIEW_DIFF_BASE", description: "Override diff base ref for review telemetry (origin/main)" },
   { name: "OB_USAGE_TRANSCRIPTS", description: "Override Claude transcript directory for usage day" },
   { name: "OB_USAGE_T3_CACHE", description: "Override T3 usage cache JSON file for weekly pacing" },
   { name: "OB_TEAM_HOMES_DIR", description: "Override ~/dev, the parent of <team>/home, for team home repos" },
-  { name: "OB_WIKI_DIR", description: "Override checkout wiki/ directory for wiki commands" },
+  { name: "OB_WIKI_DIR", description: "Override the wiki dir (wins over ~/.omnislash_wiki_dir)" },
   { name: "OB_LEASE_RUN_TASKSLASH", description: "Set to 0 to bypass TaskSlash in lease run" },
   { name: "OB_LEASE_RUN_ESCAPE", description: "Control systemd-run escape in lease run (0 off, 1 always)" },
   { name: "OB_LEASE_RUN_GRACE_MS", description: "Ms lease run waits after SIGTERM before SIGKILL (default 10000)" },
@@ -376,6 +377,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     notes: [
       "Marks active spinoff rows landed, settles builder T3 threads, and withdraws queued handoff notes.",
       "Closing a spike retires its spinoff row as failed without marking it landed.",
+      "A ticket with a live demo row is not closed; end the demo with spinoff demo-done <ticket>.",
     ],
   },
 
@@ -1021,7 +1023,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         ],
       },
       state: {
-        summary: "Record a spinoff's verdict on its row (every repo but omnibus)",
+        summary: "Record a spinoff's verdict on its row (every repo but omnibus or personal)",
         usage: ["spinoff state <ticket|id> <landable|needs-human|blocked|partial> [--reason <r>] [--gate <g>]"],
         flags: [
           { flag: "--reason <line>", description: "Short reason for needs-human, blocked, or partial" },
@@ -1058,6 +1060,17 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         ],
         examples: ['spinoff abandon APP-12 --note "Wrong repo"'],
         notes: ["Interrupts the T3 thread, releases builder leases, and refuses rows with commits past base_sha."],
+      },
+      "demo-done": {
+        summary: "End a demo: stop its processes, remove its worktree and branch, close the ticket",
+        usage: ["spinoff demo-done <ticket> [--note <why>]"],
+        flags: [{ flag: "--note <why>", description: "Stored on the row as demo: <why> (default done)" }],
+        examples: ['spinoff demo-done APP-12 --note "shown to the owner"'],
+        notes: [
+          "Runs on the machine that holds the demo's worktree; elsewhere it exits 1 and names the path.",
+          "Each process whose cwd or binary is inside the worktree gets SIGTERM, then SIGKILL after 10 s.",
+          "Every step can run again: a second run reports what is already done.",
+        ],
       },
       sendback: {
         summary: "Return a handed-off spinoff to its builder with feedback",
@@ -1292,6 +1305,8 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       { flag: "--no-pace <why>", description: "Dispatch below high while usage runs ahead of the week; on the trail" },
       { flag: "--allow-paused <w>", description: "Dispatch a paused or archived project's ticket; the reason goes on the trail" },
       { flag: "--no-trial", description: "Run a single build while a model trial is active" },
+      { flag: "--sha <sha>", description: "Pin a demo ticket's worktree at this commit (default origin/main)" },
+      { flag: "--before <sha>", description: "Add a demo's before copy at this commit (ports: demo_env_by_repo)" },
     ],
     examples: [
       "spinoff APP-12 --complexity 5",
@@ -1601,7 +1616,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
 
   role: {
     section: "T3 & Teams",
-    summary: "Manage team role runs, start briefs, successor notes, and ticks",
+    summary: "Manage team role runs, briefs, successor notes, planned steps, and ticks",
     usage: ["role <subcommand> [args]"],
     subcommands: {
       start: {
@@ -1635,6 +1650,28 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         ],
         examples: ["role note core architect --body-file note.md"],
       },
+      next: {
+        summary: "Store, list or close a role's planned next steps",
+        usage: [
+          "role next <team> <role>",
+          'role next <team> <role> add "<step>" [--ticket <ref>]',
+          'role next <team> <role> done <id> [--note "<text>"]',
+          'role next <team> <role> drop <id> --note "<why>"',
+        ],
+        flags: [
+          { flag: "--ticket <ref>", description: "The ticket the step is about (add)" },
+          { flag: "--note <text>", description: "Why the step closed (done; required for drop)" },
+        ],
+        examples: ['role next core architect add "rebase the open branches" --ticket APP-12', "role next core architect", "role next core architect done 3"],
+        notes: [
+          "A step is one line, at most 300 characters. -q on add prints its id.",
+          "The start brief lists every open step under Planned next steps until it is closed.",
+          "role tick sends due steps as one inbox message: to a role with no open run (it starts one),",
+          "or to a quiet run 15 minutes after its last turn. A step goes to at most 2 runs.",
+          "Nothing is sent under the good-night lock.",
+          "Closing another role's or team's step, or a closed one, exits 1.",
+        ],
+      },
       tick: {
         summary: "Run one pass: due scheduled jobs, stale builders, flakes, idle repos, conflicts, quiet runs",
         usage: ["role tick [--team <t>[,<t>...]]"],
@@ -1650,7 +1687,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         ],
       },
     },
-    examples: ["role status core", "role brief core architect --peek", "role tick"],
+    examples: ["role status core", "role brief core architect --peek", "role next core architect", "role tick"],
   },
 
   send: {
@@ -2274,7 +2311,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
           { flag: "--cwd <path>", description: "Working directory for a command job" },
           { flag: "--host <name>", description: "Client hostname filter for a command job" },
           { flag: "--ignore-good-night", description: "Run even while the good-night lock is active" },
-          { flag: "--while-building", description: "Role job: fire only while its team has a build in flight" },
+          { flag: "--while-building", description: "Role job: fire only while its team has a build not waiting on the owner" },
         ],
         examples: [
           'schedule add sweep --cron "0 3 * * *" --team core --role architect --prompt "Sweep"',
@@ -2325,7 +2362,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       "Admin-only over the API (/schedules): scoped API tokens are refused with 403.",
       "`ob role tick` (every 15 min) runs due jobs; the server only claims, a command runs where it was claimed.",
       "Under good night an interval/cron job is skipped to its next time; a --once job waits for the lock to end.",
-      "A --while-building job is skipped while no build is launching, building or handed off (`run` too).",
+      "A --while-building job is skipped while no build is in flight, one waiting on the owner aside (`run` too).",
       "The names tick and runs are reserved.",
     ],
   },
@@ -2406,7 +2443,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         usage: ["ci main [--project <slug>] [--notify]"],
         flags: [
           { flag: "--project <slug>", description: "Check a single project" },
-          { flag: "--notify", description: "Notify the team's sentinel/architect on red runs and recovery" },
+          { flag: "--notify", description: "Store a note in the team's sentinel inbox on a red run and its recovery" },
         ],
         examples: ["ci main", "ci main --project app --notify"],
       },
@@ -2509,7 +2546,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       set: {
         summary: "Set a configuration value",
         usage: ["config set <key> <value>"],
-        examples: ["config set spinoff_engine claude"],
+        examples: ["config set spinoff_engine claude", `config set demo_env_by_repo '{"acme":{"ports":["PORT"]}}'`],
       },
     },
     examples: ["config", "config get spinoff_engine", "config set wayfinder_repo org/repo"],

@@ -40,6 +40,7 @@ import {
   OB_API_STATE_ACTIONS,
   OB_API_TRANSITION_ACTIONS,
   WHATSAPP_PREF_ACTIONS,
+  ROLE_CLIENT_LEVEL,
   type AcquireLeaseRequest,
   type AgentRequest,
   type ObApiAgentAction,
@@ -87,6 +88,21 @@ import {
 } from "./host-jobs.ts";
 import { parseSnapshotName, snapshotDirFor } from "../commands/db.ts";
 import { GITHUB_WEBHOOK_PATH, handleRun, receiveWebhook } from "../ci-main.ts";
+
+/**
+ * Refuse a role-run write from a client older than this server's role rules (ROLE_CLIENT_LEVEL), before anything is
+ * written: an old `ob` judges and ends role runs by old rules, so it must update before it writes one.
+ */
+function refuseOldRoleClient(body: Record<string, unknown>): void {
+  const sent = body.role_client;
+  if (typeof sent === "number" && Number.isInteger(sent) && sent >= ROLE_CLIENT_LEVEL) return;
+  const level = typeof sent === "number" && Number.isInteger(sent) ? String(sent) : "none";
+  throw new ApiFault(
+    "client_too_old",
+    426,
+    `this machine's ob is too old to start, end or update role runs (role client level ${level}, the server needs ${ROLE_CLIENT_LEVEL}). Update its OmniSlash checkout to origin/main (git -C <checkout> pull --ff-only) and run the command again. Nothing was changed.`,
+  );
+}
 
 /** How long one request may run before the server answers 504 (1616). `OB_API_REQUEST_TIMEOUT_MS` overrides it. */
 const API_REQUEST_TIMEOUT_MS = timeoutFromEnv("OB_API_REQUEST_TIMEOUT_MS", 120_000);
@@ -585,7 +601,7 @@ async function githubWebhook(store: Store, req: Request, deps: ObApiDeps): Promi
   const run = result.run;
   if (run) {
     const work = async () => {
-      const outcome = await handleRun(store, run, h.ciDeps(store, deps.secrets, deps.ci));
+      const outcome = await handleRun(store, run, h.ciDeps(store, deps.secrets));
       if (outcome.action === "failed") reportError(new Error(`ci main notice failed for ${run.repo} run ${run.runId}: ${outcome.reason}`), { daemon: "omnislash-web", route: "github-webhook" });
     };
     const defer = deps.ci?.defer ?? ((w: () => Promise<void>) => void w().catch((e) => reportError(e, { daemon: "omnislash-web", route: "github-webhook" })));
@@ -1099,12 +1115,12 @@ async function route(
       const q = url.searchParams.get("q")?.trim() ?? "";
       if (!q) bad("'q' is required");
       const limit = queryPositiveInt(url.searchParams, "limit");
-      return json(await h.gmailSearch(store, { q, limit }));
+      return json(await h.gmailSearch(store, { q, limit, account: url.searchParams.get("account")?.trim() || undefined }));
     }
     if (second === "list" && segments.length === 2 && method === "GET") {
       const limit = queryPositiveInt(url.searchParams, "limit");
       const since = url.searchParams.get("since")?.trim() || undefined;
-      return json(await h.gmailList(store, { limit, since }));
+      return json(await h.gmailList(store, { limit, since, account: url.searchParams.get("account")?.trim() || undefined }));
     }
     if (second === "sync" && segments.length === 2 && method === "POST") {
       const body = await readJson(req);
@@ -1117,18 +1133,20 @@ async function route(
             days: optPositiveInt(body, "days"),
             since: optString(body, "since"),
             max: optPositiveInt(body, "max"),
+            account: optString(body, "account"),
           },
           deps.google,
         ),
       );
     }
     // 1757: drafts. Create never sends; send needs `confirm: true` in the body and an EXISTING draft id.
+    const account = url.searchParams.get("account")?.trim() || undefined;
     if (second === "messages" && segments.length === 3 && method === "GET") {
-      return json(await h.gmailMessageRead(store, segments[2]!, deps.gmailDrafts));
+      return json(await h.gmailMessageRead(store, segments[2]!, deps.gmailDrafts, account));
     }
     if (second === "messages" && segments.length === 4 && segments[3] === "attachments" && method === "GET") {
       const name = url.searchParams.get("name") ?? undefined;
-      return json(await h.gmailMessageAttachments(store, segments[2]!, name, deps.gmailDrafts));
+      return json(await h.gmailMessageAttachments(store, segments[2]!, name, deps.gmailDrafts, account));
     }
     if (second === "drafts" && segments.length === 2 && method === "POST") {
       const body = await readJson(req, MAX_DRAFT_BODY_BYTES);
@@ -1145,12 +1163,13 @@ async function route(
             attachments: optAttachments(body),
           },
           deps.gmailDrafts,
+          account,
         ),
       );
     }
     // OB-1750: list, edit in place, delete (needs ?confirm=true). None of them sends.
     if (second === "drafts" && segments.length === 2 && method === "GET") {
-      return json(await h.gmailDraftList(store, queryPositiveInt(url.searchParams, "limit"), deps.gmailDrafts));
+      return json(await h.gmailDraftList(store, queryPositiveInt(url.searchParams, "limit"), deps.gmailDrafts, account));
     }
     if (second === "drafts" && segments.length === 4 && segments[3] === "edit" && method === "POST") {
       const body = await readJson(req, MAX_DRAFT_BODY_BYTES);
@@ -1173,20 +1192,21 @@ async function route(
             ...(attachments !== undefined && { attachments }),
           },
           deps.gmailDrafts,
+          account,
         ),
       );
     }
     if (second === "drafts" && segments.length === 3 && method === "DELETE") {
-      return json(await h.gmailDraftDelete(store, segments[2]!, url.searchParams.get("confirm") === "true", deps.gmailDrafts));
+      return json(await h.gmailDraftDelete(store, segments[2]!, url.searchParams.get("confirm") === "true", deps.gmailDrafts, account));
     }
     if (second === "drafts" && segments.length === 3 && method === "GET") {
-      return json(await h.gmailDraftShow(store, segments[2]!, deps.gmailDrafts));
+      return json(await h.gmailDraftShow(store, segments[2]!, deps.gmailDrafts, account));
     }
     if (second === "drafts" && segments.length === 4 && segments[3] === "send" && method === "POST") {
       const body = await readJson(req);
       // OB-1910: a send names the hash of the draft the human read; missing or not a string is a 400 before Gmail.
       const hash = reqString(body, "hash");
-      return json(await h.gmailSendDraft(store, segments[2]!, optBool(body, "confirm") === true, hash, deps.gmailDrafts));
+      return json(await h.gmailSendDraft(store, segments[2]!, optBool(body, "confirm") === true, hash, deps.gmailDrafts, account));
     }
     return null;
   }
@@ -1239,12 +1259,14 @@ async function route(
         },
         hostedDeps,
       );
-      if (outcome.ok) return html(hostedCallbackPage({ refreshToken: outcome.refreshToken }));
+      if (outcome.ok) return html(hostedCallbackPage({ refreshToken: outcome.refreshToken, secret: outcome.secret }));
       return html(hostedCallbackPage({ reason: outcome.reason }), 400);
     }
     // POST /google/auth-url: authenticated (bearer), the mint `ob google auth-url` calls.
     if (second === "auth-url" && method === "POST") {
-      return json(await h.googleAuthStart(store, await h.googleRedirectUri(store, req, url), hostedDeps));
+      const body = await readJson(req);
+      const account = optString(body, "account");
+      return json(await h.googleAuthStart(store, await h.googleRedirectUri(store, req, url), hostedDeps, account));
     }
     return null;
   }
@@ -1509,6 +1531,9 @@ async function route(
           trial_model: optString(body, "trial_model")?.trim() || null,
           model,
           dispatcher_thread_id: dispatcherThreadId,
+          // A demo's commits: the client resolved both in its checkout. Dropping base_sha here refused every demo sent over the API.
+          base_sha: optString(body, "base_sha")?.trim() || null,
+          demo_before_sha: optString(body, "demo_before_sha")?.trim() || null,
         },
         // Who dispatched comes from the token only: a body field of that name is ignored.
         { dispatchedBy }),
@@ -1838,6 +1863,29 @@ async function route(
       const body = await readJson(req);
       return json(await h.roleNoteWrite(store, second, { role: reqString(body, "role"), body: reqString(body, "body") }));
     }
+    // A role's planned next steps (`ob role next`).
+    if (third === "steps" && segments.length === 3 && method === "GET") {
+      return json(await h.roleStepsOpen(store, second, url.searchParams.get("role")));
+    }
+    if (third === "steps" && segments.length === 3 && method === "POST") {
+      const body = await readJson(req);
+      return json(await h.roleStepAdd(store, second, { role: reqString(body, "role"), body: reqString(body, "body"), ticket: optNullableString(body, "ticket") }), 201);
+    }
+    if (third === "steps" && segments.length === 4 && method === "POST") {
+      const id = Number(segments[3]);
+      if (!Number.isInteger(id) || id <= 0) throw new ApiFault("invalid_request", 400, `step id '${segments[3]}' is not a positive integer`);
+      const body = await readJson(req);
+      const reason = optString(body, "reason");
+      if (reason !== undefined && reason !== "done" && reason !== "dropped") bad("'reason' must be done or dropped");
+      return json(
+        await h.roleStepUpdate(store, second, id, {
+          role: reqString(body, "role"),
+          reason: reason as "done" | "dropped" | undefined,
+          note: optNullableString(body, "note"),
+          sent_run: optPositiveInt(body, "sent_run"),
+        }),
+      );
+    }
     if (third === "runs" && segments.length === 5 && segments[4] === "note-shown" && method === "POST") {
       const id = Number(segments[3]);
       if (!Number.isInteger(id) || id <= 0) throw new ApiFault("invalid_request", 400, `run id '${segments[3]}' is not a positive integer`);
@@ -1851,6 +1899,7 @@ async function route(
         // scoped start is refused here, before anything is launched, and not after T3 has made a thread.
         if (actingAs.has(req)) throw new ApiFault("forbidden", 403, "a role run is opened by the server's own token, not a scoped one");
         const body = await readJson(req);
+        refuseOldRoleClient(body);
         const res = await h.roleRunMark(store, second, { role: reqString(body, "role"), t3_host: reqString(body, "t3_host"), machine: optMachine(body, "machine") });
         return json(res, res.created ? 201 : 200);
       }
@@ -1863,12 +1912,15 @@ async function route(
         if (actingAs.has(req) && "thread_id" in body) {
           throw new ApiFault("forbidden", 403, "a role run's thread_id is set by the server's own token, not a scoped one");
         }
+        refuseOldRoleClient(body);
         const threadId = optString(body, "thread_id");
         const itemCount = optNullableInt(body, "item_count");
         const contextTokens = optNullableInt(body, "context_tokens");
         const lastActivity = optString(body, "last_activity_at");
         const endReason = optString(body, "end_reason");
         const machine = optMachine(body, "machine");
+        const missingSince = optNullableString(body, "missing_since");
+        if (typeof missingSince === "string" && Number.isNaN(Date.parse(missingSince))) bad("'missing_since' must be an ISO time or null");
         return json(
           await h.roleRunUpdate(store, second, id, {
             ...(threadId === undefined ? {} : { thread_id: threadId }),
@@ -1877,6 +1929,7 @@ async function route(
             ...(lastActivity === undefined ? {} : { last_activity_at: lastActivity }),
             ...(endReason === undefined ? {} : { end_reason: endReason }),
             ...(machine === undefined ? {} : { machine }),
+            ...(missingSince === undefined ? {} : { missing_since: missingSince }),
           }),
         );
       }
@@ -2002,7 +2055,7 @@ async function route(
     }
     if (third === "notify" && segments.length === 3 && method === "POST") {
       const body = await readJson(req);
-      return json(await h.ciMainNotifyRun(store, optString(body, "project")?.trim() || undefined, deps.secrets, deps.ci));
+      return json(await h.ciMainNotifyRun(store, optString(body, "project")?.trim() || undefined, deps.secrets));
     }
     return null;
   }

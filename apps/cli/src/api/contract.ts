@@ -32,7 +32,7 @@ import type { ReclaimEntry, SpinoffMode, SpinoffRow } from "../../../../platform
 import type { CheckResult } from "../../../../platform/cli-coord/src/spinoff-check.ts";
 import type { TokenUsage } from "../../../../platform/cli-coord/src/spinoff-tokens.ts";
 import type { WhatsappHit } from "../../../../platform/cli-whatsapp/src/ingest/whatsapp.ts";
-import type { EmailHit } from "../../../../platform/cli-sources/src/ingest/gmail.ts";
+import type { EmailHit, GmailAccountSyncResult } from "../../../../platform/cli-sources/src/ingest/gmail.ts";
 import type {
   GmailDeleteDraftResult,
   GmailDraftEdit,
@@ -48,6 +48,7 @@ import type { AgendaRow } from "../../../../platform/cli-sources/src/ingest/cale
 import type { Project } from "../project.ts";
 import type { Team, TeamView } from "../team.ts";
 import type { RoleRun } from "../role-run.ts";
+import type { RoleStep } from "../role-step.ts";
 import type { RoleBriefStoreFacts } from "../role-brief.ts";
 import type { TickFinding } from "../role-tick.ts";
 import type { RoleMessage } from "../inbox.ts";
@@ -114,6 +115,11 @@ const OB_API_ERROR_CODES = [
   "timeout",
   /** A shared store the handler needs was locked by someone else or unreadable; try again (OB-1935). */
   "busy",
+  /**
+   * A role-run write (start, end or update) from a client whose ROLE_CLIENT_LEVEL is lower than the server's, or that
+   * sends none: an older `ob` judges role runs by older rules, so it writes nothing until its checkout is updated.
+   */
+  "client_too_old",
   /** The handler threw. The message is the thrown message; no stack ever crosses the wire. */
   "internal",
 ] as const;
@@ -311,6 +317,9 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
   { method: "GET", path: "/teams/:name/tick", family: "teams", what: "what needs the team's architect, from the store (`ob role tick`, OS-67): stale builders, unfixed flakes, idle projects; each with its stamp. ?usage=critical|pace: the client's read of the dispatch gate's usage lines, so an idle project's item they refuse is passed over", scoped: "read" },
   { method: "GET", path: "/teams/:name/brief", family: "teams", what: "the store facts of a role's start brief (?role=); a read, so the waiting note stays until note-shown", scoped: "read" },
   { method: "POST", path: "/teams/:name/notes", family: "teams", what: "store a role's successor note on its open run, else its last ended one ({role, body}; 40 lines, 4000 characters)", scoped: "write" },
+  { method: "GET", path: "/teams/:name/steps", family: "teams", what: "a team's open planned steps (`ob role next`), oldest first (?role=)", scoped: "read" },
+  { method: "POST", path: "/teams/:name/steps", family: "teams", what: "store a role's planned next step ({role, body, ticket?}; one line, 300 characters); written_by_run is the role's open run", scoped: "write" },
+  { method: "POST", path: "/teams/:name/steps/:id", family: "teams", what: "close a role's open step ({role, reason: done|dropped, note?}; a drop needs a note), or record a run the tick sent it to ({role, sent_run})", scoped: "write" },
   { method: "POST", path: "/teams/:name/runs/:id/note-shown", family: "teams", what: "mark a run's successor note shown (after `ob role brief` printed it or `ob role start` delivered it)", scoped: "write" },
   { method: "POST", path: "/teams/:name/inbox", family: "teams", what: "store a message for a team role (`ob send`); a handoff's client_key stores it once", scoped: "write" },
   { method: "GET", path: "/teams/:name/inbox", family: "teams", what: "a team role's messages, oldest first (?role=; unread and not withdrawn unless ?unread=false)", scoped: "read" },
@@ -1283,6 +1292,8 @@ export interface SpinoffConfig {
   repo_checkouts: Record<string, string>;
   launcher: string;
   launcher_by_repo: Record<string, string>;
+  /** `demo_env_by_repo`, raw; a host older than it sends none. */
+  demo_env_by_repo?: string;
   /** The harness this store launches under (`claude` | `opencode`), resolved by the SERVER like the
    *  launcher (readSpinoffLaunchConfig) — a client has no business re-reading nothing settable on it. */
   engine: string;
@@ -1330,6 +1341,10 @@ export interface SpinoffsResponse {
 export interface EnqueueSpinoffRequest {  ticket_ref: string;
   repo: string;
   branch: string;
+  /** A demo's pinned commit, a full sha the client resolved in its checkout. Required for a demo, refused for any other ticket. */
+  base_sha?: string | null | undefined;
+  /** A demo's before commit, a full sha the client resolved; refused for any ticket that is not a demo. */
+  demo_before_sha?: string | null | undefined;
   worktree?: string | null | undefined;
   mode: SpinoffMode;
   brief: string;
@@ -1844,14 +1859,19 @@ export interface WhatsappPrefChatsResponse {
 // `ob google auth` (420) is the DESKTOP half: loopback RUNS on THIS machine; persist via POST /secrets.
 // 1305 adds the HOSTED half (see the /google types below): browser routes guarded by a one-time state.
 
+// An `account` (query `?account=`, or the sync body) names one Google account: `personal` (secret google)
+// or a `google-account-<name>` secret. Omitted, reads cover every account and sync runs them all; the
+// draft routes refuse (400) without it, and read/attachment take the stored row's account.
 export interface GmailSearchQuery {
   q: string;
   limit?: number | undefined;
+  account?: string | undefined;
 }
 
 export interface GmailListQuery {
   limit?: number | undefined;
   since?: string | undefined;
+  account?: string | undefined;
 }
 
 interface GmailHitsResponse {
@@ -1867,6 +1887,7 @@ export interface GmailSyncRequest {
   days?: number | undefined;
   since?: string | undefined;
   max?: number | undefined;
+  account?: string | undefined;
 }
 
 export interface GmailSyncResponse {
@@ -1874,6 +1895,8 @@ export interface GmailSyncResponse {
   skipped: number;
   ingested: number;
   cursor: string | null;
+  /** Each account synced, in order: its counts, or `error` when that account failed and the rest went on. */
+  accounts: GmailAccountSyncResult[];
 }
 
 // 1757: drafts. `POST /gmail/drafts/:id/send` refuses (400) unless the body is `{ "confirm": true, "hash": "<hex>" }`;
@@ -1920,6 +1943,11 @@ export interface AgendaResponse {
 // MINT stays on `POST /google/auth-url` (authenticated), because an unauthenticated mint would let anyone
 // who can reach this host start a flow and replace the stored token with their own Google account. The
 // callback persists through the same secret path the loopback flow uses.
+
+export interface GoogleAuthUrlRequest {
+  /** The account the token is stored for (default personal); the server keeps it in the minted state. */
+  account?: string | undefined;
+}
 
 export interface GoogleAuthUrlResponse {
   /** Google's consent URL, carrying a freshly minted single-use state. */
@@ -2024,11 +2052,21 @@ export interface TeamLeaveResponse {
 }
 
 // Role runs: one run per team role (`ob role`).
+
+/**
+ * The level of the rules a client uses to open, judge and end a role run. The server refuses a role-run write from a
+ * client that sends a lower level, or none, with `client_too_old`. Bump it in any change to how a client opens, judges
+ * or ends a role run, so every older client is refused and told to update.
+ */
+export const ROLE_CLIENT_LEVEL = 2;
+
 export interface RoleRunMarkRequest {
   role: string;
   t3_host: string;
   /** The machine the run opens on; an older client sends none and the run's machine stays unknown. */
   machine?: string | undefined;
+  /** The client's ROLE_CLIENT_LEVEL; a client that sends none is refused. */
+  role_client?: number | undefined;
 }
 
 export interface RoleRunUpdateRequest {
@@ -2039,6 +2077,10 @@ export interface RoleRunUpdateRequest {
   end_reason?: string | undefined;
   /** Recorded only on a run that has no machine yet. */
   machine?: string | undefined;
+  /** When its thread was first found missing; null clears it. */
+  missing_since?: string | null | undefined;
+  /** The client's ROLE_CLIENT_LEVEL; a client that sends none is refused. */
+  role_client?: number | undefined;
 }
 
 // `ob role tick`'s findings (OS-67), read on the server where the store is.
@@ -2054,6 +2096,29 @@ export interface RoleBriefResponse {
 export interface RoleNoteRequest {
   role: string;
   body: string;
+}
+
+// A role's planned next steps (`ob role next`).
+export interface RoleStepAddRequest {
+  role: string;
+  body: string;
+  ticket?: string | null | undefined;
+}
+
+/** Close a step (`reason`, with `note`), or record one run the tick sent it to (`sent_run`). */
+export interface RoleStepUpdateRequest {
+  role: string;
+  reason?: "done" | "dropped" | undefined;
+  note?: string | null | undefined;
+  sent_run?: number | undefined;
+}
+
+export interface RoleStepResponse {
+  step: RoleStep;
+}
+
+export interface RoleStepsResponse {
+  steps: RoleStep[];
 }
 
 export interface RoleRunResponse {

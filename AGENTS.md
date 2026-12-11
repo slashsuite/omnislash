@@ -9,7 +9,7 @@ credit in the commit message or the pull request body.
 
 ## Gate
 
-`gate.json` runs moon, the state-machine and workflow checks, the tracker ref check, `bun run knip` and `bun run audit`.
+`gate.json` runs moon, the state-machine and workflow checks, the tracker ref check and `bun run knip`. CI runs `bun run audit` in its own `audit` step before the gate.
 
 The tracker ref check (`scripts/check-refs.ts`) refuses a ticket ref in what a branch adds: refs new to an added line (editing a line that already carries one passes), added file names and its commit messages (merge commits are not read); the commit-msg hook checks each message and the required `gate` job checks the pull request title, which the `pr-title` workflow checks again on each edit. It also refuses a verdict line (`State:`, `Gate:` or `Visual:` at a line start) in a commit message and, with `--body` in those same two CI jobs, in the pull request body, which is not read for refs; a Dependabot body is skipped, and no `refs-allowed` comment excuses a verdict line. Record the verdict with `ob spinoff state`. Use a generic example such as `APP-12` in a fixture. A fixture that must name a real project prefix, such as a routing test that maps a ref to its project, ends each such line with a `refs-allowed` comment (`// refs-allowed`, `# refs-allowed` or `<!-- refs-allowed -->`); the check skips the line and counts it. File names under `test/` or `docs/` are read in any case, with or without a dash; elsewhere a name is refused only for an upper case prefix with a dash or two or more digits. When `origin/main` is missing the check says to run `git fetch origin main`.
 
