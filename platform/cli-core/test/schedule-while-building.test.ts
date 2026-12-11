@@ -7,6 +7,7 @@ import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { asStore, type Store } from "../../../apps/cli/src/db/store.ts";
 import { createScheduledJob, getScheduledJob, listScheduledJobRuns, runScheduledJobNow, tickScheduledJobs, updateScheduledJob, type ScheduledJob } from "../../../apps/cli/src/scheduled-jobs.ts";
+import { waitsOnOwner } from "../../../apps/cli/src/team-rows.ts";
 import { renderSchedules } from "../../../apps/cli/src/commands/role-tick.ts";
 import { createObApi } from "../../../apps/cli/src/api/server.ts";
 import { OB_API_PREFIX } from "../../../apps/cli/src/api/contract.ts";
@@ -153,6 +154,15 @@ describe("a due --while-building job", () => {
     expect(r.skipped).toEqual([{ job_id: expect.any(Number), name: "watchdog", due_at: NOW.toISOString(), next_run_at: NEXT }]);
     expect((await listScheduledJobRuns(s, "watchdog")).runs[0]!.output_tail).toBe("good night: skipped");
   });
+});
+
+test("a row waits on the owner only in the owner's merge call or building with a needs-human verdict", () => {
+  expect(waitsOnOwner({ status: "ready-for-gate", phase: "owner_merge_call" })).toBe(true);
+  expect(waitsOnOwner({ status: "launching", verdict: "needs-human" })).toBe(true);
+  expect(waitsOnOwner({ status: "launched", verdict: "needs-human" })).toBe(true);
+  expect(waitsOnOwner({ status: "ready-for-gate", phase: "gating", verdict: "needs-human" })).toBe(false);
+  expect(waitsOnOwner({ status: "launched", phase: "owner_merge_call" })).toBe(false);
+  expect(waitsOnOwner({ status: "pending", verdict: "needs-human" })).toBe(false);
 });
 
 test("a job without the flag fires with no build in flight", async () => {
