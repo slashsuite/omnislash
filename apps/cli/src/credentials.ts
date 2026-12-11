@@ -554,7 +554,7 @@ async function checkGoogleToken(store: Store, secretName: string, { http, master
     } catch (err) {
       return { ok: false, detail: `the stored token is unusable: ${(err as Error).message}` };
     }
-    // A grant Google already refused (OB-1950) is dead until a re-auth: no tokeninfo, no refresh POST.
+    // A grant Google already refused is dead until a re-auth: no tokeninfo, no refresh POST.
     if (token.refresh_invalid_at) return { ok: false, detail: googleInvalidGrantDetail(secretName) };
     const at = now ? Date.parse(now) : Date.now();
     const expiry = token.expiry ? Date.parse(token.expiry) : token.expiry_ms ?? null;
