@@ -2,7 +2,7 @@
 // `ob spinoff demo-done` ends it. In-process against fresh SQLite databases and a fake T3. The git half runs for real
 // in temp repos (a bare origin and a clone), so the pin, the worktree and the branch are what git says.
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
@@ -16,7 +16,8 @@ import { settleSweep } from "../../../apps/cli/src/t3/settle-sweep.ts";
 import type { T3Thread } from "../../../apps/cli/src/t3/client.ts";
 import { registerAgent } from "../src/agent.ts";
 import { liveHold } from "../src/lease.ts";
-import { __setSh, enqueueSpinoff, ensureWorktree, settleEndedBuilders, type SpinoffRow } from "../src/commands/spinoff.ts";
+import { __setSh, enqueueSpinoff, ensureWorktree, settleEndedBuilders, storeDemoPortsIo, type SpinoffRow } from "../src/commands/spinoff.ts";
+import { demoEnvFor, prepareDemoCopies, releaseDemoLeases, renderDemoEnv, type DemoPortsIo } from "../src/spinoff-demo-copies.ts";
 import { splitOwnRows } from "../../../apps/cli/src/t3/dispatch.ts";
 import { flakeSlotKeyFor } from "../src/spinoff-flake.ts";
 import { decideWorktree, type SweepWorktree } from "../src/worktree-sweep.ts";
@@ -669,5 +670,221 @@ describe("ob spinoff demo-done", () => {
     expect(again.out).toContain("already removed");
     expect(again.out).toContain("already deleted");
     expect(again.out).toContain("is closed");
+  });
+});
+
+// --- the before copy and its ports ---------------------------------------------------------------------
+
+/** A fake \`ss\` line for each listening port. */
+const ssOf = (ports: number[]) => ports.map((p) => `LISTEN 0 4096 0.0.0.0:${p} 0.0.0.0:* users:(("node",pid=1,fd=3))`).join("\n");
+
+function storeIo(dbPath: string, listening: number[] = []) {
+  const db = openDb(dbPath, { create: true });
+  restores.push(() => db.close());
+  return { ...storeDemoPortsIo(asStore(db)), ss: () => ssOf(listening), route: () => null, ufw: () => null, tailscaleIp: () => "100.64.0.9" };
+}
+
+function plainRepo(): string {
+  const dir = mkdtempSync(join(tmpdir(), "ob-demo-copy-"));
+  restores.push(() => rmSync(dir, { recursive: true, force: true }));
+  git(dir, "init", "-q");
+  return dir;
+}
+
+const shGit = (cmd: string[], cwd?: string) => run(cmd, cwd);
+
+describe("a demo's before copy", () => {
+  test("--before makes a second worktree at the before commit, with leased ports, env files and one exclude line; show prints both", async () => {
+    realGit();
+    const w = gitWorld();
+    const second = pushCommit(w.seed, "second");
+    const dbPath = freshDbPath();
+    const t3 = t3For(w.repo);
+    const id = await ticket(dbPath, { tags: ["demo"] });
+    const wt = freshWt(w);
+    const r = await dispatchDemo(dbPath, id, w.repo, wt, "--before", w.first);
+    expect(r.err).not.toContain("error");
+    expect(r.code).toBe(0);
+    expect(t3.launches).toHaveLength(1);
+    const [row] = await demoRows(dbPath);
+    expect(row!.base_sha).toBe(second);
+    expect(row!.demo_before_sha).toBe(w.first);
+    expect(git(wt, "rev-parse", "HEAD")).toBe(second);
+    expect(git(`${wt}-before`, "rev-parse", "HEAD")).toBe(w.first);
+    expect(git(`${wt}-before`, "rev-parse", "--abbrev-ref", "HEAD")).toBe(`${row!.branch}-before`);
+    const afterEnv = readFileSync(join(wt, ".ob-demo.env"), "utf8").split("\n");
+    const beforeEnv = readFileSync(join(`${wt}-before`, ".ob-demo.env"), "utf8").split("\n");
+    expect(afterEnv[0]).toBe("OB_DEMO_SIDE=after");
+    expect(beforeEnv[0]).toBe("OB_DEMO_SIDE=before");
+    const db = openDb(dbPath);
+    const leases = db.query("SELECT resource, holder FROM lease WHERE holder LIKE 'demo:%' ORDER BY holder").all() as Array<{ resource: string; holder: string }>;
+    db.close();
+    expect(leases.map((l) => l.holder.split(":").at(-1))).toEqual(["after", "before"]);
+    expect(afterEnv).toContain(`PORT=${leases[0]!.resource.slice(5)}`);
+    const exclude = readFileSync(join(w.repo, ".git", "info", "exclude"), "utf8");
+    expect(exclude.split("\n").filter((l) => l === ".ob-demo.env")).toHaveLength(1);
+    expect(git(wt, "status", "--porcelain")).toBe("");
+
+    const show = await runCli(dbPath, ["spinoff", "show", id]);
+    expect(show.out).toContain(`demo after:  PORT=${leases[0]!.resource.slice(5)}`);
+    expect(show.out).toContain(`demo before:  PORT=${leases[1]!.resource.slice(5)}`);
+  });
+
+  test("--before on a ticket that is not a demo exits 2", async () => {
+    realGit();
+    const w = gitWorld();
+    const dbPath = freshDbPath();
+    t3For(w.repo);
+    const id = await ticket(dbPath, { body: "## Drilled\n- read\n\n## Done when\n- a test" });
+    const r = await runCli(dbPath, ["spinoff", id, "--repo", w.repo, "--worktree", freshWt(w), "--brief", "b", "--no-check", "test", "--before", w.first]);
+    expect(r.code).toBe(2);
+    expect(await rows(dbPath)).toEqual([]);
+  });
+
+  test("an unknown before commit exits 1 and a before equal to the after exits 2; nothing is queued", async () => {
+    realGit();
+    const w = gitWorld();
+    const dbPath = freshDbPath();
+    t3For(w.repo);
+    const id = await ticket(dbPath, { tags: ["demo"] });
+    expect((await dispatchDemo(dbPath, id, w.repo, freshWt(w), "--before", "f".repeat(40))).code).toBe(1);
+    expect((await dispatchDemo(dbPath, id, w.repo, freshWt(w), "--before", w.first)).code).toBe(2);
+    expect(await rows(dbPath)).toEqual([]);
+  });
+
+  test("spinoff queue stores the before commit; a later dispatch with another --before exits 1 naming both", async () => {
+    realGit();
+    const w = gitWorld();
+    const second = pushCommit(w.seed, "second");
+    pushCommit(w.seed, "third");
+    const dbPath = freshDbPath();
+    t3For(w.repo);
+    const id = await ticket(dbPath, { tags: ["demo"] });
+    const wt = freshWt(w);
+    const q = await runCli(dbPath, ["spinoff", "queue", id, "--repo", w.repo, "--worktree", wt, "--brief", "b", "--before", w.first]);
+    expect(q.code).toBe(0);
+    expect((await demoRows(dbPath))[0]!.demo_before_sha).toBe(w.first);
+    const r = await dispatchDemo(dbPath, id, w.repo, wt, "--before", second);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain(w.first.slice(0, 12));
+    expect(r.err).toContain(second.slice(0, 12));
+  });
+
+  test("a path longer than maxPathBytes is refused before any row", async () => {
+    realGit();
+    const w = gitWorld();
+    const dbPath = freshDbPath();
+    t3For(w.repo);
+    expect((await runCli(dbPath, ["config", "set", "demo_env_by_repo", JSON.stringify({ acme: { ports: ["PORT"], maxPathBytes: 10 } })])).code).toBe(0);
+    const id = await ticket(dbPath, { tags: ["demo"] });
+    const r = await dispatchDemo(dbPath, id, w.repo, freshWt(w));
+    expect(r.code).toBe(1);
+    expect(await rows(dbPath)).toEqual([]);
+  });
+
+  test("spinoff queue refuses a long path too, and the store takes only a full before sha", async () => {
+    realGit();
+    const w = gitWorld();
+    const dbPath = freshDbPath();
+    t3For(w.repo);
+    expect((await runCli(dbPath, ["config", "set", "demo_env_by_repo", JSON.stringify({ acme: { maxPathBytes: 10 } })])).code).toBe(0);
+    const id = await ticket(dbPath, { tags: ["demo"] });
+    expect((await runCli(dbPath, ["spinoff", "queue", id, "--repo", w.repo, "--worktree", freshWt(w), "--brief", "b"])).code).toBe(1);
+    expect(await rows(dbPath)).toEqual([]);
+    const db = openDb(dbPath);
+    restores.push(() => db.close());
+    await expect(enqueueSpinoff(db, { ticketRef: id, repo: "/r/acme", branch: "x", mode: "interactive", brief: "b", worktree: "/r/x", baseSha: "a".repeat(40), demoBeforeSha: "main" })).rejects.toThrow(/full commit sha/);
+  });
+
+  test("config set refuses a bad demo_env_by_repo shape with a usage error", async () => {
+    const dbPath = freshDbPath();
+    for (const bad of ["[]", '{"acme":{"ports":["port"]}}', '{"acme":{"env":{"X":"{NOPE}"}}}', '{"acme":{"ports":["PORT"],"env":{"PORT":"x"}}}']) {
+      expect((await runCli(dbPath, ["config", "set", "demo_env_by_repo", bad])).code).toBe(2);
+    }
+  });
+
+  test("templates fill {host} and port names; values are single-quoted", () => {
+    const spec = demoEnvFor(JSON.stringify({ acme: { ports: ["PORT", "API_PORT"], env: { API_URL: "http://{host}:{API_PORT}", Q: "it's" } } }), "/x/acme");
+    const text = renderDemoEnv("after", spec, { PORT: 5100, API_PORT: 5101 }, "100.64.0.9");
+    expect(text.split("\n")[0]).toBe("OB_DEMO_SIDE=after");
+    expect(text).toContain("API_URL='http://100.64.0.9:5101'");
+    expect(text).toContain("Q='it'\\''s'");
+  });
+});
+
+describe("a demo's ports", () => {
+  const row = (wt: string) => ({ ticket_ref: "APP-12", worktree: wt, demo_before_sha: "b".repeat(40) });
+
+  test("a launch refuses a path longer than maxPathBytes before it takes a port", async () => {
+    const io = storeIo(freshDbPath());
+    await expect(prepareDemoCopies(row("/r/a-long-demo-path"), { ports: ["PORT"], env: {}, maxPathBytes: 8 }, io, shGit)).rejects.toThrow();
+    expect(await io.leases()).toEqual([]);
+  });
+
+  test("a re-launch keeps the held ports and claims only a newly named one", async () => {
+    const after = plainRepo();
+    mkdirSync(`${after}-before`);
+    restores.push(() => rmSync(`${after}-before`, { recursive: true, force: true }));
+    const io = storeIo(freshDbPath());
+    const first = await prepareDemoCopies(row(after), { ports: ["PORT"], env: {}, maxPathBytes: null }, io, shGit);
+    const again = await prepareDemoCopies(row(after), { ports: ["PORT", "API_PORT"], env: {}, maxPathBytes: null }, io, shGit);
+    expect(again[0]!.ports.PORT).toBe(first[0]!.ports.PORT);
+    expect(again[1]!.ports.PORT).toBe(first[1]!.ports.PORT);
+    const all = [...Object.values(again[0]!.ports), ...Object.values(again[1]!.ports)];
+    expect(new Set(all).size).toBe(4);
+    expect((await io.leases()).filter((l) => (l.holder ?? "").startsWith("demo:"))).toHaveLength(4);
+  });
+
+  test("too few free ports exits 1, gives back what this run took and names the holders", async () => {
+    const after = plainRepo();
+    mkdirSync(`${after}-before`);
+    restores.push(() => rmSync(`${after}-before`, { recursive: true, force: true }));
+    const busy = Array.from({ length: 99 }, (_, i) => 5100 + i); // one free port: the after copy takes it, the before copy finds none
+    const io = storeIo(freshDbPath(), busy);
+    await expect(prepareDemoCopies(row(after), { ports: ["PORT"], env: {}, maxPathBytes: null }, io, shGit)).rejects.toThrow(/too few free ports.*Held now/s);
+    expect((await io.leases()).filter((l) => (l.holder ?? "").startsWith("demo:"))).toEqual([]);
+    expect(existsSync(join(after, ".ob-demo.env"))).toBe(false);
+  });
+
+  test("the API release lists the leases and gives back each port of each holder through the release half", async () => {
+    const released: string[] = [];
+    const leases = [
+      { resource: "port:5100", holder: "demo:app-12:after" },
+      { resource: "port:5101", holder: "demo:app-12:before" },
+      { resource: "port:5102", holder: "someone-else" },
+    ] as unknown as Awaited<ReturnType<DemoPortsIo["leases"]>>;
+    const io = { leases: async () => leases, release: async (resource: string, holder: string) => void released.push(`${resource} ${holder}`) };
+    const out = await releaseDemoLeases(io, ["demo:app-12:after", "demo:app-12:before"]);
+    expect(released).toEqual(["port:5100 demo:app-12:after", "port:5101 demo:app-12:before"]);
+    expect(out).toHaveLength(2);
+  });
+
+  test("demo-done stops the before copy too, removes both worktrees and branches, releases both holders; a second run is a no-op", async () => {
+    realGit();
+    const w = gitWorld();
+    pushCommit(w.seed, "second");
+    const dbPath = freshDbPath();
+    t3For(w.repo);
+    const id = await ticket(dbPath, { tags: ["demo"] });
+    const wt = freshWt(w);
+    expect((await dispatchDemo(dbPath, id, w.repo, wt, "--before", w.first)).code).toBe(0);
+    const [row] = await demoRows(dbPath);
+    const before = Bun.spawn(["sleep", "300"], { cwd: `${wt}-before`, stdout: "ignore", stderr: "ignore" });
+    restores.push(() => before.kill("SIGKILL"));
+    const r = await runCli(dbPath, ["spinoff", "demo-done", id]);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain(`pid ${before.pid}: stopped (SIGTERM)`);
+    await before.exited;
+    expect(existsSync(wt)).toBe(false);
+    expect(existsSync(`${wt}-before`)).toBe(false);
+    expect(run(["git", "-C", w.repo, "rev-parse", "--verify", "--quiet", `refs/heads/${row!.branch}-before`]).ok).toBe(false);
+    expect(r.out).toContain("ports: released");
+    const db = openDb(dbPath);
+    expect(db.query("SELECT COUNT(*) AS n FROM lease WHERE holder LIKE 'demo:%'").get()).toEqual({ n: 0 });
+    db.close();
+    const again = await runCli(dbPath, ["spinoff", "demo-done", id]);
+    expect(again.code).toBe(0);
+    expect(again.out).toContain("nothing left to do");
+    expect(again.out).toContain("ports: already released");
   });
 });

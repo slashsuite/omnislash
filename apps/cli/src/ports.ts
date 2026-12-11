@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { UsageError } from "./errors.ts";
 import { print, warn } from "./output.ts";
 import type { Mode } from "./output.ts";
-import { acquireLease, leaseHolderId, leaseStatus, type LeaseStatusRow } from "../../../platform/cli-coord/src/lease.ts";
+import { acquireLease, leaseHolderId, leaseStatus, releaseLease, type LeaseStatusRow } from "../../../platform/cli-coord/src/lease.ts";
 import { refKey } from "../../../platform/cli-coord/src/clean-repo.ts";
 import type { Ctx } from "./ctx.ts";
 
@@ -288,6 +288,10 @@ export interface PortsIo {
   route(): string | null;
   /** /etc/ufw/user.rules text, or null when unreadable. */
   ufw(): string | null;
+  /** Give `resource` back when `holder` holds it; a lease `holder` does not hold is left as it is. */
+  release(resource: string, holder: string): Promise<void>;
+  /** The first line of `tailscale ip -4`, or null when tailscale is missing or prints nothing. */
+  tailscaleIp(): string | null;
   /** Fallback holder when none is given. */
   defaultHolder(): string;
 }
@@ -303,7 +307,8 @@ function spawnText(argv: string[]): string | null {
 }
 
 /** The real machine reads. The lease halves are added by the caller (local store or API client). */
-export const machineIo: Pick<PortsIo, "ss" | "route" | "ufw"> = {
+export const machineIo: Pick<PortsIo, "ss" | "route" | "ufw" | "tailscaleIp"> = {
+  tailscaleIp: () => spawnText(["tailscale", "ip", "-4"])?.split("\n")[0]?.trim() || null,
   ss: () => spawnText(["ss", "-ltnpH"]),
   route: () => spawnText(["ip", "-4", "route", "get", "1.1.1.1"]),
   ufw: () => {
@@ -431,6 +436,9 @@ export async function cmdPorts(ctx: Ctx): Promise<void> {
     acquire: async (resource, holder, ttlS) => {
       const r = await acquireLease(store, resource, holder, ttlS);
       return { ok: r.ok, holder: r.holder };
+    },
+    release: async (resource, holder) => {
+      await releaseLease(store, resource, holder);
     },
     defaultHolder: leaseHolderId,
   };

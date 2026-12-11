@@ -153,6 +153,8 @@ import {
   renderResume,
 } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
 import { spinoffStatusWord } from "../../../../platform/cli-coord/src/spinoff-vocab.ts";
+import { demoCopies, demoEnvFor, demoShowLines, releaseDemoLeases, pinDemoBefore, prepareDemoCopies, refuseLongDemoPaths, type DemoPortsIo } from "../../../../platform/cli-coord/src/spinoff-demo-copies.ts";
+import { machineIo } from "../ports.ts";
 import { demoBranchFor, demoDone, demoHandoffRefusal, isDemoRow, isDemoTagged, pickDemoRow, pidAlive, pidKill, pinDemoDispatch } from "../../../../platform/cli-coord/src/spinoff-demo.ts";
 import { refuseDispatchOverUsage, refuseNoPaceOnSendBack, refuseOverUsage } from "../usage-gate.ts";
 import { readRowTokens, type TokenUsage } from "../../../../platform/cli-coord/src/spinoff-tokens.ts";
@@ -370,6 +372,22 @@ export function launchConfig(wire: SpinoffConfig): SpinoffLaunchConfig {
     launcherByRepo: wire.launcher_by_repo ?? {},
     engine: wire.engine === "opencode" ? "opencode" : "claude", // missing/wrong engine on the wire predates 0023: those launches all were claude
     tierModels: wire.tier_models ?? "", // a host older than 1480 sends none: the defaults
+    demoEnvByRepo: wire.demo_env_by_repo ?? "{}",
+  };
+}
+
+/** A demo's port seam over the API: this machine's ss, route and tailscale, and the server's lease table. */
+export function apiDemoPortsIo(client: ApiClient): DemoPortsIo {
+  return {
+    ...machineIo,
+    leases: async () => (await client.leases()).leases,
+    acquire: async (resource, holder, ttlS) => {
+      const r = await client.acquireLease({ resource, holder, ttl_s: ttlS });
+      return { ok: r.ok, holder: r.holder };
+    },
+    release: async (resource, holder) => {
+      await client.releaseLease(resource, { holder });
+    },
   };
 }
 
@@ -1046,6 +1064,7 @@ async function launchEntryOverApi(
   const routeMoves: Array<{ from: string; to: string; note: string }> = []; // OS-145: written on the trail by the host
   try {
     prep = prepareLaunchIn(cfg, row);
+    if (isDemoRow(row)) await prepareDemoCopies(row, demoEnvFor(cfg.demoEnvByRepo ?? "{}", row.repo), apiDemoPortsIo(ctx.client), overlapSh);
     const launcher = prep.launcher;
     const beat = apiSpinoffSteps(ctx.client).heartbeatClaim;
     // OB-2075: the claim hands back the stored row; an urgent one launches on the tier the host listed.
@@ -1185,7 +1204,10 @@ async function apiEnqueue(ctx: ApiCtx, sub: string, queueOnly: boolean): Promise
   if (shaFlag !== undefined && !demo) throw new UsageError(`--sha pins a demo; ${ticketRef} is not tagged demo`);
   if (demo && flag(ctx, "branch") !== undefined) throw new UsageError(`a demo runs on ${demoBranchFor(ticketRef)}; drop --branch`);
   const branch = demo ? demoBranchFor(demoRef) : (flag(ctx, "branch") ?? (await apiDefaultBranch(ctx, cfg, repo, ticketRef)));
+  const beforeFlag = flag(ctx, "before");
+  if (beforeFlag !== undefined && !demo) throw new UsageError(`--before adds a demo's before copy; ${ticketRef} is not tagged demo`);
   let baseSha: string | null = null;
+  let demoBeforeSha: string | null = null;
   if (demo) {
     const live = (await ctx.client.spinoffs({})).spinoffs
       .filter((r) => r.ticket_ref === demoRef && isDemoRow(r) && IN_FLIGHT.has(r.status))
@@ -1193,6 +1215,8 @@ async function apiEnqueue(ctx: ApiCtx, sub: string, queueOnly: boolean): Promise
     const repoPath = rowRepoPathIn(cfg, repo);
     const path = flag(ctx, "worktree") ?? `${repoPath}.${worktreeKeyOf({ repo, branch, ticket_ref: demoRef })}`;
     baseSha = pinDemoDispatch(overlapSh, { ref: demoRef, repoPath, branch, worktree: path, sha: shaFlag, live });
+    demoBeforeSha = pinDemoBefore(overlapSh, { ref: demoRef, repoPath, branch, worktree: path, before: beforeFlag, after: baseSha, live });
+    refuseLongDemoPaths(demoCopies({ ticket_ref: demoRef, worktree: path, demo_before_sha: demoBeforeSha }).map((c) => c.path), demoEnvFor(cfg.demoEnvByRepo ?? "{}", repo).maxPathBytes);
   }
   // OS-177: `--complexity` is the routing key; `--tier` is its alias, with one stderr note. Both: exit 2.
   const complexity = dispatchComplexityFlags(flag(ctx, "complexity"), flag(ctx, "tier"));
@@ -1243,6 +1267,7 @@ async function apiEnqueue(ctx: ApiCtx, sub: string, queueOnly: boolean): Promise
     repo,
     branch,
     base_sha: baseSha,
+    demo_before_sha: demoBeforeSha,
     worktree: flag(ctx, "worktree") ?? null,
     mode,
     brief,
@@ -1822,6 +1847,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
     else {
       const planned = await apiPlannedFiles(ctx, [row]); // OB-2131: the files: line
       print(renderSpinoffShow(row, ctx.mode === "json", ctx.mode === "json" ? undefined : showStateFor(row), showFilesFor(row, planned(row))));
+      if (ctx.mode !== "json" && isDemoRow(row)) for (const line of demoShowLines(row, (await ctx.client.leases()).leases)) print(line);
     }
     return;
   }
@@ -1878,6 +1904,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
             return { done: false, error: (e as Error).message };
           }
         },
+        releaseLeases: (holders) => releaseDemoLeases(apiDemoPortsIo(ctx.client), holders),
         closed: async () => (await apiItemOrNull(ctx.client, row.item_id ?? row.ticket_ref))?.status === "done",
         close: (note) => apiCloseWithNote(ctx, row.item_id ?? item?.id ?? row.ticket_ref, note, { out: ctx.mode === "json" ? (s) => (closeJson = s) : undefined }),
       },

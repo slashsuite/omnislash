@@ -1305,6 +1305,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       { flag: "--allow-paused <w>", description: "Dispatch a paused or archived project's ticket; the reason goes on the trail" },
       { flag: "--no-trial", description: "Run a single build while a model trial is active" },
       { flag: "--sha <sha>", description: "Pin a demo ticket's worktree at this commit (default origin/main)" },
+      { flag: "--before <sha>", description: "Add a demo's before copy at this commit (ports: demo_env_by_repo)" },
     ],
     examples: [
       "spinoff APP-12 --complexity 5",
@@ -2544,7 +2545,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       set: {
         summary: "Set a configuration value",
         usage: ["config set <key> <value>"],
-        examples: ["config set spinoff_engine claude"],
+        examples: ["config set spinoff_engine claude", `config set demo_env_by_repo '{"acme":{"ports":["PORT"]}}'`],
       },
     },
     examples: ["config", "config get spinoff_engine", "config set wayfinder_repo org/repo"],

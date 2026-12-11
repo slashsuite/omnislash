@@ -1110,6 +1110,9 @@ async function apiPorts(ctx: ApiCtx): Promise<void> {
 			const r = await ctx.client.acquireLease({ resource, holder, ttl_s: ttlS });
 			return { ok: r.ok, holder: r.holder };
 		},
+		release: async (resource, holder) => {
+			await ctx.client.releaseLease(resource, { holder });
+		},
 		defaultHolder: leaseHolderId,
 	};
 	await runPorts({ args: ctx.args, flags: ctx.flags as unknown as Record<string, unknown>, mode: ctx.mode }, io);

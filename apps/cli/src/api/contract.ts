@@ -1292,6 +1292,8 @@ export interface SpinoffConfig {
   repo_checkouts: Record<string, string>;
   launcher: string;
   launcher_by_repo: Record<string, string>;
+  /** `demo_env_by_repo`, raw; a host older than it sends none. */
+  demo_env_by_repo?: string;
   /** The harness this store launches under (`claude` | `opencode`), resolved by the SERVER like the
    *  launcher (readSpinoffLaunchConfig) — a client has no business re-reading nothing settable on it. */
   engine: string;
@@ -1341,6 +1343,8 @@ export interface EnqueueSpinoffRequest {  ticket_ref: string;
   branch: string;
   /** A demo's pinned commit, a full sha the client resolved in its checkout. Required for a demo, refused for any other ticket. */
   base_sha?: string | null | undefined;
+  /** A demo's before commit, a full sha the client resolved; refused for any ticket that is not a demo. */
+  demo_before_sha?: string | null | undefined;
   worktree?: string | null | undefined;
   mode: SpinoffMode;
   brief: string;
