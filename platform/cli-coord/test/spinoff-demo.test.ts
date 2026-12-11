@@ -16,7 +16,7 @@ import { settleSweep } from "../../../apps/cli/src/t3/settle-sweep.ts";
 import type { T3Thread } from "../../../apps/cli/src/t3/client.ts";
 import { registerAgent } from "../src/agent.ts";
 import { liveHold } from "../src/lease.ts";
-import { __setSh, enqueueSpinoff, settleEndedBuilders, type SpinoffRow } from "../src/commands/spinoff.ts";
+import { __setSh, enqueueSpinoff, ensureWorktree, settleEndedBuilders, type SpinoffRow } from "../src/commands/spinoff.ts";
 import { splitOwnRows } from "../../../apps/cli/src/t3/dispatch.ts";
 import { flakeSlotKeyFor } from "../src/spinoff-flake.ts";
 import { decideWorktree, type SweepWorktree } from "../src/worktree-sweep.ts";
@@ -357,6 +357,18 @@ describe("ob spinoff on a demo ticket", () => {
     } finally {
       db2.close();
     }
+  });
+
+  test("the launch adopts a demo worktree only at its pinned commit", () => {
+    realGit();
+    const w = gitWorld();
+    const second = pushCommit(w.seed, "second");
+    git(w.repo, "fetch", "-q", "origin");
+    const wt = freshWt(w);
+    git(w.repo, "worktree", "add", "-q", "--detach", wt, second);
+    const row = { id: 1, ticket_ref: "APP-12", repo: w.repo, branch: "demo/app-12", worktree: wt, base_sha: w.first } as unknown as SpinoffRow;
+    expect(() => ensureWorktree(row)).toThrow("not the pinned");
+    expect(ensureWorktree({ ...row, base_sha: second })).toBe(wt);
   });
 
   test("--sha on a ticket that is not a demo exits 2", async () => {

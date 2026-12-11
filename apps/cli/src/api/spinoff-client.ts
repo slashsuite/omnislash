@@ -246,10 +246,10 @@ async function readStdin(): Promise<string> {
 async function apiItemBriefSource(
   client: ApiClient,
   ticketRef: string,
-): Promise<{ title: string | null; body: string | null; tags?: string[] } | null> {
+): Promise<{ title: string | null; body: string | null; tags?: string[]; ref?: string | null } | null> {
   try {
     const { item } = await client.item(ticketRef);
-    return { title: item.title, body: item.body, tags: item.tags ?? [] };
+    return { title: item.title, body: item.body, tags: item.tags ?? [], ref: item.ref ?? null };
   } catch (e) {
     if (e instanceof ApiError && e.status === 404) return null;
     throw e;
@@ -1175,22 +1175,24 @@ async function apiEnqueue(ctx: ApiCtx, sub: string, queueOnly: boolean): Promise
   const itemOnce = () => (itemRead ??= apiItemBriefSource(ctx.client, ticketRef));
   const shaFlag = flag(ctx, "sha");
   const kindRead = await itemOnce().then(
-    (i) => ({ tags: i?.tags ?? [], error: null as string | null }),
-    (e: unknown) => ({ tags: [] as string[], error: (e as Error).message }),
+    (i) => ({ tags: i?.tags ?? [], ref: i?.ref ?? null, error: null as string | null }),
+    (e: unknown) => ({ tags: [] as string[], ref: null, error: (e as Error).message }),
   );
   const demo = isDemoTagged(kindRead.tags);
+  // The server keys a demo's branch, worktree and row by the item's ref, not by the ref as typed (a bare id).
+  const demoRef = kindRead.ref ?? ticketRef;
   if (shaFlag !== undefined && kindRead.error !== null) throw new AppError(`could not read ob item ${ticketRef} to confirm it is a demo: ${kindRead.error}`);
   if (shaFlag !== undefined && !demo) throw new UsageError(`--sha pins a demo; ${ticketRef} is not tagged demo`);
   if (demo && flag(ctx, "branch") !== undefined) throw new UsageError(`a demo runs on ${demoBranchFor(ticketRef)}; drop --branch`);
-  const branch = demo ? demoBranchFor(ticketRef) : (flag(ctx, "branch") ?? (await apiDefaultBranch(ctx, cfg, repo, ticketRef)));
+  const branch = demo ? demoBranchFor(demoRef) : (flag(ctx, "branch") ?? (await apiDefaultBranch(ctx, cfg, repo, ticketRef)));
   let baseSha: string | null = null;
   if (demo) {
     const live = (await ctx.client.spinoffs({})).spinoffs
-      .filter((r) => r.ticket_ref === ticketRef && isDemoRow(r) && IN_FLIGHT.has(r.status))
+      .filter((r) => r.ticket_ref === demoRef && isDemoRow(r) && IN_FLIGHT.has(r.status))
       .sort((a, b) => b.id - a.id)[0];
     const repoPath = rowRepoPathIn(cfg, repo);
-    const path = flag(ctx, "worktree") ?? `${repoPath}.${worktreeKeyOf({ repo, branch, ticket_ref: ticketRef })}`;
-    baseSha = pinDemoDispatch(overlapSh, { ref: ticketRef, repoPath, branch, worktree: path, sha: shaFlag, live });
+    const path = flag(ctx, "worktree") ?? `${repoPath}.${worktreeKeyOf({ repo, branch, ticket_ref: demoRef })}`;
+    baseSha = pinDemoDispatch(overlapSh, { ref: demoRef, repoPath, branch, worktree: path, sha: shaFlag, live });
   }
   // OS-177: `--complexity` is the routing key; `--tier` is its alias, with one stderr note. Both: exit 2.
   const complexity = dispatchComplexityFlags(flag(ctx, "complexity"), flag(ctx, "tier"));

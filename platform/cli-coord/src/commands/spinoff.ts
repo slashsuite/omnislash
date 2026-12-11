@@ -1614,11 +1614,20 @@ function prBaseOf(out: string): { base: string } | { error: string } {
  */
 export function ensureWorktree(row: SpinoffRow): string {
   const path = row.worktree || worktreePath(row.repo, worktreeKeyOf(row));
-  if (existsSync(path)) return path;
-  const adopted = findWorktreeForBranch(row.repo, row.branch);
-  if (adopted) return adopted;
-  // A demo starts at the commit it is pinned to, never at main.
+  // A demo starts at the commit it is pinned to, never at main, and adopts only a worktree at that commit.
   const pinned = isDemoBranch(row.branch) && row.base_sha ? row.base_sha : null;
+  const atPin = (p: string): string => {
+    if (!pinned) return p;
+    const head = sh(["git", "-C", p, "rev-parse", "HEAD"]);
+    const at = head.ok ? (head.out ?? "").trim() : "";
+    if (at !== pinned) {
+      throw new AppError(`demo ${row.ticket_ref}: the worktree at ${p} is at ${at.slice(0, 12) || "no readable commit"}, not the pinned ${pinned.slice(0, 12)}; remove it (git -C ${row.repo} worktree remove --force ${p}; git -C ${row.repo} branch -D ${row.branch}) and dispatch again`);
+    }
+    return p;
+  };
+  if (existsSync(path)) return atPin(path);
+  const adopted = findWorktreeForBranch(row.repo, row.branch);
+  if (adopted) return atPin(adopted);
   if (!pinned) fetchOriginMain(row.repo);
   const start = pinned ?? mainRefFor(row.repo);
   let cmd = ["git", "-C", row.repo, "worktree", "add", path, "-b", row.branch, start];
@@ -1628,7 +1637,7 @@ export function ensureWorktree(row: SpinoffRow): string {
     r = sh(cmd);
   }
   if (!existsSync(path)) throw new AppError(`worktree create failed: ${describeShFailure(cmd, r)}`);
-  return path;
+  return atPin(path); // the -b fallback attaches an existing branch, which may sit at another commit
 }
 
 // --- launcher seam (154/G5; warp removed: #79, the interactive app retired: ob 1109, headless: ob 1589) ---

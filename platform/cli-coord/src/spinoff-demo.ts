@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { AppError } from "../../../apps/cli/src/errors.ts";
+import { warn } from "../../../apps/cli/src/output.ts";
 import type { SpinoffRow, StampInput } from "./commands/spinoff.ts";
 
 // Demos: a ticket tagged `demo` runs a pinned copy of a repo (a worktree at one commit) whose server stays up
@@ -83,7 +84,9 @@ function resolveDemoSha(sh: DemoSh, repoPath: string, sha: string | undefined): 
     throw new AppError(`demo: no checkout of the repo at ${repoPath} on this machine to resolve ${want ? `--sha ${want}` : "origin/main"} in; nothing was queued`);
   }
   const hasOrigin = sh(["git", "-C", repoPath, "remote", "get-url", "origin"]).ok;
-  if (hasOrigin) sh(["git", "-C", repoPath, "fetch", "--quiet", "origin", "main"], undefined, 30_000);
+  if (hasOrigin && !sh(["git", "-C", repoPath, "fetch", "--quiet", "origin", "main"], undefined, 30_000).ok) {
+    warn(`demo: git fetch origin main failed in ${repoPath} (offline?); pinning to the origin/main this checkout already has`);
+  }
   if (want) {
     if (!sh(["git", "-C", repoPath, "cat-file", "-e", `${want}^{commit}`]).ok) {
       throw new AppError(`demo: no commit ${want} in ${repoPath} (git cat-file -e found none); nothing was queued`);
@@ -166,10 +169,6 @@ export interface DemoDoneDeps {
   closed(): Promise<boolean>;
   /** Close the ticket with the note. */
   close(note: string): Promise<void>;
-  /** How long to wait after SIGTERM; `DEMO_STOP_GRACE_MS` when absent. */
-  graceMs?: number;
-  /** The pids that must never be signalled: this process and its ancestors (`ownProcessChain`). */
-  own?: number[];
 }
 
 /** What a `demo-done` run did, one line per step, and what it found already done. */
@@ -253,13 +252,13 @@ export function pidKill(pid: number, signal: "SIGTERM" | "SIGKILL"): boolean {
 async function stopProcesses(worktree: string, deps: DemoDoneDeps, lines: string[]): Promise<void> {
   const table = await deps.processes();
   if (!table) throw new AppError(`demo-done: could not read the process table, so the processes in ${worktree} were not stopped; nothing was removed. Run it again`);
-  const pids = demoPids(table, worktree, deps.own ?? ownProcessChain());
+  const pids = demoPids(table, worktree, ownProcessChain());
   if (pids.length === 0) {
     lines.push(`  processes: none running in ${worktree}`);
     return;
   }
   const termed = pids.filter((pid) => deps.kill(pid, "SIGTERM"));
-  const deadline = Date.now() + (deps.graceMs ?? DEMO_STOP_GRACE_MS);
+  const deadline = Date.now() + DEMO_STOP_GRACE_MS;
   while (termed.some((pid) => deps.alive(pid)) && Date.now() < deadline) await Bun.sleep(100);
   for (const pid of pids) {
     if (!termed.includes(pid)) {
@@ -271,7 +270,7 @@ async function stopProcesses(worktree: string, deps: DemoDoneDeps, lines: string
       continue;
     }
     deps.kill(pid, "SIGKILL");
-    lines.push(`  pid ${pid}: stopped (SIGKILL after ${Math.round((deps.graceMs ?? DEMO_STOP_GRACE_MS) / 1000)} s)`);
+    lines.push(`  pid ${pid}: stopped (SIGKILL after ${Math.round(DEMO_STOP_GRACE_MS / 1000)} s)`);
   }
 }
 
