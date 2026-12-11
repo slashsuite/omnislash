@@ -183,7 +183,7 @@ the last 4000 characters of its output are kept on the run. A run with no outcom
 marked failed. Cron times are UTC. The API server only claims due jobs;
 it never runs a command. Under the good-night lock a job that respects it is skipped to its next time, or,
 for a `--once` job, waits for the lock to end. A repeating role job added with `--while-building` is skipped
-the same way while its team has no build launching, building or handed off. `ob schedule show <name>` lists its runs, `ob jobs` lists every
+the same way while its team has no build launching, building or handed off; a build that waits on the owner (handed off in the owner's merge call, or building with a needs-human verdict) does not count. `ob schedule show <name>` lists its runs, `ob jobs` lists every
 job's last status under the daemon jobs, and an enabled job that fails two runs in a row raises the
 `schedule failing` alert (rule 13, which can reach the phone). The OB dashboard's `/schedules` page shows the
 jobs and their runs, and pauses, resumes, runs now (it only makes the job due) and deletes them.

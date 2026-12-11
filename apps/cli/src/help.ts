@@ -2274,7 +2274,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
           { flag: "--cwd <path>", description: "Working directory for a command job" },
           { flag: "--host <name>", description: "Client hostname filter for a command job" },
           { flag: "--ignore-good-night", description: "Run even while the good-night lock is active" },
-          { flag: "--while-building", description: "Role job: fire only while its team has a build in flight" },
+          { flag: "--while-building", description: "Role job: fire only while its team has a build in flight (not one waiting on the owner)" },
         ],
         examples: [
           'schedule add sweep --cron "0 3 * * *" --team core --role architect --prompt "Sweep"',
@@ -2325,7 +2325,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       "Admin-only over the API (/schedules): scoped API tokens are refused with 403.",
       "`ob role tick` (every 15 min) runs due jobs; the server only claims, a command runs where it was claimed.",
       "Under good night an interval/cron job is skipped to its next time; a --once job waits for the lock to end.",
-      "A --while-building job is skipped while no build is launching, building or handed off (`run` too).",
+      "A --while-building job is skipped while no build is launching, building or handed off (`run` too); a build that waits on the owner (handed off in the owner's merge call, or building with a needs-human verdict) does not count.",
       "The names tick and runs are reserved.",
     ],
   },
