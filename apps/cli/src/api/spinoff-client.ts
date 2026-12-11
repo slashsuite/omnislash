@@ -1174,14 +1174,12 @@ async function apiEnqueue(ctx: ApiCtx, sub: string, queueOnly: boolean): Promise
   let itemRead: ReturnType<typeof apiItemBriefSource> | undefined;
   const itemOnce = () => (itemRead ??= apiItemBriefSource(ctx.client, ticketRef));
   const shaFlag = flag(ctx, "sha");
-  let readError: string | null = null;
-  const demo = isDemoTagged(
-    await itemOnce().then(
-      (i) => i?.tags ?? [],
-      (e: unknown) => ((readError = (e as Error).message), []),
-    ),
+  const kindRead = await itemOnce().then(
+    (i) => ({ tags: i?.tags ?? [], error: null as string | null }),
+    (e: unknown) => ({ tags: [] as string[], error: (e as Error).message }),
   );
-  if (shaFlag !== undefined && !demo && readError !== null) throw new AppError(`could not read ob item ${ticketRef} to confirm it is a demo: ${readError}`);
+  const demo = isDemoTagged(kindRead.tags);
+  if (shaFlag !== undefined && kindRead.error !== null) throw new AppError(`could not read ob item ${ticketRef} to confirm it is a demo: ${kindRead.error}`);
   if (shaFlag !== undefined && !demo) throw new UsageError(`--sha pins a demo; ${ticketRef} is not tagged demo`);
   if (demo && flag(ctx, "branch") !== undefined) throw new UsageError(`a demo runs on ${demoBranchFor(ticketRef)}; drop --branch`);
   const branch = demo ? demoBranchFor(ticketRef) : (flag(ctx, "branch") ?? (await apiDefaultBranch(ctx, cfg, repo, ticketRef)));
