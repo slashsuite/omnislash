@@ -13,9 +13,9 @@ import { refuseStaleDemoWorktree, resolveDemoSha, type DemoSh } from "./spinoff-
 // machine that makes the worktrees: the leases cross the API through the PortsIo lease halves.
 
 /** The file each demo copy gets in its root. It holds no secrets. */
-export const DEMO_ENV_FILE = ".ob-demo.env";
+const DEMO_ENV_FILE = ".ob-demo.env";
 /** How long a demo copy holds its ports: a demo stays up until the owner ends it. */
-export const DEMO_LEASE_TTL_S = 7 * 24 * 60 * 60;
+const DEMO_LEASE_TTL_S = 7 * 24 * 60 * 60;
 const SUFFIX = "-before";
 const NAME = /^[A-Z_][A-Z0-9_]*$/;
 const RESERVED = ["OB_DEMO_SIDE", "OB_DEMO_HOST"];
@@ -119,7 +119,7 @@ export function refuseLongDemoPaths(paths: string[], maxPathBytes: number | null
 }
 
 /** The address the owner opens a copy at: the tailnet address, else the LAN address, else null. */
-export function demoHostOf(io: Pick<PortsIo, "tailscaleIp" | "route">): string | null {
+function demoHostOf(io: Pick<PortsIo, "tailscaleIp" | "route">): string | null {
   const ts = io.tailscaleIp();
   if (ts) return ts;
   const route = io.route();
@@ -127,7 +127,7 @@ export function demoHostOf(io: Pick<PortsIo, "tailscaleIp" | "route">): string |
 }
 
 /** A value as a single-quoted shell word. Pure. */
-export function singleQuote(value: string): string {
+function singleQuote(value: string): string {
   return `'${value.replace(/'/g, "'\\''")}'`;
 }
 
@@ -144,7 +144,7 @@ export function renderDemoEnv(side: DemoSide, spec: DemoEnvSpec, ports: Record<s
 }
 
 /** Read NAME=value lines from a copy's env file; an empty map when there is none. */
-export function readDemoEnv(path: string): Record<string, string> {
+function readDemoEnv(path: string): Record<string, string> {
   const file = join(path, DEMO_ENV_FILE);
   if (!existsSync(file)) return {};
   const out: Record<string, string> = {};
@@ -156,7 +156,7 @@ export function readDemoEnv(path: string): Record<string, string> {
 }
 
 /** The port each live lease of `holder` names, lowest first. Pure. */
-export function heldPorts(leases: LeaseStatusRow[], holder: string): number[] {
+function heldPorts(leases: LeaseStatusRow[], holder: string): number[] {
   return leases
     .filter((l) => l.holder === holder && !l.expired)
     .map((l) => /^port:(\d+)$/.exec(l.resource)?.[1])
@@ -212,7 +212,7 @@ export interface DemoCopy {
 }
 
 /** Add the env file to the repo's own exclude list once, so it never shows as an untracked file. */
-export function excludeDemoEnv(sh: DemoSh, worktree: string): void {
+function excludeDemoEnv(sh: DemoSh, worktree: string): void {
   const r = sh(["git", "-C", worktree, "rev-parse", "--git-common-dir"]);
   const dir = r.ok ? (r.out ?? "").trim() : "";
   if (!dir) return;
