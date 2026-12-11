@@ -5,7 +5,9 @@ import { closeItem } from "./workflow.ts";
 import { getItem } from "./items.ts";
 import { withdrawHandoffs } from "./inbox.ts";
 import { warn } from "./output.ts";
-import { landClosedItemSpinoffs, type RowLand, type SpinoffRow } from "../../../platform/cli-coord/src/commands/spinoff.ts";
+import { landClosedItemSpinoffs, liveDemoRowForItem, type RowLand, type SpinoffRow } from "../../../platform/cli-coord/src/commands/spinoff.ts";
+import { demoCloseRefusal } from "../../../platform/cli-coord/src/spinoff-demo.ts";
+import { AppError } from "./errors.ts";
 
 export type CloseAndLandResult = Awaited<ReturnType<typeof landClosedItemSpinoffs>>;
 
@@ -25,6 +27,9 @@ export async function closeAndLand(
   /** OS-163: the merged PR of a row absent from `landById`; none is read unless the caller passes a reader (`localMergedPrUrl`). */
   prUrlHere?: (row: SpinoffRow) => Promise<string | null>,
 ): Promise<CloseAndLandResult> {
+  // A running demo is ended by `ob spinoff demo-done`, which stops its server and removes its copy first.
+  const demo = await liveDemoRowForItem(db, id);
+  if (demo) throw new AppError(demoCloseRefusal(demo.ticket_ref, demo));
   await closeItem(db, id, decision);
   const result = await landClosedItemSpinoffs(db, id, decision, landById, prUrlHere);
   // The ticket's unread handoffs in any role's inbox are moot now. Best effort: the close stands whatever happens.
