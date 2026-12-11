@@ -1854,6 +1854,29 @@ async function route(
       const body = await readJson(req);
       return json(await h.roleNoteWrite(store, second, { role: reqString(body, "role"), body: reqString(body, "body") }));
     }
+    // A role's planned next steps (`ob role next`).
+    if (third === "steps" && segments.length === 3 && method === "GET") {
+      return json(await h.roleStepsOpen(store, second, url.searchParams.get("role")));
+    }
+    if (third === "steps" && segments.length === 3 && method === "POST") {
+      const body = await readJson(req);
+      return json(await h.roleStepAdd(store, second, { role: reqString(body, "role"), body: reqString(body, "body"), ticket: optNullableString(body, "ticket") }), 201);
+    }
+    if (third === "steps" && segments.length === 4 && method === "POST") {
+      const id = Number(segments[3]);
+      if (!Number.isInteger(id) || id <= 0) throw new ApiFault("invalid_request", 400, `step id '${segments[3]}' is not a positive integer`);
+      const body = await readJson(req);
+      const reason = optString(body, "reason");
+      if (reason !== undefined && reason !== "done" && reason !== "dropped") bad("'reason' must be done or dropped");
+      return json(
+        await h.roleStepUpdate(store, second, id, {
+          role: reqString(body, "role"),
+          reason: reason as "done" | "dropped" | undefined,
+          note: optNullableString(body, "note"),
+          sent_run: optPositiveInt(body, "sent_run"),
+        }),
+      );
+    }
     if (third === "runs" && segments.length === 5 && segments[4] === "note-shown" && method === "POST") {
       const id = Number(segments[3]);
       if (!Number.isInteger(id) || id <= 0) throw new ApiFault("invalid_request", 400, `run id '${segments[3]}' is not a positive integer`);

@@ -58,13 +58,14 @@ export const MOVED_TABLES = [
   "team_handoff",
   "role_run",
   "role_message",
+  "role_step",
   "scheduled_job",
   "scheduled_job_run",
 ] as const;
 type MovedTable = (typeof MOVED_TABLES)[number];
 
 const DETAIL_TABLES = ["task_detail", "linear_ref", "roadmap_detail", "decision_detail", "learning_detail", "item_ref"] as const;
-const TEAM_TABLES = ["team_handoff", "role_run", "role_message", "scheduled_job"] as const;
+const TEAM_TABLES = ["team_handoff", "role_run", "role_message", "role_step", "scheduled_job"] as const;
 
 /**
  * The key a row is matched by on both servers. A tag is matched by its name, because the target may already

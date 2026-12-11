@@ -48,6 +48,7 @@ import type { AgendaRow } from "../../../../platform/cli-sources/src/ingest/cale
 import type { Project } from "../project.ts";
 import type { Team, TeamView } from "../team.ts";
 import type { RoleRun } from "../role-run.ts";
+import type { RoleStep } from "../role-step.ts";
 import type { RoleBriefStoreFacts } from "../role-brief.ts";
 import type { TickFinding } from "../role-tick.ts";
 import type { RoleMessage } from "../inbox.ts";
@@ -316,6 +317,9 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
   { method: "GET", path: "/teams/:name/tick", family: "teams", what: "what needs the team's architect, from the store (`ob role tick`, OS-67): stale builders, unfixed flakes, idle projects; each with its stamp. ?usage=critical|pace: the client's read of the dispatch gate's usage lines, so an idle project's item they refuse is passed over", scoped: "read" },
   { method: "GET", path: "/teams/:name/brief", family: "teams", what: "the store facts of a role's start brief (?role=); a read, so the waiting note stays until note-shown", scoped: "read" },
   { method: "POST", path: "/teams/:name/notes", family: "teams", what: "store a role's successor note on its open run, else its last ended one ({role, body}; 40 lines, 4000 characters)", scoped: "write" },
+  { method: "GET", path: "/teams/:name/steps", family: "teams", what: "a team's open planned steps (`ob role next`), oldest first (?role=)", scoped: "read" },
+  { method: "POST", path: "/teams/:name/steps", family: "teams", what: "store a role's planned next step ({role, body, ticket?}; one line, 300 characters); written_by_run is the role's open run", scoped: "write" },
+  { method: "POST", path: "/teams/:name/steps/:id", family: "teams", what: "close a role's open step ({role, reason: done|dropped, note?}; a drop needs a note), or record a run the tick sent it to ({role, sent_run})", scoped: "write" },
   { method: "POST", path: "/teams/:name/runs/:id/note-shown", family: "teams", what: "mark a run's successor note shown (after `ob role brief` printed it or `ob role start` delivered it)", scoped: "write" },
   { method: "POST", path: "/teams/:name/inbox", family: "teams", what: "store a message for a team role (`ob send`); a handoff's client_key stores it once", scoped: "write" },
   { method: "GET", path: "/teams/:name/inbox", family: "teams", what: "a team role's messages, oldest first (?role=; unread and not withdrawn unless ?unread=false)", scoped: "read" },
@@ -2071,6 +2075,29 @@ export interface RoleBriefResponse {
 export interface RoleNoteRequest {
   role: string;
   body: string;
+}
+
+// A role's planned next steps (`ob role next`).
+export interface RoleStepAddRequest {
+  role: string;
+  body: string;
+  ticket?: string | null | undefined;
+}
+
+/** Close a step (`reason`, with `note`), or record one run the tick sent it to (`sent_run`). */
+export interface RoleStepUpdateRequest {
+  role: string;
+  reason?: "done" | "dropped" | undefined;
+  note?: string | null | undefined;
+  sent_run?: number | undefined;
+}
+
+export interface RoleStepResponse {
+  step: RoleStep;
+}
+
+export interface RoleStepsResponse {
+  steps: RoleStep[];
 }
 
 export interface RoleRunResponse {

@@ -19,7 +19,11 @@ import { UsageError } from "../errors.ts";
 import { print, warn, type Mode } from "../output.ts";
 import { deliverToRole, nightLockedUntil, renderDelivery, type DeliverOutcome } from "../role-deliver.ts";
 import { tickNightUntil, type NightRead } from "../night.ts";
-import { contextTokens, endPass, renderEndResult, ROLE_CONTEXT_END_TOKENS, type EndPassDeps, type EndPassResult } from "../role-end.ts";
+import { contextTokens, endPass, newestCompletedAt, queuedCount, readThread, renderEndResult, ROLE_CONTEXT_END_TOKENS, type EndPassDeps, type EndPassResult } from "../role-end.ts";
+import { busyReason } from "../role-busy.ts";
+import { roleHost, runPlace } from "../role-run.ts";
+import { ROLE_STEP_MAX_SENDS, ROLE_STEP_WAKE_MS, stepWakeKey, stepWakeMessage, type RoleStep } from "../role-step.ts";
+import { t3BaseUrl } from "../t3/client.ts";
 import { builderContextFindings, TICK_FROM, tickClientKey, type TickFinding } from "../role-tick.ts";
 import { dispatchUsage, type DispatchUsage } from "../usage-gate.ts";
 import { resolveRepoWith } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
@@ -45,7 +49,7 @@ import {
 import { IN_FLIGHT } from "../../../../platform/cli-coord/src/spinoff-vocab.ts";
 import type { OverlapRow } from "../../../../platform/cli-coord/src/spinoff-overlap.ts";
 import { worktreeRepoOf, type T3Seam } from "../t3/dispatch.ts";
-import type { TeamView } from "../team.ts";
+import type { TeamRole, TeamView } from "../team.ts";
 import type { InboxBackend } from "./inbox.ts";
 import type { RoleBackend } from "./role.ts";
 
@@ -55,6 +59,9 @@ const TICK_ROLE = "architect" as const;
 const CONFLICT_ROLE = "sentinel" as const;
 /** OS-311: the third role a scheduled job can prompt; delivered when it has unread messages. */
 const MUSE_ROLE = "muse" as const;
+/** The roles a planned next step wakes, and who its message is from. */
+const STEP_ROLES = [TICK_ROLE, CONFLICT_ROLE, MUSE_ROLE] as const;
+const STEP_FROM = "ob role tick";
 
 /** OS-311: the scheduled job claim and finish, on the store or over the API. */
 export interface ScheduleBackend {
@@ -125,6 +132,8 @@ interface TickTeamResult {
   /** OS-311: the muse's unread messages (a scheduled prompt) and what delivering them did. */
   muse_unread: number;
   muse_delivery: DeliverOutcome | null;
+  /** The planned next steps this pass sent, one message per role. */
+  steps: StepWake[];
   /** OS-57: what the end pass did with each of the team's open role runs. */
   ended: EndPassResult[];
   error: string | null;
@@ -253,6 +262,95 @@ async function tickConflicts(backend: TickBackend, result: TickTeamResult, sourc
   }
 }
 
+/** A step wake this pass wrote: the role's message and the steps it sends, to the open run (null: none was open). */
+interface StepWake {
+  role: TeamRole;
+  message_id: number;
+  step_ids: number[];
+  run_id: number | null;
+}
+
+/**
+ * The roles a planned next step wakes. An open step is due for a role with no open run, or for a quiet open run here
+ * whose last turn completed 15 minutes ago and that was not sent it yet. A step sent to two runs is never due again.
+ * Each role with due steps gets one inbox message, which the delivery below sends. A role with no open step costs no T3
+ * call; a run on another machine is skipped before anything is written.
+ */
+async function tickSteps(backend: TickBackend, team: string, seam: () => Promise<T3Seam>, now: () => number, warnings: string[]): Promise<StepWake[]> {
+  const open = (await backend.role.steps.open(team)).filter((s) => s.sent_runs.length < ROLE_STEP_MAX_SENDS);
+  if (open.length === 0) return [];
+  const wakes: StepWake[] = [];
+  const host = roleHost(backend.role);
+  const local = t3BaseUrl();
+  for (const role of STEP_ROLES) {
+    const steps = open.filter((s) => s.role === role);
+    if (steps.length === 0) continue;
+    // One role's failure (T3 out of reach, a role no longer bound) is a warning, so the team's findings still go out.
+    try {
+      const wake = await stepWake(backend, team, role, steps, seam, now, host, local);
+      if (wake) wakes.push(wake);
+    } catch (e) {
+      warnings.push(`steps: ${role}: ${oneLine(e)}`);
+    }
+  }
+  return wakes;
+}
+
+/** One role's wake: its due steps stored as one inbox message, or null when none is due. */
+async function stepWake(
+  backend: TickBackend,
+  team: string,
+  role: TeamRole,
+  steps: RoleStep[],
+  seam: () => Promise<T3Seam>,
+  now: () => number,
+  host: string,
+  local: string,
+): Promise<StepWake | null> {
+  const [run] = await backend.role.open(team, role);
+  let due = steps;
+  if (run) {
+    if (runPlace(run, host, local) === "elsewhere" || !run.thread_id) return null;
+    const s = await seam();
+    const read = await readThread(s, run.thread_id);
+    // A thread T3 no longer knows, or one already settled, is the end pass's to record; the next tick starts a run.
+    if (!read || read.thread.settled || read.thread.archived) return null;
+    if (busyReason(read.thread, await queuedCount(s, run.thread_id)) !== null) return null;
+    const last = Date.parse(newestCompletedAt(read.recentRuns ?? []) ?? run.started_at);
+    if (now() - last < ROLE_STEP_WAKE_MS) return null;
+    due = steps.filter((st) => !st.sent_runs.includes(run.id));
+  }
+  if (due.length === 0) return null;
+  const { message, created } = await backend.inbox.send({
+    team,
+    role,
+    from: STEP_FROM,
+    kind: "message",
+    ref: null,
+    body: stepWakeMessage(team, role, due),
+    clientKey: stepWakeKey(team, role, due, run?.id ?? null),
+  });
+  // A message stored and read before is not a new wake: the delivery below has nothing to carry.
+  if (!created && message.read_at !== null) return null;
+  return { role, message_id: message.id, step_ids: due.map((st) => st.id), run_id: run?.id ?? null };
+}
+
+/** Record each woken step as sent to the run its role's delivery reached, when that delivery carried the wake message. */
+async function markStepsSent(backend: TickBackend, result: TickTeamResult): Promise<void> {
+  const byRole: Record<string, DeliverOutcome | null> = { [TICK_ROLE]: result.delivery, [CONFLICT_ROLE]: result.sentinel_delivery, [MUSE_ROLE]: result.muse_delivery };
+  for (const w of result.steps) {
+    const d = byRole[w.role];
+    if (!d || (d.kind !== "queued" && d.kind !== "started") || !d.ids.includes(w.message_id)) continue;
+    for (const id of w.step_ids) {
+      try {
+        await backend.role.steps.sent(result.team, w.role, id, d.run.id);
+      } catch (e) {
+        result.conflict_warnings.push(`steps: step ${id} was sent but not recorded: ${oneLine(e)}`);
+      }
+    }
+  }
+}
+
 /** One team's pass, recorded on `result` as it goes, so a failure part way keeps what was written. Throws on a failure. */
 async function tickTeam(
   backend: TickBackend,
@@ -261,6 +359,7 @@ async function tickTeam(
   seam: () => Promise<T3Seam>,
   readContext: (threadId: string) => number | null,
   nightUntil: string | null,
+  now: () => number = Date.now,
 ): Promise<void> {
   const team = result.team;
   // The team's spinoff rows, read once for the context check and the conflict check. Both are best-effort: a
@@ -311,6 +410,8 @@ async function tickTeam(
   } catch (e) {
     result.conflict_warnings.push(`conflicts: ${e instanceof Error ? e.message : String(e)}`);
   }
+  // A planned next step is written before the unread count, so its message counts and is delivered below.
+  if (!nightUntil) result.steps = await tickSteps(backend, team, seam, now, result.conflict_warnings);
   result.unread = (await backend.inbox.list(team, TICK_ROLE, false)).length;
   result.sentinel_unread = (await backend.inbox.list(team, CONFLICT_ROLE, false)).length;
   result.muse_unread = (await backend.inbox.list(team, MUSE_ROLE, false)).length;
@@ -324,6 +425,7 @@ async function tickTeam(
   if (result.sentinel_unread > 0) result.sentinel_delivery = await deliverToRole(role, backend.inbox, seam, team, CONFLICT_ROLE);
   // OS-311: a muse receives only what was sent to it (a scheduled prompt); it is delivered to its bound thread.
   if (result.muse_unread > 0) result.muse_delivery = await deliverToRole(role, backend.inbox, seam, team, MUSE_ROLE);
+  await markStepsSent(backend, result);
 }
 
 /** The schedule pass's claim: its summary so far and the commands this machine is to run. */
@@ -416,6 +518,7 @@ function renderTeam(r: TickTeamResult): string[] {
   if (r.skipped) return [`skip ${r.team}: ${r.skipped}`];
   const lines = r.written.map((w) => `role tick ${r.team}: wrote #${w.id} ${w.kind} ${w.ref}`);
   for (const c of [...r.conflicts, ...r.resumed]) lines.push(`role tick ${r.team}: wrote #${c.id} ${c.line}`);
+  for (const w of r.steps) lines.push(`role tick ${r.team}: wrote #${w.message_id} ${w.role} next steps ${w.step_ids.map((id) => `#${id}`).join(", ")}`);
   if (r.error) return [...lines, ...r.ended.flatMap((e) => renderEndResult(r.team, e))];
   const unread = r.unread + r.sentinel_unread + r.muse_unread;
   if (unread === 0) lines.push(`role tick ${r.team}: nothing new`);
@@ -471,6 +574,7 @@ export async function runRoleTick(
         sentinel_delivery: null,
         muse_unread: 0,
         muse_delivery: null,
+        steps: [],
         ended: [],
         error: null,
       };
@@ -479,7 +583,7 @@ export async function runRoleTick(
       else if (!checkout) r.skipped = "no checkout here";
       else {
         try {
-          await tickTeam(backend, r, checkout, seam, endDeps.contextTokens ?? ((id) => contextTokens(id)), nightUntil);
+          await tickTeam(backend, r, checkout, seam, endDeps.contextTokens ?? ((id) => contextTokens(id)), nightUntil, endDeps.now);
         } catch (err) {
           r.error = oneLine(err);
         }
