@@ -129,7 +129,9 @@ describe("a role-run write from a current client", () => {
   test("ob role start over the API sends the level and opens the run", async () => {
     const h = await setup();
     t3();
-    const res = await runCli(freshDbPath(), ["role", "start", "t", "architect"], { api: { base: BASE, token: TOKEN, transport: h.transport } });
+    const clientDb = freshDbPath();
+    paths.push(clientDb);
+    const res = await runCli(clientDb, ["role", "start", "t", "architect"], { api: { base: BASE, token: TOKEN, transport: h.transport } });
     expect(res.code, res.err + res.out).toBe(0);
     const rows = await runRows(h.s);
     expect(rows).toHaveLength(1);

@@ -51,21 +51,6 @@ import {
   type SpinoffPlannedFilesRequest,
 } from "./contract.ts";
 import { ApiFault } from "./fault.ts";
-
-/**
- * Refuse a role-run write from a client older than this server's role rules (ROLE_CLIENT_LEVEL), before anything is
- * written: an old `ob` judges and ends role runs by old rules, so it must update before it writes one.
- */
-function refuseOldRoleClient(body: Record<string, unknown>): void {
-  const sent = body.role_client;
-  if (typeof sent === "number" && Number.isInteger(sent) && sent >= ROLE_CLIENT_LEVEL) return;
-  const level = typeof sent === "number" && Number.isInteger(sent) ? String(sent) : "none";
-  throw new ApiFault(
-    "client_too_old",
-    426,
-    `this machine's ob is too old to start, end or update role runs (role client level ${level}, the server needs ${ROLE_CLIENT_LEVEL}). Update its OmniSlash checkout to origin/main (git -C <checkout> pull --ff-only) and run the command again. Nothing was changed.`,
-  );
-}
 import { bearerFrom, loadApiToken, type TokenLoad } from "./token.ts";
 import { ADMIN_PRINCIPAL, authenticate, loadScopedTokens, type Principal, type TokensLoad } from "./scoped-tokens.ts";
 import { projectScopeFor, type ProjectScope } from "../project-scope.ts";
@@ -103,6 +88,21 @@ import {
 } from "./host-jobs.ts";
 import { parseSnapshotName, snapshotDirFor } from "../commands/db.ts";
 import { GITHUB_WEBHOOK_PATH, handleRun, receiveWebhook } from "../ci-main.ts";
+
+/**
+ * Refuse a role-run write from a client older than this server's role rules (ROLE_CLIENT_LEVEL), before anything is
+ * written: an old `ob` judges and ends role runs by old rules, so it must update before it writes one.
+ */
+function refuseOldRoleClient(body: Record<string, unknown>): void {
+  const sent = body.role_client;
+  if (typeof sent === "number" && Number.isInteger(sent) && sent >= ROLE_CLIENT_LEVEL) return;
+  const level = typeof sent === "number" && Number.isInteger(sent) ? String(sent) : "none";
+  throw new ApiFault(
+    "client_too_old",
+    426,
+    `this machine's ob is too old to start, end or update role runs (role client level ${level}, the server needs ${ROLE_CLIENT_LEVEL}). Update its OmniSlash checkout to origin/main (git -C <checkout> pull --ff-only) and run the command again. Nothing was changed.`,
+  );
+}
 
 /** How long one request may run before the server answers 504 (1616). `OB_API_REQUEST_TIMEOUT_MS` overrides it. */
 const API_REQUEST_TIMEOUT_MS = timeoutFromEnv("OB_API_REQUEST_TIMEOUT_MS", 120_000);
