@@ -142,8 +142,10 @@ import {
   pidAlive,
   pidKill,
   pinDemoDispatch,
+  beforeBranchOf,
+  beforeWorktreeOf,
 } from "../spinoff-demo.ts";
-import { beforeBranchOf, beforeWorktreeOf, demoCopies, demoEnvFor, demoShowLines, pinDemoBefore, prepareDemoCopies, refuseLongDemoPaths, releaseDemoLeases, type DemoPortsIo } from "../spinoff-demo-copies.ts";
+import { demoCopies, demoEnvFor, demoShowLines, pinDemoBefore, prepareDemoCopies, queuedBeforeRefusal, refuseLongDemoPaths, releaseDemoLeases, type DemoPortsIo } from "../spinoff-demo-copies.ts";
 import { collidingRefWarning, dispatchRefFor, refuseAmbiguousDispatchRef, rowItemId, spinoffRowsServingItem, ticketItemIdFor } from "../spinoff-item.ts";
 import { attachLegs, dispatchTrialPair, legBranch, noteLegHandoff, openPairs, noteLegSendback, noteTrialLanded, openPair, runTrialOp, trialPlanFor, voidPair, type TrialDeps } from "../spinoff-trial.ts";
 import { gitLegDiff, liveFileIO, liveMeasureDeps, runTrialCli } from "../spinoff-trial-cli.ts";
@@ -1045,6 +1047,8 @@ export async function enqueueSpinoff(
   const demo = typedItem ? isDemoTagged(await getTags(s, typedItem)) : false;
   if (input.baseSha && !demo) throw new UsageError(`--sha pins a demo; ${input.ticketRef} is not tagged demo`);
   if (input.demoBeforeSha && !demo) throw new UsageError(`--before adds a demo's before copy; ${input.ticketRef} is not tagged demo`);
+  // The dispatching client resolves it in its checkout; the store takes only a full sha, never a branch name.
+  if (input.demoBeforeSha && !/^[0-9a-f]{40}$/.test(input.demoBeforeSha)) throw new UsageError(`demo_before_sha must be a full commit sha, not '${input.demoBeforeSha}'`);
   if (!demo && isDemoBranch(input.branch)) throw new UsageError(`${input.branch}: a demo/ branch is for a ticket tagged demo; ${input.ticketRef} is not`);
   if (demo) {
     if (!input.baseSha) throw new AppError(`demo ${input.ticketRef}: no commit to pin it to (the dispatch resolves --sha or origin/main); nothing was queued`);
@@ -1079,7 +1083,7 @@ export async function enqueueSpinoff(
   // One live demo per ticket: a second dispatch is refused by name, never deduped onto the running one.
   if (demo && active && active.status !== "pending") throw new AppError(liveDemoRefusal(input.ticketRef, active)); // a queued one launches
   if (demo && active && input.demoBeforeSha && (active.demo_before_sha ?? null) !== input.demoBeforeSha) {
-    throw new AppError(`demo ${input.ticketRef}: spinoff #${active.id} is queued with before ${active.demo_before_sha?.slice(0, 12) ?? "none"}, not ${input.demoBeforeSha.slice(0, 12)}; drop --before to launch it, or end it with ob spinoff demo-done ${input.ticketRef}`);
+    throw queuedBeforeRefusal(input.ticketRef, active.id, active.demo_before_sha ?? null, input.demoBeforeSha);
   }
   if (active) {
     // 1226: a DEDUPED dispatch hands back a row that may have been queued under the old bare-id rule, and
@@ -7660,7 +7664,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
     const live = await liveSpinoffRowFor(store, ticketRef);
     baseSha = pinDemoDispatch(sh, { ref: ticketRef, repoPath, branch, worktree: path, sha: shaFlag, live });
     demoBeforeSha = pinDemoBefore(sh, { ref: ticketRef, repoPath, branch, worktree: path, before: beforeFlag, after: baseSha, live });
-    if (!queueOnly) refuseLongDemoPaths(demoCopies({ ticket_ref: ticketRef, worktree: path, demo_before_sha: demoBeforeSha }).map((c) => c.path), demoEnvFor(await settingFor(store, "demo_env_by_repo"), repo).maxPathBytes);
+    refuseLongDemoPaths(demoCopies({ ticket_ref: ticketRef, worktree: path, demo_before_sha: demoBeforeSha }).map((c) => c.path), demoEnvFor(await settingFor(store, "demo_env_by_repo"), repo).maxPathBytes);
   }
   // 1589: a foreign ticket:/worktree: hold refuses BEFORE the row exists, so a refusal leaves nothing pending
   // for a later drain to launch behind the holder's back. `--holder` names a hold that is the caller's own.

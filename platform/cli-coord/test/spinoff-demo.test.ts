@@ -782,6 +782,20 @@ describe("a demo's before copy", () => {
     expect(await rows(dbPath)).toEqual([]);
   });
 
+  test("spinoff queue refuses a long path too, and the store takes only a full before sha", async () => {
+    realGit();
+    const w = gitWorld();
+    const dbPath = freshDbPath();
+    t3For(w.repo);
+    expect((await runCli(dbPath, ["config", "set", "demo_env_by_repo", JSON.stringify({ acme: { maxPathBytes: 10 } })])).code).toBe(0);
+    const id = await ticket(dbPath, { tags: ["demo"] });
+    expect((await runCli(dbPath, ["spinoff", "queue", id, "--repo", w.repo, "--worktree", freshWt(w), "--brief", "b"])).code).toBe(1);
+    expect(await rows(dbPath)).toEqual([]);
+    const db = openDb(dbPath);
+    restores.push(() => db.close());
+    await expect(enqueueSpinoff(db, { ticketRef: id, repo: "/r/acme", branch: "x", mode: "interactive", brief: "b", worktree: "/r/x", baseSha: "a".repeat(40), demoBeforeSha: "main" })).rejects.toThrow(/full commit sha/);
+  });
+
   test("config set refuses a bad demo_env_by_repo shape with a usage error", async () => {
     const dbPath = freshDbPath();
     for (const bad of ["[]", '{"acme":{"ports":["port"]}}', '{"acme":{"env":{"X":"{NOPE}"}}}', '{"acme":{"ports":["PORT"],"env":{"PORT":"x"}}}']) {
@@ -800,6 +814,12 @@ describe("a demo's before copy", () => {
 
 describe("a demo's ports", () => {
   const row = (wt: string) => ({ ticket_ref: "APP-12", worktree: wt, demo_before_sha: "b".repeat(40) });
+
+  test("a launch refuses a path longer than maxPathBytes before it takes a port", async () => {
+    const io = storeIo(freshDbPath());
+    await expect(prepareDemoCopies(row("/r/a-long-demo-path"), { ports: ["PORT"], env: {}, maxPathBytes: 8 }, io, shGit)).rejects.toThrow();
+    expect(await io.leases()).toEqual([]);
+  });
 
   test("a re-launch keeps the held ports and claims only a newly named one", async () => {
     const after = plainRepo();

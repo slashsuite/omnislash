@@ -1,10 +1,9 @@
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
 import { AppError, UsageError } from "../../../apps/cli/src/errors.ts";
 import { claimNext, mergePorts, parseRouteSrc, parseSs, type PortsIo } from "../../../apps/cli/src/ports.ts";
 import type { LeaseStatusRow } from "./lease.ts";
-import { refKey } from "./clean-repo.ts";
-import { refuseStaleDemoWorktree, resolveDemoSha, type DemoSh } from "./spinoff-demo.ts";
+import { beforeBranchOf, beforeWorktreeOf, demoHolder, refuseStaleDemoWorktree, resolveDemoSha, type DemoSh } from "./spinoff-demo.ts";
 
 // A demo can run two copies of a repo side by side: the after copy at the row's worktree (base_sha) and, when
 // the row has demo_before_sha, a before copy at <worktree>-before on branch <branch>-before. Each copy gets its
@@ -16,7 +15,6 @@ import { refuseStaleDemoWorktree, resolveDemoSha, type DemoSh } from "./spinoff-
 const DEMO_ENV_FILE = ".ob-demo.env";
 /** How long a demo copy holds its ports: a demo stays up until the owner ends it. */
 const DEMO_LEASE_TTL_S = 7 * 24 * 60 * 60;
-const SUFFIX = "-before";
 const NAME = /^[A-Z_][A-Z0-9_]*$/;
 const RESERVED = ["OB_DEMO_SIDE", "OB_DEMO_HOST"];
 
@@ -90,18 +88,6 @@ export function demoEnvFor(raw: string, repo: string): DemoEnvSpec {
 }
 
 /** The before copy's worktree and branch, beside the after copy's. Pure. */
-export function beforeWorktreeOf(worktree: string): string {
-  return `${worktree}${SUFFIX}`;
-}
-export function beforeBranchOf(branch: string): string {
-  return `${branch}${SUFFIX}`;
-}
-
-/** The lease holder of one copy's ports: `demo:<ref key>:<side>`. Pure. */
-export function demoHolder(ref: string, side: DemoSide): string {
-  return `demo:${refKey(ref)}:${side}`;
-}
-
 /** The copies a demo row has: the after copy always, the before copy when it has a before commit. Pure. */
 export function demoCopies(row: { ticket_ref: string; worktree: string; demo_before_sha?: string | null | undefined }): Array<{ side: DemoSide; path: string; holder: string }> {
   const out: Array<{ side: DemoSide; path: string; holder: string }> = [{ side: "after", path: row.worktree, holder: demoHolder(row.ticket_ref, "after") }];
@@ -216,14 +202,17 @@ function excludeDemoEnv(sh: DemoSh, worktree: string): void {
   const r = sh(["git", "-C", worktree, "rev-parse", "--git-common-dir"]);
   const dir = r.ok ? (r.out ?? "").trim() : "";
   if (!dir) return;
-  const exclude = join(isAbsolute(dir) ? dir : join(worktree, dir), "info", "exclude");
+  const info = join(isAbsolute(dir) ? dir : join(worktree, dir), "info");
+  const exclude = join(info, "exclude");
   const text = existsSync(exclude) ? readFileSync(exclude, "utf8") : "";
   if (text.split("\n").some((l) => l.trim() === DEMO_ENV_FILE)) return;
-  try {
-    appendFileSync(exclude, `${text && !text.endsWith("\n") ? "\n" : ""}${DEMO_ENV_FILE}\n`);
-  } catch {
-    // no info/ folder to write to: the file then shows as untracked, which is harmless
-  }
+  mkdirSync(info, { recursive: true });
+  appendFileSync(exclude, `${text && !text.endsWith("\n") ? "\n" : ""}${DEMO_ENV_FILE}\n`);
+}
+
+/** The refusal when a queued demo has another before commit than the one a dispatch names. */
+export function queuedBeforeRefusal(ref: string, id: number, queued: string | null, before: string): AppError {
+  return new AppError(`demo ${ref}: spinoff #${id} is queued with before ${queued?.slice(0, 12) ?? "none"}, not ${before.slice(0, 12)}; drop --before to launch it, or end it with ob spinoff demo-done ${ref}`);
 }
 
 /**
@@ -237,6 +226,7 @@ export async function prepareDemoCopies(
   io: DemoPortsIo,
   sh: DemoSh,
 ): Promise<DemoCopy[]> {
+  refuseLongDemoPaths(demoCopies(row).map((c) => c.path), spec.maxPathBytes); // a queued row is checked again here
   const host = demoHostOf(io);
   const taken: Array<{ resource: string; holder: string }> = [];
   const copies: DemoCopy[] = [];
@@ -252,7 +242,10 @@ export async function prepareDemoCopies(
       }
       const spare = held.filter((p) => !Object.values(ports).includes(p));
       for (const name of spec.ports) if (ports[name] === undefined && spare.length) ports[name] = spare.shift()!;
-      for (const port of Object.values(ports)) await io.acquire(`port:${port}`, c.holder, DEMO_LEASE_TTL_S); // refresh the week
+      for (const [name, port] of Object.entries(ports)) {
+        // Refresh the week; a port lost since the read is claimed afresh below.
+        if (!(await io.acquire(`port:${port}`, c.holder, DEMO_LEASE_TTL_S)).ok) delete ports[name];
+      }
       for (const name of spec.ports) {
         if (ports[name] !== undefined) continue;
         let got: { port: number };
@@ -266,13 +259,13 @@ export async function prepareDemoCopies(
       }
       copies.push({ ...c, ports, host });
     }
+    for (const c of copies) {
+      writeFileSync(join(c.path, DEMO_ENV_FILE), renderDemoEnv(c.side, spec, c.ports, host));
+      excludeDemoEnv(sh, c.path);
+    }
   } catch (e) {
     for (const t of taken) await io.release(t.resource, t.holder);
     throw e;
-  }
-  for (const c of copies) {
-    writeFileSync(join(c.path, DEMO_ENV_FILE), renderDemoEnv(c.side, spec, c.ports, host));
-    excludeDemoEnv(sh, c.path);
   }
   return copies;
 }
@@ -308,9 +301,7 @@ export function pinDemoBefore(
   if (input.before === undefined) return queued;
   const before = resolveDemoSha(sh, input.repoPath, input.before);
   if (before === input.after) throw new UsageError(`--before ${input.before} is the after commit ${input.after.slice(0, 12)}; a demo's two copies need two commits`);
-  if (queued && queued !== before) {
-    throw new AppError(`demo ${input.ref}: spinoff #${input.live!.id} is queued with before ${queued.slice(0, 12)}, not ${before.slice(0, 12)}; drop --before to launch it, or end it with ob spinoff demo-done ${input.ref}`);
-  }
+  if (input.live?.status === "pending" && queued !== before) throw queuedBeforeRefusal(input.ref, input.live.id, queued, before);
   refuseStaleDemoWorktree(sh, input.repoPath, beforeWorktreeOf(input.worktree), beforeBranchOf(input.branch), before);
   return before;
 }

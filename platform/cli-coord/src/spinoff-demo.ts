@@ -2,7 +2,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { AppError } from "../../../apps/cli/src/errors.ts";
 import { warn } from "../../../apps/cli/src/output.ts";
 import type { SpinoffRow, StampInput } from "./commands/spinoff.ts";
-import { beforeBranchOf, beforeWorktreeOf, demoHolder } from "./spinoff-demo-copies.ts";
+import { refKey } from "./clean-repo.ts";
 
 // Demos: a ticket tagged `demo` runs a pinned copy of a repo (a worktree at one commit) whose server stays up
 // until the owner ends it with `ob spinoff demo-done <ref>`. A demo has no commit to gate and no PR to land, so
@@ -147,6 +147,20 @@ export function pinDemoDispatch(
 }
 
 // --- ob spinoff demo-done ------------------------------------------------------------------------------
+
+const SUFFIX = "-before";
+/** A demo's before copy: its worktree and branch are the after copy's with `-before` appended. Pure. */
+export function beforeWorktreeOf(worktree: string): string {
+  return `${worktree}${SUFFIX}`;
+}
+export function beforeBranchOf(branch: string): string {
+  return `${branch}${SUFFIX}`;
+}
+
+/** The lease holder of one copy's ports: `demo:<ref key>:<side>`. Pure. */
+export function demoHolder(ref: string, side: "after" | "before"): string {
+  return `demo:${refKey(ref)}:${side}`;
+}
 
 /** One process's working folder and executable (`worktree-sweep`'s process read). */
 export type DemoProcessTable = Array<{ pid: number; paths: string[] }>;
