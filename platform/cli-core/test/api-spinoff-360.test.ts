@@ -420,7 +420,7 @@ describe("the queue half reaches the API (360)", () => {
     }
   });
 
-  test("a ticket file wins over the item, and costs no item read (1190)", async () => {
+  test("a ticket file wins over the item's body (1190)", async () => {
     const repo = mkdtempSync(join(tmpdir(), "ob-1190-file-"));
     mkdirSync(join(repo, ".git"));
     mkdirSync(join(repo, "wayfinder", "tickets"), { recursive: true });
@@ -441,7 +441,8 @@ describe("the queue half reaches the API (360)", () => {
       expect(brief.split("\n\n")[0]).toBe("738 · The file wins");
       expect(brief).toContain("Read this, not the item.");
       expect(brief).not.toContain("Not this.");
-      expect(s.calls.some((c) => c.method === "GET" && c.url.includes("/items/"))).toBe(false);
+      // The item is read once, for its tags (a ticket tagged demo is another kind); the brief does not use it.
+      expect(s.calls.filter((c) => c.method === "GET" && c.url.includes("/items/"))).toHaveLength(1);
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }

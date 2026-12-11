@@ -246,10 +246,10 @@ async function readStdin(): Promise<string> {
 async function apiItemBriefSource(
   client: ApiClient,
   ticketRef: string,
-): Promise<{ title: string | null; body: string | null } | null> {
+): Promise<{ title: string | null; body: string | null; tags?: string[] } | null> {
   try {
     const { item } = await client.item(ticketRef);
-    return { title: item.title, body: item.body };
+    return { title: item.title, body: item.body, tags: item.tags ?? [] };
   } catch (e) {
     if (e instanceof ApiError && e.status === 404) return null;
     throw e;
@@ -1169,8 +1169,19 @@ async function apiEnqueue(ctx: ApiCtx, sub: string, queueOnly: boolean): Promise
   // OB-2130: a checkout T3 has no project for would fail at launch, after the row and the worktree exist.
   if (!queueOnly) await refuseUnregisteredT3Project(await t3Seam(), fromProject?.repo ?? rowRepoPathIn(cfg, repo));
   // A demo (a ticket tagged demo) runs on demo/<ref> at a pinned commit, resolved here where the checkout is.
+  // One item read serves the kind check here and the brief below; a failed read is reported by the brief and
+  // falls through as an ordinary build, as a brief never fails a dispatch.
+  let itemRead: ReturnType<typeof apiItemBriefSource> | undefined;
+  const itemOnce = () => (itemRead ??= apiItemBriefSource(ctx.client, ticketRef));
   const shaFlag = flag(ctx, "sha");
-  const demo = isDemoTagged(await apiItemTags(ctx.client, ticketRef));
+  let readError: string | null = null;
+  const demo = isDemoTagged(
+    await itemOnce().then(
+      (i) => i?.tags ?? [],
+      (e: unknown) => ((readError = (e as Error).message), []),
+    ),
+  );
+  if (shaFlag !== undefined && !demo && readError !== null) throw new AppError(`could not read ob item ${ticketRef} to confirm it is a demo: ${readError}`);
   if (shaFlag !== undefined && !demo) throw new UsageError(`--sha pins a demo; ${ticketRef} is not tagged demo`);
   if (demo && flag(ctx, "branch") !== undefined) throw new UsageError(`a demo runs on ${demoBranchFor(ticketRef)}; drop --branch`);
   const branch = demo ? demoBranchFor(ticketRef) : (flag(ctx, "branch") ?? (await apiDefaultBranch(ctx, cfg, repo, ticketRef)));
@@ -1224,7 +1235,7 @@ async function apiEnqueue(ctx: ApiCtx, sub: string, queueOnly: boolean): Promise
   // wins, and a failed read still falls through to the pointer.
   const brief = await spinoffAskFor(null, rowRepoPathIn(cfg, repo), ticketRef, {
     brief: custom,
-    readItem: () => apiItemBriefSource(ctx.client, ticketRef),
+    readItem: itemOnce,
     readStage: (slug) => apiProjectStage(ctx.client, slug),
     project: repo,
   });
