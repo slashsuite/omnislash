@@ -16,9 +16,12 @@ beforeEach(() => {
   process.env.HOME = join(tmp, "home");
   process.env.OB_WIKI_DIR = join(tmp, "wiki");
   process.env.OB_REPOS_DIR = join(tmp, "repos");
+  // A real ~/.omnislash_wiki_dir on this machine must not change these results.
+  process.env.OMNISLASH_WIKI_DIR_FILE = join(tmp, "no-wiki-dir-file");
   db = freshDbPath();
 });
 afterEach(() => {
+  delete process.env.OMNISLASH_WIKI_DIR_FILE;
   delete process.env.OB_WIKI_DIR;
   delete process.env.OB_REPOS_DIR;
   // OS-280: a HOME left pointing at the removed tmp dir broke later files that spawn with cwd: homedir().

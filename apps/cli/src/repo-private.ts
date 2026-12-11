@@ -32,6 +32,20 @@ function reposDirFilePath(env: NodeJS.ProcessEnv = process.env): string {
 }
 
 /**
+ * The directory named by the first line of a setting file such as `~/.omnislash_repos_dir`, or null when the file
+ * is missing or its first line is empty. A relative path or a path that is not a directory is an AppError naming
+ * the file; `what` names the directory in the relative-path message.
+ */
+export function dirFromFile(file: string, what: string): string | null {
+  if (!existsSync(file)) return null;
+  const line = readFileSync(file, "utf8").split("\n")[0]?.trim() ?? "";
+  if (!line) return null;
+  if (!isAbsolute(line)) throw new AppError(`${file} names '${line}', which is not an absolute path; write the full path to ${what}`);
+  if (!existsSync(line) || !statSync(line).isDirectory()) throw new AppError(`${file} names '${line}', which is not a directory`);
+  return line;
+}
+
+/**
  * The `repos/` directory holding every project's private half: `OB_REPOS_DIR`, else the first line of the
  * repos-dir file, else `repos/` next to this source. The file is how a standalone install (no omnibus handing
  * it `OB_REPOS_DIR`) finds its private rules, so a relative path or a missing directory in it is an error
@@ -40,15 +54,8 @@ function reposDirFilePath(env: NodeJS.ProcessEnv = process.env): string {
 function reposDir(): string {
   const override = process.env.OB_REPOS_DIR;
   if (override) return resolve(override);
-  const file = reposDirFilePath();
-  if (existsSync(file)) {
-    const line = readFileSync(file, "utf8").split("\n")[0]?.trim() ?? "";
-    if (line) {
-      if (!isAbsolute(line)) throw new AppError(`${file} names '${line}', which is not an absolute path; write the full path to the private repos directory`);
-      if (!existsSync(line) || !statSync(line).isDirectory()) throw new AppError(`${file} names '${line}', which is not a directory`);
-      return line;
-    }
-  }
+  const fromFile = dirFromFile(reposDirFilePath(), "the private repos directory");
+  if (fromFile) return fromFile;
   return resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "repos");
 }
 
