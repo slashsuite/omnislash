@@ -238,6 +238,27 @@ export const roleMessage = pgTable("role_message", {
 	index("idx_role_message_unread").on(table.team, table.role, table.read_at, table.id),
 ]);
 
+// A team role's planned next step (`ob role next`): one line the role means to do, kept past the run that wrote it.
+// `written_by_run` is the role's open run when it was stored; `sent_runs` is a JSON array of the run ids the tick
+// sent it to (at most 2). A step is open until `closed_at`, with `close_reason` done or dropped. Removing a team
+// drops its steps with it.
+export const roleStep = pgTable("role_step", {
+	id: integer().primaryKey().generatedByDefaultAsIdentity(),
+	team: text().notNull().references(() => team.name, { onDelete: "cascade" }),
+	role: text().notNull(),
+	body: text().notNull(),
+	ticket_ref: text("ticket_ref"),
+	written_by_run: integer("written_by_run"),
+	created_at: text("created_at").notNull(),
+	sent_runs: text("sent_runs").notNull().default("[]"),
+	closed_at: text("closed_at"),
+	close_reason: text("close_reason"),
+	close_note: text("close_note"),
+},
+(table) => [
+	index("idx_role_step_open").on(table.team, table.role, table.closed_at, table.id),
+]);
+
 // OS-310: scheduled jobs. A job runs a role prompt (`ob send` to a team role) or a shell command on a schedule:
 // `once` at an ISO time, `interval` every `15m`/`1h`/`1d`, or a five-field UTC `cron`. `next_run_at` is when it is
 // next due (null once a `once` job has run); `enabled` (0/1) pauses it; `respect_good_night` (0/1) holds it while
@@ -1029,5 +1050,6 @@ export const archiveTeam = archiveOf(team);
 export const archiveTeamHandoff = archiveOf(teamHandoff);
 export const archiveRoleRun = archiveOf(roleRun);
 export const archiveRoleMessage = archiveOf(roleMessage);
+export const archiveRoleStep = archiveOf(roleStep);
 export const archiveScheduledJob = archiveOf(scheduledJob);
 export const archiveScheduledJobRun = archiveOf(scheduledJobRun);
