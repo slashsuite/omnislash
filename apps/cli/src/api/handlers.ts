@@ -2396,6 +2396,7 @@ export async function roleRunUpdate(store: Store, name: string, id: number, req:
         ...(req.last_activity_at === undefined ? {} : { last_activity_at: req.last_activity_at }),
         ...(req.end_reason === undefined ? {} : { end_reason: parseEndReason(req.end_reason, "'end_reason'") }),
         ...(req.machine === undefined ? {} : { machine: req.machine }),
+        ...(req.missing_since === undefined ? {} : { missing_since: req.missing_since }),
       }),
     ),
   };

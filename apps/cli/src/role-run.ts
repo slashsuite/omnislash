@@ -40,6 +40,8 @@ export interface RoleRun {
   note_at: string | null;
   /** When a brief printed the note; null while it waits for the next run. */
   note_shown_at: string | null;
+  /** When a read first found the run's thread missing from its T3; null while it is found, or never checked. */
+  missing_since: string | null;
 }
 
 const ROLE_RUN_END_REASONS = ["idle", "context", "gone", "manual", "superseded"] as const;
@@ -156,6 +158,29 @@ export function runLocation(run: Pick<RoleRun, "machine" | "t3_host">, host: str
   return run.machine !== null && machineKey(run.machine) !== machineKey(host) ? run.machine : run.t3_host;
 }
 
+/** How long a run's thread stays missing before a later read ends the run as gone: past one tick, so two ticks saw it. */
+export const MISSING_GRACE_MS = 10 * 60_000;
+
+/**
+ * What a refused read (T3 does not know the thread) does to a run whose machine is recorded: `mark` on the first miss
+ * (record `missing_since`, keep the run), `wait` while that miss is under {@link MISSING_GRACE_MS} old, `end` after. Pure.
+ */
+export function missStep(run: Pick<RoleRun, "missing_since">, now: Date): "mark" | "wait" | "end" {
+  if (run.missing_since === null) return "mark";
+  const since = Date.parse(run.missing_since);
+  return Number.isNaN(since) || now.getTime() - since >= MISSING_GRACE_MS ? "end" : "wait";
+}
+
+/** A run kept open on a first miss of its thread: nothing is sent and no new run is opened until a second miss ends it. */
+export class MissingThreadError extends AppError {
+  constructor(readonly run: RoleRun & { missing_since: string }) {
+    super(
+      `run ${run.id} for ${run.team} ${run.role} has a missing thread ${run.thread_id} (first seen ${run.missing_since}); ` +
+        `a later tick ends it as gone if it is still missing. To replace it now, run \`ob role end ${run.team} ${run.role}\``,
+    );
+  }
+}
+
 /** What a run's update may carry: the thread a launch got, the activity a read saw, or the end. */
 export interface RoleRunPatch {
   thread_id?: string;
@@ -166,6 +191,8 @@ export interface RoleRunPatch {
   end_reason?: RoleRunEndReason;
   /** The machine, written once on a run recorded before machines were, when its thread is found live here. */
   machine?: string;
+  /** The first time its thread was found missing; null clears it when the thread is found again. */
+  missing_since?: string | null;
 }
 
 /**
@@ -184,6 +211,7 @@ export async function updateRoleRun(db: Database | Store, team: string, id: numb
   if (patch.context_tokens !== undefined) set.context_tokens = patch.context_tokens;
   if (patch.last_activity_at !== undefined) set.last_activity_at = patch.last_activity_at;
   if (patch.machine !== undefined && run.machine === null) set.machine = patch.machine;
+  if (patch.missing_since !== undefined) set.missing_since = patch.missing_since;
   if (patch.end_reason !== undefined) {
     set.ended_at = nowIso();
     set.end_reason = patch.end_reason;

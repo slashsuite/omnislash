@@ -18,7 +18,7 @@ import { join } from "node:path";
 import type { InboxBackend } from "./commands/inbox.ts";
 import type { RoleBackend } from "./commands/role.ts";
 import { withRoleHold, type RoleHoldWait } from "./role-hold.ts";
-import { roleHost, roleNoteLines, runLocation, runPlace, type RoleRun, type RoleRunEndReason } from "./role-run.ts";
+import { missStep, roleHost, roleNoteLines, runLocation, runPlace, type RoleRun, type RoleRunEndReason } from "./role-run.ts";
 import { busyReason } from "./role-busy.ts";
 import { PAST_THE_END, t3BaseUrl, T3Error, type T3Thread, type T3ThreadRun } from "./t3/client.ts";
 import type { T3Seam } from "./t3/dispatch.ts";
@@ -220,11 +220,22 @@ async function endHeld(
       if (d.noted && run.successor_note) r.note_lines = roleNoteLines(run.successor_note);
     };
     const read = await readThread(s, threadId);
-    // T3 no longer knows the thread: the run ends as gone, with nothing to settle.
-    if (!read) return ended("gone", `thread ${threadId} is gone`, null);
+    // T3 no longer knows the thread: the first miss is recorded and kept, and a miss 10 minutes after it ends the run as gone.
+    if (!read) {
+      const step = missStep(run, new Date());
+      if (step === "mark") {
+        const marked = await backend.update(team, run.id, { missing_since: new Date().toISOString() });
+        return kept(`thread ${threadId} is missing (first seen ${marked.missing_since}); a later tick ends the run if it is still missing`);
+      }
+      if (step === "wait") return kept(`thread ${threadId} is missing since ${run.missing_since}; a later tick ends the run if it is still missing`);
+      return ended("gone", `thread ${threadId} is gone (missing since ${run.missing_since})`, null);
+    }
     const { thread } = read;
     if (thread.settled || thread.archived) return ended(d.reason, `thread ${threadId} was already ${thread.archived ? "archived" : "settled"}`, s);
-    if (!d.noted) return kept("its thread is live again");
+    if (!d.noted) {
+      if (run.missing_since !== null) await backend.update(team, run.id, { missing_since: null });
+      return kept("its thread is live again");
+    }
     const busy = busyReason(thread, await queuedCount(s, threadId));
     if (busy) return kept(busy);
     if (d.reason === "idle" && !nightLocked) {
@@ -312,6 +323,7 @@ export async function endPass(
       r.context_unknown = tokens === null;
       await backend.update(team, run.id, {
         context_tokens: tokens,
+        ...(run.missing_since === null ? {} : { missing_since: null }),
         ...(read.thread.itemCount === undefined ? {} : { item_count: read.thread.itemCount }),
         ...(read.thread.updatedAt ? { last_activity_at: read.thread.updatedAt } : {}),
       });

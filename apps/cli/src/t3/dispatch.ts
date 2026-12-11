@@ -2355,7 +2355,7 @@ export async function announceReadyNote(input: ReadyNoteInput): Promise<ReadyNot
         await (input.sleep ?? defaultSleep)(readyNoteRetryMs);
         d = await once();
       }
-      if (d.kind === "other-host" || d.kind === "other-machine" || d.kind === "held") return skipped(`${label}: ${renderDelivery(d)}`);
+      if (d.kind === "other-host" || d.kind === "other-machine" || d.kind === "held" || d.kind === "missing") return skipped(`${label}: ${renderDelivery(d)}`);
       if (d.kind === "started" && d.auto_settle_warning) warn(d.auto_settle_warning);
       // `idle` is a handoff already read by a run (stored on an earlier handoff, delivered then or by a later send): it
       // reached the role, so it counts as sent and clears any note failure the row still records.
