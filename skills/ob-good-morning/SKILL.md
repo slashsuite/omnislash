@@ -1,27 +1,31 @@
 ---
 name: ob-good-morning
-description: "Morning catch-up across every architect. Gathers what each architect shipped and everything it left for the owner overnight (or while they were away), shows one short digest, then walks every open item one question at a time and sends each answer back to the architect that asked, so the owner never has to visit architect threads one by one. Use when they say good morning, I'm back, morning review, catch me up, what needs me, or run /ob-good-morning. Runs in any thread; it routes answers and never does the architects' work itself."
+description: "Morning catch-up across every architect. Gathers what each architect shipped and everything it left for the owner overnight (or while they were away), shows one short digest, then walks every open item one question at a time and sends each answer back to the architect that asked, so the owner never has to visit architect threads one by one. It is step 3 of ob-morning-planning, which the owner runs on good morning. Use it alone when they say I'm back, morning review, catch me up, what needs me, or run /ob-good-morning. Runs in any thread; it routes answers and never does the architects' work itself."
 ---
 
 # ob-good-morning
 
 After a night away, every report and everything that needs the owner should be answerable in one thread: all the questions from all the architects that left something overnight, resolved one by one, instead of going to each architect to work out what it needs.
 
-This thread is a switchboard. It reads, asks and routes. It does not land, dispatch, deploy, send anything external or change code: each answer goes back to the architect that owns the item, and that architect acts on it. Run it in a fresh thread (or any architect thread) from anywhere; it needs only `ob` and the T3 tools.
+Good morning is step 3 of `ob-morning-planning`, the owner's one planning thread for the day, which then builds the day plan across every team. When the owner says good morning, run morning planning. Run good morning alone only when the owner asks for a catch-up and nothing else.
+
+This thread is a switchboard. It reads, asks and routes. It does not land, dispatch, deploy, send anything external or change code: each answer goes back to the architect that owns the item, and that architect acts on it. Run it in a fresh thread from anywhere (in an architect thread only when today's focus is already set, so step 0 is skipped); it needs only `ob` and the T3 tools.
 
 Never use an em dash or an en dash in anything this skill writes (questions, notes, messages).
 
 ## 0. Set today's focus
+
+**Run alone, when today's focus is already set** (an open `day-focus:<user>` item titled `Focus for <today's YYYY-MM-DD>: ...`), skip step 0 and start at step 1: the focus belongs to today's planning thread (`skills/ob-morning-planning`).
 
 "Today's focus" is the work of the day. Across every team only the focus is done, unless a critical, an urgent or a flake comes in. It is not planned out long before: good morning names it and tags the obvious tickets, and more are added during the day as they are needed (`skills/ob-architect`, Picking the next ticket, item 6). It replaces the older `day-theme`, which only broke ties.
 
 **Each user has their own focus.** Every focus tag carries the user it belongs to: `focus:<user>` on a ticket, `day-focus:<user>` on the day's focus item, `next-focus:<user>` on tomorrow's. `<user>` is the user's ob handle, lowercase; `ob` has no command that prints it yet, so read it from the tags already in use (`ob tags`, the `day-focus:` ones). Good morning sets the focus of the user who runs it and touches no other user's tags. The user lives in the tag until OmniSlash gives focus a real owner.
 
 1. **Ask before anything else**, through `AskUserQuestion`: "What is today's focus?" Offer yesterday's focus (`ob list --open --tag day-focus:<user>`) as "Keep yesterday's: <focus>", fill up to at least two options from the top of `ob list --open --by priority`, and let the owner type their own through Other. If they named tomorrow's focus the evening before (on a ticket, a handoff line or in a thread, recorded as below), offer that one first, marked (Recommended).
-2. **Yesterday's unfinished focus tickets.** If any open ticket still carries the `focus:<user>` tag (`ob list --open --tag focus:<user>`) and the owner kept yesterday's focus, first ask once whether to keep all of them; go ticket by ticket only on a no. Otherwise ask through `AskUserQuestion` with `multiSelect` (up to three tickets a question, plus "None of these", and as many questions as it takes) which to keep. Each one not kept loses the tag (`ob untag <ref> focus:<user>`).
-3. **Tag the obvious.** `ob tag <ref> focus:<user>` on every ticket the owner named and every open ticket across `ob project list` that clearly fits the focus (`ob search <words>`, `ob list --open --by priority`). Keep it light: no per-team walk, no ticket that only might fit. The rest is added during the day.
+2. **Yesterday's unfinished focus tickets.** First run step 1b on each open ticket that carries the `focus:<user>` tag. A shipped one is not offered: untag it and list it for its architect to close (inside morning planning, keep the list for its step 4; alone, with `ob send`). Then, if any open ticket still carries the `focus:<user>` tag (`ob list --open --tag focus:<user>`) and the owner kept yesterday's focus, first ask once whether to keep all of them; go ticket by ticket only on a no. Otherwise ask through `AskUserQuestion` with `multiSelect` (up to three tickets a question, plus "None of these", and as many questions as it takes) which to keep. Each one not kept loses the tag (`ob untag <ref> focus:<user>`).
+3. **Tag the obvious,** after step 1b on each: never tag a shipped ticket. `ob tag <ref> focus:<user>` on every ticket the owner named and every open ticket across `ob project list` that clearly fits the focus (`ob search <words>`, `ob list --open --by priority`). Keep it light: no per-team walk, no ticket that only might fit. The rest is added during the day.
 4. **Record it where every machine reads it.** Close yesterday's focus item (`ob close <ref> --note "superseded by <date>'s focus"`; also close any open `day-theme` item), then `ob add "Focus for <YYYY-MM-DD>: <focus>" --project <your main project> --tag day-focus:<user> --body "Owner, <YYYY-MM-DD>: <their words>. Tickets tagged this morning: <refs>."`.
-5. **Tell every architect at once.** For each team in `ob t3 team list`, `ob send <team> architect --body-file <file>`, which stores it in the architect's inbox and queues it into the open run, or starts a run whose brief lists it: `Today's focus (<date>, <ref>): <focus>. Your tickets in it: <refs, or none>. Work only tickets in a user's focus (this one: ob list --open --tag focus:<user>), plus any critical, urgent or flake. To add one, ask the owner with the question tool and tag it focus:<user> on their yes.` A send that exits 1 (T3 unreachable, or the run is open on another machine) leaves the message stored and unread; name that team in the closing table.
+5. **Tell every architect at once.** For each team in `ob t3 team list`, `ob send <team> architect --body-file <file>`, which stores it in the architect's inbox and queues it into the open run, or starts a run whose brief lists it: `Today's focus (<date>, <ref>): <focus>. Your tickets in it: <refs, or none>. Work only tickets in a user's focus (this one: ob list --open --tag focus:<user>), plus any critical, urgent or flake. To add one, ask the owner with the question tool and tag it focus:<user> on their yes.` A send that exits 1 (T3 unreachable, or the run is open on another machine) leaves the message stored and unread; name that team in the closing table. Inside morning planning, skip this send: morning planning sends the focus with the day plan in its step 5.
 
 **Tomorrow's focus, given the evening before.** When the owner names tomorrow's focus in any thread, that thread records it: `ob add "Focus for <tomorrow>: <focus>" --project <your main project> --tag next-focus:<user> --body "Owner, <date>: <their words>."`. Good morning reads `ob list --open --tag next-focus:<user>`, offers it in step 1, and closes it once the day's focus is recorded.
 
@@ -38,6 +42,17 @@ Collect every item that waits on the owner, from all five sources. Read only. Lo
 5. **The latest day reports.** `ob-good-night` saves each night's report (what shipped, the day's token usage, a retro of the day) as an ob item tagged `day-report`: `ob list --tag day-report --by created --limit 5` (a higher limit after more than 5 nights away), then `ob show <ref>` for each. Each retro finding in them with no answer noted on its report is an item: the question is "adopt this change?", with the finding's evidence and proposed change. On a yes, the change goes to the architect that owns the rules (a rule or skill change it makes itself, or a ticket). Note the answer on the day report (`ob note <ref> "<finding>: adopted as <ref> | skipped: <why>"`).
 
 Then de-duplicate: the same question can show up in a ticket, a thread and a log. One item per decision, with every source noted.
+
+## 1b. Read each ticket's children and states
+
+A ticket is **shipped** when it is `done`, when its build is `landed` in `ob spinoff list`, or when a ticket that supersedes it is shipped. Read this for every ticket an item names, before the item is asked or filed, so no option that already shipped is offered:
+
+1. `ob show <ref>` for its status, and its rows in `ob spinoff list`.
+2. For each `<- spun_off_from` and `<- supersedes` link on it, `ob show <id>` and its `ob spinoff list` rows, and follow their links in turn, down to the last child.
+
+Match each option's proposed work against the ticket, every child found and every ticket that supersedes one of them, not only the refs the option names. An option is shipped when the ticket that holds its work is shipped. A parent is not shipped because one of its children is.
+
+In good morning, drop every shipped option from its item and name it as shipped in the digest. A yes or no question whose yes asks for shipped work is not asked. An either or question with a shipped option is asked on the rest only when the rest still makes sense, and the question says what shipped. An item with nothing left to ask is not asked and not filed in step 2. If it already has a `needs-owner` ticket: `ob note <ref> "Already shipped as <refs>; not asked, <YYYY-MM-DD>"`, `ob untag <ref> needs-owner`, and tell its team's architect with `ob send` to close it or re-scope it. (A retro of 2026-12-10 found good morning asked the owner to build proposals that had already shipped as child tickets of the ticket it asked about.)
 
 ## 2. File what has no ticket
 
@@ -84,7 +99,8 @@ As soon as an answer comes back, before the next question:
 1. `ob note <ref> "Owner, <YYYY-MM-DD>: <their answer, in their words where they gave words>"`.
 2. `ob untag <ref> needs-owner` (a "Later" keeps the tag and gets no note).
 3. Tell the owning team's architect with `ob send <team> architect --body-file <file>`, one message: `The owner answered <ref> (<title>): <answer>. The note is on the ticket; act on it.` ob stores it in the architect's inbox and queues it into the open run, or starts a run whose brief lists it, so a run that ended since the item was written does not matter. The item block's `Architect:` slug (`architect-<team>`) names the team; never send to its thread id. If the send exits 1 (T3 unreachable, or the run is open on another machine), the message stays stored and unread and the note on the ticket stands; say so in the closing table.
-4. If the answer is "yes, land it" for a `needs-human` build, that is the owner's handoff: the architect runs `/ob-spinoff-handoff` with `--owner-yes` and the land. Do not run it here.
+4. If the answer is yes to adding a ticket to today's focus, tag it here (`ob tag <ref> focus:<user>`) before you send the answer, so the day plan holds it.
+5. If the answer is "yes, land it" for a `needs-human` build, that is the owner's handoff: the architect runs `/ob-spinoff-handoff` with `--owner-yes` and the land. Do not run it here.
 
 An answer that asks for an external send or a destructive step is routed like any other: the architect still shows the owner the exact content (or the backup) and asks again before it acts. This skill's answer is never that confirmation.
 
@@ -97,14 +113,15 @@ When every item has an answer or a "Later", end with one table:
 | Project | Ticket | Question | Answer | Sent to |
 |---|---|---|---|---|
 
-Then a line for what is still open ("Later" items and anything an architect could not be reached for). Nothing else: no recap of the digest.
+Then a line for what is still open ("Later" items and anything an architect could not be reached for). Nothing else: no recap of the digest. Inside morning planning, this table closes good morning, and morning planning goes on to its step 4.
 
 ## Done when
 
-- Today's focus was asked first, is on an open `day-focus:<user>` item, yesterday's unfinished focus tickets were kept or untagged, the obvious tickets carry the `focus:<user>` tag, and every team's architect has it in its inbox (or the closing table says why not).
-- Every open `needs-owner` ticket and every architect question found in step 1 has the owner's answer or a "Later".
+- Today's focus was asked first, is on an open `day-focus:<user>` item, yesterday's unfinished focus tickets were kept or untagged, the obvious tickets carry the `focus:<user>` tag, and every team's architect has it in its inbox (or the closing table says why not; inside morning planning, its step 5 sends it). Run alone on a day whose focus was already set, step 0 was skipped.
+- Every open `needs-owner` ticket and every architect question found in step 1 has the owner's answer or a "Later", or was closed out in step 1b as already shipped.
+- No question offered an option that had already shipped.
 - Every answered item has its note, has lost its tag, and its team's architect has the answer in its inbox (or the closing table says why not).
-- The closing table is the last message.
+- The closing table is the last message (inside morning planning, the last message of good morning).
 
 ## A refresher on an earlier day
 
