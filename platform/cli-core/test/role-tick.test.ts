@@ -444,6 +444,165 @@ describe("ob role tick, over the API", () => {
   test("a builder with a 61 minute old heartbeat: one tick row and one run; a second tick writes and starts nothing", () => withApi(staleBuilder), 60_000);
 });
 
+/** Run 1, the architect's, opened by `ob role start`, its thread quiet and its last turn `mins` minutes ago. */
+async function quietRun(h: Harness, f: FakeT3Install, mins: number): Promise<RoleRun> {
+  expect((await h.run(["role", "start", "t", "architect"])).code).toBe(0);
+  const [run] = await runs(h.store);
+  const thread = f.threads.find((th) => th.threadId === run!.thread_id)!;
+  thread.status = "idle";
+  thread.activeRunId = null;
+  await h.store.q.update(h.store.t.roleRun).set({ started_at: ago(mins) }).where(eq(h.store.t.roleRun.id, run!.id));
+  return run!;
+}
+
+async function addStep(h: Harness, body: string, role = "architect"): Promise<number> {
+  const res = await h.run(["role", "next", "t", role, "add", body, "--ticket", "APP-12", "-q"]);
+  expect(res.err).toBe("");
+  expect(res.code).toBe(0);
+  return Number(res.out.trim());
+}
+
+async function stepRows(store: Store): Promise<Array<{ id: number; sent_runs: string; closed_at: string | null }>> {
+  const t = store.t.roleStep;
+  return (await store.q.select().from(t).orderBy(t.id)) as Array<{ id: number; sent_runs: string; closed_at: string | null }>;
+}
+
+const stepStart = async (h: Harness) => {
+  const f = t3();
+  const id = await addStep(h, "rebase the open branches");
+  const res = await h.run(["role", "tick"]);
+  expect(res.err).toBe("");
+  expect(res.code).toBe(0);
+  expect(res.out).toContain(`role tick t: wrote #1 architect next steps #${id}`);
+  expect(res.out).toContain("role tick t architect: run 1 opened");
+  expect(f.launches).toHaveLength(1);
+  expect(f.launches[0]!.message).toContain(`#${id} rebase the open branches [APP-12]`);
+  const [msg] = await messages(h.store);
+  expect(msg).toMatchObject({ from_actor: "ob role tick", client_key: `role-step:t:architect:${id}:none`, read_by: "role-run-1" });
+  expect((await stepRows(h.store)).map((s) => s.sent_runs)).toEqual(["[1]"]);
+};
+
+describe("ob role tick sends a role its planned next steps", () => {
+  test("a quiet run 15 minutes after its last turn gets the step once; a second tick sends nothing more", async () => {
+    const h = await local();
+    const f = t3();
+    const run = await quietRun(h, f, 15);
+    const id = await addStep(h, "check the deploy");
+    const first = await h.run(["role", "tick"]);
+    expect(first.err).toBe("");
+    expect(first.code).toBe(0);
+    expect(first.out).toContain(`role tick t: wrote #1 architect next steps #${id}`);
+    expect(f.sends).toHaveLength(1);
+    expect(f.sends[0]!.threadId).toBe(run.thread_id!);
+    expect(f.sends[0]!.message).toContain(`#${id} check the deploy [APP-12]`);
+    expect(f.sends[0]!.message).toContain("ob role next t architect done <id>");
+    expect(await messages(h.store)).toMatchObject([{ client_key: `role-step:t:architect:${id}:${run.id}`, read_by: `role-run-${run.id}` }]);
+    expect((await stepRows(h.store)).map((s) => s.sent_runs)).toEqual([`[${run.id}]`]);
+
+    const second = await h.run(["role", "tick"]);
+    expect(second.code).toBe(0);
+    expect(second.out).toContain("role tick t: nothing new");
+    expect(f.sends).toHaveLength(1);
+    expect(await messages(h.store)).toHaveLength(1);
+    expect(f.launches).toHaveLength(1);
+  });
+
+  test("a quiet run 10 minutes after its last turn gets nothing", async () => {
+    const h = await local();
+    const f = t3();
+    await quietRun(h, f, 10);
+    await addStep(h, "check the deploy");
+    const res = await h.run(["role", "tick"]);
+    expect(res.code).toBe(0);
+    expect(res.out).toContain("role tick t: nothing new");
+    expect(f.sends).toHaveLength(0);
+    expect(await messages(h.store)).toEqual([]);
+    expect((await stepRows(h.store)).map((s) => s.sent_runs)).toEqual(["[]"]);
+  });
+
+  test("a run with a turn in flight gets nothing, however old its start", async () => {
+    const h = await local();
+    const f = t3();
+    const run = await quietRun(h, f, 30);
+    f.threads.find((th) => th.threadId === run.thread_id)!.status = "running";
+    await addStep(h, "check the deploy");
+    const res = await h.run(["role", "tick"]);
+    expect(res.code).toBe(0);
+    expect(f.sends).toHaveLength(0);
+    expect(await messages(h.store)).toEqual([]);
+  });
+
+  test("a role with no open run and an open step gets a started run, and the step records it", async () => {
+    await stepStart(await local());
+  });
+
+  test("a step already sent to two runs is not sent again, and no T3 call is made", async () => {
+    const h = await local();
+    const id = await addStep(h, "check the deploy");
+    await h.store.q.update(h.store.t.roleStep).set({ sent_runs: "[1,2]" }).where(eq(h.store.t.roleStep.id, id));
+    const seam = countingSeam();
+    let res: CliResult;
+    try {
+      res = await h.run(["role", "tick"]);
+    } finally {
+      seam.restore();
+    }
+    expect(res.code).toBe(0);
+    expect(res.out.trim()).toBe("role tick t: nothing new");
+    expect(seam.calls).toEqual([]);
+    expect(await messages(h.store)).toEqual([]);
+    // The brief still lists it, marked, until it is closed.
+    expect((await h.run(["role", "next", "t", "architect"])).out).toContain("sent twice, not done");
+  });
+
+  test("under the night lock an open step writes, starts and sends nothing", async () => {
+    const h = await local();
+    await addStep(h, "check the deploy");
+    lock(`${new Date(Date.now() + 6 * 60 * MIN).toISOString()}\n`);
+    const seam = countingSeam();
+    let res: CliResult;
+    try {
+      res = await h.run(["role", "tick"]);
+    } finally {
+      seam.restore();
+    }
+    expect(res.code).toBe(0);
+    expect(res.out.trim()).toBe("role tick t: nothing new");
+    expect(seam.calls).toEqual([]);
+    expect(await messages(h.store)).toEqual([]);
+    expect(await runs(h.store)).toEqual([]);
+  });
+
+  test("a closed step is not sent", async () => {
+    const h = await local();
+    const id = await addStep(h, "check the deploy");
+    expect((await h.run(["role", "next", "t", "architect", "done", String(id)])).code).toBe(0);
+    const seam = countingSeam();
+    let res: CliResult;
+    try {
+      res = await h.run(["role", "tick"]);
+    } finally {
+      seam.restore();
+    }
+    expect(res.out.trim()).toBe("role tick t: nothing new");
+    expect(seam.calls).toEqual([]);
+    expect(await messages(h.store)).toEqual([]);
+  });
+
+  test("a sentinel step starts the sentinel, not the architect", async () => {
+    const h = await local();
+    const f = t3();
+    const id = await addStep(h, "watch the merge order", "sentinel");
+    const res = await h.run(["role", "tick"]);
+    expect(res.code).toBe(0);
+    expect(res.out).toContain(`role tick t: wrote #1 sentinel next steps #${id}`);
+    expect((await runs(h.store)).map((r) => r.role)).toEqual(["sentinel"]);
+    expect(f.launches).toHaveLength(1);
+  });
+
+  test("over the API: a role with no open run and an open step gets a started run", () => withApi(stepStart), 60_000);
+});
+
 describe("tickFindings on a fixed clock", () => {
   const NOW = new Date("2026-11-19T12:00:00.000Z");
 
