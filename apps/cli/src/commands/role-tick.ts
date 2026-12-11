@@ -143,7 +143,7 @@ interface TickTeamResult {
  * A team's checkout on this machine: the first member project that resolves (an existing path, its `repo_checkouts`
  * entry, else in a team folder or at `~/dev/<id>`), a worktree read as its repo. Null when none does. Pure aside from the directory tests.
  */
-export function teamCheckout(team: Pick<TeamView, "members">, checkouts: Record<string, string>, home: string = homedir()): string | null {
+function teamCheckout(team: Pick<TeamView, "members">, checkouts: Record<string, string>, home: string = homedir()): string | null {
   for (const id of team.members) {
     try {
       const resolved = resolveRepoWith(checkouts, id, home);
