@@ -1561,6 +1561,39 @@ describe("the served queue, against a real store (360)", () => {
   );
 
   test(
+    "POST /spinoffs carries demo_before_sha to the row, so a demo dispatched over the API keeps its before commit",
+    async () => {
+      await withApi(async ({ store, call }) => {
+        const id = await createItem(store, {
+          type: "task",
+          title: "Show the board",
+          body: "Why: the owner shows the board.\n\n## Demo\n- bun run demo, then open the board\n",
+        });
+        await addTags(store, id, ["demo"]);
+        const pin = "fc4963e".padEnd(40, "0");
+        const before = "ab12cd3".padEnd(40, "0");
+        const created = await call("/spinoffs", {
+          body: {
+            no_check: "a test fixture",
+            ticket_ref: id,
+            repo: "omnislash",
+            branch: id,
+            mode: "interactive",
+            brief: "show it",
+            base_sha: pin,
+            demo_before_sha: before,
+          },
+        });
+        expect(created.status).toBe(201);
+        const rows = await listSpinoffs(store, "pending");
+        expect(rows).toHaveLength(1);
+        expect(rows[0]!.demo_before_sha).toBe(before);
+      });
+    },
+    BUDGET,
+  );
+
+  test(
     "POST /spinoffs/serving answers the rows that SERVE an item, the ref's ticket path beating the bare id (1226)",
     async () => {
       await withApi(async ({ store, call }) => {
