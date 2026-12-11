@@ -2250,7 +2250,7 @@ export async function launchClaimKeys(
   return kept;
 }
 
-/** A demo's port seam over this process's own store: this machine's ss, route and tailscale, and the store's leases. */
+/** A demo's port seam over this process's own store: this machine's listeners (ss or lsof), LAN address and tailscale, and the store's leases. */
 export function storeDemoPortsIo(store: Store): DemoPortsIo {
   return {
     ...machineIo,

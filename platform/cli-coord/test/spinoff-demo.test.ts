@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
 import { installFakeT3, type FakeT3Install } from "../../../apps/cli/test/fake-t3.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
+import { parseLsof, parseSs } from "../../../apps/cli/src/ports.ts";
 import { asStore } from "../../../apps/cli/src/db/store.ts";
 import { addTags, createItem } from "../../../apps/cli/src/items.ts";
 import { registerProject } from "../../../apps/cli/src/project.ts";
@@ -681,7 +682,7 @@ const ssOf = (ports: number[]) => ports.map((p) => `LISTEN 0 4096 0.0.0.0:${p} 0
 function storeIo(dbPath: string, listening: number[] = []) {
   const db = openDb(dbPath, { create: true });
   restores.push(() => db.close());
-  return { ...storeDemoPortsIo(asStore(db)), ss: () => ssOf(listening), route: () => null, ufw: () => null, tailscaleIp: () => "100.64.0.9" };
+  return { ...storeDemoPortsIo(asStore(db)), listeners: () => ({ tool: "ss" as const, list: parseSs(ssOf(listening)) }), lanIp: () => ({ tool: "ip" as const, ip: null }), firewallTool: "ufw" as const, ufw: () => null, tailscaleIp: () => "100.64.0.9" };
 }
 
 function plainRepo(): string {
@@ -844,6 +845,24 @@ describe("a demo's ports", () => {
     await expect(prepareDemoCopies(row(after), { ports: ["PORT"], env: {}, maxPathBytes: null }, io, shGit)).rejects.toThrow(/too few free ports.*Held now/s);
     expect((await io.leases()).filter((l) => (l.holder ?? "").startsWith("demo:"))).toEqual([]);
     expect(existsSync(join(after, ".ob-demo.env"))).toBe(false);
+  });
+
+  test("a darwin-shaped io: the host comes from ipconfig and the claim skips an lsof listener", async () => {
+    const after = plainRepo();
+    const db = openDb(freshDbPath(), { create: true });
+    restores.push(() => db.close());
+    const lsof = "COMMAND PID USER FD TYPE DEVICE SIZE/OFF NODE NAME\nnode 9 me 20u IPv4 0xa 0t0 TCP *:5100 (LISTEN)\nnode 9 me 21u IPv6 0xb 0t0 TCP [::]:5101 (LISTEN)\n";
+    const io = {
+      ...storeDemoPortsIo(asStore(db)),
+      listeners: () => ({ tool: "lsof" as const, list: parseLsof(lsof) }),
+      lanIp: () => ({ tool: "ipconfig" as const, ip: "10.20.28.246" }),
+      firewallTool: null,
+      ufw: () => null,
+      tailscaleIp: () => null,
+    };
+    const [copy] = await prepareDemoCopies({ ticket_ref: "APP-12", worktree: after }, { ports: ["PORT"], env: {}, maxPathBytes: null }, io, shGit);
+    expect(copy!.host).toBe("10.20.28.246");
+    expect(copy!.ports.PORT).toBe(5102);
   });
 
   test("the API release lists the leases and gives back each port of each holder through the release half", async () => {
