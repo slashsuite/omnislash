@@ -158,7 +158,7 @@ describe("list and search show every account", () => {
       };
       await syncGmailAccounts(store, { backfill: true }, (a) => boxes[a]!);
       const all = await gmailList(store, {});
-      expect(all.hits.map((h) => [h.id, h.account]).sort()).toEqual([["p1", "personal"], ["w1", "work"]]);
+      expect(all.hits.map((h) => [h.id, h.account]).sort((a, b) => a[0]!.localeCompare(b[0]!))).toEqual([["p1", "personal"], ["w1", "work"]]);
       const work = await gmailList(store, { account: "work" });
       expect(work.hits.map((h) => [h.id, h.account])).toEqual([["w1", "work"]]);
     } finally {
@@ -208,8 +208,11 @@ describe("drafts and sends require --account", () => {
   }
 });
 
+/** A request with plain object headers, so they spread into the bearer header. */
+type Init = Omit<RequestInit, "headers"> & { headers?: Record<string, string> };
+
 describe("hosted sign-in for a named account", () => {
-  async function withApi(fn: (store: Store, call: (path: string, init?: RequestInit) => Promise<Response>) => Promise<void>) {
+  async function withApi(fn: (store: Store, call: (path: string, init?: Init) => Promise<Response>) => Promise<void>) {
     const db = freshDb();
     const store = sqliteStoreFor(db);
     await setSecret(store, "google", CREDS, KEY.get());
@@ -222,7 +225,7 @@ describe("hosted sign-in for a named account", () => {
         exchange: async () => ({ access_token: "work-access", refresh_token: "work-refresh", expires_in: 3600 }),
       },
     });
-    const call = (path: string, init: RequestInit = {}) =>
+    const call = (path: string, init: Init = {}) =>
       api(new Request(`${ORIGIN}${OB_API_PREFIX}${path}`, { ...init, headers: { authorization: `Bearer ${TOKEN}`, ...init.headers } }));
     try {
       await fn(store, call);
@@ -231,7 +234,7 @@ describe("hosted sign-in for a named account", () => {
     }
   }
 
-  async function mint(call: (path: string, init?: RequestInit) => Promise<Response>, account: string): Promise<string> {
+  async function mint(call: (path: string, init?: Init) => Promise<Response>, account: string): Promise<string> {
     const res = await call("/google/auth-url", {
       method: "POST",
       headers: { "content-type": "application/json" },
