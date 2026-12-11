@@ -1527,6 +1527,7 @@ async function route(
           dispatcher_thread_id: dispatcherThreadId,
           // A demo's commits: the client resolved both in its checkout. Dropping base_sha here refused every demo sent over the API.
           base_sha: optString(body, "base_sha")?.trim() || null,
+          demo_before_sha: optString(body, "demo_before_sha")?.trim() || null,
         },
         // Who dispatched comes from the token only: a body field of that name is ignored.
         { dispatchedBy }),

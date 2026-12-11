@@ -45,6 +45,8 @@ function io(over: Partial<PortsIo> = {}): PortsIo & { acquired: string[] } {
     ss: () => "",
     route: () => "1.1.1.1 via 10.0.0.1 dev enp34s0 src 10.0.0.149 uid 1000 \n    cache\n",
     ufw: () => "### tuple ### allow tcp 5100:5199 0.0.0.0/0 any 10.0.0.0/24 in comment=6f62\n",
+    release: async () => {},
+    tailscaleIp: () => null,
     defaultHolder: () => "1@host",
     ...over,
     acquired,

@@ -2,6 +2,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { AppError } from "../../../apps/cli/src/errors.ts";
 import { warn } from "../../../apps/cli/src/output.ts";
 import type { SpinoffRow, StampInput } from "./commands/spinoff.ts";
+import { beforeBranchOf, beforeWorktreeOf, demoHolder } from "./spinoff-demo-copies.ts";
 
 // Demos: a ticket tagged `demo` runs a pinned copy of a repo (a worktree at one commit) whose server stays up
 // until the owner ends it with `ob spinoff demo-done <ref>`. A demo has no commit to gate and no PR to land, so
@@ -77,7 +78,7 @@ const FULL_SHA = /^[0-9a-f]{40}$/;
  * fetch, or local `main` in a repo with no origin. A full sha is returned. A full sha with no checkout here is
  * taken as given: the server's `queue` half has no checkout, and the client resolved it.
  */
-function resolveDemoSha(sh: DemoSh, repoPath: string, sha: string | undefined): string {
+export function resolveDemoSha(sh: DemoSh, repoPath: string, sha: string | undefined): string {
   const want = sha?.trim();
   if (!existsSync(repoPath)) {
     if (want && FULL_SHA.test(want)) return want;
@@ -107,7 +108,7 @@ function resolveDemoSha(sh: DemoSh, repoPath: string, sha: string | undefined): 
  * disk at the path, and a `demo/<ref>` branch (git would check that branch out, at its own commit, in place of
  * a new one). Any other commit is a different demo, so the dispatch refuses and names it (exit 1, before any row).
  */
-function refuseStaleDemoWorktree(sh: DemoSh, repoPath: string, path: string, branch: string, baseSha: string): void {
+export function refuseStaleDemoWorktree(sh: DemoSh, repoPath: string, path: string, branch: string, baseSha: string): void {
   const cleanUp = `Remove it (git -C ${repoPath} worktree remove --force ${path}; git -C ${repoPath} branch -D ${branch}) or pin the demo to its commit with --sha`;
   if (existsSync(path)) {
     const head = sh(["git", "-C", path, "rev-parse", "HEAD"]);
@@ -169,6 +170,8 @@ export interface DemoDoneDeps {
   closed(): Promise<boolean>;
   /** Close the ticket with the note. */
   close(note: string): Promise<void>;
+  /** Release every lease the given holders hold; the resources released. */
+  releaseLeases(holders: string[]): Promise<string[]>;
 }
 
 /** What a `demo-done` run did, one line per step, and what it found already done. */
@@ -325,6 +328,15 @@ export async function demoDone(row: SpinoffRow, builderId: string, deps: DemoDon
   if (here) await stopProcesses(row.worktree, deps, lines);
   else lines.push(`  processes: already stopped (no worktree at ${row.worktree})`);
   removeWorktree(row, deps, lines);
+  if (row.demo_before_sha) {
+    const before = { ...row, worktree: beforeWorktreeOf(row.worktree), branch: beforeBranchOf(row.branch) };
+    if (existsSync(before.worktree)) await stopProcesses(before.worktree, deps, lines);
+    else lines.push(`  processes: already stopped (no worktree at ${before.worktree})`);
+    removeWorktree(before, deps, lines);
+  }
+  // Both holders, always: a row queued without a before copy may still have taken nothing, and a release of nothing is a no-op.
+  const released = await deps.releaseLeases([demoHolder(row.ticket_ref, "after"), demoHolder(row.ticket_ref, "before")]);
+  lines.push(released.length ? `  ports: released ${released.join(", ")}` : "  ports: already released");
   if (await deps.closed()) lines.push(`  already done: ${row.ticket_ref} is closed`);
   else {
     await deps.close(note);

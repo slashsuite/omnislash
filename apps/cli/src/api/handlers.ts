@@ -1736,6 +1736,7 @@ export async function spinoffConfig(store: Store): Promise<SpinoffConfigResponse
       launcher_by_repo: cfg.launcherByRepo,
       engine: cfg.engine,
       tier_models: cfg.tierModels ?? "",
+      demo_env_by_repo: cfg.demoEnvByRepo ?? "{}",
     },
   };
 }
@@ -1830,6 +1831,7 @@ export async function enqueue(store: Store, req: EnqueueSpinoffRequest, opts: { 
     dispatchedBy: opts.dispatchedBy,
     dispatcherThreadId: req.dispatcher_thread_id ?? null,
     baseSha: req.base_sha ?? undefined,
+    demoBeforeSha: req.demo_before_sha ?? null,
   });
   if (flake && req.no_flake_slot) await recordNoFlakeSlot(store, row, req.no_flake_slot, req.actor);
   if (repoSlot && req.parallel) await recordParallel(store, row, req.parallel, req.actor);

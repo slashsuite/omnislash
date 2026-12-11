@@ -146,6 +146,10 @@ export const DEFAULTS: Record<string, string> = {
   // launcher instead of the global spinoff_launcher; a repo absent from the map, or mapped to an unknown
   // value, falls back to spinoff_launcher.
   spinoff_launcher_by_repo: "{}",
+  // A demo's two copies: a JSON object mapping a repo's basename to {"ports": [NAME, ...], "env":
+  // {NAME: template}, "maxPathBytes": n}. Each copy leases one dev port per name and gets them, with the address
+  // and the templated values ({host}, {<port name>}), in .ob-demo.env. A repo not in it leases PORT only.
+  demo_env_by_repo: "{}",
   // Spinoff complexity tier → model (1480): a JSON object naming the model a `t3` build runs on for any of
   // the tiers `ob spinoff --tier complex|medium|simple` takes, on the T3 project's own provider instance
   // (1549: or `<provider>:<model>` to name another instance, e.g. `opencode:opencode-go/deepseek-v4.1-flash`).
