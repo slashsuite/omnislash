@@ -91,6 +91,12 @@ describe("the wiki-dir file", () => {
     expect(existsSync(join(bare, "wiki"))).toBe(false);
   }, spawnBudget(20));
 
+  test("wiki log outside any git checkout writes into the file's directory", () => {
+    const { h, wiki } = home();
+    expect(ob(h, h, logArgs).code).toBe(0);
+    expect(readFileSync(join(wiki, "incidents", "ops.md"), "utf8")).toContain("## 2026-12-11: an entry");
+  }, spawnBudget(20));
+
   test("wiki refresh outside a checkout writes into the file's directory", () => {
     const { h, wiki } = home();
     const add = ob(h, h, ["project", "add", "demo", "--kind", "side"]);

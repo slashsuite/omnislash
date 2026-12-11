@@ -55,9 +55,8 @@ async function skillCheckouts(ctx: Ctx, home: string): Promise<Checkouts> {
     const candidates = checkoutCandidates(name, home, teams);
     return [map[name], ...candidates].find((p) => p && existsSync(join(p, ".git"))) ?? candidates.at(-1)!;
   };
-  // The private checkout is called personal after its rename; omnibus until then. Personal wins when both exist.
-  const isCheckout = (p: string): boolean => existsSync(join(p, ".git"));
-  const priv = [pick("personal"), pick("omnibus")].find(isCheckout) ?? pick("omnibus");
+  const personal = pick("personal");
+  const priv = existsSync(join(personal, ".git")) ? personal : pick("omnibus");
   return { omnibus: priv, omnislash: pick("omnislash") };
 }
 
