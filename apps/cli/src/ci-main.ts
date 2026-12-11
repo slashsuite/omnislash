@@ -263,7 +263,7 @@ export function __setCiSend(next: ((note: CiNote) => Promise<void>) | null): () 
   return sendSeam.set(next);
 }
 
-type Route = { kind: "inbox"; team: string; agentId: string; label: string } | { kind: "nobody"; reason: string } | { kind: "failed"; reason: string };
+type Route = { kind: "inbox"; team: string; agentId: string } | { kind: "nobody"; reason: string } | { kind: "failed"; reason: string };
 
 /** Where a repo's note goes: its project's team's sentinel inbox, or the named reason there is none. */
 async function routeFor(store: Store, repo: string): Promise<Route> {
@@ -272,7 +272,7 @@ async function routeFor(store: Store, repo: string): Promise<Route> {
   const route = await teamHandoffTarget({ ticket: repo, projectOf: async () => project.id, teamOf: storeTeamOf(store) });
   if (route.kind === "skip") return { kind: "nobody", reason: route.reason };
   if (route.kind === "failed") return { kind: "failed", reason: route.reason };
-  return { kind: "inbox", team: route.target.team, agentId: route.target.agentId, label: route.target.label };
+  return { kind: "inbox", team: route.target.team, agentId: route.target.agentId };
 }
 
 /** Store one note in the sentinel's inbox. Null on success, else why. */

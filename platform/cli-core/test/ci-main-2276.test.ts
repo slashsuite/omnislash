@@ -1,7 +1,7 @@
 // OB-2276: GitHub webhooks into ob, and a red run on `main` tells the team's sentinel.
 // The receiver is driven through `createObApi` with real signed Requests on a throwaway SQLite store, the
 // catch-up and the hooks plan through `runCli` with a fake GitHub REST reader and the real sentinel inbox, and the claim
-// (insert, conflict does nothing, returning) once more on a real Postgres store. Repos and threads are invented.
+// (insert, conflict does nothing, returning) once more on a real Postgres store. Repos are invented.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { openDb } from "../../../apps/cli/src/db.ts";
@@ -240,7 +240,9 @@ describe("a red run on main (Done when 2)", () => {
     await r.settle();
     expect(r.sent).toHaveLength(1);
     const note = r.sent[0]!;
+    // No agent row is seeded, so the sentinel has no thread: the note is still stored, and the run is claimed.
     expect(note).toMatchObject({ team: "acme", role: "sentinel", from: "ci-main", clientKey: "ob-ci-red-100" });
+    expect(count(r.db, "ci_main_notice")).toBe(1);
     for (const want of ["acme/app", "CI", "abcdef1", "feat(AC-1): add the thing", "gate, e2e", "https://github.com/acme/app/actions/runs/100", "failure"]) {
       expect(note.body).toContain(want);
     }
@@ -249,14 +251,6 @@ describe("a red run on main (Done when 2)", () => {
     await r.post("workflow_run", "d-2", runEvent());
     await r.settle();
     expect(r.sent).toHaveLength(1);
-  });
-
-  test("a sentinel with no thread still gets the note in its inbox, never the architect (OS-181)", async () => {
-    const r = await rig();
-    await r.post("workflow_run", "d-1", runEvent({ conclusion: "timed_out" }));
-    await r.settle();
-    expect(r.sent.map((m) => m.role)).toEqual(["sentinel"]);
-    expect(count(r.db, "ci_main_notice")).toBe(1);
   });
 
   test("startup_failure is red; cancelled, another branch and a PR run tell nobody", async () => {

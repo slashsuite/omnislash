@@ -3123,7 +3123,7 @@ function lazyGithubRest(store: Store, secrets: SecretDeps | undefined): GithubRe
   return { request: async (method, path, body) => (await get()).request(method, path, body) };
 }
 
-export function ciDeps(store: Store, secrets: SecretDeps | undefined, _ci: CiApiDeps | undefined): CiDeps {
+export function ciDeps(store: Store, secrets: SecretDeps | undefined): CiDeps {
   return { rest: lazyGithubRest(store, secrets) };
 }
 
@@ -3136,8 +3136,8 @@ export async function ciMainRead(store: Store, project: string | undefined, secr
   return { reports: await ciMainList(store, lazyGithubRest(store, secrets), project ? { project } : {}) };
 }
 
-export async function ciMainNotifyRun(store: Store, project: string | undefined, secrets: SecretDeps | undefined, ci: CiApiDeps | undefined): Promise<CiMainNotifyResponse> {
-  return ciMainNotify(store, ciDeps(store, secrets, ci), project ? { project } : {});
+export async function ciMainNotifyRun(store: Store, project: string | undefined, secrets: SecretDeps | undefined): Promise<CiMainNotifyResponse> {
+  return ciMainNotify(store, ciDeps(store, secrets), project ? { project } : {});
 }
 
 export async function githubHooksRead(store: Store, secrets: SecretDeps | undefined): Promise<GithubHooksResponse> {
