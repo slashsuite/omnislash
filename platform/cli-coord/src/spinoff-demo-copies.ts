@@ -281,14 +281,14 @@ export async function prepareDemoCopies(
 export function demoShowLines(row: { ticket_ref: string; worktree: string; demo_before_sha?: string | null | undefined }, leases: LeaseStatusRow[]): string[] {
   const lines: string[] = [];
   for (const c of demoCopies(row)) {
-    const env = readDemoEnv(c.path);
-    const host = env.OB_DEMO_HOST || null;
+    const written = readDemoEnv(c.path);
+    const host = written["OB_DEMO_HOST"] || null;
     const held = heldPorts(leases, c.holder);
     if (held.length === 0) {
       lines.push(`demo ${c.side}:  no ports held (${c.holder})`);
       continue;
     }
-    const named = Object.entries(env).filter(([k, v]) => k !== "OB_DEMO_SIDE" && held.includes(Number(v)));
+    const named = Object.entries(written).filter(([k, v]) => k !== "OB_DEMO_SIDE" && held.includes(Number(v)));
     const label = (p: number): string => named.find(([, v]) => Number(v) === p)?.[0] ?? "port";
     lines.push(`demo ${c.side}:  ${held.map((p) => `${label(p)}=${p}${host ? ` http://${host}:${p}` : ""}`).join("  ")}`);
   }
