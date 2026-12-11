@@ -1,0 +1,511 @@
+// The demo spinoff kind: a ticket tagged `demo` runs a pinned copy of a repo, one per ticket, and only
+// `ob spinoff demo-done` ends it. In-process against fresh SQLite databases and a fake T3. The git half runs for real
+// in temp repos (a bare origin and a clone), so the pin, the worktree and the branch are what git says.
+import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
+import { installFakeT3, type FakeT3Install } from "../../../apps/cli/test/fake-t3.ts";
+import { openDb } from "../../../apps/cli/src/db.ts";
+import { asStore } from "../../../apps/cli/src/db/store.ts";
+import { addTags, createItem } from "../../../apps/cli/src/items.ts";
+import { registerProject } from "../../../apps/cli/src/project.ts";
+import { spinoffReady } from "../../../apps/cli/src/api/handlers.ts";
+import { settleSweep } from "../../../apps/cli/src/t3/settle-sweep.ts";
+import type { T3Thread } from "../../../apps/cli/src/t3/client.ts";
+import { registerAgent } from "../src/agent.ts";
+import { liveHold } from "../src/lease.ts";
+import { __setSh, enqueueSpinoff, settleEndedBuilders, type SpinoffRow } from "../src/commands/spinoff.ts";
+import { decideWorktree, type SweepWorktree } from "../src/worktree-sweep.ts";
+import { demoBranchFor, demoEndError, demoPids, isDemoEnd, isDemoRow, isDemoTagged } from "../src/spinoff-demo.ts";
+
+const restores: Array<() => void> = [];
+afterEach(() => {
+  while (restores.length > 0) restores.pop()!();
+});
+
+const DEMO_BODY = "Why: the owner shows the board.\n\n## Demo\n- bun run demo, then open the board\n";
+
+// --- git, for real -------------------------------------------------------------------------------------
+
+const GIT_ENV = (() => {
+  const env: Record<string, string | undefined> = {
+    ...process.env,
+    GIT_TERMINAL_PROMPT: "0",
+    GIT_AUTHOR_NAME: "t",
+    GIT_AUTHOR_EMAIL: "t@example.com",
+    GIT_COMMITTER_NAME: "t",
+    GIT_COMMITTER_EMAIL: "t@example.com",
+  };
+  for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_PREFIX"]) delete env[key];
+  return env;
+})();
+
+function run(cmd: string[], cwd?: string): { ok: boolean; out: string; err: string } {
+  const p = Bun.spawnSync(cmd, { ...(cwd ? { cwd } : {}), env: GIT_ENV, stdout: "pipe", stderr: "pipe" });
+  return { ok: p.exitCode === 0, out: p.stdout.toString(), err: p.stderr.toString() };
+}
+
+function git(dir: string, ...args: string[]): string {
+  const r = run(["git", "-C", dir, ...args]);
+  if (!r.ok) throw new Error(`git ${args.join(" ")} failed: ${r.err}`);
+  return r.out.trim();
+}
+
+/** The spinoff shell seam: git runs for real, anything else (gh, a notifier) reads as a quiet success. */
+function realGit(): void {
+  restores.push(__setSh((cmd, cwd) => (cmd[0] === "git" ? run(cmd, cwd) : { ok: true, err: "", out: "" })));
+}
+
+interface World {
+  root: string;
+  seed: string;
+  repo: string;
+  first: string;
+}
+
+/** A bare origin with one commit on main, a clone that pushes (`seed`) and the checkout ob dispatches into (`repo`). */
+function gitWorld(): World {
+  const root = mkdtempSync(join(tmpdir(), "ob-demo-git-"));
+  restores.push(() => rmSync(root, { recursive: true, force: true }));
+  const origin = join(root, "origin.git");
+  git(root, "init", "-q", "--bare", "-b", "main", origin);
+  const seed = join(root, "seed");
+  git(root, "clone", "-q", origin, seed);
+  git(seed, "checkout", "-q", "-b", "main");
+  const first = pushCommit(seed, "first");
+  const repo = join(root, "acme");
+  git(root, "clone", "-q", origin, repo);
+  return { root, seed, repo, first };
+}
+
+function pushCommit(seed: string, name: string): string {
+  writeFileSync(join(seed, `${name}.txt`), `${name}\n`);
+  git(seed, "add", "-A");
+  git(seed, "commit", "-q", "-m", name);
+  git(seed, "push", "-q", "origin", "main");
+  return git(seed, "rev-parse", "HEAD");
+}
+
+// --- the store -----------------------------------------------------------------------------------------
+
+async function ticket(dbPath: string, opts: { tags?: string[]; body?: string; project?: string | null } = {}): Promise<string> {
+  const db = openDb(dbPath, { create: true });
+  try {
+    const project = opts.project === undefined ? "acme" : opts.project;
+    if (project) await registerProject(db, { name: project, kind: "side" }).catch(() => undefined);
+    const id = await createItem(db, { type: "task", title: "Show the board", body: opts.body ?? DEMO_BODY, projectId: project });
+    if (opts.tags && opts.tags.length > 0) await addTags(db, id, opts.tags);
+    return id;
+  } finally {
+    db.close();
+  }
+}
+
+async function rows(dbPath: string): Promise<SpinoffRow[]> {
+  return JSON.parse((await runCli(dbPath, ["spinoff", "list", "--json"])).out) as SpinoffRow[];
+}
+
+/** The stored status (the list prints "building" for launched). */
+function storedStatus(dbPath: string, id: number): string {
+  const db = openDb(dbPath);
+  try {
+    return (db.query("SELECT status FROM spinoff WHERE id = ?").get(id) as { status: string }).status;
+  } finally {
+    db.close();
+  }
+}
+
+const demoRows = async (dbPath: string) => (await rows(dbPath)).filter(isDemoRow);
+
+async function itemStatus(dbPath: string, id: string): Promise<string> {
+  const db = openDb(dbPath);
+  try {
+    return (db.query("SELECT status FROM item WHERE id = ?").get(id) as { status: string }).status;
+  } finally {
+    db.close();
+  }
+}
+
+/** A fake T3 that stays up for the whole test, so the launched thread is still there for reconcile and close. */
+function t3For(repo: string): FakeT3Install {
+  const t3 = installFakeT3([repo]);
+  restores.push(() => t3.restore());
+  return t3;
+}
+
+/** `ob spinoff <id>` into `repo`, its worktree at `wt` (not created first: the dispatch makes it). */
+function dispatchDemo(dbPath: string, id: string, repo: string, wt: string, ...extra: string[]) {
+  return runCli(dbPath, ["spinoff", id, "--repo", repo, "--worktree", wt, "--brief", "b", ...extra]);
+}
+
+/** A launched demo row, seeded by hand, its worktree `wt` (left as given: a path may be absent on purpose). */
+async function seedDemoRow(dbPath: string, id: string, wt: string): Promise<SpinoffRow> {
+  const db = openDb(dbPath, { create: true });
+  try {
+    const { row } = await enqueueSpinoff(db, { ticketRef: id, repo: "/r/acme", branch: "ignored", mode: "interactive", brief: "b", worktree: wt, baseSha: "a".repeat(40) });
+    db.query("UPDATE spinoff SET status = 'launched', agent_id = ?, launcher = 't3', t3_thread_id = 'demo-thread-1', item_id = ? WHERE id = ?").run(row.branch, id, row.id);
+    await registerAgent(db, { id: row.branch, ticket: id, branch: row.branch, worktree: wt, status: "working", ttlS: 900 });
+    return { ...row, status: "launched", agent_id: row.branch, launcher: "t3", t3_thread_id: "demo-thread-1", item_id: id } as SpinoffRow;
+  } finally {
+    db.close();
+  }
+}
+
+function freshWt(world: World, name = "acme.demo"): string {
+  return join(world.root, name);
+}
+
+// --- the pure rules ------------------------------------------------------------------------------------
+
+describe("the demo rules", () => {
+  test("the tag is matched exactly: demo-kind is not a demo", () => {
+    expect(isDemoTagged(["demo"])).toBe(true);
+    expect(isDemoTagged(["Demo "])).toBe(true);
+    expect(isDemoTagged(["demo-kind"])).toBe(false);
+    expect(isDemoTagged([])).toBe(false);
+  });
+
+  test("a demo row is known by its demo/ branch, and its end by the demo: marker on a failed row", () => {
+    expect(demoBranchFor("APP-12")).toBe("demo/app-12");
+    expect(isDemoRow({ branch: "demo/app-12" })).toBe(true);
+    expect(isDemoRow({ branch: "app-12" })).toBe(false);
+    expect(demoEndError("")).toBe("demo: done");
+    expect(demoEndError("shown")).toBe("demo: shown");
+    expect(isDemoEnd({ status: "failed", error: "demo: shown" })).toBe(true);
+    expect(isDemoEnd({ status: "failed", error: "spike: answered" })).toBe(false);
+    expect(isDemoEnd({ status: "launched", error: null })).toBe(false);
+  });
+
+  test("demoPids takes a cwd or binary inside the worktree, never one next door, never its own", () => {
+    const table = [
+      { pid: 10, paths: ["/w/acme.demo"] },
+      { pid: 11, paths: ["/usr/bin/bun", "/w/acme.demo/apps/web"] },
+      { pid: 12, paths: ["/w/acme.demo-other"] },
+      { pid: 13, paths: ["/w/acme.demo"] },
+    ];
+    expect(demoPids(table, "/w/acme.demo", [13])).toEqual([10, 11]);
+  });
+});
+
+// --- dispatch ------------------------------------------------------------------------------------------
+
+describe("ob spinoff on a demo ticket", () => {
+  test("pins the worktree at origin/main, takes no repo slot another builder holds, and launches", async () => {
+    realGit();
+    const w = gitWorld();
+    const dbPath = freshDbPath();
+    const t3 = t3For(w.repo);
+    // Another builder holds the acme slot.
+    const other = await ticket(dbPath, { body: "## Drilled\n- read\n\n## Done when\n- a test" });
+    const otherWt = mkdtempSync(join(w.root, "other-"));
+    expect((await runCli(dbPath, ["spinoff", other, "--repo", w.repo, "--branch", `build-${other}`, "--worktree", otherWt, "--brief", "b", "--no-check", "test"])).code).toBe(0);
+    const db = openDb(dbPath);
+    const holder = (await liveHold(db, "repo:acme"))?.holder;
+    db.close();
+    expect(holder).toBeTruthy();
+
+    const id = await ticket(dbPath, { tags: ["demo"] });
+    const wt = freshWt(w);
+    const r = await dispatchDemo(dbPath, id, w.repo, wt);
+    expect(r.err).not.toContain("held by");
+    expect(r.code).toBe(0);
+    expect(t3.launches).toHaveLength(2);
+    const [row] = await demoRows(dbPath);
+    expect(storedStatus(dbPath, row!.id)).toBe("launched");
+    expect(row!.branch.startsWith("demo/")).toBe(true);
+    expect(row!.base_sha).toBe(w.first);
+    expect(git(wt, "rev-parse", "HEAD")).toBe(w.first);
+    expect(git(wt, "rev-parse", "--abbrev-ref", "HEAD")).toBe(row!.branch);
+    const after = openDb(dbPath);
+    expect((await liveHold(after, "repo:acme"))?.holder).toBe(holder);
+    const demoHolds = after.query("SELECT resource FROM lease WHERE holder = ? OR holder = ?").all(row!.branch, row!.agent_id ?? "") as Array<{ resource: string }>;
+    expect(demoHolds.map((l) => l.resource).filter((x) => x.startsWith("repo:"))).toEqual([]);
+    after.close();
+  });
+
+  test("--sha pins an older commit; a new commit on main moves neither the worktree nor the row, reconcile included", async () => {
+    realGit();
+    const w = gitWorld();
+    const second = pushCommit(w.seed, "second");
+    const dbPath = freshDbPath();
+    t3For(w.repo);
+    const id = await ticket(dbPath, { tags: ["demo"] });
+    const wt = freshWt(w);
+    const r = await dispatchDemo(dbPath, id, w.repo, wt, "--sha", w.first.slice(0, 10));
+    expect(r.code).toBe(0);
+    expect(git(wt, "rev-parse", "HEAD")).toBe(w.first);
+    expect((await demoRows(dbPath))[0]!.base_sha).toBe(w.first);
+
+    pushCommit(w.seed, "third");
+    git(w.repo, "fetch", "-q", "origin");
+    expect(git(w.repo, "rev-parse", "origin/main")).not.toBe(second);
+    expect((await runCli(dbPath, ["spinoff", "reconcile"])).code).toBe(0);
+    expect(git(wt, "rev-parse", "HEAD")).toBe(w.first);
+    expect(storedStatus(dbPath, (await demoRows(dbPath))[0]!.id)).toBe("launched");
+  });
+
+  test("a second dispatch exits 1 naming the row, its worktree and its thread, and queues nothing", async () => {
+    realGit();
+    const w = gitWorld();
+    const dbPath = freshDbPath();
+    t3For(w.repo);
+    const id = await ticket(dbPath, { tags: ["demo"] });
+    const wt = freshWt(w);
+    expect((await dispatchDemo(dbPath, id, w.repo, wt)).code).toBe(0);
+    const [row] = await demoRows(dbPath);
+
+    const again = await dispatchDemo(dbPath, id, w.repo, freshWt(w, "acme.demo-2"));
+    expect(again.code).toBe(1);
+    expect(again.err).toContain("already has a live demo");
+    expect(again.err).toContain(`spinoff #${row!.id}`);
+    expect(again.err).toContain(wt);
+    expect(again.err).toContain(row!.t3_thread_id!);
+    expect(await rows(dbPath)).toHaveLength(1);
+  });
+
+  test("an old worktree at another commit is refused by path; nothing is queued", async () => {
+    realGit();
+    const w = gitWorld();
+    const second = pushCommit(w.seed, "second");
+    git(w.repo, "fetch", "-q", "origin");
+    const dbPath = freshDbPath();
+    t3For(w.repo);
+    const id = await ticket(dbPath, { tags: ["demo"] });
+    const wt = freshWt(w);
+    git(w.repo, "worktree", "add", "-q", "--detach", wt, second);
+    const r = await dispatchDemo(dbPath, id, w.repo, wt, "--sha", w.first);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain(wt);
+    expect(r.err).toContain("Nothing was queued");
+    expect(await rows(dbPath)).toHaveLength(0);
+  });
+
+  test("--sha on a ticket that is not a demo exits 2", async () => {
+    realGit();
+    const w = gitWorld();
+    const dbPath = freshDbPath();
+    t3For(w.repo);
+    const id = await ticket(dbPath, { body: "## Drilled\n- read\n\n## Done when\n- a test" });
+    const r = await runCli(dbPath, ["spinoff", id, "--repo", w.repo, "--worktree", freshWt(w), "--brief", "b", "--no-check", "test", "--sha", w.first]);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain("--sha pins a demo");
+    expect(await rows(dbPath)).toHaveLength(0);
+  });
+
+  test("an unknown --sha exits 1 before any row", async () => {
+    realGit();
+    const w = gitWorld();
+    const dbPath = freshDbPath();
+    t3For(w.repo);
+    const id = await ticket(dbPath, { tags: ["demo"] });
+    const r = await dispatchDemo(dbPath, id, w.repo, freshWt(w), "--sha", "deadbeefdeadbeef");
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("no commit deadbeefdeadbeef");
+    expect(await rows(dbPath)).toHaveLength(0);
+  });
+
+  test("a demo ticket with no ## Demo section is refused, and nothing is queued", async () => {
+    realGit();
+    const w = gitWorld();
+    const dbPath = freshDbPath();
+    t3For(w.repo);
+    const id = await ticket(dbPath, { tags: ["demo"], body: "Why: show it." });
+    const r = await dispatchDemo(dbPath, id, w.repo, freshWt(w));
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("## Demo");
+    expect(r.err).toContain("Nothing was queued");
+    expect(await rows(dbPath)).toHaveLength(0);
+  });
+});
+
+// --- the lifecycle leaves a live demo alone ------------------------------------------------------------
+
+describe("a live demo is left alone", () => {
+  test("settleEndedBuilders: an ended thread does not retire a demo row", async () => {
+    const row = { id: 1, ticket_ref: "APP-12", branch: "demo/app-12", status: "launched", launcher: "t3", t3_thread_id: "th", verdict: null, worktree: "/w/a" } as unknown as SpinoffRow;
+    const build = { ...row, id: 2, ticket_ref: "APP-13", branch: "app-13" } as SpinoffRow;
+    const stamps: Array<{ id: number }> = [];
+    const out = await settleEndedBuilders(
+      [row, build],
+      { ended: async () => "is settled", committed: async () => false, isSpike: async () => false },
+      async (input) => {
+        stamps.push(input as { id: number });
+        return null;
+      },
+      async () => ({ done: true, error: null }) as never,
+    );
+    // The ordinary build beside it is retired, so the pass did run.
+    expect(out.retired.map((x) => x.ticket)).toEqual(["APP-13"]);
+    expect(stamps.map((s) => s.id)).toEqual([2]);
+  });
+
+  test("reconcile: a demo whose ticket is done and whose thread is gone stays launched", async () => {
+    realGit();
+    const dbPath = freshDbPath();
+    const id = await ticket(dbPath, { tags: ["demo"] });
+    const wt = mkdtempSync(join(tmpdir(), "ob-demo-wt-"));
+    restores.push(() => rmSync(wt, { recursive: true, force: true }));
+    const row = await seedDemoRow(dbPath, id, wt);
+    const db = openDb(dbPath);
+    db.query("UPDATE item SET status = 'done' WHERE id = ?").run(id);
+    db.close();
+    t3For("/r/acme"); // no thread at all: the builder reads as gone
+    expect((await runCli(dbPath, ["spinoff", "reconcile"])).code).toBe(0);
+    expect(storedStatus(dbPath, row.id)).toBe("launched");
+  });
+
+  test("the settle sweep keeps the demo's thread", async () => {
+    const t3 = t3For("/r/acme");
+    const old = new Date(Date.now() - 6 * 3600_000).toISOString();
+    const thread: T3Thread = {
+      threadId: "demo-thread-1",
+      projectId: "proj-0",
+      title: "demo",
+      status: "idle",
+      worktreePath: null,
+      branch: null,
+      settled: false,
+      archived: false,
+      model: "claude-opus-5-5",
+      providerInstanceId: "claudeAgent",
+      activeRunId: null,
+      latestRunId: null,
+      pendingRequestCount: 0,
+      updatedAt: old,
+    };
+    t3.threads.push(thread);
+    const report = await settleSweep({
+      seam: t3.seam,
+      rows: {
+        spinoffs: [{ id: 1, ticket_ref: "APP-12", branch: "demo/app-12", worktree: "/w/acme.demo", agent_id: "demo/app-12", t3_thread_id: "demo-thread-1", status: "launched" }],
+        agents: [],
+        leases: [],
+        roleThreads: [],
+      },
+    });
+    expect(report.rows.find((x) => x.threadId === "demo-thread-1")?.action).toBe("kept");
+    expect(t3.threads[0]!.settled).toBe(false);
+  });
+
+  test("ob spinoff sweep keeps the worktree of a live demo row", () => {
+    const wt: SweepWorktree = { path: "/w/acme.demo", listed: "/w/acme.demo", branch: "demo/app-12", isMain: false, midway: null, locked: null, symlink: false, missing: false, repo: "/r" };
+    const d = decideWorktree(wt, {
+      cwd: "/r",
+      checkouts: ["/r"],
+      rows: [{ id: 1, ticket_ref: "APP-12", status: "launched", repo: "/r", branch: "demo/app-12", places: ["/w/acme.demo"], trial_leg: null, handed_off_at: null, pr: "unreadable" }],
+      threads: [],
+      leases: [],
+      processes: [],
+    });
+    expect(d.keep).toBe("row");
+  });
+
+  test("ob spinoff cleanup keeps a live demo's worktree, though its branch is merged into main", async () => {
+    realGit();
+    const w = gitWorld();
+    const dbPath = freshDbPath();
+    t3For(w.repo);
+    const id = await ticket(dbPath, { tags: ["demo"] });
+    const wt = freshWt(w);
+    expect((await dispatchDemo(dbPath, id, w.repo, wt)).code).toBe(0);
+    const [row] = await demoRows(dbPath);
+    const r = await runCli(dbPath, ["spinoff", "cleanup", "--repo", w.repo, "--json"]);
+    expect(r.code).toBe(0);
+    expect(existsSync(wt)).toBe(true);
+    expect(git(w.repo, "rev-parse", "--verify", `refs/heads/${row!.branch}`)).toBe(w.first);
+    expect(JSON.stringify(JSON.parse(r.out).removed ?? [])).not.toContain(row!.branch);
+  });
+});
+
+// --- handoff and close refuse ----------------------------------------------------------------------------
+
+describe("a demo has no handoff and no plain close", () => {
+  test("ob spinoff handoff exits 1 with the demo-done hint", async () => {
+    restores.push(__setSh(() => ({ ok: true, err: "", out: "" })));
+    const dbPath = freshDbPath();
+    const id = await ticket(dbPath, { tags: ["demo"] });
+    const row = await seedDemoRow(dbPath, id, join(tmpdir(), "ob-demo-absent-wt"));
+    const r = await runCli(dbPath, ["spinoff", "handoff", row.ticket_ref]);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain(`a demo has no handoff; end it with ob spinoff demo-done ${row.ticket_ref}`);
+    expect(storedStatus(dbPath, row.id)).toBe("launched");
+  });
+
+  test("the API handoff refuses the same way", async () => {
+    const dbPath = freshDbPath();
+    const id = await ticket(dbPath, { tags: ["demo"] });
+    const row = await seedDemoRow(dbPath, id, join(tmpdir(), "ob-demo-absent-wt"));
+    const db = openDb(dbPath);
+    try {
+      const err = (await spinoffReady(asStore(db), { id: row.id }).catch((e: unknown) => e)) as Error;
+      expect(err).toBeInstanceOf(Error);
+      expect(err.message).toContain(`a demo has no handoff; end it with ob spinoff demo-done ${row.ticket_ref}`);
+    } finally {
+      db.close();
+    }
+    expect(storedStatus(dbPath, row.id)).toBe("launched");
+  });
+
+  test("ob close exits 1 and names ob spinoff demo-done; the ticket stays open", async () => {
+    restores.push(__setSh(() => ({ ok: true, err: "", out: "" })));
+    const dbPath = freshDbPath();
+    const id = await ticket(dbPath, { tags: ["demo"] });
+    await seedDemoRow(dbPath, id, join(tmpdir(), "ob-demo-absent-wt"));
+    const r = await runCli(dbPath, ["close", id]);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("ob spinoff demo-done");
+    expect(await itemStatus(dbPath, id)).not.toBe("done");
+  });
+});
+
+// --- demo-done -------------------------------------------------------------------------------------------
+
+describe("ob spinoff demo-done", () => {
+  test("a worktree that is not on this machine exits 1 and names the path", async () => {
+    restores.push(__setSh(() => ({ ok: true, err: "", out: "" })));
+    const dbPath = freshDbPath();
+    const id = await ticket(dbPath, { tags: ["demo"] });
+    const absent = join(tmpdir(), "ob-demo-elsewhere", "acme.demo");
+    const row = await seedDemoRow(dbPath, id, absent);
+    const r = await runCli(dbPath, ["spinoff", "demo-done", row.ticket_ref]);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain(absent);
+    expect(r.err).toContain("not on this machine");
+    expect(storedStatus(dbPath, row.id)).toBe("launched");
+  });
+
+  test("stops a real process in the worktree, removes the worktree and branch, stamps the row, closes the ticket; a second run is a no-op", async () => {
+    realGit();
+    const w = gitWorld();
+    const dbPath = freshDbPath();
+    t3For(w.repo);
+    const id = await ticket(dbPath, { tags: ["demo"] });
+    const wt = freshWt(w);
+    expect((await dispatchDemo(dbPath, id, w.repo, wt)).code).toBe(0);
+    const [row] = await demoRows(dbPath);
+    const server = Bun.spawn(["sleep", "300"], { cwd: wt, stdout: "ignore", stderr: "ignore" });
+    restores.push(() => server.kill("SIGKILL"));
+
+    const r = await runCli(dbPath, ["spinoff", "demo-done", row!.ticket_ref, "--note", "shown to the owner"]);
+    expect(r.err).toBe("");
+    expect(r.code).toBe(0);
+    expect(r.out).toContain(`pid ${server.pid}: stopped (SIGTERM)`);
+    await server.exited;
+    expect(server.signalCode).toBe("SIGTERM");
+    expect(existsSync(wt)).toBe(false);
+    expect(run(["git", "-C", w.repo, "rev-parse", "--verify", "--quiet", `refs/heads/${row!.branch}`]).ok).toBe(false);
+    const ended = (await rows(dbPath)).find((x) => x.id === row!.id)!;
+    expect(ended.status).toBe("failed");
+    expect(ended.error).toBe("demo: shown to the owner");
+    expect(await itemStatus(dbPath, id)).toBe("done");
+
+    const again = await runCli(dbPath, ["spinoff", "demo-done", row!.ticket_ref]);
+    expect(again.code).toBe(0);
+    expect(again.out).toContain("was already ended; nothing left to do");
+    expect(again.out).toContain("already removed");
+    expect(again.out).toContain("already deleted");
+    expect(again.out).toContain("is closed");
+  });
+});
