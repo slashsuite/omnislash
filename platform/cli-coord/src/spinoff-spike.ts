@@ -20,7 +20,7 @@ export const SPIKE_LINK = "spun_off_from";
 const SPIKE_SECTIONS = ["Questions", "Box", "Done when"] as const;
 
 /** The tag the architect puts on a spike whose output is for the owner or a stakeholder (a report, a presentation). */
-export const FOR_OWNER_TAG = "for-owner";
+const FOR_OWNER_TAG = "for-owner";
 /** The tag that says an item waits on the owner; on a spike it holds the close until the owner accepts the output. */
 export const NEEDS_OWNER_TAG = "needs-owner";
 
