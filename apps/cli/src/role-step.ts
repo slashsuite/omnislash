@@ -11,10 +11,10 @@ import { getTeam, type TeamRole } from "./team.ts";
 import { openRoleRuns } from "./role-run.ts";
 
 /** The longest step body: one line a reader takes in at a glance. */
-export const ROLE_STEP_MAX_CHARS = 300;
+const ROLE_STEP_MAX_CHARS = 300;
 /** The runs a step is sent to at most: a step two runs got and did not do waits for a reader, not a third send. */
 export const ROLE_STEP_MAX_SENDS = 2;
-export const ROLE_STEP_CLOSE_REASONS = ["done", "dropped"] as const;
+const ROLE_STEP_CLOSE_REASONS = ["done", "dropped"] as const;
 export type RoleStepCloseReason = (typeof ROLE_STEP_CLOSE_REASONS)[number];
 
 export interface RoleStep {
@@ -35,7 +35,7 @@ export interface RoleStep {
 type StepRow = Omit<RoleStep, "sent_runs"> & { sent_runs: string };
 
 /** The run ids in a stored `sent_runs` value; anything that is not a JSON list of numbers reads as none. Pure. */
-export function parseSentRuns(raw: string | null | undefined): number[] {
+function parseSentRuns(raw: string | null | undefined): number[] {
   try {
     const v: unknown = JSON.parse(raw ?? "[]");
     return Array.isArray(v) ? v.filter((n): n is number => typeof n === "number" && Number.isInteger(n)) : [];

@@ -78,7 +78,7 @@ import {
 } from "../role-step.ts";
 
 /** A role's planned next steps, in the store or over the API. Each call refuses an unknown team. */
-export interface RoleStepBackend {
+interface RoleStepBackend {
   add(team: string, role: TeamRole, step: NewRoleStep): Promise<RoleStep>;
   /** The open steps, oldest first; one role's when `role` is named. */
   open(team: string, role?: TeamRole): Promise<RoleStep[]>;
