@@ -11,6 +11,9 @@ import {
   checkRoleNote,
   markRoleNoteShown,
   markRoleRun,
+  found,
+  MissingThreadError,
+  missStep,
   runPlace,
   openRoleRuns,
   parseEndReason,
@@ -307,12 +310,22 @@ export async function startRoleRun(backend: RoleBackend, teamName: string, role:
     const read = await readTeamThread(seam, run.thread_id);
     // A run with no machine recorded whose thread this T3 does not know may be live on another machine: never end it.
     if (read.kind === "refused" && place === "unknown") throw new AppError(unknownMachineRefusal(run, host, local));
+    // A refused read is a miss: the first keeps the run and refuses, and only a miss 10 minutes after it ends the run.
+    if (read.kind === "refused") {
+      const step = missStep(run, new Date());
+      if (step === "mark") {
+        const since = new Date().toISOString();
+        await backend.update(team.name, run.id, { missing_since: since });
+        throw new MissingThreadError({ ...run, missing_since: since }, since);
+      }
+      if (step === "wait") throw new MissingThreadError(run, String(run.missing_since));
+    }
     if (read.kind !== "live") {
       ended = await backend.update(team.name, run.id, { end_reason: "gone" });
       if (read.kind === "ended") await unpinEnded(seam, run.thread_id);
       return null;
     }
-    const touched = await backend.update(team.name, run.id, { ...activityOf(read.thread), ...(place === "unknown" ? { machine: host } : {}) });
+    const touched = await backend.update(team.name, run.id, { ...activityOf(read.thread), ...found(run), ...(place === "unknown" ? { machine: host } : {}) });
     // The run stands whatever this does: repointing the role's agent row needs a checkout (the row's worktree), which the cwd may not be.
     await pointSeat(backend.team.registry, team.name, role, run.thread_id, repoPath).catch((err: unknown) =>
       warn(`role: ${teamRoleAgentId(team.name, role)} still points elsewhere: ${(err as Error).message}`),
@@ -481,7 +494,8 @@ async function statusOf(run: RoleRun, local: string, seam: () => Promise<T3Seam>
     return { run, thread: "unread", error: `could not read thread ${run.thread_id}: ${(err as Error).message}` };
   }
   const thread = header.archived ? "archived" : header.settled ? "settled" : header.status;
-  return { run: await backend.update(run.team, run.id, { ...activityOf(header), ...(place === "unknown" ? { machine: host } : {}) }), thread, error: null };
+  const live = !header.archived && !header.settled;
+  return { run: await backend.update(run.team, run.id, { ...activityOf(header), ...(live ? found(run) : {}), ...(place === "unknown" ? { machine: host } : {}) }), thread, error: null };
 }
 
 function renderStatus(team: string, entries: readonly RoleStatusEntry[], mode: Mode): string {
@@ -493,7 +507,8 @@ function renderStatus(team: string, entries: readonly RoleStatusEntry[], mode: M
       const r = e.run;
       const items = r.item_count === null ? "" : `, ${r.item_count} items`;
       const context = r.context_tokens === null ? "" : `, ${r.context_tokens} context tokens`;
-      return `${team} ${r.role}: run ${r.id}, thread ${r.thread_id ?? "(none)"} ${e.thread}${items}${context}; started ${r.started_at}, last activity ${r.last_activity_at}`;
+      const missing = e.thread === "gone" && r.missing_since ? `, missing since ${r.missing_since}` : "";
+      return `${team} ${r.role}: run ${r.id}, thread ${r.thread_id ?? "(none)"} ${e.thread}${missing}${items}${context}; started ${r.started_at}, last activity ${r.last_activity_at}`;
     })
     .join("\n");
 }

@@ -106,6 +106,14 @@ describe("a role-run write from an old client", () => {
     expect(run!.ended_at).toBeNull();
   });
 
+  test("an update carrying missing_since from the level before this one is refused and the run is not marked", async () => {
+    const h = await setup();
+    const id = await openRun(h.s);
+    expectTooOld(await h.post(`/teams/t/runs/${id}`, { missing_since: new Date().toISOString(), role_client: ROLE_CLIENT_LEVEL - 1 }), String(ROLE_CLIENT_LEVEL - 1));
+    const [run] = await h.s.q.select().from(h.s.t.roleRun).where(eq(h.s.t.roleRun.id, id));
+    expect(run!.missing_since).toBeNull();
+  });
+
   test("a read with no level still answers", async () => {
     const h = await setup();
     await openRun(h.s);
@@ -124,6 +132,22 @@ describe("a role-run write from a current client", () => {
     expect(ended.status, JSON.stringify(ended.body)).toBe(200);
     const [after] = await runRows(h.s);
     expect(after!.ended_at).not.toBeNull();
+  });
+
+  test("missing_since is set by an update and cleared by null", async () => {
+    const h = await setup();
+    const id = await openRun(h.s);
+    const at = "2026-12-11T10:00:00.000Z";
+    const set = await h.post(`/teams/t/runs/${id}`, { missing_since: at, role_client: ROLE_CLIENT_LEVEL });
+    expect(set.status, JSON.stringify(set.body)).toBe(200);
+    expect(set.body.run.missing_since).toBe(at);
+    const cleared = await h.post(`/teams/t/runs/${id}`, { missing_since: null, role_client: ROLE_CLIENT_LEVEL });
+    expect(cleared.status, JSON.stringify(cleared.body)).toBe(200);
+    expect(cleared.body.run.missing_since).toBeNull();
+    const garbage = await h.post(`/teams/t/runs/${id}`, { missing_since: "x", role_client: ROLE_CLIENT_LEVEL });
+    expect(garbage.status).toBe(400);
+    const [run] = await runRows(h.s);
+    expect(run!.missing_since).toBeNull();
   });
 
   test("ob role start over the API sends the level and opens the run", async () => {

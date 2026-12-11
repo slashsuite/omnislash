@@ -23,6 +23,7 @@ import {
   type CiRun,
   type GithubRest,
 } from "../../../apps/cli/src/ci-main.ts";
+import { MissingThreadError, type RoleRun } from "../../../apps/cli/src/role-run.ts";
 import { storeAgentRegistry, __setT3Seam, type T3Seam } from "../../../apps/cli/src/t3/dispatch.ts";
 import { migratedDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
 import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
@@ -278,6 +279,12 @@ describe("a red run on main (Done when 2)", () => {
     expect(refused.reason).toContain("ob role start acme sentinel");
     expect(r.sent).toHaveLength(0);
     expect(count(r.db, "ci_main_notice")).toBe(0);
+    const missing = new MissingThreadError({ id: 3, team: "acme", role: "sentinel", thread_id: "thr-gone" } as RoleRun, "2026-12-11T10:00:00.000Z");
+    const kept = await handleRun(r.store, run, { ...base, start: async () => { throw missing; } });
+    expect(kept.action).toBe("failed");
+    expect(kept.reason).toContain("has a missing thread thr-gone");
+    expect(kept.reason).toContain("ob role end acme sentinel");
+    expect(r.sent).toHaveLength(0);
     const started: string[] = [];
     const told = await handleRun(r.store, run, { ...base, start: async (team) => { started.push(team); return "thr-new"; } });
     expect(told).toMatchObject({ action: "told", target: "sentinel-acme" });

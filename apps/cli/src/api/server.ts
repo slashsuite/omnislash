@@ -1919,6 +1919,8 @@ async function route(
         const lastActivity = optString(body, "last_activity_at");
         const endReason = optString(body, "end_reason");
         const machine = optMachine(body, "machine");
+        const missingSince = optNullableString(body, "missing_since");
+        if (typeof missingSince === "string" && Number.isNaN(Date.parse(missingSince))) bad("'missing_since' must be an ISO time or null");
         return json(
           await h.roleRunUpdate(store, second, id, {
             ...(threadId === undefined ? {} : { thread_id: threadId }),
@@ -1927,6 +1929,7 @@ async function route(
             ...(lastActivity === undefined ? {} : { last_activity_at: lastActivity }),
             ...(endReason === undefined ? {} : { end_reason: endReason }),
             ...(machine === undefined ? {} : { machine }),
+            ...(missingSince === undefined ? {} : { missing_since: missingSince }),
           }),
         );
       }

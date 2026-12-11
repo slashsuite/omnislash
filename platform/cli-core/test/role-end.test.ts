@@ -14,7 +14,7 @@ import { t3Seam, worktreeRepoOf, type T3Seam } from "../../../apps/cli/src/t3/di
 import { t3BaseUrl, T3Error, type T3Thread } from "../../../apps/cli/src/t3/client.ts";
 import { checkoutOf } from "../../../apps/cli/src/commands/t3-team.ts";
 import { sendRoleMessage, type RoleMessage } from "../../../apps/cli/src/inbox.ts";
-import { markRoleRun, openRoleRuns, updateRoleRun, writeRoleNote, type RoleRun } from "../../../apps/cli/src/role-run.ts";
+import { markRoleRun, missStep, openRoleRuns, updateRoleRun, writeRoleNote, type RoleRun } from "../../../apps/cli/src/role-run.ts";
 import { sqliteStoreFor, type Store } from "../../../apps/cli/src/db/store.ts";
 import { acquireLease, leaseStatus, releaseLease } from "../../cli-coord/src/lease.ts";
 import { setConfig } from "../../../apps/cli/src/config.ts";
@@ -138,6 +138,14 @@ describe("contextTokens", () => {
     db.close();
     expect(contextTokens("th-1")).toBe(42);
   });
+});
+
+test("missStep: no miss marks, a miss under 10 minutes waits, one 10 minutes old or unreadable ends", () => {
+  const now = new Date("2026-12-11T10:00:00.000Z");
+  expect(missStep({ missing_since: null }, now)).toBe("mark");
+  expect(missStep({ missing_since: "2026-12-11T09:51:00.000Z" }, now)).toBe("wait");
+  expect(missStep({ missing_since: "2026-12-11T09:50:00.000Z" }, now)).toBe("end");
+  expect(missStep({ missing_since: "garbage" }, now)).toBe("end");
 });
 
 test("roleNoteRequestMessage names the reason and the note command", () => {
@@ -323,6 +331,53 @@ describe("the end pass", () => {
     const res = await endPass(storeRoleBackend(h.store), storeInboxBackend(h.store), () => t3Seam(), "t", deps(clock()));
     expect(res).toMatchObject([{ result: "skipped", reason: "machine unknown" }]);
     expect((await openRoleRuns(h.store, "t"))[0]).toMatchObject({ machine: null, ended_at: null });
+  });
+
+  test("a thread this T3 does not know is kept with missing_since on the first tick, and ended as gone 10 minutes later", async () => {
+    const h = await local();
+    await openRun(h, "architect", { startedMins: 1 });
+    fake!.threads.splice(0);
+    const first = await endPass(storeRoleBackend(h.store), storeInboxBackend(h.store), () => t3Seam(), "t", deps(clock()));
+    expect(first).toMatchObject([{ result: "kept" }]);
+    const since = (await openRoleRuns(h.store, "t"))[0]!.missing_since;
+    expect(since).not.toBeNull();
+    const again = await endPass(storeRoleBackend(h.store), storeInboxBackend(h.store), () => t3Seam(), "t", deps(clock()));
+    expect(again).toMatchObject([{ result: "kept" }]);
+    expect((await openRoleRuns(h.store, "t"))[0]!.missing_since).toBe(since);
+    const later = clock();
+    await later.sleep(10 * 60_000);
+    const last = await endPass(storeRoleBackend(h.store), storeInboxBackend(h.store), () => t3Seam(), "t", deps(later));
+    expect(last).toMatchObject([{ result: "ended" }]);
+    expect(await openRoleRuns(h.store, "t")).toHaveLength(0);
+    expect((await allRuns(h.store))[0]).toMatchObject({ end_reason: "gone" });
+  });
+
+  test("a thread refused on the pass's read but live on the second look under the hold clears missing_since", async () => {
+    const h = await local();
+    const { run } = await openRun(h, "architect", { startedMins: 1 });
+    await updateRoleRun(h.store, "t", run.id, { missing_since: new Date(NOW.getTime() - 60_000).toISOString() });
+    const real = await t3Seam();
+    let reads = 0;
+    const seam: T3Seam = {
+      ...real,
+      read: async (id, opts) => {
+        if (++reads === 1) throw new T3Error("refused", `thread ${id} not found`);
+        return real.read(id, opts);
+      },
+    };
+    const res = await endPass(storeRoleBackend(h.store), storeInboxBackend(h.store), async () => seam, "t", deps(clock()));
+    expect(reads).toBe(2);
+    expect(res).toMatchObject([{ result: "kept" }]);
+    expect((await openRoleRuns(h.store, "t"))[0]).toMatchObject({ missing_since: null, ended_at: null });
+  });
+
+  test("a thread that is live again clears missing_since and keeps the run", async () => {
+    const h = await local();
+    const { run, thread } = await openRun(h, "architect", { startedMins: 1 });
+    await updateRoleRun(h.store, "t", run.id, { missing_since: new Date().toISOString() });
+    expect(fake!.threads).toContain(thread);
+    await endPass(storeRoleBackend(h.store), storeInboxBackend(h.store), () => t3Seam(), "t", deps(clock()));
+    expect((await openRoleRuns(h.store, "t"))[0]).toMatchObject({ missing_since: null, ended_at: null });
   });
 
   test("a run with no machine recorded whose thread is live here gets this machine", async () => {

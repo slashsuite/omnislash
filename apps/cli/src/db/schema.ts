@@ -149,6 +149,8 @@ export const roleRun = sqliteTable("role_run", {
 	successor_note: text("successor_note"),
 	note_at: text("note_at"),
 	note_shown_at: text("note_shown_at"),
+	// The first time a read found the run's thread missing from its T3; a second miss 10 minutes later ends it as gone.
+	missing_since: text("missing_since"),
 },
 (table) => [
 	uniqueIndex("idx_role_run_open")
