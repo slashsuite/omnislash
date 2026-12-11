@@ -182,8 +182,8 @@ describe("renderRoleBrief", () => {
 
   test("a spike row waiting on the owner's review says so in Rows in flight", () => {
     const f = maximalFacts();
-    f.rows = [{ ...f.rows[0]!, ticket_ref: "PS-7", branch: "ps-7", owner_review: true }];
-    expect(sectionOf(renderRoleBrief(f), "## Rows in flight")).toEqual(["PS-7 building, complexity 8/10, branch ps-7, waiting on owner review"]);
+    f.rows = [{ ...f.rows[0]!, ticket_ref: "APP-12", branch: "app-12", owner_review: true }];
+    expect(sectionOf(renderRoleBrief(f), "## Rows in flight")).toEqual(["APP-12 building, complexity 8/10, branch app-12, waiting on owner review"]);
   });
 
   test("empty sections say none, and a missing note says none", () => {
