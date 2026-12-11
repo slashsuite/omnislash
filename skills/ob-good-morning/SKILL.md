@@ -15,12 +15,14 @@ Never use an em dash or an en dash in anything this skill writes (questions, not
 
 ## 0. Set today's focus
 
+**Run alone, when today's focus is already set** (an open `day-focus:<user>` item titled `Focus for <today's YYYY-MM-DD>: ...`), skip step 0 and start at step 1: the focus belongs to today's planning thread (`skills/ob-morning-planning`).
+
 "Today's focus" is the work of the day. Across every team only the focus is done, unless a critical, an urgent or a flake comes in. It is not planned out long before: good morning names it and tags the obvious tickets, and more are added during the day as they are needed (`skills/ob-architect`, Picking the next ticket, item 6). It replaces the older `day-theme`, which only broke ties.
 
 **Each user has their own focus.** Every focus tag carries the user it belongs to: `focus:<user>` on a ticket, `day-focus:<user>` on the day's focus item, `next-focus:<user>` on tomorrow's. `<user>` is the user's ob handle, lowercase; `ob` has no command that prints it yet, so read it from the tags already in use (`ob tags`, the `day-focus:` ones). Good morning sets the focus of the user who runs it and touches no other user's tags. The user lives in the tag until OmniSlash gives focus a real owner.
 
 1. **Ask before anything else**, through `AskUserQuestion`: "What is today's focus?" Offer yesterday's focus (`ob list --open --tag day-focus:<user>`) as "Keep yesterday's: <focus>", fill up to at least two options from the top of `ob list --open --by priority`, and let the owner type their own through Other. If they named tomorrow's focus the evening before (on a ticket, a handoff line or in a thread, recorded as below), offer that one first, marked (Recommended).
-2. **Yesterday's unfinished focus tickets.** If any open ticket still carries the `focus:<user>` tag (`ob list --open --tag focus:<user>`) and the owner kept yesterday's focus, first ask once whether to keep all of them; go ticket by ticket only on a no. Before either question, run step 1b on those tickets: a ticket all of whose work shipped is not offered, and loses the tag. Otherwise ask through `AskUserQuestion` with `multiSelect` (up to three tickets a question, plus "None of these", and as many questions as it takes) which to keep. Each one not kept loses the tag (`ob untag <ref> focus:<user>`).
+2. **Yesterday's unfinished focus tickets.** First run step 1b on each open ticket that carries the `focus:<user>` tag. A shipped one is not offered: untag it and list it for its architect to close (inside morning planning, in the day plan; alone, with `ob send`). Then, if any open ticket still carries the `focus:<user>` tag (`ob list --open --tag focus:<user>`) and the owner kept yesterday's focus, first ask once whether to keep all of them; go ticket by ticket only on a no. Otherwise ask through `AskUserQuestion` with `multiSelect` (up to three tickets a question, plus "None of these", and as many questions as it takes) which to keep. Each one not kept loses the tag (`ob untag <ref> focus:<user>`).
 3. **Tag the obvious.** `ob tag <ref> focus:<user>` on every ticket the owner named and every open ticket across `ob project list` that clearly fits the focus (`ob search <words>`, `ob list --open --by priority`). Keep it light: no per-team walk, no ticket that only might fit. The rest is added during the day.
 4. **Record it where every machine reads it.** Close yesterday's focus item (`ob close <ref> --note "superseded by <date>'s focus"`; also close any open `day-theme` item), then `ob add "Focus for <YYYY-MM-DD>: <focus>" --project <your main project> --tag day-focus:<user> --body "Owner, <YYYY-MM-DD>: <their words>. Tickets tagged this morning: <refs>."`.
 5. **Tell every architect at once.** For each team in `ob t3 team list`, `ob send <team> architect --body-file <file>`, which stores it in the architect's inbox and queues it into the open run, or starts a run whose brief lists it: `Today's focus (<date>, <ref>): <focus>. Your tickets in it: <refs, or none>. Work only tickets in a user's focus (this one: ob list --open --tag focus:<user>), plus any critical, urgent or flake. To add one, ask the owner with the question tool and tag it focus:<user> on their yes.` A send that exits 1 (T3 unreachable, or the run is open on another machine) leaves the message stored and unread; name that team in the closing table. Inside morning planning, skip this send: morning planning sends the focus with the day plan in its step 5.
@@ -43,13 +45,14 @@ Then de-duplicate: the same question can show up in a ticket, a thread and a log
 
 ## 1b. Read each ticket's children and states
 
-Do this for every ticket an item names, before the item is asked or filed. An option that already shipped is never offered.
+A ticket is **shipped** when it is `done`, or when its build is `landed` in `ob spinoff list`. Read this for every ticket an item names, before the item is asked or filed, so no option that already shipped is offered:
 
-1. `ob show <ref>`. A ticket that is `done` shipped.
-2. For each `<- spun_off_from` and `<- supersedes` link on it, `ob show <id>`, and follow their links in turn, down to the last child.
-3. Read the `ob spinoff list` rows for each of those refs. A child that is `done`, or whose build is `landed`, shipped.
+1. `ob show <ref>` for its status, and its rows in `ob spinoff list`.
+2. For each `<- spun_off_from` and `<- supersedes` link on it, `ob show <id>` and its `ob spinoff list` rows, and follow their links in turn, down to the last child.
 
-Then drop every shipped option from the item, and name it as shipped in the digest. An item all of whose options shipped is not asked and not filed in step 2. If it already has a `needs-owner` ticket: `ob note <ref> "Already shipped as <refs>; not asked, <YYYY-MM-DD>"`, `ob untag <ref> needs-owner`, and tell its team's architect with `ob send` to close it or re-scope it. (A retro of 2026-12-10 found good morning asked the owner to build proposals that had already shipped as child tickets of the ticket it asked about.)
+An option is shipped when the ticket that holds its work is shipped. A parent is not shipped because one of its children is: only its own state counts.
+
+In good morning, drop every shipped option from its item and name it as shipped in the digest. An item all of whose options shipped is not asked and not filed in step 2. If it already has a `needs-owner` ticket: `ob note <ref> "Already shipped as <refs>; not asked, <YYYY-MM-DD>"`, `ob untag <ref> needs-owner`, and tell its team's architect with `ob send` to close it or re-scope it. (A retro of 2026-12-10 found good morning asked the owner to build proposals that had already shipped as child tickets of the ticket it asked about.)
 
 ## 2. File what has no ticket
 
@@ -113,9 +116,9 @@ Then a line for what is still open ("Later" items and anything an architect coul
 
 ## Done when
 
-- Today's focus was asked first, is on an open `day-focus:<user>` item, yesterday's unfinished focus tickets were kept or untagged, the obvious tickets carry the `focus:<user>` tag, and every team's architect has it in its inbox (or the closing table says why not).
+- Today's focus was asked first, is on an open `day-focus:<user>` item, yesterday's unfinished focus tickets were kept or untagged, the obvious tickets carry the `focus:<user>` tag, and every team's architect has it in its inbox (or the closing table says why not; inside morning planning, its step 5 sends it). Run alone on a day whose focus was already set, step 0 was skipped.
 - Every open `needs-owner` ticket and every architect question found in step 1 has the owner's answer or a "Later", or was closed out in step 1b as already shipped.
-- No question offered an option that had already shipped as a child ticket or a landed build.
+- No question offered an option that had already shipped.
 - Every answered item has its note, has lost its tag, and its team's architect has the answer in its inbox (or the closing table says why not).
 - The closing table is the last message (inside morning planning, the last message of good morning).
 
