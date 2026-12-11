@@ -1,0 +1,1 @@
+ALTER TABLE `email_message` ADD `account` text DEFAULT 'personal' NOT NULL;
