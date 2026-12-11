@@ -37,7 +37,7 @@ export function spikeAwaitsOwner(tags: readonly string[]): boolean {
 }
 
 /** The command that ends the owner's review once the owner accepts the spike's output. Pure. */
-export function ownerReviewClearCommand(ref: string): string {
+function ownerReviewClearCommand(ref: string): string {
   return `ob untag ${ref} ${NEEDS_OWNER_TAG} ${FOR_OWNER_TAG}`;
 }
 
