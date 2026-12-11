@@ -7,10 +7,10 @@
 //
 // The rules for a completed run of a workflow on `main`, started by a push:
 //   * failure, timed_out or startup_failure (never cancelled): told ONCE per run id to the project's team's
-//     sentinel (`teamHandoffTarget`; OS-181: never the architect). With no sentinel thread, the catch-up starts one
-//     when it runs with T3 (`CiDeps.start`); the webhook has no T3 and leaves the run unclaimed for it. A project
-//     in no team is told nobody, but its row is
-//     still written, so `ob alerts` shows it until main is green again.
+//     sentinel (`teamHandoffTarget`; OS-181: never the architect). The note is stored in the sentinel's inbox
+//     (`sendRoleMessage`, as `ob send <team> sentinel --from ci-main --no-deliver` would), with no T3: the role tick
+//     delivers it to the sentinel. A project in no team is told nobody, but its row is still written, so
+//     `ob alerts` shows it until main is green again.
 //   * success: when that workflow has a told failure not yet recovered, one "green again" line, once.
 // A row in `ci_main_notice` is the record that a run was told. It is claimed BEFORE the send (insert, conflict
 // does nothing) and removed again if the send fails, so two deliveries never both send and a failed send leaves
@@ -26,9 +26,8 @@ import { recordEventFor } from "./events.ts";
 import { settingFor } from "./settings.ts";
 import { listProjects, parseRemote, type Project } from "./project.ts";
 import { defineSeam } from "./test-seams.ts";
-import { storeTeamOf, teamHandoffTarget, teamThreadIdOf } from "./team.ts";
-import { T3Error } from "./t3/client.ts";
-import { t3Seam, type AgentRegistry, type T3Seam } from "./t3/dispatch.ts";
+import { storeTeamOf, teamHandoffTarget } from "./team.ts";
+import { sendRoleMessage } from "./inbox.ts";
 
 /** The receiver's path under the API prefix. Matched exactly (method POST) and served without a bearer token. */
 export const GITHUB_WEBHOOK_PATH = "/api/ob/github/webhook";
@@ -245,79 +244,51 @@ export interface CiOutcome {
   reason: string | null;
 }
 
+/** One note for a team's sentinel inbox: the team, the text and the key that keeps a repeat to one row. */
+export interface CiNote {
+  team: string;
+  body: string;
+  clientKey: string;
+}
+
 export interface CiDeps {
   rest: GithubRest;
-  registry: AgentRegistry;
-  /** The T3 seam; left undefined in production, where `t3Seam()` connects. */
-  seam?: T3Seam;
-  /**
-   * OS-181: start the team's sentinel (`ob role start <team> sentinel`) when it has no thread, answering the thread.
-   * Set only where T3 is (the `ob ci main --notify` catch-up); the webhook leaves it unset and a team with no
-   * sentinel thread is a failed route, left unclaimed for the catch-up.
-   */
-  start?: (team: string) => Promise<string>;
-  /** The wait before the one retry of a failed send. */
-  sleep?: (ms: number) => Promise<void>;
+  /** Store a note in the sentinel's inbox. Default: `sendRoleMessage` on the store (or the `__setCiSend` seam). */
+  send?: (note: CiNote) => Promise<void>;
 }
 
-/** How long a failed note waits before its one retry, as the readying note does (OB-2172). */
-const CI_NOTE_RETRY_MS = 5_000;
-const retryMs = defineSeam<number>("ci-main.retryMs", CI_NOTE_RETRY_MS);
-export function __setCiRetryMs(ms: number): () => void {
-  return retryMs.set(ms);
+/** Test seam: the inbox send every default path uses instead of `sendRoleMessage`. */
+const sendSeam = defineSeam<((note: CiNote) => Promise<void>) | null>("ci-main.send", null);
+export function __setCiSend(next: ((note: CiNote) => Promise<void>) | null): () => void {
+  return sendSeam.set(next);
 }
 
-type Route = { kind: "thread"; agentId: string; threadId: string } | { kind: "nobody"; reason: string } | { kind: "failed"; reason: string };
+type Route = { kind: "inbox"; team: string; agentId: string } | { kind: "nobody"; reason: string } | { kind: "failed"; reason: string };
 
-/** Where a repo's note goes: its project's team's sentinel (started when `start` is given), or the named reason there is none. */
-async function routeFor(store: Store, deps: Pick<CiDeps, "registry" | "start">, repo: string): Promise<Route> {
-  const registry = deps.registry;
+/** Where a repo's note goes: its project's team's sentinel inbox, or the named reason there is none. */
+async function routeFor(store: Store, repo: string): Promise<Route> {
   const project = projectForRepo(await listProjects(store), repo);
   if (!project) return { kind: "nobody", reason: `${repo} is no ob project's git remote` };
   const route = await teamHandoffTarget({ ticket: repo, projectOf: async () => project.id, teamOf: storeTeamOf(store) });
   if (route.kind === "skip") return { kind: "nobody", reason: route.reason };
   if (route.kind === "failed") return { kind: "failed", reason: route.reason };
-  let row: Awaited<ReturnType<AgentRegistry["read"]>>;
-  try {
-    row = await registry.read(route.target.agentId);
-  } catch (err) {
-    return { kind: "failed", reason: `could not read ${route.target.agentId}: ${(err as Error).message}` };
-  }
-  const threadId = teamThreadIdOf(row);
-  if (threadId) return { kind: "thread", agentId: route.target.agentId, threadId };
-  // A team whose sentinel is not up is a failed route, never "nobody" and never the architect: the run is left
-  // unclaimed so the hourly catch-up, where T3 is, starts the sentinel and tells it. Only a project in no team (or a
-  // repo that is no project) is nobody.
-  const fix = `run \`ob role start ${route.target.team} sentinel\``;
-  if (!deps.start) return { kind: "failed", reason: `no ${route.target.label} thread: ${fix}` };
-  try {
-    return { kind: "thread", agentId: route.target.agentId, threadId: await deps.start(route.target.team) };
-  } catch (err) {
-    return { kind: "failed", reason: `the ${route.target.label} could not start (${(err as Error).message}); the run stays unclaimed, or ${fix}` };
-  }
+  return { kind: "inbox", team: route.target.team, agentId: route.target.agentId };
 }
 
-/** Send one queued note, with one retry unless the credential itself is the problem. Null on success, else why. */
-async function sendNote(deps: CiDeps, threadId: string, message: string, clientRequestId: string): Promise<string | null> {
-  let permanent = false;
-  const attempt = async (): Promise<string | null> => {
-    try {
-      const seam = deps.seam ?? (await t3Seam());
-      await seam.send({ threadId, message, mode: "queue", clientRequestId });
-      return null;
-    } catch (err) {
-      permanent =
-        err instanceof T3Error && (err.kind === "credential_missing" || err.kind === "credential_expired" || err.kind === "credential_rejected");
-      const remedy = err instanceof T3Error && err.remedy ? ` (${err.remedy})` : "";
-      return `T3 did not take the note for thread ${threadId}: ${(err as Error).message}${remedy}`;
-    }
-  };
-  let reason = await attempt();
-  if (reason !== null && !permanent) {
-    await (deps.sleep ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms))))(retryMs.get());
-    reason = await attempt();
+/** Store one note in the sentinel's inbox. Null on success, else why. */
+async function sendNote(store: Store, deps: CiDeps, route: Extract<Route, { kind: "inbox" }>, body: string, clientKey: string): Promise<string | null> {
+  const send =
+    deps.send ??
+    sendSeam.get() ??
+    (async (n: CiNote) => {
+      await sendRoleMessage(store, { team: n.team, role: "sentinel", from: "ci-main", kind: "message", body: n.body, clientKey: n.clientKey });
+    });
+  try {
+    await send({ team: route.team, body, clientKey });
+    return null;
+  } catch (err) {
+    return `the ${route.team} sentinel inbox did not take the note: ${(err as Error).message}`;
   }
-  return reason;
 }
 
 const base = (run: CiRun) => ({ runId: run.runId, repo: run.repo, workflow: run.workflow, conclusion: run.conclusion });
@@ -335,10 +306,10 @@ export async function handleRun(store: Store, run: CiRun, deps: CiDeps): Promise
 
 async function tellRed(store: Store, run: CiRun, deps: CiDeps): Promise<CiOutcome> {
   const t = store.t.ciMainNotice;
-  // A run already told stops here, before routing can start a sentinel: the hourly catch-up re-reads every red run.
+  // A run already told stops here: the hourly catch-up re-reads every red run.
   const told = (await store.q.select({ run_id: t.run_id }).from(t).where(eq(t.run_id, run.runId))) as Array<{ run_id: string }>;
   if (told.length > 0) return { ...base(run), action: "already", target: null, reason: `run ${run.runId} was already told` };
-  const route = await routeFor(store, deps, run.repo);
+  const route = await routeFor(store, run.repo);
   if (route.kind === "failed") return { ...base(run), action: "failed", target: null, reason: route.reason };
   // Claim the run first: a second delivery (or the catch-up running at the same moment) finds the row and stops.
   const claimed = (await store.q
@@ -351,7 +322,7 @@ async function tellRed(store: Store, run: CiRun, deps: CiDeps): Promise<CiOutcom
       conclusion: run.conclusion ?? "",
       sha: run.sha,
       run_url: run.url,
-      target: route.kind === "thread" ? route.agentId : null,
+      target: route.kind === "inbox" ? route.agentId : null,
       told_at: nowIso(),
       recovered_at: null,
     })
@@ -360,7 +331,7 @@ async function tellRed(store: Store, run: CiRun, deps: CiDeps): Promise<CiOutcom
   if (claimed.length === 0) return { ...base(run), action: "already", target: null, reason: `run ${run.runId} was already told` };
   if (route.kind === "nobody") return { ...base(run), action: "recorded", target: null, reason: route.reason };
   const note = redNote(run, await failingJobs(deps.rest, run));
-  const failed = await sendNote(deps, route.threadId, note, `ob-ci-red-${run.runId}`);
+  const failed = await sendNote(store, deps, route, note, `ob-ci-red-${run.runId}`);
   if (failed !== null) {
     await store.q.delete(t).where(eq(t.run_id, run.runId));
     return { ...base(run), action: "failed", target: route.agentId, reason: failed };
@@ -387,13 +358,12 @@ async function recover(store: Store, run: CiRun, deps: CiDeps): Promise<CiOutcom
     .returning({ run_id: t.run_id, target: t.target })) as Array<{ run_id: string; target: string | null }>);
   if (mine.length === 0) return { ...base(run), action: "already", target: null, reason: "another delivery already recovered it" };
   if (!mine.some((r) => r.target !== null)) return { ...base(run), action: "recovered", target: null, reason: "nobody was told the red, so nobody is told the green" };
-  // A green never starts a sentinel: with no thread to tell (the one told the red has ended), the red is still recovered.
-  const route = await routeFor(store, { registry: deps.registry }, run.repo);
-  if (route.kind !== "thread") return { ...base(run), action: "recovered", target: null, reason: route.reason };
+  const route = await routeFor(store, run.repo);
+  if (route.kind !== "inbox") return { ...base(run), action: "recovered", target: null, reason: route.reason };
   const undo = async () => {
     await store.q.update(t).set({ recovered_at: null }).where(inArray(t.run_id, mine.map((r) => r.run_id)));
   };
-  const failed = await sendNote(deps, route.threadId, greenNote(run, mine.length), `ob-ci-green-${run.runId}`);
+  const failed = await sendNote(store, deps, route, greenNote(run, mine.length), `ob-ci-green-${run.runId}`);
   if (failed !== null) {
     await undo();
     return { ...base(run), action: "failed", target: route.agentId, reason: failed };

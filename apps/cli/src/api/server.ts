@@ -601,7 +601,7 @@ async function githubWebhook(store: Store, req: Request, deps: ObApiDeps): Promi
   const run = result.run;
   if (run) {
     const work = async () => {
-      const outcome = await handleRun(store, run, h.ciDeps(store, deps.secrets, deps.ci));
+      const outcome = await handleRun(store, run, h.ciDeps(store, deps.secrets));
       if (outcome.action === "failed") reportError(new Error(`ci main notice failed for ${run.repo} run ${run.runId}: ${outcome.reason}`), { daemon: "omnislash-web", route: "github-webhook" });
     };
     const defer = deps.ci?.defer ?? ((w: () => Promise<void>) => void w().catch((e) => reportError(e, { daemon: "omnislash-web", route: "github-webhook" })));
@@ -2055,7 +2055,7 @@ async function route(
     }
     if (third === "notify" && segments.length === 3 && method === "POST") {
       const body = await readJson(req);
-      return json(await h.ciMainNotifyRun(store, optString(body, "project")?.trim() || undefined, deps.secrets, deps.ci));
+      return json(await h.ciMainNotifyRun(store, optString(body, "project")?.trim() || undefined, deps.secrets));
     }
     return null;
   }

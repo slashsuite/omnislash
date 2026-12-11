@@ -3091,7 +3091,7 @@ export async function syncRun(store: Store, req: SyncRequest = {}): Promise<Sync
 
 // --- OB-2276: GitHub webhooks, `ob ci main`, `ob github hooks` ------------------------------------------------
 // Thin: every rule (the signature, told once, the recovery, the hook plan) lives in ci-main.ts. The REST client is
-// built from the `github` secret on this host only when a call needs it; the T3 seam is `t3Seam()` unless injected.
+// built from the `github` secret on this host only when a call needs it; a note goes straight to the sentinel's inbox.
 import {
   ciMainList,
   ciMainNotify,
@@ -3106,14 +3106,12 @@ import {
 } from "../ci-main.ts";
 import { readGithubToken } from "../net.ts";
 import { teamInScope } from "./scope-filter.ts";
-import { storeAgentRegistry } from "../t3/dispatch.ts";
 import type { CiMainNotifyResponse, CiMainResponse, GithubHooksResponse } from "./contract.ts";
 import type { NightEndRequest, NightEndResponse, NightResponse, NightStartRequest, NightStartResponse } from "./contract.ts";
 import { endNight, readNightLock, startNight } from "../night.ts";
 
-/** The seams the webhook needs beyond the module seams (`__setGithubRest`, `__setT3Seam`). Tests inject both. */
+/** The seams the webhook needs beyond the module seams (`__setGithubRest`, `__setCiSend`). */
 export interface CiApiDeps {
-  sleep?: (ms: number) => Promise<void>;
   /** Runs the work a webhook leaves after its answer. Default: started and not awaited, a failure reported. */
   defer?: (work: () => Promise<void>) => void;
 }
@@ -3125,8 +3123,8 @@ function lazyGithubRest(store: Store, secrets: SecretDeps | undefined): GithubRe
   return { request: async (method, path, body) => (await get()).request(method, path, body) };
 }
 
-export function ciDeps(store: Store, secrets: SecretDeps | undefined, ci: CiApiDeps | undefined): CiDeps {
-  return { rest: lazyGithubRest(store, secrets), registry: storeAgentRegistry(store), ...(ci?.sleep ? { sleep: ci.sleep } : {}) };
+export function ciDeps(store: Store, secrets: SecretDeps | undefined): CiDeps {
+  return { rest: lazyGithubRest(store, secrets) };
 }
 
 /** The webhook secret, or null when none is stored on this host. */
@@ -3138,8 +3136,8 @@ export async function ciMainRead(store: Store, project: string | undefined, secr
   return { reports: await ciMainList(store, lazyGithubRest(store, secrets), project ? { project } : {}) };
 }
 
-export async function ciMainNotifyRun(store: Store, project: string | undefined, secrets: SecretDeps | undefined, ci: CiApiDeps | undefined): Promise<CiMainNotifyResponse> {
-  return ciMainNotify(store, ciDeps(store, secrets, ci), project ? { project } : {});
+export async function ciMainNotifyRun(store: Store, project: string | undefined, secrets: SecretDeps | undefined): Promise<CiMainNotifyResponse> {
+  return ciMainNotify(store, ciDeps(store, secrets), project ? { project } : {});
 }
 
 export async function githubHooksRead(store: Store, secrets: SecretDeps | undefined): Promise<GithubHooksResponse> {
