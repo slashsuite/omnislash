@@ -9,7 +9,7 @@ import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
 import { createObApi } from "../../../apps/cli/src/api/server.ts";
 import type { ApiTransport } from "../../../apps/cli/src/api/client.ts";
 import { markRoleRun } from "../../../apps/cli/src/role-run.ts";
-import { markRoleStepSent, openRoleSteps, stepLine, stepWakeKey, stepWakeMessage, type RoleStep } from "../../../apps/cli/src/role-step.ts";
+import { markRoleStepSent, openRoleSteps, stepWakeKey, stepWakeMessage, type RoleStep } from "../../../apps/cli/src/role-step.ts";
 
 interface Harness {
   run(args: string[]): Promise<CliResult>;
@@ -157,7 +157,7 @@ describe("ob role next, over the API (Postgres)", () => {
   for (const [name, fn] of CASES) test(name, async () => withApi(fn), 60_000);
 });
 
-describe("the step line and the wake message", () => {
+describe("the wake key and message", () => {
   const step: RoleStep = {
     id: 3,
     team: "t",
@@ -171,11 +171,6 @@ describe("the step line and the wake message", () => {
     close_reason: null,
     close_note: null,
   };
-
-  test("the line names the id, the body, the ticket and the runs", () => {
-    expect(stepLine(step)).toBe("#3 watch the merge order [APP-12]");
-    expect(stepLine({ ...step, ticket_ref: null, sent_runs: [7] })).toBe("#3 watch the merge order (sent to runs 7)");
-  });
 
   test("the key sorts the ids and names the run, or none with the send counts", () => {
     expect(stepWakeKey("t", "sentinel", [{ id: 9, sent_runs: [] }, { id: 3, sent_runs: [] }], 4)).toBe("role-step:t:sentinel:3,9:4");
