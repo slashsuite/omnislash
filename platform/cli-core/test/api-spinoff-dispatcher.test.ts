@@ -7,6 +7,7 @@ import type { Store } from "../../../apps/cli/src/db/store.ts";
 import { createItem, getItem } from "../../../apps/cli/src/items.ts";
 import { addTeam } from "../../../apps/cli/src/team.ts";
 import { ApiClient, type ApiTransport } from "../../../apps/cli/src/api/client.ts";
+import { ROLE_CLIENT_LEVEL } from "../../../apps/cli/src/api/contract.ts";
 import { apiHandoffTarget } from "../../../apps/cli/src/api/spinoff-client.ts";
 import { T3Error, type T3SendInput } from "../../../apps/cli/src/t3/client.ts";
 import { announceReadyNote, type T3Seam } from "../../../apps/cli/src/t3/dispatch.ts";
@@ -683,7 +684,7 @@ describe("POST /teams/:name/runs/:id and a role run's thread", () => {
     async () => {
       await withScopedApi([alice.entry], async ({ store, call }) => {
         await addTeam(store, { name: "alpha-team", projects: ["alpha"] });
-        const body = { role: "architect", t3_host: "http://t3.local" };
+        const body = { role: "architect", t3_host: "http://t3.local", role_client: ROLE_CLIENT_LEVEL };
         const scoped = await call("/teams/alpha-team/runs", { token: alice.bearer, method: "POST", body });
         expect(scoped.status, scoped.text).toBe(403);
         expect(await store.q.select({ id: store.t.roleRun.id }).from(store.t.roleRun)).toEqual([]);
@@ -706,15 +707,15 @@ describe("POST /teams/:name/runs/:id and a role run's thread", () => {
           .returning({ id: store.t.roleRun.id });
         const path = `/teams/alpha-team/runs/${run!.id}`;
         for (const thread_id of ["thread-b", null, ""]) {
-          const res = await call(path, { token: alice.bearer, method: "POST", body: { thread_id } });
+          const res = await call(path, { token: alice.bearer, method: "POST", body: { thread_id, role_client: ROLE_CLIENT_LEVEL } });
           expect(res.status, res.text).toBe(403);
           expect(res.body.error.message).toContain("thread_id");
         }
         const threadOf = async () => (await store.q.select({ t: store.t.roleRun.thread_id }).from(store.t.roleRun).where(eq(store.t.roleRun.id, run!.id)))[0]!.t;
         expect(await threadOf()).toBe("thread-role");
-        const activity = await call(path, { token: alice.bearer, method: "POST", body: { item_count: 3 } });
+        const activity = await call(path, { token: alice.bearer, method: "POST", body: { item_count: 3, role_client: ROLE_CLIENT_LEVEL } });
         expect(activity.status, activity.text).toBe(200);
-        const admin = await call(path, { token: ADMIN_TOKEN, method: "POST", body: { thread_id: "thread-next" } });
+        const admin = await call(path, { token: ADMIN_TOKEN, method: "POST", body: { thread_id: "thread-next", role_client: ROLE_CLIENT_LEVEL } });
         expect(admin.status, admin.text).toBe(200);
         expect(await threadOf()).toBe("thread-next");
       });

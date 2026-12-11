@@ -271,6 +271,7 @@ type SpinoffsQuery,
 	type TagCountsResponse,
 	type TrackerMoveRequest,
 	type TrackerMoveResponse,
+	ROLE_CLIENT_LEVEL,
 } from "./contract.ts";
 
 export interface ApiRequest {
@@ -1328,11 +1329,11 @@ export class ApiClient {
 	}
 
 	roleRunMark(name: string, body: RoleRunMarkRequest): Promise<RoleRunResponse> {
-		return this.call("POST", `${path.teams}/${encodeURIComponent(name)}/runs`, body);
+		return this.call("POST", `${path.teams}/${encodeURIComponent(name)}/runs`, { ...body, role_client: ROLE_CLIENT_LEVEL });
 	}
 
 	roleRunUpdate(name: string, id: number, body: RoleRunUpdateRequest): Promise<RoleRunResponse> {
-		return this.call("POST", `${path.teams}/${encodeURIComponent(name)}/runs/${id}`, body);
+		return this.call("POST", `${path.teams}/${encodeURIComponent(name)}/runs/${id}`, { ...body, role_client: ROLE_CLIENT_LEVEL });
 	}
 
 	// --- a role's start brief and successor note (`ob role brief`, `ob role note`) ---
