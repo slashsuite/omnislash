@@ -5,6 +5,7 @@ import { warn } from "../../../apps/cli/src/output.ts";
 import { settingFor } from "../../../apps/cli/src/settings.ts";
 import type { Store } from "../../../apps/cli/src/db/store.ts";
 import { defaultMasterKey, getSecret, hasSecret, setSecret, type MasterKey } from "../../../apps/cli/src/secrets.ts";
+import { googleSecretName, listGoogleAccounts, PERSONAL_ACCOUNT, unknownAccountError } from "./google-accounts.ts";
 
 // -----------------------------------------------------------------------------
 // Auth (STUBBED, 125/126/127): the OAuth *flow* is out of scope. We read a stored
@@ -113,16 +114,20 @@ export function googleTokenFromFile(path: string): ResolvedGoogleToken {
 export async function getGoogleToken(
   store: Store,
   masterKey: MasterKey = defaultMasterKey(),
+  account: string = PERSONAL_ACCOUNT,
 ): Promise<ResolvedGoogleToken> {
-  if (await hasSecret(store, "google")) {
-    const raw = await getSecret(store, "google", masterKey.get());
+  const name = googleSecretName(account);
+  if (await hasSecret(store, name)) {
+    const raw = await getSecret(store, name, masterKey.get());
     if (raw !== null) {
       return {
-        token: parseGoogleToken(raw, "secret google"),
-        persist: (t) => setSecret(store, "google", JSON.stringify(t, null, 2), masterKey.get()),
+        token: parseGoogleToken(raw, `secret ${name}`),
+        persist: (t) => setSecret(store, name, JSON.stringify(t, null, 2), masterKey.get()),
       };
     }
   }
+  // Only the personal account ever had a token file; another account without its secret is not signed in.
+  if (account !== PERSONAL_ACCOUNT) throw unknownAccountError(account, await listGoogleAccounts(store));
   return googleTokenFromFile(await settingFor(store, "google_token_path"));
 }
 

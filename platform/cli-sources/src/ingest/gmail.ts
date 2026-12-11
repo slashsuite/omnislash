@@ -5,7 +5,8 @@ import type { Store } from "../../../../apps/cli/src/db/store.ts";
 import { googleInvalidGrantRecorder } from "../../../../apps/cli/src/credentials.ts";
 import { resolvePersonFor } from "../../../../apps/cli/src/commands/person.ts";
 import { warn } from "../../../../apps/cli/src/output.ts";
-import { AppError } from "../../../../apps/cli/src/errors.ts";
+import { AppError, UsageError } from "../../../../apps/cli/src/errors.ts";
+import { listGoogleAccounts, PERSONAL_ACCOUNT, resolveGoogleAccount } from "../google-accounts.ts";
 import {
   type GmailMessage,
   type GmailMessagePart,
@@ -23,6 +24,11 @@ const GMAIL_CURSOR = "gmail_history";
  * means none: settings has no delete, so "cleared" is an empty value, and empty reads as absent.
  */
 const GMAIL_BACKFILL_CURSOR = "gmail_backfill";
+
+/** An account's cursor key: personal keeps the old bare key, any other account adds `:<name>`. */
+function cursorKey(base: string, account: string): string {
+  return account === PERSONAL_ACCOUNT ? base : `${base}:${account}`;
+}
 
 /** First-run/backfill default: only the recent window, so we don't paginate the whole mailbox. */
 const DEFAULT_BACKFILL_WINDOW_DAYS = 30;
@@ -143,7 +149,7 @@ function emailFields(msg: GmailMessage): {
 
 /** Insert one Gmail message (+ FTS + event mirror). Idempotent on the message id.
  *  Returns true when a NEW row was inserted, false when it already existed. */
-async function ingestMessage(store: Store, msg: GmailMessage): Promise<boolean> {
+async function ingestMessage(store: Store, msg: GmailMessage, account: string): Promise<boolean> {
   const fields = emailFields(msg);
   const person = fields.fromAddr ? await resolvePersonFor(store, fields.fromAddr) : null;
 
@@ -167,6 +173,7 @@ async function ingestMessage(store: Store, msg: GmailMessage): Promise<boolean> 
       labels: JSON.stringify(msg.labelIds ?? []),
       person_id: person?.id ?? null,
       raw: JSON.stringify(msg),
+      account,
     });
     // NO FTS MAINTENANCE HERE, and that is the point rather than an omission. The old sqlite path had to
     // hand-write an `email_fts` shadow row on every insert because fts5 virtual tables have no triggers
@@ -190,10 +197,10 @@ async function ingestMessage(store: Store, msg: GmailMessage): Promise<boolean> 
   });
 }
 
-async function buildClient(store: Store): Promise<GoogleClient> {
-  // Store-first (falls back to the legacy token file); throws a clean AppError when neither is present.
-  const { token, persist } = await getGoogleToken(store);
-  return new HttpGoogleClient(token, persist, { onInvalidGrant: googleInvalidGrantRecorder(store) });
+async function buildClient(store: Store, account: string): Promise<GoogleClient> {
+  // Store-first (personal falls back to the legacy token file); throws a clean error when neither is present.
+  const { token, persist } = await getGoogleToken(store, undefined, account);
+  return new HttpGoogleClient(token, persist, { onInvalidGrant: googleInvalidGrantRecorder(store, account) });
 }
 
 export interface GmailSyncResult {
@@ -215,6 +222,8 @@ export interface GmailSyncOpts {
   max?: number | undefined;
   /** Clock seam (epoch ms) for the absolute backfill window; tests pin it. */
   now?: (() => number) | undefined;
+  /** The Google account to sync (default personal): its token, its cursors, and the account on each row. */
+  account?: string | undefined;
 }
 
 /** A capped backfill's resume point. `h` is the profile historyId read when the backfill started. */
@@ -243,13 +252,14 @@ function parseBackfillPoint(raw: string | null): BackfillPoint | null {
   }
 }
 
-async function isStored(store: Store, id: string): Promise<boolean> {
+/** The account a stored message was synced from, or null when the id is not stored. */
+export async function storedEmailAccount(store: Store, id: string): Promise<string | null> {
   const rows = (await store.q
-    .select({ id: store.t.emailMessage.id })
+    .select({ account: store.t.emailMessage.account })
     .from(store.t.emailMessage)
     .where(eq(store.t.emailMessage.id, id))
-    .limit(1)) as Array<{ id: string }>;
-  return rows.length > 0;
+    .limit(1)) as Array<{ account: string }>;
+  return rows[0]?.account ?? null;
 }
 
 /**
@@ -284,9 +294,12 @@ export async function syncGmail(
   opts: GmailSyncOpts = {},
   client?: GoogleClient,
 ): Promise<GmailSyncResult> {
-  const c = client ?? (await buildClient(store));
-  const cursor = await getCursorFor(store, GMAIL_CURSOR);
-  const resume = opts.backfill ? null : parseBackfillPoint(await getCursorFor(store, GMAIL_BACKFILL_CURSOR));
+  const account = opts.account ?? PERSONAL_ACCOUNT;
+  const historyKey = cursorKey(GMAIL_CURSOR, account);
+  const backfillKey = cursorKey(GMAIL_BACKFILL_CURSOR, account);
+  const c = client ?? (await buildClient(store, account));
+  const cursor = await getCursorFor(store, historyKey);
+  const resume = opts.backfill ? null : parseBackfillPoint(await getCursorFor(store, backfillKey));
   const max = opts.max && opts.max > 0 ? opts.max : DEFAULT_MAX_MESSAGES;
   const now = opts.now ?? Date.now;
 
@@ -306,7 +319,10 @@ export async function syncGmail(
   // going. Session-bad errors (401, 429, timeout, network) still abort.
   const pull = async (id: string): Promise<boolean> => {
     if (seen.has(id)) return true;
-    if (await isStored(store, id)) {
+    const storedAs = await storedEmailAccount(store, id);
+    if (storedAs !== null) {
+      // The same Gmail id already stored from another account: the first row stays, the clash is counted.
+      if (storedAs !== account) skipped++;
       seen.add(id);
       return true;
     }
@@ -327,7 +343,7 @@ export async function syncGmail(
       throw err;
     }
     fetched++;
-    if (await ingestMessage(store, msg)) ingested++;
+    if (await ingestMessage(store, msg, account)) ingested++;
     const ms = Number(msg.internalDate);
     if (Number.isFinite(ms) && ms > 0 && ms < oldestMs) oldestMs = ms;
     return true;
@@ -357,8 +373,8 @@ export async function syncGmail(
     } while (pageToken);
 
     if (!capped) {
-      await setCursorFor(store, GMAIL_CURSOR, h);
-      await setCursorFor(store, GMAIL_BACKFILL_CURSOR, "");
+      await setCursorFor(store, historyKey, h);
+      await setCursorFor(store, backfillKey, "");
       newCursor = h;
       return;
     }
@@ -366,7 +382,7 @@ export async function syncGmail(
     // internalDate): keep the previous bound so the next run lists the same range rather than losing it.
     const before = Number.isFinite(oldestMs) ? Math.floor(oldestMs / 1000) + 1 : prevBefore;
     const next: BackfillPoint = { h, q, ...(before !== undefined ? { before } : {}) };
-    await setCursorFor(store, GMAIL_BACKFILL_CURSOR, JSON.stringify(next));
+    await setCursorFor(store, backfillKey, JSON.stringify(next));
   };
 
   if (opts.backfill || resume || !cursor) {
@@ -412,15 +428,71 @@ export async function syncGmail(
     // progresses because stored ids cost no GET.
     warn(`gmail: capped history run finished records with no id; cursor stays at ${cursor}`);
   }
-  if (newCursor) await setCursorFor(store, GMAIL_CURSOR, newCursor);
+  if (newCursor) await setCursorFor(store, historyKey, newCursor);
 
   return { messages: fetched, skipped, ingested, cursor: newCursor };
+}
+
+/**
+ * The account a read of message `id` uses: the stored row's account. A `--account` that names another
+ * account is a usage error; with no stored row, `--account` (or personal) is used as given.
+ */
+export async function resolveMessageAccount(store: Store, id: string, flag: string | undefined): Promise<string> {
+  const stored = await storedEmailAccount(store, id);
+  if (stored !== null && flag && flag !== stored) {
+    throw new UsageError(`message ${id} was synced from account '${stored}', not '${flag}'`);
+  }
+  return resolveGoogleAccount(store, stored ?? flag ?? PERSONAL_ACCOUNT);
+}
+
+/** One account's outcome in a sync of several: its counts, or the error that stopped it. */
+export type GmailAccountSyncResult = ({ account: string } & GmailSyncResult) | { account: string; error: string };
+
+export interface GmailMultiSyncResult extends GmailSyncResult {
+  /** Per account, in sync order. The top-level counts are the sums; `cursor` is the last account's. */
+  accounts: GmailAccountSyncResult[];
+}
+
+/** The client for an account: one client for all, a per-account factory, or the stored token. */
+export type GmailClientSource = GoogleClient | ((account: string) => GoogleClient | Promise<GoogleClient>);
+
+/**
+ * Sync every signed-in account one after another (or only `opts.account`), each with its own cursors.
+ * A failure in one account is recorded against it and the next account still syncs. With a single
+ * account its error is thrown as before, so `--account` and a one-account setup fail as they always did.
+ */
+export async function syncGmailAccounts(
+  store: Store,
+  opts: GmailSyncOpts = {},
+  client?: GmailClientSource,
+): Promise<GmailMultiSyncResult> {
+  const listed = opts.account ? [opts.account] : await listGoogleAccounts(store);
+  const accounts = listed.length > 0 ? listed : [PERSONAL_ACCOUNT];
+  const out: GmailMultiSyncResult = { messages: 0, skipped: 0, ingested: 0, cursor: null, accounts: [] };
+  for (const account of accounts) {
+    try {
+      const c = typeof client === "function" ? await client(account) : client;
+      const r = await syncGmail(store, { ...opts, account }, c);
+      out.messages += r.messages;
+      out.skipped += r.skipped;
+      out.ingested += r.ingested;
+      out.cursor = r.cursor;
+      out.accounts.push({ account, ...r });
+    } catch (err) {
+      if (accounts.length === 1) throw err;
+      const error = (err as Error).message;
+      warn(`gmail: account ${account} failed: ${error}`);
+      out.accounts.push({ account, error });
+    }
+  }
+  return out;
 }
 
 // --- read side --------------------------------------------------------------
 
 export interface EmailHit {
   id: string;
+  account: string;
   from_addr: string | null;
   subject: string | null;
   ts: string | null;
@@ -439,6 +511,7 @@ export interface EmailHit {
 
 const EMAIL_HIT_COLS = (t: Store["t"]) => ({
   id: t.emailMessage.id,
+  account: t.emailMessage.account,
   from_addr: t.emailMessage.from_addr,
   subject: t.emailMessage.subject,
   ts: t.emailMessage.ts,
@@ -455,13 +528,13 @@ const EMAIL_HIT_COLS = (t: Store["t"]) => ({
  * tsvector stems, keeps an email address or a file path together as
  * one lexeme where fts5's unicode61 split it on punctuation, and drops stopwords.
  */
-export async function searchEmail(store: Store, query: string, limit = 20): Promise<EmailHit[]> {
+export async function searchEmail(store: Store, query: string, limit = 20, account?: string): Promise<EmailHit[]> {
   const { emailSearch, runSearch } = await import("../../../../apps/cli/src/db/pg/search.ts");
   return runSearch(emailSearch(query), (where) =>
     store.q
       .select(EMAIL_HIT_COLS(store.t))
       .from(store.t.emailMessage)
-      .where(where)
+      .where(account ? and(where, eq(store.t.emailMessage.account, account)) : where)
       .orderBy(desc(store.t.emailMessage.ts), desc(store.t.emailMessage.id))
       .limit(limit),
   ) as Promise<EmailHit[]>;
@@ -470,9 +543,10 @@ export async function searchEmail(store: Store, query: string, limit = 20): Prom
 /** Recent ingested email (most recent first), optionally within a [since, until] window. */
 export async function recentEmail(
   store: Store,
-  opts: { since?: string | undefined; until?: string | undefined; limit?: number | undefined } = {},
+  opts: { since?: string | undefined; until?: string | undefined; limit?: number | undefined; account?: string | undefined } = {},
 ): Promise<EmailHit[]> {
   const conds = [];
+  if (opts.account) conds.push(eq(store.t.emailMessage.account, opts.account));
   if (opts.since) conds.push(gte(store.t.emailMessage.ts, opts.since));
   if (opts.until) conds.push(lte(store.t.emailMessage.ts, opts.until));
   return (await store.q

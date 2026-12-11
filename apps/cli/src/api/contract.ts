@@ -32,7 +32,7 @@ import type { ReclaimEntry, SpinoffMode, SpinoffRow } from "../../../../platform
 import type { CheckResult } from "../../../../platform/cli-coord/src/spinoff-check.ts";
 import type { TokenUsage } from "../../../../platform/cli-coord/src/spinoff-tokens.ts";
 import type { WhatsappHit } from "../../../../platform/cli-whatsapp/src/ingest/whatsapp.ts";
-import type { EmailHit } from "../../../../platform/cli-sources/src/ingest/gmail.ts";
+import type { EmailHit, GmailAccountSyncResult } from "../../../../platform/cli-sources/src/ingest/gmail.ts";
 import type {
   GmailDeleteDraftResult,
   GmailDraftEdit,
@@ -1859,14 +1859,19 @@ export interface WhatsappPrefChatsResponse {
 // `ob google auth` (420) is the DESKTOP half: loopback RUNS on THIS machine; persist via POST /secrets.
 // 1305 adds the HOSTED half (see the /google types below): browser routes guarded by a one-time state.
 
+// An `account` (query `?account=`, or the sync body) names one Google account: `personal` (secret google)
+// or a `google-account-<name>` secret. Omitted, reads cover every account and sync runs them all; the
+// draft routes refuse (400) without it, and read/attachment take the stored row's account.
 export interface GmailSearchQuery {
   q: string;
   limit?: number | undefined;
+  account?: string | undefined;
 }
 
 export interface GmailListQuery {
   limit?: number | undefined;
   since?: string | undefined;
+  account?: string | undefined;
 }
 
 interface GmailHitsResponse {
@@ -1882,6 +1887,7 @@ export interface GmailSyncRequest {
   days?: number | undefined;
   since?: string | undefined;
   max?: number | undefined;
+  account?: string | undefined;
 }
 
 export interface GmailSyncResponse {
@@ -1889,6 +1895,8 @@ export interface GmailSyncResponse {
   skipped: number;
   ingested: number;
   cursor: string | null;
+  /** Each account synced, in order: its counts, or `error` when that account failed and the rest went on. */
+  accounts: GmailAccountSyncResult[];
 }
 
 // 1757: drafts. `POST /gmail/drafts/:id/send` refuses (400) unless the body is `{ "confirm": true, "hash": "<hex>" }`;
@@ -1935,6 +1943,11 @@ export interface AgendaResponse {
 // MINT stays on `POST /google/auth-url` (authenticated), because an unauthenticated mint would let anyone
 // who can reach this host start a flow and replace the stored token with their own Google account. The
 // callback persists through the same secret path the loopback flow uses.
+
+export interface GoogleAuthUrlRequest {
+  /** The account the token is stored for (default personal); the server keeps it in the minted state. */
+  account?: string | undefined;
+}
 
 export interface GoogleAuthUrlResponse {
   /** Google's consent URL, carrying a freshly minted single-use state. */

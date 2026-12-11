@@ -8,7 +8,7 @@ import { queryItems, type ItemRow } from "../items.ts";
 import { jobHealth } from "../jobs.ts";
 import { listSchedulesWithRuns, SCHEDULE_FAILURE_ALERT } from "../scheduled-jobs.ts";
 import { sendHaNotify } from "../notify.ts";
-import { CREDENTIALS, lastCredentialChecks } from "../credentials.ts";
+import { credentialSpecFor, lastCredentialChecks } from "../credentials.ts";
 import { dependencyRaises, type Raises } from "../dep-priority.ts";
 import { effectivePriority, PRIORITY_CRITICAL, PRIORITY_FLAKE, PRIORITY_HIGH, PRIORITY_URGENT } from "../priority.ts";
 import { print } from "../output.ts";
@@ -313,7 +313,7 @@ export async function computeAlerts(store: Store, opts: ComputeOpts): Promise<Al
   // cost 17 days of gmail.
   for (const c of await lastCredentialChecks(store)) {
     if (c.ok) continue;
-    const spec = CREDENTIALS.find((s) => s.name === c.name);
+    const spec = credentialSpecFor(c.name);
     if (!spec) continue;
     alerts.push({
       key: `credential_invalid:${c.name}`,

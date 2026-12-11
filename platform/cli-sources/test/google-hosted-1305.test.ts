@@ -22,7 +22,7 @@ describe("the hosted state store (1305)", () => {
     const states = createGoogleStateStore();
     const state = states.mint(URI, 1_000);
     const first = states.burn(state, 1_001);
-    expect(first).toEqual({ ok: true, redirectUri: URI, issuedAt: 1_000 });
+    expect(first).toEqual({ ok: true, redirectUri: URI, issuedAt: 1_000, account: "personal" });
     const replay = states.burn(state, 1_002);
     expect(replay).toEqual({ ok: false, reason: "reused" });
   });
@@ -62,6 +62,7 @@ describe("the hosted state store (1305)", () => {
       ok: true,
       redirectUri: "http://127.0.0.1:1234",
       issuedAt: 5_000,
+      account: "personal",
     });
   });
 
@@ -77,7 +78,7 @@ describe("the hosted state store (1305)", () => {
   test("inspect does NOT burn: it answers the bound URI and leaves the callback's burn to the callback", () => {
     const states = createGoogleStateStore();
     const state = states.mint(URI, 1_000);
-    expect(states.inspect(state, 1_001)).toEqual({ ok: true, redirectUri: URI, issuedAt: 1_000 });
+    expect(states.inspect(state, 1_001)).toEqual({ ok: true, redirectUri: URI, issuedAt: 1_000, account: "personal" });
     // Still usable by the callback.
     expect(states.burn(state, 1_002).ok).toBe(true);
     // …and only then does it read as a replay.

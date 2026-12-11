@@ -1,7 +1,16 @@
 import type { Ctx } from "../../../../apps/cli/src/ctx.ts";
 import { UsageError } from "../../../../apps/cli/src/errors.ts";
 import { print, type Mode } from "../../../../apps/cli/src/output.ts";
-import { recentEmail, searchEmail, syncGmail, type EmailHit } from "../ingest/gmail.ts";
+import {
+  recentEmail,
+  resolveMessageAccount,
+  searchEmail,
+  syncGmailAccounts,
+  type EmailHit,
+  type GmailMultiSyncResult,
+} from "../ingest/gmail.ts";
+import { PERSONAL_ACCOUNT, requireGoogleAccount, resolveGoogleAccount } from "../google-accounts.ts";
+import { AppError } from "../../../../apps/cli/src/errors.ts";
 import { sqliteStoreFor } from "../../../../apps/cli/src/db/store.ts";
 import { readFileSync, statSync } from "node:fs";
 import { basename } from "node:path";
@@ -205,8 +214,28 @@ export function renderSent(r: GmailSendDraftResult): string {
 
 export function renderHits(hits: EmailHit[]): string {
   return hits
-    .map((h) => `${h.id}\t${h.ts ?? ""}\t${h.from_addr ?? "-"}\t${h.subject ?? "(no subject)"}`)
+    .map((h) => `${h.id}\t${h.account ?? PERSONAL_ACCOUNT}\t${h.ts ?? ""}\t${h.from_addr ?? "-"}\t${h.subject ?? "(no subject)"}`)
     .join("\n");
+}
+
+/**
+ * Print a sync of one or more accounts, then fail (exit 1) when any account failed, after the others ran.
+ * One line per account; the JSON is the whole result with its `accounts` list.
+ */
+export function printSyncResult(res: GmailMultiSyncResult, mode: Mode): void {
+  if (mode === "json") {
+    print(JSON.stringify(res, null, 2));
+  } else {
+    for (const a of res.accounts ?? []) {
+      print(
+        "error" in a
+          ? `gmail sync [${a.account}]: failed: ${a.error}`
+          : `gmail sync [${a.account}]: ${a.messages} fetched, ${a.skipped} skipped, ${a.ingested} new (cursor ${a.cursor ?? "-"})`,
+      );
+    }
+  }
+  const failed = (res.accounts ?? []).filter((a) => "error" in a).map((a) => a.account);
+  if (failed.length > 0) throw new AppError(`gmail sync failed for account ${failed.join(", ")}; the other accounts synced`);
 }
 
 export async function cmdGmail(ctx: Ctx): Promise<void> {
@@ -214,34 +243,33 @@ export async function cmdGmail(ctx: Ctx): Promise<void> {
   const store = ctx.store ?? sqliteStoreFor(ctx.db);
 
   if (sub === "sync") {
-    const res = await syncGmail(store, {
+    const account = ctx.flags.account ? await resolveGoogleAccount(store, ctx.flags.account) : undefined;
+    const res = await syncGmailAccounts(store, {
       backfill: ctx.flags.backfill,
       query: ctx.flags.query,
       days: ctx.flags.days != null ? Number(ctx.flags.days) : undefined,
       since: ctx.flags.since,
       max: ctx.flags.max != null ? Number(ctx.flags.max) : undefined,
+      account,
     });
-    if (ctx.mode === "json") {
-      print(JSON.stringify(res, null, 2));
-    } else {
-      print(
-        `gmail sync — ${res.messages} fetched, ${res.skipped} skipped, ${res.ingested} new (cursor ${res.cursor ?? "-"})`,
-      );
-    }
+    printSyncResult(res, ctx.mode);
     return;
   }
 
   if (sub === "search") {
     const query = ctx.args.slice(1).join(" ");
     if (!query) throw new UsageError("gmail search requires a <query>");
-    const hits = await searchEmail(store, query, ctx.flags.limit ? Number(ctx.flags.limit) : 20);
+    if (ctx.flags.account) await resolveGoogleAccount(store, ctx.flags.account);
+    const hits = await searchEmail(store, query, ctx.flags.limit ? Number(ctx.flags.limit) : 20, ctx.flags.account);
     if (ctx.mode === "json") print(JSON.stringify(hits, null, 2));
     else print(renderHits(hits));
     return;
   }
 
   if (sub === "list") {
+    if (ctx.flags.account) await resolveGoogleAccount(store, ctx.flags.account);
     const hits = await recentEmail(store, {
+      account: ctx.flags.account,
       since: ctx.flags.since,
       limit: ctx.flags.limit ? Number(ctx.flags.limit) : 20,
     });
@@ -251,41 +279,48 @@ export async function cmdGmail(ctx: Ctx): Promise<void> {
   }
 
   if (sub === "read") {
-    const m = await readGmailMessage(await gmailDraftClientFor(store), messageIdArg(ctx.args));
+    const id = messageIdArg(ctx.args);
+    const account = await resolveMessageAccount(store, id, ctx.flags.account);
+    const m = await readGmailMessage(await gmailDraftClientFor(store, { account }), id);
     print(renderRead(m, ctx.mode));
     return;
   }
 
   if (sub === "attachment") {
     const id = messageIdArg(ctx.args);
-    const res = await fetchGmailAttachments(await gmailDraftClientFor(store), id, ctx.flags.name);
+    const account = await resolveMessageAccount(store, id, ctx.flags.account);
+    const res = await fetchGmailAttachments(await gmailDraftClientFor(store, { account }), id, ctx.flags.name);
     print(saveFetchedAttachments(res, ctx.flags, ctx.mode));
     return;
   }
 
   if (sub === "draft") {
+    const account = await requireGoogleAccount(store, ctx.flags.account, "draft");
     const req = draftRequestFromFlags(ctx.flags);
-    const res = await createGmailDraft(await gmailDraftClientFor(store), req);
+    const res = await createGmailDraft(await gmailDraftClientFor(store, { account }), req);
     print(ctx.mode === "json" ? JSON.stringify(res, null, 2) : renderCreatedDraft(res));
     return;
   }
 
   if (sub === "drafts") {
-    const drafts = await listGmailDrafts(await gmailDraftClientFor(store), ctx.flags.limit ? Number(ctx.flags.limit) : undefined);
+    const account = await requireGoogleAccount(store, ctx.flags.account, "drafts");
+    const drafts = await listGmailDrafts(await gmailDraftClientFor(store, { account }), ctx.flags.limit ? Number(ctx.flags.limit) : undefined);
     print(ctx.mode === "json" ? JSON.stringify(drafts, null, 2) : renderDraftList(drafts));
     return;
   }
 
   if (sub === "draft-edit") {
     const id = draftIdArg(ctx.args, "draft-edit");
-    const res = await editGmailDraft(await gmailDraftClientFor(store), id, draftEditFromFlags(ctx.flags));
+    const account = await requireGoogleAccount(store, ctx.flags.account, "draft-edit");
+    const res = await editGmailDraft(await gmailDraftClientFor(store, { account }), id, draftEditFromFlags(ctx.flags));
     print(ctx.mode === "json" ? JSON.stringify(res, null, 2) : renderEditedDraft(res));
     return;
   }
 
   if (sub === "draft-delete") {
     const id = draftIdArg(ctx.args, "draft-delete");
-    const client = await gmailDraftClientFor(store);
+    const account = await requireGoogleAccount(store, ctx.flags.account, "draft-delete");
+    const client = await gmailDraftClientFor(store, { account });
     if (ctx.flags.confirm !== true) refuseUnconfirmedDelete(await showGmailDraft(client, id));
     const res = await deleteGmailDraft(client, id, true);
     print(ctx.mode === "json" ? JSON.stringify(res, null, 2) : renderDeleted(res));
@@ -294,7 +329,8 @@ export async function cmdGmail(ctx: Ctx): Promise<void> {
 
   if (sub === "send-draft") {
     const id = sendDraftId(ctx.args);
-    const client = await gmailDraftClientFor(store);
+    const account = await requireGoogleAccount(store, ctx.flags.account, "send-draft");
+    const client = await gmailDraftClientFor(store, { account });
     const hash = confirmedSendHash(ctx.flags);
     if (hash === undefined) refuseUnconfirmed(await showGmailDraft(client, id));
     const res = await sendGmailDraft(client, id, true, hash);

@@ -1115,12 +1115,12 @@ async function route(
       const q = url.searchParams.get("q")?.trim() ?? "";
       if (!q) bad("'q' is required");
       const limit = queryPositiveInt(url.searchParams, "limit");
-      return json(await h.gmailSearch(store, { q, limit }));
+      return json(await h.gmailSearch(store, { q, limit, account: url.searchParams.get("account")?.trim() || undefined }));
     }
     if (second === "list" && segments.length === 2 && method === "GET") {
       const limit = queryPositiveInt(url.searchParams, "limit");
       const since = url.searchParams.get("since")?.trim() || undefined;
-      return json(await h.gmailList(store, { limit, since }));
+      return json(await h.gmailList(store, { limit, since, account: url.searchParams.get("account")?.trim() || undefined }));
     }
     if (second === "sync" && segments.length === 2 && method === "POST") {
       const body = await readJson(req);
@@ -1133,18 +1133,20 @@ async function route(
             days: optPositiveInt(body, "days"),
             since: optString(body, "since"),
             max: optPositiveInt(body, "max"),
+            account: optString(body, "account"),
           },
           deps.google,
         ),
       );
     }
     // 1757: drafts. Create never sends; send needs `confirm: true` in the body and an EXISTING draft id.
+    const account = url.searchParams.get("account")?.trim() || undefined;
     if (second === "messages" && segments.length === 3 && method === "GET") {
-      return json(await h.gmailMessageRead(store, segments[2]!, deps.gmailDrafts));
+      return json(await h.gmailMessageRead(store, segments[2]!, deps.gmailDrafts, account));
     }
     if (second === "messages" && segments.length === 4 && segments[3] === "attachments" && method === "GET") {
       const name = url.searchParams.get("name") ?? undefined;
-      return json(await h.gmailMessageAttachments(store, segments[2]!, name, deps.gmailDrafts));
+      return json(await h.gmailMessageAttachments(store, segments[2]!, name, deps.gmailDrafts, account));
     }
     if (second === "drafts" && segments.length === 2 && method === "POST") {
       const body = await readJson(req, MAX_DRAFT_BODY_BYTES);
@@ -1161,12 +1163,13 @@ async function route(
             attachments: optAttachments(body),
           },
           deps.gmailDrafts,
+          account,
         ),
       );
     }
     // OB-1750: list, edit in place, delete (needs ?confirm=true). None of them sends.
     if (second === "drafts" && segments.length === 2 && method === "GET") {
-      return json(await h.gmailDraftList(store, queryPositiveInt(url.searchParams, "limit"), deps.gmailDrafts));
+      return json(await h.gmailDraftList(store, queryPositiveInt(url.searchParams, "limit"), deps.gmailDrafts, account));
     }
     if (second === "drafts" && segments.length === 4 && segments[3] === "edit" && method === "POST") {
       const body = await readJson(req, MAX_DRAFT_BODY_BYTES);
@@ -1189,20 +1192,21 @@ async function route(
             ...(attachments !== undefined && { attachments }),
           },
           deps.gmailDrafts,
+          account,
         ),
       );
     }
     if (second === "drafts" && segments.length === 3 && method === "DELETE") {
-      return json(await h.gmailDraftDelete(store, segments[2]!, url.searchParams.get("confirm") === "true", deps.gmailDrafts));
+      return json(await h.gmailDraftDelete(store, segments[2]!, url.searchParams.get("confirm") === "true", deps.gmailDrafts, account));
     }
     if (second === "drafts" && segments.length === 3 && method === "GET") {
-      return json(await h.gmailDraftShow(store, segments[2]!, deps.gmailDrafts));
+      return json(await h.gmailDraftShow(store, segments[2]!, deps.gmailDrafts, account));
     }
     if (second === "drafts" && segments.length === 4 && segments[3] === "send" && method === "POST") {
       const body = await readJson(req);
       // OB-1910: a send names the hash of the draft the human read; missing or not a string is a 400 before Gmail.
       const hash = reqString(body, "hash");
-      return json(await h.gmailSendDraft(store, segments[2]!, optBool(body, "confirm") === true, hash, deps.gmailDrafts));
+      return json(await h.gmailSendDraft(store, segments[2]!, optBool(body, "confirm") === true, hash, deps.gmailDrafts, account));
     }
     return null;
   }
@@ -1255,12 +1259,14 @@ async function route(
         },
         hostedDeps,
       );
-      if (outcome.ok) return html(hostedCallbackPage({ refreshToken: outcome.refreshToken }));
+      if (outcome.ok) return html(hostedCallbackPage({ refreshToken: outcome.refreshToken, secret: outcome.secret }));
       return html(hostedCallbackPage({ reason: outcome.reason }), 400);
     }
     // POST /google/auth-url: authenticated (bearer), the mint `ob google auth-url` calls.
     if (second === "auth-url" && method === "POST") {
-      return json(await h.googleAuthStart(store, await h.googleRedirectUri(store, req, url), hostedDeps));
+      const body = await readJson(req);
+      const account = optString(body, "account");
+      return json(await h.googleAuthStart(store, await h.googleRedirectUri(store, req, url), hostedDeps, account));
     }
     return null;
   }
