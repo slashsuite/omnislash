@@ -336,9 +336,9 @@ export interface PortsIo {
 
 type ListenTool = "ss" | "lsof";
 type LanTool = "ip" | "ipconfig";
-export type MachineIo = Pick<PortsIo, "listeners" | "lanIp" | "ufw" | "firewallTool" | "tailscaleIp">;
+type MachineIo = Pick<PortsIo, "listeners" | "lanIp" | "ufw" | "firewallTool" | "tailscaleIp">;
 /** Run a command; null only when the binary could not start. */
-export type SpawnRaw = (argv: string[]) => { exitCode: number; stdout: string } | null;
+type SpawnRaw = (argv: string[]) => { exitCode: number; stdout: string } | null;
 
 function spawnRaw(argv: string[]): { exitCode: number; stdout: string } | null {
   try {

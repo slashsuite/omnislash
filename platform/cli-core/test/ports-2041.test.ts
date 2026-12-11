@@ -371,6 +371,7 @@ describe("ob ports next", () => {
 });
 
 const MAC_LSOF = readFileSync(join(import.meta.dir, "fixtures/ports-macos-lsof.txt"), "utf8");
+const MAC_EN0 = readFileSync(join(import.meta.dir, "fixtures/ports-macos-ipconfig-en0.txt"), "utf8");
 
 describe("macOS: lsof and ipconfig", () => {
   test("parseLsof reads the captured Mac output", () => {
@@ -408,7 +409,7 @@ describe("macOS: lsof and ipconfig", () => {
   const LSOF = "lsof -nP +c 0 -iTCP -sTCP:LISTEN";
 
   test("darwin runs lsof and ipconfig en0", () => {
-    const f = fakeSpawn({ [LSOF]: { exitCode: 0, stdout: MAC_LSOF }, "ipconfig getifaddr en0": { exitCode: 0, stdout: "10.20.28.246\n" } });
+    const f = fakeSpawn({ [LSOF]: { exitCode: 0, stdout: MAC_LSOF }, "ipconfig getifaddr en0": { exitCode: 0, stdout: MAC_EN0 } });
     const m = machineIoFor("darwin", f.spawn);
     expect(m.listeners().tool).toBe("lsof");
     expect(m.listeners().list).toHaveLength(16);
@@ -475,7 +476,6 @@ describe("macOS: lsof and ipconfig", () => {
     expect(report.listen_tool).toBe("lsof");
     const text = formatReport(report, false);
     expect(text).toContain("firewall: not checked on macOS");
-    expect(text).not.toContain("sudo ufw");
     expect(text).not.toContain("ufw");
     expect(JSON.stringify(report)).not.toContain("sudo ufw");
   });
