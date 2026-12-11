@@ -1104,8 +1104,8 @@ open-source PR. OmniSlash keeps its ref branch and builder id, but records its v
 - **Subjects:** `<type>(<area>): <subject>`, the area being the code it touches. No ref, no `State:`/`Gate:`/`Visual:` line.
 - **Verdict:** recorded on the spinoff row with `ob spinoff state <ref> <verdict> [--reason] [--gate]`, read by every place
   that shows a verdict. A row with nothing recorded falls back to the last commit's `State:` line. OmniSlash records its
-  verdict the same way, since it is public; only omnibus keeps the verdict as a `State:` line in its commits, and
-  `ob spinoff state` refuses an omnibus row.
+  verdict the same way, since it is public; only omnibus (or personal, its name after a rename) keeps the verdict as a `State:` line in its commits, and
+  `ob spinoff state` refuses such a row.
 - **Done check and review:** `ob spinoff handoff <ref> --report <file>` puts them on the ticket's Decisions trail, not in the PR.
 - **Leak check:** the handoff reads the branch, each commit message and the PR title and body, and refuses on any hit.
   `land-guard.ts` runs the same check on the squash subject and body (`--body`/`--body-file`; default the head commit's
@@ -1418,6 +1418,7 @@ its first line; the Access file is JSON. Each should be mode 600.
 | API token | `OMNISLASH_API_TOKEN`, then the file `OB_API_TOKEN_FILE` names, else `~/.ob_api_token`. |
 | Cloudflare Access pair | `OMNISLASH_API_ACCESS_CLIENT_ID` and `OMNISLASH_API_ACCESS_CLIENT_SECRET` (both), then the JSON file `OMNISLASH_API_ACCESS_FILE` names, else `~/.ob_access_service_token.json` (`{"client_id": "…", "client_secret": "…"}`). None: no Access headers, which is right on the LAN. |
 | Private repos directory | `OB_REPOS_DIR`, then the first line of the file `OMNISLASH_REPOS_DIR_FILE` names, else `~/.omnislash_repos_dir`, else `repos/` beside the checkout. A relative path or a directory that does not exist in the file is refused, naming the file. |
+| Default wiki | `OB_WIKI_DIR`, then the `wiki/` of the checkout you stand in (an OmniSlash checkout for reads and `wiki refresh`, any checkout with a `wiki/` for `wiki log`), then the first line of the file `OMNISLASH_WIKI_DIR_FILE` names, else `~/.omnislash_wiki_dir`, else the wiki beside the source (`wiki log` refuses instead). A relative path or a directory that does not exist in the file is refused, naming the file. |
 | Home and team servers | `OMNISLASH_API` set, or no servers file: one API base as above. Else the file `OB_SERVERS_FILE` names, else `$XDG_CONFIG_HOME/ob/servers.jsonc` (`~/.config/ob/servers.jsonc`). See "Home and team servers" below. |
 | Project to server map cache | The file `OB_SERVERS_CACHE_FILE` names, else `$XDG_CACHE_HOME/ob/servers-projects.json` (`~/.cache/ob/servers-projects.json`). |
 

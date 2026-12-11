@@ -19,6 +19,7 @@ import {
   builderIdOf,
   cleanRepoLaunchLine,
   isObRepo,
+  leakCheckFor,
   obLeaks,
   parseRecordableVerdict,
   rowStateText,
@@ -192,6 +193,14 @@ describe("the verdict lives on a clean repo's row (design 3)", () => {
     expect(rowVerdictState({ ...base, verdict: "landable", gate_line: "green" })).toBe("State: landable\nGate: green");
     expect(reads).toBe(0);
     expect(rowVerdictState(base)).toContain("State: blocked - from git");
+  });
+
+  test("personal, the private repo's name after its rename, is ob's own with its verdict in git", () => {
+    for (const r of ["personal", "x/personal", "/x/personal", "/x/personal.os-1", "git@github.com:x/personal.git"]) {
+      expect(isObRepo(r)).toBe(true);
+      expect(verdictInGit(r)).toBe(true);
+      expect(leakCheckFor(r)).toBe("none");
+    }
   });
 
   test("verdictInGit is true for omnibus alone: omnislash and every clean repo record the verdict on the row", () => {

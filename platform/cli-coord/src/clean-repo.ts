@@ -2,29 +2,30 @@
 // branch name, commits and squash commit carry nothing of ob: no ticket ref, no `State:`/`Gate:`/`Visual:`
 // line, no planner, architect, sentinel, muse, spinoff or omnibus, no `ob` command, no pointer to the private AGENTS.md. OmniSlash keeps
 // its own branch and builder id (the ref), but it is public, so its verdict is recorded on the row like a clean
-// repo's: only omnibus still carries the verdict as a `State:` line in git (`verdictInGit`).
+// repo's: only the private repo (omnibus, or personal after its rename) still carries the verdict as a `State:` line in git
+// (`verdictInGit`).
 //
 // Everything here is pure: no git, no store, no network. The callers bring the facts.
 
 import { STATE_VERDICT_TOKENS } from "./spinoff-vocab.ts";
 
-/** The repos that are ob's own: OmniSlash, and omnibus while it keeps ob's way of working (OS-65). */
-const OB_REPOS = new Set(["omnislash", "omnibus"]);
+/** The repos that are ob's own: OmniSlash, and the private repo (omnibus, or personal after its rename) while it keeps ob's way of working (OS-65). */
+const OB_REPOS = new Set(["omnislash", "omnibus", "personal"]);
 
 /**
  * Is this repo ob's own? Takes a project id, a repo slug (`omnislash`, `org/omnislash`), a checkout path
  * (`/home/x/dev/omnislash`), a `wt` worktree path (`/home/x/dev/omnislash.ob-12`) or a remote url
- * (`git@github.com:x/omnislash.git`). True for OmniSlash and omnibus; every other repo is clean.
+ * (`git@github.com:x/omnislash.git`). True for OmniSlash, omnibus and personal; every other repo is clean.
  */
 export function isObRepo(repo: string | null | undefined): boolean {
   return OB_REPOS.has(repoName(repo));
 }
 
-/** The one repo whose verdict is still the `State:` line in its commits: omnibus, which is private. */
-const VERDICT_IN_GIT_REPOS = new Set(["omnibus"]);
+/** The repo whose verdict is still the `State:` line in its commits: the private one, omnibus or personal. */
+const VERDICT_IN_GIT_REPOS = new Set(["omnibus", "personal"]);
 
 /**
- * Does this repo carry its verdict as a `State:` line in git? True only for omnibus; every other repo, OmniSlash
+ * Does this repo carry its verdict as a `State:` line in git? True only for omnibus or personal; every other repo, OmniSlash
  * included, records it on the spinoff row with `ob spinoff state`. A name check like `isObRepo`, with no network:
  * the CLI does not ask GitHub for a repo's visibility. Pure.
  */
@@ -34,8 +35,8 @@ export function verdictInGit(repo: string | null | undefined): boolean {
 
 /**
  * How much of `obLeaks` a repo's commits and PR are held to: `all` in a clean repo, `verdict` (only a verdict
- * line) in OmniSlash, whose refs and commands are its own but whose verdict goes on the row, and `none` in omnibus,
- * which keeps its verdict in git. Pure.
+ * line) in OmniSlash, whose refs and commands are its own but whose verdict goes on the row, and `none` in omnibus
+ * or personal, which keeps its verdict in git. Pure.
  */
 export function leakCheckFor(repo: string | null | undefined): "all" | "verdict" | "none" {
   if (!isObRepo(repo)) return "all";
