@@ -7,7 +7,7 @@ import type { Store } from "../../../apps/cli/src/db/store.ts";
 import { UsageError } from "../../../apps/cli/src/errors.ts";
 
 export const PERSONAL_ACCOUNT = "personal";
-export const GOOGLE_ACCOUNT_SECRET_PREFIX = "google-account-";
+const GOOGLE_ACCOUNT_SECRET_PREFIX = "google-account-";
 const ACCOUNT_NAME = /^[a-z][a-z0-9-]{0,30}$/;
 
 /** The secret that holds an account's token: `google` for personal, `google-account-<name>` otherwise. */

@@ -253,7 +253,7 @@ function parseBackfillPoint(raw: string | null): BackfillPoint | null {
 }
 
 /** The account a stored message was synced from, or null when the id is not stored. */
-export async function storedEmailAccount(store: Store, id: string): Promise<string | null> {
+async function storedEmailAccount(store: Store, id: string): Promise<string | null> {
   const rows = (await store.q
     .select({ account: store.t.emailMessage.account })
     .from(store.t.emailMessage)
