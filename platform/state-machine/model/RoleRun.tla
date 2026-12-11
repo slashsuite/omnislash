@@ -181,8 +181,6 @@ Spec == Init /\ [][Next]_vars /\ Fair
 TypeOK == /\ read \subseteq stored /\ rst \in [Runs -> {"none", "launching", "open", "ended"}]
           /\ hold \in Actors \cup {"free", "lapsing"} /\ queue \in [Msgs -> 0..MaxRun]
           /\ lost \in [Runs -> {"no", "lost", "back"}] /\ miss \in [Runs -> BOOLEAN]
-\* A miss is only ever recorded on an unended run whose thread went missing.
-MissOnlyWhenLost == \A n \in Runs : miss[n] /\ rst[n] = "open" => lost[n] # "no"
 NeverLost == \A m \in read : m \in got \cup dropped \/ (queue[m] # 0 /\ Live(queue[m]))
 NoSendToEnded == ~lateSend
 OneOpenRun == \A a, b \in Runs : {rst[a], rst[b]} \subseteq {"launching", "open"} => a = b

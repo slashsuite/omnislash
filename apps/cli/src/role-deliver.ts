@@ -105,7 +105,7 @@ async function deliverHeld(
     started = await startRoleRun(backend, team, role, s, hold);
   } catch (err) {
     // A first miss keeps the run: the messages wait for the next tick, and no second run is opened early.
-    if (err instanceof MissingThreadError) return { kind: "missing", run: err.run, since: err.run.missing_since };
+    if (err instanceof MissingThreadError) return { kind: "missing", run: err.run, since: err.since };
     throw err;
   }
   const reader = roleRunHolder(started.run.id);

@@ -312,8 +312,12 @@ export async function startRoleRun(backend: RoleBackend, teamName: string, role:
     // A refused read is a miss: the first keeps the run and refuses, and only a miss 10 minutes after it ends the run.
     if (read.kind === "refused") {
       const step = missStep(run, new Date());
-      if (step === "mark") throw new MissingThreadError((await backend.update(team.name, run.id, { missing_since: new Date().toISOString() })) as RoleRun & { missing_since: string });
-      if (step === "wait") throw new MissingThreadError(run as RoleRun & { missing_since: string });
+      if (step === "mark") {
+        const since = new Date().toISOString();
+        await backend.update(team.name, run.id, { missing_since: since });
+        throw new MissingThreadError(run, since);
+      }
+      if (step === "wait") throw new MissingThreadError(run, String(run.missing_since));
     }
     if (read.kind !== "live") {
       ended = await backend.update(team.name, run.id, { end_reason: "gone" });
@@ -457,12 +461,12 @@ export async function adoptRoleRun(backend: RoleBackend, teamName: string, role:
   return { team: team.name, role, run: recorded, thread_id: threadId, created: true, adopted: true, ended, auto_settle_warning: settle.autoSettleWarning, inbox_ids: [] };
 }
 
-/** The activity a thread header reports: its item count and when it last changed. Pure. */
 /** Clears a run's first miss once its thread is found live again. Pure. */
 function found(run: Pick<RoleRun, "missing_since">): RoleRunPatch {
   return run.missing_since === null ? {} : { missing_since: null };
 }
 
+/** The activity a thread header reports: its item count and when it last changed. Pure. */
 function activityOf(thread: { itemCount?: number; updatedAt?: string }): RoleRunPatch {
   return {
     ...(thread.itemCount === undefined ? {} : { item_count: thread.itemCount }),

@@ -173,9 +173,12 @@ export function missStep(run: Pick<RoleRun, "missing_since">, now: Date): "mark"
 
 /** A run kept open on a first miss of its thread: nothing is sent and no new run is opened until a second miss ends it. */
 export class MissingThreadError extends AppError {
-  constructor(readonly run: RoleRun & { missing_since: string }) {
+  constructor(
+    readonly run: RoleRun,
+    readonly since: string,
+  ) {
     super(
-      `run ${run.id} for ${run.team} ${run.role} has a missing thread ${run.thread_id} (first seen ${run.missing_since}); ` +
+      `run ${run.id} for ${run.team} ${run.role} has a missing thread ${run.thread_id} (first seen ${since}); ` +
         `a later tick ends it as gone if it is still missing. To replace it now, run \`ob role end ${run.team} ${run.role}\``,
     );
   }

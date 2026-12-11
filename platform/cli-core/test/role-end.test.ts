@@ -327,7 +327,7 @@ describe("the end pass", () => {
 
   test("a thread this T3 does not know is kept with missing_since on the first tick, and ended as gone 10 minutes later", async () => {
     const h = await local();
-    const { run } = await openRun(h, "architect", { startedMins: 1 });
+    await openRun(h, "architect", { startedMins: 1 });
     fake!.threads.splice(0);
     const first = await endPass(storeRoleBackend(h.store), storeInboxBackend(h.store), () => t3Seam(), "t", deps(clock()));
     expect(first).toMatchObject([{ result: "kept" }]);
@@ -336,8 +336,9 @@ describe("the end pass", () => {
     const again = await endPass(storeRoleBackend(h.store), storeInboxBackend(h.store), () => t3Seam(), "t", deps(clock()));
     expect(again).toMatchObject([{ result: "kept" }]);
     expect((await openRoleRuns(h.store, "t"))[0]!.missing_since).toBe(since);
-    await updateRoleRun(h.store, "t", run.id, { missing_since: new Date(Date.now() - 11 * 60_000).toISOString() });
-    const last = await endPass(storeRoleBackend(h.store), storeInboxBackend(h.store), () => t3Seam(), "t", deps(clock()));
+    const later = clock();
+    await later.sleep(10 * 60_000);
+    const last = await endPass(storeRoleBackend(h.store), storeInboxBackend(h.store), () => t3Seam(), "t", deps(later));
     expect(last).toMatchObject([{ result: "ended" }]);
     expect(await openRoleRuns(h.store, "t")).toHaveLength(0);
     expect((await allRuns(h.store))[0]).toMatchObject({ end_reason: "gone" });

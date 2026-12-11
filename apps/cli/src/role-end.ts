@@ -198,6 +198,7 @@ async function endHeld(
   d: { run: RoleRun; reason: "idle" | "context"; noted: boolean; result: EndPassResult },
   nightLocked: boolean,
   wait: RoleHoldWait,
+  now: () => number,
 ): Promise<void> {
   const r = d.result;
   const threadId = d.run.thread_id!;
@@ -222,10 +223,11 @@ async function endHeld(
     const read = await readThread(s, threadId);
     // T3 no longer knows the thread: the first miss is recorded and kept, and a miss 10 minutes after it ends the run as gone.
     if (!read) {
-      const step = missStep(run, new Date());
+      const step = missStep(run, new Date(now()));
       if (step === "mark") {
-        const marked = await backend.update(team, run.id, { missing_since: new Date().toISOString() });
-        return kept(`thread ${threadId} is missing (first seen ${marked.missing_since}); a later tick ends the run if it is still missing`);
+        const since = new Date(now()).toISOString();
+        await backend.update(team, run.id, { missing_since: since });
+        return kept(`thread ${threadId} is missing (first seen ${since}); a later tick ends the run if it is still missing`);
       }
       if (step === "wait") return kept(`thread ${threadId} is missing since ${run.missing_since}; a later tick ends the run if it is still missing`);
       return ended("gone", `thread ${threadId} is gone (missing since ${run.missing_since})`, null);
@@ -314,7 +316,7 @@ export async function endPass(
       }
       const read = await readThread(s, run.thread_id);
       if (!read) {
-        await endHeld(backend, inbox, s, team, { run, reason: "idle", noted: false, result: r }, deps.nightLocked, { waitMs: 0 });
+        await endHeld(backend, inbox, s, team, { run, reason: "idle", noted: false, result: r }, deps.nightLocked, { waitMs: 0 }, now);
         continue;
       }
       const queued = await queuedCount(s, run.thread_id);
@@ -345,7 +347,7 @@ export async function endPass(
         continue;
       }
       if (read.thread.settled || read.thread.archived) {
-        await endHeld(backend, inbox, s, team, { run, reason: verdict.end, noted: false, result: r }, deps.nightLocked, { waitMs: 0 });
+        await endHeld(backend, inbox, s, team, { run, reason: verdict.end, noted: false, result: r }, deps.nightLocked, { waitMs: 0 }, now);
         continue;
       }
       await s.send({ threadId: run.thread_id, message: roleNoteRequestMessage(team, run.role, verdict.end), mode: "queue", clientRequestId: `ob-role-end-${run.id}-${now()}` });
@@ -383,7 +385,7 @@ export async function endPass(
   await Promise.all(ending.map((d) => s!.wait(d.run.thread_id!, ROLE_END_IDLE_WAIT_MS).catch(() => null)));
   for (const d of ending) {
     try {
-      await endHeld(backend, inbox, s!, team, { run: d.run, reason: d.reason, noted: true, result: d.result }, deps.nightLocked, { now, sleep });
+      await endHeld(backend, inbox, s!, team, { run: d.run, reason: d.reason, noted: true, result: d.result }, deps.nightLocked, { now, sleep }, now);
     } catch (err) {
       d.result.result = "error";
       d.result.reason = oneLine(err);
