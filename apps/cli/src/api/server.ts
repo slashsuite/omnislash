@@ -40,6 +40,7 @@ import {
   OB_API_STATE_ACTIONS,
   OB_API_TRANSITION_ACTIONS,
   WHATSAPP_PREF_ACTIONS,
+  ROLE_CLIENT_LEVEL,
   type AcquireLeaseRequest,
   type AgentRequest,
   type ObApiAgentAction,
@@ -50,6 +51,21 @@ import {
   type SpinoffPlannedFilesRequest,
 } from "./contract.ts";
 import { ApiFault } from "./fault.ts";
+
+/**
+ * Refuse a role-run write from a client older than this server's role rules (ROLE_CLIENT_LEVEL), before anything is
+ * written: an old `ob` judges and ends role runs by old rules, so it must update before it writes one.
+ */
+function refuseOldRoleClient(body: Record<string, unknown>): void {
+  const sent = body.role_client;
+  if (typeof sent === "number" && Number.isInteger(sent) && sent >= ROLE_CLIENT_LEVEL) return;
+  const level = typeof sent === "number" && Number.isInteger(sent) ? String(sent) : "none";
+  throw new ApiFault(
+    "client_too_old",
+    426,
+    `this machine's ob is too old to start, end or update role runs (role client level ${level}, the server needs ${ROLE_CLIENT_LEVEL}). Update its OmniSlash checkout to origin/main (git -C <checkout> pull --ff-only) and run the command again. Nothing was changed.`,
+  );
+}
 import { bearerFrom, loadApiToken, type TokenLoad } from "./token.ts";
 import { ADMIN_PRINCIPAL, authenticate, loadScopedTokens, type Principal, type TokensLoad } from "./scoped-tokens.ts";
 import { projectScopeFor, type ProjectScope } from "../project-scope.ts";
@@ -1851,6 +1867,7 @@ async function route(
         // scoped start is refused here, before anything is launched, and not after T3 has made a thread.
         if (actingAs.has(req)) throw new ApiFault("forbidden", 403, "a role run is opened by the server's own token, not a scoped one");
         const body = await readJson(req);
+        refuseOldRoleClient(body);
         const res = await h.roleRunMark(store, second, { role: reqString(body, "role"), t3_host: reqString(body, "t3_host"), machine: optMachine(body, "machine") });
         return json(res, res.created ? 201 : 200);
       }
@@ -1863,6 +1880,7 @@ async function route(
         if (actingAs.has(req) && "thread_id" in body) {
           throw new ApiFault("forbidden", 403, "a role run's thread_id is set by the server's own token, not a scoped one");
         }
+        refuseOldRoleClient(body);
         const threadId = optString(body, "thread_id");
         const itemCount = optNullableInt(body, "item_count");
         const contextTokens = optNullableInt(body, "context_tokens");

@@ -114,6 +114,11 @@ const OB_API_ERROR_CODES = [
   "timeout",
   /** A shared store the handler needs was locked by someone else or unreadable; try again (OB-1935). */
   "busy",
+  /**
+   * A role-run write (start, end or update) from a client whose ROLE_CLIENT_LEVEL is lower than the server's, or that
+   * sends none: an older `ob` judges role runs by older rules, so it writes nothing until its checkout is updated.
+   */
+  "client_too_old",
   /** The handler threw. The message is the thrown message; no stack ever crosses the wire. */
   "internal",
 ] as const;
@@ -2024,11 +2029,21 @@ export interface TeamLeaveResponse {
 }
 
 // Role runs: one run per team role (`ob role`).
+
+/**
+ * The level of the rules a client uses to open, judge and end a role run. The server refuses a role-run write from a
+ * client that sends a lower level, or none, with `client_too_old`. Bump it in any change to how a client opens, judges
+ * or ends a role run, so every older client is refused and told to update.
+ */
+export const ROLE_CLIENT_LEVEL = 1;
+
 export interface RoleRunMarkRequest {
   role: string;
   t3_host: string;
   /** The machine the run opens on; an older client sends none and the run's machine stays unknown. */
   machine?: string | undefined;
+  /** The client's ROLE_CLIENT_LEVEL; a client that sends none is refused. */
+  role_client?: number | undefined;
 }
 
 export interface RoleRunUpdateRequest {
@@ -2039,6 +2054,8 @@ export interface RoleRunUpdateRequest {
   end_reason?: string | undefined;
   /** Recorded only on a run that has no machine yet. */
   machine?: string | undefined;
+  /** The client's ROLE_CLIENT_LEVEL; a client that sends none is refused. */
+  role_client?: number | undefined;
 }
 
 // `ob role tick`'s findings (OS-67), read on the server where the store is.
