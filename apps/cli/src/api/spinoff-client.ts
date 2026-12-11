@@ -153,7 +153,7 @@ import {
   renderResume,
 } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
 import { spinoffStatusWord } from "../../../../platform/cli-coord/src/spinoff-vocab.ts";
-import { demoBranchFor, demoDone, demoHandoffRefusal, isDemoRow, isDemoTagged, liveDemoRefusal, pickDemoRow, pidAlive, pidKill, refuseStaleDemoWorktree, resolveDemoSha } from "../../../../platform/cli-coord/src/spinoff-demo.ts";
+import { demoBranchFor, demoDone, demoHandoffRefusal, isDemoRow, isDemoTagged, pickDemoRow, pidAlive, pidKill, pinDemoDispatch } from "../../../../platform/cli-coord/src/spinoff-demo.ts";
 import { refuseDispatchOverUsage, refuseNoPaceOnSendBack, refuseOverUsage } from "../usage-gate.ts";
 import { readRowTokens, type TokenUsage } from "../../../../platform/cli-coord/src/spinoff-tokens.ts";
 import { parseIssueRef } from "../github-issues.ts";
@@ -1188,10 +1188,9 @@ async function apiEnqueue(ctx: ApiCtx, sub: string, queueOnly: boolean): Promise
     const live = (await ctx.client.spinoffs({})).spinoffs
       .filter((r) => r.ticket_ref === ticketRef && isDemoRow(r) && IN_FLIGHT.has(r.status))
       .sort((a, b) => b.id - a.id)[0];
-    if (live) throw new AppError(liveDemoRefusal(ticketRef, live));
     const repoPath = rowRepoPathIn(cfg, repo);
-    baseSha = resolveDemoSha(overlapSh, repoPath, shaFlag);
-    refuseStaleDemoWorktree(overlapSh, flag(ctx, "worktree") ?? `${repoPath}.${worktreeKeyOf({ repo, branch, ticket_ref: ticketRef })}`, baseSha);
+    const path = flag(ctx, "worktree") ?? `${repoPath}.${worktreeKeyOf({ repo, branch, ticket_ref: ticketRef })}`;
+    baseSha = pinDemoDispatch(overlapSh, { ref: ticketRef, repoPath, branch, worktree: path, sha: shaFlag, live });
   }
   // OS-177: `--complexity` is the routing key; `--tier` is its alias, with one stderr note. Both: exit 2.
   const complexity = dispatchComplexityFlags(flag(ctx, "complexity"), flag(ctx, "tier"));
@@ -1859,6 +1858,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
     const row = pickDemoRow(rows, ref);
     const { processTable } = await import("../../../../platform/cli-coord/src/worktree-sweep.ts");
     const { apiCloseWithNote } = await import("./client-handlers.ts");
+    let closeJson: string | null = null; // --json prints one document: the close's own line is folded into it
     const res = await demoDone(
       row,
       builderIdOf(row),
@@ -1877,11 +1877,11 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
           }
         },
         closed: async () => (await apiItemOrNull(ctx.client, row.item_id ?? row.ticket_ref))?.status === "done",
-        close: (note) => apiCloseWithNote(ctx, row.item_id ?? item?.id ?? row.ticket_ref, note),
+        close: (note) => apiCloseWithNote(ctx, row.item_id ?? item?.id ?? row.ticket_ref, note, { out: ctx.mode === "json" ? (s) => (closeJson = s) : undefined }),
       },
       { note: flag(ctx, "note") },
     );
-    print(ctx.mode === "json" ? JSON.stringify(res) : res.lines.join("\n"));
+    print(ctx.mode === "json" ? JSON.stringify({ ...res, close: closeJson === null ? null : JSON.parse(closeJson) }) : res.lines.join("\n"));
     return;
   }
 

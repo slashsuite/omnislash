@@ -138,8 +138,7 @@ import {
   pickDemoRow,
   pidAlive,
   pidKill,
-  refuseStaleDemoWorktree,
-  resolveDemoSha,
+  pinDemoDispatch,
 } from "../spinoff-demo.ts";
 import { collidingRefWarning, dispatchRefFor, refuseAmbiguousDispatchRef, rowItemId, spinoffRowsServingItem, ticketItemIdFor } from "../spinoff-item.ts";
 import { attachLegs, dispatchTrialPair, legBranch, noteLegHandoff, openPairs, noteLegSendback, noteTrialLanded, openPair, runTrialOp, trialPlanFor, voidPair, type TrialDeps } from "../spinoff-trial.ts";
@@ -7455,6 +7454,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
     const { processTable } = await import("../worktree-sweep.ts");
     const { closeLocally } = await import("../../../../apps/cli/src/commands/state.ts");
     const note = flag(ctx, "note");
+    let closeJson: string | null = null; // --json prints one document: the close's own line is folded into it
     const res = await demoDone(
       row,
       builderIdOf(row),
@@ -7470,11 +7470,15 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
           return { done: fin.done, error: null };
         },
         closed: async () => (await getItem(store, row.item_id ?? itemId ?? row.ticket_ref))?.status === "done",
-        close: async (text) => closeLocally({ ...ctx, flags: { ...ctx.flags, note: text } } as unknown as Parameters<typeof closeLocally>[0], row.item_id ?? itemId ?? row.ticket_ref),
+        close: async (text) => {
+          const closeCtx = { ...ctx, flags: { ...ctx.flags, note: text } } as unknown as Parameters<typeof closeLocally>[0];
+          await closeLocally(closeCtx, row.item_id ?? itemId ?? row.ticket_ref, ctx.mode === "json" ? (s) => (closeJson = s) : undefined);
+          if (closeCtx.exit) ctx.exit = closeCtx.exit; // a GitHub mirror drift exits 1, as ob close does
+        },
       },
       { note },
     );
-    print(ctx.mode === "json" ? JSON.stringify(res) : res.lines.join("\n"));
+    print(ctx.mode === "json" ? JSON.stringify({ ...res, close: closeJson === null ? null : JSON.parse(closeJson) }) : res.lines.join("\n"));
     return;
   }
 
@@ -7592,11 +7596,9 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
   const worktree = flag(ctx, "worktree"); // explicit checkout override (#61), takes precedence over the derived path
   let baseSha: string | undefined;
   if (demo) {
-    const live = await liveSpinoffRowFor(store, ticketRef);
-    if (live) throw new AppError(liveDemoRefusal(ticketRef, live));
     const repoPath = await rowRepoPathFor(store, repo);
-    baseSha = resolveDemoSha(sh, repoPath, shaFlag);
-    refuseStaleDemoWorktree(sh, worktree ?? worktreePath(repoPath, worktreeKeyOf({ repo, branch, ticket_ref: ticketRef })), baseSha);
+    const path = worktree ?? worktreePath(repoPath, worktreeKeyOf({ repo, branch, ticket_ref: ticketRef }));
+    baseSha = pinDemoDispatch(sh, { ref: ticketRef, repoPath, branch, worktree: path, sha: shaFlag, live: await liveSpinoffRowFor(store, ticketRef) });
   }
   // 1589: a foreign ticket:/worktree: hold refuses BEFORE the row exists, so a refusal leaves nothing pending
   // for a later drain to launch behind the holder's back. `--holder` names a hold that is the caller's own.
@@ -7798,13 +7800,13 @@ async function enqueueAndLaunchSplit(
   if (repoFlag !== undefined) argv.push("--repo", repoFlag);
   // A demo's commit is resolved HERE, where the checkout is, and crosses as a full sha the server takes as given.
   const shaFlag = flag(ctx, "sha");
-  if (shaFlag !== undefined || (await ticketIsDemo(ctx.db, rawRef))) {
-    if (!(await ticketIsDemo(ctx.db, rawRef))) throw new UsageError(`--sha pins a demo; ${rawRef} is not tagged demo`);
-    const live = await liveSpinoffRowFor(ctx.db, await dispatchRefFor(ctx.db, rawRef));
-    if (live) throw new AppError(liveDemoRefusal(rawRef, live));
-    const pinned = resolveDemoSha(sh, repo, shaFlag);
-    refuseStaleDemoWorktree(sh, worktreePath(repo, worktreeKeyOf({ repo, branch: demoBranchFor(rawRef), ticket_ref: await dispatchRefFor(ctx.db, rawRef) })), pinned);
-    argv.push("--sha", pinned);
+  const demoTicket = await ticketIsDemo(ctx.db, rawRef);
+  if (shaFlag !== undefined && !demoTicket) throw new UsageError(`--sha pins a demo; ${rawRef} is not tagged demo`);
+  if (demoTicket) {
+    const ref = await dispatchRefFor(ctx.db, rawRef);
+    const branch = demoBranchFor(ref);
+    const path = flag(ctx, "worktree") ?? worktreePath(repo, worktreeKeyOf({ repo, branch, ticket_ref: ref }));
+    argv.push("--sha", pinDemoDispatch(sh, { ref, repoPath: repo, branch, worktree: path, sha: shaFlag, live: await liveSpinoffRowFor(ctx.db, ref) }));
   }
   // OB-2107: --opus-high crosses too: the server's `queue` re-checks it and puts the quote on the trail note.
   for (const name of ["branch", "worktree", "holder", "note", "no-check", "no-flake-slot", "opus-high", "over-usage", "no-pace", "allow-paused", "parallel"] as const) {

@@ -282,6 +282,27 @@ describe("ob spinoff on a demo ticket", () => {
     expect(await rows(dbPath)).toHaveLength(0);
   });
 
+  test("a leftover demo branch at another commit is refused, naming the branch delete; nothing is queued", async () => {
+    realGit();
+    const w = gitWorld();
+    const second = pushCommit(w.seed, "second");
+    git(w.repo, "fetch", "-q", "origin");
+    const dbPath = freshDbPath();
+    t3For(w.repo);
+    const id = await ticket(dbPath, { tags: ["demo"] });
+    const probe = await dispatchDemo(dbPath, id, w.repo, freshWt(w, "probe"), "--sha", w.first);
+    expect(probe.code).toBe(0);
+    const [row] = await demoRows(dbPath);
+    // the probe only names the branch: end it, then leave its branch behind at another commit
+    expect((await runCli(dbPath, ["spinoff", "demo-done", row!.ticket_ref])).code).toBe(0);
+    git(w.repo, "branch", "-f", row!.branch, second);
+    const r = await dispatchDemo(dbPath, id, w.repo, freshWt(w), "--sha", w.first);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain(`branch -D ${row!.branch}`);
+    expect(r.err).toContain("Nothing was queued");
+    expect((await demoRows(dbPath)).filter((x) => x.status !== "failed")).toHaveLength(0);
+  });
+
   test("--sha on a ticket that is not a demo exits 2", async () => {
     realGit();
     const w = gitWorld();
@@ -474,6 +495,62 @@ describe("ob spinoff demo-done", () => {
     expect(r.err).toContain(absent);
     expect(r.err).toContain("not on this machine");
     expect(storedStatus(dbPath, row.id)).toBe("launched");
+  });
+
+  test("a queued row that never launched ends with no worktree here", async () => {
+    restores.push(__setSh(() => ({ ok: true, err: "", out: "" })));
+    const dbPath = freshDbPath();
+    const id = await ticket(dbPath, { tags: ["demo"] });
+    const row = await seedDemoRow(dbPath, id, join(tmpdir(), "ob-demo-never", "acme.demo"));
+    const db = openDb(dbPath);
+    try {
+      db.query("UPDATE spinoff SET status = 'pending', t3_thread_id = NULL WHERE id = ?").run(row.id);
+    } finally {
+      db.close();
+    }
+    const r = await runCli(dbPath, ["spinoff", "demo-done", row.ticket_ref]);
+    expect(r.err).toBe("");
+    expect(r.code).toBe(0);
+    expect(storedStatus(dbPath, row.id)).toBe("failed");
+    expect(await itemStatus(dbPath, id)).toBe("done");
+  });
+
+  test("a run stopped after the stamp is finished by the next run: worktree removed, ticket closed", async () => {
+    realGit();
+    const w = gitWorld();
+    const dbPath = freshDbPath();
+    t3For(w.repo);
+    const id = await ticket(dbPath, { tags: ["demo"] });
+    const wt = freshWt(w);
+    expect((await dispatchDemo(dbPath, id, w.repo, wt)).code).toBe(0);
+    const [row] = await demoRows(dbPath);
+    const db = openDb(dbPath);
+    try {
+      db.query("UPDATE spinoff SET status = 'failed', error = 'demo: done' WHERE id = ?").run(row!.id);
+    } finally {
+      db.close();
+    }
+    const r = await runCli(dbPath, ["spinoff", "demo-done", row!.ticket_ref]);
+    expect(r.err).toBe("");
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("already done");
+    expect(existsSync(wt)).toBe(false);
+    expect(await itemStatus(dbPath, id)).toBe("done");
+  });
+
+  test("--json prints one document with the close folded in", async () => {
+    realGit();
+    const w = gitWorld();
+    const dbPath = freshDbPath();
+    t3For(w.repo);
+    const id = await ticket(dbPath, { tags: ["demo"] });
+    expect((await dispatchDemo(dbPath, id, w.repo, freshWt(w))).code).toBe(0);
+    const [row] = await demoRows(dbPath);
+    const r = await runCli(dbPath, ["spinoff", "demo-done", row!.ticket_ref, "--json"]);
+    expect(r.code).toBe(0);
+    const doc = JSON.parse(r.out) as { lines: string[]; close: unknown };
+    expect(Array.isArray(doc.lines)).toBe(true);
+    expect(doc.close).not.toBeNull();
   });
 
   test("stops a real process in the worktree, removes the worktree and branch, stamps the row, closes the ticket; a second run is a no-op", async () => {

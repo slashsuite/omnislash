@@ -58,12 +58,12 @@ export async function cmdReady(ctx: Ctx): Promise<void> {
 // `--no-github` skips the GitHub call only; `--dry-run` writes NOTHING ON EITHER SIDE (the house meaning
 // of the flag everywhere else in ob) and just previews both moves. A GitHub failure leaves the local close
 // in place and exits 1 with a loud stderr line, because a SILENT half-close is the drift this exists to stop.
-async function emitWithIssue(ctx: Ctx, id: string, want: "closed" | "open"): Promise<void> {
+async function emitWithIssue(ctx: Ctx, id: string, want: "closed" | "open", out: (text: string) => void = print): Promise<void> {
   const outcome = await syncIssueState(ctx.store ?? ctx.db, id, want, {
     skip: !!ctx.flags["no-github"],
     dryRun: !!ctx.flags["dry-run"],
   });
-  print(renderIssueSync(id, outcome, want, ctx.mode, (await refsFor(ctx.store ?? ctx.db, [id])).get(id)));
+  out(renderIssueSync(id, outcome, want, ctx.mode, (await refsFor(ctx.store ?? ctx.db, [id])).get(id)));
   const drift = mirrorDriftWarning(id, outcome, want);
   if (drift) {
     warn(drift);
@@ -313,10 +313,11 @@ export async function cmdClose(ctx: Ctx): Promise<void> {
  * The whole local close (OB-1928): `ob close`, `ob state <id> done` and `ob triage reject` all land here.
  * The validated close and the spinoff land (closeAndLand), then the GitHub mirror and the thread settle.
  */
-export async function closeLocally(ctx: Ctx, id: string): Promise<void> {
+/** `out` takes the close's stdout line (default: printed), for a command that folds it into its own output. */
+export async function closeLocally(ctx: Ctx, id: string, out: (text: string) => void = print): Promise<void> {
   const store = ctx.store ?? ctx.db;
   const r = await closeAndLand(store, id, decisionOptsOf(ctx), {}, localMergedPrUrl(store));
-  await emitWithIssue(ctx, id, "closed");
+  await emitWithIssue(ctx, id, "closed", out);
   reportSpinoffsLanded(ctx, id, r);
 }
 

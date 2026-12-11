@@ -100,18 +100,41 @@ export function resolveDemoSha(sh: DemoSh, repoPath: string, sha: string | undef
 }
 
 /**
- * An old demo worktree still on disk is adopted only when it sits at the pinned commit. Any other HEAD is a
- * different demo, so the dispatch refuses and names the path (exit 1, before any row).
+ * An old demo copy is adopted only when it sits at the pinned commit. Two leftovers are checked: a worktree on
+ * disk at the path, and a `demo/<ref>` branch (git would check that branch out, at its own commit, in place of
+ * a new one). Any other commit is a different demo, so the dispatch refuses and names it (exit 1, before any row).
  */
-export function refuseStaleDemoWorktree(sh: DemoSh, path: string, baseSha: string): void {
-  if (!existsSync(path)) return;
-  const head = sh(["git", "-C", path, "rev-parse", "HEAD"]);
-  const at = head.ok ? head.out?.trim() : null;
-  if (at === baseSha) return;
-  throw new AppError(
-    `not dispatched: an old demo worktree is on disk at ${path} at ${at ? at.slice(0, 12) : "an unreadable HEAD"}, not the pinned ${baseSha.slice(0, 12)}. ` +
-      `Nothing was queued. Remove it (git worktree remove ${path}) or pin the demo to its commit with --sha`,
-  );
+export function refuseStaleDemoWorktree(sh: DemoSh, repoPath: string, path: string, branch: string, baseSha: string): void {
+  const cleanUp = `Remove it (git -C ${repoPath} worktree remove --force ${path}; git -C ${repoPath} branch -D ${branch}) or pin the demo to its commit with --sha`;
+  if (existsSync(path)) {
+    const head = sh(["git", "-C", path, "rev-parse", "HEAD"]);
+    const at = head.ok ? head.out?.trim() : null;
+    if (at !== baseSha) {
+      throw new AppError(
+        `not dispatched: an old demo worktree is on disk at ${path} at ${at ? at.slice(0, 12) : "an unreadable HEAD"}, not the pinned ${baseSha.slice(0, 12)}. Nothing was queued. ${cleanUp}`,
+      );
+    }
+  }
+  if (!existsSync(repoPath)) return;
+  const tip = sh(["git", "-C", repoPath, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]);
+  const at = tip.ok ? tip.out?.trim() : null;
+  if (at && at !== baseSha) {
+    throw new AppError(`not dispatched: an old branch ${branch} is at ${at.slice(0, 12)}, not the pinned ${baseSha.slice(0, 12)}. Nothing was queued. ${cleanUp}`);
+  }
+}
+
+/**
+ * The demo half of a dispatch, the same on every path: refuse a second live demo, resolve the pinned commit
+ * in `repoPath` (this machine's checkout) and refuse an old copy at another commit. Returns the full sha.
+ */
+export function pinDemoDispatch(
+  sh: DemoSh,
+  input: { ref: string; repoPath: string; branch: string; worktree: string; sha: string | undefined; live: Pick<SpinoffRow, "id" | "status" | "worktree" | "t3_thread_id"> | null | undefined },
+): string {
+  if (input.live) throw new AppError(liveDemoRefusal(input.ref, input.live));
+  const baseSha = resolveDemoSha(sh, input.repoPath, input.sha);
+  refuseStaleDemoWorktree(sh, input.repoPath, input.worktree, input.branch, baseSha);
+  return baseSha;
 }
 
 // --- ob spinoff demo-done ------------------------------------------------------------------------------
@@ -140,7 +163,7 @@ export interface DemoDoneDeps {
   close(note: string): Promise<void>;
   /** How long to wait after SIGTERM; `DEMO_STOP_GRACE_MS` when absent. */
   graceMs?: number;
-  /** The pids that must never be signalled: this process and its parent. */
+  /** The pids that must never be signalled: this process and its ancestors (`ownProcessChain`). */
   own?: number[];
 }
 
@@ -188,6 +211,30 @@ export function pidAlive(pid: number): boolean {
   }
 }
 
+/**
+ * This process and every ancestor up to pid 1 (Linux, read from /proc). `demo-done` may run inside the demo's own
+ * thread, whose shell and agent have their cwd in the worktree: none of them may be signalled. Elsewhere, the
+ * parent alone.
+ */
+export function ownProcessChain(): number[] {
+  const chain = [process.pid];
+  let pid = process.pid;
+  for (let i = 0; i < 128; i++) {
+    let parent: number;
+    try {
+      const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+      parent = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
+    } catch {
+      if (!chain.includes(process.ppid)) chain.push(process.ppid);
+      break;
+    }
+    if (!Number.isInteger(parent) || parent <= 1 || chain.includes(parent)) break;
+    chain.push(parent);
+    pid = parent;
+  }
+  return chain;
+}
+
 /** Send a signal; false when the process is already gone. */
 export function pidKill(pid: number, signal: "SIGTERM" | "SIGKILL"): boolean {
   try {
@@ -201,7 +248,7 @@ export function pidKill(pid: number, signal: "SIGTERM" | "SIGKILL"): boolean {
 async function stopProcesses(worktree: string, deps: DemoDoneDeps, lines: string[]): Promise<void> {
   const table = await deps.processes();
   if (!table) throw new AppError(`demo-done: could not read the process table, so the processes in ${worktree} were not stopped; nothing was removed. Run it again`);
-  const pids = demoPids(table, worktree, deps.own ?? [process.pid, process.ppid]);
+  const pids = demoPids(table, worktree, deps.own ?? ownProcessChain());
   if (pids.length === 0) {
     lines.push(`  processes: none running in ${worktree}`);
     return;
@@ -224,6 +271,8 @@ async function stopProcesses(worktree: string, deps: DemoDoneDeps, lines: string
 }
 
 function removeWorktree(row: SpinoffRow, deps: DemoDoneDeps, lines: string[]): void {
+  // Run from inside the demo (its own thread), the cwd would vanish with the folder: step out to the repo first.
+  if (insideDir(process.cwd(), row.worktree) && existsSync(deps.repoPath)) process.chdir(deps.repoPath);
   if (existsSync(row.worktree)) {
     const rm = deps.sh(["git", "-C", deps.repoPath, "worktree", "remove", "--force", row.worktree]);
     if (!rm.ok || existsSync(row.worktree)) throw new AppError(`demo-done: git worktree remove --force ${row.worktree} failed: ${rm.err || "the folder is still there"}`);
@@ -242,35 +291,35 @@ function removeWorktree(row: SpinoffRow, deps: DemoDoneDeps, lines: string[]): v
 }
 
 /**
- * End a demo: (a) stop every process whose cwd or binary is inside the worktree (SIGTERM, then SIGKILL after the
- * grace), (b) remove the worktree and delete its `demo/` branch, (c) stamp the row `failed` with `demo: <note>`
- * and finish its agent, (d) close the ticket. Each step is idempotent: a second run finishes what is left and says
- * what was already done. A live row whose worktree is not on this machine is refused: the demo runs elsewhere.
+ * End a demo: (c) stamp the row `failed` with `demo: <note>` and finish its agent, (a) stop every process whose
+ * cwd or binary is inside the worktree (SIGTERM, then SIGKILL after the grace), (b) remove the worktree and delete
+ * its `demo/` branch, (d) close the ticket. The row is stamped first so that a run cut short anywhere after it
+ * (a failed removal, an interrupt in the grace wait) leaves an ended row, and a second run finishes (a), (b) and
+ * (d) and says what was already done. A live row whose worktree is not on this machine is refused: the demo runs
+ * elsewhere. A row that never launched (queued, or launching with no thread) has no worktree to clear.
  */
 export async function demoDone(row: SpinoffRow, builderId: string, deps: DemoDoneDeps, opts: { note?: string | null | undefined } = {}): Promise<DemoDoneResult> {
   const note = (opts.note ?? "").trim() || "done";
   const lines: string[] = [];
   const live = row.status !== "failed" && row.status !== "merged";
+  if (!live && !isDemoEnd(row)) throw new AppError(`demo-done: spinoff #${row.id} (${row.ticket_ref}) is ${row.status} (${row.error ?? "no error"}), not a live or ended demo`);
+  const here = existsSync(row.worktree);
+  const unlaunched = row.status === "pending" || (row.status === "launching" && !row.t3_thread_id);
+  if (live && !here && !unlaunched) {
+    throw new AppError(`demo-done: the demo worktree ${row.worktree} is not on this machine. Run ob spinoff demo-done ${row.ticket_ref} on the machine where that path is`);
+  }
   if (live) {
-    if (!existsSync(row.worktree)) {
-      throw new AppError(
-        `demo-done: the demo worktree ${row.worktree} is not on this machine. Run ob spinoff demo-done ${row.ticket_ref} on the machine where that path is`,
-      );
-    }
-    await stopProcesses(row.worktree, deps, lines);
-    removeWorktree(row, deps, lines);
     const failed = await deps.stamp({ id: row.id, outcome: "failed", error: demoEndError(note) });
-    if (failed) throw new AppError(`demo-done: spinoff #${row.id} was not stamped: ${failed}. Run it again`);
+    if (failed) throw new AppError(`demo-done: spinoff #${row.id} was not stamped: ${failed}. Nothing was stopped or removed. Run it again`);
     lines.push(`  row: spinoff #${row.id} stamped failed (${demoEndError(note)})`);
     const fin = await deps.finishAgent(builderId);
     lines.push(fin.error ? `  ⚠ agent ${builderId} was not marked done: ${fin.error} (retry: ob agent done ${builderId})` : `  agent: ${builderId} ${fin.done ? "marked done" : "was not registered"}`);
   } else {
-    if (!isDemoEnd(row)) throw new AppError(`demo-done: spinoff #${row.id} (${row.ticket_ref}) is ${row.status} (${row.error ?? "no error"}), not a live or ended demo`);
-    if (existsSync(row.worktree)) await stopProcesses(row.worktree, deps, lines);
-    else lines.push(`  processes: already stopped (no worktree at ${row.worktree})`);
-    removeWorktree(row, deps, lines);
     lines.push(`  already done: spinoff #${row.id} stamped failed (${row.error})`);
   }
+  if (here) await stopProcesses(row.worktree, deps, lines);
+  else lines.push(`  processes: already stopped (no worktree at ${row.worktree})`);
+  removeWorktree(row, deps, lines);
   if (await deps.closed()) lines.push(`  already done: ${row.ticket_ref} is closed`);
   else {
     await deps.close(note);
