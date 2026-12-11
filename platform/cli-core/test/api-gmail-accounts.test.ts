@@ -281,7 +281,7 @@ describe("hosted sign-in for a named account", () => {
   });
 });
 
-describe("review follow-ups", () => {
+describe("legacy token file, named credential checks and older hosts", () => {
   test("a personal account still on the legacy token file syncs beside a named account", async () => {
     const db = freshDb();
     const store = sqliteStoreFor(db);
