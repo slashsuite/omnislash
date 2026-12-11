@@ -162,3 +162,22 @@ export async function markRoleStepSent(db: Database | Store, team: string, role:
     .returning()) as StepRow[];
   return fromRow(rows[0]!);
 }
+
+/** A step's wake is due for a run once its last turn completed this long ago. */
+export const ROLE_STEP_WAKE_MS = 15 * 60_000;
+
+/** The client key of a step wake message: one per set of steps and run. Pure. */
+export function stepWakeKey(team: string, role: string, steps: readonly Pick<RoleStep, "id">[], runId: number | null): string {
+  const ids = steps.map((s) => s.id).sort((a, b) => a - b).join(",");
+  return `role-step:${team}:${role}:${ids}:${runId ?? "none"}`;
+}
+
+/** The inbox message that sends a role its due steps. Pure. */
+export function stepWakeMessage(team: string, role: string, steps: readonly RoleStep[]): string {
+  return [
+    `Planned next steps for ${team} ${role} are open:`,
+    ...steps.map((s) => `- ${stepLine(s)}`),
+    "",
+    `Do each now, or close it: \`ob role next ${team} ${role} done <id>\` when it is done, \`ob role next ${team} ${role} drop <id> --note "<why>"\` when it no longer applies.`,
+  ].join("\n");
+}

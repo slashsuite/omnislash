@@ -70,7 +70,7 @@ export function endCheck(input: EndCheckInput, now: Date): EndVerdict {
 }
 
 /** The newest `completedAt` among a thread's recent runs, or null. Pure. */
-function newestCompletedAt(runs: readonly T3ThreadRun[]): string | null {
+export function newestCompletedAt(runs: readonly T3ThreadRun[]): string | null {
   let best: string | null = null;
   for (const r of runs) {
     if (r.completedAt && (best === null || Date.parse(r.completedAt) > Date.parse(best))) best = r.completedAt;
@@ -118,7 +118,9 @@ export function roleNoteRequestMessage(team: string, role: TeamRole, reason: "id
   return [
     `ob is ending this ${team} ${role} run: ${why}.`,
     "",
-    `Write your successor note now: \`ob role note ${team} ${role} --body-file <file>\`. Put in only what the next run needs and cannot read in ob (what you were in the middle of, what you were about to do, what you learned). The next run's start brief shows it.`,
+    `Write your successor note now: \`ob role note ${team} ${role} --body-file <file>\`. Put in only what the next run needs and cannot read in ob (what you were in the middle of, what you learned). The next run's start brief shows it.`,
+    "",
+    `Store each planned next step with \`ob role next ${team} ${role} add "<step>"\` (one line each), not in the note: the tick sends an open step to the next run until it is closed. Keep only context in the note.`,
     "",
     "Then end your turn. Do not start new work: this thread is settled once the note is stored. If a message arrives after this one, handle it as normal, then write the note again if anything changed: the thread can still be settled once it is quiet.",
   ].join("\n");
@@ -161,10 +163,10 @@ interface Due {
   result: EndPassResult;
 }
 
-type ThreadRead = Awaited<ReturnType<T3Seam["read"]>>;
+export type ThreadRead = Awaited<ReturnType<T3Seam["read"]>>;
 
 /** The run's thread, or null when T3 no longer knows it. An unreachable T3 throws. */
-async function readThread(s: T3Seam, threadId: string): Promise<ThreadRead | null> {
+export async function readThread(s: T3Seam, threadId: string): Promise<ThreadRead | null> {
   try {
     return await s.read(threadId, { afterPosition: PAST_THE_END, limit: 1 });
   } catch (err) {
@@ -174,7 +176,7 @@ async function readThread(s: T3Seam, threadId: string): Promise<ThreadRead | nul
 }
 
 /** How many messages the thread's T3 queue holds; null when it could not be read. */
-async function queuedCount(s: T3Seam, threadId: string): Promise<number | null> {
+export async function queuedCount(s: T3Seam, threadId: string): Promise<number | null> {
   try {
     return (await s.queue(threadId)).items.length;
   } catch {
