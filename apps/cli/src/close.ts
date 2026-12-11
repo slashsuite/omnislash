@@ -7,7 +7,7 @@ import { withdrawHandoffs } from "./inbox.ts";
 import { warn } from "./output.ts";
 import { landClosedItemSpinoffs, liveDemoRowForItem, type RowLand, type SpinoffRow } from "../../../platform/cli-coord/src/commands/spinoff.ts";
 import { demoCloseRefusal } from "../../../platform/cli-coord/src/spinoff-demo.ts";
-import { spikeAwaitsOwner, spikeOwnerReviewRefusal } from "../../../platform/cli-coord/src/spinoff-spike.ts";
+import { spikeHeldForOwner, spikeOwnerReviewRefusal } from "../../../platform/cli-coord/src/spinoff-spike.ts";
 import { AppError } from "./errors.ts";
 
 export type CloseAndLandResult = Awaited<ReturnType<typeof landClosedItemSpinoffs>>;
@@ -21,7 +21,7 @@ export async function assertCloseAllowed(db: Database | Store, id: string): Prom
   const demo = await liveDemoRowForItem(db, id);
   if (demo) throw new AppError(demoCloseRefusal(demo.ticket_ref, demo));
   const item = await getItem(db, id);
-  if (item && spikeAwaitsOwner(await getTags(db, item.id))) throw new AppError(spikeOwnerReviewRefusal(item.ref ?? item.id));
+  if (item && spikeHeldForOwner(await getTags(db, item.id))) throw new AppError(spikeOwnerReviewRefusal(item.ref ?? item.id));
 }
 
 /**

@@ -100,6 +100,15 @@ describe("a spike waiting on the owner's review is not closed", () => {
     expect((await rowStatus(dbPath, rowId)).status).toBe("launched");
   });
 
+  test("a spike in feedback rework (for-owner kept, needs-owner untagged) is refused too", async () => {
+    const { dbPath, id, ref, rowId } = await seed(["for-owner"]);
+    const res = await runCli(dbPath, ["close", id]);
+    expect(res.code).toBe(1);
+    expect(res.err).toContain(`ob untag ${ref} needs-owner for-owner`);
+    expect(await itemStatus(dbPath, id)).not.toBe("done");
+    expect((await rowStatus(dbPath, rowId)).status).toBe("launched");
+  });
+
   test("ob state <id> done and ob close --dry-run refuse too", async () => {
     const { dbPath, id } = await seed();
     const state = await runCli(dbPath, ["state", id, "done"]);

@@ -36,6 +36,12 @@ export function spikeAwaitsOwner(tags: readonly string[]): boolean {
   return isSpikeTagged(tags) && hasTag(tags, NEEDS_OWNER_TAG);
 }
 
+/** Does a spike stay open for the owner? One tagged `for-owner` or `needs-owner`: feedback rework drops only
+ * `needs-owner`, and only the owner's acceptance removes `for-owner`. Pure. */
+export function spikeHeldForOwner(tags: readonly string[]): boolean {
+  return isSpikeTagged(tags) && (hasTag(tags, FOR_OWNER_TAG) || hasTag(tags, NEEDS_OWNER_TAG));
+}
+
 /** The command that ends the owner's review once the owner accepts the spike's output. Pure. */
 function ownerReviewClearCommand(ref: string): string {
   return `ob untag ${ref} ${NEEDS_OWNER_TAG} ${FOR_OWNER_TAG}`;
@@ -44,7 +50,7 @@ function ownerReviewClearCommand(ref: string): string {
 /** Why a spike that waits on the owner's review cannot be closed, naming the command that clears it. Pure. */
 export function spikeOwnerReviewRefusal(ref: string): string {
   return (
-    `${ref} is a spike waiting on the owner's review (tagged ${NEEDS_OWNER_TAG}), so it is not closed. ` +
+    `${ref} is a spike waiting on the owner's review (tagged ${FOR_OWNER_TAG} or ${NEEDS_OWNER_TAG}), so it is not closed. ` +
     `Once the owner accepts its output, the owner (or a role on the owner's word) runs '${ownerReviewClearCommand(ref)}', then close it. ` +
     "Nothing was closed"
   );

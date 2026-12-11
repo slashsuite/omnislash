@@ -82,7 +82,7 @@ One message, short, before the first question of step 4:
 - When the owner was away more than one night (a weekend), first one line per day report from the last good morning on, that day included (the date of the `day-focus` item closed in step 0): its date, ref, shipped count and usage total, so they can open any with `ob show <ref>`.
 - Per architect, one line: what shipped overnight (refs, not prose) and how many items wait on the owner.
 - Anything already pushed to the owner's phone overnight, so they know it is covered here.
-- The order you will ask in: anything urgent or blocking a builder first, then decisions that unblock queued work, then reviews and taste calls, then housekeeping. Within a level, the oldest first.
+- The order you will ask in: anything urgent or blocking a builder first, then decisions that unblock queued work, then reviews and taste calls (a spike acceptance counts as a review), then housekeeping. Within a level, the oldest first.
 
 No question goes in this message.
 
@@ -92,7 +92,9 @@ Follow `ob-ask-one-by-one`: every item through `AskUserQuestion`, one per call, 
 
 A question the owner cannot answer from the dialog alone (a page to look at, a diff, a theme check) says where to look, with the LAN URL or the file path, and offers "I looked: yes", "I looked: no, because…" and "Later".
 
-For a spike item (step 5, spike answers), link its output (the report PR, or the note on the parent) and offer accept, feedback and Later.
+**A spike item** is an item tagged `spike`, `for-owner` and `needs-owner` (the spike's handoff added `needs-owner`). A spike tagged `needs-owner` without `for-owner` is an ordinary item.
+
+`for-owner` means the spike's output (a Markdown report or a stakeholder brief) is for the owner. For a spike item, link its output: read it from the spike's handoff note (`ob show <ref>`) or from `ob spinoff show <ref>`. Offer accept, feedback and Later, in that order. Mark no option Recommended unless the architect's handoff check gave one. The owner gives feedback in their own words through Other. A bare "feedback" pick gets one follow-up question for the words, and those words are what step 5 notes and sends.
 
 ## 5. Route each answer, at once
 
@@ -100,14 +102,14 @@ As soon as an answer comes back, before the next question:
 
 1. `ob note <ref> "Owner, <YYYY-MM-DD>: <their answer, in their words where they gave words>"`.
 2. `ob untag <ref> needs-owner` (a "Later" keeps the tag and gets no note). For a spike, see the spike answers below.
-3. Tell the owning team's architect with `ob send <team> architect --body-file <file>`, one message: `The owner answered <ref> (<title>): <answer>. The note is on the ticket; act on it.` ob stores it in the architect's inbox and queues it into the open run, or starts a run whose brief lists it, so a run that ended since the item was written does not matter. The item block's `Architect:` slug (`architect-<team>`) names the team; never send to its thread id. If the send exits 1 (T3 unreachable, or the run is open on another machine), the message stays stored and unread and the note on the ticket stands; say so in the closing table.
+3. Tell the owning team's architect with `ob send <team> architect --body-file <file>`, one message: `The owner answered <ref> (<title>): <answer>. The note is on the ticket; act on it.` For a spike, `<answer>` starts with `accepted:` or `feedback:` (`… (<title>): feedback: <their words>.`). ob stores it in the architect's inbox and queues it into the open run, or starts a run whose brief lists it, so a run that ended since the item was written does not matter. The item block's `Architect:` slug (`architect-<team>`) names the team; never send to its thread id. If the send exits 1 (T3 unreachable, or the run is open on another machine), the message stays stored and unread and the note on the ticket stands; say so in the closing table.
 4. If the answer is yes to adding a ticket to today's focus, tag it here (`ob tag <ref> focus:<user>`) before you send the answer, so the day plan holds it.
 5. If the answer is "yes, land it" for a `needs-human` build, that is the owner's handoff: the architect runs `/ob-spinoff-handoff` with `--owner-yes` and the land. Do not run it here.
 
-**Spike answers.** A spike item is an item tagged `spike` and `needs-owner`. `for-owner` on it means its output (a Markdown report or a stakeholder brief) is for the owner. If it has no `Architect:` item block, read the team from its project.
+**Spike answers** (a spike item, as step 4 defines it). If it has no `Architect:` item block, read the team from its project.
 - Accept: `ob untag <ref> needs-owner for-owner`.
 - Feedback: `ob untag <ref> needs-owner` only; `for-owner` stays. Do not send it to the builder thread: step 3 sends it to the team's architect, which forwards it. The spike's next handoff adds `needs-owner` again.
-- Later: keep both tags.
+- Later: keep both tags, no note, nothing sent.
 
 An answer that asks for an external send or a destructive step is routed like any other: the architect still shows the owner the exact content (or the backup) and asks again before it acts. This skill's answer is never that confirmation.
 
