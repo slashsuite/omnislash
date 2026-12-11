@@ -1,7 +1,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
 import { AppError, UsageError } from "../../../apps/cli/src/errors.ts";
-import { claimNext, mergePorts, parseRouteSrc, parseSs, type PortsIo } from "../../../apps/cli/src/ports.ts";
+import { claimNext, mergePorts, type PortsIo } from "../../../apps/cli/src/ports.ts";
 import type { LeaseStatusRow } from "./lease.ts";
 import { beforeBranchOf, beforeWorktreeOf, demoHolder, refuseStaleDemoWorktree, resolveDemoSha, type DemoSh } from "./spinoff-demo.ts";
 
@@ -105,11 +105,8 @@ export function refuseLongDemoPaths(paths: string[], maxPathBytes: number | null
 }
 
 /** The address the owner opens a copy at: the tailnet address, else the LAN address, else null. */
-function demoHostOf(io: Pick<PortsIo, "tailscaleIp" | "route">): string | null {
-  const ts = io.tailscaleIp();
-  if (ts) return ts;
-  const route = io.route();
-  return route === null ? null : parseRouteSrc(route);
+function demoHostOf(io: Pick<PortsIo, "tailscaleIp" | "lanIp">): string | null {
+  return io.tailscaleIp() || io.lanIp().ip;
 }
 
 /** A value as a single-quoted shell word. Pure. */
@@ -152,7 +149,7 @@ function heldPorts(leases: LeaseStatusRow[], holder: string): number[] {
 }
 
 /** The lease halves a demo needs: read, take and give back. */
-export type DemoPortsIo = Pick<PortsIo, "leases" | "acquire" | "release" | "ss" | "route" | "tailscaleIp"> & {
+export type DemoPortsIo = Pick<PortsIo, "leases" | "acquire" | "release" | "listeners" | "lanIp" | "tailscaleIp"> & {
   /** The store path gives back all of one holder's leases at once; the API path releases each port it lists. */
   releaseHolder?(holder: string): Promise<string[]>;
 };
@@ -182,8 +179,7 @@ async function rangeHolders(io: DemoPortsIo): Promise<string> {
   } catch {
     leases = null;
   }
-  const ss = io.ss();
-  const rows = mergePorts({ leases, listeners: ss === null ? null : parseSs(ss), lanIp: null }).filter((r) => r.state !== "free");
+  const rows = mergePorts({ leases, listeners: io.listeners().list, lanIp: null }).filter((r) => r.state !== "free");
   const names = rows.map((r) => `${r.port} ${r.holder ?? r.listeners.map((l) => l.process ?? "listening").join("+")}`);
   return names.length ? names.join(", ") : "none could be read";
 }
@@ -250,7 +246,7 @@ export async function prepareDemoCopies(
         if (ports[name] !== undefined) continue;
         let got: { port: number };
         try {
-          got = await claimNext(io as PortsIo, { holder: c.holder, ttlS: DEMO_LEASE_TTL_S });
+          got = await claimNext(io, { holder: c.holder, ttlS: DEMO_LEASE_TTL_S });
         } catch (e) {
           throw new AppError(`demo ${row.ticket_ref}: too few free ports for the ${c.side} copy (${spec.ports.join(", ")}): ${(e as Error).message}. Held now: ${await rangeHolders(io)}`);
         }

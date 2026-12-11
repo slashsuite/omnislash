@@ -1101,7 +1101,7 @@ function notHeldWithoutRow(verb: "release" | "heartbeat", resource: string, call
 	return `${resource} is not ${caller}'s to ${verb}, ${nothing}: run 'ob lease status' to see who the row names`;
 }
 
-/** OB-2041: `ob ports` reads THIS machine (ss, ufw, route) and the shared lease table over the API. */
+/** OB-2041: `ob ports` reads THIS machine (ss or lsof, ufw, the LAN address) and the shared lease table over the API. */
 async function apiPorts(ctx: ApiCtx): Promise<void> {
 	const io: PortsIo = {
 		...machineIo,
