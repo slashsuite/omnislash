@@ -7,6 +7,7 @@ import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { asStore, type Store } from "../../../apps/cli/src/db/store.ts";
 import { createScheduledJob, getScheduledJob, listScheduledJobRuns, runScheduledJobNow, tickScheduledJobs, updateScheduledJob, type ScheduledJob } from "../../../apps/cli/src/scheduled-jobs.ts";
+import { waitsOnOwner } from "../../../apps/cli/src/team-rows.ts";
 import { renderSchedules } from "../../../apps/cli/src/commands/role-tick.ts";
 import { createObApi } from "../../../apps/cli/src/api/server.ts";
 import { OB_API_PREFIX } from "../../../apps/cli/src/api/contract.ts";
@@ -34,9 +35,16 @@ async function setup(): Promise<{ path: string; s: Store }> {
   return { path, s };
 }
 
-async function row(s: Store, repo: string, status: string): Promise<void> {
+async function row(s: Store, repo: string, status: string, extra: { phase?: string; verdict?: string } = {}): Promise<void> {
   const at = NOW.toISOString();
-  await s.q.insert(s.t.spinoff).values({ ticket_ref: "APP-12", repo, branch: "app-12", worktree: "/wt/app-12", mode: "interactive", brief: "b", status, launcher: "t3", request_at: at });
+  await s.q.insert(s.t.spinoff).values({ ticket_ref: "APP-12", repo, branch: "app-12", worktree: "/wt/app-12", mode: "interactive", brief: "b", status, launcher: "t3", request_at: at, ...extra });
+}
+
+async function expectFired(s: Store): Promise<void> {
+  const r = await tickScheduledJobs(s, { host: HOST, now: NOW });
+  expect(r.fired.map((f) => f.name)).toEqual(["watchdog"]);
+  expect(r.skipped).toEqual([]);
+  expect(await inbox(s)).toHaveLength(1);
 }
 
 /** The job, added an hour before NOW, so due at NOW. */
@@ -94,6 +102,43 @@ describe("a due --while-building job", () => {
     });
   }
 
+  test("with only a handed-off row in the owner's merge call sends nothing", async () => {
+    const { s } = await setup();
+    await row(s, "alpha", "ready-for-gate", { phase: "owner_merge_call" });
+    await dueJob(s, true);
+    await expectSkipped(s);
+  });
+
+  test("with only a building row whose verdict is needs-human sends nothing", async () => {
+    const { s } = await setup();
+    await row(s, "alpha", "launched", { verdict: "needs-human" });
+    await dueJob(s, true);
+    await expectSkipped(s);
+  });
+
+  test("with a row in the owner's merge call and a building row with no verdict sends its prompt", async () => {
+    const { s } = await setup();
+    await row(s, "alpha", "ready-for-gate", { phase: "owner_merge_call" });
+    await row(s, "alpha", "launched");
+    await dueJob(s, true);
+    await expectFired(s);
+  });
+
+  test("with a handed-off needs-human row still in gating sends its prompt", async () => {
+    const { s } = await setup();
+    await row(s, "alpha", "ready-for-gate", { phase: "gating", verdict: "needs-human" });
+    await dueJob(s, true);
+    await expectFired(s);
+  });
+
+  test("with another team's row in the owner's merge call and a building row here sends its prompt", async () => {
+    const { s } = await setup();
+    await row(s, "beta", "ready-for-gate", { phase: "owner_merge_call" });
+    await row(s, "alpha", "launched");
+    await dueJob(s, true);
+    await expectFired(s);
+  });
+
   test("made due by a run now is checked the same way", async () => {
     const { s } = await setup();
     await createScheduledJob(s, { ...ROLE_JOB, name: "watchdog", only_while_building: true }, NOW);
@@ -109,6 +154,15 @@ describe("a due --while-building job", () => {
     expect(r.skipped).toEqual([{ job_id: expect.any(Number), name: "watchdog", due_at: NOW.toISOString(), next_run_at: NEXT }]);
     expect((await listScheduledJobRuns(s, "watchdog")).runs[0]!.output_tail).toBe("good night: skipped");
   });
+});
+
+test("a row waits on the owner only in the owner's merge call or building with a needs-human verdict", () => {
+  expect(waitsOnOwner({ status: "ready-for-gate", phase: "owner_merge_call" })).toBe(true);
+  expect(waitsOnOwner({ status: "launching", verdict: "needs-human" })).toBe(true);
+  expect(waitsOnOwner({ status: "launched", verdict: "needs-human" })).toBe(true);
+  expect(waitsOnOwner({ status: "ready-for-gate", phase: "gating", verdict: "needs-human" })).toBe(false);
+  expect(waitsOnOwner({ status: "launched", phase: "owner_merge_call" })).toBe(false);
+  expect(waitsOnOwner({ status: "pending", verdict: "needs-human" })).toBe(false);
 });
 
 test("a job without the flag fires with no build in flight", async () => {
