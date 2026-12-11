@@ -1958,7 +1958,7 @@ export async function spinoffTicketTagsFor(
 }
 
 /** Is this ticket a demo (tagged `demo`, matched exactly)? */
-export async function ticketIsDemo(db: Database | Store, ticketRef: string): Promise<boolean> {
+async function ticketIsDemo(db: Database | Store, ticketRef: string): Promise<boolean> {
   return isDemoTagged(await spinoffTicketTagsFor(db, ticketRef));
 }
 
@@ -1973,7 +1973,7 @@ export async function liveDemoRowForItem(db: Database | Store, itemId: string): 
 }
 
 /** The ticket's newest live row (queued, launching, building or handed off), or null. */
-export async function liveSpinoffRowFor(db: Database | Store, ticketRef: string): Promise<SpinoffRow | null> {
+async function liveSpinoffRowFor(db: Database | Store, ticketRef: string): Promise<SpinoffRow | null> {
   const rows = (await listSpinoffs(db)).filter((r) => r.ticket_ref === ticketRef && IN_FLIGHT.has(r.status));
   return rows.sort((a, b) => b.id - a.id)[0] ?? null;
 }
@@ -7467,8 +7467,11 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
         alive: pidAlive,
         stamp: localSpinoffSteps(store, "", decisionOptsOf(ctx)).stamp,
         finishAgent: async (agentId) => {
-          const fin = await finishAgent(store, agentId);
-          return { done: fin.done, error: null };
+          try {
+            return { done: (await finishAgent(store, agentId)).done, error: null };
+          } catch (e) {
+            return { done: false, error: (e as Error).message }; // reported with its retry, as on the API path
+          }
         },
         closed: async () => (await getItem(store, row.item_id ?? itemId ?? row.ticket_ref))?.status === "done",
         close: async (text) => {

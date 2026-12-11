@@ -309,7 +309,8 @@ export async function demoDone(row: SpinoffRow, builderId: string, deps: DemoDon
   const live = row.status !== "failed" && row.status !== "merged";
   if (!live && !isDemoEnd(row)) throw new AppError(`demo-done: spinoff #${row.id} (${row.ticket_ref}) is ${row.status} (${row.error ?? "no error"}), not a live or ended demo`);
   const here = existsSync(row.worktree);
-  const unlaunched = row.status === "pending" || (row.status === "launching" && !row.t3_thread_id);
+  // Only a queued row is surely nowhere: a launching one may have made its worktree on another machine already.
+  const unlaunched = row.status === "pending";
   if (live && !here && !unlaunched) {
     throw new AppError(`demo-done: the demo worktree ${row.worktree} is not on this machine. Run ob spinoff demo-done ${row.ticket_ref} on the machine where that path is`);
   }

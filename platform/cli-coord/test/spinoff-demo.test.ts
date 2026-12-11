@@ -18,6 +18,7 @@ import { registerAgent } from "../src/agent.ts";
 import { liveHold } from "../src/lease.ts";
 import { __setSh, enqueueSpinoff, settleEndedBuilders, type SpinoffRow } from "../src/commands/spinoff.ts";
 import { splitOwnRows } from "../../../apps/cli/src/t3/dispatch.ts";
+import { flakeSlotKeyFor } from "../src/spinoff-flake.ts";
 import { decideWorktree, type SweepWorktree } from "../src/worktree-sweep.ts";
 import { demoBranchFor, demoEndError, demoPids, isDemoEnd, isDemoRow, isDemoTagged } from "../src/spinoff-demo.ts";
 
@@ -334,6 +335,28 @@ describe("ob spinoff on a demo ticket", () => {
     expect(r.code).toBe(2);
     expect(r.err).toContain("is for a ticket tagged demo");
     expect(await rows(dbPath)).toHaveLength(0);
+  });
+
+  test("a demo at priority flake takes no flake slot", async () => {
+    realGit();
+    const w = gitWorld();
+    const dbPath = freshDbPath();
+    t3For(w.repo);
+    const id = await ticket(dbPath, { tags: ["demo"] });
+    const db = openDb(dbPath);
+    try {
+      db.query("UPDATE item SET priority = 5 WHERE id = ?").run(id); // PRIORITY_FLAKE
+    } finally {
+      db.close();
+    }
+    expect((await dispatchDemo(dbPath, id, w.repo, freshWt(w))).code).toBe(0);
+    const [row] = await demoRows(dbPath);
+    const db2 = openDb(dbPath);
+    try {
+      expect(await flakeSlotKeyFor(db2, row!)).toBeNull();
+    } finally {
+      db2.close();
+    }
   });
 
   test("--sha on a ticket that is not a demo exits 2", async () => {
