@@ -180,6 +180,12 @@ describe("renderRoleBrief", () => {
     expect(renderRoleBrief({ ...emptyFacts(), steps: [] })).toBe(renderRoleBrief(emptyFacts()));
   });
 
+  test("a spike row waiting on the owner's review says so in Rows in flight", () => {
+    const f = maximalFacts();
+    f.rows = [{ ...f.rows[0]!, ticket_ref: "PS-7", branch: "ps-7", owner_review: true }];
+    expect(sectionOf(renderRoleBrief(f), "## Rows in flight")).toEqual(["PS-7 building, complexity 8/10, branch ps-7, waiting on owner review"]);
+  });
+
   test("empty sections say none, and a missing note says none", () => {
     const text = renderRoleBrief(emptyFacts());
     for (const s of ["## Rows in flight", "## PRs to gate", "## Unread inbox", "## Open asks for the owner", "## Next three", "## Note from the last run"]) {

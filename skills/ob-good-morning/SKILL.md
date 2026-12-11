@@ -97,7 +97,7 @@ A question the owner cannot answer from the dialog alone (a page to look at, a d
 As soon as an answer comes back, before the next question:
 
 1. `ob note <ref> "Owner, <YYYY-MM-DD>: <their answer, in their words where they gave words>"`.
-2. `ob untag <ref> needs-owner` (a "Later" keeps the tag and gets no note).
+2. `ob untag <ref> needs-owner` (a "Later" keeps the tag and gets no note). For a spike tagged `needs-owner`, untag (`ob untag <ref> needs-owner for-owner`) only when the owner accepts its output; feedback goes to the spike's builder thread and the tag stays.
 3. Tell the owning team's architect with `ob send <team> architect --body-file <file>`, one message: `The owner answered <ref> (<title>): <answer>. The note is on the ticket; act on it.` ob stores it in the architect's inbox and queues it into the open run, or starts a run whose brief lists it, so a run that ended since the item was written does not matter. The item block's `Architect:` slug (`architect-<team>`) names the team; never send to its thread id. If the send exits 1 (T3 unreachable, or the run is open on another machine), the message stays stored and unread and the note on the ticket stands; say so in the closing table.
 4. If the answer is yes to adding a ticket to today's focus, tag it here (`ob tag <ref> focus:<user>`) before you send the answer, so the day plan holds it.
 5. If the answer is "yes, land it" for a `needs-human` build, that is the owner's handoff: the architect runs `/ob-spinoff-handoff` with `--owner-yes` and the land. Do not run it here.
