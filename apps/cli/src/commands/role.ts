@@ -459,7 +459,7 @@ export async function adoptRoleRun(backend: RoleBackend, teamName: string, role:
 
 /** The activity a thread header reports: its item count and when it last changed. Pure. */
 /** Clears a run's first miss once its thread is found live again. Pure. */
-export function found(run: Pick<RoleRun, "missing_since">): RoleRunPatch {
+function found(run: Pick<RoleRun, "missing_since">): RoleRunPatch {
   return run.missing_since === null ? {} : { missing_since: null };
 }
 

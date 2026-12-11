@@ -159,7 +159,7 @@ export function runLocation(run: Pick<RoleRun, "machine" | "t3_host">, host: str
 }
 
 /** How long a run's thread stays missing before a later read ends the run as gone: past one tick, so two ticks saw it. */
-export const MISSING_GRACE_MS = 10 * 60_000;
+const MISSING_GRACE_MS = 10 * 60_000;
 
 /**
  * What a refused read (T3 does not know the thread) does to a run whose machine is recorded: `mark` on the first miss
