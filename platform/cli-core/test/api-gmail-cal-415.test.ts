@@ -77,6 +77,7 @@ function api(s: Stub) {
 function hit(over: Partial<EmailHit> = {}): EmailHit {
   return {
     id: "m1",
+    account: "personal",
     from_addr: "alice@example.com",
     subject: "Quarterly planning",
     ts: "2026-08-20T10:00:00.000Z",
