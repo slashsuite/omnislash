@@ -19,6 +19,7 @@ import { registerProject } from "../../../apps/cli/src/project.ts";
 import { createItem } from "../../../apps/cli/src/items.ts";
 import { weekdayElapsedPercent } from "../../../apps/cli/src/commands/usage.ts";
 import { readPacing, renderRoleBrief, roleBriefStoreFacts, type RoleBriefFacts } from "../../../apps/cli/src/role-brief.ts";
+import { markRoleStepSent, type RoleStep } from "../../../apps/cli/src/role-step.ts";
 
 const scratch = mkdtempSync(join(tmpdir(), "ob-role-brief-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -156,6 +157,27 @@ describe("renderRoleBrief", () => {
     const text = renderRoleBrief(emptyFacts());
     expect(renderRoleBrief({ ...emptyFacts(), focus: null })).toBe(text);
     expect(text).not.toContain("Today's focus");
+  });
+
+  test("open planned steps render before Next three, each with its ticket and the runs it was sent to; none, no section", () => {
+    const step = (id: number, sent: number[], ticket: string | null): RoleStep => ({
+      id,
+      team: "t",
+      role: "architect",
+      body: `step ${id}`,
+      ticket_ref: ticket,
+      written_by_run: 1,
+      created_at: "2026-11-19T00:00:00.000Z",
+      sent_runs: sent,
+      closed_at: null,
+      close_reason: null,
+      close_note: null,
+    });
+    const text = renderRoleBrief({ ...emptyFacts(), steps: [step(1, [], "APP-12"), step(2, [4], null), step(3, [4, 5], "APP-13")] });
+    expect(sectionOf(text, "## Planned next steps")).toEqual(["#1 step 1 [APP-12]", "#2 step 2 (sent to runs 4)", "#3 step 3 [APP-13] (sent to runs 4, 5; sent twice, not done)"]);
+    const lines = text.split("\n");
+    expect(lines.indexOf("## Planned next steps")).toBeLessThan(lines.indexOf("## Next three"));
+    expect(renderRoleBrief({ ...emptyFacts(), steps: [] })).toBe(renderRoleBrief(emptyFacts()));
   });
 
   test("empty sections say none, and a missing note says none", () => {
@@ -480,6 +502,26 @@ const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
       const res = await h.run(["role", "note", "t", "muse", "--body", "hello"]);
       expect(res.code).toBe(1);
       expect(res.err).toContain("t muse has no run to leave a note on");
+    },
+  ],
+  [
+    "a planned step survives its run's end and shows before Next three in the next brief until it is closed",
+    async (h) => {
+      const { run } = await markRoleRun(h.store, { team: "t", role: "architect", t3Host: "http://t3.test" });
+      const added = await h.run(["role", "next", "t", "architect", "add", "rebase the open branches", "--ticket", "APP-12", "-q"]);
+      expect(added.code).toBe(0);
+      const id = Number(added.out.trim());
+      await markRoleStepSent(h.store, "t", "architect", id, run.id);
+      await updateRoleRun(h.store, "t", run.id, { end_reason: "idle" });
+      const text = await brief(h, ["--peek"]);
+      expect(sectionOf(text, "## Planned next steps")).toEqual([`#${id} rebase the open branches [APP-12] (sent to runs ${run.id})`]);
+      const lines = text.split("\n");
+      expect(lines.indexOf("## Planned next steps")).toBeLessThan(lines.indexOf("## Next three"));
+      // Not marked shown: a second brief lists it again.
+      expect(sectionOf(await brief(h), "## Planned next steps")).toHaveLength(1);
+      expect(sectionOf(await brief(h), "## Planned next steps")).toHaveLength(1);
+      expect((await h.run(["role", "next", "t", "architect", "done", String(id)])).code).toBe(0);
+      expect((await brief(h, ["--peek"])).split("\n")).not.toContain("## Planned next steps");
     },
   ],
 ];
