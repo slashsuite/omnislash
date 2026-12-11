@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync, chmodSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, chmodSync } from "node:fs";
 import { AppError } from "../../../apps/cli/src/errors.ts";
 import { expandHome } from "../../../apps/cli/src/net.ts";
 import { warn } from "../../../apps/cli/src/output.ts";
@@ -129,6 +129,13 @@ export async function getGoogleToken(
   // Only the personal account ever had a token file; another account without its secret is not signed in.
   if (account !== PERSONAL_ACCOUNT) throw unknownAccountError(account, await listGoogleAccounts(store));
   return googleTokenFromFile(await settingFor(store, "google_token_path"));
+}
+
+/** True when the personal account still reads the legacy token file (no secret `google`, file present). */
+export async function hasLegacyGoogleTokenFile(store: Store): Promise<boolean> {
+  if (await hasSecret(store, googleSecretName(PERSONAL_ACCOUNT))) return false;
+  const path = await settingFor(store, "google_token_path");
+  return typeof path === "string" && path !== "" && existsSync(expandHome(path));
 }
 
 /**

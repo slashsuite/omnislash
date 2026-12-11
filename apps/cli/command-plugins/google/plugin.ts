@@ -33,10 +33,10 @@ import {
   resolveClientCredsFromFlags,
   runGoogleAuth,
   type ClientCreds,
+  googleAuthStored,
 } from "../../../../platform/cli-sources/src/commands/google.ts";
 import { mergeGoogleToken, previousGoogleToken, type GoogleToken } from "../../../../platform/cli-sources/src/google.ts";
 import { assertAccountName, googleSecretName, PERSONAL_ACCOUNT } from "../../../../platform/cli-sources/src/google-accounts.ts";
-import { googleAuthStored } from "../../../../platform/cli-sources/src/commands/google.ts";
 import { ApiError, usageOn400 } from "../../src/api/client.ts";
 import type { Flags } from "../../src/ctx.ts";
 import { print } from "../../src/output.ts";
@@ -49,11 +49,6 @@ function syncNumber(flags: Flags, key: "days" | "max"): number | undefined {
   return Number.isFinite(n) ? n : undefined;
 }
 
-/**
- * `ob gmail` (415): search/list are store reads; sync runs on the API HOST using secret `google`.
- * 1757: draft creates a Gmail DRAFT on the host; send-draft sends an existing one only with --confirm --hash (OB-1910)
- * (without it, it shows the draft and refuses). An unknown sub refuses by name and does not call the API.
- */
 /** `--account` as given, shape-checked here; the host checks it names a signed-in account (400, exit 2). */
 function accountFlag(flags: Flags): string | undefined {
   return typeof flags.account === "string" ? assertAccountName(flags.account) : undefined;
@@ -66,6 +61,11 @@ function draftAccount(flags: Flags, sub: string): string {
   return account;
 }
 
+/**
+ * `ob gmail` (415): search/list are store reads; sync runs on the API HOST using secret `google`.
+ * 1757: draft creates a Gmail DRAFT on the host; send-draft sends an existing one only with --confirm --hash (OB-1910)
+ * (without it, it shows the draft and refuses). An unknown sub refuses by name and does not call the API.
+ */
 async function apiGmail(ctx: ApiCtx): Promise<void> {
   const sub = ctx.args[0];
 

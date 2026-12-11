@@ -13,6 +13,11 @@ import { gmailList, gmailSearch } from "../../../apps/cli/src/api/handlers.ts";
 import type { ApiRequest, ApiTransport } from "../../../apps/cli/src/api/client.ts";
 import { STATE_TTL_MS, createGoogleStateStore } from "../../cli-sources/src/google-hosted.ts";
 import { syncGmailAccounts } from "../../cli-sources/src/ingest/gmail.ts";
+import { printSyncResult } from "../../cli-sources/src/commands/gmail.ts";
+import { credsCheck } from "../../../apps/cli/src/api/handlers.ts";
+import { setConfig } from "../../../apps/cli/src/config.ts";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import type {
   CalendarListResponse,
   GmailHistoryResponse,
@@ -273,5 +278,55 @@ describe("hosted sign-in for a named account", () => {
       const again = await call(`/google/callback?state=${state}&code=the-code`);
       expect(again.status).not.toBe(200);
     });
+  });
+});
+
+describe("review follow-ups", () => {
+  test("a personal account still on the legacy token file syncs beside a named account", async () => {
+    const db = freshDb();
+    const store = sqliteStoreFor(db);
+    const dir = mkdtempSync(join(tmpdir(), "gmail-legacy-"));
+    try {
+      const path = join(dir, "token.json");
+      writeFileSync(path, CREDS);
+      await setConfig(db, "google_token_path", path);
+      await setSecret(store, "google-account-work", CREDS, KEY.get());
+      const boxes: Record<string, Mailbox> = {
+        personal: new Mailbox([message("p1", "Home", 1_000)]),
+        work: new Mailbox([message("w1", "Standup", 2_000)]),
+      };
+      const res = await syncGmailAccounts(store, { backfill: true }, (a) => boxes[a]!);
+      expect(res.accounts.map((a) => a.account)).toEqual(["personal", "work"]);
+      expect(await accountsOf(store)).toEqual({ p1: "personal", w1: "work" });
+    } finally {
+      db.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("the API creds check accepts a named Google account", async () => {
+    const { store, close } = await twoAccounts();
+    try {
+      const http = (() =>
+        Promise.resolve(Response.json({ access_token: "fresh", expires_in: 3600 }))) as unknown as typeof fetch;
+      const res = await credsCheck(store, { name: "google-account-work" }, { check: { http, masterKey: KEY } });
+      expect(res.checks.map((c) => c.name)).toEqual(["google-account-work"]);
+    } finally {
+      close();
+    }
+  });
+
+  test("a sync answer from an older host without accounts still prints its total line", () => {
+    const lines: string[] = [];
+    const log = console.log;
+    console.log = (...a: unknown[]) => {
+      lines.push(a.join(" "));
+    };
+    try {
+      printSyncResult({ messages: 3, skipped: 1, ingested: 2, cursor: "9001" } as never, "human");
+    } finally {
+      console.log = log;
+    }
+    expect(lines.join("")).toContain("gmail sync: 3 fetched, 1 skipped, 2 new (cursor 9001)");
   });
 });

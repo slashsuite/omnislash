@@ -15,6 +15,7 @@ import {
   HttpGoogleClient,
   isExpiredGmailHistory,
   isGoneGoogleMessage,
+  hasLegacyGoogleTokenFile,
 } from "../google.ts";
 
 /** The history-poll cursor: a Gmail historyId. */
@@ -467,6 +468,10 @@ export async function syncGmailAccounts(
   client?: GmailClientSource,
 ): Promise<GmailMultiSyncResult> {
   const listed = opts.account ? [opts.account] : await listGoogleAccounts(store);
+  // A personal account still on the legacy token file has no secret `google`, so the list misses it.
+  if (!opts.account && !listed.includes(PERSONAL_ACCOUNT) && (await hasLegacyGoogleTokenFile(store))) {
+    listed.unshift(PERSONAL_ACCOUNT);
+  }
   const accounts = listed.length > 0 ? listed : [PERSONAL_ACCOUNT];
   const out: GmailMultiSyncResult = { messages: 0, skipped: 0, ingested: 0, cursor: null, accounts: [] };
   for (const account of accounts) {

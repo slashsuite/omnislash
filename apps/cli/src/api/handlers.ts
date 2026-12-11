@@ -168,6 +168,7 @@ import {
 } from "../../../../platform/cli-sources/src/google-hosted.ts";
 import {
   CREDENTIAL_NAMES,
+  credentialSpecFor,
   credentialInventory,
   redactDetail,
   runCredentialCheck,
@@ -843,7 +844,7 @@ export async function whatsappTranscribe(
 // builds HttpGoogleClient from secret `google` (or the host token file).
 
 /** A test seam: one client for every account, or one per account. Production passes nothing. */
-export type PerAccount<T> = T | ((account: string) => T);
+type PerAccount<T> = T | ((account: string) => T);
 
 async function draftClient(store: Store, account: string, client?: PerAccount<GmailDraftClient>): Promise<GmailDraftClient> {
   if (typeof client === "function") return client(account);
@@ -948,7 +949,7 @@ export async function gmailDraftShow(
   client?: PerAccount<GmailDraftClient>,
   account?: string,
 ): Promise<GmailDraftPreview> {
-  const a = await requireGoogleAccount(store, account, "send-draft");
+  const a = await requireGoogleAccount(store, account, "draft-delete or send-draft");
   return showGmailDraft(await draftClient(store, a, client), id);
 }
 
@@ -2183,8 +2184,8 @@ export async function credsCheck(
     : [req.name!];
   const checks = [];
   for (const target of targets) {
-    if (!CREDENTIAL_NAMES.includes(target)) {
-      throw new ApiFault("invalid_request", 400, `'${target}' is not a known credential (${CREDENTIAL_NAMES.join("|")})`);
+    if (credentialSpecFor(target) === null) {
+      throw new ApiFault("invalid_request", 400, `'${target}' is not a known credential (${CREDENTIAL_NAMES.join("|")}|google-account-<name>)`);
     }
     checks.push(await runCredentialCheck(store, target, deps?.check ?? {}));
   }

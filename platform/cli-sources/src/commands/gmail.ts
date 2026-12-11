@@ -226,6 +226,10 @@ export function printSyncResult(res: GmailMultiSyncResult, mode: Mode): void {
   if (mode === "json") {
     print(JSON.stringify(res, null, 2));
   } else {
+    // An older host answers without `accounts`: print its one total line as it always did.
+    if (!res.accounts) {
+      print(`gmail sync: ${res.messages} fetched, ${res.skipped} skipped, ${res.ingested} new (cursor ${res.cursor ?? "-"})`);
+    }
     for (const a of res.accounts ?? []) {
       print(
         "error" in a
