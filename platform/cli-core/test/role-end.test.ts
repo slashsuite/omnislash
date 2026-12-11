@@ -325,6 +325,33 @@ describe("the end pass", () => {
     expect((await openRoleRuns(h.store, "t"))[0]).toMatchObject({ machine: null, ended_at: null });
   });
 
+  test("a thread this T3 does not know is kept with missing_since on the first tick, and ended as gone 10 minutes later", async () => {
+    const h = await local();
+    const { run } = await openRun(h, "architect", { startedMins: 1 });
+    fake!.threads.splice(0);
+    const first = await endPass(storeRoleBackend(h.store), storeInboxBackend(h.store), () => t3Seam(), "t", deps(clock()));
+    expect(first).toMatchObject([{ result: "kept" }]);
+    const since = (await openRoleRuns(h.store, "t"))[0]!.missing_since;
+    expect(since).not.toBeNull();
+    const again = await endPass(storeRoleBackend(h.store), storeInboxBackend(h.store), () => t3Seam(), "t", deps(clock()));
+    expect(again).toMatchObject([{ result: "kept" }]);
+    expect((await openRoleRuns(h.store, "t"))[0]!.missing_since).toBe(since);
+    await updateRoleRun(h.store, "t", run.id, { missing_since: new Date(Date.now() - 11 * 60_000).toISOString() });
+    const last = await endPass(storeRoleBackend(h.store), storeInboxBackend(h.store), () => t3Seam(), "t", deps(clock()));
+    expect(last).toMatchObject([{ result: "ended" }]);
+    expect(await openRoleRuns(h.store, "t")).toHaveLength(0);
+    expect((await allRuns(h.store))[0]).toMatchObject({ end_reason: "gone" });
+  });
+
+  test("a thread that is live again clears missing_since and keeps the run", async () => {
+    const h = await local();
+    const { run, thread } = await openRun(h, "architect", { startedMins: 1 });
+    await updateRoleRun(h.store, "t", run.id, { missing_since: new Date().toISOString() });
+    expect(fake!.threads).toContain(thread);
+    await endPass(storeRoleBackend(h.store), storeInboxBackend(h.store), () => t3Seam(), "t", deps(clock()));
+    expect((await openRoleRuns(h.store, "t"))[0]).toMatchObject({ missing_since: null, ended_at: null });
+  });
+
   test("a run with no machine recorded whose thread is live here gets this machine", async () => {
     const h = await local();
     await openRun(h, "architect", { machine: null, startedMins: 1 });

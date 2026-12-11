@@ -234,6 +234,67 @@ const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
     },
   ],
   [
+    "a thread missing on a first read keeps the run: role start refuses with the role end hint and launches nothing",
+    async (h) => {
+      const f = t3();
+      expect((await h.run(["role", "start", "t", "architect"])).code).toBe(0);
+      f.threads.splice(0);
+      const again = await h.run(["role", "start", "t", "architect"]);
+      expect(again.code).toBe(1);
+      expect(again.err).toContain("run 1 for t architect has a missing thread t3-1 (first seen ");
+      expect(again.err).toContain("`ob role end t architect`");
+      expect(f.launches).toHaveLength(1);
+      const [run] = await runs(h.store);
+      expect(run).toMatchObject({ id: 1, ended_at: null });
+      expect(run!.missing_since).not.toBeNull();
+      const status = await h.run(["role", "status", "t"]);
+      expect(status.out).toContain(`thread t3-1 gone, missing since ${run!.missing_since}`);
+    },
+  ],
+  [
+    "ob t3 <role> <team> refuses the same way on a first miss and opens no second run",
+    async (h) => {
+      const f = t3();
+      expect((await h.run(["role", "start", "t", "architect"])).code).toBe(0);
+      f.threads.splice(0);
+      const again = await h.run(["t3", "architect", "t"]);
+      expect(again.code).toBe(1);
+      expect(again.err).toContain("has a missing thread t3-1");
+      expect(again.err).toContain("`ob role end t architect`");
+      expect(f.launches).toHaveLength(1);
+      expect((await runs(h.store)).map((r) => [r.id, r.ended_at])).toEqual([[1, null]]);
+    },
+  ],
+  [
+    "a thread that is live again clears missing_since and the run is reused",
+    async (h) => {
+      const f = t3();
+      expect((await h.run(["role", "start", "t", "architect"])).code).toBe(0);
+      const t = h.store.t.roleRun;
+      await h.store.q.update(t).set({ missing_since: new Date().toISOString() }).where(eq(t.id, 1));
+      const again = await h.run(["role", "start", "t", "architect"]);
+      expect(again.code, again.err).toBe(0);
+      expect(again.out).toContain("run 1 is open, thread t3-1");
+      expect(f.launches).toHaveLength(1);
+      expect((await runs(h.store))[0]).toMatchObject({ id: 1, ended_at: null, missing_since: null });
+    },
+  ],
+  [
+    "a thread missing 10 minutes after its first miss ends the run as gone and role start launches a new one",
+    async (h) => {
+      const f = t3();
+      expect((await h.run(["role", "start", "t", "architect"])).code).toBe(0);
+      f.threads.splice(0);
+      const t = h.store.t.roleRun;
+      await h.store.q.update(t).set({ missing_since: new Date(Date.now() - 10 * 60_000).toISOString() }).where(eq(t.id, 1));
+      const again = await h.run(["role", "start", "t", "architect"]);
+      expect(again.code, again.err).toBe(0);
+      expect(again.out).toContain("run 1 ended (gone)");
+      expect(again.out).toContain("run 2 opened");
+      expect(f.launches).toHaveLength(2);
+    },
+  ],
+  [
     "a settled thread ends the old run as gone, re-takes the lease and launches a new one",
     async (h) => {
       const f = t3();

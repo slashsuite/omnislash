@@ -233,6 +233,46 @@ const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
     },
   ],
   [
+    "with a run whose thread is missing on a first read, send sends nothing, opens no run and leaves the message unread",
+    async (h) => {
+      const f = t3();
+      expect((await h.run(["role", "start", "t", "architect"])).code).toBe(0);
+      f.threads.splice(0);
+      const res = await h.run(["send", "t", "architect", "x"]);
+      expect(res.code, res.err).toBe(0);
+      expect(res.out).toContain("run 1's thread is missing (first seen ");
+      expect(res.out).toContain("the message stays unread and the next tick retries");
+      expect(f.launches).toHaveLength(1);
+      expect(f.sends).toHaveLength(0);
+      expect((await messages(h.store))[0]).toMatchObject({ read_at: null, read_by: null });
+      const [run] = await runs(h.store);
+      expect(run).toMatchObject({ id: 1, ended_at: null });
+      expect(run!.missing_since).not.toBeNull();
+      // A second send under ten minutes later counts the same miss: nothing changes.
+      const again = await h.run(["send", "t", "architect", "y"]);
+      expect(again.out).toContain("run 1's thread is missing");
+      expect((await runs(h.store)).map((r) => [r.id, r.ended_at, r.missing_since])).toEqual([[1, null, run!.missing_since]]);
+    },
+  ],
+  [
+    "with a run whose thread has been missing 10 minutes or more, send ends it as gone and opens a new run",
+    async (h) => {
+      const f = t3();
+      expect((await h.run(["role", "start", "t", "architect"])).code).toBe(0);
+      f.threads.splice(0);
+      const t = h.store.t.roleRun;
+      await h.store.q.update(t).set({ missing_since: new Date(Date.now() - 11 * 60_000).toISOString() }).where(eq(t.id, 1));
+      const res = await h.run(["send", "t", "architect", "x"]);
+      expect(res.code, res.err).toBe(0);
+      expect(res.out).toContain("run 2 opened");
+      expect(f.launches).toHaveLength(2);
+      const [old, fresh] = await runs(h.store);
+      expect(old).toMatchObject({ id: 1, end_reason: "gone" });
+      expect(fresh).toMatchObject({ id: 2, ended_at: null, missing_since: null });
+      expect((await messages(h.store))[0]).toMatchObject({ read_by: "role-run-2" });
+    },
+  ],
+  [
     "--no-deliver stores the message and makes no T3 call",
     async (h) => {
       const f = t3();
