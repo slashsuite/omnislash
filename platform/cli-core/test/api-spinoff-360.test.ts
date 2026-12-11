@@ -26,6 +26,8 @@ import { createObApi } from "../../../apps/cli/src/api/server.ts";
 import { OB_API_LOCAL_ONLY, OB_API_PREFIX, OB_API_ROUTES } from "../../../apps/cli/src/api/contract.ts";
 import { API_ROUTED_COMMANDS, LOCAL_ONLY_COMMANDS, localOnlyRefusal } from "../../../apps/cli/src/api/routing.ts";
 import { API_HANDLERS } from "../../../apps/cli/src/api/client-handlers.ts";
+import { addTags, createItem } from "../../../apps/cli/src/items.ts";
+import { demoBranchFor } from "../../cli-coord/src/spinoff-demo.ts";
 import { SPINOFF_WATCH_REFUSAL } from "../../../apps/cli/src/api/spinoff-client.ts";
 import type { ApiRequest, ApiTransport } from "../../../apps/cli/src/api/client.ts";
 import { __setSh as rawSetSh, listSpinoffs, type Sh } from "../../cli-coord/src/commands/spinoff.ts";
@@ -1529,6 +1531,32 @@ describe("the served queue, against a real store (360)", () => {
         const listed = await call("/spinoffs?status=pending");
         expect(listed.body.spinoffs[0].item_id).toBe("1134");
         expect(listed.body.spinoffs[0].ticket_ref).toBe("1124");
+      });
+    },
+    BUDGET,
+  );
+
+  test(
+    "POST /spinoffs carries base_sha to the row, so a demo dispatched over the API is queued at its pinned commit",
+    async () => {
+      await withApi(async ({ store, call }) => {
+        const id = await createItem(store, {
+          type: "task",
+          title: "Show the board",
+          body: "Why: the owner shows the board.\n\n## Demo\n- bun run demo, then open the board\n",
+        });
+        await addTags(store, id, ["demo"]);
+        const pin = "fc4963e".padEnd(40, "0");
+        const created = await call("/spinoffs", {
+          body: { no_check: "a test fixture", ticket_ref: id, repo: "omnislash", branch: id, mode: "interactive", brief: "show it", base_sha: pin },
+        });
+        expect(created.status).toBe(201);
+        expect(created.body.row.base_sha).toBe(pin);
+        expect(created.body.row.branch).toBe(demoBranchFor(created.body.row.ticket_ref));
+        const rows = await listSpinoffs(store, "pending");
+        expect(rows).toHaveLength(1);
+        expect(rows[0]!.base_sha).toBe(pin);
+        expect(rows[0]!.branch).toBe(demoBranchFor(rows[0]!.ticket_ref));
       });
     },
     BUDGET,
