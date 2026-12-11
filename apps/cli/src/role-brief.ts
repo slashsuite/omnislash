@@ -16,6 +16,7 @@ import { effectivePriority, priorityName } from "./priority.ts";
 import { dependencyRaises } from "./dep-priority.ts";
 import { listProjects, UnknownTeamError } from "./project.ts";
 import { pendingRoleNote, type RoleNote } from "./role-run.ts";
+import { openRoleSteps, stepLine, type RoleStep } from "./role-step.ts";
 import { settingFor } from "./settings.ts";
 import { DEFAULT_STAGE } from "./stage.ts";
 import { isProjectHeld, projectStatusOf } from "./project-status.ts";
@@ -75,6 +76,8 @@ export interface RoleBriefStoreFacts {
   next_total: number;
   /** The newest note no brief has shown yet. */
   note: RoleNote | null;
+  /** The role's open planned steps (`ob role next`), oldest first. Absent (a server from before them): none. */
+  steps?: RoleStep[];
   /** OS-213: the open day-focus item, so a run started after 07:00 still has the day's theme. Absent or null: none open. */
   focus?: DayFocus | null;
 }
@@ -233,6 +236,7 @@ export async function roleBriefStoreFacts(db: Database | Store, teamName: string
     next,
     next_total: buildable.length,
     note,
+    steps: await openRoleSteps(s, team.name, role),
     focus: await dayFocus(s, memberIds, focus),
   };
 }
@@ -317,6 +321,8 @@ export function renderRoleBrief(f: RoleBriefFacts): string {
   );
   section("Unread inbox", capped(f.inbox, (m) => `#${m.id} from ${m.from_actor} (${m.kind}): ${inboxFirstLine(m.body)}`));
   section("Open asks for the owner", capped(f.asks, (a) => `${a.id}: ${a.note?.trim() || "(no note)"}`));
+  // Every open step, uncapped: a step stays listed until the role closes it.
+  if (f.steps && f.steps.length > 0) section("Planned next steps", f.steps.map(stepLine));
   section("Next three", capped(f.next, (n) => `${n.ref} ${n.priority}: ${n.title}`, BRIEF_NEXT_COUNT, f.next_total));
   section("Skill", [`Load /ob-${f.role}.`]);
   L.push("", "## Note from the last run");

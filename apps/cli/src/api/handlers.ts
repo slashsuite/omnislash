@@ -142,6 +142,7 @@ import {
   removeTeam,
 } from "../team.ts";
 import { markRoleNoteShown, markRoleRun, openRoleRuns, parseEndReason, updateRoleRun, writeRoleNote } from "../role-run.ts";
+import { addRoleStep, closeRoleStep, markRoleStepSent, openRoleSteps, parseCloseReason } from "../role-step.ts";
 import { roleBriefStoreFacts } from "../role-brief.ts";
 import { tickFindings } from "../role-tick.ts";
 import type { DispatchUsage } from "../usage-gate.ts";
@@ -320,6 +321,10 @@ import type {
   RoleBriefResponse,
   RoleTickResponse,
   RoleNoteRequest,
+  RoleStepAddRequest,
+  RoleStepResponse,
+  RoleStepsResponse,
+  RoleStepUpdateRequest,
   RoleMessageRequest,
   RoleMessageResponse,
   RoleMessagesResponse,
@@ -2356,6 +2361,29 @@ export async function roleNoteWrite(store: Store, name: string, req: RoleNoteReq
 export async function roleNoteShown(store: Store, name: string, runId: number): Promise<{ ok: true }> {
   await teamFault(() => markRoleNoteShown(store, name, runId));
   return { ok: true };
+}
+
+// --- a role's planned next steps (`ob role next`) -----------------------------------------------------------
+
+export async function roleStepsOpen(store: Store, name: string, role: string | null): Promise<RoleStepsResponse> {
+  return { steps: await teamFault(() => openRoleSteps(store, name, role === null ? undefined : parseTeamRole(role, "'role'"))) };
+}
+
+export async function roleStepAdd(store: Store, name: string, req: RoleStepAddRequest): Promise<RoleStepResponse> {
+  return { step: await teamFault(() => addRoleStep(store, name, parseTeamRole(req.role, "'role'"), { body: req.body, ticket: req.ticket ?? null })) };
+}
+
+export async function roleStepUpdate(store: Store, name: string, id: number, req: RoleStepUpdateRequest): Promise<RoleStepResponse> {
+  return {
+    step: await teamFault(async () => {
+      const role = parseTeamRole(req.role, "'role'");
+      if (req.sent_run !== undefined) {
+        if (req.reason !== undefined) throw new UsageError("give 'reason' or 'sent_run', not both");
+        return markRoleStepSent(store, name, role, id, req.sent_run);
+      }
+      return closeRoleStep(store, name, role, id, parseCloseReason(req.reason), req.note ?? null);
+    }),
+  };
 }
 
 // --- a team role's inbox (`ob send`, `ob inbox`) ---------------------------------------------------------

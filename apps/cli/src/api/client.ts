@@ -168,6 +168,10 @@ type SpinoffsQuery,
   type RoleBriefResponse,
   type RoleTickResponse,
   type RoleNoteRequest,
+  type RoleStepAddRequest,
+  type RoleStepResponse,
+  type RoleStepsResponse,
+  type RoleStepUpdateRequest,
   type RoleMessageRequest,
   type RoleMessageResponse,
   type RoleMessagesResponse,
@@ -1353,6 +1357,20 @@ export class ApiClient {
 
 	roleNoteShown(name: string, runId: number): Promise<{ ok: true }> {
 		return this.call("POST", `${path.teams}/${encodeURIComponent(name)}/runs/${runId}/note-shown`, {});
+	}
+
+	// --- a role's planned next steps (`ob role next`) ---
+
+	roleSteps(name: string, role?: string): Promise<RoleStepsResponse> {
+		return this.call("GET", `${path.teams}/${encodeURIComponent(name)}/steps${queryString({ role })}`);
+	}
+
+	roleStepAdd(name: string, body: RoleStepAddRequest): Promise<RoleStepResponse> {
+		return this.call("POST", `${path.teams}/${encodeURIComponent(name)}/steps`, body);
+	}
+
+	roleStepUpdate(name: string, id: number, body: RoleStepUpdateRequest): Promise<RoleStepResponse> {
+		return this.call("POST", `${path.teams}/${encodeURIComponent(name)}/steps/${id}`, body);
 	}
 
 	// --- a team role's inbox (`ob send`, `ob inbox`) ---

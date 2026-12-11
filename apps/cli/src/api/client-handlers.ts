@@ -792,6 +792,13 @@ export function apiRoleBackend(ctx: ApiCtx): import("../commands/role.ts").RoleB
 		},
 		note: async (team, role, body) => (await client.roleNote(team, { role, body })).run,
 		readMessages: async (team, role, ids, by) => (await client.roleMessagesRead(team, role, ids, by)).messages,
+		// A role's planned next steps live on the server.
+		steps: {
+			add: async (team, role, step) => (await client.roleStepAdd(team, { role, body: step.body, ticket: step.ticket ?? null })).step,
+			open: async (team, role) => (await client.roleSteps(team, role)).steps,
+			close: async (team, role, id, reason, note) => (await client.roleStepUpdate(team, id, { role, reason, note: note ?? null })).step,
+			sent: async (team, role, id, runId) => (await client.roleStepUpdate(team, id, { role, sent_run: runId })).step,
+		},
 		hold: {
 			acquire: async (resource, holder, ttlS) => (await client.acquireLease({ resource, holder, ttl_s: ttlS })).ok,
 			refresh: async (resource, holder) => (await client.acquireLease({ resource, holder, ttl_s: DEFAULT_LEASE_TTL_S, heartbeat: true })).ok,
