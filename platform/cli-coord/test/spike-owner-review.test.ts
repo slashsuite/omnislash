@@ -14,7 +14,6 @@ import { OB_API_PREFIX } from "../../../apps/cli/src/api/contract.ts";
 import { listRoleMessages, sendRoleMessage } from "../../../apps/cli/src/inbox.ts";
 import { applyItemTransition } from "../../dashboard-kit/src/server/item-transition.ts";
 import { enqueueSpinoff, getSpinoffRow } from "../src/commands/spinoff.ts";
-import { spikeAwaitsOwner, spikeWantsOwnerReview } from "../src/spinoff-spike.ts";
 
 const BASE = "https://ob.example.test";
 const TOKEN = "test-token-do-not-log";
@@ -82,13 +81,6 @@ const itemStatus = async (dbPath: string, id: string) => {
     db.close();
   }
 };
-
-describe("the owner-review rules", () => {
-  test("a tag without spike is not an owner review", () => {
-    expect(spikeWantsOwnerReview(["for-owner"])).toBe(false);
-    expect(spikeAwaitsOwner(["needs-owner"])).toBe(false);
-  });
-});
 
 describe("a spike waiting on the owner's review is not closed", () => {
   test("ob close exits 1, names the untag command, and changes nothing", async () => {

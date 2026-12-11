@@ -658,7 +658,7 @@ describe("a spike whose output is for the owner waits on the owner's review", ()
     db.close();
     const ref = item.ref ?? s.spike;
     expect(item.body).toContain("Question: does the owner accept this spike's output?");
-    expect(item.body).toMatch(/Architect: \S+, thread /);
+    expect(item.body).toContain("Architect: architect-");
     expect(item.body).toContain(`ob untag ${ref} needs-owner for-owner`);
     expect(fake.sends).toHaveLength(1);
     expect(fake.sends[0]!.message).toContain("do not close it");

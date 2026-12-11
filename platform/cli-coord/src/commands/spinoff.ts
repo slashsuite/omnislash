@@ -4404,9 +4404,10 @@ export async function markSpinoffReady(
       const itemId = row.item_id ?? (await ticketItemIdFor(s, row.ticket_ref));
       if (itemId) {
         await addTags(s, itemId, [NEEDS_OWNER_TAG]);
-        const project = (await getItem(s, itemId))?.project_id ?? null;
-        const team = project ? await storeTeamOf(s)(project) : null;
-        await appendNote(s, itemId, ownerReviewItemNote(row.ticket_ref, { team, thread: row.t3_thread_id }));
+        const item = await getItem(s, itemId);
+        const team = item?.project_id ? await storeTeamOf(s)(item.project_id) : null;
+        // The item's own ref, as the close refusal names it: the row's ticket ref can be another number (1133).
+        await appendNote(s, itemId, ownerReviewItemNote(item?.ref ?? itemId, { team, thread: row.t3_thread_id }));
       }
     }
     const ownerReview = spikeWantsOwnerReview(tags) || spikeAwaitsOwner(tags);

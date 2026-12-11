@@ -56,7 +56,7 @@ export function ownerReviewItemNote(ref: string, where: { team: string | null; t
   const architect = where.team ? `architect-${where.team}` : "the project's architect";
   const thread = where.thread ?? "none recorded";
   return [
-    `Architect: ${architect}, thread ${thread}`,
+    `Architect: ${architect}`,
     "Question: does the owner accept this spike's output? It waits on the owner's review (needs-owner) and is not closed until then.",
     `Options: A accept, then ${ownerReviewClearCommand(ref)}; B give feedback, which goes to the spike's thread (${thread}) for a re-run (the tag stays).`,
   ].join("\n");

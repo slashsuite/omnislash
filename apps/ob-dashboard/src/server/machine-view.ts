@@ -7,7 +7,7 @@ import { listAgents } from "../../../../platform/cli-coord/src/agent.ts";
 import { builderIdOf, legRef, rowStateText, verdictInGit } from "../../../../platform/cli-coord/src/clean-repo.ts";
 import { listSpinoffs, liveSpinoffs, rowVerdictState } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
 import { currentCheckVerdicts } from "../../../../platform/cli-coord/src/spinoff-check.ts";
-import { isSpikeTagged, sectionItems } from "../../../../platform/cli-coord/src/spinoff-spike.ts";
+import { isSpikeTagged, sectionItems, spikeAwaitsOwner } from "../../../../platform/cli-coord/src/spinoff-spike.ts";
 import { providedStore } from "../../provided-store.ts";
 import { inFlight, landed, machineStamp, phaseOf, placeOpen, placeRow, type MachineItem, type MachineRow, type MachineView } from "../lib/machine.ts";
 
@@ -54,7 +54,7 @@ export async function machineView(): Promise<MachineView> {
       phase: phaseOf(row as { phase?: unknown }),
       builderStatus: statusOf.get(builderIdOf(row)) ?? null,
       spike: isSpikeTagged(tags.get(item.id) ?? []),
-      needsOwner: (tags.get(item.id) ?? []).includes("needs-owner"),
+      needsOwner: spikeAwaitsOwner(tags.get(item.id) ?? []),
       verdict: row.status === "launched" ? verdictOf(row) : null,
     }),
   }));

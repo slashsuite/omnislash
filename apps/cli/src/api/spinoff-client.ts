@@ -42,7 +42,7 @@ import { overlapFor, printOverlap, warnDispatchOverlap, type DispatchOverlapDeps
 import { findBranchConflicts, renderConflictCheck, type ConflictDeps, type ConflictSource } from "../../../../platform/cli-coord/src/spinoff-conflicts.ts";
 import { IN_FLIGHT } from "../../../../platform/cli-coord/src/spinoff-vocab.ts";
 import { WORK_TAGS } from "../work-tags.ts";
-import { formatSpikeReport, isSpikeTagged, spikeAwaitsOwner } from "../../../../platform/cli-coord/src/spinoff-spike.ts";
+import { formatSpikeReport, isSpikeTagged, spikeAwaitsOwner, spikeWantsOwnerReview } from "../../../../platform/cli-coord/src/spinoff-spike.ts";
 import { parseSince, reportMix } from "../../../../platform/cli-coord/src/spinoff-mix.ts";
 import { abandonSpinoff, renderAbandon, type AbandonDeps } from "../../../../platform/cli-coord/src/spinoff-abandon.ts";
 import { formatHold, leaseHolderId, ticketLeaseKey, worktreeLeaseKey, type LeaseHold } from "../../../../platform/cli-coord/src/lease.ts";
@@ -324,6 +324,19 @@ async function apiItemOrNull(client: ApiClient, idOrRef: string | RowItemRef): P
 }
 
 /** An item's tags over the API; none when the ticket is not an item here (OB-1826). */
+/**
+ * After the stamp: does the spike wait on the owner's review? The host may have added needs-owner, so the tags are read
+ * again. If that read fails, the tags read before the stamp decide, by the rule markSpinoffReady applies.
+ */
+async function ownerReviewAfterStamp(client: ApiClient, row: RowItemRef, before: readonly string[]): Promise<boolean> {
+  try {
+    return spikeAwaitsOwner(await apiItemTags(client, row));
+  } catch {
+    warn("could not read the spike's tags after the handoff; the note follows the tags read before it");
+    return spikeWantsOwnerReview(before) || spikeAwaitsOwner(before);
+  }
+}
+
 async function apiItemTags(client: ApiClient, idOrRef: string | RowItemRef): Promise<string[]> {
   try {
     return (await readItem(client, idOrRef)).item.tags ?? [];
@@ -1603,7 +1616,8 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
     // OB-1826: a spike's worktree is dirty by design, so the dirty rule does not apply; the rule that does is
     // that it commits documentation only (OB-2227). The client has no store, so it reads the item's own tags over the API, by the
     // item id or else the ticket ref (the host's fallback); the host decides again when it stamps (`markSpinoffReady`).
-    const spikeTagged = isSpikeTagged(await apiItemTags(ctx.client, found));
+    const preTags = await apiItemTags(ctx.client, found);
+    const spikeTagged = isSpikeTagged(preTags);
     // A ticket shipped as several PRs: the branch this handoff gates, checked here, where the checkout is.
     const branch = spikeTagged ? null : handoffBranchFor(found, flag(ctx, "branch"));
     const target = branch ? { ...found, branch } : found;
@@ -1644,7 +1658,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
     const tierFitRecorded = res.tierFit ?? null;
     // OB-2227: a spike may carry a documentation commit and its PR; read here, where the checkout is.
     // After the stamp the tags are read again: the host may have put the spike on the owner's review.
-    const spikeDoc = res.spike ? { ...spikeDocFactsFor(res.row), ownerReview: spikeAwaitsOwner(await apiItemTags(ctx.client, res.row).catch(() => [])) } : null;
+    const spikeDoc = res.spike ? { ...spikeDocFactsFor(res.row), ownerReview: await ownerReviewAfterStamp(ctx.client, res.row, preTags) } : null;
     const state = rowVerdictState(res.row);
     // 1133: the builder's readying note comes back WITH the stamp (the host read it before overwriting it),
     // so the client never has to read the registry before the stamp and cannot get that order wrong.
