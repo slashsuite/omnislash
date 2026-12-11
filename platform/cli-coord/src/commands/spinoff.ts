@@ -1978,6 +1978,13 @@ export function spinoffTicketTags(db: Database, ticketRef: string): string[] {
   }
 }
 
+/** The ref to untag when a row's spike waits on the owner's review: its item's own ref, as the close refusal names it; else null. */
+async function ownerReviewRef(s: Store, row: { ticket_ref: string; item_id: string | null }): Promise<string | null> {
+  const id = row.item_id ?? (await ticketItemIdFor(s, row.ticket_ref));
+  if (!id || !spikeAwaitsOwner(await getTags(s, id))) return null;
+  return (await getItem(s, id))?.ref ?? id;
+}
+
 /**
  * The store-aware form of `spinoffTicketTags()` (337), through the one ref → item resolution (1163).
  * Same contract, including the one that matters: it never throws, so a routing decision is never the
@@ -5296,7 +5303,7 @@ async function announceReadyForRow(
   tierFit: string | null,
   repeat = false,
   spike = false,
-  spikeDoc: { committed: boolean; prUrl: string | null; ownerReview?: boolean } | null = null,
+  spikeDoc: { committed: boolean; prUrl: string | null; ownerReview?: string | null } | null = null,
 ): Promise<ReadyNoteOutcome> {
   // OB-2255, OS-181: the note goes to the ticket's team's sentinel, started if it has none; a project in no team gets none.
   const route = await teamHandoffTarget({
@@ -5319,7 +5326,7 @@ async function announceReadyForRow(
     spike,
     spikeCommitted: spikeDoc?.committed ?? false,
     prUrl: spikeDoc?.prUrl ?? null,
-    spikeOwnerReview: spikeDoc?.ownerReview === true,
+    spikeOwnerReview: spikeDoc?.ownerReview ?? null,
     inbox: (msg) => sendRoleMessage(store, { ...msg, from: builderIdOf(row), kind: "handoff" }),
     // OS-56: the stored handoff goes into the role's run, started if none is open. Imported here: role.ts imports this module.
     deliver: async (team, role, seam) => {
@@ -7288,7 +7295,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
     // OB-2227: a spike may carry a documentation commit and its PR; the note and the report name the PR.
     // After the stamp the tags are read again: the stamp may have put the spike on the owner's review.
     const spikeDoc = result.spike
-      ? { ...spikeDocFactsFor(result.row), ownerReview: spikeAwaitsOwner(await spinoffTicketTagsFor(store, result.row.ticket_ref, result.row.item_id)) }
+      ? { ...spikeDocFactsFor(result.row), ownerReview: await ownerReviewRef(store, result.row) }
       : null;
     const state = rowVerdictState(result.row);
     // 1205: `--no-note` is the caller saying "stamp only", the architect stamping on the human's behalf is

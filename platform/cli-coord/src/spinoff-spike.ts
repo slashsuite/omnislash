@@ -165,7 +165,7 @@ export function assertSpikeDocsOnly(row: Pick<SpinoffRow, "ticket_ref" | "branch
 /** What a spike's handoff prints: a docs commit and its PR, when there are any (OB-2227). Pure. */
 export function formatSpikeReport(
   row: Pick<SpinoffRow, "ticket_ref" | "branch" | "worktree">,
-  doc: { committed?: boolean; prUrl?: string | null; ownerReview?: boolean } = {},
+  doc: { committed?: boolean; prUrl?: string | null; ownerReview?: string | null } = {},
 ): string {
   const head = !doc.committed
     ? `${row.ticket_ref} spike answered (no commit, no PR)`
@@ -173,7 +173,7 @@ export function formatSpikeReport(
       ? `${row.ticket_ref} spike answered (a documentation commit, PR ${doc.prUrl})`
       : `${row.ticket_ref} spike answered (a documentation commit, no open PR found)`;
   const architect = doc.ownerReview
-    ? `  next:      waits on the owner's review (needs-owner): not closed until the owner accepts it and runs ${ownerReviewClearCommand(row.ticket_ref)}`
+    ? `  next:      waits on the owner's review (needs-owner): not closed until the owner accepts it and runs ${ownerReviewClearCommand(doc.ownerReview)}`
     : doc.committed
     ? "  next:      the sentinel reads the answers on the parent ticket (ob show <parent>), merges the doc PR like a chart, then closes the spike with ob close"
     : "  next:      the sentinel reads the answers on the parent ticket (ob show <parent>), then closes the spike with ob close";

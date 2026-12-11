@@ -662,6 +662,7 @@ describe("a spike whose output is for the owner waits on the owner's review", ()
     expect(item.body).toContain(`ob untag ${ref} needs-owner for-owner`);
     expect(fake.sends).toHaveLength(1);
     expect(fake.sends[0]!.message).toContain("do not close it");
+    expect(fake.sends[0]!.message).toContain(`ob untag ${ref} needs-owner for-owner`);
     expect(fake.sends[0]!.message).not.toContain(`ob close ${ref}`);
     expect(isReadyingNoteFor(fake.sends[0]!.message, ref)).toBe(true);
   });

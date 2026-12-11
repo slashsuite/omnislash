@@ -323,20 +323,23 @@ async function apiItemOrNull(client: ApiClient, idOrRef: string | RowItemRef): P
   }
 }
 
-/** An item's tags over the API; none when the ticket is not an item here (OB-1826). */
 /**
- * After the stamp: does the spike wait on the owner's review? The host may have added needs-owner, so the tags are read
- * again. If that read fails, the tags read before the stamp decide, by the rule markSpinoffReady applies.
+ * After the stamp: the ref to untag when the spike waits on the owner's review (its item's own ref), else null. The host
+ * may have added needs-owner, so the item is read again. If that read fails, the tags read before the stamp decide, by
+ * the rule markSpinoffReady applies.
  */
-async function ownerReviewAfterStamp(client: ApiClient, row: RowItemRef, before: readonly string[]): Promise<boolean> {
+async function ownerReviewAfterStamp(client: ApiClient, row: RowItemRef & { ticket_ref: string }, before: readonly string[]): Promise<string | null> {
   try {
-    return spikeAwaitsOwner(await apiItemTags(client, row));
-  } catch {
+    const { item } = await readItem(client, row);
+    return spikeAwaitsOwner(item.tags ?? []) ? (item.ref ?? item.id) : null;
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) return null;
     warn("could not read the spike's tags after the handoff; the note follows the tags read before it");
-    return spikeWantsOwnerReview(before) || spikeAwaitsOwner(before);
+    return spikeWantsOwnerReview(before) || spikeAwaitsOwner(before) ? row.ticket_ref : null;
   }
 }
 
+/** An item's tags over the API; none when the ticket is not an item here (OB-1826). */
 async function apiItemTags(client: ApiClient, idOrRef: string | RowItemRef): Promise<string[]> {
   try {
     return (await readItem(client, idOrRef)).item.tags ?? [];
@@ -768,7 +771,7 @@ async function announceReadyOverApi(
   tierFit: string | null,
   repeat = false,
   spike = false,
-  spikeDoc: { committed: boolean; prUrl: string | null; ownerReview?: boolean } | null = null,
+  spikeDoc: { committed: boolean; prUrl: string | null; ownerReview?: string | null } | null = null,
 ): Promise<ReadyNoteOutcome> {
   const outcome = await composeReadyOverApi(ctx, row, state, builderNote, tierFit, repeat, spike, spikeDoc);
   if (outcome.outcome === "skipped") return outcome;
@@ -788,7 +791,7 @@ async function composeReadyOverApi(
   tierFit: string | null,
   repeat = false,
   spike = false,
-  spikeDoc: { committed: boolean; prUrl: string | null; ownerReview?: boolean } | null = null,
+  spikeDoc: { committed: boolean; prUrl: string | null; ownerReview?: string | null } | null = null,
 ): Promise<ReadyNoteOutcome> {
   // OB-2255, OS-181: the note goes to the ticket's team's sentinel, started if it has none; a project in no team gets none.
   return announceReadyNote({
@@ -805,7 +808,7 @@ async function composeReadyOverApi(
     spike,
     spikeCommitted: spikeDoc?.committed ?? false,
     prUrl: spikeDoc?.prUrl ?? null,
-    spikeOwnerReview: spikeDoc?.ownerReview === true,
+    spikeOwnerReview: spikeDoc?.ownerReview ?? null,
     inbox: (msg) =>
       ctx.client.roleMessageSend(msg.team, { role: msg.role, from: builderIdOf(row), kind: "handoff", ref: msg.ref, body: msg.body, client_key: msg.clientKey }),
     // OS-56: the runs and the inbox cross the wire; the delivery into T3 runs here, where T3 is.

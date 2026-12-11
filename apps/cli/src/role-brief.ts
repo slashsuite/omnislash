@@ -193,9 +193,7 @@ export async function roleBriefStoreFacts(db: Database | Store, teamName: string
 
   const teamRows = rowsInTeam(await listSpinoffs(s), members, parseJsonMap(await settingFor(s, "repo_checkouts")));
   const active = teamRows.filter((r) => !DONE_STATUSES.has(r.status));
-  const ownerReview = new Map<number, boolean>();
-  for (const r of active) ownerReview.set(r.id, await rowAwaitsOwner(s, r));
-  const rows: BriefRow[] = active.map((r) => ({
+  const rows: BriefRow[] = await Promise.all(active.map(async (r) => ({
       id: r.id,
       ticket_ref: r.ticket_ref,
       status: r.status,
@@ -208,8 +206,8 @@ export async function roleBriefStoreFacts(db: Database | Store, teamName: string
       verdict_reason: r.verdict_reason ?? null,
       gate_line: r.gate_line ?? null,
       base_sha: r.base_sha,
-      owner_review: ownerReview.get(r.id) ?? false,
-    }));
+      owner_review: await rowAwaitsOwner(s, r),
+    })));
 
   const askIds = new Set<string>([...TEAM_ROLES.map((r) => teamRoleAgentId(team.name, r)), ...teamRows.map((r) => builderIdOf(r))]);
   const asks = (await listAgents(s))

@@ -116,7 +116,7 @@ describe("a spike waiting on the owner's review is not closed", () => {
   test("a refused close leaves the queued spike answered note in the inbox", async () => {
     const { dbPath, id } = await seed();
     const db = openDb(dbPath);
-    const note = spikeAnsweredNote({ ticket: id, branch: "b", worktree: "/wt", rowId: 1, composedAt: "now", ownerReview: true });
+    const note = spikeAnsweredNote({ ticket: id, branch: "b", worktree: "/wt", rowId: 1, composedAt: "now", ownerReview: id });
     await sendRoleMessage(db, { team: "omnislash", role: "sentinel", from: id, kind: "handoff", ref: id, body: note });
     db.close();
     expect((await runCli(dbPath, ["close", id])).code).toBe(1);
