@@ -34,7 +34,7 @@ function rawRun(over: Record<string, unknown> = {}): Record<string, unknown> {
     conclusion: "failure",
     head_sha: "abcdef1234567890",
     head_commit: { message: "chore: bump" },
-    html_url: `https://github.com/${repo}/actions/runs/${over.id ?? 100}`,
+    html_url: `https://github.com/${repo}/actions/runs/${String(over.id ?? 100)}`,
     repository: { full_name: repo },
     ...over,
   };
