@@ -243,6 +243,34 @@ describe("the end pass", () => {
     expect((await leaseStatus(h.store)).map((l) => l.resource)).not.toContain("role:t:architect");
   });
 
+  test("a thread already settled: the run ends idle with no note request, and the thread is unpinned", async () => {
+    const h = await local();
+    const { run, thread } = await openRun(h, "architect");
+    thread.settled = true;
+    const c = clock();
+    const res = await endPass(storeRoleBackend(h.store), storeInboxBackend(h.store), () => t3Seam(), "t", deps(c));
+    expect(fake!.sends).toEqual([]);
+    expect(fake!.unpinned).toEqual([thread.threadId]);
+    expect(res).toMatchObject([{ role: "architect", run_id: run.id, result: "ended", end_reason: "idle" }]);
+    const [ended] = await allRuns(h.store);
+    expect(ended).toMatchObject({ end_reason: "idle" });
+    expect((await leaseStatus(h.store)).map((l) => l.resource)).not.toContain("role:t:architect");
+  });
+
+  test("a thread already archived: the run ends idle with no note request, and the thread is unpinned", async () => {
+    const h = await local();
+    const { run, thread } = await openRun(h, "architect");
+    thread.archived = true;
+    const c = clock();
+    const res = await endPass(storeRoleBackend(h.store), storeInboxBackend(h.store), () => t3Seam(), "t", deps(c));
+    expect(fake!.sends).toEqual([]);
+    expect(fake!.unpinned).toEqual([thread.threadId]);
+    expect(res).toMatchObject([{ role: "architect", run_id: run.id, result: "ended", end_reason: "idle" }]);
+    const [ended] = await allRuns(h.store);
+    expect(ended).toMatchObject({ end_reason: "idle" });
+    expect((await leaseStatus(h.store)).map((l) => l.resource)).not.toContain("role:t:architect");
+  });
+
   test("no note within 10 minutes: the run stays open, its thread is not settled, and the kept line prints", async () => {
     const h = await local();
     const { thread } = await openRun(h, "architect");
