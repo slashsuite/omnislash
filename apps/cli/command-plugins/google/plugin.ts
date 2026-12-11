@@ -298,24 +298,25 @@ export default definePlugin({
         subcommands: {
           sync: {
             summary: "Poll Gmail into the local/Postgres store",
-            usage: ["gmail sync [--backfill] [--days <n>|--since <when>|--query <q>] [--max <n>]"],
+            usage: ["gmail sync [--account <name>] [--backfill] [--days <n>|--since <when>|--query <q>] [--max <n>]"],
             flags: [
+              { flag: "--account <name>", description: "Sync only this Google account (default: every signed-in account)" },
               { flag: "--backfill", description: "Run bounded backfill (default last 30 days)" },
               { flag: "--days <n>", description: "Backfill window in days" },
               { flag: "--since <when>", description: "Start date for backfill" },
               { flag: "--query <q>", description: "Raw Gmail search query" },
               { flag: "--max <n>", description: "Max messages per run (default 500)" },
             ],
-            examples: ["gmail sync", "gmail sync --backfill --days 14"],
+            examples: ["gmail sync", "gmail sync --account work", "gmail sync --backfill --days 14"],
           },
           search: {
             summary: "Full-text search over ingested email",
-            usage: ["gmail search <query>"],
+            usage: ["gmail search <query> [--account <name>]"],
             examples: ['gmail search "invoice"'],
           },
           list: {
             summary: "List recent ingested emails",
-            usage: ["gmail list [--since <when>] [--limit <n>]"],
+            usage: ["gmail list [--account <name>] [--since <when>] [--limit <n>]"],
             flags: [
               { flag: "--since <when>", description: "Only messages since date or duration" },
               { flag: "--limit <n>", description: "Max messages to list" },
@@ -324,12 +325,12 @@ export default definePlugin({
           },
           read: {
             summary: "Read one email message and list its attachments",
-            usage: ["gmail read <message-id>"],
+            usage: ["gmail read <message-id> [--account <name>]"],
             examples: ["gmail read 18c9a1b2c3d4"],
           },
           attachment: {
             summary: "Download attachments from a Gmail message to this machine",
-            usage: ["gmail attachment <message-id> [--name <file>] [--out <dir>] [--force]"],
+            usage: ["gmail attachment <message-id> [--account <name>] [--name <file>] [--out <dir>] [--force]"],
             flags: [
               { flag: "--name <file>", description: "Download only the named attachment" },
               { flag: "--out <dir>", description: "Output directory (default $TMPDIR/ob-gmail/<id>/)" },
@@ -339,7 +340,7 @@ export default definePlugin({
           },
           draft: {
             summary: "Create a Gmail draft (never sends automatically)",
-            usage: ["gmail draft --to <addr> [--subject <s>] (--body <t>|--body-file <f>) [--attach <f>]..."],
+            usage: ["gmail draft --account <name> --to <addr> [--subject <s>] (--body <t>|--body-file <f>) [--attach <f>]..."],
             flags: [
               { flag: "--to <addr>", description: "Recipient address (required)" },
               { flag: "--subject <text>", description: "Email subject" },
@@ -350,17 +351,17 @@ export default definePlugin({
               { flag: "--reply-to <id>", description: "Thread onto an existing message id" },
               { flag: "--attach <file>", description: "Attach a local file (repeatable, 10 MB total)" },
             ],
-            examples: ['gmail draft --to alice@example.com --subject "Update" --body "See attached."'],
+            examples: ['gmail draft --account personal --to alice@example.com --subject "Update" --body "See attached."'],
           },
           drafts: {
             summary: "List Gmail drafts newest first",
-            usage: ["gmail drafts [--limit <n>]"],
+            usage: ["gmail drafts --account <name> [--limit <n>]"],
             flags: [{ flag: "--limit <n>", description: "Maximum drafts to list (default 20)" }],
-            examples: ["gmail drafts"],
+            examples: ["gmail drafts --account personal"],
           },
           "draft-edit": {
             summary: "Modify an existing Gmail draft in place",
-            usage: ["gmail draft-edit <draft-id> [--to <addr>] [--subject <s>] [--body <t>|--body-file <f>]"],
+            usage: ["gmail draft-edit <draft-id> --account <name> [--to <addr>] [--subject <s>] [--body <t>|--body-file <f>]"],
             flags: [
               { flag: "--from <addr>", description: "Replace Send-as address" },
               { flag: "--to <addr>", description: "Replace recipient" },
@@ -371,25 +372,25 @@ export default definePlugin({
               { flag: "--attach <file>", description: "Replace attachments (repeatable)" },
               { flag: "--no-attach", description: "Remove all attachments" },
             ],
-            examples: ['gmail draft-edit r123 --subject "Revised update"'],
+            examples: ['gmail draft-edit r123 --account personal --subject "Revised update"'],
           },
           "draft-delete": {
             summary: "Permanently delete a Gmail draft (requires --confirm)",
-            usage: ["gmail draft-delete <draft-id> --confirm"],
+            usage: ["gmail draft-delete <draft-id> --account <name> --confirm"],
             flags: [{ flag: "--confirm", description: "Required confirmation (prints preview without it)" }],
-            examples: ["gmail draft-delete r123 --confirm"],
+            examples: ["gmail draft-delete r123 --account personal --confirm"],
           },
           "send-draft": {
             summary: "Send an existing draft matching its preview hash",
-            usage: ["gmail send-draft <draft-id> --confirm --hash <hex>"],
+            usage: ["gmail send-draft <draft-id> --confirm --hash <hex> --account <name>"],
             flags: [
               { flag: "--confirm", description: "Required human confirmation" },
               { flag: "--hash <hex>", description: "Draft content hash printed by preview (required)" },
             ],
-            examples: ["gmail send-draft r123 --confirm --hash a1b2c3d4"],
+            examples: ["gmail send-draft r123 --account personal --confirm --hash a1b2c3d4"],
           },
         },
-        examples: ["gmail list --limit 10", "gmail drafts", "gmail search invoice"],
+        examples: ["gmail list --limit 10", "gmail list --account work", "gmail drafts --account personal", "gmail search invoice"],
         notes: ["Served over the API: runs on the host using stored secret 'google'."],
       },
     },
@@ -434,12 +435,13 @@ export default definePlugin({
       apiHandler: apiGoogle,
       help: {
         summary: "Authenticate Google OAuth locally or via hosted consent URL",
-        usage: ["google auth [flags]", "google auth-url"],
+        usage: ["google auth [--account <name>] [flags]", "google auth-url [--account <name>]"],
         subcommands: {
           auth: {
             summary: "Run loopback OAuth on this machine and store secret 'google'",
-            usage: ["google auth [--client <json> | --client-id <id> --client-secret <s>] [--scopes <csv>]"],
+            usage: ["google auth [--account <name>] [--client <json> | --client-id <id> --client-secret <s>] [--scopes <csv>]"],
             flags: [
+              { flag: "--account <name>", description: "Sign in another Google account; its token goes to secret google-account-<name> (default: personal, secret google)" },
               { flag: "--client <file>", description: "Path to Google client_secret.json" },
               { flag: "--client-id <id>", description: "OAuth client id" },
               { flag: "--client-secret <s>", description: "OAuth client secret" },
@@ -450,12 +452,12 @@ export default definePlugin({
           },
           "auth-url": {
             summary: "Print a hosted OAuth authorize URL served by the API host",
-            usage: ["google auth-url"],
-            examples: ["google auth-url"],
+            usage: ["google auth-url [--account <name>]"],
+            examples: ["google auth-url", "google auth-url --account work"],
             notes: ["Served over the API: mints a one-time state for tap-to-reauth on any device."],
           },
         },
-        examples: ["google auth", "google auth-url"],
+        examples: ["google auth", "google auth --account work", "google auth-url"],
       },
     },
   },
