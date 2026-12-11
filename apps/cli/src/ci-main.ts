@@ -224,7 +224,7 @@ async function failingJobs(rest: GithubRest, run: CiRun): Promise<FailedJobs> {
       // Steps after a failed one come back skipped, so the failed step is the one that broke the job.
       const step = (j.steps ?? []).find((s) => s.conclusion === "failure" && AUDIT_NAME.test(s.name ?? ""));
       if (step) audit = { job: j.name ?? "(unnamed)", step: step.name ?? null };
-      else if (AUDIT_NAME.test(j.name ?? "")) audit = { job: j.name!, step: null };
+      else if (j.name && AUDIT_NAME.test(j.name)) audit = { job: j.name, step: null };
       if (audit) break;
     }
     const names = failed.map((j) => j.name ?? "(unnamed)");
@@ -246,6 +246,11 @@ function auditTitle(run: CiRun): string {
 async function auditTicket(store: Store, project: Project, run: CiRun, audit: NonNullable<FailedJobs["audit"]>): Promise<string> {
   const title = auditTitle(run);
   return store.txn("file the audit ticket", async (s) => {
+    // sqlite's BEGIN IMMEDIATE already serialises writers; Postgres runs read committed, so lock the project row
+    // to keep two runs from both missing the open ticket.
+    if (s.kind === "postgres") {
+      await (s.q.select({ id: s.t.project.id }).from(s.t.project).where(eq(s.t.project.id, project.id)) as unknown as { for(m: "update"): Promise<unknown> }).for("update");
+    }
     const it = s.t.item;
     const open = (await s.q
       .select({ id: it.id })
@@ -390,10 +395,16 @@ async function tellRed(store: Store, run: CiRun, deps: CiDeps): Promise<CiOutcom
   const jobs = project ? await failingJobs(deps.rest, run) : null;
   let ticket: string | null = null;
   if (project && jobs?.audit) {
-    const ticketId = await auditTicket(store, project, run, jobs.audit);
-    await store.q.update(t).set({ ticket_id: ticketId }).where(eq(t.run_id, run.runId));
-    const row = await getItem(store, ticketId);
-    ticket = row ? displayRef(row) : ticketId;
+    try {
+      const ticketId = await auditTicket(store, project, run, jobs.audit);
+      await store.q.update(t).set({ ticket_id: ticketId }).where(eq(t.run_id, run.runId));
+      const row = await getItem(store, ticketId);
+      ticket = row ? displayRef(row) : ticketId;
+    } catch (err) {
+      // Leave no claim behind, so the catch-up tries this run again.
+      await store.q.delete(t).where(eq(t.run_id, run.runId));
+      return { ...base(run), action: "failed", target: null, reason: `could not file the audit ticket: ${(err as Error).message}` };
+    }
   }
   if (route.kind === "nobody") return { ...base(run), action: "recorded", target: null, reason: route.reason };
   const note = redNote(run, (jobs ?? (await failingJobs(deps.rest, run))).text, ticket);
@@ -422,15 +433,23 @@ async function recover(store: Store, run: CiRun, deps: CiDeps): Promise<CiOutcom
     .set({ recovered_at: now })
     .where(and(inArray(t.run_id, older), isNull(t.recovered_at)))
     .returning({ run_id: t.run_id, target: t.target, ticket_id: t.ticket_id })) as Array<{ run_id: string; target: string | null; ticket_id: string | null }>);
-  // Green notes on each audit ticket the recovered runs named, and never closes it: the owner closes it.
-  for (const id of new Set(mine.map((r) => r.ticket_id).filter((x): x is string => x !== null))) {
-    const item = await getItem(store, id);
-    if (item && !item.closed_at) await appendNote(store, id, `main is green again at ${run.sha.slice(0, 7)}: ${run.url}`);
-  }
   if (mine.length === 0) return { ...base(run), action: "already", target: null, reason: "another delivery already recovered it" };
-  if (!mine.some((r) => r.target !== null)) return { ...base(run), action: "recovered", target: null, reason: "nobody was told the red, so nobody is told the green" };
+  // Green notes on each audit ticket the recovered runs named, once the recovery is final, and never closes it.
+  const noteTickets = async (): Promise<void> => {
+    for (const id of new Set(mine.map((r) => r.ticket_id).filter((x): x is string => x !== null))) {
+      const item = await getItem(store, id);
+      if (item && !item.closed_at) await appendNote(store, id, `main is green again at ${run.sha.slice(0, 7)}: ${run.url}`);
+    }
+  };
+  if (!mine.some((r) => r.target !== null)) {
+    await noteTickets();
+    return { ...base(run), action: "recovered", target: null, reason: "nobody was told the red, so nobody is told the green" };
+  }
   const route = await routeFor(store, run.repo);
-  if (route.kind !== "inbox") return { ...base(run), action: "recovered", target: null, reason: route.reason };
+  if (route.kind !== "inbox") {
+    await noteTickets();
+    return { ...base(run), action: "recovered", target: null, reason: route.reason };
+  }
   const undo = async () => {
     await store.q.update(t).set({ recovered_at: null }).where(inArray(t.run_id, mine.map((r) => r.run_id)));
   };
@@ -439,6 +458,7 @@ async function recover(store: Store, run: CiRun, deps: CiDeps): Promise<CiOutcom
     await undo();
     return { ...base(run), action: "failed", target: route.agentId, reason: failed };
   }
+  await noteTickets();
   return { ...base(run), action: "recovered", target: route.agentId, reason: null };
 }
 

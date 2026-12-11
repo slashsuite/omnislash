@@ -1,13 +1,14 @@
 // A red run of main's own gate that fails on the dependency audit files one high ticket in the repo's project,
 // names it in the sentinel note, and gets a note (never a close) when main is green again. Schedule and dispatch
 // runs count as main's gate; a pull_request run does not. Repos are invented.
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { openDb } from "../../../apps/cli/src/db.ts";
-import { asStore, type Store } from "../../../apps/cli/src/db/store.ts";
+import { asStore, openStore, type Store } from "../../../apps/cli/src/db/store.ts";
+import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
 import { createObApi } from "../../../apps/cli/src/api/server.ts";
 import { setSecret } from "../../../apps/cli/src/secrets.ts";
-import { __setCiSend, __setGithubRest, GITHUB_WEBHOOK_PATH, signWebhookBody, WEBHOOK_SECRET_NAME, type GithubRest } from "../../../apps/cli/src/ci-main.ts";
+import { __setCiSend, __setGithubRest, GITHUB_WEBHOOK_PATH, handleRun, signWebhookBody, WEBHOOK_SECRET_NAME, type CiRun, type GithubRest } from "../../../apps/cli/src/ci-main.ts";
 import { migratedDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
 
 const SECRET = "test-webhook-secret";
@@ -205,6 +206,20 @@ describe("a red main gate on an audit", () => {
     expect(ticket!.closed_at).toBeNull();
     expect(ticket!.body.match(/main is green again at abcdef1/g)).toHaveLength(1);
     expect(r.sent().at(-1)).toContain("main is green again");
+    await r.post({ id: 102 });
+    expect(r.tickets()).toHaveLength(1);
+    expect(r.sent().at(-1)).toContain(`ticket:     ${ticket!.ref}`);
+  });
+
+  test("a green whose send is refused, then retried, adds the note once", async () => {
+    const r = await rig();
+    await r.post({ id: 100 });
+    r.refuse(true);
+    await r.post({ id: 101, conclusion: "success" });
+    expect(r.tickets()[0]!.body).not.toContain("main is green again");
+    r.refuse(false);
+    await r.post({ id: 101, conclusion: "success" });
+    expect(r.tickets()[0]!.body.match(/main is green again/g)).toHaveLength(1);
   });
 
   test("green notes the ticket even when nobody was told the red (a project in no team)", async () => {
@@ -232,5 +247,26 @@ describe("a red main gate on an audit", () => {
     await r.post({ id: 101, event: "workflow_dispatch" });
     expect(r.sent()).toHaveLength(1);
     expect(r.tickets()).toHaveLength(1);
+  });
+});
+
+describe("on Postgres", () => {
+  let store: Store;
+  beforeEach(async () => {
+    const lease = await leaseRealPgDb();
+    store = await openStore({ kind: "postgres", connection: lease.options as unknown as Record<string, unknown> });
+  });
+
+  test("two red runs at the same moment file one audit ticket", async () => {
+    await store.q.insert(store.t.team).values({ name: "acme", created_at: AT });
+    await store.q.insert(store.t.project).values({ id: "app", name: "app", kind: "side", key: "AC", git_remote: "git@github.com:acme/app.git", created_at: AT, team_name: "acme" });
+    const rest: GithubRest = { request: async <T>() => ({ jobs: AUDIT_JOBS }) as T };
+    const run: CiRun = { runId: "100", repo: "acme/app", workflowId: "7", workflow: "CI", branch: "main", event: "schedule", conclusion: "failure", sha: "abc", subject: "s", url: "u" };
+    const outs = await Promise.all([handleRun(store, run, { rest }), handleRun(store, { ...run, runId: "101" }, { rest })]);
+    expect(outs.map((o) => o.action)).toEqual(["told", "told"]);
+    const items = (await store.q.select({ id: store.t.item.id }).from(store.t.item)) as Array<{ id: string }>;
+    expect(items).toHaveLength(1);
+    const rows = (await store.q.select({ ticket_id: store.t.ciMainNotice.ticket_id }).from(store.t.ciMainNotice)) as Array<{ ticket_id: string | null }>;
+    expect(rows.map((x) => x.ticket_id)).toEqual([items[0]!.id, items[0]!.id]);
   });
 });
