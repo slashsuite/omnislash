@@ -42,7 +42,7 @@ import { overlapFor, printOverlap, warnDispatchOverlap, type DispatchOverlapDeps
 import { findBranchConflicts, renderConflictCheck, type ConflictDeps, type ConflictSource } from "../../../../platform/cli-coord/src/spinoff-conflicts.ts";
 import { IN_FLIGHT } from "../../../../platform/cli-coord/src/spinoff-vocab.ts";
 import { WORK_TAGS } from "../work-tags.ts";
-import { formatSpikeReport, isSpikeTagged } from "../../../../platform/cli-coord/src/spinoff-spike.ts";
+import { formatSpikeReport, isSpikeTagged, spikeAwaitsOwner } from "../../../../platform/cli-coord/src/spinoff-spike.ts";
 import { parseSince, reportMix } from "../../../../platform/cli-coord/src/spinoff-mix.ts";
 import { abandonSpinoff, renderAbandon, type AbandonDeps } from "../../../../platform/cli-coord/src/spinoff-abandon.ts";
 import { formatHold, leaseHolderId, ticketLeaseKey, worktreeLeaseKey, type LeaseHold } from "../../../../platform/cli-coord/src/lease.ts";
@@ -755,7 +755,7 @@ async function announceReadyOverApi(
   tierFit: string | null,
   repeat = false,
   spike = false,
-  spikeDoc: { committed: boolean; prUrl: string | null } | null = null,
+  spikeDoc: { committed: boolean; prUrl: string | null; ownerReview?: boolean } | null = null,
 ): Promise<ReadyNoteOutcome> {
   const outcome = await composeReadyOverApi(ctx, row, state, builderNote, tierFit, repeat, spike, spikeDoc);
   if (outcome.outcome === "skipped") return outcome;
@@ -775,7 +775,7 @@ async function composeReadyOverApi(
   tierFit: string | null,
   repeat = false,
   spike = false,
-  spikeDoc: { committed: boolean; prUrl: string | null } | null = null,
+  spikeDoc: { committed: boolean; prUrl: string | null; ownerReview?: boolean } | null = null,
 ): Promise<ReadyNoteOutcome> {
   // OB-2255, OS-181: the note goes to the ticket's team's sentinel, started if it has none; a project in no team gets none.
   return announceReadyNote({
@@ -792,6 +792,7 @@ async function composeReadyOverApi(
     spike,
     spikeCommitted: spikeDoc?.committed ?? false,
     prUrl: spikeDoc?.prUrl ?? null,
+    spikeOwnerReview: spikeDoc?.ownerReview === true,
     inbox: (msg) =>
       ctx.client.roleMessageSend(msg.team, { role: msg.role, from: builderIdOf(row), kind: "handoff", ref: msg.ref, body: msg.body, client_key: msg.clientKey }),
     // OS-56: the runs and the inbox cross the wire; the delivery into T3 runs here, where T3 is.
@@ -1642,7 +1643,8 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
     });
     const tierFitRecorded = res.tierFit ?? null;
     // OB-2227: a spike may carry a documentation commit and its PR; read here, where the checkout is.
-    const spikeDoc = res.spike ? spikeDocFactsFor(res.row) : null;
+    // After the stamp the tags are read again: the host may have put the spike on the owner's review.
+    const spikeDoc = res.spike ? { ...spikeDocFactsFor(res.row), ownerReview: spikeAwaitsOwner(await apiItemTags(ctx.client, res.row)) } : null;
     const state = rowVerdictState(res.row);
     // 1133: the builder's readying note comes back WITH the stamp (the host read it before overwriting it),
     // so the client never has to read the registry before the stamp and cannot get that order wrong.

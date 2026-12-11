@@ -10,7 +10,9 @@ import type { Store } from "./db/store.ts";
 import { complexityLabel, complexityOf } from "./models-file.ts";
 import { asStore } from "./db/store.ts";
 import { getFocusProject } from "./config.ts";
-import { queryItems, type ItemRow } from "./items.ts";
+import { queryItems, tagsForItems, type ItemRow } from "./items.ts";
+import { resolveItemId } from "./refs.ts";
+import { spikeAwaitsOwner } from "../../../platform/cli-coord/src/spinoff-spike.ts";
 import { listRoleMessages, type RoleMessage } from "./inbox.ts";
 import { effectivePriority, priorityName } from "./priority.ts";
 import { dependencyRaises } from "./dep-priority.ts";
@@ -56,6 +58,8 @@ export interface BriefRow {
   verdict_reason?: string | null;
   gate_line?: string | null;
   base_sha?: string | null;
+  /** The row's spike waits on the owner's review (tagged needs-owner). */
+  owner_review?: boolean;
 }
 
 /** What the store holds for a brief: everything but pacing and the gate facts. */
@@ -185,6 +189,10 @@ export async function roleBriefStoreFacts(db: Database | Store, teamName: string
 
   const teamRows = rowsInTeam(await listSpinoffs(s), members, parseJsonMap(await settingFor(s, "repo_checkouts")));
   const active = teamRows.filter((r) => !DONE_STATUSES.has(r.status));
+  // Tags by the row's item id, else its ticket ref (the fallback spinoffTicketTagsFor uses).
+  const rowItem = new Map<number, string | null>();
+  for (const r of active) rowItem.set(r.id, r.item_id ?? (await resolveItemId(s, r.ticket_ref)));
+  const rowTags = await tagsForItems(s, [...new Set([...rowItem.values()].filter((x): x is string => !!x))]);
   const rows: BriefRow[] = active.map((r) => ({
       id: r.id,
       ticket_ref: r.ticket_ref,
@@ -198,6 +206,7 @@ export async function roleBriefStoreFacts(db: Database | Store, teamName: string
       verdict_reason: r.verdict_reason ?? null,
       gate_line: r.gate_line ?? null,
       base_sha: r.base_sha,
+      owner_review: spikeAwaitsOwner(rowTags.get(rowItem.get(r.id) ?? "") ?? []),
     }));
 
   const askIds = new Set<string>([...TEAM_ROLES.map((r) => teamRoleAgentId(team.name, r)), ...teamRows.map((r) => builderIdOf(r))]);
@@ -312,7 +321,7 @@ export function renderRoleBrief(f: RoleBriefFacts): string {
   section("Pacing", [pacingLine(f.pacing)]);
   section(
     "Rows in flight",
-    capped(f.rows, (r) => `${r.ticket_ref} ${spinoffStatusWord(r.status)}, ${r.complexity === null ? "complexity -" : complexityLabel(r.complexity)}, branch ${r.branch}`),
+    capped(f.rows, (r) => `${r.ticket_ref} ${spinoffStatusWord(r.status)}, ${r.complexity === null ? "complexity -" : complexityLabel(r.complexity)}, branch ${r.branch}${r.owner_review ? ", waiting on owner review" : ""}`),
   );
   section(
     "PRs to gate",

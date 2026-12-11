@@ -54,6 +54,7 @@ export async function machineView(): Promise<MachineView> {
       phase: phaseOf(row as { phase?: unknown }),
       builderStatus: statusOf.get(builderIdOf(row)) ?? null,
       spike: isSpikeTagged(tags.get(item.id) ?? []),
+      needsOwner: (tags.get(item.id) ?? []).includes("needs-owner"),
       verdict: row.status === "launched" ? verdictOf(row) : null,
     }),
   }));

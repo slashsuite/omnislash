@@ -75,8 +75,12 @@ export function placeRow(input: {
   spike: boolean;
   /** The row's verdict, `State: partial - …` as rowVerdictState reads it, or null. */
   verdict?: string | null;
+  /** The row's item is tagged needs-owner: a live spike then waits on the owner's review. */
+  needsOwner?: boolean;
 }): string {
-  const { status, phase, builderStatus, spike, verdict } = input;
+  const { status, phase, builderStatus, spike, verdict, needsOwner } = input;
+  const live = status === "pending" || status === "launching" || status === "launched";
+  if (spike && live && needsOwner) return "owner_call";
   if (spike && (status === "pending" || status === "launching" || status === "launched")) return "spike";
   if (status === "launched" && (builderStatus === "needs-human" || builderStatus === "blocked")) return "owner_call";
   if (status === "launched" && isPartial(verdict)) return "partial";

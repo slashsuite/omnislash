@@ -1,7 +1,7 @@
 import { type Ctx, emitItem, itemArg } from "../ctx.ts";
 import { UsageError } from "../errors.ts";
 import { decisionOptsOf } from "../decisions.ts";
-import { closeAndLand, type CloseAndLandResult } from "../close.ts";
+import { assertCloseAllowed, closeAndLand, type CloseAndLandResult } from "../close.ts";
 import { print, warn, type Mode } from "../output.ts";
 import { syncIssueState } from "../tracker-link.ts";
 import { refsFor } from "../refs.ts";
@@ -303,6 +303,7 @@ export async function cmdClose(ctx: Ctx): Promise<void> {
   if (!id) throw new UsageError("close requires an <id>");
   if (ctx.flags["dry-run"]) {
     await assertTransition(ctx.store ?? ctx.db, id, "done");
+    await assertCloseAllowed(ctx.store ?? ctx.db, id);
     await previewBoth(ctx, id, "closed");
     return;
   }
@@ -380,6 +381,7 @@ export async function cmdState(ctx: Ctx): Promise<void> {
   if (to === "done") {
     if (ctx.flags["dry-run"]) {
       await assertTransition(ctx.store ?? ctx.db, id, "done");
+      await assertCloseAllowed(ctx.store ?? ctx.db, id);
       await previewBoth(ctx, id, "closed");
       return;
     }
