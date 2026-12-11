@@ -221,7 +221,7 @@ async function endHeld(
     // T3 no longer knows the thread: the run ends as gone, with nothing to settle.
     if (!read) return ended("gone", `thread ${threadId} is gone`, null);
     const { thread } = read;
-    if (thread.settled || thread.archived) return ended(d.reason, `thread ${threadId} was already ${thread.archived ? "archived" : "settled"}`, null);
+    if (thread.settled || thread.archived) return ended(d.reason, `thread ${threadId} was already ${thread.archived ? "archived" : "settled"}`, s);
     if (!d.noted) return kept("its thread is live again");
     const busy = busyReason(thread, await queuedCount(s, threadId));
     if (busy) return kept(busy);
