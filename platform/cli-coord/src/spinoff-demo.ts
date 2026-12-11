@@ -9,12 +9,12 @@ import type { SpinoffRow, StampInput } from "./commands/spinoff.ts";
 // every lifecycle pass can leave it alone without reading the ticket's tags.
 
 const DEMO_TAG = "demo";
-export const DEMO_PREFIX = "demo:";
+const DEMO_PREFIX = "demo:";
 const DEMO_BRANCH_PREFIX = "demo/";
 /** The section a demo's body must carry: what to run and how. */
 export const DEMO_SECTION = "Demo";
 /** How long `demo-done` waits after SIGTERM before it sends SIGKILL. */
-export const DEMO_STOP_GRACE_MS = 10_000;
+const DEMO_STOP_GRACE_MS = 10_000;
 
 /** Is this item a demo? The tag is matched exactly: `demo-kind` is not one. Pure. */
 export function isDemoTagged(tags: readonly string[]): boolean {
