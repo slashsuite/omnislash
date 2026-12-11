@@ -18,10 +18,11 @@ VARIABLES
   dropped,                     \* messages a person's `ob role end` left in the queue (their choice), or that went with a thread T3 lost
   pc, cur, todo, sent, why,    \* each actor's step, the run it read, its messages, and the tick's reason to end
   hold, crashes, lateSend,
-  lost, miss                   \* per run: whether this T3 no longer knows its thread, and whether a read recorded that miss
-vars == <<rst, settled, busy, stored, read, queue, got, dropped, pc, cur, todo, sent, why, hold, crashes, lateSend, lost, miss>>
-runs == <<rst, settled, busy, lost, miss>>
-seen == <<lost, miss>>
+  lost, miss, gone             \* per run: whether this T3 no longer knows its thread, whether a read recorded that miss,
+                               \* and whether the run ended because its thread was missing
+vars == <<rst, settled, busy, stored, read, queue, got, dropped, pc, cur, todo, sent, why, hold, crashes, lateSend, lost, miss, gone>>
+runs == <<rst, settled, busy, lost, miss, gone>>
+seen == <<lost, miss, gone>>
 msgs == <<stored, read, queue, got, dropped>>
 rest == <<crashes, lateSend>>
 
@@ -39,7 +40,7 @@ Init ==
   /\ pc = [a \in Actors |-> "idle"] /\ cur = [a \in Actors |-> 0]
   /\ todo = [d \in Deliveries |-> {}] /\ sent = [d \in Deliveries |-> {}]
   /\ why = "idle" /\ hold = "free" /\ crashes = 0 /\ lateSend = FALSE
-  /\ lost = [n \in Runs |-> "no"] /\ miss = [n \in Runs |-> FALSE]
+  /\ lost = [n \in Runs |-> "no"] /\ miss = [n \in Runs |-> FALSE] /\ gone = [n \in Runs |-> FALSE]
 
 \* --- the hold ---
 Take(a) == IF Hold THEN hold = "free" /\ hold' = a ELSE UNCHANGED hold
@@ -71,10 +72,11 @@ DOpen(d) == pc[d] = "open" /\ UNCHANGED <<runs, msgs, todo, sent, why, rest>>
 \* is a miss: the first is recorded and the delivery leaves, sending nothing; a second ends the run as gone.
 DThread(d) == pc[d] = "thread" /\ UNCHANGED <<settled, busy, lost, msgs, todo, sent, why, rest>>
   /\ IF lost[cur[d]] = "lost" /\ ~miss[cur[d]]
-       THEN miss' = [miss EXCEPT ![cur[d]] = TRUE] /\ Leave(d) /\ UNCHANGED rst
+       THEN miss' = [miss EXCEPT ![cur[d]] = TRUE] /\ Leave(d) /\ UNCHANGED <<rst, gone>>
      ELSE IF settled[cur[d]] \/ lost[cur[d]] = "lost"
        THEN rst' = [rst EXCEPT ![cur[d]] = "ended"] /\ Goto(d, "mark") /\ UNCHANGED <<miss, cur, hold>>
-     ELSE miss' = [miss EXCEPT ![cur[d]] = FALSE] /\ Goto(d, "list") /\ UNCHANGED <<rst, cur, hold>>
+            /\ gone' = [gone EXCEPT ![cur[d]] = lost[cur[d]] = "lost"]
+     ELSE miss' = [miss EXCEPT ![cur[d]] = FALSE] /\ Goto(d, "list") /\ UNCHANGED <<rst, cur, hold, gone>>
 DMark(d) == pc[d] = "mark" /\ UNCHANGED <<seen, settled, busy, msgs, todo, sent, why, rest>>
   /\ IF Active # {} THEN Leave(d) /\ UNCHANGED rst
      ELSE \E n \in Runs : /\ rst[n] = "none" /\ \A k \in Runs : k < n => rst[k] # "none"
@@ -136,8 +138,8 @@ TEnd == pc["tick"] = "end" /\ rst' = [rst EXCEPT ![cur["tick"]] = "ended"] /\ Le
 TMiss == pc["tick"] = "idle" /\ (Hold => hold = "free")
   /\ UNCHANGED <<settled, busy, lost, msgs, pc, cur, todo, sent, why, hold, rest>>
   /\ \E n \in Runs \ {MaxRun} : rst[n] = "open" /\ lost[n] = "lost"
-       /\ IF miss[n] THEN rst' = [rst EXCEPT ![n] = "ended"] /\ UNCHANGED miss
-          ELSE miss' = [miss EXCEPT ![n] = TRUE] /\ UNCHANGED rst
+       /\ IF miss[n] THEN rst' = [rst EXCEPT ![n] = "ended"] /\ gone' = [gone EXCEPT ![n] = TRUE] /\ UNCHANGED miss
+          ELSE miss' = [miss EXCEPT ![n] = TRUE] /\ UNCHANGED <<rst, gone>>
 Tick == TMiss \/ TDue \/ TTake \/ TThread \/ TQueue \/ TInbox \/ TSettle \/ TEnd
 
 \* --- a person: endOpenRoleRun (commands/role.ts). Waits for the hold; queued messages do not refuse it ---
@@ -163,9 +165,9 @@ Lapse == hold = "lapsing" /\ hold' = "free" /\ UNCHANGED <<runs, msgs, pc, cur, 
 \* What its queue held goes with it: T3's loss, which no rule here can undo.
 Vanish(n) == n # MaxRun /\ rst[n] = "open" /\ lost[n] = "no" /\ lost' = [lost EXCEPT ![n] = "lost"]
   /\ dropped' = dropped \cup Queued(n) /\ queue' = [m \in Msgs |-> IF queue[m] = n THEN 0 ELSE queue[m]]
-  /\ UNCHANGED <<rst, settled, busy, miss, stored, read, got, pc, cur, todo, sent, why, hold, rest>>
+  /\ UNCHANGED <<rst, settled, busy, miss, gone, stored, read, got, pc, cur, todo, sent, why, hold, rest>>
 Return(n) == lost[n] = "lost" /\ lost' = [lost EXCEPT ![n] = "back"]
-  /\ UNCHANGED <<rst, settled, busy, miss, msgs, pc, cur, todo, sent, why, hold, rest>>
+  /\ UNCHANGED <<rst, settled, busy, miss, gone, msgs, pc, cur, todo, sent, why, hold, rest>>
 
 Next == (\E n \in Runs : Vanish(n) \/ Return(n)) \/ (\E m \in Msgs : Store(m)) \/ (\E n \in Runs : Turn(n) \/ TurnEnds(n)) \/ (\E d \in Deliveries : Delivery(d))
         \/ Tick \/ Person \/ (\E a \in Actors : Crash(a)) \/ Lapse
@@ -180,7 +182,9 @@ Spec == Init /\ [][Next]_vars /\ Fair
 \* --- the rules ---
 TypeOK == /\ read \subseteq stored /\ rst \in [Runs -> {"none", "launching", "open", "ended"}]
           /\ hold \in Actors \cup {"free", "lapsing"} /\ queue \in [Msgs -> 0..MaxRun]
-          /\ lost \in [Runs -> {"no", "lost", "back"}] /\ miss \in [Runs -> BOOLEAN]
+          /\ lost \in [Runs -> {"no", "lost", "back"}] /\ miss \in [Runs -> BOOLEAN] /\ gone \in [Runs -> BOOLEAN]
+\* A run ends because its thread is missing only after an earlier read recorded the miss: never on the first.
+GoneOnSecondMiss == \A n \in Runs : gone[n] => miss[n]
 NeverLost == \A m \in read : m \in got \cup dropped \/ (queue[m] # 0 /\ Live(queue[m]))
 NoSendToEnded == ~lateSend
 OneOpenRun == \A a, b \in Runs : {rst[a], rst[b]} \subseteq {"launching", "open"} => a = b

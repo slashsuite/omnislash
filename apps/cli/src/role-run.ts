@@ -171,6 +171,11 @@ export function missStep(run: Pick<RoleRun, "missing_since">, now: Date): "mark"
   return Number.isNaN(since) || now.getTime() - since >= MISSING_GRACE_MS ? "end" : "wait";
 }
 
+/** Clears a run's first miss once its thread is found live again. Pure. */
+export function found(run: Pick<RoleRun, "missing_since">): RoleRunPatch {
+  return run.missing_since === null ? {} : { missing_since: null };
+}
+
 /** A run kept open on a first miss of its thread: nothing is sent and no new run is opened until a second miss ends it. */
 export class MissingThreadError extends AppError {
   constructor(

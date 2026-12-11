@@ -272,6 +272,9 @@ const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
       expect((await h.run(["role", "start", "t", "architect"])).code).toBe(0);
       const t = h.store.t.roleRun;
       await h.store.q.update(t).set({ missing_since: new Date().toISOString() }).where(eq(t.id, 1));
+      expect((await h.run(["role", "status", "t"])).code).toBe(0);
+      expect((await runs(h.store))[0]).toMatchObject({ missing_since: null });
+      await h.store.q.update(t).set({ missing_since: new Date().toISOString() }).where(eq(t.id, 1));
       const again = await h.run(["role", "start", "t", "architect"]);
       expect(again.code, again.err).toBe(0);
       expect(again.out).toContain("run 1 is open, thread t3-1");

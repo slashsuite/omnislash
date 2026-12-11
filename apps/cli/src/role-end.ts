@@ -18,7 +18,7 @@ import { join } from "node:path";
 import type { InboxBackend } from "./commands/inbox.ts";
 import type { RoleBackend } from "./commands/role.ts";
 import { withRoleHold, type RoleHoldWait } from "./role-hold.ts";
-import { missStep, roleHost, roleNoteLines, runLocation, runPlace, type RoleRun, type RoleRunEndReason } from "./role-run.ts";
+import { found, missStep, roleHost, roleNoteLines, runLocation, runPlace, type RoleRun, type RoleRunEndReason } from "./role-run.ts";
 import { busyReason } from "./role-busy.ts";
 import { PAST_THE_END, t3BaseUrl, T3Error, type T3Thread, type T3ThreadRun } from "./t3/client.ts";
 import type { T3Seam } from "./t3/dispatch.ts";
@@ -325,7 +325,7 @@ export async function endPass(
       r.context_unknown = tokens === null;
       await backend.update(team, run.id, {
         context_tokens: tokens,
-        ...(run.missing_since === null ? {} : { missing_since: null }),
+        ...found(run),
         ...(read.thread.itemCount === undefined ? {} : { item_count: read.thread.itemCount }),
         ...(read.thread.updatedAt ? { last_activity_at: read.thread.updatedAt } : {}),
       });
