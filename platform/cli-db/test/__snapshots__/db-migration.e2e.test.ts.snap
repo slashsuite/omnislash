@@ -1913,6 +1913,13 @@ exports[`DB migration safety-net (097) schema fingerprint is stable (golden the 
       "pk": 0,
       "type": "TEXT",
     },
+    {
+      "dflt": null,
+      "name": "demo_before_sha",
+      "notnull": 0,
+      "pk": 0,
+      "type": "TEXT",
+    },
   ],
   "archive_spinoff_trial": [
     {
@@ -5345,6 +5352,13 @@ exports[`DB migration safety-net (097) schema fingerprint is stable (golden the 
     {
       "dflt": null,
       "name": "t3_host",
+      "notnull": 0,
+      "pk": 0,
+      "type": "TEXT",
+    },
+    {
+      "dflt": null,
+      "name": "demo_before_sha",
       "notnull": 0,
       "pk": 0,
       "type": "TEXT",

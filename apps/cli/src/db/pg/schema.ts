@@ -726,6 +726,9 @@ export const spinoff = pgTable("spinoff", {
 	// launched it. Reconcile reads a thread its own T3 does not have as gone only when this is its own T3.
 	// NULL = not launched on T3, and every row from before this column (reconcile then asks whether the worktree is here).
 	t3_host: text("t3_host"),
+	// a demo's BEFORE commit (full sha): a second worktree at <worktree>-before is made from it. base_sha holds the after.
+	// NULL = one copy only.
+	demo_before_sha: text("demo_before_sha"),
 },
 (table) => [
 	// PARTIAL, matching the SQLite original: only ONE active spinoff per ticket, while any
