@@ -129,10 +129,15 @@ function refuseStaleDemoWorktree(sh: DemoSh, repoPath: string, path: string, bra
  */
 export function pinDemoDispatch(
   sh: DemoSh,
-  input: { ref: string; repoPath: string; branch: string; worktree: string; sha: string | undefined; live: Pick<SpinoffRow, "id" | "status" | "worktree" | "t3_thread_id"> | null | undefined },
+  input: { ref: string; repoPath: string; branch: string; worktree: string; sha: string | undefined; live: Pick<SpinoffRow, "id" | "status" | "worktree" | "t3_thread_id" | "base_sha"> | null | undefined },
 ): string {
-  if (input.live) throw new AppError(liveDemoRefusal(input.ref, input.live));
+  const queued = input.live?.status === "pending" ? input.live : null; // `spinoff queue` made it: this dispatch launches it
+  if (input.live && !queued) throw new AppError(liveDemoRefusal(input.ref, input.live));
+  if (queued?.base_sha && input.sha === undefined) return queued.base_sha;
   const baseSha = resolveDemoSha(sh, input.repoPath, input.sha);
+  if (queued?.base_sha && queued.base_sha !== baseSha) {
+    throw new AppError(`demo ${input.ref}: spinoff #${queued.id} is queued at ${queued.base_sha.slice(0, 12)}, not ${baseSha.slice(0, 12)}; drop --sha to launch it, or end it with ob spinoff demo-done ${input.ref}`);
+  }
   refuseStaleDemoWorktree(sh, input.repoPath, input.worktree, input.branch, baseSha);
   return baseSha;
 }

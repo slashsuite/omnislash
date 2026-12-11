@@ -2613,7 +2613,7 @@ export function spikeClosedNote(input: { ticket: string }): string {
 }
 
 /** What a demo's thread is told when `ob spinoff demo-done` closes its ticket: it ended, nothing landed. Pure. */
-export function demoClosedNote(input: { ticket: string }): string {
+function demoClosedNote(input: { ticket: string }): string {
   return [
     `closed: ${input.ticket} was a demo, and ob spinoff demo-done has ended it. Its server is stopped and its copy removed. Nothing was merged.`,
     "  INFORMATIONAL: nothing further is needed from this thread.",
@@ -2845,9 +2845,12 @@ export function checkoutRootOf(cwd: string = process.cwd()): string | null {
  * so it is left out of both and named once (`ownCloseLine`). The architect closes from `main`, never a builder worktree, so its close is
  * unchanged. A `failed` row (an abandoned spinoff, OB-1685) goes to `retired`: not told, not settled. Pure.
  */
-export function splitOwnRows<R extends { worktree: string; status?: string | null; error?: string | null }>(
+export function splitOwnRows<R extends { worktree: string; status?: string | null; error?: string | null; t3_thread_id?: string | null }>(
   rows: R[],
   here: string | null,
+  // The thread this shell runs in is the close's own too, wherever its cwd is: demo-done leaves the worktree
+  // it removes, and a land reply queued to the thread that waits on it only times out.
+  thread: string | null = process.env.T3CODE_THREAD_ID?.trim() || null,
 ): { own: R[]; others: R[]; retired: R[] } {
   const own: R[] = [];
   const others: R[] = [];
@@ -2861,7 +2864,7 @@ export function splitOwnRows<R extends { worktree: string; status?: string | nul
     // A demo ended by demo-done is the same: its thread is still open and is the close's to settle.
     const ended = { status: row.status ?? "", error: row.error ?? null };
     if (row.status === "failed" && !isSpikeEnd(ended) && !isDemoEnd(ended)) retired.push(row);
-    else if (here && canonicalPath(row.worktree) === here) own.push(row);
+    else if ((here && canonicalPath(row.worktree) === here) || (thread !== null && row.t3_thread_id === thread)) own.push(row);
     else others.push(row);
   }
   return { own, others, retired };

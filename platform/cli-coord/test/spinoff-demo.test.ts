@@ -17,6 +17,7 @@ import type { T3Thread } from "../../../apps/cli/src/t3/client.ts";
 import { registerAgent } from "../src/agent.ts";
 import { liveHold } from "../src/lease.ts";
 import { __setSh, enqueueSpinoff, settleEndedBuilders, type SpinoffRow } from "../src/commands/spinoff.ts";
+import { splitOwnRows } from "../../../apps/cli/src/t3/dispatch.ts";
 import { decideWorktree, type SweepWorktree } from "../src/worktree-sweep.ts";
 import { demoBranchFor, demoEndError, demoPids, isDemoEnd, isDemoRow, isDemoTagged } from "../src/spinoff-demo.ts";
 
@@ -303,6 +304,38 @@ describe("ob spinoff on a demo ticket", () => {
     expect((await demoRows(dbPath)).filter((x) => x.status !== "failed")).toHaveLength(0);
   });
 
+  test("a demo queued with spinoff queue launches on a later dispatch, at its queued pin", async () => {
+    realGit();
+    const w = gitWorld();
+    const dbPath = freshDbPath();
+    t3For(w.repo);
+    const id = await ticket(dbPath, { tags: ["demo"] });
+    const wt = freshWt(w);
+    const q = await runCli(dbPath, ["spinoff", "queue", id, "--repo", w.repo, "--worktree", wt, "--brief", "b"]);
+    expect(q.err).toBe("");
+    expect(q.code).toBe(0);
+    pushCommit(w.seed, "second");
+    const r = await dispatchDemo(dbPath, id, w.repo, wt);
+    expect(r.err).not.toContain("live demo");
+    expect(r.code).toBe(0);
+    const demos = await demoRows(dbPath);
+    expect(demos).toHaveLength(1);
+    expect(demos[0]!.status).not.toBe("pending");
+    expect(git(wt, "rev-parse", "HEAD")).toBe(w.first);
+  });
+
+  test("a demo/ branch on a ticket that is not a demo exits 2", async () => {
+    realGit();
+    const w = gitWorld();
+    const dbPath = freshDbPath();
+    t3For(w.repo);
+    const id = await ticket(dbPath, { body: "## Drilled\n- read\n\n## Done when\n- a test" });
+    const r = await runCli(dbPath, ["spinoff", id, "--repo", w.repo, "--worktree", freshWt(w), "--brief", "b", "--no-check", "test", "--branch", "demo/x"]);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain("is for a ticket tagged demo");
+    expect(await rows(dbPath)).toHaveLength(0);
+  });
+
   test("--sha on a ticket that is not a demo exits 2", async () => {
     realGit();
     const w = gitWorld();
@@ -467,6 +500,23 @@ describe("a demo has no handoff and no plain close", () => {
       db.close();
     }
     expect(storedStatus(dbPath, row.id)).toBe("launched");
+  });
+
+  test("ob spinoff abandon exits 1 with the demo-done hint; the row stays live", async () => {
+    restores.push(__setSh(() => ({ ok: true, err: "", out: "" })));
+    const dbPath = freshDbPath();
+    const id = await ticket(dbPath, { tags: ["demo"] });
+    const row = await seedDemoRow(dbPath, id, join(tmpdir(), "ob-demo-abandon", "acme.demo"));
+    const r = await runCli(dbPath, ["spinoff", "abandon", row.ticket_ref, "--force", "--note", "x"]);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain(`ob spinoff demo-done ${row.ticket_ref}`);
+    expect(storedStatus(dbPath, row.id)).toBe("launched");
+  });
+
+  test("a close run from the demo's own thread counts that row as its own, wherever its cwd is", () => {
+    const rows = [{ worktree: "/w/acme.demo-app-12", status: "failed", error: "demo: done", t3_thread_id: "t-own" }];
+    expect(splitOwnRows(rows, "/w/acme", "t-own").own).toHaveLength(1);
+    expect(splitOwnRows(rows, "/w/acme", "t-other").others).toHaveLength(1);
   });
 
   test("ob close exits 1 and names ob spinoff demo-done; the ticket stays open", async () => {

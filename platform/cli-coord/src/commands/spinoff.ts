@@ -1037,6 +1037,7 @@ export async function enqueueSpinoff(
   // A demo is pinned to one commit and runs on `demo/<ref>`; only a demo ticket takes a pinned commit.
   const demo = typedItem ? isDemoTagged(await getTags(s, typedItem)) : false;
   if (input.baseSha && !demo) throw new UsageError(`--sha pins a demo; ${input.ticketRef} is not tagged demo`);
+  if (!demo && isDemoBranch(input.branch)) throw new UsageError(`${input.branch}: a demo/ branch is for a ticket tagged demo; ${input.ticketRef} is not`);
   if (demo) {
     if (!input.baseSha) throw new AppError(`demo ${input.ticketRef}: no commit to pin it to (the dispatch resolves --sha or origin/main); nothing was queued`);
     input = { ...input, branch: demoBranchFor(input.ticketRef), trialLeg: null, trialModel: null };
@@ -1068,7 +1069,7 @@ export async function enqueueSpinoff(
     .limit(1)) as SpinoffRow[];
   const active = actives[0];
   // One live demo per ticket: a second dispatch is refused by name, never deduped onto the running one.
-  if (demo && active) throw new AppError(liveDemoRefusal(input.ticketRef, active));
+  if (demo && active && active.status !== "pending") throw new AppError(liveDemoRefusal(input.ticketRef, active)); // a queued one launches
   if (active) {
     // 1226: a DEDUPED dispatch hands back a row that may have been queued under the old bare-id rule, and
     // every join reads that row's RECORDED identity. Re-resolve it here — this is a write path, and the row
