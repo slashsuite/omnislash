@@ -7,17 +7,18 @@ description: >
   handed-off after /ob-spinoff-handoff (or /ob-spinoff-done). Not blocked or
   partial. needs-human + handed-off is landable. The BUILDER runs steps
   1-4a on its own branch (rebase, gate, push, open the PR, hand off with the
-  URL) and STOPS; it never merges. The ARCHITECT runs steps 2-5 on the PR: gate
-  the PR head, squash-merge, deploy, close.
+  URL) and STOPS; it never merges. The team's SENTINEL runs steps 2-5 on the PR
+  (the architect only for its own chart and docs(skill) PRs and a spike's report
+  PR): gate the PR head, squash-merge, deploy, close.
 ---
 
 # ob-land
 
-Land one ob ticket onto `main` through a pull request; the architect does the merge. **Two roles, one skill, and the builder never merges its own PR.**
+Land one ob ticket onto `main` through a pull request; the team's sentinel does the merge. **Two roles, one skill, and the builder never merges its own PR.**
 
 - **Builder** (steps 1, 2, 3, 4a): refuse checks, rebase, gate, land guard, push, `gh pr create`, `ob spinoff
   handoff`, hand off with the PR URL, then **stop**. No `gh pr merge`, no `ob deploy run`, no `ob close`.
-- **Architect** (steps 2, 3, 4b, 5; in a team its sentinel runs these, and "the architect" in them means the sentinel, except for the architect's own chart and `docs(skill)` PRs and a spike's report PR): holds the ticket, gates the PR head (plus any visual gate the repo requires),
+- **Gating seat** (steps 2, 3, 4b, 5): the team's sentinel, or the architect for its own chart and `docs(skill)` PRs, and a spike's report PR. "The architect" in these steps means whoever holds the gating seat. It holds the ticket, gates the PR head (plus any visual gate the repo requires),
   squash-merges with `gh pr merge --squash --delete-branch`, then deploys and closes. The architect merges only a
   PR whose verdict is `landable` (step 1) or whose row is `handed-off`; a `needs-human` PR waits for the owner's handoff.
 
@@ -54,12 +55,12 @@ Criterion: every refuse is false, or you stopped.
 `ob agent heartbeat <branch>` through the gate and the PR's opening. Nothing to acquire. Your handoff
 (`ob spinoff handoff`, after step 4a's `gh pr create`) releases them, and that is where your part ends.
 
-**Architect:** before gating the PR head, merging or cleaning up, take both holds. If either reports `held by
+**Gating seat:** before gating the PR head, merging or cleaning up, take both holds. If either reports `held by
 <someone>`, a session is mid-gate: do not proceed and do not force it.
 
 ```
-ob lease acquire ticket:<n> --holder architect-<team> --ttl 1800   # <n> = the row's ticket ref (a per-project ref, else the bare number); --holder sentinel-<team> when gating as sentinel
-ob lease acquire worktree:<builder-wt> --holder architect-<team> --ttl 1800
+ob lease acquire ticket:<n> --holder sentinel-<team> --ttl 1800   # <n> = the row's ticket ref (a per-project ref, else the bare number); --holder architect-<team> when the architect gates (its own chart and `docs(skill)` PRs, and a spike's report PR)
+ob lease acquire worktree:<builder-wt> --holder sentinel-<team> --ttl 1800
 # only when the row is NOT already handed-off and the human has said land:
 ob spinoff handoff <n> --no-note   # the CI guard applies: stamp only once the PR head's CI is green
 # a needs-human build is refused without --owner-yes: add it only after the owner's yes to this build
@@ -67,16 +68,16 @@ ob spinoff handoff <n> --no-note   # the CI guard applies: stamp only once the P
 ob spinoff phase <n> gating        # the gate has started: the row leaves "Waiting for the sentinel"
 ```
 
-Same `--holder` on every later lease command. Heartbeat on a long gate. **`--no-note` when the architect
-stamps:** the note goes into the architect thread, and when you ARE that thread it is a message
-to yourself, delivered after the land. A builder's own handoff keeps announcing: that note is how the
-architect learns the PR exists.
+Same `--holder` on every later lease command. Heartbeat on a long gate. **`--no-note` whenever the gating seat
+stamps:** the note goes to the team's sentinel, which is either you (a message to yourself, delivered after the land)
+or a thread that would then try to gate a PR you are already gating. A builder's own handoff keeps announcing: that note is how the
+sentinel learns the PR exists.
 
-Criterion: builder, you hold the ticket and worktree; gating seat, you hold both under `architect-<team>` (or `sentinel-<team>`).
+Criterion: builder, you hold the ticket and worktree; gating seat, you hold both under `sentinel-<team>` (or `architect-<team>` when the architect gates its own chart and `docs(skill)` PRs, and a spike's report PR).
 
 ## 3. Rebase and gate
 
-**Builder:** rebase before the push; CI gates the pushed head. **Architect:** check the PR head's CI gate and run the
+**Builder:** rebase before the push; CI gates the pushed head. **Gating seat:** check the PR head's CI gate and run the
 local-only checks (step 4b), and bring a PR that conflicts or overlaps `main` up to date yourself: rebase it or merge `origin/main` into it, resolve the conflicts (`ob-resolving-merge-conflicts`), push, and re-gate the new head (the gating thread owns this, not the builder). A PR that is only behind, with no overlap, merges as it stands (below).
 
 ```
@@ -166,7 +167,7 @@ merged, it skipped the architect's gate (one builder merged its own PR past the 
 
 Criterion: the PR is open, its CI is green on the head, the handoff is sent with the PR URL, you have stopped.
 
-## 4b. Architect: gate, wait, merge
+## 4b. Gating seat: gate, wait, merge
 
 **A model trial pair (the trial has ended, so this applies only to a pair still recorded): land the winner only.** `ob spinoff gateable` lists a pair as one entry with both row ids. Record the
 blind verdict first (`ob spinoff trial record <ref> ...`, see `ob-architect`, Model trial); it marks the loser's row failed with
@@ -250,7 +251,7 @@ closes and announces a commit that never reached `main`.
 
 Criterion: the PR is merged, its squash commit is on `origin/main`, the remote branch is gone.
 
-## 5. Architect: deploy and close
+## 5. Gating seat: deploy and close
 
 The builder's part is over at step 4a; this step is the architect's.
 
@@ -261,7 +262,7 @@ git fetch origin
 git log --oneline -5 origin/main   # must list the squash you just merged
 ```
 
-**Then deploy that SHA. Deploy is the last step of a land, not a timer.** The thread that gated and merged the PR runs it (the team's sentinel, or the architect for a project in no team, its own chart and `docs(skill)` PRs, and a spike's report PR), along with any repo-specific deploy its `repos/<project>/AGENTS.md` names:
+**Then deploy that SHA. Deploy is the last step of a land, not a timer.** The thread that gated and merged the PR runs it (the team's sentinel, or the architect for its own chart and `docs(skill)` PRs, and a spike's report PR), along with any repo-specific deploy its `repos/<project>/AGENTS.md` names:
 
 ```
 ob deploy run --sha <the squash SHA>   # newer commits above it: the current tip's SHA
@@ -281,8 +282,8 @@ Then:
 ```
 ob close <n> --note 'gate: CI gate success on <sha> (typecheck+test); local-only: <what ran>; done: <checked myself>; on builder evidence: <items>; taste: <whose yes>; waived: <none or what, why>; <PR URL>'
 ob spinoff reconcile
-ob lease release ticket:<n> --holder architect-<team>
-ob lease release worktree:<wt> --holder architect-<team>
+ob lease release ticket:<n> --holder sentinel-<team>   # the holder from step 2: architect-<team> if the architect took the leases
+ob lease release worktree:<wt> --holder sentinel-<team>
 ```
 
 The builder's own holds were already released by its handoff (`ob lease status` shows what is left; release
