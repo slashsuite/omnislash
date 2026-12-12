@@ -16,7 +16,7 @@ needs a `moon.yml` with `typecheck` / `lint` / `test` / `build` tasks, its id in
 
 ## 1. Pin the name and shape
 
-Ask for anything not given: the name (kebab-case), the team it belongs to, the `ob` kind (`side` / `home` / `personal` /
+Ask for anything not given: the name (kebab-case), the team it belongs to (every project is in one team; `ob t3 team list` names them, and a new team is made now with `ob t3 team add <team> --icon <emoji> --display-name <Name>`), the `ob` kind (`side` / `home` / `personal` /
 `business`), and whether it is a web app or a CLI/library (see the standard). Check that
 `~/dev/<team>/<name>` is free and that the name is not in `ob project list`.
 
@@ -94,7 +94,7 @@ Done when: `gh repo view "$OWNER/<name>" --json visibility` reads `PRIVATE`, or 
 
 ## 5. Register with ob
 
-Every project belongs to one team. Ask the owner which team (`ob t3 team list`). For a new team, run `ob t3 team add <team> --icon <emoji> --display-name <Name>` first.
+Register it in the team settled in step 1.
 
 ```bash
 ob project add <name> --kind <kind> --team <team> --remote "git@github.com:$OWNER/<name>.git"

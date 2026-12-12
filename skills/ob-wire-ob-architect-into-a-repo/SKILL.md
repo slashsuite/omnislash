@@ -146,8 +146,9 @@ that is where `configured plugin path must be a directory` appears.
 
 T3 Code is the only harness, so the repo's architect is a T3 thread
 and the OpenCode launcher from step 2 is a fallback. Register the repo checkout as a
-T3 project with a default model first. The project is already in a team, from `ob project add --team`
-(`ob t3 team show <team>` lists it; `ob t3 team move <slug> <team>` moves it). Then, in the repo checkout:
+T3 project with a default model first. If `ob project list` does not show the repo, register it on the owner's say:
+`ob project add <name> --kind <kind> --team <team> --remote <url>`. Every project is in a team (`ob t3 team show <team>` lists it;
+`ob t3 team move <project> <team>` moves it, then run `ob t3 team home <team>` for both teams). Then, in the repo checkout:
 
 ```bash
 ob role start <team> architect

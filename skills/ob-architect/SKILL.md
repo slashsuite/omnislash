@@ -10,7 +10,7 @@ ROLE and the execution DISCIPLINE below are repo-agnostic; the TRACKER + convent
 
 ## Step 0: detect the repo + its planning substrate (do this FIRST)
 
-- **A team home is not a product repo.** When `git config ob.team` prints a team, this checkout is that team's home (`~/dev/<team>/home`, a local repo with no remote and no product code). Its `AGENTS.md` lists the member projects and their checkouts. Run the rest of this step, and every later repo command, for each member you work on, in that member's checkout (`git -C <checkout>`), and pass `--project <slug>` where `ob` would read the project from the cwd. `ob t3 team home <team>` makes or updates the home; run it again after a member joins or leaves.
+- **A team home is not a product repo.** When `git config ob.team` prints a team, this checkout is that team's home (`~/dev/<team>/home`, a local repo with no remote and no product code). Its `AGENTS.md` lists the member projects and their checkouts. Run the rest of this step, and every later repo command, for each member you work on, in that member's checkout (`git -C <checkout>`), and pass `--project <slug>` where `ob` would read the project from the cwd. `ob t3 team home <team>` makes or updates the home; run it again after a project joins the team or moves in or out (`ob t3 team move`), for both teams of a move.
 - `git rev-parse --show-toplevel`; read the repo's `CLAUDE.md` / `AGENTS.md` / `README` for its conventions +
   which tracker it uses. Never assume: different repos plan differently.
 - **Then run `ob project rules <project>`** for the repo's slug. A repo that went public cannot commit its
@@ -248,7 +248,7 @@ A **team** is one or more projects with one **architect** thread, plus a **senti
 | **Sentinel** (`ob-sentinel`) | Relies on CI, keeps the merges in order and correct, and blocks high-risk changes. | Gates, merges and deploys every PR of the team's repos, Dependabot's included, except the architect's own chart and `docs(skill)` PRs and a spike's report PR. Handoffs go to it. |
 | **Muse** (`ob-muse`) | The explorer: keen on exploring, discovering and coming up with ideas. | Run-and-close skill opened in a fresh thread for one project. Takes the owner's rambling, explores it with them, hands tickets to the project's team architect once they confirm the thought is complete, and settles itself when done. |
 
-The sentinel takes landing off the architect, and `/ob-muse` takes deep brainstorming off it without leaving a long-lived thread open. Handoffs go to the sentinel, which ob starts when the team has none. Every project is in a team (`ob project add --team`), so every handoff has a sentinel.
+The sentinel takes landing off the architect, and `/ob-muse` takes deep brainstorming off it without leaving a long-lived thread open. Handoffs go to the sentinel, which ob starts when the team has none. Every project is in a team (`ob project add --team`), so every handoff reaches the team's sentinel, which ob starts if none is open. An active project that the doctor reports in no team: name it to the owner, and move it into a team on their say (`ob t3 team move <project> <team>`).
 
 **A thought is not work until the owner says it is complete** (an architect must not go and implement things while the owner is still rambling or getting their thoughts together). Before a design reaches the architect as a plan, or is ticketed for building, `/ob-muse` (or the architect, if the owner thinks aloud in the architect thread) asks the owner with the question tool whether the thought is complete. Capturing a raw idea as a ticket stays fine; dispatching it does not.
 
@@ -316,7 +316,8 @@ While PixelSlash is being made stable, any time it fails, in UISlash or any othe
 
 - **What counts.** Anything of PixelSlash's that fails, in any repo: the visual upload or capture, the PixelSlash GitHub check or review, its review server, its CLI or client, or a run that hangs or reports wrong. A failure of the change under review (a real visual diff) is not a PixelSlash failure; a PixelSlash error, crash, timeout or wrong verdict is.
 - **Raise it the moment you see it, as urgent, on the PixelSlash tracker:** `ob add "<what failed>" --project pixelslash --priority urgent --tag pixelslash-failure --body "<repo, PR, run id or command, the failing output>"`. Do not work around it silently, and do not fix PixelSlash from another repo.
-- **Then tell PixelSlash's team:** `ob t3 team list` names the team PixelSlash is in; send one line with the new ref and what failed to that team's architect with `ob send <team> architect --body-file <file> --from architect-<your team>`.- **PixelSlash's architect** treats it like a flake (above): it goes to the front of its queue, and fixed means the cause is found from a reproduction.
+- **Then tell PixelSlash's team:** `ob t3 team list` names the team PixelSlash is in; send one line with the new ref and what failed to that team's architect with `ob send <team> architect --body-file <file> --from architect-<your team>`.
+- **PixelSlash's architect** treats it like a flake (above): it goes to the front of its queue, and fixed means the cause is found from a reproduction.
 - **Your own work** carries on where the failure does not block it. Where it does (a gate that needs the PixelSlash check), the PR waits; it is not merged past a PixelSlash failure without the owner's go for that PR.
 
 ## Marketing copy goes through `ob-marketing-copy`
@@ -548,7 +549,7 @@ starts one (medium by default; list prices per million tokens). The count is rea
 
 ## Builder opens the PR; the sentinel gates and merges
 
-In a team the sentinel does the gating, merging and deploying, and "you" in this section is whoever gates. The architect does it only for the chart and `docs(skill)` PRs it opens itself, and for a spike's report PR.
+The team's sentinel does the gating, merging and deploying, and "you" in this section is whoever gates. The architect does it only for the chart and `docs(skill)` PRs it opens itself, and for a spike's report PR.
 
 The builder rebases, records its verdict (a `State:` line on omnibus, `ob spinoff state` on the row everywhere else), pushes, opens its PR, hands off with the PR URL and **stops**: it never runs
 `gh pr merge`, `ob deploy run` or `ob close` (a builder once merged its own PR and skipped the visual gate).
@@ -622,7 +623,7 @@ tracks EVERY session's work no matter which repo you're in. So **always** regist
 - **Pick up completions: don't rely on remembering to check.** Spinoff agents, the daemon, and other
   sessions mutate `ob` state with NO push to you. So: **re-run `ob status` at every decision point**
   (session start · before picking the next ticket · on each user turn). **A finished spinoff tells you itself:**
-  its `ob spinoff handoff` / `/ob-spinoff-handoff` sends a readying note to the team's sentinel, which tells you of each land and send-back and passes on a spike's note.  Do not run a watcher for it. `ob spinoff watch` reads sqlite only and would hold a whole turn. The note
+  its `ob spinoff handoff` / `/ob-spinoff-handoff` sends a readying note to the team's sentinel, which tells you of each land and send-back and passes on a spike's note. Do not run a watcher for it. `ob spinoff watch` reads sqlite only and would hold a whole turn. The note
   is a SNAPSHOT: T3 delivers it when your turn ends, which can be after the land. So confirm with
   `ob spinoff gateable` / `ob spinoff show <row>` and `gh pr list`; the sentinel gates and merges the PR the builder opened.
   A spinoff row stuck at `building` long after its work merged means reconcile hasn't run: `ob spinoff reconcile`.

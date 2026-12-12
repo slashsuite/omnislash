@@ -17,7 +17,7 @@ Land one ob ticket onto `main` through a pull request; the architect does the me
 
 - **Builder** (steps 1, 2, 3, 4a): refuse checks, rebase, gate, land guard, push, `gh pr create`, `ob spinoff
   handoff`, hand off with the PR URL, then **stop**. No `gh pr merge`, no `ob deploy run`, no `ob close`.
-- **Architect** (steps 2, 3, 4b, 5; in a team its sentinel runs these, and "the architect" in them means the sentinel, except for the architect's own chart and `docs(skill)` PRs and a spike's report PR): holds the ticket, gates the PR head (plus any visual gate the repo requires),
+- **Architect** (steps 2, 3, 4b, 5; the team's sentinel runs these, and "the architect" in them means the sentinel, except for the architect's own chart and `docs(skill)` PRs and a spike's report PR): holds the ticket, gates the PR head (plus any visual gate the repo requires),
   squash-merges with `gh pr merge --squash --delete-branch`, then deploys and closes. The architect merges only a
   PR whose verdict is `landable` (step 1) or whose row is `handed-off`; a `needs-human` PR waits for the owner's handoff.
 
@@ -58,8 +58,8 @@ Criterion: every refuse is false, or you stopped.
 <someone>`, a session is mid-gate: do not proceed and do not force it.
 
 ```
-ob lease acquire ticket:<n> --holder architect-<team> --ttl 1800   # <n> = the row's ticket ref (a per-project ref, else the bare number); --holder sentinel-<team> when gating as sentinel
-ob lease acquire worktree:<builder-wt> --holder architect-<team> --ttl 1800
+ob lease acquire ticket:<n> --holder sentinel-<team> --ttl 1800   # <n> = the row's ticket ref (a per-project ref, else the bare number); --holder architect-<team> for the architect's own chart PR
+ob lease acquire worktree:<builder-wt> --holder sentinel-<team> --ttl 1800
 # only when the row is NOT already handed-off and the human has said land:
 ob spinoff handoff <n> --no-note   # the CI guard applies: stamp only once the PR head's CI is green
 # a needs-human build is refused without --owner-yes: add it only after the owner's yes to this build
@@ -72,7 +72,7 @@ stamps:** the note goes into the architect thread, and when you ARE that thread 
 to yourself, delivered after the land. A builder's own handoff keeps announcing: that note is how the
 architect learns the PR exists.
 
-Criterion: builder, you hold the ticket and worktree; gating seat, you hold both under `architect-<team>` (or `sentinel-<team>`).
+Criterion: builder, you hold the ticket and worktree; gating seat, you hold both under `sentinel-<team>` (or `architect-<team>` for the architect's own chart PR).
 
 ## 3. Rebase and gate
 
@@ -281,8 +281,8 @@ Then:
 ```
 ob close <n> --note 'gate: CI gate success on <sha> (typecheck+test); local-only: <what ran>; done: <checked myself>; on builder evidence: <items>; taste: <whose yes>; waived: <none or what, why>; <PR URL>'
 ob spinoff reconcile
-ob lease release ticket:<n> --holder architect-<team>
-ob lease release worktree:<wt> --holder architect-<team>
+ob lease release ticket:<n> --holder sentinel-<team>
+ob lease release worktree:<wt> --holder sentinel-<team>
 ```
 
 The builder's own holds were already released by its handoff (`ob lease status` shows what is left; release
