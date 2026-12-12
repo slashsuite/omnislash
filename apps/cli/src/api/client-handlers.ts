@@ -332,7 +332,7 @@ async function apiAdd(ctx: ApiCtx): Promise<void> {
 		exec: ctx.flags.exec ?? null,
 		link_url: ctx.flags.issue ? null : (ctx.flags.link ?? null),
 	};
-	const res = await ctx.client.createItem(body);
+	const res = await usageOn400(ctx.client.createItem(body));
 	if (res.issue) {
 		const ref = res.item?.ref ?? null;
 		if (ctx.mode === "json") print(JSON.stringify({ id: res.id, ...(ref ? { ref } : {}), issue: res.issue.number, url: res.issue.url }));

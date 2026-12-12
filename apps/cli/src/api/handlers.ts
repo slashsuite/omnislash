@@ -127,7 +127,7 @@ import { spinoffLive as readSpinoffLive, type SpinoffLive } from "../../../../pl
 import { spinoffRowsServingItem } from "../../../../platform/cli-coord/src/spinoff-item.ts";
 import { toStoredSpinoffStatus } from "../../../../platform/cli-coord/src/spinoff-vocab.ts";
 import { claimTicketLease, finishAgent, legTicketFor } from "../../../../platform/cli-coord/src/agent-register.ts";
-import { getProject, UnknownTeamError } from "../project.ts";
+import { getProject, UnknownTeamError, unknownProjectRefusal } from "../project.ts";
 import {
   addTeam,
   editTeam,
@@ -1161,7 +1161,9 @@ export async function create(
   let projectId: string | null = null;
   if (input.project) {
     const p = await getProject(store, input.project);
-    projectId = p ? p.id : input.project;
+    // A project always belongs to a team, so an item never registers one: an unknown name is a usage error.
+    if (!p) throw new ApiFault("invalid_request", 400, unknownProjectRefusal(input.project));
+    projectId = p.id;
   }
   // One issue, one item (OB-1929): refuse before anything is created, as `issueLink` does.
   if (!input.issue) {
