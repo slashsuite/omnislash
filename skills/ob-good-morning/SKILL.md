@@ -94,7 +94,7 @@ A question the owner cannot answer from the dialog alone (a page to look at, a d
 
 **A spike item** is an item tagged `spike`, `for-owner` and `needs-owner` (the spike's handoff added `needs-owner`). A spike tagged `needs-owner` without `for-owner` is an ordinary item.
 
-`for-owner` means the spike's output (a Markdown report or a stakeholder brief) is for the owner. For a spike item, link its output: read it from the spike's handoff note (`ob show <ref>`) or from `ob spinoff show <ref>`. Offer accept, feedback and Later, in that order. Mark no option Recommended unless the architect's handoff check gave one. The owner gives feedback in their own words through Other. A bare "feedback" pick gets one follow-up question for the words, and those words are what step 5 notes and sends.
+`for-owner` means the spike's output (a Markdown report or a stakeholder brief) is for the owner. For a spike item, link its output: read it from the spike's handoff note (`ob show <ref>`) or from `ob spinoff show <ref>`. Offer accept, feedback and Later, in that order, even when one is marked. Mark one (Recommended) only when a note on the spike from the architect names it (`ob show <ref>`). The owner gives feedback in their own words through Other. A bare "feedback" pick gets one follow-up question for the words, and those words are what step 5 notes and sends.
 
 ## 5. Route each answer, at once
 
@@ -106,7 +106,7 @@ As soon as an answer comes back, before the next question:
 4. If the answer is yes to adding a ticket to today's focus, tag it here (`ob tag <ref> focus:<user>`) before you send the answer, so the day plan holds it.
 5. If the answer is "yes, land it" for a `needs-human` build, that is the owner's handoff: the architect runs `/ob-spinoff-handoff` with `--owner-yes` and the land. Do not run it here.
 
-**Spike answers** (a spike item, as step 4 defines it). If it has no `Architect:` item block, read the team from its project.
+**Spike answers** (a spike item, as step 4 defines it). If it has no `Architect:` item block, the team is the one in `ob t3 team list` whose members include the spike's project. The spike messages are four (`spike answered:`, `spike accepted:`, `spike feedback:` and `spike reworked:`); they pass between the builder, the sentinel and the architect, and good morning sends none of them.
 - Accept: `ob untag <ref> needs-owner for-owner`.
 - Feedback: `ob untag <ref> needs-owner` only; `for-owner` stays. Do not send it to the builder thread: step 3 sends it to the team's architect, which forwards it. The spike's next handoff adds `needs-owner` again.
 - Later: keep both tags, no note, nothing sent.
