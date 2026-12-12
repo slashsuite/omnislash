@@ -2,7 +2,7 @@
 // Every case runs twice: locally against a throwaway SQLite store through `runCli`, and over the API, where the CLI's
 // own requests go through `createObApi` on a real Postgres store (a local cluster, no network, no live database).
 import { afterEach, describe, expect, test } from "bun:test";
-import { freshDbPath, runCli, type CliResult } from "../../../apps/cli/test/helpers.ts";
+import { freshDbPath, runCli, type CliResult, addProject } from "../../../apps/cli/test/helpers.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { __setT3Seam, type T3Seam } from "../../../apps/cli/src/t3/dispatch.ts";
 import { sendRoleMessage, type RoleMessage } from "../../../apps/cli/src/inbox.ts";
@@ -141,7 +141,7 @@ const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
     "close withdraws the ticket's unread handoff, so inbox no longer lists it",
     async (h) => {
       quietT3();
-      expect((await h.run(["project", "add", "p", "--kind", "side"])).code).toBe(0);
+      expect((await addProject(h.run, "p", "--kind", "side")).code).toBe(0);
       const added = await h.run(["add", "a ticket", "--project", "p", "-q"]);
       expect(added.err).toBe("");
       expect(added.code).toBe(0);

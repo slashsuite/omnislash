@@ -5,10 +5,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
 import { rmSync } from "node:fs";
-import { freshDb, freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
+import { freshDb, freshDbPath, runCli, registerTestProject } from "../../../apps/cli/test/helpers.ts";
 import { openStore, sqliteStoreFor, type Store } from "../../../apps/cli/src/db/store.ts";
 import { createItem, editItem, getItem } from "../../../apps/cli/src/items.ts";
-import { registerProject } from "../../../apps/cli/src/project.ts";
 import { setConfig } from "../../../apps/cli/src/config.ts";
 import { DECISION_TYPE, decisionsForItem, PRIORITY_CHANGE_TYPE } from "../../../apps/cli/src/decisions.ts";
 import { eventsForItemFor, parsePayload } from "../../../apps/cli/src/events.ts";
@@ -106,7 +105,7 @@ describe("ob edit --priority and ob order (OS-26)", () => {
     const dbPath = scratch();
     const store = await openStore({ kind: "sqlite", path: dbPath, create: true });
     try {
-      await registerProject(store, { name: "alpha", kind: "side" });
+      await registerTestProject(store, { name: "alpha", kind: "side" });
       const a = await createItem(store, { type: "task", title: "a", projectId: "alpha", priority: MEDIUM });
       const b = await createItem(store, { type: "task", title: "b", projectId: "alpha", priority: MEDIUM });
       const h = await createItem(store, { type: "task", title: "h", projectId: "alpha", priority: HIGH });
@@ -124,7 +123,7 @@ describe("ob edit --priority and ob order (OS-26)", () => {
 
   test("ob order --top --priority on an unset focus item writes the band and records unset → high", async () => {
     const store = sqliteStoreFor(freshDb());
-    await registerProject(store, { name: "alpha", kind: "side" });
+    await registerTestProject(store, { name: "alpha", kind: "side" });
     await setConfig(store, "focus_project", "alpha");
     const id = await createItem(store, { type: "task", title: "u", projectId: "alpha", priority: null });
     await setQueueOrder(store, id, { top: true, priority: HIGH }, { actor: "dashboard" });
@@ -146,7 +145,7 @@ describe("over the API (OS-26)", () => {
     };
     const opts = { api: { base: BASE, token: TOKEN, transport: wire } };
     try {
-      await registerProject(store, { name: "alpha", kind: "side" });
+      await registerTestProject(store, { name: "alpha", kind: "side" });
       const id = await createItem(store, { type: "task", title: "remote", projectId: "alpha", priority: MEDIUM });
       const u = await createItem(store, { type: "task", title: "u", projectId: "alpha", priority: URGENT });
       const edited = await runCli(scratch(), ["edit", id, "--priority", "low", "-m", "parked", "--holder", "architect-api"], opts);

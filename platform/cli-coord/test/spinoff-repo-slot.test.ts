@@ -6,11 +6,10 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
-import { fakeRepoDir, freshDb, freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
+import { fakeRepoDir, freshDb, freshDbPath, runCli, registerTestProject } from "../../../apps/cli/test/helpers.ts";
 import { installFakeT3 } from "../../../apps/cli/test/fake-t3.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { addTags, createItem } from "../../../apps/cli/src/items.ts";
-import { registerProject } from "../../../apps/cli/src/project.ts";
 import { decisionsForItem } from "../../../apps/cli/src/decisions.ts";
 import { PRIORITY_FLAKE, PRIORITY_MEDIUM } from "../../../apps/cli/src/priority.ts";
 import { asStore } from "../../../apps/cli/src/db/store.ts";
@@ -55,7 +54,7 @@ type Db = Parameters<typeof createItem>[0];
 
 /** A ticket in `project` (null: no project), at `priority`, with any tags. */
 async function ticket(db: Db, project: string | null, opts: { priority?: number; tags?: string[] } = {}): Promise<string> {
-  if (project) await registerProject(db, { name: project, kind: "side" });
+  if (project) await registerTestProject(db, { name: project, kind: "side" });
   const id = await createItem(db, { type: "task", title: "A ticket", body: "## Drilled\n- read\n\n## Done when\n- a test", projectId: project });
   const s = asStore(db);
   await s.q.update(s.t.item).set({ priority: opts.priority ?? PRIORITY_MEDIUM }).where(eq(s.t.item.id, id));

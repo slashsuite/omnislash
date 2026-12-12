@@ -4,9 +4,8 @@
 import { describe, expect, test } from "bun:test";
 import { openStore } from "../../../apps/cli/src/db/store.ts";
 import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
-import { spawnBudget } from "../../../apps/cli/test/helpers.ts";
+import { spawnBudget, registerTestProject } from "../../../apps/cli/test/helpers.ts";
 import { appendNote, createItem, editItem, queryItems, referenceVersions } from "../../../apps/cli/src/items.ts";
-import { registerProject } from "../../../apps/cli/src/project.ts";
 import { setTodayRank } from "../../../apps/cli/src/workflow.ts";
 import { openItemsFor } from "../../../apps/cli/src/commands/status.ts";
 import { docCreate, docList, docRead, docSet } from "../../../apps/cli/src/commands/doc.ts";
@@ -19,7 +18,7 @@ describe("reference documents on Postgres (OB-2004)", () => {
       const lease = await leaseRealPgDb();
       const store = await openStore({ kind: "postgres", connection: lease.options as unknown as Record<string, unknown> });
       try {
-        await registerProject(store, { name: "personal", kind: "home" });
+        await registerTestProject(store, { name: "personal", kind: "home" });
         const doc = await docCreate(store, { title: "Bumble profile", project: "personal", body: "original text\n" });
         const task = await createItem(store, { type: "task", title: "a real task" });
         await setTodayRank(store, doc.id, 1);
@@ -61,7 +60,7 @@ describe("reference documents on Postgres (OB-2004)", () => {
       const lease = await leaseRealPgDb();
       const store = await openStore({ kind: "postgres", connection: lease.options as unknown as Record<string, unknown> });
       try {
-        await registerProject(store, { name: "personal", kind: "home" });
+        await registerTestProject(store, { name: "personal", kind: "home" });
         const doc = await docCreate(store, { title: "Race", project: "personal", body: "P0" });
         const row = (await getItem(store, doc.id))!;
         await Promise.all([docSet(store, row, { body: "P1" }), docSet(store, row, { body: "P2" })]);

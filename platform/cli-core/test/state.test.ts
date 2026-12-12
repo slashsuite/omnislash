@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { runCli, freshDbPath } from "../../../apps/cli/test/helpers.ts";
+import { runCli, freshDbPath, addProject } from "../../../apps/cli/test/helpers.ts";
 
 // 154/G2: ob-native (side) tickets — a plain `ob add` task has no project → BASIC vocab — must be
 // able to run the review-gate loop chart→start→ready→merged→close, which needed `ready`/`merged`
@@ -10,6 +10,7 @@ describe("review-gate statuses on ob-native tickets (154/G2)", () => {
 
   test("chart→start→ready→merged→close works end-to-end", async () => {
     const dbPath = freshDbPath();
+    await addProject((a) => runCli(dbPath, a), "acme", "--kind", "side");
     const id = (await runCli(dbPath, ["add", "wire the launcher seam", "--project", "acme"])).out.trim();
     expect(await status(dbPath, id)).toBe("open");
 
@@ -29,6 +30,7 @@ describe("review-gate statuses on ob-native tickets (154/G2)", () => {
 
   test("qa states remain invalid for a side ticket (basic vocab, no QA)", async () => {
     const dbPath = freshDbPath();
+    await addProject((a) => runCli(dbPath, a), "acme", "--kind", "side");
     const id = (await runCli(dbPath, ["add", "no qa here", "--project", "acme"])).out.trim();
     await runCli(dbPath, ["start", id]);
     await runCli(dbPath, ["ready", id]);

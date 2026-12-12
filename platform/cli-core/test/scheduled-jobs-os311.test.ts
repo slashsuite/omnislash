@@ -8,7 +8,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
-import { freshDbPath, runCli, type CliResult } from "../../../apps/cli/test/helpers.ts";
+import { freshDbPath, runCli, type CliResult, addProject } from "../../../apps/cli/test/helpers.ts";
 import { installFakeT3, type FakeT3Install } from "../../../apps/cli/test/fake-t3.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { asStore, openStore, sqliteStoreFor, type Store } from "../../../apps/cli/src/db/store.ts";
@@ -513,8 +513,7 @@ interface Harness {
 }
 
 async function setup(h: Harness): Promise<void> {
-  expect((await h.run(["project", "add", "tickp", "--kind", "side"])).code).toBe(0);
-  expect((await h.run(["t3", "team", "add", "t", "--projects", "tickp"])).code).toBe(0);
+  expect((await addProject(h.run, "tickp", "--kind", "side", "--team", "t")).code).toBe(0);
   await setConfig(h.store, "repo_checkouts", JSON.stringify({ tickp: REPO }));
 }
 

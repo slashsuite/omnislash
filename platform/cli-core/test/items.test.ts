@@ -3,7 +3,7 @@ import { execSync } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { freshDb } from "../../../apps/cli/test/helpers.ts";
+import { freshDb, registerTestProject } from "../../../apps/cli/test/helpers.ts";
 import {
   addTags,
   createItem,
@@ -12,12 +12,12 @@ import {
   queryItems,
   setBlocked,
 } from "../../../apps/cli/src/items.ts";
-import { inferProject, parseRemote, registerProject } from "../../../apps/cli/src/project.ts";
+import { inferProject, parseRemote } from "../../../apps/cli/src/project.ts";
 
 describe("createItem + getItem", () => {
   test("assigns sequential ids and defaults", async () => {
     const db = freshDb();
-    await registerProject(db, { name: "foo", kind: "side" });
+    await registerTestProject(db, { name: "foo", kind: "side" });
     const id1 = await createItem(db, { type: "task", title: "one", projectId: "foo" });
     const id2 = await createItem(db, { type: "task", title: "two", projectId: "foo" });
     expect(id1).toBe("1");
@@ -32,7 +32,7 @@ describe("createItem + getItem", () => {
 describe("queryItems filters", () => {
   test("open and status filters", async () => {
     const db = freshDb();
-    await registerProject(db, { name: "foo", kind: "side" });
+    await registerTestProject(db, { name: "foo", kind: "side" });
     const a = await createItem(db, { type: "task", title: "a", projectId: "foo" });
     await createItem(db, { type: "task", title: "b", projectId: "foo" });
     await setBlocked(db, a, "open", "waiting", "sam");
@@ -44,7 +44,7 @@ describe("queryItems filters", () => {
 
   test("tag filter", async () => {
     const db = freshDb();
-    await registerProject(db, { name: "foo", kind: "side" });
+    await registerTestProject(db, { name: "foo", kind: "side" });
     const a = await createItem(db, { type: "task", title: "a", projectId: "foo" });
     await createItem(db, { type: "task", title: "b", projectId: "foo" });
     await addTags(db, a, ["security"]);
@@ -69,13 +69,15 @@ describe("parseRemote", () => {
 });
 
 describe("inferProject", () => {
-  test("owner remote -> side kind, auto-registered", async () => {
+  test("owner remote -> the registered project; unregistered, it is refused, not auto-registered", async () => {
     const db = freshDb();
     const dir = mkdtempSync(join(tmpdir(), "ob-git-"));
     execSync("git init -q", { cwd: dir });
     execSync("git remote add origin https://github.com/owner/myrepo.git", {
       cwd: dir,
     });
+    await expect(inferProject(db, dir)).rejects.toThrow("no project 'myrepo'; add it first");
+    await registerTestProject(db, { name: "myrepo", kind: "side" });
     const project = (await inferProject(db, dir))!;
     expect(project.kind).toBe("side");
     expect(project.name).toBe("myrepo");

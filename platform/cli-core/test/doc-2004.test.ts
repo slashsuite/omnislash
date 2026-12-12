@@ -12,7 +12,7 @@ import type { ApiTransport } from "../../../apps/cli/src/api/client.ts";
 import { computeAlerts } from "../../../apps/cli/src/commands/alerts.ts";
 import { createItem, referenceVersions } from "../../../apps/cli/src/items.ts";
 import { setTodayRank } from "../../../apps/cli/src/workflow.ts";
-import { freshDbPath, runCli, spawnBudget } from "../../../apps/cli/test/helpers.ts";
+import { freshDbPath, runCli, spawnBudget, addProject } from "../../../apps/cli/test/helpers.ts";
 
 const TOKEN = "test-token-do-not-log";
 const BASE = "https://ob.example.test";
@@ -28,7 +28,7 @@ async function ok(db: string, args: string[], deps = {}): Promise<string> {
 /** A fresh DB with the `personal` project and one reference in it; returns the db path and the reference id. */
 async function seeded(): Promise<{ path: string; id: string }> {
   const path = freshDbPath();
-  await ok(path, ["project", "add", "personal", "--kind", "home"]);
+  await addProject((a) => ok(path, a), "personal", "--kind", "home");
   const id = (await ok(path, ["doc", "add", "Bumble profile", "--project", "personal", "--body", BODY_ONE, "--quiet"])).trim();
   return { path, id };
 }
@@ -128,6 +128,7 @@ describe("list, show, search (4)", () => {
 
   test("add needs --project and a body; show refuses a task; bad --version is a usage error", async () => {
     const { path, id } = await seeded();
+    await addProject((a) => ok(path, a), "acme", "--kind", "side");
     expect((await runCli(path, ["doc", "add", "x", "--body", "y"])).code).not.toBe(0);
     expect((await runCli(path, ["doc", "add", "x", "--project", "personal"])).code).not.toBe(0);
     const task = (await ok(path, ["add", "just a task", "--project", "acme", "--quiet"])).trim();
@@ -149,6 +150,7 @@ describe("ob rm takes the versions with it", () => {
 describe("editing a task writes no reference_version (6)", () => {
   test("ob edit --body and ob note on a task add no event", async () => {
     const path = freshDbPath();
+    await addProject((a) => ok(path, a), "acme", "--kind", "side");
     const task = (await ok(path, ["add", "a task", "--project", "acme", "--body", "first", "--quiet"])).trim();
     await ok(path, ["edit", task, "--body", "second"]);
     await ok(path, ["note", task, "more"]);
@@ -166,7 +168,7 @@ describe("over the API (5)", () => {
 
   test("doc add, set, history and show work through the client against the in-process server", async () => {
     const serverPath = freshDbPath();
-    await ok(serverPath, ["project", "add", "personal", "--kind", "home"]);
+    await addProject((a) => ok(serverPath, a), "personal", "--kind", "home");
     const db = openDb(serverPath);
     const store = sqliteStoreFor(db);
     const obApi = createObApi({

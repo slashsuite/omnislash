@@ -127,12 +127,13 @@ import { spinoffLive as readSpinoffLive, type SpinoffLive } from "../../../../pl
 import { spinoffRowsServingItem } from "../../../../platform/cli-coord/src/spinoff-item.ts";
 import { toStoredSpinoffStatus } from "../../../../platform/cli-coord/src/spinoff-vocab.ts";
 import { claimTicketLease, finishAgent, legTicketFor } from "../../../../platform/cli-coord/src/agent-register.ts";
-import { getProject, UnknownTeamError } from "../project.ts";
+import { getProject, UnknownTeamError, unknownProjectRefusal } from "../project.ts";
 import {
   addTeam,
   editTeam,
   getTeam,
   joinTeam,
+  moveProject,
   leaveTeam,
   teamInUseRefusal,
   teamView,
@@ -312,6 +313,8 @@ import type {
   TeamEditRequest,
   TeamJoinRequest,
   TeamJoinResponse,
+  TeamMoveRequest,
+  TeamMoveResponse,
   TeamLeaveRequest,
   TeamLeaveResponse,
   TeamRemoveResponse,
@@ -678,7 +681,7 @@ export async function focusSet(store: Store, req: FocusRequest): Promise<FocusRe
   const name = req.project?.trim();
   if (!name) throw new ApiFault("invalid_request", 400, "focus set requires a project");
   const project = await getProject(store, name);
-  if (!project) throw new ApiFault("not_found", 404, `no project '${name}' (create it with: ob project add ${name} --kind <k>)`);
+  if (!project) throw new ApiFault("not_found", 404, `no project '${name}' (create it with: ob project add ${name} --kind <k> --team <team>)`);
   await setConfig(store, "focus_project", project.id);
   return { focus_project: project.id };
 }
@@ -1158,7 +1161,9 @@ export async function create(
   let projectId: string | null = null;
   if (input.project) {
     const p = await getProject(store, input.project);
-    projectId = p ? p.id : input.project;
+    // A project always belongs to a team, so an item never registers one: an unknown name is a usage error.
+    if (!p) throw new ApiFault("invalid_request", 400, unknownProjectRefusal(input.project));
+    projectId = p.id;
   }
   // One issue, one item (OB-1929): refuse before anything is created, as `issueLink` does.
   if (!input.issue) {
@@ -2259,20 +2264,28 @@ export async function projectCreate(store: Store, req: ProjectCreateRequest): Pr
   } catch (e) {
     throw new ApiFault("invalid_request", 400, (e as Error).message);
   }
+  const team = req.team?.trim();
+  if (!team) throw new ApiFault("invalid_request", 400, "project add requires --team <team> (see `ob t3 team list`)");
   const existing = await getProject(store, slugify(req.name));
   if (existing) {
     const conflict = addConflict(existing, { kind: req.kind, remote: req.remote, icon, displayName });
     if (conflict) throw new ApiFault("refused", 409, conflict);
-    return { project: existing };
   }
-  if (req.key) {
+  if (req.key && !existing) {
     const problem = keyProblem(req.key.trim().toUpperCase());
     if (problem) throw new ApiFault("invalid_request", 400, problem);
   }
   return {
-    project: await projectKeyFault(() =>
-      registerProject(store, { name: req.name, kind: req.kind as Kind, remote: req.remote ?? null, key: req.key ?? null, icon, displayName }),
-    ),
+    project: await projectKeyFault(async () => {
+      try {
+        return await registerProject(store, { name: req.name, kind: req.kind as Kind, team, remote: req.remote ?? null, key: req.key ?? null, icon, displayName });
+      } catch (e) {
+        // An unknown team is a usage error (400, exit 2 on the client), not `teamFault`'s 404.
+        if (e instanceof UsageError) throw new ApiFault("invalid_request", 400, e.message);
+        if (e instanceof AppError && !(e instanceof ProjectKeyError)) throw new ApiFault("refused", 409, e.message);
+        throw e;
+      }
+    }),
   };
 }
 
@@ -2363,6 +2376,11 @@ export async function teamEdit(store: Store, name: string, req: TeamEditRequest)
 export async function teamJoin(store: Store, name: string, req: TeamJoinRequest): Promise<TeamJoinResponse> {
   const res = await teamFault(() => joinTeam(store, name, req.projects));
   return { team: await teamView(store, res.team), joined: res.joined };
+}
+
+export async function teamMove(store: Store, name: string, req: TeamMoveRequest): Promise<TeamMoveResponse> {
+  const res = await teamFault(() => moveProject(store, req.project, name));
+  return { team: await teamView(store, res.team), project: res.project, from: res.from };
 }
 
 export async function teamLeave(store: Store, req: TeamLeaveRequest): Promise<TeamLeaveResponse> {

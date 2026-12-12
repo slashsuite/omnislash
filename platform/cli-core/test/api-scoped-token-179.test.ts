@@ -8,13 +8,12 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { openStore, type Store } from "../../../apps/cli/src/db/store.ts";
 import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
-import { spawnBudget } from "../../../apps/cli/test/helpers.ts";
+import { spawnBudget, registerTestProject } from "../../../apps/cli/test/helpers.ts";
 import { createObApi } from "../../../apps/cli/src/api/server.ts";
 import { OB_API_ADMIN_FAMILIES, OB_API_PREFIX, OB_API_ROUTES, OB_API_SCOPABLE_FAMILIES } from "../../../apps/cli/src/api/contract.ts";
 import { loadScopedTokens, sha256Hex, type ScopedTokenEntry } from "../../../apps/cli/src/api/scoped-tokens.ts";
-import { registerProject } from "../../../apps/cli/src/project.ts";
 import { createItem, getItem } from "../../../apps/cli/src/items.ts";
-import { addTeam } from "../../../apps/cli/src/team.ts";
+import { addTeam, moveProject } from "../../../apps/cli/src/team.ts";
 import { decisionsForItem } from "../../../apps/cli/src/decisions.ts";
 import { acquireLease } from "../../../platform/cli-coord/src/lease.ts";
 import { registerAgent } from "../../../platform/cli-coord/src/agent.ts";
@@ -58,8 +57,8 @@ async function withScopedApi(fn: (f: Fixture) => Promise<void>): Promise<void> {
     scopedTokens: () => loadScopedTokens(path),
   });
   try {
-    await registerProject(store, { name: "alpha", kind: "side" });
-    await registerProject(store, { name: "beta", kind: "side" });
+    await registerTestProject(store, { name: "alpha", kind: "side" });
+    await registerTestProject(store, { name: "beta", kind: "side" });
     const ref = async (id: string) => (await getItem(store, id))?.ref ?? id;
     const a1 = await ref(await createItem(store, { type: "task", title: "alpha one", projectId: "alpha" }));
     const a2 = await ref(await createItem(store, { type: "task", title: "alpha two", projectId: "alpha" }));
@@ -396,12 +395,13 @@ describe("agents, leases, teams and inbox through a scoped token (OS-179)", () =
     "teams: in scope only when all their projects are; out-of-scope teams are hidden and 404; inbox works as erin",
     async () => {
       await withScopedApi(async ({ store, call }) => {
-        await addTeam(store, { name: "red", projects: ["alpha"] });
-        await addTeam(store, { name: "blue", projects: ["beta"] });
+        await addTeam(store, { name: "red" });
+        await moveProject(store, "alpha", "red");
+        await addTeam(store, { name: "blue" });
+        await moveProject(store, "beta", "blue");
         await addTeam(store, { name: "mixed" });
-        await registerProject(store, { name: "gamma", kind: "side" });
-        await registerProject(store, { name: "delta", kind: "side" });
-        await addTeam(store, { name: "purple", projects: ["gamma", "delta"] });
+        await registerTestProject(store, { name: "gamma", kind: "side", team: "purple" });
+        await registerTestProject(store, { name: "delta", kind: "side", team: "purple" });
         // erin's scope is alpha only.
         expect((await call("/teams")).body.teams.map((t: any) => t.name)).toEqual(["red"]);
         expect((await call("/teams/red")).status).toBe(200);

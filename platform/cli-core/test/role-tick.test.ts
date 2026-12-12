@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { freshDbPath, runCli, type CliResult } from "../../../apps/cli/test/helpers.ts";
+import { freshDbPath, runCli, type CliResult, addProject } from "../../../apps/cli/test/helpers.ts";
 import { installFakeT3, type FakeT3Install } from "../../../apps/cli/test/fake-t3.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { __setT3Seam, storeAgentRegistry, worktreeRepoOf, type T3Seam } from "../../../apps/cli/src/t3/dispatch.ts";
@@ -86,8 +86,7 @@ interface Harness {
 
 /** Team `t` with project `tickp`, whose checkout is this repo. */
 async function setup(h: Harness): Promise<void> {
-  expect((await h.run(["project", "add", "tickp", "--kind", "side"])).code).toBe(0);
-  expect((await h.run(["t3", "team", "add", "t", "--projects", "tickp"])).code).toBe(0);
+  expect((await addProject(h.run, "tickp", "--kind", "side", "--team", "t")).code).toBe(0);
   await setConfig(h.store, "repo_checkouts", JSON.stringify({ tickp: REPO }));
 }
 
@@ -281,8 +280,7 @@ describe("ob role tick, locally", () => {
   test("idle projects: a blocked top item or one with no go check gives nothing; a dispatch-ready one gives a finding", async () => {
     const h = await local();
     t3();
-    for (const p of ["tickq", "tickr"]) expect((await h.run(["project", "add", p, "--kind", "side"])).code).toBe(0);
-    expect((await h.run(["t3", "team", "join", "t", "tickq", "tickr"])).code).toBe(0);
+    for (const p of ["tickq", "tickr"]) expect((await addProject(h.run, p, "--kind", "side", "--team", "t")).code).toBe(0);
     // tickp: its only item is blocked. tickq: Drilled and Done when, but no check. tickr: dispatch-ready.
     const blocked = await dispatchReady(h.store, "tickp", "blocked work");
     expect((await h.run(["block", blocked, "--reason", "waiting"])).code).toBe(0);
@@ -371,9 +369,8 @@ describe("ob role tick, locally", () => {
   test("a team whose checkout is not on this machine prints its skip line and the next team still runs", async () => {
     const h = await local();
     t3();
-    expect((await h.run(["project", "add", "nowhere-os67", "--kind", "side"])).code).toBe(0);
     // `a` sorts before `t`, so the skipped team comes first and `t` still runs after it.
-    expect((await h.run(["t3", "team", "add", "a", "--projects", "nowhere-os67"])).code).toBe(0);
+    expect((await addProject(h.run, "nowhere-os67", "--kind", "side", "--team", "a")).code).toBe(0);
     await building(h.store, "TP-1", ago(61));
     const res = await h.run(["role", "tick"]);
     expect(res.code).toBe(0);
@@ -882,8 +879,7 @@ describe("role tick conflicts when the send to the loser's thread fails", () => 
     const dbPath = freshDbPath();
     const store = sqliteStoreFor(openDb(dbPath, { create: true }));
     const run = (args: string[]) => runCli(dbPath, args);
-    expect((await run(["project", "add", "cfp", "--kind", "side"])).code).toBe(0);
-    expect((await run(["t3", "team", "add", "t", "--projects", "cfp"])).code).toBe(0);
+    expect((await addProject(run, "cfp", "--kind", "side", "--team", "t")).code).toBe(0);
     await setConfig(store, "repo_checkouts", JSON.stringify({ cfp: clone }));
     for (const [i, [ref, name, priority]] of ([["APP-1", "a", PRIORITY_HIGH], ["APP-2", "b", PRIORITY_CRITICAL]] as const).entries()) {
       const id = await createItem(store, { type: "task", title: ref, body: "b", projectId: "cfp", priority });

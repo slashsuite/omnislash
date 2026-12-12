@@ -4,11 +4,10 @@
 import { expect, test } from "bun:test";
 import { openStore, type Store } from "../../../apps/cli/src/db/store.ts";
 import { createItem, getItem } from "../../../apps/cli/src/items.ts";
-import { registerProject } from "../../../apps/cli/src/project.ts";
 import { nextWorklist } from "../../../apps/cli/src/worklist.ts";
 import { setQueueOrder } from "../../../apps/cli/src/workflow.ts";
 import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
-import { spawnBudget } from "../../../apps/cli/test/helpers.ts";
+import { spawnBudget, registerTestProject } from "../../../apps/cli/test/helpers.ts";
 
 test(
   "concurrent orders on two connections leave the band dense with no duplicate rank",
@@ -18,7 +17,7 @@ test(
     try {
       const opts = { kind: "postgres" as const, connection: lease.options as unknown as Record<string, unknown> };
       stores.push(await openStore(opts), await openStore(opts));
-      await registerProject(stores[0]!, { name: "alpha", kind: "side" });
+      await registerTestProject(stores[0]!, { name: "alpha", kind: "side" });
       const ids: string[] = [];
       for (let i = 0; i < 6; i++) ids.push(await createItem(stores[0]!, { type: "task", title: `t${i}`, projectId: "alpha", priority: 3 }));
       // Interleave moves from both connections, all into one band.

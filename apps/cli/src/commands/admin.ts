@@ -222,6 +222,8 @@ export async function cmdProject(ctx: Ctx): Promise<void> {
     if (!kind || !VALID_KINDS.includes(kind as Kind)) {
       throw new UsageError(`project add requires --kind (${VALID_KINDS.join(", ")})`);
     }
+    const team = typeof ctx.flags.team === "string" ? ctx.flags.team.trim() : "";
+    if (!team) throw new UsageError("project add requires --team <team> (see `ob t3 team list`)");
     if (ctx.flags.key !== undefined) {
       const problem = keyProblem(ctx.flags.key.trim().toUpperCase());
       if (problem) throw new UsageError(problem);
@@ -232,12 +234,12 @@ export async function cmdProject(ctx: Ctx): Promise<void> {
     if (existing) {
       const conflict = addConflict(existing, { kind, remote: ctx.flags.remote, icon, displayName });
       if (conflict) throw new AppError(conflict);
-      emitId(ctx, existing.id);
-      return;
     }
+    // A name that exists is answered by registerProject too: same team, its id; no team, it joins; another team, refused.
     const project = await registerProject(ctx.store ?? ctx.db, {
       name,
       kind: kind as Kind,
+      team,
       remote: ctx.flags.remote ?? null,
       key: ctx.flags.key ?? null,
       icon,

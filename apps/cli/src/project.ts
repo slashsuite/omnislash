@@ -15,7 +15,7 @@ import { deleteConfig, getConfig, setConfig } from "./config.ts";
 import { asStore, type Store } from "./db/store.ts";
 import { closedStatuses, type Kind } from "./status.ts";
 import { AGREED_KEYS, ProjectKeyError, rerefAfterMove, setProjectKey } from "./refs.ts";
-import { AppError } from "./errors.ts";
+import { AppError, UsageError } from "./errors.ts";
 
 /** OB-2255: the refusal for an unknown team name (`ob t3 team join`, every `--team` filter). */
 export class UnknownTeamError extends AppError {
@@ -73,13 +73,33 @@ export async function listProjects(db: Database | Store): Promise<Project[]> {
 
 export async function registerProject(
   db: Database | Store,
-  opts: { name: string; kind: Kind; remote?: string | null; key?: string | null; icon?: string | null; displayName?: string | null },
+  opts: {
+    name: string;
+    kind: Kind;
+    /** The team the project joins: a project always belongs to a team. */
+    team: string;
+    remote?: string | null;
+    key?: string | null;
+    icon?: string | null;
+    displayName?: string | null;
+  },
 ): Promise<Project> {
   const id = slugify(opts.name);
-  // One transaction, so a refused --key leaves no keyless project behind.
+  const team = opts.team?.trim();
+  if (!team) throw new UsageError("project add requires --team <team> (see `ob t3 team list`)");
+  // One transaction, so a refused --key or an unknown team leaves no project behind.
   return asStore(db).txn("register the project", async (store) => {
+    const teams = await store.q.select({ name: store.t.team.name }).from(store.t.team).where(eq(store.t.team.name, team)).limit(1);
+    if (teams.length === 0) throw new UsageError(`no team '${team}' (see \`ob t3 team list\`)`);
     const existing = await getProject(store, id);
-    if (existing) return existing;
+    if (existing) {
+      if (existing.team_name === team) return existing;
+      if (existing.team_name) {
+        throw new AppError(`project '${existing.id}' is already in team '${existing.team_name}'; move it with: ob t3 team move ${existing.id} ${team}`);
+      }
+      await store.q.update(store.t.project).set({ team_name: team }).where(eq(store.t.project.id, existing.id));
+      return (await getProject(store, id))!;
+    }
     await store.q.insert(store.t.project).values({
       id,
       name: opts.name,
@@ -88,6 +108,7 @@ export async function registerProject(
       created_at: nowIso(),
       icon: opts.icon || null,
       display_name: opts.displayName || null,
+      team_name: team,
     });
     if (opts.key) await setProjectKey(store, id, opts.key);
     else if (AGREED_KEYS[id]) {
@@ -327,7 +348,7 @@ export interface InferredProject {
 /**
  * The project a cwd's git remote would resolve to, with no database write. Used by the client
  * (243) so an API `ob add` and an ssh dispatch both send a resolved `--project`/`--kind`; the
- * server's cwd is never the checkout meant. `inferProject` still registers the same spec locally.
+ * server's cwd is never the checkout meant. `inferProject` reads the same spec locally and registers nothing.
  */
 export function inferProjectSpec(cwd: string): InferredProject | null {
   const remote = readGitRemote(cwd);
@@ -341,8 +362,16 @@ export function inferProjectSpec(cwd: string): InferredProject | null {
   return { name: info.repo, kind: "side", remote: info.url };
 }
 
+/** The project the cwd's git remote names. A known one is returned; an unknown one is refused, naming `ob project add`. */
 export async function inferProject(db: Database | Store, cwd: string): Promise<Project | null> {
   const spec = inferProjectSpec(cwd);
   if (!spec) return null;
-  return registerProject(db, { name: spec.name, kind: spec.kind, remote: spec.remote });
+  const existing = await getProject(db, slugify(spec.name));
+  if (existing) return existing;
+  throw new UsageError(unknownProjectRefusal(spec.name));
+}
+
+/** The refusal for a project ob does not know: projects are added on purpose, with a team. Pure. */
+export function unknownProjectRefusal(name: string): string {
+  return `no project '${name}'; add it first: ob project add ${name} --kind <k> --team <team>`;
 }

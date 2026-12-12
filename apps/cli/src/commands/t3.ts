@@ -7,7 +7,7 @@ import { listProjects } from "../project.ts";
 import { storeAgentRegistry, worktreeRepoOf } from "../t3/dispatch.ts";
 import { parseJsonMap, resolveRepoFor } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
 import { doneAgent } from "../../../../platform/cli-coord/src/agent.ts";
-import { addTeam, editTeam, getTeam, joinTeam, leaveTeam, listTeams, listTeamViews, removeTeam, teamInUseRefusal, teamView } from "../team.ts";
+import { addTeam, editTeam, getTeam, joinTeam, leaveTeam, listTeams, listTeamViews, moveProject, projectsInNoTeam, removeTeam, teamInUseRefusal, teamView } from "../team.ts";
 import { settingFor } from "../settings.ts";
 import { teamHomeOf } from "../team-home.ts";
 import { refuseUnreadFlags } from "./capture.ts";
@@ -528,6 +528,10 @@ export function storeTeamBackend(store: Ctx["db"] | NonNullable<Ctx["store"]>): 
       const res = await joinTeam(store, name, projects);
       return { team: await teamView(store, res.team), joined: res.joined };
     },
+    move: async (name, project) => {
+      const res = await moveProject(store, project, name);
+      return { team: await teamView(store, res.team), project: res.project, from: res.from };
+    },
     leave: (projects) => leaveTeam(store, projects),
     remove: async (name, force) => {
       const res = await removeTeam(store, name, { force });
@@ -545,6 +549,34 @@ export function storeTeamBackend(store: Ctx["db"] | NonNullable<Ctx["store"]>): 
     checkouts: async () => parseJsonMap(await settingFor(store, "repo_checkouts")),
     projects: () => listProjects(store),
   };
+}
+
+/** Where the doctor's "teams" stage reads the active projects in no team: the store, or (on a client) the API. */
+let noTeamSource: (() => Promise<string[]>) | null = null;
+
+/** Point the "teams" stage at another source (the API client's `GET /projects`); returns the restore. */
+export function __setNoTeamSource(source: () => Promise<string[]>): () => void {
+  const prev = noTeamSource;
+  noTeamSource = source;
+  return () => {
+    noTeamSource = prev;
+  };
+}
+
+/** The doctor's "teams" stage: a project always belongs to a team, so an active one in none fails it. Runs without T3. */
+async function teamsStage(store: Ctx["db"] | NonNullable<Ctx["store"]>): Promise<T3DoctorStage> {
+  try {
+    const loose = await (noTeamSource ? noTeamSource() : projectsInNoTeam(store));
+    if (loose.length === 0) return { stage: "teams", ok: true, detail: "every active project is in a team" };
+    return {
+      stage: "teams",
+      ok: false,
+      detail: `in no team: ${loose.join(", ")}`,
+      remedy: "put each one in a team: `ob t3 team move <project> <team>`",
+    };
+  } catch (err) {
+    return { stage: "teams", ok: false, detail: `could not read the projects: ${(err as Error).message}` };
+  }
 }
 
 export async function cmdT3(ctx: Ctx): Promise<void> {
@@ -577,6 +609,10 @@ export async function cmdT3(ctx: Ctx): Promise<void> {
   if (sub === "doctor") {
     const { credential, readError } = credentialOrError(env);
     const report = await buildT3DoctorReport(baseUrl, credential, env, readError);
+    // Added here, not in buildReport, so it runs when T3 is down or the credential expired.
+    const teams = await teamsStage(store);
+    report.stages.push(teams);
+    if (!teams.ok) report.ok = false;
     print(renderT3Doctor(report, ctx.mode));
     if (!report.ok) ctx.exit = 1;
     return;

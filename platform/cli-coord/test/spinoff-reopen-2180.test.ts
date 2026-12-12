@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
+import { addProject, freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { asStore } from "../../../apps/cli/src/db/store.ts";
 import { decisionsForItem } from "../../../apps/cli/src/decisions.ts";
@@ -42,6 +42,7 @@ async function setup(status: string) {
   const base = commit(repo, "chore(config): before the dispatch");
   commit(repo, "docs(chart): something else");
   const dbPath = freshDbPath();
+  expect((await addProject((a) => runCli(dbPath, a), "omnislash", "--kind", "side")).code).toBe(0);
   const added = await runCli(dbPath, ["add", "reopen me", "--project", "omnislash", "--json"]);
   const itemId = String((JSON.parse(added.out) as { id: string | number }).id);
   const db = openDb(dbPath);

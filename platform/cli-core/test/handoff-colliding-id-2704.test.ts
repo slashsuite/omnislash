@@ -8,11 +8,10 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { freshDbPath, runCli, omnislashTeamFor } from "../../../apps/cli/test/helpers.ts";
+import { freshDbPath, runCli, omnislashTeamFor, registerTestProject } from "../../../apps/cli/test/helpers.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { sqliteStoreFor } from "../../../apps/cli/src/db/store.ts";
 import { createItem } from "../../../apps/cli/src/items.ts";
-import { registerProject } from "../../../apps/cli/src/project.ts";
 import { createObApi } from "../../../apps/cli/src/api/server.ts";
 import { ApiClient, type ApiTransport } from "../../../apps/cli/src/api/client.ts";
 import type { ApiCtx } from "../../../apps/cli/src/api/client-handlers.ts";
@@ -56,7 +55,9 @@ function fakeT3(): { seam: T3Seam; sends: T3SendInput[] } {
           }
         : key === "interrupt"
           ? async () => {}
-          : unused(String(key)),
+          : key === "then"
+            ? undefined // not a promise: an async seam lookup awaits it
+            : unused(String(key)),
   });
   return { seam, sends };
 }
@@ -65,7 +66,7 @@ function fakeT3(): { seam: T3Seam; sends: T3SendInput[] } {
 async function drifted(opts: { scopedTokens?: () => TokensLoad } = {}) {
   const dbPath = freshDbPath();
   const db = openDb(dbPath);
-  await registerProject(db, { name: "pixelslash", kind: "side" });
+  await registerTestProject(db, { name: "pixelslash", kind: "side" });
   const ps = await createItem(db, { type: "task", title: "ps one", projectId: "pixelslash" });
   const ob = await createItem(db, { type: "task", title: "ob one" });
   const wt = mkdtempSync(join(tmpdir(), "ob-wt-2704-"));
@@ -196,7 +197,7 @@ describe("a token scoped to both colliding projects (OS-335)", () => {
     const f = await drifted({
       scopedTokens: () => ({ entries: [{ user: "bea", sha256: sha256Hex(BOTH), projects: ["pixelslash", "otherslash"], families: ["items"] }], path: "/nowhere-tokens", message: null }),
     });
-    await registerProject(f.db, { name: "otherslash", kind: "side" });
+    await registerTestProject(f.db, { name: "otherslash", kind: "side" });
     f.db.query("UPDATE item SET project_id = 'otherslash' WHERE id = ?").run(f.ob);
     return f;
   }

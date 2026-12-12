@@ -1,8 +1,7 @@
 import { sqliteStoreFor } from "../../../apps/cli/src/db/store.ts";
 import { describe, expect, test } from "bun:test";
-import { freshDb } from "../../../apps/cli/test/helpers.ts";
+import { freshDb, registerTestProject } from "../../../apps/cli/test/helpers.ts";
 import { addLink, addTags, attachLinear, createItem, getItem } from "../../../apps/cli/src/items.ts";
-import { registerProject } from "../../../apps/cli/src/project.ts";
 import { recordEvent, nowIso } from "../../../apps/cli/src/events.ts";
 import { itemDetail } from "../../../apps/cli/src/detail.ts";
 import { blockItem, closeItem, readyItem, reopenItem, setTodayRank, startItem } from "../../../apps/cli/src/workflow.ts";
@@ -13,7 +12,7 @@ import { blockItem, closeItem, readyItem, reopenItem, setTodayRank, startItem } 
 describe("itemDetail composition (the `ob show`-level drawer read)", () => {
   test("composes fields + tags + links + linear ref + events + PRs + valid_next", async () => {
     const db = freshDb();
-    await registerProject(db, { name: "acme", kind: "side" });
+    await registerTestProject(db, { name: "acme", kind: "side" });
     const id = await createItem(db, { type: "task", title: "wire the drawer", body: "the F5 lever", projectId: "acme" });
     const other = await createItem(db, { type: "task", title: "dep", projectId: "acme" });
     await addTags(db, id, ["ui", "dashboard"]);

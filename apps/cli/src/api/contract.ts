@@ -306,11 +306,12 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
   { method: "POST", path: "/projects/:p/secrets/remove", family: "env", what: "delete every version of a project secret", scoped: "write" },
   { method: "GET", path: "/teams", family: "teams", what: "teams with their members and role threads (OB-2255)", scoped: "read" },
   { method: "POST", path: "/teams", family: "teams", what: "add a team (optionally with its first projects)" },
-  { method: "POST", path: "/teams/leave", family: "teams", what: "take projects out of whatever team they are in" },
+  { method: "POST", path: "/teams/leave", family: "teams", what: "refused: a project always belongs to a team (use move)" },
   { method: "GET", path: "/teams/:name", family: "teams", what: "one team with its members and role threads", scoped: "read" },
   { method: "POST", path: "/teams/:name/edit", family: "teams", what: "change a team's icon, display name and/or machines" },
   { method: "POST", path: "/teams/:name/join", family: "teams", what: "put projects into a team (refused for a project in another team)" },
-  { method: "DELETE", path: "/teams/:name", family: "teams", what: "remove a team (?force=true clears its members and role rows)" },
+  { method: "DELETE", path: "/teams/:name", family: "teams", what: "remove a memberless team (?force=true clears its role rows)" },
+  { method: "POST", path: "/teams/:name/move", family: "teams", what: "move one project into this team" },
   { method: "GET", path: "/teams/:name/runs", family: "teams", what: "the team's open role runs (?role= keeps one role's)", scoped: "read" },
   { method: "POST", path: "/teams/:name/runs", family: "teams", what: "open a role run's marker and take its lease, or answer the open run (created false)", scoped: "write" },
   { method: "POST", path: "/teams/:name/runs/:id", family: "teams", what: "record a role run's thread id or activity, or end it (end_reason releases its lease)", scoped: "write" },
@@ -1969,6 +1970,8 @@ export interface ProjectCreateRequest {
   /** OB-2116: the architect title's emoji and display name. */
   icon?: string | null | undefined;
   display_name?: string | null | undefined;
+  /** The team the project joins; required (a project always belongs to a team). */
+  team?: string | null | undefined;
 }
 
 export interface ProjectCreateResponse {
@@ -2040,6 +2043,18 @@ export interface TeamJoinRequest {
 export interface TeamJoinResponse {
   team: TeamView;
   joined: string[];
+}
+
+/** `POST /teams/<team>/move`: one project into the team, out of whatever team it was in. */
+export interface TeamMoveRequest {
+  project: string;
+}
+
+export interface TeamMoveResponse {
+  team: TeamView;
+  project: string;
+  /** The team it was in, or null when it was in none. */
+  from: string | null;
 }
 
 export interface TeamLeaveRequest {

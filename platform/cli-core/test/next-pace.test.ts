@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDb } from "../../../apps/cli/src/db.ts";
-import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
+import { freshDbPath, runCli, addProject } from "../../../apps/cli/test/helpers.ts";
 import { resetUsageUnknownWarning } from "../../../apps/cli/src/usage-gate.ts";
 
 const cleanup: Array<() => void> = [];
@@ -37,6 +37,8 @@ function cache(usedPercent: number, ahead: boolean): void {
 async function seeded(): Promise<string> {
   const dbPath = freshDbPath();
   openDb(dbPath, { create: true }).close();
+  await addProject((a) => runCli(dbPath, a), "acme", "--kind", "side");
+  await addProject((a) => runCli(dbPath, a), "focus", "--kind", "side");
   for (const p of ["critical", "urgent", "flake", "high", "medium", "low"]) {
     expect((await runCli(dbPath, ["add", `item ${p}`, "--project", "acme", "--priority", p])).code).toBe(0);
   }

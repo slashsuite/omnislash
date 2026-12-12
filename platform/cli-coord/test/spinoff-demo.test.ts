@@ -5,13 +5,12 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
+import { freshDbPath, runCli, registerTestProject } from "../../../apps/cli/test/helpers.ts";
 import { installFakeT3, type FakeT3Install } from "../../../apps/cli/test/fake-t3.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { parseLsof, parseSs } from "../../../apps/cli/src/ports.ts";
 import { asStore } from "../../../apps/cli/src/db/store.ts";
 import { addTags, createItem } from "../../../apps/cli/src/items.ts";
-import { registerProject } from "../../../apps/cli/src/project.ts";
 import { spinoffReady } from "../../../apps/cli/src/api/handlers.ts";
 import { settleSweep } from "../../../apps/cli/src/t3/settle-sweep.ts";
 import type { T3Thread } from "../../../apps/cli/src/t3/client.ts";
@@ -98,7 +97,7 @@ async function ticket(dbPath: string, opts: { tags?: string[]; body?: string; pr
   const db = openDb(dbPath, { create: true });
   try {
     const project = opts.project === undefined ? "acme" : opts.project;
-    if (project) await registerProject(db, { name: project, kind: "side" }).catch(() => undefined);
+    if (project) await registerTestProject(db, { name: project, kind: "side" }).catch(() => undefined);
     const id = await createItem(db, { type: "task", title: "Show the board", body: opts.body ?? DEMO_BODY, projectId: project });
     if (opts.tags && opts.tags.length > 0) await addTags(db, id, opts.tags);
     return id;

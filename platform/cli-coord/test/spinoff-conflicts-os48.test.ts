@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { eq } from "drizzle-orm";
 import { nightLockPath } from "../../../apps/cli/src/role-deliver.ts";
-import { freshDbPath, runCli, spawnBudget } from "../../../apps/cli/test/helpers.ts";
+import { freshDbPath, runCli, spawnBudget, addProject } from "../../../apps/cli/test/helpers.ts";
 import { installFakeT3 } from "../../../apps/cli/test/fake-t3.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { sqliteStoreFor, type Store } from "../../../apps/cli/src/db/store.ts";
@@ -235,8 +235,7 @@ async function world(opts: { priorities?: [number | null, number | null]; thread
   const fx = fixture();
   const dbPath = freshDbPath();
   const store = sqliteStoreFor(openDb(dbPath, { create: true }));
-  expect((await runCli(dbPath, ["project", "add", "cfp", "--kind", "side"])).code).toBe(0);
-  expect((await runCli(dbPath, ["t3", "team", "add", "t", "--projects", "cfp"])).code).toBe(0);
+  expect((await addProject((a) => runCli(dbPath, a), "cfp", "--kind", "side", "--team", "t")).code).toBe(0);
   await setConfig(store, "repo_checkouts", JSON.stringify({ cfp: fx.clone }));
   const ids: string[] = [];
   for (const [i, [ref, branch]] of ([["CF-1", "a"], ["CF-2", "b"]] as const).entries()) {

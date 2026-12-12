@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { eq } from "drizzle-orm";
-import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
+import { freshDbPath, runCli, addProject } from "../../../apps/cli/test/helpers.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { asStore, type Store } from "../../../apps/cli/src/db/store.ts";
 import { createScheduledJob, getScheduledJob, listScheduledJobRuns, runScheduledJobNow, tickScheduledJobs, updateScheduledJob, type ScheduledJob } from "../../../apps/cli/src/scheduled-jobs.ts";
@@ -29,8 +29,7 @@ async function setup(): Promise<{ path: string; s: Store }> {
   paths.push(path);
   const s = asStore(openDb(path, { create: true }));
   for (const [team, project] of [["core", "alpha"], ["other", "beta"]] as const) {
-    expect((await runCli(path, ["project", "add", project, "--kind", "side"])).code).toBe(0);
-    expect((await runCli(path, ["t3", "team", "add", team, "--projects", project])).code).toBe(0);
+    expect((await addProject((a) => runCli(path, a), project, "--kind", "side", "--team", team)).code).toBe(0);
   }
   return { path, s };
 }

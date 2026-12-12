@@ -6,7 +6,7 @@ import {
   inferProject,
   inferProjectSpec,
   originRepo,
-  registerProject,
+  unknownProjectRefusal,
   type Project,
 } from "../project.ts";
 import { VALID_TYPES, type Kind } from "../status.ts";
@@ -171,28 +171,17 @@ function repoOrProject(ctx: Ctx): string | undefined {
 
 async function resolveProject(ctx: Ctx): Promise<Project | null> {
   const { flags, db } = ctx;
+  // An invalid --kind is still refused by name, though `ob add` no longer registers a project with it.
+  if (flags.kind) resolveKind(flags.kind);
   const name = repoOrProject(ctx);
   if (name) {
     const existing = await getProject(ctx.store ?? db, name);
-    if (existing) {
-      if (flags.kind && flags.kind !== existing.kind) {
-        return registerProject(ctx.store ?? db, { name, kind: resolveKind(flags.kind) });
-      }
-      return existing;
-    }
-    // A new repo/project needs a kind, but a bare `--repo <name>` can't carry one —
-    // default to `side` (the ob-native kind) so the headline `ob tag ... --repo`
-    // command works; pass --kind, or fix later via `ob project`, to correct it.
-    const kind = flags.kind ? resolveKind(flags.kind) : "side";
-    return registerProject(ctx.store ?? db, { name, kind });
+    if (existing) return existing;
+    // A project always belongs to a team, so `ob add` never makes one: it names `ob project add`.
+    throw new UsageError(unknownProjectRefusal(name));
   }
   const inferred = await inferProject(ctx.store ?? db, process.cwd());
-  if (inferred) {
-    if (flags.kind && flags.kind !== inferred.kind) {
-      return registerProject(ctx.store ?? db, { name: inferred.name, kind: resolveKind(flags.kind) });
-    }
-    return inferred;
-  }
+  if (inferred) return inferred;
   throw new UsageError(INFER_PROJECT_ERROR);
 }
 

@@ -78,13 +78,19 @@ export async function seedHome(store: Store, state: HomeSeed): Promise<void> {
   });
 }
 
+/** A seed project in its team (a project always belongs to a team); the team is made first when it is not there. */
+async function seedProject(store: Store, name: string, team: Parameters<typeof addTeam>[1]): Promise<void> {
+  await addTeam(store, { ...team, projects: [] });
+  await registerProject(store, { name, kind: "side", team: team.name });
+}
+
 /**
  * OS-25: QUEUE_PROJECT's queue back to QUEUE_SEED: each item open, unranked for Today, at its seed priority and
  * queue_rank, and touched at the same fixed time, so the order is the seed's whatever a test moved. Runs after
  * seedHome, which must have the store's first OS ref.
  */
 export async function seedQueue(store: Store): Promise<void> {
-  await registerProject(store, { name: QUEUE_PROJECT, kind: "side" });
+  await seedProject(store, QUEUE_PROJECT, GROUP_TEAM);
   const rank = new Map<number, number>();
   for (const s of QUEUE_SEED) {
     const [row] = (await store.q.select({ id: store.t.item.id }).from(store.t.item).where(eq(store.t.item.title, s.title)).limit(1)) as { id: string }[];
@@ -108,7 +114,7 @@ const NO_STATE = String.fromCharCode(0x2014);
  * reseeds; their dates and status are set again, and their trail is deleted and written again at fixed times.
  */
 export async function seedTimeline(store: Store): Promise<void> {
-  await registerProject(store, { name: TIMELINE_PROJECT, kind: "side" });
+  await seedProject(store, TIMELINE_PROJECT, GROUP_TEAM);
   const t = store.t;
   const ids: Record<keyof typeof TIMELINE_TITLES, string> = { closedFromBlocked: "", built: "", decision: "", busy: "" };
   for (const [key, title] of Object.entries(TIMELINE_TITLES) as [keyof typeof TIMELINE_TITLES, string][]) {
@@ -172,7 +178,7 @@ export async function seedTimeline(store: Store): Promise<void> {
 
 /** OS-185: the Slash group over the queue's and timeline's projects, and its sibling project's one item. */
 export async function seedGroup(store: Store): Promise<void> {
-  await registerProject(store, { name: SIBLING_PROJECT, kind: "side" });
+  await seedProject(store, SIBLING_PROJECT, GROUP_TEAM);
   await addTeam(store, { ...GROUP_TEAM, projects: [QUEUE_PROJECT, TIMELINE_PROJECT, SIBLING_PROJECT] });
   const [row] = (await store.q.select({ id: store.t.item.id }).from(store.t.item).where(eq(store.t.item.title, SIBLING_TITLE)).limit(1)) as { id: string }[];
   const id = row?.id ?? (await createItem(store, { type: "task", title: SIBLING_TITLE, projectId: SIBLING_PROJECT, priority: 2 }));
@@ -189,7 +195,7 @@ export async function seedGroup(store: Store): Promise<void> {
  * written straight to the table: a real dispatch would need a repo and a launcher.
  */
 export async function seedMachine(store: Store): Promise<void> {
-  await registerProject(store, { name: MACHINE_PROJECT, kind: "side" });
+  await seedProject(store, MACHINE_PROJECT, { name: MACHINE_PROJECT });
   const t = store.t;
   const rows = Object.values(MACHINE_ROWS);
   await store.q.delete(t.spinoff).where(inArray(t.spinoff.id, rows.map((r) => r.id)));

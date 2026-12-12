@@ -79,15 +79,17 @@ interface Harness {
   store: Store;
 }
 
-/** Team `crew` (🛶 The Crew) with members `oar` (its checkout is this repo) and `sail` (not on this machine); `keel` is in no team. */
+/** Team `crew` (🛶 The Crew) with members `oar` (its checkout is this repo) and `sail` (not on this machine); `keel` is in team `dock`. */
 async function seed(run: Harness["run"], store: Store): Promise<Harness> {
   const ok: Harness["ok"] = async (...args) => {
     const res = await run(...args);
     expect({ code: res.code, err: res.code === 0 ? "" : res.err }).toEqual({ code: 0, err: "" });
     return res;
   };
-  for (const p of ["oar", "sail", "keel"]) await ok("project", "add", p, "--kind", "side");
-  await ok("t3", "team", "add", "crew", "--icon", "🛶", "--display-name", "The Crew", "--projects", "oar,sail");
+  await ok("t3", "team", "add", "crew", "--icon", "🛶", "--display-name", "The Crew");
+  await ok("t3", "team", "add", "dock");
+  for (const p of ["oar", "sail"]) await ok("project", "add", p, "--kind", "side", "--team", "crew");
+  await ok("project", "add", "keel", "--kind", "side", "--team", "dock");
   await setConfig(store, "repo_checkouts", JSON.stringify({ oar: REPO }));
   return { run, ok, store };
 }
@@ -157,7 +159,7 @@ describe("ob t3 team home", () => {
     writeFileSync(join(home, "CLAUDE.md"), "Mine.\n");
     writeFileSync(join(home, "notes.md"), "draft\n");
     git(home, "add", "notes.md");
-    await h.ok("t3", "team", "join", "crew", "keel");
+    await h.ok("t3", "team", "move", "keel", "crew");
     await h.ok("t3", "team", "home", "crew");
     const agents = readFileSync(file, "utf8");
     expect(agents.startsWith("Above.\n\n<!--")).toBe(true);
@@ -185,8 +187,10 @@ describe("ob t3 team home", () => {
   test("goes beside the member checkouts, and AGENTS.md lists each member's on the first run", async () => {
     const h = await local();
     const dev = join(root, "dev");
-    for (const p of ["mast", "rope", "home"]) await h.ok("project", "add", p, "--kind", "side");
-    await h.ok("t3", "team", "join", "crew", "keel", "mast", "rope", "home");
+    for (const p of ["keel", "mast", "rope", "home"]) {
+      if (p !== "keel") await h.ok("project", "add", p, "--kind", "side", "--team", "dock");
+      await h.ok("t3", "team", "move", p, "crew");
+    }
     const at = (...path: string[]) => {
       mkdirSync(join(dev, ...path), { recursive: true });
       git(join(dev, ...path), "init", "-q");
@@ -308,11 +312,11 @@ describe("role runs open in the home", () => {
     const h = await local();
     await h.ok("t3", "team", "home", "crew");
     process.chdir(home);
-    expect(JSON.parse((await h.ok("t3", "architect", "--json")).out)).toMatchObject({ team: "crew", created: true, team_created: false });
+    expect(JSON.parse((await h.ok("t3", "architect", "--json")).out)).toMatchObject({ team: "crew", created: true });
     const worktree = join(root, "t3-worktree");
     git(home, "worktree", "add", "-q", worktree);
     process.chdir(worktree);
-    expect(JSON.parse((await h.ok("t3", "architect", "--json")).out)).toMatchObject({ team: "crew", created: false, team_created: false });
+    expect(JSON.parse((await h.ok("t3", "architect", "--json")).out)).toMatchObject({ team: "crew", created: false });
   }, spawnBudget(40));
 });
 
@@ -320,9 +324,10 @@ describe("commands run from inside a home", () => {
   /** Crew's home is made and is the cwd; team `boat` has no home and the one member given. */
   async function inHome(boatMember: string): Promise<Harness> {
     const h = await local();
-    await h.ok("project", "add", "hull", "--kind", "side");
+    await h.ok("project", "add", "hull", "--kind", "side", "--team", "dock");
     await setConfig(h.store, "repo_checkouts", JSON.stringify({ oar: REPO, hull: REPO }));
-    await h.ok("t3", "team", "add", "boat", "--projects", boatMember);
+    await h.ok("t3", "team", "add", "boat");
+    await h.ok("t3", "team", "move", boatMember, "boat");
     await h.ok("t3", "team", "home", "crew");
     process.chdir(home);
     return h;

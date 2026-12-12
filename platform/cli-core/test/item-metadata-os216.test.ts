@@ -6,7 +6,7 @@
 // The local half runs on a throwaway SQLite store through `runCli`; the API half sends the CLI's own requests through
 // `createObApi` on a leased local Postgres (no network, no live database) and must print the same lines.
 import { describe, expect, test } from "bun:test";
-import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
+import { freshDbPath, runCli, addProject } from "../../../apps/cli/test/helpers.ts";
 import { openStore } from "../../../apps/cli/src/db/store.ts";
 import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
 import { createObApi } from "../../../apps/cli/src/api/server.ts";
@@ -79,8 +79,8 @@ async function script(run: Run): Promise<string[]> {
     expect(r.code, `${args.join(" ")}: ${r.err}`).toBe(0);
     return r;
   };
-  await ok(["project", "add", "alpha", "--kind", "side", "--key", "AL"]);
-  await ok(["project", "add", "beta", "--kind", "side", "--key", "BE"]);
+  await addProject(ok, "alpha", "--kind", "side", "--key", "AL");
+  await addProject(ok, "beta", "--kind", "side", "--key", "BE");
 
   // --- tags ---
   await ok(["add", "Low ticket", "--project", "alpha", "--priority", "low", "--tag", "backend", "--tag", "rework"]); // AL-1
