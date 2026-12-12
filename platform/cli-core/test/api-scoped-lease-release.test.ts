@@ -3,7 +3,7 @@
 // scoped by its team, and two calls of one user exclude each other.
 import { describe, expect, test } from "bun:test";
 import { createItem, getItem } from "../../../apps/cli/src/items.ts";
-import { addTeam } from "../../../apps/cli/src/team.ts";
+import { addTeam, moveProject } from "../../../apps/cli/src/team.ts";
 import { spawnBudget } from "../../../apps/cli/test/helpers.ts";
 import { ADMIN_TOKEN, scopedUser, withScopedApi } from "./scoped-api-harness.ts";
 
@@ -42,8 +42,10 @@ describe("lease ownership between scoped users", () => {
     "a role's delivery hold: taken for the token's own team only, by one call at a time, and released by that call only",
     async () => {
       await withScopedApi([alice.entry, bob.entry], async ({ store, call }) => {
-        await addTeam(store, { name: "red", projects: ["alpha"] });
-        await addTeam(store, { name: "blue", projects: ["beta"] });
+        await addTeam(store, { name: "red" });
+        await moveProject(store, "alpha", "red");
+        await addTeam(store, { name: "blue" });
+        await moveProject(store, "beta", "blue");
         const red = "role-delivery:red:architect";
         const take = (token: string, resource: string, holder: string, heartbeat = false) => call("/leases", { token, method: "POST", body: { resource, holder, ttl_s: 300, heartbeat } });
         const drop = async (token: string, resource: string, holder: string) => (await call(`/leases/${encodeURIComponent(resource)}?holder=${holder}`, { token, method: "DELETE" })).body.released;

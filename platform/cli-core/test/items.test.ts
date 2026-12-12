@@ -69,13 +69,15 @@ describe("parseRemote", () => {
 });
 
 describe("inferProject", () => {
-  test("owner remote -> side kind, auto-registered", async () => {
+  test("owner remote -> the registered project; unregistered, it is refused, not auto-registered", async () => {
     const db = freshDb();
     const dir = mkdtempSync(join(tmpdir(), "ob-git-"));
     execSync("git init -q", { cwd: dir });
     execSync("git remote add origin https://github.com/owner/myrepo.git", {
       cwd: dir,
     });
+    await expect(inferProject(db, dir)).rejects.toThrow("no project 'myrepo'; add it first");
+    await registerTestProject(db, { name: "myrepo", kind: "side" });
     const project = (await inferProject(db, dir))!;
     expect(project.kind).toBe("side");
     expect(project.name).toBe("myrepo");

@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
+import { addProject, freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
 import { sqliteStoreFor } from "../../../apps/cli/src/db/store.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { attachLinear } from "../../../apps/cli/src/items.ts";
@@ -95,7 +95,15 @@ function fakeGit(f: GitFixture): Sh {
   };
 }
 
+const registered = new Set<string>();
+
 async function seedItem(dbPath: string, title: string): Promise<string> {
+  // Every project belongs to a team, and `ob add` no longer registers one: register omnislash once per db.
+  if (!registered.has(dbPath)) {
+    registered.add(dbPath);
+    const p = await addProject((a) => runCli(dbPath, a), "omnislash", "--kind", "side");
+    expect(p.code, JSON.stringify(p)).toBe(0);
+  }
   // The legacy id (1949): the human echo is now the `OB-<seq>` ref, and these cases are about the number.
   const r = await runCli(dbPath, ["add", title, "--repo", "omnislash", "--kind", "side", "--json"]);
   expect(r.code).toBe(0);

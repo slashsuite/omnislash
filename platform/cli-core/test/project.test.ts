@@ -149,6 +149,7 @@ describe("project handlers (1621)", () => {
   test("remove: 409 with the count while open items reference it, force detaches, 404 on unknown", async () => {
     const db = freshDb();
     const store = asStore(db);
+    await ensureTestTeam(store);
     await projectCreate(store, { name: "Alpha", kind: "side", team: TEST_TEAM });
     await store.q.insert(store.t.item).values({ id: "1", type: "task", title: "t", status: "open", project_id: "alpha", created_at: "x", updated_at: "x" });
     const f = await fault(projectRemove(store, "alpha", false));

@@ -126,11 +126,15 @@ describe("itemsStamp", () => {
 describe("queue by group", () => {
   async function teams() {
     const w = await world();
-    await registerTestProject(w.store, { name: "taskslash", kind: "side" });
-    await registerTestProject(w.store, { name: "budget", kind: "side" });
-    await addTeam(w.store, { name: "slash", icon: "⚔️", display_name: "Slash", projects: ["omnislash", "taskslash"] });
-    await addTeam(w.store, { name: "personal", icon: "🏠", display_name: "Personal", projects: ["budget"] });
+    await addTeam(w.store, { name: "slash", icon: "⚔️", display_name: "Slash" });
+    await addTeam(w.store, { name: "personal", icon: "🏠", display_name: "Personal" });
     await addTeam(w.store, { name: "empty" });
+    // world() puts both projects in the test team: omnislash moves to slash, and other is in no team.
+    const p = w.store.t.project;
+    await w.store.q.update(p).set({ team_name: "slash" }).where(eq(p.id, "omnislash"));
+    await w.store.q.update(p).set({ team_name: null }).where(eq(p.id, "other"));
+    await registerTestProject(w.store, { name: "taskslash", kind: "side", team: "slash" });
+    await registerTestProject(w.store, { name: "budget", kind: "side", team: "personal" });
     return w;
   }
 
@@ -168,8 +172,8 @@ describe("queue by group", () => {
 
   test("a team called other does not swallow the projects in no team", async () => {
     const { store } = await teams();
-    await registerTestProject(store, { name: "Lab Work", kind: "side" });
-    await addTeam(store, { name: "other", projects: ["lab-work"] });
+    await addTeam(store, { name: "other" });
+    await registerTestProject(store, { name: "Lab Work", kind: "side", team: "other" });
     const groups = await projectGroups(store);
     expect(groups.map((g) => [g.id, g.projects.map((p) => p.id)]).slice(-2)).toEqual([
       ["slash", ["omnislash", "taskslash"]],
@@ -181,8 +185,7 @@ describe("queue by group", () => {
 
   test("?project= finds a project by id or by name, not by its display name alone", async () => {
     const { store } = await teams();
-    await registerTestProject(store, { name: "Task Board", kind: "side", displayName: "Board" });
-    await addTeam(store, { name: "work", projects: ["task-board"] });
+    await registerTestProject(store, { name: "Task Board", kind: "side", displayName: "Board", team: "work" });
     expect((await queueView(store, { project: "Task Board" })).project!.id).toBe("task-board");
     expect((await queueView(store, { project: "task-board" })).group.id).toBe("work");
     await expect(queueView(store, { project: "nope" })).rejects.toThrow("no project 'nope'");

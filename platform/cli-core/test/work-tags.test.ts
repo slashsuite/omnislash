@@ -58,9 +58,11 @@ describe("flat tags — applied, never rejected", () => {
 });
 
 describe("--repo records tags + repo together (headline command)", () => {
-  test("ob tag <id> frontend rework --repo cue-frontend sets tags AND project, creating it", async () => {
+  test("ob tag <id> frontend rework --repo cue-frontend sets tags AND project", async () => {
     const db = freshDbPath();
-    // linear_ref-style item; no project yet
+    await addProject((a) => runCli(db, a), "placeholder", "--kind", "side");
+    await addProject((a) => runCli(db, a), "cue-frontend", "--kind", "side");
+    // linear_ref-style item
     const add = await runCli(db, ["add", "CUE ticket", "--type", "linear_ref", "--project", "placeholder", "-q"]);
     const id = add.out.trim();
 
@@ -71,15 +73,13 @@ describe("--repo records tags + repo together (headline command)", () => {
     expect(shown.tags).toEqual(["frontend", "rework"].sort());
     expect(shown.project).toBe("cue-frontend");
 
-    // project was created
-    const projects = await runCli(db, ["project", "list", "--json"]);
-    expect(projects.out).toContain("cue-frontend");
   });
 });
 
 describe("--repo on add / edit sets the project", () => {
-  test("ob add --repo creates + assigns the project", async () => {
+  test("ob add --repo assigns the project", async () => {
     const db = freshDbPath();
+    await addProject((a) => runCli(db, a), "my-repo", "--kind", "side");
     const add = await runCli(db, ["add", "task", "--repo", "my-repo", "-q"]);
     expect(add.code).toBe(0);
     const shown = await showJson(db, add.out.trim());
@@ -89,6 +89,7 @@ describe("--repo on add / edit sets the project", () => {
   test("ob edit --repo reassigns the project", async () => {
     const db = freshDbPath();
     await addProject((a) => runCli(db, a), "orig", "--kind", "side");
+    await addProject((a) => runCli(db, a), "moved-repo", "--kind", "side");
     const add = await runCli(db, ["add", "task", "--project", "orig", "-q"]);
     const id = add.out.trim();
     const e = await runCli(db, ["edit", id, "--repo", "moved-repo"]);
@@ -99,6 +100,8 @@ describe("--repo on add / edit sets the project", () => {
 
   test("--repo wins when both --repo and --project are given and differ", async () => {
     const db = freshDbPath();
+    await addProject((a) => runCli(db, a), "loser", "--kind", "side");
+    await addProject((a) => runCli(db, a), "winner", "--kind", "side");
     const add = await runCli(db, ["add", "task", "--project", "loser", "--repo", "winner", "-q"]);
     const shown = await showJson(db, add.out.trim());
     expect(shown.project).toBe("winner");
@@ -108,6 +111,7 @@ describe("--repo on add / edit sets the project", () => {
 describe("git-remote inference still works when --repo/--project omitted", () => {
   test("cwd git remote infers the project", async () => {
     const db = freshDbPath();
+    await addProject((a) => runCli(db, a), "acme", "--kind", "side");
     const dir = mkdtempSync(join(tmpdir(), "ob-worktag-git-"));
     execSync("git init -q", { cwd: dir });
     execSync("git remote add origin git@github.com:owner/acme.git", { cwd: dir });

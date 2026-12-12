@@ -29,8 +29,7 @@ async function setup(): Promise<{ path: string; s: Store }> {
   paths.push(path);
   const s = asStore(openDb(path, { create: true }));
   for (const [team, project] of [["core", "alpha"], ["other", "beta"]] as const) {
-    expect((await addProject((a) => runCli(path, a), project, "--kind", "side")).code).toBe(0);
-    expect((await runCli(path, ["t3", "team", "add", team, "--projects", project])).code).toBe(0);
+    expect((await addProject((a) => runCli(path, a), project, "--kind", "side", "--team", team)).code).toBe(0);
   }
   return { path, s };
 }

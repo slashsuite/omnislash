@@ -71,8 +71,7 @@ const CWD_REPO = worktreeRepoOf(checkoutOf(process.cwd())) ?? checkoutOf(process
 async function seed(opts: { run?: boolean } = {}): Promise<{ dbPath: string; ref: string; rowId: number; db: ReturnType<typeof openDb> }> {
   const dbPath = freshDbPath();
   const db = openDb(dbPath, { create: true });
-  expect((await addProject((a) => runCli(dbPath, a), "pixelslash", "--kind", "side")).code).toBe(0);
-  expect((await runCli(dbPath, ["t3", "team", "add", "slash", "--projects", "pixelslash"])).code).toBe(0);
+  expect((await addProject((a) => runCli(dbPath, a), "pixelslash", "--kind", "side", "--team", "slash")).code).toBe(0);
   const itemId = await createItem(db, { type: "task", title: "a team ticket", projectId: "pixelslash" });
   const ref = (await getItem(db, itemId))!.ref ?? itemId;
   const wt = mkdtempSync(join(tmpdir(), "ob-wt-inbox-"));

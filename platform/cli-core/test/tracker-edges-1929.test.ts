@@ -2,7 +2,7 @@
 // the API create refuse an issue another item already holds, `project rm` clears a stale focus. Fixture
 // stores, no network.
 import { afterEach, describe, expect, test } from "bun:test";
-import { freshDb, freshDbPath, runCli, registerTestProject } from "../../../apps/cli/test/helpers.ts";
+import { addProject, freshDb, freshDbPath, runCli, registerTestProject } from "../../../apps/cli/test/helpers.ts";
 import { asStore } from "../../../apps/cli/src/db/store.ts";
 import { attachLinear, createItem, getItem } from "../../../apps/cli/src/items.ts";
 import { getConfig, setConfig } from "../../../apps/cli/src/config.ts";
@@ -100,6 +100,7 @@ describe("one issue, one item on add (OB-1929)", () => {
 
   test("`ob add --link` of an issue another item holds is refused and creates nothing", async () => {
     const dbPath = freshDbPath();
+    expect((await addProject((a) => runCli(dbPath, a), "acme", "--kind", "side")).code).toBe(0);
     const first = await runCli(dbPath, ["add", "first", "--repo", "acme", "--kind", "side", "--link", url, "--json"]);
     expect(first.code).toBe(0);
     const firstId = (JSON.parse(first.out) as { id: string }).id;

@@ -128,6 +128,7 @@ describe("list, show, search (4)", () => {
 
   test("add needs --project and a body; show refuses a task; bad --version is a usage error", async () => {
     const { path, id } = await seeded();
+    await addProject((a) => ok(path, a), "acme", "--kind", "side");
     expect((await runCli(path, ["doc", "add", "x", "--body", "y"])).code).not.toBe(0);
     expect((await runCli(path, ["doc", "add", "x", "--project", "personal"])).code).not.toBe(0);
     const task = (await ok(path, ["add", "just a task", "--project", "acme", "--quiet"])).trim();
@@ -149,6 +150,7 @@ describe("ob rm takes the versions with it", () => {
 describe("editing a task writes no reference_version (6)", () => {
   test("ob edit --body and ob note on a task add no event", async () => {
     const path = freshDbPath();
+    await addProject((a) => ok(path, a), "acme", "--kind", "side");
     const task = (await ok(path, ["add", "a task", "--project", "acme", "--body", "first", "--quiet"])).trim();
     await ok(path, ["edit", task, "--body", "second"]);
     await ok(path, ["note", task, "more"]);

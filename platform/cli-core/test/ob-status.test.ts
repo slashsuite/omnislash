@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { freshDb, freshDbPath, runCli, fakeRepoDir } from "../../../apps/cli/test/helpers.ts";
+import { freshDb, freshDbPath, runCli, fakeRepoDir, addProject } from "../../../apps/cli/test/helpers.ts";
 import { recordEvent } from "../../../apps/cli/src/events.ts";
 import { inFlightPrs } from "../../../apps/cli/src/commands/status.ts";
 import { openDb, nowIso } from "../../../apps/cli/src/db.ts";
@@ -43,6 +43,7 @@ describe("inFlightPrs derivation", () => {
 describe("CLI: ob status", () => {
   test("--json carries all five sections", async () => {
     const dbPath = freshDbPath();
+    await addProject((a) => runCli(dbPath, a), "acme", "--kind", "side");
     await runCli(dbPath, ["agent", "register", "--id", "w1", "--ticket", "CUE-1", "--status", "working"]);
     const blk = await runCli(dbPath, ["add", "blocked thing", "--project", "acme", "-q"]);
     await runCli(dbPath, ["block", blk.out.trim(), "--reason", "waiting on infra", "--owner", "ops"]);

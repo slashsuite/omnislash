@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDb } from "../../../apps/cli/src/db.ts";
-import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
+import { addProject, freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
 import { criticalOnlyGate, criticalOnlyLine, resetUsageUnknownWarning, resetWhen } from "../../../apps/cli/src/usage-gate.ts";
 
 const cleanup: Array<() => void> = [];
@@ -41,6 +41,7 @@ function cache(opts: { usedPercent?: number; resetsInMs?: number; checkedAgoMs?:
 async function seeded(): Promise<string> {
   const dbPath = freshDbPath();
   openDb(dbPath, { create: true }).close();
+  expect((await addProject((a) => runCli(dbPath, a), "acme", "--kind", "side")).code).toBe(0);
   for (const p of ["critical", "urgent", "medium"]) {
     expect((await runCli(dbPath, ["add", `item ${p}`, "--project", "acme", "--priority", p])).code).toBe(0);
   }

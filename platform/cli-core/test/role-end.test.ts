@@ -166,8 +166,7 @@ async function local(): Promise<Harness> {
   const dbPath = freshDbPath();
   const db = openDb(dbPath, { create: true });
   const h: Harness = { run: (args) => runCli(dbPath, args), store: sqliteStoreFor(db) };
-  expect((await addProject(h.run, "endp", "--kind", "side")).code).toBe(0);
-  expect((await h.run(["t3", "team", "add", "t", "--projects", "endp"])).code).toBe(0);
+  expect((await addProject(h.run, "endp", "--kind", "side", "--team", "t")).code).toBe(0);
   await setConfig(h.store, "repo_checkouts", JSON.stringify({ endp: REPO }));
   return h;
 }

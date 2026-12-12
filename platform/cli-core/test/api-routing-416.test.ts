@@ -91,8 +91,9 @@ describe("MUST SERVE over a stub (416)", () => {
     const r = await addProject((a) => runCli(local, a, api(s)), "Side", "--kind", "side");
     expect(r.code).toBe(0);
     expect(r.out).toContain("side");
-    expect(s.calls[0]!.method).toBe("POST");
-    expect(JSON.parse(s.calls[0]!.body!)).toEqual({ name: "Side", kind: "side", remote: null });
+    const post = s.calls.find((c) => c.url.endsWith("/projects"))!;
+    expect(post.method).toBe("POST");
+    expect(JSON.parse(post.body!)).toEqual({ name: "Side", kind: "side", remote: null, team: "crew" });
   });
 
   test("`ob project edit` POSTs /projects/:name/edit and `ob project rm --force` DELETEs /projects/:name?force=true (1621)", async () => {

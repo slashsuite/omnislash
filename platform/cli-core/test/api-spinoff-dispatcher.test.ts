@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import type { Store } from "../../../apps/cli/src/db/store.ts";
 import { createItem, getItem } from "../../../apps/cli/src/items.ts";
-import { addTeam } from "../../../apps/cli/src/team.ts";
+import { addTeam, moveProject } from "../../../apps/cli/src/team.ts";
 import { ApiClient, type ApiTransport } from "../../../apps/cli/src/api/client.ts";
 import { ROLE_CLIENT_LEVEL } from "../../../apps/cli/src/api/contract.ts";
 import { apiHandoffTarget } from "../../../apps/cli/src/api/spinoff-client.ts";
@@ -176,7 +176,8 @@ describe("POST /spinoffs refuses a dispatcher thread that is not the caller's", 
     "a scoped user naming a team role thread gets 403",
     async () => {
       await withScopedApi([alice.entry], async ({ store, call }) => {
-        await addTeam(store, { name: "alpha-team", projects: ["alpha"] });
+        await addTeam(store, { name: "alpha-team" });
+        await moveProject(store, "alpha", "alpha-team");
         const now = new Date().toISOString();
         await store.q.insert(store.t.roleRun).values({ team: "alpha-team", role: "architect", thread_id: "thread-role", t3_host: "http://t3.local", started_at: now, last_activity_at: now });
         expect(await refused(call, alice.bearer, await ticket(store, "alice into role"), "thread-role")).toContain("team role thread");
@@ -558,7 +559,8 @@ describe("POST /spinoffs refuses a dispatcher thread that is not the caller's", 
 describe("the readying note of a row queued over the API", () => {
   /** Alice's and bob's rows and an owner row, all on alpha, whose team has a sentinel. */
   async function rows(store: Store, call: Call) {
-    await addTeam(store, { name: "alpha-team", projects: ["alpha"] });
+    await addTeam(store, { name: "alpha-team" });
+    await moveProject(store, "alpha", "alpha-team");
     const a = await queue(call, alice.bearer, await ticket(store, "alice work"), { dispatcher_thread_id: "thread-a" });
     await queue(call, bob.bearer, await ticket(store, "bob work"), { dispatcher_thread_id: "thread-b" });
     const noThread = await queue(call, alice.bearer, await ticket(store, "alice, no thread"));
@@ -683,7 +685,8 @@ describe("POST /teams/:name/runs/:id and a role run's thread", () => {
     "a scoped token cannot open a role run, so a start fails before a thread is launched; the admin token opens it",
     async () => {
       await withScopedApi([alice.entry], async ({ store, call }) => {
-        await addTeam(store, { name: "alpha-team", projects: ["alpha"] });
+        await addTeam(store, { name: "alpha-team" });
+        await moveProject(store, "alpha", "alpha-team");
         const body = { role: "architect", t3_host: "http://t3.local", role_client: ROLE_CLIENT_LEVEL };
         const scoped = await call("/teams/alpha-team/runs", { token: alice.bearer, method: "POST", body });
         expect(scoped.status, scoped.text).toBe(403);
@@ -699,7 +702,8 @@ describe("POST /teams/:name/runs/:id and a role run's thread", () => {
     "a scoped token cannot set a run's thread_id; it may still record activity, and the admin token may set the thread",
     async () => {
       await withScopedApi([alice.entry], async ({ store, call }) => {
-        await addTeam(store, { name: "alpha-team", projects: ["alpha"] });
+        await addTeam(store, { name: "alpha-team" });
+        await moveProject(store, "alpha", "alpha-team");
         const now = new Date().toISOString();
         const [run] = await store.q
           .insert(store.t.roleRun)

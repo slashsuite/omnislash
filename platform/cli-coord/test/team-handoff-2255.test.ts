@@ -101,9 +101,15 @@ const input = (over: Partial<EnqueueInput> = {}): EnqueueInput => ({
 async function seed(project: string | null, opts: { sentinel?: boolean; architect?: boolean } = {}): Promise<{ dbPath: string; ref: string; db: ReturnType<typeof openDb> }> {
   const dbPath = freshDbPath();
   const db = openDb(dbPath, { create: true });
-  for (const p of ["pixelslash", "omnislash", "loose"]) expect((await addProject((a) => runCli(dbPath, a), p, "--kind", "side")).code).toBe(0);
-  expect((await runCli(dbPath, ["t3", "team", "add", "slash", "--projects", "pixelslash"])).code).toBe(0);
-  expect((await runCli(dbPath, ["t3", "team", "add", "omnislash", "--projects", "omnislash"])).code).toBe(0);
+  for (const [p, team] of [
+    ["pixelslash", "slash"],
+    ["omnislash", "omnislash"],
+    ["loose", "slash"],
+  ] as const)
+    expect((await addProject((a) => runCli(dbPath, a), p, "--kind", "side", "--team", team)).code).toBe(0);
+  // Every project belongs to a team when it is added; loose is then taken out of its team directly, as a project
+  // registered before the rule would be.
+  db.query("UPDATE project SET group_name = NULL WHERE id = 'loose'").run();
   const itemId = await createItem(db, { type: "task", title: "a team ticket", ...(project ? { projectId: project } : {}) });
   const ref = (await getItem(db, itemId))!.ref ?? itemId;
   const wt = mkdtempSync(join(tmpdir(), "ob-wt-2255-"));
@@ -323,8 +329,8 @@ describe("spinoff list|gateable --team (OB-2255 Done when 8)", () => {
   test("the commands keep only the team's rows, and refuse an unknown team", async () => {
     const dbPath = freshDbPath();
     const db = openDb(dbPath, { create: true });
-    for (const p of ["pixelslash", "omnislash"]) await addProject((a) => runCli(dbPath, a), p, "--kind", "side");
-    await runCli(dbPath, ["t3", "team", "add", "slash", "--projects", "pixelslash"]);
+    await addProject((a) => runCli(dbPath, a), "pixelslash", "--kind", "side", "--team", "slash");
+    await addProject((a) => runCli(dbPath, a), "omnislash", "--kind", "side");
     for (const [ref, repo] of [
       ["PS-1", "pixelslash"],
       ["OB-1", "omnislash"],

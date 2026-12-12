@@ -361,9 +361,8 @@ interface Harness {
 /** Team `t` with project `acme` in it, one queued item there, and an ended architect run. */
 async function seed(h: Harness): Promise<void> {
   expect((await h.run(["t3", "team", "add", "t"])).code).toBe(0);
-  await registerTestProject(h.store, { name: "acme", kind: "side" });
+  await registerTestProject(h.store, { name: "acme", kind: "side", team: "t" });
   await createItem(h.store, { type: "task", title: "the next thing", projectId: "acme" });
-  expect((await h.run(["t3", "team", "join", "t", "acme"])).code).toBe(0);
   const { run } = await markRoleRun(h.store, { team: "t", role: "architect", t3Host: "http://t3.test" });
   await updateRoleRun(h.store, "t", run.id, { end_reason: "manual" });
 }

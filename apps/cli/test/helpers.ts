@@ -236,14 +236,17 @@ export async function registerTestProject(
 ): ReturnType<typeof registerProject> {
   const team = opts.team ?? TEST_TEAM;
   await ensureTestTeam(db, team);
-  return registerTestProject(db, { ...opts, team });
+  return registerProject(db, { ...opts, team });
 }
 
 /**
  * `ob project add <name> <rest> --team TEST_TEAM` through any runner, after `ob t3 team add TEST_TEAM` (an idempotent
- * re-add), so the team is there. Returns the project add's result.
+ * re-add), so the team is there. A `--team <t>` in `rest` names another team, made the same way. Returns the project add's result.
  */
 export async function addProject<R>(run: (args: string[]) => Promise<R>, name: string, ...rest: string[]): Promise<R> {
-  await run(["t3", "team", "add", TEST_TEAM]);
-  return run(["project", "add", name, ...rest, "--team", TEST_TEAM]);
+  const at = rest.indexOf("--team");
+  const team = at >= 0 ? rest[at + 1]! : TEST_TEAM;
+  const others = at >= 0 ? [...rest.slice(0, at), ...rest.slice(at + 2)] : rest;
+  await run(["t3", "team", "add", team]);
+  return run(["project", "add", name, ...others, "--team", team]);
 }

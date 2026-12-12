@@ -55,7 +55,9 @@ function fakeT3(): { seam: T3Seam; sends: T3SendInput[] } {
           }
         : key === "interrupt"
           ? async () => {}
-          : unused(String(key)),
+          : key === "then"
+            ? undefined // not a promise: an async seam lookup awaits it
+            : unused(String(key)),
   });
   return { seam, sends };
 }

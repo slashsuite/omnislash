@@ -3,7 +3,7 @@ import { execSync } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
+import { addProject, freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
 import { originRepo } from "../../../apps/cli/src/project.ts";
 
 // Triage inbox (issue #56): an architect in another repo hands work over with `ob add --triage`; the
@@ -15,9 +15,16 @@ async function triageJson(dbPath: string): Promise<Array<{ id: string; title: st
   return JSON.parse(r.out);
 }
 
+/** A fresh database with the project `inbox` the items go to. */
+async function inboxDb(): Promise<string> {
+  const db = freshDbPath();
+  expect((await addProject((a) => runCli(db, a), "inbox", "--kind", "side")).code).toBe(0);
+  return db;
+}
+
 describe("triage inbox (#56)", () => {
   test("ob add --triage --from sets the flag and captures the origin repo", async () => {
-    const db = freshDbPath();
+    const db = await inboxDb();
     const add = await runCli(db, ["add", "Fix the flaky deploy hook", "--triage", "--from", "cue-frontend", "--project", "inbox", "--kind", "side"]);
     expect(add.code).toBe(0);
 
@@ -28,13 +35,13 @@ describe("triage inbox (#56)", () => {
   });
 
   test("a plain ob add (no --triage) never lands in the inbox", async () => {
-    const db = freshDbPath();
+    const db = await inboxDb();
     expect((await runCli(db, ["add", "Normal task", "--project", "inbox", "--kind", "side"])).code).toBe(0);
     expect(await triageJson(db)).toHaveLength(0);
   });
 
   test("ob triage lists only still-flagged items (setting a priority clears the flag)", async () => {
-    const db = freshDbPath();
+    const db = await inboxDb();
     const a = await runCli(db, ["add", "Item A", "--triage", "--from", "repo-a", "--project", "inbox", "--kind", "side", "--json"]);
     const b = await runCli(db, ["add", "Item B", "--triage", "--from", "repo-b", "--project", "inbox", "--kind", "side", "--json"]);
     const idA = JSON.parse(a.out).id as string;
@@ -54,7 +61,7 @@ describe("triage inbox (#56)", () => {
   });
 
   test("ob triage clear removes the flag but keeps the item open", async () => {
-    const db = freshDbPath();
+    const db = await inboxDb();
     const a = await runCli(db, ["add", "Clear me", "--triage", "--project", "inbox", "--kind", "side", "--json"]);
     const id = JSON.parse(a.out).id as string;
 
@@ -66,7 +73,7 @@ describe("triage inbox (#56)", () => {
   });
 
   test("ob triage reject removes the flag AND closes the item", async () => {
-    const db = freshDbPath();
+    const db = await inboxDb();
     const a = await runCli(db, ["add", "Reject me", "--triage", "--project", "inbox", "--kind", "side", "--json"]);
     const id = JSON.parse(a.out).id as string;
 
@@ -78,14 +85,14 @@ describe("triage inbox (#56)", () => {
   });
 
   test("empty inbox reports so, in human mode", async () => {
-    const db = freshDbPath();
+    const db = await inboxDb();
     const r = await runCli(db, ["triage"]);
     expect(r.code).toBe(0);
     expect(r.out).toContain("empty");
   });
 
   test("ob next shows the banner only when the inbox is non-empty", async () => {
-    const db = freshDbPath();
+    const db = await inboxDb();
     // no triage items yet → no banner (a plain open item so next has content)
     expect((await runCli(db, ["add", "Plain", "--project", "inbox", "--kind", "side"])).code).toBe(0);
     const before = await runCli(db, ["next"]);
@@ -98,7 +105,7 @@ describe("triage inbox (#56)", () => {
   });
 
   test("ob status shows the banner only when the inbox is non-empty", async () => {
-    const db = freshDbPath();
+    const db = await inboxDb();
     const before = await runCli(db, ["status"]);
     expect(before.code).toBe(0);
     expect(before.out).not.toContain("Triage inbox:");
