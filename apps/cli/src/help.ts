@@ -592,7 +592,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       },
       add: {
         summary: "Register a new project in a team",
-        usage: ["project add <name> --kind <k> --team <team> [--remote <url>] [--key <KEY>] [--icon <e>] [--display-name <t>]"],
+        usage: ["project add <name> --kind <k> --team <t> [--remote <url>] [--key <KEY>] [--icon <e>] [--display-name <t>]"],
         flags: [
           { flag: "--kind <kind>", description: "Project kind (required)" },
           { flag: "--team <team>", description: "Team the project belongs to (required; it must exist, see `t3 team list`)" },
@@ -603,7 +603,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         ],
         examples: ["project add web --kind product --team core --key WEB --remote https://github.com/org/web"],
         notes: [
-          "A project always belongs to one team: an existing project in the same team prints its id; in another team, use `t3 team move`",
+          "A project always belongs to one team; to change it, use `t3 team move`",
         ],
       },
       edit: {
@@ -1520,7 +1520,6 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
           "t3 team add <name> [--projects <a,b>] [--icon <e>] [--display-name <t>]",
           "t3 team edit <name> [--icon <e>] [--display-name <t>] [--machines <a,b>]",
           "t3 team join <name> <project>... | t3 team move <project> <team>",
-          "t3 team leave <project>... (refused: a project always belongs to a team)",
           "t3 team list | t3 team show <name> | t3 team rm <name> [--force]",
           "t3 team home <team>",
         ],
@@ -1529,19 +1528,17 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
           { flag: "--icon <emoji>", description: "Team icon label" },
           { flag: "--display-name <t>", description: "Team display name" },
           { flag: "--machines <a,b>", description: "Machines (hostnames) the team's role runs may open on; '' for any" },
-          { flag: "--force", description: "Remove a team with no members that still has threads bound (clears its threads and role rows)" },
+          { flag: "--force", description: "Remove a memberless team that has threads bound (clears threads, role rows)" },
         ],
         examples: [
           "t3 team list",
-          "t3 team join core web api",
           "t3 team move web core",
           "t3 team edit core --machines omarchy,macbook-air",
           "t3 team home core",
         ],
         notes: [
           "home makes or updates the team's home repo, ~/dev/<team>/home, and adds it to T3 as a project",
-          "Run home again after a member joins or moves",
-          "rm refuses while the team has members, --force included: move each one first with `t3 team move`",
+          "Run home again after a member joins or moves; leave is refused, and rm refuses while the team has members",
           "New role runs open in the team's home; with no home, in the cwd's checkout",
           "From inside a team home, a team with no usable home gets a member project's checkout",
         ],
