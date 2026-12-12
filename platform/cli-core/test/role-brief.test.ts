@@ -18,7 +18,7 @@ import { registerAgent } from "../../cli-coord/src/agent.ts";
 import { registerProject } from "../../../apps/cli/src/project.ts";
 import { createItem } from "../../../apps/cli/src/items.ts";
 import { weekdayElapsedPercent } from "../../../apps/cli/src/commands/usage.ts";
-import { readPacing, renderRoleBrief, roleBriefStoreFacts, type RoleBriefFacts } from "../../../apps/cli/src/role-brief.ts";
+import { readPacing, renderRoleBrief, roleBriefStoreFacts, rowAwaitsOwner, type RoleBriefFacts } from "../../../apps/cli/src/role-brief.ts";
 import { markRoleStepSent, type RoleStep } from "../../../apps/cli/src/role-step.ts";
 
 const scratch = mkdtempSync(join(tmpdir(), "ob-role-brief-"));
@@ -178,6 +178,27 @@ describe("renderRoleBrief", () => {
     const lines = text.split("\n");
     expect(lines.indexOf("## Planned next steps")).toBeLessThan(lines.indexOf("## Next three"));
     expect(renderRoleBrief({ ...emptyFacts(), steps: [] })).toBe(renderRoleBrief(emptyFacts()));
+  });
+
+  test("a spike row waiting on the owner's review says so in Rows in flight", () => {
+    const f = maximalFacts();
+    f.rows = [{ ...f.rows[0]!, ticket_ref: "APP-12", branch: "app-12", owner_review: true }];
+    expect(sectionOf(renderRoleBrief(f), "## Rows in flight")).toEqual(["APP-12 building, complexity 8/10, branch app-12, waiting on owner review"]);
+  });
+
+  test("a row waits on the owner's review only when its item is a spike tagged needs-owner", async () => {
+    const db = openDb(freshDbPath());
+    try {
+      const store = sqliteStoreFor(db);
+      const held = await createItem(store, { type: "task", title: "a held spike", tags: ["spike", "needs-owner"] });
+      const plain = await createItem(store, { type: "task", title: "a spike", tags: ["spike"] });
+      const tagOnly = await createItem(store, { type: "task", title: "a task", tags: ["needs-owner"] });
+      expect(await rowAwaitsOwner(store, { ticket_ref: "APP-12", item_id: held })).toBe(true);
+      expect(await rowAwaitsOwner(store, { ticket_ref: "APP-13", item_id: plain })).toBe(false);
+      expect(await rowAwaitsOwner(store, { ticket_ref: "APP-14", item_id: tagOnly })).toBe(false);
+    } finally {
+      db.close();
+    }
   });
 
   test("empty sections say none, and a missing note says none", () => {

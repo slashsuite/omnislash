@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fakeRepoDir, freshDbPath, runCli, omnislashTeamFor } from "../../../apps/cli/test/helpers.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
-import { addLink, addTags, createItem } from "../../../apps/cli/src/items.ts";
+import { addLink, addTags, createItem, getItem, getTags } from "../../../apps/cli/src/items.ts";
 import { installFakeT3 } from "../../../apps/cli/test/fake-t3.ts";
 import { __setT3Seam, isReadyingNoteFor, spikeAnsweredNote, spikeClosedNote, splitOwnRows, type T3Seam } from "../../../apps/cli/src/t3/dispatch.ts";
 import type { T3SendInput } from "../../../apps/cli/src/t3/client.ts";
@@ -624,3 +624,62 @@ describe("the notes and the split (OB-1826)", () => {
   });
 });
 
+
+describe("a spike whose output is for the owner waits on the owner's review", () => {
+  async function handoffWith(tags: string[]) {
+    const s = await seedTickets();
+    const db = openDb(s.dbPath);
+    await addTags(db, s.spike, tags);
+    db.close();
+    const { rowId } = await seedSpikeRow(s);
+    fakeGit();
+    const fake = fakeSeam();
+    restores.push(__setT3Seam(fake.seam));
+    const res = await runCli(s.dbPath, ["spinoff", "handoff", s.spike, ...CLAIMS]);
+    return { s, rowId, fake, res };
+  }
+  const tagsOf = async (dbPath: string, id: string) => {
+    const db = openDb(dbPath);
+    try {
+      return await getTags(db, id);
+    } finally {
+      db.close();
+    }
+  };
+
+  test("a spike tagged for-owner gets needs-owner, an item block note, and a note that does not close it", async () => {
+    const { s, rowId, fake, res } = await handoffWith(["for-owner"]);
+    expect(res.code).toBe(0);
+    expect(await tagsOf(s.dbPath, s.spike)).toContain("needs-owner");
+    expect(rowOf(s.dbPath, rowId).status).toBe("launched");
+    expect(res.out).toContain("waits on the owner's review");
+    const db = openDb(s.dbPath);
+    const item = (await getItem(db, s.spike))!;
+    db.close();
+    const ref = item.ref ?? s.spike;
+    expect(item.body).toContain("Question: does the owner accept this spike's output?");
+    expect(item.body).toContain("Architect: architect-");
+    expect(item.body).toContain(`ob untag ${ref} needs-owner for-owner`);
+    expect(fake.sends).toHaveLength(1);
+    expect(fake.sends[0]!.message).toContain("do not close it");
+    expect(fake.sends[0]!.message).toContain(`ob untag ${ref} needs-owner for-owner`);
+    expect(fake.sends[0]!.message).not.toContain(`ob close ${ref}`);
+    expect(isReadyingNoteFor(fake.sends[0]!.message, ref)).toBe(true);
+  });
+
+  test("a spike without for-owner is unchanged", async () => {
+    const { s, fake, res } = await handoffWith([]);
+    expect(res.code).toBe(0);
+    expect(await tagsOf(s.dbPath, s.spike)).not.toContain("needs-owner");
+    expect(fake.sends[0]!.message).toContain("Then close the spike");
+  });
+
+  test("a repeat handoff puts needs-owner back after it was removed", async () => {
+    const { s } = await handoffWith(["for-owner"]);
+    expect((await runCli(s.dbPath, ["untag", s.spike, "needs-owner"])).code).toBe(0);
+    expect(await tagsOf(s.dbPath, s.spike)).not.toContain("needs-owner");
+    const again = await runCli(s.dbPath, ["spinoff", "handoff", s.spike, ...CLAIMS]);
+    expect(again.code).toBe(0);
+    expect(await tagsOf(s.dbPath, s.spike)).toContain("needs-owner");
+  });
+});

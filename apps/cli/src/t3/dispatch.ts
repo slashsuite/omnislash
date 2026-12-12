@@ -2117,6 +2117,8 @@ export function spikeAnsweredNote(facts: {
   committed?: boolean;
   /** OB-2227: the open PR for that commit, when one was found. */
   prUrl?: string | null;
+  /** The spike waits on the owner's review (tagged needs-owner): its item's own ref, which the untag names. */
+  ownerReview?: string | null;
 }): string {
   const opening = !facts.committed
     ? "has no commit and no PR."
@@ -2130,9 +2132,17 @@ export function spikeAnsweredNote(facts: {
     `  branch:    ${facts.branch}`,
     `  worktree:  ${facts.worktree}`,
     "",
+    ...(facts.ownerReview
+      ? [
+          "It waits on the owner's review (tagged needs-owner): do not close it. Read the notes on the parent (`ob show <parent>`),",
+          "and put the owner's feedback to the spike's builder thread for a re-run. Only the owner's acceptance ends it:",
+          `\`ob untag ${facts.ownerReview} needs-owner for-owner\`, by the owner or a role on the owner's word.`,
+        ]
+      : [
     "Read the notes on the parent (`ob show <parent>`), edit the parent with the findings, and score it again with a",
     `fresh blind check. Then close the spike: \`ob close ${facts.ticket}\` (it retires the row as a spike end, not a`,
     `landing), and remove its worktree: \`git worktree remove --force ${facts.worktree}\` and \`git branch -D ${facts.branch}\`.`,
+        ]),
   ].join("\n");
 }
 
@@ -2214,6 +2224,8 @@ export interface ReadyNoteInput {
   spikeCommitted?: boolean;
   /** OB-2227: a spike's open documentation PR, named in its note. */
   prUrl?: string | null;
+  /** The spike waits on the owner's review, so its note says not to close it. */
+  spikeOwnerReview?: string | null;
   seam?: T3Seam;
   /** OB-2172: the sleep before the one retry; a test passes a fake to see the wait. */
   sleep?: (ms: number) => Promise<void>;
@@ -2274,6 +2286,7 @@ export async function announceReadyNote(input: ReadyNoteInput): Promise<ReadyNot
         composedAt,
         committed: input.spikeCommitted === true,
         prUrl: input.prUrl ?? null,
+        ownerReview: input.spikeOwnerReview ?? null,
       })
     : readyingNote({
         ticket: row.ticket_ref,

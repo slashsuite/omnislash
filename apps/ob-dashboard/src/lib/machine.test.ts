@@ -16,6 +16,13 @@ describe("placeRow (OS-165, section 7 of the role machine doc)", () => {
     for (const phase of PHASE_STATES) expect(ROLE_STATES.has(phase)).toBe(true);
   });
 
+  it("places a live spike row whose item is tagged needs-owner on the owner's call, and a plain live spike as a spike", () => {
+    expect(placeRow({ ...base, status: "launched", spike: true, needsOwner: true })).toBe("owner_call");
+    expect(placeRow({ ...base, status: "launched", spike: true, needsOwner: false })).toBe("spike");
+    expect(placeRow({ ...base, status: "launched", spike: false, needsOwner: true })).toBe("building");
+    expect(placeRow({ ...base, status: "failed", spike: true, needsOwner: true })).toBe("failed");
+  });
+
   it("places a queued, launching, handed-off, failed and landed row by its stored status", () => {
     expect(placeRow({ ...base, status: "pending" })).toBe("queued");
     expect(placeRow({ ...base, status: "launching" })).toBe("launching");

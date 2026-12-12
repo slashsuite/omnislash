@@ -58,7 +58,7 @@ import { expandHome } from "../../../../apps/cli/src/net.ts";
 import { installOpencodeWiring, rulesBlock } from "../../../../apps/cli/src/repo-private.ts";
 import { asStore, SQLITE_ESCAPE_HATCH, STORE_ENV, type Store } from "../../../../apps/cli/src/db/store.ts";
 import { deriveBranch, fetchIssue, parseIssueRef, type FetchedIssue } from "../../../../apps/cli/src/github-issues.ts";
-import { appendNote, getItem, getTags, getTagsSync } from "../../../../apps/cli/src/items.ts";
+import { addTags, appendNote, getItem, getTags, getTagsSync } from "../../../../apps/cli/src/items.ts";
 import { isTeamRoleAgent, listTeams, storeTeamOf, teamHandoffTarget, teamMembersIn } from "../../../../apps/cli/src/team.ts";
 import { PRIORITY_CRITICAL, PRIORITY_URGENT } from "../../../../apps/cli/src/priority.ts";
 import { NO_PACE_FROM, NO_PACE_TO, OVER_USAGE_FROM, OVER_USAGE_TO, refuseDispatchOverUsage, refuseNoPaceOnSendBack, refuseOverUsage } from "../../../../apps/cli/src/usage-gate.ts";
@@ -82,7 +82,17 @@ import { launchAcrossProfiles, relaunchOnCreditFailure, routeInputsOrRefuse, rou
 import { readRowTokens, tokensForRow, type TokenReader, formatTokens, rootOpencodeSessionId, type TokenUsage } from "../spinoff-tokens.ts";
 import { parseSince, reportMix } from "../spinoff-mix.ts";
 import { abandonSpinoff, renderAbandon, type AbandonDeps } from "../spinoff-abandon.ts";
-import { assertSpikeDocsOnly, formatSpikeReport, isSpikeTagged, spikeClaimsReviewMissing, spikeEndError } from "../spinoff-spike.ts";
+import {
+  assertSpikeDocsOnly,
+  formatSpikeReport,
+  isSpikeTagged,
+  NEEDS_OWNER_TAG,
+  ownerReviewItemNote,
+  spikeAwaitsOwner,
+  spikeClaimsReviewMissing,
+  spikeEndError,
+  spikeWantsOwnerReview,
+} from "../spinoff-spike.ts";
 import { renderSendBack, sendBackSpinoff, type SendBackDeps } from "../spinoff-sendback.ts";
 import { renderReopen, reopenSpinoff, type ReopenDeps } from "../spinoff-reopen.ts";
 import { isLandable, isNeedsHuman, noteErrorLine, reportGateable, type GateableFacts, type GateableSource, type PlannedFiles } from "../spinoff-gateable.ts";
@@ -1966,6 +1976,13 @@ export function spinoffTicketTags(db: Database, ticketRef: string): string[] {
   } catch {
     return [];
   }
+}
+
+/** The ref to untag when a row's spike waits on the owner's review: its item's own ref, as the close refusal names it; else null. */
+async function ownerReviewRef(s: Store, row: { ticket_ref: string; item_id: string | null }): Promise<string | null> {
+  const id = row.item_id ?? (await ticketItemIdFor(s, row.ticket_ref));
+  if (!id || !spikeAwaitsOwner(await getTags(s, id))) return null;
+  return (await getItem(s, id))?.ref ?? id;
 }
 
 /**
@@ -4379,7 +4396,8 @@ export async function markSpinoffReady(
   // OB-1826: a spike answers on its parent and ends at `ob close`, so it is never handed off for a gate: the
   // row stays `launched` and `ob spinoff gateable` cannot list it. The host decides from the item's own tags,
   // so a client that did not check cannot stamp one by mistake.
-  const spike = !already && isSpikeTagged(await spinoffTicketTagsFor(s, row.ticket_ref, row.item_id));
+  const tags = already ? [] : await spinoffTicketTagsFor(s, row.ticket_ref, row.item_id);
+  const spike = !already && isSpikeTagged(tags);
   if (spike) {
     // OS-180: a spike's claims reach the architect only after a skeptical claims review; checked here, on the
     // host, so the API's handoff holds to it too.
@@ -4387,12 +4405,27 @@ export async function markSpinoffReady(
     if (claims) throw new AppError(`spike ${row.ticket_ref}: ${claims}`);
     // --note still goes on the trail, as building → building: the row does not move.
     await recordRowDecision(s, row, spinoffStatusWord(row.status), spinoffStatusWord(row.status), decision);
+    // A spike whose output is for the owner waits on the owner's review: `needs-owner` holds its close (closeAndLand)
+    // until the owner accepts it. A repeat handoff adds it again, since new output needs a new review.
+    if (spikeWantsOwnerReview(tags)) {
+      const itemId = row.item_id ?? (await ticketItemIdFor(s, row.ticket_ref));
+      if (itemId) {
+        await addTags(s, itemId, [NEEDS_OWNER_TAG]);
+        const item = await getItem(s, itemId);
+        const team = item?.project_id ? await storeTeamOf(s)(item.project_id) : null;
+        // The item's own ref, as the close refusal names it: the row's ticket ref can be another number (1133).
+        await appendNote(s, itemId, ownerReviewItemNote(item?.ref ?? itemId, { team, thread: row.t3_thread_id }));
+      }
+    }
+    const ownerReview = spikeWantsOwnerReview(tags) || spikeAwaitsOwner(tags);
     const existing = await getAgent(s, builderIdOf(row));
     if (existing) {
       await registerAgent(s, {
         id: existing.id,
         status: "readying",
-        note: "spike answered: the sentinel reads the notes on the parent, then closes the spike",
+        note: ownerReview
+          ? "spike answered: it waits on the owner's review (needs-owner), so the sentinel does not close it"
+          : "spike answered: the sentinel reads the notes on the parent, then closes the spike",
         ttlS: existing.ttl_s,
       });
     }
@@ -5270,7 +5303,7 @@ async function announceReadyForRow(
   tierFit: string | null,
   repeat = false,
   spike = false,
-  spikeDoc: { committed: boolean; prUrl: string | null } | null = null,
+  spikeDoc: { committed: boolean; prUrl: string | null; ownerReview?: string | null } | null = null,
 ): Promise<ReadyNoteOutcome> {
   // OB-2255, OS-181: the note goes to the ticket's team's sentinel, started if it has none; a project in no team gets none.
   const route = await teamHandoffTarget({
@@ -5293,6 +5326,7 @@ async function announceReadyForRow(
     spike,
     spikeCommitted: spikeDoc?.committed ?? false,
     prUrl: spikeDoc?.prUrl ?? null,
+    spikeOwnerReview: spikeDoc?.ownerReview ?? null,
     inbox: (msg) => sendRoleMessage(store, { ...msg, from: builderIdOf(row), kind: "handoff" }),
     // OS-56: the stored handoff goes into the role's run, started if none is open. Imported here: role.ts imports this module.
     deliver: async (team, role, seam) => {
@@ -7259,7 +7293,10 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
     const builderNote = gateNoteWithCi((await getAgent(store, builderIdOf(found)))?.note ?? null, ci);
     const result = await markSpinoffReady(store, found, { ...decisionOptsOf(ctx), note: report }, tierFit, branch, ownerYes ? "given" : null);
     // OB-2227: a spike may carry a documentation commit and its PR; the note and the report name the PR.
-    const spikeDoc = result.spike ? spikeDocFactsFor(result.row) : null;
+    // After the stamp the tags are read again: the stamp may have put the spike on the owner's review.
+    const spikeDoc = result.spike
+      ? { ...spikeDocFactsFor(result.row), ownerReview: await ownerReviewRef(store, result.row) }
+      : null;
     const state = rowVerdictState(result.row);
     // 1205: `--no-note` is the caller saying "stamp only", the architect stamping on the human's behalf is
     // not the event the note exists to announce, and a note it sends goes to its own thread.
