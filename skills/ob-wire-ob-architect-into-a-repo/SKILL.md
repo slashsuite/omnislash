@@ -58,15 +58,16 @@ that still commits its own wiring keeps it.
 
 ### 0. Register the project and its team
 
-Steps 1, 2, 4 and 6 need the project in `ob` and in its team. If `ob project list` does not show the repo, ask the owner
-for its name, kind and team, one question at a time, and register it on their answer:
+Steps 1, 2, 4 and 6 need the project in `ob` and in its team. The name is the repo's checkout basename. If `ob project list` does not show the repo, ask the owner
+for its kind and team, one question at a time, with the kinds and teams `ob project list` and `ob t3 team list` already show as the options (and an icon and a display name for a new team). Register it on their answers:
 `ob project add <name> --kind <kind> --team <team>` (for a new team, first run
 `ob t3 team add <team> --icon <emoji> --display-name <Name>`), with `--remote <url>` when the repo has one, then `ob t3 team home <team>`.
 Every project is in a team (`ob t3 team show <team>` lists it; `ob t3 team move <project> <team>` moves it, then run
 `ob t3 team home <team>` for both teams).
 
-Done when: `ob project list` shows the repo and `ob t3 team show <team>` lists it under the team the owner named
-(otherwise move it with `ob t3 team move`).
+If the repo is already listed, ask the owner to confirm its team, and move it only on their answer.
+
+Done when: `ob project list` shows the repo and `ob t3 team show <team>` lists it under the team the owner named or confirmed.
 
 ### 1. Write `AGENTS.md`: the repo's conventions
 
@@ -157,8 +158,8 @@ that is where `configured plugin path must be a directory` appears.
 ### 6. Start the repo's architect run
 
 T3 Code is the only harness, so the repo's architect is a T3 thread
-and the OpenCode launcher from step 2 is a fallback. Register the repo checkout as a
-T3 project with a default model first, in T3 Code (`ob t3 projects` lists the registered ones); `ob project add` (step 0, or ob-new-project) does not do this. Then, in the repo checkout:
+and the OpenCode launcher from step 2 is a fallback. No `ob` command registers a T3 project, and `ob project add` (step 0, or ob-new-project) does not do it.
+If `ob t3 projects` does not list the repo checkout, ask the owner to add it in T3 Code with a default model, and wait until `ob t3 projects` lists it. Then, in the repo checkout:
 
 ```bash
 ob role start <team> architect
