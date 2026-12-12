@@ -20,7 +20,7 @@ Land one ob ticket onto `main` through a pull request; the team's sentinel does 
   handoff`, hand off with the PR URL, then **stop**. No `gh pr merge`, no `ob deploy run`, no `ob close`.
 - **Gating seat** (steps 2, 3, 4b, 5): the team's sentinel, or the architect for its own chart and `docs(skill)` PRs, and a spike's report PR. "The architect" in these steps means whoever holds the gating seat. On a ticketed PR it holds the ticket, gates the PR head (plus any visual gate the repo requires),
   squash-merges with `gh pr merge --squash --delete-branch`, then deploys and closes. The architect merges only a
-  PR whose verdict is `landable` (step 1) or whose row is `handed-off`. A chart or `docs(skill)` PR has neither, and merges on its own list below; a `needs-human` PR waits for the owner's handoff.
+  PR whose verdict is `landable` (step 1) or whose row is `handed-off`. A chart or `docs(skill)` PR, or a spike's report PR, has neither, and merges on its own list below; a `needs-human` PR waits for the owner's handoff.
 
 **A chart or `docs(skill)` PR** has no ticket, no row and no verdict. Both exist only on OmniSlash: the architect's own edit to skill prose or other planning text there, on a `chart/...` branch (planning text for another repo goes in OmniSlash's `repos/<project>/`). The title is `docs(skill): ...` when the change is only under `skills/`, and `docs(chart): ...` otherwise. Both get the skill review. For either, the architect runs only the parts below, and skips every part that needs a ticket, a row or a verdict:
 
@@ -31,7 +31,13 @@ Land one ob ticket onto `main` through a pull request; the team's sentinel does 
 - Step 4b: merge when the CI gate on the PR head is green and the skill review that `ob-architect` requires is complete. A finding still open waits for the owner, as `ob-architect` says. Skip the planned-files check. On a red gate, the architect fixes its own branch, with no sendback. The subject is the PR title plus ` (#<pr>)`. `--body-file` is the PR body as it stands, with no approval line. Run 4b's land guard with that subject and body.
 - Step 5: the deploy only. No `ob close`, no leases to release and no `ob note`.
 
-**A spike's report PR** reaches the architect, never the sentinel: the sentinel only forwards a spike's handoff note (`ob-sentinel`). It has a ticket and a row but no verdict, and its row stays `building`. The architect takes the leases under `architect-<team>`, skips step 1's verdict check, gates and merges it as a chart PR above, and then closes the spike as `ob-architect`'s Spikes section says. A spike tagged `for-owner` or `needs-owner` is not merged until the owner accepts it.
+**A spike's report PR** is the docs-only PR a `spike` builder opens. The sentinel forwards the spike's handoff note (it opens `spike answered:`, or the ticket is tagged `spike`) word for word to the architect, and does not gate, merge, phase, close or untag it (`ob-sentinel`). The spike has a ticket and a row but no verdict, and its row stays `building`. The architect runs these parts:
+
+- Step 1: the refuse for a missing verdict does not apply. `ob issue landed`, a live hold and ops-only still refuse.
+- Step 2: the two `ob lease acquire` lines only, with `--holder architect-<team>`. No `ob spinoff handoff` and no `ob spinoff phase`.
+- Step 3: the rebase, the overlap check, and the local-only checks whose paths the PR touches (normally none). The land guard takes the row's `base_sha` as `--base`.
+- Step 4b: merge when the CI gate on the PR head is green. It gets no skill review. On a red gate, send the fix to the spike's builder thread, as `ob-architect`'s Spikes section sends feedback. The subject follows step 4b's rule for the repo. A spike tagged `for-owner` or `needs-owner` is not merged until the owner accepts it (`ob-architect`, Spikes).
+- Step 5: the deploy, then `ob close <spike> --note '<what it settled>; <PR URL>'`, then release both leases with `--holder architect-<team>`. Remove its worktree and branch as `ob-architect` says.
 
 Except while GitHub is down (below), the merge is a GitHub squash of the PR, never a local squash pushed to `main`, and nobody pushes to `main`.
 
@@ -73,10 +79,10 @@ Criterion: every refuse is false, or you stopped.
 ob lease acquire ticket:<n> --holder sentinel-<team> --ttl 1800   # <n> = the row's ticket ref (a per-project ref, else the bare number); --holder architect-<team> when the architect gates a spike's report PR
 ob lease acquire worktree:<builder-wt> --holder sentinel-<team> --ttl 1800
 # only when the row is NOT already handed-off and the human has said land:
-ob spinoff handoff <n> --no-note   # the CI guard applies: stamp only once the PR head's CI is green
+ob spinoff handoff <n> --no-note   # not for a spike's report PR; the CI guard applies: stamp only once the PR head's CI is green
 # a needs-human build is refused without --owner-yes: add it only after the owner's yes to this build
 # then, handed off by you or by the builder:
-ob spinoff phase <n> gating        # the gate has started: the row leaves "Waiting for the sentinel"
+ob spinoff phase <n> gating        # not for a spike's report PR; the gate has started: the row leaves "Waiting for the sentinel"
 ```
 
 Same `--holder` on every later lease command. Heartbeat on a long gate. **`--no-note` whenever the gating seat
@@ -185,7 +191,7 @@ blind verdict first (`ob spinoff trial record <ref> ...`, see `ob-architect`, Mo
 `lost trial pair <n>`. Close the loser's PR with `gh pr close <pr> --delete-branch --comment 'lost trial pair <n>'`, then gate and
 merge the winner's PR as below. Never merge both legs.
 
-A chart or `docs(skill)` PR merges on the "A chart or `docs(skill)` PR" list at the top of this skill, not on this one. Merge only when the verdict is `landable` or the row is `handed-off`, and all of these hold: on a builder's PR, every `## Done when` item passes against the builder's `## Done check` or is waived (an unmet one goes back, step 5), the PR head passed the CI gate (below) and the
+A chart or `docs(skill)` PR, or a spike's report PR, merges on its own list at the top of this skill, not on this one. Merge only when the verdict is `landable` or the row is `handed-off`, and all of these hold: on a builder's PR, every `## Done when` item passes against the builder's `## Done check` or is waived (an unmet one goes back, step 5), the PR head passed the CI gate (below) and the
 local-only checks in step 3, plus any visual gate the repo's `AGENTS.md` names, and the UI review wait (if it applied)
 passed.
 
