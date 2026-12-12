@@ -709,7 +709,10 @@ function apiTeamBackend(ctx: ApiCtx): TeamBackend {
 		edit: (name, patch) => orNull(async () => (await client.teamEdit(name, patch)).team),
 		join: (name, projects) => client.teamJoin(name, projects),
 		move: (name, project) => client.teamMove(name, project),
-		leave: async (projects) => (await client.teamLeave(projects)).left,
+		leave: async (projects) => {
+			await client.teamLeave(projects);
+			throw new AppError("team leave: the server did not refuse it");
+		},
 		remove: (name, force) => client.teamRemove(name, force),
 		dropRow: async (id) => (await client.agent({ action: "done", id, no_lease: true })).found,
 		registry: apiAgentRegistry(client),

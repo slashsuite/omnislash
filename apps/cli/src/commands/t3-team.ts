@@ -30,7 +30,8 @@ export interface TeamBackend {
   join(name: string, projects: string[]): Promise<{ team: TeamView; joined: string[] }>;
   /** Move one project into the team, out of whatever team it was in. */
   move(name: string, project: string): Promise<{ team: TeamView; project: string; from: string | null }>;
-  leave(projects: string[]): Promise<Array<{ project: string; team: string | null }>>;
+  /** Always refused: a project always belongs to a team. */
+  leave(projects: string[]): Promise<never>;
   remove(name: string, force: boolean): Promise<{ team: Team; members: string[]; threads: string[] }>;
   /** Drop an agent row; false when there was none. */
   dropRow(agentId: string): Promise<boolean>;
