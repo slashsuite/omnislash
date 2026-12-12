@@ -65,7 +65,7 @@ for its kind and team, one question at a time, with the kinds and teams `ob proj
 Every project is in a team (`ob t3 team show <team>` lists it; `ob t3 team move <project> <team>` moves it, then run
 `ob t3 team home <team>` for both teams).
 
-If the repo is already listed, ask the owner to confirm its team, and move it only on their answer.
+Match the repo in `ob project list` by its remote or checkout basename, not only by name. If the repo is already listed and ob-new-project did not register it in this session, ask the owner to confirm its team, and move it only on their answer.
 
 Done when: `ob project list` shows the repo and `ob t3 team show <team>` lists it under the team the owner named or confirmed.
 
@@ -83,9 +83,9 @@ Sections that matter, because the architect and every builder read them:
 - **The gate.** Exact commands, run from the worktree, plus anything the
   build needs beyond typecheck/test (a deploy dry-run, a browser check). Note
   that a fresh spinoff worktree has no `node_modules`.
-- **Landing.** The repo's convention: branch, then PR, then `ob-land` squash-merge (the architect's). Outside
-  OmniSlash the verdict is recorded with `ob spinoff state`, never a `State:` line, and nothing of ob goes in
-  the branch, commits or PR.
+- **Landing.** The repo's convention: branch, then PR, then `ob-land` squash-merge (the team's sentinel's). Every
+  repo except omnibus records the verdict with `ob spinoff state`, never a `State:` line. Outside OmniSlash, nothing of
+  ob goes in the branch, commits or PR.
 - **Invariants.** The rules this codebase punishes you for breaking. This is
   where the repo's real knowledge goes; keep the ones that cost an actual bug.
 
@@ -159,7 +159,7 @@ that is where `configured plugin path must be a directory` appears.
 
 T3 Code is the only harness, so the repo's architect is a T3 thread
 and the OpenCode launcher from step 2 is a fallback. No `ob` command registers a T3 project, and `ob project add` (step 0, or ob-new-project) does not do it.
-If `ob t3 projects` does not list the repo checkout, ask the owner to add it in T3 Code with a default model, and wait until `ob t3 projects` lists it. Then, in the repo checkout:
+If `ob t3 projects` does not list the repo checkout, ask the owner through the question tool to add it in T3 Code with a default model. On their answer, check that `ob t3 projects` lists the checkout with a default model; if not, ask again. Then, in the repo checkout:
 
 ```bash
 ob role start <team> architect
