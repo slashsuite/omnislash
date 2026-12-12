@@ -10,7 +10,7 @@ import {
   unroutedRefusal,
 } from "../../../apps/cli/src/api/routing.ts";
 import { OB_API_PREFIX } from "../../../apps/cli/src/api/contract.ts";
-import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
+import { freshDbPath, runCli, addProject } from "../../../apps/cli/test/helpers.ts";
 import type { ApiRequest, ApiTransport } from "../../../apps/cli/src/api/client.ts";
 import { cliDocs } from "../../../apps/cli/test/support/cli-docs.ts";
 
@@ -87,7 +87,8 @@ describe("MUST SERVE over a stub (416)", () => {
         project: { id: "side", name: "Side", kind: "side", git_remote: null, created_at: "2026-01-01T00:00:00.000Z" },
       },
     });
-    const r = await runCli(freshDbPath(), ["project", "add", "Side", "--kind", "side"], api(s));
+    const local = freshDbPath();
+    const r = await addProject((a) => runCli(local, a, api(s)), "Side", "--kind", "side");
     expect(r.code).toBe(0);
     expect(r.out).toContain("side");
     expect(s.calls[0]!.method).toBe("POST");

@@ -4,7 +4,7 @@
 // cluster, no network, no live database), so the contract, the route, the handler and the client are one path.
 import { afterEach, describe, expect, test } from "bun:test";
 import { basename } from "node:path";
-import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
+import { freshDbPath, runCli, addProject } from "../../../apps/cli/test/helpers.ts";
 import { installFakeT3, type FakeT3Install } from "../../../apps/cli/test/fake-t3.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { createItem } from "../../../apps/cli/src/items.ts";
@@ -61,7 +61,7 @@ async function seeded(): Promise<string> {
   const dbPath = freshDbPath();
   openDb(dbPath, { create: true }).close();
   for (const p of ["pixelslash", "flakeslash", "acme"]) {
-    expect((await runCli(dbPath, ["project", "add", p, "--kind", "side"])).code).toBe(0);
+    expect((await addProject((a) => runCli(dbPath, a), p, "--kind", "side")).code).toBe(0);
   }
   return dbPath;
 }
@@ -206,7 +206,7 @@ describe("ob t3 architect|sentinel|muse, local: deprecated aliases of the role r
   test("a team of one is kept only once the run is in place: a refused start leaves no team, and a refused join leaves the team as it was", async () => {
     const dbPath = freshDbPath();
     openDb(dbPath, { create: true }).close();
-    await runCli(dbPath, ["project", "add", REPO_SLUG, "--kind", "side"]);
+    await addProject((a) => runCli(dbPath, a), REPO_SLUG, "--kind", "side");
     fake = installFakeT3([]); // T3 knows no project for this checkout
     const res = await runCli(dbPath, ["t3", "architect"]);
     expect(res.code).toBe(1);
@@ -236,7 +236,7 @@ describe("ob t3 architect|sentinel|muse, local: deprecated aliases of the role r
   test("in a project with no team, `ob t3 architect` makes the team of one and says so", async () => {
     const dbPath = freshDbPath();
     openDb(dbPath, { create: true }).close();
-    await runCli(dbPath, ["project", "add", REPO_SLUG, "--kind", "side"]);
+    await addProject((a) => runCli(dbPath, a), REPO_SLUG, "--kind", "side");
     await runCli(dbPath, ["project", "edit", REPO_SLUG, "--icon", "🚌", "--display-name", "OmniSlash"]);
     const f = t3("thr-o");
     const res = await runCli(dbPath, ["t3", "architect", "--thread", "thr-o"]);
@@ -258,7 +258,7 @@ describe("ob t3 architect|sentinel|muse, local: deprecated aliases of the role r
   test("a project in no team whose id names an existing team joins it, and says so; -q keeps stdout to the thread id", async () => {
     const dbPath = freshDbPath();
     openDb(dbPath, { create: true }).close();
-    await runCli(dbPath, ["project", "add", REPO_SLUG, "--kind", "side"]);
+    await addProject((a) => runCli(dbPath, a), REPO_SLUG, "--kind", "side");
     await runCli(dbPath, ["t3", "team", "add", REPO_SLUG]);
     t3("thr-j");
     const res = await runCli(dbPath, ["t3", "architect", "--thread", "thr-j", "-q"]);
@@ -447,7 +447,7 @@ describe("ob t3 team and the roles over the API (OB-2255 Done when 2, 3, 4, 7, 8
   test("add, join, leave, show, list --team, architect, sentinel --remove and rm, through the server", async () => {
     await withApi(async (deps) => {
       const run = (args: string[]) => runCli(freshDbPath(), args, deps);
-      for (const p of ["pixelslash", "flakeslash", "acme"]) expect((await run(["project", "add", p, "--kind", "side"])).code).toBe(0);
+      for (const p of ["pixelslash", "flakeslash", "acme"]) expect((await addProject(run, p, "--kind", "side")).code).toBe(0);
       expect((await run(["t3", "team", "add", "slash", "--icon", "⚔️", "--display-name", "Slash", "--projects", "pixelslash"])).code).toBe(0);
       expect((await run(["t3", "team", "join", "slash", "flakeslash"])).code).toBe(0);
       expect((await run(["t3", "team", "add", "omni"])).code).toBe(0);

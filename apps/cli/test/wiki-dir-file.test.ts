@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { migratedDbPath, spawnBudget } from "./helpers.ts";
+import { addProject } from "./helpers.ts";
 
 // ~/.omnislash_wiki_dir names the default wiki for a standalone install. os.homedir() is fixed for the life of a
 // process, so each case runs `ob wiki` in a child whose environment is only HOME, PATH and what the case adds.
@@ -97,9 +98,9 @@ describe("the wiki-dir file", () => {
     expect(readFileSync(join(wiki, "incidents", "ops.md"), "utf8")).toContain("## 2026-12-11: an entry");
   }, spawnBudget(20));
 
-  test("wiki refresh outside a checkout writes into the file's directory", () => {
+  test("wiki refresh outside a checkout writes into the file's directory", async () => {
     const { h, wiki } = home();
-    const add = ob(h, h, ["project", "add", "demo", "--kind", "side"]);
+    const add = await addProject(async (a) => ob(h, h, a), "demo", "--kind", "side");
     expect(add.err).toBe("");
     const r = ob(h, h, ["wiki", "refresh"]);
     expect(r.code).toBe(0);

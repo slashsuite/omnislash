@@ -14,7 +14,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
+import { freshDbPath, runCli, addProject } from "../../../apps/cli/test/helpers.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import type { T3QueuedMessage, T3SendInput } from "../../../apps/cli/src/t3/client.ts";
 import { __setReadyNoteRetryMs, __setT3Seam, readyingNote, type T3Seam } from "../../../apps/cli/src/t3/dispatch.ts";
@@ -101,7 +101,7 @@ const input = (over: Partial<EnqueueInput> = {}): EnqueueInput => ({
 async function seed(project: string | null, opts: { sentinel?: boolean; architect?: boolean } = {}): Promise<{ dbPath: string; ref: string; db: ReturnType<typeof openDb> }> {
   const dbPath = freshDbPath();
   const db = openDb(dbPath, { create: true });
-  for (const p of ["pixelslash", "omnislash", "loose"]) expect((await runCli(dbPath, ["project", "add", p, "--kind", "side"])).code).toBe(0);
+  for (const p of ["pixelslash", "omnislash", "loose"]) expect((await addProject((a) => runCli(dbPath, a), p, "--kind", "side")).code).toBe(0);
   expect((await runCli(dbPath, ["t3", "team", "add", "slash", "--projects", "pixelslash"])).code).toBe(0);
   expect((await runCli(dbPath, ["t3", "team", "add", "omnislash", "--projects", "omnislash"])).code).toBe(0);
   const itemId = await createItem(db, { type: "task", title: "a team ticket", ...(project ? { projectId: project } : {}) });
@@ -323,7 +323,7 @@ describe("spinoff list|gateable --team (OB-2255 Done when 8)", () => {
   test("the commands keep only the team's rows, and refuse an unknown team", async () => {
     const dbPath = freshDbPath();
     const db = openDb(dbPath, { create: true });
-    for (const p of ["pixelslash", "omnislash"]) await runCli(dbPath, ["project", "add", p, "--kind", "side"]);
+    for (const p of ["pixelslash", "omnislash"]) await addProject((a) => runCli(dbPath, a), p, "--kind", "side");
     await runCli(dbPath, ["t3", "team", "add", "slash", "--projects", "pixelslash"]);
     for (const [ref, repo] of [
       ["PS-1", "pixelslash"],

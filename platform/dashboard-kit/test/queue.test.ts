@@ -3,11 +3,10 @@
 // setPriority) moves items the way the page asks. The core order moves have their own tests. In-memory sqlite, no network.
 import { describe, expect, test } from "bun:test";
 import { eq } from "../../../apps/cli/src/db/orm.ts";
-import { freshDb } from "../../../apps/cli/test/helpers.ts";
+import { freshDb, registerTestProject } from "../../../apps/cli/test/helpers.ts";
 import { sqliteStoreFor } from "../../../apps/cli/src/db/store.ts";
 import { setConfig } from "../../../apps/cli/src/config.ts";
 import { addTags, createItem, itemsStamp } from "../../../apps/cli/src/items.ts";
-import { registerProject } from "../../../apps/cli/src/project.ts";
 import { setTodayRank } from "../../../apps/cli/src/workflow.ts";
 import { decisionsForItem } from "../../../apps/cli/src/decisions.ts";
 import { nextWorklist } from "../../../apps/cli/src/worklist.ts";
@@ -20,8 +19,8 @@ const same = new Request("http://127.0.0.1/_serverFn/x", { method: "POST", heade
 
 async function world() {
   const store = sqliteStoreFor(freshDb());
-  await registerProject(store, { name: "omnislash", kind: "side" });
-  await registerProject(store, { name: "other", kind: "side" });
+  await registerTestProject(store, { name: "omnislash", kind: "side" });
+  await registerTestProject(store, { name: "other", kind: "side" });
   let n = 0;
   const mk = async (title: string, priority: number | null, project = "omnislash") => {
     const id = await createItem(store, { type: "task", title, projectId: project, priority });
@@ -127,8 +126,8 @@ describe("itemsStamp", () => {
 describe("queue by group", () => {
   async function teams() {
     const w = await world();
-    await registerProject(w.store, { name: "taskslash", kind: "side" });
-    await registerProject(w.store, { name: "budget", kind: "side" });
+    await registerTestProject(w.store, { name: "taskslash", kind: "side" });
+    await registerTestProject(w.store, { name: "budget", kind: "side" });
     await addTeam(w.store, { name: "slash", icon: "⚔️", display_name: "Slash", projects: ["omnislash", "taskslash"] });
     await addTeam(w.store, { name: "personal", icon: "🏠", display_name: "Personal", projects: ["budget"] });
     await addTeam(w.store, { name: "empty" });
@@ -169,7 +168,7 @@ describe("queue by group", () => {
 
   test("a team called other does not swallow the projects in no team", async () => {
     const { store } = await teams();
-    await registerProject(store, { name: "Lab Work", kind: "side" });
+    await registerTestProject(store, { name: "Lab Work", kind: "side" });
     await addTeam(store, { name: "other", projects: ["lab-work"] });
     const groups = await projectGroups(store);
     expect(groups.map((g) => [g.id, g.projects.map((p) => p.id)]).slice(-2)).toEqual([
@@ -182,7 +181,7 @@ describe("queue by group", () => {
 
   test("?project= finds a project by id or by name, not by its display name alone", async () => {
     const { store } = await teams();
-    await registerProject(store, { name: "Task Board", kind: "side", displayName: "Board" });
+    await registerTestProject(store, { name: "Task Board", kind: "side", displayName: "Board" });
     await addTeam(store, { name: "work", projects: ["task-board"] });
     expect((await queueView(store, { project: "Task Board" })).project!.id).toBe("task-board");
     expect((await queueView(store, { project: "task-board" })).group.id).toBe("work");

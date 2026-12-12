@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
+import { freshDbPath, runCli, addProject } from "../../../apps/cli/test/helpers.ts";
 import { localCheckout, nearestNames, renderFacts, replaceFacts, runWiki, type WikiCtx } from "../../../apps/cli/src/commands/wiki.ts";
 import type { Project } from "../../../apps/cli/src/project.ts";
 
@@ -30,8 +30,8 @@ afterEach(() => {
 });
 
 async function seedProjects(): Promise<void> {
-  await runCli(db, ["project", "add", "alpha", "--kind", "side", "--remote", "git@example.com:a/alpha.git", "--key", "AL"]);
-  await runCli(db, ["project", "add", "beta", "--kind", "home"]);
+  await addProject((a) => runCli(db, a), "alpha", "--kind", "side", "--remote", "git@example.com:a/alpha.git", "--key", "AL");
+  await addProject((a) => runCli(db, a), "beta", "--kind", "home");
 }
 const page = (slug: string) => join(tmp, "wiki", "projects", `${slug}.md`);
 

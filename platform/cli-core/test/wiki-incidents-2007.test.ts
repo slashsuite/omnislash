@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
+import { freshDbPath, runCli, addProject } from "../../../apps/cli/test/helpers.ts";
 import { incidentProblems, parseIncidents, wikiDir } from "../../../apps/cli/src/commands/wiki.ts";
 
 const REPO = join(import.meta.dir, "..", "..", "..");
@@ -165,7 +165,7 @@ describe("ob wiki check on incident logs", () => {
 
 describe("ob wiki <project> incidents line", () => {
   test("shows the incidents line only when the project's log exists", async () => {
-    await runCli(db, ["project", "add", "deploy", "--kind", "side"]);
+    await addProject((a) => runCli(db, a), "deploy", "--kind", "side");
     expect((await runCli(db, ["wiki", "deploy"])).out).not.toContain("- incidents:");
     await runCli(db, ["wiki", "log", "deploy", "csv broke", "--what", "w", "--date", "2026-11-03"]);
     const out = (await runCli(db, ["wiki", "deploy"])).out;

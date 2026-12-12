@@ -133,6 +133,7 @@ import {
   editTeam,
   getTeam,
   joinTeam,
+  moveProject,
   leaveTeam,
   teamInUseRefusal,
   teamView,
@@ -312,6 +313,8 @@ import type {
   TeamEditRequest,
   TeamJoinRequest,
   TeamJoinResponse,
+  TeamMoveRequest,
+  TeamMoveResponse,
   TeamLeaveRequest,
   TeamLeaveResponse,
   TeamRemoveResponse,
@@ -2259,20 +2262,28 @@ export async function projectCreate(store: Store, req: ProjectCreateRequest): Pr
   } catch (e) {
     throw new ApiFault("invalid_request", 400, (e as Error).message);
   }
+  const team = req.team?.trim();
+  if (!team) throw new ApiFault("invalid_request", 400, "project add requires --team <team> (see `ob t3 team list`)");
   const existing = await getProject(store, slugify(req.name));
   if (existing) {
     const conflict = addConflict(existing, { kind: req.kind, remote: req.remote, icon, displayName });
     if (conflict) throw new ApiFault("refused", 409, conflict);
-    return { project: existing };
   }
-  if (req.key) {
+  if (req.key && !existing) {
     const problem = keyProblem(req.key.trim().toUpperCase());
     if (problem) throw new ApiFault("invalid_request", 400, problem);
   }
   return {
-    project: await projectKeyFault(() =>
-      registerProject(store, { name: req.name, kind: req.kind as Kind, remote: req.remote ?? null, key: req.key ?? null, icon, displayName }),
-    ),
+    project: await projectKeyFault(async () => {
+      try {
+        return await registerProject(store, { name: req.name, kind: req.kind as Kind, team, remote: req.remote ?? null, key: req.key ?? null, icon, displayName });
+      } catch (e) {
+        // An unknown team is a usage error (400, exit 2 on the client), not `teamFault`'s 404.
+        if (e instanceof UsageError) throw new ApiFault("invalid_request", 400, e.message);
+        if (e instanceof AppError && !(e instanceof ProjectKeyError)) throw new ApiFault("refused", 409, e.message);
+        throw e;
+      }
+    }),
   };
 }
 
@@ -2363,6 +2374,11 @@ export async function teamEdit(store: Store, name: string, req: TeamEditRequest)
 export async function teamJoin(store: Store, name: string, req: TeamJoinRequest): Promise<TeamJoinResponse> {
   const res = await teamFault(() => joinTeam(store, name, req.projects));
   return { team: await teamView(store, res.team), joined: res.joined };
+}
+
+export async function teamMove(store: Store, name: string, req: TeamMoveRequest): Promise<TeamMoveResponse> {
+  const res = await teamFault(() => moveProject(store, req.project, name));
+  return { team: await teamView(store, res.team), project: res.project, from: res.from };
 }
 
 export async function teamLeave(store: Store, req: TeamLeaveRequest): Promise<TeamLeaveResponse> {

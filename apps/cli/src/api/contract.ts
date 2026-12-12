@@ -1969,6 +1969,8 @@ export interface ProjectCreateRequest {
   /** OB-2116: the architect title's emoji and display name. */
   icon?: string | null | undefined;
   display_name?: string | null | undefined;
+  /** The team the project joins; required (a project always belongs to a team). */
+  team?: string | null | undefined;
 }
 
 export interface ProjectCreateResponse {
@@ -2040,6 +2042,18 @@ export interface TeamJoinRequest {
 export interface TeamJoinResponse {
   team: TeamView;
   joined: string[];
+}
+
+/** `POST /teams/<team>/move`: one project into the team, out of whatever team it was in. */
+export interface TeamMoveRequest {
+  project: string;
+}
+
+export interface TeamMoveResponse {
+  team: TeamView;
+  project: string;
+  /** The team it was in, or null when it was in none. */
+  from: string | null;
 }
 
 export interface TeamLeaveRequest {

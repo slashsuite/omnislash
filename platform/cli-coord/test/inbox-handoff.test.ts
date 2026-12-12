@@ -9,7 +9,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
+import { freshDbPath, runCli, addProject } from "../../../apps/cli/test/helpers.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import type { T3SendInput } from "../../../apps/cli/src/t3/client.ts";
 import { __setReadyNoteRetryMs, __setT3Seam, isReadyingNoteFor, worktreeRepoOf, type T3Seam } from "../../../apps/cli/src/t3/dispatch.ts";
@@ -71,7 +71,7 @@ const CWD_REPO = worktreeRepoOf(checkoutOf(process.cwd())) ?? checkoutOf(process
 async function seed(opts: { run?: boolean } = {}): Promise<{ dbPath: string; ref: string; rowId: number; db: ReturnType<typeof openDb> }> {
   const dbPath = freshDbPath();
   const db = openDb(dbPath, { create: true });
-  expect((await runCli(dbPath, ["project", "add", "pixelslash", "--kind", "side"])).code).toBe(0);
+  expect((await addProject((a) => runCli(dbPath, a), "pixelslash", "--kind", "side")).code).toBe(0);
   expect((await runCli(dbPath, ["t3", "team", "add", "slash", "--projects", "pixelslash"])).code).toBe(0);
   const itemId = await createItem(db, { type: "task", title: "a team ticket", projectId: "pixelslash" });
   const ref = (await getItem(db, itemId))!.ref ?? itemId;

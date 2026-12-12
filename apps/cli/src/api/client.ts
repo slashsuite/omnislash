@@ -160,6 +160,7 @@ type SpinoffsQuery,
   type TeamCreateRequest,
   type TeamEditRequest,
   type TeamJoinResponse,
+  type TeamMoveResponse,
   type TeamLeaveResponse,
   type TeamRemoveResponse,
   type RoleRunMarkRequest,
@@ -1325,6 +1326,10 @@ export class ApiClient {
 
 	teamJoin(name: string, projects: string[]): Promise<TeamJoinResponse> {
 		return this.call("POST", `${path.teams}/${encodeURIComponent(name)}/join`, { projects });
+	}
+
+	teamMove(name: string, project: string): Promise<TeamMoveResponse> {
+		return this.call("POST", `${path.teams}/${encodeURIComponent(name)}/move`, { project });
 	}
 
 	teamLeave(projects: string[]): Promise<TeamLeaveResponse> {

@@ -6,7 +6,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { freshDbPath, runCli, type CliResult } from "../../../apps/cli/test/helpers.ts";
+import { freshDbPath, runCli, type CliResult, registerTestProject } from "../../../apps/cli/test/helpers.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { openStore, sqliteStoreFor, type Store } from "../../../apps/cli/src/db/store.ts";
 import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
@@ -15,7 +15,6 @@ import type { ApiTransport } from "../../../apps/cli/src/api/client.ts";
 import { markRoleRun, updateRoleRun, type RoleRun } from "../../../apps/cli/src/role-run.ts";
 import { sendRoleMessage, type RoleMessage } from "../../../apps/cli/src/inbox.ts";
 import { registerAgent } from "../../cli-coord/src/agent.ts";
-import { registerProject } from "../../../apps/cli/src/project.ts";
 import { createItem } from "../../../apps/cli/src/items.ts";
 import { weekdayElapsedPercent } from "../../../apps/cli/src/commands/usage.ts";
 import { readPacing, renderRoleBrief, roleBriefStoreFacts, rowAwaitsOwner, type RoleBriefFacts } from "../../../apps/cli/src/role-brief.ts";
@@ -362,7 +361,7 @@ interface Harness {
 /** Team `t` with project `acme` in it, one queued item there, and an ended architect run. */
 async function seed(h: Harness): Promise<void> {
   expect((await h.run(["t3", "team", "add", "t"])).code).toBe(0);
-  await registerProject(h.store, { name: "acme", kind: "side" });
+  await registerTestProject(h.store, { name: "acme", kind: "side" });
   await createItem(h.store, { type: "task", title: "the next thing", projectId: "acme" });
   expect((await h.run(["t3", "team", "join", "t", "acme"])).code).toBe(0);
   const { run } = await markRoleRun(h.store, { team: "t", role: "architect", t3Host: "http://t3.test" });
@@ -477,7 +476,7 @@ const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
     "OS-213: the open day-focus item and the team's tickets tagged with its user's focus are in the brief; with none open, no section",
     async (h) => {
       expect((await brief(h, ["--peek"])).split("\n")).not.toContain("## Today's focus");
-      await registerProject(h.store, { name: "elsewhere", kind: "side" });
+      await registerTestProject(h.store, { name: "elsewhere", kind: "side" });
       const old = await createItem(h.store, { type: "task", title: "Focus for 2026-11-25: yesterday", projectId: "elsewhere", tags: ["day-focus:jacobus"] });
       expect((await h.run(["close", old])).code).toBe(0);
       expect((await brief(h, ["--peek"])).split("\n")).not.toContain("## Today's focus");

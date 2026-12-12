@@ -12,7 +12,7 @@
 // goes straight to the T3 thread that user dispatched it from, never to the team's sentinel, and with no thread
 // recorded it fails by name.
 import type { Database } from "bun:sqlite";
-import { asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne } from "drizzle-orm";
 import { nowIso } from "./db.ts";
 import { asStore, type Store } from "./db/store.ts";
 import { AppError, UsageError } from "./errors.ts";
@@ -263,20 +263,50 @@ export async function joinTeam(db: Database | Store, name: string, projects: str
   });
 }
 
-/** Take projects out of whatever team they are in (`team leave`). Unknown projects are refused before any write. */
-export async function leaveTeam(db: Database | Store, projects: string[]): Promise<Array<{ project: string; team: string | null }>> {
-  if (projects.length === 0) throw new UsageError("team leave needs at least one <project>");
-  return asStore(db).txn("leave the team", async (s) => {
-    const found: Project[] = [];
-    for (const name of projects) {
-      const p = await getProject(s, name);
-      if (!p) throw new AppError(`no project '${name}' (see \`ob project list\`)`);
-      found.push(p);
-    }
-    const ids = [...new Set(found.map((p) => p.id))];
-    await s.q.update(s.t.project).set({ team_name: null }).where(inArray(s.t.project.id, ids));
-    return found.map((p) => ({ project: p.id, team: p.team_name }));
+/**
+ * Move one project into a team (`team move`), out of whatever team it was in, in one transaction. An unknown team
+ * throws `UnknownTeamError`; a project already in the team is a no-op.
+ */
+export async function moveProject(db: Database | Store, project: string, name: string): Promise<{ team: Team; project: string; from: string | null }> {
+  if (!project?.trim()) throw new UsageError("team move needs a <project>");
+  return asStore(db).txn("move the project", async (s) => {
+    const team = await getTeam(s, name);
+    if (!team) throw new UnknownTeamError(name);
+    const p = await getProject(s, project.trim());
+    if (!p) throw new AppError(`no project '${project}' (see \`ob project list\`)`);
+    if (p.team_name !== name) await s.q.update(s.t.project).set({ team_name: name }).where(eq(s.t.project.id, p.id));
+    return { team, project: p.id, from: p.team_name };
   });
+}
+
+/**
+ * `team leave`: always refused, since a project always belongs to a team. Each project must exist; the refusal names
+ * `ob t3 team move`. Nothing is written.
+ */
+export async function leaveTeam(db: Database | Store, projects: string[]): Promise<never> {
+  if (projects.length === 0) throw new UsageError("team leave needs at least one <project>");
+  const store = asStore(db);
+  const found: Project[] = [];
+  for (const name of projects) {
+    const p = await getProject(store, name);
+    if (!p) throw new AppError(`no project '${name}' (see \`ob project list\`)`);
+    found.push(p);
+  }
+  const p = found[0]!;
+  throw new AppError(
+    `a project always belongs to a team, so it cannot leave ${p.team_name ? `team '${p.team_name}'` : "its team"}; move it to another: ob t3 team move ${p.id} <team>`,
+  );
+}
+
+/** The active projects (not archived; paused and moving count) that are in no team, by id. */
+export async function projectsInNoTeam(db: Database | Store): Promise<string[]> {
+  const s = asStore(db);
+  const rows = (await s.q
+    .select({ id: s.t.project.id })
+    .from(s.t.project)
+    .where(and(isNull(s.t.project.team_name), ne(s.t.project.status, "archived")))
+    .orderBy(asc(s.t.project.id))) as Array<{ id: string }>;
+  return rows.map((r) => r.id);
 }
 
 export type RemoveTeamResult =
@@ -285,8 +315,8 @@ export type RemoveTeamResult =
   | { removed: true; team: Team; members: string[]; threads: string[] };
 
 /**
- * Remove a team. Refused while it has members or role rows, unless `force`, which clears both DB sides: every
- * member's team and the `<role>-<team>` agent rows. The caller unpins the threads it read first.
+ * Remove a team. Refused while it has members, `force` or not (a project always belongs to a team), and while it has
+ * role rows unless `force`, which clears the `<role>-<team>` agent rows. The caller unpins the threads it read first.
  */
 export async function removeTeam(db: Database | Store, name: string, opts: { force?: boolean } = {}): Promise<RemoveTeamResult> {
   return asStore(db).txn("remove the team", async (s) => {
@@ -297,10 +327,9 @@ export async function removeTeam(db: Database | Store, name: string, opts: { for
     const threads = ((await s.q.select({ id: s.t.agent.id }).from(s.t.agent).where(inArray(s.t.agent.id, ids))) as Array<{ id: string }>).map(
       (r) => r.id,
     );
-    if ((members.length > 0 || threads.length > 0) && !opts.force) {
+    if (members.length > 0 || (threads.length > 0 && !opts.force)) {
       return { removed: false, reason: "in_use", members, threads } as const;
     }
-    if (members.length > 0) await s.q.update(s.t.project).set({ team_name: null }).where(eq(s.t.project.team_name, name));
     for (const id of threads) await doneAgent(s, id);
     await s.q.delete(s.t.team).where(eq(s.t.team.name, name));
     return { removed: true, team, members, threads } as const;
@@ -312,7 +341,9 @@ export function teamInUseRefusal(name: string, members: string[], threads: strin
   const parts: string[] = [];
   if (members.length > 0) parts.push(`members ${members.join(", ")}`);
   if (threads.length > 0) parts.push(`threads ${threads.join(", ")}`);
-  return `team '${name}' still has ${parts.join(" and ")}; move them out (\`ob t3 team leave <project>\`, \`ob t3 <role> ${name} --remove\`), or re-run with --force`;
+  const moves = members.length > 0 ? `move each project to another team (\`ob t3 team move <project> <team>\`)` : "";
+  const ends = threads.length > 0 ? `end each role (\`ob role end ${name} <role>\`)${members.length > 0 ? "" : ", or re-run with --force"}` : "";
+  return `team '${name}' still has ${parts.join(" and ")}; ${[moves, ends].filter(Boolean).join(" and ")}`;
 }
 
 // --- handoff routing -------------------------------------------------------------------------------------

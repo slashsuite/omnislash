@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
-import { freshDbPath, migratedDbPath, runCli, type CliResult } from "../../../apps/cli/test/helpers.ts";
+import { freshDbPath, migratedDbPath, runCli, type CliResult, addProject } from "../../../apps/cli/test/helpers.ts";
 import { syncAwait } from "../../../apps/cli/test/sync-await.ts";
 import { setConfig } from "../../../apps/cli/src/config.ts";
 import { dumpReplicaBytes, expectedFingerprint, gunzip, replicaPath, replicaToken } from "../../../apps/cli/src/replica.ts";
@@ -69,7 +69,7 @@ async function local(): Promise<Local> {
   paths.push(p);
   const store = sqliteStoreFor(openDb(p, { create: true }));
   const run = (args: string[]) => runCli(p, args);
-  expect((await run(["project", "add", "proj", "--kind", "side"])).code).toBe(0);
+  expect((await addProject(run, "proj", "--kind", "side")).code).toBe(0);
   return { run, store, path: p };
 }
 
@@ -325,7 +325,7 @@ describe("the good-night lock on a remote_host client, through run()", () => {
 
   test("close and spinoff drain are refused while the server is locked, even from a replica that predates the lock", async () => {
     const server = fakeServer();
-    expect((await runCli(server.path, ["project", "add", "proj", "--kind", "side"])).code).toBe(0);
+    expect((await addProject((a) => runCli(server.path, a), "proj", "--kind", "side")).code).toBe(0);
     // Seeded before the lock, and not dirty: the replica says nothing of it.
     const p = await remoteClient(server, true);
     await startNight(server.store, { until, host: "desk" });
@@ -343,7 +343,7 @@ describe("the good-night lock on a remote_host client, through run()", () => {
 
   test("once the server is unlocked, close crosses the wire and spinoff drain runs", async () => {
     const server = fakeServer();
-    expect((await runCli(server.path, ["project", "add", "proj", "--kind", "side"])).code).toBe(0);
+    expect((await addProject((a) => runCli(server.path, a), "proj", "--kind", "side")).code).toBe(0);
     await startNight(server.store, { until, host: "desk" });
     // The replica still holds the lock; the server's end of it is what counts.
     const p = await remoteClient(server, true);
@@ -385,7 +385,7 @@ describe("ob night over the API", () => {
     };
     const client = (nightDown = false) => (args: string[]) => runCli(freshDbPath(), args, { api: { base: BASE, token: TOKEN, transport: forward(nightDown) } });
     const run = client();
-    expect((await run(["project", "add", "proj", "--kind", "side"])).code).toBe(0);
+    expect((await addProject(run, "proj", "--kind", "side")).code).toBe(0);
     return { api, store, run, client };
   }
 

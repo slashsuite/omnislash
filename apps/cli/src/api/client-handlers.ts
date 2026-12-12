@@ -708,6 +708,7 @@ function apiTeamBackend(ctx: ApiCtx): TeamBackend {
 		add: async (input) => (await client.teamCreate(input)).team,
 		edit: (name, patch) => orNull(async () => (await client.teamEdit(name, patch)).team),
 		join: (name, projects) => client.teamJoin(name, projects),
+		move: (name, project) => client.teamMove(name, project),
 		leave: async (projects) => (await client.teamLeave(projects)).left,
 		remove: (name, force) => client.teamRemove(name, force),
 		dropRow: async (id) => (await client.agent({ action: "done", id, no_lease: true })).found,
@@ -766,7 +767,7 @@ async function apiT3(ctx: ApiCtx): Promise<void> {
 		return;
 	}
 	const { unreachableDatabase, unreachableStore } = await import("./run.ts");
-	const { cmdT3 } = await import("../commands/t3.ts");
+	const { cmdT3, __setNoTeamSource } = await import("../commands/t3.ts");
 	const { __setT3RowSource, apiT3RowSource } = await import("../t3/read.ts");
 	const local: Ctx = {
 		db: unreachableDatabase("t3"),
@@ -779,9 +780,17 @@ async function apiT3(ctx: ApiCtx): Promise<void> {
 	// 1124: the read subcommands join T3's threads to ob's rows, and on a client those rows come over
 	// the API -- so the join is answered from the endpoint while the THREADS are read here, where T3 is.
 	const restore = __setT3RowSource(apiT3RowSource(ctx.client));
+	// The doctor's "teams" stage reads the projects over the API, since the local store is unreachable here.
+	const restoreTeams = __setNoTeamSource(async () =>
+		(await ctx.client.projects()).projects
+			.filter((p) => !p.team_name && p.status !== "archived")
+			.map((p) => p.id)
+			.sort(),
+	);
 	try {
 		await cmdT3(local);
 	} finally {
+		restoreTeams();
 		restore();
 	}
 	if (local.exit !== undefined) ctx.exit = local.exit;
@@ -1705,14 +1714,17 @@ async function apiProject(ctx: ApiCtx): Promise<void> {
 		}
 		const icon = str(ctx.flags, "icon");
 		const displayName = str(ctx.flags, "display-name");
-		const res = await ctx.client.projectCreate({
+		const team = str(ctx.flags, "team")?.trim();
+		if (!team) throw new UsageError("project add requires --team <team> (see `ob t3 team list`)");
+		const res = await usageOn400(ctx.client.projectCreate({
 			name,
 			kind,
+			team,
 			remote: str(ctx.flags, "remote") ?? null,
 			...(key ? { key } : {}),
 			...(icon !== undefined ? { icon: parseProjectLabel("icon", icon) } : {}),
 			...(displayName !== undefined ? { display_name: parseProjectLabel("display-name", displayName) } : {}),
-		});
+		}));
 		emitId(ctx, res.project.id);
 		return;
 	}

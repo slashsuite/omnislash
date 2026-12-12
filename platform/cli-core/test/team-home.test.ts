@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { freshDbPath, runCli, spawnBudget, type CliResult } from "../../../apps/cli/test/helpers.ts";
+import { freshDbPath, runCli, spawnBudget, type CliResult, addProject } from "../../../apps/cli/test/helpers.ts";
 import { installFakeT3, type FakeT3Install } from "../../../apps/cli/test/fake-t3.ts";
 import { createObApi } from "../../../apps/cli/src/api/server.ts";
 import { checkoutOf } from "../../../apps/cli/src/commands/t3-team.ts";
@@ -86,7 +86,7 @@ async function seed(run: Harness["run"], store: Store): Promise<Harness> {
     expect({ code: res.code, err: res.code === 0 ? "" : res.err }).toEqual({ code: 0, err: "" });
     return res;
   };
-  for (const p of ["oar", "sail", "keel"]) await ok("project", "add", p, "--kind", "side");
+  for (const p of ["oar", "sail", "keel"]) await addProject((a) => ok(...a), p, "--kind", "side");
   await ok("t3", "team", "add", "crew", "--icon", "🛶", "--display-name", "The Crew", "--projects", "oar,sail");
   await setConfig(store, "repo_checkouts", JSON.stringify({ oar: REPO }));
   return { run, ok, store };
@@ -185,7 +185,7 @@ describe("ob t3 team home", () => {
   test("goes beside the member checkouts, and AGENTS.md lists each member's on the first run", async () => {
     const h = await local();
     const dev = join(root, "dev");
-    for (const p of ["mast", "rope", "home"]) await h.ok("project", "add", p, "--kind", "side");
+    for (const p of ["mast", "rope", "home"]) await addProject((a) => h.ok(...a), p, "--kind", "side");
     await h.ok("t3", "team", "join", "crew", "keel", "mast", "rope", "home");
     const at = (...path: string[]) => {
       mkdirSync(join(dev, ...path), { recursive: true });
@@ -320,7 +320,7 @@ describe("commands run from inside a home", () => {
   /** Crew's home is made and is the cwd; team `boat` has no home and the one member given. */
   async function inHome(boatMember: string): Promise<Harness> {
     const h = await local();
-    await h.ok("project", "add", "hull", "--kind", "side");
+    await addProject((a) => h.ok(...a), "hull", "--kind", "side");
     await setConfig(h.store, "repo_checkouts", JSON.stringify({ oar: REPO, hull: REPO }));
     await h.ok("t3", "team", "add", "boat", "--projects", boatMember);
     await h.ok("t3", "team", "home", "crew");

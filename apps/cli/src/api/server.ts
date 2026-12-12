@@ -1736,7 +1736,7 @@ async function route(
     if (method === "GET") return json(await h.projects(store, scope));
     if (method === "POST") {
       const body = await readJson(req);
-      return json(await h.projectCreate(store, { name: reqString(body, "name"), kind: reqString(body, "kind"), remote: optString(body, "remote") ?? null, key: optString(body, "key") ?? null, icon: optString(body, "icon") ?? null, display_name: optString(body, "display_name") ?? null }), 201);
+      return json(await h.projectCreate(store, { name: reqString(body, "name"), kind: reqString(body, "kind"), remote: optString(body, "remote") ?? null, key: optString(body, "key") ?? null, icon: optString(body, "icon") ?? null, display_name: optString(body, "display_name") ?? null, team: optString(body, "team") ?? null }), 201);
     }
     return null;
   }
@@ -1821,6 +1821,10 @@ async function route(
     if (segments.length === 3 && third === "join" && method === "POST") {
       const body = await readJson(req);
       return json(await h.teamJoin(store, second, { projects: optStringArray(body, "projects") ?? [] }));
+    }
+    if (segments.length === 3 && third === "move" && method === "POST") {
+      const body = await readJson(req);
+      return json(await h.teamMove(store, second, { project: reqString(body, "project") }));
     }
     if (segments.length === 2 && method === "DELETE") {
       return json(await h.teamRemove(store, second, queryBool(url.searchParams, "force") === true));

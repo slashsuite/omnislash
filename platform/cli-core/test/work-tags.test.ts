@@ -3,7 +3,7 @@ import { execSync } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
+import { freshDbPath, runCli, addProject } from "../../../apps/cli/test/helpers.ts";
 import { WORK_TAGS, isWorkTag } from "../../../apps/cli/src/work-tags.ts";
 
 async function showJson(dbPath: string, id: string) {
@@ -26,7 +26,7 @@ describe("work-tags vocabulary", () => {
 describe("flat tags — applied, never rejected", () => {
   test("ob tag applies canonical + free-form tags (no rejection)", async () => {
     const db = freshDbPath();
-    await runCli(db, ["project", "add", "proj", "--kind", "side"]);
+    await addProject((a) => runCli(db, a), "proj", "--kind", "side");
     const add = await runCli(db, ["add", "a task", "--project", "proj", "-q"]);
     const id = add.out.trim();
 
@@ -39,7 +39,7 @@ describe("flat tags — applied, never rejected", () => {
 
   test("ob add --tag accepts canonical + free-form", async () => {
     const db = freshDbPath();
-    await runCli(db, ["project", "add", "proj", "--kind", "side"]);
+    await addProject((a) => runCli(db, a), "proj", "--kind", "side");
     const add = await runCli(db, [
       "add",
       "b task",
@@ -88,7 +88,7 @@ describe("--repo on add / edit sets the project", () => {
 
   test("ob edit --repo reassigns the project", async () => {
     const db = freshDbPath();
-    await runCli(db, ["project", "add", "orig", "--kind", "side"]);
+    await addProject((a) => runCli(db, a), "orig", "--kind", "side");
     const add = await runCli(db, ["add", "task", "--project", "orig", "-q"]);
     const id = add.out.trim();
     const e = await runCli(db, ["edit", id, "--repo", "moved-repo"]);
@@ -128,8 +128,8 @@ describe("git-remote inference still works when --repo/--project omitted", () =>
 describe("list --tag × --repo slice", () => {
   test("ob list --tag rework --repo cue-frontend returns only the matching item", async () => {
     const db = freshDbPath();
-    await runCli(db, ["project", "add", "cue-frontend", "--kind", "side"]);
-    await runCli(db, ["project", "add", "cue-backend", "--kind", "side"]);
+    await addProject((a) => runCli(db, a), "cue-frontend", "--kind", "side");
+    await addProject((a) => runCli(db, a), "cue-backend", "--kind", "side");
 
     const t1 = (await runCli(db, ["add", "fe rework", "--project", "cue-frontend", "-q"])).out.trim();
     const t2 = (await runCli(db, ["add", "fe new", "--project", "cue-frontend", "-q"])).out.trim();

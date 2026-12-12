@@ -5,6 +5,10 @@ import { randomUUID } from "node:crypto";
 import { copyFileSync, mkdirSync, mkdtempSync } from "node:fs";
 import { openDb } from "../src/db.ts";
 import { run, type RunDeps } from "../src/cli.ts";
+import type { Database } from "bun:sqlite";
+import type { Store } from "../src/db/store.ts";
+import { registerProject } from "../src/project.ts";
+import { addTeam, getTeam } from "../src/team.ts";
 
 export function freshDbPath(): string {
   return join(tmpdir(), `ob-test-${randomUUID()}.sqlite`);
@@ -215,4 +219,31 @@ export function useEnv(vars: Record<string, string | undefined>): void {
       else process.env[k] = v;
     }
   });
+}
+
+/** The team a test's projects join: a project always belongs to a team. */
+export const TEST_TEAM = "crew";
+
+/** Make `team` when it is not there yet. */
+export async function ensureTestTeam(db: Database | Store, team: string = TEST_TEAM): Promise<void> {
+  if (!(await getTeam(db, team))) await addTeam(db, { name: team });
+}
+
+/** `registerProject` into `opts.team` (default `TEST_TEAM`), making the team first when needed. */
+export async function registerTestProject(
+  db: Database | Store,
+  opts: Omit<Parameters<typeof registerProject>[1], "team"> & { team?: string },
+): ReturnType<typeof registerProject> {
+  const team = opts.team ?? TEST_TEAM;
+  await ensureTestTeam(db, team);
+  return registerTestProject(db, { ...opts, team });
+}
+
+/**
+ * `ob project add <name> <rest> --team TEST_TEAM` through any runner, after `ob t3 team add TEST_TEAM` (an idempotent
+ * re-add), so the team is there. Returns the project add's result.
+ */
+export async function addProject<R>(run: (args: string[]) => Promise<R>, name: string, ...rest: string[]): Promise<R> {
+  await run(["t3", "team", "add", TEST_TEAM]);
+  return run(["project", "add", name, ...rest, "--team", TEST_TEAM]);
 }

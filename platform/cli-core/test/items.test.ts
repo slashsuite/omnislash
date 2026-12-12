@@ -3,7 +3,7 @@ import { execSync } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { freshDb } from "../../../apps/cli/test/helpers.ts";
+import { freshDb, registerTestProject } from "../../../apps/cli/test/helpers.ts";
 import {
   addTags,
   createItem,
@@ -12,12 +12,12 @@ import {
   queryItems,
   setBlocked,
 } from "../../../apps/cli/src/items.ts";
-import { inferProject, parseRemote, registerProject } from "../../../apps/cli/src/project.ts";
+import { inferProject, parseRemote } from "../../../apps/cli/src/project.ts";
 
 describe("createItem + getItem", () => {
   test("assigns sequential ids and defaults", async () => {
     const db = freshDb();
-    await registerProject(db, { name: "foo", kind: "side" });
+    await registerTestProject(db, { name: "foo", kind: "side" });
     const id1 = await createItem(db, { type: "task", title: "one", projectId: "foo" });
     const id2 = await createItem(db, { type: "task", title: "two", projectId: "foo" });
     expect(id1).toBe("1");
@@ -32,7 +32,7 @@ describe("createItem + getItem", () => {
 describe("queryItems filters", () => {
   test("open and status filters", async () => {
     const db = freshDb();
-    await registerProject(db, { name: "foo", kind: "side" });
+    await registerTestProject(db, { name: "foo", kind: "side" });
     const a = await createItem(db, { type: "task", title: "a", projectId: "foo" });
     await createItem(db, { type: "task", title: "b", projectId: "foo" });
     await setBlocked(db, a, "open", "waiting", "sam");
@@ -44,7 +44,7 @@ describe("queryItems filters", () => {
 
   test("tag filter", async () => {
     const db = freshDb();
-    await registerProject(db, { name: "foo", kind: "side" });
+    await registerTestProject(db, { name: "foo", kind: "side" });
     const a = await createItem(db, { type: "task", title: "a", projectId: "foo" });
     await createItem(db, { type: "task", title: "b", projectId: "foo" });
     await addTags(db, a, ["security"]);

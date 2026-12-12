@@ -34,11 +34,11 @@ describe("inferProjectSpec", () => {
 });
 
 // ob 1621: project edit / rm and the add-on-existing refusal. Fresh temp DBs only.
-import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
+import { freshDbPath, runCli, addProject, ensureTestTeam, TEST_TEAM } from "../../../apps/cli/test/helpers.ts";
 
 describe("ob project edit / rm (1621)", () => {
   const mk = async (db: string) => {
-    await runCli(db, ["project", "add", "Alpha", "--kind", "side"]);
+    await addProject((a) => runCli(db, a), "Alpha", "--kind", "side");
     return db;
   };
 
@@ -64,10 +64,10 @@ describe("ob project edit / rm (1621)", () => {
 
   test("add on an existing name: same spec answers with the id, a differing one refuses and names edit", async () => {
     const db = await mk(freshDbPath());
-    const same = await runCli(db, ["project", "add", "Alpha", "--kind", "side"]);
+    const same = await addProject((a) => runCli(db, a), "Alpha", "--kind", "side");
     expect(same.code).toBe(0);
     expect(same.out).toContain("alpha");
-    const diff = await runCli(db, ["project", "add", "Alpha", "--kind", "side", "--remote", "git@github.com:x/alpha.git"]);
+    const diff = await addProject((a) => runCli(db, a), "Alpha", "--kind", "side", "--remote", "git@github.com:x/alpha.git");
     expect(diff.code).toBe(1);
     expect(diff.err).toContain("ob project edit alpha");
     const l = await runCli(db, ["project"]);
@@ -127,7 +127,8 @@ describe("project handlers (1621)", () => {
 
   test("edit: patches, 404 on unknown, 400 on no flags", async () => {
     const store = asStore(freshDb());
-    await projectCreate(store, { name: "Alpha", kind: "side" });
+    await ensureTestTeam(store);
+    await projectCreate(store, { name: "Alpha", kind: "side", team: TEST_TEAM });
     const edited = await projectEdit(store, "alpha", { remote: "git@github.com:x/alpha.git" });
     expect(edited.project.git_remote).toBe("git@github.com:x/alpha.git");
     expect(edited.project.kind).toBe("side");
@@ -137,9 +138,10 @@ describe("project handlers (1621)", () => {
 
   test("create on an existing name: same spec returns it, a different remote is a 409 naming edit", async () => {
     const store = asStore(freshDb());
-    await projectCreate(store, { name: "Alpha", kind: "side" });
-    expect((await projectCreate(store, { name: "Alpha", kind: "side" })).project.id).toBe("alpha");
-    const f = await fault(projectCreate(store, { name: "Alpha", kind: "side", remote: "u" }));
+    await ensureTestTeam(store);
+    await projectCreate(store, { name: "Alpha", kind: "side", team: TEST_TEAM });
+    expect((await projectCreate(store, { name: "Alpha", kind: "side", team: TEST_TEAM })).project.id).toBe("alpha");
+    const f = await fault(projectCreate(store, { name: "Alpha", kind: "side", remote: "u", team: TEST_TEAM }));
     expect(f.status).toBe(409);
     expect(f.message).toContain("ob project edit alpha");
   });
@@ -147,7 +149,7 @@ describe("project handlers (1621)", () => {
   test("remove: 409 with the count while open items reference it, force detaches, 404 on unknown", async () => {
     const db = freshDb();
     const store = asStore(db);
-    await projectCreate(store, { name: "Alpha", kind: "side" });
+    await projectCreate(store, { name: "Alpha", kind: "side", team: TEST_TEAM });
     await store.q.insert(store.t.item).values({ id: "1", type: "task", title: "t", status: "open", project_id: "alpha", created_at: "x", updated_at: "x" });
     const f = await fault(projectRemove(store, "alpha", false));
     expect(f.status).toBe(409);
@@ -159,13 +161,14 @@ describe("project handlers (1621)", () => {
 
   test("--key (1949): create and edit set it, a malformed key is a 400, a taken one a 409", async () => {
     const store = asStore(freshDb());
-    expect((await projectCreate(store, { name: "Alpha", kind: "side", key: "al" })).project.key).toBe("AL");
-    expect((await fault(projectCreate(store, { name: "Beta", kind: "side", key: "b1" }))).status).toBe(400);
-    await projectCreate(store, { name: "Beta", kind: "side" });
+    await ensureTestTeam(store);
+    expect((await projectCreate(store, { name: "Alpha", kind: "side", key: "al", team: TEST_TEAM })).project.key).toBe("AL");
+    expect((await fault(projectCreate(store, { name: "Beta", kind: "side", key: "b1", team: TEST_TEAM }))).status).toBe(400);
+    await projectCreate(store, { name: "Beta", kind: "side", team: TEST_TEAM });
     expect((await fault(projectEdit(store, "beta", { key: "AL" }))).status).toBe(409);
     expect((await projectEdit(store, "beta", { key: "be" })).project.key).toBe("BE");
     // an agreed key is the default for a project created without one
-    expect((await projectCreate(store, { name: "pixelslash", kind: "side" })).project.key).toBe("PS");
+    expect((await projectCreate(store, { name: "pixelslash", kind: "side", team: TEST_TEAM })).project.key).toBe("PS");
   });
 });
 
@@ -173,7 +176,7 @@ describe("project handlers (1621)", () => {
 describe("ob project rename (OB-1846)", () => {
   test("renames in place: list shows the new name with the old key, and every ref still resolves", async () => {
     const db = freshDbPath();
-    await runCli(db, ["project", "add", "oldname", "--kind", "side", "--remote", "git@github.com:x/oldname.git", "--key", "ON"]);
+    await addProject((a) => runCli(db, a), "oldname", "--kind", "side", "--remote", "git@github.com:x/oldname.git", "--key", "ON");
     const a = (await runCli(db, ["add", "one", "--project", "oldname", "-q"])).out.trim();
     const b = (await runCli(db, ["add", "two", "--project", "oldname", "-q"])).out.trim();
     await runCli(db, ["close", b]);
@@ -195,8 +198,8 @@ describe("ob project rename (OB-1846)", () => {
 
   test("refuses an unknown old name and a taken new name, naming which, and changes nothing", async () => {
     const db = freshDbPath();
-    await runCli(db, ["project", "add", "Alpha", "--kind", "side", "--key", "AL"]);
-    await runCli(db, ["project", "add", "Beta", "--kind", "home", "--key", "BE"]);
+    await addProject((a) => runCli(db, a), "Alpha", "--kind", "side", "--key", "AL");
+    await addProject((a) => runCli(db, a), "Beta", "--kind", "home", "--key", "BE");
     const before = (await runCli(db, ["project"])).out;
     const unknown = await runCli(db, ["project", "rename", "nope", "gamma"]);
     expect(unknown.code).toBe(1);
@@ -209,15 +212,16 @@ describe("ob project rename (OB-1846)", () => {
 
   test("a case-only rename keeps the id and changes the name", async () => {
     const db = freshDbPath();
-    await runCli(db, ["project", "add", "alpha", "--kind", "side"]);
+    await addProject((a) => runCli(db, a), "alpha", "--kind", "side");
     expect((await runCli(db, ["project", "rename", "alpha", "Alpha"])).code).toBe(0);
     expect((await runCli(db, ["project"])).out).toContain("alpha\tside\tAlpha");
   });
 
   test("handler: 404 on unknown, 409 on taken", async () => {
     const store = asStore(freshDb());
-    await projectCreate(store, { name: "Alpha", kind: "side" });
-    await projectCreate(store, { name: "Beta", kind: "side" });
+    await ensureTestTeam(store);
+    await projectCreate(store, { name: "Alpha", kind: "side", team: TEST_TEAM });
+    await projectCreate(store, { name: "Beta", kind: "side", team: TEST_TEAM });
     const fault = async (p: Promise<unknown>) => p.then(() => { throw new Error("expected an ApiFault"); }, (e) => e as ApiFault);
     expect((await fault(projectRename(store, "nope", "x"))).status).toBe(404);
     expect((await fault(projectRename(store, "alpha", "beta"))).status).toBe(409);
@@ -228,7 +232,7 @@ describe("ob project rename (OB-1846)", () => {
 describe("project --icon / --display-name (OB-2116)", () => {
   test("edit sets both, list and --json show them, and '' clears each", async () => {
     const db = freshDbPath();
-    await runCli(db, ["project", "add", "pixelslash", "--kind", "side"]);
+    await addProject((a) => runCli(db, a), "pixelslash", "--kind", "side");
     const set = await runCli(db, ["project", "edit", "pixelslash", "--icon", "🖼️", "--display-name", "PixelSlash"]);
     expect(set.code).toBe(0);
     const listed = await runCli(db, ["project", "list"]);
@@ -247,14 +251,14 @@ describe("project --icon / --display-name (OB-2116)", () => {
 
   test("add takes both; a ZWJ flag fits the icon cap, an over-long icon or name is a usage error", async () => {
     const db = freshDbPath();
-    const add = await runCli(db, ["project", "add", "hackcove", "--kind", "side", "--icon", "🏴‍☠️", "--display-name", "Hack Cove"]);
+    const add = await addProject((a) => runCli(db, a), "hackcove", "--kind", "side", "--icon", "🏴‍☠️", "--display-name", "Hack Cove");
     expect(add.code).toBe(0);
     expect((await runCli(db, ["project", "list"])).out).toContain("\t🏴‍☠️\tHack Cove");
     // a re-add naming a different icon refuses and points at edit, rather than exiting 0 unchanged
-    const readd = await runCli(db, ["project", "add", "hackcove", "--kind", "side", "--icon", "⚓"]);
+    const readd = await addProject((a) => runCli(db, a), "hackcove", "--kind", "side", "--icon", "⚓");
     expect(readd.code).toBe(1);
     expect(readd.err).toContain("icon is 🏴‍☠️, not ⚓");
-    expect((await runCli(db, ["project", "add", "hackcove", "--kind", "side", "--icon", "🏴‍☠️"])).code).toBe(0);
+    expect((await addProject((a) => runCli(db, a), "hackcove", "--kind", "side", "--icon", "🏴‍☠️")).code).toBe(0);
     const longIcon = await runCli(db, ["project", "edit", "hackcove", "--icon", "x".repeat(17)]);
     expect(longIcon.code).toBe(2);
     expect(longIcon.err).toContain("--icon must be at most 16");
@@ -265,7 +269,8 @@ describe("project --icon / --display-name (OB-2116)", () => {
 
   test("the API handlers carry both fields, '' clears, and an over-long value is a 400", async () => {
     const store = asStore(freshDb());
-    const created = await projectCreate(store, { name: "flakeslash", kind: "side", icon: "❄️", display_name: "FlakeSlash" });
+    await ensureTestTeam(store);
+    const created = await projectCreate(store, { name: "flakeslash", kind: "side", icon: "❄️", display_name: "FlakeSlash", team: TEST_TEAM });
     expect(created.project).toMatchObject({ icon: "❄️", display_name: "FlakeSlash" });
     const cleared = await projectEdit(store, "flakeslash", { icon: "" });
     expect(cleared.project).toMatchObject({ icon: null, display_name: "FlakeSlash" });
@@ -281,7 +286,7 @@ describe("project --icon / --display-name (OB-2116)", () => {
 describe("project --stage (OB-2103)", () => {
   test("edit --stage alpha shows in list; a wrong value names the five; none clears", async () => {
     const db = freshDbPath();
-    expect((await runCli(db, ["project", "add", "toggleslash", "--kind", "side"])).code).toBe(0);
+    expect((await addProject((a) => runCli(db, a), "toggleslash", "--kind", "side")).code).toBe(0);
     const unset = await runCli(db, ["project", "list"]);
     expect(unset.out.split("\n").find((l) => l.startsWith("toggleslash\t"))?.split("\t")[7]).toBe("-");
 
@@ -307,7 +312,7 @@ describe("project --stage (OB-2103)", () => {
 
   test("the no-flag refusal names --stage, and rename keeps the stage", async () => {
     const db = freshDbPath();
-    await runCli(db, ["project", "add", "advisor-quotes", "--kind", "side"]);
+    await addProject((a) => runCli(db, a), "advisor-quotes", "--kind", "side");
     const none = await runCli(db, ["project", "edit", "advisor-quotes"]);
     expect(none.code).toBe(2);
     expect(none.err).toContain("--stage <s>");
@@ -319,7 +324,7 @@ describe("project --stage (OB-2103)", () => {
 
   test("project rules opens with the Stage line, set or not", async () => {
     const db = freshDbPath();
-    await runCli(db, ["project", "add", "toggleslash", "--kind", "side"]);
+    await addProject((a) => runCli(db, a), "toggleslash", "--kind", "side");
     const before = await runCli(db, ["project", "rules", "toggleslash"]);
     expect(before.code).toBe(0);
     expect(before.out.split("\n")[0]).toBe("Stage: not set, treat as beta (breaks allowed, each flagged with ! and a Breaking: line)");
@@ -334,7 +339,8 @@ describe("project --stage (OB-2103)", () => {
 
   test("the API handler sets, refuses with a 400 and clears", async () => {
     const store = asStore(freshDb());
-    await projectCreate(store, { name: "toggleslash", kind: "side" });
+    await ensureTestTeam(store);
+    await projectCreate(store, { name: "toggleslash", kind: "side", team: TEST_TEAM });
     expect((await projectEdit(store, "toggleslash", { stage: "alpha" })).project.stage).toBe("alpha");
     const fault = await projectEdit(store, "toggleslash", { stage: "wrong" }).then(
       () => null,
