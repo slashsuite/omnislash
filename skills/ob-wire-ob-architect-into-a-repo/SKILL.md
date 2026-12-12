@@ -56,6 +56,19 @@ that still commits its own wiring keeps it.
 
 ## Steps
 
+### 0. Register the project and its team
+
+Steps 1, 2, 4 and 6 need the project in `ob` and in its team. The name is the repo's checkout basename. If `ob project list` does not show the repo, ask the owner
+for its kind and team, one question at a time, with the kinds and teams `ob project list` and `ob t3 team list` already show as the options (and an icon and a display name for a new team). Register it on their answers:
+`ob project add <name> --kind <kind> --team <team>` (for a new team, first run
+`ob t3 team add <team> --icon <emoji> --display-name <Name>`), with `--remote <url>` when the repo has one, then `ob t3 team home <team>`.
+Every project is in a team (`ob t3 team show <team>` lists it; `ob t3 team move <project> <team>` moves it, then run
+`ob t3 team home <team>` for both teams).
+
+Match the repo in `ob project list` by its remote or checkout basename, not only by name. If the repo is already listed and ob-new-project did not register it in this session, ask the owner to confirm its team, and move it only on their answer.
+
+Done when: `ob project list` shows the repo and `ob t3 team show <team>` lists it under the team the owner named or confirmed.
+
 ### 1. Write `AGENTS.md`: the repo's conventions
 
 Sections that matter, because the architect and every builder read them:
@@ -70,9 +83,9 @@ Sections that matter, because the architect and every builder read them:
 - **The gate.** Exact commands, run from the worktree, plus anything the
   build needs beyond typecheck/test (a deploy dry-run, a browser check). Note
   that a fresh spinoff worktree has no `node_modules`.
-- **Landing.** The repo's convention: branch, then PR, then `ob-land` squash-merge (the architect's). Outside
-  OmniSlash the verdict is recorded with `ob spinoff state`, never a `State:` line, and nothing of ob goes in
-  the branch, commits or PR.
+- **Landing.** The repo's convention: branch, then PR, then `ob-land` squash-merge (the team's sentinel's). Every
+  repo except omnibus records the verdict with `ob spinoff state`, never a `State:` line. Outside OmniSlash, nothing of
+  ob goes in the branch, commits or PR.
 - **Invariants.** The rules this codebase punishes you for breaking. This is
   where the repo's real knowledge goes; keep the ones that cost an actual bug.
 
@@ -145,12 +158,8 @@ that is where `configured plugin path must be a directory` appears.
 ### 6. Start the repo's architect run
 
 T3 Code is the only harness, so the repo's architect is a T3 thread
-and the OpenCode launcher from step 2 is a fallback. Register the repo checkout as a
-T3 project with a default model first. If `ob project list` does not show the repo, register it on the owner's say:
-`ob project add <name> --kind <kind> --team <team>` (for a new team, first run
-`ob t3 team add <team> --icon <emoji> --display-name <Name>`), with `--remote <url>` when the repo has one, then `ob t3 team home <team>`.
-Every project is in a team (`ob t3 team show <team>` lists it; `ob t3 team move <project> <team>` moves it, then run
-`ob t3 team home <team>` for both teams). Then, in the repo checkout:
+and the OpenCode launcher from step 2 is a fallback. No `ob` command registers a T3 project, and `ob project add` (step 0, or ob-new-project) does not do it.
+If `ob t3 projects` does not list the repo checkout, ask the owner through the question tool to add it in T3 Code with a default model. On their answer, check that `ob t3 projects` lists the checkout with a default model; if not, ask again. Then, in the repo checkout:
 
 ```bash
 ob role start <team> architect
