@@ -192,7 +192,7 @@ When the owner asks for changes across projects, only the `ob` projects count; r
 
 - **The scope of any change across projects is `ob project list`.** A rollout, a webhook, a rule, a count, a report or a usage figure "for every project" or "for all repos" covers the projects registered there and nothing else.
 - **Not the scope:** a folder in your dev directory, a GitHub repo under the owner's account, a fork or a checkout that is not an ob project. Those are experiments; leave them out, and leave them out of totals too.
-- **A repo that should count is registered first** (`ob project add --team <team>`), and only on the owner's say. Do not register one to widen a rollout.
+- **A repo that should count is registered first** (`ob project add <name> --kind <kind> --team <team> [--remote <url>]`), and only on the owner's say. Do not register one to widen a rollout.
 - **A project missing a fact the change needs** (no GitHub remote recorded, no checkout) is named to the owner, not guessed around.
 
 ## A consumer bump is for a new 0.x minor, not a patch, unless the project needs it
@@ -248,7 +248,7 @@ A **team** is one or more projects with one **architect** thread, plus a **senti
 | **Sentinel** (`ob-sentinel`) | Relies on CI, keeps the merges in order and correct, and blocks high-risk changes. | Gates, merges and deploys every PR of the team's repos, Dependabot's included, except the architect's own chart and `docs(skill)` PRs and a spike's report PR. Handoffs go to it. |
 | **Muse** (`ob-muse`) | The explorer: keen on exploring, discovering and coming up with ideas. | Run-and-close skill opened in a fresh thread for one project. Takes the owner's rambling, explores it with them, hands tickets to the project's team architect once they confirm the thought is complete, and settles itself when done. |
 
-The sentinel takes landing off the architect, and `/ob-muse` takes deep brainstorming off it without leaving a long-lived thread open. Handoffs go to the sentinel, which ob starts when the team has none. Every project is in a team (`ob project add --team`), so every handoff reaches the team's sentinel, which ob starts if none is open. An active project that the doctor reports in no team: name it to the owner, and move it into a team on their say (`ob t3 team move <project> <team>`).
+The sentinel takes landing off the architect, and `/ob-muse` takes deep brainstorming off it without leaving a long-lived thread open. Every project is in a team (`ob project add <name> --kind <kind> --team <team>`), and handoffs go to the team's sentinel, which ob starts when none is open. An active project in `ob project list` that no team in `ob t3 team list` names: tell the owner, and move it into a team on their say (`ob t3 team move <project> <team>`, then `ob t3 team home <team>`). Dispatch nothing in it until it is in a team, and a PR of it that is already open waits.
 
 **A thought is not work until the owner says it is complete** (an architect must not go and implement things while the owner is still rambling or getting their thoughts together). Before a design reaches the architect as a plan, or is ticketed for building, `/ob-muse` (or the architect, if the owner thinks aloud in the architect thread) asks the owner with the question tool whether the thought is complete. Capturing a raw idea as a ticket stays fine; dispatching it does not.
 
@@ -649,8 +649,8 @@ omitted).
 ## Review + land (gate before merge)
 
 The team's **sentinel** merges (the architect only for its own chart and `docs(skill)` PRs, and a spike's report PR): the builder opens the PR and hands off with its URL (`ob spinoff handoff` / `/ob-spinoff-handoff`), then stops.
-At a `landable` verdict, or once its row is `handed-off`, **load `ob-land` and follow its gating steps** (hold, read CI's `gate` on the PR head SHA, run the local-only checks plus any visual gate,
-wait for the UI review on a dashboard PR, `gh pr merge --squash --delete-branch`, `ob deploy run --sha`, `ob close`). A `needs-human` PR waits for the owner's handoff. After the handoff, `needs-human` does not block land. `blocked`, `partial` or a missing verdict still does not land.
+The sentinel, at a `landable` verdict or once the row is `handed-off`, **loads `ob-land` and follows its gating steps** (hold, read CI's `gate` on the PR head SHA, run the local-only checks plus any visual gate,
+wait for the UI review on a dashboard PR, `gh pr merge --squash --delete-branch`, `ob deploy run --sha`, `ob close`). You follow the same steps only for your own chart and `docs(skill)` PRs and a spike's report PR. A `needs-human` PR waits for the owner's handoff. After the handoff, `needs-human` does not block land. `blocked`, `partial` or a missing verdict still does not land.
 - **Every repo except private omnibus:** the PR carries nothing of ob. The branch is a title slug (on OmniSlash, the lowercase ref), the verdict is on the
   row (`ob spinoff state`, printed by `gateable` / `show`), and the Done check and review are on the ticket's Decisions
   trail (`ob show <ticket>`). Squash with `--subject '<type>(<area>): <title> (#<pr>)' --body-file <plain body>` after the
