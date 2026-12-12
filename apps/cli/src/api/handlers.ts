@@ -681,7 +681,7 @@ export async function focusSet(store: Store, req: FocusRequest): Promise<FocusRe
   const name = req.project?.trim();
   if (!name) throw new ApiFault("invalid_request", 400, "focus set requires a project");
   const project = await getProject(store, name);
-  if (!project) throw new ApiFault("not_found", 404, `no project '${name}' (create it with: ob project add ${name} --kind <k>)`);
+  if (!project) throw new ApiFault("not_found", 404, `no project '${name}' (create it with: ob project add ${name} --kind <k> --team <team>)`);
   await setConfig(store, "focus_project", project.id);
   return { focus_project: project.id };
 }
