@@ -31,7 +31,7 @@ Land one ob ticket onto `main` through a pull request; the team's sentinel does 
 - Step 4b: merge when the CI gate on the PR head is green and the skill review that `ob-architect` requires is complete. A finding still open waits for the owner, as `ob-architect` says. Skip the planned-files check. On a red gate, the architect fixes its own branch, with no sendback. The subject is the PR title plus ` (#<pr>)`. `--body-file` is the PR body as it stands, with no approval line. Run 4b's land guard with that subject and body.
 - Step 5: the deploy only. No `ob close`, no leases to release and no `ob note`.
 
-A spike's report PR has a ticket and a row, so it takes every step, with the leases under `architect-<team>`.
+**A spike's report PR** reaches the architect, never the sentinel: the sentinel only forwards a spike's handoff note (`ob-sentinel`). It has a ticket and a row but no verdict, and its row stays `building`. The architect takes the leases under `architect-<team>`, skips step 1's verdict check, gates and merges it as a chart PR above, and then closes the spike as `ob-architect`'s Spikes section says. A spike tagged `for-owner` or `needs-owner` is not merged until the owner accepts it.
 
 Except while GitHub is down (below), the merge is a GitHub squash of the PR, never a local squash pushed to `main`, and nobody pushes to `main`.
 
