@@ -261,7 +261,7 @@ git fetch origin
 git log --oneline -5 origin/main   # must list the squash you just merged
 ```
 
-**Then deploy that SHA. Deploy is the last step of a land, not a timer.** The thread that gated and merged the PR runs it (the team's sentinel, or the architect for a project in no team, its own chart and `docs(skill)` PRs, and a spike's report PR), along with any repo-specific deploy its `repos/<project>/AGENTS.md` names:
+**Then deploy that SHA. Deploy is the last step of a land, not a timer.** The thread that gated and merged the PR runs it (the team's sentinel, or the architect for its own chart and `docs(skill)` PRs, and a spike's report PR), along with any repo-specific deploy its `repos/<project>/AGENTS.md` names:
 
 ```
 ob deploy run --sha <the squash SHA>   # newer commits above it: the current tip's SHA

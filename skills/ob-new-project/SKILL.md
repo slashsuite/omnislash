@@ -94,11 +94,13 @@ Done when: `gh repo view "$OWNER/<name>" --json visibility` reads `PRIVATE`, or 
 
 ## 5. Register with ob
 
+Every project belongs to one team. Ask the owner which team (`ob t3 team list`). For a new team, run `ob t3 team add <team> --icon <emoji> --display-name <Name>` first.
+
 ```bash
-ob project add <name> --kind <kind> --remote "git@github.com:$OWNER/<name>.git"
+ob project add <name> --kind <kind> --team <team> --remote "git@github.com:$OWNER/<name>.git"
 ```
 
-Done when: `ob project list` shows the row.
+Done when: `ob project list` shows the row, and `ob t3 team show <team>` lists the project.
 
 ## 6. Hand off
 
