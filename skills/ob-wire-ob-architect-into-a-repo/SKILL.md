@@ -58,13 +58,15 @@ that still commits its own wiring keeps it.
 
 ### 0. Register the project and its team
 
-Steps 2 and 4 need the project in `ob`. If `ob project list` does not show the repo, register it on the owner's say:
+Steps 1, 2, 4 and 6 need the project in `ob` and in its team. If `ob project list` does not show the repo, ask the owner
+for its name, kind and team, one question at a time, and register it on their answer:
 `ob project add <name> --kind <kind> --team <team>` (for a new team, first run
 `ob t3 team add <team> --icon <emoji> --display-name <Name>`), with `--remote <url>` when the repo has one, then `ob t3 team home <team>`.
 Every project is in a team (`ob t3 team show <team>` lists it; `ob t3 team move <project> <team>` moves it, then run
 `ob t3 team home <team>` for both teams).
 
-Done when: `ob project list` shows the repo and `ob t3 team show <team>` lists it.
+Done when: `ob project list` shows the repo and `ob t3 team show <team>` lists it under the team the owner named
+(otherwise move it with `ob t3 team move`).
 
 ### 1. Write `AGENTS.md`: the repo's conventions
 
@@ -156,7 +158,7 @@ that is where `configured plugin path must be a directory` appears.
 
 T3 Code is the only harness, so the repo's architect is a T3 thread
 and the OpenCode launcher from step 2 is a fallback. Register the repo checkout as a
-T3 project with a default model first (step 0 registered it with `ob` and put it in its team). Then, in the repo checkout:
+T3 project with a default model first, in T3 Code (`ob t3 projects` lists the registered ones); `ob project add` (step 0, or ob-new-project) does not do this. Then, in the repo checkout:
 
 ```bash
 ob role start <team> architect
