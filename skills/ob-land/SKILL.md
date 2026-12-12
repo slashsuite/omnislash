@@ -18,7 +18,7 @@ Land one ob ticket onto `main` through a pull request; the team's sentinel does 
 
 - **Builder** (steps 1, 2, 3, 4a): refuse checks, rebase, gate, land guard, push, `gh pr create`, `ob spinoff
   handoff`, hand off with the PR URL, then **stop**. No `gh pr merge`, no `ob deploy run`, no `ob close`.
-- **Gating seat** (steps 2, 3, 4b, 5): the team's sentinel, or the architect for its own chart and `docs(skill)` PRs, and a spike's report PR. "The architect" in these steps means whoever holds the gating seat. It holds the ticket, gates the PR head (plus any visual gate the repo requires),
+- **Gating seat** (steps 2, 3, 4b, 5): the team's sentinel, or the architect for its own chart and `docs(skill)` PRs, and a spike's report PR. "The architect" in these steps means whoever holds the gating seat. A chart or `docs(skill)` PR has no ticket and no row: for it, skip the leases, the handoff stamp, `ob spinoff phase` and `ob close`, and run the CI gate, the skill review, the merge and the deploy. A spike's report PR takes the leases under `architect-<team>`. The gating seat holds the ticket, gates the PR head (plus any visual gate the repo requires),
   squash-merges with `gh pr merge --squash --delete-branch`, then deploys and closes. The architect merges only a
   PR whose verdict is `landable` (step 1) or whose row is `handed-off`; a `needs-human` PR waits for the owner's handoff.
 
