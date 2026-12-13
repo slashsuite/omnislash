@@ -139,5 +139,7 @@ const HOST_CHECKED_SPINOFF = new Set(["queue", "claim", "sendback", "resume", "r
 export function withLaunchHost(command: string, args: readonly string[], argv: readonly string[]): string[] {
   const sub = args[0];
   const checked = command === "spinoff" && sub !== undefined && (HOST_CHECKED_SPINOFF.has(sub) || !SPINOFF_SUBCOMMANDS.has(sub));
-  return checked && !argv.includes("--host") ? [...argv, "--host", thisHost()] : [...argv];
+  if (!checked || argv.some((a) => a === "--host" || a.startsWith("--host="))) return [...argv];
+  const end = argv.indexOf("--");
+  return end === -1 ? [...argv, "--host", thisHost()] : [...argv.slice(0, end), "--host", thisHost(), ...argv.slice(end)];
 }

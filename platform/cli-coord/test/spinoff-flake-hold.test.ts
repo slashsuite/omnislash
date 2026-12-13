@@ -333,6 +333,8 @@ describe("the claim and the retakes check the launching machine", () => {
     }
     expect(withLaunchHost("spinoff", ["list"], ["spinoff", "list"])).toEqual(["spinoff", "list"]);
     expect(withLaunchHost("spinoff", ["queue", "app-12"], ["spinoff", "queue", "app-12", "--host", "x"])).toEqual(["spinoff", "queue", "app-12", "--host", "x"]);
+    expect(withLaunchHost("spinoff", ["queue", "app-12"], ["spinoff", "queue", "app-12", "--host=x"])).toEqual(["spinoff", "queue", "app-12", "--host=x"]);
+    expect(withLaunchHost("spinoff", ["app-12"], ["spinoff", "app-12", "--", "rest"])).toEqual(["spinoff", "app-12", "--host", "free-box", "--", "rest"]);
     expect(withLaunchHost("add", ["a title"], ["add", "a title"])).toEqual(["add", "a title"]);
   });
 
