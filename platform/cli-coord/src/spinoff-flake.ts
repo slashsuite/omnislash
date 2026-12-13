@@ -40,7 +40,7 @@ const FLAKE_BOX_PATH = "/usr/local/bin/flake-box";
 export const FLAKE_BOX_MARKER = "Run every test and every reproduction through `flake-box <command>`";
 
 /** The macOS line: no flake work on the MacBook for now, and `mac-flake-box` once that rule is lifted. */
-export const MAC_FLAKE_BOX_SENTENCE =
+const MAC_FLAKE_BOX_SENTENCE =
   "Flake reproduction on the MacBook is off under an owner rule until the owner lifts it; when it is lifted, a macOS reproduction runs as `ssh -tt <mac host alias> ~/.local/bin/mac-flake-box [--load N] -- <command>` (the script is `skills/ob-spinoff/mac-flake-box`) and never starts `yes`, busy loops or `stress` by hand.";
 
 /** The trail's `from` and `to` for a `--no-flake-slot` override. */
