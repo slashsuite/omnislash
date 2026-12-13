@@ -14,9 +14,9 @@ afterEach(() => {
   while (spawned.length) spawned.pop()!.kill("SIGKILL");
 });
 
-/** The argv of every process on the machine, one string each. */
+/** The argv of every process on the machine, one string each, never cut to the terminal width. */
 async function processes(): Promise<string[]> {
-  const ps = Bun.spawn(["ps", "-A", "-o", "args="], { stdout: "pipe" });
+  const ps = Bun.spawn(["ps", "-A", "-ww", "-o", "args="], { stdout: "pipe" });
   return (await new Response(ps.stdout).text()).split("\n");
 }
 
