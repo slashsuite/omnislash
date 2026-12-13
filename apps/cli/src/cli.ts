@@ -62,6 +62,7 @@ import { cmdTournament } from "./commands/tournament.ts";
 import { cmdCi, cmdGithub } from "./commands/ci.ts";
 import { cmdOvernight } from "./commands/overnight.ts";
 import { cmdNight } from "./commands/night.ts";
+import { cmdFlake } from "./commands/flake.ts";
 import { readNightLock, refuseAtNight, refuseRemoteAtNight } from "./night.ts";
 import { cmdTags } from "./commands/tags.ts";
 import { cmdModels } from "./commands/models.ts";
@@ -545,6 +546,7 @@ export const HANDLERS: Record<string, (ctx: Ctx) => void | Promise<void>> = {
   github: cmdGithub,
   overnight: cmdOvernight,
   night: cmdNight,
+  flake: cmdFlake,
   models: cmdModels,
   "api-token": cmdApiToken,
   "project-move": cmdProjectMove,

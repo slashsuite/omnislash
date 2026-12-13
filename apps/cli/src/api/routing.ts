@@ -118,6 +118,8 @@ export const API_ROUTED_COMMANDS: ReadonlySet<string> = new Set([
 	"schedule",
 	// The good-night lock, served under /night (`GET /night` is a scoped read).
 	"night",
+	// Machine holds for flake work, served under /flake (`GET /flake/holds` is a scoped read).
+	"flake",
 	// OB-2173: `review readers` is the review_readers row of the config table.
 	"review",
 	"cursor",

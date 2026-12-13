@@ -3126,6 +3126,8 @@ import { readGithubToken } from "../net.ts";
 import { teamInScope } from "./scope-filter.ts";
 import type { CiMainNotifyResponse, CiMainResponse, GithubHooksResponse } from "./contract.ts";
 import type { NightEndRequest, NightEndResponse, NightResponse, NightStartRequest, NightStartResponse } from "./contract.ts";
+import type { FlakeHoldRequest, FlakeHoldResponse, FlakeHoldsResponse, FlakeLiftRequest, FlakeLiftResponse } from "./contract.ts";
+import { liftFlakeHold, listFlakeHolds, setFlakeHold } from "../flake-hold.ts";
 import { endNight, readNightLock, startNight } from "../night.ts";
 
 /** The seams the webhook needs beyond the module seams (`__setGithubRest`, `__setCiSend`). */
@@ -3232,4 +3234,19 @@ export async function nightStart(store: Store, req: NightStartRequest): Promise<
 
 export async function nightEnd(store: Store, req: NightEndRequest): Promise<NightEndResponse> {
   return endNight(store, { why: req.why ?? null, project: req.project ?? null });
+}
+
+// --- Machine holds for flake work ---------------------------------------------------------------------------
+// Thin: every rule lives in flake-hold.ts.
+
+export async function flakeHolds(store: Store): Promise<FlakeHoldsResponse> {
+  return { holds: await listFlakeHolds(store) };
+}
+
+export async function flakeHold(store: Store, req: FlakeHoldRequest): Promise<FlakeHoldResponse> {
+  return { hold: await setFlakeHold(store, req) };
+}
+
+export async function flakeLift(store: Store, req: FlakeLiftRequest): Promise<FlakeLiftResponse> {
+  return liftFlakeHold(store, req.machine);
 }

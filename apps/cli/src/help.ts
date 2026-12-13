@@ -896,6 +896,38 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     examples: ["overnight start", "overnight show", "overnight list --check"],
   },
 
+  flake: {
+    section: "Queue & Focus",
+    summary: "Hold a machine for flake work: refuse flake dispatches, claims and flake:slot takes there",
+    usage: ["flake <subcommand> [args]"],
+    subcommands: {
+      hold: {
+        summary: "Hold a machine for flake work, on the owner's word only",
+        usage: ["flake hold <machine> --reason '<rule>' [--alias <name-or-address>]..."],
+        flags: [
+          { flag: "--reason <rule>", description: "The owner's rule, named in every refusal and launch prompt (required)" },
+          { flag: "--alias <name-or-address>", description: "Another name or address of the machine; repeat for more" },
+        ],
+        examples: ["flake hold build-box --reason 'No flake work on the build box this week' --alias build-box.lan"],
+        notes: [
+          "A host matches a hold by the machine name or any alias, ignoring case and everything from the first dot, as team --machines does.",
+          "While a machine is held, a flake dispatch, a claim and a flake:slot take there refuse, --no-flake-slot included, and every flake launch prompt names the hold.",
+        ],
+      },
+      lift: {
+        summary: "Lift the flake hold on a machine",
+        usage: ["flake lift <machine>"],
+        examples: ["flake lift build-box"],
+      },
+      holds: {
+        summary: "List the machines held for flake work",
+        usage: ["flake holds"],
+        examples: ["flake holds", "flake holds --json"],
+      },
+    },
+    examples: ["flake holds", "flake lift build-box"],
+  },
+
   night: {
     section: "Queue & Focus",
     summary: "Lock starting and landing work until morning, on every machine",

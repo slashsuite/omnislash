@@ -65,6 +65,7 @@ import type { PersonRow, PersonFields } from "../commands/person.ts";
 import type { CiMainReport, CiOutcome, HookPlanRow } from "../ci-main.ts";
 import type { Tournament, TournamentCandidate, TournamentListRow, TournamentMatch, TournamentView } from "../tournament.ts";
 import type { NightEndResult, NightRead, NightStartResult } from "../night.ts";
+import type { FlakeHold, FlakeHoldInput, FlakeLiftResult } from "../flake-hold.ts";
 import type { BackfillRow, OvernightDecision, OvernightNight, OvernightRun, OvernightRunRow } from "../overnight.ts";
 import type { RankedClass } from "../commands/reviewmiss.ts";
 import type { MachineAudit } from "../machine-audit.ts";
@@ -402,6 +403,11 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
   { method: "GET", path: "/night", family: "night", what: "the good-night lock: {lock, recorded}; lock is null when there is none, it ended early or its end is past", scoped: "read" },
   { method: "POST", path: "/night/start", family: "night", what: "start the good-night lock until {until} (ISO) from {host}, or move one that is on later; an earlier end is a 409" },
   { method: "POST", path: "/night/end", family: "night", what: "end the good-night lock early: {why, project} goes on the project's Decisions trail; no why while it is on is a 409" },
+  // Machine holds for flake work (`ob flake`). Every client reads them, a builder's scoped token included, so a
+  // dispatch, a claim and a launch prompt see them; only the admin token holds or lifts.
+  { method: "GET", path: "/flake/holds", family: "flake", what: "the machines held for flake work: {holds}", scoped: "read" },
+  { method: "POST", path: "/flake/hold", family: "flake", what: "hold {machine} for flake work for {reason}, with {aliases} and {by}; replaces the hold on the same machine" },
+  { method: "POST", path: "/flake/lift", family: "flake", what: "lift the flake hold on {machine}: {lifted, hold_was}" },
   { method: "GET", path: "/machine/audit", family: "machine", what: "rows the lifecycle machines cannot resolve, stale spinoff rows and would-refuse events (?since=&stale_days=; OS-170)" },
   { method: "GET", path: "/cursors", family: "cursors", what: "one skill_cursor value (?skill=&key=)" },
   { method: "POST", path: "/cursors", family: "cursors", what: "set a skill_cursor value" },
@@ -423,14 +429,14 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
  * OS-178: the families a scoped token may be granted, read only (GET). Everything else, and every write
  * method, is 403 to a scoped token. Writes and spinoffs come in OS-179.
  */
-export const OB_API_SCOPABLE_FAMILIES: readonly string[] = ["items", "next", "search", "projects", "spinoffs", "agents", "leases", "teams", "decisions", "night", "env"];
+export const OB_API_SCOPABLE_FAMILIES: readonly string[] = ["items", "next", "search", "projects", "spinoffs", "agents", "leases", "teams", "decisions", "night", "flake", "env"];
 
 /**
  * The families every scoped token may read (GET), granted or not. The good-night lock is read before a builder's
  * guarded commands, and a token minted before the family existed carries no `night`; without this it would get 403,
  * warn, and never see the lock. Writes still need the family.
  */
-export const OB_API_SCOPED_READ_BY_ALL: readonly string[] = ["night"];
+export const OB_API_SCOPED_READ_BY_ALL: readonly string[] = ["night", "flake"];
 
 /**
  * The families that hold one person's secrets and accounts. A server with the `team_server` setting on refuses
@@ -1372,6 +1378,8 @@ export interface EnqueueSpinoffRequest {  ticket_ref: string;
   allow_paused?: string | null | undefined;
   /** OB-2230: is `flake-box` on the client that will launch the builder? Absent reads as present. */
   flake_box?: boolean | null | undefined;
+  /** The client's own `os.hostname()`, checked against the flake holds when the ticket is a flake. Absent checks no host: the server's own host never counts. */
+  host?: string | null | undefined;
   /** OB-1825: `--holder`, who the trail names for the note and the override. Absent means the human. */
   actor?: string | null | undefined;
   /** OB-1991: which leg of a model-trial pair this row is (`a|b`). Absent = not a trial leg. */
@@ -1501,6 +1509,8 @@ export interface LaunchableResponse {
 export interface ClaimSpinoffRequest {
   id: number;
   holder?: string | null | undefined;
+  /** The client's own `os.hostname()`, the launching machine, checked against the flake holds when the claim takes flake:slot. Absent checks no host: the server's own host never counts. */
+  host?: string | null | undefined;
 }
 
 export interface ClaimSpinoffResponse {
@@ -1622,6 +1632,8 @@ export interface SendBackSpinoffRequest {
   over_usage?: string | null | undefined;
   /** Who sent it back, for the Decisions trail. A scoped token's user always; absent records "human". */
   actor?: string | null | undefined;
+  /** The client's own `os.hostname()`, the launching machine, checked against the flake holds when the row takes flake:slot again. Absent checks no host: the server's own host never counts. */
+  host?: string | null | undefined;
 }
 
 export interface SendBackSpinoffResponse {
@@ -1636,6 +1648,8 @@ export interface ReopenSpinoffRequest {
   id: number;
   /** Why the land is undone: recorded on the ticket's decisions trail. */
   note: string;
+  /** The client's own `os.hostname()`, the launching machine, checked against the flake holds when the row takes flake:slot again. Absent checks no host: the server's own host never counts. */
+  host?: string | null | undefined;
 }
 
 export interface ReopenSpinoffResponse {
@@ -1652,6 +1666,8 @@ export interface ResumeSpinoffRequest {
   note: string;
   /** Who resumed it, for the Decisions trail. A scoped token's user always; absent records "human". */
   actor?: string | null | undefined;
+  /** The client's own `os.hostname()`, the launching machine, checked against the flake holds when the row takes flake:slot again. Absent checks no host: the server's own host never counts. */
+  host?: string | null | undefined;
 }
 
 export interface ResumeSpinoffResponse {
@@ -2212,6 +2228,20 @@ export interface NightEndRequest {
   project?: string | null | undefined;
 }
 export type NightEndResponse = NightEndResult;
+
+// --- /flake (machine holds for flake work) -------------------------------------------------------------------
+
+export interface FlakeHoldsResponse {
+  holds: FlakeHold[];
+}
+export type FlakeHoldRequest = FlakeHoldInput;
+export interface FlakeHoldResponse {
+  hold: FlakeHold;
+}
+export interface FlakeLiftRequest {
+  machine: string;
+}
+export type FlakeLiftResponse = FlakeLiftResult;
 
 export interface ScheduleRunFinishRequest {
   status: "succeeded" | "failed";

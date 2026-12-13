@@ -299,6 +299,8 @@ export const POSTGRES_SERVABLE_COMMANDS: ReadonlySet<string> = new Set([
 	"schedule",
 	// `ob night` reads and writes the night_lock row through the store seam only.
 	"night",
+	// `ob flake` reads and writes flake_hold rows through the store seam only.
+	"flake",
 	"review",
 	"audit",
 	"cursor",

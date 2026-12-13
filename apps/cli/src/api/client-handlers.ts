@@ -121,6 +121,7 @@ import { runTournament, type TournamentBackend } from "../commands/tournament.ts
 import { runCi, runGithub, type CiBackend, type CiCtx } from "../commands/ci.ts";
 import { runOvernight, type OvernightBackend } from "../commands/overnight.ts";
 import { runNight, type NightBackend, type NightCtx } from "../commands/night.ts";
+import { runFlake, type FlakeBackend } from "../commands/flake.ts";
 import { nightLine, nightLockForLine, type NightRead } from "../night.ts";
 import type { Servers } from "./servers.ts";
 import { mergedInflight, mergedNext, mergedStatus } from "./merged-reads.ts";
@@ -2310,6 +2311,17 @@ async function apiNight(ctx: ApiCtx): Promise<void> {
 	if (nc.exit !== undefined) ctx.exit = nc.exit;
 }
 
+/** `ob flake` over the API. The command is `runFlake`, the local one; only the backend differs. */
+async function apiFlake(ctx: ApiCtx): Promise<void> {
+	const c = ctx.client;
+	const be: FlakeBackend = {
+		holds: async () => (await c.flakeHolds()).holds,
+		hold: async (input) => (await usageOn400(c.flakeHold({ machine: input.machine, aliases: [...input.aliases], reason: input.reason, by: input.by }))).hold,
+		lift: (machine) => usageOn400(c.flakeLift({ machine })),
+	};
+	await runFlake({ args: ctx.args, flags: ctx.flags as unknown as Record<string, unknown>, mode: ctx.mode }, be);
+}
+
 async function apiReviewMiss(ctx: ApiCtx): Promise<void> {
 	const sub = ctx.args[0];
 	if (sub === "add") {
@@ -2540,6 +2552,7 @@ export const API_HANDLERS: Record<string, (ctx: ApiCtx) => Promise<void>> = {
 	schedule: apiSchedule,
 	// The good-night lock, the same command as locally over an HTTP backend.
 	night: apiNight,
+	flake: apiFlake,
 	review: apiReview,
 	cursor: apiCursor,
 	"test-user": apiTestUser,
