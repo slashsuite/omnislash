@@ -2479,7 +2479,7 @@ export async function claimSpinoffRow(
    * OS-179: a scoped token claims only a row whose recorded item is in one of these projects. `host` is the machine
    * that launches the builder, checked against the flake holds: absent means this machine, null checks none.
    */
-  opts: { projectIds?: readonly string[]; host?: string | null } = {},
+  opts: { projectIds?: readonly string[]; host?: string | null | undefined } = {},
 ): Promise<ClaimOutcome> {
   const s = asStore(db);
   if (opts.projectIds && opts.projectIds.length === 0) return { claimed: null, error: null, remoteError: null };
