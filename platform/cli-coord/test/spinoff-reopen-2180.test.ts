@@ -150,6 +150,6 @@ describe("ob spinoff reopen (OB-2180)", () => {
     expect(r.err).toBe("");
     expect(r.code).toBe(0);
     expect(r.out).toContain("HC-9 (row");
-    expect(sent.find((c) => c.key === "POST /spinoffs/reopen")?.body).toEqual({ id: t.rowId, note: "wrong land" });
+    expect(sent.find((c) => c.key === "POST /spinoffs/reopen")?.body).toEqual({ id: t.rowId, note: "wrong land", host: expect.any(String) });
   });
 });

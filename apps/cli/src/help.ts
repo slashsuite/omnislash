@@ -898,7 +898,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
 
   flake: {
     section: "Queue & Focus",
-    summary: "Hold a machine for flake work: refuse flake dispatches, claims and flake:slot takes there",
+    summary: "Hold a machine for flake work, so flake builds refuse to run there",
     usage: ["flake <subcommand> [args]"],
     subcommands: {
       hold: {
@@ -910,8 +910,9 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         ],
         examples: ["flake hold build-box --reason 'No flake work on the build box this week' --alias build-box.lan"],
         notes: [
-          "A host matches a hold by the machine name or any alias, ignoring case and everything from the first dot, as team --machines does.",
-          "While a machine is held, a flake dispatch, a claim and a flake:slot take there refuse, --no-flake-slot included, and every flake launch prompt names the hold.",
+          "A host matches a hold by its machine name or any alias, as team --machines matches.",
+          "On a held machine, flake dispatches, claims and flake:slot takes refuse, --no-flake-slot too.",
+          "Every flake launch prompt names each live hold.",
         ],
       },
       lift: {

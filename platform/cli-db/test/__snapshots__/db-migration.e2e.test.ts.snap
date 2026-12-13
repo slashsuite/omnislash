@@ -3246,6 +3246,43 @@ exports[`DB migration safety-net (097) schema fingerprint is stable (golden the 
       "type": "TEXT",
     },
   ],
+  "flake_hold": [
+    {
+      "dflt": null,
+      "name": "machine",
+      "notnull": 1,
+      "pk": 1,
+      "type": "TEXT",
+    },
+    {
+      "dflt": "''",
+      "name": "aliases",
+      "notnull": 1,
+      "pk": 0,
+      "type": "TEXT",
+    },
+    {
+      "dflt": null,
+      "name": "reason",
+      "notnull": 1,
+      "pk": 0,
+      "type": "TEXT",
+    },
+    {
+      "dflt": null,
+      "name": "set_by",
+      "notnull": 1,
+      "pk": 0,
+      "type": "TEXT",
+    },
+    {
+      "dflt": null,
+      "name": "set_at",
+      "notnull": 1,
+      "pk": 0,
+      "type": "TEXT",
+    },
+  ],
   "github_delivery": [
     {
       "dflt": null,
