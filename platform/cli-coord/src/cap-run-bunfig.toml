@@ -1,0 +1,2 @@
+# Empty on purpose: the cap runner starts with this config, so the bunfig of the project it runs in
+# (a preload, say) does not load inside it.
