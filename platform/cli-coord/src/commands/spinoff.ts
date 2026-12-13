@@ -2923,7 +2923,8 @@ export function remoteSpinoffSteps(remote: RemoteWriter, under = "", decision: D
       return { entries: parsed.value.reclaimed ?? [], remoteError: null };
     },
     claim: async (row) => {
-      const argv = ["spinoff", "claim", "--id", String(row.id), ...holderArgs, "--json"];
+      // The hold check names the machine that launches the builder, this one, not the server.
+      const argv = ["spinoff", "claim", "--id", String(row.id), ...holderArgs, "--host", thisHost(), "--json"];
       const outcome = remote.write(argv);
       if (!outcome.ok) return { claimed: null, error: null, remoteError: outcome.message };
       const parsed = parseStepAnswer<{ claimed: SpinoffRow | null; error: string | null }>(argv, outcome.stdout);
@@ -7178,7 +7179,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
 
   if (sub === "claim") {
     const id = numberFlag(ctx, "id");
-    const outcome = await claimSpinoffRow(store, id, flag(ctx, "holder") ?? "");
+    const outcome = await claimSpinoffRow(store, id, flag(ctx, "holder") ?? "", { host: flag(ctx, "host") });
     if (ctx.mode === "json") print(JSON.stringify({ claimed: outcome.claimed, error: outcome.error }, null, 2));
     else if (!outcome.claimed) print(outcome.error ? `#${id} left queued: ${outcome.error}` : `#${id} was not queued: nothing claimed`);
     else if (outcome.error) print(`#${id} claimed, but not launchable: ${outcome.error}`);

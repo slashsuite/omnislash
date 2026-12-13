@@ -19,14 +19,14 @@ import { getItem, getTags } from "../../../apps/cli/src/items.ts";
 import { PRIORITY_FLAKE } from "../../../apps/cli/src/priority.ts";
 import { decisionsForItem, recordDecision } from "../../../apps/cli/src/decisions.ts";
 import { defineSeam } from "../../../apps/cli/src/test-seams.ts";
-import { flakeHoldSentences, refuseFlakeHeldHost, type FlakeHold } from "../../../apps/cli/src/flake-hold.ts";
+import { FLAKE_SLOT_KEY, flakeHoldSentences, refuseFlakeHeldHost, type FlakeHold } from "../../../apps/cli/src/flake-hold.ts";
 import { builderIdOf } from "./clean-repo.ts";
 import { liveHold } from "./lease.ts";
 import { isDemoTagged } from "./spinoff-demo.ts";
 import { rowItemId, ticketItemIdFor } from "./spinoff-item.ts";
 
 /** The one machine-wide flake fix slot. */
-export const FLAKE_SLOT_KEY = "flake:slot";
+export { FLAKE_SLOT_KEY };
 
 /**
  * How long the slot is held between beats: 6 hours. A builder that stops heartbeating frees it within that;

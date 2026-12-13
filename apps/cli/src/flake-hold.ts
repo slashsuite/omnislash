@@ -9,8 +9,11 @@ import { hostname } from "node:os";
 import { asc, eq } from "drizzle-orm";
 import { asStore, type Store } from "./db/store.ts";
 import { AppError, UsageError } from "./errors.ts";
-import { machineKey, teamAllowsMachine } from "./team.ts";
+import { teamAllowsMachine } from "./team.ts";
 import { defineSeam } from "./test-seams.ts";
+
+/** The one machine-wide flake fix slot, the lease key a held machine may not take. */
+export const FLAKE_SLOT_KEY = "flake:slot";
 
 type Db = Database | Store;
 
@@ -101,7 +104,7 @@ export async function setFlakeHold(db: Db, input: FlakeHoldInput, now: Date = ne
   const s = asStore(db);
   return s.txn("hold the machine for flake work", async (tx) => {
     const t = asStore(tx);
-    const same = (await listFlakeHolds(t)).filter((h) => machineKey(h.machine) === machineKey(machine));
+    const same = (await listFlakeHolds(t)).filter((h) => teamAllowsMachine([h.machine, ...h.aliases], machine));
     for (const h of same) await t.q.delete(t.t.flakeHold).where(eqMachine(t, h.machine));
     const row: HoldRow = { machine, aliases: aliases.join(","), reason, set_by: input.by, set_at: now.toISOString() };
     await t.q.insert(t.t.flakeHold).values(row);
@@ -109,13 +112,13 @@ export async function setFlakeHold(db: Db, input: FlakeHoldInput, now: Date = ne
   });
 }
 
-/** Lift the hold on `machine` (matched by its machine name). Lifting a machine with no hold is not an error. */
+/** Lift the hold on `machine` (matched by its machine name or an alias). Lifting a machine with no hold is not an error. */
 export async function liftFlakeHold(db: Db, machine: string): Promise<FlakeLiftResult> {
   if (machine.trim() === "") throw new UsageError("flake lift needs the machine: ob flake lift <machine>");
   const s = asStore(db);
   return s.txn("lift the flake hold", async (tx) => {
     const t = asStore(tx);
-    const hold = (await listFlakeHolds(t)).find((h) => machineKey(h.machine) === machineKey(machine)) ?? null;
+    const hold = (await listFlakeHolds(t)).find((h) => teamAllowsMachine([h.machine, ...h.aliases], machine)) ?? null;
     if (hold) await t.q.delete(t.t.flakeHold).where(eqMachine(t, hold.machine));
     return { lifted: hold !== null, hold_was: hold };
   });

@@ -1567,7 +1567,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
     const id = numberFlag(ctx, "id");
     const res = await ctx.client.claimSpinoff({ id, holder: flag(ctx, "holder") ?? null, host: thisHost() });
     if (ctx.mode === "json") print(JSON.stringify({ claimed: res.claimed, error: res.error }, null, 2));
-    else if (!res.claimed) print(`#${id} was not queued: nothing claimed`);
+    else if (!res.claimed) print(res.error ? `#${id} left queued: ${res.error}` : `#${id} was not queued: nothing claimed`);
     else if (res.error) print(`#${id} claimed, but not launchable: ${res.error}`);
     else print(`claimed #${id} (${res.claimed.ticket_ref}) for ${CLAIM_TTL_S}s`);
     return;

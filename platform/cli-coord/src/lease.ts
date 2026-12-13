@@ -34,7 +34,7 @@ import { nowIso } from "../../../apps/cli/src/db.ts";
 import { asStore, type Store } from "../../../apps/cli/src/db/store.ts";
 import { isApiTransient } from "../../../apps/cli/src/api/client.ts";
 import { isTeamRoleAgent } from "../../../apps/cli/src/team.ts";
-import { refuseFlakeHeldHost } from "../../../apps/cli/src/flake-hold.ts";
+import { FLAKE_SLOT_KEY, refuseFlakeHeldHost } from "../../../apps/cli/src/flake-hold.ts";
 import type { LeaseWaitTitle } from "./lease-wait-title.ts";
 
 /** Default TTL for ticket: / worktree: / port: / app:<variant> unless the caller passes --ttl (ob 561). */
@@ -191,9 +191,6 @@ export async function acquireLease(
   });
 }
 
-/** The machine-wide flake fix slot (`FLAKE_SLOT_KEY` in spinoff-flake.ts, which imports this module). */
-const FLAKE_SLOT = "flake:slot";
-
 /** The host of a holder of the form `<pid>@<host>`, or `<label>:<pid>@<host>` (`ob lease run`); null for any other holder. */
 function holderHost(holder: string): string | null {
   return /(?:^|:)\d+@([^@:\s]+)$/.exec(holder)?.[1] ?? null;
@@ -204,7 +201,7 @@ function holderHost(holder: string): string | null {
  * is written. A holder that names no host (a branch, a ref) is checked where it launches, not here.
  */
 async function refuseFlakeSlotOnHeldHost(s: Store, keys: readonly string[], holder: string): Promise<void> {
-  if (!keys.includes(FLAKE_SLOT)) return;
+  if (!keys.includes(FLAKE_SLOT_KEY)) return;
   await refuseFlakeHeldHost(s, holderHost(holder));
 }
 

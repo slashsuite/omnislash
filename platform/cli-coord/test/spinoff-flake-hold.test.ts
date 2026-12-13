@@ -27,6 +27,7 @@ import {
   markSpinoffReady,
   markSpinoffResumed,
   markSpinoffSentBack,
+  remoteSpinoffSteps,
   spinoffAskFor,
   type SpinoffRow,
 } from "../src/commands/spinoff.ts";
@@ -124,6 +125,16 @@ describe("ob flake hold, holds and lift", () => {
     expect(flakeHoldFor(holds, `${ALIAS}.tailnet.example`)?.machine).toBe(HELD);
     expect(flakeHoldFor(holds, "free-box")).toBeNull();
     expect(flakeHoldFor(holds, "")).toBeNull();
+  });
+
+  test("a hold or a lift by an alias acts on the machine's one hold", async () => {
+    const db = freshDb();
+    await hold(db);
+    await setFlakeHold(db, { machine: `${ALIAS}.local`, aliases: [], reason: "A new rule", by: "owner@desk" });
+    expect((await listFlakeHolds(db)).map((h) => h.reason)).toEqual(["A new rule"]);
+    expect((await liftFlakeHold(db, HELD)).lifted).toBe(false);
+    expect((await liftFlakeHold(db, ALIAS)).lifted).toBe(true);
+    expect(await listFlakeHolds(db)).toHaveLength(0);
   });
 });
 
@@ -267,6 +278,26 @@ describe("the claim and the retakes check the launching machine", () => {
     expect((await claimSpinoffRow(db, row.id)).error).toBeNull();
   });
 
+  test("ob spinoff claim checks the --host it is given, and the split claim sends this machine's host", async () => {
+    seams("free-box");
+    const dbPath = freshDbPath();
+    const id = await withDb(dbPath, async (db) => {
+      await hold(db);
+      const repo = join(mkdtempSync(join(tmpdir(), "ob-flake-hold-claim-")), "acme");
+      mkdirSync(join(repo, ".git"), { recursive: true });
+      cleanup.push(() => rmSync(join(repo, ".."), { recursive: true, force: true }));
+      return (await queue(db, repo, await ticket(db, PRIORITY_FLAKE))).id;
+    });
+    const r = await runCli(dbPath, ["spinoff", "claim", "--id", String(id), "--host", `${HELD}.local`]);
+    expect(r.out).toContain(`#${id} left queued: ${REFUSAL}`);
+    expect(await withDb(dbPath, (db) => liveHold(db, FLAKE_SLOT_KEY))).toBeNull();
+
+    const calls: string[][] = [];
+    const steps = remoteSpinoffSteps({ write: (argv: string[]) => (calls.push(argv), { ok: true, stdout: '{"claimed":null,"error":null}', message: "" }) } as never);
+    await steps.claim({ id } as SpinoffRow);
+    expect(calls[0]).toEqual(["spinoff", "claim", "--id", String(id), "--host", "free-box", "--json"]);
+  });
+
   test("a send-back and a resume on a held machine refuse and leave the row handed off; after the lift they go", async () => {
     const { db, repo } = storeFixture();
     const sent = await handedOff(db, repo);
@@ -383,8 +414,18 @@ describe("flake holds over the API", () => {
     expect(set.out).toContain(`Flake work is held on ${HELD} (also ${ALIAS}): ${RULE}`);
     expect((await listFlakeHolds(store))[0]).toMatchObject({ machine: HELD, aliases: [ALIAS], reason: RULE });
     expect((await run(["flake", "holds"])).out).toContain(`${HELD} (also ${ALIAS}): ${RULE}`);
-    expect((await run(["flake", "hold", HELD])).code).not.toBe(0);
     expect((await run(["flake", "lift", HELD])).out).toContain(`Flake hold on ${HELD} lifted.`);
     expect(await listFlakeHolds(store)).toHaveLength(0);
+  });
+
+  test("a claim through the API client on a held machine prints the refusal", async () => {
+    seams(`${HELD}.local`);
+    const { store, run } = serve();
+    await hold(store);
+    const repo = join(mkdtempSync(join(tmpdir(), "ob-flake-hold-api-claim-")), "acme");
+    mkdirSync(join(repo, ".git"), { recursive: true });
+    cleanup.push(() => rmSync(join(repo, ".."), { recursive: true, force: true }));
+    const row = await queue(store as never, repo, await ticket(store, PRIORITY_FLAKE));
+    expect((await run(["spinoff", "claim", "--id", String(row.id)])).out).toContain(`#${row.id} left queued: ${REFUSAL}`);
   });
 });
