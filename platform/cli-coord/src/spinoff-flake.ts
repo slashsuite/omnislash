@@ -39,6 +39,10 @@ const FLAKE_BOX_PATH = "/usr/local/bin/flake-box";
 /** A string every flake-box paragraph carries, so a message is never given a second one. */
 export const FLAKE_BOX_MARKER = "Run every test and every reproduction through `flake-box <command>`";
 
+/** The macOS line: no flake work on the MacBook for now, and `mac-flake-box` once that rule is lifted. */
+const MAC_FLAKE_BOX_SENTENCE =
+  "Flake reproduction on the MacBook is off under an owner rule until the owner lifts it; when it is lifted, a macOS reproduction runs as `ssh -tt <mac host alias> ~/.local/bin/mac-flake-box [--load N] -- <command>` (the script is `skills/ob-spinoff/mac-flake-box`) and never starts `yes`, busy loops or `stress` by hand.";
+
 /** The trail's `from` and `to` for a `--no-flake-slot` override. */
 const FLAKE_SLOT_FROM = "flake-slot";
 const NO_FLAKE_SLOT_TO = "no-flake-slot";
@@ -79,7 +83,8 @@ export function flakeBoxParagraph(present: boolean | null): string {
       "Inside the box no lease applies and there is no time cap: no `ob lease run cpu:browser`, no 10 minute limit, loop it for as long as it takes to fail. " +
       "To starve the test further, pin it to fewer of the box's CPUs with `flake-box taskset -c 4 <command>`. " +
       "Never `systemd-run --user` inside the box (that leaves it), and never start a machine-wide load generator (busy loops, `stress`). " +
-      "Name the command that reproduced it in the handoff.",
+      "Name the command that reproduced it in the handoff. " +
+      MAC_FLAKE_BOX_SENTENCE,
   ];
   if (present === null) {
     lines.push(
