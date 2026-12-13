@@ -95,12 +95,14 @@ cmd_pid=$!
 
 # Its watcher: kills the group when the box is gone or the cap is up, and exits once the group is gone.
 perl -e '
-  my ($cap, $box, $pg) = @ARGV; my $end = time + $cap;
+  my ($cap, $box, $pg) = @ARGV; my $end = time + $cap; my $seen = 0;
   while (getppid == $box && time < $end) {
-    last unless kill 0, -$pg;
+    # The group exists only once the command has called setpgrp: until then, wait on its PID.
+    if (kill 0, -$pg) { $seen = 1 } elsif ($seen || !kill 0, $pg) { exit 0 }
     select undef, undef, undef, 0.2;
   }
   kill "KILL", -$pg;
+  kill "KILL", $pg unless $seen;
 ' "$cap" "$box" "$cmd_pid" </dev/null &
 watch_pids="$!"
 

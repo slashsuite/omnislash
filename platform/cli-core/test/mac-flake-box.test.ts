@@ -37,10 +37,10 @@ async function until(check: () => Promise<boolean>, ms = 2000): Promise<boolean>
   return check();
 }
 
-/** Start a box running a long command marked with a fresh token; resolves once the box printed its PID. */
+/** Start a box running perl code (perl, so no shell can exec away the token in its argv) marked with a fresh token; resolves once the box printed its PID. */
 async function start(command: string, extra: string[] = []) {
   const token = `mfb-${crypto.randomUUID()}`;
-  const proc = Bun.spawn(["bash", BOX, "--load", "1", ...extra, "--", "sh", "-c", command, token], {
+  const proc = Bun.spawn(["bash", BOX, "--load", "1", ...extra, "--", "perl", "-e", command, token], {
     stdin: "pipe",
     stdout: "pipe",
     stderr: "pipe",
@@ -77,13 +77,13 @@ describe("mac-flake-box", () => {
   });
 
   test("a normal end leaves no load process and no command process", async () => {
-    const { proc, token, boxPid } = await start("sleep 0.5");
+    const { proc, token, boxPid } = await start("select undef, undef, undef, 0.5");
     expect(await proc.exited).toBe(0);
     expect(await until(empty(boxPid, token))).toBe(true);
   });
 
   test("the exit status is the command's", async () => {
-    const { proc, token, boxPid } = await start("sleep 0.2; exit 7");
+    const { proc, token, boxPid } = await start("select undef, undef, undef, 0.2; exit 7");
     expect(await proc.exited).toBe(7);
     expect(await until(empty(boxPid, token))).toBe(true);
   });
