@@ -79,7 +79,7 @@ export async function runFlake(ctx: FlakeCtx, be: FlakeBackend): Promise<void> {
 }
 
 /** The backend over a store this process opened. */
-export function storeFlakeBackend(store: NonNullable<Ctx["store"]> | Ctx["db"]): FlakeBackend {
+function storeFlakeBackend(store: NonNullable<Ctx["store"]> | Ctx["db"]): FlakeBackend {
   return {
     holds: () => listFlakeHolds(store),
     hold: (input) => setFlakeHold(store, input),
