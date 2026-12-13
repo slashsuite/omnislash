@@ -1,6 +1,8 @@
 // mac-flake-box: neither its load nor the command under test outlives the box, whatever ends it. Runs the real
 // script (bash and perl) on Linux and macOS. Processes are found only by markers this test owns: the box PID,
 // which every load process and watcher carries as its last argument, and a random token in the command's argv.
+// The box's own line and the command's watcher also carry the token, so the command is the token line that is
+// neither of those.
 import { afterEach, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Subprocess } from "bun";
@@ -18,13 +20,15 @@ async function processes(): Promise<string[]> {
   return (await new Response(ps.stdout).text()).split("\n");
 }
 
-/** Processes whose last argument is the box PID (the load and the watchers), and those carrying the token. */
-async function left(boxPid: number, token: string): Promise<{ load: number; command: number }> {
+/** Processes whose last argument is the box PID (the load, the watchers), the load among them, and the command. */
+async function left(boxPid: number, token: string): Promise<{ marked: number; load: number; command: number }> {
   const all = await processes();
   const pidEnd = new RegExp(`\\s${boxPid}\\s*$`);
+  const marked = all.filter((l) => pidEnd.test(l));
   return {
-    load: all.filter((l) => l.includes("perl") && pidEnd.test(l)).length,
-    command: all.filter((l) => l.includes(token)).length,
+    marked: marked.length,
+    load: marked.filter((l) => l.includes("alarm shift")).length,
+    command: all.filter((l) => l.includes(token) && !l.includes(BOX) && !pidEnd.test(l)).length,
   };
 }
 
@@ -62,7 +66,7 @@ async function start(command: string, extra: string[] = []) {
 
 const empty = (boxPid: number, token: string) => async () => {
   const l = await left(boxPid, token);
-  return l.load === 0 && l.command === 0;
+  return l.marked === 0 && l.command === 0;
 };
 
 describe("mac-flake-box", () => {
@@ -70,7 +74,8 @@ describe("mac-flake-box", () => {
     const { proc, token, boxPid } = await start("sleep 30");
     expect(await until(async () => {
       const l = await left(boxPid, token);
-      return l.load >= 1 && l.command >= 1;
+      // one load process, the command's watcher, the stdin watcher; and exactly one command
+      return l.load === 1 && l.marked === 3 && l.command === 1;
     })).toBe(true);
     proc.kill("SIGTERM");
     await proc.exited;
@@ -117,6 +122,17 @@ describe("mac-flake-box", () => {
     void proc.stdin.end();
     expect(await proc.exited).toBe(0);
     expect(await until(empty(boxPid, token))).toBe(true);
+  });
+
+  test("a SIGINT the command sends itself still ends it", async () => {
+    const { proc, token, boxPid } = await start("kill INT => $$; sleep 5; exit 3");
+    expect(await proc.exited).toBe(130);
+    expect(await until(empty(boxPid, token))).toBe(true);
+  });
+
+  test("--load with no value is refused, not looped on", async () => {
+    const proc = Bun.spawn(["bash", BOX, "--load"], { stdout: "pipe", stderr: "pipe" });
+    expect(await Promise.race([proc.exited, Bun.sleep(2000).then(() => "running")])).toBe(2);
   });
 
   test("a load above half the CPUs is refused", async () => {
