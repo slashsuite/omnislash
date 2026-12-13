@@ -339,6 +339,9 @@ describe("a flake row's launch prompt carries the flake-box paragraph (OB-2230)"
     expect(ask).toContain("no `ob lease run cpu:browser`, no 10 minute limit");
     expect(ask).toContain("`flake-box taskset -c 4 <command>`");
     expect(ask).toContain("Never `systemd-run --user` inside the box");
+    expect(ask).toContain("Flake reproduction on the MacBook is off under an owner rule until the owner lifts it");
+    expect(ask).toContain("`ssh -tt <mac host alias> ~/.local/bin/mac-flake-box [--load N] -- <command>`");
+    expect(ask).toContain("never starts `yes`, busy loops or `stress` by hand");
     expect(ask.indexOf("flake-box <command>")).toBeLessThan(ask.indexOf(DIRECTIVE));
     expect(ask.trimEnd().endsWith(DIRECTIVE)).toBe(true);
     expect(ask).not.toContain("is not on this machine");
@@ -381,6 +384,8 @@ describe("a flake row's launch prompt carries the flake-box paragraph (OB-2230)"
     expect(out.flake).toBe(true);
     expect(out.row.brief).toContain("`flake-box <command>`");
     expect(out.row.brief).toContain("is not on this machine");
+    expect(out.row.brief).toContain("~/.local/bin/mac-flake-box [--load N] -- <command>");
+    expect(out.row.brief).toContain("Flake reproduction on the MacBook is off under an owner rule");
     expect(out.row.brief.indexOf("flake-box <command>")).toBeLessThan(out.row.brief.indexOf(DIRECTIVE));
     expect(withFlakeBoxBrief(out.row.brief, true)).toBe(out.row.brief);
 

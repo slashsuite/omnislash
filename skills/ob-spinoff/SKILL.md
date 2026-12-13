@@ -190,7 +190,7 @@ is done" is not the trigger; a green PR is. The rest stays yours to run and repo
   process from inside the box in a way that leaves it, such as `systemd-run --user`). Inside the box no lease is needed and there is
   no time cap: no `ob lease run cpu:browser`, no 10 minute limit, loop the test for as long as it takes to fail.
   The box is what keeps it off everyone else. Only one flake fix runs on the machine at a time: `ob spinoff` took `flake:slot` for you when it launched a `flake` ticket, your `ob agent heartbeat` keeps it alive, and your handoff releases it. Name the
-  command that reproduced it in the handoff.
+  command that reproduced it in the handoff. Flake reproduction on the MacBook is off under an owner rule until the owner lifts it. When it is lifted, a macOS reproduction runs as `ssh -tt <mac host alias> ~/.local/bin/mac-flake-box [--load N] -- <command>` (the script is `skills/ob-spinoff/mac-flake-box`; its load and the command end with it, however it ends), never with `yes`, busy loops or `stress` started by hand.
 - A PixelSlash failure (the visual upload or capture, its check or review, the review server, a hang or wrong verdict), in
   any repo: do not work around it. File it at once, `ob add "<what failed>" --project pixelslash --priority urgent --tag
   pixelslash-failure --body "<repo, PR, run id or command, output>"`, and name the new ref in your thread and readying note
