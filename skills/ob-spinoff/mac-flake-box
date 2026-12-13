@@ -93,16 +93,20 @@ done
 # up or the box sends TERM, it kills the command's group; otherwise it exits with the command's status.
 perl -e '
   my $box = pop @ARGV; my $cap = shift @ARGV;
-  my $c = fork;
+  my $c;
+  # Set before the fork, so no TERM or HUP (a hangup sent to the box'"'"'s group) can end the watcher alone.
+  my $gone = sub { if ($c) { kill "KILL", -$c; kill "KILL", $c } exit $_[0] };
+  $SIG{TERM} = sub { $gone->(143) };
+  $SIG{HUP} = sub { $gone->(129) };
+  $c = fork;
   die "mac-flake-box: fork: $!\n" unless defined $c;
   if ($c == 0) {
     setpgrp(0, 0);
     $SIG{INT} = $SIG{QUIT} = "DEFAULT"; # a background job starts with them ignored; the test must not
+    $SIG{TERM} = $SIG{HUP} = "DEFAULT";
     exec { $ARGV[0] } @ARGV or die "mac-flake-box: cannot run $ARGV[0]: $!\n";
   }
   setpgrp($c, $c);
-  my $gone = sub { kill "KILL", -$c; kill "KILL", $c; exit $_[0] };
-  $SIG{TERM} = sub { $gone->(143) };
   my $end = time + $cap;
   while (1) {
     if (waitpid($c, 1) == $c) { kill "KILL", -$c; exit($? & 127 ? 128 + ($? & 127) : $? >> 8) }

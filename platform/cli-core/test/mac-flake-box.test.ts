@@ -109,6 +109,21 @@ describe("mac-flake-box", () => {
     expect(await until(empty(boxPid, token))).toBe(true);
   });
 
+  test("SIGHUP to the box's whole process group leaves nothing within 2 s", async () => {
+    const token = `mfb-${crypto.randomUUID()}`;
+    const proc = Bun.spawn(["bash", BOX, "--load", "1", "--no-stdin-watch", "--", "perl", "-e", "sleep 30", token], {
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+      detached: true,
+    });
+    spawned.push(proc);
+    expect(await until(async () => (await left(proc.pid, token)).command === 1)).toBe(true);
+    process.kill(-proc.pid, "SIGHUP");
+    await proc.exited;
+    expect(await until(empty(proc.pid, token))).toBe(true);
+  });
+
   test("closing the box's stdin ends it and leaves nothing within 2 s", async () => {
     const { proc, token, boxPid } = await start("sleep 30");
     await Bun.sleep(300);
