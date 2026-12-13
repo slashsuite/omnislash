@@ -137,7 +137,8 @@ import {
 // the dispatcher resolves rows through the same helper, so importing it here would close a cycle back
 // into this file (measured: it makes T3_LAUNCHER a use-before-init at load time).
 import { pausedRowReason, recordAllowPaused, refusePausedProject } from "../spinoff-paused.ts";
-import { FLAKE_BOX_MARKER, FLAKE_SLOT_KEY, FLAKE_SLOT_TTL_S, flakeBoxParagraph, flakeBoxPresent, flakeSlotHeldMessage, flakeSlotKeyFor, flakeSlotRefFor, noFlakeBoxWarning, recordNoFlakeSlot, refuseHeldFlakeSlot, ticketIsFlake, withFlakeParagraph } from "../spinoff-flake.ts";
+import { flakeHoldFor, flakeHoldRefusal, listFlakeHolds, refuseFlakeHeldHost, thisHost, type FlakeHold } from "../../../../apps/cli/src/flake-hold.ts";
+import { FLAKE_BOX_MARKER, FLAKE_SLOT_KEY, FLAKE_SLOT_TTL_S, flakeBoxParagraph, flakeBoxPresent, flakeSlotHeldMessage, flakeSlotKeyFor, flakeSlotRefFor, noFlakeBoxWarning, rowIsFlake, recordNoFlakeSlot, refuseHeldFlakeSlot, ticketIsFlake, withFlakeParagraph } from "../spinoff-flake.ts";
 import { describeRepoSlotHold, recordParallel, refuseHeldRepoSlot, repoSlotKeyFor } from "../spinoff-repo-slot.ts";
 import {
   demoBranchFor,
@@ -429,13 +430,16 @@ export async function spinoffAskFor(
  */
 async function withFlakeBoxFor(db: Database | Store | null, ticketRef: string, ask: string, boxPresent?: boolean | null): Promise<string> {
   if (!db || !(await ticketIsFlake(db, ticketRef))) return ask;
-  return withFlakeBoxBrief(ask, boxPresent === undefined ? flakeBoxPresent() : boxPresent);
+  return withFlakeBoxBrief(ask, boxPresent === undefined ? flakeBoxPresent() : boxPresent, await listFlakeHolds(db));
 }
 
-/** The flake-box paragraph put into a launch message, once (a message that already has it is unchanged). Pure. */
-export function withFlakeBoxBrief(brief: string, boxPresent: boolean | null): string {
+/**
+ * The flake-box paragraph put into a launch message, once (a message that already has it is unchanged). `holds`
+ * are the machine holds for flake work, read by the caller at dispatch time. Pure.
+ */
+export function withFlakeBoxBrief(brief: string, boxPresent: boolean | null, holds: readonly FlakeHold[] = []): string {
   if (brief.includes(FLAKE_BOX_MARKER)) return brief;
-  return withFlakeParagraph(brief, flakeBoxParagraph(boxPresent), spinoffSkillDirective());
+  return withFlakeParagraph(brief, flakeBoxParagraph(boxPresent, holds), spinoffSkillDirective());
 }
 
 /**
@@ -2471,8 +2475,11 @@ export async function claimSpinoffRow(
   db: Database | Store,
   id: number,
   under = "",
-  /** OS-179: a scoped token claims only a row whose recorded item is in one of these projects. */
-  opts: { projectIds?: readonly string[] } = {},
+  /**
+   * OS-179: a scoped token claims only a row whose recorded item is in one of these projects. `host` is the machine
+   * that launches the builder, checked against the flake holds: absent means this machine, null checks none.
+   */
+  opts: { projectIds?: readonly string[]; host?: string | null | undefined } = {},
 ): Promise<ClaimOutcome> {
   const s = asStore(db);
   if (opts.projectIds && opts.projectIds.length === 0) return { claimed: null, error: null, remoteError: null };
@@ -2488,6 +2495,12 @@ export async function claimSpinoffRow(
     .limit(1)) as SpinoffRow[];
   const pending = pendings[0];
   if (!pending) return { claimed: null, error: null, remoteError: null };
+  // A flake row is not claimed for a machine held for flake work: it stays queued, and the refusal names the hold.
+  const host = opts.host === undefined ? thisHost() : opts.host;
+  if (host && (await rowIsFlake(s, pending))) {
+    const hold = flakeHoldFor(await listFlakeHolds(s), host);
+    if (hold) return { claimed: null, error: flakeHoldRefusal(hold), remoteError: null };
+  }
   // OB-1921: a claim lease that cannot be taken leaves the row `pending`. Moving it to `launching` with no
   // claim on record is what used to strand a row there.
   const claimLease = await acquireLeases(s, [spinoffClaimKey(id)], pending.branch, CLAIM_TTL_S);
@@ -2897,6 +2910,11 @@ function parseStepAnswer<T>(argv: string[], stdout: string): { value: T | null; 
   }
 }
 
+/** The machine that launches the builder: `--host` when a client sent its own (the ssh split and remote modes), else this one. */
+function launchHostOf(ctx: Ctx): string {
+  return flag(ctx, "host") ?? thisHost();
+}
+
 /** The steps as `ob` sub-invocations on the server: the DB half of the split (189's RemoteWriter seam). */
 export function remoteSpinoffSteps(remote: RemoteWriter, under = "", decision: DecisionOpts = {}): SpinoffSteps {
   const holderArgs = under ? ["--holder", under] : [];
@@ -2910,7 +2928,8 @@ export function remoteSpinoffSteps(remote: RemoteWriter, under = "", decision: D
       return { entries: parsed.value.reclaimed ?? [], remoteError: null };
     },
     claim: async (row) => {
-      const argv = ["spinoff", "claim", "--id", String(row.id), ...holderArgs, "--json"];
+      // The hold check names the machine that launches the builder, this one, not the server.
+      const argv = ["spinoff", "claim", "--id", String(row.id), ...holderArgs, "--host", thisHost(), "--json"];
       const outcome = remote.write(argv);
       if (!outcome.ok) return { claimed: null, error: null, remoteError: outcome.message };
       const parsed = parseStepAnswer<{ claimed: SpinoffRow | null; error: string | null }>(argv, outcome.stdout);
@@ -4587,12 +4606,12 @@ async function rebindHandoffBranch(s: Store, row: SpinoffRow, branch: string): P
  * released ticket:/worktree: holds are NOT re-taken: the architect holds the ticket for its gate, and the
  * builder's own `ob agent register` takes what it needs.
  */
-export async function markSpinoffSentBack(db: Database | Store, row: SpinoffRow, decision: DecisionOpts = {}, onRepoSlotHeld?: (line: string) => void): Promise<SpinoffRow> {
+export async function markSpinoffSentBack(db: Database | Store, row: SpinoffRow, decision: DecisionOpts = {}, onRepoSlotHeld?: (line: string) => void, host: string | null = thisHost()): Promise<SpinoffRow> {
   if (row.status !== READY_FOR_GATE) {
     throw new AppError(`spinoff #${row.id} is ${spinoffStatusWord(row.status)}, not handed-off (cannot send back)`);
   }
   const s = asStore(db);
-  await retakeFlakeSlot(s, row, "send back"); // OB-2230: the handoff freed it, and the fix is building again
+  await retakeFlakeSlot(s, row, "send back", host); // OB-2230: the handoff freed it, and the fix is building again
   await retakeRepoSlot(s, row, "send back", onRepoSlotHeld);
   // OS-211 (OS-93): the verdict judged the work the gate sent back, so the next handoff must read a new one.
   const moved = await moveSpinoff(s, row.id, "sendback", CLEARED_VERDICT, [READY_FOR_GATE]);
@@ -4619,13 +4638,13 @@ export async function markSpinoffSentBack(db: Database | Store, row: SpinoffRow,
  * A clean repo's recorded verdict is cleared too: it judged the work already gated (PS-722's needs-human was
  * answered by the merge), and the next handoff must read the builder's new verdict, not that one.
  */
-export async function markSpinoffResumed(db: Database | Store, row: SpinoffRow, decision: DecisionOpts = {}, onRepoSlotHeld?: (line: string) => void): Promise<SpinoffRow> {
+export async function markSpinoffResumed(db: Database | Store, row: SpinoffRow, decision: DecisionOpts = {}, onRepoSlotHeld?: (line: string) => void, host: string | null = thisHost()): Promise<SpinoffRow> {
   if (row.status !== READY_FOR_GATE) {
     throw new AppError(`spinoff #${row.id} is ${spinoffStatusWord(row.status)}, not handed-off (nothing to resume)`);
   }
   if (!decision.note?.trim()) throw new AppError("spinoff resume needs --note '<the work that continues>': the ticket's trail records it");
   const s = asStore(db);
-  await retakeFlakeSlot(s, row, "resume"); // OB-2230: the handoff freed it, and the work is building again
+  await retakeFlakeSlot(s, row, "resume", host); // OB-2230: the handoff freed it, and the work is building again
   await retakeRepoSlot(s, row, "resume", onRepoSlotHeld);
   const moved = await moveSpinoff(s, row.id, "resume", CLEARED_VERDICT, [READY_FOR_GATE]);
   await recordRowDecision(s, row, spinoffStatusWord(READY_FOR_GATE), spinoffStatusWord("launched"), decision, "resume");
@@ -4648,9 +4667,12 @@ export function renderResume(row: SpinoffRow, json: boolean): string {
 /**
  * OB-2230: a flake row that goes back to building (a send-back, a reopen) takes `flake:slot` again for its
  * builder, since the handoff or land released it. Refused by name, before the row moves, when another flake
- * fix took the slot in the meantime: two flake builders must never run at once.
+ * fix took the slot in the meantime: two flake builders must never run at once. Refused too, before the row moves,
+ * when `host` (the machine that launches the builder again; null checks none) is held for flake work.
  */
-async function retakeFlakeSlot(s: Store, row: SpinoffRow, what: string): Promise<void> {
+async function retakeFlakeSlot(s: Store, row: SpinoffRow, what: string, host: string | null): Promise<void> {
+  if (!(await rowIsFlake(s, row))) return;
+  await refuseFlakeHeldHost(s, host);
   if (!(await flakeSlotKeyFor(s, row))) return;
   const took = await acquireLeases(s, [FLAKE_SLOT_KEY], builderIdOf(row), FLAKE_SLOT_TTL_S);
   if (took.ok) return;
@@ -4680,12 +4702,12 @@ async function retakeRepoSlot(s: Store, row: SpinoffRow, what: string, onHeld: (
  * work is on main (that is git, so it is the client's read). The builder's agent row was finished by the land
  * and comes back with the builder's next `ob agent register`, which also re-takes its ticket lease.
  */
-export async function markSpinoffReopened(db: Database | Store, row: SpinoffRow, decision: DecisionOpts = {}, onRepoSlotHeld?: (line: string) => void): Promise<SpinoffRow> {
+export async function markSpinoffReopened(db: Database | Store, row: SpinoffRow, decision: DecisionOpts = {}, onRepoSlotHeld?: (line: string) => void, host: string | null = thisHost()): Promise<SpinoffRow> {
   if (row.status !== "merged") {
     throw new AppError(`spinoff #${row.id} is ${spinoffStatusWord(row.status)}, not landed (nothing to reopen)`);
   }
   const s = asStore(db);
-  await retakeFlakeSlot(s, row, "reopen"); // OB-2230: the land freed it, and the fix is building again
+  await retakeFlakeSlot(s, row, "reopen", host); // OB-2230: the land freed it, and the fix is building again
   await retakeRepoSlot(s, row, "reopen", onRepoSlotHeld);
   // OS-211 (OS-93): the landed row's verdict judged work that never merged; the next handoff reads a new one.
   const moved = await moveSpinoff(s, row.id, "reopen", CLEARED_VERDICT, ["merged"]);
@@ -7163,7 +7185,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
 
   if (sub === "claim") {
     const id = numberFlag(ctx, "id");
-    const outcome = await claimSpinoffRow(store, id, flag(ctx, "holder") ?? "");
+    const outcome = await claimSpinoffRow(store, id, flag(ctx, "holder") ?? "", { host: launchHostOf(ctx) });
     if (ctx.mode === "json") print(JSON.stringify({ claimed: outcome.claimed, error: outcome.error }, null, 2));
     else if (!outcome.claimed) print(outcome.error ? `#${id} left queued: ${outcome.error}` : `#${id} was not queued: nothing claimed`);
     else if (outcome.error) print(`#${id} claimed, but not launchable: ${outcome.error}`);
@@ -7327,7 +7349,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
     const row = pickSpinoffForShow(await listSpinoffs(store), ref, await ticketItemIdFor(store, ref));
     const repo = await rowRepoPathFor(store, row.repo);
     const deps: ReopenDeps = {
-      flip: (note) => markSpinoffReopened(store, row, { ...decisionOptsOf(ctx), note }),
+      flip: (note) => markSpinoffReopened(store, row, { ...decisionOptsOf(ctx), note }, undefined, launchHostOf(ctx)),
       ticketDone: async (r) => (await getItem(store, r.item_id ?? r.ticket_ref))?.status === "done",
       relandReason: (r) => rowRelandReason(repo, r),
     };
@@ -7340,7 +7362,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
     const ref = ctx.args[1];
     if (!ref) throw new UsageError("spinoff resume requires a <row|ticket>");
     const row = pickSpinoffForShow(await listSpinoffs(store), ref, await ticketItemIdFor(store, ref));
-    print(renderResume(await markSpinoffResumed(store, row, { ...decisionOptsOf(ctx), note: flag(ctx, "note") ?? "" }), ctx.mode === "json"));
+    print(renderResume(await markSpinoffResumed(store, row, { ...decisionOptsOf(ctx), note: flag(ctx, "note") ?? "" }, undefined, launchHostOf(ctx)), ctx.mode === "json"));
     return;
   }
 
@@ -7358,7 +7380,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
     const decision = { ...decisionOptsOf(ctx), note };
     const deps: SendBackDeps = {
       flip: async () => {
-        await markSpinoffSentBack(store, row, decision);
+        await markSpinoffSentBack(store, row, decision, undefined, launchHostOf(ctx));
       },
       restore: async () => {
         // OB-1920: re-read the stored row after the flip rather than fabricating `status: "launched"`.
@@ -7708,7 +7730,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
   // `queue` refuses too: it is the split client's DB half, and only here, on the server, are the leases real.
   await refuseForeignHold(store, ticketRef, branch, worktree ?? worktreePath(repo, worktreeKeyOf({ repo, branch, ticket_ref: ticketRef })), under);
   // OB-2230: one flake fix on the whole machine. A held `flake:slot` refuses here, before the row exists.
-  const flake = await refuseHeldFlakeSlot(store, ticketRef, [leaseHolderId(), branch, refKey(ticketRef), under], noFlakeSlot);
+  const flake = await refuseHeldFlakeSlot(store, ticketRef, [leaseHolderId(), branch, refKey(ticketRef), under], noFlakeSlot, launchHostOf(ctx));
   // One regular builder per repo: a project slot another builder holds refuses here, before the row exists, unless
   // --parallel. Run once for a trial pair: leg a holds the slot for both legs.
   const repoSlot = await refuseHeldRepoSlot(store, ticketRef, [leaseHolderId(), branch, refKey(ticketRef), under], parallel);
@@ -7882,7 +7904,8 @@ async function enqueueAndLaunchSplit(
   rawRef: string,
   opts: { launcher?: string | undefined; complexity?: number | undefined; effort?: SpinoffEffort | undefined; model?: string | undefined; brief?: string | undefined; under: string },
 ): Promise<void> {
-  const argv = ["spinoff", "queue", rawRef];
+  // The builder launches here, so the server checks this machine's flake hold, not its own.
+  const argv = ["spinoff", "queue", rawRef, "--host", thisHost()];
   const repoFlag = flag(ctx, "repo");
   // OB-2130: the ticket's project names the repo before the cwd does; checked against T3 here, where T3 is.
   const fromProject = repoFlag ? null : await ticketProjectRepoFor(ctx.db, rawRef);

@@ -34,6 +34,7 @@ import { nowIso } from "../../../apps/cli/src/db.ts";
 import { asStore, type Store } from "../../../apps/cli/src/db/store.ts";
 import { isApiTransient } from "../../../apps/cli/src/api/client.ts";
 import { isTeamRoleAgent } from "../../../apps/cli/src/team.ts";
+import { FLAKE_SLOT_KEY, refuseFlakeHeldHost } from "../../../apps/cli/src/flake-hold.ts";
 import type { LeaseWaitTitle } from "./lease-wait-title.ts";
 
 /** Default TTL for ticket: / worktree: / port: / app:<variant> unless the caller passes --ttl (ob 561). */
@@ -180,6 +181,7 @@ export async function acquireLease(
   ttlS: number,
 ): Promise<{ ok: boolean; holder: string }> {
   const s = asStore(db);
+  await refuseFlakeSlotOnHeldHost(s, [resource], holder);
   const now = nowIso();
   const nowMs = new Date(now).getTime();
   return s.txn("acquire the lease", async (tx) => {
@@ -187,6 +189,20 @@ export async function acquireLease(
     if (claimed.ok) return { ok: true, holder };
     return { ok: false, holder: claimed.row?.holder || CONTENDED };
   });
+}
+
+/** The host of a holder of the form `<pid>@<host>`, or `<label>:<pid>@<host>` (`ob lease run`); null for any other holder. */
+function holderHost(holder: string): string | null {
+  return /(?:^|:)\d+@([^@:\s]+)$/.exec(holder)?.[1] ?? null;
+}
+
+/**
+ * A `flake:slot` take by a holder on a machine held for flake work is refused with the hold's line, before anything
+ * is written. A holder that names no host (a branch, a ref) is checked where it launches, not here.
+ */
+async function refuseFlakeSlotOnHeldHost(s: Store, keys: readonly string[], holder: string): Promise<void> {
+  if (!keys.includes(FLAKE_SLOT_KEY)) return;
+  await refuseFlakeHeldHost(s, holderHost(holder));
 }
 
 export type LeaseWaitSleep = (ms: number) => void | Promise<void>;
@@ -664,6 +680,7 @@ export async function acquireLeases(
   const s = asStore(db);
   const keys = [...new Set(resources.filter((r): r is string => !!r))];
   if (keys.length === 0) return { ok: true };
+  await refuseFlakeSlotOnHeldHost(s, keys, holder);
   const now = nowIso();
   const nowMs = new Date(now).getTime();
   try {

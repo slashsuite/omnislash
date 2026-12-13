@@ -2559,7 +2559,7 @@ describe("ob spinoff --repo over the wire (217): nothing machine-local is dispat
     const dbPath = await clientDb({ "cue-frontend": checkout });
     const r = await runDispatched(dbPath, ["spinoff", "queue", "CUE-1", "--repo", checkout, "--branch", "cue-1", "--brief", "x"]);
     expect(r.code).toBe(0);
-    expect(r.calls[0]).toEqual(["spinoff", "queue", "CUE-1", "--repo", "cue-frontend", "--branch", "cue-1", "--brief", "x"]);
+    expect(r.calls[0]).toEqual(["spinoff", "queue", "CUE-1", "--repo", "cue-frontend", "--branch", "cue-1", "--brief", "x", "--host", expect.any(String)]);
     expect(r.calls.flat().join(" ")).not.toContain(checkout);
   });
 

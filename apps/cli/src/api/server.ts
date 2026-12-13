@@ -1526,6 +1526,7 @@ async function route(
           no_pace: optString(body, "no_pace") ?? null,
           allow_paused: optString(body, "allow_paused") ?? null,
           flake_box: typeof body.flake_box === "boolean" ? body.flake_box : null,
+          host: optString(body, "host")?.trim() || null,
           actor: optString(body, "actor") ?? null,
           trial_leg: trialLegOf(optString(body, "trial_leg")),
           trial_model: optString(body, "trial_model")?.trim() || null,
@@ -1569,7 +1570,7 @@ async function route(
       return json(
         await h.spinoffClaim(
           store,
-          { id: reqPositiveInt(body, "id"), holder: optString(body, "holder") ?? null },
+          { id: reqPositiveInt(body, "id"), holder: optString(body, "holder") ?? null, host: optString(body, "host")?.trim() || null },
           // OS-179: the scope is checked inside the claim's one conditional UPDATE, not before it.
           scope ? [...scope.ids] : undefined,
         ),
@@ -1646,11 +1647,11 @@ async function route(
     }
     if (second === "resume" && segments.length === 2 && method === "POST") {
       const body = await readJson(req);
-      return json(await h.spinoffResume(store, { id: reqPositiveInt(body, "id"), note: optString(body, "note") ?? "", actor: optString(body, "actor") ?? null }));
+      return json(await h.spinoffResume(store, { id: reqPositiveInt(body, "id"), note: optString(body, "note") ?? "", actor: optString(body, "actor") ?? null, host: optString(body, "host")?.trim() || null }));
     }
     if (second === "reopen" && segments.length === 2 && method === "POST") {
       const body = await readJson(req);
-      return json(await h.spinoffReopen(store, { id: reqPositiveInt(body, "id"), note: optString(body, "note") ?? "" }));
+      return json(await h.spinoffReopen(store, { id: reqPositiveInt(body, "id"), note: optString(body, "note") ?? "", host: optString(body, "host")?.trim() || null }));
     }
     if (second === "sendback" && segments.length === 2 && method === "POST") {
       const body = await readJson(req);
@@ -1662,6 +1663,7 @@ async function route(
           over_usage: optString(body, "over_usage") ?? null,
           verdict: sendBackVerdict(body.verdict),
           actor: optString(body, "actor") ?? null,
+          host: optString(body, "host")?.trim() || null,
         }),
       );
     }
@@ -2252,6 +2254,21 @@ async function route(
     if (segments.length === 2 && second === "end" && method === "POST") {
       const body = await readJson(req);
       return json(await h.nightEnd(store, { why: optString(body, "why") ?? null, project: optString(body, "project") ?? null }));
+    }
+    return null;
+  }
+
+  // Machine holds for flake work. The machine and its aliases are kept as the client gave them.
+  if (head === "flake" && segments.length === 2) {
+    if (second === "holds" && method === "GET") return json(await h.flakeHolds(store));
+    if (second === "hold" && method === "POST") {
+      const body = await readJson(req);
+      const aliases = Array.isArray(body.aliases) ? body.aliases.filter((a): a is string => typeof a === "string") : [];
+      return json(await h.flakeHold(store, { machine: reqString(body, "machine"), aliases, reason: optString(body, "reason") ?? "", by: optString(body, "by") ?? "api" }));
+    }
+    if (second === "lift" && method === "POST") {
+      const body = await readJson(req);
+      return json(await h.flakeLift(store, { machine: reqString(body, "machine") }));
     }
     return null;
   }

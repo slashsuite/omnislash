@@ -253,6 +253,11 @@ type SpinoffsQuery,
   type NightEndResponse,
   type NightResponse,
   type NightStartRequest,
+  type FlakeHoldRequest,
+  type FlakeHoldResponse,
+  type FlakeHoldsResponse,
+  type FlakeLiftRequest,
+  type FlakeLiftResponse,
   type NightStartResponse,
   type ScheduleRunFinishRequest,
   type ScheduleRunFinishResponse,
@@ -574,6 +579,7 @@ const path = {
 	machineAudit: "/machine/audit",
 	schedules: "/schedules",
 	night: "/night",
+	flake: "/flake",
 	cursors: "/cursors",
 	testUsers: "/test-users",
 	testUsersShow: "/test-users/show",
@@ -1641,6 +1647,19 @@ export class ApiClient {
 	/** The good-night lock (`ob night status`, the guards, `ob role tick`). */
 	night(): Promise<NightResponse> {
 		return this.call("GET", path.night);
+	}
+
+	/** The machine holds for flake work (`ob flake holds`, the launch prompt). */
+	flakeHolds(): Promise<FlakeHoldsResponse> {
+		return this.call("GET", `${path.flake}/holds`);
+	}
+
+	flakeHold(body: FlakeHoldRequest): Promise<FlakeHoldResponse> {
+		return this.call("POST", `${path.flake}/hold`, body);
+	}
+
+	flakeLift(body: FlakeLiftRequest): Promise<FlakeLiftResponse> {
+		return this.call("POST", `${path.flake}/lift`, body);
 	}
 
 	nightStart(body: NightStartRequest): Promise<NightStartResponse> {

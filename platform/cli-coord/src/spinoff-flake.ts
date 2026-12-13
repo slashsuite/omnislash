@@ -19,13 +19,14 @@ import { getItem, getTags } from "../../../apps/cli/src/items.ts";
 import { PRIORITY_FLAKE } from "../../../apps/cli/src/priority.ts";
 import { decisionsForItem, recordDecision } from "../../../apps/cli/src/decisions.ts";
 import { defineSeam } from "../../../apps/cli/src/test-seams.ts";
+import { FLAKE_SLOT_KEY, flakeHoldSentences, refuseFlakeHeldHost, type FlakeHold } from "../../../apps/cli/src/flake-hold.ts";
 import { builderIdOf } from "./clean-repo.ts";
 import { liveHold } from "./lease.ts";
 import { isDemoTagged } from "./spinoff-demo.ts";
 import { rowItemId, ticketItemIdFor } from "./spinoff-item.ts";
 
 /** The one machine-wide flake fix slot. */
-export const FLAKE_SLOT_KEY = "flake:slot";
+export { FLAKE_SLOT_KEY };
 
 /**
  * How long the slot is held between beats: 6 hours. A builder that stops heartbeating frees it within that;
@@ -73,9 +74,10 @@ export async function ticketIsFlake(db: Database | Store, ticketRef: string): Pr
 
 /**
  * The paragraph a flake row's launch prompt carries, before the directive to run the spinoff skill. `present`
- * is whether `flake-box` is on the machine that launches the builder, null when that is not known here. Pure.
+ * is whether `flake-box` is on the machine that launches the builder, null when that is not known here. `holds` are
+ * the machine holds for flake work, read by the caller at dispatch time: each one adds a line. Pure.
  */
-export function flakeBoxParagraph(present: boolean | null): string {
+export function flakeBoxParagraph(present: boolean | null, holds: readonly FlakeHold[] = []): string {
   const lines = [
     "This is a flake fix, the one flake fix on this machine (ob spinoff holds `flake:slot` for you; the handoff, close or abandon frees it). " +
       FLAKE_BOX_MARKER +
@@ -95,6 +97,7 @@ export function flakeBoxParagraph(present: boolean | null): string {
       `\`${FLAKE_BOX_PATH}\` is not on this machine, so there is no box here: run the reproduction pinned with \`taskset\` to a few CPUs, still with no machine-wide load generator, and say in the handoff that it ran without the box.`,
     );
   }
+  lines.push(...flakeHoldSentences(holds));
   return lines.join(" ");
 }
 
@@ -143,16 +146,19 @@ function refuseEmptyNoFlakeSlot(why: string | undefined | null): void {
  * Refuse a flake dispatch while another builder holds the slot (OB-2230). Thrown before the row is queued, so
  * nothing is left behind. `self` are the holders that count as this dispatch (its builder id, its branch, the
  * `--holder` it runs under): a hold of one of those is its own, not a collision. A non-flake ticket and a
- * `--no-flake-slot` dispatch are never refused here.
+ * `--no-flake-slot` dispatch are never refused here for the slot. A flake dispatch from a machine held for flake
+ * work (`host`, the client's own name; null checks none) is refused, `--no-flake-slot` or not.
  */
 export async function refuseHeldFlakeSlot(
   db: Database | Store,
   ticketRef: string,
   self: string[],
   noFlakeSlot: string | undefined | null,
+  host: string | null,
 ): Promise<boolean> {
   refuseEmptyNoFlakeSlot(noFlakeSlot);
   if (!(await ticketIsFlake(db, ticketRef))) return false;
+  await refuseFlakeHeldHost(db, host);
   if (noFlakeSlot) return true;
   const hold = await liveHold(db, FLAKE_SLOT_KEY);
   if (hold && !self.filter(Boolean).includes(hold.holder)) {
@@ -193,6 +199,11 @@ async function rowTakesFlakeSlot(
   const itemId = await rowItemId(db, row as never);
   if (!(await itemIsFlake(db, itemId))) return false;
   return !(await rowOverridesFlakeSlot(db, itemId!, row.id));
+}
+
+/** Is this row's item at priority `flake`? A `--no-flake-slot` row is still a flake row: the machine hold binds it. */
+export async function rowIsFlake(db: Database | Store, row: { ticket_ref: string; item_id?: string | null }): Promise<boolean> {
+  return itemIsFlake(db, await rowItemId(db, row as never));
 }
 
 /** `flake:slot` when this row's launch takes it, else null: an extra key for the claim's one transaction. */

@@ -266,6 +266,17 @@ export const nightLock = sqliteTable("night_lock", {
 	end_reason: text("end_reason"),
 });
 
+// Flake holds: a machine where no flake work may run until the owner lifts it. `machine` is the name as
+// given, `aliases` the other names and addresses it is reached by (comma-separated, empty for none), `set_by`
+// and `set_at` who held it and when. Lifting a hold deletes its row.
+export const flakeHold = sqliteTable("flake_hold", {
+	machine: text().primaryKey(),
+	aliases: text().notNull().default(""),
+	reason: text().notNull(),
+	set_by: text("set_by").notNull(),
+	set_at: text("set_at").notNull(),
+});
+
 // OB-2271: persona tournaments. A tournament compares candidates (themes, grounds, designs) by matches; each
 // match is a set of reader calls (a persona on a model, in one order) scoring both sides 1 to 5 per criterion.
 // The runner (OB-2273, or a repo's own script) writes a match file and `ob tournament record` stores it; ob

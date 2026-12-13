@@ -1860,7 +1860,7 @@ export async function spinoffOverlap(store: Store, req: SpinoffOverlapRequest): 
 /** `opts.dispatchedBy` is the scoped token user the server read off the request, never a body field; null is the owner. */
 export async function enqueue(store: Store, req: EnqueueSpinoffRequest, opts: { dispatchedBy: string | null } = { dispatchedBy: null }): Promise<EnqueueSpinoffResponse> {
   // OB-2230: one flake fix on the whole machine. The slot lives here, so a held one refuses here, before the row.
-  const flake = await refuseHeldFlakeSlot(store, req.ticket_ref, [req.branch, refKey(req.ticket_ref), req.actor ?? ""], req.no_flake_slot);
+  const flake = await refuseHeldFlakeSlot(store, req.ticket_ref, [req.branch, refKey(req.ticket_ref), req.actor ?? ""], req.no_flake_slot, req.host ?? null);
   // One regular builder per repo, refused here before the row. Leg b of a trial is exempt: leg a holds the slot for the pair.
   const repoSlot = req.trial_leg === "b" ? null : await refuseHeldRepoSlot(store, req.ticket_ref, [req.branch, refKey(req.ticket_ref), req.actor ?? ""], req.parallel);
   // OB-1825: the gate runs here, on the host with the store, so an old client cannot skip it.
@@ -1876,7 +1876,7 @@ export async function enqueue(store: Store, req: EnqueueSpinoffRequest, opts: { 
     worktree: req.worktree ?? undefined,
     mode: req.mode,
     // OB-2230: a flake ticket's builder is told to test inside flake-box; the client said whether it has one.
-    brief: flake ? withFlakeBoxBrief(req.brief, req.flake_box ?? true) : req.brief,
+    brief: flake ? withFlakeBoxBrief(req.brief, req.flake_box ?? true, await listFlakeHolds(store)) : req.brief,
     // server.ts validated it against LAUNCHER_NAMES before this was called, the same way the CLI rejects
     // an unknown `--launcher` up front rather than falling back to a launcher nobody asked for (#135).
     launcher: (req.launcher ?? null) as LauncherName | null,
@@ -1947,7 +1947,7 @@ export async function spinoffLaunchable(store: Store, req: LaunchableRequest): P
 
 /** The exclusion (308/191). One conditional update, on the authoritative database, exactly as before. */
 export async function spinoffClaim(store: Store, req: ClaimSpinoffRequest, projectIds?: readonly string[]): Promise<ClaimSpinoffResponse> {
-  const outcome = await claimSpinoffRow(store, req.id, req.holder ?? "", projectIds ? { projectIds } : {});
+  const outcome = await claimSpinoffRow(store, req.id, req.holder ?? "", { ...(projectIds ? { projectIds } : {}), host: req.host ?? null });
   return { claimed: outcome.claimed, error: outcome.error };
 }
 
@@ -2095,7 +2095,7 @@ export async function spinoffSendBack(store: Store, req: SendBackSpinoffRequest)
       return { row: restored.row };
     }
     let repoSlot: string | undefined;
-    const sent = await markSpinoffSentBack(store, row, { note: req.note, actor: req.actor }, (line) => (repoSlot = line));
+    const sent = await markSpinoffSentBack(store, row, { note: req.note, actor: req.actor }, (line) => (repoSlot = line), req.host ?? null);
     if (req.over_usage?.trim()) await recordOverUsage(store, row.ticket_ref, req.over_usage, { actor: req.actor, spinoffRow: row.id, itemId: row.item_id });
     return repoSlot ? { row: sent, repo_slot: repoSlot } : { row: sent };
   } catch (e) {
@@ -2114,7 +2114,7 @@ export async function spinoffReopen(store: Store, req: ReopenSpinoffRequest): Pr
     if (!row) throw new ApiFault("not_found", 404, `no spinoff #${req.id}`);
     if (!req.note.trim()) throw new ApiFault("invalid_request", 400, "reopen needs a note: why the land is undone");
     let repoSlot: string | undefined;
-    const reopened = await markSpinoffReopened(store, row, { note: req.note }, (line) => (repoSlot = line));
+    const reopened = await markSpinoffReopened(store, row, { note: req.note }, (line) => (repoSlot = line), req.host ?? null);
     return repoSlot ? { row: reopened, repo_slot: repoSlot } : { row: reopened };
   } catch (e) {
     if (e instanceof ApiFault) throw e;
@@ -2129,7 +2129,7 @@ export async function spinoffResume(store: Store, req: ResumeSpinoffRequest): Pr
     if (!row) throw new ApiFault("not_found", 404, `no spinoff #${req.id}`);
     if (!req.note.trim()) throw new ApiFault("invalid_request", 400, "resume needs a note: the work that continues");
     let repoSlot: string | undefined;
-    const resumed = await markSpinoffResumed(store, row, { note: req.note, actor: req.actor }, (line) => (repoSlot = line));
+    const resumed = await markSpinoffResumed(store, row, { note: req.note, actor: req.actor }, (line) => (repoSlot = line), req.host ?? null);
     return repoSlot ? { row: resumed, repo_slot: repoSlot } : { row: resumed };
   } catch (e) {
     if (e instanceof ApiFault) throw e;
@@ -3126,6 +3126,8 @@ import { readGithubToken } from "../net.ts";
 import { teamInScope } from "./scope-filter.ts";
 import type { CiMainNotifyResponse, CiMainResponse, GithubHooksResponse } from "./contract.ts";
 import type { NightEndRequest, NightEndResponse, NightResponse, NightStartRequest, NightStartResponse } from "./contract.ts";
+import type { FlakeHoldRequest, FlakeHoldResponse, FlakeHoldsResponse, FlakeLiftRequest, FlakeLiftResponse } from "./contract.ts";
+import { liftFlakeHold, listFlakeHolds, setFlakeHold } from "../flake-hold.ts";
 import { endNight, readNightLock, startNight } from "../night.ts";
 
 /** The seams the webhook needs beyond the module seams (`__setGithubRest`, `__setCiSend`). */
@@ -3232,4 +3234,19 @@ export async function nightStart(store: Store, req: NightStartRequest): Promise<
 
 export async function nightEnd(store: Store, req: NightEndRequest): Promise<NightEndResponse> {
   return endNight(store, { why: req.why ?? null, project: req.project ?? null });
+}
+
+// --- Machine holds for flake work ---------------------------------------------------------------------------
+// Thin: every rule lives in flake-hold.ts.
+
+export async function flakeHolds(store: Store): Promise<FlakeHoldsResponse> {
+  return { holds: await listFlakeHolds(store) };
+}
+
+export async function flakeHold(store: Store, req: FlakeHoldRequest): Promise<FlakeHoldResponse> {
+  return { hold: await setFlakeHold(store, req) };
+}
+
+export async function flakeLift(store: Store, req: FlakeLiftRequest): Promise<FlakeLiftResponse> {
+  return liftFlakeHold(store, req.machine);
 }

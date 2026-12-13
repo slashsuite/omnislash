@@ -4,7 +4,7 @@
 // The servers file (`~/.config/ob/servers.jsonc`) names them. With `OMNISLASH_API` set, or no servers file, there is
 // one server exactly as before and nothing here runs. With the file, every routed command is sent to ONE of the two,
 // chosen here before its handler runs: a ref goes to the server whose `GET /projects` lists its key, a `--project`
-// to the server that lists that project, and machine-wide state (the night lock, secrets, cpu and port leases) to
+// to the server that lists that project, and machine-wide state (the night lock, the flake holds, secrets, cpu and port leases) to
 // home. Handlers never choose; they get the chosen client.
 //
 // There is one fallback and only one: a ref whose key names one server and which that server does not know (a 404)
@@ -497,6 +497,7 @@ export const SERVER_RULES: Readonly<Record<string, ServerRule>> = {
 	machine: "flag",
 	schedule: "flag",
 	night: "home",
+	flake: "home",
 	review: "flag",
 	cursor: "flag",
 	"test-user": "flag",
