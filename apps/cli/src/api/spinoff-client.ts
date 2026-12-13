@@ -169,6 +169,7 @@ import { ApiError, usageOn400, type ApiClient } from "./client.ts";
 import { t3BaseUrl } from "../t3/client.ts";
 import type { ServerLabel } from "./servers.ts";
 import { flakeBoxPresent, noFlakeBoxWarning } from "../../../../platform/cli-coord/src/spinoff-flake.ts";
+import { thisHost } from "../flake-hold.ts";
 import type { ApiCtx } from "./client-handlers.ts";
 import type { EnqueueSpinoffRequest, ItemResponse, SpinoffConfig } from "./contract.ts";
 import { DEFAULT_COMPLEXITY, URGENT_COMPLEXITY, tierOfComplexity, withModelAt } from "../models-file.ts";
@@ -480,7 +481,7 @@ export function apiSpinoffSteps(client: ApiClient): SpinoffSteps {
     },
     claim: async (row) => {
       try {
-        const res = await client.claimSpinoff({ id: row.id });
+        const res = await client.claimSpinoff({ id: row.id, host: thisHost() });
         return { claimed: res.claimed, error: res.error, remoteError: null };
       } catch (e) {
         return { claimed: null, error: null, remoteError: (e as Error).message };
@@ -1065,7 +1066,7 @@ async function launchEntryOverApi(
   const pending = entry.row;
   let claim: Awaited<ReturnType<ApiClient["claimSpinoff"]>>;
   try {
-    claim = await ctx.client.claimSpinoff({ id: pending.id, holder: holder || null });
+    claim = await ctx.client.claimSpinoff({ id: pending.id, holder: holder || null, host: thisHost() });
   } catch (e) {
     return { status: "unreachable", row: pending, threadId: null, model: null, error: (e as Error).message };
   }
@@ -1304,6 +1305,7 @@ async function apiEnqueue(ctx: ApiCtx, sub: string, queueOnly: boolean): Promise
     // OB-2230: the box is on the machine that launches the builder, which is this one. The server reads the
     // priority, refuses a held flake:slot and adds the flake-box paragraph, saying so with `flake: true`.
     flake_box: flakeBoxPresent(),
+    host: thisHost(),
     actor: flag(ctx, "holder") ?? null,
     dispatcher_thread_id: process.env.T3CODE_THREAD_ID?.trim() || null,
   };
@@ -1563,7 +1565,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
   // partial-failure messages name, so a human can retype one straight off the error.
   if (sub === "claim") {
     const id = numberFlag(ctx, "id");
-    const res = await ctx.client.claimSpinoff({ id, holder: flag(ctx, "holder") ?? null });
+    const res = await ctx.client.claimSpinoff({ id, holder: flag(ctx, "holder") ?? null, host: thisHost() });
     if (ctx.mode === "json") print(JSON.stringify({ claimed: res.claimed, error: res.error }, null, 2));
     else if (!res.claimed) print(`#${id} was not queued: nothing claimed`);
     else if (res.error) print(`#${id} claimed, but not launchable: ${res.error}`);
@@ -1696,7 +1698,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
     const row = pickSpinoffForShow(all, ref, /^\d+$/.test(ref.trim()) ? null : (await apiItemOrNull(ctx.client, ref))?.id);
     const repo = rowRepoPathIn(await config(ctx), row.repo);
     const deps: ReopenDeps = {
-      flip: async (note) => warnRepoSlot(await ctx.client.reopenSpinoff({ id: row.id, note })).row,
+      flip: async (note) => warnRepoSlot(await ctx.client.reopenSpinoff({ id: row.id, note, host: thisHost() })).row,
       ticketDone: async (r) => (await apiItemOrNull(ctx.client, r))?.status === "done",
       relandReason: (r) => rowRelandReason(repo, r),
     };
@@ -1709,7 +1711,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
     const ref = ctx.args[1];
     if (!ref) throw new UsageError("spinoff resume requires a <row|ticket>");
     const row = pickSpinoffForShow((await ctx.client.spinoffs({})).spinoffs, ref);
-    print(renderResume(warnRepoSlot(await ctx.client.resumeSpinoff({ id: row.id, note: flag(ctx, "note") ?? "" })).row, ctx.mode === "json"));
+    print(renderResume(warnRepoSlot(await ctx.client.resumeSpinoff({ id: row.id, note: flag(ctx, "note") ?? "", host: thisHost() })).row, ctx.mode === "json"));
     return;
   }
 
@@ -1724,7 +1726,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
     const overUsage = await refuseOverUsage({ ref: row.ticket_ref, critical: async () => (await apiItemPriority(ctx.client, row)) === "critical", overUsage: flag(ctx, "over-usage"), verb: "sent back" });
     const deps: SendBackDeps = {
       flip: async () => {
-        warnRepoSlot(await ctx.client.sendBackSpinoff({ id: row.id, note: flag(ctx, "note") ?? "", over_usage: overUsage }));
+        warnRepoSlot(await ctx.client.sendBackSpinoff({ id: row.id, note: flag(ctx, "note") ?? "", over_usage: overUsage, host: thisHost() }));
       },
       restore: async () => {
         // OS-211: the flip cleared the verdict; the undo puts back the one the row carried before it.
