@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { until } from "../../../apps/cli/test/helpers.ts";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -18,6 +18,15 @@ import { findTaskslash, rttimeHardLimitFinite, runUnderLease, taskslashArgv, typ
 // the fake does not forward that one; the real client does.)
 
 const INDEX = join(import.meta.dir, "../../../apps/cli/src/index.ts");
+/** What goes after `--` in place of the old `timeout -k 10 <cap>`: ob's own cap runner under this Bun. */
+const capRun = (capS: string) => [
+  process.execPath,
+  "--no-env-file",
+  `--config=${join(import.meta.dir, "../src/cap-run-bunfig.toml")}`,
+  join(import.meta.dir, "../src/cap-run.ts"),
+  capS,
+  "--",
+];
 const temps: string[] = [];
 
 function temp(name: string): string {
@@ -122,7 +131,7 @@ describe("lease run through TaskSlash (OB-2234)", () => {
     expect(r.code).toBe(3);
     expect(r.calls).toEqual({ acquires: 0, releases: 0 });
     expect(r.log).toEqual(["lease run: through taskslash"]);
-    expect(jobs(log)).toEqual([["--kind", "browser", "--name", "ob:cpu:browser:sh -c exit 3", "--", "timeout", "-k", "10", "600", "sh", "-c", "exit 3"]]);
+    expect(jobs(log)).toEqual([["--kind", "browser", "--name", "ob:cpu:browser:sh -c exit 3", "--", ...capRun("600"), "sh", "-c", "exit 3"]]);
   });
 
   test("a command line longer than 120 characters is cut to its first 120 in the name, never in the command", () => {
@@ -165,15 +174,30 @@ describe("lease run through TaskSlash (OB-2234)", () => {
     }
   });
 
-  test("ob lease run --max 2 puts timeout -k 10 2 in the job, and a job cut at the cap exits 124", () => {
+  test("ob lease run --max 2 puts the cap runner in the job, and a job cut at the cap exits 124 with no timeout on PATH", () => {
     const { bin, log } = fakeTaskslash(0);
     const db = temp("db.sqlite");
+    // A PATH with only what the fake client and the command need, so no `timeout` binary can be found.
+    const pathDir = temp("path");
+    mkdirSync(pathDir);
+    for (const tool of ["sh", "setsid", "sleep", "git"]) {
+      const at = Bun.which(tool);
+      if (at) symlinkSync(at, join(pathDir, tool));
+    }
     const t0 = Date.now();
-    const r = ob(db, ["lease", "run", "--max", "2", "cpu:browser", "--", "sleep", "30"], bin);
-    expect(r.code).toBe(124);
-    expect(Date.now() - t0).toBeLessThan(20_000);
-    expect(r.err).toContain("lease run: through taskslash");
-    expect(jobs(log)).toEqual([["--kind", "browser", "--name", "ob:cpu:browser:sleep 30", "--", "timeout", "-k", "10", "2", "sleep", "30"]]);
+    const r = Bun.spawnSync([process.execPath, INDEX, "lease", "run", "--max", "2", "cpu:browser", "--", "sleep", "30"], {
+      env: obEnv(db, bin, { PATH: pathDir }),
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const elapsed = Date.now() - t0;
+    expect({ code: r.exitCode, err: r.stderr.toString() }).toMatchObject({ code: 124 });
+    expect(elapsed).toBeGreaterThanOrEqual(2_000);
+    expect(elapsed).toBeLessThan(15_000);
+    const err = r.stderr.toString();
+    expect(err).not.toContain("cannot run timeout");
+    expect(err).toContain("lease run: through taskslash");
+    expect(jobs(log)).toEqual([["--kind", "browser", "--name", "ob:cpu:browser:sleep 30", "--", ...capRun("2"), "sleep", "30"]]);
   }, 60_000);
 
   test("a nested ob lease run cpu:browser inside an outer one submits no second job", () => {

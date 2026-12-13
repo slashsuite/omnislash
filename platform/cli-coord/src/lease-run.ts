@@ -62,6 +62,9 @@ function stopAfterMs(): number {
   return raw && /^[1-9][0-9]*$/.test(raw) ? Number(raw) : 10_000;
 }
 const SHIM = fileURLToPath(new URL("./lease-run-shim.ts", import.meta.url));
+/** The cap runner inside a TaskSlash job, and the empty bunfig it starts with (see cap-run.ts). */
+const CAP_RUN = fileURLToPath(new URL("./cap-run.ts", import.meta.url));
+const CAP_RUN_BUNFIG = fileURLToPath(new URL("./cap-run-bunfig.toml", import.meta.url));
 
 export interface LeaseRunIo {
   /** Acquire the lease, or refresh it when the caller already holds it (the same call is the heartbeat). */
@@ -274,18 +277,18 @@ async function taskslashAnswers(bin: string, timeoutMs = TASKSLASH_STATUS_TIMEOU
 /**
  * The job a `cpu:` run becomes when the daemon answers (OB-2234): TaskSlash admits it against the machine
  * instead of the one-slot lease. The name is stable per command line, so a repeated run learns one cost
- * history. The cap goes inside the job as `timeout`, so it counts from admission, not the wait, and a run cut at
- * the cap still exits 124. The client runs the job in a process group of its own and forwards SIGINT, SIGTERM
+ * history. The cap goes inside the job as ob's own cap runner (cap-run.ts, under the Bun that runs ob, since
+ * macOS has no GNU `timeout`), so it counts from admission, not the wait, and a run cut at the cap still exits 124. The client runs the job in a process group of its own and forwards SIGINT, SIGTERM
  * and SIGHUP to that group (TK-15), so the browsers a test runner started are signalled with it.
  */
 export function taskslashArgv(bin: string, resource: string, command: string[], capS: number): string[] {
   const name = `ob:${resource}:${command.join(" ").slice(0, TASKSLASH_NAME_COMMAND_CHARS)}`;
-  return [bin, "run", "--kind", "browser", "--name", name, "--", "timeout", "-k", "10", String(capS), ...command];
+  return [bin, "run", "--kind", "browser", "--name", name, "--", process.execPath, "--no-env-file", `--config=${CAP_RUN_BUNFIG}`, CAP_RUN, String(capS), "--", ...command];
 }
 
 /**
  * Run a `cpu:` command as a TaskSlash job (OB-2234). No lease and no timer of ob's: the daemon's admission
- * replaces the slot count and `timeout` in the job is the cap. Under a finite RTTIME limit (a T3 shell) the
+ * replaces the slot count and the cap runner in the job (cap-run.ts) is the cap. Under a finite RTTIME limit (a T3 shell) the
  * client itself runs in the OB-2161 escape unit, because the client's `systemd-run --scope` keeps its
  * caller's limits and the kernel would SIGKILL the browsers. ob forwards every signal to the client (it runs
  * outside the terminal's process group). One that comes while the job is queued ends the client, which takes
