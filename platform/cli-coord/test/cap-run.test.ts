@@ -31,7 +31,8 @@ function run(capS: number, command: string[], graceMs?: number) {
   });
 }
 
-const alive = (pattern: string) => Bun.spawnSync(["pgrep", "-f", pattern]).exitCode === 0;
+// -x: only a process whose whole command line is the pattern, never the runner or sh that names it.
+const alive = (pattern: string) => Bun.spawnSync(["pgrep", "-xf", pattern]).exitCode === 0;
 
 describe("cap runner", () => {
   test("passes the command's exit code through", async () => {
@@ -63,7 +64,7 @@ describe("cap runner", () => {
       expect(await p.exited).toBe(124);
       expect(await until(() => !alive(pattern), 2_000)).toBe(true);
     } finally {
-      Bun.spawnSync(["pkill", "-f", pattern]);
+      Bun.spawnSync(["pkill", "-xf", pattern]);
     }
   }, 20_000);
 
@@ -78,5 +79,11 @@ describe("cap runner", () => {
   test("a command that is not found gives 127", async () => {
     const p = run(60, [`no-such-command-${randomUUID()}`]);
     expect(await p.exited).toBe(127);
+  });
+
+  test("a command that is not executable gives 126", async () => {
+    const script = temp("noexec.sh");
+    await Bun.write(script, "#!/bin/sh\necho hi\n");
+    expect(await run(60, [script]).exited).toBe(126);
   });
 });

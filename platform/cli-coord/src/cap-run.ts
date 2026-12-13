@@ -44,12 +44,9 @@ function send(sig: NodeJS.Signals): void {
   }
 }
 
+// A process can always signal its own group, so an error here is a real fault and is not hidden.
 function sendGroup(sig: NodeJS.Signals): void {
-  try {
-    process.kill(0, sig);
-  } catch {
-    // no group to signal
-  }
+  process.kill(0, sig);
 }
 
 for (const sig of FORWARDED) {
