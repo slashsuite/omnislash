@@ -107,14 +107,14 @@ describe("mac-flake-box", () => {
   test("closing the box's stdin ends it and leaves nothing within 2 s", async () => {
     const { proc, token, boxPid } = await start("sleep 30");
     await Bun.sleep(300);
-    proc.stdin.end();
+    void proc.stdin.end();
     expect(await Promise.race([proc.exited, Bun.sleep(2000).then(() => "running")])).toBe(129);
     expect(await until(empty(boxPid, token))).toBe(true);
   });
 
   test("--no-stdin-watch keeps it running after stdin closes", async () => {
     const { proc, token, boxPid } = await start("sleep 1", ["--no-stdin-watch"]);
-    proc.stdin.end();
+    void proc.stdin.end();
     expect(await proc.exited).toBe(0);
     expect(await until(empty(boxPid, token))).toBe(true);
   });
