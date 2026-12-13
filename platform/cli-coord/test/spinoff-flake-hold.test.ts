@@ -16,7 +16,7 @@ import { createObApi } from "../../../apps/cli/src/api/server.ts";
 import { OB_API_PREFIX } from "../../../apps/cli/src/api/contract.ts";
 import type { ApiTransport } from "../../../apps/cli/src/api/client.ts";
 import { loadScopedTokens, sha256Hex } from "../../../apps/cli/src/api/scoped-tokens.ts";
-import { __setThisHost, flakeHoldFor, liftFlakeHold, listFlakeHolds, setFlakeHold } from "../../../apps/cli/src/flake-hold.ts";
+import { __setThisHost, withLaunchHost, flakeHoldFor, liftFlakeHold, listFlakeHolds, setFlakeHold } from "../../../apps/cli/src/flake-hold.ts";
 import { registerAgent } from "../src/agent.ts";
 import { acquireLease, acquireLeases, liveHold } from "../src/lease.ts";
 import {
@@ -296,6 +296,44 @@ describe("the claim and the retakes check the launching machine", () => {
     const steps = remoteSpinoffSteps({ write: (argv: string[]) => (calls.push(argv), { ok: true, stdout: '{"claimed":null,"error":null}', message: "" }) } as never);
     await steps.claim({ id } as SpinoffRow);
     expect(calls[0]).toEqual(["spinoff", "claim", "--id", String(id), "--host", "free-box", "--json"]);
+  });
+
+  test("a --no-flake-slot row queued from a free machine is still refused when a held machine claims it", async () => {
+    const { db, repo } = storeFixture();
+    await hold(db);
+    const flake = await ticket(db, PRIORITY_FLAKE);
+    const queued = await apiEnqueue(asStore(db), { ticket_ref: flake, repo, branch: `ob-${flake}`, mode: "interactive", brief: "b", no_check: "test", host: "free-box", no_flake_slot: "his call" });
+    const out = await claimSpinoffRow(db, queued.row.id, "", { host: HELD });
+    expect(out.claimed).toBeNull();
+    expect(out.error).toBe(REFUSAL);
+    expect((await claimSpinoffRow(db, queued.row.id, "", { host: "free-box" })).error).toBeNull();
+  });
+
+  test("ob spinoff resume checks the --host it is given", async () => {
+    seams("free-box");
+    const dbPath = freshDbPath();
+    const ref = await withDb(dbPath, async (db) => {
+      const repo = join(mkdtempSync(join(tmpdir(), "ob-flake-hold-resume-")), "acme");
+      mkdirSync(join(repo, ".git"), { recursive: true });
+      cleanup.push(() => rmSync(join(repo, ".."), { recursive: true, force: true }));
+      const row = await handedOff(db, repo);
+      await hold(db);
+      return row.ticket_ref;
+    });
+    const r = await runCli(dbPath, ["spinoff", "resume", ref, "--note", "more", "--host", ALIAS]);
+    expect(r.code).not.toBe(0);
+    expect(r.err).toContain(REFUSAL);
+  });
+
+  test("a spinoff argv sent whole over ssh carries this machine's host when its verb checks the hold", () => {
+    seams("free-box");
+    expect(withLaunchHost("spinoff", ["app-12"], ["spinoff", "app-12"])).toEqual(["spinoff", "app-12", "--host", "free-box"]);
+    for (const sub of ["queue", "claim", "sendback", "resume", "reopen"]) {
+      expect(withLaunchHost("spinoff", [sub, "app-12"], ["spinoff", sub, "app-12"])).toEqual(["spinoff", sub, "app-12", "--host", "free-box"]);
+    }
+    expect(withLaunchHost("spinoff", ["list"], ["spinoff", "list"])).toEqual(["spinoff", "list"]);
+    expect(withLaunchHost("spinoff", ["queue", "app-12"], ["spinoff", "queue", "app-12", "--host", "x"])).toEqual(["spinoff", "queue", "app-12", "--host", "x"]);
+    expect(withLaunchHost("add", ["a title"], ["add", "a title"])).toEqual(["add", "a title"]);
   });
 
   test("a send-back and a resume on a held machine refuse and leave the row handed off; after the lift they go", async () => {

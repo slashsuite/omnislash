@@ -201,6 +201,11 @@ async function rowTakesFlakeSlot(
   return !(await rowOverridesFlakeSlot(db, itemId!, row.id));
 }
 
+/** Is this row's item at priority `flake`? A `--no-flake-slot` row is still a flake row: the machine hold binds it. */
+export async function rowIsFlake(db: Database | Store, row: { ticket_ref: string; item_id?: string | null }): Promise<boolean> {
+  return itemIsFlake(db, await rowItemId(db, row as never));
+}
+
 /** `flake:slot` when this row's launch takes it, else null: an extra key for the claim's one transaction. */
 export async function flakeSlotKeyFor(
   db: Database | Store,

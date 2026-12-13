@@ -11,6 +11,7 @@ import { asStore, type Store } from "./db/store.ts";
 import { AppError, UsageError } from "./errors.ts";
 import { teamAllowsMachine } from "./team.ts";
 import { defineSeam } from "./test-seams.ts";
+import { SPINOFF_SUBCOMMANDS } from "./remote.ts";
 
 /** The one machine-wide flake fix slot, the lease key a held machine may not take. */
 export const FLAKE_SLOT_KEY = "flake:slot";
@@ -126,4 +127,17 @@ export async function liftFlakeHold(db: Db, machine: string): Promise<FlakeLiftR
 
 function eqMachine(s: Store, machine: string) {
   return eq(s.t.flakeHold.machine, machine);
+}
+
+/** The `spinoff` verbs that launch a builder, or launch one again, and so check the launching machine's hold. */
+const HOST_CHECKED_SPINOFF = new Set(["queue", "claim", "sendback", "resume", "reopen"]);
+
+/**
+ * A `spinoff` argv sent whole to the server over ssh, with `--host <this machine>` added when the verb checks the
+ * flake hold: the builder launches here, so the server checks this machine, not itself. Any other argv is unchanged.
+ */
+export function withLaunchHost(command: string, args: readonly string[], argv: readonly string[]): string[] {
+  const sub = args[0];
+  const checked = command === "spinoff" && sub !== undefined && (HOST_CHECKED_SPINOFF.has(sub) || !SPINOFF_SUBCOMMANDS.has(sub));
+  return checked && !argv.includes("--host") ? [...argv, "--host", thisHost()] : [...argv];
 }

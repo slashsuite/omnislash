@@ -63,6 +63,7 @@ import { cmdCi, cmdGithub } from "./commands/ci.ts";
 import { cmdOvernight } from "./commands/overnight.ts";
 import { cmdNight } from "./commands/night.ts";
 import { cmdFlake } from "./commands/flake.ts";
+import { withLaunchHost } from "./flake-hold.ts";
 import { readNightLock, refuseAtNight, refuseRemoteAtNight } from "./night.ts";
 import { cmdTags } from "./commands/tags.ts";
 import { cmdModels } from "./commands/models.ts";
@@ -844,7 +845,7 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
       process.stderr.write(`error: ${dispatch.error}\n`);
       return 1;
     }
-    const result = exec.stream(plan.host, dispatch.argv);
+    const result = exec.stream(plan.host, withLaunchHost(command, positionals.slice(1), dispatch.argv));
     if (result.connectionFailed) {
       // Offline writes REFUSE and are never queued: a replayed outbox against state that has moved on is
       // a corruption engine (#181). "Could not reach the host" and "it ran on the server and failed" need
