@@ -1,7 +1,7 @@
 // OS-182: `ob skills doctor [--fix]` against a temp HOME with two fake checkouts, ~/dev/omnibus and
 // ~/dev/omnislash, each a real git repo whose commit dates decide which copy of a skill is newer.
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { migratedDbPath, runCli, spawnBudget } from "./helpers.ts";
@@ -80,6 +80,7 @@ test("doctor lists every link into a checkout with its state and changes nothing
     `newer ${join(bus, "skills", "newer")} differs (omnislash newer)`,
     `older ${join(bus, "skills", "older")} differs (omnibus newer)`,
     `same ${join(bus, "skills", "same")} same`,
+    `antigravity ${join(home, ".gemini", "config", "skills.json")} no-agy (no ~/.gemini; left as is)`,
   ]);
   for (const name of ["same", "newer", "older", "busonly"]) expect(readlinkSync(join(links, name))).toBe(join(bus, "skills", name));
 }, spawnBudget(20));
@@ -165,12 +166,67 @@ test("a home with ~/dev/personal and no omnibus: the doctor compares against per
   const { home, repos } = privateHome(["personal"]);
   const res = await doctor(home);
   expect(res.code).toBe(0);
-  expect(res.out.trim()).toBe(`mine-personal ${join(repos.personal!, "skills", "mine-personal")} omnibus-only`);
+  expect(res.out.trim().split("\n")[0]).toBe(`mine-personal ${join(repos.personal!, "skills", "mine-personal")} omnibus-only`);
 }, spawnBudget(20));
 
 test("with both personal and omnibus present, personal wins", async () => {
   const { home, repos } = privateHome(["personal", "omnibus"]);
   const res = await doctor(home);
   expect(res.code).toBe(0);
-  expect(res.out.trim()).toBe(`mine-personal ${join(repos.personal!, "skills", "mine-personal")} omnibus-only`);
+  expect(res.out.trim().split("\n")[0]).toBe(`mine-personal ${join(repos.personal!, "skills", "mine-personal")} omnibus-only`);
+}, spawnBudget(20));
+
+// Antigravity reads no ~/.claude/skills; ~/.gemini/config/skills.json names omnislash's skills folder instead.
+const agyLine = (home: string) => `antigravity ${join(home, ".gemini", "config", "skills.json")}`;
+
+test("antigravity: a missing skills.json is reported, and --fix writes one entry at omnislash's skills folder", async () => {
+  const { home, slash } = fakeHome();
+  mkdirSync(join(home, ".gemini"));
+  const res = await doctor(home);
+  expect(res.code).toBe(0);
+  expect(res.out).toContain(`${agyLine(home)} missing (--fix adds an entry for ${join(slash, "skills")})`);
+  expect(existsSync(join(home, ".gemini", "config", "skills.json"))).toBe(false);
+
+  const fixed = await doctor(home, ["--fix"]);
+  expect(fixed.out).toContain(`${agyLine(home)} linked (wrote an entry for ${join(slash, "skills")})`);
+  expect(JSON.parse(readFileSync(join(home, ".gemini", "config", "skills.json"), "utf8"))).toEqual({ entries: [{ path: join(slash, "skills") }] });
+
+  const again = await doctor(home);
+  expect(again.out).toContain(`${agyLine(home)} linked (${join(slash, "skills")})`);
+}, spawnBudget(20));
+
+test("antigravity: --fix adds the entry beside the ones already there, and a ~/ entry counts as linked", async () => {
+  const { home, slash } = fakeHome();
+  const config = join(home, ".gemini", "config", "skills.json");
+  mkdirSync(join(home, ".gemini", "config"), { recursive: true });
+  writeFileSync(config, JSON.stringify({ inherits: [{ path: "/x/skills.json" }], entries: [{ path: "~/mine" }] }));
+  expect((await doctor(home)).out).toContain(`${agyLine(home)} unlinked`);
+  await doctor(home, ["--fix"]);
+  expect(JSON.parse(readFileSync(config, "utf8"))).toEqual({
+    inherits: [{ path: "/x/skills.json" }],
+    entries: [{ path: "~/mine" }, { path: join(slash, "skills") }],
+  });
+
+  writeFileSync(config, JSON.stringify({ entries: [{ path: "~/dev/omnislash/skills" }] }));
+  expect((await doctor(home)).out).toContain(`${agyLine(home)} linked`);
+}, spawnBudget(20));
+
+test("antigravity: an unreadable skills.json is reported and --fix leaves it as is", async () => {
+  const { home } = fakeHome();
+  const config = join(home, ".gemini", "config", "skills.json");
+  mkdirSync(join(home, ".gemini", "config"), { recursive: true });
+  writeFileSync(config, "{ not json");
+  const res = await doctor(home, ["--fix"]);
+  expect(res.code).toBe(0);
+  expect(res.out).toContain(`${agyLine(home)} unreadable (`);
+  expect(readFileSync(config, "utf8")).toBe("{ not json");
+}, spawnBudget(20));
+
+test("antigravity: --json carries the entry beside the links", async () => {
+  const { home, slash } = fakeHome();
+  mkdirSync(join(home, ".gemini"));
+  const res = await doctor(home, ["--json"]);
+  const parsed = JSON.parse(res.out) as { links: unknown[]; antigravity: { state: string; skills: string } };
+  expect(parsed.links).toHaveLength(4);
+  expect(parsed.antigravity).toMatchObject({ state: "missing", skills: join(slash, "skills") });
 }, spawnBudget(20));

@@ -2754,20 +2754,21 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
 
   skills: {
     section: "System",
-    summary: "Check the skill links in ~/.claude/skills against the omnislash copies",
+    summary: "Check the skill links in ~/.claude/skills and the Antigravity skills entry against omnislash",
     usage: ["skills doctor [--fix] [--json]"],
     subcommands: {
       doctor: {
-        summary: "One line per link into omnibus or omnislash: <name> <target> same|differs|omnibus-only",
+        summary: "One line per link into omnibus or omnislash, then the Antigravity line: antigravity <skills.json> linked|missing|unlinked|unreadable|no-agy",
         usage: ["skills doctor", "skills doctor --fix"],
-        flags: [{ flag: "--fix", description: "Repoint a differing link at omnislash, only when omnislash's last commit is newer" }],
+        flags: [{ flag: "--fix", description: "Repoint a differing link at omnislash when omnislash is newer; add the omnislash skills entry to ~/.gemini/config/skills.json" }],
         examples: ["skills doctor", "skills doctor --fix"],
       },
     },
     notes: [
       "Checkouts: the repo_checkouts setting, else ~/dev/<team>/<name>, else ~/dev/<name>. Honours HOME.",
       "A link omnibus is newer on is listed, not changed; omnibus-only links are left alone.",
-      "Nothing else is written.",
+      "Antigravity (agy) reads ~/.gemini/config/skills.json; --fix adds one entry naming omnislash's skills folder and keeps the rest.",
+      "An unreadable skills.json, or no ~/.gemini, is reported and left as is. Nothing else is written.",
     ],
     examples: ["skills doctor"],
   },
