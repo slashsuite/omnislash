@@ -170,6 +170,7 @@ export async function apiCert(ctx: ApiCtx): Promise<void> {
 /** `ob jobs`, plus `ob jobs host [<id> | fetch <id>]`: what the host is running or ran for a client. */
 export async function apiJobs(ctx: ApiCtx): Promise<void> {
 	if (ctx.args[0] === "host") return apiJobsHost(ctx);
+	if (ctx.args[0] === "record") throw new UsageError("jobs record runs on the API host, against its store");
 	const res = await ctx.client.jobs();
 	if (ctx.mode === "json") print(JSON.stringify(res.jobs, null, 2));
 	else if (ctx.mode === "quiet") print(res.jobs.map((r) => r.job).join("\n"));
