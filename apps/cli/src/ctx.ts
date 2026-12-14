@@ -14,6 +14,11 @@ export interface Flags {
   db?: string;
   /** ob 183: force the local read replica. No ssh dispatch and no network: offline work and debugging. */
   local?: boolean;
+  /** `ob jobs record`: the outcome of a host process's run, and with --failed what failed. */
+  started?: boolean;
+  ok?: boolean;
+  failed?: boolean;
+  error?: string;
   "no-daemon"?: boolean;
   help?: boolean;
   type?: string;
