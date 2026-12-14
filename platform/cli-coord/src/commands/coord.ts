@@ -609,7 +609,6 @@ export function daemonJobs(home: string): DaemonJob[] {
     opts: { logPath: join(logDir, `${job}.log`), runAtLoad: false, envPath, envHome: home, ...schedule },
   });
   return [
-    mk("sync", ["sync"], { interval: 3600 }),
     mk("gmail-sync", ["gmail", "sync"], { interval: 300 }), // poll Gmail every 5 min (126)
     mk("cal-sync", ["cal", "sync"], { interval: 900 }), // poll Google Calendar every 15 min (127)
     mk("alerts", ["alerts", "--digest", "--notify"], { calendar: { hour: 8, minute: 0 } }), // the one morning message: --notify sends the digest as ONE Home Assistant push, only when an alert exists (1655)
