@@ -222,6 +222,16 @@ test("antigravity: an unreadable skills.json is reported and --fix leaves it as 
   expect(readFileSync(config, "utf8")).toBe("{ not json");
 }, spawnBudget(20));
 
+test("antigravity: with no omnislash skills folder --fix writes no entry", async () => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "ob-os182-")));
+  cleanups.push(() => rmSync(home, { recursive: true, force: true }));
+  mkdirSync(join(home, ".gemini"));
+  const res = await doctor(home, ["--fix"]);
+  expect(res.code).toBe(0);
+  expect(res.out).toContain(`${agyLine(home)} no-checkout (no ${join(home, "dev", "omnislash", "skills")}; left as is)`);
+  expect(existsSync(join(home, ".gemini", "config", "skills.json"))).toBe(false);
+}, spawnBudget(20));
+
 test("antigravity: --json carries the entry beside the links", async () => {
   const { home, slash } = fakeHome();
   mkdirSync(join(home, ".gemini"));

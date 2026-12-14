@@ -173,7 +173,7 @@ function fixSkillLinks(home: string, links: SkillLink[]): SkillLink[] {
 // `disable-model-invocation: true` (its own built-in skills carry it), so the role skills start only as /<name>.
 // -----------------------------------------------------------------------------
 
-type AgyState = "linked" | "missing" | "unlinked" | "unreadable" | "no-agy";
+type AgyState = "linked" | "missing" | "unlinked" | "unreadable" | "no-agy" | "no-checkout";
 
 interface AgyEntry {
   /** ~/.gemini/config/skills.json */
@@ -213,6 +213,7 @@ function inspectAgy(home: string, checkouts: Checkouts): AgyEntry {
   const config = join(root, "config", "skills.json");
   const skills = join(canonical(checkouts.omnislash), "skills");
   if (!existsSync(root)) return { config, skills, state: "no-agy" };
+  if (!existsSync(skills)) return { config, skills, state: "no-checkout" };
   const { json, error } = readAgyConfig(config);
   if (error) return { config, skills, state: "unreadable", error };
   if (!json) return { config, skills, state: "missing" };
@@ -228,7 +229,9 @@ function inspectAgy(home: string, checkouts: Checkouts): AgyEntry {
 /** Write the entry for a `missing` or `unlinked` config, keeping every other key and entry. */
 function fixAgy(entry: AgyEntry): AgyEntry {
   if (entry.state !== "missing" && entry.state !== "unlinked") return entry;
-  const json = entry.state === "missing" ? {} : readAgyConfig(entry.config).json!;
+  const read = readAgyConfig(entry.config);
+  if (read.error) return { ...entry, state: "unreadable", error: read.error };
+  const json = read.json ?? {};
   const entries = Array.isArray(json.entries) ? json.entries : [];
   const next = { ...json, entries: [...entries, { path: entry.skills }] };
   mkdirSync(dirname(entry.config), { recursive: true });
@@ -241,6 +244,7 @@ function renderAgy(a: AgyEntry, fix: boolean): string {
   if (a.fixed) return `${base} (wrote an entry for ${a.skills})`;
   if (a.state === "linked") return `${base} (${a.skills})`;
   if (a.state === "no-agy") return `${base} (no ~/.gemini; left as is)`;
+  if (a.state === "no-checkout") return `${base} (no ${a.skills}; left as is)`;
   if (a.state === "unreadable") return `${base} (${a.error}; left as is)`;
   return fix ? base : `${base} (--fix adds an entry for ${a.skills})`;
 }

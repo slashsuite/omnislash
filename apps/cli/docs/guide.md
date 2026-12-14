@@ -1364,15 +1364,16 @@ one level deep for `<name>/SKILL.md`. So one entry naming the omnislash `skills`
 with no copies. The doctor ends with one line for it:
 
 ```
-antigravity <path to skills.json> linked|missing|unlinked|unreadable|no-agy
+antigravity <path to skills.json> linked|missing|unlinked|unreadable|no-agy|no-checkout
 ```
 
 - `linked`: an entry's `path` (absolute or `~/`) is the omnislash `skills` folder.
 - `missing`: there is no `skills.json`. `unlinked`: there is one, with no such entry.
 - `unreadable`: the file is not a JSON object with an `entries` array; `no-agy`: there is no `~/.gemini`.
+- `no-checkout`: the omnislash `skills` folder is not there, so there is nothing to point at.
 
 `--fix` writes the entry for `missing` and `unlinked`, keeping every other key and entry, and leaves `unreadable`
-and `no-agy` as they are. `--json` prints `{ links, antigravity }`.
+`no-agy` and `no-checkout` as they are. `--json` prints `{ links, antigravity }`.
 
 In agy a skill starts by name as `/<name>` (`/ob-muse`). agy honours `disable-model-invocation: true`, as its own
 built-in skills use it, so the model never sees `ob-muse`, `ob-architect`, `ob-sentinel` and the other role
