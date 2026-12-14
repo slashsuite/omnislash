@@ -65,6 +65,7 @@ async function recordJob(ctx: Ctx): Promise<void> {
   if (error !== undefined && outcomes[0] !== "failed") throw new UsageError("--error goes with --failed only");
   if (outcomes[0] === "started") await recordJobAttempt(ctx.store, job);
   else if (outcomes[0] === "ok") await recordJobResult(ctx.store, job, { ok: true });
-  else await recordJobResult(ctx.store, job, { ok: false, error: typeof error === "string" ? error : null });
-  if (ctx.mode !== "quiet") print(`${job}: recorded ${outcomes[0]}`);
+  else await recordJobResult(ctx.store, job, { ok: false, error: error ?? null });
+  if (ctx.mode === "json") print(JSON.stringify({ job, recorded: outcomes[0] }));
+  else if (ctx.mode !== "quiet") print(`${job}: recorded ${outcomes[0]}`);
 }

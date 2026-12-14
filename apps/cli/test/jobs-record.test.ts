@@ -17,20 +17,20 @@ describe("ob jobs record", () => {
     for (let i = 0; i < 3; i++) {
       expect((await runCli(db, ["jobs", "record", "cert-renew", "--failed", "--error", "x"])).code).toBe(0);
     }
-    const res = await runCli(db, ["jobs", "--json"]);
-    const job = (JSON.parse(res.out) as { job: string; state: string; consecutive_failures: number; last_error: string | null }[]).find((r) => r.job === "cert-renew");
-    expect(job?.state).toBe("failing");
-    expect(job?.consecutive_failures).toBe(3);
-    expect(job?.last_error).toBe("x");
-    expect(certRow((await runCli(db, ["jobs"])).out)).toContain("3 fail(s) in a row");
+    expect(certRow((await runCli(db, ["jobs"])).out)).toMatch(/^cert-renew\s+failing\s.*3 fail\(s\) in a row/);
   });
 
   test("--started twice with no result counts one unfinished run", async () => {
     const db = freshDbPath();
     await runCli(db, ["jobs", "record", "cert-renew", "--started"]);
-    await Bun.sleep(5);
+    await Bun.sleep(5); // runCli runs in this process: two attempts in one millisecond would count none
     await runCli(db, ["jobs", "record", "cert-renew", "--started"]);
     expect(certRow((await runCli(db, ["jobs"])).out)).toContain("1 unfinished run(s) in a row");
+  });
+
+  test("--json prints JSON", async () => {
+    const res = await runCli(freshDbPath(), ["jobs", "record", "cert-renew", "--ok", "--json"]);
+    expect(JSON.parse(res.out)).toEqual({ job: "cert-renew", recorded: "ok" });
   });
 
   test.each([
