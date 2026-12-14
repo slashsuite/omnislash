@@ -2304,13 +2304,29 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
   jobs: {
     section: "Deploy & Ops",
     summary: "Show scheduled job health and API host background jobs",
-    usage: ["jobs", "jobs host [<id> | fetch <id> [--out <dir>]]"],
+    usage: [
+      "jobs",
+      "jobs host [<id> | fetch <id> [--out <dir>]]",
+      "jobs record <job> --started | --ok | --failed [--error <text>]",
+    ],
     subcommands: {
       host: {
         summary: "List, inspect, or fetch files from API host jobs (db/backup/cert/sync)",
         usage: ["jobs host", "jobs host <id>", "jobs host fetch <id> [--out <dir>]"],
         examples: ["jobs host", "jobs host hj-20261105101500-a1b2c3", "jobs host fetch hj-20261105101500-a1b2c3 --out ."],
         notes: ["fetch unpacks a succeeded job's files into --out, or into ./<id> unless it already holds files."],
+      },
+      record: {
+        summary: "Record a run of a declared job that a host process other than ob made",
+        usage: ["jobs record <job> --started", "jobs record <job> --ok", "jobs record <job> --failed [--error <text>]"],
+        flags: [
+          { flag: "--started", description: "The run started" },
+          { flag: "--ok", description: "The run succeeded" },
+          { flag: "--failed", description: "The run failed" },
+          { flag: "--error <text>", description: "With --failed: what failed" },
+        ],
+        examples: ["jobs record cert-renew --started", "jobs record cert-renew --failed --error exit-code/1"],
+        notes: ["Runs on the API host against its store; an API client refuses it."],
       },
     },
     examples: ["jobs", "jobs host"],

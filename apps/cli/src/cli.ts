@@ -420,6 +420,9 @@ export const FLAGS = {
   // 1480: `ob spinoff stamp --model <id>` — the model a t3 launch ran on (its tier's, or an adopted thread's).
   model: { type: "string" },
   error: { type: "string" },
+  started: { type: "boolean" },
+  ok: { type: "boolean" },
+  failed: { type: "boolean" },
   "input-tokens": { type: "string" },
   "output-tokens": { type: "string" },
   "cache-creation-tokens": { type: "string" },

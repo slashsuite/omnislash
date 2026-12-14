@@ -1,7 +1,7 @@
 import type { Ctx } from "../ctx.ts";
 import { UsageError } from "../errors.ts";
 import { print } from "../output.ts";
-import { jobHealth, type JobHealth } from "../jobs.ts";
+import { declaredJobs, jobHealth, recordJobAttempt, recordJobResult, type JobHealth } from "../jobs.ts";
 import { scheduledJobHealth, type ScheduledJobHealth } from "../scheduled-jobs.ts";
 
 /** OS-312: one `ob schedule` job's line: its state, its last run and, when it keeps failing, the streak. */
@@ -35,6 +35,7 @@ export async function cmdJobs(ctx: Ctx): Promise<void> {
   if (ctx.args[0] === "host") {
     throw new UsageError("jobs host is for an API client: it reads what the API host ran for it");
   }
+  if (ctx.args[0] === "record") return recordJob(ctx);
   const rows = await jobHealth(ctx.store);
   if (ctx.mode === "json") {
     print(JSON.stringify(rows, null, 2));
@@ -45,4 +46,25 @@ export async function cmdJobs(ctx: Ctx): Promise<void> {
     return;
   }
   print(renderJobs(rows, await scheduledJobHealth(ctx.store)));
+}
+
+/**
+ * `ob jobs record <job> --started | --ok | --failed [--error <text>]`: a run of a declared job that a host process
+ * other than `ob` made (certbot.timer renewing the API host's certificate as `cert-renew`), written to the same row
+ * the `ob` job seam writes, so it is watched like any other job.
+ */
+async function recordJob(ctx: Ctx): Promise<void> {
+  const job = ctx.args[1];
+  const names = declaredJobs().map((d) => d.job);
+  if (!job) throw new UsageError(`jobs record requires a <job>: one of ${names.join(", ")}`);
+  if (ctx.args.length > 2) throw new UsageError(`jobs record takes one <job>, got: ${ctx.args.slice(1).join(" ")}`);
+  if (!names.includes(job)) throw new UsageError(`unknown job '${job}': declared jobs are ${names.join(", ")}`);
+  const outcomes = (["started", "ok", "failed"] as const).filter((f) => ctx.flags[f] === true);
+  if (outcomes.length !== 1) throw new UsageError("jobs record takes exactly one of --started, --ok, --failed");
+  const error = ctx.flags.error;
+  if (error !== undefined && outcomes[0] !== "failed") throw new UsageError("--error goes with --failed only");
+  if (outcomes[0] === "started") await recordJobAttempt(ctx.store, job);
+  else if (outcomes[0] === "ok") await recordJobResult(ctx.store, job, { ok: true });
+  else await recordJobResult(ctx.store, job, { ok: false, error: typeof error === "string" ? error : null });
+  if (ctx.mode !== "quiet") print(`${job}: recorded ${outcomes[0]}`);
 }
