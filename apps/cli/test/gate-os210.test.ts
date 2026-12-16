@@ -41,19 +41,74 @@ describe("gate.json", () => {
     expect(() => parseGateFile('{"steps":[{"name":"a","run":"x","env":{"A":1}}]}')).toThrow("env");
   });
 
-  test("the repo's own gate.json parses, and CI's gate job runs it through `ob gate run` and only adds the audit step and the pull request title and body checks", () => {
-    const steps = parseGateFile(readFileSync(join(REPO, "gate.json"), "utf8"));
+  type Step = { uses?: string; run?: string; name?: string; if?: string; "continue-on-error"?: boolean };
+  type Job = { steps: Step[]; if?: string; "continue-on-error"?: boolean };
+  function workflow(file: string) {
+    return Bun.YAML.parse(readFileSync(join(REPO, ".github/workflows", file), "utf8")) as {
+      on: Record<string, unknown>;
+      permissions: Record<string, string>;
+      jobs: Record<string, Job>;
+    };
+  }
+
+  const ci = workflow("ci.yml");
+  const report = workflow("audit.yml");
+  const gate = ci.jobs.gate!;
+  const audit = report.jobs.audit!;
+  const local = readFileSync(join(REPO, "gate.json"), "utf8");
+  const gateCommand = "bun apps/cli/src/index.ts gate run";
+  const auditCommand = "bun run audit";
+
+  test("CI uses the local gate and adds only install and pull request metadata checks", () => {
+    const steps = parseGateFile(local);
     expect(steps.map((s) => s.name)).toEqual(["moon", "state-machine", "workflows", "refs", "knip"]);
-    const ci = readFileSync(join(REPO, ".github/workflows/ci.yml"), "utf8");
-    const job = ci.slice(ci.indexOf("\n  gate:"), ci.indexOf("\n  tla:"));
-    const runs = [...job.matchAll(/^\s+(?:- )?run: (.+)/gm)].map((m) => m[1]!.trim());
-    expect(runs).toEqual([
+    expect(steps.some((s) => /\baudit\b/.test(s.run))).toBe(false);
+    expect(gate.if).toBeUndefined();
+    expect(gate.steps.flatMap((s) => s.run ?? [])).toEqual([
       "bun install --frozen-lockfile",
-      "bun run audit",
-      "bun apps/cli/src/index.ts gate run",
+      gateCommand,
       'bun scripts/check-refs.ts --title "$PR_TITLE"',
       "bun scripts/check-refs.ts --body",
     ]);
+    expect(gate.steps.find((s) => s.run === gateCommand)?.if).toBeUndefined();
+  });
+
+  test("audit reports daily or on manual dispatch on main with read-only access", () => {
+    expect(report.on).toEqual({ schedule: [{ cron: "37 5 * * *" }], workflow_dispatch: null });
+    expect(report.permissions).toEqual({ contents: "read" });
+    expect(audit.if).toBe("github.ref == 'refs/heads/main'");
+    expect(audit.steps).toEqual([
+      { uses: "actions/checkout@v7" },
+      gate.steps[1]!,
+      { run: "bun install --frozen-lockfile" },
+      { name: "audit", run: auditCommand },
+    ]);
+  });
+
+  // Exercise the real local runner. Only model command exit codes and failure handling in Actions.
+  async function succeeds(job: Job, exits: Record<string, number>) {
+    for (const step of job.steps) {
+      if (!step.run) continue;
+      let code = exits[step.run] ?? 0;
+      if (step.run === gateCommand) {
+        writeFileSync(join(dir, "gate.json"), local);
+        const { result } = await runGate(dir, { ...quiet, force: true, runStep: async (s) => exits[s.run] ?? 0 });
+        code = result.ok ? 0 : 1;
+      }
+      if (code && !step["continue-on-error"]) return job["continue-on-error"] ?? false;
+    }
+    return true;
+  }
+
+  test("a failing audit leaves PR checks green and fails the separate report", async () => {
+    const exits = { [auditCommand]: 1 };
+    for (const job of Object.values(ci.jobs)) expect(await succeeds(job, exits)).toBe(true);
+    expect(await succeeds(audit, exits)).toBe(false);
+  });
+
+  test("a failing test still blocks the gate", async () => {
+    const tests = parseGateFile(local).find((s) => s.run.split(" ").includes(":test"))!;
+    expect(await succeeds(gate, { [tests.run]: 1 })).toBe(false);
   });
 
   test("`ob gate` runs with no tracker, so CI needs no database", () => {
