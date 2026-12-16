@@ -6,8 +6,8 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEFAULT_REVIEWER, DEFAULT_TIER_MODELS, FIXED_ROUTES } from "../../../apps/cli/src/models-file.ts";
-import { emptyRouteInputs, resolveReview, resolveRoute, sourceLabel, type ModelRoutes } from "../../../apps/cli/src/model-routes.ts";
+import { parseModelsFile, DEFAULT_REVIEWER, DEFAULT_TIER_MODELS, FIXED_ROUTES } from "../../../apps/cli/src/models-file.ts";
+import { builderAttempts, parseModelRoutes, saveModelRoutes, withBuilderRanges, withRoute, emptyRouteInputs, resolveReview, resolveRoute, sourceLabel, type ModelRoutes } from "../../../apps/cli/src/model-routes.ts";
 import { loadRouteInputs } from "../../../apps/cli/src/model-routes-io.ts";
 import { pickUnderLimit } from "../../../apps/cli/src/commands/models.ts";
 import type { ConfigIO } from "../../../apps/cli/src/review-readers.ts";
@@ -258,5 +258,86 @@ describe("OS-145: model routes", () => {
       expect(typo.err).toContain("'claud'");
       expect((await b(["models", "show"])).code).toBe(0); // show still reports it, so the typo can be found
     });
+  });
+});
+
+describe("per-model route effort", () => {
+  const chain = ["p:a", "p:b", "p:c"];
+  const mixed = { chain, efforts: ["high", null, "low"] } satisfies import("../../../apps/cli/src/models-file.ts").RouteSpec;
+  const server: ModelRoutes = {
+    active: "work",
+    fallback: ["backup"],
+    profiles: {
+      work: { routes: { "builder.1-10": mixed, reviewer: mixed } },
+      backup: { routes: { "builder.complex": { chain: ["p:b", "p:d"], efforts: ["max", "medium"] } } },
+    },
+  };
+
+  test("config round trip, profile deduplication and whole local override", async () => {
+    const io = memIo();
+    await saveModelRoutes(io, withRoute(server, "work", "sweep.first", ["other"]));
+    const stored = parseModelRoutes(io.data.model_routes);
+    expect(stored.profiles.work!.routes.reviewer).toEqual(mixed);
+    expect(stored.profiles.work!.routes["builder.1-10"]).toEqual(mixed);
+    const inputs = emptyRouteInputs({ server: stored });
+    expect(resolveRoute(inputs, "builder.complex")).toMatchObject({ ...mixed, effort: "high" });
+    expect(builderAttempts(inputs, 8)).toEqual([
+      { profile: "work", route: "builder.1-10", model: "p:a", effort: "high" },
+      { profile: "work", route: "builder.1-10", model: "p:b" },
+      { profile: "work", route: "builder.1-10", model: "p:c", effort: "low" },
+      { profile: "backup", route: "builder.7-10", model: "p:d", effort: "medium" },
+    ]);
+    const local = { ...mixed, chain: ["a", "claudeAgent:a", "p:c"] };
+    const file = parseModelsFile(JSON.stringify({ profiles: { work: { routes: { "builder.complex": local, reviewer: mixed } } } }), "fixture.jsonc");
+    const overrides = { ...inputs, file };
+    expect(resolveRoute(overrides, "reviewer")).toMatchObject({ ...mixed, source: "local", effort: "high" });
+    expect(resolveRoute(overrides, "job.nightly")).toMatchObject({ ...local, source: "local", effort: "high" });
+    expect(resolveRoute(overrides, "role.architect")).toMatchObject({ chain: ["claudeAgent:a", "p:c"], efforts: ["high", "low"], effort: "high" });
+    expect(builderAttempts(overrides, 8).map((a) => a.effort)).toEqual(["high", undefined, "low", "max", "medium"]);
+  });
+
+  test("legacy deduplication and shared or absent effort stay unchanged", () => {
+    for (const effort of ["low", undefined]) {
+      const routes = { "builder.simple": { chain: ["a", "a", "b"], effort } };
+      const stored = parseModelRoutes(JSON.stringify({ active: "work", profiles: { work: { routes } } }));
+      const attempts = builderAttempts(emptyRouteInputs({ server: stored }), 2);
+      expect(attempts.map((a) => a.model)).toEqual(["a", "b"]);
+      expect(attempts.map((a) => a.effort)).toEqual([effort, effort]);
+      if (!effort) expect(attempts.every((a) => !("effort" in a))).toBe(true);
+    }
+  });
+
+  test("malformed arrays report the route and validate length before deduplication", () => {
+    for (const [spec, message] of [
+      [{ ...mixed, effort: "low" }, "both"],
+      [{ chain, efforts: "high" }, "one entry"],
+      [{ chain: ["a", " a "], efforts: [null, null] }, "duplicate"],
+      [{ chain: ["a", "a"], efforts: [null] }, "one entry"],
+      [{ chain, efforts: [null, "invalid", null] }, "efforts[1]"],
+    ] as const) {
+      const raw = JSON.stringify({ profiles: { work: { routes: { reviewer: spec } } } });
+      expect(() => parseModelRoutes(raw)).toThrow("profile 'work'.routes.reviewer");
+      expect(() => parseModelRoutes(raw)).toThrow(message);
+      expect(() => parseModelsFile(raw, "fixture.jsonc")).toThrow("fixture.jsonc");
+    }
+  });
+
+  test("same ordered chain keeps efforts across scalar saves and carved bands", () => {
+    const saved = withRoute(server, "work", "reviewer", [" p:a ", "p:b", "p:c", "p:c"], "max");
+    expect(saved.profiles.work!.routes.reviewer).toEqual(mixed);
+    const carved = withRoute(saved, "work", "builder.4-6", ["p:z"], "medium");
+    const ranges = withBuilderRanges(carved, "work", [
+      { from: 1, to: 3, chain, effort: "high" },
+      { from: 4, to: 6, chain: ["p:z"] },
+      { from: 7, to: 10, chain, effort: "high" },
+    ]);
+    for (const name of ["builder.1-3", "builder.7-10"]) expect(ranges.profiles.work!.routes[name]).toEqual(mixed);
+    expect(withRoute(ranges, "work", "builder.simple", chain).profiles.work!.routes["builder.1-3"]).toEqual(mixed);
+  });
+
+  test("reordering drops the array and stores only the submitted scalar", () => {
+    const changed = { chain: [...chain].reverse(), effort: "medium" as const };
+    expect(withRoute(server, "work", "reviewer", changed.chain, changed.effort).profiles.work!.routes.reviewer).toEqual(changed);
+    expect(withBuilderRanges(server, "work", [{ from: 1, to: 10, ...changed }]).profiles.work!.routes["builder.1-10"]).toEqual(changed);
   });
 });
