@@ -99,7 +99,7 @@ function failedFirstRun(read: T3ThreadRead, threadId: string, runId?: string | n
       (recentRuns[0].ordinal !== undefined && recentRuns[0].ordinal !== 1) ||
       read.hasMore !== false || (thread.itemCount !== undefined && thread.itemCount !== items.length)) return;
   if (items.some((item) => (item.runId !== undefined && item.runId !== runId) ||
-      (item.sourceThreadId !== undefined && item.sourceThreadId !== threadId) || item.textTruncated)) return;
+      (item.sourceThreadId !== undefined && item.sourceThreadId !== threadId))) return;
 
   // T3's captured failed-run activity can include the MCP launch brief and workspace setup.
   // Neither is model work. Accept only that exact preamble, never a general command or user turn.
@@ -108,12 +108,12 @@ function failedFirstRun(read: T3ThreadRead, threadId: string, runId?: string | n
     if (brief?.position !== 0 || brief.type !== "user_message" || brief.createdBy !== "agent" ||
         brief.creationSource !== "mcp" || brief.status !== "completed" || brief.runId !== runId ||
         setup?.position !== 1 || setup.type !== "command_execution" || setup.status !== "completed" ||
-        setup.runId !== runId || !setup.itemId?.includes(":native-item:workspace-preparation%3A") ||
+        setup.runId !== runId || setup.textTruncated || !setup.itemId?.includes(":native-item:workspace-preparation%3A") ||
         setup.title !== "Workspace ready" || setup.text !== "$ Preparing workspace\nWorkspace preparation completed." ||
         items[2]?.position !== 2 || items[2].runId !== runId) return;
   } else if (items.length !== 1) return;
   const item = items.at(-1)!;
-  if (item.type !== "error" || item.status !== "failed" || item.title !== "Provider error" ||
+  if (item.textTruncated || item.type !== "error" || item.status !== "failed" || item.title !== "Provider error" ||
       (item.createdBy != null && item.createdBy !== "agent" && item.createdBy !== "provider") ||
       (item.creationSource && item.creationSource !== "provider")) return;
   return typeof item.text === "string" ? providerFailure(item.text) : undefined;

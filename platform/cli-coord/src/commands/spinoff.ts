@@ -4011,7 +4011,7 @@ export async function relaunchCreditFailures(db: Database | Store, mirrored: rea
       const repoPath = await rowRepoPathFor(db, row.repo);
       const title = await ticketTitleFor(db, row.ticket_ref, row.item_id);
       const result = await relaunchOnCreditFailure(row, entry.threadId, {
-        runId: entry.runId === row.t3_run_id ? entry.runId : null,
+        runId: row.t3_run_id,
         inputs,
         seam,
         launch: (models, routeEffort) => launchT3Spinoff(seam, withRouteEffort(row, routeEffort), repoPath, title, models),

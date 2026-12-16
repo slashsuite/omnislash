@@ -2095,6 +2095,7 @@ describe("credit error → next models profile (OB-1970)", () => {
     const fixture = JSON.parse(readFileSync(join(import.meta.dir, "../../../apps/cli/test/fixtures/t3/failed-run.json"), "utf8"));
     const activity: T3ThreadRead = fixture.result.activity;
     const items = activity.items.map((item) => ({ ...item, sourceThreadId: "t3-1", runId: "run-1" }));
+    items[0]!.textTruncated = true; // The launch brief text is never provider evidence.
     items[2]!.text = timeoutItem.text;
     const { db, fake, row } = await failedFirstTurn(items, 1, efforts);
     fake.threads[0]!.itemCount = activity.thread.itemCount!;
@@ -2150,8 +2151,8 @@ describe("credit error → next models profile (OB-1970)", () => {
     const { db, fake } = await failedFirstTurn([timeoutItem]);
     const { mirrored } = await reconcileT3Runs(db);
     const base = await fake.seam.read("t3-1");
-    await relaunchCreditFailures(db, mirrored.map((entry) => ({ ...entry, runId: "stale" })));
     const overrides: Partial<T3ThreadRead>[] = [
+      { thread: { ...base.thread, latestRunId: "other" }, recentRuns: [{ runId: "other", status: "failed" }] },
       { thread: { ...base.thread, runCount: 2 } },
       { recentRuns: [{ runId: "run-1", ordinal: 2, status: "failed" }] },
       { items: [{ ...timeoutItem, sourceThreadId: "other" }] },
