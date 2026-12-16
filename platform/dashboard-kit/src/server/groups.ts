@@ -5,14 +5,12 @@
 
 import type { Store } from "../../../../apps/cli/src/db/store.ts";
 import { AppError } from "../../../../apps/cli/src/errors.ts";
-import { getFocusProject } from "../../../../apps/cli/src/config.ts";
 import { getProject, listProjects } from "../../../../apps/cli/src/project.ts";
-import { listTeams } from "../../../../apps/cli/src/team.ts";
+import { listTeams, OTHER_GROUP } from "../../../../apps/cli/src/team.ts";
 
-/** The group of the projects in no team. A leading `_` is outside the team-name grammar, so no team can take it. */
-export const OTHER_GROUP = "_other";
-/** The group a page opens on when the URL names none and the focus project is in no group. */
-export const DEFAULT_GROUP = "slash";
+export { OTHER_GROUP };
+/** The synthetic group covering every team's projects. An empty `?team=` selects it. */
+export const ALL_TEAMS = "";
 
 export interface GroupProject {
   id: string;
@@ -20,9 +18,9 @@ export interface GroupProject {
 }
 
 export interface ProjectGroup {
-  /** The team name, or OTHER_GROUP. What `?team=` carries. */
+  /** The team name, OTHER_GROUP, or ALL_TEAMS. What `?team=` carries. */
   id: string;
-  /** `<icon> <display name or name>`, as the team's thread titles read. */
+  /** `<icon> <display name or name>`, "Other", or "All teams". */
   label: string;
   projects: GroupProject[];
 }
@@ -54,35 +52,28 @@ export async function projectGroups(store: Store): Promise<ProjectGroup[]> {
 }
 
 /**
- * What a page shows for `?team=` and `?project=`. A project names its own group, so an old `?project=` link still
- * opens (on that project, inside its group), and a team that does not hold the named project gives way to it. No
- * project: the named team, else the focus project's group, else Slash, else the first. An unknown project is
- * refused, since an empty page for a typo reads as "nothing here"; an unknown team falls back to the default. No
- * projects at all is the empty Other group.
+ * What a page shows for `?team=` and `?project=`. Omitting `?team=` (or naming an unknown one) selects the synthetic
+ * "All teams" group covering every project sorted by label. Naming `?project=` alone keeps "All teams" as the group
+ * and narrows `projectIds` to `[p.id]`; naming a team or `OTHER_GROUP` scopes to that group's projects (and narrows to
+ * `[p.id]` when `?project=` belongs to that group). An unknown project is refused so a typo never reads as empty.
  */
 export async function resolveScope(store: Store, ask: { team?: string | undefined; project?: string | undefined }): Promise<GroupScope> {
   const groups = await projectGroups(store);
-  // OS-214: a store with no projects (a fresh SQLite tracker) is an empty page, never a 500. A named project
-  // still has to exist, so it is refused below as before.
-  if (groups.length === 0 && ask.project === undefined) {
-    return { groups, group: { id: OTHER_GROUP, label: "Other", projects: [] }, project: null, projectIds: [] };
-  }
-  const groupOf = (projectId: string) => groups.find((g) => g.projects.some((p) => p.id === projectId));
+  const allProjects = groups.flatMap((g) => g.projects).sort((a, b) => a.label.localeCompare(b.label));
+  const allGroup: ProjectGroup = { id: ALL_TEAMS, label: "All teams", projects: allProjects };
+  const namedGroup = ask.team ? groups.find((g) => g.id === ask.team) : undefined;
+  const group = namedGroup ?? allGroup;
 
   if (ask.project !== undefined) {
     // By id or name, as `ob next --project` takes either.
     const found = await getProject(store, ask.project);
-    const group = found ? groupOf(found.id) : undefined;
-    const p = group?.projects.find((x) => x.id === found!.id);
-    if (!group || !p) throw new AppError(`no project '${ask.project}'`);
-    return { groups, group, project: p, projectIds: [p.id] };
+    const p = found ? allProjects.find((x) => x.id === found.id) : undefined;
+    if (!p) throw new AppError(`no project '${ask.project}'`);
+    if (group.projects.some((x) => x.id === p.id)) {
+      return { groups, group, project: p, projectIds: [p.id] };
+    }
+    return { groups, group, project: null, projectIds: group.projects.map((x) => x.id) };
   }
 
-  const focus = await getFocusProject(store);
-  const group =
-    (ask.team !== undefined ? groups.find((g) => g.id === ask.team) : undefined) ??
-    (focus ? groupOf(focus) : undefined) ??
-    groups.find((g) => g.id === DEFAULT_GROUP) ??
-    groups[0]!;
   return { groups, group, project: null, projectIds: group.projects.map((p) => p.id) };
 }
