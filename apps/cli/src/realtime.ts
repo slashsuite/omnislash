@@ -66,6 +66,7 @@ export interface Snapshot {
   whatsapp: WhatsappFeedItem[]; // read-only WhatsApp feed (102) — most-recent ingested messages
   whatsappStatus: StatusPerson[]; // current Status tray (629) — last 24h, others only; history is on-demand
   alertCount: number; // (#45) live count of un-acked alerts (computeAlerts − snoozed) — drives the header bell
+  alertCountsByTeam?: Record<string, number>; // un-acked alert counts per team (and OTHER_GROUP)
   branchAgeMax: number; // (QW6) the stale-branch threshold in days (alert rule 3 — `branch_age_days` setting); drives the PR "stale" chip
   itemsStamp: string; // (OS-25) the item count and latest updated_at: moves on any item write (an `ob order`, a priority, an add or rm), so a page that lists items re-reads on a push
   decisionsStamp: string; // (OS-241) the decision count and newest id: moves when a decision is recorded (an `ob spinoff check`), which touches no item
@@ -108,9 +109,15 @@ export async function snapshotFrom(store: Store, fetchIssues?: IssueFetcher): Pr
   const whatsappStatus = (await statusTray(store)).people;
   // (#45) The un-acked alert count rides the snapshot so the header bell updates live over the WS —
   // both computeAlerts + filterSnoozed are read-only.
-  const alertCount = (
-    await filterSnoozed(store, await computeAlerts(store, { focusProject: await getFocusProject(store) }))
-  ).length;
+  const activeAlerts = await filterSnoozed(
+    store,
+    await computeAlerts(store, { focusProject: await getFocusProject(store) }),
+  );
+  const alertCount = activeAlerts.length;
+  const alertCountsByTeam: Record<string, number> = {};
+  for (const a of activeAlerts) {
+    if (a.team) alertCountsByTeam[a.team] = (alertCountsByTeam[a.team] ?? 0) + 1;
+  }
   return {
     at: nowIso(),
     status,
@@ -121,6 +128,7 @@ export async function snapshotFrom(store: Store, fetchIssues?: IssueFetcher): Pr
     whatsapp,
     whatsappStatus,
     alertCount,
+    alertCountsByTeam,
     branchAgeMax: await settingNumFor(store, "branch_age_days"), // (QW6) same threshold alert rule 3 uses (default 3)
     itemsStamp: await itemsStamp(store),
     decisionsStamp: await decisionsStamp(store),

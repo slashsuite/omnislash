@@ -138,6 +138,8 @@ export interface AgentRow {
 }
 export interface AgentStatusRow extends AgentRow {
   expired: boolean;
+  /** The team of the agent's ticket project, OTHER_GROUP for a teamless project, or null. */
+  team?: string | null;
 }
 
 /**

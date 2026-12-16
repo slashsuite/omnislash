@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { and, asc, desc, eq, inArray, ne, not, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne, not, or, sql } from "drizzle-orm";
 import type { Ctx } from "../ctx.ts";
 import { orm } from "../db/orm.ts";
 import { event, prComment } from "../db/schema.ts";
@@ -13,6 +13,7 @@ import { FRONTIER_UNDER_POSTGRES, readFrontier, type FrontierView, type IssueFet
 import { listJournal, orderJournal } from "./log.ts";
 import { resolvePersonFor } from "./person.ts";
 import { recentlyDoneSpinoffs, type SpinoffRow } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
+import { OTHER_GROUP } from "../team.ts";
 import { priorityName } from "../priority.ts";
 import { NON_QUEUE_TYPES } from "../status.ts";
 import { listDeploys, notOkLiveDeploy, type DeployRow } from "./deploy.ts";
@@ -29,6 +30,7 @@ interface OpenItem {
   block_reason: string | null;
   block_owner: string | null;
   today_rank: number | null;
+  team?: string | null;
 }
 
 /**
@@ -58,8 +60,11 @@ export async function openItemsFor(db: Database | Store): Promise<OpenItem[]> {
       block_reason: s.t.item.block_reason,
       block_owner: s.t.item.block_owner,
       today_rank: s.t.item.today_rank,
+      matched_project_id: s.t.project.id,
+      team_name: s.t.project.team_name,
     })
     .from(s.t.item)
+    .leftJoin(s.t.project, eq(s.t.project.id, s.t.item.project_id))
     // OB-2004: a reference document is not work, so it is never in focus or blocked, whatever its rank.
     // OS-337: nor is a decided decision, the same rule as `ob list --open`.
     .where(and(ne(s.t.item.status, "done"), not(inArray(s.t.item.type, NON_QUEUE_TYPES)), notDecidedDecision(s)))
@@ -68,8 +73,12 @@ export async function openItemsFor(db: Database | Store): Promise<OpenItem[]> {
       asc(s.t.item.today_rank),
       desc(s.t.item.updated_at),
       asc(s.t.item.id),
-    )) as Array<Omit<OpenItem, "priority"> & { priority: number | null }>;
-  return rows.map((r) => ({ ...r, priority: r.priority !== null ? priorityName(r.priority) : null }));
+    )) as Array<Omit<OpenItem, "priority" | "team"> & { priority: number | null; matched_project_id: string | null; team_name: string | null }>;
+  return rows.map(({ matched_project_id, team_name, ...r }) => ({
+    ...r,
+    priority: r.priority !== null ? priorityName(r.priority) : null,
+    team: matched_project_id !== null ? (team_name ?? OTHER_GROUP) : null,
+  }));
 }
 
 export type PrState = "authoring" | "waiting-review" | "addressing-comments";
@@ -219,9 +228,36 @@ export interface StatusSnapshot {
  * `fetchIssues` is an injectable seam for the wayfinder frontier (221) so tests never hit GitHub; prod
  * omits it and the reader uses the live GraphQL fetch.
  */
+async function attachAgentTeams(s: Store, agents: AgentStatusRow[]): Promise<AgentStatusRow[]> {
+  const tickets = [...new Set(agents.flatMap((a) => (a.ticket ? [a.ticket] : [])))];
+  if (tickets.length === 0) return agents.map((a) => ({ ...a, team: null }));
+  const rows = (await s.q
+    .select({
+      id: s.t.item.id,
+      ref: s.t.item.ref,
+      matched_project_id: s.t.project.id,
+      team_name: s.t.project.team_name,
+    })
+    .from(s.t.item)
+    .leftJoin(s.t.project, eq(s.t.project.id, s.t.item.project_id))
+    .where(or(inArray(s.t.item.id, tickets), inArray(s.t.item.ref, tickets)))) as Array<{
+    id: string;
+    ref: string | null;
+    matched_project_id: string | null;
+    team_name: string | null;
+  }>;
+  const teamByTicket = new Map<string, string | null>();
+  for (const r of rows) {
+    const team = r.matched_project_id !== null ? (r.team_name ?? OTHER_GROUP) : null;
+    teamByTicket.set(r.id, team);
+    if (r.ref) teamByTicket.set(r.ref, team);
+  }
+  return agents.map((a) => ({ ...a, team: a.ticket ? (teamByTicket.get(a.ticket) ?? null) : null }));
+}
+
 export async function buildStatus(db: Database | Store, fetchIssues?: IssueFetcher): Promise<StatusSnapshot> {
   const s = asStore(db);
-  const agents = await listAgents(s);
+  const agents = await attachAgentTeams(s, await listAgents(s));
   const open = await openItemsFor(s);
   // The LIVE frontier fetch needs a GitHub token from the unported credential path, so under Postgres it
   // is named rather than silently omitted — an absent section reads exactly like an empty frontier. An

@@ -13,7 +13,9 @@ import { dependencyRaises, type Raises } from "../dep-priority.ts";
 import { effectivePriority, PRIORITY_CRITICAL, PRIORITY_FLAKE, PRIORITY_HIGH, PRIORITY_URGENT } from "../priority.ts";
 import { print } from "../output.ts";
 import type { Store } from "../db/store.ts";
-import { openCiNotices } from "../ci-main.ts";
+import { openCiNotices, projectForRepo } from "../ci-main.ts";
+import { listProjects } from "../project.ts";
+import { OTHER_GROUP } from "../team.ts";
 
 /** A surfaced alert. `key` is stable (`rule:entity`); `state_hash` encodes the
  * underlying state so a snooze auto-expires once that state changes. */
@@ -24,6 +26,8 @@ export interface Alert {
   entity: string; // PR ref, ticket, or local item id
   message: string;
   state_hash: string;
+  /** The team owning this alert, OTHER_GROUP for a teamless project, or null for global/unmatched alerts. */
+  team?: string | null;
 }
 
 const LABELS: Record<number, string> = {
@@ -100,6 +104,19 @@ export async function computeAlerts(store: Store, opts: ComputeOpts): Promise<Al
   const now = opts.now ?? nowIso();
   const focus = opts.focusProject;
   const raises = await dependencyRaises(store, focus);
+  const projects = await listProjects(store);
+  const projectById = new Map(projects.map((p) => [p.id, p]));
+  const teamOfProject = (p: { team_name: string | null } | null | undefined): string | null =>
+    p ? (p.team_name ?? OTHER_GROUP) : null;
+  const teamOfProjectId = (projectId: string | null | undefined): string | null =>
+    projectId ? teamOfProject(projectById.get(projectId)) : null;
+  const teamOfRepo = (repo: string | null | undefined): string | null =>
+    repo ? teamOfProject(projectForRepo(projects, repo)) : null;
+  const repoFromPr = (pr: string | null | undefined): string | null => {
+    if (!pr) return null;
+    const idx = pr.indexOf("#");
+    return idx > 0 ? pr.slice(0, idx) : null;
+  };
   const alerts: Alert[] = [];
 
   const unreviewedHrs = await settingNumFor(store, "alert_pr_unreviewed_hours");
@@ -178,6 +195,7 @@ export async function computeAlerts(store: Store, opts: ComputeOpts): Promise<Al
       entity,
       message: `high-priority PR ready ${fmtH(hrs)} with no review yet — ping the reviewer`,
       state_hash: `${reviewCount}:${latestReview}:${item.updated_at}`,
+      team: teamOfProjectId(item.project_id) ?? teamOfRepo(repoFromPr(pr)),
     });
   }
 
@@ -194,6 +212,7 @@ export async function computeAlerts(store: Store, opts: ComputeOpts): Promise<Al
       entity: item.id,
       message: `high-priority work untouched ${fmtD(days)}: "${item.title}"`,
       state_hash: item.updated_at,
+      team: teamOfProjectId(item.project_id),
     });
   }
 
@@ -208,6 +227,7 @@ export async function computeAlerts(store: Store, opts: ComputeOpts): Promise<Al
       entity: p.pr,
       message: `branch open ${p.branch_age_days}d (> ${branchAgeMax}d) and not merged`,
       state_hash: `${p.branch_age_days}:open`,
+      team: teamOfRepo(repoFromPr(p.pr)),
     });
   }
 
@@ -223,6 +243,7 @@ export async function computeAlerts(store: Store, opts: ComputeOpts): Promise<Al
       entity: item.id,
       message: `blocked ${fmtD(days)} with no movement${reason}: "${item.title}" — chase it`,
       state_hash: item.updated_at,
+      team: teamOfProjectId(item.project_id),
     });
   }
 
@@ -257,6 +278,7 @@ export async function computeAlerts(store: Store, opts: ComputeOpts): Promise<Al
         // succeeds or until it starts failing for a different reason, which are the two things worth
         // being told about.
         state_hash: `${h.last_success_at ?? "never"}:${errorSignature(h.last_error)}`,
+        team: null,
       });
       continue;
     }
@@ -268,6 +290,7 @@ export async function computeAlerts(store: Store, opts: ComputeOpts): Promise<Al
         entity: h.job,
         message: `${h.job} has not succeeded in ${fmtSecs(h.quiet_s ?? 0)} (scheduled every ${fmtSecs(h.cadence_s ?? 0)}). Read its log`,
         state_hash: h.last_success_at ?? "never",
+        team: null,
       });
       continue;
     }
@@ -281,6 +304,7 @@ export async function computeAlerts(store: Store, opts: ComputeOpts): Promise<Al
         // Constant, so an "I know, it is off on purpose" snooze holds until the job actually runs for
         // the first time, at which point the alert is gone anyway.
         state_hash: "never",
+        team: null,
       });
       continue;
     }
@@ -299,6 +323,7 @@ export async function computeAlerts(store: Store, opts: ComputeOpts): Promise<Al
         // As with rule 7, the count is out of the hash: it moves on every run, so including it would
         // undo a snooze minutes later for the same job dying the same way.
         state_hash: h.last_success_at ?? "never",
+        team: null,
       });
     }
   }
@@ -324,6 +349,7 @@ export async function computeAlerts(store: Store, opts: ComputeOpts): Promise<Al
       // The failure REASON, not the timestamp: re-checking a still-broken credential must not undo a
       // snooze, while a credential that starts failing differently is worth being told about again.
       state_hash: `fail:${errorSignature(c.detail)}`,
+      team: null,
     });
   }
 
@@ -341,6 +367,7 @@ export async function computeAlerts(store: Store, opts: ComputeOpts): Promise<Al
       entity: `${n.repo} · ${n.workflow}`,
       message: `${n.conclusion} on main at ${(n.sha ?? "").slice(0, 7)} since ${n.told_at}${n.target ? `, told ${n.target}` : ", nobody was told (the project is in no team, or the repo is no project's remote)"}: ${n.run_url ?? "no run url"}`,
       state_hash: n.run_id,
+      team: teamOfRepo(n.repo),
     });
   }
 
@@ -357,6 +384,7 @@ export async function computeAlerts(store: Store, opts: ComputeOpts): Promise<Al
       entity: j.name,
       message: `scheduled job ${j.name} has failed ${j.consecutive_failures} runs in a row${j.last_error ? `. Last error: ${j.last_error}` : ""}. See /schedules or \`ob schedule show ${j.name} --runs 10\``,
       state_hash: `run:${j.latest_failed_run_id}`,
+      team: j.team ?? null,
     });
   }
 
