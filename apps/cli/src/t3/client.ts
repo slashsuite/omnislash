@@ -654,6 +654,7 @@ export interface T3Capabilities {
 }
 
 export interface T3ThreadRun {
+  ordinal?: number;
   runId: string;
   status: string;
   requestedAt?: string;
@@ -678,6 +679,7 @@ export interface T3Thread {
   pendingRequestCount?: number;
   /** How many timeline items the thread holds: the page a recent-items read starts from (OB-1710). */
   itemCount?: number;
+  runCount?: number;
   /** The thread that spawned this one, and how — `subagent` for a delegated child (1124's tree). */
   parentThreadId?: string | null;
   relationshipToParent?: string | null;
@@ -721,6 +723,9 @@ export interface T3ThreadRead {
   recentRuns: T3ThreadRun[];
   items: Array<{
     position: number;
+    sourceThreadId?: string;
+    textTruncated?: boolean;
+    itemId?: string;
     runId?: string | null;
     type: string;
     status: string;
