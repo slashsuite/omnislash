@@ -465,8 +465,8 @@ export function builderAttempts(inputs: RouteInputs, c: number): BuilderAttempt[
 }
 
 /** The Decisions line a move along a chain records. Pure. */
-export function routeMoveNote(route: string, from: string, to: string): string {
-  return `route ${route}: ${from} -> ${to} (quota)`;
+export function routeMoveNote(route: string, from: string, to: string, reason = "quota"): string {
+  return `route ${route}: ${from} -> ${to} (${reason})`;
 }
 
 // --- review readers ------------------------------------------------------------------------------------------

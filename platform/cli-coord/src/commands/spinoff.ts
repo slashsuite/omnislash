@@ -3985,24 +3985,33 @@ export async function relaunchCreditFailures(db: Database | Store, mirrored: rea
   try {
     inputs = await routeInputsOrRefuse(db);
   } catch (err) {
-    warn(`  ⚠ credit-fallback check skipped: ${(err as Error).message}`);
+    warn(`  ⚠ route fallback check skipped: ${(err as Error).message}`);
     return;
   }
   const s = asStore(db);
   for (const entry of failed) {
+    const holder = crypto.randomUUID();
+    let held: string | undefined;
     try {
-      const stored = ((await s.q
-        .select()
+      const [candidate] = await s.q
+        .select({ id: s.t.spinoff.id })
         .from(s.t.spinoff)
         .where(and(eq(s.t.spinoff.t3_thread_id, entry.threadId), eq(s.t.spinoff.status, "launched")))
-        .limit(1)) as SpinoffRow[])[0];
-      if (!stored) continue;
+        .limit(1);
+      if (!candidate) continue;
+      // A concurrent reconcile may have replaced the thread while we acquired the row claim.
+      const resource = spinoffClaimKey(candidate.id);
+      if (!(await acquireLease(s, resource, holder, CLAIM_TTL_S)).ok) continue;
+      held = resource;
+      const stored = await storedSpinoffRow(s, candidate.id);
+      if (stored?.status !== "launched" || stored.t3_thread_id !== entry.threadId) continue;
       // OB-2075: the new thread of an urgent ticket opens on complex even when its first (adopted) thread kept another model.
       const { row } = await urgentLaunchRow(db, stored);
       const seam = await t3Seam();
       const repoPath = await rowRepoPathFor(db, row.repo);
       const title = await ticketTitleFor(db, row.ticket_ref, row.item_id);
       const result = await relaunchOnCreditFailure(row, entry.threadId, {
+        runId: row.t3_run_id,
         inputs,
         seam,
         launch: (models, routeEffort) => launchT3Spinoff(seam, withRouteEffort(row, routeEffort), repoPath, title, models),
@@ -4018,7 +4027,9 @@ export async function relaunchCreditFailures(db: Database | Store, mirrored: rea
       if (result.kind === "failed") warn(`  ✗ ${row.ticket_ref}: ${result.reason}`);
       if (result.kind === "skipped") warn(`  ⚠ ${row.ticket_ref}: ${result.reason}`);
     } catch (err) {
-      warn(`  ⚠ ${entry.ticket}: credit-fallback check failed: ${(err as Error).message}`);
+      warn(`  ⚠ ${entry.ticket}: route fallback check failed: ${(err as Error).message}`);
+    } finally {
+      if (held) await releaseLease(s, held, holder).catch((err) => warn(`  ⚠ releasing ${held}: ${err.message}`));
     }
   }
 }

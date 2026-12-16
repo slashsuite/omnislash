@@ -153,7 +153,7 @@ export class T3Error extends AppError {
    * surface tolerates a deleted thread and propagates everything else.
    */
   readonly code: string | undefined;
-  constructor(kind: T3FailureKind, message: string, remedy?: string, code?: string) {
+  constructor(kind: T3FailureKind, message: string, remedy?: string, code?: string, readonly refusal?: { tool: string; message: string }) {
     super(message);
     this.name = "T3Error";
     this.kind = kind;
@@ -654,6 +654,7 @@ export interface T3Capabilities {
 }
 
 export interface T3ThreadRun {
+  ordinal?: number;
   runId: string;
   status: string;
   requestedAt?: string;
@@ -678,6 +679,7 @@ export interface T3Thread {
   pendingRequestCount?: number;
   /** How many timeline items the thread holds: the page a recent-items read starts from (OB-1710). */
   itemCount?: number;
+  runCount?: number;
   /** The thread that spawned this one, and how — `subagent` for a delegated child (1124's tree). */
   parentThreadId?: string | null;
   relationshipToParent?: string | null;
@@ -721,6 +723,10 @@ export interface T3ThreadRead {
   recentRuns: T3ThreadRun[];
   items: Array<{
     position: number;
+    sourceThreadId?: string;
+    textTruncated?: boolean;
+    itemId?: string;
+    runId?: string | null;
     type: string;
     status: string;
     title?: string | null;
@@ -1010,7 +1016,8 @@ export class T3Client {
       } catch {
         parsed = { message: text };
       }
-      throw new T3Error("refused", `${name}: ${parsed.message ?? text ?? "tool reported an error"}`, remedyForToolError(parsed.code), parsed.code);
+      const message = parsed.message ?? text ?? "tool reported an error";
+      throw new T3Error("refused", `${name}: ${message}`, remedyForToolError(parsed.code), parsed.code, { tool: name, message });
     }
     return (body.result.structuredContent ?? parseTextContent(body.result.content)) as T;
   }
