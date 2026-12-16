@@ -46,7 +46,6 @@ function readBoundaries(root: string, overrides: ScopeOverrides) {
   if (!projects || typeof projects !== "object" || Array.isArray(projects)) return;
 
   const boundaries = new Map<string, string>();
-  const outputs = new Map<string, string>();
   for (const [key, source] of Object.entries(projects)) {
     if (!key.trim() || typeof source !== "string" || /[*?{}[\]!]/.test(source)) return;
     const path = relativePath(source);
@@ -54,23 +53,23 @@ function readBoundaries(root: string, overrides: ScopeOverrides) {
     add(boundaries, path, projectId(key));
   }
 
-  const features = (overrides.features ?? []).map(({ path, project, name }) => ({
-    path: relativePath(path), project, name,
-  }));
-  // Validate against project roots before adding any feature boundaries.
-  for (const { path, project, name } of features) {
-    if (!path || !name.trim() || closest(boundaries, path) !== projectId(project)) return;
+  const projectRoots = new Map(boundaries);
+  for (const feature of overrides.features ?? []) {
+    const path = relativePath(feature.path);
+    if (!path || !feature.name.trim() || projectRoots.has(path)) return;
+    if (closest(projectRoots, path) !== projectId(feature.project)) return;
+    add(boundaries, path, featureId(feature.project, feature.name));
   }
-  for (const { path, project, name } of features) {
-    if (path) add(boundaries, path, featureId(project, name));
-  }
+
+  const producers = new Set(boundaries.values());
   for (const output of overrides.generated ?? []) {
     const path = relativePath(output.path);
     const { project, feature } = output;
-    if (!path || !Object.hasOwn(projects, project) || (feature !== undefined && !feature.trim())) return;
-    add(outputs, path, feature ? featureId(project, feature) : projectId(project));
+    const producer = feature === undefined ? projectId(project) : featureId(project, feature);
+    if (!path || !producers.has(producer)) return;
+    add(boundaries, path, producer);
   }
-  return { boundaries, outputs };
+  return boundaries;
 }
 
 /** Read once. Unsupported or incomplete metadata must never narrow ownership. */
@@ -79,14 +78,13 @@ export function discoverProjectScopes(root: string, overrides: ScopeOverrides = 
   try {
     index = readBoundaries(root, overrides);
   } catch {
-    // Missing, unreadable or malformed workspace.
-    index = undefined;
+    // Unreadable or malformed YAML leaves every path shared.
   }
 
   function scopeFor(input: string): string {
     const path = relativePath(input);
     if (!index || !path) return shared;
-    return closest(index.outputs, path) ?? closest(index.boundaries, path) ?? shared;
+    return closest(index, path) ?? shared;
   }
 
   return {

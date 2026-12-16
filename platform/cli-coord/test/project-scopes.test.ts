@@ -86,6 +86,23 @@ test("conflicting outputs and invalid feature ownership fail closed", () => {
     { path: "out", project: "app" }, { path: "./out", project: "lib/a" },
   ] }).scopeFor("out/file")).toBe("repo:shared");
   expect(discoverProjectScopes(root, { features: [
+    { path: "apps/web", project: "app", name: "all" },
+  ] }).scopeFor("README.md")).toBe("repo:shared");
+  expect(discoverProjectScopes(root, { features: [
     { path: "apps/web/src/lib", project: "app", name: "wrong" },
   ] }).scopeFor("apps/web/src/lib")).toBe("repo:shared");
+});
+
+test("generated ownership respects deeper roots, ties and declared producers", () => {
+  const root = fixture(workspace);
+  const { scopeFor } = discoverProjectScopes(root, { generated: [
+    { path: "apps", project: "lib/a" },
+    { path: "apps/web/src/lib", project: "app" },
+  ] });
+  expect(scopeFor("apps/output")).toBe("project:lib%2Fa");
+  expect(scopeFor("apps/web/main")).toBe("project:app");
+  expect(scopeFor("apps/web/src/lib/main")).toBe("repo:shared");
+  expect(discoverProjectScopes(root, { generated: [
+    { path: "out", project: "app", feature: "unknown" },
+  ] }).scopeFor("out")).toBe("repo:shared");
 });
