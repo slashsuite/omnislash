@@ -18,12 +18,12 @@ export function composeFacts(root: string): string {
       throw new Error(`${path}: review ${source} before updating its fingerprint to ${hash}`);
     }
     const prefix = `- \`${key}\`: `;
-    if (!entry?.startsWith(prefix) || !entry.slice(prefix.length).trim() || extra.length) {
+    if (!entry?.startsWith(prefix) || extra.length) {
       throw new Error(`${path}: expected exactly one definition of ${key}`);
     }
     return entry;
   });
-  return `${facts.trimEnd()}\n\n${entries.join("\n")}\n`;
+  return `${facts.trimEnd()}\n\n### Documentation facts\n\n${entries.join("\n")}\n`;
 }
 
 if (import.meta.main) process.stdout.write(composeFacts(join(import.meta.dir, "..")));

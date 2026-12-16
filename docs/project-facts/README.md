@@ -32,9 +32,11 @@ Reproduce the full ranking with
 | apps/cli/src/api/client-handlers.ts | 17 |
 
 Separately, the 100 most recently updated project records sampled on 2026-12-16
-contained two mirrored conflict notes for one pair of revisions. Both named
+(selected with `ob list --project omnislash --limit 100 --by updated`, then
+read with `ob show` for each result) contained two mirrored conflict notes for one pair of revisions. Both named
 `apps/cli/src/api/server.ts`, so that file has one verified event. Coverage for
-other paths and unrecorded resolutions is unknown. The samples cover different
+other paths and unrecorded resolutions is unknown. The conflict recorder skips
+conflicts confined to facts and lockfiles, so it cannot measure facts-only events. The samples cover different
 populations. Facts led by edit frequency, while the server merits separate
 investigation based on the recorded conflict.
 
