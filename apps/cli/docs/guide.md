@@ -1370,6 +1370,10 @@ The repair prunes stale links to this checkout and retires the old Codex
 `missing-policy`, update the checkout. Codex role skills require
 `allow_implicit_invocation: false` in `agents/openai.yaml`.
 
+For `no-codex` or `no-agy`, start that provider once. For `no-checkout` or
+`no-skills`, check that the checkout contains a skills folder with ob skills.
+An `error` includes the underlying file or policy error.
+
 **Antigravity.** Antigravity (`agy`) loads no skill from `~/.claude/skills`. Its global customization root is
 `~/.gemini/config/`, and a `~/.gemini/config/skills.json` whose `entries` name a folder makes it scan that folder
 one level deep for `<name>/SKILL.md`. So one entry naming the omnislash `skills` folder gives agy every ob skill,

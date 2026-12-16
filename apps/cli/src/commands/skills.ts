@@ -262,6 +262,9 @@ function renderSkillLinks(links: SkillLink[], fix: boolean): string {
     .join("\n");
 }
 
+// T3 asks Codex for skills/list. Its antigravityUserSkillDirectories scans
+// config/skills and antigravity-cli/skills, deduplicating by skill name.
+// .agents/skills is project-scoped for Antigravity.
 function providerLinks(provider: "codex" | "antigravity", root: string, skills: string, fix: boolean) {
   const link = provider === "codex" ? join(root, "skills") : join(root, "config", "skills");
   const names: string[] = [];
@@ -284,7 +287,6 @@ function providerLinks(provider: "codex" | "antigravity", root: string, skills: 
       const metadata = existsSync(yaml) ? Bun.YAML.parse(readFileSync(yaml, "utf8")) as { policy?: { allow_implicit_invocation?: boolean } } : null;
       if (metadata?.policy?.allow_implicit_invocation !== false) return result("missing-policy", `update ${name} in ${skills}`);
     }
-    if (!names.length) return result("no-skills", `no ob skills in ${skills}`);
     const entries = existsSync(link) ? readdirSync(link) : [];
     for (const name of names) {
       const path = join(link, name);
@@ -305,11 +307,12 @@ function providerLinks(provider: "codex" | "antigravity", root: string, skills: 
       if (!lstatSync(path).isSymbolicLink()) continue;
       const target = canonical(resolve(link, readlinkSync(path)));
       if (target !== (legacy ? skills : join(skills, name))) continue;
-      if (fix && !(legacy && conflicts.length)) unlinkSync(path);
+      if (fix) unlinkSync(path);
       else pending.push(name);
     }
     if (conflicts.length) return result("conflict", `left as is: ${conflicts.join(", ")}`);
     if (pending.length) return result("drift", `--fix reconciles ${pending.join(", ")}`);
+    if (!names.length) return result("no-skills", `no ob skills in ${skills}`);
     return result("linked", names.join(", "));
   } catch (error) {
     return result("error", (error as Error).message);
@@ -335,7 +338,7 @@ export async function cmdSkills(ctx: Ctx): Promise<void> {
   if (ctx.mode === "json") print(JSON.stringify({ links, antigravity, codex, agyLinks }, null, 2));
   else {
     const lines = [renderSkillLinks(links, fix), `codex ${codex.link} ${codex.state} (${codex.detail})`];
-    if (agyLinks.state !== "no-agy") lines.push(`antigravity ${agyLinks.link} ${agyLinks.state} (${agyLinks.detail})`);
+    lines.push(`antigravity ${agyLinks.link} ${agyLinks.state} (${agyLinks.detail})`);
     print([...lines, renderAgy(antigravity, fix)].join("\n"));
   }
 }

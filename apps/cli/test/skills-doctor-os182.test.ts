@@ -85,6 +85,7 @@ test("doctor lists every link into a checkout with its state and changes nothing
     `older ${join(bus, "skills", "older")} differs (omnibus newer)`,
     `same ${join(bus, "skills", "same")} same`,
     `codex ${join(home, "custom-codex", "skills")} no-codex (start Codex first)`,
+    `antigravity ${join(home, ".gemini", "config", "skills")} no-agy (start Antigravity first)`,
     `antigravity ${join(home, ".gemini", "config", "skills.json")} no-agy (no ~/.gemini; left as is)`,
   ]);
   for (const name of ["same", "newer", "older", "busonly"]) expect(readlinkSync(join(links, name))).toBe(join(bus, "skills", name));
@@ -277,9 +278,21 @@ test("doctor migrates flat provider links, prunes removed skills and leaves unre
   for (const dir of [codex, agy]) expect(report).toContain(`${dir} linked`);
   const conflict = join(codex, "ob-other");
   rmSync(conflict);
+  symlinkSync(source, nested);
   symlinkSync(join(home, "gone"), conflict);
   expect((await doctor(home, ["--fix"])).out).toContain(`codex ${codex} conflict`);
   expect(readlinkSync(conflict)).toBe(join(home, "gone"));
+  expect(lstatSync(nested, { throwIfNoEntry: false })).toBeUndefined();
+}, spawnBudget(20));
+
+test("doctor prunes managed links even after the last ob skill is removed", async () => {
+  const { home, slash } = fakeHome();
+  const dir = join(home, "custom-codex", "skills");
+  mkdirSync(dir, { recursive: true });
+  symlinkSync(join(slash, "skills"), join(dir, "omnislash"));
+  symlinkSync(join(slash, "skills", "ob-old"), join(dir, "ob-old"));
+  expect((await doctor(home, ["--fix"])).out).toContain(`codex ${dir} no-skills`);
+  for (const name of ["omnislash", "ob-old"]) expect(lstatSync(join(dir, name), { throwIfNoEntry: false })).toBeUndefined();
 }, spawnBudget(20));
 
 test("Codex requires explicit invocation for role skills before linking", async () => {
