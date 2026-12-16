@@ -1013,6 +1013,7 @@ ob spinoff sendback 134 --note 'gate fails: fix x.ts'  # architect: handed-off -
 ob spinoff resume PS-722 --note 'design doc merged; building the rest'  # handed-off -> building, out of the sentinel inbox (OS-235)
 ob spinoff reopen 2022 --note 'landed before PR #514 merged'  # landed -> building, refused if reconcile would land it again (OB-2180)
 ob spinoff mix --since 2026-10-01                 # band share vs 50/30/20 + outcome per model and work tag
+ob spinoff style-report --since 2026-12-16        # caveman-ultra vs normal landed token usage and verdicts
 ```
 A manual drain launches every pending row that is not lease-blocked (#97). Agent count is not a reason to leave a row pending (ob 767): expired/stale
 builders do not occupy a launch slot, and `ob agent done` is not required to free the next tab.

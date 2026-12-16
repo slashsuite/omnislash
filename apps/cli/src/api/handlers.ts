@@ -11,6 +11,7 @@ import { builderIdOf, refKey } from "../../../../platform/cli-coord/src/clean-re
 import { recordNoFlakeSlot, refuseHeldFlakeSlot } from "../../../../platform/cli-coord/src/spinoff-flake.ts";
 import { recordParallel, refuseHeldRepoSlot } from "../../../../platform/cli-coord/src/spinoff-repo-slot.ts";
 import { pausedRowReason, recordAllowPaused, refusePausedProject } from "../../../../platform/cli-coord/src/spinoff-paused.ts";
+import { parseOutputStyleSetting } from "../../../../platform/cli-coord/src/spinoff-style.ts";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -511,7 +512,10 @@ export async function configRead(store: Store, key: string | null): Promise<Conf
 /** `ob config set <k> <v>`: the server stays the source of truth, so the write is a plain upsert. */
 export async function configSet(store: Store, req: ConfigSetRequest): Promise<ConfigSetResponse> {
   if (req.value === null) await deleteConfig(store, req.key);
-  else await setConfig(store, req.key, req.value);
+  else {
+    if (req.key === "spinoff_output_style") parseOutputStyleSetting(req.value);
+    await setConfig(store, req.key, req.value);
+  }
   return { key: req.key, value: req.value };
 }
 
