@@ -84,15 +84,14 @@ only modified tracked files and silently drops new ones.
 
 **Check before every push, including the first.** Follow `ob-land` step 3 before pushing, uploading visuals, opening a PR and handing off. Fetch the intended base (default main) or the open PR’s actual target and test the merge with `--merge-only`. Rebase only on a proven conflict and resolve by hand. Stop on unknown results and diagnose them. Lag and overlap alone never require rewriting, merging the target in or repeating valid checks on an unchanged head. A changed head needs fresh applicable evidence.
 
-**Modernize the idea, not just the branch.** A clean rebase does not prove the change still
-belongs on main. Before you rebase:
+**Check for duplicate work before PR creation even on a clean head, and before any conflict rebase.** Use the refreshed intended base or the open PR’s actual target.
 
 - Read what `origin/<base>` gained since your fork on the paths you touch (`git log --oneline <fork>..origin/<base> -- <paths>`),
   and search `origin/<base>` and open PRs for the same behaviour under another name.
-- If main already solves the same problem, or another change now owns that behaviour, **stop and say so**:
+- If the target already solves the same problem, or another change now owns that behaviour, **stop and say so**:
   `ob agent register --id <branch> --status blocked --note '<what already landed, with its SHA>'`. Do not rebase a second
   implementation onto it, and do not open a PR.
-- Compare the old and new commit series with `git range-diff` after the rebase. No behaviour you meant to keep may disappear,
+- Only after a rewrite, compare the old and new commit series with `git range-diff`. No behaviour you meant to keep may disappear,
   and no behaviour that already landed may come back.
 
 **Pushing a rebased branch.** Record the remote head SHA **before** the rebase (`git rev-parse origin/<branch>`, or

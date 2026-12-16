@@ -589,7 +589,7 @@ green. The same holds in every repo: a check that passed on the current PR head 
 through `ob-land`'s gating-seat steps (2, 3, 4b, 5: `gh pr merge --match-head-commit <verified-sha> --squash --delete-branch`, then apply step 5’s deployment branch and closure rule). The deploy belongs to whoever gated and merged: a team's sentinel runs it too, plus any deploy the repo's `AGENTS.md` names. Publishing a package release stays where the repo's rules put it.
 A builder's "green" is evidence; the merged PR plus `ob deploy status` is the record.
 
-**While GitHub is down, land without a PR.** When githubstatus.com shows an outage, or `gh` keeps failing, gated work may land without a PR: the architect or sentinel that gates it squashes it onto `main` and pushes. Every other step still applies: the gate, the verdict (`ob-land` step 1), the deploy and `ob close`. The closing note (`ob close --note`) says it landed without a PR because GitHub was down. A builder still never lands its own work.
+**GitHub outage exception for proven main targets only.** Stop if the target is unknown, is not `main`, or a fresh merge check against fetched `main` cannot confirm a clean merge. Never infer the target from an outage. When githubstatus.com shows an outage, or `gh` keeps failing, gated work may land without a PR: the architect or sentinel that gates it squashes it onto `main` and pushes. Every other step still applies: the gate, the verdict (`ob-land` step 1), the deploy and `ob close`. The closing note (`ob close --note`) says it landed without a PR because GitHub was down. A builder still never lands its own work.
 
 Do not open a sentinel thread by hand unless the owner asks; ob starts the team's sentinel run itself when a handoff needs one.
 
@@ -686,8 +686,8 @@ wait for the UI review on a dashboard PR, `gh pr merge --match-head-commit <veri
   trail (`ob show <ticket>`). Squash with `--subject '<type>(<area>): <title> (#<pr>)' --body-file <plain body>` after the
   land guard passes on that subject and body. A brief for such a repo never asks for a ref in a subject or a `State:` line in git.
 - **Follow the repo's landing convention.** In your main repo every change lands through a PR: impl
-  on the builder's BRANCH, then a `landable` verdict, then the builder's PR, which the sentinel gates and squash-merges with `gh pr merge --squash
-  --delete-branch`. Nobody pushes to `main`. In your main repo the **architect checkout is `main`**. Charts/decisions
+  on the builder's BRANCH, then a `landable` verdict, then the builder's PR, which the sentinel gates and squash-merges with the verified SHA pinned under `ob-land` step 4b.
+  Follow step 5’s deployment branch and closure rule. Nobody pushes to `main`. In your main repo the **architect checkout is `main`**. Charts/decisions
   land via a short-lived `chart/…` branch and its own PR, which you open and merge: never commit to `main` directly. Read the
   repo's CLAUDE.md for which; never commit implementation straight to `main`. **Stage new files
   explicitly: never `git commit -am`** (drops new files).
