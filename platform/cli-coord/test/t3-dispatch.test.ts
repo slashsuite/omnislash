@@ -1845,10 +1845,11 @@ describe("credit error → next models profile (OB-1970)", () => {
     db.close();
   });
 
-  test("OS-145: a quota move writes `route <name>: <from> -> <to> (quota)` on the ticket's Decisions trail; a non-quota error does not move", async () => {
+  test("OS-145: route moves record their reason on the Decisions trail", async () => {
     modelsFile(PROFILES);
-    for (const [refuse, moved] of [
-      [CREDIT, true],
+    for (const [refuse, reason] of [
+      [CREDIT, "quota"],
+      [() => new T3Error("refused", "t3_thread_launch: Provider timed out", undefined, "orchestration_error", { tool: "t3_thread_launch", message: "Provider timed out" }), "provider_timeout"],
       [() => new T3Error("refused", "overloaded", undefined, "orchestration_error"), false],
     ] as const) {
       const dbPath = freshDbPath();
@@ -1867,8 +1868,8 @@ describe("credit error → next models profile (OB-1970)", () => {
       restoreStderr?.();
       restoreStderr = null;
       const notes = (await decisionsForItem(db, ref)).map((d) => d.note ?? "");
-      const line = "route builder.4-6: claudeAgent:claude-sonnet-5-5 -> claudeAgent:claude-haiku-5-5 (quota)";
-      if (moved) {
+      const line = `route builder.4-6: claudeAgent:claude-sonnet-5-5 -> claudeAgent:claude-haiku-5-5 (${reason})`;
+      if (reason) {
         expect(notes).toContain(line);
         expect(fake.launches.map((l) => l.modelSelection.model)).toEqual(["claude-haiku-5-5"]);
       } else {
@@ -2023,9 +2024,9 @@ describe("credit error → next models profile (OB-1970)", () => {
   });
 
   /** A launched row whose first turn the mirror then reads as `failed` with `items` on its timeline. */
-  async function failedFirstTurn(items: T3ThreadRead["items"], runs = 1, profiles = PROFILES) {
+  async function failedFirstTurn(items: T3ThreadRead["items"], runs = 1, profiles = PROFILES, refuse: (model: string) => Error | null = () => null) {
     modelsFile(profiles);
-    const out = await dispatch(() => null);
+    const out = await dispatch(refuse);
     const thread = out.fake.threads[0]!;
     thread.status = "failed";
     thread.activeRunId = null;
@@ -2100,6 +2101,22 @@ describe("credit error → next models profile (OB-1970)", () => {
     expect(fake.launches).toHaveLength(2);
     expect((await listSpinoffs(db))[0]).toMatchObject({ t3_thread_id: "t3-2", t3_run_id: "run-2", effort: "route (high)" });
     expect(recentCreditHits()).toEqual({});
+    db.close();
+  });
+
+  test("mirror exhaustion keeps earlier provider reasons and skips spent models", async () => {
+    const { db, fake, attempts } = await failedFirstTurn([timeoutItem], 1, PROFILES, (model) => {
+      if (model.includes("sonnet")) return outage();
+      if (model.includes("opus")) return CREDIT();
+      return null;
+    });
+    await relaunchCreditFailures(db, (await reconcileT3Runs(db)).mirrored);
+    expect(attempts).toEqual(["claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5"]);
+    expect(fake.threads[0]!.settled).toBe(true);
+    const failed = (await listSpinoffs(db))[0]!;
+    expect(failed.status).toBe("failed");
+    expect(failed.error).toMatch(/provider_unavailable.*first turn: provider_timeout.*credit balance/);
+    expect(Object.keys(recentCreditHits())).toEqual(["third"]);
     db.close();
   });
 
