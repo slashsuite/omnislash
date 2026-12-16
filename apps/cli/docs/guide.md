@@ -1359,17 +1359,20 @@ omnislash copy only when omnislash is newer, and says `repointed to <path>`; a l
 The checkouts come from the `repo_checkouts` setting (what `ob spinoff` resolves a repo with), else `omnibus`
 and `omnislash` in a team folder (`$HOME/dev/<team>`), else in `$HOME/dev`. `HOME` is honoured, so a test runs it against a temp home.
 
-**Codex.** On each machine, start Codex once, update the omnislash checkout and run
-`ob skills doctor --fix`. The `codex` line reports the link at `~/.codex/skills/omnislash`
-(or `$CODEX_HOME/skills/omnislash`). A single link to the checkout's skills directory
-picks up new skills on each pull. Open a fresh Codex session and type `$` to browse
-or `$ob-muse` to start Muse. Role skills use `allow_implicit_invocation: false` in
-`agents/openai.yaml` to require an explicit request.
+**T3 skill menus.** Start each provider once. After adding or removing skills in the
+omnislash checkout, run `ob skills doctor --fix`. It links each `ob-*` directory
+containing a `SKILL.md` directly under `$CODEX_HOME/skills` (default `~/.codex/skills`)
+and `~/.gemini/config/skills`. Open a new T3 thread and type `/ob-morning`.
 
-The doctor creates a `missing` link and reports `linked` on success. It leaves a
-`conflict` alone, including a broken symlink. For `no-codex`, start Codex first.
-For `no-checkout` or `missing-policy`, check the checkout path and update it before
-retrying. An `error` includes the underlying file or policy error.
+Each directory reports `linked` with the skill names or `drift` for pending changes.
+The repair prunes stale links to this checkout and retires the old Codex
+`omnislash` link after migration. It leaves conflicting paths alone. For
+`missing-policy`, update the checkout. Codex role skills require
+`allow_implicit_invocation: false` in `agents/openai.yaml`.
+
+For `no-codex` or `no-agy`, start that provider once. For `no-checkout` or
+`no-skills`, check that the checkout contains a skills folder with ob skills.
+An `error` includes the underlying file or policy error.
 
 **Antigravity.** Antigravity (`agy`) loads no skill from `~/.claude/skills`. Its global customization root is
 `~/.gemini/config/`, and a `~/.gemini/config/skills.json` whose `entries` name a folder makes it scan that folder
@@ -1386,7 +1389,7 @@ antigravity <path to skills.json> linked|missing|unlinked|unreadable|no-agy|no-c
 - `no-checkout`: the omnislash `skills` folder is not there, so there is nothing to point at.
 
 `--fix` writes the entry for `missing` and `unlinked`, keeping every other key and entry, and leaves `unreadable`
-`no-agy` and `no-checkout` as they are. `--json` prints `{ links, antigravity, codex }`.
+`no-agy` and `no-checkout` as they are. `--json` prints `{ links, antigravity, codex, agyLinks }`.
 
 In agy a skill starts by name as `/<name>` (`/ob-muse`). agy honours `disable-model-invocation: true`, as its own
 built-in skills use it, so the model never sees `ob-muse`, `ob-architect`, `ob-sentinel` and the other role
