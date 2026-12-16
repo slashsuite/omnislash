@@ -1315,6 +1315,7 @@ export function t3RunStatus(thread: { status: string; pendingRequestCount?: numb
 }
 
 export interface T3MirrorEntry {
+  runId?: string | null;
   ticket: string;
   threadId: string;
   status: string;
@@ -1582,7 +1583,7 @@ export async function mirrorT3Runs(rows: T3MirrorRow[], registry: AgentRegistry,
       skipped.push({ ticket: row.ticket, reason: `no agent row '${row.agentId}': the mirror never creates one` });
       continue;
     }
-    mirrored.push({ ticket: row.ticket, threadId: row.threadId, status });
+    mirrored.push({ ticket: row.ticket, threadId: row.threadId, status, ...(status === "failed" ? { runId: thread.threadId === row.threadId && thread.activeRunId === null ? thread.latestRunId : null } : {}) });
   }
   return { mirrored, skipped };
 }

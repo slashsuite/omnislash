@@ -1785,7 +1785,7 @@ describe("credit error → next models profile (OB-1970)", () => {
     const repo = trackedRepo();
     trackedDir(`${repo}.999`);
     stubGit();
-    const fake = fakeT3({ repoPath: repo });
+    const fake = fakeT3({ repoPath: repo, options: { "claude-sonnet-5-5": [CLAUDE_EFFORT_OPTION], "claude-haiku-5-5": [CLAUDE_EFFORT_OPTION] } });
     const attempts: string[] = [];
     const launch = fake.seam.launch;
     fake.seam = {
@@ -2035,13 +2035,108 @@ describe("credit error → next models profile (OB-1970)", () => {
       read: async (threadId, o) => {
         const base = await read(threadId, o);
         if (threadId !== thread.threadId) return base;
-        return { ...base, items, recentRuns: Array.from({ length: runs }, (_, i) => ({ runId: `run-x${i}`, status: "failed" })) };
+        return { ...base, items, recentRuns: Array.from({ length: runs }, (_, i) => ({ runId: `run-${i + 1}`, status: "failed" })) };
       },
     };
     setT3Seam(out.fake.seam);
     return out;
   }
   const creditItem = { position: 1, type: "error", status: "failed", title: "Provider error", text: "Claude: credit balance is too low" };
+
+  const timeoutItem = { ...creditItem, text: " Claude: PROVIDER request timed out " };
+  const outage = () => new T3Error("refused", "refused", undefined, "provider_unavailable");
+  const efforts = `{"active":"p","profiles":{"p":{"routes":{"builder.medium":{"chain":["claudeAgent:claude-sonnet-5-5","claudeAgent:claude-haiku-5-5"],"efforts":["low","high"]}}}}}`;
+
+  test("a provider refusal advances once with the next effort and leaves fresh rows on primary", async () => {
+    modelsFile(efforts);
+    const { db, attempts, fake, row, dbPath } = await dispatch((m) => m.includes("sonnet") ? outage() : null);
+    expect(attempts).toEqual(["claude-sonnet-5-5", "claude-haiku-5-5"]);
+    expect(row.effort).toBe("route (high)");
+    expect(stderr).toContain("-> claudeAgent:claude-haiku-5-5 (provider_unavailable)");
+    expect(recentCreditHits()).toEqual({});
+    const repo = row.repo;
+    trackedDir(`${repo}.998`);
+    expect((await runCli(dbPath, ["spinoff", "queue", "--no-check", "a test fixture", "998", "--repo", repo, "--launcher", "t3", "--brief", "do it", "--tier", "medium"])).code).toBe(0);
+    await drainSpinoffs(db);
+    expect(attempts[2]).toBe("claude-sonnet-5-5");
+    expect(fake.launches).toHaveLength(2);
+    db.close();
+  });
+
+  test("mixed exhaustion reports each cause and marks only quota hits", async () => {
+    modelsFile(PROFILES);
+    const errors = [new T3Error("refused", "Codex: Provider is unavailable", undefined, "orchestration_error"), CREDIT(), new T3Error("refused", "timeout", undefined, "provider_timeout")];
+    const { db, drained } = await dispatch(() => errors.shift() ?? null);
+    expect(drained.failed[0]!.error).toMatch(/provider_unavailable.*credit balance.*provider_timeout/);
+    expect(drained.failed[0]!.error).not.toContain("is out of credits");
+    expect(Object.keys(recentCreditHits())).toEqual(["other"]);
+    db.close();
+  });
+
+  test("only explicit provider refusals advance, and an explicit model never advances", async () => {
+    modelsFile(PROFILES);
+    for (const err of [
+      new T3Error("timeout", "provider_timeout", undefined, "provider_timeout"),
+      new T3Error("protocol", "provider unavailable", undefined, "orchestration_error"),
+      ...["unavailable", "invalid_model", "auth", "cancelled"].map((code) => new T3Error("refused", "provider timed out", undefined, code)),
+      ...["503", "unavailable", "user: provider_timeout", "provider timed out later", "request timeout"].map((msg) => new T3Error("refused", msg, undefined, "orchestration_error")),
+      new Error("provider unavailable"),
+      outage(),
+    ]) {
+      const { db, attempts } = await dispatch(() => err, err instanceof T3Error && err.code === "provider_unavailable" ? ["--model", "claude-sonnet-5-5"] : []);
+      expect(attempts).toHaveLength(1);
+      db.close();
+    }
+    expect(recentCreditHits()).toEqual({});
+  });
+
+  test("a confirmed first timeout settles once and keeps the replacement on repeat mirror passes", async () => {
+    const { db, fake, row } = await failedFirstTurn([timeoutItem], 1, efforts);
+    expect(row.effort).toBe("route (low)");
+    const { mirrored } = await reconcileT3Runs(db);
+    await Promise.all([relaunchCreditFailures(db, mirrored), relaunchCreditFailures(db, mirrored)]);
+    await relaunchCreditFailures(db, mirrored);
+    expect(fake.threads[0]!.settled).toBe(true);
+    expect(fake.launches).toHaveLength(2);
+    expect((await listSpinoffs(db))[0]).toMatchObject({ t3_thread_id: "t3-2", t3_run_id: "run-2", effort: "route (high)" });
+    expect(recentCreditHits()).toEqual({});
+    db.close();
+  });
+
+  test("failed settlement never launches another copy", async () => {
+    const { db, fake } = await failedFirstTurn([{ ...timeoutItem, text: "provider_unavailable" }]);
+    fake.failSettle = true;
+    const { mirrored } = await reconcileT3Runs(db);
+    await relaunchCreditFailures(db, mirrored);
+    expect(fake.calls.settle).toBe(1);
+    expect(fake.launches).toHaveLength(1);
+    expect(recentCreditHits()).toEqual({});
+    db.close();
+  });
+
+  test("incomplete, mismatched or active timelines cannot authorise replay", async () => {
+    const { db, fake } = await failedFirstTurn([timeoutItem]);
+    const { mirrored } = await reconcileT3Runs(db);
+    const base = await fake.seam.read("t3-1");
+    const overrides: Partial<T3ThreadRead>[] = [
+      { hasMore: true }, { recentRuns: [] }, { recentRuns: [...base.recentRuns, ...base.recentRuns] },
+      { recentRuns: [{ runId: "wrong", status: "failed" }] },
+      { recentRuns: [{ runId: "run-1", status: "cancelled" }] },
+      { thread: { ...base.thread, activeRunId: "run-2" } },
+      { thread: { ...base.thread, threadId: "wrong" } },
+      { thread: { ...base.thread, latestRunId: "wrong" } },
+      { thread: { ...base.thread, status: "running" } },
+      { items: [{ ...timeoutItem, type: "tool" }, timeoutItem] },
+      ...[{ type: "user" }, { createdBy: "user" }, { status: "cancelled" }, { title: "Error" }, { runId: "wrong" }, { text: "503" }, { text: "provider timeout" }].map((patch) => ({ items: [{ ...timeoutItem, ...patch }] })),
+    ];
+    for (const patch of overrides) {
+      setT3Seam({ ...fake.seam, read: async () => ({ ...base, ...patch }) });
+      await relaunchCreditFailures(db, mirrored);
+      expect(fake.calls.settle).toBe(0);
+    }
+    expect(fake.launches).toHaveLength(1);
+    db.close();
+  });
 
   test("a first turn that ends on a credit error is settled and relaunched on the next profile by the mirror", async () => {
     const { db, fake, row } = await failedFirstTurn([creditItem]);

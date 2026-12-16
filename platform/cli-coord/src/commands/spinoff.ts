@@ -3985,12 +3985,18 @@ export async function relaunchCreditFailures(db: Database | Store, mirrored: rea
   try {
     inputs = await routeInputsOrRefuse(db);
   } catch (err) {
-    warn(`  ⚠ credit-fallback check skipped: ${(err as Error).message}`);
+    warn(`  ⚠ route fallback check skipped: ${(err as Error).message}`);
     return;
   }
   const s = asStore(db);
   for (const entry of failed) {
+    // Serialise concurrent reconciles before looking up the current thread stamp.
+    const resource = `relaunch:${entry.threadId}`;
+    const holder = crypto.randomUUID();
+    let held = false;
     try {
+      held = (await acquireLease(s, resource, holder, CLAIM_TTL_S)).ok;
+      if (!held) continue;
       const stored = ((await s.q
         .select()
         .from(s.t.spinoff)
@@ -4003,6 +4009,7 @@ export async function relaunchCreditFailures(db: Database | Store, mirrored: rea
       const repoPath = await rowRepoPathFor(db, row.repo);
       const title = await ticketTitleFor(db, row.ticket_ref, row.item_id);
       const result = await relaunchOnCreditFailure(row, entry.threadId, {
+        runId: entry.runId === row.t3_run_id ? entry.runId : null,
         inputs,
         seam,
         launch: (models, routeEffort) => launchT3Spinoff(seam, withRouteEffort(row, routeEffort), repoPath, title, models),
@@ -4018,7 +4025,9 @@ export async function relaunchCreditFailures(db: Database | Store, mirrored: rea
       if (result.kind === "failed") warn(`  ✗ ${row.ticket_ref}: ${result.reason}`);
       if (result.kind === "skipped") warn(`  ⚠ ${row.ticket_ref}: ${result.reason}`);
     } catch (err) {
-      warn(`  ⚠ ${entry.ticket}: credit-fallback check failed: ${(err as Error).message}`);
+      warn(`  ⚠ ${entry.ticket}: route fallback check failed: ${(err as Error).message}`);
+    } finally {
+      if (held) await releaseLease(s, resource, holder).catch((err) => warn(`  ⚠ releasing ${resource}: ${err.message}`));
     }
   }
 }

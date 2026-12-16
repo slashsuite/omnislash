@@ -10,15 +10,14 @@
 //      row again on the next attempt.
 //
 // Each row is launched at most ONCE per attempt: the attempts it ran on live in the local models state file
-// (`models-state.json`, as `<profile>|<model>`), so a relaunch skips them. Only a credit or quota error moves a
-// launch; every other failure is thrown exactly as before. Each move records `route <name>: <from> -> <to> (quota)`
-// on the ticket's Decisions trail when the caller can write it. When every attempt is spent the row fails with a
-// refusal naming each one tried.
+// (`models-state.json`, as `<profile>|<model>`), so a relaunch skips them.
+// Explicit provider failures can also advance a route, but only before work begins.
 
+import { T3Error, type T3ThreadRead } from "../../../apps/cli/src/t3/client.ts";
 import { warn } from "../../../apps/cli/src/output.ts";
 import { AppError } from "../../../apps/cli/src/errors.ts";
 import { ModelsFileError, withModelAt, type BuilderModels, type RangeModel } from "../../../apps/cli/src/models-file.ts";
-import { creditErrorOf, recordCreditHit, recordRowProfile, rowProfiles, type CreditMatch } from "../../../apps/cli/src/models-credit.ts";
+import { creditErrorOf, recordCreditHit, recordRowProfile, rowProfiles, recordProviderFailure, rowProviderFailures, type ProviderFailure, type CreditMatch } from "../../../apps/cli/src/models-credit.ts";
 import { ModelRoutesError, activeProfileOf, builderAttempts, builderModelsOf, routeMoveNote, type RouteAttempt, type RouteInputs } from "../../../apps/cli/src/model-routes.ts";
 import { loadRouteInputs, machineConfigIo } from "../../../apps/cli/src/model-routes-io.ts";
 import type { Database } from "bun:sqlite";
@@ -68,6 +67,40 @@ interface AttemptTry {
   key: string;
   label: string;
   reason: string;
+  provider?: ProviderFailure | undefined;
+}
+
+function providerFailure(error: T3Error | string): ProviderFailure | undefined {
+  let text: string;
+  if (error instanceof T3Error) {
+    if (error.kind !== "refused" || (error.refusal && error.refusal.tool !== "t3_thread_launch")) return;
+    if (error.code === "provider_timeout" || error.code === "provider_unavailable") return error.code;
+    if (error.code !== "orchestration_error") return;
+    text = error.refusal?.message ?? error.message;
+  } else text = error;
+  switch (text.trim().toLowerCase().replace(/^(?:claude|anthropic|openai|codex|gemini|google|opencode|claudeagent):\s*/, "")) {
+    case "provider_unavailable":
+    case "provider unavailable":
+    case "provider is unavailable":
+      return "provider_unavailable";
+    case "provider_timeout":
+    case "provider timed out":
+    case "provider request timed out":
+      return "provider_timeout";
+  }
+}
+
+function failedFirstRun(read: T3ThreadRead, threadId: string, runId?: string | null): ProviderFailure | undefined {
+  const { thread, recentRuns, items } = read;
+  if (!runId || thread.threadId !== threadId || thread.latestRunId !== runId || thread.status !== "failed" ||
+      thread.activeRunId !== null || thread.settled !== false || thread.archived || thread.pendingRequestCount ||
+      recentRuns.length !== 1 || recentRuns[0]?.runId !== runId || recentRuns[0].status !== "failed" ||
+      read.hasMore !== false || items.length !== 1 || (thread.itemCount !== undefined && thread.itemCount !== 1)) return;
+  const item = items[0]!;
+  if (item.type !== "error" || item.status !== "failed" || item.title !== "Provider error" ||
+      (item.createdBy != null && item.createdBy !== "agent" && item.createdBy !== "provider") || (item.creationSource && item.creationSource !== "provider") ||
+      (item.runId !== undefined && item.runId !== runId)) return;
+  return typeof item.text === "string" ? providerFailure(item.text) : undefined;
 }
 
 function labelOf(a: RouteAttempt): string {
@@ -77,6 +110,7 @@ function labelOf(a: RouteAttempt): string {
 /** The refusal when every attempt is spent: blocked on credits, each attempt and its error named. Pure. */
 function exhaustedMessage(ticket: string, route: string, tried: readonly AttemptTry[]): string {
   const list = tried.map((t) => `${t.label} (${t.reason})`).join("; ");
+  if (tried.some((t) => t.provider)) return `blocked: no model left on route ${route} for ${ticket}: tried ${list}. Check provider availability and quota, then re-dispatch`;
   return `blocked: every model on route ${route} is out of credits for ${ticket}: tried ${list}. Top up an account, or add a model to the chain or a profile to "fallback" (\`ob models set ${route} <model>,<model>\`), then re-dispatch`;
 }
 
@@ -117,24 +151,27 @@ export async function launchAcrossProfiles(
     return { ...(await launch(withModelAt(base, c, attempts[0]!.model), undefined)), profile: null };
   }
   const tried: AttemptTry[] = [...prior];
-  let last: RouteAttempt | null = null;
   for (const attempt of attempts) {
     const key = attemptKey(attempt);
     if (tried.some((t) => t.key === key)) continue;
     // The row's own range names the move (OS-177): a fallback profile may split the builder differently.
-    if (last) await noteMove(recordMove, route, last.model, attempt.model);
-    else if (tried.length > 0) await noteMove(recordMove, route, modelOfKey(tried[tried.length - 1]!.key), attempt.model);
+    const last = tried.at(-1);
+    if (last) await noteMove(recordMove, route, modelOfKey(last.key), attempt.model, last.provider);
     recordRowProfile(row.id, key);
     try {
       const outcome = await launch(withModelAt(base, c, attempt.model), attempt.effort);
-      if (tried.length > 0) warn(`  ↳ ${row.ticket_ref}: ${tried[tried.length - 1]!.label} out of credits, relaunched on ${labelOf(attempt)}`);
+      if (last) warn(`  ↳ ${row.ticket_ref}: ${last.label} ${last.provider ?? "out of credits"}, relaunched on ${labelOf(attempt)}`);
       return { ...outcome, model: stampWithProfile(outcome.model, attempt.profile, active), profile: attempt.profile };
     } catch (err) {
       const match = creditErrorOf(err as { code?: string; message?: string });
-      if (!match) throw err;
-      if (attempt.profile) recordCreditHit(attempt.profile);
-      tried.push({ key, label: labelOf(attempt), reason: reasonOf(match) });
-      last = attempt;
+      const provider = err instanceof T3Error ? providerFailure(err) : undefined;
+      if (provider) {
+        recordProviderFailure(row.id, key, provider);
+        tried.push({ key, label: labelOf(attempt), reason: provider, provider });
+      } else if (match) {
+        if (attempt.profile) recordCreditHit(attempt.profile);
+        tried.push({ key, label: labelOf(attempt), reason: reasonOf(match) });
+      } else throw err;
     }
   }
   throw new AppError(exhaustedMessage(row.ticket_ref, route, tried));
@@ -145,8 +182,8 @@ function modelOfKey(key: string): string {
 }
 
 /** One move's Decisions line, and the same line on stderr. A trail that cannot be written never stops the launch. */
-async function noteMove(record: RouteMoveRecorder | undefined, route: string, from: string, to: string): Promise<void> {
-  const note = routeMoveNote(route, from, to);
+async function noteMove(record: RouteMoveRecorder | undefined, route: string, from: string, to: string, provider?: ProviderFailure): Promise<void> {
+  const note = routeMoveNote(route, from, to, provider);
   warn(`  ↳ ${note}`);
   if (!record) return;
   try {
@@ -171,6 +208,7 @@ const FIRST_TURN_ITEMS = 50;
 
 export interface CreditRelaunchDeps {
   seam: T3Seam;
+  runId?: string | null;
   /** Launch the row on one set of builder bands (the same launch the drain makes). */
   launch: RouteLaunch;
   /** The route inputs (`routeInputsOrRefuse`). */
@@ -184,11 +222,7 @@ export interface CreditRelaunchDeps {
 
 export type CreditRelaunch = { kind: "none" } | { kind: "relaunched"; profile: string | null; threadId: string } | { kind: "failed"; reason: string } | { kind: "skipped"; reason: string };
 
-/**
- * A row whose FIRST turn ended `failed` on a credit error is relaunched on the route's next attempt (OB-1970). A
- * later turn, a non-credit failure or a route with a single attempt is left alone (`none`): the mirror has already
- * recorded the failed run, which is the old behaviour.
- */
+/** Settle a failed first turn before advancing its route. */
 export async function relaunchOnCreditFailure(
   row: { id: number; ticket_ref: string; tier?: string | null; complexity?: number | null; model_ask?: string | null },
   threadId: string,
@@ -197,26 +231,30 @@ export async function relaunchOnCreditFailure(
   if (row.model_ask) return { kind: "none" }; // OS-132: a --model row has no route to move along
   const attempts = builderAttempts(deps.inputs, rowComplexity(row));
   if (attempts.length === 1 && attempts[0]!.profile === null) return { kind: "none" }; // no route set anywhere: as before OB-1970
-  const read = await deps.seam.read(threadId, { afterPosition: 0, limit: FIRST_TURN_ITEMS });
+  const read = await deps.seam.read(threadId, { view: "activity", afterPosition: 0, limit: FIRST_TURN_ITEMS });
   if (read.recentRuns.length > 1) return { kind: "none" }; // not the first turn: a relaunch would lose its work
   const match = creditErrorInItems(read.items);
-  if (!match) return { kind: "none" };
+  const provider = failedFirstRun(read, threadId, deps.runId);
+  if (!match && !provider) return { kind: "none" };
   const ran = rowProfiles(row.id);
   const spentKey = ran[ran.length - 1] ?? attemptKey(attempts[0]!);
   const spent = attempts.find((a) => attemptKey(a) === spentKey);
-  if (spent?.profile) recordCreditHit(spent.profile);
+  if (provider) recordProviderFailure(row.id, spentKey, provider);
+  else if (spent?.profile) recordCreditHit(spent.profile);
+  const earlier = rowProviderFailures(row.id);
   const prior: AttemptTry[] = [...new Set([...ran, spentKey])].map((key) => {
     const a = attempts.find((x) => attemptKey(x) === key);
     return {
       key,
       label: a ? labelOf(a) : key,
-      reason: key === spentKey ? `first turn: ${reasonOf(match)}` : "out of credits earlier",
+      provider: key === spentKey ? provider : earlier[key],
+      reason: key === spentKey ? `first turn: ${provider ?? reasonOf(match!)}` : earlier[key] ?? "out of credits earlier",
     };
   });
   try {
     await deps.seam.settle(threadId); // the dead thread would otherwise hold the worktree
   } catch (err) {
-    return { kind: "skipped", reason: `credit error on thread ${threadId}, but it could not be settled for the relaunch: ${(err as Error).message}` };
+    return { kind: "skipped", reason: `${provider ?? "credit error"} on thread ${threadId}, but it could not be settled for the relaunch: ${(err as Error).message}` };
   }
   let outcome: Awaited<ReturnType<typeof launchAcrossProfiles>>;
   try {
