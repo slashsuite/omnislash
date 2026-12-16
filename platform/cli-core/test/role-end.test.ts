@@ -618,9 +618,11 @@ describe("a send that meets the tick's end", () => {
     s.list = async opts => ({ ...await list(opts), nextCursor: 1 });
     expect((await recover())?.handoff.failure).toBeTruthy();
     expect(fake!.launches).toHaveLength(0);
-    s.list = list;
-    expect((await recover())?.handoff.successorRunId).toBe(3);
-    expect(fake!.launches).toHaveLength(1);
+    await startRoleRun(b, "t", "sentinel", s);
+    const page = await list({ projectId: "proj-0" });
+    s.list = async opts => ({ ...page, threads: [page.threads[opts.cursor ?? 0]!], nextCursor: opts.cursor ? null : 1 });
+    expect((await recover())?.handoff.successorRunId).toBe(4);
+    expect(fake!.launches).toHaveLength(2);
     expect(await recover()).toBeNull();
   });
 
@@ -633,6 +635,53 @@ describe("a send that meets the tick's end", () => {
     expect(started.run.id).toBe(run.id);
     expect(fake!.launches).toHaveLength(0);
     expect((await endOpenRoleRun(b, "t", "architect", "manual", async () => fake!.seam)).end_reason).toBe("manual");
+  });
+
+  test("manual end cancels a refused launch while preserving the note", async () => {
+    const h = await local();
+    await openRun(h, "architect");
+    await writeRoleNote(h.store, "t", "architect", "pending");
+    fake!.seam.launch = async () => { throw new T3Error("refused", "unavailable"); };
+    expect((await h.run(["role", "end", "t", "architect", "--reason", "context"])).code).toBe(1);
+    const cancelled = await h.run(["role", "end", "t", "architect", "--json"]);
+    expect(JSON.parse(cancelled.out)).toMatchObject({ recoveryCancelled: true });
+    expect((await h.run(["role", "tick", "--team", "t"])).code).toBe(0);
+    expect(await openRoleRuns(h.store, "t")).toHaveLength(0);
+    expect((await allRuns(h.store))[0]!.note_shown_at).toBeNull();
+  });
+
+  test("a paused team's competing run can still be ended after a refusal", async () => {
+    const h = await local();
+    await openRun(h, "architect");
+    await setConfig(h.store, "role_handoff_t", JSON.stringify({ attempts: 1, predecessor: 0, endedAt: ago(1) }));
+    await h.run(["project", "pause", "endp"]);
+    expect((await h.run(["role", "end", "t", "architect"])).code).toBe(0);
+    expect(await openRoleRuns(h.store, "t")).toHaveLength(0);
+  });
+
+  test("a settled competing seat retires the stale intent before the end pass", async () => {
+    const h = await local();
+    const { thread } = await openRun(h, "architect");
+    thread.settled = true;
+    await setConfig(h.store, "role_handoff_t", JSON.stringify({ attempts: 1, predecessor: 0, endedAt: ago(1) }));
+    expect((await h.run(["role", "tick", "--team", "t"])).code).toBe(0);
+    expect(await openRoleRuns(h.store, "t")).toHaveLength(0);
+  });
+
+  test("an older client ending an ambiguous marker stops its verified thread without relaunching", async () => {
+    const h = await local();
+    await openRun(h, "architect");
+    const b = storeRoleBackend(h.store);
+    const s = fake!.seam;
+    const launch = s.launch;
+    s.launch = async input => { await launch(input); throw new T3Error("unreachable", "timeout"); };
+    await endOpenRoleRun(b, "t", "architect", "context", async () => s);
+    await b.update("t", 2, { end_reason: "manual" });
+    const { recoverHandoff } = await import("../../../apps/cli/src/role-handoff.ts");
+    expect((await recoverHandoff(b, "t", async () => s))?.handoff.skipReason).toBe("successor already ended");
+    expect(fake!.threads[1]!.settled).toBe(true);
+    expect(fake!.launches).toHaveLength(1);
+    expect(await recoverHandoff(b, "t", async () => s)).toBeNull();
   });
 
   test("a large handoff queues overflow instead of acknowledging bodies absent from the seed", async () => {

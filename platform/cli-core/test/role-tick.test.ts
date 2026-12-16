@@ -992,6 +992,10 @@ for (const api of [false, true]) {
       expect(exhausted.out).toContain("recovery exhausted");
       expect(calls).toBe(2);
       expect((await runs(h.store))[0]!.note_shown_at).toBeNull();
+      const sent = await h.run(["send", "t", "architect", "queued during recovery", "--json"]);
+      expect(sent.code).toBe(0);
+      expect(JSON.parse(sent.out).delivery.kind).toBe("held");
+      expect((await messages(h.store))[0]!.read_at).toBeNull();
       f.seam.launch = launch;
       expect((await h.run(start)).code).toBe(0);
       expect(f.launches.at(-1)!.message).toContain("pending note");

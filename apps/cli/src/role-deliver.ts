@@ -83,6 +83,10 @@ async function deliverHeld(
   const local = t3BaseUrl();
   // Imported here, not at the top: the handoff (t3/dispatch.ts) imports this module, and commands/role.ts imports dispatch.
   const { startRoleRun } = await import("./commands/role.ts");
+  if (role === "architect") {
+    const { pendingHandoff } = await import("./role-handoff.ts");
+    if (await pendingHandoff(backend, team)) return { kind: "held" };
+  }
   const host = roleHost(backend);
   const [open] = await backend.open(team, role);
   const place = open ? runPlace(open, host, local) : "here";

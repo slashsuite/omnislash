@@ -66,7 +66,7 @@ import { tickFindings } from "../role-tick.ts";
 import { parseJsonMap, storeConflictSource } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
 import { settingFor } from "../settings.ts";
 import { finishScheduledJobRun, tickScheduledJobs } from "../scheduled-jobs.ts";
-import { handoffManual, handoff, pendingHandoff, renderHandoff, type Attempt, type Handoff } from "../role-handoff.ts";
+import { cancelRecovery, type Launch, handoffManual, handoff, pendingHandoff, renderHandoff, type Attempt, type Handoff } from "../role-handoff.ts";
 import { readNightLock } from "../night.ts";
 import {
   addRoleStep,
@@ -378,7 +378,7 @@ export async function startRoleRun(backend: RoleBackend, teamName: string, role:
   if (attempt) {
     try {
       if (brief.failed) throw new AppError("brief unavailable");
-      await attempt.prepare({ runId: run.id, projectId: project.id, clientRequestId, title, noteRun: brief.noteRun, inboxIds: brief.inboxIds, steps: brief.steps });
+      await attempt.prepare({ machine: host, t3_host: local, startedAt: run.started_at, runId: run.id, projectId: project.id, clientRequestId, title, noteRun: brief.noteRun, inboxIds: brief.inboxIds, steps: brief.steps });
       await keepRoleHold(hold, team.name, role, "launch cancelled");
     } catch (err) {
       await backend.update(team.name, run.id, { end_reason: "gone" });
@@ -444,20 +444,24 @@ export async function startRoleRun(backend: RoleBackend, teamName: string, role:
   };
 }
 
-/** Complete a verified launch, including one whose original response was lost. */
-export async function finishHandoff(backend: RoleBackend, seam: T3Seam, run: RoleRun, threadId: string, attempt: Attempt, cwd?: string): Promise<RoleStartOutcome> {
-  const { team, role } = run;
-  const brief = attempt.state.launch!;
+export async function acknowledgeHandoff(backend: RoleBackend, team: string, brief: Launch) {
+  const role = "architect";
   if (brief.noteRun !== null) await backend.noteShown(team, brief.noteRun);
-  if (brief.inboxIds.length) await backend.readMessages(team, role, brief.inboxIds, roleRunHolder(run.id));
+  if (brief.inboxIds.length) await backend.readMessages(team, role, brief.inboxIds, roleRunHolder(brief.runId));
   for (const id of brief.steps) {
     try {
-      await backend.steps.sent(team, role, id, run.id);
+      await backend.steps.sent(team, role, id, brief.runId);
     } catch (err) {
       if ((await backend.steps.open(team, role)).some(step => step.id === id)) throw err;
     }
   }
-  await seam.rename(threadId, brief.title).catch(() => warn("role: successor keeps its launch title"));
+}
+
+/** Complete a verified launch, including one whose original response was lost. */
+export async function finishHandoff(backend: RoleBackend, seam: T3Seam, run: RoleRun, threadId: string, attempt: Attempt, cwd?: string): Promise<RoleStartOutcome> {
+  const { team, role } = run;
+  const brief = attempt.state.launch!;
+  await acknowledgeHandoff(backend, team, brief);
   let pinWarning: string | undefined;
   await seam.pin(threadId).catch(() => { pinWarning = "successor could not be pinned"; });
   const settle = await teamAutoSettleOff(seam, threadId);
@@ -577,17 +581,22 @@ export async function endOpenRoleRun(
   reasonRaw: string | undefined,
   seam: () => Promise<T3Seam>,
   wait: RoleHoldWait = {},
-): Promise<RoleRun & { handoff?: Handoff | undefined }> {
+): Promise<(RoleRun & { handoff?: Handoff | undefined }) | { cancelled: true; thread_id: null; end_reason: null; ended_at: null; handoff?: never }> {
   const reason = parseEndReason(reasonRaw ?? "manual");
   const team = await requireTeam(backend, teamName);
   return requireRoleHold(backend, team.name, role, wait, async (hold) => {
     const [run] = await backend.open(team.name, role);
+    const pending = role === "architect" ? await pendingHandoff(backend, team.name) : null;
+    if (pending?.launch) throw new AppError("verify the pending context launch with role tick first");
+    if (pending && (run || reason !== "context")) {
+      await cancelRecovery(backend, team.name, hold);
+      if (!run) return { cancelled: true, thread_id: null, end_reason: null, ended_at: null };
+    }
     if (!run) throw new AppError(`${team.name} ${role} has no open run`);
     const local = t3BaseUrl();
     const host = roleHost(backend);
     // A run with no machine recorded may still be ended here: a person asked, and it is the way out for one whose thread is gone.
     if (runPlace(run, host, local) === "elsewhere") throw new AppError(otherHostRefusal(run, host, local));
-    if (role === "architect" && await pendingHandoff(backend, team.name)) throw new AppError("verify the pending context launch with role tick first");
     if (!run.thread_id) return finishEnd(backend, team.name, run, reason, null, hold, false, wait.now);
     const s = await seam();
     await keepRoleHold(hold, team.name, role, `run ${run.id} was not ended`);
@@ -701,6 +710,11 @@ export async function runRoleCommand(ctx: RoleRunCtx, backend: RoleBackend, seam
   }
 
   const ended = await endOpenRoleRun(backend, team, role, ctx.flags.reason, lazySeam);
+  if ("cancelled" in ended) {
+    if (ctx.mode === "json") print(JSON.stringify({ team, role, run: null, recoveryCancelled: true }));
+    else if (ctx.mode !== "quiet") print(`${team} ${role}: pending recovery cancelled`);
+    return;
+  }
   const { handoff: outcome, ...run } = ended;
   if (outcome?.failure) ctx.exit = 1;
   if (ctx.mode === "json") print(JSON.stringify({ team, role, run, handoff: outcome }, null, 2));

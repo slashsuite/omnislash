@@ -1,6 +1,7 @@
 // A single checkpoint per team, read and changed only under the role hold. Store delivery
 // receipts, never brief contents. A timeout is not evidence that T3 refused the launch.
 import type { RoleBackend, RoleStartOutcome } from "./commands/role.ts";
+import { warn } from "./output.ts";
 import { AppError } from "./errors.ts";
 import { isProjectHeld } from "./project-status.ts";
 import { drainRoleInbox, nightLockedUntil } from "./role-deliver.ts";
@@ -10,7 +11,11 @@ import { t3BaseUrl } from "./t3/client.ts";
 import type { T3Seam } from "./t3/dispatch.ts";
 import { teamAllowsMachine } from "./team.ts";
 
-interface Launch {
+export interface Launch {
+  machine: string;
+  t3_host: string;
+  startedAt: string;
+  missingSince?: string;
   runId: number;
   projectId: string;
   clientRequestId: string;
@@ -70,83 +75,120 @@ async function eligible(b: RoleBackend, team: string, now: () => number): Promis
   return members.every(isProjectHeld) ? "team paused" : null;
 }
 
+// Scan all pages. A missing title alone cannot rule out a rename. During the
+// launch window only a known seat or a subagent can safely be discounted.
+async function findLaunch(s: T3Seam, launch: Launch, seats: Set<string>, until: number) {
+  let cursor = 0;
+  let possibleRename = false;
+  let match: string | undefined;
+  const listed = new Set<string>();
+  for (;;) {
+    const page = await s.list({ projectId: launch.projectId, cursor, limit: 100, includeSubagents: false });
+    if (page.projectId !== launch.projectId) throw new AppError("wrong project");
+    for (const t of page.threads) {
+      listed.add(t.threadId);
+      if (t.title === launch.clientRequestId) {
+        if (match && match !== t.threadId) throw new AppError("ambiguous launch");
+        match = t.threadId;
+      } else if (!seats.has(t.threadId) && !t.parentThreadId) {
+        const created = Date.parse(t.createdAt ?? "");
+        if (!(created < Date.parse(launch.startedAt) || created > until)) possibleRename = true;
+      }
+    }
+    if (page.nextCursor === null) {
+      if ((page.total ?? 0) > listed.size) throw new AppError("incomplete listing");
+      break;
+    }
+    if (page.nextCursor <= cursor) throw new AppError("incomplete listing");
+    cursor = page.nextCursor;
+  }
+  if (!match && possibleRename) throw new AppError("cannot exclude a renamed thread");
+  if (!match) return null;
+  const { thread } = await s.read(match);
+  if (thread.threadId !== match || thread.title !== launch.clientRequestId || thread.projectId !== launch.projectId || !thread.latestRunId) throw new AppError("unverified launch");
+  return thread;
+}
+
+export async function cancelRecovery(b: RoleBackend, team: string, hold: RoleHold) {
+  await keepRoleHold(hold, team, role, "recovery was not cancelled");
+  await b.configIo!.set(key(team), "null");
+}
+
 async function launchHeld(b: RoleBackend, team: string, seam: () => Promise<T3Seam>, hold: RoleHold,
   state: Checkpoint, report: Handoff, now: () => number, manual = false): Promise<RoleStartOutcome | null> {
+  const save = (value: Checkpoint | null) => b.configIo!.set(key(team), JSON.stringify(value));
+  const { startRoleRun, finishHandoff, acknowledgeHandoff } = await import("./commands/role.ts");
+  const runs = await b.open(team);
+  let open = runs.find(r => r.role === role);
+  const launch = state.launch;
+  if (open && !launch) {
+    // Any newer run supersedes unclaimed intent, including a run that has
+    // since settled and needs the normal end pass. Never change its marker.
+    await cancelRecovery(b, team, hold);
+    report.skipReason = "another run owns the role";
+    return manual ? startRoleRun(b, team, role, await seam(), hold) : null;
+  }
   const skip = await eligible(b, team, now).catch(() => "eligibility unknown");
   if (skip) {
     report.skipReason = skip;
     return null;
   }
-  const save = (value: Checkpoint | null) => b.configIo!.set(key(team), JSON.stringify(value));
-  const { startRoleRun, finishHandoff } = await import("./commands/role.ts");
-  let [open] = await b.open(team, role);
-  const attempt: Attempt = { state, absent: async () => { delete state.launch; await save(state); }, prepare: async launch => {
-    state.launch = launch;
-    await save(state);
-  } };
+  const attempt: Attempt = {
+    state,
+    absent: async () => { delete state.launch; await save(state); },
+    prepare: async receipt => { state.launch = receipt; await save(state); },
+  };
   await keepRoleHold(hold, team, role, "handoff stopped");
   let started: RoleStartOutcome;
-  let s: T3Seam;
-  const launch = state.launch;
-  if (open && open.id !== launch?.runId) {
-    // An independent client won the role. Its marker supersedes our recovery
-    // intent, but never discard receipts for an unverified launch.
-    if (launch || !open.thread_id || runPlace(open, roleHost(b), t3BaseUrl()) !== "here") {
-      report.skipReason = "another run owns the role";
-      return null;
-    }
-    s = await seam();
-    const { thread } = await s.read(open.thread_id);
-    if (thread.settled || thread.archived) throw new AppError("unverified replacement");
-    await keepRoleHold(hold, team, role, "replacement check stopped");
-    await save(null);
-    report.skipReason = "another run owns the role";
-    return manual ? startRoleRun(b, team, role, s, hold) : null;
+  if (!open && !launch && state.attempts >= 2 && !manual) {
+    report.skipReason = `recovery exhausted, run ob role start ${team} architect`;
+    return null;
   }
+  let s: T3Seam | undefined;
   if (launch) {
-    if (!open || runPlace(open, roleHost(b), t3BaseUrl()) !== "here") throw new AppError("unverified marker");
+    if (runPlace(launch, roleHost(b), t3BaseUrl()) !== "here") throw new AppError("other machine");
     s = await seam();
-    if (!open.thread_id) {
-      const page = await s.list({ projectId: launch.projectId, titleContains: launch.clientRequestId });
-      const hits = page.threads.filter(t => t.title === launch.clientRequestId);
-      if (page.nextCursor !== null || hits.length > 1) throw new AppError("ambiguous launch");
-      if (hits.length === 0) {
-        // A title can change. Require a second miss after the normal grace period
-        // and a complete project listing with no possible new thread, even renamed.
-        const step = missStep(open, new Date(now()));
-        if (step === "mark") await b.update(team, open.id, { missing_since: new Date(now()).toISOString() });
-        if (step !== "end") throw new AppError("unverified launch");
-        const all = await s.list({ projectId: launch.projectId });
-        const before = Date.parse(open.started_at);
-        if (all.projectId !== launch.projectId || all.nextCursor !== null || (all.total ?? 0) > all.threads.length ||
-          all.threads.some(t => t.threadId !== state.predecessorThread && !(Date.parse(t.createdAt ?? "") < before))) {
-          throw new AppError("cannot exclude a renamed thread");
+    const orphan = open?.id !== launch.runId;
+    if (orphan || !open?.thread_id) {
+      const since = launch.missingSince ?? new Date(now()).toISOString();
+      const seats = new Set([state.predecessorThread, ...runs.flatMap(r => r.thread_id ? [r.thread_id] : [])]);
+      const thread = await findLaunch(s, launch, seats, Date.parse(since));
+      await keepRoleHold(hold, team, role, "reconciliation stopped");
+      if (!thread) {
+        if (missStep({ missing_since: launch.missingSince ?? null }, new Date(now())) !== "end") {
+          launch.missingSince = since;
+          await save(state);
+          throw new AppError("unverified launch");
         }
-        await keepRoleHold(hold, team, role, "reconciliation stopped");
-        await b.update(team, open.id, { end_reason: "gone" });
+        if (!orphan) await b.update(team, launch.runId, { end_reason: "gone" });
         await attempt.absent();
         open = undefined;
+      } else if (orphan || thread.settled || thread.archived) {
+        // An older client already ended the marker. Respect that stop and
+        // retire only the thread positively identified by the request.
+        if (!thread.settled && !thread.archived) await s.settle(thread.threadId);
+        await acknowledgeHandoff(b, team, launch);
+        if (!orphan) await b.update(team, launch.runId, { end_reason: "gone" });
       } else {
-        const { thread } = await s.read(hits[0]!.threadId);
-        if (thread.title !== launch.clientRequestId || thread.projectId !== launch.projectId || thread.settled || thread.archived || !thread.latestRunId) throw new AppError("unverified thread");
-        await keepRoleHold(hold, team, role, "reconciliation stopped");
-        open = await b.update(team, open.id, { thread_id: thread.threadId, missing_since: null });
+        open = await b.update(team, launch.runId, { thread_id: thread.threadId });
+      }
+      if (orphan || thread?.settled || thread?.archived) {
+        await cancelRecovery(b, team, hold);
+        report.skipReason = "successor already ended";
+        return null;
       }
     }
   }
   if (open) {
-    s = await seam();
+    s ??= await seam();
     started = await finishHandoff(b, s, open, open.thread_id!, attempt);
   } else {
-    if (state.attempts >= 2 && !manual) {
-      report.skipReason = `recovery exhausted, run ob role start ${team} architect`;
-      return null;
-    }
+    if (state.attempts >= 2 && !manual) throw new AppError("recovery exhausted");
     state.attempts++;
     delete state.launch;
     report.attemptedAt = new Date(now()).toISOString();
     await save(state);
-    s = await seam();
+    s ??= await seam();
     started = await startRoleRun(b, team, role, s, hold, attempt);
   }
   report.readyAt = new Date(now()).toISOString();
@@ -155,6 +197,7 @@ async function launchHeld(b: RoleBackend, team: string, seam: () => Promise<T3Se
   if (started.auto_settle_warning) report.autoSettleWarning = "disable auto-settle on successor";
   await keepRoleHold(hold, team, role, "receipt cleanup deferred");
   await save(null);
+  await s.rename(started.thread_id, state.launch!.title).catch(() => warn("role: successor keeps its launch title"));
   await drainRoleInbox(b.inbox!, team, role, hold, s, started);
   return started;
 }
