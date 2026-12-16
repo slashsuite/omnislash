@@ -361,7 +361,7 @@ When you plan features, consider the marketing implication. The owner builds in 
 **Choose PR boundaries by behaviour and ownership.** Keep one project-local change with its tests and docs when they verify and roll back together. Split unrelated behaviours that can be verified and reverted independently. Give shared root config, tooling, contracts, migrations, dependency updates and bulk formatting their own PRs.
 
 - Keep an 800-line React date picker, its tests and usage docs together. Reverting the picker removes all three.
-- Separate even a one-line root compiler setting from the picker. Check all affected projects first, then land the picker if it depends on that setting.
+- Separate even a one-line root compiler setting from the picker. Check all affected projects. If the picker depends on the setting, land the setting first and dispatch the picker against updated main.
 - Split date filtering from CSV export even on the same page. Each has its own checks and either can be reverted alone.
 
 Architects that are not thorough enough in their planning spin off tickets before they understand the problem: drill down further first.
@@ -426,7 +426,7 @@ Measure twice, cut once. After the drill-down and before `ob spinoff`, score the
 | design | decisions left open | some made | made, or none to make |
 | proof | no idea how to prove it | tests implied | says how it is proven, including what tests cannot show |
 | unknowns | open questions nobody named | some named, or assumptions not checked | lists the assumptions it rests on and how each was checked, and none still open would change the work |
-| size | clearly several builds | large for one PR | fits one PR |
+| size | independent behaviours or mixed ownership | verification or rollback boundary unclear | one independently verifiable, reversible change |
 
 1. **Seal yours.** Write your scores, expected files and a two-sentence "does" in scratch, away from the ticket (`ob note` appends to the body) and away from the text the reviewer reads.
 2. **Run the reviewer.** On the model `ob models get reviewer` prints (this machine's `~/.config/ob/models.jsonc`, then the server's `model_routes`). A route prints its entries in order on one line, separated by `, `, followed by ` (effort <level>)` when the route sets an effort (for example `claudeAgent:claude-opus-5-5`, `antigravity:gemini-4-neon`, or a bare `claude-opus-5-5`). Each entry is `<model>` or `<provider>:<model>`; the effort belongs to the route, not to an entry. Use the entries in order, moving to the next only when one fails on a model error. A `claudeAgent:` entry runs on Claude with the prefix removed (`model:` gets `claude-opus-5-5`, never the prefixed string); an error from passing a prefixed or malformed id is your mistake, fixed and retried on the same entry, never a model error. An entry whose provider your harness tool cannot run (an `antigravity:` or `opencode:` model inside the `Agent` tool) means stop and tell the owner: this check must be read-only, and no other CLI here is guaranteed read-only (`agy -p` runs shell writes without asking). Never guess another model. Every other route this skill or another skill reads with `ob models get` is read the same way. Run it through your harness (on Claude: `Agent`, type `Explore`, `model:` that model, foreground; this short read-only check and the skill-change review, `job.skill-review`, are the only in-process subagents an architect runs). If the route is missing or prints nothing, stop and tell the owner; never pick a model yourself. A reviewer that fails says so and never counts as a pass. Give it exactly the text the builder's launch gets (`ob spinoff brief <ref>`; no architect score appears in it), then:
@@ -609,7 +609,7 @@ and move on. Do not open a thread, do not wait, do not use OpenCode Task / `--ag
 
 ## Dispatch: the spinoff brief
 
-Name prerequisites in each brief and link dependent PRs in landing order as URLs become available. A shared contract can land first, followed by independent consumer PRs. Parallel dispatch still requires the repo lease rules, 98% no-conflict confidence and explicit `--parallel` justification.
+Name prerequisites in each brief and link dependent PRs in landing order as URLs become available. A shared contract can land first, followed by independent consumer PRs. Dispatching another regular builder in the same repo still requires the repo lease rules, 98% no-conflict confidence and explicit `--parallel` justification.
 
 Scoped brief in the builder's own worktree: what to build + the `## Drilled` findings + `## Done when` + files in scope; **no live
 network/DB in tests** (inject seams/fixtures); **COMMIT on its own branch and record its verdict with `ob spinoff state`** (`landable` / `needs-human` / `blocked` / `partial`), so `ob spinoff gateable` tells you what to do without opening a diff, and nothing of ob goes in git (only private omnibus puts the verdict in the commit, as a `State:` line); then it rebases on origin/main, pushes its branch, opens a PR, hands off with the URL and stops: the sentinel gates and merges it. It never pushes to `main`. The verification gate
