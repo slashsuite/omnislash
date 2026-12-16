@@ -7,6 +7,11 @@ A pull request that changes what the product does, where it runs or its licence 
 Commits and pull requests carry no attribution line: no `Co-Authored-By` trailer and no AI or tool
 credit in the commit message or the pull request body.
 
+For the two documentation topics linked at the end of `FACTS.md`, edit only the owning
+[project fragment](docs/project-facts/README.md). Review it whenever its app README changes,
+then refresh its SHA-256 and run `bun test scripts/project-facts.test.ts`. Print the full view
+with `bun scripts/project-facts.ts`. The root rule above still applies to every product change.
+
 ## Gate
 
 `gate.json` runs moon, the state-machine and workflow checks, the tracker ref check and `bun run knip`. CI runs `bun run audit` in its own `audit` step before the gate.
