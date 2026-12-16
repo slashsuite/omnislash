@@ -41,7 +41,7 @@ describe("gate.json", () => {
     expect(() => parseGateFile('{"steps":[{"name":"a","run":"x","env":{"A":1}}]}')).toThrow("env");
   });
 
-  type Step = { run?: string; name?: string; if?: string; "continue-on-error"?: boolean };
+  type Step = { uses?: string; run?: string; name?: string; if?: string; "continue-on-error"?: boolean };
   type Job = { steps: Step[]; if?: string; "continue-on-error"?: boolean };
   function workflow(file: string) {
     return Bun.YAML.parse(readFileSync(join(REPO, ".github/workflows", file), "utf8")) as {
@@ -79,7 +79,7 @@ describe("gate.json", () => {
     expect(audit.if).toBe("github.ref == 'refs/heads/main'");
     expect(audit.steps).toEqual([
       { uses: "actions/checkout@v7" },
-      gate.steps[1],
+      gate.steps[1]!,
       { run: "bun install --frozen-lockfile" },
       { name: "audit", run: auditCommand },
     ]);
