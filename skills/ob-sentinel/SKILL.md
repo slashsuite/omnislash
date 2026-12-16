@@ -56,7 +56,7 @@ current head SHA after the last push. Red, missing, pending or on an older SHA i
 
 - The verdict on the row is landable, or needs-human with the owner's handoff (`ob-land` step 1), and the builder's Done check answers every `## Done when` item.
 - The order is right: a PR that another one needs goes first, and two PRs that touch the same code go one at a time,
-  the second brought up to date and green again before it merges.
+  the second checked against the refreshed target before it merges. Keep valid evidence on an unchanged head.
 - Confirmed clean merge with the refreshed PR target (`ob-land` step 3), and the land guard passes.
 - A PR that changes skill prose waits for its skill-change review: unless its current head SHA is already cleared, send the PR and that SHA to the architect with `ob send`, and merge only the head SHA the architect cleared.
 - `git diff --stat origin/<base>...<head>` holds nothing the ticket or the PR does not explain.

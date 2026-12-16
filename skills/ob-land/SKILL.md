@@ -26,7 +26,7 @@ Land one ob ticket onto `main` through a pull request; the team's sentinel does 
 
 - Step 1: no refuse check applies. Skill prose is not an ops-only rebuild.
 - Step 2: no leases.
-- Step 3: the target check, and only the local-only checks whose paths the PR touches (normally none; the CLI docs check when it touches `apps/cli/docs/`). The land guard takes `--base $(git merge-base origin/main <branch>)` and the PR title as `--subject`.
+- Step 3: the target check, and only the local-only checks whose paths the PR touches (normally none; the CLI docs check when it touches `apps/cli/docs/`). The land guard takes `--base $(git merge-base origin/<base> <branch>)` and the PR title as `--subject`.
 - Step 4a: the PR body holds the change and the skill review record: the reviewer's model, its score and each finding's outcome. This record is the sign-off, and 4a's rule against process words does not apply to it, but no line in it starts with `State:`, `Gate:` or `Visual:`. No `ob spinoff handoff` and no `ob spinoff phase`.
 - Step 4b: merge when the CI gate on the PR head is green and the skill review that `ob-architect` requires is complete. A finding still open waits for the owner, as `ob-architect` says. Skip the planned-files check. On a red gate, the architect fixes its own branch, with no sendback. The subject is the PR title plus ` (#<pr>)`. `--body-file` is the PR body as it stands, with no approval line. Run 4b's land guard with that subject and body.
 - Step 5: the deploy only. No `ob close`, no leases to release and no `ob note`.
@@ -108,8 +108,7 @@ bun platform/cli-coord/src/land-guard.ts --repo <checkout> --target <base> --hea
 that keeps a stale tree and turns what `main` gained since the fork into your diff, which is how one land
 once undid an earlier one. A rebase is a replay of your commits and cannot do that.
 
-If the rebase brought anything in, the push puts the new tree in front of CI, which runs on that head. Re-run the
-**local-only checks** below on the rebased tree; the typecheck and test targets are CI's.
+When the head changes, run the applicable **local-only checks** below on the new head. CI runs typecheck and tests on that SHA.
 
 - **Typecheck and test: CI's, not a local re-run.** `ci.yml` runs `ob gate run` (the repo's `gate.json`) on the PR head.
   A green `gate` on the current head SHA is the gate for those two targets (step 4b reads it). Your local run while

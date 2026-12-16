@@ -789,7 +789,7 @@ A secret's name is an environment variable name, `^[A-Za-z_][A-Za-z0-9_]*$`: the
 
 ### CI on main: GitHub webhooks (OB-2276)
 
-GitHub pushes each event to ob within seconds, so no agent polls GitHub to learn that `main` went red. A PR that is only behind `main` merges without a re-run when nothing overlaps, so a commit on `main` can be a combination CI never ran on a PR head; this is what reads `main`'s own runs.
+GitHub pushes each event to ob within seconds, so no agent polls GitHub to learn that `main` went red. A PR that is only behind `main` keeps its passing checks when it merges cleanly, so a commit on `main` can be a combination CI never ran on a PR head; this is what reads `main`'s own runs.
 
 **The receiver** is `POST /api/ob/github/webhook` on the ob API (public through the `ob-api` tunnel, with a Cloudflare Access bypass for that one path). It is the second route with no bearer token, beside the Google browser routes, matched by exact path and method. Its guard is GitHub's `X-Hub-Signature-256`: an HMAC-SHA256 of the body with the secret `github-webhook-secret`, compared in constant time. A missing or wrong signature answers 401 and records nothing; with the secret unset it answers 503. A good one records the delivery by its `X-GitHub-Delivery` id (`github_delivery`), so a redelivery answers 200 and does nothing, keeps a summary in the `event` store (source `github`, type `webhook:<event>`), answers 200 to `ping` and 202 to the rest, and acts after answering (GitHub waits 10 seconds at most).
 

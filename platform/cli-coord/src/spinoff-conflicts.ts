@@ -7,7 +7,7 @@
 //
 // OS-259 (part 3, OS-49): a branch already on origin/main (merged, or squash-landed) is no longer running and is left
 // out. For each pair the higher priority ticket wins, and at equal priority the lower row (queued first); the tick
-// stops the loser's thread and tells it to wait, then tells it to rebase and go on once every winner it yields to
+// stops the loser's thread and tells it to wait, then tells it to check the target and go on once every winner it yields to
 // has landed or stopped. The pause is recorded as the sentinel message's key, so it needs no table.
 import { existsSync } from "node:fs";
 import { isAbsolute } from "node:path";
