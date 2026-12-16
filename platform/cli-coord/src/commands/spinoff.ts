@@ -62,7 +62,8 @@ import { addTags, appendNote, getItem, getTags, getTagsSync } from "../../../../
 import { isTeamRoleAgent, listTeams, storeTeamOf, teamHandoffTarget, teamMembersIn } from "../../../../apps/cli/src/team.ts";
 import { PRIORITY_CRITICAL, PRIORITY_URGENT } from "../../../../apps/cli/src/priority.ts";
 import { NO_PACE_FROM, NO_PACE_TO, OVER_USAGE_FROM, OVER_USAGE_TO, refuseDispatchOverUsage, refuseNoPaceOnSendBack, refuseOverUsage } from "../../../../apps/cli/src/usage-gate.ts";
-import { getProject, listProjects } from "../../../../apps/cli/src/project.ts";
+import { parseWorktrees } from "../worktree-sweep.ts";
+import { getProject, listProjects, type Project } from "../../../../apps/cli/src/project.ts";
 import { checkoutCandidates, teamFolders } from "../../../../apps/cli/src/dev-folders.ts";
 import { homeTeamAt } from "../../../../apps/cli/src/team-home.ts";
 import { equivalentRefs, normalizeRef } from "../../../../apps/cli/src/refs.ts";
@@ -5240,9 +5241,9 @@ export function readChangedPaths(worktree: string, branch: string, baseSha: stri
 }
 
 /** The paths `<base>...branch` changes (`baseRefFor`: the PR base, else main; base_sha when there is no main), or null when there is no range or git fails. */
-function diffPathsFor(worktree: string, branch: string, baseSha: string | null, extra: readonly string[], opts: { gh?: boolean } = {}): string[] | null {
+function diffPathsFor(worktree: string, branch: string, baseSha: string | null, extra: readonly string[], opts: { gh?: boolean; head?: string } = {}): string[] | null {
   const mainOk = sh(["git", "-C", worktree, "rev-parse", "--verify", MAIN_BRANCH]);
-  const range = mainOk.ok ? `${baseRefFor(worktree, branch, opts).ref}...${branch}` : baseSha ? `${baseSha}...${branch}` : null;
+  const range = mainOk.ok ? `${baseRefFor(worktree, branch, opts).ref}...${opts.head ?? branch}` : baseSha ? `${baseSha}...${opts.head ?? branch}` : null;
   if (!range) return null;
   const r = sh(["git", "-C", worktree, "diff", "--name-only", ...extra, range]);
   if (!r.ok) return null;
@@ -5258,13 +5259,84 @@ export function showFilesFor(row: { worktree: string; branch: string; base_sha?:
   return compareFiles(planned, missing ? [] : readChangedPaths(row.worktree, row.branch, row.base_sha ?? null, { gh: true }), missing);
 }
 
-export function gateableFactsFor(row: GateableSource & RowVerdict & { base_sha?: string | null }): GateableFacts {
-  if (!existsSync(row.worktree)) return { missing: true, state: null, paths: [] };
-  return {
+type GateRow = GateableSource & RowVerdict & {
+  base_sha?: string | null;
+  t3_host?: string | null;
+  handoff_head?: string | null;
+  pr_head?: string | null;
+};
+
+function recordedHere(row: GateRow): boolean {
+  return existsSync(row.worktree) && launchedOnThisT3({ worktree: row.worktree, t3_host: row.t3_host ?? null });
+}
+
+export async function gateableReader(
+  rows: GateRow[],
+  load: () => Promise<{ projects: Pick<Project, "id" | "name" | "git_remote">[]; checkouts: Record<string, string> }>,
+) {
+  const registry = rows.some(row => !recordedHere(row)) ? await load().catch(() => null) : null;
+  return (row: GateRow) => {
+    const slug = lastRepoSegment(row.repo);
+    const projects = registry?.projects.filter(p => p.id === slug || p.name === slug);
+    const remote = projects?.length === 1 ? projects[0]?.git_remote : null;
+    let repo: string | undefined;
+    if (registry && remote && !recordedHere(row)) {
+      try {
+        repo = resolveRepoWith(registry.checkouts, row.repo, homedir());
+      } catch {
+        // Keep the row visible if this machine has no checkout.
+      }
+    }
+    return gateableFactsFor(row, repo, remote);
+  };
+}
+
+function remoteIdentity(url: string): string {
+  const github = url.match(/^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+)$/i);
+  return github ? "github.com/" + github[1]!.replace(/\.git$/, "").toLowerCase() : url;
+}
+
+export function gateableFactsFor(row: GateRow, repo?: string, remote?: string | null): GateableFacts {
+  if (recordedHere(row)) return {
     missing: false,
     state: rowVerdictState(row),
     paths: readChangedPaths(row.worktree, row.branch, row.base_sha ?? null),
   };
+  const unavailable = (reason: string): GateableFacts => ({
+    missing: true, state: rowStateText(row), paths: [],
+    checkout_error: `${reason}. Check ${row.branch} on ${row.t3_host || "the originating host"} (${row.worktree})`,
+  });
+  if (!remote) return unavailable("No unique tracked project remote");
+  if (!repo) return unavailable("Configure a local repo_checkouts entry");
+  const git = (dir: string, ...args: string[]) => {
+    const result = sh(["git", "-C", dir, ...args], undefined, 5000);
+    return result.ok ? result.out?.trimEnd() : undefined;
+  };
+  const origin = git(repo, "remote", "get-url", "origin");
+  if (!origin || remoteIdentity(origin) !== remoteIdentity(remote)) return unavailable("Wrong or missing repository origin");
+  const ref = "refs/heads/" + row.branch;
+  if (git(repo, "check-ref-format", ref) === undefined) return unavailable("Invalid branch");
+  const list = git(repo, "worktree", "list", "--porcelain", "-z");
+  const matches = parseWorktrees(list ?? "").filter(w => w.branch === row.branch && existsSync(w.path));
+  if (!matches.length) return unavailable("No local worktree for this branch");
+  if (matches.length !== 1) return unavailable("Ambiguous local worktrees");
+  const worktree = matches[0]!.path;
+  const common = (dir: string) => canonicalDir(git(dir, "rev-parse", "--path-format=absolute", "--git-common-dir") || "");
+  const root = common(repo);
+  if (!root || common(worktree) !== root || git(worktree, "symbolic-ref", "HEAD") !== ref)
+    return unavailable("Local repository or branch mismatch");
+  const proof = git(repo, "ls-remote", "--exit-code", "--heads", "origin", ref);
+  const [head, name] = proof?.split("\t") ?? [];
+  if (!head || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(head) || name !== ref)
+    return unavailable("Cannot verify current upstream branch head");
+  if ([row.handoff_head, row.pr_head].some(sha => sha && sha !== head))
+    return unavailable("Stale handoff or PR head");
+  if (git(worktree, "rev-parse", "HEAD") !== head) return unavailable("Stale local head");
+  if (git(worktree, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none") !== "")
+    return unavailable("Dirty or unreadable local worktree");
+  const paths = diffPathsFor(worktree, row.branch, row.base_sha ?? null, [], { head });
+  if (!paths) return unavailable("Cannot read branch diff");
+  return { worktree, missing: false, state: rowVerdictState({ ...row, worktree }), paths };
 }
 
 function porcelainPath(line: string): string {
@@ -7587,7 +7659,10 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
     // OB-2131: the files: line. Read before the render, which is synchronous.
     const planned = new Map<number, string[] | null>();
     for (const row of rows) planned.set(row.id, await plannedFilesFor(store, row.ticket_ref, row.item_id ?? null));
-    print(reportGateable(rows, gateableFactsFor, ctx.mode, await openPairs(store), (row) => planned.get(row.id) ?? null)); // OB-1991: a pair is one entry
+    const reader = await gateableReader(rows, async () => ({
+      projects: await listProjects(store), checkouts: parseJsonMap(await settingFor(store, "repo_checkouts")),
+    }));
+    print(reportGateable(rows, reader, ctx.mode, await openPairs(store), (row) => planned.get(row.id) ?? null)); // OB-1991: a pair is one entry
     return;
   }
 

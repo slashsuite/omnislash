@@ -133,7 +133,7 @@ import {
   headShaFor,
   overlapSh,
   rowsInTeam,
-  gateableFactsFor,
+  gateableReader,
   READY_FOR_GATE,
   spinoffStatusFilter,
   findLiveRow,
@@ -1894,7 +1894,10 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
       if (e instanceof ApiError && e.status === 404) return null;
       throw e;
     });
-    print(reportGateable(rows, gateableFactsFor, ctx.mode, open?.op === "open-pairs" ? open.pairs : [], await apiPlannedFiles(ctx, rows)));
+    const reader = await gateableReader(rows, async () => ({
+      projects: (await ctx.client.projects()).projects, checkouts: (await config(ctx)).repoCheckouts,
+    }));
+    print(reportGateable(rows, reader, ctx.mode, open?.op === "open-pairs" ? open.pairs : [], await apiPlannedFiles(ctx, rows)));
     return;
   }
 
