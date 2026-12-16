@@ -95,6 +95,7 @@ export function ModelRanges<T>({
                   Split at{" "}
                   <input
                     size={2}
+                    key={`${row.from}-${row.to}`}
                     name="at"
                     inputMode="numeric"
                     aria-label={`Split ${label} at`}

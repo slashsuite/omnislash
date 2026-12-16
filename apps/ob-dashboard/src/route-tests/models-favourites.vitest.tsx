@@ -158,3 +158,11 @@ it("refreshes clean rows without retargeting an unsaved draft on loader refresh"
   button("Cancel");
   expect(screen.queryByText(/new:model/)).toBeNull();
 });
+
+it("suggests a valid split for the smaller range after a split", () => {
+  show();
+  edit("builder row 1");
+  change("Split builder row 1 at", "9");
+  button("Split builder row 1");
+  expect((screen.getByLabelText("Split builder row 1 at") as HTMLInputElement).value).toBe("5");
+});
