@@ -19,7 +19,7 @@ import type { InboxBackend } from "./commands/inbox.ts";
 import type { RoleBackend } from "./commands/role.ts";
 import { withRoleHold, type RoleHoldWait } from "./role-hold.ts";
 import { found, missStep, roleHost, roleNoteLines, runLocation, runPlace, type RoleRun, type RoleRunEndReason } from "./role-run.ts";
-import { renderHandoff, type Handoff } from "./role-handoff.ts";
+import { pendingHandoff, renderHandoff, type Handoff } from "./role-handoff.ts";
 import { busyReason } from "./role-busy.ts";
 import { PAST_THE_END, t3BaseUrl, T3Error, type T3Thread, type T3ThreadRun } from "./t3/client.ts";
 import type { T3Seam } from "./t3/dispatch.ts";
@@ -215,6 +215,7 @@ async function endHeld(
       r.reason = `run ${d.run.id} ended while the tick checked it`;
       return;
     }
+    if (run.role === "architect" && await pendingHandoff(backend, team)) return kept("handoff acknowledgment pending");
     const ended = async (reason: RoleRunEndReason, why: string, unpin: T3Seam | null): Promise<void> => {
       const { finishEnd } = await import("./commands/role.ts");
       const ended = await finishEnd(backend, team, run, reason, unpin, hold, nightLocked, now);

@@ -116,8 +116,9 @@ async function launchHeld(b: RoleBackend, team: string, seam: () => Promise<T3Se
   }
   report.readyAt = new Date(now()).toISOString();
   report.successorRunId = started.run.id;
-  report.pinWarning = started.pinWarning;
+  if (started.pinWarning) report.pinWarning = started.pinWarning;
   if (started.auto_settle_warning) report.autoSettleWarning = "disable auto-settle on successor";
+  await keepRoleHold(hold, team, role, "receipt cleanup deferred");
   await save(null);
   await drainRoleInbox(b.inbox!, team, role, hold, s, started);
   return started;

@@ -575,6 +575,25 @@ describe("a send that meets the tick's end", () => {
     expect(fake!.launches).toHaveLength(1);
   });
 
+  test("a lost inbox acknowledgment resumes the same launch without sending the brief twice", async () => {
+    const h = await local();
+    await openRun(h, "architect");
+    await send(h, "first line\nsecond line");
+    const b = storeRoleBackend(h.store);
+    b.readMessages = async () => { throw new Error("store unavailable"); };
+    const s = fake!.seam;
+    const ended = await endOpenRoleRun(b, "t", "architect", "context", async () => s);
+    expect(ended.handoff?.failure).toContain("verify run 2");
+    expect((await messages(h.store))[0]!.read_at).toBeNull();
+    const { recoverHandoff } = await import("../../../apps/cli/src/role-handoff.ts");
+    const recovered = await recoverHandoff(storeRoleBackend(h.store), "t", async () => s);
+    expect(recovered?.handoff.successorRunId).toBe(2);
+    expect(fake!.launches).toHaveLength(1);
+    expect(fake!.launches[0]!.message).toContain("first line\nsecond line");
+    expect(fake!.sends).toHaveLength(0);
+    expect((await messages(h.store))[0]!.read_at).not.toBeNull();
+  });
+
   test("context rotation drains late messages under the same hold and excludes competing delivery", async () => {
     const h = await local();
     await openRun(h, "architect");

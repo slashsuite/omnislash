@@ -402,6 +402,7 @@ export async function startRoleRun(backend: RoleBackend, teamName: string, role:
     }
     throw new AppError(`the launch of run ${run.id} failed (${reason}); the run stays open with no thread. ${noThreadRefusal(run, title)}`);
   }
+  if (attempt) await keepRoleHold(hold, team.name, role, "the launch must be reconciled");
   const recorded = await backend.update(team.name, run.id, { thread_id: threadId });
   if (recorded.ended_at) {
     // The run was ended (`ob role end`) while this launch was in flight: the new thread belongs to nothing, so it goes.
@@ -605,14 +606,19 @@ export async function finishEnd(backend: RoleBackend, team: string, run: RoleRun
  * (which releases the run's lease), and drop the role's agent row when it still points at the thread. The caller has the
  * role's hold.
  */
-export async function recordRoleEnd(backend: RoleBackend, team: string, run: RoleRun, reason: RoleRunEndReason, s: T3Seam | null): Promise<RoleRun> {
+async function recordRoleEnd(backend: RoleBackend, team: string, run: RoleRun, reason: RoleRunEndReason, s: T3Seam | null): Promise<RoleRun> {
   if (run.thread_id && s) {
     await s.unpin(run.thread_id).catch((err: unknown) => warn(`role: thread ${run.thread_id} is settled but still pinned: ${(err as Error).message}`));
   }
   const ended = await backend.update(team, run.id, { end_reason: reason });
   // A row left on the settled thread would keep catching handoff notes (a sentinel outranks the architect).
   const rowId = teamRoleAgentId(team, run.role);
-  if (run.thread_id && (await backend.team.registry.read(rowId))?.session_id === run.thread_id) await backend.team.dropRow(rowId);
+  try {
+    if (run.thread_id && (await backend.team.registry.read(rowId))?.session_id === run.thread_id) await backend.team.dropRow(rowId);
+  } catch (err) {
+    if (reason !== "context" || run.role !== "architect") throw err;
+    warn("role: predecessor ended but its registry row could not be removed");
+  }
   return ended;
 }
 
