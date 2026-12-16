@@ -100,3 +100,8 @@ It is in alpha, so anything may change or break.
 ## Where it runs
 - `ob-dashboard-ct143`: the OB dashboard (`apps/ob-dashboard`) is served on the LAN at `https://omnislash.madangryscientist.com:5070` from CT 143 (192.168.0.43), unit `omnislash-ob-web.service` running `bun apps/ob-dashboard/serve.ts` on the Postgres store, beside the API on `:5050`; its home page names the deployed commit in `<meta name="build-commit">` (`curl -s https://omnislash.madangryscientist.com:5070/ | rg build-commit`).
 - `checkout-linux`: a fresh clone with Bun 1.4.5 runs `bun install` (which also points git at the tracked hooks in `.githooks`), then `bun apps/cli/src/index.ts --help` (checked on Linux).
+
+## Project documentation
+
+- [CLI documentation](docs/project-facts/cli.md)
+- [Dashboard documentation](docs/project-facts/ob-dashboard.md)
