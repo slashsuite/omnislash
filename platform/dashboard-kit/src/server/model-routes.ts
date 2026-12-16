@@ -9,7 +9,8 @@
 // model-routes-io.ts is deliberately not imported: it pulls in the API client and the store opener.
 
 import { originFromRequest, writeGate } from "../../../../apps/cli/src/credentials.ts";
-import { EFFORT_LEVELS, type ModelsFile } from "../../../../apps/cli/src/models-file.ts";
+import { applySection, type SectionEdit } from "./model-sections.ts";
+import { ModelsFileError, EFFORT_LEVELS, type ModelsFile } from "../../../../apps/cli/src/models-file.ts";
 import {
   ModelRoutesError,
   activeProfileOf,
@@ -187,17 +188,17 @@ function apply(inputs: RouteInputs, op: ModelsOp) {
  * then model-routes.ts's pure edit and its validated save. A refusal (the gate, or a value model-routes.ts rejects)
  * comes back as `{ok: false, error}` with nothing stored; a cross-site request throws before the store is opened.
  */
-export async function editModels(ctx: WriteContext, op: ModelsOp, file: ModelsFile | null, filePath: string): Promise<ModelsEditResult> {
+export async function editModels(ctx: WriteContext, op: ModelsOp | SectionEdit, file: ModelsFile | null, filePath: string): Promise<ModelsEditResult> {
   assertSameOrigin(ctx.request);
   const gate = writeGate(originFromRequest(ctx.request), routesRefusal);
   if (!gate.allowed) return { ok: false, error: gate.reason };
   const io = configIo(await ctx.store());
   try {
     const inputs = await loadInputs(io, file);
-    const next = await saveModelRoutes(io, apply(inputs, op));
-    return { ok: true, view: viewOf({ ...inputs, server: next }, { path: file?.path ?? filePath, present: file !== null }, op.profile) };
+    const next = await saveModelRoutes(io, "section" in op ? applySection(inputs, op) : apply(inputs, op));
+    return { ok: true, view: viewOf({ ...inputs, server: next }, { path: file?.path ?? filePath, present: file !== null }, "section" in op ? next.active ?? undefined : op.profile) };
   } catch (e) {
-    if (e instanceof ModelRoutesError || e instanceof ReviewReadersError) return { ok: false, error: e.message };
+    if (e instanceof ModelsFileError || e instanceof ModelRoutesError || e instanceof ReviewReadersError) return { ok: false, error: e.message };
     throw e;
   }
 }

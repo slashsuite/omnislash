@@ -1,7 +1,7 @@
 // OS-146: the Models page's one write path. The same-origin guard runs before the store is opened, the
 // TLS-or-loopback gate refuses a cleartext LAN request with nothing stored, and a value model-routes.ts rejects
 // comes back as its own message with nothing stored.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, spyOn } from "bun:test";
 import { freshDb } from "../../../apps/cli/test/helpers.ts";
 import { sqliteStoreFor, type Store } from "../../../apps/cli/src/db/store.ts";
 import { getConfig, setConfig } from "../../../apps/cli/src/config.ts";
@@ -169,5 +169,32 @@ describe("editModels range sets", () => {
     const gap = await editModels(ctx(w), { op: "readerRanges", profile: "claude", ranges: [{ from: 1, to: 5, legs: ["opus"] }, { from: 7, to: 10, legs: ["opus"] }] }, null, "/nowhere");
     expect(gap).toEqual({ ok: false, error: "review ranges leave a gap at 6: the ranges must cover 1-10 with no gap" });
     expect(await w.stored()).toBe(before);
+  });
+});
+
+describe("section writes", () => {
+  test("validates every row before one write, rejecting stale and cross-section edits", async () => {
+    const w = await seeded();
+    const ctx = { request: post("https://d.test/"), store: async () => w.store };
+    const write = spyOn(w.store.q, "insert");
+    const value = { chain: ["c:first", "c:second"], efforts: [null, "high"] };
+    const first = { route: "role.muse", value };
+    const second = { route: "role.sentinel", value };
+    const edit = { active: "claude", section: "roles" as const, changes: [first, second] };
+    for (const invalid of [
+      { ...edit, active: "old" },
+      { ...edit, changes: [first, { ...second, route: "reviewer" }] },
+      { ...edit, changes: [first, { ...second, value: { ...value, efforts: ["high"] } }] },
+      { ...edit, changes: [first, { ...second, value: { ...value, efforts: ["bad", null] } }] },
+    ]) {
+      expect((await editModels(ctx, invalid, null, "")).ok).toBe(false);
+    }
+    expect(write).toHaveBeenCalledTimes(0);
+    expect((await editModels(ctx, edit, null, "")).ok).toBe(true);
+    expect(write).toHaveBeenCalledTimes(1);
+    write.mockRestore();
+    expect(JSON.parse((await w.stored())!).profiles.claude.routes).toEqual({
+      "builder.complex": { chain: ["opus"] }, "role.muse": value, "role.sentinel": value,
+    });
   });
 });
