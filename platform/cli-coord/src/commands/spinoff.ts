@@ -62,6 +62,7 @@ import { addTags, appendNote, getItem, getTags, getTagsSync } from "../../../../
 import { isTeamRoleAgent, listTeams, storeTeamOf, teamHandoffTarget, teamMembersIn } from "../../../../apps/cli/src/team.ts";
 import { PRIORITY_CRITICAL, PRIORITY_URGENT } from "../../../../apps/cli/src/priority.ts";
 import { NO_PACE_FROM, NO_PACE_TO, OVER_USAGE_FROM, OVER_USAGE_TO, refuseDispatchOverUsage, refuseNoPaceOnSendBack, refuseOverUsage } from "../../../../apps/cli/src/usage-gate.ts";
+import { latestHandoffs } from "../spinoff-live.ts";
 import { parseWorktrees } from "../worktree-sweep.ts";
 import { getProject, listProjects, type Project } from "../../../../apps/cli/src/project.ts";
 import { checkoutCandidates, teamFolders } from "../../../../apps/cli/src/dev-folders.ts";
@@ -710,6 +711,7 @@ const WATCHABLE_DONE_STATUSES = ["merged", READY_FOR_GATE] as const;
 export type SpinoffMode = (typeof SPINOFF_MODES)[number];
 
 export interface SpinoffRow {
+  handoff_head?: string | null;
   id: number;
   ticket_ref: string;
   repo: string;
@@ -1242,7 +1244,13 @@ export async function listSpinoffs(db: Database | Store, status?: string): Promi
   const filtered = status ? q.where(eq(s.t.spinoff.status, status)) : q;
   // id is the primary key, so it is NOT NULL and DESC orders identically on both engines (the NULLS
   // FIRST/LAST split only shows up on a nullable ordering column).
-  return ((await filtered.orderBy(desc(s.t.spinoff.id))) as SpinoffRow[]).map(readPhase);
+  const rows = ((await filtered.orderBy(desc(s.t.spinoff.id))) as SpinoffRow[]).map(readPhase);
+  if (status !== READY_FOR_GATE) return rows;
+  const handoffs = await latestHandoffs(s, rows);
+  return rows.map(row => {
+    const head = handoffs.get(row.id)?.head;
+    return head ? { ...row, handoff_head: head } : row;
+  });
 }
 
 /**
@@ -5329,7 +5337,7 @@ export function gateableFactsFor(row: GateRow, repo?: string, remote?: string | 
   const [head, name] = proof?.split("\t") ?? [];
   if (!head || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(head) || name !== ref)
     return unavailable("Cannot verify current upstream branch head");
-  if ([row.handoff_head, row.pr_head].some(sha => sha && sha !== head))
+  if ((row.handoff_head && !head.startsWith(row.handoff_head)) || (row.pr_head && row.pr_head !== head))
     return unavailable("Stale handoff or PR head");
   if (git(worktree, "rev-parse", "HEAD") !== head) return unavailable("Stale local head");
   if (git(worktree, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none") !== "")

@@ -1,4 +1,6 @@
 import { execFileSync } from "node:child_process";
+import { createItem } from "../../../apps/cli/src/items.ts";
+import { recordDecision } from "../../../apps/cli/src/decisions.ts";
 import { setConfig } from "../../../apps/cli/src/config.ts";
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, realpathSync } from "node:fs";
@@ -397,6 +399,15 @@ test("a shared verdict survives checkout failures and only a verified local diff
     const base = git(repo, "rev-parse", "main");
     for (const evidence of [{ pr_head: base }, { handoff_head: base }])
       expect(gateableFactsFor({ ...row, ...evidence }, repo, remote).checkout_error).toContain("Stale");
+    const item = await createItem(db, { type: "task", title: "shared handoff" });
+    db.query("UPDATE spinoff SET item_id=? WHERE id=?").run(item, id);
+    const stamp = (sha: string) => recordDecision(db, item, "building", "handed-off", {
+      spinoffRow: id, event: "handoff", note: "tested\n\nci: checks pass on " + sha.slice(0, 7),
+    });
+    await stamp(base);
+    await refused("Stale handoff");
+    await stamp(git(local, "rev-parse", "HEAD"));
+    expect((await read()).landable).toBe(true);
     git(repo, "remote", "set-url", "origin", dir);
     await refused("Wrong");
     git(repo, "remote", "set-url", "origin", remote);
