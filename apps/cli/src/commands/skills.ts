@@ -13,7 +13,7 @@ import { machineConfigIo } from "../model-routes-io.ts";
 // `antigravity:gemini-4-neon` as a Claude model and failed on every run. This lists each link into an
 // omnibus or omnislash checkout and whether omnislash's copy is the same. `--fix` repoints a link that
 // differs at the omnislash copy, only when omnislash's last commit on that skill is the newer one.
-// It never deletes or writes anything but those links and the Antigravity entry below.
+// It never deletes or writes anything but those links, flat provider links and the Antigravity entry below.
 // -----------------------------------------------------------------------------
 
 type SkillState = "same" | "differs" | "omnibus-only";
@@ -262,34 +262,55 @@ function renderSkillLinks(links: SkillLink[], fix: boolean): string {
     .join("\n");
 }
 
-/** Codex scans nested skill directories, so a single link also picks up future skills. */
-function codexLink(home: string, skills: string, fix: boolean) {
-  const root = process.env.CODEX_HOME || join(home, ".codex");
-  const link = join(root, "skills", "omnislash");
-  const result = (state: string, detail: string) => ({ link, skills, state, detail });
+function providerLinks(provider: "codex" | "antigravity", root: string, skills: string, fix: boolean) {
+  const link = provider === "codex" ? join(root, "skills") : join(root, "config", "skills");
+  const names: string[] = [];
+  const pending: string[] = [];
+  const conflicts: string[] = [];
+  const result = (state: string, detail: string) => ({ link, skills, state, detail, names, pending, conflicts });
   try {
-    if (!existsSync(root)) return result("no-codex", "start Codex first");
+    if (!existsSync(root)) return provider === "codex" ? result("no-codex", "start Codex first") : result("no-agy", "start Antigravity first");
     if (!statSync(skills, { throwIfNoEntry: false })?.isDirectory()) return result("no-checkout", `no ${skills}`);
     // An older checkout may have the Claude flag alone. Codex needs its own policy.
-    for (const name of readdirSync(skills)) {
+    for (const name of readdirSync(skills).sort()) {
       if (!name.startsWith("ob-")) continue;
       const file = join(skills, name, "SKILL.md");
-      if (!existsSync(file)) continue;
+      if (!statSync(file, { throwIfNoEntry: false })?.isFile()) continue;
+      names.push(name);
+      if (provider !== "codex") continue;
       const header = readFileSync(file, "utf8").split(/^---\s*$/m)[1];
       if (!header || !/^disable-model-invocation:\s*true\s*$/m.test(header)) continue;
       const yaml = join(skills, name, "agents", "openai.yaml");
       const metadata = existsSync(yaml) ? Bun.YAML.parse(readFileSync(yaml, "utf8")) as { policy?: { allow_implicit_invocation?: boolean } } : null;
       if (metadata?.policy?.allow_implicit_invocation !== false) return result("missing-policy", `update ${name} in ${skills}`);
     }
-    const existing = lstatSync(link, { throwIfNoEntry: false });
-    if (existing) {
-      if (existing.isSymbolicLink() && canonical(link) === canonical(skills)) return result("linked", skills);
-      return result("conflict", "existing path left as is");
+    if (!names.length) return result("no-skills", `no ob skills in ${skills}`);
+    const entries = existsSync(link) ? readdirSync(link) : [];
+    for (const name of names) {
+      const path = join(link, name);
+      const target = join(skills, name);
+      const existing = lstatSync(path, { throwIfNoEntry: false });
+      if (existing) {
+        if (!existing.isSymbolicLink() || canonical(path) !== canonical(target)) conflicts.push(name);
+      } else if (fix) {
+        mkdirSync(link, { recursive: true });
+        symlinkSync(target, path, "dir");
+      } else pending.push(name);
     }
-    if (!fix) return result("missing", `--fix links to ${skills}`);
-    mkdirSync(dirname(link), { recursive: true });
-    symlinkSync(skills, link, "dir");
-    return result("linked", skills);
+    // Only retire links owned by this checkout, including dangling targets.
+    for (const name of entries) {
+      const legacy = provider === "codex" && name === "omnislash";
+      if (!legacy && (!name.startsWith("ob-") || names.includes(name))) continue;
+      const path = join(link, name);
+      if (!lstatSync(path).isSymbolicLink()) continue;
+      const target = canonical(resolve(link, readlinkSync(path)));
+      if (target !== (legacy ? skills : join(skills, name))) continue;
+      if (fix && !(legacy && conflicts.length)) unlinkSync(path);
+      else pending.push(name);
+    }
+    if (conflicts.length) return result("conflict", `left as is: ${conflicts.join(", ")}`);
+    if (pending.length) return result("drift", `--fix reconciles ${pending.join(", ")}`);
+    return result("linked", names.join(", "));
   } catch (error) {
     return result("error", (error as Error).message);
   }
@@ -309,9 +330,14 @@ export async function cmdSkills(ctx: Ctx): Promise<void> {
     links = fixSkillLinks(home, links);
     antigravity = fixAgy(antigravity);
   }
-  const codex = codexLink(home, antigravity.skills, fix);
-  if (ctx.mode === "json") print(JSON.stringify({ links, antigravity, codex }, null, 2));
-  else print(`${renderSkillLinks(links, fix)}\ncodex ${codex.link} ${codex.state} (${codex.detail})\n${renderAgy(antigravity, fix)}`);
+  const codex = providerLinks("codex", process.env.CODEX_HOME || join(home, ".codex"), antigravity.skills, fix);
+  const agyLinks = providerLinks("antigravity", join(home, ".gemini"), antigravity.skills, fix);
+  if (ctx.mode === "json") print(JSON.stringify({ links, antigravity, codex, agyLinks }, null, 2));
+  else {
+    const lines = [renderSkillLinks(links, fix), `codex ${codex.link} ${codex.state} (${codex.detail})`];
+    if (agyLinks.state !== "no-agy") lines.push(`antigravity ${agyLinks.link} ${agyLinks.state} (${agyLinks.detail})`);
+    print([...lines, renderAgy(antigravity, fix)].join("\n"));
+  }
 }
 
 /**

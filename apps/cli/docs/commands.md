@@ -37,6 +37,12 @@ changed; the ref is what `ob` shows and what you type.
   is `feat(PS-12): ...`. The land guard and the Conventional Commits check accept both `(ob 1949)` and
   `(PS-12)`. Rows and branches queued before 1949 keep their bare names and keep working.
 
+### Skill links
+
+`ob skills doctor [--fix] [--json]` checks Claude links, flat Codex and Antigravity
+skill links and the Antigravity config entry. See [Skill links](guide.md#skill-links-ob-skills-doctor-os-182)
+for repair and conflict handling.
+
 ### Capture & edit
 
 | Command | Purpose |

@@ -84,7 +84,7 @@ test("doctor lists every link into a checkout with its state and changes nothing
     `newer ${join(bus, "skills", "newer")} differs (omnislash newer)`,
     `older ${join(bus, "skills", "older")} differs (omnibus newer)`,
     `same ${join(bus, "skills", "same")} same`,
-    `codex ${join(home, "custom-codex", "skills", "omnislash")} no-codex (start Codex first)`,
+    `codex ${join(home, "custom-codex", "skills")} no-codex (start Codex first)`,
     `antigravity ${join(home, ".gemini", "config", "skills.json")} no-agy (no ~/.gemini; left as is)`,
   ]);
   for (const name of ["same", "newer", "older", "busonly"]) expect(readlinkSync(join(links, name))).toBe(join(bus, "skills", name));
@@ -246,22 +246,40 @@ test("antigravity: --json carries the entry beside the links", async () => {
   expect(parsed.antigravity).toMatchObject({ state: "missing", skills: join(slash, "skills") });
 }, spawnBudget(20));
 
-test("Codex links the whole checkout once and preserves conflicting paths", async () => {
+test("doctor migrates flat provider links, prunes removed skills and leaves unrelated links alone", async () => {
   const { home, slash } = fakeHome();
-  const root = join(home, "custom-codex");
-  const link = join(root, "skills", "omnislash");
-  mkdirSync(root);
-  expect((await doctor(home)).out).toContain(`codex ${link} missing`);
-  expect(existsSync(link)).toBe(false);
-  for (let i = 0; i < 2; i++) {
-    const res = await doctor(home, ["--fix", "--json"]);
-    expect(JSON.parse(res.out).codex).toMatchObject({ link, state: "linked", skills: join(slash, "skills") });
-    expect(realpathSync(link)).toBe(join(slash, "skills"));
+  const source = join(slash, "skills");
+  const codex = join(home, "custom-codex", "skills");
+  const agy = join(home, ".gemini", "config", "skills");
+  const names = ["ob-morning-planning", "ob-other"];
+  for (const name of names) skill(slash, name, "hello", "2026-11-01T00:00:00Z");
+  for (const dir of [codex, agy]) {
+    mkdirSync(dir, { recursive: true });
+    symlinkSync(join(source, "ob-old"), join(dir, "ob-old"));
+    for (const name of ["omarchy", "superwhisper", "ob-foreign"]) symlinkSync(home, join(dir, name));
   }
-  rmSync(link);
-  symlinkSync(join(home, "gone"), link);
-  expect((await doctor(home, ["--fix"])).out).toContain(`codex ${link} conflict`);
-  expect(readlinkSync(link)).toBe(join(home, "gone"));
+  const nested = join(codex, "omnislash");
+  symlinkSync(source, nested);
+  expect((await doctor(home)).out).toContain(`codex ${codex} drift`);
+  expect(readlinkSync(nested)).toBe(source);
+  expect(existsSync(join(agy, names[0]!))).toBe(false);
+  for (let i = 0; i < 2; i++) {
+    const parsed = JSON.parse((await doctor(home, ["--fix", "--json"])).out);
+    for (const provider of [parsed.codex, parsed.agyLinks]) expect(provider).toMatchObject({ state: "linked", names });
+    expect(lstatSync(nested, { throwIfNoEntry: false })).toBeUndefined();
+    for (const dir of [codex, agy]) {
+      for (const name of names) expect(readlinkSync(join(dir, name))).toBe(join(source, name));
+      expect(lstatSync(join(dir, "ob-old"), { throwIfNoEntry: false })).toBeUndefined();
+      for (const name of ["omarchy", "superwhisper", "ob-foreign"]) expect(readlinkSync(join(dir, name))).toBe(home);
+    }
+  }
+  const report = (await doctor(home)).out;
+  for (const dir of [codex, agy]) expect(report).toContain(`${dir} linked`);
+  const conflict = join(codex, "ob-other");
+  rmSync(conflict);
+  symlinkSync(join(home, "gone"), conflict);
+  expect((await doctor(home, ["--fix"])).out).toContain(`codex ${codex} conflict`);
+  expect(readlinkSync(conflict)).toBe(join(home, "gone"));
 }, spawnBudget(20));
 
 test("Codex requires explicit invocation for role skills before linking", async () => {
@@ -274,5 +292,5 @@ test("Codex requires explicit invocation for role skills before linking", async 
   const agents = join(slash, "skills", "ob-role", "agents");
   mkdirSync(agents);
   writeFileSync(join(agents, "openai.yaml"), "policy:\n  allow_implicit_invocation: false\n");
-  expect((await doctor(home, ["--fix"])).out).toContain(`codex ${join(root, "skills", "omnislash")} linked`);
+  expect((await doctor(home, ["--fix"])).out).toContain(`codex ${join(root, "skills")} linked`);
 }, spawnBudget(20));

@@ -2764,7 +2764,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     usage: ["skills doctor [--fix] [--json]"],
     subcommands: {
       doctor: {
-        summary: "Check Claude links, the Codex link and the Antigravity entry",
+        summary: "Check Claude links, Codex and Antigravity links and the Antigravity entry",
         usage: ["skills doctor", "skills doctor --fix"],
         flags: [{ flag: "--fix", description: "Update older Claude links and add missing Codex and Antigravity links" }],
         examples: ["skills doctor", "skills doctor --fix"],
@@ -2773,7 +2773,8 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     notes: [
       "Checkouts: the repo_checkouts setting, else ~/dev/<team>/<name>, else ~/dev/<name>. Honours HOME.",
       "A link omnibus is newer on is listed, not changed; omnibus-only links are left alone.",
-      "Codex uses $CODEX_HOME/skills/omnislash (default ~/.codex/skills/omnislash). Start a skill with $ob-muse.",
+      "--fix links each ob skill in $CODEX_HOME/skills (default ~/.codex/skills) and ~/.gemini/config/skills.",
+      "It prunes stale links to this checkout and removes the old nested Codex link after migration.",
       "--fix skips Codex if its home or role policies are missing and preserves conflicting paths.",
       "Antigravity (agy) reads ~/.gemini/config/skills.json; --fix adds an entry for omnislash's skills folder.",
       "--fix keeps the other keys and entries of skills.json.",
