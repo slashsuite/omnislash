@@ -14,12 +14,12 @@ description: >
 
 # ob-land
 
-Land one ob ticket onto `main` through a pull request; the team's sentinel does the merge. **Two roles, one skill, and the builder never merges its own PR.** (A chart or `docs(skill)` PR is the one case where the author merges: the architect, after its skill review.)
+Land one ob ticket onto its PR target (normally `main`) through a pull request; the team's sentinel does the merge. **Two roles, one skill, and the builder never merges its own PR.** (A chart or `docs(skill)` PR is the one case where the author merges: the architect, after its skill review.)
 
 - **Builder** (steps 1, 2, 3, 4a): refuse checks, check mergeability, gate, land guard, push, `gh pr create`, `ob spinoff
   handoff`, hand off with the PR URL, then **stop**. No `gh pr merge`, no `ob deploy run`, no `ob close`.
 - **Gating seat** (steps 2, 3, 4b, 5): the team's sentinel, or the architect, for its own chart and `docs(skill)` PRs and for a spike's report PR. "The architect" in these steps means whoever holds the gating seat. On a ticketed PR it holds the ticket, gates the PR head (plus any visual gate the repo requires),
-  squash-merges with `gh pr merge --squash --delete-branch`, then deploys and closes. The architect merges only a
+  squash-merges the verified SHA and follows step 5. All deploy and close instructions below are subject to the deployment branch rule in step 5. The architect merges only a
   PR whose verdict is `landable` (step 1) or whose row is `handed-off`. A chart or `docs(skill)` PR, or a spike's report PR, has no `landable` verdict and no `handed-off` row, and merges on its own list below; a `needs-human` PR waits for the owner's handoff.
 
 **A chart or `docs(skill)` PR** has no ticket, no row and no verdict. Both exist only on OmniSlash: the architect's own edit to skill prose or other planning text there, on a `chart/...` branch (planning text for another repo goes in OmniSlash's `repos/<project>/`). The title is `docs(skill): ...` when the change is only under `skills/`, and `docs(chart): ...` otherwise. Both get the skill review. For either, the architect runs only the parts below, and skips every part that needs a ticket, a row or a verdict:
@@ -59,7 +59,7 @@ Work these steps in order for your role. Each step ends when its criterion is tr
 
 Stop (do not push, open or merge) when any of these is true:
 
-- **The verdict is `blocked` or `partial`, or missing.** Where it is, by repo kind: **private omnibus** carries it as the `State:` line in the final commit and the PR body (`git log --format='%s%n%b' origin/main..<branch>`); **every other repo, OmniSlash included,** records it on the row with `ob spinoff state`, read with `ob spinoff gateable` or `ob spinoff show`, and git and the PR carry none. No PR for `blocked` or `partial`. `landable` is mergeable as-is; the older spelling `ready` on an older commit means the same. **`needs-human` waits:** the builder opens the PR; the architect merges only after the handoff (`/ob-spinoff-handoff`, row `handed-off`), which is the human yes. **`run` is not a verdict:** a builder's row also carries T3's run state in a separate field, and a `completed` run says the agent stopped: never that the work is landable. The verdict above is what says yes.
+- **The verdict is `blocked` or `partial`, or missing.** Where it is, by repo kind: **private omnibus** carries it as the `State:` line in the final commit and the PR body (`git log --format='%s%n%b' origin/<base>..<branch>`); **every other repo, OmniSlash included,** records it on the row with `ob spinoff state`, read with `ob spinoff gateable` or `ob spinoff show`, and git and the PR carry none. No PR for `blocked` or `partial`. `landable` is mergeable as-is; the older spelling `ready` on an older commit means the same. **`needs-human` waits:** the builder opens the PR; the architect merges only after the handoff (`/ob-spinoff-handoff`, row `handed-off`), which is the human yes. **`run` is not a verdict:** a builder's row also carries T3's run state in a separate field, and a `completed` run says the agent stopped: never that the work is landable. The verdict above is what says yes.
 - **`ob issue landed <n>` hits.** Mark the row landed (`ob spinoff reconcile`). Do not open a second PR.
 - **A live hold by someone else** on `ticket:<n>` or `worktree:`. Never `--force`. Wait or stop. (A builder holds its own ticket from registration; the architect acquires both before it gates, step 2.)
 - **Ops-only rebuild** (no product commit on the branch).
@@ -108,7 +108,7 @@ bun platform/cli-coord/src/land-guard.ts --repo <checkout> --target <base> --hea
 that keeps a stale tree and turns what `main` gained since the fork into your diff, which is how one land
 once undid an earlier one. A rebase is a replay of your commits and cannot do that.
 
-When the head changes, run the applicable **local-only checks** below on the new head. CI runs typecheck and tests on that SHA.
+The author records local and visual passes with their SHA and inputs. The gating seat verifies those records once and runs only outstanding checks. After resolving a conflict it owns every applicable check on the new head, including local and visual checks, and obtains fresh required reviews and approvals. CI runs typecheck and tests on that SHA.
 
 - **Typecheck and test: CI's, not a local re-run.** `ci.yml` runs `ob gate run` (the repo's `gate.json`) on the PR head.
   A green `gate` on the current head SHA is the gate for those two targets (step 4b reads it). Your local run while
@@ -122,7 +122,7 @@ When the head changes, run the applicable **local-only checks** below on the new
   - CLI db/store (`apps/cli/src/db/**`, the store, or `platform/cli-db`): `bunx moon run cli-db:test` **twice**, the second with `--force` (otherwise it is a cache hit). CI runs it once; the second run is the flake check.
   - The CLI docs surface matches (`ob --help` + `apps/cli/docs/`); the migration fingerprint moved only additively; the verdict (step 1) is landable.
   - Visual gates, where the repo has one (step 6 and the repo's `AGENTS.md`).
-  - When you ran the local gate instead of CI: that the affected *set* is the one you meant, and that any failing test NAMES match `origin/main`'s (run main's failing projects: that turns "3 tasks failed" into "no new failures").
+  - When you ran the local gate instead of CI: that the affected *set* is the one you meant, and that any failing test NAMES match the target's (run the target's failing projects: that turns "3 tasks failed" into "no new failures").
 
 **An architect** takes a compressed verdict (pass/fail, failing target, error text) and
 does not paste moon output into its transcript.
@@ -130,12 +130,12 @@ does not paste moon output into its transcript.
 Then **run the land guard against the subject the squash will carry**:
 
 ```
-bun platform/cli-coord/src/land-guard.ts --target <base> --branch <branch> --base <row base_sha> \
+bun platform/cli-coord/src/land-guard.ts --repo <checkout> --target <base> --head <verified-sha> --branch <branch> --base <row base_sha> \
   --subject "feat(OB-N): <title> (#<pr>)"     # before the PR exists, check it without the (#<pr>) suffix
 ```
 
-The guard compares HEAD with the fetched target (exit 0 ok, 1 refused, 2 could not check; a 2 is "unknown",
-never "fine"). It refuses when HEAD restores the pre-image of a path one of the last 100 target
+Use the verified branch ref in that checkout for scope (the fetched remote ref at landing). The guard compares the verified SHA with the fetched target (exit 0 ok, 1 refused, 2 could not check; a 2 is "unknown",
+never "fine"). It refuses when the head restores the pre-image of a path one of the last 100 target
 commits changed (the stale-tree shape above) and, given `--branch`, when it touches a path outside the builder's own
 diff. `--base` is the row's `base_sha` (`ob spinoff show <n> --json`). `--subject` checks the squash
 subject GitHub will write rather than your head commit's, by the same validator the repo's commit-msg
@@ -208,8 +208,7 @@ SHA=$(gh pr view <pr> --json headRefOid -q .headRefOid)
 gh api "repos/{owner}/{repo}/commits/$SHA/check-runs" -q '.check_runs[] | select(.name=="gate") | "\(.status) \(.conclusion)"'
 ```
 
-- **`completed success`:** typecheck and test are gated. Skip the local typecheck and test run; still run the
-  local-only checks from step 3.
+- **`completed success`:** typecheck and test are gated. Skip the local typecheck and test run; verify step 3 evidence and run only checks still owed.
 - **`completed failure`:** back to the builder: `ob spinoff sendback <ref> --note '<the failing check and what to fix>'`. It moves the row to
   building, posts the note into the builder's thread and takes the row off `ob spinoff gateable`; release your `ticket:` and `worktree:` holds with the same `--holder` (the builder's
   step 1 waits on a live hold); the builder fixes on the branch, pushes, and runs
@@ -265,7 +264,7 @@ checked out there; the merge has still happened. Delete the remote branch by han
 the LAST command's status, so a failed merge looks like a successful step, and step 5 then deploys,
 closes and announces a commit that never reached `main`.
 
-Criterion: the PR is merged, its squash commit is on `origin/main`, the remote branch is gone.
+Criterion: the PR is merged, its squash commit is on `origin/<base>`, the remote branch is gone.
 
 ## 5. Gating seat: deploy and close
 
@@ -274,11 +273,15 @@ The builder's part is over at step 4a; this step is the architect's.
 Confirm the landing first:
 
 ```
-git fetch origin
-git log --oneline -5 origin/main   # must list the squash you just merged
+git fetch origin refs/heads/<base>:refs/remotes/origin/<base>
+git merge-base --is-ancestor <squash-sha> refs/remotes/origin/<base>
 ```
 
-**Then deploy that SHA. Deploy is the last step of a land, not a timer.** The thread that gated and merged the PR runs it (the team's sentinel, or the architect for its own chart and `docs(skill)` PRs, and a spike's report PR), along with any repo-specific deploy its `repos/<project>/AGENTS.md` names:
+Verify required post-merge CI for that squash SHA on the actual target. Stop on missing or failing required results.
+
+**Deployment branch rule.** If the target is not the repo’s deployment branch (normally main), record the target, squash SHA and CI result. Do not deploy from it. Close only work explicitly complete on that branch, recording that no deployment occurred. Otherwise leave the ticket open and track promotion through a PR to the deployment branch. Release the holds below. Resume production verification and closure only after the change lands there.
+
+**Then deploy that SHA on the deployment branch. Deploy is the last step of a land, not a timer.** The thread that gated and merged the PR runs it (the team's sentinel, or the architect for its own chart and `docs(skill)` PRs, and a spike's report PR), along with any repo-specific deploy its `repos/<project>/AGENTS.md` names:
 
 ```
 ob deploy run --sha <the squash SHA>   # newer commits above it: the current tip's SHA

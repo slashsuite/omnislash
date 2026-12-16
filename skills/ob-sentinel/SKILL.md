@@ -60,7 +60,7 @@ current head SHA after the last push. Red, missing, pending or on an older SHA i
 - Confirmed clean merge with the refreshed PR target (`ob-land` step 3), and the land guard passes.
 - A PR that changes skill prose waits for its skill-change review: unless its current head SHA is already cleared, send the PR and that SHA to the architect with `ob send`, and merge only the head SHA the architect cleared.
 - `git diff --stat origin/<base>...<head>` holds nothing the ticket or the PR does not explain.
-- After the merge: `main`'s CI is green, the deploy reports the merged SHA, then `ob close`.
+- Verify the squash and CI on the actual target. Follow `ob-land` step 5 for closure and deploy only from the deployment branch.
 
 **3. High-risk changes are blocked until they are safe.** Read the diff for these:
 
@@ -75,10 +75,7 @@ current head SHA after the last push. Red, missing, pending or on an older SHA i
 Such a change merges when a test in CI covers the dangerous path and there is a way back. With no such test, send it
 back for one. With no way back, ask the owner. Everything else merges on steps 1 and 2.
 
-**Do not re-check the work.** Do not re-run tests, browser specs or local suites, probe for edge cases, compare the
-branch with `main` by experiment, or start subagents to do it. This also covers the local-only checks in `ob-land`
-and `ob-architect`: the builder runs those and records them on the gate line. Run a repo's local gate only when it has no
-usable CI. When a check matters and CI does not run it, ticket adding it to CI.
+**Verify existing evidence once.** The author records local and visual checks for the head SHA and inputs. Keep valid passes. Do not repeat suites or delegate speculative checks. Run only outstanding checks under `ob-land` step 3. If you resolve a conflict, you own the changed head’s applicable local and visual checks and must obtain fresh CI, reviews and approvals before merging.
 
 Send a PR back with `ob spinoff sendback <ref> --note '<what to fix>'`. When the question is the owner's (a risk, a taste
 call, a known flake), run `ob spinoff phase <ref> owner_merge_call`, so the dashboard shows the row waiting on the

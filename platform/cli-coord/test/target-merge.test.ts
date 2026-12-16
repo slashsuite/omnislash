@@ -71,6 +71,22 @@ test("unchanged visual head survives an unrelated lint commit and clean shared d
   expect((await gate()).cached).toBe(false);
 });
 
+test("the full guard checks the verified commit in a separate checkout", () => {
+  const base = git("rev-parse", "main");
+  const head = commit("feature", "topic");
+  git("switch", "-qc", "release", "main");
+  const tip = commit("lint", "new rule");
+  const result = Bun.spawnSync([
+    "bun", join(import.meta.dir, "../src/land-guard.ts"), "--repo", repo,
+    "--target", "release", "--head", head, "--branch", "topic", "--base", base,
+    "--subject", "fix(core): keep the checked change",
+  ], { env: { ...process.env, OB_BIN: "/nonexistent/test-ob" } });
+  expect(result.exitCode).toBe(0);
+  expect(result.stdout.toString()).toContain(`${head} merges cleanly into release at ${tip}`);
+  expect(result.stdout.toString()).toContain("1 path(s) the land changes");
+  expect(git("rev-parse", "HEAD")).toBe(tip);
+});
+
 test("a conflict on a non-default target needs resolution and a fresh head", () => {
   const head = commit("dependency", "topic\n");
   git("switch", "-qc", "release", "main");

@@ -31,8 +31,7 @@ Watch the PR, not the spinoff row: the readying note already tells the architect
 
 A PR is ready to gate when **the `gate` check and every other check on the PR head are green and the PR is mergeable** (`CLEAN`,
 `HAS_HOOKS`, `BEHIND` or `UNSTABLE` with `MERGEABLE`). A pending PixelSlash review is not a check that has to finish (below). `gate` is the CI gate for typecheck and test (the comment at the top of `ci.yml`), so a
-green `gate` wakes the architect. Before the merge the architect reads that check on the head SHA (ob-land step 4b) and runs
-the local-only checks (step 3): typecheck and test are not re-run. Do not invent a green.
+green `gate` wakes the architect. Before the merge the architect reads that check on the head SHA (ob-land step 4b) and verifies local evidence for that SHA and inputs, running only outstanding checks (step 3): typecheck and test are not re-run. Do not invent a green.
 
 ## PixelSlash is a review, not CI
 
@@ -53,7 +52,7 @@ A wake is news, not a merge decision. Check the state yourself before you act.
 
 | Wake | Action |
 | --- | --- |
-| `gate` check green on the head SHA, PR mergeable | Run the local-only checks (ob-land step 3), plus any visual gate the repo's `AGENTS.md` names. If they pass, the verdict is `landable`, and either the row is `handed-off` or the PR is the architect's own, merge with ob-land step 4b. |
+| `gate` check green on the head SHA, PR mergeable | Verify local and visual evidence once and run only checks owed under ob-land step 3. After a conflict rewrite the gating seat owns fresh checks. If they pass, the verdict is `landable`, and either the row is `handed-off` or the PR is the architect's own, merge with ob-land step 4b. |
 | `PixelSlash review owed: ...` lines on a green wake | The visual review is yours: review it in PixelSlash (the link) as the repo's `AGENTS.md` "Visual check" says, then merge. |
 | `gate` (or another check) failed | Back to the builder. Send the failing check and its link; the builder fixes it on the branch, re-gates, pushes and hands off again. |
 | `DIRTY` or `CONFLICTING` | Verify the conflict against the fetched PR target and follow `ob-land` step 3. |
