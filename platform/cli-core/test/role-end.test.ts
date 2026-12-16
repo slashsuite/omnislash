@@ -610,6 +610,8 @@ describe("a send that meets the tick's end", () => {
     const c = clock();
     await endOpenRoleRun(b, "t", "architect", "context", async () => s, c);
     const { recoverHandoff } = await import("../../../apps/cli/src/role-handoff.ts");
+    const remote = await recoverHandoff({ ...b, host: () => "other-machine" }, "t", async () => { throw new Error("wrong T3"); }, c.now);
+    expect(remote?.handoff.skipReason).toBe("launch belongs to another machine");
     const recover = () => recoverHandoff(b, "t", async () => s, c.now);
     s.launch = launch;
     expect((await recover())?.handoff.failure).toBeTruthy();
@@ -619,8 +621,13 @@ describe("a send that meets the tick's end", () => {
     expect((await recover())?.handoff.failure).toBeTruthy();
     expect(fake!.launches).toHaveLength(0);
     await startRoleRun(b, "t", "sentinel", s);
+    // The fake list omits dates, while a header read can still date this old, settled non-seat.
+    const old = { ...fake!.threads[0]!, threadId: "old", title: "earlier run", settled: true };
+    fake!.threads.push(old);
     const page = await list({ projectId: "proj-0" });
-    s.list = async opts => ({ ...page, threads: [page.threads[opts.cursor ?? 0]!], nextCursor: opts.cursor ? null : 1 });
+    s.list = async opts => ({ ...page, threads: page.threads.slice(opts.cursor ?? 0, (opts.cursor ?? 0) + 1), nextCursor: (opts.cursor ?? 0) < 2 ? (opts.cursor ?? 0) + 1 : null });
+    expect((await recover())?.handoff.failure).toBeTruthy();
+    old.createdAt = "2020-01-01T00:00:00.000Z";
     expect((await recover())?.handoff.successorRunId).toBe(4);
     expect(fake!.launches).toHaveLength(2);
     expect(await recover()).toBeNull();

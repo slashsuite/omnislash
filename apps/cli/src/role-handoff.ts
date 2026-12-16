@@ -7,7 +7,7 @@ import { isProjectHeld } from "./project-status.ts";
 import { drainRoleInbox, nightLockedUntil } from "./role-deliver.ts";
 import { keepRoleHold, withRoleHold, type RoleHold } from "./role-hold.ts";
 import { missStep, roleHost, runPlace, type RoleRun } from "./role-run.ts";
-import { t3BaseUrl } from "./t3/client.ts";
+import { PAST_THE_END, t3BaseUrl } from "./t3/client.ts";
 import type { T3Seam } from "./t3/dispatch.ts";
 import { teamAllowsMachine } from "./team.ts";
 
@@ -91,7 +91,11 @@ async function findLaunch(s: T3Seam, launch: Launch, seats: Set<string>, until: 
         if (match && match !== t.threadId) throw new AppError("ambiguous launch");
         match = t.threadId;
       } else if (!seats.has(t.threadId) && !t.parentThreadId) {
-        const created = Date.parse(t.createdAt ?? "");
+        let created = Date.parse(t.createdAt ?? "");
+        if (!Number.isFinite(created)) {
+          const { thread } = await s.read(t.threadId, { afterPosition: PAST_THE_END, limit: 1 });
+          created = Date.parse(thread.createdAt ?? "");
+        }
         if (!(created < Date.parse(launch.startedAt) || created > until)) possibleRename = true;
       }
     }
@@ -146,7 +150,10 @@ async function launchHeld(b: RoleBackend, team: string, seam: () => Promise<T3Se
   }
   let s: T3Seam | undefined;
   if (launch) {
-    if (runPlace(launch, roleHost(b), t3BaseUrl()) !== "here") throw new AppError("other machine");
+    if (runPlace(launch, roleHost(b), t3BaseUrl()) !== "here") {
+      report.skipReason = "launch belongs to another machine";
+      return null;
+    }
     s = await seam();
     const orphan = open?.id !== launch.runId;
     if (orphan || !open?.thread_id) {
