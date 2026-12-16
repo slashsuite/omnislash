@@ -1089,7 +1089,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         examples: ["spinoff mix --since 2026-11-01"],
       },
       "style-report": {
-        summary: "Compare landed token usage and verdicts between caveman-ultra and normal output styles",
+        summary: "Compare landed token usage and verdicts: caveman-ultra vs normal",
         usage: ["spinoff style-report [--since <date>] [--json]"],
         flags: [{ flag: "--since <date>", description: "Include landed rows launched on/after YYYY-MM-DD" }],
         examples: ["spinoff style-report --since 2026-12-16", "spinoff style-report --json"],
