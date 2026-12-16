@@ -37,7 +37,7 @@ A thread that is not the role's open run (an ended run, or a thread opened by ha
 - **The verdict of each handoff.** Read it with `ob spinoff gateable` or `ob spinoff show`. On every repo but omnibus, OmniSlash included, it is recorded on the row, so never require a `State:` line in a public repo's commits or PR; only omnibus carries it in git.
 - **While GitHub is down, land without a PR.** When githubstatus.com shows an outage, or `gh` keeps failing, gated work may land without a PR: the architect or sentinel that gates it squashes it onto `main` and pushes. Every other step still applies: the gate, the verdict (`ob-land` step 1), the deploy and `ob close`. The closing note (`ob close --note`) says it landed without a PR because GitHub was down. A builder still never lands its own work.
 - **Dependabot pull requests** of every member repo (`ob-architect`, Dependabot section).
-- **A PR in conflict, or behind `main` with an overlap:** you bring it up to date yourself, push, and re-gate the new head. A PR only behind, with no overlap (`ob-land` step 3), merges as it stands: update only on overlap.
+- **Check the current PR target immediately before merging** (`ob-land` step 3). Rebase only for a proven conflict, resolve it yourself and re-gate the new head. Diagnose unknown results. Lag and overlap are advisory. Preserve valid checks, visuals, reviews and approvals for an unchanged head.
 - **Your own recurring checks are `ob schedule` jobs, not T3 `schedule_task`.** `ob schedule add <name> --every 1h --team <team> --role sentinel --prompt '<what to check>'` queues the prompt into your inbox when it falls due, and the next `ob role tick` (every 15 minutes) delivers it to the sentinel's open run, or starts one, so it outlives the run that made it. `ob schedule list` and `show <name>` show what runs and its history; `pause`, `resume` and `delete` change it. Under the good-night lock it is skipped to its next time.
 - **The architect is told** of each land, each sendback and each thing you refused, in one line by `ob send <team> architect --body-file <file> --from sentinel-<team>`. It owns the queue and dispatches the next ticket.
 
@@ -57,9 +57,9 @@ current head SHA after the last push. Red, missing, pending or on an older SHA i
 - The verdict on the row is landable, or needs-human with the owner's handoff (`ob-land` step 1), and the builder's Done check answers every `## Done when` item.
 - The order is right: a PR that another one needs goes first, and two PRs that touch the same code go one at a time,
   the second brought up to date and green again before it merges.
-- No conflict and no overlap with `main` (`ob-land` step 3), and the land guard passes.
+- Confirmed clean merge with the refreshed PR target (`ob-land` step 3), and the land guard passes.
 - A PR that changes skill prose waits for its skill-change review: unless its current head SHA is already cleared, send the PR and that SHA to the architect with `ob send`, and merge only the head SHA the architect cleared.
-- `git diff --stat origin/main...<head>` holds nothing the ticket or the PR does not explain.
+- `git diff --stat origin/<base>...<head>` holds nothing the ticket or the PR does not explain.
 - After the merge: `main`'s CI is green, the deploy reports the merged SHA, then `ob close`.
 
 **3. High-risk changes are blocked until they are safe.** Read the diff for these:

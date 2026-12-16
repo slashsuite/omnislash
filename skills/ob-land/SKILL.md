@@ -6,7 +6,7 @@ description: >
   a landable verdict on the row outside omnibus),
   handed-off after /ob-spinoff-handoff (or /ob-spinoff-done). Not blocked or
   partial. needs-human + handed-off is landable. The BUILDER runs steps
-  1-4a on its own branch (rebase, gate, push, open the PR, hand off with the
+  1-4a on its own branch (check mergeability, gate, push, open the PR, hand off with the
   URL) and STOPS; it never merges. The team's SENTINEL runs steps 2-5 on the PR
   (the architect only for its own chart and docs(skill) PRs and a spike's report
   PR): gate the PR head, squash-merge, deploy, close (a chart or docs(skill) PR has no ticket to close).
@@ -16,7 +16,7 @@ description: >
 
 Land one ob ticket onto `main` through a pull request; the team's sentinel does the merge. **Two roles, one skill, and the builder never merges its own PR.** (A chart or `docs(skill)` PR is the one case where the author merges: the architect, after its skill review.)
 
-- **Builder** (steps 1, 2, 3, 4a): refuse checks, rebase, gate, land guard, push, `gh pr create`, `ob spinoff
+- **Builder** (steps 1, 2, 3, 4a): refuse checks, check mergeability, gate, land guard, push, `gh pr create`, `ob spinoff
   handoff`, hand off with the PR URL, then **stop**. No `gh pr merge`, no `ob deploy run`, no `ob close`.
 - **Gating seat** (steps 2, 3, 4b, 5): the team's sentinel, or the architect, for its own chart and `docs(skill)` PRs and for a spike's report PR. "The architect" in these steps means whoever holds the gating seat. On a ticketed PR it holds the ticket, gates the PR head (plus any visual gate the repo requires),
   squash-merges with `gh pr merge --squash --delete-branch`, then deploys and closes. The architect merges only a
@@ -26,7 +26,7 @@ Land one ob ticket onto `main` through a pull request; the team's sentinel does 
 
 - Step 1: no refuse check applies. Skill prose is not an ops-only rebuild.
 - Step 2: no leases.
-- Step 3: the rebase, the overlap check, and only the local-only checks whose paths the PR touches (normally none; the CLI docs check when it touches `apps/cli/docs/`). The land guard takes `--base $(git merge-base origin/main <branch>)` and the PR title as `--subject`.
+- Step 3: the target check, and only the local-only checks whose paths the PR touches (normally none; the CLI docs check when it touches `apps/cli/docs/`). The land guard takes `--base $(git merge-base origin/main <branch>)` and the PR title as `--subject`.
 - Step 4a: the PR body holds the change and the skill review record: the reviewer's model, its score and each finding's outcome. This record is the sign-off, and 4a's rule against process words does not apply to it, but no line in it starts with `State:`, `Gate:` or `Visual:`. No `ob spinoff handoff` and no `ob spinoff phase`.
 - Step 4b: merge when the CI gate on the PR head is green and the skill review that `ob-architect` requires is complete. A finding still open waits for the owner, as `ob-architect` says. Skip the planned-files check. On a red gate, the architect fixes its own branch, with no sendback. The subject is the PR title plus ` (#<pr>)`. `--body-file` is the PR body as it stands, with no approval line. Run 4b's land guard with that subject and body.
 - Step 5: the deploy only. No `ob close`, no leases to release and no `ob note`.
@@ -35,7 +35,7 @@ Land one ob ticket onto `main` through a pull request; the team's sentinel does 
 
 - Step 1: the refuses for a missing verdict and for ops-only do not apply (the report commit is the spike's product). When `ob issue landed` hits, go to step 5's `ob close` and lease release, with no reconcile. A live hold still refuses.
 - Step 2: the two `ob lease acquire` lines only, with `--holder architect-<team>`. No `ob spinoff handoff` and no `ob spinoff phase`.
-- Step 3: the rebase, the overlap check, and the local-only checks whose paths the PR touches (normally none). The verdict item does not apply. The land guard takes the row's `base_sha` as `--base` and, as `--subject`, the subject step 4b writes for this repo.
+- Step 3: the target check, and the local-only checks whose paths the PR touches (normally none). The verdict item does not apply. The land guard takes the row's `base_sha` as `--base` and, as `--subject`, the subject step 4b writes for this repo.
 - Step 4b: merge when the CI gate on the PR head is green and the report answers the spike's `## Questions` (`ob-architect`, Spikes). It gets no skill review. On a red gate, send the failing check and what to fix to the spike's builder thread with `t3_thread_send` (`ob-architect`, Spikes), and release both leases with `--holder architect-<team>`. The builder fixes on the branch, pushes and hands off again; the sentinel forwards the new note, and the architect starts again at step 1. A known flake follows 4b's flake rule, with the leases released while it waits. The subject follows step 4b's rule for the repo. `--body-file` is the PR body as it stands, with no `State:` line and no approval line. Run 4b's land guard with that subject and body.
 - Step 5: the deploy, then `ob close <spike> --note '<what it settled>; <PR URL>'`, then release both leases with `--holder architect-<team>`. No `ob spinoff reconcile`: `ob close` leaves the row `failed` with a `spike: ...` error, which is its end state. Remove its worktree and branch as `ob-architect` says.
 
@@ -92,15 +92,17 @@ sentinel learns the PR exists.
 
 Criterion: builder, you hold the ticket and worktree; gating seat, you hold both under `sentinel-<team>` (or `architect-<team>` when the architect gates a spike's report PR).
 
-## 3. Rebase and gate
+## 3. Check the target and gate the head
 
-**Builder:** rebase before the push; CI gates the pushed head. **Gating seat:** check the PR head's CI gate and run the
-local-only checks (step 4b), and bring a PR that conflicts or overlaps `main` up to date yourself: rebase it or merge `origin/main` into it, resolve the conflicts (`ob-resolving-merge-conflicts`), push, and re-gate the new head (the gating thread owns this, not the builder). A PR that is only behind, with no overlap, merges as it stands (below).
+Before the first push, later pushes, visual upload, PR creation, handoff and immediately before landing, check the exact head against the refreshed target. Before a PR exists use the intended base (default main). For an open PR read `gh pr view <n> --json baseRefName,headRefOid,mergeable` afresh. Use its baseRefName and verify the pushed SHA for handoff and landing. For a pending push test local HEAD. From the OmniSlash checkout run
 
 ```
-git fetch origin
-git rebase origin/main          # your own commits only; resolve conflicts by hand (ob-resolving-merge-conflicts)
+bun platform/cli-coord/src/land-guard.ts --repo <checkout> --target <base> --head <sha> --merge-only
 ```
+
+- Clean three-way merge (exit 0) means keep the head. Lag, shared paths, imports, dependencies and predicted overlap are advisory. Never schedule rebases, merge the target in, force-push or request another visual, local gate, review or CI run solely because the target moved. Reuse valid passes for this SHA and inputs. Verify required approvals and checks. Missing, stale, invalidated or failing evidence still needs attention.
+- Only a reported merge conflict warrants `git rebase <checked-target-sha>`. Resolve by hand with `ob-resolving-merge-conflicts`. After handoff the gating seat owns this. Record the remote branch SHA before rewriting and use an explicit force lease only for a rewritten published branch. Validate every changed head with fresh applicable checks, visuals, reviews and approvals.
+- Stop and diagnose missing refs, failed reads, unknown mergeability or conflicting answers for the same commits. Refresh and retry the comparison, never rebase on uncertainty. At landing require GitHub MERGEABLE and repeat the full guard on the verified SHA. If either ref moves, refresh the comparison before merging.
 
 **Never `git reset --soft`, `commit-tree` or `checkout <branch> -- .`** to build the PR's content:
 that keeps a stale tree and turns what `main` gained since the fork into your diff, which is how one land
@@ -116,7 +118,7 @@ If the rebase brought anything in, the push puts the new tree in front of CI, wh
   (the TaskSlash daemon admits each task against the machine; the client on PATH is used only when its `status --json` answers, else `~/.cargo/bin/taskslash`),
   else `ob gate run` (a commit already gated here is a cache hit; unchanged moon tasks are cache hits; `TMPDIR=~/.cache/tmp` for a long run).
 - **A cache hit IS a gate result, local or remote.** moon keys each task on a hash of its command, args, declared inputs, env, dependencies and toolchain, and replays the recorded result, so a task shown as `cached` means *exactly these inputs already passed here*, and `cached from remote` means *exactly these inputs already passed in main's CI* (only a push to `main` can write the remote cache host; a pull request or a local run cannot). Reach for `--force` only on a *suspected* stale or foreign cache (a moon upgrade, a remote entry you have reason to doubt). What no cache answers stays below: the docs, the migration fingerprint read, the second cli-db run and the visual gates.
-- **Local-only checks, run by hand on every land (CI does not run them):**
+- **Local-only checks, verify on the current head and run if owed (CI does not run them):**
   - App change: `bunx moon run <app>:build`.
   - CLI db/store (`apps/cli/src/db/**`, the store, or `platform/cli-db`): `bunx moon run cli-db:test` **twice**, the second with `--force` (otherwise it is a cache hit). CI runs it once; the second run is the flake check.
   - The CLI docs surface matches (`ob --help` + `apps/cli/docs/`); the migration fingerprint moved only additively; the verdict (step 1) is landable.
@@ -129,12 +131,12 @@ does not paste moon output into its transcript.
 Then **run the land guard against the subject the squash will carry**:
 
 ```
-bun platform/cli-coord/src/land-guard.ts --branch <branch> --base <row base_sha> \
+bun platform/cli-coord/src/land-guard.ts --target <base> --branch <branch> --base <row base_sha> \
   --subject "feat(OB-N): <title> (#<pr>)"     # before the PR exists, check it without the (#<pr>) suffix
 ```
 
-The guard compares HEAD with `origin/main` (exit 0 ok, 1 refused, 2 could not check; a 2 is "unknown",
-never "fine"). It refuses when HEAD restores the pre-image of a path one of the last 100 `origin/main`
+The guard compares HEAD with the fetched target (exit 0 ok, 1 refused, 2 could not check; a 2 is "unknown",
+never "fine"). It refuses when HEAD restores the pre-image of a path one of the last 100 target
 commits changed (the stale-tree shape above) and, given `--branch`, when it touches a path outside the builder's own
 diff. `--base` is the row's `base_sha` (`ob spinoff show <n> --json`). `--subject` checks the squash
 subject GitHub will write rather than your head commit's, by the same validator the repo's commit-msg
@@ -142,9 +144,7 @@ hook runs. **This is the only place the guard runs on a PR land:** the pre-push 
 to `main`, and a GitHub squash never pushes `main` from a checkout. `--allow-revert <sha>` is for a land
 that deliberately undoes that commit.
 
-**A PR does not have to be on the latest `main` to merge, as long as there are no conflicts.** GitHub's squash is a three-way merge, so commits that reached `main` after the branch was cut are kept, not undone. The architect does not run `gh pr update-branch` or send a PR back just because it is behind. What it needs: no conflicts (`gh pr view <n> --json mergeable -q .mergeable` reads `MERGEABLE`), no overlap, and a green `gate` on the PR head. **Rebase only on overlap.** Overlap is a path in both `git diff --name-only $(git merge-base origin/main <head>) origin/main` (what `main` gained) and `git diff --name-only origin/main...<head>` (what the PR changes), or a change on `main` to code the PR imports or a fixture its tests read. With an overlap, rebase and re-gate first; without one, merge on the gate the PR already has. A builder still rebases before its first push, as above.
-
-Criterion: the builder rebased on `origin/main` before its push (the architect merges a PR that is behind but has no conflict and no overlap); the local-only checks pass on that tree; typecheck and test are green
+Criterion: the verified head merges cleanly into the current target, the applicable local checks pass and typecheck and test are green
 on CI's `gate` for the pushed head (or, with no usable CI, on the local gate); guard exit 0; docs match if the CLI changed.
 
 **A flaky test.** A test that fails and then passes on the same code is not a gate result either
@@ -155,7 +155,7 @@ priority `flake` (its own level, between urgent and high) and puts it at the fro
 
 ```
 git push -u origin <branch>      # a rebased branch that was pushed before: --force-with-lease, never --force
-gh pr create --base main --head <branch> --title "<type>(<REF>-N): <title>" --body-file <file>
+gh pr create --base <base> --head <branch> --title "<type>(<REF>-N): <title>" --body-file <file>
 ```
 
 The PR title is the squash subject, so it is a ticket-scoped Conventional Commit and keeps the builder's
@@ -225,7 +225,7 @@ gh api "repos/{owner}/{repo}/commits/$SHA/check-runs" -q '.check_runs[] | select
 
 A repo or PR with no CI keeps the local gate in full.
 
-**UI review wait.** If `git diff --name-only origin/main...<pr head> -- apps/ob-dashboard/src` prints
+**UI review wait.** If `git diff --name-only origin/<base>...<pr head> -- apps/ob-dashboard/src` prints
 any file, the PR touches the dashboard, so run `~/.claude/skills/ob-babysit-pr/scripts/pr-wait <pr> --until green` and wait for it to finish before the
 merge. It waits on every check on the PR, the UISlash UI review included, except a pending PixelSlash review, which it names as owed (PixelSlash is a review, not CI: `ob-babysit-pr`). Otherwise skip the wait.
 
@@ -243,7 +243,7 @@ Read the result of `pr-wait`:
 Layer 2 (the model review) is advisory and warns or skips, so it never fails the wait.
 
 ```
-gh pr merge <pr> --squash --delete-branch \
+gh pr merge <pr> --match-head-commit <verified-sha> --squash --delete-branch \
   --subject "<type>(<REF>-N): <title> (#<pr>)" --body-file <file>
 ```
 
@@ -253,7 +253,7 @@ A `/ob-spinoff-handoff` land adds `Approved by <owner> via /ob-spinoff-handoff <
 and nothing else: no `State:` line, no approval line, nothing of ob (step 4a's OmniSlash exception holds). Read the Done check and review from the ticket
 (`ob show <ticket>`), not the PR. A PR whose title or body leaks ob goes back to the builder, or you fix the title and body
 with `gh pr edit` before the merge. Run the land guard with the same text it will write:
-`bun platform/cli-coord/src/land-guard.ts --repo <checkout> --head <pr head> --squash --subject '<subject>' --body-file <file>`
+`bun platform/cli-coord/src/land-guard.ts --repo <checkout> --target <base> --head <pr head> --squash --subject '<subject>' --body-file <file>`
 (`--squash` reads it as GitHub's three-way squash, so a PR that is only behind `main` is not a revert; it reads the origin url to tell a clean repo; `--clean` forces the check; `--keys OB,PS,...` narrows a ref to the `ob project` keys, and without it any `[A-Z]{2,4}-<n>` counts, the stricter reading). A hit refuses the merge, naming each one.
 The verdict is the row's (`ob spinoff gateable` / `show` print it), not a `State:` line in git.
 

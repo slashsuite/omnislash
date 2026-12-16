@@ -1,0 +1,113 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { runGate } from "../../../apps/cli/src/commands/gate.ts";
+import { assertHandoffCi } from "../src/commands/handoff-ci.ts";
+import { checkLand, checkTarget, compareHeads } from "../src/land-guard.ts";
+
+let repo: string;
+const git = (...args: string[]) => execFileSync("git", args, {
+  cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, GIT_EDITOR: "true" },
+}).trim();
+const write = (file: string, content: string) => writeFileSync(join(repo, file), content);
+function commit(file: string, content: string) {
+  write(file, content);
+  git("add", ".");
+  git("commit", "-qm", "fix(core): update " + file);
+  return git("rev-parse", "HEAD");
+}
+
+beforeEach(() => {
+  repo = mkdtempSync(join(tmpdir(), "target-merge-"));
+  git("init", "-qb", "main");
+  git("config", "user.name", "Test");
+  git("config", "user.email", "test@example.org");
+  git("remote", "add", "origin", ".");
+  write("gate.json", JSON.stringify({ steps: [{ name: "verify", run: "verify" }] }));
+  commit("dependency", "first\nsecond\nthird\nlast\n");
+  git("switch", "-qc", "topic");
+});
+afterEach(() => rmSync(repo, { recursive: true, force: true }));
+
+test("unchanged visual head survives an unrelated lint commit and clean shared dependency edits", async () => {
+  const head = commit("dependency", "topic\nsecond\nthird\nlast\n");
+  const shots = Array.from({ length: 2688 }, (_, id) => ({ id, passed: true }));
+  const requests: string[] = [];
+  const evidence = {
+    headRefOid: head, baseRefName: "main", mergeable: "MERGEABLE",
+    statusCheckRollup: [
+      { context: "PixelSlash", state: shots.every(s => s.passed) ? "SUCCESS" : "FAILURE" },
+      { context: "review", state: "SUCCESS" },
+      { context: "gate", state: "SUCCESS" },
+    ],
+  };
+  const handoff = () => assertHandoffCi({
+    branch: "topic", worktree: repo, headSha: git("rev-parse", "HEAD"), commitsPastMain: () => 1,
+    sh: cmd => {
+      if (cmd.slice(0, 3).join(" ") !== "gh pr list") requests.push(cmd.join(" "));
+      return { ok: true, err: "", out: JSON.stringify([evidence]) };
+    },
+  }, message => new Error(message));
+  const gate = () => runGate(repo, { log: () => {}, runStep: async () => { requests.push("gate"); return 0; } });
+  expect((await gate()).cached).toBe(false);
+  for (const [file, content] of [["lint", "rule"], ["dependency", "first\nsecond\nthird\ntarget\n"]] as const) {
+    git("switch", "-q", "main");
+    const tip = commit(file, content);
+    git("switch", "-q", "topic");
+    const result = checkTarget(repo, "main");
+    expect(result).toMatchObject({ conflict: false, head, against: tip });
+    expect(checkLand({ repo, against: tip, head, squash: true }).ok).toBe(true);
+    expect((await gate()).cached).toBe(true);
+    expect(handoff().kind).toBe("checked");
+    expect(git("rev-parse", "HEAD")).toBe(head);
+    expect(git("status", "--porcelain")).toBe("");
+  }
+  expect(shots.filter(s => s.passed)).toHaveLength(2688);
+  expect(requests).toEqual(["gate"]);
+  commit("new", "change");
+  expect(handoff).toThrow("the two differ");
+  expect((await gate()).cached).toBe(false);
+});
+
+test("a conflict on a non-default target needs resolution and a fresh head", () => {
+  const head = commit("dependency", "topic\n");
+  git("switch", "-qc", "release", "main");
+  const tip = commit("dependency", "release\n");
+  git("switch", "-q", "topic");
+  expect(checkTarget(repo, "main").conflict).toBe(false);
+  expect(checkTarget(repo, "release")).toMatchObject({ conflict: true, head, against: tip });
+  expect(git("status", "--porcelain")).toBe("");
+  expect(() => git("rebase", tip)).toThrow();
+  write("dependency", "release\ntopic\n");
+  git("add", "dependency");
+  git("rebase", "--continue");
+  const resolved = checkTarget(repo, "release");
+  expect(resolved.conflict).toBe(false);
+  expect(resolved.head).not.toBe(head);
+  expect(git("show", "HEAD:dependency")).toBe("release\ntopic");
+  expect(checkLand({ repo, against: tip, squash: true }).ok).toBe(true);
+});
+
+test("missing targets and merge errors are unknown even with a stale tracking ref", () => {
+  git("update-ref", "refs/remotes/origin/gone", "HEAD");
+  expect(() => checkTarget(repo, "gone")).toThrow("fetch");
+  expect(() => compareHeads(repo, "missing", "HEAD")).toThrow("mergeability unknown");
+});
+
+test("250 simultaneous heads survive repeated target advances", () => {
+  const tree = git("rev-parse", commit("feature", "change") + "^{tree}");
+  const heads = Array.from({ length: 250 }, (_, i) => {
+    const sha = git("commit-tree", tree, "-p", "main", "-m", "topic " + i);
+    git("branch", "topic-" + i, sha);
+    return sha;
+  });
+  git("switch", "-q", "main");
+  for (const round of [1, 2, 3]) {
+    const tip = commit("lint", String(round));
+    const results = heads.map(head => compareHeads(repo, tip, head));
+    expect(results.filter(r => r.conflict)).toHaveLength(0);
+    expect(git("for-each-ref", "--format=%(objectname)", "refs/heads/topic-*").split("\n").sort()).toEqual([...heads].sort());
+  }
+}, 60_000);

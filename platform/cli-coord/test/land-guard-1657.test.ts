@@ -89,7 +89,7 @@ describe("land guard (1657)", () => {
     const text = renderReport(r);
     expect(text).toContain("REFUSED");
     expect(text).toContain("reverts " + M1.slice(0, 8));
-    expect(text).toContain("merge --squash");
+    expect(text).toContain("unintended rollbacks");
   });
 
   test("with the branch and its captured base_sha, the same squash also reads as touching paths outside the builder's diff", () => {

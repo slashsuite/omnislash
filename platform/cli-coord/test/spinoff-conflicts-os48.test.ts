@@ -339,7 +339,7 @@ describe("role tick posts branch conflicts to the sentinel (OS-48)", () => {
   }, spawnBudget(30));
 
   // OS-259: the live miss. Urgent beats high, the loser's thread is stopped and told to wait, and once the winner
-  // squash-lands on main the loser is told to rebase and go on, once.
+  // squash-lands on main the loser is told to check its target, once.
   test("the loser is paused on its thread, and resumed after the winner lands on main", async () => {
     // CF-1 (row 1) high, CF-2 (row 2) urgent: CF-2 wins although it was queued second.
     const w = await world({ priorities: [2, 1], threads: true });
@@ -386,7 +386,7 @@ describe("role tick posts branch conflicts to the sentinel (OS-48)", () => {
     expect(resume!.body).toContain("resume: CF-1 (row 1) goes on; CF-2 no longer running");
     expect(toLoser()).toHaveLength(2);
     expect(toLoser()[1]).toMatchObject({ mode: "queue", clientRequestId: `ob-resume-bt-1-1-2-${rows[0]!.id}` });
-    expect(toLoser()[1]!.message).toContain("git fetch origin && git rebase origin/main");
+    expect(toLoser()[1]!.message).toContain("Rebase only for a proven conflict");
     expect(toLoser()[1]!.message).toContain("needs-human");
     expect(f.interrupts).toEqual(["bt-1"]);
     // The landed row is dropped from the scan: CF-1 still conflicts with main's f.txt, but no new pair is posted.
