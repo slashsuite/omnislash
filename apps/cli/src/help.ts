@@ -1928,7 +1928,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         examples: ["models get sweep.first", "models get builder.4-6"],
       },
       set: {
-        summary: "Set a route's fallback chain (and effort) in a server profile",
+        summary: "Set a fallback chain and shared effort. An unchanged chain keeps its per-model efforts",
         usage: ["models set <route> <model>[,<model>...] [--effort <level>] [--profile <p>]"],
         flags: [
           { flag: "--effort <level>", description: "low, medium, high, xhigh or max" },

@@ -186,11 +186,9 @@ export function emptyRouteInputs(over: Partial<RouteInputs> = {}): RouteInputs {
 
 export type RouteSource = "local" | "server" | "default";
 
-export interface ResolvedRoute {
+export interface ResolvedRoute extends RouteSpec {
   route: string;
   profile: string | null;
-  chain: string[];
-  effort?: RouteEffort;
   source: RouteSource;
   /** The route this one took its chain from (`builder.complex` for role.* and job.*), when it did. */
   via?: string;
@@ -243,10 +241,8 @@ function localSpec(file: ModelsFile | null, profile: string | null, route: strin
 // and keeps the rest, as it always did. The default layer is `spinoff_tier_models` over the built-in tiers, as bands.
 
 /** One band of a profile's builder set: its range, its chain and effort, and the layer it came from. */
-export interface BuilderBand extends ComplexityRange {
+export interface BuilderBand extends ComplexityRange, RouteSpec {
   route: string;
-  chain: string[];
-  effort?: RouteEffort;
   source: RouteSource;
 }
 
@@ -267,8 +263,14 @@ function builderLayerOf(routes: Record<string, RouteSpec>, oldBuilder: Partial<R
   return layer;
 }
 
+/** Resolved views also expose the primary effort for single-model consumers. */
+function resolvedSpec(s: RouteSpec): RouteSpec {
+  const effort = s.efforts ? s.efforts[0] : s.effort;
+  return { chain: [...s.chain], ...(s.efforts ? { efforts: [...s.efforts] } : {}), ...(effort ? { effort } : {}) };
+}
+
 function band(range: ComplexityRange, s: RouteSpec, source: RouteSource): BuilderBand {
-  return { from: range.from, to: range.to, route: rangeRoute(range), chain: [...s.chain], ...(s.effort ? { effort: s.effort } : {}), source };
+  return { from: range.from, to: range.to, route: rangeRoute(range), ...resolvedSpec(s), source };
 }
 
 /** `bands` with `range` cut out of whatever it overlaps, and `b` put in its place, sorted. Pure. */
@@ -328,7 +330,7 @@ function rangesText(bands: readonly ComplexityRange[]): string {
 }
 
 function bandRoute(route: string, profile: string | null, b: BuilderBand): ResolvedRoute {
-  return { route, profile, chain: [...b.chain], ...(b.effort ? { effort: b.effort } : {}), source: b.source };
+  return { route, profile, ...resolvedSpec(b), source: b.source };
 }
 
 /** The score role threads and jobs run at: the old `builder.complex` (they take its chain, as before OS-177). */
@@ -356,7 +358,7 @@ export function withProvider(model: string): string {
 }
 
 function spec(route: string, profile: string | null, s: RouteSpec, source: RouteSource): ResolvedRoute {
-  return { route, profile, chain: [...s.chain], ...(s.effort ? { effort: s.effort } : {}), source };
+  return { route, profile, ...resolvedSpec(s), source };
 }
 
 /** One route in one profile (`profile` null = no profile: defaults only). Throws on a name that is no route. Pure. */
@@ -382,7 +384,17 @@ export function resolveRouteIn(inputs: RouteInputs, name: string, profile: strin
     // The `spinoff_tier_models` setting never reached role threads, so the default layer's builder.complex does not either.
     const complex = bandRoute("builder.complex", profile, builderBandAt(inputs, ROLE_COMPLEXITY, profile));
     if (complex.source === "default") return { route, profile, chain: [DEFAULT_ROLE_MODEL], source: "default" };
-    return { route, profile, chain: [...new Set(complex.chain.map(withProvider))], ...(complex.effort ? { effort: complex.effort } : {}), source: complex.source, via: "builder.complex" };
+    const seen = new Set<string>();
+    const efforts: (RouteEffort | null)[] = [];
+    for (const [i, id] of complex.chain.entries()) {
+      const model = withProvider(id);
+      if (seen.has(model)) continue;
+      seen.add(model);
+      if (complex.efforts) efforts.push(complex.efforts[i]!);
+    }
+    const inherited = { ...complex, route, chain: [...seen], via: "builder.complex" };
+    if (complex.efforts) inherited.efforts = efforts;
+    return inherited;
   }
   if (route.startsWith("job.")) {
     const complex = bandRoute("builder.complex", profile, builderBandAt(inputs, ROLE_COMPLEXITY, profile));
@@ -442,10 +454,11 @@ export function builderAttempts(inputs: RouteInputs, c: number): BuilderAttempt[
   const seen = new Set<string>();
   for (const profile of order.length > 0 ? order : [null]) {
     const b = builderBandAt(inputs, c, profile);
-    for (const model of b.chain) {
+    for (const [i, model] of b.chain.entries()) {
       if (seen.has(model)) continue;
       seen.add(model);
-      out.push({ profile, model, route: b.route, ...(b.effort ? { effort: b.effort } : {}) });
+      const effort = b.efforts ? b.efforts[i] : b.effort;
+      out.push({ profile, model, route: b.route, ...(effort ? { effort } : {}) });
     }
   }
   return out;
@@ -571,6 +584,22 @@ function withoutBuilder(routes: Record<string, RouteSpec>): Record<string, Route
   return Object.fromEntries(Object.entries(routes).filter(([r]) => !r.startsWith("builder.")));
 }
 
+/** A scalar editor cannot reconstruct per-model choices. Keep them only for the same ordered chain. */
+function editedSpec(previous: RouteSpec | undefined, chain: string[], effort?: RouteEffort): RouteSpec {
+  if (previous?.efforts) {
+    const ids = [...new Set(chain.map((id) => id.trim()))];
+    if (ids.length === previous.chain.length && ids.every((id, i) => id === previous.chain[i])) {
+      return { chain: ids, efforts: [...previous.efforts] };
+    }
+  }
+  return { chain, ...(effort ? { effort } : {}) };
+}
+
+function rangeSpec(bands: BuilderBand[], range: ComplexityRange, chain: string[], effort?: RouteEffort): RouteSpec {
+  const previous = bands.find((b) => b.from <= range.from && b.to >= range.to);
+  return editedSpec(previous, chain, effort);
+}
+
 /**
  * Set `route` in `profile` on the server (OS-145, OS-177 for the builder ranges):
  * - `builder.<from>-<to>` carves the range into the profile's own server builder set, trimming what it overlaps,
@@ -585,7 +614,6 @@ export function withRoute(v: ModelRoutes, profile: string, name: string, chain: 
   if (!isRouteName(route)) throw new ModelRoutesError(routeNameRejection(route));
   const bare = bareModelRefusal(route, chain);
   if (bare) throw new ModelRoutesError(bare);
-  const s: RouteSpec = { chain, ...(effort ? { effort } : {}) };
   const own = v.profiles[profile]?.routes ?? {};
   const range = builderRangeOf(route);
   const tier = builderTierOf(route);
@@ -594,8 +622,9 @@ export function withRoute(v: ModelRoutes, profile: string, name: string, chain: 
       throw new ModelRoutesError(`profile '${profile}' has no full builder set on the server, so ${route} would copy the defaults into it: set builder.1-10 <model> first (\`ob models set builder.1-10 <model>\`), then carve ${rangeText(range)} out of it`);
     }
     const inputs = emptyRouteInputs({ server: v, tierModels });
-    const bands = carve(builderBandsIn(inputs, profile, { local: false }), band(range, s, "server"));
-    const ranges = Object.fromEntries(bands.map((b) => [b.route, { chain: b.chain, ...(b.effort ? { effort: b.effort } : {}) }]));
+    const current = builderBandsIn(inputs, profile, { local: false });
+    const bands = carve(current, band(range, rangeSpec(current, range, chain, effort), "server"));
+    const ranges = Object.fromEntries(bands.map((b) => [b.route, editedSpec(b, b.chain, b.effort)]));
     return withProfile(v, profile, (p) => ({ ...p, routes: { ...withoutBuilder(p.routes), ...ranges } }));
   }
   if (tier && hasRanges(own)) {
@@ -604,9 +633,9 @@ export function withRoute(v: ModelRoutes, profile: string, name: string, chain: 
       const set = Object.keys(own).map(builderRangeOf).filter((r): r is ComplexityRange => r !== null).sort((a, b) => a.from - b.from);
       throw new ModelRoutesError(`profile '${profile}' splits the builder into the ranges ${rangesText(set)}, so ${route} (${rangeText(TIER_BANDS[tier])}) is not one of them: set a range (\`ob models set builder.<from>-<to> <model>\`)`);
     }
-    return withProfile(v, profile, (p) => ({ ...p, routes: { ...p.routes, [want]: s } }));
+    return withProfile(v, profile, (p) => ({ ...p, routes: { ...p.routes, [want]: editedSpec(own[want], chain, effort) } }));
   }
-  return withProfile(v, profile, (p) => ({ ...p, routes: { ...p.routes, [route]: s } }));
+  return withProfile(v, profile, (p) => ({ ...p, routes: { ...p.routes, [route]: editedSpec(own[route], chain, effort) } }));
 }
 
 /** One range of a whole builder set, as the dashboard's range editor sends it. */
@@ -633,7 +662,8 @@ export function withBuilderRanges(v: ModelRoutes, profile: string, ranges: reado
     const bare = bareModelRefusal(rangeRoute(r), r.chain);
     if (bare) throw new ModelRoutesError(`model_routes profile '${profile}': ${bare}`);
   }
-  const set = Object.fromEntries(ranges.map((r) => [rangeRoute(r), { chain: [...r.chain], ...(r.effort ? { effort: r.effort } : {}) }]));
+  const current = builderBandsIn(emptyRouteInputs({ server: v }), profile, { local: false });
+  const set = Object.fromEntries(ranges.map((r) => [rangeRoute(r), rangeSpec(current, r, r.chain, r.effort)]));
   return withProfile(v, profile, (p) => ({ ...p, routes: { ...withoutBuilder(p.routes), ...set } }));
 }
 
