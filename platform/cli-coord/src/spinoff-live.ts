@@ -9,6 +9,7 @@ import { parsePayload, type EventRow } from "../../../apps/cli/src/events.ts";
 import { settingFor } from "../../../apps/cli/src/settings.ts";
 import { teamRoleOf } from "../../../apps/cli/src/team.ts";
 import { leaseStatus } from "./lease.ts";
+import { ciHeadOf } from "./commands/handoff-ci.ts";
 import { IN_FLIGHT } from "./spinoff-vocab.ts";
 
 export interface LiveRow {
@@ -92,9 +93,7 @@ export async function latestHandoffs(s: Store, rows: Array<{ id: number; item_id
     const move = parsePayload<{ spinoff_row?: number; event?: string; note?: string }>(e);
     if (move.spinoff_row === undefined || !move.event) continue;
     if (move.event === "handoff") {
-      // The CI summary appended by noteWithCi is a veto only, never proof of the upstream head.
-      const head = move.note?.trimEnd().match(/(?:^|\n)ci: [^\n]* on ([a-f0-9]{7})(?:; [^\n]*)?$/)?.[1] ?? null;
-      times.set(move.spinoff_row, { at: e.ts, head });
+      times.set(move.spinoff_row, { at: e.ts, head: ciHeadOf(move.note) });
     } else times.delete(move.spinoff_row);
   }
   return times;

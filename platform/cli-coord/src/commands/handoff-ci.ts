@@ -118,6 +118,11 @@ export function ciLine(checks: readonly CiCheck[], headSha: string): string {
   return `ci: ${checks.map((c) => `${c.name.replace(/\s*:\s*/g, " ")} ${c.detail === "success" ? "pass" : c.detail}`).join(", ")} on ${short(headSha)}`;
 }
 
+/** The PR head in the appended CI summary can veto a mismatch, never prove the upstream head. */
+export function ciHeadOf(note?: string): string | null {
+  return note?.trimEnd().match(/(?:^|\n)ci: [^\n]* on ([a-f0-9]{7})(?:; [^\n]*)?$/)?.[1] ?? null;
+}
+
 /** Thrown-by-the-caller messages. Kept here so the wording is one place. */
 export const COULD_NOT_READ_CI = "COULD NOT READ CI";
 

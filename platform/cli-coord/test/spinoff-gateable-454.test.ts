@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { ciLine } from "../src/commands/handoff-ci.ts";
 import { createItem } from "../../../apps/cli/src/items.ts";
 import { recordDecision } from "../../../apps/cli/src/decisions.ts";
 import { setConfig } from "../../../apps/cli/src/config.ts";
@@ -402,7 +403,8 @@ test("a shared verdict survives checkout failures and only a verified local diff
     const item = await createItem(db, { type: "task", title: "shared handoff" });
     db.query("UPDATE spinoff SET item_id=? WHERE id=?").run(item, id);
     const stamp = (sha: string) => recordDecision(db, item, "building", "handed-off", {
-      spinoffRow: id, event: "handoff", note: "tested\n\nci: checks pass on " + sha.slice(0, 7),
+      spinoffRow: id, event: "handoff",
+      note: "tested\n\n" + ciLine([{ name: "checks", state: "pass", detail: "success", url: null }], sha),
     });
     await stamp(base);
     await refused("Stale handoff");
