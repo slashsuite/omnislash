@@ -2,26 +2,27 @@
 // sync-favorites` last stored them (`<provider>:<model>`). A stored model that is not one of them is still offered,
 // marked, so a chain that names it shows what it runs and saves it back unchanged.
 
-const NOT_A_FAVOURITE = "not a favourite";
-
-type ModelItem = { value: string; label: string; disabled?: boolean };
-
-/** The dropdown's choices for a picker holding `value`: the favourites, plus `value` marked when it is not one. */
-export function modelItems(favourites: readonly string[], value: string): ModelItem[] {
-  const items: ModelItem[] = favourites.map((m) => ({ value: m, label: m }));
-  if (value === "") return [{ value: "", label: "pick a model", disabled: true }, ...items];
-  if (!favourites.includes(value)) return [{ value, label: `${value} (${NOT_A_FAVOURITE})` }, ...items];
-  return items;
+function match(favourites: readonly string[], value: string) {
+  if (value.includes(":")) return favourites.find((m) => m === value);
+  const matches = favourites.filter((m) => m.slice(m.indexOf(":") + 1) === value);
+  return matches.length === 1 ? matches[0] : undefined;
 }
 
-/** A chain's text (`a, b`) as its entries. */
-export function chainOf(text: string): string[] {
-  return text.split(",").map((s) => s.trim()).filter(Boolean);
+export function modelGroups(favourites: readonly string[], value: string) {
+  const groups = new Map<string, string[]>();
+  for (const id of favourites) {
+    const provider = id.split(":")[0]!;
+    const group = groups.get(provider) ?? [];
+    group.push(id);
+    groups.set(provider, group);
+  }
+  return { groups, selected: match(favourites, value) };
 }
 
-/** The model a new chain row starts on: the first favourite the chain does not hold yet, else the first, else none. */
+/** The model a new chain row starts on: the first favourite the chain does not hold yet, else none. */
 export function nextModel(favourites: readonly string[], chain: readonly string[]): string {
-  return favourites.find((m) => !chain.includes(m)) ?? favourites[0] ?? "";
+  const used = new Set(chain.map((id) => match(favourites, id)));
+  return favourites.find((m) => !used.has(m)) ?? "";
 }
 
 /** `chain` with entry `i` moved by `by` (-1 up, +1 down); unchanged at either end. */

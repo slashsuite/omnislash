@@ -1,13 +1,12 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
-import { ModelRoutesError } from "../../../cli/src/model-routes.ts";
+import type { SectionEdit, Chain } from "../../../../platform/dashboard-kit/src/server/model-sections.ts";
 import { ModelsFileError, loadModelsFile, modelsFilePath, type ModelsFile } from "../../../cli/src/models-file.ts";
 import { configIo } from "../../../../platform/dashboard-kit/src/server/config-io.ts";
 import {
   editModels,
   loadModelsView,
   type ModelsEditResult,
-  type ModelsOp,
   type ModelsView,
 } from "../../../../platform/dashboard-kit/src/server/model-routes.ts";
 import { loadFavorites, type T3Favorites } from "../../../cli/src/t3-favorites.ts";
@@ -18,11 +17,11 @@ import { providedStore } from "../../provided-store.ts";
 // validators below only check the request's shape. This host's models file is read to show what it overrides and
 // is never written.
 
-export type { ModelsView, ModelsOp, ModelsEditResult };
+export type { ModelsView, SectionEdit, Chain, ModelsEditResult };
 
 export interface ModelsPage {
   view: ModelsView;
-  /** Why this host's models file was not read (it does not parse), or why the asked profile was not shown. */
+  /** Why this host's models file was not read (it does not parse). */
   notes: string[];
   /** OS-240: the T3 favourite models `ob models sync-favorites` last stored, the model dropdowns' options; null when never synced. */
   favourites: T3Favorites | null;
@@ -39,22 +38,12 @@ function hostFile(notes: string[]): ModelsFile | null {
   }
 }
 
-export const getModels = createServerFn({ method: "GET" })
-  .validator((d: { profile?: string | undefined } | undefined) => ({ profile: typeof d?.profile === "string" && d.profile ? d.profile : undefined }))
-  .handler(async ({ data }): Promise<ModelsPage> => {
-    const notes: string[] = [];
-    const file = hostFile(notes);
-    const store = await providedStore();
-    const io = configIo(store);
-    const favourites = await loadFavorites(io);
-    try {
-      return { view: await loadModelsView(io, file, { profile: data.profile, filePath: modelsFilePath() }), notes, favourites };
-    } catch (e) {
-      if (!(e instanceof ModelRoutesError) || data.profile === undefined) throw e;
-      notes.push(e.message);
-      return { view: await loadModelsView(io, file, { filePath: modelsFilePath() }), notes, favourites };
-    }
-  });
+export const getModels = createServerFn({ method: "GET" }).handler(async (): Promise<ModelsPage> => {
+  const notes: string[] = [];
+  const file = hostFile(notes);
+  const io = configIo(await providedStore());
+  return { view: await loadModelsView(io, file, { filePath: modelsFilePath() }), notes, favourites: await loadFavorites(io) };
+});
 
 const str = (v: unknown, name: string): string => {
   if (typeof v !== "string") throw new Error(`${name} must be a string`);
@@ -71,38 +60,35 @@ const list = (v: unknown, name: string): Array<Record<string, unknown>> => {
   return v.map((e) => (e ?? {}) as Record<string, unknown>);
 };
 
-/** The op's shape only: the values themselves are model-routes.ts's to judge. */
-function shapeOf(d: unknown): ModelsOp {
+// The kit checks each chain and the complete reader graph with the CLI validators.
+function shapeOf(d: unknown): SectionEdit {
   const o = (d ?? {}) as Record<string, unknown>;
-  const profile = str(o.profile, "profile");
-  switch (o.op) {
-    case "setRoute":
-      return { op: "setRoute", profile, route: str(o.route, "route"), chain: str(o.chain, "chain"), ...(o.effort ? { effort: str(o.effort, "effort") } : {}) };
-    case "unsetRoute":
-      return { op: "unsetRoute", profile, route: str(o.route, "route") };
-    case "use":
-      return { op: "use", profile };
-    case "readerAdd":
-      return { op: "readerAdd", profile, leg: str(o.leg, "leg"), model: str(o.model, "model") };
-    case "readerRemove":
-      return { op: "readerRemove", profile, leg: str(o.leg, "leg") };
-    case "readerFallback":
-      return { op: "readerFallback", profile, leg: str(o.leg, "leg"), fallback: o.fallback === null || o.fallback === undefined ? null : str(o.fallback, "fallback") };
-    case "builderRanges":
-      return {
-        op: "builderRanges",
-        profile,
-        ranges: list(o.ranges, "ranges").map((r) => ({ from: num(r.from, "from"), to: num(r.to, "to"), chain: str(r.chain, "chain"), ...(r.effort ? { effort: str(r.effort, "effort") } : {}) })),
-      };
-    case "readerRanges":
-      return {
-        op: "readerRanges",
-        profile,
-        ranges: list(o.ranges, "ranges").map((r) => ({ from: num(r.from, "from"), to: num(r.to, "to"), legs: list(r.legs, "legs").map((l) => str(l as unknown, "leg")) })),
-      };
-    default:
-      throw new Error("unknown op");
-  }
+  const active = o.active === null ? null : str(o.active, "active");
+  const section = o.section;
+  if (section === "builders")
+    return {
+      active,
+      section,
+      ranges:
+        o.ranges === null
+          ? null
+          : list(o.ranges, "ranges").map((r) => ({
+              from: num(r.from, "from"),
+              to: num(r.to, "to"),
+              value: r.value as Chain,
+            })),
+    };
+  if (section === "reviews") return { active, section, review: o.review as ModelsView["review"] };
+  if (section === "roles" || section === "ticket" || section === "jobs")
+    return {
+      active,
+      section,
+      changes: list(o.changes, "changes").map((r) => ({
+        route: str(r.route, "route"),
+        value: r.value as Chain | null,
+      })),
+    };
+  throw new Error("Unknown model section");
 }
 
 /** One edit of the server's model_routes. Refused over cleartext off this machine (the kit's write gate). */
