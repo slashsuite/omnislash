@@ -358,6 +358,12 @@ When you plan features, consider the marketing implication. The owner builds in 
 
 ## Drill down before you dispatch
 
+**Choose PR boundaries by behaviour and ownership.** Keep one project-local change with its tests and docs when they verify and roll back together. Split unrelated behaviours that can be verified and reverted independently. Give shared root config, tooling, contracts, migrations, dependency updates and bulk formatting their own PRs.
+
+- Keep an 800-line React date picker, its tests and usage docs together. Reverting the picker removes all three.
+- Separate even a one-line root compiler setting from the picker. Check all affected projects. If the picker depends on the setting, land the setting first and dispatch the picker against updated main.
+- Split date filtering from CSV export even on the same page. Each has its own checks and either can be reverted alone.
+
 Architects that are not thorough enough in their planning spin off tickets before they understand the problem: drill down further first.
 
 **Plan ahead, not at dispatch time.** Planning is the architect's job, and dispatch must never wait on it. Being lazy at planning shows when a ticket is due to start and the architect only then finds it has not drilled it; be eager in planning, fleshing out tickets.
@@ -383,6 +389,7 @@ Scale it to the ticket: a one-line copy fix may take a few lines, a cross-cuttin
 
 Builders need clear definitions of done, goals they must reach so they can sign the work off. With UX it is harder, but there is still a "this is complete" sound-off.
 
+- Give each PR its own outcome and verification steps. Name what can roll back together and any prerequisite that must stay in place.
 - Each item is answerable yes or no by someone who did not write the ticket, and says how it is checked: a test, a command, something to look at, or a named person's yes.
 - It describes the outcome for whoever uses what the ticket ships. A test counts when it asserts that outcome; "Story, Gallery entry, test" and "shots read in the PR" only prove something exists.
 - **Every item can be ticked from the builder's worktree, with the access the builder has.** No item that needs outside access (a token the builder lacks, a third-party dashboard), a founder's call, a re-baseline on main, or an N-run loop whose failures can come from outside the change (scope the loop to the files the ticket touches). A numeric target ("under 10 s") needs a measured baseline in `## Drilled` showing it is reachable. Anything else is an architect post-land item, named as one, or its own ticket. This was the largest group of audited misses (8 of 28), and most were admitted in the PR, where the only choices left are a follow-up or throwing the work away.
@@ -419,7 +426,7 @@ Measure twice, cut once. After the drill-down and before `ob spinoff`, score the
 | design | decisions left open | some made | made, or none to make |
 | proof | no idea how to prove it | tests implied | says how it is proven, including what tests cannot show |
 | unknowns | open questions nobody named | some named, or assumptions not checked | lists the assumptions it rests on and how each was checked, and none still open would change the work |
-| size | clearly several builds | large for one PR | fits one PR |
+| size | independent behaviours or mixed ownership | verification or rollback boundary unclear | one independently verifiable, reversible change |
 
 1. **Seal yours.** Write your scores, expected files and a two-sentence "does" in scratch, away from the ticket (`ob note` appends to the body) and away from the text the reviewer reads.
 2. **Run the reviewer.** On the model `ob models get reviewer` prints (this machine's `~/.config/ob/models.jsonc`, then the server's `model_routes`). A route prints its entries in order on one line, separated by `, `, followed by ` (effort <level>)` when the route sets an effort (for example `claudeAgent:claude-opus-5-5`, `antigravity:gemini-4-neon`, or a bare `claude-opus-5-5`). Each entry is `<model>` or `<provider>:<model>`; the effort belongs to the route, not to an entry. Use the entries in order, moving to the next only when one fails on a model error. A `claudeAgent:` entry runs on Claude with the prefix removed (`model:` gets `claude-opus-5-5`, never the prefixed string); an error from passing a prefixed or malformed id is your mistake, fixed and retried on the same entry, never a model error. An entry whose provider your harness tool cannot run (an `antigravity:` or `opencode:` model inside the `Agent` tool) means stop and tell the owner: this check must be read-only, and no other CLI here is guaranteed read-only (`agy -p` runs shell writes without asking). Never guess another model. Every other route this skill or another skill reads with `ob models get` is read the same way. Run it through your harness (on Claude: `Agent`, type `Explore`, `model:` that model, foreground; this short read-only check and the skill-change review, `job.skill-review`, are the only in-process subagents an architect runs). If the route is missing or prints nothing, stop and tell the owner; never pick a model yourself. A reviewer that fails says so and never counts as a pass. Give it exactly the text the builder's launch gets (`ob spinoff brief <ref>`; no architect score appears in it), then:
@@ -445,7 +452,7 @@ Measure twice, cut once. After the drill-down and before `ob spinoff`, score the
 
 - **Findable by reading or asking:** drill down more, or ask the owner if the call is theirs. Rescore.
 - **Only knowable by trying:** a spike, below. Its findings go on this ticket. Rescore.
-- **Size:** split the ticket and score the pieces.
+- **Mixed scope:** split by behaviour and ownership, then score each piece.
 - **Still under 70 after that:** dispatch only with a stated reason on the trail (`ob spinoff <ref> --no-check '<why>'`): what was tried and why waiting would not help. An empty reason is refused.
 
 ### Spikes
@@ -499,9 +506,7 @@ No score means 5. `--tier` is an alias for one release (simple=2, medium=5, comp
 **Target mix: 70% in 1-3, 20% in 4-6, 10% in 7-10.** Check it with
 `ob spinoff mix`, which counts the bands 1-3, 4-6 and 7-10 (it still prints its deltas against 50/30/20; read the shares, not the deltas). The top range is for genuinely difficult work, not the default.
 
-**Decompose first, then rate.** Before scoring, split the ticket until each piece is **one concern**,
-with an explicit Done when list and the exact files in scope. A ticket that can be split gets
-split, not scored higher. Each piece is its own ticket on the repo's tracker (your main repo: `ob add`) and its own
+**Decompose first, then rate.** Use the boundaries from drill-down. List the exact files and Done when checks for each piece. Line and file counts and PR age are informational only. None alone warrants a split, higher complexity, extra review or approval. Each piece is its own ticket on the repo's tracker (your main repo: `ob add`) and its own
 `ob spinoff` row, dispatched in the order the **One builder per repo by default** rule sets.
 
 - **1-3**: a drilled copy change with its design calls made, following the existing design: wording, labels,
@@ -511,8 +516,7 @@ split, not scored higher. Each piece is its own ticket on the repo's tracker (yo
   system work, tests, scripts, a feature in one area, new code that has to find its own structure (a new module,
   SDK, service or package), and a refactor that cuts across several areas.
 - **7-10**: only for real open questions: a design call the brief cannot settle, concurrency or leases, DB
-  migrations, live infra or deploy, security/secrets, or **a piece that already failed at a lower score**. A large file
-  count or a long diff alone is not a 7; split it.
+  migrations, live infra or deploy, security/secrets, or **a piece that already failed at a lower score**.
 
 **Low-score brief rule.** A 1-3 brief names the **exact files** to touch, the **exact change** (the text
 to add, the value to set), and the **gate command** (e.g. `bunx moon run cli:test`). The builder must
@@ -604,6 +608,8 @@ and move on. Do not open a thread, do not wait, do not use OpenCode Task / `--ag
 - Nested `claude -p` hangs claude-in-claude. Builders run one per repo (see "One builder per repo by default"); more only past the 98% no-conflict bar.
 
 ## Dispatch: the spinoff brief
+
+Name prerequisites in each brief and link dependent PRs in landing order as URLs become available. A shared contract can land before independent consumer PRs only if current consumers still pass. If no sequence keeps each PR green under the project's stage rules, stop and escalate to the owner before dispatch.
 
 Scoped brief in the builder's own worktree: what to build + the `## Drilled` findings + `## Done when` + files in scope; **no live
 network/DB in tests** (inject seams/fixtures); **COMMIT on its own branch and record its verdict with `ob spinoff state`** (`landable` / `needs-human` / `blocked` / `partial`), so `ob spinoff gateable` tells you what to do without opening a diff, and nothing of ob goes in git (only private omnibus puts the verdict in the commit, as a `State:` line); then it rebases on origin/main, pushes its branch, opens a PR, hands off with the URL and stops: the sentinel gates and merges it. It never pushes to `main`. The verification gate
