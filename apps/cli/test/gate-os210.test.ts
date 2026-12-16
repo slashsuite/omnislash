@@ -63,7 +63,7 @@ describe("gate.json", () => {
     const steps = parseGateFile(local);
     expect(steps.map((s) => s.name)).toEqual(["moon", "state-machine", "workflows", "refs", "knip"]);
     expect(steps.some((s) => /\baudit\b/.test(s.run))).toBe(false);
-    expect(Object.keys(ci.jobs).sort()).toEqual(["gate", "tla"]);
+    expect(gate.if).toBeUndefined();
     expect(gate.steps.flatMap((s) => s.run ?? [])).toEqual([
       "bun install --frozen-lockfile",
       gateCommand,
