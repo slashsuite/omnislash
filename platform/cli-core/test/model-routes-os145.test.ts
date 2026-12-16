@@ -296,6 +296,20 @@ describe("per-model route effort", () => {
     expect(builderAttempts(overrides, 8).map((a) => a.effort)).toEqual(["high", undefined, "low", "max", "medium"]);
   });
 
+  test("set confirms the preserved primary effort, including a provider default", async () => {
+    await withScratch(async (dir) => {
+      const run = machine(dir, "work", join(dir, "server.sqlite"));
+      expect((await run(["config", "set", "model_routes", JSON.stringify(server)])).code).toBe(0);
+      const saved = await run(["models", "set", "reviewer", chain.join(","), "--effort", "max"]);
+      expect(saved.out).toContain("p:a, p:b, p:c (effort high)");
+      const routes = { reviewer: { chain, efforts: [null, "high", "low"] } };
+      const config = { active: "work", profiles: { work: { routes } } };
+      expect((await run(["config", "set", "model_routes", JSON.stringify(config)])).code).toBe(0);
+      const defaults = await run(["models", "set", "reviewer", chain.join(","), "--effort", "max"]);
+      expect(defaults.out).toContain("p:a, p:b, p:c [server, profile work]");
+    });
+  });
+
   test("legacy deduplication and shared or absent effort stay unchanged", () => {
     for (const effort of ["low", undefined] as const) {
       const routes = { "builder.simple": { chain: ["a", "a", "b"], effort } };
