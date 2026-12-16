@@ -1,5 +1,10 @@
+import { execFileSync } from "node:child_process";
+import { ciLine } from "../src/commands/handoff-ci.ts";
+import { createItem } from "../../../apps/cli/src/items.ts";
+import { recordDecision } from "../../../apps/cli/src/decisions.ts";
+import { setConfig } from "../../../apps/cli/src/config.ts";
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync, realpathSync, renameSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
@@ -167,7 +172,7 @@ describe("assessGateable injected name-only lists (454)", () => {
       paths: ["apps/widget/x.ts"],
     });
     expect(row.landable).toBe(false);
-    expect(row.state).toBeNull();
+    expect(row.state).toBe("State: ready");
     expect(row.paths).toEqual([]);
     expect(row.rebuild).toEqual([REBUILD_MISSING]);
   });
@@ -208,7 +213,7 @@ describe("readChangedPaths injects name-only lists (454)", () => {
 
 describe("gateableFactsFor missing worktree (454)", () => {
   test("does not throw when the worktree is gone", () => {
-    expect(gateableFactsFor({ ...src({ worktree: "/no/such/wt-454" }), base_sha: null })).toEqual({
+    expect(gateableFactsFor({ ...src({ worktree: "/no/such/wt-454" }), base_sha: null })).toMatchObject({
       missing: true,
       state: null,
       paths: [],
@@ -338,4 +343,94 @@ describe("reportGateable injects name-only lists (454)", () => {
     expect(text).toContain("State: needs-human");
     expect(text).toContain("🙋 needs you: look");
   });
+});
+
+test("a shared verdict survives checkout failures and only a verified local diff supplies rebuild advice", async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "gateable-")));
+  const repo = join(dir, "sample");
+  const remote = join(dir, "upstream.git");
+  const local = join(dir, "local");
+  const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  const dbPath = freshDbPath();
+  const db = openDb(dbPath);
+  try {
+    git(dir, "init", "--bare", remote);
+    git(dir, "init", "-b", "main", repo);
+    git(repo, "config", "user.email", "test@example.com");
+    git(repo, "config", "user.name", "Test");
+    git(repo, "commit", "--allow-empty", "-m", "base");
+    git(repo, "remote", "add", "origin", remote);
+    git(repo, "worktree", "add", "-b", "topic", local);
+    mkdirSync(join(local, "ops"));
+    writeFileSync(join(local, "ops/change"), "change");
+    git(local, "add", ".");
+    git(local, "commit", "-m", "change");
+    db.query("INSERT INTO project(id,name,kind,created_at,git_remote) VALUES('sample','sample','side','2026-01-01',?)").run(remote);
+    await setConfig(db, "repo_checkouts", JSON.stringify({ sample: repo }));
+    const original = join(dir, "host-a", "topic");
+    const { id } = await seedReady(db, { repo: "sample", branch: "topic", worktree: original });
+    db.query("UPDATE spinoff SET verdict='landable', t3_host='https://host-a' WHERE id=?").run(id);
+    const run = async (...args: string[]) => {
+      const result = await runCli(dbPath, ["spinoff", ...args]);
+      expect(result.code).toBe(0);
+      return result.out;
+    };
+    const read = async () => JSON.parse(await run("gateable", "--json"))[0];
+    const refused = async (reason: string) => {
+      const row = await read();
+      expect(row).toMatchObject({ landable: false, state: "State: landable", paths: [], rebuild: [REBUILD_MISSING] });
+      expect(row.checkout_error).toContain(reason);
+      expect(row.checkout_error).toContain("host-a");
+      const text = await run("gateable");
+      expect(text).toContain(row.checkout_error);
+      expect(text).toContain("State: landable");
+      expect(text).toContain("landable: no");
+    };
+    expect(await run("show", String(id))).toContain("State: landable");
+    expect(JSON.parse(await run("show", String(id), "--json")).verdict).toBe("landable");
+    await refused("Cannot verify");
+    const here = { ...src({ repo: "sample", worktree: local, branch: "topic" }), verdict: "landable" };
+    expect(gateableFactsFor(here).missing).toBe(false);
+    expect(gateableFactsFor({ ...here, t3_host: "https://host-a" }).missing).toBe(true);
+    git(local, "push", "origin", "topic");
+    expect(await read()).toMatchObject({ worktree: local, landable: true, state: "State: landable", paths: ["ops/change"], rebuild: [REBUILD_OPS] });
+    const text = await run("gateable");
+    expect(text).toContain(local);
+    expect(text).toContain(REBUILD_OPS);
+    expect(text).toContain("landable: yes");
+    expect(JSON.parse(await run("show", String(id), "--json")).worktree).toBe(original);
+    const base = git(repo, "rev-parse", "main");
+    const item = await createItem(db, { type: "task", title: "shared handoff" });
+    db.query("UPDATE spinoff SET item_id=? WHERE id=?").run(item, id);
+    const stamp = (sha: string) => recordDecision(db, item, "building", "handed-off", {
+      spinoffRow: id, event: "handoff",
+      note: "tested\n\n" + ciLine([{ name: "checks", state: "pass", detail: "success", url: null }], sha),
+    });
+    await stamp(base);
+    await refused("Stale handoff");
+    await stamp(git(local, "rev-parse", "HEAD"));
+    expect((await read()).landable).toBe(true);
+    git(repo, "remote", "set-url", "origin", dir);
+    await refused("Wrong");
+    git(repo, "remote", "set-url", "origin", remote);
+    writeFileSync(join(local, "dirty"), "dirty");
+    await refused("Dirty");
+    rmSync(join(local, "dirty"));
+    git(repo, "worktree", "add", "--force", join(dir, "duplicate"), "topic");
+    await refused("Ambiguous");
+    git(repo, "worktree", "remove", join(dir, "duplicate"));
+    git(local, "commit", "--allow-empty", "-m", "ahead");
+    await refused("Stale");
+    // Git retains the registration even if a different repository replaces its directory.
+    renameSync(local, join(dir, "moved"));
+    git(dir, "clone", "-b", "topic", remote, local);
+    await refused("repository or branch mismatch");
+    renameSync(local, join(dir, "clone"));
+    renameSync(join(dir, "moved"), local);
+    git(local, "switch", "--detach");
+    await refused("No local worktree");
+  } finally {
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

@@ -1008,7 +1008,7 @@ ob spinoff drain                                  # MANUAL one-shot, this repo o
 ob agents                                         # who's live now
 ob spinoff list --status building                 # inspect the queue
 ob spinoff show 283                               # one row's detail (does NOT launch a builder)
-ob spinoff gateable                               # handed-off rows + State + landable + rebuild advice
+ob spinoff gateable                               # stored verdict, local checkout verification and rebuild advice
 ob spinoff sendback 134 --note 'gate fails: fix x.ts'  # architect: handed-off -> building, note into the builder's thread (OB-1805)
 ob spinoff resume PS-722 --note 'design doc merged; building the rest'  # handed-off -> building, out of the sentinel inbox (OS-235)
 ob spinoff reopen 2022 --note 'landed before PR #514 merged'  # landed -> building, refused if reconcile would land it again (OB-2180)
