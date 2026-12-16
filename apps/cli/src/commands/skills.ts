@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, symlinkSync, unlinkSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import type { Ctx } from "../ctx.ts";
@@ -13,7 +13,7 @@ import { machineConfigIo } from "../model-routes-io.ts";
 // `antigravity:gemini-4-neon` as a Claude model and failed on every run. This lists each link into an
 // omnibus or omnislash checkout and whether omnislash's copy is the same. `--fix` repoints a link that
 // differs at the omnislash copy, only when omnislash's last commit on that skill is the newer one.
-// It never deletes or writes anything but those links.
+// It never deletes or writes anything but those links and the Antigravity entry below.
 // -----------------------------------------------------------------------------
 
 type SkillState = "same" | "differs" | "omnibus-only";
@@ -166,6 +166,89 @@ function fixSkillLinks(home: string, links: SkillLink[]): SkillLink[] {
   });
 }
 
+// -----------------------------------------------------------------------------
+// Antigravity (agy) loads no skill from ~/.claude/skills. Its global customization root is ~/.gemini/config/, and a
+// ~/.gemini/config/skills.json whose `entries` name a folder makes agy scan that folder one level deep for
+// <name>/SKILL.md. One entry pointing at omnislash's skills folder gives agy every ob skill with no copies. agy honours
+// `disable-model-invocation: true` (its own built-in skills carry it), so the role skills start only as /<name>.
+// -----------------------------------------------------------------------------
+
+type AgyState = "linked" | "missing" | "unlinked" | "unreadable" | "no-agy" | "no-checkout";
+
+interface AgyEntry {
+  /** ~/.gemini/config/skills.json */
+  config: string;
+  /** The folder the entry should name: omnislash's skills folder. */
+  skills: string;
+  state: AgyState;
+  /** Set by `--fix`: the entry was written. */
+  fixed?: boolean;
+  /** For `unreadable`: why. */
+  error?: string;
+}
+
+/** The parsed skills.json, or an error. A missing file reads as null. */
+function readAgyConfig(config: string): { json: Record<string, unknown> | null; error?: string } {
+  if (!existsSync(config)) return { json: null };
+  try {
+    const parsed = JSON.parse(readFileSync(config, "utf8")) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { json: null, error: "not a JSON object" };
+    const entries = (parsed as Record<string, unknown>).entries;
+    if (entries !== undefined && !Array.isArray(entries)) return { json: null, error: "entries is not an array" };
+    return { json: parsed as Record<string, unknown> };
+  } catch (e) {
+    return { json: null, error: (e as Error).message };
+  }
+}
+
+/** An entry `path` as agy resolves it: `~/` from home; a relative path has no fixed root globally, so it never matches. */
+function agyPath(home: string, path: string): string | null {
+  if (path.startsWith("~/")) return canonical(join(home, path.slice(2)));
+  if (path.startsWith("/")) return canonical(path);
+  return null;
+}
+
+function inspectAgy(home: string, checkouts: Checkouts): AgyEntry {
+  const root = join(home, ".gemini");
+  const config = join(root, "config", "skills.json");
+  const skills = join(canonical(checkouts.omnislash), "skills");
+  if (!existsSync(root)) return { config, skills, state: "no-agy" };
+  if (!existsSync(skills)) return { config, skills, state: "no-checkout" };
+  const { json, error } = readAgyConfig(config);
+  if (error) return { config, skills, state: "unreadable", error };
+  if (!json) return { config, skills, state: "missing" };
+  const entries = (json.entries ?? []) as unknown[];
+  const linked = entries.some((e) => {
+    if (!e || typeof e !== "object") return false;
+    const { path } = e as { path?: unknown };
+    return typeof path === "string" && agyPath(home, path) === skills;
+  });
+  return { config, skills, state: linked ? "linked" : "unlinked" };
+}
+
+/** Write the entry for a `missing` or `unlinked` config, keeping every other key and entry. */
+function fixAgy(entry: AgyEntry): AgyEntry {
+  if (entry.state !== "missing" && entry.state !== "unlinked") return entry;
+  const read = readAgyConfig(entry.config);
+  if (read.error) return { ...entry, state: "unreadable", error: read.error };
+  const json = read.json ?? {};
+  const entries = Array.isArray(json.entries) ? json.entries : [];
+  const next = { ...json, entries: [...entries, { path: entry.skills }] };
+  mkdirSync(dirname(entry.config), { recursive: true });
+  writeFileSync(entry.config, `${JSON.stringify(next, null, 2)}\n`);
+  return { ...entry, state: "linked", fixed: true };
+}
+
+function renderAgy(a: AgyEntry, fix: boolean): string {
+  const base = `antigravity ${a.config} ${a.state}`;
+  if (a.fixed) return `${base} (wrote an entry for ${a.skills})`;
+  if (a.state === "linked") return `${base} (${a.skills})`;
+  if (a.state === "no-agy") return `${base} (no ~/.gemini; left as is)`;
+  if (a.state === "no-checkout") return `${base} (no ${a.skills}; left as is)`;
+  if (a.state === "unreadable") return `${base} (${a.error}; left as is)`;
+  return fix ? base : `${base} (--fix adds an entry for ${a.skills})`;
+}
+
 function renderSkillLinks(links: SkillLink[], fix: boolean): string {
   if (links.length === 0) return "no skill links into omnibus or omnislash";
   return links
@@ -179,6 +262,39 @@ function renderSkillLinks(links: SkillLink[], fix: boolean): string {
     .join("\n");
 }
 
+/** Codex scans nested skill directories, so a single link also picks up future skills. */
+function codexLink(home: string, skills: string, fix: boolean) {
+  const root = process.env.CODEX_HOME || join(home, ".codex");
+  const link = join(root, "skills", "omnislash");
+  const result = (state: string, detail: string) => ({ link, skills, state, detail });
+  try {
+    if (!existsSync(root)) return result("no-codex", "start Codex first");
+    if (!statSync(skills, { throwIfNoEntry: false })?.isDirectory()) return result("no-checkout", `no ${skills}`);
+    // An older checkout may have the Claude flag alone. Codex needs its own policy.
+    for (const name of readdirSync(skills)) {
+      if (!name.startsWith("ob-")) continue;
+      const file = join(skills, name, "SKILL.md");
+      if (!existsSync(file)) continue;
+      const header = readFileSync(file, "utf8").split(/^---\s*$/m)[1];
+      if (!header || !/^disable-model-invocation:\s*true\s*$/m.test(header)) continue;
+      const yaml = join(skills, name, "agents", "openai.yaml");
+      const metadata = existsSync(yaml) ? Bun.YAML.parse(readFileSync(yaml, "utf8")) as { policy?: { allow_implicit_invocation?: boolean } } : null;
+      if (metadata?.policy?.allow_implicit_invocation !== false) return result("missing-policy", `update ${name} in ${skills}`);
+    }
+    const existing = lstatSync(link, { throwIfNoEntry: false });
+    if (existing) {
+      if (existing.isSymbolicLink() && canonical(link) === canonical(skills)) return result("linked", skills);
+      return result("conflict", "existing path left as is");
+    }
+    if (!fix) return result("missing", `--fix links to ${skills}`);
+    mkdirSync(dirname(link), { recursive: true });
+    symlinkSync(skills, link, "dir");
+    return result("linked", skills);
+  } catch (error) {
+    return result("error", (error as Error).message);
+  }
+}
+
 export async function cmdSkills(ctx: Ctx): Promise<void> {
   const sub = ctx.args[0];
   if (sub === "doctor" && ctx.args.length > 1) throw new UsageError(`skills doctor takes no arguments (got '${ctx.args[1]}')`);
@@ -186,10 +302,16 @@ export async function cmdSkills(ctx: Ctx): Promise<void> {
   const home = process.env.HOME || homedir();
   if (ctx.flags.fix !== undefined && ctx.flags.fix !== "") throw new UsageError("skills doctor --fix takes no value");
   const fix = ctx.flags.fix !== undefined;
-  let links = inspectSkillLinks(home, await skillCheckouts(ctx, home));
-  if (fix) links = fixSkillLinks(home, links);
-  if (ctx.mode === "json") print(JSON.stringify(links, null, 2));
-  else print(renderSkillLinks(links, fix));
+  const checkouts = await skillCheckouts(ctx, home);
+  let links = inspectSkillLinks(home, checkouts);
+  let antigravity = inspectAgy(home, checkouts);
+  if (fix) {
+    links = fixSkillLinks(home, links);
+    antigravity = fixAgy(antigravity);
+  }
+  const codex = codexLink(home, antigravity.skills, fix);
+  if (ctx.mode === "json") print(JSON.stringify({ links, antigravity, codex }, null, 2));
+  else print(`${renderSkillLinks(links, fix)}\ncodex ${codex.link} ${codex.state} (${codex.detail})\n${renderAgy(antigravity, fix)}`);
 }
 
 /**

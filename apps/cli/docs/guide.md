@@ -1358,6 +1358,39 @@ omnislash copy only when omnislash is newer, and says `repointed to <path>`; a l
 The checkouts come from the `repo_checkouts` setting (what `ob spinoff` resolves a repo with), else `omnibus`
 and `omnislash` in a team folder (`$HOME/dev/<team>`), else in `$HOME/dev`. `HOME` is honoured, so a test runs it against a temp home.
 
+**Codex.** On each machine, start Codex once, update the omnislash checkout and run
+`ob skills doctor --fix`. The `codex` line reports the link at `~/.codex/skills/omnislash`
+(or `$CODEX_HOME/skills/omnislash`). A single link to the checkout's skills directory
+picks up new skills on each pull. Open a fresh Codex session and type `$` to browse
+or `$ob-muse` to start Muse. Role skills use `allow_implicit_invocation: false` in
+`agents/openai.yaml` to require an explicit request.
+
+The doctor creates a `missing` link and reports `linked` on success. It leaves a
+`conflict` alone, including a broken symlink. For `no-codex`, start Codex first.
+For `no-checkout` or `missing-policy`, check the checkout path and update it before
+retrying. An `error` includes the underlying file or policy error.
+
+**Antigravity.** Antigravity (`agy`) loads no skill from `~/.claude/skills`. Its global customization root is
+`~/.gemini/config/`, and a `~/.gemini/config/skills.json` whose `entries` name a folder makes it scan that folder
+one level deep for `<name>/SKILL.md`. So one entry naming the omnislash `skills` folder gives agy every ob skill,
+with no copies. The doctor ends with one line for it:
+
+```
+antigravity <path to skills.json> linked|missing|unlinked|unreadable|no-agy|no-checkout
+```
+
+- `linked`: an entry's `path` (absolute or `~/`) is the omnislash `skills` folder.
+- `missing`: there is no `skills.json`. `unlinked`: there is one, with no such entry.
+- `unreadable`: the file is not a JSON object with an `entries` array; `no-agy`: there is no `~/.gemini`.
+- `no-checkout`: the omnislash `skills` folder is not there, so there is nothing to point at.
+
+`--fix` writes the entry for `missing` and `unlinked`, keeping every other key and entry, and leaves `unreadable`
+`no-agy` and `no-checkout` as they are. `--json` prints `{ links, antigravity, codex }`.
+
+In agy a skill starts by name as `/<name>` (`/ob-muse`). agy honours `disable-model-invocation: true`, as its own
+built-in skills use it, so the model never sees `ob-muse`, `ob-architect`, `ob-sentinel` and the other role
+skills and cannot start one by itself; only the slash command does.
+
 ### Launch the dashboard
 
 ```sh
