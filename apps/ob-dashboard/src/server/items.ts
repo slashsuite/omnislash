@@ -4,6 +4,7 @@ import { buildStatus } from "../../../cli/src/commands/status.ts";
 import { itemDetail } from "../../../cli/src/detail.ts";
 import { resolveItemId } from "../../../cli/src/refs.ts";
 import { TRANSITIONS, type TransitionAction } from "../../../../platform/dashboard-kit/src/server/item-transition.ts";
+import { projectGroups, type ProjectGroup } from "../../../../platform/dashboard-kit/src/server/groups.ts";
 import { queueView, type QueueView } from "../../../../platform/dashboard-kit/src/server/queue.ts";
 import {
   setPriority as setPriorityWrite,
@@ -43,12 +44,25 @@ const needId = (d: { id?: unknown } | undefined): string => {
   return d.id;
 };
 
+/** Every project group (teams with projects, plus Other for teamless projects) for the header Team selector. Read-only. */
+export const getProjectGroups = createServerFn({ method: "GET" }).handler(
+  async (): Promise<ProjectGroup[]> => await projectGroups(await providedStore()),
+);
+
 /** The two lists the home page shows, from the same buildStatus the live snapshot carries. The wayfinder
  *  frontier is not shown here, so it is never fetched for this read. Read-only. */
 export const getHome = createServerFn({ method: "GET" }).handler(async (): Promise<HomeData> => {
   const s = await buildStatus(await providedStore(), async () => []);
   // The client's AgentRow: a needs_review row always has its status (that is how it got in the bucket).
-  const needs_review = s.needs_review.map((a) => ({ id: a.id, ticket: a.ticket, branch: a.branch, status: a.status ?? "", run: a.run ?? null, note: a.note ?? null }));
+  const needs_review = s.needs_review.map((a) => ({
+    id: a.id,
+    ticket: a.ticket,
+    branch: a.branch,
+    status: a.status ?? "",
+    run: a.run ?? null,
+    note: a.note ?? null,
+    team: a.team ?? null,
+  }));
   return { needs_review, focus: s.focus };
 });
 

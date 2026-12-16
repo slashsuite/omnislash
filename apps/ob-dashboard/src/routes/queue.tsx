@@ -138,7 +138,7 @@ function Queue() {
       />
       <Stack>
         <Cluster gap="sm">
-          <GroupPicker group={view.group} groups={view.groups} project={view.project} onChange={(search) => navigate({ search })} />
+          <GroupPicker group={view.group} project={view.project} onChange={(search) => navigate({ search })} />
           <Caption as="span" tone="muted">
             {count} open{whole && view.group.projects.length > 1 ? ` across ${view.group.projects.length} projects` : ""}
           </Caption>
