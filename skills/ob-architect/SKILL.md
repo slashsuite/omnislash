@@ -609,7 +609,7 @@ and move on. Do not open a thread, do not wait, do not use OpenCode Task / `--ag
 
 ## Dispatch: the spinoff brief
 
-Name prerequisites in each brief and link dependent PRs in landing order as URLs become available. A shared contract can land before independent consumer PRs only if current consumers still pass. If no sequence keeps each PR green under the project’s stage rules, stop and escalate to the owner before dispatch. Dispatching another regular builder in the same repo still requires the repo lease rules, 98% no-conflict confidence and explicit `--parallel` justification.
+Name prerequisites in each brief and link dependent PRs in landing order as URLs become available. A shared contract can land before independent consumer PRs only if current consumers still pass. If no sequence keeps each PR green under the project's stage rules, stop and escalate to the owner before dispatch.
 
 Scoped brief in the builder's own worktree: what to build + the `## Drilled` findings + `## Done when` + files in scope; **no live
 network/DB in tests** (inject seams/fixtures); **COMMIT on its own branch and record its verdict with `ob spinoff state`** (`landable` / `needs-human` / `blocked` / `partial`), so `ob spinoff gateable` tells you what to do without opening a diff, and nothing of ob goes in git (only private omnibus puts the verdict in the commit, as a `State:` line); then it rebases on origin/main, pushes its branch, opens a PR, hands off with the URL and stops: the sentinel gates and merges it. It never pushes to `main`. The verification gate
