@@ -14,6 +14,7 @@ import { installFakeT3, type FakeT3Install } from "../../../apps/cli/test/fake-t
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { __setT3Seam, storeAgentRegistry, worktreeRepoOf, type T3Seam } from "../../../apps/cli/src/t3/dispatch.ts";
 import { checkoutOf } from "../../../apps/cli/src/commands/t3-team.ts";
+import { T3Error } from "../../../apps/cli/src/t3/client.ts";
 import type { RoleMessage } from "../../../apps/cli/src/inbox.ts";
 import type { RoleRun } from "../../../apps/cli/src/role-run.ts";
 import { openStore, sqliteStoreFor, type Store } from "../../../apps/cli/src/db/store.ts";
@@ -967,4 +968,53 @@ describe("role tick conflicts when the send to the loser's thread fails", () => 
     expect(fake!.sends.filter((s) => s.threadId === "bt-1")).toHaveLength(1);
     expect((await sentinel(w.store)).filter((m) => m.client_key?.startsWith("resume:"))).toHaveLength(1);
   }, 60_000);
+});
+
+for (const api of [false, true]) {
+  test(`context refusal recovers once on a note alone and then requires manual start (api=${api})`, async () => {
+    const check = async (h: Harness) => {
+      const f = t3();
+      const start = ["role", "start", "t", "architect"];
+      expect((await h.run(start)).code).toBe(0);
+      expect((await h.run(["role", "note", "t", "architect", "--body", "pending note"])).code).toBe(0);
+      const launch = f.seam.launch;
+      let calls = 0;
+      f.seam.launch = async () => { calls++; throw new T3Error("refused", "private upstream text"); };
+      const ended = await h.run(["role", "end", "t", "architect", "--reason", "context", "--json"]);
+      expect(ended.code).toBe(1);
+      expect(ended.out).not.toContain("private upstream text");
+      expect(JSON.parse(ended.out).run.end_reason).toBe("context");
+      expect(calls).toBe(1);
+      const tick = ["role", "tick", "--team", "t", "--json"];
+      expect((await h.run(tick)).code).toBe(1);
+      expect((await h.run(tick)).out).toContain("recovery exhausted");
+      expect(calls).toBe(2);
+      expect((await runs(h.store))[0]!.note_shown_at).toBeNull();
+      f.seam.launch = launch;
+      expect((await h.run(start)).code).toBe(0);
+      expect(f.launches.at(-1)!.message).toContain("pending note");
+    };
+    if (api) await withApi(check);
+    else await check(await local());
+  });
+}
+
+test("ambiguous response keeps the marker until the exact launch is found", async () => {
+  const h = await local();
+  const f = t3();
+  await h.run(["role", "start", "t", "architect"]);
+  const launch = f.seam.launch;
+  f.seam.launch = async input => {
+    await launch(input);
+    throw new T3Error("unreachable", "timeout");
+  };
+  expect((await h.run(["role", "end", "t", "architect", "--reason", "context"])).code).toBe(1);
+  const thread = f.threads.pop()!;
+  const tick = ["role", "tick", "--team", "t"];
+  expect((await h.run(tick)).code).toBe(1);
+  expect((await runs(h.store))[1]!.thread_id).toBeNull();
+  f.threads.push(thread);
+  expect((await h.run(tick)).code).toBe(0);
+  expect((await runs(h.store))[1]!.thread_id).toBe(thread.threadId);
+  expect(f.launches).toHaveLength(2);
 });

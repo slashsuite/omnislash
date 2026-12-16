@@ -132,7 +132,18 @@ TInbox == TLook("inbox", "settle", why = "idle" /\ Unread # {})
 TSettle == pc["tick"] = "settle" /\ UNCHANGED <<seen, rst, busy, msgs, todo, sent, why, rest>>
   /\ IF busy[cur["tick"]] THEN Leave("tick") /\ UNCHANGED settled
      ELSE settled' = [settled EXCEPT ![cur["tick"]] = TRUE] /\ Goto("tick", "end") /\ UNCHANGED <<seen, cur, hold>>
-TEnd == pc["tick"] = "end" /\ rst' = [rst EXCEPT ![cur["tick"]] = "ended"] /\ Leave("tick")
+\* Eligible context ends keep the hold across release, marker creation and launch.
+\* Leave also models a pause, night lock or refusal before taking a marker.
+AfterEnd(a) == Leave(a) \/ (settled[cur[a]] /\ rst[cur[a]] = "open" /\ Goto(a, "handoff") /\ UNCHANGED <<cur, hold>>)
+Handoff(a) == pc[a] = "handoff" /\ UNCHANGED <<seen, settled, busy, msgs, todo, sent, why, rest>>
+  /\ IF Active # {} THEN Leave(a) /\ UNCHANGED rst
+     ELSE \E n \in Runs : /\ rst[n] = "none" /\ \A k \in Runs : k < n => rst[k] # "none"
+                          /\ rst' = [rst EXCEPT ![n] = "launching"] /\ cur' = [cur EXCEPT ![a] = n]
+                          /\ Goto(a, "successor") /\ UNCHANGED hold
+Successor(a) == pc[a] = "successor" /\ Leave(a) /\ UNCHANGED <<seen, settled, busy, stored, queue, dropped, todo, sent, why, rest>>
+  /\ rst' = [rst EXCEPT ![cur[a]] = "open"] /\ read' = stored /\ got' = got \cup Unread
+Rotate(a) == Handoff(a) \/ Successor(a)
+TEnd == pc["tick"] = "end" /\ rst' = [rst EXCEPT ![cur["tick"]] = "ended"] /\ (IF why = "context" THEN AfterEnd("tick") ELSE Leave("tick"))
   /\ UNCHANGED <<seen, settled, busy, msgs, todo, sent, why, rest>>
 \* A refused read in the end pass (endHeld, under the hold): the first miss is recorded, a second ends the run as gone.
 TMiss == pc["tick"] = "idle" /\ (Hold => hold = "free")
@@ -149,7 +160,7 @@ PSettle == pc["person"] = "settle" /\ Goto("person", "end")
   /\ settled' = [settled EXCEPT ![cur["person"]] = @ \/ (rst[cur["person"]] = "open" /\ ~busy[cur["person"]])]
   /\ dropped' = dropped \cup Queued(cur["person"])
   /\ UNCHANGED <<seen, rst, busy, stored, read, queue, got, cur, todo, sent, why, hold, rest>>
-PEnd == pc["person"] = "end" /\ rst' = [rst EXCEPT ![cur["person"]] = "ended"] /\ Leave("person")
+PEnd == pc["person"] = "end" /\ rst' = [rst EXCEPT ![cur["person"]] = "ended"] /\ AfterEnd("person")
   /\ UNCHANGED <<seen, settled, busy, msgs, todo, sent, why, rest>>
 Person == (\E n \in Runs : PStart(n)) \/ PSettle \/ PEnd
 
@@ -170,10 +181,11 @@ Return(n) == lost[n] = "lost" /\ lost' = [lost EXCEPT ![n] = "back"]
   /\ UNCHANGED <<rst, settled, busy, miss, gone, msgs, pc, cur, todo, sent, why, hold, rest>>
 
 Next == (\E n \in Runs : Vanish(n) \/ Return(n)) \/ (\E m \in Msgs : Store(m)) \/ (\E n \in Runs : Turn(n) \/ TurnEnds(n)) \/ (\E d \in Deliveries : Delivery(d))
-        \/ Tick \/ Person \/ (\E a \in Actors : Crash(a)) \/ Lapse
+        \/ Rotate("tick") \/ Rotate("person") \/ Tick \/ Person \/ (\E a \in Actors : Crash(a)) \/ Lapse
 
 \* Deliveries and the tick keep coming, turns end, and a person clears a launch that died (its refusal says how).
-Fair == /\ \A d \in Deliveries : WF_vars(Delivery(d))
+Fair == /\ WF_vars(Rotate("tick")) /\ WF_vars(Rotate("person"))
+        /\ \A d \in Deliveries : WF_vars(Delivery(d))
         /\ \A n \in Runs : WF_vars(Turn(n)) /\ WF_vars(TurnEnds(n))
         /\ WF_vars(TMiss \/ TTake \/ TThread \/ TQueue \/ TInbox \/ TSettle \/ TEnd) /\ WF_vars(PSettle \/ PEnd) /\ WF_vars(Lapse)
         /\ SF_vars(\E n \in Runs : rst[n] = "launching" /\ PStart(n))

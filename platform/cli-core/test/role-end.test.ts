@@ -431,6 +431,9 @@ describe("the end pass", () => {
     const res = await endPass(storeRoleBackend(h.store), storeInboxBackend(h.store), () => t3Seam(), "t", deps(c, { contextTokens: () => 200_000 }));
     expect(res).toMatchObject([{ result: "ended", end_reason: "context" }]);
     expect(fake!.sends[0]!.message).toContain("passed 200k tokens");
+    expect(res[0]!.handoff).toMatchObject({ successorRunId: 2, readyAt: new Date(c.now()).toISOString() });
+    expect(fake!.launches).toHaveLength(1);
+    expect((await allRuns(h.store))[0]!.note_shown_at).not.toBeNull();
   });
 });
 
@@ -529,8 +532,33 @@ describe("a send that meets the tick's end", () => {
         await send(h, "stored only");
       });
       expect(await end(h, c, patch)).toMatchObject([want]);
-      expect(await messages(h.store)).toMatchObject([{ read_at: null }]);
+      expect((await messages(h.store))[0]!.read_at === null).toBe(want.result === "kept");
+      if (want.result === "ended") expect(fake!.launches[0]!.message).toContain("stored only");
     }
+  });
+
+  test("context rotation drains late messages under the same hold and excludes competing delivery", async () => {
+    const h = await local();
+    await openRun(h, "architect");
+    const b = storeRoleBackend(h.store);
+    const inbox = storeInboxBackend(h.store);
+    const s = fake!.seam;
+    const launch = s.launch;
+    s.launch = async input => {
+      await send(h, "during launch");
+      expect(await deliverToRole(b, inbox, async () => s, "t", "architect", { waitMs: 0 })).toEqual({ kind: "held" });
+      return launch(input);
+    };
+    const queue = s.send;
+    s.send = async input => {
+      if (input.message.startsWith("during launch")) await send(h, "during drain");
+      return queue(input);
+    };
+    const ended = await endOpenRoleRun(b, "t", "architect", "context", async () => s);
+    expect(ended.handoff?.successorRunId).toBe(2);
+    expect(fake!.sends.map(x => x.message.split("\n")[0])).toEqual(["during launch", "during drain"]);
+    expect((await messages(h.store)).every(m => m.read_at)).toBe(true);
+    expect(await deliverToRole(b, inbox, async () => s, "t", "architect")).toEqual({ kind: "idle" });
   });
 
   test("a settle T3 refuses is asked once and keeps the run", async () => {

@@ -19,6 +19,7 @@ import { UsageError } from "../errors.ts";
 import { print, warn, type Mode } from "../output.ts";
 import { deliverToRole, nightLockedUntil, renderDelivery, type DeliverOutcome } from "../role-deliver.ts";
 import { tickNightUntil, type NightRead } from "../night.ts";
+import { recoverHandoff } from "../role-handoff.ts";
 import { contextTokens, endPass, newestCompletedAt, queuedCount, readThread, renderEndResult, ROLE_CONTEXT_END_TOKENS, type EndPassDeps, type EndPassResult } from "../role-end.ts";
 import { busyReason } from "../role-busy.ts";
 import { roleHost, runPlace } from "../role-run.ts";
@@ -582,7 +583,10 @@ export async function runRoleTick(
       if (!view) r.error = `no team '${name}' (see \`ob t3 team list\`)`;
       else if (!checkout) r.skipped = "no checkout here";
       else {
+        const role = { ...backend.role, team: { ...backend.role.team, cwdRepo: async () => checkout } };
         try {
+          const recovery = !nightUntil && await recoverHandoff(role, name, seam, endDeps.now);
+          if (recovery) r.ended.push({ role: "architect", run_id: recovery.id, thread_id: null, result: "ended", reason: "recovery", end_reason: "context", note_lines: null, context_tokens: null, context_unknown: false, handoff: recovery.handoff });
           await tickTeam(backend, r, checkout, seam, endDeps.contextTokens ?? ((id) => contextTokens(id)), nightUntil, endDeps.now);
         } catch (err) {
           r.error = oneLine(err);
@@ -591,7 +595,8 @@ export async function runRoleTick(
         try {
           const d = r.delivery;
           const justDelivered = new Set([d, r.sentinel_delivery, r.muse_delivery].flatMap((x) => (x && (x.kind === "queued" || x.kind === "started") ? [x.run.id] : [])));
-          r.ended = await endPass(backend.role, backend.inbox, seam, name, { ...endDeps, nightLocked: nightUntil !== null, justDelivered });
+          for (const e of r.ended) if (e.handoff?.successorRunId) justDelivered.add(e.handoff.successorRunId);
+          r.ended.push(...await endPass(role, backend.inbox, seam, name, { ...endDeps, nightLocked: nightUntil !== null, justDelivered }));
         } catch (err) {
           r.error = [r.error, `end pass: ${oneLine(err)}`].filter(Boolean).join("; ");
         }
@@ -603,7 +608,7 @@ export async function runRoleTick(
         warn(`role tick ${name}: ${r.error}`);
         ctx.exit = 1;
       }
-      if (r.ended.some((e) => e.result === "error")) ctx.exit = 1;
+      if (r.ended.some((e) => e.result === "error" || e.handoff?.failure)) ctx.exit = 1;
       for (const d of [r.delivery, r.sentinel_delivery, r.muse_delivery]) {
         if (d?.kind === "started" && d.auto_settle_warning) {
           warn(d.auto_settle_warning);

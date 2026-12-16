@@ -5,7 +5,7 @@ import { Database } from "bun:sqlite";
 import { hostname } from "node:os";
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, test } from "bun:test";
-import { freshDbPath, runCli, type CliResult } from "../../../apps/cli/test/helpers.ts";
+import { addProject, freshDbPath, runCli, type CliResult } from "../../../apps/cli/test/helpers.ts";
 import { installFakeT3, type FakeT3Install } from "../../../apps/cli/test/fake-t3.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { run as runOb } from "../../../apps/cli/src/cli.ts";
@@ -173,6 +173,39 @@ async function bindSeat(store: Store, f: FakeT3Install, role = "architect", thre
 }
 
 const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
+  [
+    "context end immediately opens one successor with note and steps, manual start reuses it",
+    async h => {
+      const f = t3();
+      expect((await addProject(h.run, "rotation", "--kind", "side", "--team", "t")).code).toBe(0);
+      const start = ["role", "start", "t", "architect"];
+      expect((await h.run(start)).code).toBe(0);
+      expect((await h.run(["role", "note", "t", "architect", "--body", "handover text"])).code).toBe(0);
+      expect((await h.run(["role", "next", "t", "architect", "add", "finish this"])).code).toBe(0);
+      f.seam.pin = async () => { throw new Error("private upstream detail"); };
+      const result = await h.run(["role", "end", "t", "architect", "--reason", "context", "--json"]);
+      expect(result.code).toBe(0);
+      expect(JSON.parse(result.out)).toMatchObject({ run: { id: 1, end_reason: "context" }, handoff: { successorRunId: 2, pinWarning: "successor could not be pinned" } });
+      expect(result.out).not.toContain("private upstream detail");
+      expect(f.launches[1]!.message).toContain("handover text");
+      expect(f.launches[1]!.message).toContain("finish this");
+      expect((await h.runTwo(start, start)).codes).toEqual([0, 0]);
+      expect(f.launches).toHaveLength(2);
+      expect((await openRoleRuns(h.store, "t"))[0]!.id).toBe(2);
+      expect((await h.run(["role", "end", "t", "architect"])).code).toBe(0);
+      expect(f.launches).toHaveLength(2);
+    },
+  ],
+  [
+    "an empty team ends without launching a context successor",
+    async h => {
+      const f = t3();
+      await h.run(["role", "start", "t", "architect"]);
+      const result = await h.run(["role", "end", "t", "architect", "--reason", "context"]);
+      expect(result.out).toContain("skipReason=empty team");
+      expect(f.launches).toHaveLength(1);
+    },
+  ],
   [
     "with no open run, start opens a run even when the bound agent row's thread is live, and points the row at the run",
     async (h) => {

@@ -19,6 +19,7 @@ import type { InboxBackend } from "./commands/inbox.ts";
 import type { RoleBackend } from "./commands/role.ts";
 import { withRoleHold, type RoleHoldWait } from "./role-hold.ts";
 import { found, missStep, roleHost, roleNoteLines, runLocation, runPlace, type RoleRun, type RoleRunEndReason } from "./role-run.ts";
+import { renderHandoff, type Handoff } from "./role-handoff.ts";
 import { busyReason } from "./role-busy.ts";
 import { PAST_THE_END, t3BaseUrl, T3Error, type T3Thread, type T3ThreadRun } from "./t3/client.ts";
 import type { T3Seam } from "./t3/dispatch.ts";
@@ -128,6 +129,7 @@ export function roleNoteRequestMessage(team: string, role: TeamRole, reason: "id
 
 /** What the pass did with one run. */
 export interface EndPassResult {
+  handoff?: Handoff;
   role: TeamRole;
   run_id: number;
   thread_id: string | null;
@@ -214,7 +216,9 @@ async function endHeld(
       return;
     }
     const ended = async (reason: RoleRunEndReason, why: string, unpin: T3Seam | null): Promise<void> => {
-      await recordEnd(backend, team, run, reason, unpin);
+      const { finishEnd } = await import("./commands/role.ts");
+      const ended = await finishEnd(backend, team, run, reason, unpin, hold, nightLocked, now);
+      if (ended.handoff) r.handoff = ended.handoff;
       r.result = "ended";
       r.end_reason = reason;
       r.reason = why;
@@ -255,12 +259,6 @@ async function endHeld(
     await ended(d.reason, "", s);
   });
   if (!got.taken) kept("a delivery or another end holds it");
-}
-
-/** `recordRoleEnd`, imported at the call: commands/role.ts imports the tick, which imports this module. */
-async function recordEnd(...args: Parameters<typeof import("./commands/role.ts").recordRoleEnd>): Promise<void> {
-  const { recordRoleEnd } = await import("./commands/role.ts");
-  await recordRoleEnd(...args);
 }
 
 /**
@@ -382,7 +380,13 @@ export async function endPass(
   }
   const ending = due.filter((d) => noted.has(d.run.id));
   // Let every noted run finish its note turn, together (not one after another), before the settles.
-  await Promise.all(ending.map((d) => s!.wait(d.run.thread_id!, ROLE_END_IDLE_WAIT_MS).catch(() => null)));
+  await Promise.all(ending.map(async d => {
+    // T3 caps each wait at 45 seconds. A refusal still gets the busy check under the hold.
+    for (let left = ROLE_END_IDLE_WAIT_MS; left > 0; left -= 45_000) {
+      const waited = await s!.wait(d.run.thread_id!, Math.min(left, 45_000)).catch(() => null);
+      if (!waited?.timedOut) break;
+    }
+  }));
   for (const d of ending) {
     try {
       await endHeld(backend, inbox, s!, team, { run: d.run, reason: d.reason, noted: true, result: d.result }, deps.nightLocked, { now, sleep }, now);
@@ -406,5 +410,6 @@ export function renderEndResult(team: string, r: EndPassResult): string[] {
   } else if (r.result === "no-note") lines.push(`${head}: ${r.reason}`);
   else if (r.result === "error") lines.push(`${head}: run ${r.run_id} not checked (${r.reason})`);
   else lines.push(`${head}: kept (${r.reason})`);
+  if (r.handoff) lines.push(renderHandoff(r.handoff));
   return lines;
 }

@@ -188,6 +188,10 @@ external sources ──(read-only poll)──▶ connectors ──▶ [ Postgres
 
 ### The daemon jobs (`daemonJobs`)
 
+When an architect reaches the context limit or you run `ob role end <team> architect --reason context`, the same client settles the old thread and starts its successor under one delivery hold. No scheduled job or inbox message is needed. The start brief carries the note, open steps and unread inbox. Late messages are queued before the hold is released. Ready means the thread was recorded and pinning finished, including a possible warning.
+
+Use the default manual end to stop. Idle ends, threadless runs, empty or fully paused teams, unknown eligibility and the good-night lock skip automatic launch. After a refusal the next eligible tick tries once, even for a note alone. If that fails, use `ob role start <team> architect`. If T3 lost the response, check the pending run with `ob role tick --team <team>`. The client looks for the original request ID in the temporary thread title and keeps the marker until it verifies the thread. Never clear an uncertain launch to force a retry.
+
 `ob daemon install` writes **GUI-local jobs only** (457/664). Since OS-288 that is two jobs:
 `role-tick` (`ob role tick` every 900s), which runs on the client because a pass may open a role
 run and runs open on the caller's own T3, and `settle-sweep` (`ob t3 settle-sweep` every 1800s),
