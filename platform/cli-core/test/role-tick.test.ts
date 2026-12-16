@@ -987,7 +987,9 @@ for (const api of [false, true]) {
       expect(calls).toBe(1);
       const tick = ["role", "tick", "--team", "t", "--json"];
       expect((await h.run(tick)).code).toBe(1);
-      expect((await h.run(tick)).out).toContain("recovery exhausted");
+      const exhausted = await h.run(tick);
+      expect(exhausted.code).toBe(0);
+      expect(exhausted.out).toContain("recovery exhausted");
       expect(calls).toBe(2);
       expect((await runs(h.store))[0]!.note_shown_at).toBeNull();
       f.seam.launch = launch;

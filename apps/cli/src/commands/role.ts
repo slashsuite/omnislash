@@ -94,7 +94,7 @@ interface RoleStepBackend {
 
 /** Where the runs live: the store on this machine, or the API. The T3 half is the caller's. */
 export interface RoleBackend {
-  night?: () => Promise<import("../night.ts").NightRead>;
+  night?: (now: Date) => Promise<import("../night.ts").NightRead>;
   inbox?: Pick<import("./inbox.ts").InboxBackend, "list" | "read">;
   team: Pick<TeamBackend, "projects" | "show" | "registry" | "cwdRepo" | "homeOf" | "checkouts" | "dropRow">;
   /** The team's open runs, one role's when `role` is named. An unknown team throws. */
@@ -172,7 +172,11 @@ function briefSeams(backend: RoleBackend) {
 async function seedBrief(backend: RoleBackend, team: string, role: TeamRole, handover: boolean): Promise<{ text: string; noteRun: number | null; inboxIds: number[]; steps: number[]; failed?: boolean }> {
   try {
     const facts = await gatherRoleBrief(briefSeams(backend), team, role, new Date());
-    // Every unread message, not only the ones the rendered list shows: the run reads the rest with `ob inbox`.
+    // Keep handoff seeds bounded. The held drain queues everything left out, in order.
+    if (handover) {
+      let remaining = 4096;
+      facts.inbox = facts.inbox.slice(0, 10).filter(m => (remaining -= m.body.length) >= 0);
+    }
     return { text: renderRoleBrief(facts, handover), noteRun: facts.note?.run_id ?? null, inboxIds: facts.inbox.map((m) => m.id), steps: (facts.steps ?? []).map((step) => step.id) };
   } catch (err) {
     const reason = (err as Error).message;
@@ -378,6 +382,7 @@ export async function startRoleRun(backend: RoleBackend, teamName: string, role:
       await keepRoleHold(hold, team.name, role, "launch cancelled");
     } catch (err) {
       await backend.update(team.name, run.id, { end_reason: "gone" });
+      await attempt.absent();
       throw err;
     }
   }
@@ -398,6 +403,7 @@ export async function startRoleRun(backend: RoleBackend, teamName: string, role:
     // next start is free. `unreachable` also covers a request that timed out in flight, so a thread may exist: kept.
     if (err instanceof T3Error && (err.kind === "refused" || err.kind.startsWith("credential_"))) {
       await backend.update(team.name, run.id, { end_reason: "gone" });
+      await attempt?.absent();
       throw new AppError(`the launch of run ${run.id} failed (${reason}); no thread was made, so the run was ended`);
     }
     throw new AppError(`the launch of run ${run.id} failed (${reason}); the run stays open with no thread. ${noThreadRefusal(run, title)}`);
@@ -589,7 +595,11 @@ export async function endOpenRoleRun(
       await s.settle(run.thread_id);
     } catch (err) {
       // A thread T3 no longer knows needs no settle; anything else (T3 unreachable) changes nothing.
-      if (reason === "context" || !(err instanceof T3Error && err.kind === "refused")) throw err;
+      if (!(err instanceof T3Error && err.kind === "refused")) throw err;
+      if (reason === "context") {
+        if (err.code !== "thread_not_found") throw err;
+        return finishEnd(backend, team.name, run, reason, null, hold, false, wait.now);
+      }
     }
     return finishEnd(backend, team.name, run, reason, s, hold, false, wait.now);
   });
@@ -762,7 +772,7 @@ function storeRoleHold(store: Database | Store): RoleHoldBackend {
 export function storeRoleBackend(store: Database | Store): RoleBackend {
   return {
     team: storeTeamBackend(store),
-    night: () => readNightLock(store),
+    night: now => readNightLock(store, now),
     inbox: storeInboxBackend(store),
     open: (team, role) => openRoleRuns(store, team, role),
     mark: (team, role, t3Host, machine) => markRoleRun(store, { team, role, t3Host, machine }),

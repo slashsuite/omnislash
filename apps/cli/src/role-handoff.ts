@@ -5,7 +5,7 @@ import { AppError } from "./errors.ts";
 import { isProjectHeld } from "./project-status.ts";
 import { drainRoleInbox, nightLockedUntil } from "./role-deliver.ts";
 import { keepRoleHold, withRoleHold, type RoleHold } from "./role-hold.ts";
-import { roleHost, runPlace, type RoleRun } from "./role-run.ts";
+import { missStep, roleHost, runPlace, type RoleRun } from "./role-run.ts";
 import { t3BaseUrl } from "./t3/client.ts";
 import type { T3Seam } from "./t3/dispatch.ts";
 import { teamAllowsMachine } from "./team.ts";
@@ -22,6 +22,7 @@ interface Launch {
 
 interface Checkpoint {
   predecessor: number;
+  predecessorThread: string;
   endedAt: string;
   attempts: number;
   launch?: Launch;
@@ -29,6 +30,7 @@ interface Checkpoint {
 
 export interface Attempt {
   state: Checkpoint;
+  absent(): Promise<void>;
   prepare(launch: Launch): Promise<void>;
 }
 
@@ -57,7 +59,7 @@ export async function pendingHandoff(b: RoleBackend, team: string): Promise<Chec
 
 async function eligible(b: RoleBackend, team: string, now: () => number): Promise<string | null> {
   if (!b.night || !b.configIo || !b.inbox) return "eligibility unknown";
-  const night = await b.night();
+  const night = await b.night(new Date(now()));
   if (night.recorded ? night.lock : nightLockedUntil(new Date(now()))) return "night locked";
   const view = await b.team.show(team);
   if (!view?.members.length) return "empty team";
@@ -77,36 +79,69 @@ async function launchHeld(b: RoleBackend, team: string, seam: () => Promise<T3Se
   }
   const save = (value: Checkpoint | null) => b.configIo!.set(key(team), JSON.stringify(value));
   const { startRoleRun, finishHandoff } = await import("./commands/role.ts");
-  const [open] = await b.open(team, role);
-  const attempt: Attempt = { state, prepare: async launch => {
+  let [open] = await b.open(team, role);
+  const attempt: Attempt = { state, absent: async () => { delete state.launch; await save(state); }, prepare: async launch => {
     state.launch = launch;
     await save(state);
   } };
   await keepRoleHold(hold, team, role, "handoff stopped");
   let started: RoleStartOutcome;
   let s: T3Seam;
-  if (open) {
-    const launch = state.launch;
-    if (!launch || launch.runId !== open.id || runPlace(open, roleHost(b), t3BaseUrl()) !== "here") {
+  const launch = state.launch;
+  if (open && open.id !== launch?.runId) {
+    // An independent client won the role. Its marker supersedes our recovery
+    // intent, but never discard receipts for an unverified launch.
+    if (launch || !open.thread_id || runPlace(open, roleHost(b), t3BaseUrl()) !== "here") {
       report.skipReason = "another run owns the role";
       return null;
     }
     s = await seam();
-    let run = open;
+    const { thread } = await s.read(open.thread_id);
+    if (thread.settled || thread.archived) throw new AppError("unverified replacement");
+    await keepRoleHold(hold, team, role, "replacement check stopped");
+    await save(null);
+    report.skipReason = "another run owns the role";
+    return manual ? startRoleRun(b, team, role, s, hold) : null;
+  }
+  if (launch) {
+    if (!open || runPlace(open, roleHost(b), t3BaseUrl()) !== "here") throw new AppError("unverified marker");
+    s = await seam();
     if (!open.thread_id) {
-      // T3 does not expose a request lookup. Until recorded, the unique request ID
-      // is also the title. A missing or ambiguous list result never frees the marker.
       const page = await s.list({ projectId: launch.projectId, titleContains: launch.clientRequestId });
-      const hits = page.threads.filter(t => t.title === launch.clientRequestId && !t.settled);
-      if (hits.length !== 1 || page.nextCursor !== null) throw new AppError("unverified launch");
-      const { thread } = await s.read(hits[0]!.threadId);
-      if (thread.title !== launch.clientRequestId || thread.projectId !== launch.projectId || thread.settled || thread.archived || !thread.latestRunId) throw new AppError("unverified thread");
-      await keepRoleHold(hold, team, role, "reconciliation stopped");
-      run = await b.update(team, open.id, { thread_id: thread.threadId });
+      const hits = page.threads.filter(t => t.title === launch.clientRequestId);
+      if (page.nextCursor !== null || hits.length > 1) throw new AppError("ambiguous launch");
+      if (hits.length === 0) {
+        // A title can change. Require a second miss after the normal grace period
+        // and a complete project listing with no possible new thread, even renamed.
+        const step = missStep(open, new Date(now()));
+        if (step === "mark") await b.update(team, open.id, { missing_since: new Date(now()).toISOString() });
+        if (step !== "end") throw new AppError("unverified launch");
+        const all = await s.list({ projectId: launch.projectId });
+        const before = Date.parse(open.started_at);
+        if (all.projectId !== launch.projectId || all.nextCursor !== null || (all.total ?? 0) > all.threads.length ||
+          all.threads.some(t => t.threadId !== state.predecessorThread && !(Date.parse(t.createdAt ?? "") < before))) {
+          throw new AppError("cannot exclude a renamed thread");
+        }
+        await keepRoleHold(hold, team, role, "reconciliation stopped");
+        await b.update(team, open.id, { end_reason: "gone" });
+        await attempt.absent();
+        open = undefined;
+      } else {
+        const { thread } = await s.read(hits[0]!.threadId);
+        if (thread.title !== launch.clientRequestId || thread.projectId !== launch.projectId || thread.settled || thread.archived || !thread.latestRunId) throw new AppError("unverified thread");
+        await keepRoleHold(hold, team, role, "reconciliation stopped");
+        open = await b.update(team, open.id, { thread_id: thread.threadId, missing_since: null });
+      }
     }
-    started = await finishHandoff(b, s, run, run.thread_id!, attempt);
+  }
+  if (open) {
+    s = await seam();
+    started = await finishHandoff(b, s, open, open.thread_id!, attempt);
   } else {
-    if (state.attempts >= 2 && !manual) throw new AppError("recovery exhausted");
+    if (state.attempts >= 2 && !manual) {
+      report.skipReason = `recovery exhausted, run ob role start ${team} architect`;
+      return null;
+    }
     state.attempts++;
     delete state.launch;
     report.attemptedAt = new Date(now()).toISOString();
@@ -140,7 +175,7 @@ async function runAttempt(b: RoleBackend, team: string, state: Checkpoint, seam:
 export async function handoff(b: RoleBackend, team: string, ended: RoleRun, s: T3Seam | null, hold: RoleHold, locked: boolean, now: () => number): Promise<Handoff> {
   const endedAt = ended.ended_at!;
   if (!s || !ended.thread_id || locked) return { endedAt, skipReason: locked ? "night locked" : "threadless predecessor" };
-  return runAttempt(b, team, { predecessor: ended.id, endedAt, attempts: 0 }, async () => s, hold, now);
+  return runAttempt(b, team, { predecessor: ended.id, predecessorThread: ended.thread_id, endedAt, attempts: 0 }, async () => s, hold, now);
 }
 
 export async function recoverHandoff(b: RoleBackend, team: string, seam: () => Promise<T3Seam>, now = Date.now) {

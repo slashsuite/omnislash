@@ -575,6 +575,89 @@ describe("a send that meets the tick's end", () => {
     expect(fake!.launches).toHaveLength(1);
   });
 
+  test("an expired night lock uses the handoff clock", async () => {
+    const h = await local();
+    await openRun(h, "architect");
+    const { startNight } = await import("../../../apps/cli/src/night.ts");
+    const until = Date.now() + 3600000;
+    await startNight(h.store, { until: new Date(until).toISOString(), host: hostname() });
+    const result = await endOpenRoleRun(storeRoleBackend(h.store), "t", "architect", "context", async () => fake!.seam, { now: () => until + 1000 });
+    expect(result.handoff?.successorRunId).toBe(2);
+  });
+
+  test("a confirmed missing predecessor ends without launching, a busy refusal keeps ownership", async () => {
+    const h = await local();
+    await openRun(h, "architect");
+    const b = storeRoleBackend(h.store);
+    const s = fake!.seam;
+    const end = () => endOpenRoleRun(b, "t", "architect", "context", async () => s);
+    s.settle = async () => { throw new T3Error("refused", "busy"); };
+    await expect(end()).rejects.toThrow("busy");
+    expect(await b.open("t")).toHaveLength(1);
+    s.settle = async () => { throw new T3Error("refused", "gone", undefined, "thread_not_found"); };
+    expect((await end()).handoff?.skipReason).toBe("threadless predecessor");
+    expect(await b.open("t")).toHaveLength(0);
+    expect(fake!.launches).toHaveLength(0);
+  });
+
+  test("a confirmed absent launch recovers once after the grace period, never from an incomplete listing", async () => {
+    const h = await local();
+    await openRun(h, "architect");
+    const b = storeRoleBackend(h.store);
+    const s = fake!.seam;
+    const launch = s.launch;
+    s.launch = async () => { throw new T3Error("unreachable", "timeout"); };
+    const c = clock();
+    await endOpenRoleRun(b, "t", "architect", "context", async () => s, c);
+    const { recoverHandoff } = await import("../../../apps/cli/src/role-handoff.ts");
+    const recover = () => recoverHandoff(b, "t", async () => s, c.now);
+    s.launch = launch;
+    expect((await recover())?.handoff.failure).toBeTruthy();
+    await c.sleep(600000);
+    const list = s.list;
+    s.list = async opts => ({ ...await list(opts), nextCursor: 1 });
+    expect((await recover())?.handoff.failure).toBeTruthy();
+    expect(fake!.launches).toHaveLength(0);
+    s.list = list;
+    expect((await recover())?.handoff.successorRunId).toBe(3);
+    expect(fake!.launches).toHaveLength(1);
+    expect(await recover()).toBeNull();
+  });
+
+  test("a verified live run from another client supersedes a refused handoff", async () => {
+    const h = await local();
+    const { run } = await openRun(h, "architect");
+    await setConfig(h.store, "role_handoff_t", JSON.stringify({ attempts: 1, predecessor: 0, endedAt: ago(1) }));
+    const b = storeRoleBackend(h.store);
+    const started = await startRoleRun(b, "t", "architect", fake!.seam);
+    expect(started.run.id).toBe(run.id);
+    expect(fake!.launches).toHaveLength(0);
+    expect((await endOpenRoleRun(b, "t", "architect", "manual", async () => fake!.seam)).end_reason).toBe("manual");
+  });
+
+  test("a large handoff queues overflow instead of acknowledging bodies absent from the seed", async () => {
+    const h = await local();
+    await openRun(h, "architect");
+    for (let i = 0; i < 12; i++) await send(h, String(i).padEnd(1000, "x"));
+    const result = await endOpenRoleRun(storeRoleBackend(h.store), "t", "architect", "context", async () => fake!.seam);
+    expect(result.handoff?.successorRunId).toBe(2);
+    expect(fake!.sends).toHaveLength(8);
+    expect((await messages(h.store)).every(m => m.read_at)).toBe(true);
+  });
+
+  test("a note turn longer than T3's wait cap is polled before settlement", async () => {
+    const h = await local();
+    await openRun(h, "architect");
+    const c = clock(async () => { await writeRoleNote(h.store, "t", "architect", "context"); });
+    let calls = 0;
+    fake!.seam.wait = async (_id, ms) => {
+      expect(ms).toBe(45000);
+      return { runId: null, status: "idle", timedOut: ++calls === 1 };
+    };
+    expect((await end(h, c, CONTEXT))[0]!.handoff?.successorRunId).toBe(2);
+    expect(calls).toBe(2);
+  });
+
   test("a lost inbox acknowledgment resumes the same launch without sending the brief twice", async () => {
     const h = await local();
     await openRun(h, "architect");

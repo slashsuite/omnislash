@@ -133,7 +133,7 @@ export interface EndPassResult {
   role: TeamRole;
   run_id: number;
   thread_id: string | null;
-  result: "kept" | "ended" | "skipped" | "no-note" | "error";
+  result: "recovery" | "kept" | "ended" | "skipped" | "no-note" | "error";
   reason: string;
   end_reason: RoleRunEndReason | null;
   note_lines: number | null;
@@ -404,6 +404,7 @@ export function renderEndResult(team: string, r: EndPassResult): string[] {
   const lines: string[] = [];
   if (r.context_unknown && r.thread_id) lines.push(`role tick ${team} ${r.role}: context unknown for ${r.thread_id}`);
   const head = `role tick ${team} ${r.role}`;
+  if (r.result === "recovery" && r.handoff) return [`${head}: recovery for run ${r.run_id}, ${renderHandoff(r.handoff)}`];
   if (r.result === "skipped") lines.push(`skip ${team} ${r.role}: ${r.reason}`);
   else if (r.result === "ended") {
     const note = r.note_lines === null ? (r.reason ? `; ${r.reason}` : "") : `, note ${plural(r.note_lines, "line")}`;

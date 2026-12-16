@@ -587,7 +587,7 @@ export async function runRoleTick(
         const role = { ...backend.role, team: { ...backend.role.team, cwdRepo: async () => checkout } };
         try {
           const recovery = !nightUntil && await recoverHandoff(role, name, seam, endDeps.now);
-          if (recovery) r.ended.push({ role: "architect", run_id: recovery.id, thread_id: null, result: "ended", reason: "recovery", end_reason: "context", note_lines: null, context_tokens: null, context_unknown: false, handoff: recovery.handoff });
+          if (recovery) r.ended.push({ role: "architect", run_id: recovery.id, thread_id: null, result: "recovery", reason: "recovery", end_reason: "context", note_lines: null, context_tokens: null, context_unknown: false, handoff: recovery.handoff });
           await tickTeam(backend, r, checkout, seam, endDeps.contextTokens ?? ((id) => contextTokens(id)), nightUntil, endDeps.now);
         } catch (err) {
           r.error = oneLine(err);
