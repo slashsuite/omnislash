@@ -188,7 +188,7 @@ function readModelsState(env: Record<string, string | undefined> = process.env):
   try {
     const raw = JSON.parse(readFileSync(path, "utf8")) as Partial<ModelsState>;
     return {
-      providerFailures: raw.providerFailures ?? {},
+      providerFailures: raw.providerFailures && typeof raw.providerFailures === "object" && !Array.isArray(raw.providerFailures) ? raw.providerFailures : {},
       creditHits: raw.creditHits && typeof raw.creditHits === "object" ? raw.creditHits : {},
       rows: raw.rows && typeof raw.rows === "object" ? raw.rows : {},
     };
@@ -209,7 +209,7 @@ function writeModelsState(state: ModelsState, env: Record<string, string | undef
 export function recordProviderFailure(row: number, key: string, reason: ProviderFailure): void {
   const state = readModelsState(process.env);
   const failures = state.providerFailures ??= {};
-  (failures[row] ??= {})[key] = reason;
+  failures[row] = { ...failures[row], [key]: reason };
   writeModelsState(state, process.env);
 }
 

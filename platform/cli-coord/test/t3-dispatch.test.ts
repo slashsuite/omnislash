@@ -2100,7 +2100,17 @@ describe("credit error → next models profile (OB-1970)", () => {
     fake.threads[0]!.itemCount = activity.thread.itemCount!;
     expect(row.effort).toBe("route (low)");
     const { mirrored } = await reconcileT3Runs(db);
-    await Promise.all([relaunchCreditFailures(db, mirrored), relaunchCreditFailures(db, mirrored)]);
+    // A second reconcile arrives after the first read, while T3 still reports the thread as unsettled.
+    let nested = false;
+    setT3Seam({ ...fake.seam, settle: async (id) => {
+      if (!nested) {
+        nested = true;
+        await relaunchCreditFailures(db, mirrored);
+      }
+      await fake.seam.settle(id);
+    } });
+    await relaunchCreditFailures(db, mirrored);
+    expect(fake.calls.settle).toBe(1);
     await relaunchCreditFailures(db, mirrored);
     expect(fake.threads[0]!.settled).toBe(true);
     expect(fake.launches).toHaveLength(2);
