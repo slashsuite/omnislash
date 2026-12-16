@@ -41,8 +41,8 @@ export function applySection(inputs: RouteInputs, edit: SectionEdit) {
   if (edit.section === "reviews") {
     if (!Array.isArray(edit.review?.tiers)) throw new ModelRoutesError("Supply the review ranges");
     const review = setReaderRanges(edit.review, edit.review.tiers);
-    if (Object.keys(review.readers).length !== Object.keys(edit.review.readers).length)
-      throw new ModelRoutesError("Choose a supported reader and model");
+    const dropped = Object.keys(edit.review.readers).find((leg) => !Object.hasOwn(review.readers, leg));
+    if (dropped) throw new ModelRoutesError(`Unsupported reader or model for ${dropped}`);
     return withProfileReview(next, profile, review);
   }
   if (edit.section === "builders") {

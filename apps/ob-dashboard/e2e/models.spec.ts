@@ -36,7 +36,7 @@ async function save(page: Page) {
 }
 test.beforeEach(async ({ page }) => {
   reseed();
-  await openPage(page, "/models?profile=alt");
+  await openPage(page, "/models");
 });
 
 test("builder fallback effort and split survive reload", async ({ page }, info) => {
@@ -65,7 +65,9 @@ test("builder fallback effort and split survive reload", async ({ page }, info) 
 });
 
 test("a server job keeps its bare id and host overrides stay separate", async ({ page }) => {
+  await openPage(page, "/models?profile=alt");
   await tab(page, "Background jobs");
+  await expect(row(page, "job.nightly")).toContainText("claude-sonnet-5-5");
   await expect(row(page, "sweep.first")).toContainText("Local override on this host · local-sweeper");
   await expand(page, "job.nightly");
   await page.getByLabel("Add a model to job.nightly").click();

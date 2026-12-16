@@ -1,3 +1,4 @@
+import { Button } from "@slashsuite/ui-react";
 import { modelGroups, move, nextModel } from "../lib/favorites.ts";
 
 export function ModelSelect({
@@ -38,16 +39,16 @@ export function ModelChain({
   name,
   chain,
   favourites,
-  efforts = [],
-  levels = [],
+  efforts,
+  levels,
   onChange,
   disabled,
 }: {
   name: string;
   chain: readonly string[];
   favourites: readonly string[];
-  efforts?: readonly (string | null)[];
-  levels?: readonly string[];
+  efforts: readonly (string | null)[];
+  levels: readonly string[];
   onChange: (chain: string[], efforts: (string | null)[]) => void;
   disabled?: boolean;
 }) {
@@ -73,19 +74,18 @@ export function ModelChain({
               onChange={(model) => patch({ model })}
               disabled={disabled}
             />
-            {levels.length > 0 && (
-              <select
-                aria-label={`Effort for ${n}`}
-                disabled={disabled}
-                value={row.effort ?? ""}
-                onChange={(e) => patch({ effort: e.target.value || null })}
-              >
-                <option value="">Default</option>
-                {levels.map((level) => (
-                  <option key={level}>{level}</option>
-                ))}
-              </select>
-            )}
+
+            <select
+              aria-label={`Effort for ${n}`}
+              disabled={disabled}
+              value={row.effort ?? ""}
+              onChange={(e) => patch({ effort: e.target.value || null })}
+            >
+              <option value="">Default</option>
+              {levels.map((level) => (
+                <option key={level}>{level}</option>
+              ))}
+            </select>
             <div className="model-tools">
               {([-1, 1] as const).map((by) => (
                 <button
@@ -108,13 +108,15 @@ export function ModelChain({
           </div>
         );
       })}
-      <button
+      <Button
+        size="sm"
+        variant="outline"
         aria-label={`Add a model to ${name}`}
         disabled={disabled || !add}
         onClick={() => update([...rows, { model: add, effort: null }])}
       >
         ＋ Add fallback
-      </button>
+      </Button>
     </>
   );
 }

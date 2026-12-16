@@ -170,3 +170,15 @@ describe("section writes", () => {
     });
   });
 });
+
+test("a retired reader is refused instead of silently dropping the edit", async () => {
+  const w = await seeded();
+  const ctx = { request: post("https://d.test/"), store: async () => w.store };
+  const review = {
+    readers: { opus: { model: "claude-opus" }, deepseek: { model: "unused" } },
+    tiers: [{ from: 1, to: 10, legs: ["opus"] }],
+  };
+  const result = await editModels(ctx, { active: "claude", section: "reviews", review }, null, "");
+  expect(result).toEqual({ ok: false, error: expect.stringContaining("deepseek") });
+  expect(await w.stored()).toBe(SEED);
+});

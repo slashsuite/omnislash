@@ -137,3 +137,24 @@ describe("model section drafts", () => {
     expect((screen.getByLabelText("Add a model to job.nightly") as HTMLButtonElement).disabled).toBe(true);
   });
 });
+
+it("refreshes clean rows without retargeting an unsaved draft on loader refresh", async () => {
+  const page: ModelsPage = { view: view(), notes: [], favourites: null };
+  const loader = vi.spyOn(Route, "useLoaderData").mockReturnValue(page as never);
+  const { rerender } = render(<Models />);
+  const updated = view();
+  updated.active = "second";
+  updated.bands[0]!.value.chain = ["new:model"];
+  loader.mockReturnValue({ ...page, view: updated } as never);
+  rerender(<Models />);
+  expect(screen.getByText(/new:model/)).toBeTruthy();
+  edit("builder row 1");
+  change("Effort for model 1 for builder row 1", "low");
+  loader.mockReturnValue(page as never);
+  rerender(<Models />);
+  saveModels.mockResolvedValueOnce({ ok: false, error: "Selection changed" });
+  await save();
+  expect(saveModels).toHaveBeenCalledWith({ data: expect.objectContaining({ active: "second" }) });
+  button("Cancel");
+  expect(screen.queryByText(/new:model/)).toBeNull();
+});

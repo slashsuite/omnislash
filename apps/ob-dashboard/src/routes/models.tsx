@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
-import { PageHeader } from "@slashsuite/ui-react";
+import { Button, PageHeader } from "@slashsuite/ui-react";
 import { ModelChain, ModelSelect } from "../components/ModelChain.tsx";
 import { ModelRanges, ModelRow } from "../components/ModelRanges.tsx";
 import { teamSearch } from "../components/GroupPicker.tsx";
@@ -172,14 +172,16 @@ function Reviews({
                     ))}
                 </select>
               </label>
-              <button
+              <Button
+                size="sm"
+                variant="outline"
                 disabled={used}
                 onClick={() =>
                   change({ ...draft, readers: Object.fromEntries(Object.entries(readers).filter(([l]) => leg !== l)) })
                 }
               >
                 Remove reader
-              </button>
+              </Button>
               {used && <small>Remove this reader from ranges and fallbacks first.</small>}
             </div>
           </ModelRow>
@@ -188,7 +190,9 @@ function Reviews({
       <div className="model-tools">
         <input aria-label="New reader name" placeholder="Reader name" value={name} onChange={(e) => setName(e.target.value)} />
         <ModelSelect label="New reader model" value={model} favourites={favourites} onChange={setModel} />
-        <button
+        <Button
+          size="sm"
+          variant="outline"
           disabled={!name.trim() || !model || Object.hasOwn(readers, name.trim())}
           onClick={() => {
             put(name.trim(), { model });
@@ -197,7 +201,7 @@ function Reviews({
           }}
         >
           Add reader
-        </button>
+        </Button>
       </div>
     </>
   );
@@ -206,6 +210,7 @@ function Reviews({
 function Models() {
   const page = Route.useLoaderData();
   const [view, setView] = useState(page.view);
+  const [loaded, setLoaded] = useState(page.view);
   const [section, select] = useState<Section>("builders");
   const [changes, setChanges] = useState<Partial<Drafts>>({});
   const [revision, setRevision] = useState(0);
@@ -215,6 +220,13 @@ function Models() {
   const drafts = { ...base, ...changes };
   const favourites = page.favourites?.models ?? [];
   const dirty = (key: Section) => JSON.stringify(drafts[key]) !== JSON.stringify(base[key]);
+  // A new loader result can refresh a clean editor. Keep dirty drafts bound
+  // to their original active selection so they cannot land on another one.
+  if (loaded !== page.view && !busy && !sections.some(dirty)) {
+    setLoaded(page.view);
+    setView(page.view);
+    setChanges({});
+  }
   function change(patch: Partial<Drafts>) {
     setMessage("");
     setChanges({ ...changes, ...patch });
@@ -235,6 +247,7 @@ function Models() {
         setMessage(result.error);
         return;
       }
+      setLoaded(page.view);
       setView(result.view);
       const next = { ...changes };
       delete next[section];
@@ -263,12 +276,12 @@ function Models() {
     <div className="models">
       <PageHeader title="Models" description="Choose the models and reasoning effort used by the server." />
       {page.notes.map((note) => (
-        <p className="model-warning" key={note}>
+        <p className="text-amber-700" key={note}>
           {note}
         </p>
       ))}
       {view.hostSelection && (
-        <p className="model-warning">This dashboard host overrides the active server selection. Local values are read-only.</p>
+        <p className="text-amber-700">This dashboard host overrides the active server selection. Local values are read-only.</p>
       )}
       {view.file.present && <small>Local overrides apply only on this dashboard host · {view.file.path}</small>}
       <small>
@@ -301,7 +314,7 @@ function Models() {
           >
             {tabs[key]}
             {dirty(key) && (
-              <span className="model-warning" aria-label="Unsaved changes">
+              <span className="text-amber-700" aria-label="Unsaved changes">
                 {" "}
                 ●
               </span>
@@ -332,7 +345,9 @@ function Models() {
               <p>Saving will restore the default ranges.</p>
             )}
             {drafts.builders && view.bands.some((b) => b.source === "server") && (
-              <button onClick={() => change({ builders: null })}>Unset builder ranges</button>
+              <Button size="sm" variant="outline" onClick={() => change({ builders: null })}>
+                Unset builder ranges
+              </Button>
             )}
           </>
         ) : section === "reviews" ? (
@@ -371,9 +386,13 @@ function Models() {
                     <>
                       {chain(value, put, key)}
                       {own ? (
-                        <button onClick={() => put(null)}>Unset route</button>
+                        <Button size="sm" variant="outline" onClick={() => put(null)}>
+                          Unset route
+                        </Button>
                       ) : (
-                        <button onClick={() => put(value)}>Set explicitly</button>
+                        <Button size="sm" variant="outline" onClick={() => put(value)}>
+                          Set explicitly
+                        </Button>
                       )}
                     </>
                   )}
@@ -383,14 +402,21 @@ function Models() {
         )}
         <footer>
           <span>{dirty(section) ? "Unsaved changes" : "No unsaved changes"}</span>
-          <button disabled={!dirty(section)} onClick={reset}>
+          <Button size="sm" variant="outline" disabled={!dirty(section)} onClick={reset}>
             Cancel
-          </button>
-          <button className="model-save" disabled={!dirty(section)} onClick={save}>
+          </Button>
+          <Button size="sm" variant="primary" disabled={!dirty(section)} onClick={save}>
             {busy ? "Saving…" : "Save changes"}
-          </button>
+          </Button>
         </footer>
-        {message && <p role={message === "Saved" ? "status" : "alert"}>{message}</p>}
+        {message && (
+          <p
+            className={message === "Saved" ? "text-emerald-700" : "text-amber-700"}
+            role={message === "Saved" ? "status" : "alert"}
+          >
+            {message}
+          </p>
+        )}
       </fieldset>
     </div>
   );

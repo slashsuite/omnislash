@@ -22,7 +22,7 @@
     font-size: 13px;
     opacity: 0.8;
   }
-  & button,
+  & [role="tab"],
   & select,
   & input:not([type="checkbox"]) {
     max-width: 100%;
@@ -39,7 +39,8 @@
   & select {
     cursor: pointer;
   }
-  & button:hover:not(:disabled),
+  & .model-head:hover:not(:disabled),
+  & [role="tab"]:hover:not(:disabled),
   & [aria-expanded="true"] {
     background: var(--soft);
   }
@@ -129,20 +130,6 @@
   }
   & footer span {
     margin-right: auto;
-  }
-  & .model-save:not(:disabled),
-  & .model-save:hover:not(:disabled) {
-    background: #cdd6f4;
-    color: #181825;
-    font-weight: 600;
-  }
-  & .model-warning,
-  & [role="alert"] {
-    color: #f9e2af;
-    opacity: 1;
-  }
-  & [role="status"] {
-    color: #a6e3a1;
   }
   @media (max-width: 650px) {
     & .model-head {

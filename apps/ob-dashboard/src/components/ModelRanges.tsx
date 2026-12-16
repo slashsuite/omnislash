@@ -1,3 +1,4 @@
+import { Button } from "@slashsuite/ui-react";
 import { useState, type ReactNode } from "react";
 import { mergeNext, splitAt, type DraftRange } from "../lib/ranges.ts";
 
@@ -26,7 +27,7 @@ export function ModelRow({
         </span>
         <span>
           {summary}
-          {local && <small className="model-warning">Local override on this host · {local}</small>}
+          {local && <small className="text-amber-700">Local override on this host · {local}</small>}
         </span>
         {children && <span>{open ? "Close" : "Edit"}</span>}
       </button>
@@ -100,20 +101,29 @@ export function ModelRanges<T>({
                     defaultValue={Math.ceil((Number(row.from) + Number(row.to)) / 2)}
                   />
                 </label>
-                <button aria-label={`Split ${label}`} disabled={row.from === row.to}>
+                <Button size="sm" variant="outline" type="submit" aria-label={`Split ${label}`} disabled={row.from === row.to}>
                   Split
-                </button>
+                </Button>
               </form>
               {i < rows.length - 1 && (
-                <button aria-label={`Merge ${label} with next`} onClick={() => apply(mergeNext(rows, i))}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  aria-label={`Merge ${label} with next`}
+                  onClick={() => apply(mergeNext(rows, i))}
+                >
                   Merge with next
-                </button>
+                </Button>
               )}
             </div>
           </ModelRow>
         );
       })}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p className="text-amber-700" role="alert">
+          {error}
+        </p>
+      )}
     </>
   );
 }
