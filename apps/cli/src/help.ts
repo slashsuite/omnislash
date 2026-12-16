@@ -1724,7 +1724,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         notes: [
           "Context rotation starts the next architect immediately. Next eligible tick retries a refusal once.",
           "A conflicting pair's loser (lower priority; at equal priority the later row) is stopped and told to wait.",
-          "Once every ticket it yields to has landed or stopped, it checks the refreshed target and rebases only for a proven conflict.",
+          "On resume, check the refreshed target and rebase only for a proven conflict.",
           "A resumed pair that conflicts again on new commits is posted and paused again; an unchanged pair is not.",
           "First it claims due `ob schedule` jobs; a role job's prompt goes to that role's inbox, delivered now.",
           "A command job for this host (or any) runs here: sh -c in its cwd, 5 minutes at most, last 4000 chars kept.",
