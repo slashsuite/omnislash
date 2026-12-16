@@ -76,6 +76,7 @@ describe("assertHandoffCi: the guard (OB-2044)", () => {
 
   test("green checks cannot override unknown mergeability or a conflict on the PR target", () => {
     const open = pr([green("gate")]);
+    expect(guard({ ok: true, prs: [{ ...open, baseRefName: "" }] }).run).toThrow("no baseRefName");
     for (const mergeable of ["UNKNOWN", "", "CONFLICTING"]) {
       expect(guard({ ok: true, prs: [{ ...open, mergeable }] }).run).toThrow(mergeable === "CONFLICTING" ? "conflicts with release" : "mergeability unknown");
     }

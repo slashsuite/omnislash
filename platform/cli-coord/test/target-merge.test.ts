@@ -35,19 +35,19 @@ test("unchanged visual head survives an unrelated lint commit and clean shared d
   const head = commit("dependency", "topic\nsecond\nthird\nlast\n");
   const shots = Array.from({ length: 2688 }, (_, id) => ({ id, passed: true }));
   const requests: string[] = [];
-  const evidence = {
+  const evidence = () => ({
     headRefOid: head, baseRefName: "main", mergeable: "MERGEABLE",
     statusCheckRollup: [
       { context: "PixelSlash", state: shots.every(s => s.passed) ? "SUCCESS" : "FAILURE" },
       { context: "review", state: "SUCCESS" },
       { context: "gate", state: "SUCCESS" },
     ],
-  };
+  });
   const handoff = () => assertHandoffCi({
     branch: "topic", worktree: repo, headSha: git("rev-parse", "HEAD"), commitsPastMain: () => 1,
     sh: cmd => {
       if (cmd.slice(0, 3).join(" ") !== "gh pr list") requests.push(cmd.join(" "));
-      return { ok: true, err: "", out: JSON.stringify([evidence]) };
+      return { ok: true, err: "", out: JSON.stringify([evidence()]) };
     },
   }, message => new Error(message));
   const gate = () => runGate(repo, { log: () => {}, runStep: async () => { requests.push("gate"); return 0; } });
@@ -64,14 +64,16 @@ test("unchanged visual head survives an unrelated lint commit and clean shared d
     expect(git("rev-parse", "HEAD")).toBe(head);
     expect(git("status", "--porcelain")).toBe("");
   }
-  expect(shots.filter(s => s.passed)).toHaveLength(2688);
+  shots[2687]!.passed = false;
+  expect(handoff).toThrow("PixelSlash");
+  shots[2687]!.passed = true;
   expect(requests).toEqual(["gate"]);
   commit("new", "change");
   expect(handoff).toThrow("the two differ");
   expect((await gate()).cached).toBe(false);
 });
 
-test("the full guard checks the verified commit in a separate checkout", () => {
+test("the full guard checks the verified head and branch against release while release is checked out", () => {
   const base = git("rev-parse", "main");
   const head = commit("feature", "topic");
   git("switch", "-qc", "release", "main");
@@ -112,18 +114,50 @@ test("missing targets and merge errors are unknown even with a stale tracking re
   expect(() => compareHeads(repo, "missing", "HEAD")).toThrow("mergeability unknown");
 });
 
-test("250 simultaneous heads survive repeated target advances", () => {
-  const tree = git("rev-parse", commit("feature", "change") + "^{tree}");
-  const heads = Array.from({ length: 250 }, (_, i) => {
-    const sha = git("commit-tree", tree, "-p", "main", "-m", "topic " + i);
-    git("branch", "topic-" + i, sha);
-    return sha;
-  });
-  git("switch", "-q", "main");
+test("250 simultaneous heads survive repeated target advances", async () => {
+  const base = git("rev-parse", "main");
+  // Build distinct branches in one import without checking out hundreds of worktrees.
+  const branches = Array.from({ length: 250 }, (_, i) => `topic-${i}`);
+  const input = branches.map((branch, i) => {
+    const path = i < 125 ? "dependency" : branch;
+    const content = i < 5 ? `first\nsecond\nthird\n${branch}\n` : `${branch}\nsecond\nthird\nlast\n`;
+    return `commit refs/heads/${branch}\ncommitter Test <test@example.org> 1700000000 +0000\ndata ${branch.length}\n${branch}\nfrom ${base}\nM 100644 inline ${path}\ndata ${content.length}\n${content}\n\n`;
+  }).join("");
+  execFileSync("git", ["fast-import", "--quiet"], { cwd: repo, input });
+  const refs = () => new Map(git("for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads/topic-*")
+    .split("\n").map(line => line.split(" ") as [string, string]));
+  const checked = refs();
+  expect(checked.size).toBe(250);
+  let conflicts = 0;
+  let rebases = 0;
+  let redundant = 0;
+  const gate = () => runGate(repo, { log: () => {}, runStep: async () => 0 });
+  git("switch", "-q", "topic-249");
+  expect((await gate()).cached).toBe(false);
   for (const round of [1, 2, 3]) {
-    const tip = commit("lint", String(round));
-    const results = heads.map(head => compareHeads(repo, tip, head));
-    expect(results.filter(r => r.conflict)).toHaveLength(0);
-    expect(git("for-each-ref", "--format=%(objectname)", "refs/heads/topic-*").split("\n").sort()).toEqual([...heads].sort());
+    git("switch", "-q", "main");
+    const tip = round === 1 ? commit("dependency", "first\nsecond\nthird\ntarget\n") : commit("lint", String(round));
+    const before = refs();
+    for (const [branch, head] of before) {
+      if (!compareHeads(repo, tip, head).conflict) continue;
+      conflicts++;
+      git("switch", "-q", branch);
+      expect(() => git("rebase", tip)).toThrow();
+      write("dependency", `first\nsecond\nthird\ntarget\n${branch}\n`);
+      git("add", "dependency");
+      git("rebase", "--continue");
+      rebases++;
+      const resolved = git("rev-parse", "HEAD");
+      expect(resolved).not.toBe(head);
+      expect(compareHeads(repo, tip, resolved).conflict).toBe(false);
+      expect((await gate()).cached).toBe(false);
+      checked.set(branch, resolved);
+    }
+    for (const branch of ["topic-249", "topic-0"]) {
+      git("switch", "-q", branch);
+      if (!(await gate()).cached) redundant++;
+    }
+    expect(refs()).toEqual(checked);
   }
-}, 60_000);
+  expect({ conflicts, rebases, redundant }).toEqual({ conflicts: 5, rebases: 5, redundant: 0 });
+}, 30_000);

@@ -150,13 +150,22 @@ describe("verdicts", () => {
 
 describe("reviewRun", () => {
   test("review uses the selected target for the diff", async () => {
-    const { d } = deps({ opus: "score: 10/10" });
+    const { d, ran } = deps({ opus: "score: 10/10" });
+    const git = (...args: string[]) => {
+      const r = Bun.spawnSync(["git", "-c", "user.name=Test", "-c", "user.email=test@example.org", ...args], { cwd: dir });
+      expect(r.exitCode).toBe(0);
+      return r.stdout.toString();
+    };
+    git("init", "-q");
+    git("commit", "--allow-empty", "-qm", "base");
+    git("update-ref", "refs/remotes/origin/release", "HEAD");
+    writeFileSync(join(dir, "feature"), "review this addition");
+    git("add", "feature");
+    git("commit", "-qm", "feature");
     d.env = { ...d.env, OB_REVIEW_DIFF_BASE: "origin/release" };
-    const git = d.git;
-    const calls: string[][] = [];
-    d.git = args => { calls.push(args); return git(args); };
+    d.git = args => ({ code: 0, out: git(...args), err: "" });
     await reviewRun("APP-12", {}, d);
-    expect(calls).toContainEqual(["merge-base", "--", "origin/release", "HEAD"]);
+    expect(ran[0]!.brief).toContain("+review this addition");
   });
 
   test("a clean round 1 runs one reader, escalates nobody, and records the leg with its tokens", async () => {

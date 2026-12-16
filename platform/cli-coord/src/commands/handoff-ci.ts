@@ -217,7 +217,8 @@ function checkPr(
   if (prHead !== input.headSha) {
     throw fail(`PR #${n} head is ${short(prHead)}, your HEAD is ${short(input.headSha)}: the two differ: push (or pull, if the PR is ahead) so they match, wait for CI, then hand off again (a PR from a fork with the same branch name also lands here: \`--ci-unchecked '<why>'\` hands off anyway). Nothing was handed off.`);
   }
-  if (!pr.baseRefName || !["MERGEABLE", "CONFLICTING"].includes(pr.mergeable ?? "")) {
+  if (typeof pr.baseRefName !== "string" || !pr.baseRefName.trim()) throw cannot(`PR #${n} came back with no baseRefName`);
+  if (pr.mergeable !== "MERGEABLE" && pr.mergeable !== "CONFLICTING") {
     throw fail(`PR #${n} mergeability unknown. Check the target and retry once GitHub has computed the merge.`);
   }
   if (pr.mergeable === "CONFLICTING") {

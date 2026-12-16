@@ -256,6 +256,8 @@ export function renderReport(r: GuardReport): string {
   }
   if (r.reverts.length > 0 || r.outside.length > 0) lines.push(
     "  Inspect the diff for unintended rollbacks or paths outside the original scope.",
+    "  A soft reset, commit-tree or whole-tree checkout can restore stale files. Rebuild the intended",
+    "  changes in a fresh checkout of the target and verify the diff before trying again.",
     "  For a deliberate revert, pass --allow-revert <sha>.",
   );
   return lines.join("\n");
@@ -333,13 +335,13 @@ function runNightStatus(bin: string = process.env.OB_BIN || "ob"): NightStatusRu
 
 if (import.meta.main) {
   try {
-    const night = nightDecision(runNightStatus());
+    const opts = parseArgs(process.argv.slice(2));
+    const night = opts.mergeOnly ? { kind: "go" as const } : nightDecision(runNightStatus());
     if (night.kind === "refuse") {
       console.error(night.line);
       process.exit(1);
     }
     if (night.kind === "warn") console.error(night.line);
-    const opts = parseArgs(process.argv.slice(2));
     if (opts.target !== undefined || opts.mergeOnly || opts.branch || opts.squash) {
       if (opts.against !== undefined) throw new Error("use --target <branch> for a PR comparison");
       const target = opts.target ?? "main";
