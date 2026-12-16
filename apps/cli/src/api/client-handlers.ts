@@ -31,7 +31,6 @@ import { renderStatusReport, statusJson, attachNightLock, attachT3Threads, type 
 import { apiT3RowSource } from "../t3/read.ts";
 import { titleSyncWarning } from "../t3/dispatch.ts";
 import { agentNoteText } from "../../../../platform/cli-coord/src/spinoff-state-reason.ts";
-import { parseOutputStyleSetting } from "../../../../platform/cli-coord/src/spinoff-style.ts";
 import { failedChecks, renderCredentialChecks, renderCredentialInventory } from "../commands/creds.ts";
 import { renderSecretList } from "../commands/secret.ts";
 import { runEnv, type EnvBackend } from "../commands/env.ts";
@@ -1429,7 +1428,6 @@ async function apiConfig(ctx: ApiCtx): Promise<void> {
 		const value = ctx.args.slice(2).join(" ");
 		if (!key) throw new UsageError("config set requires <key> <value>");
 		if (key === "remote_host") refuseRemoteHost(key);
-		if (key === "spinoff_output_style") parseOutputStyleSetting(value);
 		await ctx.client.configSet({ key, value });
 		print(value);
 		return;

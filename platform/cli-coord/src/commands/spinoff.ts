@@ -1162,7 +1162,7 @@ export async function enqueueSpinoff(
   // NULL, which is exactly what a row that is not about a tracker item should say.
   const itemId = typedItem;
   const queuedC = urgent ? Math.max(named ?? DEFAULT_COMPLEXITY, URGENT_COMPLEXITY) : (named ?? DEFAULT_COMPLEXITY);
-  const styleEligible = !demo && !isDemoBranch(input.branch) && !input.trialLeg;
+  const styleEligible = !demo && !input.trialLeg;
   let outputStyle: OutputStyleArm | null = null;
   if (styleEligible) {
     const styleSetting = parseOutputStyleSetting(await settingFor(s, "spinoff_output_style"));

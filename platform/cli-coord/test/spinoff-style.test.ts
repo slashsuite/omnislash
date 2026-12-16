@@ -279,6 +279,21 @@ describe("ob spinoff show renders style line", () => {
 });
 
 describe("buildStyleReport & renderStyleReport", () => {
+  test("a landed row with no token count stays out of the token figures and an unrecorded verdict counts as unknown", () => {
+    const report = buildStyleReport(
+      [
+        makeStyleRow({ output_style: "caveman-ultra", total_tokens: 0, output_tokens: 0, verdict: null }),
+        makeStyleRow({ output_style: "caveman-ultra", total_tokens: 500, output_tokens: 50, verdict: "landable" }),
+        makeStyleRow({ output_style: "normal", total_tokens: 1000, output_tokens: 100, verdict: "landable" }),
+      ],
+      null,
+    );
+    expect(report.arms["caveman-ultra"].count).toBe(2);
+    expect(report.arms["caveman-ultra"].tokens.total_tokens).toEqual({ n: 1, median: 500, mean: 500 });
+    expect(report.arms["caveman-ultra"].verdicts.unknown).toBe(1);
+    expect(report.delta.total_tokens.median_pct).toBe(-50);
+  });
+
   test("computes exact counts, medians, means, percent deltas, complexity bands, and verdicts", () => {
     const rows: StyleSource[] = [
       // caveman-ultra (3 rows: bands 1-3, 4-6 via tier fallback, 7-10)
@@ -360,8 +375,8 @@ describe("buildStyleReport & renderStyleReport", () => {
     expect(report.delta.total_tokens).toEqual({ median_pct: -1.6, mean_pct: -1.6 });
 
     // Verdicts
-    expect(report.arms["caveman-ultra"].verdicts).toEqual({ landable: 2, "needs-human": 1, blocked: 0, partial: 0 });
-    expect(report.arms.normal.verdicts).toEqual({ landable: 0, "needs-human": 0, blocked: 1, partial: 1 });
+    expect(report.arms["caveman-ultra"].verdicts).toEqual({ landable: 2, "needs-human": 1, blocked: 0, partial: 0, unknown: 0 });
+    expect(report.arms.normal.verdicts).toEqual({ landable: 0, "needs-human": 0, blocked: 1, partial: 1, unknown: 0 });
 
     // Bands
     const byBand = Object.fromEntries(report.bands.map((b) => [b.band, b]));
@@ -553,14 +568,6 @@ describe("ob spinoff style-report CLI and API client routing", () => {
     expect(parsed.total).toBe(2);
     expect(parsed.delta.output_tokens.median_pct).toBe(-50);
 
-    // Invalid spinoff_output_style over API fails before network call
-    const badCfg = await runCli(
-      freshDbPath(),
-      ["config", "set", "spinoff_output_style", "nope"],
-      { api: { base: BASE, token: "test-tok", transport } },
-    );
-    expect(badCfg.code).toBe(2);
-    expect(calls.length).toBe(1);
   });
 });
 

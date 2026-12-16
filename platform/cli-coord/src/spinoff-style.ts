@@ -5,7 +5,7 @@ import type { SpinoffRow } from "./commands/spinoff.ts";
 import { formatTokens } from "./spinoff-tokens.ts";
 
 const OUTPUT_STYLE_SETTINGS = ["off", "caveman-50", "caveman-ultra"] as const;
-export type OutputStyleSetting = (typeof OUTPUT_STYLE_SETTINGS)[number];
+type OutputStyleSetting = (typeof OUTPUT_STYLE_SETTINGS)[number];
 
 const OUTPUT_STYLE_ARMS = ["caveman-ultra", "normal"] as const;
 export type OutputStyleArm = (typeof OUTPUT_STYLE_ARMS)[number];
@@ -13,7 +13,7 @@ export type OutputStyleArm = (typeof OUTPUT_STYLE_ARMS)[number];
 const COMPLEXITY_BANDS = ["1-3", "4-6", "7-10"] as const;
 type ComplexityBand = (typeof COMPLEXITY_BANDS)[number];
 
-type VerdictKey = "landable" | "needs-human" | "blocked" | "partial";
+type VerdictKey = "landable" | "needs-human" | "blocked" | "partial" | "unknown";
 
 export const OUTPUT_STYLE_MARKER = "<!-- ob-output-style: caveman-ultra -->";
 
@@ -119,7 +119,7 @@ interface BandBreakdown {
   delta: TokenDeltas;
 }
 
-export interface StyleReport {
+interface StyleReport {
   since: string | null;
   total: number;
   arms: Record<OutputStyleArm, ArmSummary>;
@@ -150,7 +150,7 @@ function pctDelta(caveman: number | null, normal: number | null): number | null 
 }
 
 function summarizeArm(style: OutputStyleArm, rows: StyleSource[]): ArmSummary {
-  const verdicts: VerdictCounts = { landable: 0, "needs-human": 0, blocked: 0, partial: 0 };
+  const verdicts: VerdictCounts = { landable: 0, "needs-human": 0, blocked: 0, partial: 0, unknown: 0 };
   const buckets: Record<TokenField, number[]> = {
     output_tokens: [],
     input_tokens: [],
@@ -159,7 +159,8 @@ function summarizeArm(style: OutputStyleArm, rows: StyleSource[]): ArmSummary {
   };
 
   for (const r of rows) {
-    for (const f of TOKEN_FIELDS) {
+    // A landed row with no token count yet reads 0: leave it out of the token figures.
+    if ((r.total_tokens ?? 0) > 0) for (const f of TOKEN_FIELDS) {
       const v = r[f];
       if (typeof v === "number" && Number.isFinite(v)) buckets[f].push(v);
     }
@@ -168,6 +169,7 @@ function summarizeArm(style: OutputStyleArm, rows: StyleSource[]): ArmSummary {
     else if (verdict === "needs-human") verdicts["needs-human"]++;
     else if (verdict === "blocked") verdicts.blocked++;
     else if (verdict === "partial") verdicts.partial++;
+    else verdicts.unknown++;
   }
 
   return {
@@ -211,11 +213,10 @@ function isArm(style: string | null | undefined): style is OutputStyleArm {
   return style === "caveman-ultra" || style === "normal";
 }
 
-function launchedAtOrAfter(launchedAt: string | null, sinceIso: string, sinceMs: number): boolean {
+function launchedAtOrAfter(launchedAt: string | null, sinceMs: number): boolean {
   if (!launchedAt) return false;
   const ms = Date.parse(launchedAt);
-  if (!Number.isNaN(ms) && !Number.isNaN(sinceMs)) return ms >= sinceMs;
-  return launchedAt >= sinceIso;
+  return !Number.isNaN(ms) && ms >= sinceMs;
 }
 
 /** Compute the caveman-ultra vs normal token-usage report over landed rows. Pure. */
@@ -224,7 +225,7 @@ export function buildStyleReport(allRows: StyleSource[], since: string | null): 
   const rows = allRows.filter((r) => {
     if (r.status !== "merged") return false;
     if (!isArm(r.output_style)) return false;
-    if (since !== null && !launchedAtOrAfter(r.launched_at, since, sinceMs)) return false;
+    if (since !== null && !launchedAtOrAfter(r.launched_at, sinceMs)) return false;
     return true;
   });
 
@@ -269,7 +270,7 @@ function fmtPct(p: number | null): string {
 }
 
 function fmtVerdicts(v: VerdictCounts): string {
-  return `landable ${v.landable} · needs-human ${v["needs-human"]} · blocked ${v.blocked} · partial ${v.partial}`;
+  return `landable ${v.landable} · needs-human ${v["needs-human"]} · blocked ${v.blocked} · partial ${v.partial} · unknown ${v.unknown}`;
 }
 
 export function renderStyleReport(report: StyleReport, mode: Mode): string {
