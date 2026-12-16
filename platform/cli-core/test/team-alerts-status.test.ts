@@ -53,7 +53,7 @@ describe("team metadata on alerts, status, and realtime snapshot", () => {
 
     // Rule 4 (blocked): personal team.
     const personalBlocked = await createItem(store, { type: "task", title: "personal blocked", projectId: "budget", priority: 2 });
-    await setBlocked(store, personalBlocked, "open", "waiting on bank");
+    await setBlocked(store, personalBlocked, "open", "waiting on bank", "bank");
 
     // Rule 1 (PR unreviewed): item with no project_id whose PR URL resolves via repo remote to slash.
     const prItem = await createItem(store, { type: "task", title: "ready PR", priority: 2 });
