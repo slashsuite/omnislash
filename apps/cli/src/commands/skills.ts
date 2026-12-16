@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import type { Ctx } from "../ctx.ts";
@@ -262,6 +262,39 @@ function renderSkillLinks(links: SkillLink[], fix: boolean): string {
     .join("\n");
 }
 
+/** Codex scans nested skill directories, so a single link also picks up future skills. */
+function codexLink(home: string, skills: string, fix: boolean) {
+  const root = process.env.CODEX_HOME || join(home, ".codex");
+  const link = join(root, "skills", "omnislash");
+  const result = (state: string, detail: string) => ({ link, skills, state, detail });
+  try {
+    if (!existsSync(root)) return result("no-codex", "start Codex first");
+    if (!statSync(skills, { throwIfNoEntry: false })?.isDirectory()) return result("no-checkout", `no ${skills}`);
+    // An older checkout may have the Claude flag alone. Codex needs its own policy.
+    for (const name of readdirSync(skills)) {
+      if (!name.startsWith("ob-")) continue;
+      const file = join(skills, name, "SKILL.md");
+      if (!existsSync(file)) continue;
+      const header = readFileSync(file, "utf8").split(/^---\s*$/m)[1];
+      if (!header || !/^disable-model-invocation:\s*true\s*$/m.test(header)) continue;
+      const yaml = join(skills, name, "agents", "openai.yaml");
+      const metadata = existsSync(yaml) ? Bun.YAML.parse(readFileSync(yaml, "utf8")) as { policy?: { allow_implicit_invocation?: boolean } } : null;
+      if (metadata?.policy?.allow_implicit_invocation !== false) return result("missing-policy", `update ${name} in ${skills}`);
+    }
+    const existing = lstatSync(link, { throwIfNoEntry: false });
+    if (existing) {
+      if (existing.isSymbolicLink() && canonical(link) === canonical(skills)) return result("linked", skills);
+      return result("conflict", "existing path left as is");
+    }
+    if (!fix) return result("missing", `--fix links to ${skills}`);
+    mkdirSync(dirname(link), { recursive: true });
+    symlinkSync(skills, link, "dir");
+    return result("linked", skills);
+  } catch (error) {
+    return result("error", (error as Error).message);
+  }
+}
+
 export async function cmdSkills(ctx: Ctx): Promise<void> {
   const sub = ctx.args[0];
   if (sub === "doctor" && ctx.args.length > 1) throw new UsageError(`skills doctor takes no arguments (got '${ctx.args[1]}')`);
@@ -276,8 +309,9 @@ export async function cmdSkills(ctx: Ctx): Promise<void> {
     links = fixSkillLinks(home, links);
     antigravity = fixAgy(antigravity);
   }
-  if (ctx.mode === "json") print(JSON.stringify({ links, antigravity }, null, 2));
-  else print(`${renderSkillLinks(links, fix)}\n${renderAgy(antigravity, fix)}`);
+  const codex = codexLink(home, antigravity.skills, fix);
+  if (ctx.mode === "json") print(JSON.stringify({ links, antigravity, codex }, null, 2));
+  else print(`${renderSkillLinks(links, fix)}\ncodex ${codex.link} ${codex.state} (${codex.detail})\n${renderAgy(antigravity, fix)}`);
 }
 
 /**
