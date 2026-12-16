@@ -1088,6 +1088,12 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         flags: [{ flag: "--since <date>", description: "Include rows requested on/after YYYY-MM-DD" }],
         examples: ["spinoff mix --since 2026-11-01"],
       },
+      "style-report": {
+        summary: "Compare landed token usage and verdicts: caveman-ultra vs normal",
+        usage: ["spinoff style-report [--since <date>] [--json]"],
+        flags: [{ flag: "--since <date>", description: "Include landed rows launched on/after YYYY-MM-DD" }],
+        examples: ["spinoff style-report --since 2026-12-16", "spinoff style-report --json"],
+      },
       abandon: {
         summary: "Retire a launched-but-unbuilt spinoff without marking it landed",
         usage: ["spinoff abandon <row-id|ticket> [--note <why>] [--force]"],

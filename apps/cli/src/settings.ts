@@ -157,6 +157,10 @@ export const DEFAULTS: Record<string, string> = {
   // Haiku); a tier left out keeps its default. Malformed JSON, an unknown tier, or a model T3's catalog does not list
   // is a NAMED refusal at launch, never a fallback.
   spinoff_tier_models: "",
+  // Output style experiment mode for newly enqueued non-demo, non-trial rows:
+  // "off" (default, no style stamped), "caveman-50" (alternates "caveman-ultra" and "normal"),
+  // or "caveman-ultra" (every eligible row gets "caveman-ultra").
+  spinoff_output_style: "off",
   // Spinoff --repo slug resolution (#61): a JSON object mapping a slug (or its last path segment) to an
   // absolute local checkout, e.g. {"owner/app": "/Users/j/dev/app"}. Consulted when
   // --repo is not itself an existing git-repo directory, before the ~/dev/<team>/<name> and ~/dev/<name> fallbacks.

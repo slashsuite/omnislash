@@ -63,6 +63,7 @@ Run either from the root of your OmniSlash checkout. A linked skill follows the 
 | `ob-unattended-job-exit-codes` | The exit-code contract for a cron job, timer or watcher |
 | `ob-verify-a-project` | Writes and keeps honest a project's verify section and feature map |
 | `ob-arena` | Opt-in: several candidates attempt one artifact, a judge scores them, the best takes the others' strongest parts |
+| `ob-caveman` | Ultra-concise caveman output style for working chatter, with exemptions for structured and human-facing artifacts |
 | `ob-swarm` | Opt-in: parallel workers on slices of one job, or racing on one brief, ending in one report |
 
 One skill that others refer to, `ob-infra`, is not in this folder: it holds your own hosts and addresses.

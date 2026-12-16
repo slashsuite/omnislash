@@ -102,7 +102,7 @@ export const READ_COMMANDS: Record<string, ReadRule> = {
   night: { subs: ["status"] }, // the good-night lock; start and end write
   log: { subs: ["list"] },
   issue: { bare: true, subs: ["list", "landed", "reconcile", "drift"] },
-  spinoff: { subs: ["list", "brief", "show", "overlap", "conflicts"] },
+  spinoff: { subs: ["list", "brief", "show", "overlap", "conflicts", "style-report"] },
   // OB-2006: the wiki pages are files on this machine and its facts are reads; `refresh` writes files, never the tracker
   wiki: { anyArgs: true },
 };
@@ -146,6 +146,7 @@ export const SPINOFF_SUBCOMMANDS: ReadonlySet<string> = new Set([
   "list",
   "show",
   "mix",
+  "style-report",
   "gateable",
   "abandon",
   "sendback",

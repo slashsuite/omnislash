@@ -44,6 +44,7 @@ import { IN_FLIGHT } from "../../../../platform/cli-coord/src/spinoff-vocab.ts";
 import { WORK_TAGS } from "../work-tags.ts";
 import { formatSpikeReport, isSpikeTagged, spikeAwaitsOwner, spikeWantsOwnerReview } from "../../../../platform/cli-coord/src/spinoff-spike.ts";
 import { parseSince, reportMix } from "../../../../platform/cli-coord/src/spinoff-mix.ts";
+import { parseStyleSince, reportStyle } from "../../../../platform/cli-coord/src/spinoff-style.ts";
 import { abandonSpinoff, renderAbandon, type AbandonDeps } from "../../../../platform/cli-coord/src/spinoff-abandon.ts";
 import { formatHold, leaseHolderId, ticketLeaseKey, worktreeLeaseKey, type LeaseHold } from "../../../../platform/cli-coord/src/lease.ts";
 import {
@@ -1998,9 +1999,16 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
     return;
   }
 
+  if (sub === "style-report") {
+    const since = parseStyleSince(flag(ctx, "since"));
+    const rows = (await ctx.client.spinoffs({})).spinoffs;
+    print(reportStyle(rows, since, ctx.mode));
+    return;
+  }
+
   if (!sub) {
     throw new UsageError(
-      "spinoff requires a <ticket-ref> (or 'drain'/'list'/'show'/'mix'/'gateable'/'phase'/'abandon'/'sendback'/'resume'/'reopen'/'reconcile'/'watch'/'handoff'/'brief'/'cleanup'/'sweep'/'reclaim'/'claim'/'stamp'/'land'; 'ready' is an alias of 'handoff')",
+      "spinoff requires a <ticket-ref> (or 'drain'/'list'/'show'/'mix'/'style-report'/'gateable'/'phase'/'abandon'/'sendback'/'resume'/'reopen'/'reconcile'/'watch'/'handoff'/'brief'/'cleanup'/'sweep'/'reclaim'/'claim'/'stamp'/'land'; 'ready' is an alias of 'handoff')",
     );
   }
   if (sub === "queue") {
