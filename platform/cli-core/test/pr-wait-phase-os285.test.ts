@@ -22,7 +22,7 @@ function fakes(rows: Row[], phaseExit = 0): { dir: string; calls: () => string[]
   dirs.push(dir);
   const checks = join(dir, "checks.json");
   writeFileSync(checks, JSON.stringify([{ name: "gate", bucket: "pass", link: "https://github.com/o/r/actions/runs/1" }]));
-  const pr = JSON.stringify({ state: "OPEN", headRefOid: HEAD, headRefName: "os-9", mergeStateStatus: "CLEAN", author: { login: "builder" }, url: "https://github.com/o/r/pull/7" });
+  const pr = JSON.stringify({ state: "OPEN", headRefOid: HEAD, headRefName: "os-9", mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", author: { login: "builder" }, url: "https://github.com/o/r/pull/7" });
   writeFileSync(
     join(dir, "gh"),
     [

@@ -16,12 +16,12 @@ afterEach(() => {
 type Check = { name: string; bucket: string; link: string; description?: string };
 
 /** A fake `gh` that answers the calls pr-wait makes, from a fixture of the PR head's checks. */
-function fakeGh(checks: Check[]): { path: string; home: string } {
+function fakeGh(checks: Check[], mergeStateStatus: string): { path: string; home: string } {
   const dir = mkdtempSync(join(tmpdir(), "ob-2544-prwait-"));
   dirs.push(dir);
   const fixture = join(dir, "checks.json");
   writeFileSync(fixture, JSON.stringify(checks));
-  const pr = JSON.stringify({ state: "OPEN", headRefOid: HEAD, mergeStateStatus: "CLEAN", author: { login: "builder" }, url: "https://github.com/o/r/pull/7" });
+  const pr = JSON.stringify({ state: "OPEN", headRefOid: HEAD, mergeable: "MERGEABLE", mergeStateStatus, author: { login: "builder" }, url: "https://github.com/o/r/pull/7" });
   writeFileSync(
     join(dir, "gh"),
     [
@@ -40,8 +40,8 @@ function fakeGh(checks: Check[]): { path: string; home: string } {
   return { path: dir, home: dir };
 }
 
-async function prWait(checks: Check[], until = "green", killAfterMs = 15_000): Promise<{ code: number; out: string }> {
-  const gh = fakeGh(checks);
+async function prWait(checks: Check[], until = "green", killAfterMs = 15_000, mergeStateStatus = "CLEAN"): Promise<{ code: number; out: string }> {
+  const gh = fakeGh(checks, mergeStateStatus);
   const proc = Bun.spawn(["python3", PR_WAIT, "7", "--repo", "o/r", "--until", until, "--interval", "5"], {
     env: { ...process.env, PATH: `${gh.path}:${process.env.PATH}`, HOME: gh.home },
     stdout: "pipe",
@@ -62,6 +62,13 @@ const pixel = (bucket: string, name = "PixelSlash / hackcove-ui-actions"): Check
 const gate: Check = { name: "gate", bucket: "pass", link: "https://github.com/o/r/actions/runs/1" };
 
 describe("pr-wait: a PixelSlash review is not CI (OB-2544)", () => {
+  test("a mergeable head behind its base keeps its green checks", async () => {
+    const r = await prWait([gate], "ready", 15_000, "BEHIND");
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("ready on ccccccc");
+    expect(r.out).not.toContain("back to the builder");
+  });
+
   test("green CI with a pending PixelSlash status exits 0 and names the owed review", async () => {
     const r = await prWait([gate, { name: "ui-review", bucket: "pass", link: "u" }, pixel("pending"), pixel("pending", "PixelSlash")]);
     expect(r.code).toBe(0);

@@ -149,6 +149,16 @@ describe("verdicts", () => {
 });
 
 describe("reviewRun", () => {
+  test("review uses the selected target for the diff", async () => {
+    const { d } = deps({ opus: "score: 10/10" });
+    d.env = { ...d.env, OB_REVIEW_DIFF_BASE: "origin/release" };
+    const git = d.git;
+    const calls: string[][] = [];
+    d.git = args => { calls.push(args); return git(args); };
+    await reviewRun("APP-12", {}, d);
+    expect(calls).toContainEqual(["merge-base", "--", "origin/release", "HEAD"]);
+  });
+
   test("a clean round 1 runs one reader, escalates nobody, and records the leg with its tokens", async () => {
     const { d, ran, ob } = deps({ opus: "stupid: a.ts:1 x\nscore: 9/10" });
     const r = await reviewRun("OS-1", {}, d);
