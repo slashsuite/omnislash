@@ -21,6 +21,7 @@ import {
   Text,
 } from "@slashsuite/ui-react";
 import { ModelChain, ModelSelect } from "../components/ModelChain.tsx";
+import { teamSearch, type TeamSearch } from "../components/GroupPicker.tsx";
 import { checkedAtText } from "../lib/time.ts";
 import { chainOf } from "../lib/favorites.ts";
 import { draftsOf, mergeNext, rangesOf, splitAt, type DraftRange } from "../lib/ranges.ts";
@@ -32,10 +33,13 @@ import { getModels, saveModels, type ModelsOp, type ModelsPage, type ModelsView 
 // picked and shows the refusal word for word. OS-240: every model is picked from Jacobus's T3 favourites (stored by
 // `ob models sync-favorites`), never typed, so a chain saves as <provider>:<model> ids.
 
-type ModelsSearch = { profile?: string | undefined };
+type ModelsSearch = TeamSearch & { profile?: string | undefined };
 
 export const Route = createFileRoute("/models")({
-  validateSearch: (s: Record<string, unknown>): ModelsSearch => (typeof s.profile === "string" && s.profile ? { profile: s.profile } : {}),
+  validateSearch: (s: Record<string, unknown>): ModelsSearch => ({
+    ...teamSearch(s),
+    ...(typeof s.profile === "string" && s.profile ? { profile: s.profile } : {}),
+  }),
   loaderDeps: ({ search }) => ({ profile: search.profile }),
   loader: async ({ deps }) => await getModels({ data: { profile: deps.profile } }),
   component: Models,
@@ -468,7 +472,7 @@ function Profiles({ view, send }: { view: ModelsView; send: Send }) {
           />
           <Button size="sm" disabled={s.busy || !next} onClick={async () => {
               // The page then shows the new active profile, so the URL drops any ?profile and a reload agrees.
-              if (!(await s.run({ op: "use", profile: next }))) await navigate({ search: {} });
+              if (!(await s.run({ op: "use", profile: next }))) await navigate({ search: (prev) => ({ ...prev, profile: undefined }) });
             }}>
             Make active for every machine
           </Button>
@@ -478,12 +482,12 @@ function Profiles({ view, send }: { view: ModelsView; send: Send }) {
           <Select
             aria-label="Profile to edit"
             value={view.profile}
-            onChange={(e: ChangeEvent<HTMLSelectElement>) => navigate({ search: { profile: e.target.value } })}
+            onChange={(e: ChangeEvent<HTMLSelectElement>) => navigate({ search: (prev) => ({ ...prev, profile: e.target.value }) })}
             size="sm"
             items={[...new Set([...view.profiles, view.profile])].map((p) => ({ value: p, label: `editing ${p}` }))}
           />
           <Input aria-label="New profile name" placeholder="new profile" value={fresh} spellCheck={false} onChange={(e: ChangeEvent<HTMLInputElement>) => setFresh(e.target.value)} size="sm" width="sm" />
-          <Button size="sm" variant="outline" disabled={!fresh.trim()} onClick={() => navigate({ search: { profile: fresh.trim() } })}>
+          <Button size="sm" variant="outline" disabled={!fresh.trim()} onClick={() => navigate({ search: (prev) => ({ ...prev, profile: fresh.trim() }) })}>
             Edit new profile
           </Button>
         </Cluster>

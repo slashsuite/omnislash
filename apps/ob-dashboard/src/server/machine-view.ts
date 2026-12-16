@@ -1,13 +1,17 @@
 import { existsSync } from "node:fs";
+import { basename } from "node:path";
+import { projectForRepo } from "../../../cli/src/ci-main.ts";
 import { inArray, or } from "../../../cli/src/db/orm.ts";
 import { decisionsStamp } from "../../../cli/src/decisions.ts";
 import { itemsStamp, tagsForItems } from "../../../cli/src/items.ts";
+import { listProjects, type Project } from "../../../cli/src/project.ts";
 import { nextWorklist } from "../../../cli/src/worklist.ts";
 import { listAgents } from "../../../../platform/cli-coord/src/agent.ts";
 import { builderIdOf, legRef, rowStateText, verdictInGit } from "../../../../platform/cli-coord/src/clean-repo.ts";
 import { listSpinoffs, liveSpinoffs, rowVerdictState } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
 import { currentCheckVerdicts } from "../../../../platform/cli-coord/src/spinoff-check.ts";
 import { isSpikeTagged, sectionItems, spikeAwaitsOwner } from "../../../../platform/cli-coord/src/spinoff-spike.ts";
+import { ALL_TEAMS, resolveScope } from "../../../../platform/dashboard-kit/src/server/groups.ts";
 import { providedStore } from "../../provided-store.ts";
 import { inFlight, landed, machineStamp, phaseOf, placeOpen, placeRow, type MachineItem, type MachineRow, type MachineView } from "../lib/machine.ts";
 
@@ -25,8 +29,28 @@ function verdictOf(row: Parameters<typeof rowVerdictState>[0] & { repo: string }
   return verdictInGit(row.repo) && row.worktree && existsSync(row.worktree) ? rowVerdictState(row) : rowStateText(row);
 }
 
-export async function machineView(): Promise<MachineView> {
+/** Match a spinoff's `repo` field (remote `owner/name`, project id/name, or checkout path) to a project. */
+function projectIdForSpinoffRepo(projects: readonly Project[], repo: string): string | null {
+  if (!repo) return null;
+  const byRemote = projectForRepo(projects, repo);
+  if (byRemote) return byRemote.id;
+  const base = basename(repo);
+  const byName = projects.find((p) => p.id === repo || p.name === repo || p.id === base || p.name === base);
+  return byName?.id ?? null;
+}
+
+export async function machineView(ask: { team?: string | undefined } = {}): Promise<MachineView> {
   const store = await providedStore();
+  let allowed: Set<string> | null = null;
+  let projects: Project[] = [];
+  if (ask.team) {
+    const scope = await resolveScope(store, { team: ask.team });
+    if (scope.group.id !== ALL_TEAMS) {
+      allowed = new Set(scope.projectIds);
+      projects = await listProjects(store);
+    }
+  }
+
   const spinoffs = await listSpinoffs(store);
   const agents = await listAgents(store);
   const itemStamp = await itemsStamp(store);
@@ -34,16 +58,28 @@ export async function machineView(): Promise<MachineView> {
   const ids = [...new Set(spinoffs.flatMap((s) => (s.item_id ? [s.item_id] : [])))];
   const refs = [...new Set(spinoffs.map((s) => s.ticket_ref))];
   const t = store.t;
-  const items = (
-    await store.q
-      .select({ id: t.item.id, ref: t.item.ref, title: t.item.title, closed_at: t.item.closed_at })
-      .from(t.item)
-      .where(or(inArray(t.item.id, ids.length ? ids : [""]), inArray(t.item.ref, refs.length ? refs : [""])))
-  ).map((i): MachineItem => ({ id: i.id, ref: i.ref ?? null, title: i.title, closed: i.closed_at !== null }));
+  const itemRows = (await store.q
+    .select({ id: t.item.id, ref: t.item.ref, title: t.item.title, closed_at: t.item.closed_at, project_id: t.item.project_id })
+    .from(t.item)
+    .where(or(inArray(t.item.id, ids.length ? ids : [""]), inArray(t.item.ref, refs.length ? refs : [""])))) as Array<{
+    id: string;
+    ref: string | null;
+    title: string;
+    closed_at: string | null;
+    project_id: string | null;
+  }>;
+  const projectIdByItem = new Map(itemRows.map((i) => [i.id, i.project_id]));
+  const items: MachineItem[] = itemRows.map((i) => ({ id: i.id, ref: i.ref ?? null, title: i.title, closed: i.closed_at !== null }));
   const tags = await tagsForItems(store, items.map((i) => i.id));
 
   const statusOf = new Map(agents.map((a) => [a.id, a.status ?? null]));
-  const flying = inFlight(spinoffs, items);
+  const allFlying = inFlight(spinoffs, items);
+  const flying = allowed
+    ? allFlying.filter(({ row, item }) => {
+        const pid = projectIdByItem.get(item.id) ?? projectIdForSpinoffRepo(projects, row.repo);
+        return pid !== null && allowed.has(pid);
+      })
+    : allFlying;
   const rows: MachineRow[] = flying.map(({ row, item }) => ({
     id: row.id,
     itemId: item.id,
@@ -61,8 +97,8 @@ export async function machineView(): Promise<MachineView> {
 
   // OS-241: the open tickets no row is working, in `ob next` order (held projects left out, as `ob next` does). A
   // merged ticket not yet closed is done, not back in planning.
-  const busy = new Set([...flying.map(({ item }) => item.id), ...landed(spinoffs, items)]);
-  const open = (await nextWorklist(store)).items.filter((i) => !busy.has(i.id));
+  const busy = new Set([...allFlying.map(({ item }) => item.id), ...landed(spinoffs, items)]);
+  const open = (await nextWorklist(store, allowed ? { allowedProjects: allowed } : {})).items.filter((i) => !busy.has(i.id));
   const openTags = await tagsForItems(store, open.map((i) => i.id));
   const checks = await currentCheckVerdicts(store, open);
   const planning: MachineRow[] = open.map((i) => ({

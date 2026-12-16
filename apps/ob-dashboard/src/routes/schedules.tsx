@@ -11,6 +11,7 @@ import {
   type ScheduledJobWithRuns,
   type ScheduleWriteResult,
 } from "../server/schedules.ts";
+import { teamSearch, type TeamSearch } from "../components/GroupPicker.tsx";
 import { whenText } from "../lib/when.ts";
 import { useRealtime } from "../../../../platform/dashboard-kit/src/lib/useRealtime.ts";
 
@@ -21,7 +22,9 @@ import { useRealtime } from "../../../../platform/dashboard-kit/src/lib/useRealt
 // snapshot changed, so the list is fetched again.
 
 export const Route = createFileRoute("/schedules")({
-  loader: () => getSchedules(),
+  validateSearch: (s: Record<string, unknown>): TeamSearch => teamSearch(s),
+  loaderDeps: ({ search }) => ({ team: search.team }),
+  loader: ({ deps }) => getSchedules({ data: { team: deps.team } }),
   component: Schedules,
 });
 
@@ -152,7 +155,7 @@ function RunRow({ r }: { r: ScheduledJobRun }) {
   );
 }
 
-function JobCard({ j, onData }: { j: ScheduledJobWithRuns; onData: (d: ScheduledJobWithRuns[]) => void }) {
+function JobCard({ j, team, onData }: { j: ScheduledJobWithRuns; team?: string | undefined; onData: (d: ScheduledJobWithRuns[]) => void }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -171,7 +174,7 @@ function JobCard({ j, onData }: { j: ScheduledJobWithRuns; onData: (d: Scheduled
       setConfirming(false);
     }
   };
-  const data = { data: { name: j.name } };
+  const data = { data: team ? { name: j.name, team } : { name: j.name } };
 
   return (
     <Card
@@ -276,20 +279,26 @@ function JobCard({ j, onData }: { j: ScheduledJobWithRuns; onData: (d: Scheduled
 }
 
 function Schedules() {
+  const { team } = Route.useSearch();
   const initial = Route.useLoaderData();
   const [jobs, setJobs] = useState<ScheduledJobWithRuns[]>(initial);
+  const [seen, setSeen] = useState(initial);
+  if (seen !== initial) {
+    setSeen(initial);
+    setJobs(initial);
+  }
   const { snap } = useRealtime();
 
   useEffect(() => {
     if (!snap) return;
     let live = true;
-    getSchedules()
+    getSchedules({ data: { team } })
       .then((d) => live && setJobs(d))
       .catch(() => {}); // a refresh failure never blanks the view
     return () => {
       live = false;
     };
-  }, [snap]);
+  }, [snap, team]);
 
   return (
     <>
@@ -306,7 +315,7 @@ function Schedules() {
       ) : (
         <Stack>
           {jobs.map((j) => (
-            <JobCard key={j.id} j={j} onData={setJobs} />
+            <JobCard key={j.id} j={j} team={team} onData={setJobs} />
           ))}
         </Stack>
       )}

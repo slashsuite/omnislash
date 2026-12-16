@@ -1,4 +1,4 @@
-import { createRootRoute, HeadContent, Scripts } from "@tanstack/react-router";
+import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
 import { useEffect } from "react";
 
 import appCss from "../styles.css?url";
@@ -8,6 +8,7 @@ import { PwaRegister } from "../../../../platform/dashboard-kit/src/components/P
 import { BUILD_COMMIT_META } from "../../../../platform/dashboard-kit/src/lib/buildCommitMeta.ts";
 import { ObFrame } from "../components/ObFrame.tsx";
 import { PWA_LINKS, PWA_META, VIEWPORT } from "../lib/pwa.ts";
+import { getProjectGroups } from "../server/items.ts";
 
 export const Route = createRootRoute({
   head: () => ({
@@ -21,7 +22,9 @@ export const Route = createRootRoute({
       ...PWA_LINKS,
     ],
   }),
+  loader: () => getProjectGroups(),
   shellComponent: RootDocument,
+  component: RootLayout,
 });
 
 function RootDocument({ children }: { children: React.ReactNode }) {
@@ -36,10 +39,19 @@ function RootDocument({ children }: { children: React.ReactNode }) {
       </head>
       <body>
         <IosStatusBarBand />
-        <ObFrame>{children}</ObFrame>
+        {children}
         <PwaRegister appName="OmniSlash" />
         <Scripts />
       </body>
     </html>
+  );
+}
+
+function RootLayout() {
+  const groups = Route.useLoaderData();
+  return (
+    <ObFrame groups={groups}>
+      <Outlet />
+    </ObFrame>
   );
 }

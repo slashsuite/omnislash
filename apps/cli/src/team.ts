@@ -19,6 +19,9 @@ import { AppError, UsageError } from "./errors.ts";
 import { getProject, UnknownTeamError, type Project } from "./project.ts";
 import { doneAgent, getAgent } from "../../../platform/cli-coord/src/agent.ts";
 
+/** The group of projects in no team. A leading `_` is outside the team-name grammar, so no team can take it. */
+export const OTHER_GROUP = "_other";
+
 /** A row's T3 thread id: only a `t3` row's `session_id` is a thread. Pure. */
 export function teamThreadIdOf(row: { session_id: string | null; launcher: string | null } | null): string | null {
   return row && row.launcher === "t3" && row.session_id ? row.session_id : null;

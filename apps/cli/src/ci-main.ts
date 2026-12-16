@@ -195,7 +195,7 @@ function isMainGateRun(run: CiRun): boolean {
 }
 
 /** The project whose GitHub remote is `repo` (`owner/name`, any case), or null. Pure. */
-function projectForRepo(projects: readonly Project[], repo: string): Project | null {
+export function projectForRepo(projects: readonly Project[], repo: string): Project | null {
   const want = repo.toLowerCase();
   return projects.find((p) => repoOfProject(p)?.toLowerCase() === want) ?? null;
 }

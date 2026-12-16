@@ -127,7 +127,9 @@ function Feed({ v }: { v: TimelineView }) {
     setLoading(true);
     setError(null);
     try {
-      const older = await getTimeline({ data: { team: v.group.id, project: v.project?.id, from: v.from, to: v.to, builds: v.builds, before: next } });
+      const older = await getTimeline({
+        data: { team: v.group.id || undefined, project: v.project?.id, from: v.from, to: v.to, builds: v.builds, before: next },
+      });
       setFeed((f) => [...f, ...older.feed]);
       setNext(older.next);
     } catch (e) {
@@ -187,7 +189,7 @@ function TimelinePage() {
       />
       <Stack>
         <Cluster gap="sm" align="end">
-          <GroupPicker group={v.group} groups={v.groups} project={v.project} onChange={go} />
+          <GroupPicker group={v.group} project={v.project} onChange={go} />
           <SegmentedControl
             size="sm"
             label="Range"

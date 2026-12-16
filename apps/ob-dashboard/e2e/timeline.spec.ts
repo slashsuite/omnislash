@@ -72,7 +72,7 @@ test("Load older pages the feed by 200 and the pages join up", async ({ page }) 
 // OS-185: the group's projects together, each line naming its project; the Project select narrows to one.
 test("the group view counts every project in the group and names each line's project; a project narrows it", async ({ page }) => {
   await openPage(page, `/timeline?team=${GROUP_TEAM.name}&from=${TIMELINE_FROM}&to=${TIMELINE_TO}`);
-  await expect(page.getByRole("combobox", { name: "Group" })).toHaveValue(GROUP_TEAM.name);
+  await expect(page.getByRole("combobox", { name: "Team" })).toHaveValue(GROUP_TEAM.name);
   // TIMELINE_PROJECT's four, plus the sibling project's item opened on the 14th.
   await expect(tile(page, "Opened")).toContainText("5");
   await expect(tile(page, "Net")).toContainText("+3");
@@ -87,4 +87,11 @@ test("the group view counts every project in the group and names each line's pro
   await page.reload();
   await expect(page.getByRole("combobox", { name: "Project" })).toHaveValue(TIMELINE_PROJECT);
   await expect(tile(page, "Opened")).toContainText("4");
+
+  // Switching Team back to All teams clears ?project= while keeping the date range.
+  await page.getByRole("combobox", { name: "Team" }).selectOption("");
+  await expect(page).not.toHaveURL(/project=/);
+  await expect(page).not.toHaveURL(/team=/);
+  await expect(page).toHaveURL(new RegExp(`from=${TIMELINE_FROM}`));
+  await expect(page.getByRole("combobox", { name: "Project" })).toHaveValue("");
 });

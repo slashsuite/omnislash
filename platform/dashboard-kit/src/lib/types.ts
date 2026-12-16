@@ -10,6 +10,7 @@ export interface AgentRow {
    *  wire and joined only for the human line. Optional: a snapshot from an older host lacks the field. */
   run?: string | null;
   note?: string | null;
+  team?: string | null;
 }
 
 interface InFlightPr {
@@ -30,6 +31,7 @@ interface OpenItem {
   block_reason: string | null;
   block_owner: string | null;
   today_rank: number | null;
+  team?: string | null;
 }
 
 export interface StatusSnapshot {
@@ -179,6 +181,7 @@ export interface Snapshot {
   whatsapp: WhatsappFeedItem[];
   whatsappStatus: WhatsappStatusPerson[]; // current Status tray (629) — live; history is on-demand
   alertCount: number; // (#45) live count of un-acked alerts — drives the header bell
+  alertCountsByTeam?: Record<string, number>; // un-acked alert counts per team (and OTHER_GROUP)
   branchAgeMax: number; // (QW6) stale-branch threshold in days (alert rule 3) — drives the PR "stale" chip
   /** OS-25: the item count and latest updated_at. Any item write moves it (an `ob order` stamps the moved item), so the
    *  Queue page re-reads its list when it changes. Optional: an API host older than OS-25 sends none. */
