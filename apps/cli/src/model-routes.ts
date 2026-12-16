@@ -584,12 +584,18 @@ function withoutBuilder(routes: Record<string, RouteSpec>): Record<string, Route
   return Object.fromEntries(Object.entries(routes).filter(([r]) => !r.startsWith("builder.")));
 }
 
+/** Drop the primary-only effort from resolved bands before writing per-model choices. */
+function storedSpec({ chain, effort, efforts }: RouteSpec): RouteSpec {
+  if (efforts) return { chain, efforts };
+  return { chain, ...(effort ? { effort } : {}) };
+}
+
 /** A scalar editor cannot reconstruct per-model choices. Keep them only for the same ordered chain. */
 function editedSpec(previous: RouteSpec | undefined, chain: string[], effort?: RouteEffort): RouteSpec {
   if (previous?.efforts) {
     const ids = [...new Set(chain.map((id) => id.trim()))];
     if (ids.length === previous.chain.length && ids.every((id, i) => id === previous.chain[i])) {
-      return { chain: ids, efforts: [...previous.efforts] };
+      return storedSpec(previous);
     }
   }
   return { chain, ...(effort ? { effort } : {}) };
@@ -624,7 +630,7 @@ export function withRoute(v: ModelRoutes, profile: string, name: string, chain: 
     const inputs = emptyRouteInputs({ server: v, tierModels });
     const current = builderBandsIn(inputs, profile, { local: false });
     const bands = carve(current, band(range, rangeSpec(current, range, chain, effort), "server"));
-    const ranges = Object.fromEntries(bands.map((b) => [b.route, editedSpec(b, b.chain, b.effort)]));
+    const ranges = Object.fromEntries(bands.map((b) => [b.route, storedSpec(b)]));
     return withProfile(v, profile, (p) => ({ ...p, routes: { ...withoutBuilder(p.routes), ...ranges } }));
   }
   if (tier && hasRanges(own)) {
