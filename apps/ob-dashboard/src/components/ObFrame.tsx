@@ -1,6 +1,6 @@
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { AppShell, AppShellBrand, Select, Tabs } from "@slashsuite/ui-react";
-import type { ChangeEvent, ReactNode } from "react";
+import { type ChangeEvent, type ReactNode, useEffect } from "react";
 import { LiveBadge } from "../../../../platform/dashboard-kit/src/components/LiveBadge.tsx";
 import type { ProjectGroup } from "../../../../platform/dashboard-kit/src/server/groups.ts";
 import { AlertBell } from "./AlertBell.tsx";
@@ -40,6 +40,17 @@ export function ObFrame({ children, groups = [] }: { children: ReactNode; groups
   });
   const navigate = useNavigate();
   const selectedTeam = groups.some((g) => g.id === team) ? team : ALL_TEAMS;
+  // A team that matches no group (a typo, or a team with no projects left) means All teams: drop it from the URL so
+  // every page and the header agree.
+  const unknownTeam = groups.length > 0 && team !== ALL_TEAMS && selectedTeam === ALL_TEAMS;
+  useEffect(() => {
+    if (!unknownTeam) return;
+    void navigate({
+      to: pathname as never,
+      search: ((prev: Record<string, unknown>) => ({ ...prev, team: undefined })) as never,
+      replace: true,
+    });
+  }, [unknownTeam, pathname, navigate]);
   const onTeamChange = (e: ChangeEvent<HTMLSelectElement>) => {
     const next = e.target.value;
     void navigate({
@@ -57,8 +68,8 @@ export function ObFrame({ children, groups = [] }: { children: ReactNode; groups
     <AppShell
       density="compact"
       bleed={pathname === "/machine" ? "full" : false}
-      brand={<AppShellBrand logo={<img src="/omnislash-logo-light.svg" alt="" />} label="OmniSlash" href={withTeam("/", team)} />}
-      nav={<Tabs label="Pages" items={PAGES.map((p) => ({ label: p.label, href: withTeam(p.href, team), selected: pathname === p.href }))} />}
+      brand={<AppShellBrand logo={<img src="/omnislash-logo-light.svg" alt="" />} label="OmniSlash" href={withTeam("/", selectedTeam)} />}
+      nav={<Tabs label="Pages" items={PAGES.map((p) => ({ label: p.label, href: withTeam(p.href, selectedTeam), selected: pathname === p.href }))} />}
       controls={
         <>
           <Select
@@ -68,7 +79,7 @@ export function ObFrame({ children, groups = [] }: { children: ReactNode; groups
             onChange={onTeamChange}
             items={[{ value: ALL_TEAMS, label: "All teams" }, ...groups.map((g) => ({ value: g.id, label: g.label }))]}
           />
-          <AlertBell team={team || undefined} />
+          <AlertBell team={selectedTeam || undefined} />
           <LiveBadge />
         </>
       }

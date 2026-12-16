@@ -97,7 +97,10 @@ describe("ObFrame nav (OS-24)", () => {
   test("defaults the Team selector to All teams when ?team= is omitted or unknown", async () => {
     const bare = teamSelect(await header("/", GROUPS));
     expect(bare.options.find((o) => o.selected)?.value).toBe("");
-    const unknown = teamSelect(await header("/?team=nonexistent", GROUPS));
-    expect(unknown.options.find((o) => o.selected)?.value).toBe("");
+    const unknownHtml = await header("/?team=nonexistent", GROUPS);
+    expect(teamSelect(unknownHtml).options.find((o) => o.selected)?.value).toBe("");
+    // The links drop a team that matches no group, so the header and the pages agree.
+    expect(navLinks(unknownHtml).every((l) => !l.href.includes("team="))).toBe(true);
+    expect(unknownHtml).not.toContain("team=nonexistent");
   });
 });

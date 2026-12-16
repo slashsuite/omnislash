@@ -223,11 +223,6 @@ export interface StatusSnapshot {
   frontier_note: string | null;
 }
 
-/**
- * Assemble the `ob status` snapshot (046). Pure read — the UI's status server fn calls this too (079/082).
- * `fetchIssues` is an injectable seam for the wayfinder frontier (221) so tests never hit GitHub; prod
- * omits it and the reader uses the live GraphQL fetch.
- */
 async function attachAgentTeams(s: Store, agents: AgentStatusRow[]): Promise<AgentStatusRow[]> {
   const tickets = [...new Set(agents.flatMap((a) => (a.ticket ? [a.ticket] : [])))];
   if (tickets.length === 0) return agents.map((a) => ({ ...a, team: null }));
@@ -255,6 +250,11 @@ async function attachAgentTeams(s: Store, agents: AgentStatusRow[]): Promise<Age
   return agents.map((a) => ({ ...a, team: a.ticket ? (teamByTicket.get(a.ticket) ?? null) : null }));
 }
 
+/**
+ * Assemble the `ob status` snapshot (046). Pure read — the UI's status server fn calls this too (079/082).
+ * `fetchIssues` is an injectable seam for the wayfinder frontier (221) so tests never hit GitHub; prod
+ * omits it and the reader uses the live GraphQL fetch.
+ */
 export async function buildStatus(db: Database | Store, fetchIssues?: IssueFetcher): Promise<StatusSnapshot> {
   const s = asStore(db);
   const agents = await attachAgentTeams(s, await listAgents(s));

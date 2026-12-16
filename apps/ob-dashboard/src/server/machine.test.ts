@@ -59,10 +59,10 @@ test("machineView filters in-flight spinoffs and open tickets by team, All teams
   await store.q.update(store.t.project).set({ team_name: null }).where(eq(store.t.project.id, "orphan"));
 
   const slashFly = await createItem(store, { type: "task", title: "slash flying", projectId: "omnislash", priority: 2 });
-  const slashPlan = await createItem(store, { type: "task", title: "slash plan", projectId: "omnislash", priority: 2 });
+  await createItem(store, { type: "task", title: "slash plan", projectId: "omnislash", priority: 2 });
   const repoFallbackFly = await createItem(store, { type: "task", title: "repo fallback flying", priority: 2 });
-  const personalPlan = await createItem(store, { type: "task", title: "personal plan", projectId: "budget", priority: 2 });
-  const orphanPlan = await createItem(store, { type: "task", title: "orphan plan", projectId: "orphan", priority: 2 });
+  await createItem(store, { type: "task", title: "personal plan", projectId: "budget", priority: 2 });
+  await createItem(store, { type: "task", title: "orphan plan", projectId: "orphan", priority: 2 });
 
   const addSpinoff = (ref: string, itemId: string, repo: string) =>
     db
@@ -90,8 +90,4 @@ test("machineView filters in-flight spinoffs and open tickets by team, All teams
 
   const other = await machineView({ team: OTHER_GROUP });
   expect(other.rows.map((r) => r.title)).toEqual(["orphan plan"]);
-
-  expect(personalPlan).toBeTruthy();
-  expect(orphanPlan).toBeTruthy();
-  expect(slashPlan).toBeTruthy();
 });
