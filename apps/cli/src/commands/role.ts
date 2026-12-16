@@ -169,14 +169,14 @@ function briefSeams(backend: RoleBackend) {
 /**
  * The brief a new run is seeded with (its note is marked shown once the launch went through). A brief that cannot be built never blocks the start: the seed says so and names the command.
  */
-async function seedBrief(backend: RoleBackend, team: string, role: TeamRole): Promise<{ text: string; noteRun: number | null; inboxIds: number[]; steps: number[]; failed?: boolean }> {
+async function seedBrief(backend: RoleBackend, team: string, role: TeamRole, handover: boolean): Promise<{ text: string; noteRun: number | null; inboxIds: number[]; steps: number[]; failed?: boolean }> {
   try {
     const facts = await gatherRoleBrief(briefSeams(backend), team, role, new Date());
     // Every unread message, not only the ones the rendered list shows: the run reads the rest with `ob inbox`.
-    return { text: renderRoleBrief(facts), noteRun: facts.note?.run_id ?? null, inboxIds: facts.inbox.map((m) => m.id), steps: (facts.steps ?? []).map((step) => step.id) };
+    return { text: renderRoleBrief(facts, handover), noteRun: facts.note?.run_id ?? null, inboxIds: facts.inbox.map((m) => m.id), steps: (facts.steps ?? []).map((step) => step.id) };
   } catch (err) {
     const reason = (err as Error).message;
-    warn(`role: the start brief could not be built (${reason})`);
+    if (!handover) warn(`role: the start brief could not be built (${reason})`);
     return { text: `The start brief could not be built (${reason}); run \`ob role brief ${team} ${role}\`.`, noteRun: null, inboxIds: [], steps: [], failed: true };
   }
 }
@@ -368,7 +368,7 @@ export async function startRoleRun(backend: RoleBackend, teamName: string, role:
     throw new AppError(`run ${marked.run.id} for ${team.name} ${role} ended while this start read it; re-run`);
   }
   const run = marked.run;
-  const brief = await seedBrief(backend, team.name, role);
+  const brief = await seedBrief(backend, team.name, role, !!attempt);
   const clientRequestId = roleRunRequestId(team.name, role, run.id, Date.now());
   let threadId: string;
   if (attempt) {

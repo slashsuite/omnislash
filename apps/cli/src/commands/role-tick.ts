@@ -19,7 +19,7 @@ import { UsageError } from "../errors.ts";
 import { print, warn, type Mode } from "../output.ts";
 import { deliverToRole, nightLockedUntil, renderDelivery, type DeliverOutcome } from "../role-deliver.ts";
 import { tickNightUntil, type NightRead } from "../night.ts";
-import { recoverHandoff } from "../role-handoff.ts";
+import { pendingHandoff, recoverHandoff } from "../role-handoff.ts";
 import { contextTokens, endPass, newestCompletedAt, queuedCount, readThread, renderEndResult, ROLE_CONTEXT_END_TOKENS, type EndPassDeps, type EndPassResult } from "../role-end.ts";
 import { busyReason } from "../role-busy.ts";
 import { roleHost, runPlace } from "../role-run.ts";
@@ -288,6 +288,7 @@ async function tickSteps(backend: TickBackend, team: string, seam: () => Promise
     if (steps.length === 0) continue;
     // One role's failure (T3 out of reach, a role no longer bound) is a warning, so the team's findings still go out.
     try {
+      if (role === TICK_ROLE && await pendingHandoff(backend.role, team)) continue;
       const wake = await stepWake(backend, team, role, steps, seam, now, host, local);
       if (wake) wakes.push(wake);
     } catch (e) {
@@ -420,7 +421,7 @@ async function tickTeam(
   if (result.unread + result.sentinel_unread + result.muse_unread === 0 || result.night_lock_until) return;
   // With no team home, a run opens in the team's checkout, not the job's cwd (a timer runs from $HOME).
   const role: RoleBackend = { ...backend.role, team: { ...backend.role.team, cwdRepo: async () => checkout } };
-  if (result.unread > 0) result.delivery = await deliverToRole(role, backend.inbox, seam, team, TICK_ROLE);
+  if (result.unread > 0 && !await pendingHandoff(role, team)) result.delivery = await deliverToRole(role, backend.inbox, seam, team, TICK_ROLE);
   // OS-48: the sentinel's unread messages (a conflict, a held handoff) are delivered as the architect's are; this
   // starts a sentinel when the team has none (OS-181).
   if (result.sentinel_unread > 0) result.sentinel_delivery = await deliverToRole(role, backend.inbox, seam, team, CONFLICT_ROLE);

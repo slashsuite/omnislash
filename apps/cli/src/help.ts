@@ -1677,7 +1677,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         usage: ["role end <team> <role> [--reason idle|context|gone|manual|superseded]"],
         flags: [{ flag: "--reason <r>", description: "End reason: idle, context, gone, manual (default), superseded" }],
         examples: ["role end core architect --reason manual", "role end core architect --reason context"],
-        notes: ["Context starts the next eligible architect immediately. Use manual to stop. A failed launch exits 1 after the old run ends."],
+        notes: ["Context starts the next eligible architect immediately. Use manual to stop. Launch failure exits 1."],
       },
       brief: {
         summary: "Print the computed start brief for a team role",
@@ -1722,7 +1722,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         flags: [{ flag: "--team <csv>", description: "Limit tick pass to named team(s)" }],
         examples: ["role tick", "role tick --team core"],
         notes: [
-          "Context rotation starts the next eligible architect immediately. A refused launch gets one recovery on the next eligible tick.",
+          "Context rotation starts the next architect immediately. Next eligible tick retries a refusal once.",
           "A conflicting pair's loser (lower priority; at equal priority the later row) is stopped and told to wait.",
           "Once every ticket it yields to has landed or stopped, it is told to rebase onto origin/main and go on.",
           "A resumed pair that conflicts again on new commits is posted and paused again; an unchanged pair is not.",

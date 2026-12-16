@@ -18,7 +18,7 @@ import { markRoleRun, missStep, openRoleRuns, updateRoleRun, writeRoleNote, type
 import { sqliteStoreFor, type Store } from "../../../apps/cli/src/db/store.ts";
 import { acquireLease, leaseStatus, releaseLease } from "../../cli-coord/src/lease.ts";
 import { setConfig } from "../../../apps/cli/src/config.ts";
-import { endOpenRoleRun, storeRoleBackend, storeTickBackend } from "../../../apps/cli/src/commands/role.ts";
+import { startRoleRun, endOpenRoleRun, storeRoleBackend, storeTickBackend } from "../../../apps/cli/src/commands/role.ts";
 import { runSend, storeInboxBackend } from "../../../apps/cli/src/commands/inbox.ts";
 import { runRoleTick } from "../../../apps/cli/src/commands/role-tick.ts";
 import {
@@ -535,6 +535,44 @@ describe("a send that meets the tick's end", () => {
       expect((await messages(h.store))[0]!.read_at === null).toBe(want.result === "kept");
       if (want.result === "ended") expect(fake!.launches[0]!.message).toContain("stored only");
     }
+  });
+
+  for (const mode of ["night", "paused", "mixed", "unknown", "threadless"] as const) {
+    test(`explicit context end checks eligibility after settlement: ${mode}`, async () => {
+      const h = await local();
+      const b = storeRoleBackend(h.store);
+      if (mode === "threadless") await b.mark("t", "architect", t3BaseUrl(), hostname());
+      else await openRun(h, "architect");
+      if (mode === "night") {
+        const { startNight } = await import("../../../apps/cli/src/night.ts");
+        await startNight(h.store, { until: new Date(Date.now() + 3600000).toISOString(), host: hostname() });
+      }
+      if (mode === "paused" || mode === "mixed") expect((await h.run(["project", "pause", "endp"])).code).toBe(0);
+      if (mode === "mixed") expect((await addProject(h.run, "other", "--kind", "side", "--team", "t")).code).toBe(0);
+      if (mode === "unknown") b.team.projects = async () => [];
+      const result = await endOpenRoleRun(b, "t", "architect", "context", async () => fake!.seam);
+      expect(result.ended_at).not.toBeNull();
+      expect(result.handoff?.failure).toBeUndefined();
+      if (mode === "mixed") expect(result.handoff?.successorRunId).toBe(2);
+      else expect(result.handoff?.skipReason).toBeTruthy();
+      expect((await b.open("t")).length).toBe(mode === "mixed" ? 1 : 0);
+    });
+  }
+
+  test("a manual start waiting on context settlement reuses the successor", async () => {
+    const h = await local();
+    await openRun(h, "architect");
+    const b = storeRoleBackend(h.store);
+    const s = fake!.seam;
+    const launch = s.launch;
+    let concurrent: ReturnType<typeof startRoleRun> | undefined;
+    s.launch = async input => {
+      concurrent = startRoleRun(b, "t", "architect", s);
+      return launch(input);
+    };
+    const ended = await endOpenRoleRun(b, "t", "architect", "context", async () => s);
+    expect((await concurrent)?.run.id).toBe(ended.handoff?.successorRunId);
+    expect(fake!.launches).toHaveLength(1);
   });
 
   test("context rotation drains late messages under the same hold and excludes competing delivery", async () => {

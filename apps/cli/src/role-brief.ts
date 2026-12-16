@@ -302,7 +302,7 @@ function focusLines(d: DayFocus): string[] {
 }
 
 /** The brief as text: nine sections (plus a day focus and planned next steps when there are any) in a fixed order. Pure. */
-export function renderRoleBrief(f: RoleBriefFacts): string {
+export function renderRoleBrief(f: RoleBriefFacts, fullInbox = false): string {
   const L: string[] = [];
   const section = (title: string, body: string[]) => {
     L.push("", `## ${title}`);
@@ -328,7 +328,7 @@ export function renderRoleBrief(f: RoleBriefFacts): string {
     // `state` already carries its `State:` label, and a recorded verdict adds a `Gate:` line: keep the first line only.
     capped(f.gate, (g) => `${g.ref} ${g.branch}: ${g.missing ? "worktree missing" : (g.state?.split("\n")[0] ?? "no State line")}`),
   );
-  section("Unread inbox", capped(f.inbox, (m) => `#${m.id} from ${m.from_actor} (${m.kind}): ${inboxFirstLine(m.body)}`));
+  section("Unread inbox", fullInbox ? f.inbox.map(m => `#${m.id} from ${m.from_actor} (${m.kind}): ${m.body}`) : capped(f.inbox, (m) => `#${m.id} from ${m.from_actor} (${m.kind}): ${inboxFirstLine(m.body)}`));
   section("Open asks for the owner", capped(f.asks, (a) => `${a.id}: ${a.note?.trim() || "(no note)"}`));
   // Every open step, uncapped: a step stays listed until the role closes it.
   if (f.steps && f.steps.length > 0) section("Planned next steps", f.steps.map(stepLine));
