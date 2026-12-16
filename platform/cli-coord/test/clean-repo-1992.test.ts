@@ -330,7 +330,7 @@ function fakeGitGh(commits: string, pr: { title: string; body: string } | null):
       if (line.includes("rev-parse --verify --quiet HEAD")) return { ok: true, err: "", out: `${CLEAN_HEAD}\n` };
       // OB-2044, OS-211: the open PR is at HEAD with a green gate (a branch with commits needs its PR to hand off).
       if (cmd[0] === "gh" && cmd[2] === "list") {
-        const open = pr ? [{ number: 7, url: "https://github.com/o/r/pull/7", headRefOid: CLEAN_HEAD, statusCheckRollup: [{ __typename: "CheckRun", name: "gate", status: "COMPLETED", conclusion: "SUCCESS" }] }] : [];
+        const open = pr ? [{ number: 7, url: "https://github.com/o/r/pull/7", baseRefName: "main", mergeable: "MERGEABLE", headRefOid: CLEAN_HEAD, statusCheckRollup: [{ __typename: "CheckRun", name: "gate", status: "COMPLETED", conclusion: "SUCCESS" }] }] : [];
         return { ok: true, err: "", out: JSON.stringify(open) };
       }
       if (cmd[0] === "gh") return pr ? { ok: true, err: "", out: JSON.stringify(pr) } : { ok: false, err: "no pull requests found", out: "" };

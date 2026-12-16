@@ -197,7 +197,7 @@ describe("handoffBranchFor reads the branch in the worktree", () => {
     Bun.spawnSync(["git", "-C", wt, "checkout", "-q", "part-1"]);
     const tip = (ref: string) => Bun.spawnSync(["git", "-C", wt, "rev-parse", ref]).stdout.toString().trim();
     const pr = (head: string) =>
-      JSON.stringify([{ number: 8, url: "https://github.com/o/r/pull/8", headRefOid: head, statusCheckRollup: [{ __typename: "CheckRun", name: "gate", status: "COMPLETED", conclusion: "SUCCESS" }] }]);
+      JSON.stringify([{ number: 8, url: "https://github.com/o/r/pull/8", baseRefName: "main", mergeable: "MERGEABLE", headRefOid: head, statusCheckRollup: [{ __typename: "CheckRun", name: "gate", status: "COMPLETED", conclusion: "SUCCESS" }] }]);
     restores.push(
       __setSh((cmd, cwd) => {
         if (cmd[0] === "gh") return { ok: true, err: "", out: pr(tip(cmd[cmd.indexOf("--head") + 1]!)) };
@@ -222,7 +222,7 @@ describe("ob spinoff handoff --branch", () => {
         const line = cmd.join(" ");
         if (cmd[0] === "gh") {
           prHeads.push(cmd[cmd.indexOf("--head") + 1] ?? "");
-          return { ok: true, err: "", out: JSON.stringify([{ number: 7, url: "https://github.com/o/r/pull/7", headRefOid: HEAD, statusCheckRollup: [{ __typename: "CheckRun", name: "gate", status: "COMPLETED", conclusion: "SUCCESS" }] }]) };
+          return { ok: true, err: "", out: JSON.stringify([{ number: 7, url: "https://github.com/o/r/pull/7", baseRefName: "main", mergeable: "MERGEABLE", headRefOid: HEAD, statusCheckRollup: [{ __typename: "CheckRun", name: "gate", status: "COMPLETED", conclusion: "SUCCESS" }] }]) };
         }
         if (line.includes("--porcelain")) return { ok: true, err: "", out: "" };
         if (line.includes("rev-list --count")) return { ok: true, err: "", out: "1\n" };

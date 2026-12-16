@@ -1966,7 +1966,7 @@ describe("ob spinoff ready over the API client (391)", () => {
 
 describe("ob spinoff handoff reads the PR's CI over the API client (OB-2044)", () => {
   const HEAD = "a".repeat(40);
-  const prList = (checks: unknown[], headRefOid = HEAD) => JSON.stringify([{ number: 431, url: "https://github.com/o/r/pull/431", headRefOid, statusCheckRollup: checks }]);
+  const prList = (checks: unknown[], headRefOid = HEAD) => JSON.stringify([{ number: 431, url: "https://github.com/o/r/pull/431", baseRefName: "main", mergeable: "MERGEABLE", headRefOid, statusCheckRollup: checks }]);
   const check = (name: string, status: string, conclusion: string) => ({ __typename: "CheckRun", name, status, conclusion, detailsUrl: `https://github.com/o/r/actions/runs/${name}` });
 
   /** A launched omnibus row in a real worktree, the stubbed transport, and a git/gh seam answering the given `gh pr list`. */
@@ -2080,7 +2080,7 @@ describe("the API readying note carries the ci line (OB-2044)", () => {
       "POST /spinoffs/note-error": { recorded: true },
     });
     const gh = JSON.stringify([
-      { number: 431, url: "https://github.com/o/r/pull/431", headRefOid: HEAD, statusCheckRollup: [{ __typename: "CheckRun", name: "gate", status: "COMPLETED", conclusion: "SUCCESS", detailsUrl: "u" }] },
+      { number: 431, url: "https://github.com/o/r/pull/431", baseRefName: "main", mergeable: "MERGEABLE", headRefOid: HEAD, statusCheckRollup: [{ __typename: "CheckRun", name: "gate", status: "COMPLETED", conclusion: "SUCCESS", detailsUrl: "u" }] },
     ]);
     const restoreSh = __setSh((cmd) => {
       if (cmd[0] === "gh") return { ok: true, err: "", out: gh };

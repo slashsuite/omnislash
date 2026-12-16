@@ -173,7 +173,7 @@ function oneLine(err: unknown): string {
  * new heads after its loser was resumed. A new message also notes
  * both tickets. Git failures are warnings on the result, never a failed tick.
  *
- * OS-259: first, every paused row whose winners have all landed or stopped is told to rebase and go on (one resume
+ * OS-259: first, every paused row whose winners have all landed or stopped is told to check its target and go on (one resume
  * notice each). Then for each new pair the loser (pickLoser) is stopped and told to wait, unless an earlier pair
  * already paused it, and the message says who won and who pauses.
  */

@@ -19,7 +19,7 @@ still pending, before the final line. A failed or errored PixelSlash status is a
 
 Exit codes
   0  the --until condition is met, or the PR merged
-  1  it needs action: a check failed, the branch conflicts (DIRTY) or is BEHIND, or the PR closed
+  1  it needs action: a check failed, the branch conflicts (DIRTY), or the PR closed
   2  bad arguments, unknown PR, or another pr-wait already watches this PR
 
 Events, one line each on stdout: gate failed or passed; merged or closed; DIRTY or BEHIND; a comment,
@@ -235,7 +235,7 @@ class Watcher:
 
     def poll(self) -> None:
         pr = json.loads(gh(["pr", "view", str(self.pr), "-R", self.repo,
-                            "--json", "state,headRefOid,mergeStateStatus,author,url"]))
+                            "--json", "state,headRefOid,mergeStateStatus,mergeable,author,url"]))
         url = pr["url"]
         if pr["state"] == "MERGED":
             self.finish(0, f"merged: {url}")
@@ -262,15 +262,12 @@ class Watcher:
         bucket = "pass" if gate_ok and all(r["bucket"] in PASSED for r in others) else "pending"
 
         merge = pr["mergeStateStatus"]
-        if merge == "DIRTY":
-            self.finish(1, "branch conflicts with its base: back to the builder to rebase")
+        if merge == "DIRTY" or pr.get("mergeable") == "CONFLICTING":
+            self.finish(1, "branch conflicts with its base: confirm against the fetched target before resolving")
         if merge == "BEHIND":
-            line = "branch is BEHIND its base: back to the builder to update it"
-            if self.until == "ready":
-                self.finish(1, line)
-            self.emit(f"behind:{head}", line)
+            self.emit(f"behind:{head}", "branch is BEHIND its base: verify mergeability and branch rules without rewriting")
 
-        done = bucket == "pass" and (self.until == "green" or (self.until == "ready" and merge in MERGEABLE))
+        done = bucket == "pass" and (self.until == "green" or (self.until == "ready" and (merge in MERGEABLE or merge == "BEHIND") and pr.get("mergeable") == "MERGEABLE"))
         if bucket == "pass" and not done:
             self.emit(f"pass:{head}", f"checks passed on {short}")
         for cid, login, link, body in self.others_comments(pr["author"]["login"]):

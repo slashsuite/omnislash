@@ -7,7 +7,7 @@
 //
 // OS-259 (part 3, OS-49): a branch already on origin/main (merged, or squash-landed) is no longer running and is left
 // out. For each pair the higher priority ticket wins, and at equal priority the lower row (queued first); the tick
-// stops the loser's thread and tells it to wait, then tells it to rebase and go on once every winner it yields to
+// stops the loser's thread and tells it to wait, then tells it to check the target and go on once every winner it yields to
 // has landed or stopped. The pause is recorded as the sentinel message's key, so it needs no table.
 import { existsSync } from "node:fs";
 import { isAbsolute } from "node:path";
@@ -351,7 +351,7 @@ export function yieldMessage(c: BranchConflict, winner: ConflictSide, loser: Con
   return [
     `ob role tick (OS-259): your branch ${loser.branch} does not merge with ${winner.ref}'s branch ${winner.branch} (${fileList(c)}). ${verdict(winner, loser, pw, pl)}, so you give way until it lands.`,
     `Stop now: commit what you have on your branch, run \`ob agent register --id <your builder id> --status blocked --note "yielding to ${winner.ref}"\` and wait.`,
-    `Do not rebase, open a PR or hand off meanwhile. You will be told to rebase and go on once ${winner.ref} has landed.`,
+    `Do not rebase, open a PR or hand off meanwhile. You will be told to check the target and go on once ${winner.ref} has landed.`,
   ].join("\n\n");
 }
 
@@ -359,7 +359,7 @@ export function yieldMessage(c: BranchConflict, winner: ConflictSide, loser: Con
 export function resumeMessage(loserRef: string, winnerRefs: string[]): string {
   return [
     `ob role tick (OS-259): ${winnerRefs.join(", ")} has landed or stopped, so ${loserRef} goes on.`,
-    "Run `git fetch origin && git rebase origin/main`, resolve any conflict with the ob-resolving-merge-conflicts skill, re-run your checks, set your status back to working and carry on.",
+    "Set your status back to working. Follow ob-land step 3 against the refreshed PR target or intended base. Rebase only for a proven conflict, resolve it with ob-resolving-merge-conflicts and validate the new head. Diagnose unknown results before proceeding. Keep valid evidence on a clean unchanged head.",
     "If the rebase conflicts and you cannot resolve it with confidence, stamp needs-human and ask.",
   ].join("\n\n");
 }
@@ -368,7 +368,7 @@ export function resumeMessage(loserRef: string, winnerRefs: string[]): string {
 export function resumeNotice(loserRef: string, loserRow: number, winnerRefs: string[], told: boolean): string {
   const who = winnerRefs.join(", ");
   return told
-    ? `resume: ${loserRef} (row ${loserRow}) goes on; ${who} no longer running, and it was told to rebase onto origin/main.`
+    ? `resume: ${loserRef} (row ${loserRow}) goes on; ${who} no longer running, and it was told to check its target for conflicts.`
     : `resume: ${loserRef} (row ${loserRow}) can go on; ${who} no longer running, but ob could not tell its builder: resume it by hand.`;
 }
 

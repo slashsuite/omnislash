@@ -108,7 +108,7 @@ export const ENV_VARS: readonly EnvVarHelp[] = [
   { name: "OMNISLASH_WIKI_DIR_FILE", description: "File holding the default wiki dir (~/.omnislash_wiki_dir)" },
   { name: "OB_GITHUB_OWNER", description: "Default GitHub owner for project remote inference" },
   { name: "OB_GITHUB_PR_READ", description: "Set to 'off' to skip live GitHub PR checks in spinoff" },
-  { name: "OB_REVIEW_DIFF_BASE", description: "Override diff base ref for review telemetry (origin/main)" },
+  { name: "OB_REVIEW_DIFF_BASE", description: "Override diff base ref for review and telemetry (origin/main)" },
   { name: "OB_USAGE_TRANSCRIPTS", description: "Override Claude transcript directory for usage day" },
   { name: "OB_USAGE_T3_CACHE", description: "Override T3 usage cache JSON file for weekly pacing" },
   { name: "OB_TEAM_HOMES_DIR", description: "Override ~/dev, the parent of <team>/home, for team home repos" },
@@ -1034,7 +1034,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         notes: ["SQLite-only; under Postgres use 'ob spinoff list --status landed'."],
       },
       handoff: {
-        summary: "Hand a finished builder row to the sentinel or architect for gating",
+        summary: "Hand off after verifying the PR head, target mergeability and CI",
         usage: ["spinoff handoff [<ticket|id>] [--note <summary>] [--report <file>] [--tier-fit <r>]"],
         flags: [
           { flag: "-m, --note <text>", description: "One-line summary recorded on the Decisions trail" },
@@ -1706,7 +1706,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
           { flag: "--ticket <ref>", description: "The ticket the step is about (add)" },
           { flag: "--note <text>", description: "Why the step closed (done; required for drop)" },
         ],
-        examples: ['role next core architect add "rebase the open branches" --ticket APP-12', "role next core architect", "role next core architect done 3"],
+        examples: ['role next core architect add "check the open branches for conflicts" --ticket APP-12', "role next core architect", "role next core architect done 3"],
         notes: [
           "A step is one line, at most 300 characters. -q on add prints its id.",
           "The start brief lists every open step under Planned next steps until it is closed.",
@@ -1724,7 +1724,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         notes: [
           "Context rotation starts the next architect immediately. Next eligible tick retries a refusal once.",
           "A conflicting pair's loser (lower priority; at equal priority the later row) is stopped and told to wait.",
-          "Once every ticket it yields to has landed or stopped, it is told to rebase onto origin/main and go on.",
+          "On resume, check the refreshed target and rebase only for a proven conflict.",
           "A resumed pair that conflicts again on new commits is posted and paused again; an unchanged pair is not.",
           "First it claims due `ob schedule` jobs; a role job's prompt goes to that role's inbox, delivered now.",
           "A command job for this host (or any) runs here: sh -c in its cwd, 5 minutes at most, last 4000 chars kept.",

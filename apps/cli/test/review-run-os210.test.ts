@@ -149,6 +149,25 @@ describe("verdicts", () => {
 });
 
 describe("reviewRun", () => {
+  test("review uses the selected target for the diff", async () => {
+    const { d, ran } = deps({ opus: "score: 10/10" });
+    const git = (...args: string[]) => {
+      const r = Bun.spawnSync(["git", "-c", "user.name=Test", "-c", "user.email=test@example.org", ...args], { cwd: dir });
+      expect(r.exitCode).toBe(0);
+      return r.stdout.toString();
+    };
+    git("init", "-q");
+    git("commit", "--allow-empty", "-qm", "base");
+    git("update-ref", "refs/remotes/origin/release", "HEAD");
+    writeFileSync(join(dir, "feature"), "review this addition");
+    git("add", "feature");
+    git("commit", "-qm", "feature");
+    d.env = { ...d.env, OB_REVIEW_DIFF_BASE: "origin/release" };
+    d.git = args => ({ code: 0, out: git(...args), err: "" });
+    await reviewRun("APP-12", {}, d);
+    expect(ran[0]!.brief).toContain("+review this addition");
+  });
+
   test("a clean round 1 runs one reader, escalates nobody, and records the leg with its tokens", async () => {
     const { d, ran, ob } = deps({ opus: "stupid: a.ts:1 x\nscore: 9/10" });
     const r = await reviewRun("OS-1", {}, d);

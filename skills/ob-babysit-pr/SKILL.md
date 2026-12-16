@@ -30,9 +30,8 @@ Watch the PR, not the spinoff row: the readying note already tells the architect
 ## What counts as ready
 
 A PR is ready to gate when **the `gate` check and every other check on the PR head are green and the PR is mergeable** (`CLEAN`,
-`HAS_HOOKS` or `UNSTABLE`). A pending PixelSlash review is not a check that has to finish (below). `gate` is the CI gate for typecheck and test (the comment at the top of `ci.yml`), so a
-green `gate` wakes the architect. Before the merge the architect reads that check on the head SHA (ob-land step 4b) and runs
-the local-only checks (step 3): typecheck and test are not re-run. Do not invent a green.
+`HAS_HOOKS`, `BEHIND` or `UNSTABLE` with `MERGEABLE`). A pending PixelSlash review is not a check that has to finish (below). `gate` is the CI gate for typecheck and test (the comment at the top of `ci.yml`), so a
+green `gate` wakes the architect. Before the merge the architect reads that check on the head SHA (ob-land step 4b) and verifies local evidence for that SHA and inputs, running only outstanding checks (step 3): typecheck and test are not re-run. Do not invent a green.
 
 ## PixelSlash is a review, not CI
 
@@ -53,10 +52,11 @@ A wake is news, not a merge decision. Check the state yourself before you act.
 
 | Wake | Action |
 | --- | --- |
-| `gate` check green on the head SHA, PR mergeable | Run the local-only checks (ob-land step 3), plus any visual gate the repo's `AGENTS.md` names. If they pass, the verdict is `landable`, and either the row is `handed-off` or the PR is the architect's own, merge with ob-land step 4b. |
+| `gate` check green on the head SHA, PR mergeable | Verify local and visual evidence once and run only checks owed under ob-land step 3. After a conflict rewrite the gating seat owns fresh checks. If they pass, the verdict is `landable`, and either the row is `handed-off` or the PR is the architect's own, merge with ob-land step 4b. |
 | `PixelSlash review owed: ...` lines on a green wake | The visual review is yours: review it in PixelSlash (the link) as the repo's `AGENTS.md` "Visual check" says, then merge. |
 | `gate` (or another check) failed | Back to the builder. Send the failing check and its link; the builder fixes it on the branch, re-gates, pushes and hands off again. |
-| `DIRTY` (conflicts with base) or `BEHIND` | The gating thread updates it itself: rebase it or merge `origin/main` into it, resolve the conflicts (`ob-resolving-merge-conflicts`), push, and re-gate the new head (`ob-land` step 3; this replaces sending it back to the builder). The `pr-wait` script's wording still says "back to the builder". |
+| `DIRTY` or `CONFLICTING` | Verify the conflict against the fetched PR target and follow `ob-land` step 3. |
+| `BEHIND` | Advisory. Verify mergeability and branch protection. Diagnose any policy block without rewriting the head. |
 | A comment or review from someone else (printed, but it does not end `--until ready`) | Read it. Act only on comments newer than the latest push. Verify a finding against the source before you change code. |
 | Merged or closed | Stop. A merge runs ob-land step 5 (deploy and close); a close without merge is the owner's call. |
 
@@ -72,7 +72,7 @@ pr-wait <pr> [--repo owner/name] [--until ready|green|any-change] [--gate gate]
 ```
 
 It prints one line per real event and exits: `0` when the `--until` condition is met or the PR merged, `1` when it
-needs action (a check failed, a failed PixelSlash status included, conflicts, BEHIND, closed); `green` and `ready` print a `PixelSlash review owed:` line for each pending PixelSlash status before the last line, `2` on bad input or when another `pr-wait` already watches
+needs action (a check failed, a failed PixelSlash status included, conflicts, closed); `green` and `ready` print a `PixelSlash review owed:` line for each pending PixelSlash status before the last line, `2` on bad input or when another `pr-wait` already watches
 the PR. Run it as a background command (Claude: Bash `run_in_background`, which re-invokes the thread when it exits), with its output teed to a log under `~/.cache/task-logs/`; it ends on its own. Run it exactly like this, with
 `pipefail`, so its exit code survives the `tee` (without it the pipeline exits 0 whatever `pr-wait` returned, and a
 `cannot read` exit 2 from a wrong `--repo` wakes the thread as if the PR were ready):

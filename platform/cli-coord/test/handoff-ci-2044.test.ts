@@ -41,8 +41,8 @@ const run = (name: string, status: string, conclusion: string, detailsUrl = `htt
 });
 const green = (name: string) => run(name, "COMPLETED", "SUCCESS");
 
-type Pr = { number: number; url: string; headRefOid: string; statusCheckRollup: unknown[] };
-const pr = (checks: unknown[], headRefOid = HEAD): Pr => ({ number: 431, url: "https://github.com/o/r/pull/431", headRefOid, statusCheckRollup: checks });
+type Pr = { baseRefName?: string; mergeable?: string; number: number; url: string; headRefOid: string; statusCheckRollup: unknown[] };
+const pr = (checks: unknown[], headRefOid = HEAD): Pr => ({ baseRefName: "release", mergeable: "MERGEABLE", number: 431, url: "https://github.com/o/r/pull/431", headRefOid, statusCheckRollup: checks });
 
 type Gh = { ok: true; prs: Pr[] } | { ok: false; err: string };
 function guard(gh: Gh, over: Partial<HandoffCiInput> = {}, worktree = tempDir("ob-wt-2044-")) {
@@ -71,7 +71,15 @@ describe("assertHandoffCi: the guard (OB-2044)", () => {
     const g = guard({ ok: true, prs: [pr([green("gate"), green("ui-review")])] });
     expect(g.run()).toEqual({ kind: "checked", line: "ci: gate pass, ui-review pass on aaaaaaa" });
     // The PR is looked up by the branch's OPEN PR (a closed or merged one never counts).
-    expect(g.calls[0]).toEqual(["gh", "pr", "list", "--head", "ob-2044", "--state", "open", "--json", "number,url,headRefOid,statusCheckRollup"]);
+    expect(g.calls[0]).toEqual(["gh", "pr", "list", "--head", "ob-2044", "--state", "open", "--json", "number,url,headRefOid,baseRefName,mergeable,statusCheckRollup"]);
+  });
+
+  test("green checks cannot override unknown mergeability or a conflict on the PR target", () => {
+    const open = pr([green("gate")]);
+    expect(guard({ ok: true, prs: [{ ...open, baseRefName: "" }] }).run).toThrow("no baseRefName");
+    for (const mergeable of ["UNKNOWN", "", "CONFLICTING"]) {
+      expect(guard({ ok: true, prs: [{ ...open, mergeable }] }).run).toThrow(mergeable === "CONFLICTING" ? "conflicts with release" : "mergeability unknown");
+    }
   });
 
   test("skipped and neutral count as passing, and the line says so", () => {
@@ -131,7 +139,7 @@ describe("assertHandoffCi: the guard (OB-2044)", () => {
   });
 
   test("a PR with no statusCheckRollup list is an unreadable answer, never no CI", () => {
-    const noField = { number: 431, url: "https://github.com/o/r/pull/431", headRefOid: HEAD } as unknown as Pr;
+    const noField = { baseRefName: "release", mergeable: "MERGEABLE", number: 431, url: "https://github.com/o/r/pull/431", headRefOid: HEAD } as unknown as Pr;
     expect(() => guard({ ok: true, prs: [noField] }).run()).toThrow(COULD_NOT_READ_CI);
   });
 
