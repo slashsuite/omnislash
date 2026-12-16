@@ -519,7 +519,7 @@ the endpoint does not exist yet, so the flag or ref is refused rather than silen
 |---|---|---|
 | `ob daemon` | runs here | renders this machine's launchd plists (macOS) or systemd user timers (Linux) from `daemonJobs()` and shells to `launchctl` or `systemctl --user`; touches no tracker data |
 | `ob vision` | runs here | mlx-vlm comparing local screenshot files; nothing leaves the machine (468) |
-| `ob models` | split | the local override file can set a separate reasoning effort for each fallback model and is this machine's (`~/.config/ob/models.jsonc`); `model_routes` (show, get, set, unset, use, reader) is read and written over the API (OS-145) |
+| `ob models` | split | the local override file is this machine's (`~/.config/ob/models.jsonc`); `model_routes` (show, get, set, unset, use, reader) is read and written over the API (OS-145) |
 | `ob api-token` | runs here | it writes the scoped API tokens file on this machine (`~/.ob_api_tokens.json`), which the API host reads per request; a token never crosses HTTP (OS-178) |
 | `ob usage` | runs here | reads the Claude transcripts on this machine (`~/.claude/projects`); only the thread names and `ob project list` come over the API, and a failed read prints slugs (OB-2278) |
 | `ob gate` | runs here | it runs the `gate.json` of the checkout it is run in, with no tracker; CI runs it the same way (OS-210) |

@@ -801,8 +801,8 @@ function storedRouteName(route: string): string {
 export async function saveModelRoutes(io: ConfigIO, v: ModelRoutes): Promise<ModelRoutes> {
   const clean = validateModelRoutes(v);
   // A profile's review is written in the form older readers still parse where it can be (storedReviewReaders),
-  // and each route under its old alias (OS-243: `reviewer` as `checker`) for one release, so an older ob still
-  // parses the setting. Every reader maps the alias back.
+  // and each route under its old alias (OS-243: `reviewer` as `checker`) for one release, so older clients can
+  // still read legacy specs. Per-model efforts require a client that understands the new field.
   const profiles = Object.fromEntries(
     Object.entries(clean.profiles).map(([name, p]) => {
       const routes = Object.fromEntries(Object.entries(p.routes).map(([route, s]) => [storedRouteName(route), s]));
