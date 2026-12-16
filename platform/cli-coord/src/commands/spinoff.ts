@@ -5271,32 +5271,22 @@ type GateRow = GateableSource & RowVerdict & {
   base_sha?: string | null;
   t3_host?: string | null;
   handoff_head?: string | null;
-  pr_head?: string | null;
 };
 
 function recordedHere(row: GateRow): boolean {
   return existsSync(row.worktree) && launchedOnThisT3({ worktree: row.worktree, t3_host: row.t3_host ?? null });
 }
 
-export async function gateableReader(
-  rows: GateRow[],
-  load: () => Promise<{ projects: Pick<Project, "id" | "name" | "git_remote">[]; checkouts: Record<string, string> }>,
-) {
-  const registry = rows.some(row => !recordedHere(row)) ? await load().catch(() => null) : null;
-  return (row: GateRow) => {
-    const slug = lastRepoSegment(row.repo);
-    const projects = registry?.projects.filter(p => p.id === slug || p.name === slug);
-    const remote = projects?.length === 1 ? projects[0]?.git_remote : null;
-    let repo: string | undefined;
-    if (registry && remote && !recordedHere(row)) {
-      try {
-        repo = resolveRepoWith(registry.checkouts, row.repo, homedir());
-      } catch {
-        // Keep the row visible if this machine has no checkout.
-      }
-    }
-    return gateableFactsFor(row, repo, remote);
-  };
+interface GateRegistry {
+  projects: Pick<Project, "id" | "name" | "git_remote">[];
+  checkouts: Record<string, string>;
+}
+
+export async function gateableReader(rows: GateRow[], load: () => Promise<GateRegistry>) {
+  const registry = rows.some(row => !recordedHere(row))
+    ? await load().catch(() => "Cannot read tracked projects or checkout configuration")
+    : undefined;
+  return (row: GateRow) => gateableFactsFor(row, registry);
 }
 
 function remoteIdentity(url: string): string {
@@ -5304,7 +5294,7 @@ function remoteIdentity(url: string): string {
   return github ? "github.com/" + github[1]!.replace(/\.git$/, "").toLowerCase() : url;
 }
 
-export function gateableFactsFor(row: GateRow, repo?: string, remote?: string | null): GateableFacts {
+export function gateableFactsFor(row: GateRow, registry?: GateRegistry | string): GateableFacts {
   if (recordedHere(row)) return {
     missing: false,
     state: rowVerdictState(row),
@@ -5314,8 +5304,17 @@ export function gateableFactsFor(row: GateRow, repo?: string, remote?: string | 
     missing: true, state: rowStateText(row), paths: [],
     checkout_error: `${reason}. Check ${row.branch} on ${row.t3_host || "the originating host"} (${row.worktree})`,
   });
-  if (!remote) return unavailable("No unique tracked project remote");
-  if (!repo) return unavailable("Configure a local repo_checkouts entry");
+  if (typeof registry === "string") return unavailable(registry);
+  const slug = lastRepoSegment(row.repo);
+  const projects = registry?.projects.filter(p => p.id === slug || p.name === slug);
+  const remote = projects?.length === 1 ? projects[0]?.git_remote : null;
+  if (!registry || !remote) return unavailable("No unique tracked project remote");
+  let repo: string;
+  try {
+    repo = resolveRepoWith(registry.checkouts, row.repo, homedir());
+  } catch (error) {
+    return unavailable(error instanceof Error ? error.message : "Cannot resolve local checkout");
+  }
   const git = (dir: string, ...args: string[]) => {
     const result = sh(["git", "-C", dir, ...args], undefined, 5000);
     return result.ok ? result.out?.trimEnd() : undefined;
@@ -5337,7 +5336,7 @@ export function gateableFactsFor(row: GateRow, repo?: string, remote?: string | 
   const [head, name] = proof?.split("\t") ?? [];
   if (!head || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(head) || name !== ref)
     return unavailable("Cannot verify current upstream branch head");
-  if ((row.handoff_head && !head.startsWith(row.handoff_head)) || (row.pr_head && row.pr_head !== head))
+  if (row.handoff_head && !head.startsWith(row.handoff_head))
     return unavailable("Stale handoff or PR head");
   if (git(worktree, "rev-parse", "HEAD") !== head) return unavailable("Stale local head");
   if (git(worktree, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none") !== "")

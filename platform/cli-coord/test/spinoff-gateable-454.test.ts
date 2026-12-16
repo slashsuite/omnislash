@@ -3,7 +3,7 @@ import { createItem } from "../../../apps/cli/src/items.ts";
 import { recordDecision } from "../../../apps/cli/src/decisions.ts";
 import { setConfig } from "../../../apps/cli/src/config.ts";
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, realpathSync } from "node:fs";
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync, realpathSync, renameSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
@@ -388,6 +388,9 @@ test("a shared verdict survives checkout failures and only a verified local diff
     expect(await run("show", String(id))).toContain("State: landable");
     expect(JSON.parse(await run("show", String(id), "--json")).verdict).toBe("landable");
     await refused("Cannot verify");
+    const here = { ...src({ repo: "sample", worktree: local, branch: "topic" }), verdict: "landable" };
+    expect(gateableFactsFor(here).missing).toBe(false);
+    expect(gateableFactsFor({ ...here, t3_host: "https://host-a" }).missing).toBe(true);
     git(local, "push", "origin", "topic");
     expect(await read()).toMatchObject({ worktree: local, landable: true, state: "State: landable", paths: ["ops/change"], rebuild: [REBUILD_OPS] });
     const text = await run("gateable");
@@ -395,10 +398,7 @@ test("a shared verdict survives checkout failures and only a verified local diff
     expect(text).toContain(REBUILD_OPS);
     expect(text).toContain("landable: yes");
     expect(JSON.parse(await run("show", String(id), "--json")).worktree).toBe(original);
-    const row = { ...src({ worktree: original, branch: "topic" }), verdict: "landable" };
     const base = git(repo, "rev-parse", "main");
-    for (const evidence of [{ pr_head: base }, { handoff_head: base }])
-      expect(gateableFactsFor({ ...row, ...evidence }, repo, remote).checkout_error).toContain("Stale");
     const item = await createItem(db, { type: "task", title: "shared handoff" });
     db.query("UPDATE spinoff SET item_id=? WHERE id=?").run(item, id);
     const stamp = (sha: string) => recordDecision(db, item, "building", "handed-off", {
@@ -419,9 +419,14 @@ test("a shared verdict survives checkout failures and only a verified local diff
     git(repo, "worktree", "remove", join(dir, "duplicate"));
     git(local, "commit", "--allow-empty", "-m", "ahead");
     await refused("Stale");
+    // Git retains the registration even if a different repository replaces its directory.
+    renameSync(local, join(dir, "moved"));
+    git(dir, "clone", "-b", "topic", remote, local);
+    await refused("repository or branch mismatch");
+    renameSync(local, join(dir, "clone"));
+    renameSync(join(dir, "moved"), local);
     git(local, "switch", "--detach");
     await refused("No local worktree");
-    expect(gateableFactsFor({ ...row, worktree: repo, branch: "main" }).missing).toBe(false);
   } finally {
     db.close();
     rmSync(dir, { recursive: true, force: true });
