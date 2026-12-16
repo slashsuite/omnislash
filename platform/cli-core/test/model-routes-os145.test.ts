@@ -6,7 +6,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseModelsFile, DEFAULT_REVIEWER, DEFAULT_TIER_MODELS, FIXED_ROUTES } from "../../../apps/cli/src/models-file.ts";
+import { type RouteSpec, parseModelsFile, DEFAULT_REVIEWER, DEFAULT_TIER_MODELS, FIXED_ROUTES } from "../../../apps/cli/src/models-file.ts";
 import { builderAttempts, parseModelRoutes, saveModelRoutes, withBuilderRanges, withRoute, emptyRouteInputs, resolveReview, resolveRoute, sourceLabel, type ModelRoutes } from "../../../apps/cli/src/model-routes.ts";
 import { loadRouteInputs } from "../../../apps/cli/src/model-routes-io.ts";
 import { pickUnderLimit } from "../../../apps/cli/src/commands/models.ts";
@@ -263,7 +263,7 @@ describe("OS-145: model routes", () => {
 
 describe("per-model route effort", () => {
   const chain = ["p:a", "p:b", "p:c"];
-  const mixed = { chain, efforts: ["high", null, "low"] } satisfies import("../../../apps/cli/src/models-file.ts").RouteSpec;
+  const mixed = { chain, efforts: ["high", null, "low"] } satisfies RouteSpec;
   const server: ModelRoutes = {
     active: "work",
     fallback: ["backup"],
@@ -297,7 +297,7 @@ describe("per-model route effort", () => {
   });
 
   test("legacy deduplication and shared or absent effort stay unchanged", () => {
-    for (const effort of ["low", undefined]) {
+    for (const effort of ["low", undefined] as const) {
       const routes = { "builder.simple": { chain: ["a", "a", "b"], effort } };
       const stored = parseModelRoutes(JSON.stringify({ active: "work", profiles: { work: { routes } } }));
       const attempts = builderAttempts(emptyRouteInputs({ server: stored }), 2);
