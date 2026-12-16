@@ -4,17 +4,16 @@ import { complexityOf } from "../../../apps/cli/src/models-file.ts";
 import type { SpinoffRow } from "./commands/spinoff.ts";
 import { formatTokens } from "./spinoff-tokens.ts";
 
-export const OUTPUT_STYLE_SETTINGS = ["off", "caveman-50", "caveman-ultra"] as const;
+const OUTPUT_STYLE_SETTINGS = ["off", "caveman-50", "caveman-ultra"] as const;
 export type OutputStyleSetting = (typeof OUTPUT_STYLE_SETTINGS)[number];
 
-export const OUTPUT_STYLE_ARMS = ["caveman-ultra", "normal"] as const;
+const OUTPUT_STYLE_ARMS = ["caveman-ultra", "normal"] as const;
 export type OutputStyleArm = (typeof OUTPUT_STYLE_ARMS)[number];
 
-export const COMPLEXITY_BANDS = ["1-3", "4-6", "7-10"] as const;
-export type ComplexityBand = (typeof COMPLEXITY_BANDS)[number];
+const COMPLEXITY_BANDS = ["1-3", "4-6", "7-10"] as const;
+type ComplexityBand = (typeof COMPLEXITY_BANDS)[number];
 
-export const VERDICT_KEYS = ["landable", "needs-human", "blocked", "partial"] as const;
-export type VerdictKey = (typeof VERDICT_KEYS)[number];
+type VerdictKey = "landable" | "needs-human" | "blocked" | "partial";
 
 export const OUTPUT_STYLE_MARKER = "<!-- ob-output-style: caveman-ultra -->";
 
@@ -80,41 +79,41 @@ export type StyleSource = Pick<
   | "verdict"
 >;
 
-export interface MetricSummary {
+interface MetricSummary {
   n: number;
   median: number | null;
   mean: number | null;
 }
 
-export interface TokenMetrics {
+interface TokenMetrics {
   output_tokens: MetricSummary;
   input_tokens: MetricSummary;
   cache_read_tokens: MetricSummary;
   total_tokens: MetricSummary;
 }
 
-export interface MetricDelta {
+interface MetricDelta {
   median_pct: number | null;
   mean_pct: number | null;
 }
 
-export interface TokenDeltas {
+interface TokenDeltas {
   output_tokens: MetricDelta;
   input_tokens: MetricDelta;
   cache_read_tokens: MetricDelta;
   total_tokens: MetricDelta;
 }
 
-export type VerdictCounts = Record<VerdictKey, number>;
+type VerdictCounts = Record<VerdictKey, number>;
 
-export interface ArmSummary {
+interface ArmSummary {
   style: OutputStyleArm;
   count: number;
   tokens: TokenMetrics;
   verdicts: VerdictCounts;
 }
 
-export interface BandBreakdown {
+interface BandBreakdown {
   band: ComplexityBand;
   arms: Record<OutputStyleArm, ArmSummary>;
   delta: TokenDeltas;
