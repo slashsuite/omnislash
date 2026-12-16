@@ -9,3 +9,174 @@
 /* The parts both dashboard apps share live in platform/dashboard-kit (OB-2204), outside this app, so Tailwind
    does not see them on its own (PwaRegister's callout, IosStatusBarBand's strip). */
 @source "../../../platform/dashboard-kit/src";
+
+.models {
+  max-width: 60rem;
+  margin: auto;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  --line: color-mix(in srgb, currentColor 19%, transparent);
+  --soft: color-mix(in srgb, currentColor 6%, transparent);
+  & small {
+    display: block;
+    font-size: 13px;
+    opacity: 0.8;
+  }
+  & button,
+  & select,
+  & input:not([type="checkbox"]) {
+    max-width: 100%;
+    min-width: 0;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    padding: 7px 10px;
+  }
+  & select {
+    background: Canvas;
+    color: CanvasText;
+  }
+  & button:not(:disabled),
+  & select {
+    cursor: pointer;
+  }
+  & button:hover:not(:disabled),
+  & [aria-expanded="true"] {
+    background: var(--soft);
+  }
+  & button:disabled {
+    opacity: 0.5;
+  }
+  & h2,
+  & h3 {
+    font-weight: 600;
+    font-size: 17px;
+    margin: 16px 0 4px;
+  }
+  & [role="tablist"],
+  & .model-tools,
+  & form,
+  & footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  & [role="tablist"] {
+    margin-top: 16px;
+    border-bottom: 1px solid var(--line);
+    gap: 2px;
+  }
+  & [role="tab"] {
+    padding: 10px;
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+  }
+  & [aria-selected="true"] {
+    font-weight: 600;
+    border-color: currentColor;
+  }
+  & article {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    margin: 10px 0;
+  }
+  & .model-head {
+    width: 100%;
+    border: 0;
+    text-align: left;
+    padding: 14px;
+    display: grid;
+    grid-template-columns: 155px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px;
+  }
+  & .model-head:disabled {
+    opacity: 1;
+  }
+  & .model-head > span:last-child {
+    font-weight: 500;
+  }
+  & .model-body {
+    padding: 14px;
+    border-top: 1px solid var(--line);
+  }
+  & .model-body > button {
+    margin: 6px 8px 6px 0;
+  }
+  & .model-step {
+    display: grid;
+    grid-template-columns: 90px minmax(0, 1fr) 115px auto;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 8px;
+  }
+  & .model-step .model-tools {
+    gap: 3px;
+  }
+  & .model-step button {
+    border: 0;
+    font-size: 18px;
+    padding: 4px 9px;
+  }
+  & .model-body > .model-tools {
+    margin-top: 10px;
+  }
+  & footer {
+    border-top: 1px solid var(--line);
+    margin-top: 16px;
+    padding: 14px 0;
+  }
+  & footer span {
+    margin-right: auto;
+  }
+  & .model-save:not(:disabled),
+  & .model-save:hover:not(:disabled) {
+    background: #cdd6f4;
+    color: #181825;
+    font-weight: 600;
+  }
+  & .model-warning,
+  & [role="alert"] {
+    color: #f9e2af;
+    opacity: 1;
+  }
+  & [role="status"] {
+    color: #a6e3a1;
+  }
+  @media (max-width: 650px) {
+    & .model-head {
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 6px;
+      padding: 11px;
+    }
+    & .model-head > span:nth-child(2) {
+      grid-row: 2;
+    }
+    & .model-head > span:nth-child(3) {
+      grid-column: 2;
+      grid-row: 1/3;
+    }
+    & .model-step {
+      grid-template-columns: minmax(0, 1fr) 105px;
+      gap: 4px;
+    }
+    & .model-step .model-tools {
+      grid-column: 2;
+      grid-row: 1;
+    }
+    & .model-step select {
+      grid-row: 2;
+    }
+    & .model-body {
+      padding: 10px;
+    }
+    & [role="tab"] {
+      padding: 8px 6px;
+      font-size: 13px;
+    }
+    & footer span {
+      width: 100%;
+    }
+  }
+}

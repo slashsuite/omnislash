@@ -19,14 +19,6 @@ export function modelGroups(favourites: readonly string[], value: string) {
   return { groups, selected: match(favourites, value) };
 }
 
-/** A chain's text (`a, b`) as its entries. */
-export function chainOf(text: string): string[] {
-  return text
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
-}
-
 /** The model a new chain row starts on: the first favourite the chain does not hold yet, else none. */
 export function nextModel(favourites: readonly string[], chain: readonly string[]): string {
   const used = new Set(chain.map((id) => match(favourites, id)));
