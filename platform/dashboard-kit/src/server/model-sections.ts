@@ -3,6 +3,7 @@ import {
   ModelRoutesError,
   parseChain,
   routeNames,
+  setReaderRanges,
   withBuilderRanges,
   withoutRoute,
   withProfileReview,
@@ -10,7 +11,7 @@ import {
   writeProfile,
   type RouteInputs,
 } from "../../../../apps/cli/src/model-routes.ts";
-import { validateReviewReaders, type ReviewReaders } from "../../../../apps/cli/src/review-readers.ts";
+import type { ReviewReaders } from "../../../../apps/cli/src/review-readers.ts";
 
 export type Chain = { chain: string[]; efforts: (string | null)[] };
 export type SectionEdit = { active: string | null } & (
@@ -38,7 +39,8 @@ export function applySection(inputs: RouteInputs, edit: SectionEdit) {
     throw new ModelRoutesError("The active server configuration changed. Reload before saving.");
   let next = server.server;
   if (edit.section === "reviews") {
-    const review = validateReviewReaders(edit.review);
+    if (!Array.isArray(edit.review?.tiers)) throw new ModelRoutesError("Supply the review ranges");
+    const review = setReaderRanges(edit.review, edit.review.tiers);
     if (Object.keys(review.readers).length !== Object.keys(edit.review.readers).length)
       throw new ModelRoutesError("Choose a supported reader and model");
     return withProfileReview(next, profile, review);

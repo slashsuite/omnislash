@@ -20,6 +20,7 @@ import {
   withoutRoute,
   withProvider,
   type RouteInputs,
+  type RouteSource,
 } from "../../../../apps/cli/src/model-routes.ts";
 import { ReviewReadersError, type ConfigIO } from "../../../../apps/cli/src/review-readers.ts";
 import { applySection, type SectionEdit, type Chain } from "./model-sections.ts";
@@ -64,11 +65,13 @@ function viewOf(inputs: RouteInputs, file: { path: string; present: boolean }) {
         local: effective.source === "local" || switched ? chainOf(effective) : null,
       };
     });
-  const bands = builderBandsIn(server, active).map((b) => {
-    const value = chainOf(b);
-    if (b.source === "default") value.chain = value.chain.map((m) => (m.startsWith("claude-") ? withProvider(m) : m));
-    return { from: b.from, to: b.to, value, source: b.source };
-  });
+  const bands: Array<{ from: number; to: number; value: Chain; source: RouteSource }> = builderBandsIn(server, active).map(
+    (b) => {
+      const value = chainOf(b);
+      if (b.source === "default") value.chain = value.chain.map((m) => (m.startsWith("claude-") ? withProvider(m) : m));
+      return { from: b.from, to: b.to, value, source: b.source };
+    },
+  );
   const local = builderBandsIn(inputs, host)
     .filter((b) => switched || b.source === "local")
     .map((b) => ({ from: b.from, to: b.to, value: chainOf(b) }));
