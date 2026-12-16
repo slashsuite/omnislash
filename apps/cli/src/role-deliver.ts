@@ -83,6 +83,10 @@ async function deliverHeld(
   const local = t3BaseUrl();
   // Imported here, not at the top: the handoff (t3/dispatch.ts) imports this module, and commands/role.ts imports dispatch.
   const { startRoleRun } = await import("./commands/role.ts");
+  if (role === "architect") {
+    const { pendingHandoff } = await import("./role-handoff.ts");
+    if (await pendingHandoff(backend, team)) return { kind: "held" };
+  }
   const host = roleHost(backend);
   const [open] = await backend.open(team, role);
   const place = open ? runPlace(open, host, local) : "here";
@@ -108,6 +112,13 @@ async function deliverHeld(
     if (err instanceof MissingThreadError) return { kind: "missing", run: err.run, since: err.since };
     throw err;
   }
+  return drainRoleInbox(inbox, team, role, hold, s, started);
+}
+
+export async function drainRoleInbox(
+  inbox: Pick<InboxBackend, "list" | "read">, team: string, role: TeamRole, hold: RoleHold,
+  s: T3Seam, started: import("./commands/role.ts").RoleStartOutcome,
+): Promise<DeliverOutcome> {
   const reader = roleRunHolder(started.run.id);
   const briefIds = started.inbox_ids;
   const queued: number[] = [];
