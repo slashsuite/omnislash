@@ -1142,7 +1142,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         usage: ["spinoff gateable [--team <name>]"],
         flags: [{ flag: "--team <name>", description: "Filter to projects belonging to a team" }],
         examples: ["spinoff gateable", "spinoff gateable --team core --json"],
-        notes: ["Computes rebuild targets from the locked path table and local git diffs. Keeps the stored verdict visible and verifies a replacement worktree against the tracked upstream branch."],
+        notes: ["Computes rebuild targets from the locked path table and local git diffs.", "Keeps the stored verdict visible and verifies replacement worktrees against the upstream branch."],
       },
       trial: {
         summary: "Run and score blind A/B model trials across paired spinoff builds",
