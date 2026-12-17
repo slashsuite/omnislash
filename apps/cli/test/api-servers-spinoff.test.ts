@@ -9,6 +9,7 @@ import { ErrorAnswer, twoServers, type TwoServers } from "./support/two-servers.
 import { fillLanding, fillSpinoffs, refuseStamps, spinoffRow } from "./support/spinoff-fixture.ts";
 
 let s: TwoServers;
+let undoSh: () => void = () => {};
 let undoT3: () => void = () => {};
 const savedThread = process.env.T3CODE_THREAD_ID;
 
@@ -21,6 +22,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+	undoSh();
+	undoSh = () => {};
 	undoT3();
 	undoT3 = () => {};
 	if (savedThread === undefined) delete process.env.T3CODE_THREAD_ID;
@@ -129,7 +132,7 @@ describe("a team ticket with both servers", () => {
 		s.team.routes.set("POST /spinoffs/ready", (body) => ({ row: { ...row, id: body.id, status: "ready-for-gate" }, already: false, leasesReleased: true }));
 		// Even with CI unchecked, the public-repo check reads the PR. Model a clean
 		// branch one commit ahead of main without depending on local git or gh.
-		const restore = __setSh(([tool, , , command, arg, , rev]) => {
+		undoSh = __setSh(([tool, , , command, arg, , rev]) => {
 			const ok = (out: string) => ({ ok: true, out, err: "" });
 			if (tool === "gh") return { ok: false, err: "no git remotes found" };
 			if (command === "status") return ok("");
@@ -138,7 +141,7 @@ describe("a team ticket with both servers", () => {
 			if (command === "rev-parse") return ok((rev === "HEAD^{commit}" ? "b" : "a").repeat(40));
 			return { ok: false, err: "not configured" };
 		});
-		const res = await run(["spinoff", "handoff", "SS-7", "--no-note", "--ci-unchecked", "no network in the test"]).finally(restore);
+		const res = await run(["spinoff", "handoff", "SS-7", "--no-note", "--ci-unchecked", "no network in the test"]);
 		expect(res.err).toBe("");
 		expect(res.code).toBe(0);
 		const ready = s.team.writes().filter((w) => w.path === "/spinoffs/ready");
