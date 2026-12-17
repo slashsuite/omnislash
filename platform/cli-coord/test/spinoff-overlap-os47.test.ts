@@ -297,6 +297,8 @@ describe("ob spinoff overlap on an API client (OS-47)", () => {
       );
       return { status: res.status, body: (await res.json()) as any };
     };
+    const byItem = await post({ op: "scope", ticket_ref: "former-name", item_id: id });
+    expect(byItem.body.scope.reason).toBe("missing planner scope; missing checker scope");
     const read = await post({ op: "declared", refs: [{ ticket_ref: id, item_id: null }, { ticket_ref: "ZZ-404", item_id: null }] });
     expect(read.body).toEqual({ op: "declared", declared: [{ ticket_ref: id, files: ["a.ts", "apps/"] }, { ticket_ref: "ZZ-404", files: null }] });
     const rows = [{ ref: "OS-90", row: 4, paths: ["apps/x.ts"] }];
@@ -306,4 +308,29 @@ describe("ob spinoff overlap on an API client (OS-47)", () => {
     expect(decisions).toHaveLength(1);
     expect(decisions[0]!.rows).toEqual(rows);
   });
+});
+
+test("scope preview keeps warnings, queue rows and trail intact even with legacy peers", async () => {
+  const w = await world();
+  const sheet = JSON.stringify({ ...side(["bun.lock"]), scope: { version: 1, writes: ["bun.lock"] } });
+  expect((await runCli(w.dbPath, ["spinoff", "check", w.ids.mine, "--architect", sheet, "--reviewer", sheet])).code).toBe(0);
+  const db = openDb(w.dbPath);
+  try {
+    const before = await listSpinoffs(db);
+    const normal = await preview(w.dbPath, w.ids.mine, w.repo, {}, ["--json"]);
+    const explained = await preview(w.dbPath, w.ids.mine, w.repo, {}, ["--json", "--explain-scope"]);
+    const { explanation, ...rest } = JSON.parse(explained.out);
+    expect(rest).toEqual(JSON.parse(normal.out));
+    expect(rest.rows).toEqual([]);
+    expect(explanation.verdict).toBe("wait");
+    expect(explanation.blockingRowIds).toEqual([w.rowA.id, w.rowB.id].sort((a, b) => a - b));
+    const plain = await preview(w.dbPath, w.ids.mine, w.repo, {}, ["--explain-scope"]);
+    expect(plain.out).toContain("scope: wait");
+    expect(plain.out).toContain(`row #${w.rowA.id}: workspace write bun.lock`);
+    expect(plain.launches + explained.launches).toBe(0);
+    expect(await listSpinoffs(db)).toEqual(before);
+    expect(await overlapDecisions(w.dbPath, w.ids.mine)).toEqual([]);
+  } finally {
+    db.close();
+  }
 });

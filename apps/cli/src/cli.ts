@@ -224,6 +224,7 @@ export const FLAGS = {
   notes: { type: "string" },
   position: { type: "string" },
   "dry-run": { type: "boolean" },
+  "explain-scope": { type: "boolean" },
   queue: { type: "boolean" },
   once: { type: "boolean" },
   dep: { type: "string" },

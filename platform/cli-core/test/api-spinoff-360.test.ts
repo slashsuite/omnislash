@@ -2189,3 +2189,38 @@ describe("OS-177: the served queue carries the complexity score", () => {
     60_000,
   );
 });
+
+test("HTTP scope preview reads both scopes without queue writes and tolerates older servers", async () => {
+  const repo = mkdtempSync(join(tmpdir(), "scope-preview-"));
+  try {
+    mkdirSync(join(repo, ".git"));
+    mkdirSync(join(repo, ".moon"));
+    mkdirSync(join(repo, "lib"));
+    mkdirSync(join(repo, "app"));
+    writeFileSync(join(repo, ".moon/workspace.yml"), "projects: {lib: lib, app: app}");
+    writeFileSync(join(repo, "lib/moon.yml"), "{}");
+    writeFileSync(join(repo, "app/moon.yml"), "dependsOn: [lib]");
+    for (const legacy of [false, true]) {
+      const client = stub({
+        "GET /spinoffs/config": configAnswer({ repo_checkouts: { fixture: repo } }),
+        "GET /spinoffs": { spinoffs: [row({ ticket_ref: "peer", item_id: "42", repo: "fixture", status: "launched" })] },
+        "POST /spinoffs/overlap": ({ op, ticket_ref }: Record<string, unknown>) => {
+          if (op === "declared" || legacy) return { op: "declared", declared: [{ files: [] }] };
+          const producer = ticket_ref === "incoming";
+          const side = { version: 1, writes: [producer ? "lib/api" : "app/ui"], reads: [], moves: [], deletes: [],
+            changes: [], consumes: [], resources: [], generators: [], compatibility: producer ? "breaking" : "additive" };
+          return { op, scope: { reason: null, planner: side, checker: side } };
+        },
+      });
+      const r = await runCli(freshDbPath(), ["spinoff", "overlap", "incoming", "--repo", "fixture", "--explain-scope", "--json"], api(client));
+      expect(r.code).toBe(0);
+      const { explanation } = JSON.parse(r.out);
+      expect(explanation.verdict).toBe(legacy ? "needs_refinement" : "wait");
+      if (!legacy) expect(explanation.reasons).toEqual(["row #7: breaking change in lib/api affects project:app"]);
+      expect(client.bodies).toContainEqual({ op: "scope", ticket_ref: "peer", item_id: "42" });
+      expect(client.calls.flatMap((c, i) => c.method === "GET" ? [] : [client.bodies[i]?.op])).toEqual(["declared", "scope", "scope"]);
+    }
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});

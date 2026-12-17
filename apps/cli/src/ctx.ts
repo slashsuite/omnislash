@@ -133,6 +133,7 @@ export interface Flags {
   notes?: string;
   position?: string;
   "dry-run"?: boolean;
+  "explain-scope"?: boolean;
   queue?: boolean;
   once?: boolean;
   dep?: string;

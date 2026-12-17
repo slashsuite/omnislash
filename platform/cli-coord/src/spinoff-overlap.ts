@@ -12,6 +12,10 @@ import type { Store } from "../../../apps/cli/src/db/store.ts";
 import type { Sh } from "./commands/spinoff.ts";
 import { declaredFilesFor } from "./spinoff-check.ts";
 import { ticketItemIdFor } from "./spinoff-item.ts";
+import type { BuildScope } from "./build-scope.ts";
+import { discoverProjectScopes } from "./project-scopes.ts";
+import { explainAffectedProjects } from "./project-graph.ts";
+import { scopeCompatibility } from "./scope-compatibility.ts";
 import { IN_FLIGHT } from "./spinoff-vocab.ts";
 
 /** Lockfiles rebase cleanly with a reinstall, so a shared one is no conflict. Matched by file name, at any depth. */
@@ -128,14 +132,10 @@ export function touchedFiles(sh: Sh, repoPath: string, row: Pick<OverlapRow, "br
   return [...new Set([...lines(diff.out), ...lines(untracked.ok ? untracked.out : "")])];
 }
 
-/**
- * The overlap of `ticket` with every live row in its repo (any status before landed or failed; the ticket's own
- * rows left out). The repo's checkout is fetched once first, so a pushed branch is read as it is on origin.
- */
-export async function overlapFor(ticket: { ref: string; itemId?: string | null; repo: string }, deps: OverlapDeps): Promise<OverlapResult> {
+type Ticket = { ref: string; itemId?: string | null; repo: string };
+
+async function liveRows(ticket: Ticket, deps: OverlapDeps) {
   const itemId = ticket.itemId ?? null;
-  const mine = await deps.declared(ticket.ref, itemId);
-  if (mine === null) return { kind: "unknown" };
   const repoPath = await deps.repoPath(ticket.repo);
   const live: OverlapRow[] = [];
   for (const row of await deps.rows()) {
@@ -143,6 +143,38 @@ export async function overlapFor(ticket: { ref: string; itemId?: string | null; 
     if (!IN_FLIGHT.has(row.status) || row.ticket_ref === ticket.ref || (itemId !== null && row.item_id === itemId)) continue;
     if ((await deps.repoPath(row.repo)) === repoPath) live.push(row);
   }
+  return { live, repoPath };
+}
+
+export async function previewOverlap(
+  ticket: Ticket, deps: OverlapDeps, json: boolean,
+  readScope?: (ref: string, itemId: string | null) => Promise<BuildScope>,
+) {
+  if (!readScope) return printOverlap(ticket, await overlapFor(ticket, deps), json);
+
+  const snapshot = await liveRows(ticket, deps);
+  const result = await overlapFor(ticket, deps, snapshot);
+  const { live, repoPath } = snapshot;
+  const incoming = await readScope(ticket.ref, ticket.itemId ?? null);
+  const scopes = [];
+  for (const row of live) scopes.push({ id: row.id, scope: await readScope(row.ticket_ref, row.item_id ?? null) });
+  const { scopeFor } = discoverProjectScopes(repoPath);
+  const explanation = scopeCompatibility(incoming, scopes, {
+    owner: scopeFor,
+    impact: projects => explainAffectedProjects(repoPath, projects),
+  });
+  printOverlap(ticket, result, json, explanation);
+}
+
+/**
+ * The overlap of `ticket` with every live row in its repo (any status before landed or failed; the ticket's own
+ * rows left out). The repo's checkout is fetched once first, so a pushed branch is read as it is on origin.
+ */
+async function overlapFor(ticket: Ticket, deps: OverlapDeps, snapshot?: Awaited<ReturnType<typeof liveRows>>): Promise<OverlapResult> {
+  const itemId = ticket.itemId ?? null;
+  const mine = await deps.declared(ticket.ref, itemId);
+  if (mine === null) return { kind: "unknown" };
+  const { live, repoPath } = snapshot ?? await liveRows(ticket, deps);
   if (live.length === 0 || mine.length === 0) return { kind: "checked", rows: [] };
   deps.sh(["git", "-C", repoPath, "fetch", "--quiet", "origin"], undefined, FETCH_TIMEOUT_MS); // a failed fetch reads the refs as last fetched
   const hits: OverlapHit[] = [];
@@ -217,13 +249,17 @@ export async function warnDispatchOverlap(
 }
 
 /** The preview's output (`ob spinoff overlap <ticket>`): the same lines, or a JSON object with `--json`. */
-export function printOverlap(ticket: { ref: string; repo: string }, result: OverlapResult, json: boolean): void {
+function printOverlap(ticket: Ticket, result: OverlapResult, json: boolean, explanation?: ReturnType<typeof scopeCompatibility>): void {
   if (json) {
     const rows = result.kind === "checked" ? result.rows.map((h) => ({ ref: h.ref, row: h.row, paths: h.paths, declared_only: h.declaredOnly })) : null;
-    print(JSON.stringify({ ticket: ticket.ref, repo: ticket.repo, checked: result.kind === "checked", rows, lines: renderOverlap(result) }));
+    print(JSON.stringify({ ticket: ticket.ref, repo: ticket.repo, checked: result.kind === "checked", rows, lines: renderOverlap(result), explanation }));
     return;
   }
   const lines = renderOverlap(result);
   if (lines.length === 0) print(`overlap: none for ${ticket.ref}`);
   for (const line of lines) print(line);
+  if (explanation) {
+    print(`scope: ${explanation.verdict}`);
+    for (const reason of explanation.reasons) print(reason);
+  }
 }
