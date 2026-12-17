@@ -169,7 +169,7 @@ export async function previewOverlap(
  * The overlap of `ticket` with every live row in its repo (any status before landed or failed; the ticket's own
  * rows left out). The repo's checkout is fetched once first, so a pushed branch is read as it is on origin.
  */
-export async function overlapFor(ticket: { ref: string; itemId?: string | null; repo: string }, deps: OverlapDeps): Promise<OverlapResult> {
+async function overlapFor(ticket: Ticket, deps: OverlapDeps): Promise<OverlapResult> {
   const itemId = ticket.itemId ?? null;
   const mine = await deps.declared(ticket.ref, itemId);
   if (mine === null) return { kind: "unknown" };
