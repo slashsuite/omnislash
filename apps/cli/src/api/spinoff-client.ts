@@ -472,7 +472,7 @@ export function apiSpinoffSteps(client: ApiClient): SpinoffSteps {
     },
     claim: async (row) => {
       try {
-        const res = await client.claimSpinoff({ id: row.id, host: thisHost() });
+        const res = await client.claimSpinoff({ claim_version: 1, id: row.id, host: thisHost() });
         return { claimed: res.claimed, error: res.error, remoteError: null };
       } catch (e) {
         return { claimed: null, error: null, remoteError: (e as Error).message };
@@ -496,10 +496,10 @@ export function apiSpinoffSteps(client: ApiClient): SpinoffSteps {
     },
     heartbeatClaim: async (row) => {
       try {
-        const claim = { resource: spinoffClaimKey(row.id), holder: row.branch, ttl_s: CLAIM_TTL_S };
+        const claim = { resource: spinoffClaimKey(row.id), holder: row.claim_token ?? row.branch, ttl_s: CLAIM_TTL_S };
         const beat = await client.acquireLease({ ...claim, heartbeat: true });
         // OB-1922: a lapsed claim is not revived by a beat; take it again with a fresh acquire
-        if (!beat.ok && beat.error === "LeaseExpiredError") await client.acquireLease(claim);
+        if (!row.claim_token && !beat.ok && beat.error === "LeaseExpiredError") await client.acquireLease(claim);
       } catch {
         // a missed beat is retried by the next one; a claim that lapses is what reclaim is for (OB-1921)
       }
@@ -517,6 +517,7 @@ export function apiSpinoffSteps(client: ApiClient): SpinoffSteps {
 
 function stampBody(input: StampInput) {
   return {
+    claim_token: input.claim_token,
     id: input.id,
     outcome: input.outcome,
     worktree: input.worktree ?? null,
@@ -1059,7 +1060,7 @@ async function launchEntryOverApi(
   const pending = entry.row;
   let claim: Awaited<ReturnType<ApiClient["claimSpinoff"]>>;
   try {
-    claim = await ctx.client.claimSpinoff({ id: pending.id, holder: holder || null, host: thisHost() });
+    claim = await ctx.client.claimSpinoff({ claim_version: 1, id: pending.id, holder: holder || null, host: thisHost() });
   } catch (e) {
     return { status: "unreachable", row: pending, threadId: null, model: null, error: (e as Error).message };
   }
@@ -1075,6 +1076,7 @@ async function launchEntryOverApi(
   const routeMoves: Array<{ from: string; to: string; note: string }> = []; // OS-145: written on the trail by the host
   try {
     prep = prepareLaunchIn(cfg, row);
+    if (row.claim_base && prep.base_sha !== row.claim_base) throw new AppError("launch base changed");
     if (isDemoRow(row)) await prepareDemoCopies(row, demoEnvFor(cfg.demoEnvByRepo ?? "{}", row.repo), apiDemoPortsIo(ctx.client), overlapSh);
     const launcher = prep.launcher;
     const beat = apiSpinoffSteps(ctx.client).heartbeatClaim;
@@ -1085,6 +1087,7 @@ async function launchEntryOverApi(
     const stamp: StampInput = {
       id: row.id,
       outcome: "launched",
+      claim_token: row.claim_token,
       ...prep,
       session_id: effect.sessionId ?? null,
       t3_thread_id: effect.t3ThreadId ?? null,
@@ -1100,7 +1103,7 @@ async function launchEntryOverApi(
     return { status: "launched", row: effect.adopted ? row : launchRow, threadId: effect.t3ThreadId ?? null, model: effect.model ?? null, effort: effect.effort ?? null, adopted: effect.adopted, error: null };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
-    const stampError = await stampOverApi(ctx, { id: row.id, outcome: "failed", error: msg, ...prep, route_moves: routeMoves });
+    const stampError = await stampOverApi(ctx, { id: row.id, claim_token: row.claim_token, outcome: "failed", error: msg, ...prep, route_moves: routeMoves });
     if (stampError) dbFailures.push({ ticket: row.ticket_ref, detail: claimNotStamped(row, msg, stampError, serverArg(ctx)) });
     return { status: "failed", row, threadId: null, model: null, error: msg };
   }
@@ -1566,7 +1569,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
   // partial-failure messages name, so a human can retype one straight off the error.
   if (sub === "claim") {
     const id = numberFlag(ctx, "id");
-    const res = await ctx.client.claimSpinoff({ id, holder: flag(ctx, "holder") ?? null, host: thisHost() });
+    const res = await ctx.client.claimSpinoff({ claim_version: Number(flag(ctx, "claim-version")) || undefined, id, holder: flag(ctx, "holder") ?? null, host: thisHost() });
     if (ctx.mode === "json") print(JSON.stringify(res, null, 2));
     else if (!res.claimed) print(res.error ? `#${id} left queued: ${res.error}` : `#${id} was not queued: nothing claimed`);
     else if (res.error) print(`#${id} claimed, but not launchable: ${res.error}`);
@@ -1585,6 +1588,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
         id,
         outcome,
         worktree: flag(ctx, "worktree") ?? null,
+        claim_token: flag(ctx, "claim-token"),
         base_sha: flag(ctx, "base-sha") ?? null,
         launcher: flag(ctx, "launcher") ?? null,
         session_id: flag(ctx, "session") ?? null,

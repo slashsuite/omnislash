@@ -169,6 +169,13 @@
       "when": 1797417883603,
       "tag": "0023_spinoff_output_style",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797502265260,
+      "tag": "0024_scope_claim",
+      "breakpoints": true
     }
   ]
 }

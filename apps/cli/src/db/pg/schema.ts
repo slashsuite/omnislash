@@ -1074,3 +1074,12 @@ export const archiveRoleMessage = archiveOf(roleMessage);
 export const archiveRoleStep = archiveOf(roleStep);
 export const archiveScheduledJob = archiveOf(scheduledJob);
 export const archiveScheduledJobRun = archiveOf(scheduledJobRun);
+
+// Durable through handoff. Only the digest of the launcher's generation is stored here.
+export const scopeClaim = pgTable("scope_claim", {
+	row_id: integer("row_id").primaryKey(),
+	project_id: text("project_id").notNull(),
+	generation: text().notNull(),
+	base_sha: text("base_sha"),
+	snapshot: text(),
+});

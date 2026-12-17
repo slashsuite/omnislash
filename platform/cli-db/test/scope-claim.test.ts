@@ -1,0 +1,113 @@
+import { expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { eq } from "drizzle-orm";
+import { spinoffClaim } from "../../../apps/cli/src/api/handlers.ts";
+import { getConfig, setConfig } from "../../../apps/cli/src/config.ts";
+import { openStore, type Store } from "../../../apps/cli/src/db/store.ts";
+import { createItem } from "../../../apps/cli/src/items.ts";
+import { registerProject } from "../../../apps/cli/src/project.ts";
+import { addTeam } from "../../../apps/cli/src/team.ts";
+import { freshPgDatabase } from "../../../apps/cli/test/pg/harness.ts";
+import { claimSpinoffRow, enqueueSpinoff, getSpinoffRow, landSpinoff, markSpinoffReady, reclaimSpinoffs, spinoffClaimKey, stampSpinoff } from "../../cli-coord/src/commands/spinoff.ts";
+import { acquireLeases, heartbeatLease, liveHold } from "../../cli-coord/src/lease.ts";
+import { recordSpinoffCheck } from "../../cli-coord/src/spinoff-check.ts";
+import { zeroUsage } from "../../cli-coord/src/spinoff-tokens.ts";
+
+const flag = "scoped_admission_by_repo";
+
+function checkout(root: string) {
+  mkdirSync(join(root, ".moon"));
+  mkdirSync(join(root, "src"));
+  writeFileSync(join(root, ".moon/workspace.yml"), "projects:\n  app: src\n");
+  writeFileSync(join(root, "src/moon.yml"), "{}");
+  const git = (...args: string[]) => {
+    const result = Bun.spawnSync(["git", "-C", root, ...args]);
+    if (!result.success) throw new Error(result.stderr.toString());
+    return result.stdout.toString().trim();
+  };
+  git("init", "-b", "main");
+  git("add", ".");
+  git("-c", "user.email=test@example.org", "-c", "user.name=test", "commit", "-m", "fixture");
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  return git("rev-parse", "HEAD");
+}
+
+for (const kind of ["sqlite", "postgres"] as const) test(`${kind} independent drains serialize admission and fence stale launches`, async () => {
+  const temp = mkdtempSync(join(tmpdir(), "admission-"));
+  const root = join(temp, "checkout");
+  mkdirSync(root);
+  const base = checkout(root);
+  const pg = kind === "postgres" ? await freshPgDatabase({ empty: true }) : null;
+  const opts = pg ? { kind, connection: pg.options as unknown as Record<string, unknown> } : { kind, path: join(temp, "test.db") };
+  const a = await openStore(opts);
+  const b = await openStore({ ...opts, migrate: false });
+  try {
+    for (const client of [a, b]) client.sqlite?.exec("PRAGMA busy_timeout = 5");
+    await addTeam(a, { name: "alpha" });
+    const project = await registerProject(a, { name: "sample", kind: "side", team: "alpha" });
+    const other = await registerProject(a, { name: "other", kind: "side", team: "alpha" });
+    const toggle = (value: boolean) => setConfig(a, flag, JSON.stringify({ [project.id]: value }));
+    await setConfig(a, flag, JSON.stringify({ [other.id]: false }));
+    await expect(setConfig(a, flag, '{"sample":"true"}')).rejects.toThrow("booleans");
+    await toggle(true);
+    expect(JSON.parse((await getConfig(b, flag))!)[other.id]).toBe(false);
+    await setConfig(a, "repo_checkouts", JSON.stringify({ [project.id]: root }));
+    async function queue(file: string) {
+      const id = await createItem(a, { type: "task", title: file, projectId: project.id });
+      const scope = { version: 1, reads: [], writes: [file], deletes: [], moves: [], consumes: [], changes: [], resources: [], generators: [], compatibility: "additive" };
+      const sheet = { does: "edit", files: [file], questions: [], scores: { problem: 2, scope: 2, done: 2, design: 2, proof: 2, unknowns: 2, size: 2 }, scope };
+      expect((await recordSpinoffCheck(a, id, { architect: sheet, checker: sheet })).verdict).toBe("go");
+      return (await enqueueSpinoff(a, { ticketRef: id, repo: "/client/" + id, branch: "branch-" + id, mode: "interactive", brief: file })).row;
+    }
+    const take = (s: Store, id: number) => spinoffClaim(s, { id, claim_version: 1 });
+    const x = await queue("src/x");
+    const y = await queue("src/x");
+    const z = await queue("src/z");
+    await expect(a.txn("inject failure after acquisition", async tx => {
+      expect((await take(tx, x.id)).claimed).toBeTruthy();
+      throw new Error("injected");
+    })).rejects.toThrow("injected");
+    expect(await liveHold(b, spinoffClaimKey(x.id))).toBeNull();
+    expect(await b.q.select().from(b.t.scopeClaim)).toHaveLength(0);
+    const race = await Promise.all([take(a, x.id), take(b, y.id)]);
+    expect(race.filter(r => r.claimed)).toHaveLength(1);
+    const first = race.find(r => r.claimed)!.claimed!;
+    const loser = first.id === x.id ? y : x;
+    expect(first.claim_base).toBe(base);
+    expect(await liveHold(a, spinoffClaimKey(loser.id))).toBeNull();
+    expect((await getSpinoffRow(b, loser.id))?.status).toBe("pending");
+    const w = await queue("src/w");
+    const disjoint = await Promise.all([take(a, z.id), take(b, w.id)]);
+    expect(disjoint.every(r => r.claimed?.claim_token)).toBe(true);
+    const legacy = await queue("src/legacy");
+    expect((await claimSpinoffRow(b, legacy.id)).claimed).toBeNull();
+    await stampSpinoff(a, { id: first.id, claim_token: first.claim_token, outcome: "launched", base_sha: base });
+    await markSpinoffReady(a, (await getSpinoffRow(a, first.id))!);
+    expect((await take(b, loser.id)).claimed).toBeNull();
+    await landSpinoff(a, first.id, zeroUsage());
+    const next = (await take(b, loser.id)).claimed!;
+    expect(next.claim_token).toBeTruthy();
+    const resource = spinoffClaimKey(next.id);
+    await a.q.update(a.t.lease).set({ heartbeat_at: "2000-01-01T00:00:00Z" }).where(eq(a.t.lease.resource, resource));
+    expect(await reclaimSpinoffs(a)).toHaveLength(1);
+    const retry = (await take(b, next.id)).claimed!;
+    expect(retry.claim_token).not.toBe(next.claim_token);
+    await expect(stampSpinoff(a, { id: next.id, claim_token: next.claim_token, outcome: "failed" })).rejects.toThrow("stale");
+    expect(await heartbeatLease(a, resource, next.claim_token!)).toBe(false);
+    await toggle(false);
+    expect((await take(a, legacy.id)).claimed).toBeNull();
+    for (const row of [retry, ...disjoint.map(r => r.claimed!)]) {
+      await stampSpinoff(b, { id: row.id, claim_token: row.claim_token, outcome: "failed" });
+    }
+    await acquireLeases(a, ["repo:" + project.id], "external", 60);
+    expect((await take(b, legacy.id)).claimed).toBeNull();
+    expect(await liveHold(a, spinoffClaimKey(legacy.id))).toBeNull();
+  } finally {
+    await a.close();
+    await b.close();
+    await pg?.drop();
+    rmSync(temp, { recursive: true, force: true });
+  }
+}, 30_000);

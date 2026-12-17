@@ -117,12 +117,13 @@ const LIVE = ["launching", "launched", "ready-for-gate"];
 export async function repoSlotKeyFor(
   db: Database | Store,
   row: { id: number; ticket_ref: string; item_id?: string | null; trial_leg?: string | null },
+  includeOverrides = false,
 ): Promise<string | null> {
   const legA = row.trial_leg === "b" ? await legARows(db, row.ticket_ref) : [];
   if (legA.some((a) => LIVE.includes(a.status))) return null;
   const itemId = await rowItemId(db, row);
   const key = await itemRepoSlotKey(db, itemId);
-  if (!key) return null;
+  if (!key || includeOverrides) return key;
   // A voided pair's leg b builds alone under the `--parallel` its own leg a was dispatched with: the newest leg a
   // queued before it, never an older pair's.
   const partner = legA.filter((a) => a.id < row.id).reduce<number | null>((max, a) => (max === null || a.id > max ? a.id : max), null);
