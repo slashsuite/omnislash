@@ -13,6 +13,6 @@ test("dispatch guidance distinguishes opt-in admission from the default repo slo
   expect(await skill("going-to-bed")).toContain("**Enabled projects** in `ob-architect`");
   for (const role of ["spinoff", "sentinel"]) {
     const text = await skill(role);
-    expect(text).toMatch(/Enabled projects.*ob-architect/);
+    expect(text).toContain("**Build scope in every project** in `ob-architect`");
   }
 });
