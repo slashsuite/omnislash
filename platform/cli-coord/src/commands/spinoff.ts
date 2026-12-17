@@ -115,7 +115,8 @@ import {
   refuseOpusHigh,
   refuseOpusHighTrial,
   refuseRaisedOpusHigh,
-  announceReadyNote, spikeAnswerRoute,
+  announceReadyNote,
+  spikeAnswerRoute,
   tierFitLine,
   tierFitOf,
   frontmatterField,
@@ -4455,7 +4456,12 @@ async function reviewSpike(s: Store, row: SpinoffRow, itemId: string, decision: 
     if (!item || item.status === "done" || current?.status !== "launched" || !isSpikeTagged(tags)) {
       throw new AppError(`spike ${row.ticket_ref} is no longer building`);
     }
-    const team = item.project_id ? await storeTeamOf(tx)(item.project_id) : null;
+    // A different project's display name can match this id. Resolve only by primary key.
+    const project = tx.t.project;
+    const [owner] = item.project_id
+      ? await tx.q.select({ team: project.team_name }).from(project).where(eq(project.id, item.project_id))
+      : [];
+    const team = owner?.team;
     if (!team) throw new AppError(`spike ${row.ticket_ref} has no owning team; assign its project to a team and retry`);
     const e = tx.t.event;
     const cause = String(row.id);

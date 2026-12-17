@@ -240,6 +240,18 @@ describe("ob spinoff handoff over the API", () => {
     expect(fake.sends.map((m) => m.threadId)).toEqual(["slash-sentinel-thread"]);
   });
 
+  test("a project move cannot replay a stored answer into another team's run", async () => {
+    const { db, dbPath, args, fake } = await spike();
+    expect((await runCli(dbPath, args)).code).toBe(0);
+    expect((await runCli(dbPath, ["t3", "team", "add", "other"])).code).toBe(0);
+    db.exec("UPDATE project SET group_name = 'other'");
+    const retry = await runCli(freshDbPath(), args, api(db, false));
+    expect(retry.code).toBe(1);
+    expect(retry.err).toContain("other architect inbox did not take it");
+    expect(messages(db).map((m) => m.team)).toEqual(["slash"]);
+    expect(fake.sends.map((m) => m.threadId)).toEqual(["architect-thread"]);
+  });
+
   test("missing project team refuses review without guessing a recipient", async () => {
     const { db, dbPath, args, fake } = await spike();
     db.exec("UPDATE project SET group_name = NULL");
