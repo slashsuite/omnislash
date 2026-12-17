@@ -519,6 +519,7 @@ describe("ob spinoff handoff reads the PR's CI (OB-2044, local path)", () => {
     const { itemId } = await seedHandoff(dbPath);
     const db = openDb(dbPath);
     await addTags(db, itemId, ["spike"]);
+    omnislashTeamFor(db, itemId);
     db.close();
     let ghCalled = false;
     restores.push(
@@ -529,7 +530,7 @@ describe("ob spinoff handoff reads the PR's CI (OB-2044, local path)", () => {
       }),
     );
     // OS-180: with the claims-review line, so the handoff gets past that refusal and could have read CI.
-    expect((await runCli(dbPath, ["spinoff", "handoff", itemId, "--note", "claims-review: 0 cut, 0 open (opus: 0, neon: 0)"])).code).toBe(0);
+    expect((await runCli(dbPath, ["spinoff", "handoff", itemId, "--no-note", "--note", "claims-review: 0 cut, 0 open (opus: 0, neon: 0)"])).code).toBe(0);
     expect(ghCalled).toBe(false);
   });
 });
