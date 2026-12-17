@@ -173,7 +173,7 @@ export const ROLE_TRANSITIONS: readonly RoleTransition[] = [
   { from: "backlog", to: "spike", label: "run a spike", event: "a spike is exempt from ## Drilled: dispatched straight from the backlog", actor: "architect", source: DISPATCH_CHECK },
   { from: "backlog", to: "queued", label: "dispatch without check", event: "--no-check is exempt from ## Drilled: ob spinoff <ref> --no-check '<why>'", actor: "architect", source: DISPATCH_CHECK },
   { from: "drilling", to: "spike", label: "run a spike", event: "unknown only by trying; spike ticket dispatched (no score, needs Questions, Box, Done when)", actor: "architect", source: DISPATCH_CHECK },
-  { from: "spike", to: "drilling", label: "report findings for owner review", event: "builder records findings on the parent with ob note; reviewed answer goes directly to the architect for owner review", actor: "builder", source: "skills/ob-architect/SKILL.md:466" },
+  { from: "spike", to: "drilling", label: "report findings for owner review", event: "builder records findings on the parent with ob note; reviewed answer goes directly to the architect for owner review", actor: "builder", source: "skills/ob-architect/SKILL.md:434" },
   { from: "spike", to: "closed", label: "close after owner acceptance or drop", event: "owner explicitly accepts or drops the answer; after both review tags are cleared the architect runs ob close", actor: "architect", source: taskMove("done") },
   { from: "drilling", to: "queued", label: "dispatch without check", event: "still under 70 after two tries: ob spinoff <ref> --no-check '<why>'", actor: "architect", source: DISPATCH_CHECK },
   { from: "queued", to: "launching", label: "pick up from queue", event: "launch claims the row", actor: "system", source: rowEvent("claim") },

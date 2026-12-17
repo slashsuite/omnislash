@@ -94,7 +94,7 @@ A question the owner cannot answer from the dialog alone (a page to look at, a d
 
 **A spike item** is an item tagged `spike`, `for-owner` and `needs-owner` (the spike's handoff added `needs-owner`). A spike tagged `needs-owner` without `for-owner` is an ordinary item.
 
-Show the report PR or, with no PR, the parent findings from the handoff. Check the latest claims review shows zero open findings. Offer accept, feedback, drop and Later. Mark one (Recommended) only when a note on the spike from the architect names it (`ob show <ref>`). Record feedback in the owner’s own words. A bare "feedback" pick gets one follow-up question for the words, and those words are what step 5 notes and sends.
+Read the handoff with `ob show <ref>` or `ob spinoff show <ref>`. Show the report PR or, with no PR, the parent findings. Offer accept, feedback, drop and Later. Mark one (Recommended) only when a note on the spike from the architect names it (`ob show <ref>`). Record feedback in the owner’s own words. A bare "feedback" pick gets one follow-up question for the words, and those words are what step 5 notes and sends.
 
 ## 5. Route each answer, at once
 
