@@ -20,7 +20,22 @@ export interface Snapshot {
   conflicts: Array<{ a: number; b: number; files: string[] }>;
 }
 
-export function conflictCache(common: string, repo: string, base: string, now: number) {
+type Entry = [team: string | null, snapshot: Snapshot];
+
+// A tick visits teams separately. Keep their latest scans together under
+// one checkout-wide limit, most recently checked first.
+function fits(entries: Entry[]): boolean {
+  let heads = 0, rows = 0, pairs = 0;
+  for (const [, s] of entries) {
+    heads += Object.keys(s.heads).length;
+    rows += Object.keys(s.rows).length;
+    pairs += s.conflicts.length;
+  }
+  return heads <= 250 && rows <= 250 && pairs <= 31125;
+}
+
+export function conflictCache(common: string, repo: string, base: string, now: number, team: string | null) {
+  let others: Entry[] = [];
   const file = join(common, "ob-conflicts.json");
   function read(): Snapshot | undefined {
     try {
@@ -28,10 +43,11 @@ export function conflictCache(common: string, repo: string, base: string, now: n
       const raw = readFileSync(file, "utf8");
       const data = raw.slice(64);
       if (digest(data) !== raw.slice(0, 64)) return;
-      const { version, snapshot: s } = JSON.parse(data) as { version: number; snapshot: Snapshot };
-      if (version !== policy || s.repo !== repo || s.base !== base || now < s.checked || now - s.reconciled >= 3600000) return;
-      if (Object.keys(s.heads).length > 250 || Object.keys(s.rows).length > 250 || s.conflicts.length > 31125) return;
-      return s;
+      const { version, entries } = JSON.parse(data) as { version: number; entries: Entry[] };
+      if (version !== policy || !Array.isArray(entries) || entries.length > 250 || !fits(entries)) return;
+      const current = entries.filter(([,s]) => s.repo === repo && s.base === base && now >= s.checked && now - s.reconciled < 3600000);
+      others = current.filter(([scope]) => scope !== team);
+      return current.find(([scope]) => scope === team)?.[1];
     } catch {
       return;
     }
@@ -39,8 +55,10 @@ export function conflictCache(common: string, repo: string, base: string, now: n
   function save(snapshot?: Snapshot) {
     const temp = file + "." + randomUUID();
     try {
-      const data = JSON.stringify({ version: policy, snapshot });
-      if (!snapshot || Buffer.byteLength(data) + 64 > maxBytes) {
+      const entries: Entry[] = snapshot && Object.keys(snapshot.heads).length ? [[team, snapshot], ...others] : others;
+      while (!fits(entries)) entries.pop();
+      const data = JSON.stringify({ version: policy, entries });
+      if (!entries.length || Buffer.byteLength(data) + 64 > maxBytes) {
         unlinkSync(file);
         return;
       }

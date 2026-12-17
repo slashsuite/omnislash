@@ -590,3 +590,34 @@ test("failed merges retry and damaged snapshots trigger exhaustive checks", asyn
   expect((await run(4)).conflicts).toHaveLength(1);
   expect(merges).toBe(4);
 });
+
+test("alternating teams sharing a checkout reuse their own latest results", async () => {
+  const { clone } = fixture();
+  const rows = ["a","b","c","d"].map((branch, i) => row(i+1, branch, branch, clone));
+  for (const r of rows) push(clone,r.branch,{shared:r.branch});
+  let merges = 0;
+  for (const offset of [0,2,0,2]) {
+    const check = await findBranchConflicts(rows.slice(offset,offset+2), {
+      ...deps, team: String(offset), sh: (cmd,...args) => {
+        if (cmd.includes("merge-tree")) merges++;
+        return overlapSh(cmd,...args);
+      },
+    });
+    expect(check.conflicts.map(c => c.a.row)).toEqual([offset+1]);
+  }
+  expect(merges).toBe(6);
+}, spawnBudget(60));
+
+test("a failed path index uses Git and retries the diff on the next tick", async () => {
+  const { clone } = fixture();
+  const rows = ["a","b"].map((branch,i) => row(i+1,branch,branch,clone));
+  for (const r of rows) push(clone,r.branch,{shared:r.branch});
+  let diffs = 0;
+  const run = () => findBranchConflicts(rows,{...deps, sh:(cmd,...args) => {
+    if (cmd[3] === "diff" && ++diffs === 1) return { ok:false, code:128, err:"failed" };
+    return overlapSh(cmd,...args);
+  }});
+  expect((await run()).conflicts).toHaveLength(1);
+  expect((await run()).conflicts).toHaveLength(1);
+  expect(diffs).toBe(3);
+});

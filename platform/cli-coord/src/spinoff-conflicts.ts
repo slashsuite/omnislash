@@ -55,6 +55,7 @@ export interface ConflictDeps {
   repoPath(repo: string): Promise<string> | string;
   sh: Sh;
   nowMs?: () => number;
+  team?: string;
 }
 
 /** What `role tick` reads the check from: the team's rows, and where a ticket's note goes. */
@@ -162,7 +163,12 @@ function side({row, head}: Side): ConflictSide {
   return { row: row.id, ref: row.ticket_ref, item_id: row.item_id ?? null, branch: row.branch, head, thread: rowThread(row) };
 }
 
-/** Reuse only complete scans. Reconstruct the public result from current rows, including current thread ids. */
+/**
+ * Fetch active branches per checkout (restricted to onlyRepo when supplied).
+ * Skip landed heads and same-build pairs. Git exit 1 reports a conflict unless
+ * all named files resolve at land. Other merge failures warn and skip the pair.
+ * Reuse complete scans only, rebuilding conflict sides from current rows.
+ */
 export async function findBranchConflicts(rows: OverlapRow[], deps: ConflictDeps, onlyRepo?: string): Promise<ConflictCheck> {
   const out: ConflictCheck = { conflicts: [], warnings: [], unpushed: [], landed: [] };
   const byRepo = new Map<string, OverlapRow[]>();
@@ -183,7 +189,7 @@ export async function findBranchConflicts(rows: OverlapRow[], deps: ConflictDeps
     const common = dir.ok && dir.out?.replace(/\n$/, "");
     const now = deps.nowMs?.() ?? Date.now();
     const base = main?.base ?? "";
-    const cache = common && isAbsolute(common) ? conflictCache(common, repo, base, now) : undefined;
+    const cache = common && isAbsolute(common) ? conflictCache(common, repo, base, now, deps.team ?? null) : undefined;
     let complete = !!main && live.length <= 250 && got.size + missing.size === new Set(live.map(r => r.branch)).size;
     const prev = complete ? cache?.read() : undefined;
     const next: Snapshot = { repo, base, checked: now, reconciled: prev?.reconciled ?? now, heads: {}, rows: {}, conflicts: [] };
@@ -204,6 +210,7 @@ export async function findBranchConflicts(rows: OverlapRow[], deps: ConflictDeps
         const landed = main && landedOnMain(deps.sh, repo, sha, main);
         if (landed == null) complete = false;
         const diff = !landed && complete && cache && git("diff", "--no-renames", "--no-ext-diff", "--ignore-submodules=none", "--name-status", "-z", base, sha, "--");
+        if (diff && !diff.ok) complete = false;
         info = { landed: !!landed, changes: diff && diff.ok && diff.out !== undefined ? changes(diff.out) : null };
       }
       next.heads[sha] = info;
