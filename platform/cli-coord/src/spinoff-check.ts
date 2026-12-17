@@ -4,6 +4,7 @@
 // says why not. ob never calls a model: the architect runs the checker and hands both JSONs over afterwards, so
 // nothing here can leak one side's score to the other.
 import type { Database } from "bun:sqlite";
+import { parseScope, projectScope, type BuildScope } from "./build-scope.ts";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { DECISION_SOURCE, DECISION_TYPE, recordDecision } from "../../../apps/cli/src/decisions.ts";
@@ -170,7 +171,7 @@ function asCheckSide(name: string, raw: unknown): CheckSide {
     const n = scores?.[c];
     if (n !== 0 && n !== 1 && n !== 2) throw new UsageError(`--${name} needs scores.${c} as 0, 1 or 2`);
   }
-  return side;
+  return side.scope === undefined ? side : { ...side, scope: parseScope(side.scope) };
 }
 
 /** A criterion the architect scored under 2 owes a why-low and a raises-it line (the skill's rule). */
@@ -349,7 +350,7 @@ function refuseEmptyNoCheck(reason: string | null | undefined): void {
   }
 }
 
-interface RecordedCheck {
+interface RecordedCheck extends StoredCheckSheets {
   to: string;
   note?: string;
   body_sha256?: string;
@@ -454,7 +455,7 @@ function isPlannedFile(path: string): boolean {
 }
 
 /** One side of a recorded check, as the payload stores it. */
-type RecordedSide = { files?: unknown };
+type RecordedSide = { files?: unknown; scope?: unknown };
 
 /** A recorded check's payload: the architect's sheet is stored under `planner` ({@link STORED_ARCHITECT}). */
 type StoredCheckSheets = { planner?: RecordedSide; checker?: RecordedSide };
@@ -507,4 +508,23 @@ export function declaredFilesOf(check: StoredCheckSheets): string[] {
 export async function declaredFilesFor(db: Database | Store, ref: string, itemId?: string | null): Promise<string[] | null> {
   const go = await newestGoCheck(db, ref, itemId);
   return go ? declaredFilesOf(go) : null;
+}
+
+/** Select the verdict before inspecting either sheet. A refusal supersedes an earlier go. */
+export async function buildScopeFor(db: Database | Store, ref: string, itemId?: string | null): Promise<BuildScope> {
+  const store = asStore(db);
+  const id = itemId ?? await ticketItemIdFor(store, ref);
+  const item = id ? await getItem(store, id) : null;
+  if (!item) return { reason: "missing ticket" };
+  const events = await eventsForItemFor(store, item.id, TRAIL_LIMIT, { source: DECISION_SOURCE, type: DECISION_TYPE });
+  const checks = checksOf(events);
+  const current = checkOnBody(checks, item.body);
+  if (!current) return { reason: checks.length ? "stale check" : "missing check" };
+  if (current.to !== "go") return { reason: "current check did not pass" };
+  try {
+    return projectScope(current.planner?.scope, current.checker?.scope);
+  } catch (error) {
+    if (error instanceof UsageError) return { reason: "invalid stored scope" };
+    throw error;
+  }
 }

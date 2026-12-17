@@ -1200,7 +1200,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
           { flag: "--resolutions <j>", description: "JSON list of resolutions for reviewer questions" },
         ],
         examples: ["spinoff check APP-12 --architect arch.json --reviewer review.json"],
-        notes: ["Exit 0 on go, exit 1 on no-go; --questions-resolved is retired in favor of --resolutions."],
+        notes: ["Both sheets accept optional scope version 1. See spinoff brief for effective writes and conservative fallback reasons.", "Exit 0 on go, exit 1 on no-go; --questions-resolved is retired in favor of --resolutions."],
       },
       overlap: {
         summary: "Preview the files a ticket shares with live spinoff rows in its repo, without launching",

@@ -1425,10 +1425,12 @@ export interface SpinoffPlannedFilesResponse {
  * check, directories and globs kept), null when it has none. `record`: one `overlap` decision on the ticket's trail.
  */
 export type SpinoffOverlapRequest =
+  | { op: "scope"; ticket_ref: string }
   | { op: "declared"; refs: Array<{ ticket_ref: string; item_id: string | null }> }
   | { op: "record"; ticket_ref: string; rows: Array<{ ref: string; row: number; paths: string[] }>; note: string | null; actor: string | null };
 
 export type SpinoffOverlapResponse =
+  | { op: "scope"; scope: import("../../../../platform/cli-coord/src/build-scope.ts").BuildScope }
   | { op: "declared"; declared: Array<{ ticket_ref: string; files: string[] | null }> }
   | { op: "record"; recorded: boolean };
 

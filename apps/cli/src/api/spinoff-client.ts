@@ -1,3 +1,4 @@
+import { withBuildScope } from "../../../../platform/cli-coord/src/build-scope.ts";
 // ob 360: `ob spinoff` from anywhere the laptop is.
 //
 // THE CLASSIFICATION WAS THE BUG. ob 353 marked the whole command local-only because it touches the
@@ -1778,12 +1779,14 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
     const branch = flag(ctx, "branch") ?? (await apiDefaultBranch(ctx, cfg, repo, rawRef));
     let custom = flag(ctx, "brief");
     if (custom === "-") custom = await readStdin();
-    const brief = await spinoffAskFor(null, rowRepoPathIn(cfg, repo), rawRef, {
+    const base = await spinoffAskFor(null, rowRepoPathIn(cfg, repo), rawRef, {
       brief: custom,
       readItem: () => apiItemBriefSource(ctx.client, rawRef),
       readStage: (slug) => apiProjectStage(ctx.client, slug),
       project: repo,
     });
+    const result = await ctx.client.spinoffOverlap({ op: "scope", ticket_ref: rawRef }).catch(() => null);
+    const brief = withBuildScope(base, result?.op === "scope" ? result.scope : { reason: "scope unavailable" });
     if (ctx.mode === "json") print(JSON.stringify({ ticket: rawRef, branch, brief }, null, 2));
     else print(brief);
     return;

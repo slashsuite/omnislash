@@ -26,7 +26,8 @@ import {
 } from "../../../../apps/cli/src/settings.ts";
 import { registerAgent, listAgents, getAgent } from "../agent.ts";
 import { finishAgent } from "../agent-register.ts";
-import { declaredFilesFor, plannedFilesFor, readCheckInput, recordSpinoffCheck, type CheckResult, refuseUncheckedDispatch, renderCheckResult } from "../spinoff-check.ts";
+import { buildScopeFor, declaredFilesFor, plannedFilesFor, readCheckInput, recordSpinoffCheck, type CheckResult, refuseUncheckedDispatch, renderCheckResult } from "../spinoff-check.ts";
+import { withBuildScope } from "../build-scope.ts";
 import { compareFiles, filesLine, type FilesComparison } from "../spinoff-files.ts";
 import { overlapFor, printOverlap, warnDispatchOverlap } from "../spinoff-overlap.ts";
 import { findBranchConflicts, renderConflictCheck, type ConflictSource } from "../spinoff-conflicts.ts";
@@ -2577,6 +2578,9 @@ export async function claimSpinoffRow(
   // The slot outlives a builder's 900 s agent TTL between beats: a fix loops a test for hours. Same holder, so
   // this only moves its TTL; `ob agent heartbeat` keeps it alive after that.
   if (keys.includes(FLAKE_SLOT_KEY)) await acquireLeases(s, [FLAKE_SLOT_KEY], builderIdOf(row), FLAKE_SLOT_TTL_S);
+  // Read at claim so a queued build cannot carry a stale declaration into its launch.
+  const scope = await buildScopeFor(s, row.ticket_ref, row.item_id).catch(() => ({ reason: "scope unavailable" }));
+  row.brief = withBuildScope(row.brief, scope);
   return { claimed: row, error: null, remoteError: null };
 }
 
@@ -7577,7 +7581,8 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
     const branch = flag(ctx, "branch") ?? (isObRepo(repo) ? resolved?.branch : undefined) ?? (await defaultBranchFor(store, repo, ticketRef)); // OB-1992: a clean repo never takes the issue-number branch
     let custom = flag(ctx, "brief");
     if (custom === "-") custom = await readStdin();
-    const brief = await spinoffAskFor(store, repo, typedRef, { brief: custom, issueHead: resolved?.head, project: repoFlag ?? undefined });
+    const base = await spinoffAskFor(store, repo, typedRef, { brief: custom, issueHead: resolved?.head, project: repoFlag ?? undefined });
+    const brief = withBuildScope(base, await buildScopeFor(store, typedRef));
     if (ctx.mode === "json") print(JSON.stringify({ ticket: ticketRef, branch, brief }, null, 2));
     else print(brief);
     return;

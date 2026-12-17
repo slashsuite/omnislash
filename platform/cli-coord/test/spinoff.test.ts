@@ -498,10 +498,10 @@ describe("CLI: the enqueued launch message is the ticket's brief (1162)", () => 
     expect(brief).toContain("## What to build");
     expect(brief).toContain("## Acceptance");
     expect(brief).not.toContain("Read 1162's brief and implement");
-    // the dry run is the dry run OF the launch message: the same bytes the row carries
+    // The launch adds current scope to the queued text when claimed.
     const dry = await runCli(dbPath, ["spinoff", "brief", "1162", "--repo", repo, "--branch", "1162"]);
     expect(dry.code).toBe(0);
-    expect(dry.out.trimEnd()).toBe(brief.trimEnd());
+    expect(dry.out.trimEnd()).toBe(brief + "\n\n## Build scope — conservative (missing ticket)");
   });
 
   test("no ticket file in the checkout → the ob item's title + body", async () => {
@@ -2154,7 +2154,7 @@ describe("CLI: ob spinoff brief (154/G3)", () => {
   test("a custom --brief head is used", async () => {
     const dbPath = freshDbPath();
     const r = await runCli(dbPath, ["spinoff", "brief", "154", "--repo", fakeRepoDir(), "--brief", "Do the seam."]);
-    expect(r.out.trim()).toBe(withVerdict("Do the seam.", "154").trim());
+    expect(r.out.trim()).toBe(withVerdict("Do the seam.", "154") + "\n\n## Build scope — conservative (missing ticket)");
     expect(r.out).not.toContain("Operating procedure");
   });
 

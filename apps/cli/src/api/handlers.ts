@@ -85,7 +85,7 @@ import {
   resetAgentsAndLeases,
   setAgentRun,
 } from "../../../../platform/cli-coord/src/agent.ts";
-import { declaredFilesFor, plannedFilesFor, recordSpinoffCheck, refuseUncheckedDispatch } from "../../../../platform/cli-coord/src/spinoff-check.ts";
+import { buildScopeFor, declaredFilesFor, plannedFilesFor, recordSpinoffCheck, refuseUncheckedDispatch } from "../../../../platform/cli-coord/src/spinoff-check.ts";
 import { recordOverlap } from "../../../../platform/cli-coord/src/spinoff-overlap.ts";
 import {
   agentLauncherMap,
@@ -1853,6 +1853,7 @@ export async function spinoffPlannedFiles(store: Store, req: SpinoffPlannedFiles
 
 /** OS-47: the overlap warning's store half: declared files read, or the `overlap` decision written, here where the trail is. */
 export async function spinoffOverlap(store: Store, req: SpinoffOverlapRequest): Promise<SpinoffOverlapResponse> {
+  if (req.op === "scope") return { op: "scope", scope: await buildScopeFor(store, req.ticket_ref) };
   if (req.op === "record") {
     return { op: "record", recorded: await recordOverlap(store, req.ticket_ref, req.rows, { note: req.note, actor: req.actor }) };
   }

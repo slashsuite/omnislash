@@ -856,6 +856,36 @@ dead. 191 separated the sweep, which is what let drain join the class. (That job
 the protocol it proved is what `ob spinoff <ref>` itself runs now.) The mechanism stays for the next
 command whose halves will not separate, as `ports` did.
 
+#### Build scope
+
+Each JSON sheet for `spinoff check` can declare the work it expects. For example,
+
+```json
+{
+  "version": 1,
+  "reads": ["schema.json"],
+  "writes": ["src/client.ts"],
+  "deletes": ["old.ts"],
+  "moves": [{"from": "src/v1.ts", "to": "src/v2.ts"}],
+  "consumes": ["package:core"],
+  "changes": ["api:accounts"],
+  "resources": ["database:accounts"],
+  "generators": [{"id": "types", "outputs": ["src/types.ts"]}],
+  "compatibility": "additive"
+}
+```
+
+Put this object under `scope` alongside `files` and `scores`. Use literal repository-relative
+paths without globs or `..`. Both slash styles and dot components normalize to the same path.
+Use nonempty IDs and choose `additive`, `breaking` or `unknown` for compatibility.
+An empty list declares none. Omitted fields leave scope incomplete.
+
+`spinoff brief` and the launch message show both declarations and combined writes, including
+deletes, both ends of moves and generated outputs. The launcher reads scope when it claims
+the queued build. Only the latest check for the current ticket body can supply a passing
+declaration. Missing, stale, refused, incomplete or conflicting information and unknown
+compatibility keep scope conservative. Existing file overlap warnings and dispatch rules stay unchanged.
+
 #### `spinoff <ref>` and `spinoff drain`: the claim/stamp protocol (191, 1589)
 
 Since 1589 `ob spinoff <ref>` runs this protocol for its own row in the same invocation (enqueue →

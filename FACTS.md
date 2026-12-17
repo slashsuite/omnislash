@@ -1,12 +1,13 @@
 # OmniSlash facts
 
-Checked against main at c23118a on 2026-12-17.
+Checked against main at 16d66ab on 2026-12-17.
 
 ## What it is
 OmniSlash is a command-line tool for keeping track of tickets, projects and the agents that work on them.
 It is in alpha, so anything may change or break.
 
 ## Today
+- `spinoff check` stores optional build scopes on both sheets. Launch briefs show declared reads, writes, dependencies, generators and shared resources, or explain why scope remains conservative.
 - `spinoff gateable` keeps the stored verdict visible across machines. A replacement worktree must be clean, unique to the branch in the tracked repository and at its current upstream head. Failed verification blocks landing and explains why.
 - `spinoff-output-style`: `spinoff_output_style` config setting (`off` default, `caveman-50` alternates `caveman-ultra` and `normal` across consecutive newly enqueued non-demo, non-trial rows, `caveman-ultra` assigns every eligible row) stamps `spinoff.output_style` (migration `0023_spinoff_output_style.sql` on SQLite and Postgres) and appends the compact inline `ob-caveman` ultra directive with structured-output exemptions idempotently to `caveman-ultra` briefs; demo rows, model-trial legs, and deduped dispatches are left untouched. `spinoff show` prints `style: <output_style>` when set, and `spinoff style-report [--since <date>] [--json]` compares landed builds across `caveman-ultra` vs `normal` by token medians/means, percent deltas, complexity bands (`1-3`, `4-6`, `7-10`), and verdicts, locally and over the API (skills/ob-caveman/SKILL.md, platform/cli-coord/src/spinoff-style.ts, platform/cli-coord/src/commands/spinoff.ts, apps/cli/src/api/spinoff-client.ts; `bun test test/spinoff-style.test.ts` in platform/cli-coord passes).
 - `repo-slot`: a dispatch (`spinoff <ticket>`) of a ticket in a project whose `repo:<project id>` lease another builder holds exits 1 naming the holder and its ticket, with nothing queued, unless it passes `--parallel '<why>'`, which takes no slot and records the reason on the ticket's trail; flake and `spike` tickets, a trial's leg b while its leg a builds and an item with no project take no slot, and the handoff frees it (platform/cli-coord/src/spinoff-repo-slot.ts, platform/cli-coord/src/commands/spinoff.ts; `bun test test/spinoff-repo-slot.test.ts` in platform/cli-coord passes).
