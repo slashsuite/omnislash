@@ -96,7 +96,7 @@ Locations below are `skills/ob-<name>/SKILL.md:line` at the snapshot. Keep short
 | babysit-pr:30–61,66–81 and land:173,227–228 | Interpret checks and wait on a head | Monitor PR checks owns waiting and wake routing. Land a PR decides when a pass is required. |
 | spinoff:225–233 and skeptical-review:62–85,110–114 | Select readers and handle unavailable legs | Review changes and claims owns reader rules. The ticket procedure requests review and records its result. |
 | swarm:13–34 and arena:13–38 | Budget parallel attempts and pick among results | Run parallel tasks owns cost, dispatch and race rules. Compare drafts calls it and alone owns independent judging and combining artifacts. Preserve simple races. |
-| new-project:58–59,105–107 and wire-ob-architect-into-a-repo:57–86 | Write repo instructions | Configure team repo owns the template. Scaffold project renders it once and resumes setup at step two. |
+| new-project:58–59,105–107 and wire-ob-architect-into-a-repo:72–91 | Write repo instructions | Configure team repo owns the template. Scaffold project renders it once and resumes setup at step two. |
 | take-a-site-to-production:118,259 and deploy-a-worker-on-a-subdomain-of-a-live-zone:25–49,70–91 | Inspect DNS and verify deployment | Deploy worker subdomain owns those checks. Launch or audit site owns broader readiness and any apex-specific decisions. |
 | marketing-copy:70–88 and spinoff:55–59 | Preserve approved wording | Write marketing copy owns approval and transcription rules. Ticket work checks for supplied final text. |
 
