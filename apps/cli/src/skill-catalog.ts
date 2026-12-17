@@ -42,6 +42,8 @@ function indexNames(readme: string): string[] {
   return names;
 }
 
+type Policy = { policy?: { allow_implicit_invocation?: unknown } };
+
 /**
  * Lists every way the skills folder, each skill's frontmatter, its explicit-only
  * policy and the README index are out of step. Empty when the catalog is clean.
@@ -64,9 +66,9 @@ export function catalogProblems(skillsDir: string): string[] {
       const yaml = join(skillsDir, folder, "agents", "openai.yaml");
       if (!existsSync(yaml)) problems.push(`${folder}: disable-model-invocation is true but agents/openai.yaml is missing`);
       else {
-        let metadata: { policy?: { allow_implicit_invocation?: unknown } } | null = null;
+        let metadata: Policy | null;
         try {
-          metadata = Bun.YAML.parse(readFileSync(yaml, "utf8")) as typeof metadata;
+          metadata = Bun.YAML.parse(readFileSync(yaml, "utf8")) as Policy | null;
         } catch {
           problems.push(`${folder}: agents/openai.yaml is not valid YAML`);
           continue;
