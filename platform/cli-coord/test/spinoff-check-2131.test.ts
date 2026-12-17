@@ -16,7 +16,7 @@ import { installFakeT3 } from "../../../apps/cli/test/fake-t3.ts";
 import { OB_API_PREFIX } from "../../../apps/cli/src/api/contract.ts";
 import { createObApi } from "../../../apps/cli/src/api/server.ts";
 import type { ApiRequest, ApiTransport } from "../../../apps/cli/src/api/client.ts";
-import { __setSh, rewriteSpinoffRepoArgv } from "../src/commands/spinoff.ts";
+import { __setSh, claimSpinoffRow, enqueueSpinoff, rewriteSpinoffRepoArgv } from "../src/commands/spinoff.ts";
 import { compareFiles, filesLine } from "../src/spinoff-files.ts";
 import { buildScopeFor, plannedFilesOf } from "../src/spinoff-check.ts";
 
@@ -403,8 +403,10 @@ test("current body and latest verdict govern scope, including legacy and incompl
     await check({ scope: { ...scope, compatibility: "unknown" } });
     expect((await buildScopeFor(db, id)).reason).toContain("unknown checker compatibility");
     await check({ scope });
+    const { row } = await enqueueSpinoff(db, { ticketRef: id, repo, branch: "scope-test", mode: "interactive", brief: "custom" });
     await editItem(db, id, { body: READY + "\nChanged" });
     expect(await preview()).toContain("conservative (stale check)");
+    expect((await claimSpinoffRow(db, row.id)).claimed?.brief).toBe("custom\n\n## Build scope — conservative (stale check)");
   } finally {
     db.close();
   }
