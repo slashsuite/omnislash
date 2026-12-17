@@ -48,3 +48,20 @@ test("human build handoff stops at spike detection", async () => {
   expect(steps.split("\n2.")[0]).toMatch(/ob show .*spike.*stop here/i);
   expect(steps).toMatch(/5\. .*sentinel gates and merges/);
 });
+
+test("report review and build verdicts have separate landing rules", async () => {
+  const plan = await skill("architect");
+  const landing = await skill("land");
+  expect(plan).not.toContain("`blocked`, `partial` or a missing verdict still does not land");
+  expect(plan).toMatch(/accepted spike report PR.*ob-land.*without a build verdict/);
+  expect(landing).toContain("Skip the missing-verdict and ops-only checks");
+  expect(landing).not.toContain("After handoff the gating seat owns this.");
+  expect(landing).toMatch(/never rebase in the gating seat.*invalidate acceptance.*original builder/);
+});
+
+test("interrupted report landing resumes deployment before closure", async () => {
+  const report = (await skill("land")).split("**A spike's report PR.**")[1]!.split("\n\nExcept")[0]!;
+  expect(report).toMatch(/ob issue landed.*resume the full step 5.*deployment/);
+  expect(report).not.toMatch(/ob issue landed.*go to step 5's `ob close`/);
+  expect(report).toMatch(/Step 5:.*recovery.*deployment of the merged SHA.*confirm success.*recheck acceptance.*ob close/i);
+});

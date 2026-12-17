@@ -212,6 +212,31 @@ describe("ob spinoff handoff over the API", () => {
     reopened.close();
   });
 
+  test("restoring a stale approval hold protects the same-commit revision after restart", async () => {
+    const { db, dbPath, ref, item, fake, args } = await spike();
+    expect((await runCli(dbPath, args)).code).toBe(0);
+    const original = messages(db)[0]!.client_key;
+    expect((await runCli(dbPath, ["untag", ref, "needs-owner", "for-owner"])).code).toBe(0);
+    // A report conflict voids approval. Restore the hold before returning the work.
+    expect((await runCli(dbPath, ["tag", ref, "for-owner"])).code).toBe(0);
+    db.close();
+    const reopened = openDb(dbPath);
+    try {
+      expect((await runCli(dbPath, ["close", ref])).err).toContain("for-owner");
+      const revision = [...args.slice(0, -1), `Revised findings; ${claims}`];
+      expect((await runCli(dbPath, revision)).code).toBe(0);
+      expect((await runCli(dbPath, revision)).code).toBe(0);
+      expect(await getTags(reopened, item.id)).toEqual(expect.arrayContaining(["for-owner", "needs-owner"]));
+      const answers = messages(reopened);
+      expect(answers).toHaveLength(2);
+      expect(answers[1]!.client_key).not.toBe(original);
+      expect(fake.sends.map((send) => send.threadId)).toEqual(["architect-thread", "architect-thread"]);
+      expect((await runCli(dbPath, ["close", ref])).code).toBe(1);
+    } finally {
+      reopened.close();
+    }
+  });
+
   test("two clients share a review revision, failed writes roll back and completed reviews stay closed", async () => {
     const { db, dbPath, rowId, item } = await spike();
     const row = (await getSpinoffRow(db, rowId))!;
