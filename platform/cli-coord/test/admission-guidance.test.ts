@@ -10,7 +10,7 @@ test("dispatch guidance distinguishes opt-in admission from the default repo slo
   expect(enabled).toContain("ob config get scoped_admission_by_repo");
   expect(enabled).toContain("`--parallel` does not bypass admission");
   expect(enabled).toContain("ob spinoff overlap <ref> --explain-scope");
-  expect(await skill("going-to-bed")).toContain("**Enabled projects** in `ob-architect`");
+  expect(await skill("going-to-bed")).toContain("**Enabled projects (scoped admission)** in `ob-architect`");
   for (const role of ["spinoff", "sentinel"]) {
     const text = await skill(role);
     expect(text).toContain("**Build scope in every project** in `ob-architect`");

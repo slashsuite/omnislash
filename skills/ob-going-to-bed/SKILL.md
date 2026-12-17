@@ -7,8 +7,9 @@ The user is going to sleep. **Work the entire buildable ticket queue to completi
 
 ## The mandate
 - **Keep going until the frontier is EMPTY.** Dispatch → gate → land → pick the next → repeat. Never stop after one ticket. Never ask "what next?": **there is no one to answer.**
-- **Never block on the user.** Do NOT use AskUserQuestion / EnterPlanMode / any "confirm?": the user is asleep. For every decision, pick the most reasonable option, **LOG it** with `ob overnight decide` (what, why, doubt, undo), and continue.
-- **Keep the pipeline MOVING.** With or without scoped admission, gate and land each build when completion re-invokes you, then dispatch the next. Default to one builder per repo. Any additional builder in the same repo needs `ob-architect`'s 98% no-conflict bar, even on an explicit user request. Check each project's ID in `ob config get scoped_admission_by_repo`. For `true`, also follow **Enabled projects** in `ob-architect`. Log each serial or parallel decision and reason with `ob overnight decide`. On refusal log why, defer that ticket and keep working in another repo if possible.
+- **Never block on the user.** Do NOT use AskUserQuestion / EnterPlanMode / any "confirm?": the user is asleep. For every decision that needs judgment, pick the most reasonable option, **LOG it** with `ob overnight decide` (what, why, doubt, undo), and continue.
+- **Keep the pipeline MOVING.** With or without scoped admission, gate and land each build when completion re-invokes you. Default to one builder per repo. When the user asks for parallel work, actively look for same-repo pairs. Any additional builder in the same repo must clear `ob-architect`'s 98% no-conflict bar. In the JSON map from `ob config get scoped_admission_by_repo`, only a project ID mapped to `true` is enabled. Missing or `false` means off. When enabled, follow **Enabled projects (scoped admission)** in `ob-architect`.
+- Log each parallel admission and each refusal with `ob overnight decide`, including the reason. Routine serial dispatch needs no entry. If `ob spinoff` refuses admission, defer the ticket and work another repo. On the next completion in the blocked repo, recheck and retry when clear. If nothing else can run, keep the planned retry open and wait for completion or the watchdog. Deferred work is still buildable, so the night is not over.
 - **Retry transient failures once**, then move on and log it (a stalled or API-errored subagent is not a reason to stop the night).
 
 ## The floor that does NOT move: "progress over perfection" is not shipping broken
@@ -22,7 +23,7 @@ The user is going to sleep. **Work the entire buildable ticket queue to completi
 - **Interactive / "feel" tickets** (prompt wording, UX, voice, visual polish): build the **functional/mechanical** version, gate it, land it if green, and **LOG "needs your feel-review in the morning."** NEVER self-declare the FEEL done: you cannot judge taste while the user sleeps; that stays the user's call.
 
 ## What to work, in priority order
-1. **Buildable-now, fully-specifiable** (one at a time per repo unless the user asked for parallel work, always subject to **Keep the pipeline MOVING** above): the bulk of the night.
+1. **Buildable-now, fully-specifiable** (follow **Keep the pipeline MOVING** above): the bulk of the night.
 2. **Blocked chains**: as each dependency lands, dispatch the newly-unblocked node.
 3. **Interactive/feel** → build the functional core, land if green, flag for review.
 4. **Needs-you / unsafe** (device · financial-data migration · anything requiring an external send or a human decision that materially risks real state) → **SKIP and LOG**, never force.
@@ -44,8 +45,8 @@ The user is going to sleep. **Work the entire buildable ticket queue to completi
 
 ## Loop shape (the engine)
 1. Read the frontier (`ob next` / the repo tracker / GitHub-issues frontier). Classify every item: buildable-now · interactive/feel · needs-you/unsafe.
-2. Run `ob overnight start --project <project>` first. Use its date as `--night` and log the plan with `ob overnight decide`. Then dispatch the first buildable ticket per repo, register each in `ob` and log every admission decision as you make it. Additional dispatches follow the priority rule above.
-3. On each completion notification: **gate hard → land (the repo's flow: gate the builder's PR, merge it) → log the decision(s) → dispatch newly-unblocked or next-frontier work.**
+2. Run `ob overnight start --project <project>` first. Use its date as `--night` and log the plan with `ob overnight decide`. Dispatch and register the first buildable ticket per repo. Follow **Keep the pipeline MOVING** for additional dispatches, logging and retries.
+3. On each completion notification: **gate hard → land (the repo's flow: gate the builder's PR, merge it) → log key decisions → dispatch newly-unblocked or next-frontier work.**
 4. Repeat until only needs-you/unsafe items remain.
 5. Write the morning summary; update the `ob` note. Then stop; do not invent busywork.
 
