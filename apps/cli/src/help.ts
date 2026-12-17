@@ -1226,7 +1226,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         notes: [
           "Checks fetched heads with git merge-tree and reuses unchanged results until hourly reconciliation.",
           "Skips lockfile-only conflicts, unpushed branches and branches already on origin/main; git failures warn.",
-          "Keeps a disposable checkout cache and exits 0; role tick posts each pair once to the team's sentinel and pauses its loser.",
+          "Exits 0. Role tick posts each pair once to the team's sentinel and pauses its loser.",
         ],
       },
       brief: {
