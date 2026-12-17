@@ -1,14 +1,14 @@
 ---
 name: ob-spinoff
-description: "The ob spinoff operating procedure. A spun-off ob agent runs THIS end to end: build in its wt worktree, pass the moon gate, and COMMIT it on its own branch with its verdict (landable / needs-human / blocked / partial: a `State:` line in an omnibus commit, `ob spinoff state` on the row in every other repo) so the architect can scan several worktrees and know what to do without opening a diff; then checks mergeability, pushes, opens its own PR and hands off with the PR URL, and STOPS (it never merges, deploys or closes: the architect gates and merges; no external tracker, no design/screenshot gates). Reports each gate via its ob status. Repo-specific skill living in ob; composes the general shared skills where relevant. Spinoff is always interactive: the brief is the ticket's own brief, not a pointer to it. Load this when the owner wants the self-gate. Use when you are a spun-off agent working an ob ticket."
+description: "The ob spinoff operating procedure. A spun-off ob agent runs THIS end to end: build in its wt worktree, pass the moon gate, and COMMIT it on its own branch with its verdict (landable / needs-human / blocked / partial: a `State:` line in an omnibus commit, `ob spinoff state` on the row in every other repo) so the architect can scan several worktrees and know what to do without opening a diff; then checks mergeability, pushes, opens its own PR and hands off with the PR URL, and STOPS (it never merges, deploys or closes: the architect gates and merges; a spike answers on its parent instead, and a demo runs a pinned copy until the owner ends it with `ob spinoff demo-done`, which closes the ticket; no external tracker, no design/screenshot gates). Reports each gate via its ob status. Repo-specific skill living in ob; composes the general shared skills where relevant. Spinoff is always interactive: the brief is the ticket's own brief, not a pointer to it. Load this when the owner wants the self-gate. Use when you are a spun-off agent working an ob ticket."
 ---
 
 # ob-spinoff (spinoff operating procedure)
 
-**Check `ob show <ref>` first.** For a `spike`, orient in §0 and work within §1, then follow only **Spike procedure**. For a `demo`, orient in §0, then follow only **Demo procedure**. Skip build-only commit, verdict and handoff instructions.
+**Check `ob show <ref>` first.** A ticket tagged exactly `demo` follows only **Demo procedure**, even when it also carries `spike`. Otherwise, for a `spike`, orient in §0 and work within §1, then follow only **Spike procedure**. Skip build-only commit, verdict and handoff instructions.
 
 You are a spun-off agent on an ob ticket. This is the OmniSlash monorepo (the `ob` tracker):
-no external issue tracker, no web dev-server, no design/screenshot gates. **For builds, you ship your work through a
+no external issue tracker, no web dev-server (a demo runs its own, **Demo procedure**), no design/screenshot gates. **For builds, you ship your work through a
 PR and you never merge it:** you gate, commit, check mergeability, push, open the PR and hand off
 with its URL, then stop. The architect (in a team, its sentinel) gates the PR head, merges it, deploys and closes. Follow this repo's build->land flow
 (its agent rules). Run this in order and REPORT each gate via your ob status before reporting done. No AI/Claude
@@ -92,12 +92,16 @@ End the spike procedure here.
 
 ## Demo procedure
 
-**A ticket tagged `demo` runs a demo instead of building.** Its worktree is pinned on `demo/<ref>` at the ticket's SHA, and nothing ends it but the owner. It never commits, pushes, opens a PR, hands off or abandons: `ob spinoff handoff` and `abandon` refuse a demo.
-- **Set up.** Read the ticket's `## Demo` section: the demo command, what to show, and the env names it needs. You may change anything in the worktree that the demo needs, with no commit: mock data, feature flags, config, ports, env. Add no feature and fix no bug; a bug you find is a note on the ticket (`ob note <ref>`).
-- **Start.** Run the demo command from the worktree as a background task of your harness (Claude Code: `Bash` with `run_in_background`), never with `nohup`, `setsid` or `&`, so the owner can see and stop it. Check that each URL opens before you report it.
-- **Report.** Post the URLs at this machine's network address (`tailscale ip -4`), never localhost, and the names of the env values you set, never their values. Say which SHA runs.
-- **Keep it up.** When the server crashes, read its output, restart it, and say what happened. On the owner's word "reset", stop it, restore the data the `## Demo` section names, and start it again.
-- **End.** When the owner says the demo is done, here or to the architect, run `ob spinoff demo-done <ref> --note '<one line>'` on this machine. It stops the processes in the worktree, removes the worktree and the branch, ends the row and closes the ticket. Then stop.
+**A ticket tagged `demo` runs a demo instead of building.** It never commits, pushes, opens a PR, records a verdict, hands off or abandons: `ob spinoff handoff` and `abandon` refuse a demo. Nothing ends it but the owner. From §0 take only the rules on permission prompts, your builder id and the heartbeat; every §0 path that leads to a verdict, a gate or a handoff is for builds. When a step needs the owner (a sign-in, a value only they have), run `ob agent register --id <branch> --status needs-human --note '<the step>'`, keep what already runs, and wait.
+
+- **Copies.** The after copy is your worktree, pinned on `demo/<ref>` at the row's SHA. When the dispatch had `--before <sha>`, a before copy sits beside it at `<worktree>-before` on `demo/<ref>-before`, with `OB_DEMO_SIDE=before` in its `.ob-demo.env`. Run, check, reset and end every copy the row has.
+- **Ports and address.** ob leased each copy its own ports and wrote `.ob-demo.env` in its root: `OB_DEMO_SIDE`, one line per port name, and `OB_DEMO_HOST` (the tailnet address, else the LAN address). Start each copy on those ports only: bind `0.0.0.0` with a strict port (Vite: `--host --port "$PORT" --strictPort`). Never take a port from `ob ports next` and never release a demo lease; `demo-done` releases them.
+- **Set up.** Read the ticket's `## Demo` section: the demo command, what to show, the env names it needs, and the demo data with its restore command. You may change anything in a copy that the demo needs, with no commit: mock data, feature flags, config, env. Add no feature and fix no bug; a bug you find is a note on the ticket (`ob note <ref>`).
+- **Start.** Run each copy's demo command as a background task of your thread's shell tool (on a Claude thread, `Bash` with `run_in_background`), never with `nohup`, `setsid` or `&`, so the owner can see and stop it. Keep each task's id. Before you report a URL, open it at `http://<OB_DEMO_HOST>:<port>` from this machine and check it answers.
+- **Report.** Post each URL at `OB_DEMO_HOST`, never localhost, labelled with its side and the SHA it runs (`git -C <copy> rev-parse HEAD`). Name the env values you set, never their values.
+- **Keep it up.** Your harness tells you when a background task exits; between turns, run `ob agent heartbeat <branch>`. When a copy exits that you did not stop, read its output, restart it once and say what happened. When it fails again, stop restarting: note the error on the ticket and ask the owner. A stop you made for a reset or for `demo-done` is not a crash.
+- **Reset.** On the owner's word "reset", stop the copies, run the restore command the `## Demo` section names on the demo data it names, and start them again. When the section names no demo data or no restore command, ask the owner before you change any data.
+- **End.** When the owner says the demo is done, here or to the architect, run `ob spinoff demo-done <ref> --note '<one line>'` on this machine. It stops the processes in every copy, removes the worktrees and branches, releases the ports, ends the row and closes the ticket. Then stop.
 
 End the demo procedure here. The following sections apply only to builds.
 
