@@ -179,7 +179,7 @@ function oneLine(err: unknown): string {
  */
 async function tickConflicts(backend: TickBackend, result: TickTeamResult, source: ConflictSource, rows: OverlapRow[], seam: () => Promise<T3Seam>): Promise<void> {
   const team = result.team;
-  const check = await findBranchConflicts(rows, source);
+  const check = await findBranchConflicts(rows, { ...source, team });
   result.conflict_warnings.push(...check.warnings);
   const sentinel = await backend.inbox.list(team, CONFLICT_ROLE, true);
   const open = openYields(sentinel);

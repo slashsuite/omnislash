@@ -9,6 +9,8 @@
 // out. For each pair the higher priority ticket wins, and at equal priority the lower row (queued first); the tick
 // stops the loser's thread and tells it to wait, then tells it to check the target and go on once every winner it yields to
 // has landed or stopped. The pause is recorded as the sentinel message's key, so it needs no table.
+import { changes, independent } from "./conflict-candidates.ts";
+import { conflictCache, type Snapshot } from "./conflict-cache.ts";
 import { existsSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import type { Sh, ShResult } from "./commands/spinoff.ts";
@@ -52,6 +54,8 @@ export interface ConflictDeps {
   /** A row's `repo` as a checkout path on this machine, so a slug and a path for one repo compare equal. */
   repoPath(repo: string): Promise<string> | string;
   sh: Sh;
+  nowMs?: () => number;
+  team?: string;
 }
 
 /** What `role tick` reads the check from: the team's rows, and where a ticket's note goes. */
@@ -128,37 +132,42 @@ export function rowThread(row: Pick<OverlapRow, "launcher" | "t3_thread_id">): s
  * OS-259: fetch origin/main and return its tree id, or null (with a warning) when it cannot be read; then no branch is
  * read as landed.
  */
-function fetchMainTree(sh: Sh, repo: string, warnings: string[]): string | null {
+function fetchMainTree(sh: Sh, repo: string, warnings: string[]): { tree: string; base: string } | null {
   const f = sh(["git", "-C", repo, "fetch", "--quiet", "--no-tags", "origin", refspec("main")], undefined, FETCH_TIMEOUT_MS);
   if (!f.ok) {
     // A repo with no main on origin has nothing landed: no warning, as for a branch that is not pushed.
     if (!missingRef(f)) warnings.push(`conflicts: git fetch main in ${repo} failed: ${why(f)}`);
     return null;
   }
-  const t = sh(["git", "-C", repo, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/main^{tree}"], undefined, GIT_TIMEOUT_MS);
-  const tree = t.ok ? (t.out ?? "").trim() : "";
+  const t = sh(["git", "-C", repo, "rev-parse", "--quiet", "refs/remotes/origin/main^{commit}", "refs/remotes/origin/main^{tree}"], undefined, GIT_TIMEOUT_MS);
+  const [base, tree] = t.ok ? (t.out ?? "").trim().split("\n") : [];
   if (!tree) warnings.push(`conflicts: git rev-parse origin/main in ${repo} failed: ${why(t)}`);
-  return tree || null;
+  return base && tree ? { base, tree } : null;
 }
 
 /**
  * OS-259: is a branch head already on origin/main: an ancestor of it (a merge or fast-forward), or a head whose
  * changes main already holds (a squash merge: merging it into main changes nothing).
  */
-function landedOnMain(sh: Sh, repo: string, head: string, mainTree: string): boolean {
-  if (sh(["git", "-C", repo, "merge-base", "--is-ancestor", head, "refs/remotes/origin/main"], undefined, GIT_TIMEOUT_MS).code === 0) return true;
-  const m = sh(["git", "-C", repo, "merge-tree", "--write-tree", "refs/remotes/origin/main", head], undefined, GIT_TIMEOUT_MS);
-  return m.code === 0 && (m.out ?? "").split("\n")[0]?.trim() === mainTree;
+function landedOnMain(sh: Sh, repo: string, head: string, main: { base: string; tree: string }): boolean | undefined {
+  const ancestor = sh(["git", "-C", repo, "merge-base", "--is-ancestor", head, main.base], undefined, GIT_TIMEOUT_MS);
+  if (ancestor.code === 0) return true;
+  const m = sh(["git", "-C", repo, "merge-tree", "--write-tree", main.base, head], undefined, GIT_TIMEOUT_MS);
+  if (m.code === 0 && m.out?.split("\n")[0]?.trim() === main.tree) return true;
+  if (ancestor.code !== 1 || (m.code !== 0 && m.code !== 1)) return;
+  return false;
+}
+
+type Side = { row: OverlapRow; head: string };
+function side({row, head}: Side): ConflictSide {
+  return { row: row.id, ref: row.ticket_ref, item_id: row.item_id ?? null, branch: row.branch, head, thread: rowThread(row) };
 }
 
 /**
- * Test-merge every pair of running rows (pending, launching, launched, ready-for-gate, with a branch) in each repo
- * that has two or more. Per repo: one fetch of their branches, then `git merge-tree --write-tree --name-only` on each
- * pair's fetched heads. Exit 0 is clean, 1 a conflict, anything else a warning that skips the pair. A head
- * already on origin/main is left out as landed. A pair whose
- * only conflicted files are resolved at land (lockfiles, FACTS.md) is clean; one with a real file too reports only
- * the real files. A repo with no checkout on this machine is skipped. `onlyRepo` (a checkout path) limits the check to
- * that repo.
+ * Fetch active branches per checkout (restricted to onlyRepo when supplied).
+ * Skip landed heads and same-build pairs. Git exit 1 reports a conflict unless
+ * all named files resolve at land. Other merge failures warn and skip the pair.
+ * Reuse complete scans only, rebuilding conflict sides from current rows.
  */
 export async function findBranchConflicts(rows: OverlapRow[], deps: ConflictDeps, onlyRepo?: string): Promise<ConflictCheck> {
   const out: ConflictCheck = { conflicts: [], warnings: [], unpushed: [], landed: [] };
@@ -174,41 +183,81 @@ export async function findBranchConflicts(rows: OverlapRow[], deps: ConflictDeps
   for (const [repo, live] of byRepo) {
     if (live.length < 2) continue;
     const { got, missing } = fetchBranches(deps.sh, repo, [...new Set(live.map((r) => r.branch))], out.warnings);
-    const mainTree = fetchMainTree(deps.sh, repo, out.warnings);
-    const sides: Array<{ row: OverlapRow; head: string }> = [];
+    const main = fetchMainTree(deps.sh, repo, out.warnings);
+    const git = (...args: string[]) => deps.sh(["git", "-C", repo, ...args], undefined, GIT_TIMEOUT_MS);
+    const dir = git("rev-parse", "--path-format=absolute", "--git-common-dir");
+    const common = dir.ok && dir.out?.replace(/\n$/, "");
+    const now = deps.nowMs?.() ?? Date.now();
+    const base = main?.base ?? "";
+    // Merge drivers, rename settings and path quoting can change without a push.
+    const config = git("config", "--null", "--get-regexp", "^(merge|diff|core)\\.");
+    const settings = config.ok ? config.out : config.code === 1 && !config.err ? "" : undefined;
+    const cache = common && isAbsolute(common) && settings !== undefined
+      ? conflictCache(common, repo, base, now, deps.team ?? null, settings) : undefined;
+    let complete = !!main && live.length <= 250 && got.size + missing.size === new Set(live.map(r => r.branch)).size;
+    const prev = complete ? cache?.read() : undefined;
+    const next: Snapshot = { repo, base, checked: now, reconciled: prev?.reconciled ?? now, heads: {}, rows: {}, conflicts: [] };
+    const sides = new Map<number, Side>();
+    const changed = new Set<number>();
     for (const row of live) {
       if (missing.has(row.branch)) out.unpushed.push({ row: row.id, ref: row.ticket_ref, branch: row.branch });
       if (!got.has(row.branch)) continue;
-      const head = deps.sh(["git", "-C", repo, "rev-parse", "--verify", "--quiet", `refs/remotes/origin/${row.branch}^{commit}`], undefined, GIT_TIMEOUT_MS);
+      const head = git("rev-parse", "--verify", "--quiet", `refs/remotes/origin/${row.branch}^{commit}`);
       const sha = head.ok ? (head.out ?? "").trim() : "";
-      if (sha && mainTree !== null && landedOnMain(deps.sh, repo, sha, mainTree)) out.landed.push({ row: row.id, ref: row.ticket_ref, branch: row.branch });
-      else if (sha) sides.push({ row, head: sha });
-      else out.warnings.push(`conflicts: git rev-parse origin/${row.branch} in ${repo} failed: ${why(head)}`);
+      if (!sha) {
+        complete = false;
+        out.warnings.push(`conflicts: git rev-parse origin/${row.branch} in ${repo} failed: ${why(head)}`);
+        continue;
+      }
+      let info = next.heads[sha] ?? prev?.heads[sha];
+      if (!info) {
+        const landed = main && landedOnMain(deps.sh, repo, sha, main);
+        if (landed == null) complete = false;
+        const diff = !landed && complete && cache && git("diff", "--no-renames", "--no-ext-diff", "--ignore-submodules=none", "--name-status", "-z", base, sha, "--");
+        if (diff && !diff.ok) complete = false;
+        info = { landed: !!landed, changes: diff && diff.ok && diff.out !== undefined ? changes(diff.out) : null };
+      }
+      next.heads[sha] = info;
+      if (info.landed) {
+        out.landed.push({ row: row.id, ref: row.ticket_ref, branch: row.branch });
+        continue;
+      }
+      sides.set(row.id, { row, head: sha });
+      next.rows[row.id] = JSON.stringify([sha, row.branch, row.ticket_ref, row.item_id]);
+      if (prev?.rows[row.id] !== next.rows[row.id]) changed.add(row.id);
     }
-    for (let i = 0; i < sides.length; i++) {
-      for (let j = i + 1; j < sides.length; j++) {
-        const [x, y] = [sides[i]!, sides[j]!];
+
+    for (const c of prev?.conflicts ?? []) {
+      if (sides.has(c.a) && sides.has(c.b) && !changed.has(c.a) && !changed.has(c.b)) next.conflicts.push(c);
+    }
+    for (const id of changed) {
+      for (const other of sides.keys()) {
+        if (id === other || (id > other && changed.has(other))) continue;
+        const a = Math.min(id, other);
+        const b = Math.max(id, other);
+        const x = sides.get(a)!;
+        const y = sides.get(b)!;
         if (sameBuild(x.row, y.row)) continue;
-        const r = deps.sh(["git", "-C", repo, "merge-tree", "--write-tree", "--name-only", x.head, y.head], undefined, GIT_TIMEOUT_MS);
+        if (prev && independent(next.heads[x.head]!.changes, next.heads[y.head]!.changes)) {
+          // A shared ancestor is insufficient: criss-cross merges can have several best bases.
+          const bases = git("merge-base", "--all", x.head, y.head);
+          if (bases.ok && bases.out?.trim() === base) continue;
+        }
+        const r = git("merge-tree", "--write-tree", "--name-only", x.head, y.head);
         if (r.code === 0) continue;
         if (r.code !== 1) {
+          complete = false;
           out.warnings.push(`conflicts: git merge-tree ${x.row.ticket_ref} ${y.row.ticket_ref} in ${repo} failed: ${why(r)}`);
           continue;
         }
         const paths = conflictedPaths(r.out ?? "");
         const files = paths.filter((p) => !isResolvedAtLand(p));
-        if (paths.length > 0 && files.length === 0) continue;
-        const side = (s: { row: OverlapRow; head: string }): ConflictSide => ({
-          row: s.row.id,
-          ref: s.row.ticket_ref,
-          item_id: s.row.item_id ?? null,
-          branch: s.row.branch,
-          head: s.head,
-          thread: rowThread(s.row),
-        });
-        out.conflicts.push({ repo, a: side(x), b: side(y), files });
+        if (!paths.length || files.length) next.conflicts.push({ a, b, files });
       }
     }
+    next.conflicts.sort((x,y) => x.a - y.a || x.b - y.b);
+    for (const {a,b,files} of next.conflicts) out.conflicts.push({repo, a: side(sides.get(a)!), b: side(sides.get(b)!), files});
+    cache?.save(complete ? next : undefined);
   }
   return out;
 }
