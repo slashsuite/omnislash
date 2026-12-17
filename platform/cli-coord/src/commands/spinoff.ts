@@ -94,7 +94,9 @@ import {
   spikeAwaitsOwner,
   spikeClaimsReviewMissing,
   spikeEndError,
-  spikeWantsOwnerReview,
+  FOR_OWNER_TAG,
+  spikeHeldForOwner,
+  spikeOwnerReviewRefusal,
 } from "../spinoff-spike.ts";
 import { renderSendBack, sendBackSpinoff, type SendBackDeps } from "../spinoff-sendback.ts";
 import { renderReopen, reopenSpinoff, type ReopenDeps } from "../spinoff-reopen.ts";
@@ -2736,6 +2738,8 @@ export async function landSpinoff(
   const rows = (await s.q.select().from(s.t.spinoff).where(eq(s.t.spinoff.id, id)).limit(1)) as SpinoffRow[];
   const row = rows[0];
   if (!row) throw new AppError(`no spinoff #${id}`);
+  const itemId = row.item_id ?? (await ticketItemIdFor(s, row.ticket_ref));
+  if (itemId && spikeHeldForOwner(await getTags(s, itemId))) throw new AppError(spikeOwnerReviewRefusal(row.ticket_ref));
   // OB-1920: only a building or handed-off row lands; a queued or launching one has nothing to land.
   // OB-1993: a zero read (a machine with no transcripts) never overwrites a count the row already has.
   const keep = usage.totalTokens === 0 && (row.total_tokens ?? 0) > 0;
@@ -4088,8 +4092,9 @@ export async function reconcileSpinoffs(
     // OB-1826: a closed spike's ticket reads `done`, which is a landing for any other row. A spike has nothing
     // to land, so a reconcile that runs between the close and its stamp retires it as the spike end the close
     // would have, never as `merged`.
-    if (isSpikeTagged(await spinoffTicketTagsFor(db, row.ticket_ref, row.item_id))) {
-      if (originDone) {
+    const tags = await spinoffTicketTagsFor(db, row.ticket_ref, row.item_id);
+    if (isSpikeTagged(tags)) {
+      if (originDone && !spikeHeldForOwner(tags)) {
         try {
           await stampSpinoff(db, { id: row.id, outcome: "failed", error: spikeEndError("closed") });
           await finishRowAgent(db, row);
@@ -4465,27 +4470,19 @@ export async function markSpinoffReady(
     if (claims) throw new AppError(`spike ${row.ticket_ref}: ${claims}`);
     // --note still goes on the trail, as building → building: the row does not move.
     await recordRowDecision(s, row, spinoffStatusWord(row.status), spinoffStatusWord(row.status), decision);
-    // A spike whose output is for the owner waits on the owner's review: `needs-owner` holds its close (closeAndLand)
-    // until the owner accepts it. A repeat handoff adds it again, since new output needs a new review.
-    if (spikeWantsOwnerReview(tags)) {
-      const itemId = row.item_id ?? (await ticketItemIdFor(s, row.ticket_ref));
-      if (itemId) {
-        await addTags(s, itemId, [NEEDS_OWNER_TAG]);
-        const item = await getItem(s, itemId);
-        const team = item?.project_id ? await storeTeamOf(s)(item.project_id) : null;
-        // The item's own ref, as the close refusal names it: the row's ticket ref can be another number (1133).
-        await appendNote(s, itemId, ownerReviewItemNote(item?.ref ?? itemId, { team, thread: row.t3_thread_id }));
-      }
-    }
-    const ownerReview = spikeWantsOwnerReview(tags) || spikeAwaitsOwner(tags);
+    // Feedback clears only needs-owner. Every reviewed answer starts a new review.
+    const itemId = row.item_id ?? (await ticketItemIdFor(s, row.ticket_ref));
+    if (!itemId) throw new AppError(`Cannot resolve spike ${row.ticket_ref} for owner review`);
+    await addTags(s, itemId, [FOR_OWNER_TAG, NEEDS_OWNER_TAG]);
+    const item = await getItem(s, itemId);
+    const team = item?.project_id ? await storeTeamOf(s)(item.project_id) : null;
+    await appendNote(s, itemId, ownerReviewItemNote(item?.ref ?? itemId, { team, thread: row.t3_thread_id }));
     const existing = await getAgent(s, builderIdOf(row));
     if (existing) {
       await registerAgent(s, {
         id: existing.id,
         status: "readying",
-        note: ownerReview
-          ? "spike answered: it waits on the owner's review (needs-owner), so the sentinel does not close it"
-          : "spike answered: the sentinel reads the notes on the parent, then closes the spike",
+        note: "spike answered: it waits on the owner's review (needs-owner), so the sentinel does not close it",
         ttlS: existing.ttl_s,
       });
     }

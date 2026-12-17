@@ -371,6 +371,7 @@ describe("ob spinoff handoff on a spike (OB-1826)", () => {
     const res = await runCli(s.dbPath, ["spinoff", "handoff", s.spike, ...CLAIMS]);
     expect(res.code).toBe(0);
     expect(res.out).toContain(url);
+    expect(fake.sends[0]!.message).toContain("Wait for owner acceptance before merging");
     expect(fake.sends).toHaveLength(1);
     expect(fake.sends[0]!.message).toContain(url);
     expect(fake.sends[0]!.message).not.toContain("no commit and no PR");
@@ -614,9 +615,8 @@ describe("the notes and the split (OB-1826)", () => {
 
   test("the spike notes say what the architect does next and never claim a landing", () => {
     const answered = spikeAnsweredNote({ ticket: "OB-9", branch: "ob-9", worktree: "/wt/ob-9", rowId: 4, composedAt: "2026-11-06T00:00:00Z" });
-    expect(answered).toContain("ob close OB-9");
-    expect(answered).toContain("git worktree remove --force /wt/ob-9");
-    expect(answered).toContain("git branch -D ob-9");
+    expect(answered).toContain("do not close it");
+    expect(answered).not.toContain("git worktree remove");
     expect(spikeClosedNote({ ticket: "OB-9" })).not.toContain("landed:");
     // `ob close` withdraws a queued spike note for that ticket, and only that ticket's (1205).
     expect(isReadyingNoteFor(answered, "OB-9")).toBe(true);
@@ -658,7 +658,7 @@ describe("a spike whose output is for the owner waits on the owner's review", ()
     db.close();
     const ref = item.ref ?? s.spike;
     expect(item.body).toContain("Question: does the owner accept this spike's output?");
-    expect(item.body).toContain("Architect: architect-");
+    expect(item.body).toContain("Architect: architect-omnislash");
     expect(item.body).toContain(`ob untag ${ref} needs-owner for-owner`);
     expect(fake.sends).toHaveLength(1);
     expect(fake.sends[0]!.message).toContain("do not close it");
@@ -667,18 +667,21 @@ describe("a spike whose output is for the owner waits on the owner's review", ()
     expect(isReadyingNoteFor(fake.sends[0]!.message, ref)).toBe(true);
   });
 
-  test("a spike without for-owner is unchanged", async () => {
+  test("a plain spike gains both owner tags at handoff", async () => {
     const { s, fake, res } = await handoffWith([]);
     expect(res.code).toBe(0);
-    expect(await tagsOf(s.dbPath, s.spike)).not.toContain("needs-owner");
-    expect(fake.sends[0]!.message).toContain("Then close the spike");
+    expect(await tagsOf(s.dbPath, s.spike)).toEqual(expect.arrayContaining(["for-owner", "needs-owner"]));
+    expect(fake.sends[0]!.message).toContain("do not close it");
+    expect(res.out).not.toContain("then closes");
   });
 
   test("a repeat handoff puts needs-owner back after it was removed", async () => {
-    const { s } = await handoffWith(["for-owner"]);
+    const { s } = await handoffWith([]);
     expect((await runCli(s.dbPath, ["untag", s.spike, "needs-owner"])).code).toBe(0);
     expect(await tagsOf(s.dbPath, s.spike)).not.toContain("needs-owner");
-    const again = await runCli(s.dbPath, ["spinoff", "handoff", s.spike, ...CLAIMS]);
+    expect(await tagsOf(s.dbPath, s.spike)).toContain("for-owner");
+    expect((await runCli(s.dbPath, ["close", s.spike])).code).toBe(1);
+    const again = await runCli(s.dbPath, ["spinoff", "handoff", s.spike, "--note", "revised findings; claims-review: 0 cut, 0 open"]);
     expect(again.code).toBe(0);
     expect(await tagsOf(s.dbPath, s.spike)).toContain("needs-owner");
   });

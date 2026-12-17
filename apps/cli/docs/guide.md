@@ -1046,6 +1046,10 @@ claims no landing at all, so an unverifiable start only ever leaves a row un-ret
 **`ob spinoff watch [--once]`**: it
 blocks on the DB directory, reconciles by git-state on each change, and prints `ticket · branch · outcome`
 for each spinoff that newly transitions to done (`landed`: a **merge into main**, or `handed-off`: the stamp from
+For spikes, a reviewed handoff adds `for-owner` and `needs-owner` even if the investigation began without them.
+For feedback, remove only `needs-owner` and hand off the revised findings after another claims review.
+Once the owner accepts or drops the spike, run `ob untag <ref> needs-owner for-owner` before closing it.
+
 `ob spinoff handoff` / `/ob-spinoff-handoff` — the human gesture that hands an interactive spinoff to the
 architect to gate, no merge required); `--once` exits `0` after the first such transition so it
 can run as a one-shot background task that re-invokes the architect. **Reportedness is persisted on the row**

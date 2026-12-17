@@ -164,17 +164,26 @@ describe("a spike waiting on the owner's review is not closed", () => {
     }
   });
 
-  test("after the owner's untag the close goes through and retires the row as a spike end", async () => {
+  test("reconciliation cannot retire a held spike even with a stale done status", async () => {
+    const { dbPath, id, rowId } = await seed(["for-owner"]);
+    const db = openDb(dbPath);
+    db.query("UPDATE item SET status = 'done' WHERE id = ?").run(id);
+    db.close();
+    expect((await runCli(dbPath, ["spinoff", "reconcile"])).code).toBe(0);
+    expect((await rowStatus(dbPath, rowId)).status).toBe("launched");
+  });
+
+  test.each(["accepted", "dropped"])("owner %s the spike and cleared the hold before close", async (outcome) => {
     const { dbPath, id, rowId } = await seed();
     const untag = await runCli(dbPath, ["untag", id, "needs-owner", "for-owner"]);
     expect(untag.code).toBe(0);
     const db = openDb(dbPath);
     expect(await getTags(db, id)).toEqual(["spike"]);
     db.close();
-    const res = await runCli(dbPath, ["close", id, "--note", "accepted"]);
+    const res = await runCli(dbPath, ["close", id, "--note", outcome]);
     expect(res.code).toBe(0);
     const row = await rowStatus(dbPath, rowId);
     expect(row.status).toBe("failed");
-    expect(row.error).toStartWith("spike:");
+    expect(row.error).toBe(`spike: ${outcome}`);
   });
 });

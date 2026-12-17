@@ -42,7 +42,7 @@ import { overlapFor, printOverlap, warnDispatchOverlap, type DispatchOverlapDeps
 import { findBranchConflicts, renderConflictCheck, type ConflictDeps, type ConflictSource } from "../../../../platform/cli-coord/src/spinoff-conflicts.ts";
 import { IN_FLIGHT } from "../../../../platform/cli-coord/src/spinoff-vocab.ts";
 import { WORK_TAGS } from "../work-tags.ts";
-import { formatSpikeReport, isSpikeTagged, spikeAwaitsOwner, spikeWantsOwnerReview } from "../../../../platform/cli-coord/src/spinoff-spike.ts";
+import { formatSpikeReport, isSpikeTagged, spikeAwaitsOwner, spikeHeldForOwner } from "../../../../platform/cli-coord/src/spinoff-spike.ts";
 import { parseSince, reportMix } from "../../../../platform/cli-coord/src/spinoff-mix.ts";
 import { parseStyleSince, reportStyle } from "../../../../platform/cli-coord/src/spinoff-style.ts";
 import { abandonSpinoff, renderAbandon, type AbandonDeps } from "../../../../platform/cli-coord/src/spinoff-abandon.ts";
@@ -337,7 +337,7 @@ async function ownerReviewAfterStamp(client: ApiClient, row: RowItemRef & { tick
   } catch (e) {
     if (e instanceof ApiError && e.status === 404) return null;
     warn("could not read the spike's tags after the handoff; the note follows the tags read before it");
-    return spikeWantsOwnerReview(before) || spikeAwaitsOwner(before) ? row.ticket_ref : null;
+    return isSpikeTagged(before) ? row.ticket_ref : null;
   }
 }
 
@@ -676,6 +676,7 @@ async function apiReconcile(
     const signalled = row.status === READY_FOR_GATE ? doneIds.has(row.ticket_ref) : originDone.has(row.id);
     if (!branchDone && !signalled) continue;
     landing.add(row.id);
+    if (spikeHeldForOwner(await apiItemTags(ctx.client, row))) continue;
     // This machine's transcript, and only this machine's; OB-1991: the reader the row's model names.
     const usage = readRowTokens(row);
     const prUrl = mergedPrUrlFor(repo, row.branch); // OS-163: read HERE, where gh and the checkout are

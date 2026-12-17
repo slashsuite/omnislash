@@ -376,6 +376,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     examples: ['close APP-12 --note "Merged in PR #88"', "close APP-12 --dry-run"],
     notes: [
       "Marks active spinoff rows landed, settles builder T3 threads, and withdraws queued handoff notes.",
+      "Every reviewed spike waits for owner acceptance or drop. Feedback clears needs-owner only.",
       "Closing a spike retires its spinoff row as failed without marking it landed.",
       "A ticket with a live demo row is not closed; end the demo with spinoff demo-done <ticket>.",
     ],
