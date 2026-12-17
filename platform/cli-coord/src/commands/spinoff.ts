@@ -7566,7 +7566,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
   }
 
   if (sub === "brief") {
-    // Print the same launch message enqueue would store — dry-run/inspection, no launch (154/G3, 563).
+    // Preview the queued text plus the scope that claim would add now.
     // Since 1162 that message is COMPOSED FROM THE TICKET (title + what to build + acceptance + do not),
     // read off the checkout this repo names, so the dry run shows what the thread will open on.
     const rawRef = ctx.args[1];
