@@ -42,7 +42,7 @@ import { overlapFor, printOverlap, warnDispatchOverlap, type DispatchOverlapDeps
 import { findBranchConflicts, renderConflictCheck, type ConflictDeps, type ConflictSource } from "../../../../platform/cli-coord/src/spinoff-conflicts.ts";
 import { IN_FLIGHT } from "../../../../platform/cli-coord/src/spinoff-vocab.ts";
 import { WORK_TAGS } from "../work-tags.ts";
-import { formatSpikeReport, isSpikeTagged, spikeAwaitsOwner, spikeHeldForOwner } from "../../../../platform/cli-coord/src/spinoff-spike.ts";
+import { formatSpikeReport, isSpikeTagged, spikeHeldForOwner } from "../../../../platform/cli-coord/src/spinoff-spike.ts";
 import { parseSince, reportMix } from "../../../../platform/cli-coord/src/spinoff-mix.ts";
 import { parseStyleSince, reportStyle } from "../../../../platform/cli-coord/src/spinoff-style.ts";
 import { abandonSpinoff, renderAbandon, type AbandonDeps } from "../../../../platform/cli-coord/src/spinoff-abandon.ts";
@@ -315,40 +315,28 @@ function readItem(client: ApiClient, idOrRow: string | RowItemRef): Promise<Item
 }
 
 /** OB-2180: an item over the API, or null when the ref names no item here (a 404 is a miss, anything else throws). */
-async function apiItemOrNull(client: ApiClient, idOrRef: string | RowItemRef): Promise<{ id: string; status: string } | null> {
+async function apiItemOrNull(client: ApiClient, idOrRef: string | RowItemRef): Promise<ItemResponse["item"] | null> {
   try {
-    const { item } = await readItem(client, idOrRef);
-    return { id: item.id, status: item.status };
+    return (await readItem(client, idOrRef)).item;
   } catch (e) {
     if (e instanceof ApiError && e.status === 404) return null;
     throw e;
   }
 }
 
-/**
- * After the stamp: the ref to untag when the spike waits on the owner's review (its item's own ref), else null. The host
- * may have added needs-owner, so the item is read again. If that read fails, the tags read before the stamp decide, by
- * the rule markSpinoffReady applies.
- */
-async function ownerReviewAfterStamp(client: ApiClient, row: RowItemRef & { ticket_ref: string }, before: readonly string[]): Promise<string | null> {
+/** Prefer the current item ref. A dispatch number can name a different item, so keep the pre-handoff identity on read failure. */
+async function ownerReviewAfterStamp(client: ApiClient, row: RowItemRef, before: ItemResponse["item"] | null): Promise<string> {
   try {
     const { item } = await readItem(client, row);
-    return spikeAwaitsOwner(item.tags ?? []) ? (item.ref ?? item.id) : null;
-  } catch (e) {
-    if (e instanceof ApiError && e.status === 404) return null;
-    warn("could not read the spike's tags after the handoff; the note follows the tags read before it");
-    return isSpikeTagged(before) ? row.ticket_ref : null;
+    return item.ref ?? item.id;
+  } catch {
+    warn("could not refresh the spike's ref after handoff; using the recorded item identity");
+    return before?.ref ?? before?.id ?? row.item_id ?? row.ticket_ref;
   }
 }
 
-/** An item's tags over the API; none when the ticket is not an item here (OB-1826). */
-async function apiItemTags(client: ApiClient, idOrRef: string | RowItemRef): Promise<string[]> {
-  try {
-    return (await readItem(client, idOrRef)).item.tags ?? [];
-  } catch (e) {
-    if (e instanceof ApiError && e.status === 404) return [];
-    throw e;
-  }
+async function apiItemTags(client: ApiClient, row: RowItemRef): Promise<string[]> {
+  return (await apiItemOrNull(client, row))?.tags ?? [];
 }
 
 /** OB-2230: an item's priority name over the API, or null when the ref names no item here. */
@@ -1623,8 +1611,8 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
     // OB-1826: a spike's worktree is dirty by design, so the dirty rule does not apply; the rule that does is
     // that it commits documentation only (OB-2227). The client has no store, so it reads the item's own tags over the API, by the
     // item id or else the ticket ref (the host's fallback); the host decides again when it stamps (`markSpinoffReady`).
-    const preTags = await apiItemTags(ctx.client, found);
-    const spikeTagged = isSpikeTagged(preTags);
+    const preItem = await apiItemOrNull(ctx.client, found);
+    const spikeTagged = isSpikeTagged(preItem?.tags ?? []);
     // A ticket shipped as several PRs: the branch this handoff gates, checked here, where the checkout is.
     const branch = spikeTagged ? null : handoffBranchFor(found, flag(ctx, "branch"));
     const target = branch ? { ...found, branch } : found;
@@ -1664,8 +1652,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
     });
     const tierFitRecorded = res.tierFit ?? null;
     // OB-2227: a spike may carry a documentation commit and its PR; read here, where the checkout is.
-    // After the stamp the tags are read again: the host may have put the spike on the owner's review.
-    const spikeDoc = res.spike ? { ...spikeDocFactsFor(res.row), ownerReview: await ownerReviewAfterStamp(ctx.client, res.row, preTags) } : null;
+    const spikeDoc = res.spike ? { ...spikeDocFactsFor(res.row), ownerReview: await ownerReviewAfterStamp(ctx.client, res.row, preItem) } : null;
     const state = rowVerdictState(res.row);
     // 1133: the builder's readying note comes back WITH the stamp (the host read it before overwriting it),
     // so the client never has to read the registry before the stamp and cannot get that order wrong.

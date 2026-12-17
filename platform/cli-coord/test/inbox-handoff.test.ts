@@ -20,7 +20,7 @@ import { createObApi } from "../../../apps/cli/src/api/server.ts";
 import type { ApiTransport } from "../../../apps/cli/src/api/client.ts";
 import type { RoleMessage } from "../../../apps/cli/src/inbox.ts";
 import { registerAgent } from "../src/agent.ts";
-import { createItem, getItem } from "../../../apps/cli/src/items.ts";
+import { addTags, createItem, getItem } from "../../../apps/cli/src/items.ts";
 import { enqueueSpinoff, getSpinoffRow } from "../src/commands/spinoff.ts";
 import { __setSh } from "./sh-no-pr.ts";
 
@@ -163,6 +163,29 @@ describe("ob spinoff handoff over the API", () => {
     };
     return { api: { base: BASE, token: TOKEN, transport } };
   }
+
+  test("a reviewed spike names the item even when its dispatch number differs and a second read fails", async () => {
+    fakeGit();
+    const { ref, rowId, db } = await seed();
+    const item = (await getItem(db, ref))!;
+    await addTags(db, item.id, ["spike"]);
+    db.query("UPDATE spinoff SET ticket_ref = '12345', item_id = ? WHERE id = ?").run(item.id, rowId);
+    const fake = fakeSeam();
+    restores.push(__setT3Seam(fake.seam));
+    const deps = api(db, false);
+    const send = deps.api.transport;
+    let reads = 0;
+    deps.api.transport = async (req) => {
+      if (req.method === "GET" && req.url.includes(`/items/${item.id}`) && ++reads === 2) {
+        return { status: 500, body: "item read failed" };
+      }
+      return send(req);
+    };
+    const res = await runCli(freshDbPath(), ["spinoff", "handoff", "12345", "--note", "claims-review: 0 cut, 0 open"], deps);
+    expect(res.code, res.err).toBe(0);
+    expect(res.out).toContain(`ob untag ${ref} needs-owner for-owner`);
+    expect(fake.sends[0]!.message).toContain(`ob untag ${ref} needs-owner for-owner`);
+  });
 
   test("a server with the inbox route stores one handoff row and queues it into the open run", async () => {
     fakeGit();
