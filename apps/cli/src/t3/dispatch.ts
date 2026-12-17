@@ -40,7 +40,7 @@ import { DEFAULT_COMPLEXITY, DEFAULT_TIER_MODELS, TIER_COMPLEXITY, complexityOf,
 import { getItem, getTags } from "../items.ts";
 import { getAgent, listAgents, registerAgent, setAgentRun } from "../../../../platform/cli-coord/src/agent.ts";
 import { isTeamRoleAgent, teamRoleAgentId, teamRoleOf, teamThreadIdOf, type HandoffDispatch, type HandoffRoute, type TeamRole } from "../team.ts";
-import { storeHandoffQuietly, type HandoffMessage } from "../inbox.ts";
+import { SPIKE_ANSWER_PREFIX, storeHandoffQuietly, type HandoffMessage } from "../inbox.ts";
 import { renderDelivery, type DeliverOutcome } from "../role-deliver.ts";
 import { itemDispatchRefs, spinoffRowsServingItem, type ServingRows } from "../../../../platform/cli-coord/src/spinoff-item.ts";
 import { NEEDS_YOU_MARKER, stateDisplayLines } from "../../../../platform/cli-coord/src/spinoff-state-reason.ts";
@@ -2302,7 +2302,7 @@ export async function announceReadyNote(input: ReadyNoteInput): Promise<ReadyNot
       });
   const clientRequestId = input.answerId === undefined
     ? readyNoteRequestId(row.id, input.headSha ?? null, input.state)
-    : `ob-spike-answer-v1-${row.id}-${input.answerId}`;
+    : `${SPIKE_ANSWER_PREFIX}${row.id}-${input.answerId}`;
 
   // One queued send to a known thread, with one retry: the team sentinel's bound thread and a dispatcher's thread alike.
   const sendTo = async (threadId: string, who: string): Promise<ReadyNoteOutcome> => {
@@ -2385,13 +2385,13 @@ export async function announceReadyNote(input: ReadyNoteInput): Promise<ReadyNot
         via: `${label}: ${renderDelivery(d)}`,
       };
     } catch (err) {
-      return { ...(input.answerId ? { spikeAnswer: true } : {}), ticket: row.ticket_ref, threadId: null, outcome: "failed", reason: t3Reason(`the ${label} could not start or take the note (the handoff is stored, unread)`, err) };
+      return { ...(input.answerId !== undefined ? { spikeAnswer: true } : {}), ticket: row.ticket_ref, threadId: null, outcome: "failed", reason: t3Reason(`the ${label} could not start or take the note (the handoff is stored, unread)`, err) };
     }
   }
 
   // The note reaches a role only through its inbox and its open run: a note that could not be stored is not delivered.
   const why = !role ? `${target.agentId} is not a team role` : !stored ? `the ${target.label} inbox did not take it` : "nothing here can start the role's run";
-  return { ...(input.answerId ? { spikeAnswer: true } : {}), ticket: row.ticket_ref, threadId: null, outcome: "failed", reason: `the readying note for ${row.ticket_ref} was not delivered: ${why}` };
+  return { ...(input.answerId !== undefined ? { spikeAnswer: true } : {}), ticket: row.ticket_ref, threadId: null, outcome: "failed", reason: `the readying note for ${row.ticket_ref} was not delivered: ${why}` };
 }
 
 /**

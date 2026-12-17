@@ -104,6 +104,7 @@ import {
   assertHandoffWorktree,
   assertOwnerYesForRow,
   spikeDocFactsFor,
+  type SpikeHandoff,
   assertHandoffCiForRow,
   handoffBranchFor,
   noteWithCi,
@@ -763,7 +764,7 @@ async function announceReadyOverApi(
   tierFit: string | null,
   repeat = false,
   spike = false,
-  spikeDoc: { answer?: { id: number; team: string } | undefined; committed: boolean; prUrl: string | null; ownerReview?: string | null } | null = null,
+  spikeDoc: SpikeHandoff | null = null,
 ): Promise<ReadyNoteOutcome> {
   const outcome = await composeReadyOverApi(ctx, row, state, builderNote, tierFit, repeat, spike, spikeDoc);
   if (outcome.outcome === "skipped") return outcome;
@@ -783,7 +784,7 @@ async function composeReadyOverApi(
   tierFit: string | null,
   repeat = false,
   spike = false,
-  spikeDoc: { answer?: { id: number; team: string } | undefined; committed: boolean; prUrl: string | null; ownerReview?: string | null } | null = null,
+  spikeDoc: SpikeHandoff | null = null,
 ): Promise<ReadyNoteOutcome> {
   // OB-2255, OS-181: the note goes to the ticket's team's sentinel, started if it has none; a project in no team gets none.
   return announceReadyNote({

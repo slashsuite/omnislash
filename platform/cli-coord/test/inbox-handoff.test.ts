@@ -10,6 +10,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { freshDbPath, runCli, addProject } from "../../../apps/cli/test/helpers.ts";
+import { decisionsForItem } from "../../../apps/cli/src/decisions.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { T3Error, type T3SendInput } from "../../../apps/cli/src/t3/client.ts";
 import { __setReadyNoteRetryMs, __setT3Seam, isReadyingNoteFor, worktreeRepoOf, type T3Seam } from "../../../apps/cli/src/t3/dispatch.ts";
@@ -18,7 +19,7 @@ import { installFakeT3 } from "../../../apps/cli/test/fake-t3.ts";
 import { sqliteStoreFor } from "../../../apps/cli/src/db/store.ts";
 import { createObApi } from "../../../apps/cli/src/api/server.ts";
 import type { ApiTransport } from "../../../apps/cli/src/api/client.ts";
-import type { RoleMessage } from "../../../apps/cli/src/inbox.ts";
+import { sendRoleMessage, type RoleMessage } from "../../../apps/cli/src/inbox.ts";
 import { registerAgent } from "../src/agent.ts";
 import { addTags, createItem, getItem, getTags, removeTags } from "../../../apps/cli/src/items.ts";
 import { enqueueSpinoff, getSpinoffRow, markSpinoffReady } from "../src/commands/spinoff.ts";
@@ -231,6 +232,37 @@ describe("ob spinoff handoff over the API", () => {
     other.close();
   });
 
+  test("a review cannot return an id from an unrelated transaction that rolls back", async () => {
+    const { db, rowId, item } = await spike();
+    const store = sqliteStoreFor(db);
+    const row = (await getSpinoffRow(store, rowId))!;
+    const submit = () => markSpinoffReady(store, row, { note: claims });
+    let resolve!: () => void;
+    const hold = new Promise<void>((done) => { resolve = done; });
+    const unrelated = store.txn("unrelated", async () => {
+      await hold;
+      throw new Error("rolled back");
+    });
+    try {
+      await expect(submit()).rejects.toThrow("retry the spike handoff");
+    } finally {
+      resolve();
+      await expect(unrelated).rejects.toThrow("rolled back");
+    }
+    expect(messages(db)).toHaveLength(0);
+    expect(await getTags(db, item.id)).toEqual(["spike"]);
+    expect((await submit()).answer?.team).toBe("slash");
+  });
+
+  test("a repeat report stays on the trail without opening another review", async () => {
+    const { db, dbPath, item, args } = await spike();
+    expect((await runCli(dbPath, args)).code).toBe(0);
+    const revised = "another detail; claims-review: 1 cut, 0 open";
+    expect((await runCli(dbPath, [...args.slice(0, -1), revised])).code).toBe(0);
+    expect((await decisionsForItem(db, item.id)).map((d) => d.note)).toContain(revised);
+    expect(messages(db)).toHaveLength(1);
+  });
+
   test("a legacy waiting answer stays in the sentinel inbox on replay", async () => {
     const { db, dbPath, item, fake, args } = await spike();
     await addTags(db, item.id, ["needs-owner", "for-owner"]);
@@ -238,6 +270,20 @@ describe("ob spinoff handoff over the API", () => {
     expect((await runCli(dbPath, args)).code).toBe(0);
     expect(messages(db).map((m) => m.role)).toEqual(["sentinel"]);
     expect(fake.sends.map((m) => m.threadId)).toEqual(["slash-sentinel-thread"]);
+  });
+
+  test("an inbox key already stored for another recipient cannot count as successful delivery", async () => {
+    const { db, rowId, ref, args, fake } = await spike();
+    const row = (await getSpinoffRow(db, rowId))!;
+    const { answer } = await markSpinoffReady(db, row, { note: claims });
+    await sendRoleMessage(db, {
+      team: "slash", role: "sentinel", kind: "handoff", from: ref, ref, body: "different recipient",
+      clientKey: `ob-spike-answer-v1-${rowId}-${answer!.id}`,
+    });
+    const retry = await runCli(freshDbPath(), args, api(db, false));
+    expect(retry.code).toBe(1);
+    expect(retry.err).toContain("different recipient");
+    expect(fake.sends).toHaveLength(0);
   });
 
   test("a project move cannot replay a stored answer into another team's run", async () => {

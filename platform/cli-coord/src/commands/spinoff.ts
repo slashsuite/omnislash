@@ -4472,6 +4472,8 @@ async function reviewSpike(s: Store, row: SpinoffRow, itemId: string, decision: 
       .where(and(eq(e.item_id, itemId), eq(e.type, "spike_answer"), eq(e.cause, cause)))
       .orderBy(desc(e.id)).limit(1);
     if (previous && !tags.includes(FOR_OWNER_TAG)) throw new AppError(`spike ${row.ticket_ref} review already ended`);
+    // Each handoff keeps its report, even when delivery reuses a pending review.
+    await recordDecision(tx, itemId, "building", "building", { ...decision, spinoffRow: row.id });
     // A waiting answer predating revision keys keeps its original sentinel route.
     if (tags.includes(NEEDS_OWNER_TAG)) {
       if (!previous) return undefined;
@@ -4482,13 +4484,16 @@ async function reviewSpike(s: Store, row: SpinoffRow, itemId: string, decision: 
       return { id: previous.id, team };
     }
     const [answer] = await tx.q.insert(e).values({ ts: nowIso(), source: "ob", type: "spike_answer", item_id: itemId, cause, payload: JSON.stringify({ team }) }).returning({ id: e.id });
-    await recordDecision(tx, itemId, "building", "building", { ...decision, spinoffRow: row.id });
     await addTags(tx, itemId, [FOR_OWNER_TAG, NEEDS_OWNER_TAG]);
     await appendNote(tx, itemId, ownerReviewItemNote(item.ref ?? itemId, { team, thread: current.t3_thread_id }));
     return { id: answer!.id, team };
   });
   if (!s.sqlite) return write();
-  const pending = (reviewWrites.get(s.sqlite) ?? Promise.resolve()).then(write);
+  const pending = (reviewWrites.get(s.sqlite) ?? Promise.resolve()).then(() => {
+    // Never publish an id that an unrelated transaction on this handle can roll back.
+    if (s.sqlite?.inTransaction) throw new AppError("another write is in progress; retry the spike handoff");
+    return write();
+  });
   reviewWrites.set(s.sqlite, pending.then(() => {}, () => {}));
   return pending;
 }
@@ -5220,6 +5225,11 @@ export function mergedPrUrlFor(repoPath: string, branch: string): string | null 
   }
 }
 
+export type SpikeHandoff = ReturnType<typeof spikeDocFactsFor> & {
+  answer?: ReadySpinoffResult["answer"];
+  ownerReview?: string | null;
+};
+
 /** What a spike's handoff says about its branch (OB-2227): whether it carries a doc commit, and its open PR. */
 export function spikeDocFactsFor(row: Pick<SpinoffRow, "worktree" | "branch" | "base_sha">): { committed: boolean; prUrl: string | null } {
   if (!existsSync(row.worktree)) return { committed: false, prUrl: null };
@@ -5490,7 +5500,7 @@ async function announceReadyForRow(
   tierFit: string | null,
   repeat = false,
   spike = false,
-  spikeDoc: { answer?: { id: number; team: string } | undefined; committed: boolean; prUrl: string | null; ownerReview?: string | null } | null = null,
+  spikeDoc: SpikeHandoff | null = null,
 ): Promise<ReadyNoteOutcome> {
   // OB-2255, OS-181: the note goes to the ticket's team's sentinel, started if it has none; a project in no team gets none.
   const route = spikeDoc?.answer ? spikeAnswerRoute(spikeDoc.answer.team) : await teamHandoffTarget({
