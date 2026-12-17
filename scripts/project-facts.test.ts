@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { composeFacts } from "./project-facts";
+import { checkFactsShape, composeFacts } from "./project-facts";
 
 const root = join(import.meta.dir, "..");
 const cli = "docs/project-facts/cli.md";
@@ -46,5 +46,31 @@ test("reject missing, stale or conflicting project facts", () => {
     expect(check).toThrow("ob-dashboard.md");
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const head = "# OmniSlash facts\n\nChecked against main at abc1234 on 2026-01-01.\n\n## What it is\nA tool.\n\n";
+const tail = "## Licence\n- `licence`: source available\n\n## Where it runs\n- `checkout-linux`: runs on Linux\n";
+const shape = (text: string) => () => checkFactsShape(text);
+
+test("the checked-in facts match the shape the product site parses", () => {
+  expect(shape(readFileSync(join(root, "FACTS.md"), "utf8"))).not.toThrow();
+  expect(shape(`${head}## Today\n- \`a\`: one\n\n## Planned\n- \`b\`: two\n\n${tail}`)).not.toThrow();
+});
+
+test("reject a fact line the product site cannot parse, naming its line", () => {
+  const command = "- `spinoff check` stores optional build scopes on both sheets.";
+  expect(shape(`${head}## Today\n${command}\n\n${tail}`)).toThrow(`line 9: expected '- \`<id>\`: <text>': ${command}`);
+  expect(shape(`${head}## Today\n- \`a\`: one\n\n${tail}\n## Project documentation\n`)).toThrow(
+    "line 17: expected no more headings: ## Project documentation",
+  );
+  for (const [today, licence, error] of [
+    ["- `a`: one\n- `a`: two", "- `licence`: x", "line 10: duplicate id a: - `a`: two"],
+    ["- `a` one", "- `licence`: x", "line 9: expected '- `<id>`: <text>': - `a` one"],
+    ["- `a`: one\n## What it is", "- `licence`: x", "line 10: heading out of order: ## What it is"],
+    ["- `a`: one", "- `licence`: x\n- `other`: y", "line 13: Licence holds only `licence`: - `other`: y"],
+  ] as const) {
+    const text = `${head}## Today\n${today}\n\n## Licence\n${licence}\n\n## Where it runs\n- \`w\`: here\n`;
+    expect(shape(text)).toThrow(error);
   }
 });
