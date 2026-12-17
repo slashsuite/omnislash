@@ -126,6 +126,11 @@ function inspectSkillLinks(home: string, checkouts: Checkouts): SkillLink[] {
     const target = canonical(resolve(dir, readlinkSync(linkPath)));
     const inSlash = inside(omnislash, target);
     if (inSlash !== null) {
+      // The provider summary reports stale same-name links. Keep unrelated aliases visible.
+      if (inSlash === join("skills", name)) {
+        if (!statSync(target, { throwIfNoEntry: false })?.isDirectory()) continue;
+        if (!statSync(join(target, "SKILL.md"), { throwIfNoEntry: false })?.isFile()) continue;
+      }
       // Already the omnislash copy.
       out.push({ name, target, state: "same", omnislash: target });
       continue;
@@ -265,18 +270,21 @@ function renderSkillLinks(links: SkillLink[], fix: boolean): string {
 // T3 asks Codex for skills/list. Its antigravityUserSkillDirectories scans
 // config/skills and antigravity-cli/skills, deduplicating by skill name.
 // .agents/skills is project-scoped for Antigravity.
-function providerLinks(provider: "codex" | "antigravity", root: string, skills: string, fix: boolean) {
-  const link = provider === "codex" ? join(root, "skills") : join(root, "config", "skills");
+function providerLinks(provider: "claude" | "codex" | "antigravity", root: string, checkouts: Checkouts, fix: boolean) {
+  const skills = join(canonical(checkouts.omnislash), "skills");
+  const omnibus = canonical(checkouts.omnibus);
+  const link = provider === "antigravity" ? join(root, "config", "skills") : join(root, "skills");
   const names: string[] = [];
   const pending: string[] = [];
   const conflicts: string[] = [];
   const result = (state: string, detail: string) => ({ link, skills, state, detail, names, pending, conflicts });
   try {
+    if (!existsSync(root) && provider === "claude") return result("no-claude", "start Claude first");
     if (!existsSync(root)) return provider === "codex" ? result("no-codex", "start Codex first") : result("no-agy", "start Antigravity first");
     if (!statSync(skills, { throwIfNoEntry: false })?.isDirectory()) return result("no-checkout", `no ${skills}`);
     // An older checkout may have the Claude flag alone. Codex needs its own policy.
     for (const name of readdirSync(skills).sort()) {
-      if (!name.startsWith("ob-")) continue;
+      if (!statSync(join(skills, name), { throwIfNoEntry: false })?.isDirectory()) continue;
       const file = join(skills, name, "SKILL.md");
       if (!statSync(file, { throwIfNoEntry: false })?.isFile()) continue;
       names.push(name);
@@ -293,7 +301,12 @@ function providerLinks(provider: "codex" | "antigravity", root: string, skills: 
       const target = join(skills, name);
       const existing = lstatSync(path, { throwIfNoEntry: false });
       if (existing) {
-        if (!existing.isSymbolicLink() || canonical(path) !== canonical(target)) conflicts.push(name);
+        if (existing.isSymbolicLink()) {
+          const actual = canonical(resolve(link, readlinkSync(path)));
+          if (provider === "claude" && inside(omnibus, actual) !== null) continue;
+          if (actual === canonical(target)) continue;
+        }
+        conflicts.push(name);
       } else if (fix) {
         mkdirSync(link, { recursive: true });
         symlinkSync(target, path, "dir");
@@ -301,18 +314,19 @@ function providerLinks(provider: "codex" | "antigravity", root: string, skills: 
     }
     // Only retire links owned by this checkout, including dangling targets.
     for (const name of entries) {
-      const legacy = provider === "codex" && name === "omnislash";
-      if (!legacy && (!name.startsWith("ob-") || names.includes(name))) continue;
+      if (names.includes(name)) continue;
       const path = join(link, name);
       if (!lstatSync(path).isSymbolicLink()) continue;
       const target = canonical(resolve(link, readlinkSync(path)));
-      if (target !== (legacy ? skills : join(skills, name))) continue;
+      if (provider === "claude" && inside(omnibus, target) !== null) continue;
+      const legacy = provider === "codex" && name === "omnislash" && target === skills;
+      if (!legacy && target !== join(skills, name)) continue;
       if (fix) unlinkSync(path);
       else pending.push(name);
     }
     if (conflicts.length) return result("conflict", `left as is: ${conflicts.join(", ")}`);
     if (pending.length) return result("drift", `--fix reconciles ${pending.join(", ")}`);
-    if (!names.length) return result("no-skills", `no ob skills in ${skills}`);
+    if (!names.length) return result("no-skills", `no skills in ${skills}`);
     return result("linked", names.join(", "));
   } catch (error) {
     return result("error", (error as Error).message);
@@ -333,11 +347,15 @@ export async function cmdSkills(ctx: Ctx): Promise<void> {
     links = fixSkillLinks(home, links);
     antigravity = fixAgy(antigravity);
   }
-  const codex = providerLinks("codex", process.env.CODEX_HOME || join(home, ".codex"), antigravity.skills, fix);
-  const agyLinks = providerLinks("antigravity", join(home, ".gemini"), antigravity.skills, fix);
-  if (ctx.mode === "json") print(JSON.stringify({ links, antigravity, codex, agyLinks }, null, 2));
+  const claude = providerLinks("claude", join(home, ".claude"), checkouts, fix);
+  links = links.filter((l) => !claude.conflicts.includes(l.name));
+  const codex = providerLinks("codex", process.env.CODEX_HOME || join(home, ".codex"), checkouts, fix);
+  const agyLinks = providerLinks("antigravity", join(home, ".gemini"), checkouts, fix);
+  if (ctx.mode === "json") print(JSON.stringify({ links, antigravity, claude, codex, agyLinks }, null, 2));
   else {
-    const lines = [renderSkillLinks(links, fix), `codex ${codex.link} ${codex.state} (${codex.detail})`];
+    const lines = [renderSkillLinks(links, fix)];
+    if (claude.state !== "linked" && claude.state !== "no-claude") lines.push(`claude ${claude.link} ${claude.state} (${claude.detail})`);
+    lines.push(`codex ${codex.link} ${codex.state} (${codex.detail})`);
     lines.push(`antigravity ${agyLinks.link} ${agyLinks.state} (${agyLinks.detail})`);
     print([...lines, renderAgy(antigravity, fix)].join("\n"));
   }
