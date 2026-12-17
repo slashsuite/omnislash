@@ -15,6 +15,7 @@ import { addTeam } from "../../../apps/cli/src/team.ts";
 import { freshPgDatabase } from "../../../apps/cli/test/pg/harness.ts";
 import { claimSpinoffRow, confirmLaunch, enqueueSpinoff, remoteSpinoffSteps, getSpinoffRow, landSpinoff, markSpinoffReady, reclaimSpinoffs, spinoffClaimKey, stampSpinoff } from "../../cli-coord/src/commands/spinoff.ts";
 import { acquireLeases, heartbeatLease, liveHold, releaseLease } from "../../cli-coord/src/lease.ts";
+import { digest } from "../../cli-coord/src/scope-claim.ts";
 import { recordSpinoffCheck } from "../../cli-coord/src/spinoff-check.ts";
 import { zeroUsage } from "../../cli-coord/src/spinoff-tokens.ts";
 
@@ -82,8 +83,33 @@ for (const kind of ["sqlite", "postgres"] as const) test(`${kind} independent dr
     expect(await liveHold(a, spinoffClaimKey(loser.id))).toBeNull();
     expect((await getSpinoffRow(b, loser.id))?.status).toBe("pending");
     const same = await queue("src/x");
-    const simultaneous = await Promise.all([take(a, same.id), take(a, same.id)]);
-    expect(simultaneous.every(result => !result.claimed)).toBe(true);
+    const left = await queue("src/left");
+    const right = await queue("src/right");
+    if (a.sqlite) {
+      // Start a request outside the transaction context while its owner is suspended.
+      let entered!: () => void;
+      const ready = new Promise<void>(resolve => { entered = resolve; });
+      const losing = a.txn("request that rolls back", async tx => {
+        await take(tx, left.id);
+        entered();
+        await Bun.sleep(20);
+        throw new Error("rollback");
+      }).catch(error => (error as Error).message);
+      await ready;
+      const survivor = await take(a, right.id);
+      expect(await losing).toBe("rollback");
+      expect((await getSpinoffRow(b, right.id))?.status).toBe("launching");
+      expect(await liveHold(b, spinoffClaimKey(left.id))).toBeNull();
+      await stampSpinoff(a, { id: right.id, claim_token: survivor.claimed!.claim_token, outcome: "failed" });
+    }
+    const sibling = await queue("src/sibling");
+    const simultaneous = await Promise.all([take(a, left.id), take(a, sibling.id)]);
+    for (const { claimed } of simultaneous) {
+      expect(claimed?.claim_token).toBeTruthy();
+      expect((await liveHold(b, spinoffClaimKey(claimed!.id)))?.holder).toBe(digest(claimed!.claim_token!));
+      expect(await b.q.select().from(b.t.scopeClaim).where(eq(b.t.scopeClaim.row_id, claimed!.id))).toHaveLength(1);
+      await stampSpinoff(a, { id: claimed!.id, claim_token: claimed!.claim_token, outcome: "failed" });
+    }
     const w = await queue("src/w");
     const disjoint = await Promise.all([take(a, z.id), take(b, w.id)]);
     expect(disjoint.every(r => r.claimed?.claim_token)).toBe(true);
@@ -109,17 +135,24 @@ for (const kind of ["sqlite", "postgres"] as const) test(`${kind} independent dr
       const result = await steps.claim(task);
       expect(result.remoteError).toBeNull();
       expect(result.claimed?.claim_base).toBe(base);
-      await confirmLaunch(steps, result.claimed!);
+      expect(await confirmLaunch(steps, { ...result.claimed!, base_sha: base })).toBeNull();
       expect(await steps.stamp({ id: task.id, claim_token: result.claimed!.claim_token, outcome: "failed" })).toBeNull();
     }
     const legacy = await queue("src/legacy");
     expect((await claimSpinoffRow(b, legacy.id)).claimed).toBeNull();
-    const confirm = { id: first.id, claim_token: first.claim_token, claim_version: 1 };
+    const outdated = await queue("src/outdated");
+    const reserved = (await take(b, outdated.id)).claimed!;
+    expect(await confirmLaunch(http, { ...reserved, base_sha: "a".repeat(40) })).toContain("protected");
+    expect((await getSpinoffRow(b, outdated.id))?.status).toBe("pending");
+    expect(await liveHold(a, spinoffClaimKey(outdated.id))).toBeNull();
+    const confirm = { id: first.id, base_sha: base, claim_token: first.claim_token, claim_version: 1 };
     expect((await spinoffClaim(a, confirm)).claimed?.id).toBe(first.id);
     expect((await spinoffClaim(b, confirm)).claimed).toBeNull();
     await a.q.update(a.t.lease).set({ heartbeat_at: "2000-01-01T00:00:00Z" }).where(eq(a.t.lease.resource, spinoffClaimKey(first.id)));
     expect(await reclaimSpinoffs(b)).toHaveLength(0);
     await stampSpinoff(a, { id: first.id, claim_token: first.claim_token, outcome: "launched", base_sha: base });
+    await stampSpinoff(b, { id: first.id, outcome: "launched", session_id: "s" });
+    expect((await getSpinoffRow(a, first.id))?.session_id).toBe("s");
     await markSpinoffReady(a, (await getSpinoffRow(a, first.id))!);
     expect((await take(b, loser.id)).claimed).toBeNull();
     await landSpinoff(a, first.id, zeroUsage());
@@ -131,14 +164,21 @@ for (const kind of ["sqlite", "postgres"] as const) test(`${kind} independent dr
     const retry = (await take(b, next.id)).claimed!;
     expect(retry.claim_token).not.toBe(next.claim_token);
     await expect(stampSpinoff(a, { id: next.id, claim_token: next.claim_token, outcome: "failed" })).rejects.toThrow("stale");
-    expect(await heartbeatLease(a, resource, next.claim_token!)).toBe(false);
-    expect(await releaseLease(a, resource, next.claim_token!)).toBe(false);
-    expect((await liveHold(b, resource))?.holder).toBe(retry.claim_token);
+    expect(await heartbeatLease(a, resource, digest(next.claim_token!))).toBe(false);
+    expect(await releaseLease(a, resource, digest(next.claim_token!))).toBe(false);
+    expect((await liveHold(b, resource))?.holder).toBe(digest(retry.claim_token!));
     await toggle(false);
     expect((await take(a, legacy.id)).claimed).toBeNull();
     for (const row of [retry, ...disjoint.map(r => r.claimed!)]) {
       await stampSpinoff(b, { id: row.id, claim_token: row.claim_token, outcome: "failed" });
     }
+    await toggle(true);
+    const alone = (await take(a, outdated.id)).claimed!;
+    expect(await confirmLaunch(http, { ...alone, base_sha: "b".repeat(40) })).toBeNull();
+    expect(await liveHold(b, "repo:" + project.id)).not.toBeNull();
+    await stampSpinoff(a, { id: alone.id, claim_token: alone.claim_token, outcome: "launched", base_sha: "b".repeat(40) });
+    await stampSpinoff(a, { id: alone.id, cancel_attempt: alone.launch_attempts!, outcome: "failed", error: "settled" });
+    await toggle(false);
     await acquireLeases(a, ["repo:" + project.id], "external", 60);
     expect((await take(b, legacy.id)).claimed).toBeNull();
     expect(await liveHold(a, spinoffClaimKey(legacy.id))).toBeNull();

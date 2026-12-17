@@ -22,7 +22,7 @@ export async function lockProject(s: Store, row: SpinoffRow) {
   if (!project) return null;
   if (s.kind === "postgres") {
     const lock = s.q.select().from(s.t.project).where(eq(s.t.project.id, project));
-    await (lock as unknown as { for(mode: "update"): Promise<unknown> }).for("update");
+    await (lock as unknown as { for(mode: "no key update"): Promise<unknown> }).for("no key update");
     if ((await getItem(s, id))?.project_id !== project) throw new AppError("project changed during claim");
   }
   return project;
@@ -47,7 +47,7 @@ async function hostGraph(s: Store, project: string) {
   }
 }
 
-export async function admission(s: Store, row: SpinoffRow, project: string, capable: boolean) {
+export async function admission(s: Store, row: SpinoffRow, project: string, capable: boolean, confirming?: { base: string | null }) {
   const key = repoSlotKey(project);
   const enabled = admissionMap(await getConfig(s, "scoped_admission_by_repo") ?? "{}")[project] === true;
   const { scopeClaim: c, spinoff: r, item: i } = s.t;
@@ -55,20 +55,25 @@ export async function admission(s: Store, row: SpinoffRow, project: string, capa
     .leftJoin(c, eq(c.row_id, r.id)).leftJoin(i, eq(i.id, r.item_id))
     .where(and(inArray(r.status, ["launching", "launched", "ready-for-gate"]),
       or(eq(c.project_id, project), eq(i.project_id, project))));
-  if (!enabled && !active.some(a => a.claim)) return null;
   const blocked = (id: number) => ({ error: `${key} protected by row #${id} until integration or cancellation` });
+  if (!enabled && !confirming) {
+    const retained = active.find(a => a.claim);
+    return retained ? blocked(retained.row.id) : null;
+  }
   const graph = enabled && capable && !row.trial_leg ? await hostGraph(s, project) : undefined;
   const scope = await buildScopeFor(s, row.ticket_ref, row.item_id);
-  const scoped = graph && !!scope.writes?.length && scopeCompatibility(scope, [], graph).verdict === "start";
+  const scoped = graph && (!confirming || confirming.base === graph.base) && !!scope.writes?.length && scopeCompatibility(scope, [], graph).verdict === "start";
   const hold = await liveHold(s, key);
   if (hold) return { error: `${key} held by ${hold.holder}` };
   for (const { row: other, claim } of active) {
+    if (other.id === row.id) continue;
     if (!claim && !(await repoSlotKeyFor(s, other, true))) continue;
     if (!scoped || !claim?.snapshot || claim.base_sha !== graph.base) return blocked(other.id);
     const current = await buildScopeFor(s, other.ticket_ref, other.item_id);
     if (JSON.stringify(current) !== claim.snapshot ||
         scopeCompatibility(scope, [{ id: other.id, scope: current }], graph).verdict !== "start") return blocked(other.id);
   }
+  if (confirming) return { scoped, token: null, scope, base: scoped ? graph.base : null };
   const token = capable ? crypto.randomUUID() : null;
   await s.q.insert(c).values({
     row_id: row.id, project_id: project, generation: token ? digest(token) : "legacy",

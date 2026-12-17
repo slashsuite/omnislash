@@ -2479,8 +2479,9 @@ export const CLAIM_HEARTBEAT_MS = Math.floor((CLAIM_TTL_S * 1000) / 3);
 export async function confirmLaunch(steps: Pick<SpinoffSteps, "claim">, row: SpinoffRow) {
   const result = await steps.claim(row);
   if (!result.claimed || result.claimed.claim_token !== row.claim_token || result.error || result.remoteError) {
-    throw new AppError(result.error ?? result.remoteError ?? "stale launch generation");
+    return result.error ?? result.remoteError ?? "stale launch generation";
   }
+  return null;
 }
 
 /**
@@ -2525,7 +2526,7 @@ export async function claimSpinoffRow(
    * OS-179: a scoped token claims only a row whose recorded item is in one of these projects. `host` is the machine
    * that launches the builder, checked against the flake holds: absent means this machine, null checks none.
    */
-  opts: { confirm?: string | undefined; capability?: number; projectIds?: readonly string[]; host?: string | null | undefined } = {},
+  opts: { base?: string | null | undefined; confirm?: string | undefined; capability?: number; projectIds?: readonly string[]; host?: string | null | undefined } = {},
 ): Promise<ClaimOutcome> {
   try {
     return await asStore(db).txn("claim pending work", async s => {
@@ -2539,11 +2540,28 @@ export async function claimSpinoffRow(
         const resource = spinoffClaimKey(id);
         const [started] = await s.q.update(c).set({ generation: "started:" + generation })
           .where(and(eq(c.row_id, id), eq(c.project_id, project), eq(c.generation, generation))).returning();
-        if (!started || !(await heartbeatLease(s, resource, opts.confirm))) throw new ClaimDenied("stale launch generation");
-        const paused = await pausedRowReason(s, candidate);
-        if (paused) throw new ClaimDenied(paused);
-        if (started.snapshot && started.snapshot !== JSON.stringify(await buildScopeFor(s, candidate.ticket_ref, candidate.item_id))) {
-          throw new ClaimDenied("declaration changed before launch");
+        if (!started || !(await heartbeatLease(s, resource, generation))) throw new ClaimDenied("stale launch generation");
+        let refusal = await pausedRowReason(s, candidate);
+        if (!refusal && started.snapshot) {
+          const checked = await admission(s, candidate, project, true, { base: opts.base ?? null });
+          if (!checked || checked.error) refusal = checked?.error ?? "project changed before launch";
+          else if (JSON.stringify(checked.scope) !== started.snapshot) refusal = "declaration changed before launch";
+          else if (!checked.scoped || checked.base !== started.base_sha) {
+            // An adopted or newly fetched base cannot share the original graph. Downgrade while locked.
+            const repo = await acquireLeases(s, [`repo:${project}`], builderIdOf(candidate), AGENT_LEASE_TTL_S);
+            if (!repo.ok) refusal = leaseUnavailableMessage(repo.hold);
+            else await s.q.update(c).set({ snapshot: null, base_sha: null })
+              .where(and(eq(c.row_id, id), eq(c.generation, started.generation)));
+          }
+        }
+        if (refusal) {
+          await moveSpinoff(s, id, "retry", { error: refusal, launched_at: null }, ["launching"]);
+          await s.q.delete(c).where(and(eq(c.row_id, id), eq(c.generation, started.generation)));
+          await releaseLease(s, resource, generation);
+          for (const key of [...spinoffLeaseKeys(candidate), `repo:${project}`]) {
+            if (key && (await liveHold(s, key))?.holder === builderIdOf(candidate)) await releaseLease(s, key, builderIdOf(candidate));
+          }
+          return { claimed: null, error: refusal, remoteError: null };
         }
         return { claimed: { ...candidate, claim_token: opts.confirm }, error: null, remoteError: null };
       }
@@ -2586,7 +2604,7 @@ async function claimLocked(s: Store, id: number, under: string, opts: NonNullabl
     ? await admission(s, pending, project, opts.capability === 1) : null;
   if (decision?.error) throw new ClaimDenied(decision.error);
   if (decision && !decision.scoped && project) keysForRow.push(`repo:${project}`);
-  const claimLease = await acquireLeases(s, [spinoffClaimKey(id)], decision?.token ?? pending.branch, CLAIM_TTL_S);
+  const claimLease = await acquireLeases(s, [spinoffClaimKey(id)], decision?.token ? digest(decision.token) : pending.branch, CLAIM_TTL_S);
   if (!claimLease.ok) return { claimed: null, error: leaseUnavailableMessage(claimLease.hold), remoteError: null };
   // Still ONE conditional statement, so the atomicity the comment above rests on is unchanged: sqlite
   // serialises writers and Postgres takes a row lock on the UPDATE, so exactly one drain gets a row back.
@@ -2656,11 +2674,12 @@ export async function stampSpinoff(db: Database | Store, input: StampInput): Pro
     if (claim && input.cancel_attempt !== undefined && input.outcome === "failed") {
       const row = await getSpinoffRow(s, input.id);
       if (row?.launch_attempts !== input.cancel_attempt || row.status === "pending") throw new AppError("stale cancellation");
-    } else if (input.claim_token || (claim && claim.generation !== "legacy")) {
+    } else if (input.claim_token || (claim && claim.generation !== "legacy" &&
+        !(candidate?.status === "launched" && input.outcome === "launched" && input.session_id))) {
       const hash = digest(input.claim_token ?? "");
       const started = claim?.generation === "started:" + hash;
       if (!input.claim_token || !claim || (!started && (claim.generation !== hash ||
-          (await liveHold(s, spinoffClaimKey(input.id)))?.holder !== input.claim_token)) ||
+          (await liveHold(s, spinoffClaimKey(input.id)))?.holder !== hash)) ||
           (await getSpinoffRow(s, input.id))?.status !== "launching") {
         throw new AppError("stale launch generation");
       }
@@ -2748,7 +2767,7 @@ async function stampLocked(s: Store, input: StampInput) {
     for (const key of await listLeasesByHolder(s, builderIdOf(row))) if (leaseKeyClass(key) === "repo") await releaseLease(s, key, builderIdOf(row));
   }
   // The claim is answered either way, so nothing has to wait for its TTL to know this row is settled.
-  await releaseLease(s, spinoffClaimKey(row.id), input.claim_token ?? row.branch);
+  await releaseLease(s, spinoffClaimKey(row.id), input.claim_token ? digest(input.claim_token) : row.branch);
   for (const m of input.route_moves ?? []) await recordRowDecision(s, row, m.from, m.to, { note: m.note, actor: input.decision?.actor });
   // 1515: the row's own move, on its item's trail — queued/launching -> building/landed.
   await recordRowDecision(
@@ -2788,8 +2807,11 @@ export async function reclaimSpinoffs(db: Database | Store): Promise<ReclaimEntr
       if (row?.status !== "launching" || row.launch_attempts !== candidate.launch_attempts) return;
       const [claim] = await s.q.select().from(c).where(eq(c.row_id, row.id));
       // After the client crosses the launch boundary, loss of contact cannot prove it never spawned.
-      if (claim?.generation.startsWith("started:")) return;
       const hold = await recordedHold(s, spinoffClaimKey(row.id), nowMs);
+      if (claim?.generation.startsWith("started:")) {
+        if (!hold || hold.expired) warn(`#${row.id} confirmed launch but never stamped. Verify the thread before recovery or explicit cancellation.`);
+        return;
+      }
       let error: string;
       if (hold) {
         if (!hold.expired) return;
@@ -3004,11 +3026,11 @@ export function trialStoreDeps(db: Database | Store): TrialDeps {
 export function localSpinoffSteps(db: Database | Store, under = "", decision: DecisionOpts = {}): SpinoffSteps {
   return {
     reclaim: async () => ({ entries: await reclaimSpinoffs(db), remoteError: null }),
-    claim: (row) => claimSpinoffRow(db, row.id, under, { capability: 1, confirm: row.claim_token }),
+    claim: (row) => claimSpinoffRow(db, row.id, under, { capability: 1, confirm: row.claim_token, base: row.base_sha }),
     heartbeatClaim: async (row) => {
       // OB-1922: a beat never revives a lapsed claim, so a launch that outlived its claim takes it again
       // with a fresh acquire (refused if anyone else holds it live), which keeps reclaim off it
-      if (row.claim_token) await heartbeatLease(db, spinoffClaimKey(row.id), row.claim_token);
+      if (row.claim_token) await heartbeatLease(db, spinoffClaimKey(row.id), digest(row.claim_token));
       else await heartbeatOrReacquire(db, spinoffClaimKey(row.id), row.branch, CLAIM_TTL_S);
     },
     stamp: async (input) => {
@@ -3068,7 +3090,7 @@ export function remoteSpinoffSteps(remote: RemoteWriter, under = "", decision: D
     },
     claim: async (row) => {
       // The hold check names the machine that launches the builder, this one, not the server.
-      const argv = ["spinoff", "claim", "--id", String(row.id), ...holderArgs, "--host", thisHost(), "--claim-version", "1", ...(row.claim_token ? ["--claim-token", row.claim_token] : []), "--json"];
+      const argv = ["spinoff", "claim", "--id", String(row.id), ...holderArgs, "--host", thisHost(), "--claim-version", "1", ...(row.claim_token ? ["--claim-token", row.claim_token, ...(row.base_sha ? ["--base-sha", row.base_sha] : [])] : []), "--json"];
       const outcome = remote.write(argv);
       if (!outcome.ok) return { claimed: null, error: null, remoteError: outcome.message };
       const parsed = parseStepAnswer<{ claimed: SpinoffRow | null; error: string | null; scope_included?: boolean }>(argv, outcome.stdout);
@@ -3077,7 +3099,7 @@ export function remoteSpinoffSteps(remote: RemoteWriter, under = "", decision: D
       return { claimed: parsed.value.claimed, error: parsed.value.error, remoteError: null };
     },
     heartbeatClaim: async (row) => {
-      const beat = remote.write(["lease", "heartbeat", spinoffClaimKey(row.id), "--holder", row.claim_token ?? row.branch, "--json"]);
+      const beat = remote.write(["lease", "heartbeat", spinoffClaimKey(row.id), "--holder", row.claim_token ? digest(row.claim_token) : row.branch, "--json"]);
       // OB-1922: a lapsed claim is not revived by a beat; take it again with a fresh acquire. Only on the
       // expiry refusal, as the local and API paths do: a claim reclaim released stays released.
       const expired = !beat.ok && parseStepAnswer<{ error?: string }>(["lease", "heartbeat"], beat.stdout).value?.error === "LeaseExpiredError";
@@ -3351,7 +3373,7 @@ export async function launchQueuedRow(
   // OB-1921: a claim lease that could not be taken leaves the row pending, and says why.
   if (!row) return outcome.error ? { kind: "not-ready", reason: outcome.error } : { kind: "raced" }; // else no longer pending
   if (outcome.error) {
-    // Claimed, then refused by the authoritative lease check: the row fails.
+    // Older hosts can commit a claim before discovering a conflicting lease.
     const stampError = await steps.stamp({ id: row.id, outcome: "failed", error: outcome.error });
     return {
       kind: "failed",
@@ -3363,9 +3385,11 @@ export async function launchQueuedRow(
   let prep: LaunchPrep | null = null;
   try {
     prep = await prepareLaunch(db, row);
-    if (row.claim_base && prep.base_sha !== row.claim_base) throw new AppError("launch base changed");
     if (isDemoRow(row)) await prepareDemoCopies(row, demoEnvFor(await settingFor(db, "demo_env_by_repo"), row.repo), storeDemoPortsIo(asStore(db)), sh);
-    if (row.claim_token) await confirmLaunch(steps, row);
+    if (row.claim_token) {
+      const reason = await confirmLaunch(steps, { ...row, base_sha: prep.base_sha });
+      if (reason) return { kind: "not-ready", reason };
+    }
     const launcher = ASYNC_LAUNCHERS[prep.launcher]!;
     // The prep is synchronous git (its fetch capped at 30s), so only the launcher can outlive the claim TTL.
     const effect = await withClaimHeartbeat(() => steps.heartbeatClaim(row), () => launcher(db, row));
@@ -4149,7 +4173,7 @@ export async function relaunchCreditFailures(db: Database | Store, mirrored: rea
           await registerAgent(s, { id: builderIdOf(row), ticket: legRef(row.ticket_ref, row.trial_leg), branch: row.branch, sessionId: outcome.threadId, ttlS: AGENT_LEASE_TTL_S });
         },
         fail: async (reason) => {
-          await stampSpinoff(db, { id: row.id, outcome: "failed", error: reason });
+          await stampSpinoff(db, { id: row.id, outcome: "failed", error: reason, cancel_attempt: row.launch_attempts ?? undefined });
         },
       });
       if (result.kind === "failed") warn(`  ✗ ${row.ticket_ref}: ${result.reason}`);
@@ -7467,10 +7491,9 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
 
   if (sub === "claim") {
     const id = numberFlag(ctx, "id");
-    const outcome = await claimSpinoffRow(store, id, flag(ctx, "holder") ?? "", { confirm: flag(ctx, "claim-token"), capability: Number(flag(ctx, "claim-version")), host: launchHostOf(ctx) });
-    if (ctx.mode === "json") print(JSON.stringify({ claimed: outcome.claimed, error: outcome.error, scope_included: !!outcome.claimed && !outcome.error }, null, 2));
+    const outcome = await claimSpinoffRow(store, id, flag(ctx, "holder") ?? "", { base: flag(ctx, "base-sha"), confirm: flag(ctx, "claim-token"), capability: Number(flag(ctx, "claim-version")), host: launchHostOf(ctx) });
+    if (ctx.mode === "json") print(JSON.stringify({ claimed: outcome.claimed, error: outcome.error, scope_included: !!outcome.claimed }, null, 2));
     else if (!outcome.claimed) print(outcome.error ? `#${id} left queued: ${outcome.error}` : `#${id} was not queued: nothing claimed`);
-    else if (outcome.error) print(`#${id} claimed, but not launchable: ${outcome.error}`);
     else print(`claimed #${id} (${outcome.claimed.ticket_ref}) for ${CLAIM_TTL_S}s`);
     return;
   }

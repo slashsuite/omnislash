@@ -1,3 +1,4 @@
+import { digest } from "../../../../platform/cli-coord/src/scope-claim.ts";
 import { withBuildScope } from "../../../../platform/cli-coord/src/build-scope.ts";
 // ob 360: `ob spinoff` from anywhere the laptop is.
 //
@@ -473,7 +474,7 @@ export function apiSpinoffSteps(client: ApiClient): SpinoffSteps {
     },
     claim: async (row) => {
       try {
-        const res = await client.claimSpinoff({ claim_version: 1, claim_token: row.claim_token, id: row.id, host: thisHost() });
+        const res = await client.claimSpinoff({ claim_version: 1, claim_token: row.claim_token, base_sha: row.claim_token ? row.base_sha : undefined, id: row.id, host: thisHost() });
         return { claimed: res.claimed, error: res.error, remoteError: null };
       } catch (e) {
         return { claimed: null, error: null, remoteError: (e as Error).message };
@@ -497,7 +498,7 @@ export function apiSpinoffSteps(client: ApiClient): SpinoffSteps {
     },
     heartbeatClaim: async (row) => {
       try {
-        const claim = { resource: spinoffClaimKey(row.id), holder: row.claim_token ?? row.branch, ttl_s: CLAIM_TTL_S };
+        const claim = { resource: spinoffClaimKey(row.id), holder: row.claim_token ? digest(row.claim_token) : row.branch, ttl_s: CLAIM_TTL_S };
         const beat = await client.acquireLease({ ...claim, heartbeat: true });
         // OB-1922: a lapsed claim is not revived by a beat; take it again with a fresh acquire
         if (!row.claim_token && !beat.ok && beat.error === "LeaseExpiredError") await client.acquireLease(claim);
@@ -1079,10 +1080,12 @@ async function launchEntryOverApi(
   const routeMoves: Array<{ from: string; to: string; note: string }> = []; // OS-145: written on the trail by the host
   try {
     prep = prepareLaunchIn(cfg, row);
-    if (row.claim_base && prep.base_sha !== row.claim_base) throw new AppError("launch base changed");
     if (isDemoRow(row)) await prepareDemoCopies(row, demoEnvFor(cfg.demoEnvByRepo ?? "{}", row.repo), apiDemoPortsIo(ctx.client), overlapSh);
     const launcher = prep.launcher;
-    if (row.claim_token) await confirmLaunch(apiSpinoffSteps(ctx.client), row);
+    if (row.claim_token) {
+      const reason = await confirmLaunch(apiSpinoffSteps(ctx.client), { ...row, base_sha: prep.base_sha });
+      if (reason) return { status: "raced", row, threadId: null, model: null, error: reason };
+    }
     const beat = apiSpinoffSteps(ctx.client).heartbeatClaim;
     // OB-2075: the claim hands back the stored row; an urgent one launches on the tier the host listed.
     const launchRow = entry.urgent ? { ...row, tier: entry.row.tier, complexity: entry.row.complexity ?? null } : row;
@@ -1573,7 +1576,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
   // partial-failure messages name, so a human can retype one straight off the error.
   if (sub === "claim") {
     const id = numberFlag(ctx, "id");
-    const res = await ctx.client.claimSpinoff({ claim_token: flag(ctx, "claim-token"), claim_version: Number(flag(ctx, "claim-version")) || undefined, id, holder: flag(ctx, "holder") ?? null, host: thisHost() });
+    const res = await ctx.client.claimSpinoff({ base_sha: flag(ctx, "base-sha"), claim_token: flag(ctx, "claim-token"), claim_version: Number(flag(ctx, "claim-version")) || undefined, id, holder: flag(ctx, "holder") ?? null, host: thisHost() });
     if (ctx.mode === "json") print(JSON.stringify(res, null, 2));
     else if (!res.claimed) print(res.error ? `#${id} left queued: ${res.error}` : `#${id} was not queued: nothing claimed`);
     else if (res.error) print(`#${id} claimed, but not launchable: ${res.error}`);

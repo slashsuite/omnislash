@@ -1511,6 +1511,7 @@ export interface LaunchableResponse {
 
 export interface ClaimSpinoffRequest {
   claim_version?: number | undefined;
+  base_sha?: string | null | undefined;
   claim_token?: string | undefined;
   id: number;
   holder?: string | null | undefined;
