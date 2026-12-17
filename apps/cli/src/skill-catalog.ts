@@ -26,7 +26,7 @@ function indexNames(readme: string): string[] {
   const names: string[] = [];
   let inSection = false;
   for (const line of readme.split(/\r?\n/)) {
-    if (/^## /.test(line)) inSection = line.trim() === "## What is here";
+    if (line.startsWith("## ")) inSection = line.trim() === "## What is here";
     else if (inSection) {
       const match = /^\|\s*`([^`]+)`\s*\|/.exec(line);
       if (match) names.push(match[1]!);
