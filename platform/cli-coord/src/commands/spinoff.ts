@@ -27,7 +27,7 @@ import {
 import { registerAgent, listAgents, getAgent } from "../agent.ts";
 import { finishAgent } from "../agent-register.ts";
 import { buildScopeFor, declaredFilesFor, plannedFilesFor, readCheckInput, recordSpinoffCheck, type CheckResult, refuseUncheckedDispatch, renderCheckResult } from "../spinoff-check.ts";
-import { admission, digest, lockProject } from "../scope-claim.ts";
+import { admission, digest, lockProject, releaseReservation } from "../scope-claim.ts";
 import { ensureClaimScope, withBuildScope } from "../build-scope.ts";
 import { compareFiles, filesLine, type FilesComparison } from "../spinoff-files.ts";
 import { previewOverlap, warnDispatchOverlap } from "../spinoff-overlap.ts";
@@ -2557,7 +2557,7 @@ export async function claimSpinoffRow(
         }
         if (refusal) {
           await moveSpinoff(s, id, "retry", { error: refusal, launched_at: null }, ["launching"]);
-          await s.q.delete(c).where(and(eq(c.row_id, id), eq(c.generation, started.generation)));
+          await releaseReservation(s, started);
           await releaseLease(s, resource, generation);
           for (const key of [...spinoffLeaseKeys(candidate), `repo:${project}`]) {
             if (key && (await liveHold(s, key))?.holder === builderIdOf(candidate)) await releaseLease(s, key, builderIdOf(candidate));
@@ -2674,8 +2674,9 @@ export async function stampSpinoff(db: Database | Store, input: StampInput): Pro
     const [claim] = await s.q.select().from(c).where(eq(c.row_id, input.id));
     if (claim && input.cancel_attempt !== undefined && input.outcome === "failed") {
       const row = await getSpinoffRow(s, input.id);
-      if (row?.launch_attempts !== input.cancel_attempt || row.status === "pending") throw new AppError("stale cancellation");
-    } else if (input.claim_token || (claim && claim.generation !== "legacy" &&
+      if (row?.status === "launching") throw new AppError("launch in progress: verify the thread and stamp the launch before cancellation");
+      if (row?.launch_attempts !== input.cancel_attempt || !["launched", READY_FOR_GATE].includes(row.status)) throw new AppError("stale cancellation");
+    } else if (input.claim_token || (claim && !claim.generation.startsWith("legacy:") &&
         !(candidate?.status === "launched" && input.outcome === "launched" && input.session_id))) {
       const hash = digest(input.claim_token ?? "");
       const started = claim?.generation === "started:" + hash;
@@ -2687,6 +2688,7 @@ export async function stampSpinoff(db: Database | Store, input: StampInput): Pro
       if (claim.base_sha && input.outcome === "launched" && input.base_sha !== claim.base_sha) throw new AppError("launch base changed");
     }
     await stampLocked(s, input);
+    if (claim && input.outcome === "failed") await releaseReservation(s, claim);
   });
 }
 
@@ -2836,7 +2838,7 @@ export async function reclaimSpinoffs(db: Database | Store): Promise<ReclaimEntr
         throw e;
       }
       if (claim) {
-        await s.q.delete(c).where(and(eq(c.row_id, row.id), eq(c.generation, claim.generation)));
+        await releaseReservation(s, claim);
         if (hold) await releaseLease(s, spinoffClaimKey(row.id), hold.holder);
       }
       // nothing is running under them, so holding them only blocks the retry (the claim is the branch's, the rest the builder's)
@@ -2870,7 +2872,12 @@ export async function landSpinoff(
   // OB-1920: only a building or handed-off row lands; a queued or launching one has nothing to land.
   // OB-1993: a zero read (a machine with no transcripts) never overwrites a count the row already has.
   const keep = usage.totalTokens === 0 && (row.total_tokens ?? 0) > 0;
-  await moveSpinoff(s, row.id, "land", keep ? {} : tokenColumns(usage));
+  await s.txn("retire integrated work", async tx => {
+    await lockProject(tx, row);
+    const [claim] = await tx.q.select().from(tx.t.scopeClaim).where(eq(tx.t.scopeClaim.row_id, id));
+    await moveSpinoff(tx, row.id, "land", keep ? {} : tokenColumns(usage));
+    if (claim) await releaseReservation(tx, claim);
+  });
   const landDecision = prUrl ? { ...decision, extra: { ...decision.extra, pr_url: prUrl } } : decision;
   await recordRowDecision(s, row, spinoffStatusWord(row.status), spinoffStatusWord("merged"), landDecision, "land");
   await finishRowAgent(s, row); // 341: does not drop an architect hold the builder inherited
@@ -3598,9 +3605,18 @@ export async function recordSpinoffSpawnFailure(
     .limit(1)) as SpinoffRow[];
   const row = rows[0];
   if (!row) return null;
+  return s.txn("record a failed spawn", async tx => {
+    await lockProject(tx, row);
+    const current = await getSpinoffRow(tx, row.id);
+    if (!current || current.launch_attempts !== row.launch_attempts || current.status !== row.status) return null;
+    return retryFailedSpawn(tx, current, reason);
+  });
+}
+
+async function retryFailedSpawn(s: Store, row: SpinoffRow, reason: string): Promise<SpawnFailureRecord | null> {
   // This legacy callback carries only a reusable agent name, never a fenced launch generation.
   const [protectedRow] = await s.q.select().from(s.t.scopeClaim).where(eq(s.t.scopeClaim.row_id, row.id));
-  if (protectedRow) return null;
+  if (protectedRow && !protectedRow.generation.startsWith("legacy:")) return null;
   const attempts = row.launch_attempts ?? 0;
   const retrying = attempts < MAX_LAUNCH_ATTEMPTS;
   const error = reason.slice(0, 500);
@@ -3613,6 +3629,7 @@ export async function recordSpinoffSpawnFailure(
     if (e instanceof SpinoffTransitionRefused) return null; // moved since it was read: nothing launched to record
     throw e;
   }
+  if (protectedRow) await releaseReservation(s, protectedRow);
   for (const h of new Set([row.branch, builderIdOf(row)])) await releaseLeasesByHolder(s, h);
   return { id: row.id, ticket: row.ticket_ref, branch: row.branch, status: retrying ? "pending" : "failed", attempts, retrying };
 }

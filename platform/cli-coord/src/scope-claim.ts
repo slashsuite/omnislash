@@ -83,8 +83,15 @@ export async function admission(s: Store, row: SpinoffRow, project: string, capa
   if (confirming) return { scoped, token: null, scope, base: scoped ? graph.base : null };
   const token = capable ? crypto.randomUUID() : null;
   await s.q.insert(c).values({
-    row_id: row.id, project_id: project, generation: token ? digest(token) : "legacy",
+    row_id: row.id, project_id: project, generation: token ? digest(token) : "legacy:" + crypto.randomUUID(),
     base_sha: scoped ? graph.base : null, snapshot: scoped ? JSON.stringify(scope) : null,
   });
   return { scoped, token, scope, base: scoped ? graph.base : null };
+}
+
+/** Release exactly the reservation read under the project lock, never its successor. */
+export async function releaseReservation(s: Store, claim: { row_id: number; generation: string }) {
+  const c = s.t.scopeClaim;
+  const removed = await s.q.delete(c).where(and(eq(c.row_id, claim.row_id), eq(c.generation, claim.generation))).returning();
+  if (!removed.length) throw new AppError("stale reservation");
 }
