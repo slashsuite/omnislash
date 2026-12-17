@@ -144,7 +144,7 @@ describe("a dispatch into a project another builder holds", () => {
     expect(b.err).toContain("Nothing was queued");
     expect(b.err).toContain("--parallel '<why>'");
     expect(b.err).toContain("--parallel does not bypass admission");
-    expect(b.err).toContain("ob spinoff overlap <ticket> --explain-scope");
+    expect(b.err).toContain(`ob spinoff overlap ${second} --explain-scope`);
     expect(b.launches).toHaveLength(0);
     expect(await rows(dbPath)).toHaveLength(1);
   });

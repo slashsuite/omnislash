@@ -80,7 +80,7 @@ export async function refuseHeldRepoSlot(
       `not dispatched: ${await describeRepoSlotHold(db, key, hold.holder)}. Nothing was queued. ` +
         `Wait for that builder to hand off, or dispatch with --parallel '<why>'. ` +
         `With scoped admission enabled, --parallel does not bypass admission. ` +
-        `Run 'ob spinoff overlap <ticket> --explain-scope' to see why. Use 'ob lease release ${key} --force' ONLY if that holder is gone`,
+        `Run 'ob spinoff overlap ${ticketRef} --explain-scope' for the scope verdict and reasons. Use 'ob lease release ${key} --force' ONLY if that holder is gone`,
     );
   }
   return key;
