@@ -150,10 +150,11 @@ export async function previewOverlap(
   ticket: Ticket, deps: OverlapDeps, json: boolean,
   readScope?: (ref: string, itemId: string | null) => Promise<BuildScope>,
 ) {
-  const result = await overlapFor(ticket, deps);
-  if (!readScope) return printOverlap(ticket, result, json);
+  if (!readScope) return printOverlap(ticket, await overlapFor(ticket, deps), json);
 
-  const { live, repoPath } = await liveRows(ticket, deps);
+  const snapshot = await liveRows(ticket, deps);
+  const result = await overlapFor(ticket, deps, snapshot);
+  const { live, repoPath } = snapshot;
   const incoming = await readScope(ticket.ref, ticket.itemId ?? null);
   const scopes = [];
   for (const row of live) scopes.push({ id: row.id, scope: await readScope(row.ticket_ref, row.item_id ?? null) });
@@ -169,11 +170,11 @@ export async function previewOverlap(
  * The overlap of `ticket` with every live row in its repo (any status before landed or failed; the ticket's own
  * rows left out). The repo's checkout is fetched once first, so a pushed branch is read as it is on origin.
  */
-async function overlapFor(ticket: Ticket, deps: OverlapDeps): Promise<OverlapResult> {
+async function overlapFor(ticket: Ticket, deps: OverlapDeps, snapshot?: Awaited<ReturnType<typeof liveRows>>): Promise<OverlapResult> {
   const itemId = ticket.itemId ?? null;
   const mine = await deps.declared(ticket.ref, itemId);
   if (mine === null) return { kind: "unknown" };
-  const { live, repoPath } = await liveRows(ticket, deps);
+  const { live, repoPath } = snapshot ?? await liveRows(ticket, deps);
   if (live.length === 0 || mine.length === 0) return { kind: "checked", rows: [] };
   deps.sh(["git", "-C", repoPath, "fetch", "--quiet", "origin"], undefined, FETCH_TIMEOUT_MS); // a failed fetch reads the refs as last fetched
   const hits: OverlapHit[] = [];

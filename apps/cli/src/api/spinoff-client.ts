@@ -1378,6 +1378,14 @@ async function apiEnqueue(ctx: ApiCtx, sub: string, queueOnly: boolean): Promise
   await launchOverApi(ctx, cfg, row, deduped, complexity !== undefined, under, urgentNote);
 }
 
+async function apiBuildScope(ctx: ApiCtx, ref: string) {
+  const result = await ctx.client.spinoffOverlap({ op: "scope", ticket_ref: ref }).catch((error: unknown) => {
+    warn(`could not read build scope: ${(error as Error).message}`);
+    return null;
+  });
+  return result?.op === "scope" && result.scope ? result.scope : { reason: "scope unavailable" };
+}
+
 /**
  * OS-47: the overlap check on an API client. Rows and declared files come over the API, the branch diffs from
  * this machine's checkouts, and the `overlap` decision goes back to the server's trail. An older server without
@@ -1787,11 +1795,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
       readStage: (slug) => apiProjectStage(ctx.client, slug),
       project: repo,
     });
-    const result = await ctx.client.spinoffOverlap({ op: "scope", ticket_ref: rawRef }).catch((error: unknown) => {
-      warn(`could not read build scope: ${(error as Error).message}`);
-      return null;
-    });
-    const brief = withBuildScope(base, result?.op === "scope" ? result.scope : { reason: "scope unavailable" });
+    const brief = withBuildScope(base, await apiBuildScope(ctx, rawRef));
     if (ctx.mode === "json") print(JSON.stringify({ ticket: rawRef, branch, brief }, null, 2));
     else print(brief);
     return;
@@ -1807,10 +1811,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
     const own = rows.find((r) => r.ticket_ref === ref && IN_FLIGHT.has(r.status));
     const repo = flag(ctx, "repo") !== undefined || !own ? (await repoSlug(ctx, cfg, "spinoff overlap", ref)).slug : own.repo;
     await previewOverlap({ ref, repo, itemId: own?.item_id ?? null }, { ...deps, rows: async () => rows },
-      ctx.mode === "json", ctx.flags["explain-scope"] ? async (ticket_ref) => {
-        const response = await ctx.client.spinoffOverlap({ op: "scope", ticket_ref }).catch(() => null);
-        return response?.op === "scope" && response.scope ? response.scope : { reason: "scope unavailable" };
-      } : undefined);
+      ctx.mode === "json", ctx.flags["explain-scope"] ? ref => apiBuildScope(ctx, ref) : undefined);
     return;
   }
 

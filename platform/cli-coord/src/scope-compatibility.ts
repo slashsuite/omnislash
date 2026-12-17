@@ -4,8 +4,8 @@ const workspace = new Set([
   "package.json", "pnpm-workspace.yaml", "bun.lock", "bun.lockb", "yarn.lock",
   "pnpm-lock.yaml", "package-lock.json", "npm-shrinkwrap.json", "moon.yml",
 ]);
-const exclusive = (path: string) => workspace.has(path) || path.startsWith(".moon/");
-const migration = (path: string) => /(^|\/)migrations?\//.test(path);
+const exclusive = (path: string) => workspace.has(path) || path === ".moon" || path.startsWith(".moon/");
+const migration = (path: string) => /(^|\/)migrations?(\/|$)/.test(path);
 
 export interface ScopeGraph {
   owner(path: string): string;
@@ -58,11 +58,22 @@ function normalize(input: BuildScope, graph: ScopeGraph) {
 
 type Scope = ReturnType<typeof normalize>;
 
+function collision(a: string, b: string) {
+  if (a === b) return a;
+  if (a.startsWith(b + "/") || b.startsWith(a + "/")) return [a, b].sort().join(" and ");
+}
+
 function conflicts(a: Scope, b: Scope, block: (reason: string) => void) {
   for (const path of a.writes) {
     if (exclusive(path)) block(`workspace write ${path}`);
-    if (b.writes.includes(path)) block(`shared write ${path}`);
-    if (b.reads.includes(path)) block(`read/write ${path}`);
+    for (const write of b.writes) {
+      const paths = collision(path, write);
+      if (paths) block(`shared write ${paths}`);
+    }
+    for (const read of b.reads) {
+      const paths = collision(path, read);
+      if (paths) block(`read/write ${paths}`);
+    }
   }
   for (const id of a.resources) if (b.resources.includes(id)) block(`exclusive resource ${id}`);
   for (const [path, owner] of a.migrations) if (b.projects.has(owner)) block(`migration ${path} in ${owner}`);
