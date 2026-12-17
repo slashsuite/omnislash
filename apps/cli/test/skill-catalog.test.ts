@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { catalogProblems } from "../src/skill-catalog";
 
 const repoSkills = join(import.meta.dir, "..", "..", "..", "skills");
-const scratch = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "skill-catalog-"));
+const scratch = mkdtempSync(join(tmpdir(), "skill-catalog-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 type Skill = { folder: string; header?: string; policy?: string; indexed?: boolean };
@@ -39,6 +39,7 @@ describe("skill catalog check", () => {
   test("a clean catalog with no name prefix and an unquoted colon in a description passes", () => {
     const dir = catalog("clean", [
       { folder: "plain-skill", header: "name: plain-skill\ndescription: Plans work: drills, then dispatches" },
+      { folder: "folded", header: "name: folded\ndescription: >\n  Spans two\n  lines" },
       { folder: "quoted", header: `name: "quoted"\ndescription: 'Quoted value'` },
       { folder: "opt-in", header: explicitOnly("opt-in"), policy: "policy:\n  allow_implicit_invocation: false\n" },
     ]);
@@ -48,6 +49,8 @@ describe("skill catalog check", () => {
   const broken: Array<[string, Skill[], string[], string]> = [
     ["name mismatch", [{ folder: "alpha", header: "name: beta\ndescription: x" }], [], 'alpha: frontmatter name "beta", expected "alpha"'],
     ["empty description", [{ folder: "alpha", header: "name: alpha\ndescription: \"\"" }], [], "alpha: frontmatter description is missing or empty"],
+    ["empty folded description", [{ folder: "alpha", header: "name: alpha\ndescription: >" }], [], "alpha: frontmatter description is missing or empty"],
+    ["unparsable openai.yaml", [{ folder: "alpha", header: explicitOnly("alpha"), policy: "policy: [\n" }], [], "alpha: agents/openai.yaml is not valid YAML"],
     ["explicit-only without openai.yaml", [{ folder: "alpha", header: explicitOnly("alpha") }], [], "alpha: disable-model-invocation is true but agents/openai.yaml is missing"],
     ["explicit-only with policy true", [{ folder: "alpha", header: explicitOnly("alpha"), policy: "policy:\n  allow_implicit_invocation: true\n" }], [], "alpha: disable-model-invocation is true but agents/openai.yaml policy.allow_implicit_invocation is not false"],
     ["folder missing from index", [{ folder: "alpha", indexed: false }], [], 'alpha: not listed in the README.md "What is here" table'],

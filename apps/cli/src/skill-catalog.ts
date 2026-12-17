@@ -11,11 +11,18 @@ function frontmatter(text: string): Map<string, string> | null {
   const end = lines.findIndex((line, i) => i > 0 && line.trim() === "---");
   if (end < 0) return null;
   const keys = new Map<string, string>();
-  for (const line of lines.slice(1, end)) {
+  const body = lines.slice(1, end);
+  for (const [i, line] of body.entries()) {
     const match = /^([A-Za-z0-9_-]+):(?:\s+(.*))?$/.exec(line);
     if (!match) continue;
     let value = (match[2] ?? "").trim();
     if (value.length >= 2 && (value[0] === '"' || value[0] === "'") && value.at(-1) === value[0]) value = value.slice(1, -1);
+    // A block scalar (">", "|-") takes its text from the indented lines below it.
+    if (/^[>|][+-]?$/.test(value)) {
+      const rest = body.slice(i + 1);
+      const stop = rest.findIndex((next) => next.trim() !== "" && !/^\s/.test(next));
+      value = (stop < 0 ? rest : rest.slice(0, stop)).join(" ").trim();
+    }
     keys.set(match[1]!, value);
   }
   return keys;
@@ -57,7 +64,13 @@ export function catalogProblems(skillsDir: string): string[] {
       const yaml = join(skillsDir, folder, "agents", "openai.yaml");
       if (!existsSync(yaml)) problems.push(`${folder}: disable-model-invocation is true but agents/openai.yaml is missing`);
       else {
-        const metadata = Bun.YAML.parse(readFileSync(yaml, "utf8")) as { policy?: { allow_implicit_invocation?: unknown } } | null;
+        let metadata: { policy?: { allow_implicit_invocation?: unknown } } | null = null;
+        try {
+          metadata = Bun.YAML.parse(readFileSync(yaml, "utf8")) as typeof metadata;
+        } catch {
+          problems.push(`${folder}: agents/openai.yaml is not valid YAML`);
+          continue;
+        }
         if (metadata?.policy?.allow_implicit_invocation !== false)
           problems.push(`${folder}: disable-model-invocation is true but agents/openai.yaml policy.allow_implicit_invocation is not false`);
       }
