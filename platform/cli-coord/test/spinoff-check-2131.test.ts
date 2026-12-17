@@ -364,7 +364,7 @@ test("CLI sheets cross the API and reach an old client's claimed brief from the 
     expect(stored.checker.scope.writes).toEqual(["other"]);
     for (const bad of [null, [], { version: 2 }, { ...scope, resources: [" "] }, { ...scope, generators: [{ id: "g", outputs: ["../out"] }] },
       { ...scope, moves: [{ from: "a", to: "/b" }] }, { ...scope, compatibility: "safe" },
-      ...["", ".", "..", "dir\\..\\escape", "/root", "C:\\root", "*.ts", "a?", "[abc]", "a\0b", 4].map((p) => ({ ...scope, reads: [p] }))]) {
+      ...["", ".", "..", " /etc/passwd", "out ", "dir\\..\\escape", "/root", "C:\\root", "*.ts", "a?", "[abc]", "a\0b", 4].map((p) => ({ ...scope, reads: [p] }))]) {
       expect((await check(bad)).code).not.toBe(0);
     }
     expect(await eventsForItemFor(db, id, 100, { source: "ob", type: "transition" })).toHaveLength(1);

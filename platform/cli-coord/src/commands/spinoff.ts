@@ -2579,7 +2579,10 @@ export async function claimSpinoffRow(
   // this only moves its TTL; `ob agent heartbeat` keeps it alive after that.
   if (keys.includes(FLAKE_SLOT_KEY)) await acquireLeases(s, [FLAKE_SLOT_KEY], builderIdOf(row), FLAKE_SLOT_TTL_S);
   // Read at claim so a queued build cannot carry a stale declaration into its launch.
-  const scope = await buildScopeFor(s, row.ticket_ref, row.item_id).catch(() => ({ reason: "scope unavailable" }));
+  const scope = await buildScopeFor(s, row.ticket_ref, row.item_id).catch((error: unknown) => {
+    warn(`could not read build scope: ${(error as Error).message}`);
+    return { reason: "scope unavailable" };
+  });
   row.brief = withBuildScope(row.brief, scope);
   return { claimed: row, error: null, remoteError: null };
 }

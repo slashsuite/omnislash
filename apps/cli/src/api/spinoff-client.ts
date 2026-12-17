@@ -1785,7 +1785,10 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
       readStage: (slug) => apiProjectStage(ctx.client, slug),
       project: repo,
     });
-    const result = await ctx.client.spinoffOverlap({ op: "scope", ticket_ref: rawRef }).catch(() => null);
+    const result = await ctx.client.spinoffOverlap({ op: "scope", ticket_ref: rawRef }).catch((error: unknown) => {
+      warn(`could not read build scope: ${(error as Error).message}`);
+      return null;
+    });
     const brief = withBuildScope(base, result?.op === "scope" ? result.scope : { reason: "scope unavailable" });
     if (ctx.mode === "json") print(JSON.stringify({ ticket: rawRef, branch, brief }, null, 2));
     else print(brief);

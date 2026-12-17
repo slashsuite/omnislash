@@ -1953,7 +1953,7 @@ export async function spinoffLaunchable(store: Store, req: LaunchableRequest): P
 /** The exclusion (308/191). One conditional update, on the authoritative database, exactly as before. */
 export async function spinoffClaim(store: Store, req: ClaimSpinoffRequest, projectIds?: readonly string[]): Promise<ClaimSpinoffResponse> {
   const outcome = await claimSpinoffRow(store, req.id, req.holder ?? "", { ...(projectIds ? { projectIds } : {}), host: req.host ?? null });
-  return { claimed: outcome.claimed, error: outcome.error };
+  return { claimed: outcome.claimed, error: outcome.error, scope_included: !!outcome.claimed && !outcome.error };
 }
 
 export async function spinoffStamp(store: Store, req: StampSpinoffRequest): Promise<StampSpinoffResponse> {

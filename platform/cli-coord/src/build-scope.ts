@@ -26,7 +26,7 @@ function path(value: unknown, field: string) {
   const raw = id(value, field).replaceAll("\\", "/");
   const parts = raw.split("/").filter((p) => p && p !== ".");
   const normalized = parts.join("/");
-  if (!normalized.trim() || raw.startsWith("/") || /^[a-z]:/i.test(normalized) || parts.includes("..") ||
+  if (raw !== raw.trim() || !normalized.trim() || raw.startsWith("/") || /^[a-z]:/i.test(normalized) || parts.includes("..") ||
       /[*?[\]{}]|[!+@]\(/.test(raw)) invalid(field);
   return normalized;
 }

@@ -171,7 +171,13 @@ function asCheckSide(name: string, raw: unknown): CheckSide {
     const n = scores?.[c];
     if (n !== 0 && n !== 1 && n !== 2) throw new UsageError(`--${name} needs scores.${c} as 0, 1 or 2`);
   }
-  return side.scope === undefined ? side : { ...side, scope: parseScope(side.scope) };
+  if (side.scope === undefined) return side;
+  try {
+    return { ...side, scope: parseScope(side.scope) };
+  } catch (error) {
+    if (error instanceof UsageError) throw new UsageError(`--${name}: ${error.message}`);
+    throw error;
+  }
 }
 
 /** A criterion the architect scored under 2 owes a why-low and a raises-it line (the skill's rule). */
