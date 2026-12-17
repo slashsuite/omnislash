@@ -1468,7 +1468,7 @@ async function route(
     if (second === "overlap" && segments.length === 2 && method === "POST") {
       const body = await readJson(req);
       const op = oneOf<"scope" | "declared" | "record">(reqString(body, "op"), ["scope", "declared", "record"], "op");
-      if (op === "scope") return json(await h.spinoffOverlap(store, { op, ticket_ref: reqString(body, "ticket_ref") }));
+      if (op === "scope") return json(await h.spinoffOverlap(store, { op, ticket_ref: reqString(body, "ticket_ref"), item_id: optString(body, "item_id") ?? null }));
       if (op === "record") {
         const rows = Array.isArray(body.rows) ? (body.rows as Array<{ ref: unknown; row: unknown; paths: unknown }>) : [];
         const clean = rows

@@ -1378,8 +1378,8 @@ async function apiEnqueue(ctx: ApiCtx, sub: string, queueOnly: boolean): Promise
   await launchOverApi(ctx, cfg, row, deduped, complexity !== undefined, under, urgentNote);
 }
 
-async function apiBuildScope(ctx: ApiCtx, ref: string) {
-  const result = await ctx.client.spinoffOverlap({ op: "scope", ticket_ref: ref }).catch((error: unknown) => {
+async function apiBuildScope(ctx: ApiCtx, ref: string, itemId?: string | null) {
+  const result = await ctx.client.spinoffOverlap({ op: "scope", ticket_ref: ref, ...(itemId ? { item_id: itemId } : {}) }).catch((error: unknown) => {
     warn(`could not read build scope: ${(error as Error).message}`);
     return null;
   });
@@ -1811,7 +1811,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
     const own = rows.find((r) => r.ticket_ref === ref && IN_FLIGHT.has(r.status));
     const repo = flag(ctx, "repo") !== undefined || !own ? (await repoSlug(ctx, cfg, "spinoff overlap", ref)).slug : own.repo;
     await previewOverlap({ ref, repo, itemId: own?.item_id ?? null }, { ...deps, rows: async () => rows },
-      ctx.mode === "json", ctx.flags["explain-scope"] ? ref => apiBuildScope(ctx, ref) : undefined);
+      ctx.mode === "json", ctx.flags["explain-scope"] ? (ref, id) => apiBuildScope(ctx, ref, id) : undefined);
     return;
   }
 

@@ -2203,7 +2203,7 @@ test("HTTP scope preview reads both scopes without queue writes and tolerates ol
     for (const legacy of [false, true]) {
       const client = stub({
         "GET /spinoffs/config": configAnswer({ repo_checkouts: { fixture: repo } }),
-        "GET /spinoffs": { spinoffs: [row({ ticket_ref: "peer", repo: "fixture", status: "launched" })] },
+        "GET /spinoffs": { spinoffs: [row({ ticket_ref: "peer", item_id: "42", repo: "fixture", status: "launched" })] },
         "POST /spinoffs/overlap": ({ op, ticket_ref }: Record<string, unknown>) => {
           if (op === "declared" || legacy) return { op: "declared", declared: [{ files: [] }] };
           const producer = ticket_ref === "incoming";
@@ -2217,6 +2217,7 @@ test("HTTP scope preview reads both scopes without queue writes and tolerates ol
       const { explanation } = JSON.parse(r.out);
       expect(explanation.verdict).toBe(legacy ? "needs_refinement" : "wait");
       if (!legacy) expect(explanation.reasons).toEqual(["row #7: breaking change in lib/api affects project:app"]);
+      expect(client.bodies).toContainEqual({ op: "scope", ticket_ref: "peer", item_id: "42" });
       expect(client.calls.flatMap((c, i) => c.method === "GET" ? [] : [client.bodies[i]?.op])).toEqual(["declared", "scope", "scope"]);
     }
   } finally {

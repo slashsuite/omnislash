@@ -297,6 +297,8 @@ describe("ob spinoff overlap on an API client (OS-47)", () => {
       );
       return { status: res.status, body: (await res.json()) as any };
     };
+    const byItem = await post({ op: "scope", ticket_ref: "former-name", item_id: id });
+    expect(byItem.body.scope.reason).toBe("missing planner scope; missing checker scope");
     const read = await post({ op: "declared", refs: [{ ticket_ref: id, item_id: null }, { ticket_ref: "ZZ-404", item_id: null }] });
     expect(read.body).toEqual({ op: "declared", declared: [{ ticket_ref: id, files: ["a.ts", "apps/"] }, { ticket_ref: "ZZ-404", files: null }] });
     const rows = [{ ref: "OS-90", row: 4, paths: ["apps/x.ts"] }];

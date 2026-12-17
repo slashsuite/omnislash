@@ -1,3 +1,4 @@
+import { UsageError } from "../../../apps/cli/src/errors.ts";
 import { projectScope, type BuildScope } from "./build-scope.ts";
 
 const workspace = new Set([
@@ -17,7 +18,8 @@ function normalize(input: BuildScope, graph: ScopeGraph) {
   let scope: BuildScope;
   try {
     scope = projectScope(input.planner, input.checker);
-  } catch {
+  } catch (error) {
+    if (!(error instanceof UsageError)) throw error;
     scope = { reason: "invalid scope" };
   }
   const sides = [scope.planner, scope.checker];
