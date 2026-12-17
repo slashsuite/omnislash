@@ -105,7 +105,7 @@ Locations below are `skills/ob-<name>/SKILL.md:line` at the snapshot. Keep short
 Apply the following to **each** catalog row. The ledger below locates its specific callers. A zero outside the directory still leaves manual commands and provider links at risk.
 
 1. Ship the new directory, matching frontmatter, description, provider metadata and index together. Replace internal references including scripts, examples, templates and tests. Keep the old directory as an explicit-only forwarding skill with its original name, exact argument forwarding and no second procedure. Preserve existing aliases such as `/ob-spinoff-done`. A slash redirect cannot fix a filesystem read. Move tests that inspect headings to the canonical file, keep forwarding executables for paths such as `scripts/pr-wait` and `review-leg.ts`, and test old and new commands on each provider. For the unchanged name, edit only its description and index.
-2. Test discovery and cleanup before rollout. In `apps/cli/src/commands/skills.ts:278–313`, Codex and Antigravity discovery filters on `ob-`, checks SKILL.md, links individual folders and retires stale owned links. Codex checks explicit-only policy in `agents/openai.yaml`. Preserve it on stubs. Verify Claude's directory link too (same file, line 164). Reconcile managed links after installing both names and again after retirement. Leave unrelated links and local folders alone.
+2. Test discovery and cleanup before rollout. In `apps/cli/src/commands/skills.ts:278–313`, Codex and Antigravity discovery filters on `ob-`, checks SKILL.md, links individual folders and retires stale owned links. Codex checks explicit-only policy in `agents/openai.yaml`. Give every stub both disable-model-invocation and a matching policy with allow_implicit_invocation set to false. Create the metadata where absent or one missing policy can stop linking. For Claude, explicitly install new per-skill links and later remove only owned stale links. The repair function at lines 157–166 only repoints existing differing links when the checkout copy is newer. Reconcile managed links after installing both names and again after retirement. Leave unrelated links and local folders alone.
 3. If the CLI becomes Jasper, keep these suffixes. If skills follow the brand, first teach both discovery and cleanup to recognize both prefixes, test mixed installations and update generated commands. Publish `jasper-` names directly with old `ob-` stubs pointing to the final destination. Avoid redirect chains. A binary rename alone need not change skill names.
 4. Treat role seeds separately. `apps/cli/src/commands/role.ts:154` and `apps/cli/src/role-brief.ts:336` interpolate role IDs. Replace both with one role-to-command map, retain role IDs and test all three roles. `platform/cli-coord/test/spike-guidance.test.ts:3,14–63` constructs skill paths from suffixes too. Update its six distinct inputs. For other repos, update the wiring template, command files, launcher, agent instructions and project rules, then refresh installed copies and test a fresh launch (wire-ob-architect-into-a-repo:49,107–113,170). Keep the old architect entry until consumers confirm migration. No external checkout audit.
 5. Keep `ob-infra` private and unchanged (skills/README.md:69). Worker deploy:14, site launch:24 and unattended jobs:26 refer to it. Preserve that lookup even under Jasper. The ledger includes test labels and docs mentioning it. Do not create a public stub that shadows local data.
@@ -120,15 +120,48 @@ On 17 December, `ob schedule list --all --json` returned 43 jobs. Scanning promp
 | ob-going-to-bed | 0 | 2 (18, 19) |
 | ob-land | 0 | 2 (17, 47) |
 
+Redacted scan and output, with one row per matching job and repeated names retained.
+
+```sh
+ob schedule list --all --json | python -c '
+import json, re, sys
+jobs = json.load(sys.stdin)
+print(len(jobs))
+for job in sorted(jobs, key=lambda j: j["id"]):
+    hits = re.findall("ob-[a-z-]+", (job["prompt"] or "") + " " + (job["command"] or ""))
+    if hits:
+        print(job["id"], int(job["enabled"]), *hits)'
+```
+
+```text
+43
+7 0 ob-architect
+12 1 ob-architect ob-architect
+13 1 ob-architect ob-architect
+17 0 ob-land
+18 0 ob-going-to-bed
+19 0 ob-going-to-bed ob-architect
+47 0 ob-land
+```
+
 Update both occurrences in each enabled prompt and all paused references before reactivation. Preserve pause state. Job 19 needs both replacements. Recheck the JSON before removing any stub.
 
-Ran `ob role brief <team> <role> --peek` for architect, sentinel and muse on all four teams named by schedules. All twelve included their matching skill. One architect brief also mentioned ob-good-night, ob-land, ob-sentinel and ob-spinoff. Recheck generated and carried-over text separately. Other teams, manual shortcuts and historical prompts remain unknown. No live settings changed.
+Ran `ob role brief <team> <role> --peek` for architect, sentinel and muse on all four teams named by schedules. All twelve included their matching skill. One architect brief also mentioned ob-good-night, ob-land, ob-sentinel and ob-spinoff. Recheck generated and carried-over text separately. For each non-null team in the schedule output and each role, filtered with `grep -oE 'ob-[a-z-]+' | sort -u | xargs`. The rows below replace private team names with letters and retain the distinct names per brief.
+
+| Team | Architect | Sentinel | Muse |
+|---|---|---|---|
+| A | ob-architect ob-good-night ob-land ob-sentinel ob-spinoff | ob-sentinel | ob-muse |
+| B | ob-architect | ob-sentinel | ob-muse |
+| C | ob-architect | ob-sentinel | ob-muse |
+| D | ob-architect | ob-sentinel | ob-muse |
+
+Other teams, manual shortcuts and historical prompts remain unknown. No live settings changed.
 
 ## Follow-up order
 
-Each numbered step is one change unless it specifies a repeated ticket. Use one ticket per named skill for repeated changes, in listed order. Each rename includes its ledger consumers, index, forwarding path and regression tests. Recheck the ledger against current main before starting.
+Each numbered step is one change unless it specifies a repeated ticket. Use one ticket per named skill for repeated changes, in listed order. Each rename includes its ledger consumers, index, forwarding path and regression tests. Recheck the ledger against current main before starting. Every edit that moves instructions should check and refresh line numbers as well as paths in `platform/state-machine/src/role.ts:162–200` and `docs/role-state-machine.json` (for example line 49), even if the name stays the same.
 
-1. Add catalog consistency tests for folder, frontmatter and explicit invocation. Refresh the state-machine description.
+1. Add catalog consistency tests for folder, frontmatter and explicit invocation, including a failing case for a stub missing its Codex policy. Refresh the state-machine description.
 2. Prove forwarding and provider discovery with the theme skill. Include mixed-prefix tests before using Jasper.
 3. Repeat for image reading, signed-in page testing, local tracker testing, job exits, merge conflicts, Slack triage and PR comments.
 4. Repeat for session lessons, CLI lookup, owner questions, status style, UI testing and project verification. Check generated prompts and style settings separately from skill names.
