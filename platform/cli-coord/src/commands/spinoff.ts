@@ -2419,6 +2419,7 @@ export interface ClaimOutcome {
 
 export interface StampInput {
   claim_token?: string | undefined;
+  cancel_attempt?: number | undefined;
   id: number;
   outcome: "launched" | "failed";
   worktree?: string | null | undefined;
@@ -2474,6 +2475,14 @@ export interface SpinoffSteps {
 /** OB-1921: how often a running launch refreshes its claim lease: three beats inside one CLAIM_TTL_S. */
 export const CLAIM_HEARTBEAT_MS = Math.floor((CLAIM_TTL_S * 1000) / 3);
 
+/** Fence the launcher after git preparation and before it can open a thread. */
+export async function confirmLaunch(steps: Pick<SpinoffSteps, "claim">, row: SpinoffRow) {
+  const result = await steps.claim(row);
+  if (!result.claimed || result.claimed.claim_token !== row.claim_token || result.error || result.remoteError) {
+    throw new AppError(result.error ?? result.remoteError ?? "stale launch generation");
+  }
+}
+
 /**
  * Run `launch` while `beat` refreshes the claim every `intervalMs` (OB-1921). A beat that fails is
  * ignored: the next one tries again, and a claim that does lapse is what `reclaim` is for. The timer is
@@ -2516,13 +2525,28 @@ export async function claimSpinoffRow(
    * OS-179: a scoped token claims only a row whose recorded item is in one of these projects. `host` is the machine
    * that launches the builder, checked against the flake holds: absent means this machine, null checks none.
    */
-  opts: { capability?: number; projectIds?: readonly string[]; host?: string | null | undefined } = {},
+  opts: { confirm?: string | undefined; capability?: number; projectIds?: readonly string[]; host?: string | null | undefined } = {},
 ): Promise<ClaimOutcome> {
   try {
     return await asStore(db).txn("claim pending work", async s => {
       const candidate = await getSpinoffRow(s, id);
-      if (!candidate || candidate.status !== "pending") return { claimed: null, error: null, remoteError: null };
+      if (!candidate || candidate.status !== (opts.confirm ? "launching" : "pending")) return { claimed: null, error: null, remoteError: null };
       const project = await lockProject(s, candidate);
+      if (opts.confirm) {
+        if (!project || (opts.projectIds && !opts.projectIds.includes(project))) throw new ClaimDenied("project unavailable");
+        const c = s.t.scopeClaim;
+        const generation = digest(opts.confirm);
+        const resource = spinoffClaimKey(id);
+        const [started] = await s.q.update(c).set({ generation: "started:" + generation })
+          .where(and(eq(c.row_id, id), eq(c.project_id, project), eq(c.generation, generation))).returning();
+        if (!started || !(await heartbeatLease(s, resource, opts.confirm))) throw new ClaimDenied("stale launch generation");
+        const paused = await pausedRowReason(s, candidate);
+        if (paused) throw new ClaimDenied(paused);
+        if (started.snapshot && started.snapshot !== JSON.stringify(await buildScopeFor(s, candidate.ticket_ref, candidate.item_id))) {
+          throw new ClaimDenied("declaration changed before launch");
+        }
+        return { claimed: { ...candidate, claim_token: opts.confirm }, error: null, remoteError: null };
+      }
       const result = await claimLocked(s, id, under, opts, project);
       if (!result.claimed || result.error) throw new ClaimDenied(result.error ?? "");
       return result;
@@ -2623,13 +2647,21 @@ async function claimLocked(s: Store, id: number, under: string, opts: NonNullabl
  */
 export async function stampSpinoff(db: Database | Store, input: StampInput): Promise<void> {
   return asStore(db).txn("stamp launch", async s => {
+    const candidate = await getSpinoffRow(s, input.id);
+    if (candidate) await lockProject(s, candidate);
     const c = s.t.scopeClaim;
     const lock = s.q.select().from(c).where(eq(c.row_id, input.id));
     if (s.kind === "postgres") await (lock as unknown as { for(mode: "update"): Promise<unknown> }).for("update");
     const [claim] = await s.q.select().from(c).where(eq(c.row_id, input.id));
-    if (input.claim_token || (claim && claim.generation !== "legacy")) {
-      if (!input.claim_token || claim?.generation !== digest(input.claim_token) ||
-          (await liveHold(s, spinoffClaimKey(input.id)))?.holder !== input.claim_token) {
+    if (claim && input.cancel_attempt !== undefined && input.outcome === "failed") {
+      const row = await getSpinoffRow(s, input.id);
+      if (row?.launch_attempts !== input.cancel_attempt || row.status === "pending") throw new AppError("stale cancellation");
+    } else if (input.claim_token || (claim && claim.generation !== "legacy")) {
+      const hash = digest(input.claim_token ?? "");
+      const started = claim?.generation === "started:" + hash;
+      if (!input.claim_token || !claim || (!started && (claim.generation !== hash ||
+          (await liveHold(s, spinoffClaimKey(input.id)))?.holder !== input.claim_token)) ||
+          (await getSpinoffRow(s, input.id))?.status !== "launching") {
         throw new AppError("stale launch generation");
       }
       if (claim.base_sha && input.outcome === "launched" && input.base_sha !== claim.base_sha) throw new AppError("launch base changed");
@@ -2755,6 +2787,8 @@ export async function reclaimSpinoffs(db: Database | Store): Promise<ReclaimEntr
       const row = await getSpinoffRow(s, candidate.id);
       if (row?.status !== "launching" || row.launch_attempts !== candidate.launch_attempts) return;
       const [claim] = await s.q.select().from(c).where(eq(c.row_id, row.id));
+      // After the client crosses the launch boundary, loss of contact cannot prove it never spawned.
+      if (claim?.generation.startsWith("started:")) return;
       const hold = await recordedHold(s, spinoffClaimKey(row.id), nowMs);
       let error: string;
       if (hold) {
@@ -2970,7 +3004,7 @@ export function trialStoreDeps(db: Database | Store): TrialDeps {
 export function localSpinoffSteps(db: Database | Store, under = "", decision: DecisionOpts = {}): SpinoffSteps {
   return {
     reclaim: async () => ({ entries: await reclaimSpinoffs(db), remoteError: null }),
-    claim: (row) => claimSpinoffRow(db, row.id, under, { capability: 1 }),
+    claim: (row) => claimSpinoffRow(db, row.id, under, { capability: 1, confirm: row.claim_token }),
     heartbeatClaim: async (row) => {
       // OB-1922: a beat never revives a lapsed claim, so a launch that outlived its claim takes it again
       // with a fresh acquire (refused if anyone else holds it live), which keeps reclaim off it
@@ -3034,7 +3068,7 @@ export function remoteSpinoffSteps(remote: RemoteWriter, under = "", decision: D
     },
     claim: async (row) => {
       // The hold check names the machine that launches the builder, this one, not the server.
-      const argv = ["spinoff", "claim", "--id", String(row.id), ...holderArgs, "--host", thisHost(), "--claim-version", "1", "--json"];
+      const argv = ["spinoff", "claim", "--id", String(row.id), ...holderArgs, "--host", thisHost(), "--claim-version", "1", ...(row.claim_token ? ["--claim-token", row.claim_token] : []), "--json"];
       const outcome = remote.write(argv);
       if (!outcome.ok) return { claimed: null, error: null, remoteError: outcome.message };
       const parsed = parseStepAnswer<{ claimed: SpinoffRow | null; error: string | null; scope_included?: boolean }>(argv, outcome.stdout);
@@ -3072,6 +3106,7 @@ export function remoteSpinoffSteps(remote: RemoteWriter, under = "", decision: D
 /** The stamp as an argv, so the partial-failure message can name the exact command that finishes the job. */
 export function stampArgv(input: StampInput): string[] {
   const argv = ["spinoff", "stamp", "--id", String(input.id), "--outcome", input.outcome];
+  if (input.cancel_attempt !== undefined) argv.push("--cancel-attempt", String(input.cancel_attempt));
   if (input.claim_token) argv.push("--claim-token", input.claim_token);
   if (input.worktree) argv.push("--worktree", input.worktree);
   if (input.base_sha) argv.push("--base-sha", input.base_sha);
@@ -3330,6 +3365,7 @@ export async function launchQueuedRow(
     prep = await prepareLaunch(db, row);
     if (row.claim_base && prep.base_sha !== row.claim_base) throw new AppError("launch base changed");
     if (isDemoRow(row)) await prepareDemoCopies(row, demoEnvFor(await settingFor(db, "demo_env_by_repo"), row.repo), storeDemoPortsIo(asStore(db)), sh);
+    if (row.claim_token) await confirmLaunch(steps, row);
     const launcher = ASYNC_LAUNCHERS[prep.launcher]!;
     // The prep is synchronous git (its fetch capped at 30s), so only the launcher can outlive the claim TTL.
     const effect = await withClaimHeartbeat(() => steps.heartbeatClaim(row), () => launcher(db, row));
@@ -3537,6 +3573,9 @@ export async function recordSpinoffSpawnFailure(
     .limit(1)) as SpinoffRow[];
   const row = rows[0];
   if (!row) return null;
+  // This legacy callback carries only a reusable agent name, never a fenced launch generation.
+  const [protectedRow] = await s.q.select().from(s.t.scopeClaim).where(eq(s.t.scopeClaim.row_id, row.id));
+  if (protectedRow) return null;
   const attempts = row.launch_attempts ?? 0;
   const retrying = attempts < MAX_LAUNCH_ATTEMPTS;
   const error = reason.slice(0, 500);
@@ -7426,7 +7465,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
 
   if (sub === "claim") {
     const id = numberFlag(ctx, "id");
-    const outcome = await claimSpinoffRow(store, id, flag(ctx, "holder") ?? "", { capability: Number(flag(ctx, "claim-version")), host: launchHostOf(ctx) });
+    const outcome = await claimSpinoffRow(store, id, flag(ctx, "holder") ?? "", { confirm: flag(ctx, "claim-token"), capability: Number(flag(ctx, "claim-version")), host: launchHostOf(ctx) });
     if (ctx.mode === "json") print(JSON.stringify({ claimed: outcome.claimed, error: outcome.error, scope_included: !!outcome.claimed && !outcome.error }, null, 2));
     else if (!outcome.claimed) print(outcome.error ? `#${id} left queued: ${outcome.error}` : `#${id} was not queued: nothing claimed`);
     else if (outcome.error) print(`#${id} claimed, but not launchable: ${outcome.error}`);
@@ -7444,6 +7483,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
       id,
       outcome,
       worktree: flag(ctx, "worktree") ?? null,
+      cancel_attempt: flag(ctx, "cancel-attempt") ? numberFlag(ctx, "cancel-attempt") : undefined,
       claim_token: flag(ctx, "claim-token"),
       base_sha: flag(ctx, "base-sha") ?? null,
       launcher: flag(ctx, "launcher") ?? null,

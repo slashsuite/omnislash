@@ -98,6 +98,7 @@ import {
   TIER_FIT_HINT,
   CLAIM_TTL_S,
   spinoffClaimKey,
+  confirmLaunch,
   withClaimHeartbeat,
   landArgv,
   pickSpinoffForReady,
@@ -472,7 +473,7 @@ export function apiSpinoffSteps(client: ApiClient): SpinoffSteps {
     },
     claim: async (row) => {
       try {
-        const res = await client.claimSpinoff({ claim_version: 1, id: row.id, host: thisHost() });
+        const res = await client.claimSpinoff({ claim_version: 1, claim_token: row.claim_token, id: row.id, host: thisHost() });
         return { claimed: res.claimed, error: res.error, remoteError: null };
       } catch (e) {
         return { claimed: null, error: null, remoteError: (e as Error).message };
@@ -518,6 +519,7 @@ export function apiSpinoffSteps(client: ApiClient): SpinoffSteps {
 function stampBody(input: StampInput) {
   return {
     claim_token: input.claim_token,
+    cancel_attempt: input.cancel_attempt,
     id: input.id,
     outcome: input.outcome,
     worktree: input.worktree ?? null,
@@ -1079,6 +1081,7 @@ async function launchEntryOverApi(
     if (row.claim_base && prep.base_sha !== row.claim_base) throw new AppError("launch base changed");
     if (isDemoRow(row)) await prepareDemoCopies(row, demoEnvFor(cfg.demoEnvByRepo ?? "{}", row.repo), apiDemoPortsIo(ctx.client), overlapSh);
     const launcher = prep.launcher;
+    if (row.claim_token) await confirmLaunch(apiSpinoffSteps(ctx.client), row);
     const beat = apiSpinoffSteps(ctx.client).heartbeatClaim;
     // OB-2075: the claim hands back the stored row; an urgent one launches on the tier the host listed.
     const launchRow = entry.urgent ? { ...row, tier: entry.row.tier, complexity: entry.row.complexity ?? null } : row;
@@ -1569,7 +1572,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
   // partial-failure messages name, so a human can retype one straight off the error.
   if (sub === "claim") {
     const id = numberFlag(ctx, "id");
-    const res = await ctx.client.claimSpinoff({ claim_version: Number(flag(ctx, "claim-version")) || undefined, id, holder: flag(ctx, "holder") ?? null, host: thisHost() });
+    const res = await ctx.client.claimSpinoff({ claim_token: flag(ctx, "claim-token"), claim_version: Number(flag(ctx, "claim-version")) || undefined, id, holder: flag(ctx, "holder") ?? null, host: thisHost() });
     if (ctx.mode === "json") print(JSON.stringify(res, null, 2));
     else if (!res.claimed) print(res.error ? `#${id} left queued: ${res.error}` : `#${id} was not queued: nothing claimed`);
     else if (res.error) print(`#${id} claimed, but not launchable: ${res.error}`);
@@ -1588,6 +1591,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
         id,
         outcome,
         worktree: flag(ctx, "worktree") ?? null,
+        cancel_attempt: flag(ctx, "cancel-attempt") ? numberFlag(ctx, "cancel-attempt") : undefined,
         claim_token: flag(ctx, "claim-token"),
         base_sha: flag(ctx, "base-sha") ?? null,
         launcher: flag(ctx, "launcher") ?? null,

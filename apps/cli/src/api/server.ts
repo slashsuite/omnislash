@@ -1571,7 +1571,7 @@ async function route(
       return json(
         await h.spinoffClaim(
           store,
-          { claim_version: body.claim_version === 1 ? 1 : undefined, id: reqPositiveInt(body, "id"), holder: optString(body, "holder") ?? null, host: optString(body, "host")?.trim() || null },
+          { claim_token: optString(body, "claim_token") ?? undefined, claim_version: body.claim_version === 1 ? 1 : undefined, id: reqPositiveInt(body, "id"), holder: optString(body, "holder") ?? null, host: optString(body, "host")?.trim() || null },
           // OS-179: the scope is checked inside the claim's one conditional UPDATE, not before it.
           scope ? [...scope.ids] : undefined,
         ),
@@ -1592,6 +1592,7 @@ async function route(
       }
       return json(
         await h.spinoffStamp(store, {
+          cancel_attempt: body.cancel_attempt === undefined ? undefined : reqPositiveInt(body, "cancel_attempt"),
           claim_token: optString(body, "claim_token") ?? undefined,
           id: reqPositiveInt(body, "id"),
           outcome,

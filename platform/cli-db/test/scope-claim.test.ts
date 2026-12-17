@@ -83,6 +83,11 @@ for (const kind of ["sqlite", "postgres"] as const) test(`${kind} independent dr
     expect(disjoint.every(r => r.claimed?.claim_token)).toBe(true);
     const legacy = await queue("src/legacy");
     expect((await claimSpinoffRow(b, legacy.id)).claimed).toBeNull();
+    const confirm = { id: first.id, claim_token: first.claim_token, claim_version: 1 };
+    expect((await spinoffClaim(a, confirm)).claimed?.id).toBe(first.id);
+    expect((await spinoffClaim(b, confirm)).claimed).toBeNull();
+    await a.q.update(a.t.lease).set({ heartbeat_at: "2000-01-01T00:00:00Z" }).where(eq(a.t.lease.resource, spinoffClaimKey(first.id)));
+    expect(await reclaimSpinoffs(b)).toHaveLength(0);
     await stampSpinoff(a, { id: first.id, claim_token: first.claim_token, outcome: "launched", base_sha: base });
     await markSpinoffReady(a, (await getSpinoffRow(a, first.id))!);
     expect((await take(b, loser.id)).claimed).toBeNull();

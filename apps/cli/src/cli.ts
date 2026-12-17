@@ -405,6 +405,9 @@ export const FLAGS = {
   // 191: the drain's claim/stamp/land steps, which cross the wire as ordinary `ob` sub-invocations.
   outcome: { type: "string" },
   "base-sha": { type: "string" },
+  "claim-token": { type: "string" },
+  "cancel-attempt": { type: "string" },
+  "claim-version": { type: "string" },
   // 1301: `ob spinoff stamp --engine <e>` — the harness the launch resolved (claude|opencode), beside its
   // launcher. HELP, README, the API client and the store's `stampSpinoff` all already implemented it; only
   // this table was missing the key, so `parseArgs` rejected the invocation before any of them ran. That hit
