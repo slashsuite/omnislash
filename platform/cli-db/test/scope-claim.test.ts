@@ -14,7 +14,7 @@ import { registerProject } from "../../../apps/cli/src/project.ts";
 import { addTeam } from "../../../apps/cli/src/team.ts";
 import { freshPgDatabase } from "../../../apps/cli/test/pg/harness.ts";
 import { claimSpinoffRow, confirmLaunch, enqueueSpinoff, remoteSpinoffSteps, getSpinoffRow, landSpinoff, markSpinoffReady, reclaimSpinoffs, spinoffClaimKey, stampSpinoff } from "../../cli-coord/src/commands/spinoff.ts";
-import { acquireLeases, heartbeatLease, liveHold } from "../../cli-coord/src/lease.ts";
+import { acquireLeases, heartbeatLease, liveHold, releaseLease } from "../../cli-coord/src/lease.ts";
 import { recordSpinoffCheck } from "../../cli-coord/src/spinoff-check.ts";
 import { zeroUsage } from "../../cli-coord/src/spinoff-tokens.ts";
 
@@ -132,6 +132,8 @@ for (const kind of ["sqlite", "postgres"] as const) test(`${kind} independent dr
     expect(retry.claim_token).not.toBe(next.claim_token);
     await expect(stampSpinoff(a, { id: next.id, claim_token: next.claim_token, outcome: "failed" })).rejects.toThrow("stale");
     expect(await heartbeatLease(a, resource, next.claim_token!)).toBe(false);
+    expect(await releaseLease(a, resource, next.claim_token!)).toBe(false);
+    expect((await liveHold(b, resource))?.holder).toBe(retry.claim_token);
     await toggle(false);
     expect((await take(a, legacy.id)).claimed).toBeNull();
     for (const row of [retry, ...disjoint.map(r => r.claimed!)]) {
@@ -140,6 +142,13 @@ for (const kind of ["sqlite", "postgres"] as const) test(`${kind} independent dr
     await acquireLeases(a, ["repo:" + project.id], "external", 60);
     expect((await take(b, legacy.id)).claimed).toBeNull();
     expect(await liveHold(a, spinoffClaimKey(legacy.id))).toBeNull();
+    await releaseLease(a, "repo:" + project.id, "external");
+    const exclusive = await take(b, legacy.id);
+    expect(exclusive.claimed?.id).toBe(legacy.id);
+    expect(exclusive.claimed?.claim_token).toBeUndefined();
+    expect(await liveHold(a, "repo:" + project.id)).not.toBeNull();
+    await toggle(true);
+    expect((await take(a, same.id)).claimed).toBeNull();
   } finally {
     await a.close();
     await b.close();

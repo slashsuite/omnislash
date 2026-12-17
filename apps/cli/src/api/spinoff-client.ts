@@ -1010,6 +1010,7 @@ async function drainOverApi(
       remoteError = r.error;
       break; // the API is unreachable: every remaining row would fail the same way
     }
+    if (r.status === "raced" && r.error) notReady.push({ ticket: pending.ticket_ref, reason: r.error });
     if (r.status === "launched") {
       launched.push(r.row.ticket_ref);
       tallyDrain(byRepo, pending.repo, "launched");

@@ -2800,7 +2800,7 @@ export async function reclaimSpinoffs(db: Database | Store): Promise<ReclaimEntr
         if (Number.isFinite(sinceMs) && nowMs - sinceMs <= CLAIM_TTL_S * 1000) return;
         error = `launching since ${since} with no claim on record and never stamped`;
       }
-      const attempts = Math.max(row.launch_attempts ?? 0, 1); // a pre-OB-1921 claim did not count itself
+      const attempts = Math.max(row.launch_attempts ?? 0, 1); // older claims did not count themselves
       const retrying = attempts < MAX_LAUNCH_ATTEMPTS;
       try {
         if (retrying) {
@@ -4894,6 +4894,8 @@ async function retakeFlakeSlot(s: Store, row: SpinoffRow, what: string, host: st
 async function retakeRepoSlot(s: Store, row: SpinoffRow, what: string, onHeld: (line: string) => void = warn): Promise<void> {
   const key = await repoSlotKeyFor(s, row);
   if (!key) return;
+  const [existing] = await s.q.select().from(s.t.scopeClaim).where(eq(s.t.scopeClaim.row_id, row.id));
+  if (existing?.snapshot && row.status === READY_FOR_GATE) return; // handoff never released this reservation
   const took = await acquireLeases(s, [key], builderIdOf(row), AGENT_LEASE_TTL_S);
   if (took.ok) return;
   onHeld(`  ⚠ ${what} #${row.id} goes on without the repo slot: ${await describeRepoSlotHold(s, key, took.hold.holder)}`);
