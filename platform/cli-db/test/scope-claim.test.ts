@@ -3,6 +3,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
+import { ApiClient } from "../../../apps/cli/src/api/client.ts";
+import { createObApi } from "../../../apps/cli/src/api/server.ts";
+import { apiSpinoffSteps } from "../../../apps/cli/src/api/spinoff-client.ts";
 import { spinoffClaim } from "../../../apps/cli/src/api/handlers.ts";
 import { getConfig, setConfig } from "../../../apps/cli/src/config.ts";
 import { openStore, type Store } from "../../../apps/cli/src/db/store.ts";
@@ -10,7 +13,7 @@ import { createItem } from "../../../apps/cli/src/items.ts";
 import { registerProject } from "../../../apps/cli/src/project.ts";
 import { addTeam } from "../../../apps/cli/src/team.ts";
 import { freshPgDatabase } from "../../../apps/cli/test/pg/harness.ts";
-import { claimSpinoffRow, enqueueSpinoff, getSpinoffRow, landSpinoff, markSpinoffReady, reclaimSpinoffs, spinoffClaimKey, stampSpinoff } from "../../cli-coord/src/commands/spinoff.ts";
+import { claimSpinoffRow, confirmLaunch, enqueueSpinoff, remoteSpinoffSteps, getSpinoffRow, landSpinoff, markSpinoffReady, reclaimSpinoffs, spinoffClaimKey, stampSpinoff } from "../../cli-coord/src/commands/spinoff.ts";
 import { acquireLeases, heartbeatLease, liveHold } from "../../cli-coord/src/lease.ts";
 import { recordSpinoffCheck } from "../../cli-coord/src/spinoff-check.ts";
 import { zeroUsage } from "../../cli-coord/src/spinoff-tokens.ts";
@@ -78,9 +81,37 @@ for (const kind of ["sqlite", "postgres"] as const) test(`${kind} independent dr
     expect(first.claim_base).toBe(base);
     expect(await liveHold(a, spinoffClaimKey(loser.id))).toBeNull();
     expect((await getSpinoffRow(b, loser.id))?.status).toBe("pending");
+    const same = await queue("src/x");
+    const simultaneous = await Promise.all([take(a, same.id), take(a, same.id)]);
+    expect(simultaneous.every(result => !result.claimed)).toBe(true);
     const w = await queue("src/w");
     const disjoint = await Promise.all([take(a, z.id), take(b, w.id)]);
     expect(disjoint.every(r => r.claimed?.claim_token)).toBe(true);
+    const token = "disposable-admission-test-bearer-token";
+    const api = createObApi({ store: async () => a, token: () => ({ token, path: "/unused", reason: null, message: null }) });
+    const http = apiSpinoffSteps(new ApiClient({
+      base: "https://test.invalid", token, access: null,
+      transport: async ({ url, method, headers, body }) => {
+        const response = await api(new Request(url, { method, headers, body: body ?? null }));
+        return { status: response.status, body: await response.text() };
+      },
+    }));
+    const remote = kind === "sqlite" ? remoteSpinoffSteps({
+      write(argv) {
+        const result = Bun.spawnSync([process.execPath, join(import.meta.dir, "../../../apps/cli/src/index.ts"), ...argv], {
+          env: { HOME: temp, PATH: process.env.PATH, OMNISLASH_STORE: "sqlite", OMNISLASH_DB: join(temp, "test.db"), OB_REMOTE: "0" },
+        });
+        return { ok: result.success, message: result.stderr.toString(), connectionFailed: false, stdout: result.stdout.toString() };
+      },
+    }) : null;
+    for (const steps of remote ? [http, remote] : [http]) {
+      const task = await queue("src/remote");
+      const result = await steps.claim(task);
+      expect(result.remoteError).toBeNull();
+      expect(result.claimed?.claim_base).toBe(base);
+      await confirmLaunch(steps, result.claimed!);
+      expect(await steps.stamp({ id: task.id, claim_token: result.claimed!.claim_token, outcome: "failed" })).toBeNull();
+    }
     const legacy = await queue("src/legacy");
     expect((await claimSpinoffRow(b, legacy.id)).claimed).toBeNull();
     const confirm = { id: first.id, claim_token: first.claim_token, claim_version: 1 };
