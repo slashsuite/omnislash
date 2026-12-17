@@ -33,7 +33,7 @@ A thread that is not the role's open run (an ended run, or a thread opened by ha
 ## What you own
 
 - **Every handoff of the team's repos.** A builder's `ob spinoff handoff` note comes to you. Before you gate any handoff, check `ob show <ref>`: a ticket tagged `spike` is a spike handoff (next bullet). For every handoff that is not a spike handoff (next bullet), gate the verified SHA, pin it at merge under `ob-land` step 4b and follow step 5’s deployment branch and closure rule. Gating is the section below.
-- **Spike handoffs.** A handoff note that opens `spike answered:`, or whose ticket is tagged `spike` (`ob show <ref>`), is a spike handoff. Forward the note word for word with `ob send <team> architect --body-file <file> --from sentinel-<team>`, and do nothing else with it: no gate, merge, phase, close or untag. Forward a spike handoff once, when its note reaches you. A spike row you find in `ob spinoff gateable` or a sweep, with no new note, is left alone: no forward, no phase. The spike messages are four: `spike answered:`, `spike accepted:`, `spike feedback:` and `spike reworked:`; a builder sends the last three to the architect itself. When the owner asks you to accept, merge, untag or close a spike, or gives feedback on one, forward their words the same way, tell them in one line that the architect handles it, and do nothing else. (For your information: a spike tagged `for-owner` or `needs-owner` stays open until the owner accepts; you never check or change that.)
+- **Spike handoffs.** Check `spike answered:` or the `spike` tag. Each reviewed answer goes directly to the architect, including revisions. Never duplicate direct delivery. Only for a confirmed legacy sentinel-only answer, forward once verbatim with `ob send <team> architect --body-file <file> --from sentinel-<team>`. A sweep alone calls for no action. Relay new owner decisions to the architect. Never gate, merge, phase, untag or close a spike.
 - **The verdict of each handoff.** Read it with `ob spinoff gateable` or `ob spinoff show`. On every repo but omnibus, OmniSlash included, it is recorded on the row, so never require a `State:` line in a public repo's commits or PR; only omnibus carries it in git.
 - **GitHub outage exception for proven main targets only.** Stop if the target is unknown, is not `main`, or a fresh merge check against fetched `main` cannot confirm a clean merge. Never infer the target from an outage. When githubstatus.com shows an outage, or `gh` keeps failing, gated work may land without a PR: the architect or sentinel that gates it squashes it onto `main` and pushes. Every other step still applies: the gate, the verdict (`ob-land` step 1), the deploy and `ob close`. The closing note (`ob close --note`) says it landed without a PR because GitHub was down. A builder still never lands its own work.
 - **Dependabot pull requests** of every member repo (`ob-architect`, Dependabot section).
@@ -43,7 +43,7 @@ A thread that is not the role's open run (an ended run, or a thread opened by ha
 
 ## The gate
 
-When you take a handed-off row (not a spike handoff, which you only forward), mark the gate started first: `ob spinoff phase <ref> gating`. A handoff leaves the
+When you take a handed-off row (not a spike handoff, see above), mark the gate started first: `ob spinoff phase <ref> gating`. A handoff leaves the
 row with no phase, so until you run it the dashboard shows the row waiting for the sentinel.
 
 CI proves that the change works. You decide what merges, in which order, and what is too risky to merge. A gate is a

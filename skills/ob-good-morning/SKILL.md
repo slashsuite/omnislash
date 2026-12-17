@@ -52,7 +52,7 @@ A ticket is **shipped** when it is `done`, when its build is `landed` in `ob spi
 
 Match each option's proposed work against the ticket, every child found and every ticket that supersedes one of them, not only the refs the option names. An option is shipped when the ticket that holds its work is shipped. A parent is not shipped because one of its children is.
 
-In good morning, drop every shipped option from its item and name it as shipped in the digest. A yes or no question whose yes asks for shipped work is not asked. An either or question with a shipped option is asked on the rest only when the rest still makes sense, and the question says what shipped. An item with nothing left to ask is not asked and not filed in step 2. If it already has a `needs-owner` ticket: `ob note <ref> "Already shipped as <refs>; not asked, <YYYY-MM-DD>"`, `ob untag <ref> needs-owner`, and tell its team's architect with `ob send` to close it or re-scope it. (A retro of 2026-12-10 found good morning asked the owner to build proposals that had already shipped as child tickets of the ticket it asked about.)
+Exclude spike reviews from this shipped-work check. In good morning, drop every shipped option from its item and name it as shipped in the digest. A yes or no question whose yes asks for shipped work is not asked. An either or question with a shipped option is asked on the rest only when the rest still makes sense, and the question says what shipped. An item with nothing left to ask is not asked and not filed in step 2. If it already has a `needs-owner` ticket: `ob note <ref> "Already shipped as <refs>; not asked, <YYYY-MM-DD>"`, `ob untag <ref> needs-owner`, and tell its team's architect with `ob send` to close it or re-scope it. (A retro of 2026-12-10 found good morning asked the owner to build proposals that had already shipped as child tickets of the ticket it asked about.)
 
 ## 2. File what has no ticket
 
@@ -94,7 +94,7 @@ A question the owner cannot answer from the dialog alone (a page to look at, a d
 
 **A spike item** is an item tagged `spike`, `for-owner` and `needs-owner` (the spike's handoff added `needs-owner`). A spike tagged `needs-owner` without `for-owner` is an ordinary item.
 
-`for-owner` means the spike's output (a Markdown report or a stakeholder brief) is for the owner. For a spike item, link its output: read it from the spike's handoff note (`ob show <ref>`) or from `ob spinoff show <ref>`. Offer accept, feedback and Later, in that order, even when one is marked. Mark one (Recommended) only when a note on the spike from the architect names it (`ob show <ref>`). The owner gives feedback in their own words through Other. A bare "feedback" pick gets one follow-up question for the words, and those words are what step 5 notes and sends.
+Show the report PR or, with no PR, the parent findings from the handoff. Check the latest claims review shows zero open findings. Offer accept, feedback, drop and Later. Mark one (Recommended) only when a note on the spike from the architect names it (`ob show <ref>`). Record feedback in the owner’s own words. A bare "feedback" pick gets one follow-up question for the words, and those words are what step 5 notes and sends.
 
 ## 5. Route each answer, at once
 
@@ -102,13 +102,13 @@ As soon as an answer comes back, before the next question:
 
 1. `ob note <ref> "Owner, <YYYY-MM-DD>: <their answer, in their words where they gave words>"`.
 2. `ob untag <ref> needs-owner` (a "Later" keeps the tag and gets no note). For a spike, see the spike answers below.
-3. Tell the owning team's architect with `ob send <team> architect --body-file <file>`, one message: `The owner answered <ref> (<title>): <answer>. The note is on the ticket; act on it.` For a spike, `<answer>` starts with `accepted:` or `feedback:` (`… (<title>): feedback: <their words>.`). ob stores it in the architect's inbox and queues it into the open run, or starts a run whose brief lists it, so a run that ended since the item was written does not matter. The item block's `Architect:` slug (`architect-<team>`) names the team; never send to its thread id. If the send exits 1 (T3 unreachable, or the run is open on another machine), the message stays stored and unread and the note on the ticket stands; say so in the closing table.
+3. Tell the owning team's architect with `ob send <team> architect --body-file <file>`, one message: `The owner answered <ref> (<title>): <answer>. The note is on the ticket; act on it.` For a spike, `<answer>` starts with `accepted:`, `dropped:` or `feedback:` (`… (<title>): feedback: <their words>.`). ob stores it in the architect's inbox and queues it into the open run, or starts a run whose brief lists it, so a run that ended since the item was written does not matter. The item block's `Architect:` slug (`architect-<team>`) names the team; never send to its thread id. If the send exits 1 (T3 unreachable, or the run is open on another machine), the message stays stored and unread and the note on the ticket stands; say so in the closing table.
 4. If the answer is yes to adding a ticket to today's focus, tag it here (`ob tag <ref> focus:<user>`) before you send the answer, so the day plan holds it.
 5. If the answer is "yes, land it" for a `needs-human` build, that is the owner's handoff: the architect runs `/ob-spinoff-handoff` with `--owner-yes` and the land. Do not run it here.
 
-**Spike answers** (a spike item, as step 4 defines it). If it has no `Architect:` item block, the team is the one in `ob t3 team list` whose members include the spike's project. The spike messages are four (`spike answered:`, `spike accepted:`, `spike feedback:` and `spike reworked:`); they pass between the builder, the sentinel and the architect, and good morning sends none of them.
-- Accept: `ob untag <ref> needs-owner for-owner`.
-- Feedback: `ob untag <ref> needs-owner` only; `for-owner` stays. Do not send it to the builder thread: step 3 sends it to the team's architect, which forwards it. The spike's next handoff adds `needs-owner` again.
+**Spike answers** (a spike item, as step 4 defines it). If it has no `Architect:` item block, the team is the one in `ob t3 team list` whose members include the spike's project. Apply step 2 as follows only for explicit decisions on the current answer. Later changes nothing. Step 3 sends the decision once, never a duplicate of the direct answer notification.
+- Accept or drop: `ob untag <ref> needs-owner for-owner`. The architect gates and merges any accepted report or closes a dropped PR unmerged, then closes the spike. With no PR the same decision authorizes closure.
+- Feedback: `ob untag <ref> needs-owner` only; `for-owner` stays. Do not send it to the builder thread: step 3 sends it to the team's architect, which routes it to the same builder for rework. The spike's next handoff adds `needs-owner` again.
 - Later: keep both tags, no note, nothing sent.
 
 An answer that asks for an external send or a destructive step is routed like any other: the architect still shows the owner the exact content (or the backup) and asks again before it acts. This skill's answer is never that confirmation.
@@ -129,7 +129,7 @@ Then a line for what is still open ("Later" items, anything an architect could n
 - Today's focus was asked first, is on an open `day-focus:<user>` item, yesterday's unfinished focus tickets were kept or untagged, the obvious tickets carry the `focus:<user>` tag, and every team's architect has it in its inbox (or the closing table says why not; inside morning planning, its step 5 sends it). Run alone on a day whose focus was already set, step 0 was skipped.
 - Every open `needs-owner` ticket and every architect question found in step 1 has the owner's answer or a "Later", or was closed out in step 1b as already shipped.
 - No question offered an option that had already shipped.
-- Every answered item has its note, has lost its `needs-owner` tag, and its team's architect has the answer in its inbox (or the closing table says why not). A spike with feedback keeps `for-owner` until the owner accepts it.
+- Every answered item has its note, has lost its `needs-owner` tag, and its team's architect has the answer in its inbox (or the closing table says why not). A spike with feedback keeps `for-owner` until the owner accepts or drops it.
 - The closing table is the last message (inside morning planning, the last message of good morning).
 
 ## A refresher on an earlier day
