@@ -138,7 +138,7 @@ describe("a team ticket with both servers", () => {
 			if (command === "status") return ok("");
 			if (command === "log") return ok("fix(core): the widget turns");
 			if (command === "rev-parse" && arg === "--abbrev-ref") return ok("fix-the-widget");
-			if (command === "rev-parse") return ok((rev === "HEAD^{commit}" ? "b" : "a").repeat(40));
+			if (command === "rev-parse") return ok((rev === "refs/remotes/origin/main^{commit}" ? "a" : "b").repeat(40));
 			return { ok: false, err: "not configured" };
 		});
 		const res = await run(["spinoff", "handoff", "SS-7", "--no-note", "--ci-unchecked", "no network in the test"]);
