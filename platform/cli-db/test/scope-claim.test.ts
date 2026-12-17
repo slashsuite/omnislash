@@ -177,6 +177,19 @@ for (const kind of ["sqlite", "postgres"] as const) test(`${kind} independent dr
       await stampSpinoff(b, { id: row.id, claim_token: row.claim_token, outcome: "failed" });
     }
     await toggle(true);
+    const lost = await queue("src/lost");
+    const crashed = (await take(a, lost.id)).claimed!;
+    expect(await confirmLaunch(http, { ...crashed, base_sha: base })).toBeNull();
+    await toggle(false);
+    await a.q.update(a.t.lease).set({ heartbeat_at: "2000-01-01T00:00:00Z" }).where(eq(a.t.lease.resource, spinoffClaimKey(lost.id)));
+    expect(await reclaimSpinoffs(b)).toHaveLength(0);
+    expect((await take(b, legacy.id)).claimed).toBeNull();
+    await expect(stampSpinoff(b, { id: lost.id, outcome: "failed" })).rejects.toThrow("stale");
+    await stampSpinoff(b, { id: lost.id, outcome: "failed", cancel_attempt: crashed.launch_attempts!, error: "verified stopped" });
+    await expect(stampSpinoff(a, { id: lost.id, claim_token: crashed.claim_token, outcome: "launched", base_sha: base })).rejects.toThrow("stale");
+    expect(await liveHold(a, spinoffClaimKey(lost.id))).toBeNull();
+    expect(await b.q.select().from(b.t.scopeClaim)).toHaveLength(0);
+    await toggle(true);
     const alone = (await take(a, outdated.id)).claimed!;
     expect(await confirmLaunch(http, { ...alone, base_sha: "b".repeat(40) })).toBeNull();
     expect(await liveHold(b, "repo:" + project.id)).not.toBeNull();

@@ -103,7 +103,10 @@ export async function abandonSpinoff(
   }
 
   const error = abandonedError(opts.note);
-  const failed = await deps.stamp({ id: row.id, outcome: "failed", error, ...(row.launch_attempts && !warnings.length ? { cancel_attempt: row.launch_attempts } : {}) });
+  const verified = row.status !== "launching" || (force && opts.note?.trim());
+  const failed = await deps.stamp({ id: row.id, outcome: "failed", error,
+    ...(row.launch_attempts && verified && !warnings.length ? { cancel_attempt: row.launch_attempts } : {}),
+  });
   if (failed) throw new AppError(`spinoff #${row.id}: the row was not retired: ${failed}`);
 
   const agentId = builderIdOf(row);

@@ -2674,8 +2674,21 @@ export async function stampSpinoff(db: Database | Store, input: StampInput): Pro
     const [claim] = await s.q.select().from(c).where(eq(c.row_id, input.id));
     if (claim && input.cancel_attempt !== undefined && input.outcome === "failed") {
       const row = await getSpinoffRow(s, input.id);
-      if (row?.status === "launching") throw new AppError("launch in progress: verify the thread and stamp the launch before cancellation");
-      if (row?.launch_attempts !== input.cancel_attempt || !["launched", READY_FOR_GATE].includes(row.status)) throw new AppError("stale cancellation");
+      if (row?.launch_attempts !== input.cancel_attempt || !["launching", "launched", READY_FOR_GATE].includes(row.status)) throw new AppError("stale cancellation");
+      if (row.status === "launching") {
+        // Only an explicit cancellation of an expired, confirmed attempt can retire a lost launcher.
+        // Lock the lease before checking expiry so a concurrent renewal cannot be discarded.
+        const resource = spinoffClaimKey(row.id);
+        if (s.kind === "postgres") {
+          const lease = s.q.select().from(s.t.lease).where(eq(s.t.lease.resource, resource));
+          await (lease as unknown as { for(mode: "update"): Promise<unknown> }).for("update");
+        }
+        const hold = await recordedHold(s, resource);
+        const oldEnough = Date.now() - Date.parse(row.launched_at ?? row.request_at) > CLAIM_TTL_S * 1000;
+        if (!claim.generation.startsWith("started:") || !(hold ? hold.expired : oldEnough)) {
+          throw new AppError("launch in progress: verify the thread before cancellation");
+        }
+      }
     } else if (input.claim_token || (claim && !claim.generation.startsWith("legacy:") &&
         !(candidate?.status === "launched" && input.outcome === "launched" && input.session_id))) {
       const hash = digest(input.claim_token ?? "");
@@ -2812,7 +2825,7 @@ export async function reclaimSpinoffs(db: Database | Store): Promise<ReclaimEntr
       // After the client crosses the launch boundary, loss of contact cannot prove it never spawned.
       const hold = await recordedHold(s, spinoffClaimKey(row.id), nowMs);
       if (claim?.generation.startsWith("started:")) {
-        if (!hold || hold.expired) warn(`#${row.id} confirmed launch but never stamped. Verify the thread before recovery or explicit cancellation.`);
+        if (!hold || hold.expired) warn(`#${row.id} confirmed launch but never stamped. Verify the launcher and thread have stopped before using ob spinoff abandon ${row.id} --force --note '<verification>'.`);
         return;
       }
       let error: string;
