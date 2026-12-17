@@ -25,10 +25,10 @@ attribution anywhere.
 
   | status | when |
   |---|---|
-  | `working` | building |
+  | `working` | building or a partial result with its next step in the note |
   | `readying` | running the gate |
   | `needs-human` | parked on the owner: a question, a visual judge, any input. Stamp this, THEN ask. Stay on `needs-human` until the answer lands. |
-  | `blocked` | cannot proceed (decision or access), not a question you just asked |
+  | `blocked` | cannot proceed, including a scope request awaiting the architect |
 
   Those four (plus `planning`, the architect's) are the ONLY statuses. `launching`, `failed`,
   `resolving-comments` and `manual-review` are retired: register refuses them. The first two are the
@@ -41,16 +41,17 @@ attribution anywhere.
 - **Your registration holds the ticket's lease unless you registered UNDER an architect hold.** `ob agent register --id <branch> --ticket <ref>` claims `ticket:<ref>` when the ticket is free (`<ref>` is your row's ticket ref, `AB-12` style for a row with a per-project ref, and `<branch>` its lowercase `ab-12`); `ob agent register --id <branch> --ticket <ref> --holder architect-<team>` registers under a hold that architect already has and leaves it in place. `ob agent heartbeat <branch>` keeps **your** leases alive; the handoff (§4) releases only leases you yourself acquired, never the architect's `ticket:` hold. **Heartbeat during long builds** or the lease expires and another session may take your ticket. If register is refused with `held by <id>`, **register under it with `--holder <id>`** rather than passing `--no-lease`: another session is working that ticket. Subsequent `ob agent register --id <branch> --status …` (no `--holder`) leaves that inherited hold as it is.
 
 ## 1. Build (in your worktree only)
-Keep all repo edits in your assigned `wt` worktree on branch `<branch>`. Use small, focused changes and trunk-based development. Keep the §1 report and its directories outside the worktree. Put scratch files for messages, review answers, rewording, spikes and PR bodies in a private directory under `${TMPDIR:-/tmp}` outside the worktree. Never stage these files. Runtime + package
+Keep all repo edits in your assigned `wt` worktree on branch `<branch>`. Use small, focused changes and trunk-based development. Keep the §1 report and its directories outside the worktree. Put scratch files for messages, review answers, rewording, spikes and PR bodies outside the worktree in a fresh private directory from `mktemp -d`. Never stage these files. Runtime + package
 manager is Bun. DB is Drizzle (`drizzle-orm/bun-sqlite`) via the `orm()` builder, NO raw SQL in app queries; a
 new table is an ADDITIVE, non-destructive migration in `apps/cli/src/db`. Tests use fresh in-memory / temp DBs
 only, NO live network and NO live DB.
 
-**Build scope (builds only).** See **Build scope in every project** in `ob-architect`. First open `$HOME/.local/state/ob/handoffs/<project>/<row-id>/report.md` without truncation. Create missing directories and the file. Use `project` from `ob show <ref> --json`. Match your ref and worktree in `ob spinoff list --json` to get the numeric row ID. Verify the branch and worktree in `ob spinoff show <row>`. On a new claim, archive an older report before reuse. Record the claim time and original thread ID. Update the head SHA, `## Done check` and `## Skeptical review` for each handoff.
-- Read the original launch with `t3_thread_read` from `afterPosition: -1`. Follow `nextPosition` and continue cut text with the same `itemId` and `textOffset: nextTextOffset` through the end of the message. Save the exact `## Build scope — declared` heading and JSON line or the full `## Build scope — conservative (<reasons>)` heading. Only when the complete message has no block, write `## Build scope — none` in the report. This marker records absence. After a send-back or route move, preserve the original entry for this claim. If missing, repeat this procedure on the verified original message. Never reconstruct scope from `ob spinoff brief`. If you cannot verify the original, use the scope request below. On omnibus paste only a declared block immediately before `## Done check` in the PR body. Elsewhere pass the report at §4d.
-- For a declared build, limit every change to top-level `writes`. Match literal repo-relative files or descendants at a slash boundary. No globs. Before each commit, inspect `git diff --name-status` and `git ls-files --others --exclude-standard`. Check each planned ignored file with `git check-ignore -- <path>` before a forced add. Ignore untracked build artifacts that you will not commit. Check every candidate, including required docs, tests, snapshots, generated files, lockfiles, deletes and both paths of each rename. Stage only explicit approved paths. Check `git diff --cached --name-status` before committing. For scripts use `-z` and parse NUL separators. Remove only your own disposable outputs. Keep unrelated work intact. Before every push and at handoff, fetch the intended base (default main) or actual PR base as in §2. After any rebase, repeat the checks. Verify the final `git diff --name-status origin/<base>...HEAD`. For conservative scope or `## Build scope — none`, follow the usual brief rules.
-- **Scope request.** Stop before changing the brief or scope. Register `ob agent register --id <branch> --status blocked --note '<paths and why>'`. This is a temporary status. Do not record a verdict yet. Use the launch team or match the project ID to `team_name` in `ob project list --all --json`. Generate a random request ID. Put the ID, ref, paths, reason and any evidence gap in the request. Send it with `ob send <team> architect --body-file <file> --from scope-<request-id>`. Omit branch, model and leg identifiers. Check `ob role status <team> sentinel`. Only if `ob spinoff trial status --json` lists an open pair for the ref and the team has a sentinel, send the routing details privately with `ob send <team> sentinel --body-file <file> --from scope-<request-id>`. Include the same ID, ref, row ID, branch, worktree and thread ID from `t3_thread_configure`. Without a sentinel, wait for a reply in your own thread. End the turn and wait.
-- If told to stay in scope, revert only your own outside edits and register `--status working`. Repeat the gate after corrections. For conservative scope or `## Build scope — none`, continue only within the approved brief. Never change the saved entry. If the architect confirms wider declared writes are unavoidable or launch proof cannot be recovered, keep the worktree intact and follow §4a and §4b for `blocked`. Wider writes require a separate ticket and launch. For an outside path found at gate, remove it and repeat the gate or stop under **Scope request**. Use `partial` only for splits that do not wait for wider writes.
+**Build scope (builds only).** See **Build scope in every project** in `ob-architect`. Read `project` from `ob show <ref> --json`. Match ref, branch and worktree in `ob spinoff list --status building --json`. Verify the numeric row ID in `ob spinoff show <row-id>`. Open `$HOME/.local/state/ob/handoffs/<project>/<row-id>/report.md` without truncation. Create missing directories and the file. Record the original thread ID and claim time. Update the head SHA, `## Done check` and `## Skeptical review` for each handoff.
+- Use **Launch verification** in `ob-sentinel` to find and read the complete original message, including after a route move. Preserve its entry on relaunch or send-back. If missing, save the exact `## Build scope — declared` heading and JSON line or the full `## Build scope — conservative (<reasons>)` heading. Only for a launch without a block, write `## Build scope — none`. This report-only observation requires independent verification. Stop under **Scope request** for uncertain identity, incomplete evidence or any mismatch. Never reconstruct scope from `ob spinoff brief`. On omnibus paste only a declared block before `## Done check`. During a verified omnibus outage without a PR, send the report with `ob send <team> sentinel --body-file <report> --from <branch>`. Elsewhere use §4d.
+- For declared scope check every candidate against top-level `writes`. Match literal repo-relative files or descendants at a slash boundary. Include docs, tests, generated files, snapshots, lockfiles, deletes and both rename paths. Before each commit inspect `git diff --name-status` and `git ls-files --others --exclude-standard`. Never force-add an ignored file unless the brief names it. Stage explicit approved paths only. Check the entire index with `git diff --cached --name-status`. Stop on unrelated staged changes. Remove only your own disposable outputs. After the §2 target check and any rebase, verify `git diff --name-status origin/<base>...HEAD` before every push and at handoff.
+- **Scope request.** Stop and register `--status blocked --note 'scope request pending'`. Do not record a verdict yet. Apply the open pair exception below before sending. Send ref, paths, reason and evidence gaps with `ob send <team> architect --body-file <file> --from <branch>`. Use the launch team or the project's `team_name` in `ob project list --all --json`. Wait for the reply.
+- **Open pair exception for requests and stop notices.** Check `ob spinoff trial status --json` before sending. Only for an open pair on this ref, replace the sender with `--from scope-<random-id>`. Include that ID in the message. Redact branch, worktree, thread, model and leg from the message. Keep status notes generic. Privately send the same ID, ref, row ID, branch, worktree and current thread ID from `t3_thread_configure` to the sentinel with `ob send <team> sentinel --body-file <file> --from scope-<random-id>`. If the relay is unavailable, report that by ID and wait.
+- Resume only after verification and an architect decision. For declared scope, revert only your own outside edits. Never widen `writes`. If you find an outside path at gate, revert your own edits or stop under **Scope request**. For conservative scope or a verified launch without a block, follow the approved brief. Register `--status working` before continuing. Repeat the gate after corrections. If the architect confirms that proof is unavailable or wider declared writes are necessary, keep the worktree intact and record `blocked` under §4. Wider declared writes need a separate ticket and launch. Use `partial` only for splits that do not wait for wider writes.
 
 **Keep the assigned behaviour with its tests and docs.** An 800-line React date picker belongs in one PR when it is verified and reverted as a unit. Date filtering and unrelated CSV export need separate PRs even on one page. Even a one-line shared root config edit belongs in its own PR, as do shared tooling, contracts, migrations, dependency updates and bulk formatting. If the brief mixes those scopes, even with all files listed, stop before building and report the proposed split to the architect as blocked (§0, §2).
 
@@ -118,8 +119,7 @@ Commit your work on your own branch. You push only that branch and open its PR (
 
 You never merge, never push to `main` and never commit on it. **Never `git reset --soft main` or `commit-tree` onto `main` yourself**: that keeps your
 stale tree and turns what `main` gained since your fork into your own diff, which is how one land once undid an earlier one. Leave your commits as they are;
-the PR's GitHub squash merge folds them into one (except the rebase below). Stage explicit paths only. Never use `git add -A` or `git commit -am`. The latter stages
-only modified tracked files and silently drops new ones.
+the PR's GitHub squash merge folds them into one (except the rebase below). Stage explicit paths only. Never use `git add -A` or `git commit -am`. It stages tracked edits and deletions and misses unstaged new files.
 
 **Check before every push, including the first.** Follow `ob-land` step 3 before pushing, uploading visuals, opening a PR and handing off. Fetch the intended base (default main) or the open PR’s actual target and test the merge with `--merge-only`. Rebase only on a proven conflict and resolve by hand. Stop on unknown results and diagnose them. Lag and overlap alone never require rewriting, merging the target in or repeating valid checks on an unchanged head. A changed head needs fresh applicable evidence.
 
@@ -166,7 +166,7 @@ behind the gate result is a reason nobody sees (a longer one is cut at a word bo
 - `State: blocked: <what decision or access, from whom>`: stopped and cannot proceed. Shown as `⛔ blocked on: <reason>`.
   Also `--status blocked`.
 - `State: partial: <what is missing>`: some criteria met, others not. Shown as `🧩 missing: <reason>`. Stay
-  `--status working` unless you are parked on the owner (`needs-human`).
+  `--status working` with the missing work and next action unless waiting on the owner (`needs-human`). This status does not mean a run is active.
 
 An old commit whose State line is the wall of text (gate result first) still reads: the reader falls back to the
 first sentence that is not the gate result or a review tally, and failing that prints the State text as it was.
@@ -241,7 +241,7 @@ registering `readying` does NOT tell the architect anything. The announcement is
 which **sends the note to the architect thread** as the readying note, along with the ticket, branch, worktree, commits ahead and the
 verdict. So put the facts an architect needs and cannot see in a gate: the gate result, the review line
 (`skeptical-review: N cut, 0 open`), what was live-proven, and anything land time still owes. Keep it
-semicolon-separated on one line for `readying`. For `needs-human`, use the question alone in the note and keep the review line with the verdict and report. The note also
+semicolon-separated on one line for `readying`. For `needs-human`, use the question alone in the note and read the review line from the verdict and report. The note also
 DATES itself: its row id, the row's status as composed, the moment it was composed, and the checks that
 settle whether it is still true (`ob spinoff show <row>` for the row's recorded status, `ob spinoff
 gateable` for a landed row or a checkout that went with the land), because T3 delivers a queued note when
@@ -249,11 +249,11 @@ the architect's turn ends, which can be after the land. Nothing changes for you:
 verdict (§2) is the verdict.
 
 ## 4. Finish sequence: the single completion path
-Use this sequence for a finished build or a confirmed stop, even if there is no product commit.
+This is the only normal completion path. Use it for a finished build or a confirmed stop. Resolve open questions first under §5.
 
-- **(a) Record the verdict** under §2. Outside omnibus run `ob spinoff state <ticket> <verdict> --reason '<reason>' --gate '<gate facts and review line>'`. On omnibus use the final verdict commit with the §2 lines. For a confirmed block on omnibus, run `git commit --only --allow-empty -F <message-file>` with the §2 message and no path arguments. This final commit preserves staged and unstaged work. It is not a step commit. Never commit outside edits.
-- **(b) Register the status** with `ob agent register --id <branch> --status <status> --note '<note>'`. For `landable`, use `readying` with the §3 gate facts and review line. For `needs-human`, use `needs-human` with the question. Keep gate facts and the review line in the §2 verdict and §1 report. For `blocked`, use `blocked` with the reason. For `partial`, use `working` with the missing work and next step, or `needs-human` with the question if waiting on the owner.
-  For `blocked` and `partial`, notify the architect with `ob send <team> architect --body-file <file> --from scope-<request-id>`. Use the existing request ID or make a new one. Give the ref, reason and next action. Skip (c) and (d). Give the §4 closing message and wait.
+- **(a) Record the verdict** under §2. Outside omnibus use `ob spinoff state <ticket> landable --gate '<facts and review>'`. For other verdicts use `ob spinoff state <ticket> <verdict> --reason '<question or gap>'`. Add `--gate` only for checks that ran. On omnibus use the §2 verdict commit. For `blocked` or `partial` use `git commit --only --allow-empty -F <message-file>` without paths. Use `Gate: not run` if applicable. Keep this stop commit local.
+- **(b) Register the status** with `ob agent register --id <branch> --status <status> --note '<note>'`. For `landable`, use `readying` with the §3 gate facts and review line. For `needs-human`, use `needs-human` with the question. Keep gate facts and the review line in the §2 verdict and §1 report. For `blocked`, use `blocked` with the reason. For open pairs, keep the note generic. For `partial`, use `working` with the missing work and next step, or `needs-human` with the question if waiting on the owner.
+  For `blocked` or `partial`, notify the architect with `ob send <team> architect --body-file <file> --from <branch>`. Apply the **Open pair exception** above. Give the ref, reason and next action. Skip (c) and (d). Close with that information alone and wait. For a completed scan or measurement without commits past the target, skip PR creation and PR CI under (d).
 - **(c) Open the PR: load `ob-land` and follow its builder steps (1 to 3, 4a) up to `gh pr create`.** Check the target as above, run the full land guard with `--target <base> --subject <title>`, push normally if needed and run `gh pr create --base <base>`. On a T3 thread register it with
   `link_pull_request`. The CI wait that follows (`pr-wait`, §4d) moves the row to phase `pr_ci` itself, and again after every later push (OS-285), so the dashboard shows it waiting on CI (a sent-back row stays in `updating_pr`). `blocked` / `partial`: no PR.
   - **Title.** The title is the squash subject: a Conventional Commit (scoped by the ticket ref on omnibus, by the area everywhere else, see below) that says **why the change
@@ -333,7 +333,7 @@ Gate green. PR: <url>
 - **The rest goes in the PR body and the ticket,** where the architect reads it. The architect wants the detail; the owner does not.
 - This text was picked by a blind both-orders knockout of four drafts, judged as the owner reading on a phone: it won all four of its matches.
 
-**The closing message when you need the owner.** The owner reads it to find why they are needed. Applies to `needs-human`, `blocked` and any question you stop on, in any repo.
+**The closing message when you need the owner.** Use this for an owner question. For a confirmed stop use (b) instead. Omit handoff instructions and the PR footer before a PR exists.
 
 **Why you need the owner is 400 characters at most, in plain words.** Count them. Commands and the next step are inside the 400.
 
@@ -356,5 +356,5 @@ Gate green. PR: <url>
 - **Short is the default.** Do not add reasoning in case the owner wants it. If they don't understand, they will ask, and then you explain as fully as they need.
 
 ## 5. Not high-confidence -> stop
-Gates will not come clean / spec ambiguous / approach shaky: do NOT report done. Run
+For unresolved gates, an unclear brief or an uncertain approach, ask the owner before a verdict. Run
 `ob agent register --id <branch> --status needs-human --note "<the question>"`, leave the worktree intact, and stop, closing as §4 says.
