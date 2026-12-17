@@ -528,7 +528,7 @@ describe("t3 dispatch — launch + idempotent retry (1120)", () => {
     const launch = fake.launches[0]!;
     // no ob item "1120" exists in this db, so the name falls back: branch IS the ref -> the number alone
     expect(launch.title).toBe("1120");
-    expect(launch.message).toBe("do the thing");
+    expect(launch.message).toBe("do the thing\n\n## Build scope — conservative (missing ticket)");
     expect(launch.projectId).toBe(PROJECT_ID);
     expect(launch.runtimeMode).toBe(T3_DEFAULT_RUNTIME_MODE);
     expect(launch.workspaceStrategy).toEqual({ type: "existing_worktree", worktreePath: worktree, branch: "1120" });

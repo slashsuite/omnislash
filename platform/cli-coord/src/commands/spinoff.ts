@@ -26,7 +26,8 @@ import {
 } from "../../../../apps/cli/src/settings.ts";
 import { registerAgent, listAgents, getAgent } from "../agent.ts";
 import { finishAgent } from "../agent-register.ts";
-import { declaredFilesFor, plannedFilesFor, readCheckInput, recordSpinoffCheck, type CheckResult, refuseUncheckedDispatch, renderCheckResult } from "../spinoff-check.ts";
+import { buildScopeFor, declaredFilesFor, plannedFilesFor, readCheckInput, recordSpinoffCheck, type CheckResult, refuseUncheckedDispatch, renderCheckResult } from "../spinoff-check.ts";
+import { ensureClaimScope, withBuildScope } from "../build-scope.ts";
 import { compareFiles, filesLine, type FilesComparison } from "../spinoff-files.ts";
 import { overlapFor, printOverlap, warnDispatchOverlap } from "../spinoff-overlap.ts";
 import { findBranchConflicts, renderConflictCheck, type ConflictSource } from "../spinoff-conflicts.ts";
@@ -2577,6 +2578,12 @@ export async function claimSpinoffRow(
   // The slot outlives a builder's 900 s agent TTL between beats: a fix loops a test for hours. Same holder, so
   // this only moves its TTL; `ob agent heartbeat` keeps it alive after that.
   if (keys.includes(FLAKE_SLOT_KEY)) await acquireLeases(s, [FLAKE_SLOT_KEY], builderIdOf(row), FLAKE_SLOT_TTL_S);
+  // Read at claim so a queued build cannot carry a stale declaration into its launch.
+  const scope = await buildScopeFor(s, row.ticket_ref, row.item_id).catch((error: unknown) => {
+    warn(`could not read build scope: ${(error as Error).message}`);
+    return { reason: "scope unavailable" };
+  });
+  row.brief = withBuildScope(row.brief, scope);
   return { claimed: row, error: null, remoteError: null };
 }
 
@@ -2968,8 +2975,9 @@ export function remoteSpinoffSteps(remote: RemoteWriter, under = "", decision: D
       const argv = ["spinoff", "claim", "--id", String(row.id), ...holderArgs, "--host", thisHost(), "--json"];
       const outcome = remote.write(argv);
       if (!outcome.ok) return { claimed: null, error: null, remoteError: outcome.message };
-      const parsed = parseStepAnswer<{ claimed: SpinoffRow | null; error: string | null }>(argv, outcome.stdout);
+      const parsed = parseStepAnswer<{ claimed: SpinoffRow | null; error: string | null; scope_included?: boolean }>(argv, outcome.stdout);
       if (!parsed.value) return { claimed: null, error: null, remoteError: parsed.error };
+      ensureClaimScope(parsed.value);
       return { claimed: parsed.value.claimed, error: parsed.value.error, remoteError: null };
     },
     heartbeatClaim: async (row) => {
@@ -7296,7 +7304,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
   if (sub === "claim") {
     const id = numberFlag(ctx, "id");
     const outcome = await claimSpinoffRow(store, id, flag(ctx, "holder") ?? "", { host: launchHostOf(ctx) });
-    if (ctx.mode === "json") print(JSON.stringify({ claimed: outcome.claimed, error: outcome.error }, null, 2));
+    if (ctx.mode === "json") print(JSON.stringify({ claimed: outcome.claimed, error: outcome.error, scope_included: !!outcome.claimed && !outcome.error }, null, 2));
     else if (!outcome.claimed) print(outcome.error ? `#${id} left queued: ${outcome.error}` : `#${id} was not queued: nothing claimed`);
     else if (outcome.error) print(`#${id} claimed, but not launchable: ${outcome.error}`);
     else print(`claimed #${id} (${outcome.claimed.ticket_ref}) for ${CLAIM_TTL_S}s`);
@@ -7559,7 +7567,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
   }
 
   if (sub === "brief") {
-    // Print the same launch message enqueue would store — dry-run/inspection, no launch (154/G3, 563).
+    // Preview the queued text plus the scope that claim would add now.
     // Since 1162 that message is COMPOSED FROM THE TICKET (title + what to build + acceptance + do not),
     // read off the checkout this repo names, so the dry run shows what the thread will open on.
     const rawRef = ctx.args[1];
@@ -7577,7 +7585,8 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
     const branch = flag(ctx, "branch") ?? (isObRepo(repo) ? resolved?.branch : undefined) ?? (await defaultBranchFor(store, repo, ticketRef)); // OB-1992: a clean repo never takes the issue-number branch
     let custom = flag(ctx, "brief");
     if (custom === "-") custom = await readStdin();
-    const brief = await spinoffAskFor(store, repo, typedRef, { brief: custom, issueHead: resolved?.head, project: repoFlag ?? undefined });
+    const base = await spinoffAskFor(store, repo, typedRef, { brief: custom, issueHead: resolved?.head, project: repoFlag ?? undefined });
+    const brief = withBuildScope(base, await buildScopeFor(store, typedRef));
     if (ctx.mode === "json") print(JSON.stringify({ ticket: ticketRef, branch, brief }, null, 2));
     else print(brief);
     return;

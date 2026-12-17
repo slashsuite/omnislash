@@ -364,10 +364,10 @@ describe("the queue half reaches the API (360)", () => {
       expect(brief).not.toContain(`Read 738's brief`);
       // ONE read, for this ref and no other
       expect(s.calls.filter((c) => c.method === "GET" && c.url.includes("/items/"))).toHaveLength(1);
-      // and the client's dry run prints exactly what it would post
+      // An older server has no scope endpoint. The preview must say so.
       const dry = await runCli(freshDbPath(), ["spinoff", "brief", "738", "--repo", "omnislash"], api(s));
       expect(dry.code).toBe(0);
-      expect(dry.out.trimEnd()).toBe(brief);
+      expect(dry.out.trimEnd()).toBe(brief + "\n\n## Build scope — conservative (scope unavailable)");
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }
@@ -518,10 +518,10 @@ describe("the queue half reaches the API (360)", () => {
     expect(brief).toContain("## Acceptance\n\n- the first message IS the brief");
     expect(brief).not.toContain("## Work log");
     expect(brief).toContain("Run the `ob-spinoff` skill now");
-    // and the client's dry run prints exactly what it posted
+    // An older server has no scope endpoint. The preview must say so.
     const dry = await runCli(freshDbPath(), ["spinoff", "brief", "1162", "--repo", "omnislash"], api(s));
     expect(dry.code).toBe(0);
-    expect(dry.out.trimEnd()).toBe(brief);
+    expect(dry.out.trimEnd()).toBe(brief + "\n\n## Build scope — conservative (scope unavailable)");
   });
 
   test("a `#<issue>` ref refuses by name rather than queueing a guessed branch", async () => {
@@ -575,6 +575,7 @@ describe("`ob spinoff <ref>` over the API launches in the same invocation (1589)
       expect(r.code).toBe(0);
       expect(r.out).toContain("T3 thread t3-1");
       expect(h.t3.launches).toHaveLength(1);
+      expect(h.t3.launches[0]!.message).toContain("Build scope — conservative (scope unavailable)");
       const order = h.s.calls.filter((c) => c.method === "POST").map((c) => c.url.slice((BASE + OB_API_PREFIX).length));
       // OS-47: the overlap read sits between the enqueue and the launch; it warns, never refuses.
       expect(order).toEqual(["/spinoffs/trial", "/spinoffs", "/spinoffs/overlap", "/spinoffs/launchable", "/spinoffs/claim", "/spinoffs/stamp"]);

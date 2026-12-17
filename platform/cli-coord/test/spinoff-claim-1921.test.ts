@@ -275,3 +275,14 @@ describe("a row with no base_sha auto-lands once its branch has merged (OB-1921,
     expect((await getSpinoffRow(db, row.id))!.status).toBe("merged");
   });
 });
+
+test("SSH claims report missing scope once across server versions", async () => {
+  const row = { id: 7, brief: "work" } as SpinoffRow;
+  const claim = async (reply: unknown) => remoteSpinoffSteps({
+    write: () => ({ ok: true, stdout: JSON.stringify(reply), message: "" }),
+  } as never).claim(row);
+  const old = await claim({ claimed: row, error: null });
+  expect(old.claimed?.brief).toBe("work\n\n## Build scope — conservative (scope unavailable)");
+  const current = await claim({ claimed: old.claimed, error: null, scope_included: true });
+  expect(current.claimed?.brief).toBe(old.claimed!.brief);
+});

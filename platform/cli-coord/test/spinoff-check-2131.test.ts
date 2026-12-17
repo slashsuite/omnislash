@@ -10,15 +10,15 @@ import { join } from "node:path";
 import { fakeRepoDir, freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { asStore } from "../../../apps/cli/src/db/store.ts";
-import { createItem } from "../../../apps/cli/src/items.ts";
+import { createItem, editItem } from "../../../apps/cli/src/items.ts";
 import { eventsForItemFor, parsePayload } from "../../../apps/cli/src/events.ts";
 import { installFakeT3 } from "../../../apps/cli/test/fake-t3.ts";
 import { OB_API_PREFIX } from "../../../apps/cli/src/api/contract.ts";
 import { createObApi } from "../../../apps/cli/src/api/server.ts";
 import type { ApiRequest, ApiTransport } from "../../../apps/cli/src/api/client.ts";
-import { __setSh, rewriteSpinoffRepoArgv } from "../src/commands/spinoff.ts";
+import { __setSh, claimSpinoffRow, enqueueSpinoff, rewriteSpinoffRepoArgv } from "../src/commands/spinoff.ts";
 import { compareFiles, filesLine } from "../src/spinoff-files.ts";
-import { plannedFilesOf } from "../src/spinoff-check.ts";
+import { buildScopeFor, plannedFilesOf } from "../src/spinoff-check.ts";
 
 const READY = "Need stated.\n\n## Drilled\n- cause read in the code\n\n## Done when\n- a test shows it";
 const ALL_TWO = { problem: 2, scope: 2, done: 2, design: 2, proof: 2, unknowns: 2, size: 2 };
@@ -337,4 +337,77 @@ describe("the files: line (OB-2131)", () => {
       rmSync(wt, { recursive: true, force: true });
     }
   });
+});
+
+const scope = {
+  version: 1, reads: ["./src\\input"], writes: ["src//./out"], deletes: ["old"],
+  moves: [{ from: "before", to: "./after" }], consumes: ["pkg:a"], changes: ["api:b"],
+  resources: ["db:shared"], generators: [{ id: "schema", outputs: ["gen\\types"] }], compatibility: "additive",
+};
+
+test("CLI sheets cross the API and reach an old client's claimed brief from the stored check", async () => {
+  const { dbPath, id, repo } = await ticket();
+  const db = openDb(dbPath);
+  try {
+    const token = "a-test-bearer-token-that-is-long-enough";
+    const app = createObApi({ store: async () => asStore(db), token: () => ({ token, path: "/nowhere", reason: null, message: null }) });
+    const transport: ApiTransport = async ({ url, method, headers, body }) => {
+      const res = await app(new Request(url, { method, headers, body: body ?? null }));
+      return { status: res.status, body: await res.text() };
+    };
+    const check = (input: unknown) => runCli(dbPath, ["spinoff", "check", id, ...sheets(side({ scope }), side({ scope: input }))],
+      { api: { base: "https://ob.example.test", token, transport } });
+    const result = await check({ ...scope, writes: ["other"] });
+    expect(result.code).toBe(0);
+    const stored = await lastCheck(dbPath, id);
+    expect(stored.planner.scope).toEqual({ ...scope, reads: ["src/input"], writes: ["src/out"], moves: [{ from: "before", to: "after" }], generators: [{ id: "schema", outputs: ["gen/types"] }] });
+    expect(stored.checker.scope.writes).toEqual(["other"]);
+    for (const bad of [null, [], { version: 2 }, { ...scope, resources: [" "] }, { ...scope, generators: [{ id: "g", outputs: ["../out"] }] },
+      { ...scope, moves: [{ from: "a", to: "/b" }] }, { ...scope, compatibility: "safe" },
+      ...["", ".", "..", " /etc/passwd", "out ", "dir\\..\\escape", "/root", "C:\\root", "*.ts", "a?", "[abc]", "a\0b", 4].map((p) => ({ ...scope, reads: [p] }))]) {
+      expect((await check(bad)).code).not.toBe(0);
+    }
+    expect(await eventsForItemFor(db, id, 100, { source: "ob", type: "transition" })).toHaveLength(1);
+    const post = async (path: string, body: unknown) => {
+      const res = await app(new Request(`http://host.test${OB_API_PREFIX}/spinoffs${path}`, {
+        method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(body),
+      }));
+      expect(res.ok).toBe(true);
+      return await res.json() as any;
+    };
+    const queued = await post("", { ticket_ref: id, repo, branch: "scope-test", mode: "interactive", brief: "custom" });
+    const { claimed } = await post("/claim", { id: queued.row.id });
+    expect(claimed.brief).toContain("Build scope — declared");
+    const effective = JSON.parse(claimed.brief.split("\n").at(-1));
+    expect(effective).toEqual({ planner: stored.planner.scope, checker: stored.checker.scope, writes: ["after", "before", "gen/types", "old", "other", "src/out"] });
+    expect((await post("/overlap", { op: "scope", ticket_ref: id })).scope).toEqual({ ...effective, reason: null });
+  } finally {
+    db.close();
+  }
+});
+
+test("current body and latest verdict govern scope, including legacy and incomplete sheets", async () => {
+  const { dbPath, id, repo } = await ticket();
+  const db = openDb(dbPath);
+  try {
+    const preview = async () => (await runCli(dbPath, ["spinoff", "brief", id, "--repo", repo, "--branch", "scope-test"])).out;
+    const check = (over: Record<string, unknown>) => runCli(dbPath, ["spinoff", "check", id, ...sheets(side({ scope }), side(over))]);
+    await check({ scope });
+    expect(await preview()).toContain("Build scope — declared");
+    await check({ scope, questions: ["unresolved"] });
+    expect(await preview()).toContain("conservative (current check did not pass)");
+    await check({});
+    expect(await preview()).toContain("conservative (missing checker scope)");
+    await check({ scope: { version: 1 } });
+    expect((await buildScopeFor(db, id)).reason).toContain("incomplete checker scope");
+    await check({ scope: { ...scope, compatibility: "unknown" } });
+    expect((await buildScopeFor(db, id)).reason).toContain("unknown checker compatibility");
+    await check({ scope });
+    const { row } = await enqueueSpinoff(db, { ticketRef: id, repo, branch: "scope-test", mode: "interactive", brief: "custom" });
+    await editItem(db, id, { body: READY + "\nChanged" });
+    expect(await preview()).toContain("conservative (stale check)");
+    expect((await claimSpinoffRow(db, row.id)).claimed?.brief).toBe("custom\n\n## Build scope — conservative (stale check)");
+  } finally {
+    db.close();
+  }
 });

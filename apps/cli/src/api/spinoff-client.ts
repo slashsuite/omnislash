@@ -1,3 +1,4 @@
+import { withBuildScope } from "../../../../platform/cli-coord/src/build-scope.ts";
 // ob 360: `ob spinoff` from anywhere the laptop is.
 //
 // THE CLASSIFICATION WAS THE BUG. ob 353 marked the whole command local-only because it touches the
@@ -1556,7 +1557,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
   if (sub === "claim") {
     const id = numberFlag(ctx, "id");
     const res = await ctx.client.claimSpinoff({ id, holder: flag(ctx, "holder") ?? null, host: thisHost() });
-    if (ctx.mode === "json") print(JSON.stringify({ claimed: res.claimed, error: res.error }, null, 2));
+    if (ctx.mode === "json") print(JSON.stringify(res, null, 2));
     else if (!res.claimed) print(res.error ? `#${id} left queued: ${res.error}` : `#${id} was not queued: nothing claimed`);
     else if (res.error) print(`#${id} claimed, but not launchable: ${res.error}`);
     else print(`claimed #${id} (${res.claimed.ticket_ref}) for ${CLAIM_TTL_S}s`);
@@ -1778,12 +1779,17 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
     const branch = flag(ctx, "branch") ?? (await apiDefaultBranch(ctx, cfg, repo, rawRef));
     let custom = flag(ctx, "brief");
     if (custom === "-") custom = await readStdin();
-    const brief = await spinoffAskFor(null, rowRepoPathIn(cfg, repo), rawRef, {
+    const base = await spinoffAskFor(null, rowRepoPathIn(cfg, repo), rawRef, {
       brief: custom,
       readItem: () => apiItemBriefSource(ctx.client, rawRef),
       readStage: (slug) => apiProjectStage(ctx.client, slug),
       project: repo,
     });
+    const result = await ctx.client.spinoffOverlap({ op: "scope", ticket_ref: rawRef }).catch((error: unknown) => {
+      warn(`could not read build scope: ${(error as Error).message}`);
+      return null;
+    });
+    const brief = withBuildScope(base, result?.op === "scope" ? result.scope : { reason: "scope unavailable" });
     if (ctx.mode === "json") print(JSON.stringify({ ticket: rawRef, branch, brief }, null, 2));
     else print(brief);
     return;

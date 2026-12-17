@@ -29,6 +29,7 @@ import type { AgentRow, AgentStatusRow } from "../../../../platform/cli-coord/sr
 import type { LeaseHold, LeaseStatusRow } from "../../../../platform/cli-coord/src/lease.ts";
 import type { CredentialCheckRow, CredentialStatus } from "../credentials.ts";
 import type { ReclaimEntry, SpinoffMode, SpinoffRow } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
+import type { BuildScope } from "../../../../platform/cli-coord/src/build-scope.ts";
 import type { CheckResult } from "../../../../platform/cli-coord/src/spinoff-check.ts";
 import type { TokenUsage } from "../../../../platform/cli-coord/src/spinoff-tokens.ts";
 import type { WhatsappHit } from "../../../../platform/cli-whatsapp/src/ingest/whatsapp.ts";
@@ -1425,10 +1426,12 @@ export interface SpinoffPlannedFilesResponse {
  * check, directories and globs kept), null when it has none. `record`: one `overlap` decision on the ticket's trail.
  */
 export type SpinoffOverlapRequest =
+  | { op: "scope"; ticket_ref: string }
   | { op: "declared"; refs: Array<{ ticket_ref: string; item_id: string | null }> }
   | { op: "record"; ticket_ref: string; rows: Array<{ ref: string; row: number; paths: string[] }>; note: string | null; actor: string | null };
 
 export type SpinoffOverlapResponse =
+  | { op: "scope"; scope: BuildScope }
   | { op: "declared"; declared: Array<{ ticket_ref: string; files: string[] | null }> }
   | { op: "record"; recorded: boolean };
 
@@ -1514,6 +1517,8 @@ export interface ClaimSpinoffRequest {
 }
 
 export interface ClaimSpinoffResponse {
+  /** Older servers return the queued text without adding current scope. */
+  scope_included?: boolean;
   /** The row the caller now owns, or null when another drain won the conditional update (308). */
   claimed: SpinoffRow | null;
   /** With `claimed`: not launchable (a live foreign hold on its ticket/worktree), and the caller stamps it failed.

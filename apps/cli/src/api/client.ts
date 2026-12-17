@@ -10,6 +10,7 @@ import { AppError, UsageError } from "../errors.ts";
 import { CallTimeoutError, timeoutFromEnv, withDeadline } from "../deadline.ts";
 import { resolveAccessCredentials } from "./config.ts";
 import type { DispatchUsage } from "../usage-gate.ts";
+import { ensureClaimScope } from "../../../../platform/cli-coord/src/build-scope.ts";
 import type { SpinoffLive } from "../../../../platform/cli-coord/src/spinoff-live.ts";
 import {
 	OB_API_AUTH_HEADER,
@@ -1229,8 +1230,10 @@ export class ApiClient {
 	}
 
 	/** The exclusion (308): one conditional update on the server, so two drains cannot both win a row. */
-	claimSpinoff(body: ClaimSpinoffRequest): Promise<ClaimSpinoffResponse> {
-		return this.call("POST", path.spinoffClaim, body);
+	async claimSpinoff(body: ClaimSpinoffRequest): Promise<ClaimSpinoffResponse> {
+		const res = await this.call<ClaimSpinoffResponse>("POST", path.spinoffClaim, body);
+		ensureClaimScope(res);
+		return res;
 	}
 
 	stampSpinoff(body: StampSpinoffRequest): Promise<StampSpinoffResponse> {
