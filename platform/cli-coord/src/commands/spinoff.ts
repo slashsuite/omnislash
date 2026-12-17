@@ -29,7 +29,7 @@ import { finishAgent } from "../agent-register.ts";
 import { buildScopeFor, declaredFilesFor, plannedFilesFor, readCheckInput, recordSpinoffCheck, type CheckResult, refuseUncheckedDispatch, renderCheckResult } from "../spinoff-check.ts";
 import { ensureClaimScope, withBuildScope } from "../build-scope.ts";
 import { compareFiles, filesLine, type FilesComparison } from "../spinoff-files.ts";
-import { overlapFor, printOverlap, warnDispatchOverlap } from "../spinoff-overlap.ts";
+import { previewOverlap, warnDispatchOverlap } from "../spinoff-overlap.ts";
 import { findBranchConflicts, renderConflictCheck, type ConflictSource } from "../spinoff-conflicts.ts";
 import { stateDisplayLines } from "../spinoff-state-reason.ts";
 import { BRANCH_SLUG_MAX, branchSlug, builderIdOf, cleanRepoLaunchLine, isObRepo, leakCheckFor, legRef, obLeaks, omnislashVerdictLaunchLine, parseRecordableVerdict, refKey, renderLeaks, rowStateText, uniqueBranch, verdictInGit, verdictLines, verdictStateFor, type RowVerdict } from "../clean-repo.ts";
@@ -7656,10 +7656,12 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
     const ref = await dispatchRefFor(store, ctx.args[1] ?? "");
     if (!ref) throw new UsageError("spinoff overlap requires a <ticket-ref>");
     const repoFlag = flag(ctx, "repo");
-    const own = (await listSpinoffs(store)).find((r) => r.ticket_ref === ref && IN_FLIGHT.has(r.status));
+    const rows = await listSpinoffs(store);
+    const own = rows.find((r) => r.ticket_ref === ref && IN_FLIGHT.has(r.status));
     const repo = repoFlag ? await repoForRow(store, repoFlag) : (own?.repo ?? (await ticketProjectRepoFor(store, ref))?.repo ?? process.cwd());
-    const result = await overlapFor({ ref, repo, itemId: await ticketItemIdFor(store, ref) }, { ...overlapSeams(store), declared: (r, id) => declaredFilesFor(store, r, id) });
-    printOverlap({ ref, repo }, result, ctx.mode === "json");
+    await previewOverlap({ ref, repo, itemId: await ticketItemIdFor(store, ref) },
+      { ...overlapSeams(store), rows: async () => rows, declared: (r, id) => declaredFilesFor(store, r, id) },
+      ctx.mode === "json", ctx.flags["explain-scope"] ? (r, id) => buildScopeFor(store, r, id) : undefined);
     return;
   }
 

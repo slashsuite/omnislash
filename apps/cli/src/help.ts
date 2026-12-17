@@ -1204,9 +1204,10 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       },
       overlap: {
         summary: "Preview the files a ticket shares with live spinoff rows in its repo, without launching",
-        usage: ["spinoff overlap <ticket> [--repo <p|slug>] [--json]"],
+        usage: ["spinoff overlap <ticket> [--repo <p|slug>] [--explain-scope] [--json]"],
         flags: [
           { flag: "--repo <p>", description: "The repo to compare in (default: the ticket's live row, else its project)" },
+          { flag: "--explain-scope", description: "Explain whether declared scopes can run together without changing the queue" },
           { flag: "--json", description: "Script output: rows, paths and declared_only" },
         ],
         examples: ["spinoff overlap APP-12", "spinoff overlap APP-12 --json"],

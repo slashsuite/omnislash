@@ -886,6 +886,8 @@ the queued build. Only the latest check for the current ticket body can supply a
 declaration. Missing, stale, refused, incomplete or conflicting information and unknown
 compatibility keep scope conservative. Existing file overlap warnings and dispatch rules stay unchanged.
 
+Run `ob spinoff overlap <ticket> --explain-scope` to compare current declarations alongside the file warnings. Shared reads and independent features can start. Conflicting writes, reads of changed files, exclusive resources, migrations in the same project, root workspace changes (including lockfiles) and breaking changes affecting consumers yield `wait`. Uncertain ownership, dependencies or declarations yield `needs_refinement` unless a known conflict already requires waiting. Add `--json` for sorted reasons and blocking row IDs. This preview never changes the queue.
+
 #### `spinoff <ref>` and `spinoff drain`: the claim/stamp protocol (191, 1589)
 
 Since 1589 `ob spinoff <ref>` runs this protocol for its own row in the same invocation (enqueue →

@@ -39,7 +39,7 @@ import { gitLegDiff, liveFileIO, liveMeasureDeps, runTrialCli } from "../../../.
 import { AppError, UsageError } from "../errors.ts";
 import { existsSync } from "node:fs";
 import { print, warn } from "../output.ts";
-import { overlapFor, printOverlap, warnDispatchOverlap, type DispatchOverlapDeps } from "../../../../platform/cli-coord/src/spinoff-overlap.ts";
+import { previewOverlap, warnDispatchOverlap, type DispatchOverlapDeps } from "../../../../platform/cli-coord/src/spinoff-overlap.ts";
 import { findBranchConflicts, renderConflictCheck, type ConflictDeps, type ConflictSource } from "../../../../platform/cli-coord/src/spinoff-conflicts.ts";
 import { IN_FLIGHT } from "../../../../platform/cli-coord/src/spinoff-vocab.ts";
 import { WORK_TAGS } from "../work-tags.ts";
@@ -1806,8 +1806,11 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
     const rows = await deps.rows();
     const own = rows.find((r) => r.ticket_ref === ref && IN_FLIGHT.has(r.status));
     const repo = flag(ctx, "repo") !== undefined || !own ? (await repoSlug(ctx, cfg, "spinoff overlap", ref)).slug : own.repo;
-    const result = await overlapFor({ ref, repo, itemId: own?.item_id ?? null }, { ...deps, rows: async () => rows });
-    printOverlap({ ref, repo }, result, ctx.mode === "json");
+    await previewOverlap({ ref, repo, itemId: own?.item_id ?? null }, { ...deps, rows: async () => rows },
+      ctx.mode === "json", ctx.flags["explain-scope"] ? async (ticket_ref) => {
+        const response = await ctx.client.spinoffOverlap({ op: "scope", ticket_ref }).catch(() => null);
+        return response?.op === "scope" && response.scope ? response.scope : { reason: "scope unavailable" };
+      } : undefined);
     return;
   }
 
