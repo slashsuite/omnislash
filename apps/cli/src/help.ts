@@ -1035,7 +1035,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         notes: ["SQLite-only; under Postgres use 'ob spinoff list --status landed'."],
       },
       handoff: {
-        summary: "Hand off after verifying the PR head, target mergeability and CI",
+        summary: "Hand off a verified PR or send a reviewed spike answer to the team architect",
         usage: ["spinoff handoff [<ticket|id>] [--note <summary>] [--report <file>] [--tier-fit <r>]"],
         flags: [
           { flag: "-m, --note <text>", description: "One-line summary recorded on the Decisions trail" },

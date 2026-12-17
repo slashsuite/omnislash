@@ -116,6 +116,7 @@ import {
   refuseOpusHighTrial,
   refuseRaisedOpusHigh,
   announceReadyNote,
+  spikeAnswerRoute,
   tierFitLine,
   tierFitOf,
   frontmatterField,
@@ -4234,6 +4235,7 @@ export function isReadyableStatus(status: string): boolean {
 }
 
 export interface ReadySpinoffResult {
+  answer?: { id: number; team: string } | undefined;
   row: SpinoffRow;
   already: boolean;
   /** True when this call released at least one builder ticket:/worktree: hold (426). */
@@ -4440,6 +4442,62 @@ function currentBranch(cwd: string): string | null {
   return r.ok && b && b !== "HEAD" ? b : null;
 }
 
+// Store.txn joins nested SQLite calls. Queue independent requests sharing one handle
+// so neither can join the other's transaction. Separate handles use BEGIN IMMEDIATE.
+const reviewWrites = new WeakMap<Database, Promise<void>>();
+
+async function reviewSpike(s: Store, row: SpinoffRow, itemId: string, decision: DecisionOpts) {
+  const write = () => s.txn("review spike answer", async (tx) => {
+    // Take a PostgreSQL write lock before reading the owner tags.
+    if (tx.kind === "postgres") {
+      const lock = tx.q.select({ id: tx.t.item.id }).from(tx.t.item).where(eq(tx.t.item.id, itemId));
+      await (lock as unknown as { for(mode: "update"): Promise<unknown> }).for("update");
+    }
+    const current = await getSpinoffRow(tx, row.id);
+    const item = await getItem(tx, itemId);
+    const tags = await getTags(tx, itemId);
+    if (!item || item.status === "done" || current?.status !== "launched" || !isSpikeTagged(tags)) {
+      throw new AppError(`spike ${row.ticket_ref} is no longer building`);
+    }
+    // A different project's display name can match this id. Resolve only by primary key.
+    const project = tx.t.project;
+    const [owner] = item.project_id
+      ? await tx.q.select({ team: project.team_name }).from(project).where(eq(project.id, item.project_id))
+      : [];
+    const team = owner?.team;
+    if (!team) throw new AppError(`spike ${row.ticket_ref} has no owning team; assign its project to a team and retry`);
+    const e = tx.t.event;
+    const cause = String(row.id);
+    const [previous] = await tx.q.select({ id: e.id, payload: e.payload }).from(e)
+      .where(and(eq(e.item_id, itemId), eq(e.type, "spike_answer"), eq(e.cause, cause)))
+      .orderBy(desc(e.id)).limit(1);
+    if (previous && !tags.includes(FOR_OWNER_TAG)) throw new AppError(`spike ${row.ticket_ref} review already ended`);
+    // Each handoff keeps its report, even when delivery reuses a pending review.
+    await recordDecision(tx, itemId, "building", "building", { ...decision, spinoffRow: row.id });
+    // A waiting answer predating revision keys keeps its original sentinel route.
+    if (tags.includes(NEEDS_OWNER_TAG)) {
+      if (!previous) return undefined;
+      const original = JSON.parse(previous.payload ?? "{}").team;
+      if (original !== team) {
+        throw new AppError(`spike ${row.ticket_ref} was reviewed for team ${original}; its project now belongs to ${team}. No answer was forwarded.`);
+      }
+      return { id: previous.id, team };
+    }
+    const [answer] = await tx.q.insert(e).values({ ts: nowIso(), source: "ob", type: "spike_answer", item_id: itemId, cause, payload: JSON.stringify({ team }) }).returning({ id: e.id });
+    await addTags(tx, itemId, [FOR_OWNER_TAG, NEEDS_OWNER_TAG]);
+    await appendNote(tx, itemId, ownerReviewItemNote(item.ref ?? itemId, { team, thread: current.t3_thread_id }));
+    return { id: answer!.id, team };
+  });
+  if (!s.sqlite) return write();
+  const pending = (reviewWrites.get(s.sqlite) ?? Promise.resolve()).then(() => {
+    // Never publish an id that an unrelated transaction on this handle can roll back.
+    if (s.sqlite?.inTransaction) throw new AppError("another write is in progress; retry the spike handoff");
+    return write();
+  });
+  reviewWrites.set(s.sqlite, pending.then(() => {}, () => {}));
+  return pending;
+}
+
 /**
  * Stamp a launched row `ready-for-gate`. Idempotent if it already is. Does NOT call `doneAgent`
  * (the row stays so the architect can see it). Releases the builder's `ticket:` / `worktree:` holds
@@ -4474,18 +4532,13 @@ export async function markSpinoffReady(
   // so a client that did not check cannot stamp one by mistake.
   const itemId = already ? null : row.item_id ?? (await ticketItemIdFor(s, row.ticket_ref));
   const spike = itemId !== null && isSpikeTagged(await getTags(s, itemId));
+  let answer: ReadySpinoffResult["answer"];
   if (spike) {
     // OS-180: a spike's claims reach the architect only after a skeptical claims review; checked here, on the
     // host, so the API's handoff holds to it too.
     const claims = spikeClaimsReviewMissing(decision.note);
     if (claims) throw new AppError(`spike ${row.ticket_ref}: ${claims}`);
-    // --note still goes on the trail, as building → building: the row does not move.
-    await recordRowDecision(s, row, spinoffStatusWord(row.status), spinoffStatusWord(row.status), decision);
-    // Feedback clears only needs-owner. Every reviewed answer starts a new review.
-    await addTags(s, itemId, [FOR_OWNER_TAG, NEEDS_OWNER_TAG]);
-    const item = await getItem(s, itemId);
-    const team = item?.project_id ? await storeTeamOf(s)(item.project_id) : null;
-    await appendNote(s, itemId, ownerReviewItemNote(item?.ref ?? itemId, { team, thread: row.t3_thread_id }));
+    answer = await reviewSpike(s, row, itemId, decision);
     const existing = await getAgent(s, builderIdOf(row));
     if (existing) {
       await registerAgent(s, {
@@ -4542,7 +4595,7 @@ export async function markSpinoffReady(
       note: tierFitRecorded,
     });
   }
-  return { row: updated, already, leasesReleased: released.length > 0, tierFit: tierFitRecorded, spike };
+  return { row: updated, already, leasesReleased: released.length > 0, tierFit: tierFitRecorded, spike, ...(answer ? { answer } : {}) };
 }
 
 /** The Decisions trail line of a handoff made with `--owner-yes`. */
@@ -5172,6 +5225,11 @@ export function mergedPrUrlFor(repoPath: string, branch: string): string | null 
   }
 }
 
+export type SpikeHandoff = ReturnType<typeof spikeDocFactsFor> & {
+  answer?: ReadySpinoffResult["answer"];
+  ownerReview?: string | null;
+};
+
 /** What a spike's handoff says about its branch (OB-2227): whether it carries a doc commit, and its open PR. */
 export function spikeDocFactsFor(row: Pick<SpinoffRow, "worktree" | "branch" | "base_sha">): { committed: boolean; prUrl: string | null } {
   if (!existsSync(row.worktree)) return { committed: false, prUrl: null };
@@ -5442,10 +5500,10 @@ async function announceReadyForRow(
   tierFit: string | null,
   repeat = false,
   spike = false,
-  spikeDoc: { committed: boolean; prUrl: string | null; ownerReview?: string | null } | null = null,
+  spikeDoc: SpikeHandoff | null = null,
 ): Promise<ReadyNoteOutcome> {
   // OB-2255, OS-181: the note goes to the ticket's team's sentinel, started if it has none; a project in no team gets none.
-  const route = await teamHandoffTarget({
+  const route = spikeDoc?.answer ? spikeAnswerRoute(spikeDoc.answer.team) : await teamHandoffTarget({
     ticket: row.ticket_ref,
     projectOf: () => rowProjectOf(store, row),
     teamOf: storeTeamOf(store),
@@ -5463,6 +5521,7 @@ async function announceReadyForRow(
     headSha: headShaFor(row.worktree, row.branch),
     repeat,
     spike,
+    answerId: spikeDoc?.answer?.id,
     spikeCommitted: spikeDoc?.committed ?? false,
     prUrl: spikeDoc?.prUrl ?? null,
     spikeOwnerReview: spikeDoc?.ownerReview ?? null,
@@ -7435,7 +7494,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
     // OB-2227: a spike may carry a documentation commit and its PR; the note and the report name the PR.
     // After the stamp the tags are read again: the stamp may have put the spike on the owner's review.
     const spikeDoc = result.spike
-      ? { ...spikeDocFactsFor(result.row), ownerReview: await ownerReviewRef(store, result.row) }
+      ? { ...spikeDocFactsFor(result.row), answer: result.answer, ownerReview: await ownerReviewRef(store, result.row) }
       : null;
     const state = rowVerdictState(result.row);
     // 1205: `--no-note` is the caller saying "stamp only", the architect stamping on the human's behalf is

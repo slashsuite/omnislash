@@ -28,7 +28,7 @@ import type { StatusSnapshot } from "../commands/status.ts";
 import type { AgentRow, AgentStatusRow } from "../../../../platform/cli-coord/src/agent.ts";
 import type { LeaseHold, LeaseStatusRow } from "../../../../platform/cli-coord/src/lease.ts";
 import type { CredentialCheckRow, CredentialStatus } from "../credentials.ts";
-import type { ReclaimEntry, SpinoffMode, SpinoffRow } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
+import type { ReadySpinoffResult, ReclaimEntry, SpinoffMode, SpinoffRow } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
 import type { BuildScope } from "../../../../platform/cli-coord/src/build-scope.ts";
 import type { CheckResult } from "../../../../platform/cli-coord/src/spinoff-check.ts";
 import type { TokenUsage } from "../../../../platform/cli-coord/src/spinoff-tokens.ts";
@@ -1725,6 +1725,7 @@ export interface SpinoffNoteErrorResponse {
 }
 
 export interface ReadySpinoffResponse {
+  answer?: ReadySpinoffResult["answer"];
   row: SpinoffRow;
   already: boolean;
   /** True when this call released at least one builder ticket:/worktree: hold (426). */

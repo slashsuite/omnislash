@@ -104,6 +104,7 @@ import {
   assertHandoffWorktree,
   assertOwnerYesForRow,
   spikeDocFactsFor,
+  type SpikeHandoff,
   assertHandoffCiForRow,
   handoffBranchFor,
   noteWithCi,
@@ -175,7 +176,7 @@ import { thisHost } from "../flake-hold.ts";
 import type { ApiCtx } from "./client-handlers.ts";
 import type { EnqueueSpinoffRequest, ItemResponse, SpinoffConfig } from "./contract.ts";
 import { DEFAULT_COMPLEXITY, URGENT_COMPLEXITY, tierOfComplexity, withModelAt } from "../models-file.ts";
-import { dispatchComplexityFlags, refuseUnregisteredT3Project, refuseUnusableEffort, refuseOpusHigh, refuseOpusHighTrial, withOpusHighNote, T3_LAUNCHER, t3Seam, announceReadyNote, canonicalPath, clearTeamNeedsHuman, threadForRow, mirrorT3Runs, stopThreadOverT3, renderReadyNoteOutcome, t3ThreadHold, tierFitOf, worktreeRepoOf, type AgentRegistry, type ReadyNoteOutcome } from "../t3/dispatch.ts";
+import { dispatchComplexityFlags, refuseUnregisteredT3Project, refuseUnusableEffort, refuseOpusHigh, refuseOpusHighTrial, withOpusHighNote, T3_LAUNCHER, t3Seam, announceReadyNote, spikeAnswerRoute, canonicalPath, clearTeamNeedsHuman, threadForRow, mirrorT3Runs, stopThreadOverT3, renderReadyNoteOutcome, t3ThreadHold, tierFitOf, worktreeRepoOf, type AgentRegistry, type ReadyNoteOutcome } from "../t3/dispatch.ts";
 
 // --- the refusals: they name THIS machine, never the API host ----------------
 //
@@ -763,7 +764,7 @@ async function announceReadyOverApi(
   tierFit: string | null,
   repeat = false,
   spike = false,
-  spikeDoc: { committed: boolean; prUrl: string | null; ownerReview?: string | null } | null = null,
+  spikeDoc: SpikeHandoff | null = null,
 ): Promise<ReadyNoteOutcome> {
   const outcome = await composeReadyOverApi(ctx, row, state, builderNote, tierFit, repeat, spike, spikeDoc);
   if (outcome.outcome === "skipped") return outcome;
@@ -783,12 +784,12 @@ async function composeReadyOverApi(
   tierFit: string | null,
   repeat = false,
   spike = false,
-  spikeDoc: { committed: boolean; prUrl: string | null; ownerReview?: string | null } | null = null,
+  spikeDoc: SpikeHandoff | null = null,
 ): Promise<ReadyNoteOutcome> {
   // OB-2255, OS-181: the note goes to the ticket's team's sentinel, started if it has none; a project in no team gets none.
   return announceReadyNote({
     row,
-    route: await apiHandoffTarget(ctx.client, row),
+    route: spikeDoc?.answer ? spikeAnswerRoute(spikeDoc.answer.team) : await apiHandoffTarget(ctx.client, row),
     launcher: row.launcher,
     state,
     builderNote,
@@ -798,6 +799,7 @@ async function composeReadyOverApi(
     headSha: headShaFor(row.worktree, row.branch),
     repeat,
     spike,
+    answerId: spikeDoc?.answer?.id,
     spikeCommitted: spikeDoc?.committed ?? false,
     prUrl: spikeDoc?.prUrl ?? null,
     spikeOwnerReview: spikeDoc?.ownerReview ?? null,
@@ -1653,7 +1655,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
     });
     const tierFitRecorded = res.tierFit ?? null;
     // OB-2227: a spike may carry a documentation commit and its PR; read here, where the checkout is.
-    const spikeDoc = res.spike ? { ...spikeDocFactsFor(res.row), ownerReview: await ownerReviewAfterStamp(ctx.client, res.row, preItem) } : null;
+    const spikeDoc = res.spike ? { ...spikeDocFactsFor(res.row), answer: res.answer, ownerReview: await ownerReviewAfterStamp(ctx.client, res.row, preItem) } : null;
     const state = rowVerdictState(res.row);
     // 1133: the builder's readying note comes back WITH the stamp (the host read it before overwriting it),
     // so the client never has to read the registry before the stamp and cannot get that order wrong.
