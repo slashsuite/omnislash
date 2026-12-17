@@ -2739,7 +2739,9 @@ export async function landSpinoff(
   const row = rows[0];
   if (!row) throw new AppError(`no spinoff #${id}`);
   const itemId = row.item_id ?? (await ticketItemIdFor(s, row.ticket_ref));
-  if (itemId && spikeHeldForOwner(await getTags(s, itemId))) throw new AppError(spikeOwnerReviewRefusal(row.ticket_ref));
+  if (itemId && spikeHeldForOwner(await getTags(s, itemId))) {
+    throw new AppError(spikeOwnerReviewRefusal((await getItem(s, itemId))?.ref ?? itemId));
+  }
   // OB-1920: only a building or handed-off row lands; a queued or launching one has nothing to land.
   // OB-1993: a zero read (a machine with no transcripts) never overwrites a count the row already has.
   const keep = usage.totalTokens === 0 && (row.total_tokens ?? 0) > 0;
@@ -3720,7 +3722,7 @@ export async function landedTicketRefs(
 interface StuckRowReads {
   /** The row's ticket status, or null when it cannot be read. */
   status(row: SpinoffRow): Promise<string | null>;
-  isSpike(row: SpinoffRow): Promise<boolean>;
+  tags(row: SpinoffRow): Promise<string[]>;
   /** Row ids whose ticket is done or has a landing commit on origin/main past the row's `base_sha` (`landedTicketRefsVia`). */
   landed(rows: SpinoffRow[]): Promise<Set<number>>;
   /** Is the row's claim lease still held and fresh, that is, a launch is still running it? */
@@ -3794,7 +3796,7 @@ export async function settleStuckSpinoffs(
   for (const row of rows) {
     try {
       if (row.status === "pending") {
-        if ((await read.status(row)) === "done") await fail(row, closedBeforeLaunchError(row.ticket_ref));
+        if ((await read.status(row)) === "done" && !spikeHeldForOwner(await read.tags(row))) await fail(row, closedBeforeLaunchError(row.ticket_ref));
         continue;
       }
       if (row.status !== "launching") continue;
@@ -3824,8 +3826,9 @@ export async function settleStuckSpinoffs(
         if (!forkSha && !row.verdict) continue;
         baseSha ??= forkSha;
       }
-      if (await read.isSpike(row)) {
-        if (done) await fail(row, spikeEndError("closed"));
+      const tags = await read.tags(row);
+      if (isSpikeTagged(tags)) {
+        if (done && !spikeHeldForOwner(tags)) await fail(row, spikeEndError("closed"));
         continue;
       }
       if (isDemoRow(row)) {
@@ -3874,7 +3877,7 @@ function verdictDir(row: Pick<SpinoffRow, "worktree">, repoPath: string | null):
 function localStuckReads(db: Database | Store, readCommits: (repo: string) => Commit[] = originMainCommits): StuckRowReads {
   return {
     status: async (row) => (await getItem(db, row.ticket_ref))?.status ?? null,
-    isSpike: async (row) => isSpikeTagged(await spinoffTicketTagsFor(db, row.ticket_ref, row.item_id)),
+    tags: (row) => spinoffTicketTagsFor(db, row.ticket_ref, row.item_id),
     landed: (rows) => landedTicketRefs(db, rows, readCommits),
     claimLive: async (row, nowMs) => {
       const hold = await recordedHold(db, spinoffClaimKey(row.id), nowMs);
@@ -4461,8 +4464,8 @@ export async function markSpinoffReady(
   // OB-1826: a spike answers on its parent and ends at `ob close`, so it is never handed off for a gate: the
   // row stays `launched` and `ob spinoff gateable` cannot list it. The host decides from the item's own tags,
   // so a client that did not check cannot stamp one by mistake.
-  const tags = already ? [] : await spinoffTicketTagsFor(s, row.ticket_ref, row.item_id);
-  const spike = !already && isSpikeTagged(tags);
+  const itemId = already ? null : row.item_id ?? (await ticketItemIdFor(s, row.ticket_ref));
+  const spike = itemId !== null && isSpikeTagged(await getTags(s, itemId));
   if (spike) {
     // OS-180: a spike's claims reach the architect only after a skeptical claims review; checked here, on the
     // host, so the API's handoff holds to it too.
@@ -4471,8 +4474,6 @@ export async function markSpinoffReady(
     // --note still goes on the trail, as building → building: the row does not move.
     await recordRowDecision(s, row, spinoffStatusWord(row.status), spinoffStatusWord(row.status), decision);
     // Feedback clears only needs-owner. Every reviewed answer starts a new review.
-    const itemId = row.item_id ?? (await ticketItemIdFor(s, row.ticket_ref));
-    if (!itemId) throw new AppError(`Cannot resolve spike ${row.ticket_ref} for owner review`);
     await addTags(s, itemId, [FOR_OWNER_TAG, NEEDS_OWNER_TAG]);
     const item = await getItem(s, itemId);
     const team = item?.project_id ? await storeTeamOf(s)(item.project_id) : null;

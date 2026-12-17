@@ -646,7 +646,7 @@ async function apiReconcile(
       waiting,
       {
         status: async (row) => (doneIds.has(row.ticket_ref) || (row.item_id !== null && doneIds.has(row.item_id)) ? "done" : null),
-        isSpike: async (row) => isSpikeTagged(await apiItemTags(ctx.client, row)),
+        tags: (row) => apiItemTags(ctx.client, row),
         landed: (stuckRows) => apiLandedRefs(ctx, cfg, stuckRows, doneIds),
         claimLive: async (row) => {
           leases ??= (await ctx.client.leases()).leases;
@@ -676,7 +676,6 @@ async function apiReconcile(
     const signalled = row.status === READY_FOR_GATE ? doneIds.has(row.ticket_ref) : originDone.has(row.id);
     if (!branchDone && !signalled) continue;
     landing.add(row.id);
-    if (spikeHeldForOwner(await apiItemTags(ctx.client, row))) continue;
     // This machine's transcript, and only this machine's; OB-1991: the reader the row's model names.
     const usage = readRowTokens(row);
     const prUrl = mergedPrUrlFor(repo, row.branch); // OS-163: read HERE, where gh and the checkout are
@@ -684,6 +683,7 @@ async function apiReconcile(
     // under a THIRD party's hold, and `blocked` comes back rather than a failure, exactly as locally.
     let landed: { landed: boolean; blocked: { resource: string; holder: string } | null };
     try {
+      if (spikeHeldForOwner(await apiItemTags(ctx.client, row))) continue;
       landed = await ctx.client.landSpinoff({ id: row.id, tokens: usage, pr_url: prUrl, holder, caller });
     } catch (e) {
       dbFailures.push({

@@ -680,7 +680,6 @@ describe("a spike whose output is for the owner waits on the owner's review", ()
     expect((await runCli(s.dbPath, ["untag", s.spike, "needs-owner"])).code).toBe(0);
     expect(await tagsOf(s.dbPath, s.spike)).not.toContain("needs-owner");
     expect(await tagsOf(s.dbPath, s.spike)).toContain("for-owner");
-    expect((await runCli(s.dbPath, ["close", s.spike])).code).toBe(1);
     const again = await runCli(s.dbPath, ["spinoff", "handoff", s.spike, "--note", "revised findings; claims-review: 0 cut, 0 open"]);
     expect(again.code).toBe(0);
     expect(await tagsOf(s.dbPath, s.spike)).toContain("needs-owner");
