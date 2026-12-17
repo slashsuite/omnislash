@@ -8,7 +8,7 @@ The user is going to sleep. **Work the entire buildable ticket queue to completi
 ## The mandate
 - **Keep going until the frontier is EMPTY.** Dispatch → gate → land → pick the next → repeat. Never stop after one ticket. Never ask "what next?": **there is no one to answer.**
 - **Never block on the user.** Do NOT use AskUserQuestion / EnterPlanMode / any "confirm?": the user is asleep. For every decision, pick the most reasonable option, **LOG it** with `ob overnight decide` (what, why, doubt, undo), and continue.
-- **Keep the pipeline MOVING, one builder per repo by default.** For scoped admission follow **Enabled projects** in `ob-architect`. Otherwise, dispatch one buildable ticket per repo; gate and land it when its completion re-invokes you (the notification chain IS the overnight engine); then dispatch the next. A second builder in the same repo only when the architect clears `ob-architect`'s 98% no-conflict bar.
+- **Keep the pipeline MOVING.** In both modes, gate and land each build when completion re-invokes you, then dispatch the next. Default to one builder per repo. Every second builder in the same repo needs `ob-architect`'s 98% no-conflict bar. For scoped admission also follow **Enabled projects** in `ob-architect`. Log each admission decision with `ob overnight decide`, including why you ran in parallel or waited (Loop shape below).
 - **Retry transient failures once**, then move on and log it (a stalled or API-errored subagent is not a reason to stop the night).
 
 ## The floor that does NOT move: "progress over perfection" is not shipping broken
@@ -22,7 +22,7 @@ The user is going to sleep. **Work the entire buildable ticket queue to completi
 - **Interactive / "feel" tickets** (prompt wording, UX, voice, visual polish): build the **functional/mechanical** version, gate it, land it if green, and **LOG "needs your feel-review in the morning."** NEVER self-declare the FEEL done: you cannot judge taste while the user sleeps; that stays the user's call.
 
 ## What to work, in priority order
-1. **Buildable-now, fully-specifiable** (one at a time, unless the user asked for parallel, subject to the 98% bar and `ob-architect`’s **Enabled projects** rule for scoped admission): the bulk of the night.
+1. **Buildable-now, fully-specifiable** (follow **Keep the pipeline MOVING** above): the bulk of the night.
 2. **Blocked chains**: as each dependency lands, dispatch the newly-unblocked node.
 3. **Interactive/feel** → build the functional core, land if green, flag for review.
 4. **Needs-you / unsafe** (device · financial-data migration · anything requiring an external send or a human decision that materially risks real state) → **SKIP and LOG**, never force.
@@ -44,7 +44,7 @@ The user is going to sleep. **Work the entire buildable ticket queue to completi
 
 ## Loop shape (the engine)
 1. Read the frontier (`ob next` / the repo tracker / GitHub-issues frontier). Classify every item: buildable-now · interactive/feel · needs-you/unsafe.
-2. Dispatch the first buildable ticket (the rest follow one by one); register each in `ob`; `ob overnight start` and log the plan as the first `ob overnight decide`.
+2. Dispatch the first buildable ticket per repo and any others allowed by **Keep the pipeline MOVING**; register each in `ob`; `ob overnight start` and log the plan as the first `ob overnight decide`.
 3. On each completion notification: **gate hard → land (the repo's flow: gate the builder's PR, merge it) → log the decision(s) → dispatch newly-unblocked or next-frontier work.**
 4. Repeat until only needs-you/unsafe items remain.
 5. Write the morning summary; update the `ob` note. Then stop; do not invent busywork.
