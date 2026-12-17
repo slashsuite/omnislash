@@ -621,3 +621,25 @@ test("a failed path index uses Git and retries the diff on the next tick", async
   expect((await run()).conflicts).toHaveLength(1);
   expect(diffs).toBe(3);
 });
+
+test("directory rename settings invalidate unchanged heads", async () => {
+  const { clone } = fixture();
+  mkdirSync(join(clone,"old"));
+  git(clone,"mv","f.txt","old/f.txt");
+  git(clone,"commit","-qm","directory");
+  git(clone,"push","origin","main");
+  git(clone,"checkout","-qb","move");
+  git(clone,"mv","old","new");
+  git(clone,"commit","-qm","move");
+  git(clone,"push","origin","move");
+  git(clone,"checkout","-q","main");
+  push(clone,"add",{"old/added":"content"});
+  const rows = ["move","add"].map((branch,i) => row(i+1,branch,branch,clone));
+  git(clone,"config","merge.directoryRenames","false");
+  expect((await findBranchConflicts(rows,deps)).conflicts).toHaveLength(0);
+  git(clone,"config","merge.directoryRenames","conflict");
+  const result = await findBranchConflicts(rows,deps);
+  const exhaustive = await findBranchConflicts(rows,{...deps,nowMs:()=>0});
+  expect(exhaustive.conflicts).toHaveLength(1);
+  expect(result).toEqual(exhaustive);
+}, spawnBudget(60));

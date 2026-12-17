@@ -21,6 +21,7 @@ test("250 synthetic heads reuse pair and landing results until reconciliation", 
     calls[name] = (calls[name] ?? 0) + 1;
     const result = (out = "", code = 0) => ({ out, code, ok: !code, err: "" });
     switch (name) {
+      case "config":
       case "fetch": return result();
       case "rev-parse":
         if (last === "--git-common-dir") return result(repo);

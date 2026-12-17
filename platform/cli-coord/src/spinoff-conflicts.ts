@@ -189,7 +189,11 @@ export async function findBranchConflicts(rows: OverlapRow[], deps: ConflictDeps
     const common = dir.ok && dir.out?.replace(/\n$/, "");
     const now = deps.nowMs?.() ?? Date.now();
     const base = main?.base ?? "";
-    const cache = common && isAbsolute(common) ? conflictCache(common, repo, base, now, deps.team ?? null) : undefined;
+    // Merge drivers, rename settings and path quoting can change without a push.
+    const config = git("config", "--null", "--get-regexp", "^(merge|diff|core)\\.");
+    const settings = config.ok ? config.out : config.code === 1 && !config.err ? "" : undefined;
+    const cache = common && isAbsolute(common) && settings !== undefined
+      ? conflictCache(common, repo, base, now, deps.team ?? null, settings) : undefined;
     let complete = !!main && live.length <= 250 && got.size + missing.size === new Set(live.map(r => r.branch)).size;
     const prev = complete ? cache?.read() : undefined;
     const next: Snapshot = { repo, base, checked: now, reconciled: prev?.reconciled ?? now, heads: {}, rows: {}, conflicts: [] };
