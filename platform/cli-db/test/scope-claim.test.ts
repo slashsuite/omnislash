@@ -217,6 +217,13 @@ for (const kind of ["sqlite", "postgres"] as const) test(`${kind} independent dr
     expect(await liveHold(a, "repo:" + project.id)).not.toBeNull();
     await toggle(true);
     expect((await take(a, same.id)).claimed).toBeNull();
+    // A build admitted before enablement still protects the repo after releasing its lease.
+    await stampSpinoff(a, { id: legacy.id, outcome: "launched" });
+    await markSpinoffReady(a, (await getSpinoffRow(a, legacy.id))!);
+    expect(await liveHold(b, "repo:" + project.id)).toBeNull();
+    expect((await take(b, same.id)).claimed).toBeNull();
+    await landSpinoff(a, legacy.id, zeroUsage());
+    expect((await take(b, same.id)).claimed?.id).toBe(same.id);
   } finally {
     await a.close();
     await b.close();
