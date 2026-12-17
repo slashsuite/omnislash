@@ -78,8 +78,8 @@ export async function refuseHeldRepoSlot(
   if (hold && !self.filter(Boolean).includes(hold.holder)) {
     throw new AppError(
       `not dispatched: ${await describeRepoSlotHold(db, key, hold.holder)}. Nothing was queued. ` +
-        `Wait for that builder to hand off, or dispatch with --parallel '<why>'. ` +
-        `With scoped admission enabled, --parallel does not bypass admission. A held slot blocks launch even if the preview says 'scope: start'. ` +
+        `By default, wait for handoff or dispatch with --parallel '<why>'. ` +
+        `With scoped admission enabled, wait until the blocking row lands or fails. --parallel does not bypass admission. A held slot blocks launch even if the preview says 'scope: start'. ` +
         `Run 'ob spinoff overlap ${ticketRef} --explain-scope' for the scope verdict and reasons. Use 'ob lease release ${key} --force' ONLY if that holder is gone`,
     );
   }

@@ -109,7 +109,8 @@ describe("a dispatch into a project another builder holds", () => {
     const db = openDb(path);
     try {
       await setConfig(db, "scoped_admission_by_repo", '{"acme":true}');
-      const launch = await dispatch(path, repo, first);
+      const launch = await dispatch(path, repo, first, "--parallel", "no verified checkout");
+      expect(await liveHold(db, "repo:acme")).not.toBeNull();
       expect(launch.code).toBe(0);
       expect(launch.launches).toHaveLength(1);
       const [row] = await listSpinoffs(db, "launched");
@@ -143,6 +144,7 @@ describe("a dispatch into a project another builder holds", () => {
     expect(b.err).toContain(`repo:acme held by build-${first} for ${firstRef}; one builder per repo by default`);
     expect(b.err).toContain("Nothing was queued");
     expect(b.err).toContain("--parallel '<why>'");
+    expect(b.err).toContain("wait until the blocking row lands or fails");
     expect(b.err).toContain("--parallel does not bypass admission");
     expect(b.err).toContain("A held slot blocks launch even if the preview says 'scope: start'");
     expect(b.err).toContain(`ob spinoff overlap ${second} --explain-scope`);
