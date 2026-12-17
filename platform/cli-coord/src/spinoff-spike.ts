@@ -19,17 +19,11 @@ export const SPIKE_LINK = "spun_off_from";
 /** The three sections a spike's body must carry, in the order the architect writes them. */
 const SPIKE_SECTIONS = ["Questions", "Box", "Done when"] as const;
 
-/** The tag the architect puts on a spike whose output is for the owner or a stakeholder (a report, a presentation). */
-const FOR_OWNER_TAG = "for-owner";
+export const FOR_OWNER_TAG = "for-owner";
 /** The tag that says an item waits on the owner; on a spike it holds the close until the owner accepts the output. */
 export const NEEDS_OWNER_TAG = "needs-owner";
 
 const hasTag = (tags: readonly string[], want: string): boolean => tags.some((t) => t.trim().toLowerCase() === want);
-
-/** Does a spike's handoff put it on the owner's review? Only a spike tagged `for-owner` does. Pure. */
-export function spikeWantsOwnerReview(tags: readonly string[]): boolean {
-  return isSpikeTagged(tags) && hasTag(tags, FOR_OWNER_TAG);
-}
 
 /** Is this spike waiting on the owner's review? A spike tagged `needs-owner`, however the tag got there. Pure. */
 export function spikeAwaitsOwner(tags: readonly string[]): boolean {
@@ -37,7 +31,7 @@ export function spikeAwaitsOwner(tags: readonly string[]): boolean {
 }
 
 /** Does a spike stay open for the owner? One tagged `for-owner` or `needs-owner`: feedback rework drops only
- * `needs-owner`, and only the owner's acceptance removes `for-owner`. Pure. */
+ * `needs-owner`, and only the owner's acceptance or drop removes `for-owner`. Pure. */
 export function spikeHeldForOwner(tags: readonly string[]): boolean {
   return isSpikeTagged(tags) && (hasTag(tags, FOR_OWNER_TAG) || hasTag(tags, NEEDS_OWNER_TAG));
 }
@@ -51,7 +45,7 @@ function ownerReviewClearCommand(ref: string): string {
 export function spikeOwnerReviewRefusal(ref: string): string {
   return (
     `${ref} is a spike waiting on the owner's review (tagged ${FOR_OWNER_TAG} or ${NEEDS_OWNER_TAG}), so it is not closed. ` +
-    `Once the owner accepts its output, the owner (or a role on the owner's word) runs '${ownerReviewClearCommand(ref)}', then close it. ` +
+    `Once the owner accepts or drops it, the owner (or a role on the owner's word) runs '${ownerReviewClearCommand(ref)}', then close it. ` +
     "Nothing was closed"
   );
 }
@@ -63,8 +57,8 @@ export function ownerReviewItemNote(ref: string, where: { team: string | null; t
   const thread = where.thread ?? "none recorded";
   return [
     `Architect: ${architect}`,
-    "Question: does the owner accept this spike's output? It waits on the owner's review (needs-owner) and is not closed until then.",
-    `Options: A accept, then ${ownerReviewClearCommand(ref)}; B give feedback: untag needs-owner only (for-owner stays) and the architect sends it to the spike's thread (${thread}); the next handoff adds needs-owner again.`,
+    "Question: does the owner accept this spike's output? The spike stays open for owner review (needs-owner).",
+    `Options: A accept, B give feedback, or C drop. For A or C, run ${ownerReviewClearCommand(ref)}. For B, untag needs-owner only (for-owner stays) and send feedback to the spike's thread (${thread}). The next handoff adds needs-owner again.`,
   ].join("\n");
 }
 
@@ -178,18 +172,14 @@ export function formatSpikeReport(
     : doc.prUrl
       ? `${row.ticket_ref} spike answered (a documentation commit, PR ${doc.prUrl})`
       : `${row.ticket_ref} spike answered (a documentation commit, no open PR found)`;
-  const architect = doc.ownerReview
-    ? `  next:      waits on the owner's review (needs-owner): not closed until the owner accepts it and runs ${ownerReviewClearCommand(doc.ownerReview)}`
-    : doc.committed
-    ? "  next:      the sentinel reads the answers on the parent ticket (ob show <parent>), merges the doc PR like a chart, then closes the spike with ob close"
-    : "  next:      the sentinel reads the answers on the parent ticket (ob show <parent>), then closes the spike with ob close";
+  const ref = doc.ownerReview ?? row.ticket_ref;
   return [
     head,
     `  ticket:    ${row.ticket_ref}`,
     `  branch:    ${row.branch}`,
     `  worktree:  ${row.worktree}`,
     ...(doc.prUrl ? [`  pr:        ${doc.prUrl}`] : []),
-    architect,
+    `  next:      waits on the owner's review (needs-owner). After the owner accepts or drops it, run ${ownerReviewClearCommand(ref)} before closing.`,
   ].join("\n");
 }
 

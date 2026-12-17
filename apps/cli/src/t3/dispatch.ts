@@ -2105,7 +2105,7 @@ export function readyingNote(facts: ReadyNoteFacts): string {
 
 /**
  * The note `ob spinoff handoff` sends the architect for a SPIKE (OB-1826). Nothing to gate: the answers are on
- * the parent ticket, and the architect's next steps are to read them and close the spike. Pure.
+ * the parent ticket, and the architect's next steps are to request owner review. Pure.
  */
 export function spikeAnsweredNote(facts: {
   ticket: string;
@@ -2123,7 +2123,7 @@ export function spikeAnsweredNote(facts: {
   const opening = !facts.committed
     ? "has no commit and no PR."
     : facts.prUrl
-      ? `committed documentation only, in PR ${facts.prUrl}: merge it like a chart before the close.`
+      ? `committed documentation only, in PR ${facts.prUrl}. Wait for owner acceptance before merging.`
       : "committed documentation only, and no open PR was found for its branch.";
   return [
     `${spikeNoteOpening(facts.ticket)}${opening} Its answers are on the ticket it serves, as ob notes.`,
@@ -2132,17 +2132,9 @@ export function spikeAnsweredNote(facts: {
     `  branch:    ${facts.branch}`,
     `  worktree:  ${facts.worktree}`,
     "",
-    ...(facts.ownerReview
-      ? [
-          "It waits on the owner's review (tagged needs-owner): do not close it. Read the notes on the parent (`ob show <parent>`),",
-          "and put the owner's feedback to the spike's builder thread for a re-run. Only the owner's acceptance ends it:",
-          `\`ob untag ${facts.ownerReview} needs-owner for-owner\`, by the owner or a role on the owner's word.`,
-        ]
-      : [
-    "Read the notes on the parent (`ob show <parent>`), edit the parent with the findings, and score it again with a",
-    `fresh blind check. Then close the spike: \`ob close ${facts.ticket}\` (it retires the row as a spike end, not a`,
-    `landing), and remove its worktree: \`git worktree remove --force ${facts.worktree}\` and \`git branch -D ${facts.branch}\`.`,
-        ]),
+    "It waits on the owner's review (tagged needs-owner): do not close it. Read the notes on the parent (`ob show <parent>`).",
+    "For feedback, remove only needs-owner and send the feedback to the spike's thread for rework.",
+    `Only after the owner accepts or drops it: \`ob untag ${facts.ownerReview ?? facts.ticket} needs-owner for-owner\`, by the owner or a role on the owner's word.`,
   ].join("\n");
 }
 

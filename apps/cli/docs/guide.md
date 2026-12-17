@@ -1059,6 +1059,10 @@ stamped but never announced (which nothing would ever emit again). The most-rece
 surface in **`ob status`** (a "Recently completed spinoffs" section; `completed_spinoffs` in `--json`), so
 the architect sees results at a glance.
 
+For spikes, a reviewed handoff adds `for-owner` and `needs-owner` even if the investigation began without them.
+For feedback, remove only `needs-owner` and hand off the revised findings after another claims review.
+Once the owner accepts or drops the spike, run `ob untag <ref> needs-owner for-owner` before closing it.
+
 **Clean up after merged work.** The fleet leaves a worktree + local branch per ticket; once a ticket's PR
 merges they linger. `ob spinoff cleanup` sweeps them using **git state as the source of truth** — a
 worktree whose branch is fully merged into `origin/main` and is clean gets `git worktree remove`d and its

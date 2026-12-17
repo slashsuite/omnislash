@@ -13,7 +13,7 @@ import { createObApi } from "../../../apps/cli/src/api/server.ts";
 import { OB_API_PREFIX } from "../../../apps/cli/src/api/contract.ts";
 import { listRoleMessages, sendRoleMessage } from "../../../apps/cli/src/inbox.ts";
 import { applyItemTransition } from "../../dashboard-kit/src/server/item-transition.ts";
-import { enqueueSpinoff, getSpinoffRow } from "../src/commands/spinoff.ts";
+import { enqueueSpinoff, getSpinoffRow, landSpinoff } from "../src/commands/spinoff.ts";
 
 const BASE = "https://ob.example.test";
 const TOKEN = "test-token-do-not-log";
@@ -164,17 +164,54 @@ describe("a spike waiting on the owner's review is not closed", () => {
     }
   });
 
-  test("after the owner's untag the close goes through and retires the row as a spike end", async () => {
+  test("a direct land cannot bypass owner review", async () => {
+    const { dbPath, rowId, ref } = await seed();
+    const db = openDb(dbPath);
+    try {
+      db.query("UPDATE spinoff SET ticket_ref = '12345' WHERE id = ?").run(rowId);
+      const usage = { inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0, totalTokens: 0 };
+      await expect(landSpinoff(db, rowId, usage)).rejects.toThrow(`ob untag ${ref} needs-owner for-owner`);
+      expect((await getSpinoffRow(db, rowId))?.status).toBe("launched");
+    } finally {
+      db.close();
+    }
+  });
+
+  test.each(["local", "API"].flatMap((mode) => ["launched", "launching", "pending"].map((status) => ({ mode, status }))))(
+    "$mode reconciliation preserves a held $status spike even with a stale done status",
+    async ({ mode, status }) => {
+      const { dbPath, id, rowId } = await seed(["for-owner"]);
+      const db = openDb(dbPath);
+      db.query("UPDATE item SET status = 'done' WHERE id = ?").run(id);
+      db.query("UPDATE spinoff SET status = ?, request_at = '2020-01-01T00:00:00Z' WHERE id = ?").run(status, rowId);
+      db.close();
+      const store = await openStore({ kind: "sqlite", path: dbPath });
+      const api = createObApi({ store: async () => store, token: () => ({ token: TOKEN, path: "/nowhere/.ob_api_token", reason: null, message: null }) });
+      const result = await runCli(dbPath, ["spinoff", "reconcile"], mode === "local" ? {} : {
+        api: {
+          base: BASE, token: TOKEN,
+          transport: async (req) => {
+            const res = await api(new Request(req.url, req));
+            return { status: res.status, body: await res.text() };
+          },
+        },
+      });
+      expect(result.code).toBe(0);
+      expect((await rowStatus(dbPath, rowId)).status).toBe(status);
+    },
+  );
+
+  test.each(["accepted", "dropped"])("owner %s the spike and cleared the hold before close", async (outcome) => {
     const { dbPath, id, rowId } = await seed();
     const untag = await runCli(dbPath, ["untag", id, "needs-owner", "for-owner"]);
     expect(untag.code).toBe(0);
     const db = openDb(dbPath);
     expect(await getTags(db, id)).toEqual(["spike"]);
     db.close();
-    const res = await runCli(dbPath, ["close", id, "--note", "accepted"]);
+    const res = await runCli(dbPath, ["close", id, "--note", outcome]);
     expect(res.code).toBe(0);
     const row = await rowStatus(dbPath, rowId);
     expect(row.status).toBe("failed");
-    expect(row.error).toStartWith("spike:");
+    expect(row.error).toBe(`spike: ${outcome}`);
   });
 });
