@@ -91,3 +91,11 @@ export function withBuildScope(brief: string, scope: BuildScope): string {
   const status = reason ? `conservative (${reason})` : "declared";
   return brief + `\n\n## Build scope — ${status}` + (scope.planner || scope.checker ? "\n" + JSON.stringify(details) : "");
 }
+
+/** Older HTTP and SSH servers return only the queued work order. */
+export function ensureClaimScope(response: { claimed: { brief: string } | null; error: string | null; scope_included?: boolean }) {
+  if (response.claimed && !response.error && !response.scope_included) {
+    response.claimed.brief = withBuildScope(response.claimed.brief, { reason: "scope unavailable" });
+    response.scope_included = true;
+  }
+}
