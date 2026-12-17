@@ -884,7 +884,8 @@ An empty list declares none. Omitted fields leave scope incomplete.
 deletes, both ends of moves and generated outputs. The launcher reads scope when it claims
 the queued build. Only the latest check for the current ticket body can supply a passing
 declaration. Missing, stale, refused, incomplete or conflicting information and unknown
-compatibility keep scope conservative. Existing file overlap warnings and dispatch rules stay unchanged.
+compatibility keep scope conservative. File overlap warnings remain advisory.
+Projects with scoped admission enabled decide by scope. `--parallel` cannot bypass admission.
 
 Run `ob spinoff overlap <ticket> --explain-scope` to compare current declarations alongside the file warnings. Shared reads and independent features can start. Conflicting writes, reads of changed files, exclusive resources, migrations in the same project, root workspace changes (including lockfiles) and breaking changes affecting consumers yield `wait`. Uncertain ownership, dependencies or declarations yield `needs_refinement` unless a known conflict already requires waiting. Add `--json` for sorted reasons and blocking row IDs. This preview never changes the queue.
 

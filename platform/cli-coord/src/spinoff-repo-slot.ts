@@ -43,7 +43,7 @@ async function itemRepoSlotKey(db: Database | Store, itemId: string | null | und
 
 /** What a held slot is reported as, at the dispatch and at the claim. Pure. */
 function repoSlotHeldMessage(key: string, holder: string, ref: string | null): string {
-  return `${key} held by ${holder}${ref ? ` for ${ref}` : ""}; one builder per repo`;
+  return `${key} held by ${holder}${ref ? ` for ${ref}` : ""}; one builder per repo by default`;
 }
 
 /** The holder and the ticket it builds, for a slot another builder holds. */
@@ -78,7 +78,9 @@ export async function refuseHeldRepoSlot(
   if (hold && !self.filter(Boolean).includes(hold.holder)) {
     throw new AppError(
       `not dispatched: ${await describeRepoSlotHold(db, key, hold.holder)}. Nothing was queued. ` +
-        `Wait for that builder to hand off, or dispatch with --parallel '<why>'; 'ob lease release ${key} --force' ONLY if that holder is gone`,
+        `Wait for that builder to hand off, or dispatch with --parallel '<why>'. ` +
+        `With scoped admission enabled, --parallel does not bypass admission. ` +
+        `Run 'ob spinoff overlap <ticket> --explain-scope' to see why. Use 'ob lease release ${key} --force' ONLY if that holder is gone`,
     );
   }
   return key;

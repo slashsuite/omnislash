@@ -46,6 +46,10 @@ manager is Bun. DB is Drizzle (`drizzle-orm/bun-sqlite`) via the `orm()` builder
 new table is an ADDITIVE, non-destructive migration in `apps/cli/src/db`. Tests use fresh in-memory / temp DBs
 only, NO live network and NO live DB.
 
+### Build scope
+
+For `scoped_admission_by_repo`, check the launch brief’s `## Build scope` block. If marked `declared`, change only files in `writes`. Before touching any other file, stop and send the architect a note. Quote the launched block including `writes` in the handoff report. The row does not store it and `ob spinoff brief` recomputes it. A `conservative` block leaves the usual workflow unchanged.
+
 **Keep the assigned behaviour with its tests and docs.** An 800-line React date picker belongs in one PR when it is verified and reverted as a unit. Date filtering and unrelated CSV export need separate PRs even on one page. Even a one-line shared root config edit belongs in its own PR, as do shared tooling, contracts, migrations, dependency updates and bulk formatting. If the brief mixes those scopes, even with all files listed, stop before building and report the proposed split to the architect as blocked (§0, §2). Report any scope expansion before touching files outside the brief.
 
 Line and file counts and PR age are informational only. None alone calls for a split, higher complexity, extra review or approval.

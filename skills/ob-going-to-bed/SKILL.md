@@ -8,7 +8,7 @@ The user is going to sleep. **Work the entire buildable ticket queue to completi
 ## The mandate
 - **Keep going until the frontier is EMPTY.** Dispatch → gate → land → pick the next → repeat. Never stop after one ticket. Never ask "what next?": **there is no one to answer.**
 - **Never block on the user.** Do NOT use AskUserQuestion / EnterPlanMode / any "confirm?": the user is asleep. For every decision, pick the most reasonable option, **LOG it** with `ob overnight decide` (what, why, doubt, undo), and continue.
-- **Keep the pipeline MOVING, one builder per repo.** Dispatch one buildable ticket per repo; gate and land it when its completion re-invokes you (the notification chain IS the overnight engine); then dispatch the next. A second builder in the same repo only when the architect clears `ob-architect`'s 98% no-conflict bar.
+- **Keep the pipeline MOVING, one builder per repo by default.** For scoped admission follow **Enabled projects** in `ob-architect`. Otherwise, dispatch one buildable ticket per repo; gate and land it when its completion re-invokes you (the notification chain IS the overnight engine); then dispatch the next. A second builder in the same repo only when the architect clears `ob-architect`'s 98% no-conflict bar.
 - **Retry transient failures once**, then move on and log it (a stalled or API-errored subagent is not a reason to stop the night).
 
 ## The floor that does NOT move: "progress over perfection" is not shipping broken
@@ -22,7 +22,7 @@ The user is going to sleep. **Work the entire buildable ticket queue to completi
 - **Interactive / "feel" tickets** (prompt wording, UX, voice, visual polish): build the **functional/mechanical** version, gate it, land it if green, and **LOG "needs your feel-review in the morning."** NEVER self-declare the FEEL done: you cannot judge taste while the user sleeps; that stays the user's call.
 
 ## What to work, in priority order
-1. **Buildable-now, fully-specifiable** (one at a time, unless the user asked for parallel): the bulk of the night.
+1. **Buildable-now, fully-specifiable** (one at a time, unless the user asked for parallel, subject to the 98% bar and `ob-architect`’s **Enabled projects** rule for scoped admission): the bulk of the night.
 2. **Blocked chains**: as each dependency lands, dispatch the newly-unblocked node.
 3. **Interactive/feel** → build the functional core, land if green, flag for review.
 4. **Needs-you / unsafe** (device · financial-data migration · anything requiring an external send or a human decision that materially risks real state) → **SKIP and LOG**, never force.

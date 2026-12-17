@@ -140,9 +140,11 @@ describe("a dispatch into a project another builder holds", () => {
 
     const b = await dispatch(dbPath, repo, second);
     expect(b.code).toBe(1);
-    expect(b.err).toContain(`repo:acme held by build-${first} for ${firstRef}; one builder per repo`);
+    expect(b.err).toContain(`repo:acme held by build-${first} for ${firstRef}; one builder per repo by default`);
     expect(b.err).toContain("Nothing was queued");
     expect(b.err).toContain("--parallel '<why>'");
+    expect(b.err).toContain("--parallel does not bypass admission");
+    expect(b.err).toContain("ob spinoff overlap <ticket> --explain-scope");
     expect(b.launches).toHaveLength(0);
     expect(await rows(dbPath)).toHaveLength(1);
   });
@@ -270,7 +272,7 @@ describe("the claim takes repo:<project id>", () => {
     const second = await ticket(db, "acme");
     const b = await queue(db, repo, second);
     const out = await claimSpinoffRow(db, b.id);
-    expect(out.error).toContain(`repo:acme held by ${builderIdOf(a)} for ${a.ticket_ref}; one builder per repo`);
+    expect(out.error).toContain(`repo:acme held by ${builderIdOf(a)} for ${a.ticket_ref}; one builder per repo by default`);
     // one transaction with ticket: and worktree:, so the refused row took none of its own keys
     expect(await liveHold(db, `ticket:${second.toLowerCase()}`)).toBeNull();
   });
