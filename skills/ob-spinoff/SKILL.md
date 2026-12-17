@@ -5,7 +5,7 @@ description: "The ob spinoff operating procedure. A spun-off ob agent runs THIS 
 
 # ob-spinoff (spinoff operating procedure)
 
-**Check `ob show <ref>` first.** For a `spike`, orient in §0 and work within §1, then follow only **Spike procedure**. Skip build-only commit, verdict and handoff instructions.
+**Check `ob show <ref>` first.** For a `spike`, orient in §0 and work within §1, then follow only **Spike procedure**. For a `demo`, orient in §0, then follow only **Demo procedure**. Skip build-only commit, verdict and handoff instructions.
 
 You are a spun-off agent on an ob ticket. This is the OmniSlash monorepo (the `ob` tracker):
 no external issue tracker, no web dev-server, no design/screenshot gates. **For builds, you ship your work through a
@@ -88,7 +88,18 @@ For initial and revised report PRs, verify the PR head matches HEAD and wait for
 - On feedback the architect clears only `needs-owner` and keeps `for-owner`. Rework in this same thread.
 - Re-take your holds with `ob agent register --id <branch> --ticket <ref> --status working` (under `--holder <id>` if it is held). For a report conflict, wait for the architect to restore `for-owner` and void acceptance, then resolve the proven conflict on the same branch under `ob-land` step 3. Otherwise change only what the feedback or failed check requires. Repeat claims review on the complete revised answer, including the report, parent notes and unchanged claims affected by the revision. Correct stale notes with a new `ob note` on the parent. A report change is committed as `docs(<area>): ...` (`docs(<ref>): ...` on omnibus), pushed to the same branch, and waited on with `~/.claude/skills/ob-babysit-pr/scripts/pr-wait <N> --until green`. Before handing off a revision, check `ob show <ref>`. Wait until feedback has cleared `needs-owner` and `for-owner` remains, or the handoff can reuse the previous answer ID. Then run `ob spinoff handoff <ticket> --report <file>` with the updated evidence and new `claims-review:` line. This restores `needs-owner` and sends the revised answer even on the same commit.
 
-End the spike procedure here. The following sections apply only to builds.
+End the spike procedure here.
+
+## Demo procedure
+
+**A ticket tagged `demo` runs a demo instead of building.** Its worktree is pinned on `demo/<ref>` at the ticket's SHA, and nothing ends it but the owner. It never commits, pushes, opens a PR, hands off or abandons: `ob spinoff handoff` and `abandon` refuse a demo.
+- **Set up.** Read the ticket's `## Demo` section: the demo command, what to show, and the env names it needs. You may change anything in the worktree that the demo needs, with no commit: mock data, feature flags, config, ports, env. Add no feature and fix no bug; a bug you find is a note on the ticket (`ob note <ref>`).
+- **Start.** Run the demo command from the worktree as a background task of your harness (Claude Code: `Bash` with `run_in_background`), never with `nohup`, `setsid` or `&`, so the owner can see and stop it. Check that each URL opens before you report it.
+- **Report.** Post the URLs at this machine's network address (`tailscale ip -4`), never localhost, and the names of the env values you set, never their values. Say which SHA runs.
+- **Keep it up.** When the server crashes, read its output, restart it, and say what happened. On the owner's word "reset", stop it, restore the data the `## Demo` section names, and start it again.
+- **End.** When the owner says the demo is done, here or to the architect, run `ob spinoff demo-done <ref> --note '<one line>'` on this machine. It stops the processes in the worktree, removes the worktree and the branch, ends the row and closes the ticket. Then stop.
+
+End the demo procedure here. The following sections apply only to builds.
 
 ## 2. COMMIT with a state line; push only your branch, never merge
 Commit your work on your own branch. You push only that branch and open its PR (§4, `ob-land`); the architect merges it.
