@@ -50,7 +50,7 @@ function graph(root: string, edges: readonly ConsumerEdge[]) {
     const source = projects[project];
     const path = projectRoot(source);
     if (!project.trim() || !path?.trim() || sources.has(path)) {
-      throw new Error(`Invalid or ambiguous project root: ${source}`);
+      throw new Error(`Invalid or ambiguous project root for ${project}`);
     }
     sources.add(path);
     const { dependsOn = [] } = config(join(root, path, "moon.yml"));
