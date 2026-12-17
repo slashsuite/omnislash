@@ -17,7 +17,7 @@ export function checkFactsShape(text: string): void {
   if (!checked || !/^Checked against (.+?)\.?$/.test(checked.line)) {
     fail(checked?.n ?? 2, checked?.line ?? "", "expected 'Checked against <ref>'");
   }
-  const seen = new Map<string, string[]>();
+  const seen = new Map<string, number>();
   let section = -1;
   let ids = new Set<string>();
   for (const { n, line } of rest) {
@@ -30,24 +30,24 @@ export function checkFactsShape(text: string): void {
       }
       section = index;
       ids = new Set();
-      seen.set(name, []);
+      seen.set(name, 0);
       continue;
     }
     if (section < 0) fail(n, line, "expected '## What it is'");
     const name = SECTIONS[section]!;
-    seen.get(name)!.push(line);
+    seen.set(name, seen.get(name)! + 1);
     if (name === "What it is") continue;
     const id = FACT.exec(line)?.[1];
     if (!id) fail(n, line, "expected '- `<id>`: <text>'");
     if (ids.has(id!)) fail(n, line, `duplicate id ${id}`);
     ids.add(id!);
-    if (name === "Licence" && (id !== "licence" || ids.size > 1)) fail(n, line, "Licence holds only `licence`");
+    if (name === "Licence" && id !== "licence") fail(n, line, "Licence holds only `licence`");
   }
   for (const name of SECTIONS) {
     if (name !== "Planned" && !seen.has(name)) throw new Error(`FACTS.md: missing section ${name}`);
   }
-  if (!seen.get("What it is")!.length) throw new Error("FACTS.md: What it is is empty");
-  if (!seen.get("Licence")!.length) throw new Error("FACTS.md: Licence has no `licence` fact");
+  if (!seen.get("What it is")) throw new Error("FACTS.md: What it is is empty");
+  if (!seen.get("Licence")) throw new Error("FACTS.md: Licence has no `licence` fact");
 }
 
 export function composeFacts(root: string): string {
