@@ -19,6 +19,11 @@ function relativePath(input: string): string | undefined {
   return clean;
 }
 
+export function projectRoot(source: unknown) {
+  if (typeof source !== "string" || /[*?{}[\]!]/.test(source)) return;
+  return relativePath(source);
+}
+
 function add(index: Map<string, string>, path: string, scope: string) {
   const prior = index.get(path);
   index.set(path, prior && prior !== scope ? shared : scope);
@@ -47,9 +52,8 @@ function readBoundaries(root: string, overrides: ScopeOverrides) {
 
   const boundaries = new Map<string, string>();
   for (const [key, source] of Object.entries(projects)) {
-    if (!key.trim() || typeof source !== "string" || /[*?{}[\]!]/.test(source)) return;
-    const path = relativePath(source);
-    if (!path) return;
+    const path = projectRoot(source);
+    if (!key.trim() || !path) return;
     add(boundaries, path, projectId(key));
   }
 
