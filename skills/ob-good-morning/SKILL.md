@@ -92,9 +92,9 @@ Follow `ob-ask-one-by-one`: every item through `AskUserQuestion`, one per call, 
 
 A question the owner cannot answer from the dialog alone (a page to look at, a diff, a theme check) says where to look, with the LAN URL or the file path, and offers "I looked: yes", "I looked: no, because…" and "Later".
 
-**A spike item** is an item tagged `spike`, `for-owner` and `needs-owner` (the spike's handoff added `needs-owner`). A spike tagged `needs-owner` without `for-owner` is an ordinary item.
+**A spike item** is an item tagged `spike`, `for-owner` and `needs-owner` (the spike's handoff added `needs-owner`). If `for-owner` is missing, check `ob show <ref>` for a legacy owner question or reviewed handoff in Decisions. Route a pending or ambiguous review to the architect for tag repair before asking. Never process it as an ordinary item. Only a clearly unrelated question uses ordinary routing.
 
-Read the handoff with `ob show <ref>` or `ob spinoff show <ref>`. Show the report PR or, with no PR, the parent findings. Offer accept, feedback, drop and Later. Mark one (Recommended) only when a note on the spike from the architect names it (`ob show <ref>`). Record feedback in the owner’s own words. A bare "feedback" pick gets one follow-up question for the words, and those words are what step 5 notes and sends.
+Read the handoff with `ob show <ref>` or `ob spinoff show <ref>`. Include the handoff timestamp and row from Decisions, dated parent findings and any report PR URL and head SHA in the question, decision note and relay. With no PR show the parent findings. Before recording or untagging, re-read `ob show <ref>`, check the parent notes and any PR head against what the owner saw. A later handoff can supersede the answer even on the same commit. If stale or unclear, leave tags alone and refer it to the architect for a fresh question. Offer accept, feedback, drop and Later. Mark one (Recommended) only when a note on the spike from the architect names it (`ob show <ref>`). Record feedback in the owner’s own words. A bare "feedback" pick gets one follow-up question for the words, and those words are what step 5 notes and sends.
 
 ## 5. Route each answer, at once
 

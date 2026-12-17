@@ -5,8 +5,10 @@ description: "The ob spinoff operating procedure. A spun-off ob agent runs THIS 
 
 # ob-spinoff (spinoff operating procedure)
 
+**Check `ob show <ref>` first.** For a `spike`, orient in §0 and work within §1, then follow only **Spike procedure**. Skip build-only commit, verdict and handoff instructions.
+
 You are a spun-off agent on an ob ticket. This is the OmniSlash monorepo (the `ob` tracker):
-no external issue tracker, no web dev-server, no design/screenshot gates. **You ship your work through a
+no external issue tracker, no web dev-server, no design/screenshot gates. **For builds, you ship your work through a
 PR and you never merge it:** you gate, commit, check mergeability, push, open the PR and hand off
 with its URL, then stop. The architect (in a team, its sentinel) gates the PR head, merges it, deploys and closes. Follow this repo's build->land flow
 (its agent rules). Run this in order and REPORT each gate via your ob status before reporting done. No AI/Claude
@@ -72,6 +74,22 @@ daemon are gone: `ob spinoff <ref>` opens your thread in the same invocation. Th
 release instance are moot. The general one stands: never kill or relaunch a process you did not start, and
 never `ob lease release <resource> --force` a live holder.
 
+## Spike procedure
+
+Only the requested report and its revisions belong in commits. Allow Markdown (`.md`, any case) outside `apps/`, `platform/`, `domains/`, `skills/` and `ops/`, plus supporting `.mmd` or `.json` files under repo-root `docs/` (exact case). Reject unrelated edits even to allowed paths. Without a requested report, never commit, push or open a PR. For a report, use `docs(<ref>): ...` on omnibus or `docs(<area>): ...` elsewhere. Follow the target and push checks in `ob-land` step 3, open the report PR and keep revisions on that branch.
+
+Answer the ticket's `## Questions` with `ob note` on the parent ticket: each answer with evidence, what is still unknown, the size it now expects, whether to split. The `## Box` defines scope without a time limit or automatic stop. Run `ob-skeptical-review` (Claims review) on every report and parent note. Run each configured reader from `ob review readers --complexity <n> -q`. Fix or strike findings in the report or correct them with a new parent note. Follow the review round rules.
+
+For initial and revised report PRs, verify the PR head matches HEAD and wait for green CI before handoff. The spike command skips the build CI guard. Include the parent note timestamps and any PR URL and full head SHA in the report. Run `ob spinoff handoff <ticket> --report <file>` only when the last `claims-review: <N> cut, 0 open (<leg>: <n>, ...)` line shows zero open findings and names each leg. The handoff skips the dirty check but refuses non-documentation changes past `base_sha`. Skip the build verdict and local build gate.
+
+**Every reviewed spike waits for the owner.** Handoff sets `for-owner` and `needs-owner`, leaves the row `building` and notifies the architect directly once per answer. Summarize the report PR or parent notes when there is no PR. The investigation is finished, but only explicit owner acceptance or drop authorizes closure. Never merge, close, change tags or request `/ob-spinoff-handoff`.
+
+- The architect asks the owner. After the checks below, relay any decision received here directly with `ob send <team> architect --body-file <file>`. Use the team named by the launch prompt or `ob spinoff show <ref>`. Use `ob show <ref>` to match the answer the owner saw by its handoff timestamp and row in Decisions, parent note timestamps and any report head SHA. Record direct decisions with `ob note` and relay those identifiers with the owner’s words. If stale or unclear, ask the architect to confirm the current answer with the owner instead.
+- On feedback the architect clears only `needs-owner` and keeps `for-owner`. Rework in this same thread.
+- Re-take your holds with `ob agent register --id <branch> --ticket <ref> --status working` (under `--holder <id>` if it is held). Change only what the feedback asks (the requested report, or a new `ob note` on the parent) and run the claims review again on the changed claims. A report change is committed as `docs(<area>): ...` (`docs(<ref>): ...` on omnibus), pushed to the same branch, and waited on with `~/.claude/skills/ob-babysit-pr/scripts/pr-wait <N> --until green`. Before handing off a revision, check `ob show <ref>`. Wait until feedback has cleared `needs-owner` and `for-owner` remains, or the handoff can reuse the previous answer ID. Then run `ob spinoff handoff <ticket> --report <file>` with the updated evidence and new `claims-review:` line. This restores `needs-owner` and sends the revised answer even on the same commit. Never send a second notification.
+
+End the spike procedure here. The following sections apply only to builds.
+
 ## 2. COMMIT with a state line; push only your branch, never merge
 Commit your work on your own branch. You push only that branch and open its PR (§4, `ob-land`); the architect merges it.
 
@@ -100,16 +118,6 @@ someone pushed to your branch: fetch, look at what they pushed, and reassess bef
 
 **Visual repos.** A repo with a visual check (the UISlash repo, for example) documents it in its `AGENTS.md` "Visual check" section. Read that section and follow
 it, including any upload it asks for. The visual-review host and its token come from your own config or `ob secret get <name>`.
-
-**A ticket tagged `spike` answers instead of committing.** It may edit, test and run commands in its worktree. It may commit documentation but never code: when its ticket asks for a report under `docs/`, it commits that file, plus any `.mmd` or `.json` file it documents under `docs/` (a diagram, a data file), as `docs(<ref>): ...` on omnibus and `docs(<area>): ...` with no ref elsewhere, checks mergeability, pushes and opens a PR, and otherwise it never commits, pushes or opens a PR. It answers the ticket's `## Questions` with `ob note` on the parent ticket: each answer with evidence, what is still unknown, the size it now expects, whether to split. The `## Box` defines scope without a time limit or automatic stop. Run `ob-skeptical-review` (Claims review) on every report and parent note. Run each configured reader from `ob review readers --complexity <n> -q`. Fix or strike findings in the report or correct them with a new parent note. Follow the review round rules. Run `ob spinoff handoff <ticket> --report <file>` only when the last `claims-review: <N> cut, 0 open (<leg>: <n>, ...)` line shows zero open findings and names each leg. The handoff skips the dirty check but refuses non-documentation changes past `base_sha`. No build verdict or gate.
-
-**Every reviewed spike waits for the owner.** Handoff sets `for-owner` and `needs-owner`, leaves the row `building` and notifies the architect directly once per answer. Summarize the report PR or parent notes when there is no PR. The investigation is finished, but only explicit owner acceptance or drop authorizes closure. Never merge, close, change tags or request `/ob-spinoff-handoff`.
-
-- The architect asks the owner. Relay any decision received here directly with `ob send <team> architect --body-file <file>`. Use the team named by the launch prompt or `ob spinoff show <ref>`. Identify the current answer and quote the owner.
-- On feedback the architect clears only `needs-owner` and keeps `for-owner`. Rework in this same thread.
-- Re-take your holds with `ob agent register --id <branch> --ticket <ref> --status working` (under `--holder <id>` if it is held). Change only what the feedback asks (the `docs/` report, or a new `ob note` on the parent) and run the claims review again on the changed claims. A report change is committed as `docs(<area>): ...` (`docs(<ref>): ...` on omnibus), pushed to the same branch, and waited on with `~/.claude/skills/ob-babysit-pr/scripts/pr-wait <N> --until green`. Before handing off a revision, check `ob show <ref>`. Wait until feedback has cleared `needs-owner` and `for-owner` remains, or the handoff can reuse the previous answer ID. Then run `ob spinoff handoff` with the new `claims-review:` line. This restores `needs-owner` and sends the revised answer even on the same commit. Never send a second notification.
-
-The rest of this section is for builds.
 
 **Where the verdict goes, by repo kind.** One rule, stated once:
 
