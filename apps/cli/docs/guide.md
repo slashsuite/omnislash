@@ -1393,21 +1393,21 @@ omnibus checkout after the skills moved on in omnislash, so the skeptical review
 - A dangling link into omnibus (the skill left omnibus) whose omnislash copy exists reads `differs (omnislash newer)`, since
   omnibus has no copy to be newer.
 
-Links that point anywhere else, and plain directories, are not listed. `--fix` repoints a `differs` link at the
+This comparison skips links outside both checkouts and plain directories. The Claude summary handles stale same-name links and conflicts separately. `--fix` repoints a `differs` link at the
 omnislash copy only when omnislash is newer, and says `repointed to <path>`; a link omnibus is newer on says
-`left as is`, and an `omnibus-only` link is left alone. Nothing else is deleted or written. `--json` prints the rows.
+`left as is`, and an `omnibus-only` link is left alone. `--json` prints the rows.
 
 The checkouts come from the `repo_checkouts` setting (what `ob spinoff` resolves a repo with), else `omnibus`
 and `omnislash` in a team folder (`$HOME/dev/<team>`), else in `$HOME/dev`. `HOME` is honoured, so a test runs it against a temp home.
 
 **T3 skill menus.** Start each provider once. After adding or removing skills in the
-omnislash checkout, run `ob skills doctor --fix`. It links each `ob-*` directory
-containing a `SKILL.md` directly under `$CODEX_HOME/skills` (default `~/.codex/skills`)
+omnislash checkout, run `ob skills doctor --fix`. It links every skill directory containing a `SKILL.md`,
+regardless of prefix, directly under `~/.claude/skills`, `$CODEX_HOME/skills` (default `~/.codex/skills`)
 and `~/.gemini/config/skills`. Open a new T3 thread and type `/ob-morning`.
 
-Each directory reports `linked` with the skill names or `drift` for pending changes.
-The repair prunes stale links to this checkout and retires the old Codex
-`omnislash` link after migration. It leaves conflicting paths alone. For
+Run without `--fix` to see pending changes as `drift`. Claude omits the summary when already linked.
+The repair prunes same-name links to this checkout when their `SKILL.md` is gone and retires the old Codex
+`omnislash` link after migration. It reports conflicting paths and leaves them alone. Claude links into the private checkout follow the comparison rules above. For
 `missing-policy`, update the checkout. Codex role skills require
 `allow_implicit_invocation: false` in `agents/openai.yaml`.
 

@@ -247,8 +247,17 @@ test("antigravity: --json carries the entry beside the links", async () => {
   expect(parsed.antigravity).toMatchObject({ state: "missing", skills: join(slash, "skills") });
 }, spawnBudget(20));
 
+function emptyCheckout() {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "ob-skills-")));
+  cleanups.push(() => rmSync(home, { recursive: true, force: true }));
+  const slash = join(home, "dev", "omnislash");
+  mkdirSync(join(slash, "skills"), { recursive: true });
+  git(slash, ["init", "-q"]);
+  return { home, slash };
+}
+
 test("doctor migrates flat provider links, prunes removed skills and leaves unrelated links alone", async () => {
-  const { home, slash } = fakeHome();
+  const { home, slash } = emptyCheckout();
   const source = join(slash, "skills");
   const codex = join(home, "custom-codex", "skills");
   const agy = join(home, ".gemini", "config", "skills");
@@ -286,7 +295,7 @@ test("doctor migrates flat provider links, prunes removed skills and leaves unre
 }, spawnBudget(20));
 
 test("doctor prunes managed links even after the last ob skill is removed", async () => {
-  const { home, slash } = fakeHome();
+  const { home, slash } = emptyCheckout();
   const dir = join(home, "custom-codex", "skills");
   mkdirSync(dir, { recursive: true });
   symlinkSync(join(slash, "skills"), join(dir, "omnislash"));
@@ -306,4 +315,87 @@ test("Codex requires explicit invocation for role skills before linking", async 
   mkdirSync(agents);
   writeFileSync(join(agents, "openai.yaml"), "policy:\n  allow_implicit_invocation: false\n");
   expect((await doctor(home, ["--fix"])).out).toContain(`codex ${join(root, "skills")} linked`);
+}, spawnBudget(20));
+
+test("all providers install mixed names and retire only same-name checkout links", async () => {
+  const { home, slash, links } = fakeHome();
+  const source = join(slash, "skills");
+  const dirs = [links, join(home, "custom-codex", "skills"), join(home, ".gemini", "config", "skills")];
+  for (const name of ["plain-skill", "ob-example"]) skill(slash, name, "example", "2026-11-01T00:00:00Z");
+  writeFileSync(join(source, "README.md"), "index");
+  mkdirSync(join(source, "empty"));
+  for (const dir of dirs) {
+    mkdirSync(dir, { recursive: true });
+    symlinkSync(join(source, "removed"), join(dir, "removed"));
+    symlinkSync(join(source, "empty"), join(dir, "empty"));
+    symlinkSync(join(source, "removed"), join(dir, "alias"));
+    symlinkSync(join(home, "other", "skills", "external"), join(dir, "external"));
+  }
+  const report = JSON.parse((await doctor(home, ["--json"])).out);
+  for (const provider of [report.claude, report.codex, report.agyLinks]) {
+    expect(provider.pending).toEqual(expect.arrayContaining(["plain-skill", "ob-example", "removed", "empty"]));
+    expect(provider.names).not.toContain("README.md");
+    expect(provider.conflicts).toEqual([]);
+    expect(lstatSync(join(provider.link, "removed")).isSymbolicLink()).toBe(true);
+    expect(existsSync(join(provider.link, "plain-skill"))).toBe(false);
+  }
+  expect(report.links).toContainEqual(expect.objectContaining({ name: "alias", state: "same" }));
+  expect(report.links.map((link: { name: string }) => link.name)).not.toContain("removed");
+  expect(report.claude.pending.sort()).toEqual(["empty", "ob-example", "plain-skill", "removed"]);
+  expect((await doctor(home, ["--fix"])).code).toBe(0);
+  for (const dir of dirs) {
+    for (const name of ["plain-skill", "ob-example"]) expect(readlinkSync(join(dir, name))).toBe(join(source, name));
+    for (const name of ["removed", "empty"]) expect(lstatSync(join(dir, name), { throwIfNoEntry: false })).toBeUndefined();
+    expect(readlinkSync(join(dir, "alias"))).toBe(join(source, "removed"));
+    expect(readlinkSync(join(dir, "external"))).toBe(join(home, "other", "skills", "external"));
+  }
+}, spawnBudget(20));
+
+test("all providers report and preserve directories, foreign skills and mismatched targets", async () => {
+  const { home, slash, links } = fakeHome();
+  for (const name of ["plain", "foreign", "alias"]) skill(slash, name, "example", "2026-11-01T00:00:00Z");
+  const other = join(home, "other", "skills", "foreign");
+  mkdirSync(other, { recursive: true });
+  writeFileSync(join(other, "SKILL.md"), "other");
+  for (const dir of [links, join(home, "custom-codex", "skills"), join(home, ".gemini", "config", "skills")]) {
+    mkdirSync(dir, { recursive: true });
+    if (dir === links) rmSync(join(dir, "foreign"));
+    else mkdirSync(join(dir, "plain"));
+    symlinkSync(other, join(dir, "foreign"));
+    symlinkSync(join(slash, "skills", "same"), join(dir, "alias"));
+  }
+  for (const args of [["--json"], ["--json", "--fix"]]) {
+    const report = JSON.parse((await doctor(home, args)).out);
+    for (const provider of [report.claude, report.codex, report.agyLinks]) {
+      expect(provider.conflicts).toEqual(["alias", "foreign", "plain"]);
+      expect(lstatSync(join(provider.link, "plain")).isDirectory()).toBe(true);
+      expect(readlinkSync(join(provider.link, "foreign"))).toBe(other);
+      expect(readlinkSync(join(provider.link, "alias"))).toBe(join(slash, "skills", "same"));
+    }
+  }
+}, spawnBudget(20));
+
+test("Codex refuses a plain forwarding stub without an explicit-only policy", async () => {
+  const { home, slash } = fakeHome();
+  mkdirSync(join(home, "custom-codex"));
+  skill(slash, "old-name", "---\nname: old-name\ndisable-model-invocation: true\n---\nFollow new-name.", "2026-11-01T00:00:00Z");
+  const report = JSON.parse((await doctor(home, ["--fix", "--json"])).out);
+  expect(report.codex.state).toBe("missing-policy");
+  expect(existsSync(report.codex.link)).toBe(false);
+}, spawnBudget(20));
+
+test("Claude skips a same-name link to the checkout README during inspection and repair", async () => {
+  const { home, slash, links } = fakeHome();
+  const readme = join(slash, "skills", "README.md");
+  writeFileSync(readme, "index");
+  symlinkSync(readme, join(links, "README.md"));
+  const inspect = await doctor(home, ["--json"]);
+  const repair = await doctor(home, ["--fix", "--json"]);
+  expect([inspect.code, repair.code]).toEqual([0, 0]);
+  for (const result of [inspect, repair]) {
+    const report = JSON.parse(result.out);
+    expect(report.claude.names).not.toContain("README.md");
+    expect(report.links.map((link: { name: string }) => link.name)).not.toContain("README.md");
+  }
+  expect(readFileSync(readme, "utf8")).toBe("index");
 }, spawnBudget(20));
