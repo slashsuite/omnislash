@@ -51,9 +51,18 @@ describe("the role machine", () => {
     expect(decide(roleMachine, "exploring", "launch claims the row").ok).toBe(false);
   });
 
-  test("a source is a skill line, or a symbol that exists", () => {
+  test("a source is a historical skill line, a local heading or a symbol that exists", () => {
     for (const { source, from, to } of ROLE_TRANSITIONS) {
       const at = `${from} -> ${to}: ${source}`;
+      if (from === "spike" && to === "drilling") expect(source).toBe("skills/ob-architect/SKILL.md#spikes");
+      if (source.startsWith("skills/") && source.includes("#")) {
+        const [path, anchor] = source.split("#");
+        const headings = readFileSync(join(ROOT, path!), "utf8").split("\n")
+          .filter((line) => /^#+ /.test(line))
+          .map((line) => line.replace(/^#+ /, "").toLowerCase().replaceAll(" ", "-"));
+        expect(headings, at).toContain(anchor);
+        continue;
+      }
       if (source.startsWith("skills/")) {
         expect(source, at).toMatch(/^skills\/[a-z-]+\/SKILL\.md:\d+$/);
         continue;

@@ -38,8 +38,8 @@ stateDiagram-v2
     backlog --> spike: run a spike
     backlog --> queued: dispatch without check
     drilling --> spike: run a spike
-    spike --> drilling: report findings
-    spike --> closed: close the spike
+    spike --> drilling: report findings for owner review
+    spike --> closed: close after owner acceptance or drop
     drilling --> queued: dispatch without check
     queued --> launching: pick up from queue
     launching --> building: builder ready
