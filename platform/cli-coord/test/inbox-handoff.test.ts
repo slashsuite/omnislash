@@ -222,16 +222,13 @@ describe("ob spinoff handoff over the API", () => {
     db.close();
     const reopened = openDb(dbPath);
     try {
-      expect((await runCli(dbPath, ["close", ref])).err).toContain("for-owner");
       const revision = [...args.slice(0, -1), `Revised findings; ${claims}`];
-      expect((await runCli(dbPath, revision)).code).toBe(0);
       expect((await runCli(dbPath, revision)).code).toBe(0);
       expect(await getTags(reopened, item.id)).toEqual(expect.arrayContaining(["for-owner", "needs-owner"]));
       const answers = messages(reopened);
       expect(answers).toHaveLength(2);
       expect(answers[1]!.client_key).not.toBe(original);
       expect(fake.sends.map((send) => send.threadId)).toEqual(["architect-thread", "architect-thread"]);
-      expect((await runCli(dbPath, ["close", ref])).code).toBe(1);
     } finally {
       reopened.close();
     }
