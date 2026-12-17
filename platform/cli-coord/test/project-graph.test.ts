@@ -25,20 +25,20 @@ afterEach(() => {
 });
 
 test("feature changes reach declared, generated and contract consumers and explain exclusions", () => {
-  const root = fixture({ web: "dependsOn: ['lib/a']", other: "{}", mobile: "{}", "lib/a": "{}", api: "{}" });
+  const root = fixture({ web: "dependsOn: ['@org/lib']", other: "{}", mobile: "{}", "@org/lib": "{}", api: "{}" });
   const scope = discoverProjectScopes(root, {
-    features: [{ path: "lib/a/src", project: "lib/a", name: "client/v2" }],
-  }).scopeFor("lib/a/src/index.ts");
-  const lib = { project: "lib/a", via: "changed" } as const;
+    features: [{ path: "@org/lib/src", project: "@org/lib", name: "client/v2" }],
+  }).scopeFor("@org/lib/src/index.ts");
+  const lib = { project: "@org/lib", via: "changed" } as const;
   const api = { project: "api", via: "generated" } as const;
   expect(explainAffectedProjects(root, [scope], [
     { producer: "api", consumer: "mobile", kind: "contract" },
-    { producer: "lib/a", consumer: "api", kind: "generated" },
+    { producer: "@org/lib", consumer: "api", kind: "generated" },
   ])).toEqual({
     full: false,
     affected: [
+      { project: "@org/lib", path: [lib] },
       { project: "api", path: [lib, api] },
-      { project: "lib/a", path: [lib] },
       { project: "mobile", path: [lib, api, { project: "mobile", via: "contract" }] },
       { project: "web", path: [lib, { project: "web", via: "dependsOn" }] },
     ],
@@ -61,7 +61,7 @@ test("cycles terminate and diamond ties use code units after shortest distance",
 });
 
 test("project files, workspace and caller edges are read anew", () => {
-  const root = fixture({ lib: "{}", app: "{}" });
+  const root = fixture({ lib: "", app: "# no dependencies\n" });
   const edges: ConsumerEdge[] = [{ producer: "lib", consumer: "app", kind: "contract" }];
   const read = () => explainAffectedProjects(root, ["project:lib"], edges);
   expect(read()).toMatchObject({ full: false, excluded: [] });

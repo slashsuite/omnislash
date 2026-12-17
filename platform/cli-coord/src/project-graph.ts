@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
-import { join, posix } from "node:path";
+import { join } from "node:path";
+import { projectRoot } from "./project-scopes.ts";
 
 export interface ConsumerEdge {
   producer: string;
@@ -21,7 +22,9 @@ function mapping(value: unknown): value is Record<string, unknown> {
 }
 
 function config(file: string) {
-  const data: unknown = Bun.YAML.parse(readFileSync(file, "utf8"));
+  const yaml = readFileSync(file, "utf8");
+  if (yaml.split("\n").every(line => !line.trim() || line.trimStart().startsWith("#"))) return {};
+  const data: unknown = Bun.YAML.parse(yaml);
   if (!mapping(data)) throw new Error(`Invalid mapping in ${file}`);
   return data;
 }
@@ -45,18 +48,15 @@ function graph(root: string, edges: readonly ConsumerEdge[]) {
 
   for (const project of consumers.keys()) {
     const source = projects[project];
-    if (!project.trim() || typeof source !== "string" || !source.trim() || /[*?{}[\]!]/.test(source)) {
-      throw new Error(`Unsupported moon project: ${project}`);
-    }
-    const path = posix.normalize(source.replaceAll("\\", "/")).replace(/\/$/, "");
-    if (!path || path.startsWith("/") || /^([a-z]:|\.\.(\/|$))/i.test(path) || sources.has(path)) {
+    const path = projectRoot(source);
+    if (!project.trim() || !path?.trim() || sources.has(path)) {
       throw new Error(`Invalid or ambiguous project root: ${source}`);
     }
     sources.add(path);
     const { dependsOn = [] } = config(join(root, path, "moon.yml"));
     if (!Array.isArray(dependsOn)) throw new Error(`Invalid dependsOn for ${project}`);
     for (const id of dependsOn) {
-      if (typeof id !== "string" || /^[#^~:$@!]/.test(id) || /[*?{}[\]]/.test(id)) {
+      if (typeof id !== "string") {
         throw new Error(`Unsupported dependsOn for ${project}`);
       }
       add(id, project, "dependsOn");
