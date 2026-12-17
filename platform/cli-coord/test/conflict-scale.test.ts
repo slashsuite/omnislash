@@ -40,14 +40,21 @@ test("250 synthetic heads reuse pair and landing results until reconciliation", 
     const start = performance.now();
     const check = await findBranchConflicts(rows, { sh, repoPath: () => repo, nowMs: () => now });
     const elapsedMs = performance.now() - start;
-    const expected = heads[0] === pushed ? [[0, 1, ["shared"]]] : [];
-    const actual = check.conflicts.map(c => [c.a.row, c.b.row, c.files]);
+    // Count the oracle separately so its exhaustive calls never enter the measurement.
+    const measured = calls;
+    calls = {};
+    const oracle = await findBranchConflicts(rows, { repoPath: () => repo, sh: (cmd, ...args) =>
+      cmd.includes("--git-common-dir") ? { ok: false, err: "no cache" } : sh(cmd, ...args) });
+    expect(calls.pairMerge).toBe(31125);
+    calls = measured;
+    const actual = new Set(check.conflicts.map(c => JSON.stringify(c)));
+    const missedEvents = oracle.conflicts.filter(c => !actual.has(JSON.stringify(c))).length;
     const pairMisses = (calls.pairBase ?? 0) + (calls.pairMerge ?? 0);
     const landingMisses = calls.landingMerge ?? 0;
     console.log(JSON.stringify({ phase, elapsedMs, headCount: rows.length, calls, pairHits: 31125 - pairMisses, pairMisses,
-      landingHits: 250 - landingMisses, landingMisses, missedEvents: expected.length - actual.length }));
+      landingHits: 250 - landingMisses, landingMisses, missedEvents }));
     expect(check.warnings).toEqual([]);
-    expect(actual).toEqual(expected);
+    expect(check).toEqual(oracle);
     expect(pairMisses).toBe(misses);
     expect(landingMisses).toBe(misses === 31125 ? 250 : misses ? 1 : 0);
     expect(calls.diff ?? 0).toBe(landingMisses);

@@ -530,6 +530,9 @@ describe("incremental merges against exhaustive Git", () => {
       git(clone,"push","-qf","origin","b");
       git(clone,"checkout","-q","main");
     }
+    push(clone,"b",{copy: TEN.join("\n") + "\n"});
+    push(clone,"a",{"f.txt":"complete rewrite\n", clash:"file"});
+    expect((await check()).conflicts).toEqual([]);
     replace(() => git(clone,"rm","f.txt"));
     expect((await check()).conflicts).toHaveLength(1);
     replace(() => git(clone,"mv","f.txt","clash"));
