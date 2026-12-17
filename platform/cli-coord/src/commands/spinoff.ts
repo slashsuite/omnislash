@@ -2544,7 +2544,8 @@ export async function claimSpinoffRow(
         let refusal = await pausedRowReason(s, candidate);
         if (!refusal && started.snapshot) {
           const checked = await admission(s, candidate, project, true, { base: opts.base ?? null });
-          if (!checked || checked.error) refusal = checked?.error ?? "project changed before launch";
+          if (!checked) refusal = "project changed before launch";
+          else if ("error" in checked) refusal = checked.error;
           else if (JSON.stringify(checked.scope) !== started.snapshot) refusal = "declaration changed before launch";
           else if (!checked.scoped || checked.base !== started.base_sha) {
             // An adopted or newly fetched base cannot share the original graph. Downgrade while locked.
@@ -2602,7 +2603,7 @@ async function claimLocked(s: Store, id: number, under: string, opts: NonNullabl
   const keysForRow = await rowLeaseKeys(s, pending);
   const decision = project && await repoSlotKeyFor(s, pending, true)
     ? await admission(s, pending, project, opts.capability === 1) : null;
-  if (decision?.error) throw new ClaimDenied(decision.error);
+  if (decision && "error" in decision) throw new ClaimDenied(decision.error);
   if (decision && !decision.scoped && project) keysForRow.push(`repo:${project}`);
   const claimLease = await acquireLeases(s, [spinoffClaimKey(id)], decision?.token ? digest(decision.token) : pending.branch, CLAIM_TTL_S);
   if (!claimLease.ok) return { claimed: null, error: leaseUnavailableMessage(claimLease.hold), remoteError: null };

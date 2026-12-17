@@ -47,7 +47,14 @@ async function hostGraph(s: Store, project: string) {
   }
 }
 
-export async function admission(s: Store, row: SpinoffRow, project: string, capable: boolean, confirming?: { base: string | null }) {
+type Decision = { error: string } | {
+  scoped: boolean;
+  token: string | null;
+  scope: Awaited<ReturnType<typeof buildScopeFor>>;
+  base: string | null;
+};
+
+export async function admission(s: Store, row: SpinoffRow, project: string, capable: boolean, confirming?: { base: string | null }): Promise<Decision | null> {
   const key = repoSlotKey(project);
   const enabled = admissionMap(await getConfig(s, "scoped_admission_by_repo") ?? "{}")[project] === true;
   const { scopeClaim: c, spinoff: r, item: i } = s.t;
@@ -62,7 +69,7 @@ export async function admission(s: Store, row: SpinoffRow, project: string, capa
   }
   const graph = enabled && capable && !row.trial_leg ? await hostGraph(s, project) : undefined;
   const scope = await buildScopeFor(s, row.ticket_ref, row.item_id);
-  const scoped = graph && (!confirming || confirming.base === graph.base) && !!scope.writes?.length && scopeCompatibility(scope, [], graph).verdict === "start";
+  const scoped = !!graph && (!confirming || confirming.base === graph.base) && !!scope.writes?.length && scopeCompatibility(scope, [], graph).verdict === "start";
   const hold = await liveHold(s, key);
   if (hold) return { error: `${key} held by ${hold.holder}` };
   for (const { row: other, claim } of active) {
