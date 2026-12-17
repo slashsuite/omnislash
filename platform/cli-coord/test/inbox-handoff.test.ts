@@ -247,7 +247,8 @@ describe("ob spinoff handoff over the API", () => {
     db.exec("UPDATE project SET group_name = 'other'");
     const retry = await runCli(freshDbPath(), args, api(db, false));
     expect(retry.code).toBe(1);
-    expect(retry.err).toContain("other architect inbox did not take it");
+    expect(retry.err).toContain("was reviewed for team slash; its project now belongs to other");
+    expect(retry.err).not.toContain("retry the spike handoff");
     expect(messages(db).map((m) => m.team)).toEqual(["slash"]);
     expect(fake.sends.map((m) => m.threadId)).toEqual(["architect-thread"]);
   });

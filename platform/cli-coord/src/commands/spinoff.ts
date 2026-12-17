@@ -4449,7 +4449,10 @@ const reviewWrites = new WeakMap<Database, Promise<void>>();
 async function reviewSpike(s: Store, row: SpinoffRow, itemId: string, decision: DecisionOpts) {
   const write = () => s.txn("review spike answer", async (tx) => {
     // Take a PostgreSQL write lock before reading the owner tags.
-    if (tx.kind === "postgres") await tx.q.update(tx.t.item).set({ id: itemId }).where(eq(tx.t.item.id, itemId));
+    if (tx.kind === "postgres") {
+      const lock = tx.q.select({ id: tx.t.item.id }).from(tx.t.item).where(eq(tx.t.item.id, itemId));
+      await (lock as unknown as { for(mode: "update"): Promise<unknown> }).for("update");
+    }
     const current = await getSpinoffRow(tx, row.id);
     const item = await getItem(tx, itemId);
     const tags = await getTags(tx, itemId);
@@ -4465,13 +4468,20 @@ async function reviewSpike(s: Store, row: SpinoffRow, itemId: string, decision: 
     if (!team) throw new AppError(`spike ${row.ticket_ref} has no owning team; assign its project to a team and retry`);
     const e = tx.t.event;
     const cause = String(row.id);
-    const [previous] = await tx.q.select({ id: e.id }).from(e)
+    const [previous] = await tx.q.select({ id: e.id, payload: e.payload }).from(e)
       .where(and(eq(e.item_id, itemId), eq(e.type, "spike_answer"), eq(e.cause, cause)))
       .orderBy(desc(e.id)).limit(1);
     if (previous && !tags.includes(FOR_OWNER_TAG)) throw new AppError(`spike ${row.ticket_ref} review already ended`);
     // A waiting answer predating revision keys keeps its original sentinel route.
-    if (tags.includes(NEEDS_OWNER_TAG)) return previous ? { id: previous.id, team } : undefined;
-    const [answer] = await tx.q.insert(e).values({ ts: nowIso(), source: "ob", type: "spike_answer", item_id: itemId, cause }).returning({ id: e.id });
+    if (tags.includes(NEEDS_OWNER_TAG)) {
+      if (!previous) return undefined;
+      const original = JSON.parse(previous.payload ?? "{}").team;
+      if (original !== team) {
+        throw new AppError(`spike ${row.ticket_ref} was reviewed for team ${original}; its project now belongs to ${team}. No answer was forwarded.`);
+      }
+      return { id: previous.id, team };
+    }
+    const [answer] = await tx.q.insert(e).values({ ts: nowIso(), source: "ob", type: "spike_answer", item_id: itemId, cause, payload: JSON.stringify({ team }) }).returning({ id: e.id });
     await recordDecision(tx, itemId, "building", "building", { ...decision, spinoffRow: row.id });
     await addTags(tx, itemId, [FOR_OWNER_TAG, NEEDS_OWNER_TAG]);
     await appendNote(tx, itemId, ownerReviewItemNote(item.ref ?? itemId, { team, thread: current.t3_thread_id }));
