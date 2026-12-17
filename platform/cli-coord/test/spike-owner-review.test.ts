@@ -13,7 +13,7 @@ import { createObApi } from "../../../apps/cli/src/api/server.ts";
 import { OB_API_PREFIX } from "../../../apps/cli/src/api/contract.ts";
 import { listRoleMessages, sendRoleMessage } from "../../../apps/cli/src/inbox.ts";
 import { applyItemTransition } from "../../dashboard-kit/src/server/item-transition.ts";
-import { enqueueSpinoff, getSpinoffRow } from "../src/commands/spinoff.ts";
+import { enqueueSpinoff, getSpinoffRow, landSpinoff } from "../src/commands/spinoff.ts";
 
 const BASE = "https://ob.example.test";
 const TOKEN = "test-token-do-not-log";
@@ -159,6 +159,18 @@ describe("a spike waiting on the owner's review is not closed", () => {
       await expect(applyItemTransition(asStore(db), { id, action: "close" })).rejects.toThrow("needs-owner for-owner");
       await expect(applyItemTransition(asStore(db), { id, action: "move", to: "done" })).rejects.toThrow("needs-owner for-owner");
       expect((await getItem(db, id))!.status).not.toBe("done");
+    } finally {
+      db.close();
+    }
+  });
+
+  test("a direct land cannot bypass owner review", async () => {
+    const { dbPath, rowId } = await seed();
+    const db = openDb(dbPath);
+    try {
+      const usage = { inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0, totalTokens: 0 };
+      await expect(landSpinoff(db, rowId, usage)).rejects.toThrow("needs-owner for-owner");
+      expect((await getSpinoffRow(db, rowId))?.status).toBe("launched");
     } finally {
       db.close();
     }

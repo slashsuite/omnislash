@@ -57,8 +57,8 @@ export function ownerReviewItemNote(ref: string, where: { team: string | null; t
   const thread = where.thread ?? "none recorded";
   return [
     `Architect: ${architect}`,
-    "Question: does the owner accept this spike's output? It waits on the owner's review (needs-owner) and is not closed until then.",
-    `Options: A accept or drop, then ${ownerReviewClearCommand(ref)}; B give feedback: untag needs-owner only (for-owner stays) and the architect sends it to the spike's thread (${thread}); the next handoff adds needs-owner again.`,
+    "Question: does the owner accept this spike's output? The spike stays open for owner review (needs-owner).",
+    `Options: A accept, B give feedback, or C drop. For A or C, run ${ownerReviewClearCommand(ref)}. For B, untag needs-owner only (for-owner stays) and send feedback to the spike's thread (${thread}). The next handoff adds needs-owner again.`,
   ].join("\n");
 }
 
