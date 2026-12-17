@@ -39,7 +39,7 @@ import { UsageError } from "../errors.ts";
 import { DEFAULT_COMPLEXITY, DEFAULT_TIER_MODELS, TIER_COMPLEXITY, complexityOf, parseComplexity, emptyHalfOf, isSpinoffTier, modelForComplexity, bandFor, rangeRoute, SPINOFF_TIERS, splitTierModel, withModelAt, type BuilderModels, type SpinoffTier } from "../models-file.ts";
 import { getItem, getTags } from "../items.ts";
 import { getAgent, listAgents, registerAgent, setAgentRun } from "../../../../platform/cli-coord/src/agent.ts";
-import { isTeamRoleAgent, teamRoleOf, teamThreadIdOf, type HandoffDispatch, type HandoffRoute, type TeamRole } from "../team.ts";
+import { isTeamRoleAgent, teamRoleAgentId, teamRoleOf, teamThreadIdOf, type HandoffDispatch, type HandoffRoute, type TeamRole } from "../team.ts";
 import { storeHandoffQuietly, type HandoffMessage } from "../inbox.ts";
 import { renderDelivery, type DeliverOutcome } from "../role-deliver.ts";
 import { itemDispatchRefs, spinoffRowsServingItem, type ServingRows } from "../../../../platform/cli-coord/src/spinoff-item.ts";
@@ -2186,11 +2186,17 @@ export interface ReadyNoteOutcome {
   recordedOn?: number;
   /** OB-2172: the row's `note_error` could not be written (or cleared), and why; printed as its own warning. */
   recordError?: string;
+  spikeAnswer?: boolean;
   /** What the delivery into the role's run did, printed as the note's line. */
   via?: string;
 }
 
+export function spikeAnswerRoute(team: string): HandoffRoute {
+  return { kind: "team", target: { team, agentId: teamRoleAgentId(team, "architect"), label: `${team} architect` } };
+}
+
 export interface ReadyNoteInput {
+  answerId?: number | undefined;
   row: { id: number; ticket_ref: string; branch: string; worktree: string; status: string; repo?: string };
   /**
    * Where the note goes (OB-2255, OS-181): the ticket's team's sentinel, started on delivery if it has none, or the
@@ -2259,7 +2265,7 @@ export async function announceReadyNote(input: ReadyNoteInput): Promise<ReadyNot
   const skipped = (reason: string): ReadyNoteOutcome => ({ ticket: row.ticket_ref, threadId: null, outcome: "skipped", reason });
 
   // A headless row has no thread anywhere: nothing to send, and no credential read to find that out.
-  if (input.launcher !== T3_LAUNCHER) {
+  if (input.answerId === undefined && input.launcher !== T3_LAUNCHER) {
     return skipped(`${row.ticket_ref} ran under the ${input.launcher ?? "unknown"} launcher, so there is no sentinel thread to tell`);
   }
 
@@ -2294,7 +2300,9 @@ export async function announceReadyNote(input: ReadyNoteInput): Promise<ReadyNot
         tierFit: input.tierFit ?? null,
         ...(row.repo !== undefined ? { repo: row.repo } : {}),
       });
-  const clientRequestId = readyNoteRequestId(row.id, input.headSha ?? null, input.state);
+  const clientRequestId = input.answerId === undefined
+    ? readyNoteRequestId(row.id, input.headSha ?? null, input.state)
+    : `ob-spike-answer-v1-${row.id}-${input.answerId}`;
 
   // One queued send to a known thread, with one retry: the team sentinel's bound thread and a dispatcher's thread alike.
   const sendTo = async (threadId: string, who: string): Promise<ReadyNoteOutcome> => {
@@ -2377,13 +2385,13 @@ export async function announceReadyNote(input: ReadyNoteInput): Promise<ReadyNot
         via: `${label}: ${renderDelivery(d)}`,
       };
     } catch (err) {
-      return { ticket: row.ticket_ref, threadId: null, outcome: "failed", reason: t3Reason(`the ${label} could not start or take the note (the handoff is stored, unread)`, err) };
+      return { ...(input.answerId ? { spikeAnswer: true } : {}), ticket: row.ticket_ref, threadId: null, outcome: "failed", reason: t3Reason(`the ${label} could not start or take the note (the handoff is stored, unread)`, err) };
     }
   }
 
   // The note reaches a role only through its inbox and its open run: a note that could not be stored is not delivered.
   const why = !role ? `${target.agentId} is not a team role` : !stored ? `the ${target.label} inbox did not take it` : "nothing here can start the role's run";
-  return { ticket: row.ticket_ref, threadId: null, outcome: "failed", reason: `the readying note for ${row.ticket_ref} was not delivered: ${why}` };
+  return { ...(input.answerId ? { spikeAnswer: true } : {}), ticket: row.ticket_ref, threadId: null, outcome: "failed", reason: `the readying note for ${row.ticket_ref} was not delivered: ${why}` };
 }
 
 /**
@@ -2824,6 +2832,7 @@ function renderReadyNoteLine(outcome: ReadyNoteOutcome): { line: string; warning
   const recorded = outcome.recordedOn !== undefined
     ? `; recorded on row ${outcome.recordedOn}, so \`ob spinoff gateable\` and \`ob spinoff show\` show it`
     : "";
+  if (outcome.spikeAnswer) return { line: `warning: retry the spike handoff to deliver the answer: ${outcome.reason}${recorded}`, warning: true };
   return { line: `warning: the readying note did not reach the sentinel and is held (never sent to the architect): ${outcome.reason}${recorded}`, warning: true };
 }
 

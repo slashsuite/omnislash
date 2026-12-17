@@ -1725,6 +1725,7 @@ export interface SpinoffNoteErrorResponse {
 }
 
 export interface ReadySpinoffResponse {
+  answer?: { id: number; team: string } | undefined;
   row: SpinoffRow;
   already: boolean;
   /** True when this call released at least one builder ticket:/worktree: hold (426). */

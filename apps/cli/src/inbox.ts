@@ -90,6 +90,9 @@ export async function sendRoleMessage(db: Database | Store, input: RoleMessageIn
   if (inserted[0]) return { message: inserted[0], created: true };
   const rows = (await s.q.select().from(t).where(eq(t.client_key, input.clientKey ?? "")).limit(1)) as RoleMessage[];
   if (!rows[0]) throw new AppError(`could not store the message for ${input.team} ${input.role}, and no earlier one was found; re-run`);
+  if (input.clientKey?.startsWith("ob-spike-answer-v1-") && (rows[0].team !== input.team || rows[0].role !== input.role)) {
+    throw new AppError("this spike answer is already stored for a different recipient");
+  }
   return { message: rows[0], created: false };
 }
 

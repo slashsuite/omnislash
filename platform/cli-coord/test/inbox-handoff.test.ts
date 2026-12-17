@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { freshDbPath, runCli, addProject } from "../../../apps/cli/test/helpers.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
-import type { T3SendInput } from "../../../apps/cli/src/t3/client.ts";
+import { T3Error, type T3SendInput } from "../../../apps/cli/src/t3/client.ts";
 import { __setReadyNoteRetryMs, __setT3Seam, isReadyingNoteFor, worktreeRepoOf, type T3Seam } from "../../../apps/cli/src/t3/dispatch.ts";
 import { checkoutOf } from "../../../apps/cli/src/commands/t3-team.ts";
 import { installFakeT3 } from "../../../apps/cli/test/fake-t3.ts";
@@ -20,8 +20,8 @@ import { createObApi } from "../../../apps/cli/src/api/server.ts";
 import type { ApiTransport } from "../../../apps/cli/src/api/client.ts";
 import type { RoleMessage } from "../../../apps/cli/src/inbox.ts";
 import { registerAgent } from "../src/agent.ts";
-import { addTags, createItem, getItem } from "../../../apps/cli/src/items.ts";
-import { enqueueSpinoff, getSpinoffRow } from "../src/commands/spinoff.ts";
+import { addTags, createItem, getItem, getTags, removeTags } from "../../../apps/cli/src/items.ts";
+import { enqueueSpinoff, getSpinoffRow, markSpinoffReady } from "../src/commands/spinoff.ts";
 import { __setSh } from "./sh-no-pr.ts";
 
 const restores: Array<() => void> = [];
@@ -164,14 +164,95 @@ describe("ob spinoff handoff over the API", () => {
     return { api: { base: BASE, token: TOKEN, transport } };
   }
 
-  test("a reviewed spike names the item even when its dispatch number differs and a second read fails", async () => {
+  const claims = "claims-review: 0 cut, 0 open";
+  async function spike() {
     fakeGit();
-    const { ref, rowId, db } = await seed();
+    const seeded = await seed({ run: false });
+    const { db, ref } = seeded;
     const item = (await getItem(db, ref))!;
     await addTags(db, item.id, ["spike"]);
-    db.query("UPDATE spinoff SET ticket_ref = '12345', item_id = ? WHERE id = ?").run(item.id, rowId);
+    await registerAgent(db, { id: "architect-slash", worktree: REPO, status: "planning", launcher: "t3", sessionId: "architect-thread", ttlS: 900 });
+    await openRunsOnSeats(db);
     const fake = fakeSeam();
     restores.push(__setT3Seam(fake.seam));
+    return { ...seeded, item, fake, args: ["spinoff", "handoff", ref, "--note", claims] };
+  }
+
+  test("failed storage, offline replay and feedback use one inbox key per answer across API and local restarts", async () => {
+    const { db, dbPath, rowId, item, fake, args } = await spike();
+    db.query("UPDATE spinoff SET dispatched_by = 'another', dispatcher_thread_id = 'wrong' WHERE id = ?").run(rowId);
+    const failure = await runCli(freshDbPath(), args, api(db, true));
+    expect(failure.code).toBe(1);
+    expect(failure.err).toContain("architect inbox did not take it");
+    expect(messages(db)).toHaveLength(0);
+    fake.seam.read = async () => { throw new T3Error("refused", "gone", undefined, "thread_not_found"); };
+    for (let i = 0; i < 2; i++) {
+      const res = await runCli(dbPath, args);
+      expect(res.code, res.err).toBe(0);
+    }
+    expect(fake.sends).toHaveLength(0);
+    expect(messages(db)).toHaveLength(1);
+    const first = messages(db)[0]!;
+    expect(first).toMatchObject({ team: "slash", role: "architect", read_at: null });
+    expect(first.client_key).toMatch(new RegExp(`^ob-spike-answer-v1-${rowId}-[0-9]+$`));
+    fake.seam.read = liveRead;
+    db.close();
+    const reopened = openDb(dbPath);
+    const retry = await runCli(freshDbPath(), args, api(reopened, false));
+    expect(retry.code, retry.err).toBe(0);
+    expect(messages(reopened)[0]!.read_at).not.toBeNull();
+    expect((await runCli(dbPath, args)).code).toBe(0);
+    expect(messages(reopened)).toHaveLength(1);
+    await removeTags(reopened, item.id, ["needs-owner"]);
+    expect((await runCli(dbPath, args)).code).toBe(0);
+    expect(messages(reopened)).toHaveLength(2);
+    expect(messages(reopened)[1]!.client_key).not.toBe(first.client_key);
+    expect(fake.sends.map((m) => m.threadId)).toEqual(["architect-thread", "architect-thread"]);
+    reopened.close();
+  });
+
+  test("two clients share a review revision, failed writes roll back and completed reviews stay closed", async () => {
+    const { db, dbPath, rowId, item } = await spike();
+    const row = (await getSpinoffRow(db, rowId))!;
+    const submit = (client: typeof db) => markSpinoffReady(client, row, { note: claims });
+    db.exec("CREATE TRIGGER fail_note BEFORE UPDATE OF body ON item BEGIN SELECT RAISE(ABORT, 'note failed'); END");
+    await expect(submit(db)).rejects.toThrow("note failed");
+    expect(await getTags(db, item.id)).toEqual(["spike"]);
+    db.exec("DROP TRIGGER fail_note");
+    const other = openDb(dbPath);
+    other.exec("PRAGMA busy_timeout = 1");
+    db.exec("PRAGMA busy_timeout = 1");
+    const results = await Promise.all([submit(db), submit(other), submit(db)]);
+    expect(results[0]!.answer?.team).toBe("slash");
+    expect(results.map((r) => r.answer)).toEqual(Array(3).fill(results[0]!.answer));
+    expect(db.query("SELECT id FROM event WHERE type = 'spike_answer'").all()).toHaveLength(1);
+    await removeTags(db, item.id, ["needs-owner", "for-owner"]);
+    await expect(submit(other)).rejects.toThrow("already ended");
+    other.close();
+  });
+
+  test("a legacy waiting answer stays in the sentinel inbox on replay", async () => {
+    const { db, dbPath, item, fake, args } = await spike();
+    await addTags(db, item.id, ["needs-owner", "for-owner"]);
+    expect((await runCli(freshDbPath(), args, api(db, false))).code).toBe(0);
+    expect((await runCli(dbPath, args)).code).toBe(0);
+    expect(messages(db).map((m) => m.role)).toEqual(["sentinel"]);
+    expect(fake.sends.map((m) => m.threadId)).toEqual(["slash-sentinel-thread"]);
+  });
+
+  test("missing project team refuses review without guessing a recipient", async () => {
+    const { db, dbPath, args, fake } = await spike();
+    db.exec("UPDATE project SET group_name = NULL");
+    const result = await runCli(dbPath, args);
+    expect(result.code).toBe(1);
+    expect(result.err).toContain("no owning team");
+    expect(messages(db)).toHaveLength(0);
+    expect(fake.sends).toHaveLength(0);
+  });
+
+  test("a reviewed spike names the item even when its dispatch number differs and a second read fails", async () => {
+    const { ref, rowId, db, fake, item } = await spike();
+    db.query("UPDATE spinoff SET ticket_ref = '12345', item_id = ? WHERE id = ?").run(item.id, rowId);
     const deps = api(db, false);
     const send = deps.api.transport;
     let reads = 0;
