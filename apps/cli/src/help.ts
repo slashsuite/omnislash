@@ -1224,9 +1224,9 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         ],
         examples: ["spinoff conflicts", "spinoff conflicts --repo omnislash --json"],
         notes: [
-          "Runs git merge-tree on each pair of fetched origin/<branch> heads in this machine's checkout.",
+          "Checks fetched heads with git merge-tree and reuses unchanged results until hourly reconciliation.",
           "Skips lockfile-only conflicts, unpushed branches and branches already on origin/main; git failures warn.",
-          "Records nothing and exits 0; role tick posts each pair once to the team's sentinel and pauses its loser.",
+          "Keeps a disposable checkout cache and exits 0; role tick posts each pair once to the team's sentinel and pauses its loser.",
         ],
       },
       brief: {

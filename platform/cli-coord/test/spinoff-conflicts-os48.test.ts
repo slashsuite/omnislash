@@ -499,3 +499,91 @@ describe("role tick posts branch conflicts to the sentinel (OS-48)", () => {
     expect(f.launches).toHaveLength(0);
   }, spawnBudget(16));
 });
+
+describe("incremental merges against exhaustive Git", () => {
+  test("missed pushes, rewrites, same-file edits, deletion, rename, file/directory and moving main", async () => {
+    const { clone } = fixture();
+    const rows = ["a", "b", "c"].map((branch,i) => row(i+1, branch, branch, clone));
+    let now = 100;
+    const check = async () => {
+      const actual = await findBranchConflicts(rows, { ...deps, nowMs: () => now++ });
+      // Suppress persistence for the independent exhaustive pass.
+      const exhaustive = await findBranchConflicts(rows, { ...deps, sh: (cmd,...args) =>
+        cmd.includes("--git-common-dir") ? { ok:false, err:"disabled" } : overlapSh(cmd,...args) });
+      expect(actual).toEqual(exhaustive);
+      expect(actual.warnings).toEqual([]);
+      return actual;
+    };
+    push(clone,"a",{"f.txt": fWith(1,"first"), clash:"file"});
+    push(clone,"b",{"f.txt": fWith(10,"last")});
+    push(clone,"c",{other:"other"});
+    expect((await check()).conflicts).toEqual([]);
+    await check();
+    push(clone,"b",{"f.txt": fWith(1,"missed")});
+    push(clone,"b",{"f.txt": fWith(1,"latest")}, "b");
+    expect((await check()).conflicts[0]?.files).toEqual(["f.txt"]);
+    function replace(edit: () => void) {
+      git(clone,"checkout","-q","-B","b","main");
+      edit();
+      git(clone,"add","-A");
+      git(clone,"commit","--allow-empty","-qm","replace");
+      git(clone,"push","-qf","origin","b");
+      git(clone,"checkout","-q","main");
+    }
+    replace(() => git(clone,"rm","f.txt"));
+    expect((await check()).conflicts).toHaveLength(1);
+    replace(() => git(clone,"mv","f.txt","clash"));
+    expect((await check()).conflicts).toHaveLength(1);
+    replace(() => {
+      mkdirSync(join(clone,"clash"));
+      writeFileSync(join(clone,"clash","child"),"nested");
+    });
+    expect((await check()).conflicts).toHaveLength(1);
+    replace(() => {});
+    expect((await check()).landed).toHaveLength(1);
+    git(clone,"merge","--ff-only","c");
+    git(clone,"push","origin","main");
+    expect((await check()).landed).toHaveLength(2);
+    git(clone,"push","origin","--delete","b");
+    expect((await check()).unpushed).toHaveLength(1);
+  }, spawnBudget(220));
+
+  test("multiple best bases force Git even when the paths from main look independent", async () => {
+    const { clone } = fixture();
+    const rows = ["left","right"].map((branch,i) => row(i+1,branch,branch,clone));
+    const a = push(clone,"left",{x:"x"});
+    const b = push(clone,"right",{y:"y"});
+    await findBranchConflicts(rows,deps);
+    for (const [branch, first, second] of [["left",a,b],["right",b,a]] as const) {
+      const merge = git(clone,"commit-tree",first+"^{tree}","-p",first,"-p",second,"-m","cross");
+      git(clone,"push","origin",merge+":refs/heads/"+branch);
+    }
+    let merges = 0;
+    const result = await findBranchConflicts(rows,{...deps, sh:(cmd,...args) => {
+      if (cmd.includes("--name-only")) merges++;
+      return overlapSh(cmd,...args);
+    }});
+    expect(merges).toBe(1);
+    expect(result).toEqual(await findBranchConflicts(rows,{...deps,nowMs:()=>0}));
+  });
+});
+
+test("failed merges retry and damaged snapshots trigger exhaustive checks", async () => {
+  const { clone } = fixture();
+  const rows = ["a", "b"].map((branch, i) => row(i+1, branch, branch, clone));
+  for (const r of rows) push(clone,r.branch,{shared:r.branch});
+  let merges = 0;
+  const run = (now: number) => findBranchConflicts(rows, { ...deps, nowMs: () => now, sh: (cmd,...args) => {
+    if (cmd.includes("--name-only") && ++merges === 1) return { ok:false, code:128, err:"failed" };
+    return overlapSh(cmd,...args);
+  }});
+  expect((await run(1)).warnings).toHaveLength(1);
+  expect((await run(2)).conflicts).toHaveLength(1);
+  expect((await run(3)).conflicts).toHaveLength(1);
+  expect(merges).toBe(2);
+  await run(2);
+  expect(merges).toBe(3);
+  writeFileSync(join(clone,".git","ob-conflicts.json"),"broken");
+  expect((await run(4)).conflicts).toHaveLength(1);
+  expect(merges).toBe(4);
+});
