@@ -37,6 +37,7 @@
 // Awaiting works on BOTH (drizzle's bun-sqlite builders are thenable and resolve to the same row arrays),
 // so every ported consumer awaits, and test/pg-store-324.test.ts fails if a terminator comes back.
 import type { Database } from "bun:sqlite";
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -418,6 +419,11 @@ export function createPostgresSqlClient<T extends { end(): Promise<void> }>(
 	return new SQL({ ...connection, ...options } as unknown as string);
 }
 
+// An HTTP request on the same handle must not join another request's open transaction.
+// The database still arbitrates writers on other connections with BEGIN IMMEDIATE.
+const sqliteContext = new AsyncLocalStorage<symbol>();
+const sqliteOwner = new WeakMap<Database, symbol>();
+
 function sqliteStore(db: Database): Store {
 	const store: Store = {
 		kind: "sqlite",
@@ -433,11 +439,14 @@ function sqliteStore(db: Database): Store {
 			// function that both writes in its own transaction and is called from inside another one is
 			// the normal case (createItem calls addTags), so this is the difference between composable
 			// and not.
-			if (db.inTransaction) return body(store);
+			if (db.inTransaction && (!sqliteOwner.has(db) || sqliteOwner.get(db) === sqliteContext.getStore())) return body(store);
 			return withBusyRetryAsync(what, async () => {
+				if (db.inTransaction) throw new Error("database is locked by a concurrent request");
 				db.exec("BEGIN IMMEDIATE");
+				const owner = Symbol(what);
+				sqliteOwner.set(db, owner);
 				try {
-					const result = await body(store);
+					const result = await sqliteContext.run(owner, () => body(store));
 					db.exec("COMMIT");
 					return result;
 				} catch (err) {
@@ -447,6 +456,8 @@ function sqliteStore(db: Database): Store {
 						if (db.inTransaction) db.exec("ROLLBACK");
 					} catch {}
 					throw err;
+				} finally {
+					sqliteOwner.delete(db);
 				}
 			});
 		},

@@ -1,3 +1,4 @@
+import { digest } from "../../../../platform/cli-coord/src/scope-claim.ts";
 import { withBuildScope } from "../../../../platform/cli-coord/src/build-scope.ts";
 // ob 360: `ob spinoff` from anywhere the laptop is.
 //
@@ -98,6 +99,7 @@ import {
   TIER_FIT_HINT,
   CLAIM_TTL_S,
   spinoffClaimKey,
+  confirmLaunch,
   withClaimHeartbeat,
   landArgv,
   pickSpinoffForReady,
@@ -472,7 +474,7 @@ export function apiSpinoffSteps(client: ApiClient): SpinoffSteps {
     },
     claim: async (row) => {
       try {
-        const res = await client.claimSpinoff({ id: row.id, host: thisHost() });
+        const res = await client.claimSpinoff({ claim_version: 1, claim_token: row.claim_token, base_sha: row.claim_token ? row.base_sha : undefined, id: row.id, host: thisHost() });
         return { claimed: res.claimed, error: res.error, remoteError: null };
       } catch (e) {
         return { claimed: null, error: null, remoteError: (e as Error).message };
@@ -496,10 +498,10 @@ export function apiSpinoffSteps(client: ApiClient): SpinoffSteps {
     },
     heartbeatClaim: async (row) => {
       try {
-        const claim = { resource: spinoffClaimKey(row.id), holder: row.branch, ttl_s: CLAIM_TTL_S };
+        const claim = { resource: spinoffClaimKey(row.id), holder: row.claim_token ? digest(row.claim_token) : row.branch, ttl_s: CLAIM_TTL_S };
         const beat = await client.acquireLease({ ...claim, heartbeat: true });
         // OB-1922: a lapsed claim is not revived by a beat; take it again with a fresh acquire
-        if (!beat.ok && beat.error === "LeaseExpiredError") await client.acquireLease(claim);
+        if (!row.claim_token && !beat.ok && beat.error === "LeaseExpiredError") await client.acquireLease(claim);
       } catch {
         // a missed beat is retried by the next one; a claim that lapses is what reclaim is for (OB-1921)
       }
@@ -517,6 +519,8 @@ export function apiSpinoffSteps(client: ApiClient): SpinoffSteps {
 
 function stampBody(input: StampInput) {
   return {
+    claim_token: input.claim_token,
+    cancel_attempt: input.cancel_attempt,
     id: input.id,
     outcome: input.outcome,
     worktree: input.worktree ?? null,
@@ -1007,6 +1011,7 @@ async function drainOverApi(
       remoteError = r.error;
       break; // the API is unreachable: every remaining row would fail the same way
     }
+    if (r.status === "raced" && r.error) notReady.push({ ticket: pending.ticket_ref, reason: r.error });
     if (r.status === "launched") {
       launched.push(r.row.ticket_ref);
       tallyDrain(byRepo, pending.repo, "launched");
@@ -1059,7 +1064,7 @@ async function launchEntryOverApi(
   const pending = entry.row;
   let claim: Awaited<ReturnType<ApiClient["claimSpinoff"]>>;
   try {
-    claim = await ctx.client.claimSpinoff({ id: pending.id, holder: holder || null, host: thisHost() });
+    claim = await ctx.client.claimSpinoff({ claim_version: 1, id: pending.id, holder: holder || null, host: thisHost() });
   } catch (e) {
     return { status: "unreachable", row: pending, threadId: null, model: null, error: (e as Error).message };
   }
@@ -1077,6 +1082,10 @@ async function launchEntryOverApi(
     prep = prepareLaunchIn(cfg, row);
     if (isDemoRow(row)) await prepareDemoCopies(row, demoEnvFor(cfg.demoEnvByRepo ?? "{}", row.repo), apiDemoPortsIo(ctx.client), overlapSh);
     const launcher = prep.launcher;
+    if (row.claim_token) {
+      const reason = await confirmLaunch(apiSpinoffSteps(ctx.client), { ...row, base_sha: prep.base_sha });
+      if (reason) return { status: "raced", row, threadId: null, model: null, error: reason };
+    }
     const beat = apiSpinoffSteps(ctx.client).heartbeatClaim;
     // OB-2075: the claim hands back the stored row; an urgent one launches on the tier the host listed.
     const launchRow = entry.urgent ? { ...row, tier: entry.row.tier, complexity: entry.row.complexity ?? null } : row;
@@ -1085,6 +1094,7 @@ async function launchEntryOverApi(
     const stamp: StampInput = {
       id: row.id,
       outcome: "launched",
+      claim_token: row.claim_token,
       ...prep,
       session_id: effect.sessionId ?? null,
       t3_thread_id: effect.t3ThreadId ?? null,
@@ -1100,7 +1110,7 @@ async function launchEntryOverApi(
     return { status: "launched", row: effect.adopted ? row : launchRow, threadId: effect.t3ThreadId ?? null, model: effect.model ?? null, effort: effect.effort ?? null, adopted: effect.adopted, error: null };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
-    const stampError = await stampOverApi(ctx, { id: row.id, outcome: "failed", error: msg, ...prep, route_moves: routeMoves });
+    const stampError = await stampOverApi(ctx, { id: row.id, claim_token: row.claim_token, outcome: "failed", error: msg, ...prep, route_moves: routeMoves });
     if (stampError) dbFailures.push({ ticket: row.ticket_ref, detail: claimNotStamped(row, msg, stampError, serverArg(ctx)) });
     return { status: "failed", row, threadId: null, model: null, error: msg };
   }
@@ -1566,7 +1576,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
   // partial-failure messages name, so a human can retype one straight off the error.
   if (sub === "claim") {
     const id = numberFlag(ctx, "id");
-    const res = await ctx.client.claimSpinoff({ id, holder: flag(ctx, "holder") ?? null, host: thisHost() });
+    const res = await ctx.client.claimSpinoff({ base_sha: flag(ctx, "base-sha"), claim_token: flag(ctx, "claim-token"), claim_version: Number(flag(ctx, "claim-version")) || undefined, id, holder: flag(ctx, "holder") ?? null, host: thisHost() });
     if (ctx.mode === "json") print(JSON.stringify(res, null, 2));
     else if (!res.claimed) print(res.error ? `#${id} left queued: ${res.error}` : `#${id} was not queued: nothing claimed`);
     else if (res.error) print(`#${id} claimed, but not launchable: ${res.error}`);
@@ -1585,6 +1595,8 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
         id,
         outcome,
         worktree: flag(ctx, "worktree") ?? null,
+        cancel_attempt: flag(ctx, "cancel-attempt") ? numberFlag(ctx, "cancel-attempt") : undefined,
+        claim_token: flag(ctx, "claim-token"),
         base_sha: flag(ctx, "base-sha") ?? null,
         launcher: flag(ctx, "launcher") ?? null,
         session_id: flag(ctx, "session") ?? null,

@@ -1510,6 +1510,9 @@ export interface LaunchableResponse {
 }
 
 export interface ClaimSpinoffRequest {
+  claim_version?: number | undefined;
+  base_sha?: string | null | undefined;
+  claim_token?: string | undefined;
   id: number;
   holder?: string | null | undefined;
   /** The client's own `os.hostname()`, the launching machine, checked against the flake holds when the claim takes flake:slot. Absent checks no host: the server's own host never counts. */
@@ -1527,6 +1530,8 @@ export interface ClaimSpinoffResponse {
 }
 
 export interface StampSpinoffRequest {
+  cancel_attempt?: number | undefined;
+  claim_token?: string | undefined;
   id: number;
   outcome: "launched" | "failed";
   worktree?: string | null | undefined;

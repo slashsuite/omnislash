@@ -1551,6 +1551,7 @@ are not read. A machine that has only those writes them into `~/.ob_access_servi
 
 | Key | Default | Meaning |
 |---|---|---|
+| `scoped_admission_by_repo` | `{}` | Set `ob config set scoped_admission_by_repo '{"sample":true}'` on a disposable tracker with project ID `sample`. Other entries are preserved. Configure its clean host checkout under that ID in `repo_checkouts`. Only versioned claims with complete current declarations and a verified checkout at origin/main may share. To roll back, set `ob config set scoped_admission_by_repo '{"sample":false}'`. Existing claims still protect work through handoff until land or cancellation. |
 | `remote_host` | *(unset)* | The server holding the authoritative DB, e.g. `ob@<server>` (183). **Unset means nothing changes**: `ob` opens the local DB and behaves exactly as it always has, which is both the pre-cutover behaviour and what must happen on the server itself. Set, this machine becomes a **client**: an allowlist of read commands answers from the local read-only replica and everything else runs on the server over ssh. It is read from **this machine's** DB rather than the replica (it is the client's own pointer), and set or cleared in inert mode: `OB_REMOTE=0 ob config set remote_host <host>`. See [The client/server split](#the-clientserver-split-183). |
 | `github_login` | *(empty)* | Your GitHub login (PR search scope). |
 | `google_token_path` | `~/.google_token` | Legacy Gmail + Calendar OAuth token file — the transition fallback for the `google` secret. |

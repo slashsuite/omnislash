@@ -437,7 +437,7 @@ describe("partial failure: launched here, unrecorded there (191)", () => {
     expect(failed[0]!.error).toContain("worktree create failed");
   });
 
-  test("a row claimed under a foreign lease fails, and the message names the --holder retry", async () => {
+  test("a foreign lease leaves the row pending, and the message names the --holder retry", async () => {
     const serverPath = serverDbPath();
     const server = stepServer(serverPath);
     const { row, worktree } = queueRow(server.db);
@@ -452,10 +452,10 @@ describe("partial failure: launched here, unrecorded there (191)", () => {
     });
     rmSync(worktree, { recursive: true, force: true });
 
-    expect(server.events).toEqual(["claim", "stamp"]);
+    expect(server.events).toEqual(["claim"]);
     expect(res.out).toContain("lease unavailable");
     expect(res.out).toContain("--holder architect-other");
-    expect(syncAwait(listSpinoffs(server.db, "failed")).map((s) => s.id)).toEqual([row.id]);
+    expect(syncAwait(listSpinoffs(server.db, "pending")).map((s) => s.id)).toEqual([row.id]);
   });
 });
 

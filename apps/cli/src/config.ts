@@ -13,6 +13,7 @@
 // read two ways, and the sync way is only reachable from a handle, which in postgres mode no unported
 // command ever gets (db.ts's guard refuses to open one).
 import type { Database } from "bun:sqlite";
+import { UsageError } from "./errors.ts";
 import { asc, eq, sql } from "drizzle-orm";
 import { asStore, type Store } from "./db/store.ts";
 
@@ -28,6 +29,21 @@ export async function getConfig(db: Database | Store, key: string): Promise<stri
 
 export async function setConfig(db: Database | Store, key: string, value: string): Promise<void> {
   const store = asStore(db);
+  if (key === "scoped_admission_by_repo") {
+    const patch = admissionMap(value);
+    return store.txn("update admission settings", async tx => {
+      await tx.q.insert(tx.t.config).values({ key, value: "{}" }).onConflictDoNothing();
+      const read = tx.q.select().from(tx.t.config).where(eq(tx.t.config.key, key));
+      if (tx.kind === "postgres") await (read as unknown as { for(mode: "update"): Promise<unknown> }).for("update");
+      const merged = admissionMap(await getConfig(tx, key) ?? "{}");
+      for (const [id, enabled] of Object.entries(patch)) {
+        const [project] = await tx.q.select().from(tx.t.project).where(eq(tx.t.project.id, id));
+        if (!project) throw new UsageError(`unknown project id: ${id}`);
+        merged[id] = enabled;
+      }
+      await tx.q.update(tx.t.config).set({ value: JSON.stringify(merged) }).where(eq(tx.t.config.key, key));
+    });
+  }
   await store.q
     .insert(store.t.config)
     .values({ key, value })
@@ -51,4 +67,14 @@ export async function allConfig(
 
 export async function getFocusProject(db: Database | Store): Promise<string | null> {
   return getConfig(db, "focus_project");
+}
+
+export function admissionMap(raw: string): Record<string, boolean> {
+  let value: unknown;
+  try { value = JSON.parse(raw); } catch { value = null; }
+  if (!value || typeof value !== "object" || Array.isArray(value) ||
+      Object.entries(value).some(([id, enabled]) => !id.trim() || typeof enabled !== "boolean")) {
+    throw new UsageError("scoped_admission_by_repo requires a JSON object mapping project IDs to booleans");
+  }
+  return Object.assign(Object.create(null), value);
 }

@@ -1271,10 +1271,11 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       },
       claim: {
         summary: "Server-side atomic claim moving one queued row to launching",
-        usage: ["spinoff claim --id <n> [--holder <id>]"],
+        usage: ["spinoff claim --id <n> [--holder <id>] [--claim-version 1]"],
         flags: [
           { flag: "--id <n>", description: "Spinoff row id (required)" },
           { flag: "--holder <id>", description: "Lease holder id" },
+          { flag: "--claim-version 1", description: "Support scoped admission and echo claim_token on stamp" },
         ],
         examples: ["spinoff claim --id 42 --json"],
       },
@@ -1284,6 +1285,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         flags: [
           { flag: "--id <n>", description: "Spinoff row id (required)" },
           { flag: "--outcome <o>", description: "launched or failed (required)" },
+          { flag: "--claim-token <token>", description: "Generation returned by a versioned claim" },
           { flag: "--worktree <dir>", description: "Worktree path" },
           { flag: "--base-sha <sha>", description: "Base commit SHA" },
           { flag: "--launcher <l>", description: "Launcher name" },

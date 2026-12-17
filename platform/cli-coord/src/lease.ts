@@ -678,7 +678,7 @@ export async function acquireLeases(
   ttlS: number,
 ): Promise<{ ok: true } | { ok: false; hold: LeaseHold }> {
   const s = asStore(db);
-  const keys = [...new Set(resources.filter((r): r is string => !!r))];
+  const keys = [...new Set(resources.filter((r): r is string => !!r))].sort();
   if (keys.length === 0) return { ok: true };
   await refuseFlakeSlotOnHeldHost(s, keys, holder);
   const now = nowIso();

@@ -295,7 +295,7 @@ describe("the claim and the retakes check the launching machine", () => {
     const calls: string[][] = [];
     const steps = remoteSpinoffSteps({ write: (argv: string[]) => (calls.push(argv), { ok: true, stdout: '{"claimed":null,"error":null}', message: "" }) } as never);
     await steps.claim({ id } as SpinoffRow);
-    expect(calls[0]).toEqual(["spinoff", "claim", "--id", String(id), "--host", "free-box", "--json"]);
+    expect(calls[0]).toEqual(["spinoff", "claim", "--id", String(id), "--host", "free-box", "--claim-version", "1", "--json"]);
   });
 
   test("a --no-flake-slot row queued from a free machine is still refused when a held machine claims it", async () => {

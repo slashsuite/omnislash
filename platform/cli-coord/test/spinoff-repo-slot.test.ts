@@ -100,6 +100,32 @@ async function holderOf(dbPath: string, key: string): Promise<string | null> {
 }
 
 describe("a dispatch into a project another builder holds", () => {
+  test("opt-in without a verified checkout stays exclusive through handoff, parallel dispatch and drain", async () => {
+    seams();
+    const path = freshDbPath();
+    const repo = fakeRepoDir();
+    const first = await cliTicket(path, "acme");
+    const second = await cliTicket(path, "acme");
+    const db = openDb(path);
+    try {
+      await setConfig(db, "scoped_admission_by_repo", '{"acme":true}');
+      const launch = await dispatch(path, repo, first);
+      expect(launch.code).toBe(0);
+      expect(launch.launches).toHaveLength(1);
+      const [row] = await listSpinoffs(db, "launched");
+      await markSpinoffReady(db, row!);
+      expect(await liveHold(db, "repo:acme")).toBeNull();
+      const refused = await dispatch(path, repo, second, "--parallel", "explicit override");
+      expect(refused.launches).toHaveLength(0);
+      expect(refused.err).toContain("protected by row");
+      const drain = await drainSpinoffs(db);
+      expect(drain.launched).toHaveLength(0);
+      expect(await listSpinoffs(db, "pending")).toHaveLength(1);
+    } finally {
+      db.close();
+    }
+  });
+
   test("exits 1 naming the holder and its ticket, and queues nothing", async () => {
     seams();
     const dbPath = freshDbPath();
