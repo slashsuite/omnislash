@@ -66,6 +66,11 @@ for (const kind of ["sqlite", "postgres"] as const) test(`${kind} independent dr
       return (await enqueueSpinoff(a, { ticketRef: id, repo: "/client/" + id, branch: "branch-" + id, mode: "interactive", brief: file })).row;
     }
     const take = (s: Store, id: number) => spinoffClaim(s, { id, claim_version: 1 });
+    const missing = await createItem(a, { type: "task", title: "No declaration", projectId: project.id });
+    const unscoped = (await enqueueSpinoff(a, { ticketRef: missing, repo: root, branch: "missing", mode: "interactive", brief: "No declaration" })).row;
+    const fallback = (await take(a, unscoped.id)).claimed!;
+    expect(await liveHold(b, "repo:" + project.id)).not.toBeNull();
+    await stampSpinoff(a, { id: fallback.id, claim_token: fallback.claim_token, outcome: "failed" });
     const x = await queue("src/x");
     const y = await queue("src/x");
     const z = await queue("src/z");
@@ -212,6 +217,13 @@ for (const kind of ["sqlite", "postgres"] as const) test(`${kind} independent dr
     expect(await liveHold(a, "repo:" + project.id)).not.toBeNull();
     await toggle(true);
     expect((await take(a, same.id)).claimed).toBeNull();
+    // A build admitted before enablement still protects the repo after releasing its lease.
+    await stampSpinoff(a, { id: legacy.id, outcome: "launched" });
+    await markSpinoffReady(a, (await getSpinoffRow(a, legacy.id))!);
+    expect(await liveHold(b, "repo:" + project.id)).toBeNull();
+    expect((await take(b, same.id)).claimed).toBeNull();
+    await landSpinoff(a, legacy.id, zeroUsage());
+    expect((await take(b, same.id)).claimed?.id).toBe(same.id);
   } finally {
     await a.close();
     await b.close();

@@ -77,12 +77,16 @@ anyone: the handoff records `no dispatcher thread` as the row's note failure, an
 back to the team's sentinel. A row with no user goes to the team's sentinel as before. When the ticket
 lands, `ob close` withdraws a note still queued from the thread it was sent to.
 
-## One builder per repo
+## One builder per repo by default
 
-A regular build holds its project's `repo:<project id>` lease from its launch to its handoff, taken in
+With scoped admission enabled, compatible scoped builds take no repo slot. `--parallel` cannot
+bypass admission. A live claim can still block another build after handoff.
+
+By default, and whenever an enabled project requires exclusive access, a regular build holds
+its project's `repo:<project id>` lease from launch to handoff, taken in
 the same transaction as its ticket and worktree leases. A second dispatch into that project is refused by
-name (`repo:<project id> held by <holder> for <ref>; one builder per repo`) and nothing is queued, so two
-builders do not race the same files. When the second ticket is known to touch other files, dispatch it with
+name (`repo:<project id> held by <holder> for <ref>; one builder per repo by default`) and nothing is queued, so two
+builders do not race the same files. Without scoped admission, dispatch a second ticket known to touch other files with
 `--parallel '<why>'`: it runs without the slot and the reason goes on the ticket's Decisions trail. Flake
 and spike tickets, a model trial's second leg while its first leg builds and an item with no project take
 no slot. The handoff, a
