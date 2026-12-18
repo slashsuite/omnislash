@@ -42,13 +42,13 @@ A thread that is not the role's open run (an ended run, or a thread opened by ha
 
 ## Launch verification
 
-Verify the complete original launch against the row ID and request time in `ob spinoff show <row-id>`, Decisions in `ob show <ref>` and the original message in `t3_thread_read`. Never substitute a regenerated brief or a replacement prompt.
+Verify the complete original launch against the row ID and request time in `ob spinoff show <row-id>`, Decisions in `ob show <ref>` and the original message in `t3_thread_read`. Never substitute a regenerated brief or a replacement prompt. For a possible credit relaunch, use `t3_thread_list` with `settled: true` and page through the project history. Match original launch by row, ticket, worktree and launch time, confirming the first-turn failure in thread activity. The row points to the replacement. Apply the rules below to the first launch for this claim. Use `maxCharsPerItem: 20000` and continue with the same `itemId` and `textOffset: nextTextOffset` until complete.
 
 After a route move with no settled thread, use the current launch only if Decisions and thread history prove the move preceded any thread start. If a credit relaunch, missing history or truncation prevents proof, preserve the work and escalate to the architect. At gate use **Scope hold**.
 
 ## The gate
 
-For each new handoff recover claim-level holds from `ob show <ref>`. Verify the row, request time, owner and handoff SHA with `ob spinoff show <row-id>` before `ob spinoff phase <row-id> gating`. If identity changes during a pass, stop and tell the architect.
+For each new non-spike builder handoff recover claim-level holds from `ob show <ref>`. Verify the row, request time, owner and handoff SHA with `ob spinoff show <row-id>` before `ob spinoff phase <row-id> gating`. If identity changes during a pass, stop and tell the architect.
 
 Inspect existing evidence only for checks 1 to 3. Record each result or gap in the sentinel thread by repo, PR and SHA. Include row and request time for builds. Mark checks requiring execution outstanding. Require all checks to pass before merge.
 
@@ -88,9 +88,9 @@ Require a dangerous-path CI test and recovery plan for these and comparable risk
 
 ## When no scope hold is active
 
-1. Wait for pending CI. Diagnose failures under `ob-architect`. On missing evidence, technical uncertainty or irreversible designs stop and tell the architect.
-2. Ticket small nonblocking gaps separately. Combine mandatory builder corrections in one `ob spinoff sendback <row-id> --note '<what to fix>'` and stop. Rebase only for a proven conflict within scope and restart the gate on the new head.
-3. After corrections request applicable skill reviews and require clearance for unlisted risks from the architect under **What you own**. Include PR, SHA and applicable test and recovery evidence.
+1. Wait for pending CI. Diagnose failures under `ob-architect`. On unobtainable evidence, technical uncertainty or irreversible designs stop and tell the architect.
+2. Ticket small nonblocking gaps separately. Combine mandatory builder corrections, including missing dangerous-path tests, in one `ob spinoff sendback <row-id> --note '<what to fix>'` and stop. Rebase only for a proven conflict within scope and restart the gate on the new head. If you resolve a conflict, you own the changed head’s applicable local and visual checks and must obtain fresh CI, reviews and approvals before merging.
+3. Once no mandatory corrections remain, ask the architect under **What you own** for outstanding skill reviews and clearance of any unlisted risks comparable to those above. Require clearance for the current SHA. Include PR, SHA and applicable test and recovery evidence.
 4. Only for an owner decision on a builder PR set `ob spinoff phase <row-id> owner_merge_call`, ask the owner and wait. When all checks and clearances pass, merge the verified head under `ob-land` step 4b.
 
 ## After merge
