@@ -1,6 +1,6 @@
 ---
 name: ob-morning-planning
-description: "The owner's one planning thread for the day, across every team. It sets today's focus, writes any missing day report, runs good morning, then builds one day plan from every team's tickets, their child tickets and the builds in flight, and every planning change for the rest of the day goes through it. Use when the owner says good morning, morning planning, plan the day, change today's plan, or run /ob-morning-planning."
+description: "The owner's one planning thread for the day, across every team. It sets today's focus, writes any missing day report, runs good morning, reads mail and WhatsApp, reviews the token use, then builds one day plan from every team's tickets, their child tickets and the builds in flight, and every planning change for the rest of the day goes through it. Use when the owner says good morning, morning planning, plan the day, change today's plan, or run /ob-morning-planning."
 ---
 
 # ob-morning-planning
@@ -22,8 +22,8 @@ Read this thread's id (`t3_thread_configure` with no arguments). Then take the f
 1. **This thread is a role run or a builder** (its id is the thread of an open run in `ob role status <team>` for any team, or of a row in `ob spinoff list`): do not plan here. Give the owner today's planning thread id if it is live, or ask them to start `/ob-morning-planning` in a fresh thread, and end the turn.
 2. **Today's planning thread is this thread:** with a `Day plan` note on today's focus item, go to step 6. With none, the morning run here stopped part way: go on from the first step of 1 to 5 that is not done.
 3. **Today's planning thread is another, live thread:** tell the owner its id in one line and end the turn.
-4. **Today's focus item exists, with no live planning thread:** `ob note <ref> "Planning thread: <threadId>"`. If it has a `Day plan` note (the planning thread was settled during the day), run steps 4 and 5 for every team, then step 6. If it has none (good morning ran alone), run steps 1 and 2, then step 3 only when step 2 wrote a report, then steps 4 and 5.
-5. **No focus item for today:** this thread is today's planning thread. Run good morning step 0 now, with two changes: the first line of the new focus item's body (its step 0.4) is `Planning thread: <threadId>`, with the rest of the body on the next line, and skip its `ob send` (step 0.5): step 5 here sends the focus with the plan. Then steps 1 to 5.
+4. **Today's focus item exists, with no live planning thread:** `ob note <ref> "Planning thread: <threadId>"`. If it has a `Day plan` note (the planning thread was settled during the day), run steps 4 and 5 for every team, then step 6. If it has none (good morning ran alone), run steps 1 and 2, then step 3 only when step 2 wrote a report, then steps 3b, 3c, 4 and 5.
+5. **No focus item for today:** this thread is today's planning thread. Run good morning step 0 now, with two changes: the first line of the new focus item's body (its step 0.4) is `Planning thread: <threadId>`, with the rest of the body on the next line, and skip its `ob send` (step 0.5): step 5 here sends the focus with the plan. Then steps 1 to 5, 3b and 3c included.
 
 ## 1. Find the missing days
 
@@ -45,6 +45,22 @@ Done when every missing day has a closed `day-report` item.
 ## 3. Run good morning
 
 Follow `skills/ob-good-morning` steps 1 to 6 (step 0 ran in step 0 here). Its step 1.5 reads the reports just written, so their retro findings are asked one by one with every other item. Its step 1b reads each ticket's children before anything is asked. Its closing table closes good morning, not this thread.
+
+## 3b. Read mail and WhatsApp
+
+Read what came in since yesterday's day plan (or the last 24 hours): `ob gmail list --limit 50` and `ob whatsapp recent --limit 50`, then `ob gmail read <id>` or `ob whatsapp search <words>` only for the messages that look like work. Skip newsletters, receipts and automated mail. Do not paste message bodies into a ticket: name the sender, the date and one line of what it asks.
+
+Sort each message that needs something into one of three kinds:
+
+- **A reply the owner owes** (a recruiter, a client, family): one `AskUserQuestion` each, with the sender, the ask and a suggested short answer. On a yes, the reply is drafted (`ob gmail draft`) or written out for the owner; nothing is sent until the owner confirms the exact text.
+- **Work for a team:** `ob add` it on the project it belongs to, with the source named in the body, and take it into step 4 for the owner to put in or leave out of the focus.
+- **Information only:** one line in the digest.
+
+Done when every message that needs something has an answer, a ticket or a "Later".
+
+## 3c. Review the token use
+
+Run `skills/ob-usage-review` in this thread: read `ob usage day --compare`, name at most three levers, ask about each one at a time, and make each adopted lever a ticket or a rule the same day. Its levers go into step 4 like any other ticket, and its closing lines go after good morning's closing table.
 
 ## 4. Build the day plan across teams
 
@@ -85,6 +101,7 @@ Leave this thread open for the day: do not settle it. Planning changes come here
 ## Done when
 
 - Every day of the last 7 has a `day-report` item.
+- Every mail and WhatsApp message that needs something has an answer, a ticket or a "Later", and the token review's levers are adopted or skipped.
 - Good morning's own done-when holds, the retro findings of the new reports included; its closing table is followed by step 4.
 - Today's focus item names this thread and holds the day plan, and every team's architect has its focus and block in its inbox (or the owner was told why not).
 - No question asked today offered work that had already shipped.
