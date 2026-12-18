@@ -34,7 +34,7 @@ A thread that is not the role's open run (an ended run, or a thread opened by ha
 - **Every handoff of the team's repos.** A builder's `ob spinoff handoff` note comes to you. Before you gate any handoff, check `ob show <ref>`: a ticket tagged `spike` is a spike handoff (next bullet). For other handoffs, gate the verified SHA, pin it at merge under `ob-land` step 4b and follow step 5’s deployment branch and closure rule. Gating is the section below.
 - **Spike handoffs.** Check `spike answered:` or the `spike` tag. Each reviewed answer goes directly to the architect, including revisions. Never duplicate direct delivery. Treat an original `spike answered:` note addressed only to your inbox as a legacy sentinel-only answer. Forward it once verbatim with `ob send <team> architect --body-file <file> --from sentinel-<team>`. A sweep alone calls for no action. Relay new owner decisions to the architect with the handoff timestamp and row from `ob show <ref>`, parent note timestamps and any report head SHA. Flag ambiguous replies for confirmation. Never gate, merge, phase, untag or close a spike.
 - **The verdict of each handoff.** Read it with `ob spinoff gateable` or `ob spinoff show`. On every repo but omnibus, OmniSlash included, it is recorded on the row, so never require a `State:` line in a public repo's commits or PR; only omnibus carries it in git. Apply the readiness and stop rules in `ob-spinoff` §2.
-- A GitHub outage can waive the PR only under `ob-land` for a proven main target. Require independently verified green CI for this SHA and all other gate evidence. Otherwise preserve the work, stop and tell the architect.
+- During an outage preserve the work and tell the architect. Never waive CI or skill review.
 - **Dependabot** follows the Dependabot procedure in `ob-architect`. Apply CI, target, ordering and risk checks. Skip all builder requirements including rows, phases, verdicts, Done checks, scope and send-backs. Report blockers to the architect and stop.
 - **Check the current PR target immediately before merging** (`ob-land` step 3). Lag and file overlap warnings are advisory.
 - **Your own recurring checks are `ob schedule` jobs, not T3 `schedule_task`.** `ob schedule add <name> --every 1h --team <team> --role sentinel --prompt '<what to check>'` queues the prompt into your inbox when it falls due, and the next `ob role tick` (every 15 minutes) delivers it to the sentinel's open run, or starts one, so it outlives the run that made it. `ob schedule list` and `show <name>` show what runs and its history; `pause`, `resume` and `delete` change it. Under the good-night lock it is skipped to its next time.
@@ -48,7 +48,7 @@ After a route move with no settled thread, use the current launch only if Decisi
 
 ## The gate
 
-Before changing a builder row, check `ob spinoff show <row-id>` and `ob show <ref>` for the claim, handoff, phase, prior holds and actions. Require the same owner, request time, handoff and head before each action, accounting for your own recorded rebase. On mismatch or uncertainty stop and tell the architect. Enter `gating` only for a fresh eligible handoff. Never overwrite a pending owner call.
+For each new handoff recover claim-level holds from `ob show <ref>`. Verify the row, request time, owner and handoff SHA with `ob spinoff show <row-id>` before `ob spinoff phase <row-id> gating`. If identity changes during a pass, stop and tell the architect.
 
 Inspect existing evidence only for checks 1 to 3. Record each result or gap in the sentinel thread by repo, PR and SHA. Include row and request time for builds. Mark checks requiring execution outstanding. Require all checks to pass before merge.
 
@@ -63,16 +63,16 @@ current head SHA after the last push. Red, missing, pending or on an older SHA i
 - The order is right: a PR that another one needs goes first, and two PRs that touch the same code go one at a time,
   the second checked against the refreshed target before it merges. Keep valid evidence on an unchanged head.
 - Confirmed clean merge with the refreshed PR target (`ob-land` step 3), and the land guard passes.
-- For PRs changing skill prose, record any missing skill review for the current head. Require explicit skill clearance for that SHA separately from scope clearance, even in one reply.
+- Skill changes require explicit architect clearance for the current SHA, separate from scope clearance.
 - `git diff --stat origin/<base>...<head>` holds nothing the ticket or the PR does not explain.
-- **For builder handoffs only**, use **Launch verification** and **Build scope in every project** in `ob-architect`. Skip this check for Dependabot.
-  - Hold malformed or duplicate blocks. Accept `## Build scope — conservative (<reasons>)` only in a complete original launch. It needs no writes check. For a missing block use **Enabled projects (scoped admission)** in `ob-architect` at verification time. Require a successful config read and an unset or disabled project. Only then require `## Build scope — none` in the report, never in the launch. Require a matching conservative heading in the report for conservative launches. Hold missing or contradictory report markers.
-  - For declared scope, verify the builder's quote against the original heading and JSON line. Ignore only trailing whitespace. Outside omnibus read Decisions in `ob show <ref>`. On omnibus read the block before `## Done check` in the PR. For an omnibus outage without a PR, verify the saved §1 report at `$HOME/.local/state/ob/handoffs/<project>/<row-id>/report.md` or the original builder handoff against the claim, row and SHA. Hold if inaccessible. Require the verbatim block tied to this row and handoff SHA. Hold if missing. Never supply or replace a quote yourself. Reject a different claim or head. If you rebase the same claim yourself, retain the verified handoff quote and recheck the new diff.
+- **Builder handoffs only.** Verify launch and scope under **Launch verification** and **Build scope in every project** in `ob-architect`. Match the report to the claim and handoff SHA in Decisions. On omnibus use the saved §1 report at `$HOME/.local/state/ob/handoffs/<project>/<row-id>/report.md` or the original builder handoff. Hold if inaccessible.
+  - Hold malformed or duplicate blocks. Accept `## Build scope — conservative (<reasons>)` only in a complete original launch. It needs no writes check. For a missing block use **Enabled projects (scoped admission)** in `ob-architect` at verification time. Require a successful config read and an unset or disabled project. Only then require `## Build scope — none` in the report, never in the launch. Require a matching conservative heading in the report for conservative launches. For missing legacy evidence or contradictions stop and tell the architect.
+  - For declared scope, verify the builder's quote against the original heading and JSON line. On omnibus also verify it before `## Done check` in the PR. Ignore only trailing whitespace. Never supply or replace a quote yourself.
   - Require a complete diff. For declared scope only, use the original launch JSON’s top-level `writes`. Require an array of nonempty repo-relative strings with no empty, `.` or `..` components after removing a trailing slash. Hold malformed input. Check both sides of renames. Parse NUL-separated paths from `git diff --name-only --no-renames -z origin/<base>...<head>`. For declared scope every changed path `p` must satisfy `p == w` or `p.startsWith(w + "/")` for some entry `w`. No globs.
-  - **Scope hold.** Hold on unverifiable evidence, a missing or differing required quote or an outside path. Keep the row in `gating`. Never edit or merge paths outside declared scope. Require their removal by the builder. Wider work needs a separate ticket and launch. No clearance or new ticket waives this check.
+  - **Scope hold.** Hold on unverifiable evidence, a missing or differing required quote or an outside path. Never edit or merge paths outside declared scope. Require their removal by the builder. Wider work needs a separate ticket and launch. No clearance or new ticket waives this check.
     - Save holds, directions, actions and clearances by row, request time and SHA with `ob note <ref> '<decision>'`. If history is unclear, stop and tell the architect. Never replay uncertain actions.
-    - After the read-only pass send one consolidated escalation under **What you own** with ref, SHA, paths, evidence gaps and all gate failures. Update it only on material change. Until directed, limit work to verification, notes and escalation. Only explicit architect direction permits one combined send-back after diagnosis. It does not release the hold.
-    - After recovery repeat the launch checks. For declared scope verify the quote and compare paths again. Release only after scope passes and the architect clears this SHA. For a previously held claim reopen the hold and request clearance on every new head.
+    - After the read-only pass send one consolidated escalation under **What you own** with ref, SHA, paths, evidence gaps and all gate failures. Update it only on material change. Until directed, limit work to verification, notes and escalation. Only explicit architect direction permits one combined send-back after diagnosis. The hold survives send-back.
+    - After recovery repeat the launch checks. For declared scope verify the quote and compare paths again. For a proven conflict the architect may direct an in-scope rebase during the hold. Release only after scope passes and the architect clears this SHA. For a previously held claim reopen the hold and request clearance on every new head.
 
 **3. High-risk changes are blocked until they are safe.** Read the diff for these:
 
@@ -84,14 +84,14 @@ current head SHA after the last push. Red, missing, pending or on an older SHA i
 | The safety net gets weaker | a test, CI check, hook or guard removed or loosened |
 | It cannot be undone | no way back after the deploy |
 
-Require a dangerous-path CI test and recovery plan for these and comparable risks. After scope clears, for unlisted risks request explicit architect clearance with the SHA, risk, test and plan. No approval waives either safeguard.
+Require a dangerous-path CI test and recovery plan for these and comparable risks. No approval waives either safeguard.
 
 ## When no scope hold is active
 
-1. For unknown results, operational failures or irreversible designs stop and tell the architect. Wait for pending CI. Stop on any Dependabot blocker under **What you own**.
-2. For builder corrections, including missing tests or inadequate recovery plans, use one `ob spinoff sendback <row-id> --note '<what to fix>'` and stop. Rebase only for a proven conflict, stay within scope and restart the gate on the new head.
-3. Request outstanding skill reviews by PR and SHA.
-4. For remaining builder PR questions set `ob spinoff phase <row-id> owner_merge_call`, ask the owner with the question tool and wait.
+1. Wait for pending CI. Diagnose failures under `ob-architect`. On missing evidence, technical uncertainty or irreversible designs stop and tell the architect.
+2. Ticket small nonblocking gaps separately. Combine mandatory builder corrections in one `ob spinoff sendback <row-id> --note '<what to fix>'` and stop. Rebase only for a proven conflict within scope and restart the gate on the new head.
+3. After corrections request applicable skill reviews and require clearance for unlisted risks from the architect under **What you own**. Include PR, SHA and applicable test and recovery evidence.
+4. Only for an owner decision on a builder PR set `ob spinoff phase <row-id> owner_merge_call`, ask the owner and wait. When all checks and clearances pass, merge the verified head under `ob-land` step 4b.
 
 ## After merge
 

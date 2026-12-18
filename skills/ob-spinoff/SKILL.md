@@ -1,24 +1,19 @@
 ---
 name: ob-spinoff
-description: "Use for an ob spinoff. Follow the ticket brief in the assigned worktree, report status and gate the work. Hand off completed builds without merging. Spikes and demos have separate procedures."
+description: "Use when you are a spun-off agent working an ob ticket or the owner wants the self-gate."
 ---
 
 # ob-spinoff (spinoff operating procedure)
 
 **Check `ob show <ref>` first.** A ticket tagged exactly `demo` follows only **Demo procedure**, even when it also carries `spike`. Otherwise, for a `spike`, orient in §0 and work within §1, then follow only **Spike procedure**. Skip build-only commit, verdict and handoff instructions. For a build, verify identity and scope and initialize the §1 report before repo edits.
 
-You are a spun-off agent on an ob ticket. This is the OmniSlash monorepo (the `ob` tracker):
-no external issue tracker, no web dev-server (a demo runs its own, **Demo procedure**), no design/screenshot gates. **For builds only, excluding spikes, demos and §4 scans, ship through a
-PR. Never merge it:** you gate, commit, check mergeability, push, open the PR and hand off
-with its URL, then stop. The architect (in a team, its sentinel) gates the PR head, merges it, deploys and closes. Follow this repo's build->land flow
-(its agent rules). Run this in order and REPORT each gate via your ob status before reporting done. No AI/Claude
-attribution anywhere.
+Follow the repo’s verification and visual requirements. For builds only, excluding spikes, demos and §4 scans, ship through a PR. Never merge it. No attribution.
 
 ## 0. Orient + stay visible
 - Nobody is there to answer a permission prompt. Use absolute paths in destructive shell commands, and do not wait on a prompt. Take another way, or record `blocked` (§2) and say what was refused.
 - **A step only the owner can do comes before the verdict, never in it.** Some work needs the owner to act: a Google sign-in, a device in their hand, a web page you cannot drive. (A planned account change you can run yourself stays yours, next bullet.) Stamp `ob agent register --id <builder-id> --status needs-human --note '<the step, no link>'` first, then ask in your thread as a plain instruction, not through the question tool: what to do, where, and what it proves (`Sign in to Google once at <url>, so we can see the new sign-in path work.`). No gate line or PR footer, and no `/ob-spinoff-handoff`: nothing is ready yet. Once they reply, register `--status working`, then check the result yourself. If it failed, fix it, stamp `needs-human` again and ask again. If it worked, finish the build and gate (§1 to §3), then run §4 in order from (a), recording the verdict for what is left: `landable` when nothing needs their judgment, so you hand off yourself. If the owner cannot do it, stop on `blocked` (§2). If the step can only run after the merge and deploy, do not ask for it now: name it in the PR body and the handoff as the check after deploy.
 - **A planned change to the owner's own accounts is not asked step by step.** When your ticket lists the steps of a cut-over or setup on the owner's own infrastructure (Cloudflare, their GitHub repos and secrets, DNS) and the owner has said go on it, run the listed steps in order without asking again, and report each one in your handoff. Ask only for a step that is not on the list, anything destructive with no way back, or a message to another person.
-- Use the launch prompt’s `<builder-id>` for registration, heartbeat and `ob send --from`. Use the actual checkout branch for `<git-branch>`.
+- Use the launch prompt’s `<builder-id>` for registration, heartbeat and `ob send --from`. Use the actual checkout branch for `<git-branch>`. Stop and tell the architect on any mismatch.
 - Heartbeat while working: `ob agent heartbeat <builder-id>`. Keep status current. Do not prompt `/rename`.
   `ob agent register --id <builder-id> --status <status> --note "<what>"` (on a t3 thread, `needs-human` also puts `🙋` in front of the thread title and the next status that is not `needs-human` takes it off). Stamp the
   status BEFORE the phase starts, so the sidebar is true while you are in it:
@@ -38,7 +33,7 @@ attribution anywhere.
   in a separate `run` field, written only by the mirror. `ob agents` prints `status · run`
   (`working · running`), and the two disagreeing is information, not a bug. `--json` keeps them apart.
   **Check readiness under §2.** Never infer it from `run` or a verdict alone.
-- Register with `ob agent register --id <builder-id> --ticket <ref> --status working`. Use `--holder architect-<team>` only under a verified, authorized architect hold. On refusal or uncertain ownership preserve the work, stop and tell the architect. Never borrow another builder’s lease.
+- Only after matching the launch to the active row, thread, worktree and leases, register with `ob agent register --id <builder-id> --ticket <ref> --status working`. Use `--holder architect-<team>` only under a verified, authorized architect hold. On refusal or uncertain ownership preserve the work, stop and tell the architect. Never borrow another builder’s lease.
 
 ## 1. Build (in your worktree only)
 Keep all repo edits in your assigned `wt` worktree on branch `<git-branch>`. Use small, focused changes and trunk-based development. Keep the §1 report and its directories outside the worktree. Put scratch files for messages, review answers, rewording, spike scratch work and PR bodies in a fresh `mktemp -d` directory. Verify its resolved path is outside the worktree. Follow **Spike procedure** for deliverables. Never stage scratch files or the build handoff report. Runtime + package
@@ -46,14 +41,14 @@ manager is Bun. DB is Drizzle (`drizzle-orm/bun-sqlite`) via the `orm()` builder
 new table is an ADDITIVE, non-destructive migration in `apps/cli/src/db`. Tests use fresh in-memory / temp DBs
 only, NO live network and NO live DB.
 
-**Build scope (builds only).** See **Build scope in every project** in `ob-architect`. Get `project` from `ob show <ref> --json`. On first entry match ref, branch and worktree in `ob spinoff list --status building --json`. On resume or send-back use the saved numeric row. Before edits verify `building`, identity and request time with `ob spinoff show <row-id>`. Check `ob lease status`, verify assigned holds and register under §0. Stop on any mismatch or missing authority and notify under **Notification transport** without changing the report or verdict.
-- Before writing, load **Launch verification** and gate step 2 in `ob-sentinel`. Verify original scope, including the `scoped_admission_by_repo` check for a missing block. If instructions or proof are unavailable stop and notify under **Notification transport**. Require original evidence or a fresh dispatch. Compare any existing `$HOME/.local/state/ob/handoffs/<project>/<row-id>/report.md` with the verified claim and scope. Stop on mismatch. Create only missing directories and report without truncation. Preserve numeric row ID, request time as printed and original scope.
+**Build scope (builds only).** See **Build scope in every project** in `ob-architect`. Get `project` from `ob show <ref> --json`. On first entry match ref, branch and worktree in `ob spinoff list --status building --json`. On resume or send-back use the saved numeric row. Before edits match the original launch thread and time to the `building` row and request time with `ob spinoff show <row-id>`. Check `ob lease status`, verify assigned holds and register under §0. Stop on any mismatch or missing authority and notify under **Notification transport** without changing the report or verdict.
+- Before writing, load **Launch verification** and gate step 2 in `ob-sentinel`. Accept a missing block only if the project ID is absent or false in a verified `scoped_admission_by_repo` map. If instructions or proof are unavailable stop and notify under **Notification transport**. Require original evidence or a fresh dispatch. Compare any existing `$HOME/.local/state/ob/handoffs/<project>/<row-id>/report.md` with the verified claim and scope. Stop on mismatch. Create only missing directories and report without truncation. Preserve numeric row ID, request time as printed and original scope.
 - Copy the original declared heading and JSON line verbatim or the complete conservative heading. Never reconstruct scope from `ob spinoff brief`. Only if the complete launch lacks a block and the sentinel's configuration rule permits absence, record `## Build scope — none` and proceed. Otherwise hold an absent block for verification. The sentinel independently checks absence at gate. On omnibus paste only declared scope before `## Done check`. Elsewhere use §4d.
 - For declared scope check every candidate against top-level `writes`. Match literal repo-relative files or descendants of listed directories at a slash boundary. No globs. Include docs, tests, generated files, snapshots, lockfiles, deletes and both rename paths.
 - **Every build.** Before each commit inspect `git diff --name-status` and `git ls-files --others --exclude-standard`. Never force-add an ignored file unless the brief names it and any declared scope permits it. Inspect `git diff` first. Use `git add -- <explicit-paths>` only for wholly intended files. Use `git add -p -- <explicit-paths>` for mixed files. Check `git diff --cached --name-status` and `git diff --cached`. Check staged paths against declared `writes` before committing. Stop on unrelated staged changes. After the §2 target check and any rebase, verify `git diff --name-status origin/<base>...HEAD` before every push and at handoff.
 - **Scope request.** Before expanding the brief or editing outside declared `writes`, stop and register `--status blocked --note 'scope request pending'`. Do not record a verdict yet. Send ref, paths, reason and evidence gaps via **Notification transport**. End the turn and wait.
 - **Notification transport.** Match the ticket's project to `id` in `ob project list --all --json`. Send blockers to its `team_name` with `ob send <team> architect --body-file <file> --from <builder-id>`. Without a team the owner decides and gates in this thread. On failed delivery stop and tell the owner.
-- Resume only within the original brief and scope. Wider work needs a new ticket and launch. On a committed violation stop the push or handoff. Correct only your own changes in a new commit, recheck scope and repeat applicable gates. Escalate uncertain ownership. For a confirmed stop follow §4 before notifying.
+- Resume only within the original brief and scope. Wider work needs a new ticket and launch. On a committed violation stop before push or handoff and tell the architect. For a confirmed stop follow §4 before notifying.
 
 **Keep the assigned behaviour with its tests and docs.** An 800-line React date picker belongs in one PR when it is verified and reverted as a unit. Date filtering and unrelated CSV export need separate PRs even on one page. Even a one-line shared root config edit belongs in its own PR, as do shared tooling, contracts, migrations, dependency updates and bulk formatting. For a mixed brief propose the split under **Scope request** before edits.
 
@@ -71,8 +66,6 @@ on loopback shows as `loopback only` in `ob ports` and the tablet gets nothing, 
 `ob lease release port:<n> --holder <builder id>` when you are done. **Any dev server address you write (a message, the handoff, a PR, a note) is the
 LAN URL `ob ports next` prints, `http://<lan-ip>:<port>`, never `localhost` or `127.0.0.1`.** Internal client endpoints and test `baseURL`s are not dev
 server printouts and stay as they are. If the ufw rule for the range is missing, `ob ports` prints the one `sudo` line for the owner; never run it yourself.
-
-**Context is compacted, not checkpointed.** Claude Code auto compaction keeps a builder under 200k, so you do not checkpoint or start a fresh thread for context.
 
 **You are a T3 thread: there is no app to restart.** T3 Code is the only harness. `ob spinoff` resolves to the `t3` launcher, which opens a thread bound to the row's worktree on
 the model the architect's **complexity score** picked (the builder range's route, `ob models get builder.<from>-<to>`, on the T3
@@ -93,9 +86,9 @@ For initial and revised report PRs, verify the PR head matches HEAD and wait for
 
 **Every reviewed spike waits for the owner.** Handoff sets `for-owner` and `needs-owner`, leaves the row `building` and notifies the architect directly once per answer. Summarize the report PR or parent notes when there is no PR. The investigation is finished, but only explicit owner acceptance or drop authorizes closure. Never merge, close, change tags or request `/ob-spinoff-handoff`.
 
-- The architect asks the owner. After the checks below, relay any decision received here directly with `ob send <team> architect --body-file <file>`. Use the team named by the launch prompt or match `project` from `ob show <ref> --json` to `id` in `ob project list --all --json` and read `team_name`. Use `ob show <ref>` to match the answer the owner saw by its handoff timestamp and row in Decisions, parent note timestamps and any report head SHA. Record direct decisions with `ob note` and relay those identifiers with the owner’s words. If stale or unclear, ask the architect to confirm the current answer with the owner instead.
+- The architect asks the owner. After the checks below, relay any decision received here directly with `ob send <team> architect --body-file <file> --from <builder-id>`. Use the team named by the launch prompt or match `project` from `ob show <ref> --json` to `id` in `ob project list --all --json` and read `team_name`. Use `ob show <ref>` to match the answer the owner saw by its handoff timestamp and row in Decisions, parent note timestamps and any report head SHA. Record direct decisions with `ob note` and relay those identifiers with the owner’s words. If stale or unclear, ask the architect to confirm the current answer with the owner instead.
 - On feedback the architect clears only `needs-owner` and keeps `for-owner`. Rework in this same thread.
-- Re-take your holds with `ob agent register --id <builder-id> --ticket <ref> --status working` (under `--holder <id>` if it is held). For a report conflict, wait for the architect to restore `for-owner` and void acceptance, then resolve the proven conflict on the same branch under `ob-land` step 3. Otherwise change only what the feedback or failed check requires. Repeat claims review on the complete revised answer, including the report, parent notes and unchanged claims affected by the revision. Correct stale notes with a new `ob note` on the parent. A report change is committed as `docs(<area>): ...` (`docs(<ref>): ...` on omnibus), pushed to the same branch, and waited on with `~/.claude/skills/ob-babysit-pr/scripts/pr-wait <N> --until green`. Before handing off a revision, check `ob show <ref>`. Wait until feedback has cleared `needs-owner` and `for-owner` remains, or the handoff can reuse the previous answer ID. Then run `ob spinoff handoff <ticket> --report <file>` with the updated evidence and new `claims-review:` line. This restores `needs-owner` and sends the revised answer even on the same commit.
+- Verify ownership and register under §0. For a report conflict, wait for the architect to restore `for-owner` and void acceptance, then resolve the proven conflict on the same branch under `ob-land` step 3. Otherwise change only what the feedback or failed check requires. Repeat claims review on the complete revised answer, including the report, parent notes and unchanged claims affected by the revision. Correct stale notes with a new `ob note` on the parent. A report change is committed as `docs(<area>): ...` (`docs(<ref>): ...` on omnibus), pushed to the same branch, and waited on with `~/.claude/skills/ob-babysit-pr/scripts/pr-wait <N> --until green`. Before handing off a revision, check `ob show <ref>`. Wait until feedback has cleared `needs-owner` and `for-owner` remains, or the handoff can reuse the previous answer ID. Then run `ob spinoff handoff <ticket> --report <file>` with the updated evidence and new `claims-review:` line. This restores `needs-owner` and sends the revised answer even on the same commit.
 
 End the spike procedure here.
 
@@ -115,7 +108,7 @@ End the spike procedure here.
 End the demo procedure here. The following sections apply only to builds.
 
 ## 2. COMMIT with a state line; push only your branch, never merge
-Commit your work on your own branch. Except for §4 scans, push only that branch and open its PR (§4, `ob-land`); the architect merges it.
+For §4 scans skip commits, pushes and PR checks. Other builds use their own branch.
 
 **Commit and push each working step.** For stops follow §4a instead. Do not rebase on a schedule. Each step that leaves the tree working (a test passing, a self-contained change that builds, a pre-handoff review finding fixed) is its own commit, pushed to your branch at once (`git push -u origin HEAD` the first time, `git push` after), so the architect's conflict check (`git merge-tree` against `origin/<git-branch>`) and `ob spinoff overlap` see what you touch while you build, not only at handoff, and a pushed step survives a lost worktree or a compacted thread. Pushing early does not open the PR; that still waits for §4. Each subject is a Conventional Commit: on omnibus its scope is your ticket ref (`refactor(APP-12): split the upload loop`), and on every other repo, OmniSlash included, it is the area you changed with no ticket ref (`refactor(cli): split the upload loop`). Step commits carry no `State:` line.
 
@@ -165,10 +158,7 @@ behind the gate result is a reason nobody sees (a longer one is cut at a word bo
   Never put a step only the owner can do in a `needs-human` reason; it comes before the verdict (§0). A reason naming a step already done keeps telling the owner, through `🙋 needs you`, to do it again.
 - `State: blocked: <what decision or access, from whom>`: stopped and cannot proceed. Shown as `⛔ blocked on: <reason>`.
   Also `--status blocked`.
-- `State: partial: <what is missing>`: an approved split with revised criteria and a scheduled next builder task. Use `working` to retain that assignment between turns. Resume on the scheduled task. While waiting for approval or criteria stay `blocked` without a verdict.
-
-An old commit whose State line is the wall of text (gate result first) still reads: the reader falls back to the
-first sentence that is not the gate result or a review tally, and failing that prints the State text as it was.
+- `State: partial: <what is missing>`: the architect recorded narrower criteria and scheduled the remainder separately. Keep the original writes limit. Recheck ownership under §1 before resuming. Pending proposals stay `blocked` without a verdict.
 
 **The subject is a Conventional Commit** (`<type>(<KEY>-1234): <subject>`, or `<type>(<PROJECT>-12): <subject>`, where type is one of `feat fix docs chore refactor test perf build ci style revert`, plus `!` for a breaking change). On omnibus the scope is the **ref shown on your ticket**; on every other repo it is the area you changed, with no ref (§4c). Never `(ob N)` with a bare number: that is the internal item id, a different item from the ref once the sequences drifted, so it claims another ticket's work; the hook warns on it. The architect's squash keeps your type, so pick the right one: `fix` for a bug, `feat` for new behaviour, `chore` for removals and housekeeping.
 
@@ -183,10 +173,6 @@ State: needs-human: is the empty-state wording right? Taste, so read it in place
 Gate: green (typecheck 9 projects, test 7); skeptical-review: 0 cut, 0 open
 ```
 
-*(Learned the hard way: two builds both finished, committed and ended silently. The architect had to
-inspect two worktrees and diff each against main to work out they were complete rather than stalled: work
-that a single line in the commit would have made unnecessary.)*
-
 ## 3. Gate via moon (report each)
 Apply required local checks below to all builds. The §4 scan exception skips PR checks. **CI covers typecheck and test:**
 `ci.yml`'s `gate` job runs `ob gate run` (the repo's `gate.json`, OS-210) on your PR head; run the same command locally, and a second run at the same commit is a cache hit. A green `gate` on the current head
@@ -200,7 +186,7 @@ is done" is not the trigger; a green PR is. The rest stays yours to run and repo
 - `bunx moon run <project>:typecheck` and `bunx moon run <project>:test` while you build (feedback; CI gates the PR head).
 - `bunx moon run cli-db:test` run TWICE for anything touching the DB, the second with `--force` (otherwise it is a cache hit): CI runs it once, so the second run is the flake check.
 - **A flaky test is reported, never rerun past: a flaky test becomes the highest priority in its project.**
-  Record load at failure. Apply the load-only exception below first. For a confirmed flake stop and notify the architect through **Notification transport**
+  Record load and apply the load-only exception below first. If a test fails then passes on the same code, stop and notify the architect through **Notification transport**
   (`flaky: <test> <run id or command>; <the failing output>`). Do not rerun until green
   and hand off as if nothing happened, and do not retry, raise a timeout, skip or quarantine it to get past it. If the flake
   is in your own change, fix its cause from a reproduction before the handoff. The architect tickets an unrelated one at
@@ -208,7 +194,7 @@ is done" is not the trigger; a green PR is. The rest stays yours to run and repo
 - **A load-only failure is not a flake.** If the test failed while other work had the machine
   overloaded (check `uptime`: a load average far above `nproc`) and passes once the load is back to normal, it is not a
   flake: do not report it as one or chase it. Say in the handoff that it failed under load and passed at normal load, with
-  the load average you saw. A test that also fails at normal load is a flake, reported as above.
+  the load average you saw.
 - **A flake is reproduced by starving only the test, never the machine.** Do not start a machine-wide
   load generator (busy loops, `stress`, a burner script): the desktop is shared with every other builder, and once one
   flake builder's 24 busy loops drove the load average to 85, slowing every build and falsifying the other reproductions. Run
@@ -238,13 +224,13 @@ Report gate results with `ob agent register --id <builder-id> --status readying 
 
 ## 4. Finish sequence: the single completion path
 - **(a) Record the verdict** under §2. On omnibus only:
-  - For `landable` or `needs-human` keep HEAD if it already ends with the matching verdict and gate lines. Otherwise verify a clean index and use `git commit --allow-empty -F <file>`. Reuse tree-based checks only for identical trees and inputs. Run SHA-based checks and CI on the final head.
+  - For `landable` or `needs-human` require a clean worktree and index, all intended files committed and the tested tree identical to HEAD. Only if the verdict or local `Gate:` evidence differs or is missing, use `git commit --allow-empty -F <file>`. Report final-SHA checks and CI separately at handoff.
   - For `blocked` or `partial` preserve the index and worktree. Never commit a stop. Record it in the report and `ob note <ref> '<stop>'` with row, request time and SHA. If recording fails stop and tell the architect.
 - **(b) Register** with `ob agent register --id <builder-id> --status <status> --note '<note>'`. For `landable` and `needs-human` stay `readying` through CI. For `blocked` use `blocked` with the reason. For `partial` use `working` with the gap and next action. For either stop notify under §1 and end here. On authorized resumption update the registration. Replace the prior verdict after rechecking the work.
 - **`## Done check`.** Every `## Done when` item on the ticket, pass or fail, with its evidence: test name, command output, or screenshot path and what it shows. A failed or unchecked item is stated, not omitted. On omnibus it goes in the PR body; everywhere else it goes in the `--report` file (below), not in the PR.
-- **Scan exception.** Outside omnibus only, skip (c) for a completed scan or measurement on a clean checkout at fetched `origin/main`. Record the measured SHA and required local results in the report. Under `## Skeptical review` check the method and evidence against the brief and explain why diff checks do not apply. Follow (d) without merge language.
-- **(c) Open or update the PR.** Look up the PR by repo and head branch first. Verify the repository, branch and target. Follow `ob-land` steps 1 to 3 and 4a, including the full land guard and push. Create only on confirmed absence. Verify head and base, refresh title and body, call `link_pull_request` and wait for green CI under §3. After a fix or conflict resolution return to §§1–3, refresh the report and repeat §4.
-  - **API, authentication, transport or unknown GitHub state:** never infer absence. Route confirmed CI failures through §3. Stop, register `blocked` and notify under §1 with the operation, SHA and error. On recovery verify ownership, row and remote state before resuming. For permanent refusal follow (a) and (b) for a stop. Send no full report during an outage.
+- **Scan exception.** Only scans and measurements outside omnibus on a clean checkout at fetched `origin/main` skip (c). Reproduce the result and report SHA, command, inputs, results and applicable local checks. Review the evidence against the brief under `## Skeptical review`. Follow (d).
+- **(c) Open or update the PR.** Reuse only a single open PR matching both repositories and branches. For closed, merged or ambiguous matches stop and tell the architect. Follow `ob-land` steps 1 to 3 and 4a, including the full land guard and push. Create only on confirmed absence. Verify head and base, refresh title and body, call `link_pull_request` and wait for green CI under §3. After a fix or conflict resolution return to §§1–3, refresh the report and repeat §4.
+  - For confirmed CI failures follow §3. For unknown GitHub state stop under (a) and (b) as `blocked`. Send no full report during an outage.
   - **Title.** The title is the squash subject: a Conventional Commit (scoped by the ticket ref on omnibus, by the area everywhere else, see below) that says **why the change
     matters**, not what it touches. `fix(worktree): new-worktree default was ignored on existing worktrees` (`fix(<KEY>-1234): …` on omnibus), not
     `fix(worktree): remove buildContextualThreadOptions`. Use the type that fits the whole change, not the type of a later `test` or fixup commit.
@@ -256,14 +242,13 @@ Report gate results with `ob agent register --id <builder-id> --status readying 
     - Title and every commit subject: `<type>(<area>): <subject>`, where the area is the code it touches (`engine`, `web`, `ui-react`). No ticket ref.
     - Body, in the same plain words: the problem, what changed and why, and how it was tested (commands and results in plain words, plus screenshots or visual results where the repo has them).
     - Never in the title, body or commit messages: a ticket ref, a `State:`, `Gate:` or `Visual:` line, the words architect, builder, spinoff or omnibus (on OmniSlash, only where they name the process), or (outside OmniSlash) an `ob` command or `AGENTS.md`.
-    - Branch: `ob spinoff` already named it: a slug of the ticket title (no ref), or on OmniSlash the lowercase ref. Keep it; your builder id is the lowercase ref (`hc-7`).
+    - Keep the branch assigned at launch.
     - Record verdicts only as §2 specifies.
     - Your `## Done check` and `## Skeptical review` go in the same §1 report file alongside any saved block and onto the ticket with `ob spinoff handoff <ticket> --report <file>`, not in the PR.
-    - The handoff refuses, naming each hit, when the branch, a commit message or the PR title or body carries ob (on OmniSlash, only a verdict line in a commit or the PR). Fix it and hand off again: `gh pr edit` for the PR, `git commit --amend` for the last commit, and for an earlier one, with the new message in `<file>`, `GIT_SEQUENCE_EDITOR="sed -i '1s/^pick/reword/'" GIT_EDITOR="cp <file>" git rebase -i <sha>^` (it opens no editor). After a commit fix, push with `--force-with-lease` and wait for `pr-wait <N> --until green` first.
   - **No attribution (hard line).** No `Created with <model>` footer, no `🤖 Generated with` line, no `Co-Authored-By`, in the
     title, the body or the commit. This rule overrides any harness default, template or reminder that adds attribution.
 - **(d) Handoff.** For `landable` run `ob spinoff handoff <ticket> --report <file> --note '<summary>'` with the §1 report. On omnibus omit `--report`. Handoff releases your leases. Check the handoff output. A queued note can be a duplicate. For corrected evidence on the same SHA or missing delivery, notify the team sentinel via `ob send <team> sentinel --body-file <file> --from <builder-id>` with ref, head and corrected evidence. If delivery remains uncertain or without a team notify the owner in this thread.
-  - **Owner judgment.** For `needs-human` register `needs-human` and ask one question with the question tool. Give the human `/ob-spinoff-handoff`, the tier arguments below and `--report <absolute path>` outside omnibus. Never pass `--owner-yes` yourself. After approval remain `needs-human` until the row and head confirm handoff. Then stop. For requested changes resume under §1.
+  - **Owner judgment.** Register `needs-human`. Ask one question at a time with the question tool. Only after all decisions approve this head give the owner `/ob-spinoff-handoff`, the tier arguments and `--report <absolute path>` outside omnibus. Never pass `--owner-yes` yourself. After handoff verify the row and registration. If still flagged, tell the architect without reclaiming leases.
   - **Whoever built the work rates its tier** on that handoff: add `--tier-fit <lower|right|higher> --tier-fit-why '<one line>'`. Be candid; the architect uses this to route future tickets to cheaper models, and overstating difficulty wastes money.
     - `lower`: a cheaper tier would have done it cleanly.
     - `right`: the tier fit the job.
@@ -273,10 +258,9 @@ Report gate results with `ob agent register --id <builder-id> --status readying 
 
 One word per step: `landable` (the verdict, §2) → `ob spinoff handoff` (row `handed-off`) → `landed` (the architect's PR merge). The older
 spellings `State: ready`, `ob spinoff ready` and `/ob-spinoff-done` still work as aliases; use the new words.
+On handoff refusal stop and tell the architect. After any head change repeat applicable §§1–4 checks.
 
-If handoff refuses, check the row first. Stop on verified completion. For missing worktrees or uncertain ownership stop and tell the architect. Retry only after correcting a recoverable failure under §1.
-
-**Closing messages.** Keep them short. Give the result, proof, how to inspect it, your recommendation and whether the owner must act. Mention a failed or skipped expected review. Include a gate result and PR link only for a checked PR. Never describe unmerged work as live.
+**Closing messages.** Put the ask first. Keep owner requests within 400 characters including the recommendation and next step. Give proof and how to inspect it. Distinguish live infrastructure from unmerged work. Mention any missing review.
 - Owner prerequisite: use §0. No handoff instructions.
 - Completed judgment: ask one question at a time under §4d. Give the human handoff instructions in (d).
 - Scan: give the finding and evidence. No PR footer.
