@@ -10,7 +10,7 @@ The user is going to sleep. **Work the entire buildable ticket queue to completi
 - **Never block on the user.** Do NOT use AskUserQuestion / EnterPlanMode / any "confirm?": the user is asleep. For every judgment call (routine execution of the logged serial plan is already covered), pick the most reasonable option, **LOG it** with `ob overnight decide` (what, why, doubt, undo), and continue.
 - **Keep the pipeline MOVING.** With or without scoped admission, gate and land each build when completion re-invokes you. Default to one builder per repo. The architect may admit a qualifying pair without asking. When the user asks for parallel work, actively look for same-repo pairs. Any additional builder in the same repo must clear `ob-architect`'s 98% no-conflict bar. In the JSON map from `ob config get scoped_admission_by_repo`, only a project ID mapped to `true` is enabled. Missing or `false` means off. When enabled, follow **Enabled projects (scoped admission)** in `ob-architect`.
 - Log each parallel admission and each refusal with `ob overnight decide`, including the reason. For a conflict with a builder from this run, include the holder and planned retry in that entry. For enabled projects follow the retry procedure in **Enabled projects (scoped admission)** in `ob-architect`. Continue eligible work, including compatible tickets in the same repo, and recheck conflicts on completion in the blocked repo. If only that conflict remains, wait for completion or the watchdog.
-- For an outside holder, record who holds it and recheck on observed release or completion in that repo. For invalid scope, correct and recheck the brief at most twice. Put unresolved cases under `skipped` with the holder or scope error and retry condition and move on without waiting.
+- For an outside holder, record who holds it and recheck on observed release or completion in that repo. For invalid scope, correct and recheck the brief within the repeat limit if possible. Put unresolved cases under `skipped` in the morning summary and move on without waiting.
 - **Retry transient failures once**, then move on and log it (a stalled or API-errored subagent is not a reason to stop the night).
 
 ## The floor that does NOT move: "progress over perfection" is not shipping broken
@@ -36,7 +36,7 @@ The user is going to sleep. **Work the entire buildable ticket queue to completi
   3. **Write the morning summary** as the run ends, one bullet per call: `ob overnight summary shipped|review|skipped|next --add '<line>' --project <p> --date <date>`.
      - **shipped**: each ticket and its gate result (test counts).
      - **review**: every autonomous decision you're not fully sure about, most consequential first, each with how to reverse it (name the decision's ref).
-     - **skipped**: device, data migration, feel review, external send, genuine forks and unresolved admission refusals, naming a user action only when needed.
+     - **skipped**: device, data migration, feel review, external send, genuine forks, with exactly what you need from the user to proceed.
      - **next**: the ordered list for when the user wakes up.
   4. **End with the night itself:** `ob overnight show --project <p> --date <date>` is your final message, as it prints.
 - Mirror major calls onto the tracker where the work is (`ob log`, and issue comments) as before.
@@ -48,7 +48,7 @@ The user is going to sleep. **Work the entire buildable ticket queue to completi
 1. Read the frontier (`ob next` / the repo tracker / GitHub-issues frontier). Classify every item: buildable-now · interactive/feel · needs-you/unsafe.
 2. Run `ob overnight start --project <project>` first. Use its date as `--night` and log the plan with `ob overnight decide`. Apply **Keep the pipeline MOVING** before every dispatch, including the first per repo. Dispatch and register each admitted build.
 3. On each completion notification: **gate hard → land (the repo's flow: gate the builder's PR, merge it) → log key decisions → dispatch newly-unblocked or next-frontier work.**
-4. Repeat until no buildable work, active builders or pending retries for this run remain, excluding nightly skips unless a completion or release clears the block.
+4. Repeat until no buildable work, active builders or pending retries for this run remain, excluding nightly skips.
 5. Write the morning summary; update the `ob` note. Then stop; do not invent busywork.
 
 ## Adapt to the repo (inherits `/ob-architect` Step 0)
