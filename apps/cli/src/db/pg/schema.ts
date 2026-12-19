@@ -1203,3 +1203,41 @@ export const popiaHistory = pgTable("popia_history", {
 	at: text().notNull(),
 	payload: text().notNull(),
 });
+
+export const incident = pgTable("incident", {
+	ref: text().primaryKey(),
+	received_at: text().notNull(),
+	source: text({ enum: ["staff", "operator_alert"] }).notNull(),
+	raised_by: text().notNull(),
+	alert_key: text(),
+	detail_state: text({ enum: ["none", "pending", "saved", "refused", "held", "check_failed"] }).notNull(),
+	detail_hold_id: text(),
+});
+
+export const incidentDetail = pgTable("incident_detail", {
+	ref: text().primaryKey().references(() => incident.ref, { onDelete: "cascade" }),
+	body: text().notNull(),
+	saved_at: text().notNull(),
+});
+
+export const needsYou = pgTable("needs_you", {
+	id: integer().primaryKey().generatedByDefaultAsIdentity(),
+	person_email: text().notNull(),
+	kind: text().notNull(),
+	ref: text().notNull(),
+	created_at: text().notNull(),
+	done_at: text(),
+}, (t) => [uniqueIndex("needs_you_person_kind_ref").on(t.person_email, t.kind, t.ref)]);
+
+export const mailOutbox = pgTable("mail_outbox", {
+	id: integer().primaryKey().generatedByDefaultAsIdentity(),
+	kind: text().notNull(),
+	ref: text().notNull(),
+	to_email: text().notNull(),
+	created_at: text().notNull(),
+	claimed_at: text(),
+	claim_token: text(),
+	sent_at: text(),
+	attempts: integer().notNull().default(0),
+	last_error: text(),
+});

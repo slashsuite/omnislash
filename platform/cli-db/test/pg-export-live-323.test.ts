@@ -95,14 +95,14 @@ describe("the export against a real Postgres 17 (323)", () => {
 		const tables = await pg.query(
 			`SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'`,
 		);
-		expect(tables[0]!.n).toBe(92);
+		expect(tables[0]!.n).toBe(96);
 	}, 60_000);
 
-	test("every one of the 92 ported tables is planned, loaded and verified on both sides", async () => {
+	test("every one of the 96 ported tables is planned, loaded and verified on both sides", async () => {
 		const report = await load();
 		expect(report.failures).toEqual([]);
 		expect(report.ok).toBe(true);
-		expect(report.tables).toHaveLength(92);
+		expect(report.tables).toHaveLength(96);
 		for (const table of report.tables) {
 			expect({ table: table.table, rows: table.sourceRows, hash: table.sourceHash }).toEqual({
 				table: table.table,
@@ -153,7 +153,7 @@ describe("the export against a real Postgres 17 (323)", () => {
 			 WHERE n.nspname = 'public' AND c.relkind = 'r'
 			   AND pg_get_serial_sequence(c.relname, a.attname) IS NOT NULL`,
 		);
-		expect(identities).toHaveLength(20);
+		expect(identities).toHaveLength(22);
 		const collisions: string[] = [];
 		for (const row of identities) {
 			const table = String(row.table_name);
@@ -209,7 +209,7 @@ describe("the export against a real Postgres 17 (323)", () => {
 	test("a dry run against a real target reads everything and leaves it empty", async () => {
 		const report = await load({ dryRun: true });
 		expect(report.ok).toBe(true);
-		expect(report.tables).toHaveLength(92);
+		expect(report.tables).toHaveLength(96);
 		const counted = await pg.query(`SELECT count(*)::int AS n FROM item`);
 		expect(counted[0]!.n).toBe(0);
 	}, 60_000);
