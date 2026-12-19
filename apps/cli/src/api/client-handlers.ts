@@ -12,6 +12,7 @@
 // in miniature -- a command that ran, exited 0, and did not do what it said.
 //
 // There is no database here and no fallback to one. An unreachable API is an error (map decision D2).
+import { runCapability } from "../commands/capability.ts";
 import { apiConfigIo } from "../model-routes-io.ts";
 import { stageIn } from "../stage.ts";
 import { teamHomeOf } from "../team-home.ts";
@@ -2542,6 +2543,7 @@ export const API_HANDLERS: Record<string, (ctx: ApiCtx) => Promise<void>> = {
 	alerts: apiAlerts,
 	decision: apiDecision,
 	plan: ctx => cmdPlan(ctx, ctx.client.plans()),
+	capability: (ctx) => runCapability(ctx, ctx.client),
 	doc: apiDoc,
 	learning: apiLearning,
 	memory: apiMemory,

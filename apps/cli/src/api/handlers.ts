@@ -2249,6 +2249,7 @@ import {
   supersede,
 } from "../commands/decision.ts";
 export { localPlans as plans } from "../commands/plan.ts";
+export { capabilityWrites, listCapabilities, showCapability } from "../capabilities.ts";
 import { docCreate, docList, docRead, docSet, requireDoc } from "../commands/doc.ts";
 import { getDecisionDetail, getLearningDetail, getLinks, getRoadmapDetail, queryItems } from "../items.ts";
 import { computeProgress, getRoadmapMembers, onTrack } from "../commands/roadmap.ts";

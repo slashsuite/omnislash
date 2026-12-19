@@ -480,6 +480,7 @@ this checkout. They do **not** print "run it on the API host" — that host has 
 | `ob db fetch <snapshot>` | `GET /api/ob/db/snapshots/:name` |
 | `ob alerts` / `ob alerts snooze` | `GET /api/ob/alerts`, `POST /api/ob/alerts/snooze` |
 | `ob decision` | `GET /api/ob/decisions`, `GET /api/ob/decisions/:id`, `POST /api/ob/decisions/supersede` |
+| `ob capability` | Admin only. `GET` and `POST /api/ob/capabilities`, `GET /api/ob/capabilities/:key`, `POST /api/ob/capabilities/:key/{set,needs,confirm,propose}` |
 | `ob doc` | `GET /api/ob/docs[?project=]`, `POST /api/ob/docs`, `GET /api/ob/docs/:id`, `POST /api/ob/docs/:id/set` |
 | `ob learning` | `GET /api/ob/learnings`, `GET /api/ob/learnings/:id` |
 | `ob roadmap` | `GET /api/ob/roadmaps`, `GET /api/ob/roadmaps/:id`, `POST /api/ob/roadmaps/:id/members` |

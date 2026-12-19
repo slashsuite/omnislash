@@ -521,6 +521,37 @@ export const learningDetail = sqliteTable("learning_detail", {
 	why: text(),
 });
 
+export const capability = sqliteTable("capability", {
+	key: text().primaryKey(),
+	name: text().notNull(),
+	provider_kind: text().notNull(),
+	provider: text(),
+	state: text().notNull(),
+	proposal_initiative: text(),
+	proposal_by: text(),
+	proposal_on: text(),
+	recorded_by: text().notNull(),
+	recorded_on: text().notNull(),
+	updated_by: text(),
+	updated_on: text(),
+	created_at: text().notNull(),
+	updated_at: text().notNull(),
+});
+
+export const capabilityNeed = sqliteTable("capability_need", {
+	id: integer().primaryKey(),
+	capability: text().notNull().references(() => capability.key, { onDelete: "cascade" }),
+	initiative: text().notNull(),
+	release: text().notNull(),
+	recorded_by: text().notNull(),
+	recorded_on: text().notNull(),
+	confirmed_by: text(),
+	confirmed_on: text(),
+	confirmed_stage: text(),
+}, (table) => [
+	uniqueIndex("idx_capability_need").on(table.capability, table.initiative, table.release),
+]);
+
 export const testUser = sqliteTable("test_user", {
 	id: integer().primaryKey({ autoIncrement: true }),
 	label: text().notNull().unique(),

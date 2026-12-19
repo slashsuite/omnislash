@@ -737,6 +737,21 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       { flag: "--covers <key>", description: "Name the requirement tested by a criterion" },
     ],
   },
+  capability: {
+    section: "Projects & Docs",
+    summary: "Track shared capabilities, Scoping confirmations and provider proposals",
+    usage: [
+      "capability list [--json]", "capability show <key> [--json]",
+      "capability add <key> <name> [--provider-kind K --provider P] [--state S] --by X [--on D]",
+      "capability set <key> [--name N] [--provider-kind K --provider P] [--state S] --by X [--on D]",
+      "capability need <key> --initiative I --release R --by X [--on D]",
+      "capability confirm <key> --initiative I --release R --stage scoping --by X [--on D]",
+      "capability propose <key> --initiative I --by X [--on D]",
+    ],
+    acceptsPositional: true,
+    notes: ["Kinds are none, release, provider_project and vendor.", "States are proposed, planned and live. Days use YYYY-MM-DD."],
+  },
+
   doc: {
     section: "Projects & Docs",
     summary: "Manage versioned reference documents under a project",

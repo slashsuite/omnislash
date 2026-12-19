@@ -483,6 +483,7 @@ export const SERVER_RULES: Readonly<Record<string, ServerRule>> = {
 	jobs: "flag",
 	alerts: "flag",
 	decision: "flag",
+	capability: "flag",
 	doc: "flag",
 	plan: "flag",
 	learning: "flag",
