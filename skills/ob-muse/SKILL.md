@@ -31,7 +31,7 @@ If the owner asks you to record a raw idea, you can create a ticket at once. Mar
 
 ## Keep one record per exploration
 
-Create `.muse/<YYYY-MM-DD>-<topic>/` in the session's checkout. Never commit it in a product checkout. Keep `design.md`, `flow/`, `sequence/`, `architecture/`, `mockups/` and `review-N.md` files there.
+Create `.muse/<YYYY-MM-DD>-<topic>/` in the team's home when you know the team, else in the session's checkout. In a product checkout, add `.muse/` to `.git/info/exclude` first. Never commit it there. Keep `design.md`, `flow/`, `sequence/`, `architecture/`, `mockups/` and `review-N.md` files there.
 
 Replace credentials and private personal details with `[redacted: <kind>]` before you save, share or copy them.
 
@@ -72,15 +72,15 @@ Read the product's theme and app shell. For a new product, agree on a look with 
 
 Make HTML mock-ups in `mockups/` for each screen and screen state the idea adds or changes. Use the product's look and safe example data. Work on one stage at a time.
 
-Show each diagram and mock-up with `html_preview` or `html_render` where available. Otherwise give the owner its absolute path. Ask one question per mock-up, and one per set of diagrams (the overview with its subcharts, or the sequence diagrams). Record the answer before you continue. Show each revision again.
+Show each diagram and mock-up with `html_preview` or `html_render` where available. Otherwise give the owner its absolute path. Ask one question per mock-up, and one per set of diagrams (the overview with its subcharts, the sequence diagrams, or the architecture diagram). Record the answer before you continue. Show each revision again.
 
 ## Get an independent review
 
 Use a different model family. If you are a Claude model, use `gpt-6.3-astra`. Otherwise use `claude-opus-5-5`.
 
-Run the reviewer through `delegate_task`. If that tool cannot run the selected model, use a Claude subagent for Claude or `codex exec -m gpt-6.3-astra -s read-only -C <checkout>` for GPT. Pass the Codex prompt on stdin.
+Run the reviewer through `delegate_task`. If that tool is not available or cannot run the selected model, use a Claude subagent for Claude or `codex exec -m gpt-6.3-astra -s read-only -C <checkout>` for GPT. Pass the Codex prompt on stdin.
 
-Save a screenshot of each mock-up state in `mockups/` (for example with `html_render`). Save the output of `ob list --open --project <project>` for each affected project in the folder. Give the reviewer `design.md`, the diagrams, the screenshots and those ticket lists. Give it read access to each affected project checkout. Keep your own verdict out of the prompt.
+Save a screenshot of each mock-up state in `mockups/` (for example with `html_render`). Save the output of `ob list --open --project <project>` for each affected project in the folder. Save the `ob show <ref>` output of each related open ticket there too. Give the reviewer `design.md`, the diagrams, the screenshots, those ticket lists and ticket bodies. Give it read access to each affected project checkout. Keep your own verdict out of the prompt.
 
 Ask the reviewer to check all five points.
 
@@ -96,13 +96,13 @@ Save each review and its outcomes in `review-N.md`. Take each finding to the own
 
 Fix each safety or legal blocker or show why it does not apply. The owner can downgrade any other blocker with a reason. Record that reason.
 
-Run the review again after any change to product behaviour or decisions. **The last review must cover the current design, complete every check and leave no blocker open.**
+Run the review again after any change to product behaviour or decisions. Owner messages, answers to findings and downgrade reasons that you record do not make a review out of date. Give the next reviewer the recorded downgrades. It keeps each one unless the design under it changed. **The last review must cover the current design, complete every check and leave no blocker open.**
 
 If no reviewer can run or a check remains incomplete, tell the owner. Offer to keep exploring, wait or park the idea. Do not hand it over.
 
 ## Hand over after the owner's yes
 
-1. Check that the last `review-N.md` covers the current `design.md` and passed (not needed for a tiny idea). If not, run the review again first.
+1. Check that the last `review-N.md` passed and that product behaviour and decisions did not change after it (not needed for a tiny idea). If not, run the review again first.
 2. Copy the exploration folder to `~/dev/<team>/home/.muse/<same name>/`. Skip the copy if both paths point to the same folder.
 3. Create tickets on the right project with `ob add` or update existing tickets with `ob note`. Include the decisions, the owner's own words and the paths to the design files in the team's home.
 4. Send one message with `ob send <team> architect --body-file <file> --from muse-<team>`. Address the role, never a thread ID. List one ticket ref per line. Say what the owner wants first. ob stores it in the architect's inbox and queues it into the open run, or starts a run.
