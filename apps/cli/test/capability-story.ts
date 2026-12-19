@@ -1,8 +1,11 @@
+import { testId } from "./held-input-story.ts";
+import { stamps } from "./jasper-write-story.ts";
 import { expect } from "bun:test";
 import { eq } from "drizzle-orm";
 import type { Store } from "../src/db/store.ts";
 import {
   addCapability,
+  writeCapability,
   setCapability,
   recordNeed,
   confirmNeed,
@@ -128,4 +131,20 @@ export async function capabilityStory(s: Store) {
   await setCapability(s, "sa-id-checksum", { ...pm, provider_kind: "provider_project", provider: "PRJ-21" });
   await expect(proposeProvider(s, "sa-id-checksum", proposal)).rejects.toThrow("provider_project");
   expect(await setCapability(s, "sa-id-checksum", { ...pm, provider_kind: "none" })).toMatchObject({ provider: null });
+
+  const caller = { by: "admin" };
+  const before = await listCapabilities(s);
+  await expect(writeCapability(s, caller, "add", "safe", { ...add, name: testId() })).rejects.toThrow("ID number");
+  await expect(writeCapability(s, caller, "add", testId(), add)).rejects.toThrow("ID number");
+  await expect(writeCapability(s, caller, "add", "1234567890", add)).rejects.toThrow("hold ");
+  expect(await s.q.select().from(s.t.heldInput)).toMatchObject([{ target: "capability:add:key" }]);
+  expect(await listCapabilities(s)).toEqual(before);
+  await writeCapability(s, caller, "add", "safe", add);
+  const saved = await showCapability(s, "safe");
+  await expect(writeCapability(s, caller, "set", "safe", { ...pm, provider: "1234567890" })).rejects.toThrow("hold ");
+  await expect(writeCapability(s, caller, "needs", "safe", { ...a, by: testId() })).rejects.toThrow("ID number");
+  expect(await showCapability(s, "safe")).toEqual(saved);
+  const added = await s.q.select().from(s.t.event).where(eq(s.t.event.type, "capability_added"));
+  expect(added.find(r => JSON.parse(r.payload!).key === "safe")?.actor).toBe("PM");
+  expect(await stamps(s, "admin")).toEqual(["capability.add"]);
 }

@@ -71,6 +71,12 @@ const staffDecisions = {
 };
 const decisions = { ...FLOW_ACTORS, ...staffDecisions, ...WRITE_OWNERS };
 export type StaffDecision = keyof typeof decisions | (typeof IO_DECISIONS)[number];
+export function mayDecide(actor: Pick<Actor, "roles">, decision: StaffDecision) {
+  if (IO_DECISIONS.some(name => name === decision))
+    return actor.roles.includes("io") || actor.roles.includes("deputy_io");
+  const roles: readonly string[] = decisions[decision as keyof typeof decisions];
+  return actor.roles.some(role => roles.includes(role));
+}
 export const ROLE_DECISIONS = Object.fromEntries(
   Object.keys(assigners).map((role) => [
     role,

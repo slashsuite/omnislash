@@ -51,6 +51,7 @@ import { cmdAlerts } from "./commands/alerts.ts";
 import { cmdDaemon, cmdLease, cmdAgent, cmdAgents, cmdInflight } from "../../../platform/cli-coord/src/commands/coord.ts";
 import { cmdRoadmap } from "./commands/roadmap.ts";
 import { cmdDecision } from "./commands/decision.ts";
+import { HUMAN_ACTOR } from "./decisions.ts";
 import { cmdPlan, localPlans } from "./commands/plan.ts";
 import { cmdDoc } from "./commands/doc.ts";
 import { cmdLearning } from "./commands/learning.ts";
@@ -560,7 +561,7 @@ export const HANDLERS: Record<string, (ctx: Ctx) => void | Promise<void>> = {
   backup: cmdBackup,
   roadmap: cmdRoadmap,
   decision: cmdDecision,
-  plan: (ctx) => cmdPlan(ctx, localPlans(ctx.store)),
+  plan: (ctx) => cmdPlan(ctx, localPlans(ctx.store, { by: HUMAN_ACTOR })),
   staff: cmdStaff,
   capability: cmdCapability,
   doc: cmdDoc,

@@ -1,3 +1,4 @@
+import { jasperWrite, type WriteCaller } from "../jasper-write.ts";
 import { and, eq, getTableColumns, sql, type SQL } from "drizzle-orm";
 import type { Ctx } from "../ctx.ts";
 import type { planningDetail } from "../db/schema.ts";
@@ -209,14 +210,22 @@ interface Plans {
   reopen(id: string, input: Input): Promise<Plan>;
 }
 
-export function localPlans(s: Store): Plans {
+export function localPlans(s: Store, caller: WriteCaller): Plans {
+  function update(action: "set" | "resolve" | "reopen", id: string, input: Input) {
+    return jasperWrite(s, {}, caller, {
+      name: `plan.${action}`,
+      identifier: { value: id, target: `planning:${action}:id` },
+      target: async () => `planning:${(await planRead(s, id)).id}`,
+      texts: input,
+    }, tx => ({ set: planSet, resolve: planResolve, reopen: planReopen })[action](tx, id, input));
+  }
   return {
-    add: input => planAdd(s, input),
+    add: input => jasperWrite(s, {}, caller, { name: "plan.add", target: "planning:add", texts: input }, tx => planAdd(tx, input)),
     list: input => planList(s, input),
     show: id => planRead(s, id),
-    set: (id, input) => planSet(s, id, input),
-    resolve: (id, input) => planResolve(s, id, input),
-    reopen: (id, input) => planReopen(s, id, input),
+    set: (id, input) => update("set", id, input),
+    resolve: (id, input) => update("resolve", id, input),
+    reopen: (id, input) => update("reopen", id, input),
   };
 }
 
