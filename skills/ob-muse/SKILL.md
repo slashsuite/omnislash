@@ -37,7 +37,7 @@ Replace credentials and private personal details with `[redacted: <kind>]` befor
 
 Keep two sections in `design.md`.
 
-- **Owner's words**. Record every owner message about the product word for word, from the first message.
+- **Owner's words**. Record every owner message about the product word for word, from the first message, with the redaction above.
 - **Design**. Give each stage an owner, an entry, an exit and a done check. Record each decision. Mark decisions that later answers replace. Name the tickets and code the design extends or replaces.
 
 ## Show the design before anyone builds it
@@ -80,7 +80,7 @@ Use a different model family. If you are a Claude model, use `gpt-6.3-astra`. Ot
 
 Run the reviewer through `delegate_task`. If that tool is not available or cannot run the selected model, use a Claude subagent for Claude or `codex exec -m gpt-6.3-astra -s read-only -C <checkout>` for GPT. Pass the Codex prompt on stdin.
 
-Save a screenshot of each mock-up state in `mockups/` (for example with `html_render`). Save the output of `ob list --open --project <project>` for each affected project in the folder. Save the `ob show <ref>` output of each related open ticket there too. Give the reviewer `design.md`, the diagrams, the screenshots, those ticket lists and ticket bodies. Give it read access to each affected project checkout. Keep your own verdict out of the prompt.
+Save a screenshot of each mock-up state in `mockups/` (for example with `html_render`, else with the preview or browser tool you have). If you cannot, name the missing screenshots so the reviewer reports check 3 as incomplete. Save the output of `ob list --open --project <project>` for each affected project in the folder. Save the `ob show <ref>` output of each related open ticket there too. Give the reviewer `design.md`, the diagrams, the screenshots, those ticket lists and ticket bodies. Give it read access to each affected project checkout. Keep your own verdict out of the prompt.
 
 Ask the reviewer to check all five points.
 
@@ -94,18 +94,18 @@ Ask the reviewer to mark each finding as a blocker or a non-blocker. Ask it to n
 
 Save each review and its outcomes in `review-N.md`. Take each finding to the owner one at a time with the question tool. Record the owner's answers and decisions in `design.md`.
 
-Fix each safety or legal blocker or show why it does not apply. The owner can downgrade any other blocker with a reason. Record that reason.
+Fix each safety or legal blocker, or show the owner why it does not apply with the question tool. Record that in `review-N.md`. The next reviewer must agree before it counts as closed. The owner can downgrade any other blocker with a reason. Record that reason.
 
-Run the review again after any change to product behaviour or decisions. Owner messages, answers to findings and downgrade reasons that you record do not make a review out of date. Give the next reviewer the recorded downgrades. It keeps each one unless the design under it changed. **The last review must cover the current design, complete every check and leave no blocker open.**
+Run the review again after any change to product behaviour, decisions, diagrams or mock-ups. Recording owner messages, answers and downgrade reasons does not by itself make a review out of date. An answer that changes behaviour or a decision does. Give the next reviewer the recorded downgrades. It keeps each one unless the design under it changed. **The last review must cover the current design, complete every check and leave no blocker open.**
 
 If no reviewer can run or a check remains incomplete, tell the owner. Offer to keep exploring, wait or park the idea. Do not hand it over.
 
 ## Hand over after the owner's yes
 
-1. Check that the last `review-N.md` passed and that product behaviour and decisions did not change after it (not needed for a tiny idea). If not, run the review again first.
+1. Check that the last `review-N.md` passed and that the design, diagrams and mock-ups did not change after it (not needed for a tiny idea). If it is out of date, run it again. If it has an open blocker, fix it or get the owner's downgrade first.
 2. Copy the exploration folder to `~/dev/<team>/home/.muse/<same name>/`. Skip the copy if both paths point to the same folder.
 3. Create tickets on the right project with `ob add` or update existing tickets with `ob note`. Include the decisions, the owner's own words and the paths to the design files in the team's home.
-4. Send one message with `ob send <team> architect --body-file <file> --from muse-<team>`. Address the role, never a thread ID. List one ticket ref per line. Say what the owner wants first. ob stores it in the architect's inbox and queues it into the open run, or starts a run.
+4. Send one message with `ob send <team> architect --body-file <file> --from muse-<team>`. Address the role, never a thread ID. List one ticket ref per line. Name the ticket or work the owner wants done first. ob stores it in the architect's inbox and queues it into the open run, or starts a run.
 
 ## Close the thread
 
