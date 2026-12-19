@@ -1,5 +1,7 @@
 /** Staff authority only. Escalation dates and notices, intake sponsor proposals,
- * the real directory, CLI, routes, dashboard and caller wiring live outside this module. */
+ * the real directory, CLI, routes, dashboard and caller wiring live outside this module.
+ * The injected clock dates writes and evaluates grant windows. Employment, roles
+ * and release state always come from current records. */
 import type { Database } from "bun:sqlite";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { FLOW_ACTORS, type Role } from "../../../platform/state-machine/src/release-flow.ts";
@@ -56,12 +58,11 @@ export const WRITE_OWNERS = {
 export function ownsWrite(actor: Pick<Actor, "roles">, write: keyof typeof WRITE_OWNERS) {
   return WRITE_OWNERS[write].some((role) => actor.roles.includes(role));
 }
+const assignments = Object.fromEntries(
+  Object.entries(assigners).map(([role, by]) => [`assign_${role}`, [by]]),
+) as Record<`assign_${Project}`, string[]>;
 const staffDecisions = {
-  assign_sponsor: ["ceo"],
-  assign_business_owner: ["sponsor"],
-  assign_pm: ["sponsor"],
-  assign_process_owner: ["business_owner"],
-  assign_data_owner: ["business_owner"],
+  ...assignments,
   appoint_deputy: Object.keys(assigners),
   appoint_deputy_io: ["io"],
   appoint_tester: ["business_owner"],
