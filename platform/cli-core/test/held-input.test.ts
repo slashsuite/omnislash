@@ -20,9 +20,17 @@ test("Recognize definite and uncertain formats without treating planning dates a
     ["4111-1111-1111-1111", "payment card"],
     ["GB82 WEST 1234 5698 7654 32 today", "IBAN"],
     ["gb82west12345698765432", "IBAN"],
-    ...["account", "ACC", "acct", "a/c", "rekening", "bankrekening", "rekeningnr", "bankrekeningnommer"].map(
-      (word) => [word + " ".repeat(30) + "1234567", "bank account"] as const,
-    ),
+    ...[
+      "account",
+      "ACC",
+      "acct",
+      "a/c",
+      "rekening",
+      "bankrekening",
+      "rekeningnr",
+      "rekeningno",
+      "bankrekeningnommer",
+    ].map((word) => [word + " ".repeat(30) + "1234567", "bank account"] as const),
   ] as const)
     expect(checkContent(text)).toEqual({ verdict: "refuse", kind });
   for (const text of [
@@ -42,6 +50,9 @@ test("Recognize definite and uncertain formats without treating planning dates a
     "A1234567",
     "08212345",
     "account 123456",
+    "AC25 with more work",
+    "ac25 with more work",
+    "AC14 covers 3 cases in staging",
     "AC71 build runs on staging",
     "AC10 includes all tests",
     "acc" + " ".repeat(31) + "1234567",
