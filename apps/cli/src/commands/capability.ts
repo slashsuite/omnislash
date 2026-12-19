@@ -32,6 +32,24 @@ export async function runCapability(
   const [sub = "list", key, ...rest] = ctx.args;
   const f = ctx.flags;
   const json = ctx.mode === "json";
+  const editing = sub === "add" || sub === "set";
+  const read = sub === "list" || sub === "show";
+  const flags = {
+    name: sub === "set",
+    state: editing,
+    provider: editing,
+    "provider-kind": editing,
+    initiative: sub === "need" || sub === "confirm" || sub === "propose",
+    release: sub === "need" || sub === "confirm",
+    stage: sub === "confirm",
+    by: !read,
+    on: !read,
+  };
+  for (const flag of Object.keys(flags) as (keyof typeof flags)[]) {
+    if (!flags[flag] && f[flag] !== undefined) throw new UsageError(`capability ${sub} does not accept --${flag}`);
+  }
+  if (read && (sub === "list" ? key !== undefined : rest.length > 0))
+    throw new UsageError(`Unexpected arguments for capability ${sub}`);
   if (sub === "list") {
     const rows = await io.capabilities();
     print(json ? JSON.stringify(rows) : [...rows.map(render), `${rows.length} capabilities`].join("\n"));
@@ -46,7 +64,6 @@ export async function runCapability(
   }
   if (sub !== "add" && sub !== "set" && sub !== "confirm" && sub !== "need" && sub !== "propose")
     throw new UsageError("Expected capability add, set, list, show, need, confirm or propose");
-  if (sub === "add" && f.name !== undefined) throw new UsageError("Pass the name after the key, without --name");
   if (sub !== "add" && rest.length)
     throw new UsageError(sub === "set" ? "Use --name to rename a capability" : "Unexpected capability arguments");
   if (!f.by) throw new UsageError("--by required");

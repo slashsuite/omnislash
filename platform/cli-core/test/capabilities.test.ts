@@ -22,6 +22,9 @@ test("local capability writes reject discarded provider and name inputs", async 
   expect((await run("add", "x", "X", "--provider", "PRJ-21")).err).toContain("provider-kind");
   expect((await run("add", "x", "X", "--name", "Y")).err).toContain("--name");
   expect((await run("add", "x", "X")).code).toBe(0);
+  expect((await run("need", "x", "--initiative", "PRJ-14", "--release", "R1", "--state", "live")).err).toContain(
+    "--state",
+  );
   expect((await run("set", "x", "--provider", "PRJ-21")).err).toContain("provider-kind");
   expect((await run("set", "x", "New name")).err).toContain("--name");
   expect((await run("set", "x", "--name", "New name")).code).toBe(0);
