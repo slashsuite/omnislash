@@ -3,14 +3,14 @@ name: ob-going-to-bed
 description: Overnight autonomous mode. Invoke when the user is going to sleep and wants the agent to work the ENTIRE buildable ticket queue to completion unattended, deciding and logging every key call for good morning. Progress over perfection; anything wrong gets fixed in the morning. Triggers on "going to bed", "overnight", "work through the night / the queue while I sleep", "run till it's done".
 ---
 
-The user is going to sleep. **Work the entire buildable ticket queue to completion, unattended:** make reasonable calls on anything that would normally need them, **log every key decision** for good morning, and **finish this run’s builds and handle their completions before the final admission sweep in step 4**. **Progress over perfection: anything wrong gets fixed in the morning.** You build on top of the `/ob-architect` role (charts, delegates, gates, lands); this skill sets the OVERNIGHT operating posture.
+The user is going to sleep. **Work the entire buildable ticket queue to completion, unattended:** make reasonable calls on anything that would normally need them, **log every key decision** for good morning, and **keep going until the frontier is empty**. **Progress over perfection: anything wrong gets fixed in the morning.** You build on top of the `/ob-architect` role (charts, delegates, gates, lands); this skill sets the OVERNIGHT operating posture.
 
 ## The mandate
-- **Stop only after loop step 4 finds no eligible work.** Dispatch → gate → land → pick the next → repeat.
+- **Keep going until the frontier is EMPTY.** Dispatch → gate → land → pick the next → repeat. Never stop after one ticket. Never ask "what next?": **there is no one to answer.**
 - **Never block on the user.** Do NOT use AskUserQuestion / EnterPlanMode / any "confirm?": the user is asleep. For every judgment call (routine execution of the logged serial plan is already covered), pick the most reasonable option, **LOG it** with `ob overnight decide` (what, why, doubt, undo), and continue.
 - **Keep the pipeline MOVING.** With or without scoped admission, gate and land each build when completion re-invokes you. Default to one builder per repo. The architect may admit a qualifying pair without asking. When the user asks for parallel work, actively look for same-repo pairs. Any additional builder in the same repo must clear `ob-architect`'s 98% no-conflict bar. In the JSON map from `ob config get scoped_admission_by_repo`, only a project ID mapped to `true` is enabled. Missing or `false` means off. When enabled, follow **Enabled projects (scoped admission)** in `ob-architect`.
-- Log parallel admissions and first refusals with `ob overnight decide`, including the reason and any holder. For a conflict with this run's builder, keep the ticket queued, not skipped. Recheck admission when that builder completes. Continue eligible work under the parallel rules above.
-- Recheck outside conflicts only in loop step 4. Return a ticket to the frontier only when admission clears it. For invalid scope, correct and recheck the brief within the repeat limit if possible. Skip unresolved outside conflicts and scope errors without waiting.
+- Log each parallel admission and each refusal with `ob overnight decide`, including the reason. For a conflict with a builder from this run, include the holder and planned retry in that entry. For enabled projects follow the retry procedure in **Enabled projects (scoped admission)** in `ob-architect`. Work another repo and recheck on completion in the blocked repo. If only that conflict remains, wait for completion or the watchdog.
+- For an outside holder, record who holds it. For invalid scope, correct and recheck the brief within the repeat limit if possible. Put unresolved cases under `skipped` in the morning summary and move on without waiting.
 - **Retry transient failures once**, then move on and log it (a stalled or API-errored subagent is not a reason to stop the night).
 
 ## The floor that does NOT move: "progress over perfection" is not shipping broken
@@ -32,12 +32,12 @@ The user is going to sleep. **Work the entire buildable ticket queue to completi
 ## The morning deliverable (this is the point)
 - **The overnight log lives in ob, not in a file.** Every machine reads it, and only these commands write it, so its format cannot drift. Never write a review file into the repo.
   1. **Start the night:** `ob overnight start --project <your project>` before the first dispatch. It creates the night's run doc (or prints the existing one) and prints the date to pass as `--night`; the night is the date the run started, local time. Architects in other repos log on their own project the same way.
-  2. **Log each key call as you make it.** Use `ob overnight decide '<decision>' --what '<what you did>' --why '<reason>' --doubt '<uncertainty or none>' --undo '<how to reverse it or none>' --project '<project>' --night '<date>'`. Pass `--doubt` and `--undo` every time. Add `--context '<user request>'` when a call answers something the user said. Use one decision for a ticket's first refusal or skip (title `skipped: <ticket>: <reason>` for a skip). Keep the identifier printed by `ob overnight decide` as the decision ref. Never edit a logged decision. Use `ob note '<that ref>' '<ticket>: <result and reason>'` for every later skip, recheck or reinstatement. Give every terminal blocker a decision ref, including failed gates and exhausted retries.
-  3. **Write the morning summary** as the run ends. Use one call per bullet, replacing `<section>` with a name below: `ob overnight summary '<section>' --add '<line>' --project '<project>' --date '<date>'`.
+  2. **Log every key call as you make it** (don't batch at the end: if the session dies, the log survives): `ob overnight decide "<the decision, one line>" --what '<what you did>' --why '<why>' --doubt '<how sure, what could be wrong>' --undo '<how to change it in the morning>' --project <p> --night <date>`. Pass `--doubt` and `--undo` every time; leave one out only when there is truly nothing to say, and it shows as `not recorded`. Add `--context '<the user's words>'` when a call answers something the user said. A later change to a call is an `ob note <ref> '...'` on that decision, never a new edit of what you logged.
+  3. **Write the morning summary** as the run ends, one bullet per call: `ob overnight summary shipped|review|skipped|next --add '<line>' --project <p> --date <date>`.
      - **shipped**: each ticket and its gate result (test counts).
-     - **review**: list uncertain decisions with their refs and how to reverse them. Put feel reviews of shipped work only here: `<ticket>: <what shipped> · check <what> at <location> (ref: <decision ref>)`. Omit only the undo.
-     - **skipped**: unresolved skips, failed gates and exhausted retries, never feel reviews. Give exactly what you need from the user to proceed: `<ticket>: <reason> (affected dependents: <refs or none>) (user action: <action or none>) (ref: <decision ref>)`.
-     - **next**: order the remaining work. For each blocked ticket list its unmet dependencies and all root blockers' decision refs, following the full chain.
+     - **review**: every autonomous decision you're not fully sure about, most consequential first, each with how to reverse it (name the decision's ref).
+     - **skipped**: device, data migration, feel review, external send, genuine forks, with exactly what you need from the user to proceed.
+     - **next**: the ordered list for when the user wakes up.
   4. **End with the night itself:** `ob overnight show --project <p> --date <date>` is your final message, as it prints.
 - Mirror major calls onto the tracker where the work is (`ob log`, and issue comments) as before.
 - **File every "needs you" item as a ticket (for `ob-good-morning`).** Each item in **Review these** and **Skipped / needs you** that needs the user's decision is also an `ob add` on your project with `--tag needs-owner`, its body the item block: `Architect: <slug>, thread <your threadId from t3_thread_configure>`, `Question:`, `Options:` (and what happens on each), `Recommended:`, `Source:` (the decision's ref). File it when you log it, not at the end. In the morning the user runs `ob-good-morning` in one thread: it gathers these from every architect, asks one by one and queues each answer into your thread, so act on an answer that arrives that way like one typed to you. An architect in another repo files it on its own project the same way; the ticket is ob's, never the repo's.
@@ -48,11 +48,7 @@ The user is going to sleep. **Work the entire buildable ticket queue to completi
 1. Read the frontier (`ob next` / the repo tracker / GitHub-issues frontier). Classify every item: buildable-now · interactive/feel · needs-you/unsafe.
 2. Run `ob overnight start --project <project>` first. Use its date as `--night` and log the plan with `ob overnight decide`. Apply **Keep the pipeline MOVING** before every dispatch, including the first per repo. Dispatch and register each admitted build.
 3. On each completion notification: **gate hard → land (the repo's flow: gate the builder's PR, merge it) → log key decisions → dispatch newly-unblocked or next-frontier work.**
-4. Before stopping:
-   1. Wait for running builders from this run to finish or for the watchdog. Handle all pending completions in step 3 before proceeding.
-   2. Recheck admission once for every unresolved outside conflict without waiting.
-   3. If any work is eligible, dispatch it and return to step 3. Repeat this sweep at the next stop attempt.
-   4. Otherwise record any missing prerequisites or dependency cycles as blockers and go to step 5.
+4. Repeat until only needs-you/unsafe items remain.
 5. Write the morning summary; update the `ob` note. Then stop; do not invent busywork.
 
 ## Adapt to the repo (inherits `/ob-architect` Step 0)
