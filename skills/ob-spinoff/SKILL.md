@@ -40,8 +40,8 @@ attribution anywhere.
   **Landability is never read from `run`**: the verdict (§2) is.
 - **Your registration holds the ticket's lease unless you registered UNDER an architect hold.** `ob agent register --id <branch> --ticket <ref>` claims `ticket:<ref>` when the ticket is free (`<ref>` is your row's ticket ref, `AB-12` style for a row with a per-project ref, and `<branch>` its lowercase `ab-12`); `ob agent register --id <branch> --ticket <ref> --holder architect-<team>` registers under a hold that architect already has and leaves it in place. `ob agent heartbeat <branch>` keeps **your** leases alive; the handoff (§4) releases only leases you yourself acquired, never the architect's `ticket:` hold. **Heartbeat during long builds** or the lease expires and another session may take your ticket. If register is refused with `held by <id>`, **register under it with `--holder <id>`** rather than passing `--no-lease`: another session is working that ticket. Subsequent `ob agent register --id <branch> --status …` (no `--holder`) leaves that inherited hold as it is.
 
-## 1. Build (in your worktree only)
-Apart from the §1 report and its directories, work ONLY in your assigned `wt` worktree on branch `<branch>`: small, focused, trunk-based. Runtime + package
+## 1. Build
+Keep repo changes small, focused and trunk-based. Make them only in your assigned `wt` worktree on branch `<branch>`. Only builds may create `$HOME/.local/state/ob/handoffs/<project>/<row-id>/report.md` and its missing parent directories (see **Build scope**). Write nothing else there. Runtime + package
 manager is Bun. DB is Drizzle (`drizzle-orm/bun-sqlite`) via the `orm()` builder, NO raw SQL in app queries; a
 new table is an ADDITIVE, non-destructive migration in `apps/cli/src/db`. Tests use fresh in-memory / temp DBs
 only, NO live network and NO live DB.
