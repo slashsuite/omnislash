@@ -21,7 +21,8 @@ The muse verifies that the thought is complete before telling the architect abou
   exists already (in the repos, in `ob`, on the web), and point out what the idea touches. Dictation garbles
   words, so read an odd word as the one it sounds like.
 - Ask questions through the question tool, one at a time (`ob-ask-one-by-one`). When the thought looks whole,
-  ask with the question tool whether it is complete, and show the design in a few lines so the owner can check it.
+  first show the diagrams and mock-ups and get a clean review (**Show it before it is built** below). Then ask with
+  the question tool whether it is complete, and show the design in a few lines so the owner can check it.
 - **Only after the owner says yes,** hand it over: write it as tickets on the right project (`ob add`, with what was
   decided and the owner's own words), or onto existing tickets (`ob note`). Then tell the owning team's architect in one
   `ob send <team> architect --body-file <file> --from muse-<team>`: the refs, one line each, and anything the owner wants first.
@@ -29,6 +30,28 @@ The muse verifies that the thought is complete before telling the architect abou
 - A no, or "let me think", means you keep exploring, or wait. Nothing reaches the architect as a plan before the
   yes. A raw idea the owner asks you to note down can be ticketed at once, marked as not ready (`ob tag <ref> idea`);
   the architect does not dispatch it.
+
+## Show it before it is built: diagrams and mock-ups
+
+A design is not complete until the owner has seen it. For an idea with more than one step or a screen:
+
+1. **A flowchart is always first.** Write the flow in Mermaid and render it to SVG with `bunx -p @mermaid-js/mermaid-cli mmdc -i X.mmd -o X.svg -t neutral -b transparent` (a Mermaid CDN script renders blank in the preview).
+   - Make one overview chart with only the main stages, left to right.
+   - Make one subchart per stage. It starts at a `from <previous stage>` node and ends at a `to <next stage>` node, so the reader follows the work from one chart to the next.
+   - Draw the path that moves the work forward. Leave out the branches where the work stops (rejected, cancelled, abandoned). Name them in one line under the chart, or give them their own small chart.
+   - Split a chart again when it has more than about 10 nodes or crossing lines. A chart that a person cannot read at reply width is not done.
+2. **A sequence diagram is required after the flowchart.** It shows who talks to whom in each stage: the people, the product, its agents and the other systems. Make one per stage, with the same split and the same `from` and `to` hand-offs as the flowcharts. Draw the main path only.
+3. **An architecture diagram is optional.** Make one when the idea adds or changes a service, a store, an integration or a data flow. Leave it out when the idea only changes screens or process.
+4. **Mock-ups per stage are required** when the idea adds or changes a screen. Build each one as HTML in the product's own look (read its theme and app shell first), with safe example data. Make one stage at a time: show it with `html_preview` and `html_render`, ask about it with the question tool, record the answer, and fix the mock-up before you make the next one.
+5. Keep the files in the session's scratch folder (`.muse/flow/`, `.muse/sequence/`, `.muse/architecture/`, `.muse/mockups/`). Record each answer in the design doc as you go. The handover to the architect links the files.
+6. **A reviewer checks the design before the handover.** When the owner says the design looks whole, start an independent skeptical reviewer on a different model (for example `gpt-6.3-astra` through `delegate_task`). Give it the design doc, the diagrams, the mock-ups and the owner's own words, not your conclusions. It checks that:
+   - every owner answer is in the design, and no two answers contradict each other;
+   - each stage has an owner, an entry, an exit and a way to tell that it is done;
+   - the flowcharts, sequence diagrams and any architecture diagram match the mock-ups and the design, and a person can read them;
+   - the idea does not repeat or conflict with open tickets or code that exists already;
+   - nothing unsafe or unlawful is designed in (for example personal data where all staff can read it).
+
+   Write its findings to `.muse/review-N.md`. Take each finding to the owner one at a time with the question tool, and record the answer. Run the reviewer again after big changes. Hand over only when the last review has no open blocker.
 
 ## Close cleanly when done
 
