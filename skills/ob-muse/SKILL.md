@@ -21,8 +21,8 @@ The muse verifies that the thought is complete before telling the architect abou
   exists already (in the repos, in `ob`, on the web), and point out what the idea touches. Dictation garbles
   words, so read an odd word as the one it sounds like.
 - Ask questions through the question tool, one at a time (`ob-ask-one-by-one`). When the thought looks whole,
-  first do the steps of **Show it before it is built** (below) that apply to the idea, up to a review with no open
-  blocker. Then ask with the question tool whether it is complete, and show the design in a few lines so the owner can check it.
+  first do the steps of **Show it before it is built** (below) that apply to the idea, up to a passing review (an idea
+  that is one step and no screen skips them). Then ask with the question tool whether it is complete, and show the design in a few lines so the owner can check it.
 - **Only after the owner says yes,** hand it over: write it as tickets on the right project (`ob add`, with what was
   decided and the owner's own words), or onto existing tickets (`ob note`). Then tell the owning team's architect in one
   `ob send <team> architect --body-file <file> --from muse-<team>`: the refs, one line each, and anything the owner wants first.
@@ -33,25 +33,25 @@ The muse verifies that the thought is complete before telling the architect abou
 
 ## Show it before it is built: diagrams and mock-ups
 
-A design is not complete until the owner has seen it. An idea that is one step and no screen skips this section. For an idea with more than one step or a screen:
+A design is not complete until the owner has seen every diagram and mock-up that applies. An idea that is one step and no screen skips this section. For an idea with more than one step or a screen:
 
 1. **A flowchart is always first.** Write the flow in Mermaid and render it to SVG with `bunx -p @mermaid-js/mermaid-cli mmdc -i X.mmd -o X.svg -t neutral -b transparent` (a Mermaid CDN script renders blank in the preview).
    - Make one overview chart with only the main stages, left to right.
-   - Make one subchart per stage. It starts at a `from <previous stage>` node and ends at a `to <next stage>` node, so the reader follows the work from one chart to the next. The first stage starts at `Start` and the last stage ends at `End`.
+   - Make one subchart per stage. It starts at a `from <previous stage>` node and ends at a `to <next stage>` node, so the reader follows the work from one chart to the next. The first stage starts at `Start` and the last stage ends at `End`. A stage with more than one way in or out gets one labelled node per hand-off, and a loop back ends at `to <that stage>`.
    - Draw the path that moves the work forward. Leave out the branches where the work stops (rejected, cancelled, abandoned). Name them in one line under the chart, or give them their own small chart.
    - Split a chart again when it has more than about 10 nodes or crossing lines. A chart that a person cannot read at reply width is not done.
-2. **A sequence diagram is required after the flowchart.** It shows who talks to whom in each stage: the people, the product, its agents and the other systems. Make one per stage, with the same split and the same `Start`, `End`, `from` and `to` hand-offs as the flowcharts. Draw the main path only.
+2. **A sequence diagram is required after the flowchart.** It shows who talks to whom in each stage, with the real actors as participants: the people, the product, its agents and the other systems. Make one per stage, with the same split as the flowcharts, and show each hand-off as a note. Draw the main path only.
 3. **An architecture diagram is required only when** the idea adds or changes a service, a store, an integration or a data flow. Otherwise leave it out.
-4. **A mock-up is required for each stage that adds or changes a screen or a screen state.** A stage with no screen gets none. Build each one as HTML in the product's own look (read its theme and app shell first), with safe example data. Make one stage at a time: show it with `html_preview` and `html_render` (with neither tool, give the owner the file's absolute path), ask about it with the question tool, record the answer, and fix the mock-up before you make the next one.
-5. Keep the design doc and every file under `.muse/` in this session's checkout (`.muse/design.md`, `.muse/flow/`, `.muse/sequence/`, `.muse/architecture/`, `.muse/mockups/`). Record each answer in the design doc as you go. When the owner changes an answer, mark the old one superseded and keep it. Each ticket of the handover names the absolute paths of the files it needs.
-6. **A reviewer checks the design before you ask whether it is complete.** When you think the design is whole, start an independent skeptical reviewer on a different model: `delegate_task` with `gpt-6.3-astra`, or with no `delegate_task`, `codex exec -m gpt-6.3-astra -s read-only -C <checkout>` with the prompt on stdin. Give it the design doc, the diagrams, the mock-ups and the owner's own words, not your conclusions. Let it read the project's checkout and `ob list --open --project <project>`. It checks that:
+4. **A mock-up is required for every screen and screen state that the idea adds or changes.** Views of one stage may share one HTML file, and a stage with no screen gets none. Build each one as HTML in the product's own look (read its theme and app shell first), with safe example data. Make one stage at a time: show it with `html_preview` and `html_render` where they exist (with neither, give the owner the file's absolute path), ask about it with the question tool, record the answer, and fix the mock-up before you make the next one.
+5. Keep the design doc and every file under `.muse/` in this session's checkout (`.muse/design.md`, `.muse/flow/`, `.muse/sequence/`, `.muse/architecture/`, `.muse/mockups/`). Record each answer in the design doc as you go. When the owner changes an answer, mark the old one superseded and keep it. Before the handover, copy the files into the receiving team's home (`~/dev/<team>/home/.muse/<YYYY-MM-DD>-<topic>/`) and name those paths in each ticket.
+6. **A reviewer checks the design before you ask whether it is complete.** When you think the design is whole, start an independent skeptical reviewer on a model that differs from yours (`gpt-6.3-astra`, or `claude-opus-5-5` when you run on Astro): `delegate_task`, or with no `delegate_task`, `codex exec -m gpt-6.3-astra -s read-only -C <checkout>` with the prompt on stdin. If no reviewer can run, tell the owner and do not hand over. Give it the design doc, the diagrams, the mock-ups and the owner's own words, not your conclusions. Let it read the project's checkout and `ob list --open --project <project>`. It checks that:
    - every current owner answer is in the design, and no two current answers contradict each other (superseded answers do not count);
    - each stage has an owner, an entry, an exit and a way to tell that it is done;
    - the flowcharts, sequence diagrams and any architecture diagram match the mock-ups and the design, and a person can read them;
    - the idea does not repeat or conflict with open tickets or code that exists already;
    - nothing unsafe or unlawful is designed in (for example personal data where all staff can read it).
 
-   It marks each finding as a blocker or not, and names any check it could not do. Write its findings to `.muse/review-N.md`. Take each finding to the owner one at a time with the question tool, and record the answer; a finding the owner accepts as it is stays in the design doc as accepted. Run the reviewer again after you fix a blocker or make a big change. The review passes when its last run has no open blocker.
+   It marks each finding as a blocker or not, and names any check it could not do. Write its findings to `.muse/review-N.md`. Take each finding to the owner one at a time with the question tool, and record the answer. The owner may accept a non-blocker as it is. A blocker is fixed, or the owner downgrades it with a reason; record either in the design doc. Run the reviewer again after you fix a blocker or make a big change. The review passes when its last run completed every check and has no open blocker.
 
 ## Close cleanly when done
 
