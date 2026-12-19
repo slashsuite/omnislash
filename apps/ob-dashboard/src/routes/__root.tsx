@@ -22,7 +22,7 @@ export const Route = createRootRoute({
       ...PWA_LINKS,
     ],
   }),
-  loader: () => getProjectGroups(),
+  loader: ({ location }) => /^\/jasper(?:\/|$)/.test(location.pathname) ? null : getProjectGroups(),
   shellComponent: RootDocument,
   component: RootLayout,
 });
@@ -49,6 +49,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
 
 function RootLayout() {
   const groups = Route.useLoaderData();
+  if (groups === null) return <Outlet />;
   return (
     <ObFrame groups={groups}>
       <Outlet />

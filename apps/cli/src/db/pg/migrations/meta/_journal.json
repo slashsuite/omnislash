@@ -176,6 +176,13 @@
       "when": 1797502265260,
       "tag": "0024_scope_claim",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797693297331,
+      "tag": "0025_jasper_signin",
+      "breakpoints": true
     }
   ]
 }

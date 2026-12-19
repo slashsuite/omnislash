@@ -1221,3 +1221,20 @@ export const scopeClaim = sqliteTable("scope_claim", {
 	base_sha: text("base_sha"),
 	snapshot: text(),
 });
+
+export const signinPerson = sqliteTable("signin_person", {
+	id: integer().primaryKey({ autoIncrement: true }),
+	google_sub: text().notNull().unique(),
+	email: text().notNull(),
+	name: text().notNull(),
+	hd: text().notNull(),
+	created_at: text().notNull(),
+	last_signin_at: text().notNull(),
+}, (t) => [index("signin_person_email").on(t.email)]);
+
+export const signinSession = sqliteTable("signin_session", {
+	token_sha256: text().primaryKey(),
+	person_id: integer().notNull().references(() => signinPerson.id, { onDelete: "cascade" }),
+	created_at: text().notNull(),
+	expires_at: text().notNull(),
+});

@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { getStore } from "../cli/src/db/store.ts";
 import { createSidecar } from "../cli/src/realtime.ts";
 import { settingFor } from "../cli/src/settings.ts";
+import { defaultMasterKey, getSecret } from "../cli/src/secrets.ts";
 import { startSentry } from "../cli/src/sentry/report.ts";
 import { stampedServiceWorker } from "../../platform/dashboard-kit/src/server/sw-version.ts";
 import { bootBind } from "./boot-bind.ts";
@@ -43,6 +44,21 @@ const HOST = await bootBind({ asked: ASKED_HOST, readTeamServer: async () => set
 await startSentry("web", store);
 
 const handler = createObHandler({
+  jasperAuth: {
+    fetch,
+    async load() {
+      const db = await store();
+      const domain = (await settingFor(db, "jasper_signin_domain")).trim();
+      if (!domain) return null;
+      const issuer = await settingFor(db, "jasper_oidc_issuer");
+      const key = defaultMasterKey().get();
+      const [clientId, clientSecret, secret] = await Promise.all(
+        ["jasper-google-client-id", "jasper-google-client-secret", "jasper-session-secret"].map(name => getSecret(db, name, key)),
+      );
+      if (!issuer || !clientId || !clientSecret || !secret) throw new Error("Incomplete sign-in configuration");
+      return { domain, issuer, clientId, clientSecret, secret };
+    },
+  },
   clientDir: CLIENT_DIR,
   ssr,
   sidecar: createSidecar({ store }),

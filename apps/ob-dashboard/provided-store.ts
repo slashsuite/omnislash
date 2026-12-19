@@ -22,3 +22,15 @@ export function providedStore(): Promise<Store> {
   if (!get) throw new Error("ob-dashboard: no store provided (serve.ts calls provideStore before it serves)");
   return get();
 }
+
+// The built server functions and the host share this loader just like the store getter.
+const AUTH = Symbol.for("ob-dashboard.jasper");
+type AuthSlot = { [AUTH]?: () => Promise<string> };
+
+export function provideJasperDomain(load: () => Promise<string>) {
+  (globalThis as AuthSlot)[AUTH] = load;
+}
+
+export async function jasperDomain() {
+  return (await (globalThis as AuthSlot)[AUTH]?.()) ?? "";
+}
