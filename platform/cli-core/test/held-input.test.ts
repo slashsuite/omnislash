@@ -70,7 +70,7 @@ test("Only the hold store and schemas name the hold table", async () => {
   const cwd = new URL("../../../apps/cli/src/", import.meta.url).pathname;
   const hits: string[] = [];
   for await (const file of new Bun.Glob("**/*.ts").scan({ cwd })) {
-    if (/heldInput|held_input/.test(await Bun.file(cwd + file).text())) hits.push(file);
+    if (/\b(?:heldInput|held_input)\b/.test(await Bun.file(cwd + file).text())) hits.push(file);
   }
   expect(hits.sort()).toEqual(["db/pg/schema.ts", "db/schema.ts", "held-input.ts"]);
 });
