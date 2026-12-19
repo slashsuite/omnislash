@@ -1271,6 +1271,10 @@ async function route(
     return null;
   }
 
+  if (head === "releases" && segments.length === 1 && method === "GET") {
+    return json(await h.releases(store, url.searchParams));
+  }
+
   if (head === "tags" && segments.length === 1 && method === "GET") {
     return json(await h.tagCountsFor(store, url.searchParams.get("project") ?? undefined, scope));
   }

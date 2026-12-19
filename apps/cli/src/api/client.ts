@@ -1,3 +1,4 @@
+import type { RegisterFilter, releaseRegister } from "../releases.ts";
 // ob 353: the HTTP transport, and the one place a bearer token is ever attached to a request.
 //
 // Every path, the prefix, the header name and the error envelope come from ob 352's shared contract, so
@@ -489,6 +490,7 @@ const path = {
 	today: "/today",
 	focus: "/focus",
 	search: "/search",
+	releases: "/releases",
 	tagCounts: "/tags",
 	status: "/status",
 	agents: "/agents",
@@ -900,6 +902,10 @@ export class ApiClient {
 
 	tags(id: string, body: TagsRequest): Promise<TagsResponse> {
 		return this.call("POST", path.tags(id), body);
+	}
+
+	releases({ stage, state, limit }: RegisterFilter): ReturnType<typeof releaseRegister> {
+		return this.call("GET", `${path.releases}${queryString({ stage, status: state, limit })}`);
 	}
 
 	tagCounts(project?: string): Promise<TagCountsResponse> {

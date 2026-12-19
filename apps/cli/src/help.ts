@@ -235,6 +235,18 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     notes: ["See the tags already in use, most used first, with 'ob tags'."],
   },
 
+  release: {
+    section: "Tasks",
+    summary: "List releases across all businesses (admin only)",
+    usage: ["release list [--stage <n>] [--status <state>] [--limit <n>] [--json]"],
+    flags: [
+      { flag: "--stage <n>", description: "Filter by stage 1 to 7" },
+      { flag: "--status <state>", description: "Filter by active, paused or closed" },
+      { flag: "--limit <n>", description: "Limit rows while keeping all matching counts" },
+      { flag: "--json", description: "Print rows, total and counts" },
+    ],
+    examples: ["release list --status active --limit 6"],
+  },
   tags: {
     section: "Tasks",
     summary: "List every tag in use with how many items carry it, most used first",

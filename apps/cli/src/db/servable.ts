@@ -289,6 +289,8 @@ export const POSTGRES_SERVABLE_COMMANDS: ReadonlySet<string> = new Set([
 	"alerts",
 	// 456: remaining DATA commands. Every path they touch is on the store (epic writes included, which
 	// is what unblocked `sync`).
+	// release list only reads the register through the shared Store join.
+	"release",
 	"person",
 	"whois",
 	// OB-2097: the overnight log. Every path is overnight.ts (items.ts + doc.ts) through the store seam.

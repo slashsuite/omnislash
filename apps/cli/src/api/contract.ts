@@ -195,6 +195,7 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
   { method: "GET", path: "/snapshot", family: "snapshot", what: "the dashboard's full snapshot (status rollup incl. the Today list, standup, spinoffs, agents, WhatsApp feed + Status tray, alert count; OB-1762)" },
   { method: "POST", path: "/items/:id/notes", family: "items", what: "append a note to the body; ?by=id writes to an internal id ob already resolved, skipping the bare-number refusal (OS-334)", scoped: "write" },
   { method: "POST", path: "/items/:id/tags", family: "items", what: "add and/or remove tags", scoped: "write" },
+  { method: "GET", path: "/releases", family: "releases", what: "portfolio release register (?stage=&status=&limit=)" },
   { method: "GET", path: "/tags", family: "items", what: "every tag in use with its count, most used first (?project=) (OS-216)", scoped: "read" },
   { method: "POST", path: "/items/:id/links", family: "items", what: "add an item-to-item link (rel + other id)", scoped: "write" },
   { method: "POST", path: "/items/:id/edit", family: "items", what: "edit title, body, priority, project", scoped: "write" },
@@ -456,7 +457,7 @@ export const OB_API_PERSONAL_FAMILIES: readonly string[] = ["secrets", "creds", 
 export const OB_API_ADMIN_FAMILIES: readonly string[] = [
   "alerts", "brief", "cal", "ci", "config", "creds", "cursors", "db", "deploys", "docs", "plans",
   "focus", "github", "gmail", "google", "health", "host-jobs", "issues", "jobs", "learnings", "log", "machine",
-  "overnight", "people", "review-misses", "roadmaps", "schedules", "secrets", "slack", "snapshot", "standup",
+  "overnight", "releases", "people", "review-misses", "roadmaps", "schedules", "secrets", "slack", "snapshot", "standup",
   "status", "sync", "test-users", "today", "tournaments", "triage", "whatsapp", "whois",
 ];
 

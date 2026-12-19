@@ -1121,3 +1121,23 @@ export const signinSession = pgTable("signin_session", {
 	created_at: text().notNull(),
 	expires_at: text().notNull(),
 });
+
+export const initiative = pgTable("initiative", {
+  key: text().primaryKey(),
+  seq: integer().notNull().unique(),
+  title: text().notNull(),
+  business: text().notNull(),
+  created_at: text().notNull(),
+});
+
+export const initiativeRelease = pgTable("initiative_release", {
+  id: text().primaryKey(),
+  initiative_key: text().notNull().references(() => initiative.key),
+  seq: integer().notNull(),
+  stage: integer().notNull(),
+  state: text().$type<"active" | "paused" | "closed">().notNull(),
+  close_reason: text(),
+  opened_at: text().notNull(),
+  stage_entered_at: text().notNull(),
+  closed_at: text(),
+}, (t) => [uniqueIndex("initiative_release_seq").on(t.initiative_key, t.seq)]);

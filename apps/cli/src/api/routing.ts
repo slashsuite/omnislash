@@ -47,6 +47,7 @@ export const API_ROUTED_COMMANDS: ReadonlySet<string> = new Set([
 	"tag",
 	"untag",
 	// OS-216: tag counts, GET /tags.
+	"release",
 	"tags",
 	"search",
 	"status",

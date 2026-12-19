@@ -7,6 +7,7 @@
 //
 // Nothing here reads a request, a header or a token; nothing here formats output. Routing and auth are in
 // server.ts, and the human-readable rendering stays in the CLI where it belongs.
+import { releaseRegister } from "../releases.ts";
 import { builderIdOf, refKey } from "../../../../platform/cli-coord/src/clean-repo.ts";
 import { recordNoFlakeSlot, refuseHeldFlakeSlot } from "../../../../platform/cli-coord/src/spinoff-flake.ts";
 import { recordParallel, refuseHeldRepoSlot } from "../../../../platform/cli-coord/src/spinoff-repo-slot.ts";
@@ -1380,6 +1381,14 @@ export async function note(store: Store, id: string, req: NoteRequest, opts: { b
   await appendNote(store, id, req.text);
   const after = await requireItem(store, id, { trusted: true });
   return { id, ref: after.ref ?? null, body: after.body };
+}
+
+export function releases(store: Store, query: URLSearchParams) {
+  return releaseRegister(store, {
+    stage: query.has("stage") ? Number(query.get("stage")) : undefined,
+    state: query.get("status") ?? undefined,
+    limit: query.has("limit") ? Number(query.get("limit")) : undefined,
+  });
 }
 
 export async function tags(store: Store, id: string, req: TagsRequest): Promise<TagsResponse> {

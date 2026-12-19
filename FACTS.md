@@ -7,6 +7,7 @@ OmniSlash is a command-line tool for keeping track of tickets, projects and the 
 It is in alpha, so anything may change or break.
 
 ## Today
+- Jasper initiatives keep a stable key across releases. Each release tracks its own stage and dates. Admins can read the instance-wide register and portfolio counts with `ob release list`.
 - `planning`: `ob plan` tracks questions, risks, scope, requirements, acceptance criteria, decisions and sign-offs by initiative and release outside the build queue. Keys stay fixed across release changes.
 - `spinoff-check`: `spinoff check` stores optional build scopes on both sheets. Launch briefs show declared reads, writes, dependencies, generators and shared resources, or explain why scope remains conservative.
 - `spinoff-gateable`: `spinoff gateable` keeps the stored verdict visible across machines. A replacement worktree must be clean, unique to the branch in the tracked repository and at its current upstream head. Failed verification blocks landing and explains why.

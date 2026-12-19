@@ -127,6 +127,7 @@ import { runFlake, type FlakeBackend } from "../commands/flake.ts";
 import { nightLine, nightLockForLine, type NightRead } from "../night.ts";
 import type { Servers } from "./servers.ts";
 import { mergedInflight, mergedNext, mergedStatus } from "./merged-reads.ts";
+import { runRelease } from "../commands/release.ts";
 import { runTags } from "../commands/tags.ts";
 
 export interface ApiCtx {
@@ -2501,6 +2502,7 @@ export const API_HANDLERS: Record<string, (ctx: ApiCtx) => Promise<void>> = {
 	note: apiNote,
 	tag: apiTag,
 	untag: apiUntag,
+	release: (ctx) => runRelease(ctx, (query) => ctx.client.releases(query)),
 	tags: apiTags,
 	close: apiClose,
 	reopen: apiReopen,

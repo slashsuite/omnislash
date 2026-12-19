@@ -1913,3 +1913,10 @@ live; unset, `/dev/shm` when it is a tmpfs with room, else `/tmp`, OB-2029).
 schema is. Its `pgSchema()` returns the current `{ id, apply }` source (`FIXTURE_SCHEMA` today), where `apply(sql)` runs against an empty database
 and `id` names the cached template. Today it is a fixture of the same shape as the real schema; when
 the pg-core port lands, `apply` becomes the real migration chain and nothing else in the harness moves.
+
+## Jasper release register
+
+An initiative such as PRJ-14 keeps its key while PRJ-14/R1 and PRJ-14/R2 move through stages independently.
+Admins can run `ob release list --status active --stage 3 --limit 6` to see releases in scoping.
+The register supplies all portfolio counts from the same filtered rows. Stage counts include active releases only.
+A limit shortens the list and prints `showing N of M` when rows were omitted. Use `--json` for rows, total and counts.
