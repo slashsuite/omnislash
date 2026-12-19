@@ -1,12 +1,13 @@
 # OmniSlash facts
 
-Checked against main at bfae6ea7 on 2026-12-19.
+Checked against main at 855ceff7 on 2026-12-19.
 
 ## What it is
 OmniSlash is a command-line tool for keeping track of tickets, projects and the agents that work on them.
 It is in alpha, so anything may change or break.
 
 ## Today
+- `reference-doc-version`: `ob doc show` prints the current version (kept versions plus one). `ob doc set --expect-version <n>` refuses a stale save. Without the flag, saves work as before.
 - `held-input`: Jasper can refuse likely IDs, cards and bank details and hold uncertain input for information officer review. Holds expire after five weekdays. Expiry runs on access, with no scheduled job or user interface yet.
 - `jasper-staff`: Jasper stores company and project roles and grants. Its authority check uses an injected employment directory and checks each delegation against the release, decision and current role holder.
 - `jasper-incidents`: Jasper stores an incident receipt, Needs you entries and queued mail together before checking details. Only the current information officer and deputy can read saved details. No production sender or incident page is connected yet.

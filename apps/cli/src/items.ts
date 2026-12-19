@@ -27,7 +27,7 @@ import { and, asc, desc, eq, gte, inArray, ne, not, or, sql } from "drizzle-orm"
 import { nowIso } from "./db.ts";
 import { UsageError, StatusRaced } from "./errors.ts";
 import { closedStatuses, defaultStatus, NON_QUEUE_TYPES } from "./status.ts";
-import { eventsForItemFor, parsePayload, recordEventFor } from "./events.ts";
+import { eventsForItemFor, parsePayload } from "./events.ts";
 import { asStore, readNumber, type Store } from "./db/store.ts";
 import { assignRef, keyForProject, rerefAfterMove, resolveItemId } from "./refs.ts";
 import { recordPriorityChange, type DecisionOpts } from "./decisions.ts";
@@ -354,6 +354,7 @@ export async function clearBlock(db: Database | Store, id: string, from: string,
 }
 
 export interface EditFields {
+  expectVersion?: number | undefined;
   title?: string | undefined;
   body?: string | undefined;
   priority?: number | null | undefined;
@@ -385,8 +386,9 @@ export async function editItem(
     await s.txn("edit the item", async (tx) => {
       const row = await getItem(tx, id);
       if (row) assertGenericEdit(row);
+      const locked = fields.expectVersion === undefined ? undefined : await checkReferenceVersion(tx, id, fields.expectVersion);
       const priorityFrom = fields.priority === undefined ? undefined : row?.priority;
-      await keepReferenceVersion(tx, id, set.title, set.body ?? undefined);
+      await keepReferenceVersion(tx, id, set.title, set.body ?? undefined, locked);
       await tx.q.update(tx.t.item).set(set).where(eq(tx.t.item.id, id));
       // 1949: a move to a project with another key takes a new ref; the old one stays as an alias.
       if (fields.projectId !== undefined) await rerefAfterMove(tx, id, fields.projectId);
@@ -467,31 +469,52 @@ async function lockReference(s: Store, id: string): Promise<ItemRow | null> {
   return getItem(s, id);
 }
 
+export async function referenceVersionCount(db: Database | Store, id: string): Promise<number> {
+  const s = asStore(db);
+  const e = s.t.event;
+  const rows = await s.q.select({ n: sql<number>`count(*)` }).from(e).where(
+    and(eq(e.item_id, id), eq(e.source, REFERENCE_VERSION_SOURCE), eq(e.type, REFERENCE_VERSION_TYPE)),
+  );
+  return readNumber(rows[0]?.n);
+}
+
+async function checkReferenceVersion(tx: Store, id: string, expected: number): Promise<ItemRow> {
+  const row = await lockReference(tx, id);
+  if (!row) throw new UsageError("--expect-version applies to reference documents only");
+  const current = (await referenceVersionCount(tx, id)) + 1;
+  if (current !== expected) {
+    throw new UsageError(`${row.ref ?? id} changed since you read it (version ${current}, you expected ${expected}); read it again with ob doc show`);
+  }
+  return row;
+}
+
 /**
  * Keep what a reference is about to lose. Called inside the write's own transaction with the PREVIOUS
  * row still in place, so a failed write keeps no version and a kept version always has its write. Does
- * nothing for any other type, and nothing when the title and body come out unchanged. The payload carries
- * the item id: it was written while `recordEventFor` deduped without `item_id` (OS-298 added it), and stored
- * versions keep it.
+ * nothing for any other type, and nothing when the title and body come out unchanged. Insert directly because
+ * two changes can replace identical text in the same millisecond and both must count.
  */
 async function keepReferenceVersion(
   s: Store,
   id: string,
   title: string | undefined,
   body: string | undefined,
+  locked?: ItemRow,
 ): Promise<void> {
   if (title === undefined && body === undefined) return;
-  const prev = await lockReference(s, id);
+  const prev = locked ?? await lockReference(s, id);
   if (!prev) return;
   const changed = (title !== undefined && title !== prev.title) || (body !== undefined && body !== (prev.body ?? ""));
   if (!changed) return;
   const at = nowIso();
-  await recordEventFor(s, {
+  await s.q.insert(s.t.event).values({
     ts: at,
     source: REFERENCE_VERSION_SOURCE,
     type: REFERENCE_VERSION_TYPE,
-    itemId: prev.id,
-    payload: { item_id: prev.id, title: prev.title, body: prev.body ?? "", replaced_at: at },
+    item_id: prev.id,
+    actor: null,
+    cause: null,
+    payload: JSON.stringify({ item_id: prev.id, title: prev.title, body: prev.body ?? "", replaced_at: at }),
   });
 }
 

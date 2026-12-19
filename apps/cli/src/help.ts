@@ -775,7 +775,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         examples: ['doc add "Runbook" --project ops --body-file runbook.md'],
       },
       show: {
-        summary: "Print a document or a historical version",
+        summary: "Print a document with its current version number or show an earlier version",
         usage: ["doc show <id|ref> [--version <n>]"],
         flags: [{ flag: "--version <n>", description: "Print version n (1 is oldest)" }],
         examples: ["doc show OPS-4", "doc show OPS-4 --version 1"],
@@ -787,13 +787,14 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       },
       set: {
         summary: "Update a document's body and/or title, preserving prior version",
-        usage: ["doc set <id|ref> (--body <text> | --body-file <file>) [--title <t>]"],
+        usage: ["doc set <id|ref> (--body <text> | --body-file <file>) [--title <t>] [--expect-version <n>]"],
         flags: [
           { flag: "--body <text>", description: "Replacement body text" },
           { flag: "--body-file <file>", description: "Read replacement body from a local file" },
           { flag: "--title <text>", description: "Optional new document title" },
+          { flag: "--expect-version <n>", description: "Save only if the current version is n" },
         ],
-        examples: ["doc set OPS-4 --body-file runbook.md"],
+        examples: ["doc set OPS-4 --body-file runbook.md --expect-version 3"],
       },
     },
     examples: ["doc list", "doc show OPS-4 --version 1"],
