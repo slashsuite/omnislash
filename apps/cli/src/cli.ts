@@ -49,6 +49,7 @@ import { cmdAlerts } from "./commands/alerts.ts";
 import { cmdDaemon, cmdLease, cmdAgent, cmdAgents, cmdInflight } from "../../../platform/cli-coord/src/commands/coord.ts";
 import { cmdRoadmap } from "./commands/roadmap.ts";
 import { cmdDecision } from "./commands/decision.ts";
+import { cmdPlan, localPlans } from "./commands/plan.ts";
 import { cmdDoc } from "./commands/doc.ts";
 import { cmdLearning } from "./commands/learning.ts";
 import { cmdMemory } from "./commands/memory.ts";
@@ -142,6 +143,16 @@ export const FLAGS = {
   "no-daemon": { type: "boolean" },
   help: { type: "boolean", short: "h" },
   type: { type: "string" },
+  "initiative": { type: "string" },
+  "release": { type: "string" },
+  "due": { type: "string" },
+  "step": { type: "string" },
+  "covers": { type: "string" },
+  "test": { type: "string" },
+  "resolution": { type: "string" },
+  "blocking": { type: "boolean" },
+  "no-blocking": { type: "boolean" },
+  "in": { type: "boolean" },
   kind: { type: "string" },
   key: { type: "string" },
   project: { type: "string" },
@@ -538,6 +549,7 @@ export const HANDLERS: Record<string, (ctx: Ctx) => void | Promise<void>> = {
   backup: cmdBackup,
   roadmap: cmdRoadmap,
   decision: cmdDecision,
+  plan: (ctx) => cmdPlan(ctx, localPlans(ctx.store)),
   doc: cmdDoc,
   learning: cmdLearning,
   memory: cmdMemory,
@@ -654,7 +666,9 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
   // A core command gets the empty registry with no await, so it runs on the same ticks as before OS-290.
   const plugins = isCoreWord(commandWord(argv)) ? emptyCommandPlugins() : await loadPluginsForRun();
   // Core runs parse against FLAGS exactly as before; a run with plugin flags parses against the merged table.
-  const flagTable = Object.keys(plugins.flags).length > 0 ? { ...FLAGS, ...plugins.flags } : FLAGS;
+  const flagTable = commandWord(argv) === "plan"
+    ? { ...FLAGS, out: { type: "boolean" as const }, clear: { type: "string" as const, multiple: true as const } }
+    : Object.keys(plugins.flags).length > 0 ? { ...FLAGS, ...plugins.flags } : FLAGS;
   let parsed;
   try {
     parsed = parseArgs({ args: expandSkillsFixFlag(expandVisionPairFlags(expandScheduleOnceFlag(argv, flagTable)), flagTable), options: flagTable, allowPositionals: true, strict: true });

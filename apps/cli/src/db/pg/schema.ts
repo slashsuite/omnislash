@@ -542,6 +542,26 @@ export const decisionDetail = pgTable("decision_detail", {
 	undo: text(),
 });
 
+export const planningDetail = pgTable("planning_detail", {
+	item_id: text("item_id").primaryKey().references(() => item.id, { onDelete: "cascade" }),
+	kind: text("kind").notNull(),
+	initiative: text("initiative").notNull(),
+	release: text("release").notNull(),
+	key: text("key").notNull(),
+	blocking: integer("blocking"),
+	owner: text("owner"),
+	due: text("due"),
+	scope_state: text("scope_state"),
+	priority: text("priority"),
+	scope_key: text("scope_key"),
+	step: integer("step"),
+	covers: text("covers"),
+	test_key: text("test_key"),
+	resolution: text("resolution"),
+}, (table) => [
+	uniqueIndex("idx_planning_key").on(table.initiative, table.key),
+]);
+
 export const learningDetail = pgTable("learning_detail", {
 	item_id: text("item_id").primaryKey().references(() => item.id, { onDelete: "cascade" }),
 	kind: text(),
@@ -1049,6 +1069,7 @@ export const archiveTaskDetail = archiveOf(taskDetail);
 export const archiveLinearRef = archiveOf(linearRef);
 export const archiveRoadmapDetail = archiveOf(roadmapDetail);
 export const archiveDecisionDetail = archiveOf(decisionDetail);
+export const archivePlanningDetail = archiveOf(planningDetail);
 export const archiveLearningDetail = archiveOf(learningDetail);
 export const archiveItemRef = archiveOf(itemRef);
 export const archiveItemTag = archiveOf(itemTag);

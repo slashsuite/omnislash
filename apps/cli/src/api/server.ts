@@ -2082,6 +2082,20 @@ async function route(
     return null;
   }
 
+  if (head === "plans") {
+    const plans = h.plans(store);
+    if (segments.length === 1 && method === "GET") {
+      const query = Object.fromEntries(url.searchParams);
+      return json(await plans.list({ ...query, open: query.open === "true" }));
+    }
+    if (segments.length === 1 && method === "POST") return json(await plans.add(await readJson(req)), 201);
+    if (second && segments.length === 2 && method === "GET") return json(await plans.show(second));
+    if (second && segments.length === 3 && method === "POST") {
+      if (segments[2] === "set") return json(await plans.set(second, await readJson(req)));
+      if (segments[2] === "resolve") return json(await plans.resolve(second, (await readJson(req)).resolution));
+      if (segments[2] === "reopen") return json(await plans.reopen(second));
+    }
+  }
   if (head === "docs") {
     if (segments.length === 1 && method === "GET") {
       return json(await h.docsList(store, url.searchParams.get("project")?.trim() || undefined));

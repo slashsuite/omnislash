@@ -506,3 +506,25 @@ test("archive refuses, deleting nothing, when the moved projects left their team
     await done(source);
   }
 }, 120_000);
+
+test("planning detail follows its project and is archived on the source", async () => {
+  const source = await db();
+  const target = await db();
+  try {
+    await seed(source);
+    await source.run(`INSERT INTO item (id, type, title, status, project_id, created_at, updated_at)
+      VALUES ('p1', 'planning', 'Intake', 'open', 'alpha', '${NOW}', '${NOW}')`);
+    await source.run(`INSERT INTO planning_detail (item_id, kind, initiative, release, key, blocking)
+      VALUES ('p1', 'question', 'PRJ-14', 'R1', 'Q4', 1)`);
+    const out = scratch();
+    expect((await exportMove(source.store, ["alpha", "beta"], out)).ok).toBe(true);
+    expect((await importMove(target.store, out)).ok).toBe(true);
+    const expected = [{ item_id: "p1", initiative: "PRJ-14", key: "Q4", blocking: 1 }];
+    expect(await target.run("SELECT item_id, initiative, key, blocking FROM planning_detail")).toEqual(expected);
+    expect((await archiveMove(source.store, join(out, "manifest.json"))).ok).toBe(true);
+    expect(await source.run("SELECT item_id, initiative, key, blocking FROM archive_planning_detail")).toEqual(expected);
+    expect(await source.run("SELECT * FROM planning_detail")).toEqual([]);
+  } finally {
+    await done(source, target);
+  }
+}, 120_000);

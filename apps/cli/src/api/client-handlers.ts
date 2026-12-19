@@ -51,6 +51,7 @@ import {
 } from "../commands/deploy.ts";
 import { renderAlertDigest, renderAlerts } from "../commands/alerts.ts";
 import { renderDecisionList } from "../commands/decision.ts";
+import { cmdPlan } from "../commands/plan.ts";
 import { bodyFromFlags, DOC_USAGE, emitDoc, emitDocHistory, emitDocList, emitDocWritten, pickVersion } from "../commands/doc.ts";
 import { renderLearningList } from "../commands/learning.ts";
 import { renderRoadmapList } from "../commands/roadmap.ts";
@@ -2536,6 +2537,7 @@ export const API_HANDLERS: Record<string, (ctx: ApiCtx) => Promise<void>> = {
 	deploy: apiDeploy,
 	alerts: apiAlerts,
 	decision: apiDecision,
+	plan: ctx => cmdPlan(ctx, ctx.client.plans()),
 	doc: apiDoc,
 	learning: apiLearning,
 	memory: apiMemory,

@@ -213,6 +213,7 @@ export const POSTGRES_SERVABLE_COMMANDS: ReadonlySet<string> = new Set([
 	"decision",
 	// OB-2004: `doc` reads and writes items.ts and events.ts only (createItem, editItem, queryItems, referenceVersions),
 	// all store-aware, so it serves on Postgres.
+	"plan", // Planning records use the store for both item and detail writes.
 	"doc",
 	"learning",
 	// 739: `ob memory`. show is this machine's MEMORY.md (no store). add appends that file and

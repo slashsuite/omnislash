@@ -35,6 +35,7 @@ const EDGES: Record<string, Record<string, string[]>> = {
   roadmap: { active: ["archived"], archived: ["active"] },
   decision: { draft: ["accepted", "superseded"], accepted: ["superseded"], superseded: [] },
   learning: { todo: ["in_progress", "done"], in_progress: ["done", "todo"], done: ["todo", "in_progress"] },
+  planning: { open: ["closed"], closed: ["open"] },
   reference: { active: [] },
 };
 

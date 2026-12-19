@@ -1,0 +1,228 @@
+import { and, eq, ne, getTableColumns, type SQL } from "drizzle-orm";
+import type { Ctx } from "../ctx.ts";
+import type { planningDetail } from "../db/schema.ts";
+import type { Store } from "../db/store.ts";
+import { recordDecision } from "../decisions.ts";
+import { UsageError } from "../errors.ts";
+import { createItem, editItem, setStatus } from "../items.ts";
+import { print } from "../output.ts";
+import { getProject, inferProjectSpec } from "../project.ts";
+import { resolveItemId } from "../refs.ts";
+
+const prefixes = { question: "Q", risk: "RK", scope: "S", requirement: "F", criterion: "AC", decision: "D", signoff: "SO" };
+type Kind = keyof typeof prefixes;
+type Detail = typeof planningDetail.$inferSelect;
+type Plan = Detail & { id: string; ref: string | null; title: string; project: string | null; status: string };
+type Input = Record<string, unknown>;
+
+function required(value: unknown, name: string, format?: RegExp): string {
+  if (typeof value !== "string" || !value.trim() || (format && !format.test(value.trim()))) {
+    throw new UsageError(`missing or invalid ${name}: ${String(value)}`);
+  }
+  return value.trim();
+}
+
+function kindOf(value: unknown): Kind {
+  const kind = required(value, "kind");
+  if (!Object.hasOwn(prefixes, kind)) throw new UsageError(`unknown planning kind '${kind}'`);
+  return kind as Kind;
+}
+
+const initiativePattern = /^[A-Z][A-Z0-9]*-[0-9]+$/;
+const releasePattern = /^R[0-9]+$/;
+
+async function rows(s: Store, where: SQL | undefined): Promise<Plan[]> {
+  const { item: i, planningDetail: d } = s.t;
+  return s.q.select({ ...getTableColumns(d), id: i.id, ref: i.ref, title: i.title, status: i.status, project: i.project_id })
+    .from(d).innerJoin(i, eq(i.id, d.item_id)).where(where);
+}
+
+export async function planRead(s: Store, id: string): Promise<Plan> {
+  const d = s.t.planningDetail;
+  const pair = /^([^:]+):([^:]+)$/.exec(id);
+  const where = pair ? and(eq(d.initiative, pair[1]!), eq(d.key, pair[2]!)) : eq(d.item_id, await resolveItemId(s, id) ?? "");
+  const [row] = await rows(s, where);
+  if (!row) throw new UsageError(`no planning item '${id}'`);
+  return row;
+}
+
+const numberOf = (key: string) => Number(key.replace(/^[A-Z]+/, ""));
+
+export async function planList(s: Store, input: Input): Promise<Plan[]> {
+  const d = s.t.planningDetail;
+  const result = await rows(s, and(
+    eq(d.initiative, required(input.initiative, "--initiative", initiativePattern)),
+    input.release === undefined ? undefined : eq(d.release, required(input.release, "--release", releasePattern)),
+    input.kind === undefined ? undefined : eq(d.kind, kindOf(input.kind)),
+    input.open ? eq(s.t.item.status, "open") : undefined,
+  ));
+  return result.sort((a, b) => a.kind.localeCompare(b.kind) || numberOf(a.key) - numberOf(b.key));
+}
+
+const specific: Record<Kind, string[]> = {
+  question: ["blocking", "test"], risk: ["blocking"], scope: ["scope_state"],
+  requirement: ["priority", "scope", "step"], criterion: ["covers"], decision: [], signoff: [],
+};
+const clearable = { owner: "owner", due: "due", scope: "scope_key", step: "step", test: "test_key" } as const;
+
+async function changes(s: Store, initiative: string, kind: Kind, input: Input, adding: boolean) {
+  const allowed = ["title", "release", "owner", "due", ...specific[kind],
+    ...(adding ? ["project", "initiative", "key", "kind"] : ["clear"])];
+  for (const field of Object.keys(input)) {
+    if (!allowed.includes(field)) throw new UsageError(`cannot set --${field} on ${kind}`);
+  }
+  const patch: Partial<Detail> = {};
+  if (input.clear !== undefined) {
+    if (!Array.isArray(input.clear)) throw new UsageError("--clear requires field names");
+    for (const field of input.clear) {
+      if (typeof field !== "string" || !Object.hasOwn(clearable, field) || !allowed.includes(field) || field in input) {
+        throw new UsageError(`cannot clear ${field} on ${kind}`);
+      }
+      patch[clearable[field as keyof typeof clearable]] = null;
+    }
+  }
+  if (input.release !== undefined) patch.release = required(input.release, "--release", releasePattern);
+  if (input.owner !== undefined) patch.owner = required(input.owner, "--owner");
+  if (input.due !== undefined) {
+    const date = required(input.due, "--due", /^\d{4}-\d\d-\d\d$/);
+    if (!Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date) throw new UsageError("invalid --due date");
+    patch.due = date;
+  }
+  if (input.blocking !== undefined) {
+    if (typeof input.blocking !== "boolean") throw new UsageError("--blocking must be boolean");
+    patch.blocking = Number(input.blocking);
+  } else if (adding && (kind === "question" || kind === "risk")) patch.blocking = 1;
+  if (input.scope_state !== undefined) patch.scope_state = required(input.scope_state, "--in or --out", /^(in|out)$/);
+  if (input.priority !== undefined || (adding && kind === "requirement")) {
+    patch.priority = required(input.priority, "--priority", /^(must|should|could)$/);
+  }
+  if (input.step !== undefined) {
+    const n = input.step;
+    if (!["string", "number"].includes(typeof n) || !/^[1-9]\d*$/.test(String(n)) || Number(n) > 2147483647) throw new UsageError("invalid --step");
+    patch.step = Number(n);
+  }
+  for (const [field, column, target] of [["covers", "covers", "requirement"], ["test", "test_key", "criterion"], ["scope", "scope_key", "scope"]] as const) {
+    if (input[field] === undefined && !(adding && kind === "criterion" && field === "covers")) continue;
+    const key = required(input[field], "--" + field);
+    const d = s.t.planningDetail;
+    const [match] = await s.q.select({ kind: d.kind }).from(d).where(and(eq(d.initiative, initiative), eq(d.key, key)));
+    if (match?.kind !== target) throw new UsageError(`${key} is not a ${target} in ${initiative}`);
+    patch[column] = key;
+  }
+  return patch;
+}
+
+export function planAdd(store: Store, input: Input) {
+  return store.txn("add planning item", async (s) => {
+    const kind = kindOf(input.kind);
+    const title = required(input.title, "title");
+    const initiative = required(input.initiative, "--initiative", initiativePattern);
+    const release = required(input.release, "--release", releasePattern);
+    const project = await getProject(s, required(input.project, "--project"));
+    if (!project) throw new UsageError(`unknown project '${String(input.project)}'`);
+    const { planningDetail: d, item: i } = s.t;
+    const existing = await s.q.select({ key: d.key, kind: d.kind, project: i.project_id })
+      .from(d).innerJoin(i, eq(i.id, d.item_id)).where(eq(d.initiative, initiative));
+    const conflict = existing.find(row => row.project !== project.id);
+    if (conflict) throw new UsageError(`${initiative} belongs to project ${conflict.project}`);
+    const prefix = prefixes[kind];
+    const next = existing.reduce((n, row) => row.kind === kind ? Math.max(n, numberOf(row.key) + 1) : n, 1);
+    const key = input.key === undefined ? prefix + next : required(input.key, "--key", new RegExp("^" + prefix + "[1-9][0-9]*$"));
+    if (!Number.isSafeInteger(numberOf(key))) throw new UsageError(`invalid key ${key}`);
+    if (existing.some(row => row.key === key)) throw new UsageError(`${initiative} already has ${key}`);
+    const patch = await changes(s, initiative, kind, input, true);
+    const id = await createItem(s, { type: "planning", title, projectId: project.id }, { ...patch, initiative, kind, release, key });
+    // Check after allocating the item id so a concurrent first insert cannot split an initiative.
+    const [other] = await s.q.select({ project: i.project_id })
+      .from(d).innerJoin(i, eq(i.id, d.item_id))
+      .where(and(eq(d.initiative, initiative), ne(i.project_id, project.id))).limit(1);
+    if (other) throw new UsageError(`${initiative} belongs to project ${other.project}`);
+    return planRead(s, id);
+  });
+}
+
+export function planSet(store: Store, id: string, input: Input) {
+  return store.txn("edit planning item", async (s) => {
+    if (id.includes(":")) throw new UsageError("use an item id or ref for planning writes");
+    const row = await planRead(s, id);
+    const patch = await changes(s, row.initiative, kindOf(row.kind), input, false);
+    if (input.title !== undefined) await editItem(s, row.id, { title: required(input.title, "title") });
+    const d = s.t.planningDetail;
+    if (Object.keys(patch).length) await s.q.update(d).set(patch).where(eq(d.item_id, row.id));
+    return planRead(s, row.id);
+  });
+}
+
+function move(store: Store, id: string, resolution: string | null) {
+  return store.txn("change planning status", async (s) => {
+    if (id.includes(":")) throw new UsageError("use an item id or ref for planning writes");
+    const row = await planRead(s, id);
+    if (!["question", "risk"].includes(row.kind)) throw new UsageError("only questions and risks can be resolved or reopened");
+    const to = resolution === null ? "open" : "closed";
+    if (row.status === to) throw new UsageError(`${row.key} is already ${to}`);
+    await setStatus(s, row.id, row.status, to);
+    const d = s.t.planningDetail;
+    await s.q.update(d).set({ resolution }).where(eq(d.item_id, row.id));
+    await recordDecision(s, row.id, row.status, to, { extra: { resolution } });
+    return planRead(s, row.id);
+  });
+}
+
+export async function planResolve(s: Store, id: string, resolution: unknown) {
+  return move(s, id, required(resolution, "--resolution"));
+}
+
+export function planReopen(s: Store, id: string) {
+  return move(s, id, null);
+}
+
+interface Plans {
+  add(input: Input): Promise<Plan>;
+  list(input: Input): Promise<Plan[]>;
+  show(id: string): Promise<Plan>;
+  set(id: string, input: Input): Promise<Plan>;
+  resolve(id: string, resolution: unknown): Promise<Plan>;
+  reopen(id: string): Promise<Plan>;
+}
+
+export function localPlans(s: Store): Plans {
+  return {
+    add: input => planAdd(s, input),
+    list: input => planList(s, input),
+    show: id => planRead(s, id),
+    set: (id, input) => planSet(s, id, input),
+    resolve: (id, resolution) => planResolve(s, id, resolution),
+    reopen: id => planReopen(s, id),
+  };
+}
+
+export async function cmdPlan(ctx: Pick<Ctx, "args" | "flags" | "mode"> & { cwd?: string }, plans: Plans) {
+  const [action, arg, ...rest] = ctx.args;
+  const flags: Input = { ...ctx.flags };
+  const input: Input = {};
+  for (const field of ["initiative", "release", "kind", "key", "priority", "scope", "step", "covers", "test", "due", "owner", "title", "clear", "open", "project", "resolution"]) {
+    if (flags[field] !== undefined) input[field] = flags[field];
+  }
+  if (flags.blocking && flags["no-blocking"]) throw new UsageError("choose --blocking or --no-blocking");
+  if (flags.blocking || flags["no-blocking"]) input.blocking = !!flags.blocking;
+  if (flags.in && flags.out) throw new UsageError("choose --in or --out");
+  if (flags.in || flags.out) input.scope_state = flags.in ? "in" : "out";
+  let result: Plan | Plan[];
+  if (action === "add") {
+    input.project ??= inferProjectSpec(ctx.cwd ?? process.cwd())?.name;
+    result = await plans.add({ ...input, kind: required(arg, "kind"), title: rest.join(" ") });
+  } else if (action === "list") result = await plans.list(input);
+  else {
+    const id = required(arg, "id");
+    if (action === "show") result = await plans.show(id);
+    else if (action === "set") result = await plans.set(id, input);
+    else if (action === "resolve") result = await plans.resolve(id, input.resolution);
+    else if (action === "reopen") result = await plans.reopen(id);
+    else throw new UsageError("usage: ob plan add|list|show|set|resolve|reopen");
+  }
+  if (ctx.mode === "json") return print(JSON.stringify(result, null, 2));
+  const items = Array.isArray(result) ? result : [result];
+  if (ctx.mode === "quiet") return print(items.map(r => r.ref ?? r.id).join("\n"));
+  if (action === "show") return print(Object.entries(result).filter(([, v]) => v !== null).map(([k, v]) => k + ": " + v).join("\n"));
+  print(items.map(r => `${r.ref ?? r.id}  ${r.initiative}:${r.key}  ${r.release}  ${r.kind}  ${r.status}  ${r.title}`).join("\n"));
+}
