@@ -1,12 +1,13 @@
 # OmniSlash facts
 
-Checked against main at d5fa662a on 2026-12-19.
+Checked against main at bfae6ea7 on 2026-12-19.
 
 ## What it is
 OmniSlash is a command-line tool for keeping track of tickets, projects and the agents that work on them.
 It is in alpha, so anything may change or break.
 
 ## Today
+- `held-input`: Jasper can refuse likely IDs, cards and bank details and hold uncertain input for information officer review. Holds expire after five weekdays. Expiry runs on access, with no scheduled job or user interface yet.
 - `jasper-staff`: Jasper stores company and project roles and grants. Its authority check uses an injected employment directory and checks each delegation against the release, decision and current role holder.
 - `jasper-incidents`: Jasper stores an incident receipt, Needs you entries and queued mail together before checking details. Only the current information officer and deputy can read saved details. No production sender or incident page is connected yet.
 - `jasper-popia`: Jasper stores 14 POPIA checks per release with PM records, session-based IO decisions and revision history. Discovery requires at least one mark and approval of every marked item. Real processing requires approval of all 14. These internal checks have no screen or command yet.
