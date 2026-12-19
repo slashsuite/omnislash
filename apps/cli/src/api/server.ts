@@ -1271,6 +1271,14 @@ async function route(
     return null;
   }
 
+  if (head === "releases" && segments.length === 1 && method === "GET") {
+    return json(await h.releases(store, {
+      stage: queryPositiveInt(url.searchParams, "stage"),
+      state: url.searchParams.get("status") ?? undefined,
+      limit: queryPositiveInt(url.searchParams, "limit"),
+    }));
+  }
+
   if (head === "tags" && segments.length === 1 && method === "GET") {
     return json(await h.tagCountsFor(store, url.searchParams.get("project") ?? undefined, scope));
   }

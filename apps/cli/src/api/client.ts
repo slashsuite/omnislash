@@ -280,6 +280,8 @@ type SpinoffsQuery,
 	type StatusResponse,
 	type TagsRequest,
 	type TagsResponse,
+	type RegisterFilter,
+	type ReleaseRegisterResponse,
 	type TagCountsResponse,
 	type TrackerMoveRequest,
 	type TrackerMoveResponse,
@@ -489,6 +491,7 @@ const path = {
 	today: "/today",
 	focus: "/focus",
 	search: "/search",
+	releases: "/releases",
 	tagCounts: "/tags",
 	status: "/status",
 	agents: "/agents",
@@ -900,6 +903,10 @@ export class ApiClient {
 
 	tags(id: string, body: TagsRequest): Promise<TagsResponse> {
 		return this.call("POST", path.tags(id), body);
+	}
+
+	releases({ stage, state, limit }: RegisterFilter): Promise<ReleaseRegisterResponse> {
+		return this.call("GET", `${path.releases}${queryString({ stage, status: state, limit })}`);
 	}
 
 	tagCounts(project?: string): Promise<TagCountsResponse> {

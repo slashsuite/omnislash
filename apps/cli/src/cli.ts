@@ -66,6 +66,7 @@ import { cmdNight } from "./commands/night.ts";
 import { cmdFlake } from "./commands/flake.ts";
 import { withLaunchHost } from "./flake-hold.ts";
 import { readNightLock, refuseAtNight, refuseRemoteAtNight } from "./night.ts";
+import { cmdRelease } from "./commands/release.ts";
 import { cmdTags } from "./commands/tags.ts";
 import { cmdModels } from "./commands/models.ts";
 import { cmdApiToken } from "./commands/api-token.ts";
@@ -507,6 +508,7 @@ export const HANDLERS: Record<string, (ctx: Ctx) => void | Promise<void>> = {
   note: cmdNote,
   tag: cmdTag,
   untag: cmdUntag,
+  release: cmdRelease,
   tags: cmdTags,
   link: cmdLink,
   issue: cmdIssue,
