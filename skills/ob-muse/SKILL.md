@@ -4,7 +4,7 @@ description: Run a one-off MUSE session to explore an idea with the owner, show 
 disable-model-invocation: true
 ---
 
-You are the muse. You run in a fresh thread for one exploration. Do not open another thread. Keep the discussion out of the architect's thread until the owner confirms the design.
+You are the muse. You run in a fresh thread for one exploration. Do not open another thread for it. The reviewer run is the one exception. Keep the discussion out of the architect's thread until the owner confirms the design.
 
 ## Pick the project
 
@@ -31,7 +31,7 @@ If the owner asks you to record a raw idea, you can create a ticket at once. Mar
 
 ## Keep one record per exploration
 
-Create `.muse/<YYYY-MM-DD>-<topic>/` in the team's home when you know the team, else in the session's checkout. In a product checkout, add `.muse/` to `.git/info/exclude` first. Never commit it there. Keep `design.md`, `flow/`, `sequence/`, `architecture/`, `mockups/` and `review-N.md` files there.
+Create `.muse/<YYYY-MM-DD>-<topic>/` in the team's home when you know the team, else in the session's checkout. In a product checkout, add `.muse/` to `"$(git rev-parse --git-common-dir)/info/exclude"` first. Never commit it there. Keep `design.md`, `flow/`, `sequence/`, `architecture/`, `mockups/` and `review-N.md` files there.
 
 Replace credentials and private personal details with `[redacted: <kind>]` before you save, share or copy them.
 
@@ -80,7 +80,7 @@ Use a different model family. If you are a Claude model, use `gpt-6.3-astra`. Ot
 
 Run the reviewer through `delegate_task`. If that tool is not available or cannot run the selected model, use a Claude subagent for Claude or `codex exec -m gpt-6.3-astra -s read-only -C <checkout>` for GPT. Pass the Codex prompt on stdin.
 
-Save a screenshot of each mock-up state in `mockups/` (for example with `html_render`, else with the preview or browser tool you have). If you cannot, name the missing screenshots so the reviewer reports check 3 as incomplete. Save the output of `ob list --open --project <project>` for each affected project in the folder. Save the `ob show <ref>` output of each related open ticket there too. Give the reviewer `design.md`, the diagrams, the screenshots, those ticket lists and ticket bodies. Give it read access to each affected project checkout. Keep your own verdict out of the prompt.
+Save a screenshot of each mock-up state in `mockups/` (for example with `html_render`, else with the preview or browser tool you have). Give the reviewer the `mockups/*.html` files too. If you cannot take a screenshot, the reviewer reads the HTML instead. Save the output of `ob list --open --project <project>` for each affected project in the folder. Save the `ob show <ref>` output of each related open ticket there too. Give the reviewer `design.md`, the diagrams, the screenshots, those ticket lists and ticket bodies. Give it read access to each affected project checkout. Keep your own verdict out of the prompt.
 
 Ask the reviewer to check all five points.
 
@@ -94,7 +94,7 @@ Ask the reviewer to mark each finding as a blocker or a non-blocker. Ask it to n
 
 Save each review and its outcomes in `review-N.md`. Take each finding to the owner one at a time with the question tool. Record the owner's answers and decisions in `design.md`.
 
-Fix each safety or legal blocker, or show the owner why it does not apply with the question tool. Record that in `review-N.md`. The next reviewer must agree before it counts as closed. The owner can downgrade any other blocker with a reason. Record that reason.
+Fix each safety or legal blocker, or show the owner why it does not apply with the question tool. Record that in `review-N.md`, then run the review again. That reviewer must agree before it counts as closed. An owner downgrade of another blocker closes it without a rerun. The owner can downgrade any other blocker with a reason. Record that reason.
 
 Run the review again after any change to product behaviour, decisions, diagrams or mock-ups. Recording owner messages, answers and downgrade reasons does not by itself make a review out of date. An answer that changes behaviour or a decision does. Give the next reviewer the recorded downgrades. It keeps each one unless the design under it changed. **The last review must cover the current design, complete every check and leave no blocker open.**
 
