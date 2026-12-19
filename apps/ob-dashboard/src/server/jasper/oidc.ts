@@ -1,11 +1,12 @@
-import { assertSameOrigin } from "../../../../../platform/dashboard-kit/src/server/same-origin.ts";
+import { isSameOrigin } from "../../../../../platform/dashboard-kit/src/server/same-origin.ts";
 import { createSigninSession, deleteSigninSession, SESSION_SECONDS } from "../../../../cli/src/jasper-signin.ts";
 import { providedStore } from "../../../provided-store.ts";
 import { base64url, encoder, fromBase64url, isRecord, open, randomText, readCookie, seal } from "./sealed.ts";
 
 type Config = { domain: string; issuer: string; clientId: string; clientSecret: string; secret: string };
 export interface JasperAuth {
-  load: () => Promise<Config | null>;
+  domain: () => Promise<string>;
+  load: (domain: string) => Promise<Config>;
   fetch: (url: string, init: RequestInit) => Promise<Response>;
 }
 
@@ -39,11 +40,14 @@ function redirect(location: string, cookies: string[], status = 302) {
   return new Response(null, { status, headers });
 }
 
+// Only these fixed messages are safe to log. Fetch and database errors can include secrets.
+class SignInError extends Error {}
+
 async function issuerJson(auth: JasperAuth, url: string, init: RequestInit = {}) {
   const res = await auth.fetch(url, { ...init, redirect: "error", signal: AbortSignal.timeout(10000) });
-  if (!res.ok) throw new Error("Issuer unavailable");
+  if (!res.ok) throw new SignInError(`Issuer returned ${res.status}`);
   const data: unknown = await res.json();
-  if (!isRecord(data)) throw new Error("Invalid response");
+  if (!isRecord(data)) throw new SignInError("Invalid response");
   return data;
 }
 
@@ -51,11 +55,11 @@ const callback = (url: URL) => url.origin + AUTH + "/callback";
 
 async function start(url: URL, config: Config, auth: JasperAuth) {
   const { issuer, clientId, domain, secret } = config;
-  if (!secureUrl(issuer, true)) throw new Error("Invalid issuer");
+  if (!secureUrl(issuer, true)) throw new SignInError("Invalid issuer");
   const doc = await issuerJson(auth, issuer.replace(/\/$/, "") + "/.well-known/openid-configuration");
   const local = loopback(new URL(issuer));
   if (doc.issuer !== issuer || !secureUrl(doc.authorization_endpoint, local) || !secureUrl(doc.token_endpoint, local))
-    throw new Error("Invalid discovery");
+    throw new SignInError("Invalid discovery");
   const methods = doc.token_endpoint_auth_methods_supported;
   const post = Array.isArray(methods) && methods.includes("client_secret_post") && !methods.includes("client_secret_basic");
   const state = randomText(), nonce = randomText(), verifier = randomText();
@@ -95,7 +99,7 @@ async function finish(req: Request, url: URL, config: Config, auth: JasperAuth) 
       flow.issuer !== config.issuer || flow.clientId !== config.clientId || !code ||
       flow.state !== url.searchParams.get("state") || typeof flow.nonce !== "string" ||
       typeof flow.verifier !== "string" || typeof flow.returnTo !== "string" ||
-      !secureUrl(flow.endpoint, loopback(new URL(config.issuer)))) throw new Error("Invalid flow");
+      !secureUrl(flow.endpoint, loopback(new URL(config.issuer)))) throw new SignInError("Invalid flow");
   const body = new URLSearchParams({
     code, grant_type: "authorization_code", redirect_uri: callback(url), code_verifier: flow.verifier,
   });
@@ -108,7 +112,7 @@ async function finish(req: Request, url: URL, config: Config, auth: JasperAuth) 
   }
   const data = await issuerJson(auth, flow.endpoint, { method: "POST", body, headers });
   const person = identity(data.id_token, config, flow.nonce);
-  if (!person) throw new Error("Invalid identity");
+  if (!person) throw new SignInError("Invalid identity");
   const token = randomText();
   await createSigninSession(await providedStore(), person, token);
   return redirect(flow.returnTo, [cookie(url, FLOW), cookie(url, "jasper_session", token)]);
@@ -118,18 +122,19 @@ export async function handleAuth(req: Request, url: URL, auth?: JasperAuth) {
   const missing = new Response(null, { status: 404 });
   if (!auth) return missing;
   try {
-    const config = await auth.load();
-    if (!config) return missing;
-    if (req.method === "GET" && url.pathname === AUTH + "/start") return await start(url, config, auth);
-    if (req.method === "GET" && url.pathname === AUTH + "/callback") return await finish(req, url, config, auth);
+    const domain = await auth.domain();
+    if (!domain) return missing;
     if (req.method === "POST" && url.pathname === AUTH + "/sign-out") {
-      try { assertSameOrigin(req); } catch { return new Response(null, { status: 403 }); }
+      if (!isSameOrigin(req)) return new Response(null, { status: 403 });
       const token = readCookie(req, "jasper_session");
       if (token) await deleteSigninSession(await providedStore(), token);
       return redirect(signIn, [cookie(url, "jasper_session")], 303);
     }
+    if (req.method === "GET" && url.pathname === AUTH + "/start") return await start(url, await auth.load(domain), auth);
+    if (req.method === "GET" && url.pathname === AUTH + "/callback") return await finish(req, url, await auth.load(domain), auth);
     return missing;
-  } catch {
+  } catch (error) {
+    console.warn("Jasper sign-in failed", error instanceof SignInError ? error.message : "Configuration, network or storage unavailable");
     if (url.pathname === AUTH + "/callback") return redirect(signIn + "?error=failed", [cookie(url, FLOW)]);
     return new Response(null, { status: 503 });
   }

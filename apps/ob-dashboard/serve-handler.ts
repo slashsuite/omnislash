@@ -1,5 +1,3 @@
-import { handleAuth, type JasperAuth } from "./src/server/jasper/oidc.ts";
-import { provideJasperDomain } from "./provided-store.ts";
 // OB-2205: the OB dashboard's request handling, kept apart from serve.ts so a test can drive it with its
 // own sidecar and a temp store. serve.ts opens the store, starts Sentry and calls Bun.serve; this file
 // opens nothing.
@@ -11,6 +9,8 @@ import type { Server } from "bun";
 import { existsSync, statSync } from "node:fs";
 import { join, normalize } from "node:path";
 import { REALTIME_WS_PATH, type SidecarMount } from "../cli/src/realtime.ts";
+import { handleAuth, type JasperAuth } from "./src/server/jasper/oidc.ts";
+import { provideJasperDomain } from "./provided-store.ts";
 
 export interface ObHandlerDeps {
   jasperAuth?: JasperAuth;
@@ -38,7 +38,12 @@ function resolveStatic(clientDir: string, pathname: string): string | null {
 }
 
 export function createObHandler({ clientDir, ssr, sidecar, swSource, jasperAuth }: ObHandlerDeps) {
-  provideJasperDomain(async () => (await jasperAuth?.load())?.domain ?? "");
+  provideJasperDomain(async (checkSetup) => {
+    if (!jasperAuth) return "";
+    const domain = await jasperAuth.domain();
+    if (checkSetup && domain) await jasperAuth.load(domain);
+    return domain;
+  });
   return {
     websocket: {
       open: sidecar.websocket.open,

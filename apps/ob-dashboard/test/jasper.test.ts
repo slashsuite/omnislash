@@ -44,9 +44,8 @@ test("built Jasper signs in through discovery, rejects personal accounts and rev
   const ssr = (await import(join(dist, "server/server.js"))).default;
   const handler = createObHandler({ ssr, sidecar, clientDir: join(dist, "client"), swSource: null,
     jasperAuth: {
-      async load() {
-        const domain = await settingFor(store, "jasper_signin_domain");
-        if (!domain) return null;
+      domain: () => settingFor(store, "jasper_signin_domain"),
+      async load(domain) {
         if (missing) throw new Error("Missing key");
         return { issuer, domain, clientId: "client", clientSecret: "password", secret: "test" };
       },
@@ -96,6 +95,7 @@ test("built Jasper signs in through discovery, rejects personal accounts and rev
     const token = cookie.split("=")[1]!;
     expect(rows[0]!.token_sha256).toBe(createHash("sha256").update(token).digest("hex"));
     expect(JSON.stringify(rows)).not.toContain(token);
+    missing = true;
     expect(await (await get("/jasper", cookie)).text()).toContain("Signed in as Sam (sam@example.com)");
     const logout = (origin: string) => fetch(base + "/jasper/auth/sign-out", {
       method: "POST", redirect: "manual", headers: { origin, cookie },
@@ -105,6 +105,7 @@ test("built Jasper signs in through discovery, rejects personal accounts and rev
     expect((await logout(base)).status).toBe(303);
     expect(await sessions()).toHaveLength(0);
     expect((await get("/jasper", cookie)).headers.get("location")).toContain("/jasper/sign-in");
+    missing = false;
     email = "sam@gmail.com";
     expect((await login()).headers.get("location")).toStartWith("/jasper/sign-in?error=");
     expect(await sessions()).toHaveLength(0);

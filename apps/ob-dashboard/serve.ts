@@ -46,10 +46,9 @@ await startSentry("web", store);
 const handler = createObHandler({
   jasperAuth: {
     fetch,
-    async load() {
+    domain: async () => (await settingFor(await store(), "jasper_signin_domain")).trim(),
+    async load(domain) {
       const db = await store();
-      const domain = (await settingFor(db, "jasper_signin_domain")).trim();
-      if (!domain) return null;
       const issuer = await settingFor(db, "jasper_oidc_issuer");
       const key = defaultMasterKey().get();
       const [clientId, clientSecret, secret] = await Promise.all(

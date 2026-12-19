@@ -25,12 +25,12 @@ export function providedStore(): Promise<Store> {
 
 // The built server functions and the host share this loader just like the store getter.
 const AUTH = Symbol.for("ob-dashboard.jasper");
-type AuthSlot = { [AUTH]?: () => Promise<string> };
+type AuthSlot = { [AUTH]?: (checkSetup: boolean) => Promise<string> };
 
-export function provideJasperDomain(load: () => Promise<string>) {
+export function provideJasperDomain(load: (checkSetup: boolean) => Promise<string>) {
   (globalThis as AuthSlot)[AUTH] = load;
 }
 
-export async function jasperDomain() {
-  return (await (globalThis as AuthSlot)[AUTH]?.()) ?? "";
+export async function jasperDomain(checkSetup = false) {
+  return (await (globalThis as AuthSlot)[AUTH]?.(checkSetup)) ?? "";
 }

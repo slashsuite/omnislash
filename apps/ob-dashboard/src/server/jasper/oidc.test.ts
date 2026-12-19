@@ -36,7 +36,7 @@ test("redirects stay within Jasper", () => {
 test("discovery refuses insecure token endpoints", async () => {
   const url = new URL("https://example.com/jasper/auth/start");
   const res = await handleAuth(new Request(url), url, {
-    load: async () => config,
+    domain: async () => config.domain, load: async () => config,
     fetch: async () => Response.json({ issuer, authorization_endpoint: issuer + "/authorize", token_endpoint: "http://example.com/token" }),
   });
   expect(res.status).toBe(503);
@@ -51,7 +51,7 @@ test("wrong state, tampering and expiry clear the flow before exchange", async (
     const value = await seal(config.secret, "jasper oidc flow v1", { ...flow, ...patch });
     const cookie = "jasper_oidc_flow=" + (Object.keys(patch).length ? value : "x" + value);
     const res = await handleAuth(new Request(url, { headers: { cookie } }), url, {
-      load: async () => config,
+      domain: async () => config.domain, load: async () => config,
       fetch: async () => { calls++; return Response.json({}); },
     });
     expect(res.headers.get("location")).toStartWith("/jasper/sign-in?error=");
