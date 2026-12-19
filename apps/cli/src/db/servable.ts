@@ -211,9 +211,9 @@ export const POSTGRES_SERVABLE_COMMANDS: ReadonlySet<string> = new Set([
 	//               handles the split explicitly: it leads with `position is null` so an unpositioned
 	//               member cannot jump to the top of the roadmap on Postgres.
 	"decision",
+	"capability",
 	// OB-2004: `doc` reads and writes items.ts and events.ts only (createItem, editItem, queryItems, referenceVersions),
 	// all store-aware, so it serves on Postgres.
-	"capability",
 	"doc",
 	"plan", // Planning records use the store for both item and detail writes.
 	"learning",

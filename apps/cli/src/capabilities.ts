@@ -4,7 +4,7 @@ import { nowIso } from "./db.ts";
 import { asStore, type Store } from "./db/store.ts";
 import { UsageError } from "./errors.ts";
 import { recordEventFor } from "./events.ts";
-import { localToday } from "./overnight.ts";
+import { localToday, parseDate } from "./overnight.ts";
 
 type Db = Database | Store;
 type Capability = Store["t"]["capability"]["$inferSelect"];
@@ -49,16 +49,18 @@ function fields(input: CapabilityInput, old?: Capability) {
   const provider_kind = input.provider_kind ?? old?.provider_kind ?? "none";
   if (!["none", "release", "provider_project", "vendor"].includes(provider_kind))
     throw new UsageError("Invalid provider-kind");
-  const provider =
-    provider_kind === "none"
-      ? null
-      : required(
-          "provider",
-          input.provider ?? (input.provider_kind === undefined ? (old?.provider ?? undefined) : undefined),
-        );
-  if (provider_kind === "release" && !/^[A-Z][A-Z0-9]*-[0-9]+\/R[0-9]+$/.test(provider!))
+  if (provider_kind === "none") {
+    if (input.provider !== undefined) throw new UsageError("--provider needs a provider-kind other than none");
+    return { name, state, provider_kind, provider: null };
+  }
+  const provider = required(
+    "provider",
+    input.provider ?? (input.provider_kind === undefined ? (old?.provider ?? undefined) : undefined),
+  );
+  if (provider_kind === "release" && !/^[A-Z][A-Z0-9]*-[0-9]+\/R[0-9]+$/.test(provider))
     throw new UsageError("Invalid release provider");
-  if (provider_kind === "provider_project") initiative(required("provider initiative", provider!));
+  if (provider_kind === "provider_project" && !/^[A-Z][A-Z0-9]*-[0-9]+$/.test(provider))
+    throw new UsageError("Invalid provider initiative");
   return { name, state, provider_kind, provider };
 }
 
@@ -71,13 +73,7 @@ function write<T>(
 ) {
   checkKey(key);
   const by = required("by", input.by);
-  const on = input.on ?? localToday();
-  if (
-    !/^\d{4}-\d{2}-\d{2}$/.test(on) ||
-    !Number.isFinite(Date.parse(on)) ||
-    new Date(on).toISOString().slice(0, 10) !== on
-  )
-    throw new UsageError("Invalid day for --on (YYYY-MM-DD)");
+  const on = parseDate(input.on ?? localToday(), "--on day");
   return asStore(db).txn(type, async (s) => {
     const ts = nowIso();
     const row = await change(s, by, on, ts);

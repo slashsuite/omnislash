@@ -93,8 +93,8 @@ export const API_ROUTED_COMMANDS: ReadonlySet<string> = new Set([
 	"jobs",
 	"alerts",
 	"decision",
-	// OB-2004: reference documents. list/show/history/add/set each reach a purpose-built /docs endpoint.
 	"capability",
+	// OB-2004: reference documents. list/show/history/add/set each reach a purpose-built /docs endpoint.
 	"doc",
 	"plan",
 	"learning",

@@ -1,5 +1,5 @@
 import type { Ctx } from "../ctx.ts";
-import type { ApiCtx } from "../api/client-handlers.ts";
+import type { ApiClient } from "../api/client.ts";
 import { checkKey, capabilityWrites, listCapabilities, showCapability, type CapabilityInput } from "../capabilities.ts";
 import { UsageError } from "../errors.ts";
 import { print } from "../output.ts";
@@ -16,24 +16,39 @@ function render(c: Summary & { needs?: Summary["confirmed_needs"] }) {
   return lines.join("\n");
 }
 
-export async function cmdCapability(ctx: Ctx | ApiCtx) {
+export function cmdCapability(ctx: Ctx) {
+  const db = ctx.store ?? ctx.db;
+  return runCapability(ctx, {
+    capabilities: () => listCapabilities(db),
+    capability: (key) => showCapability(db, key),
+    writeCapability: (action, key, input) => capabilityWrites[action](db, key, input),
+  });
+}
+
+export async function runCapability(
+  ctx: Pick<Ctx, "args" | "flags" | "mode">,
+  io: Pick<ApiClient, "capabilities" | "capability" | "writeCapability">,
+) {
   const [sub = "list", key, ...rest] = ctx.args;
   const f = ctx.flags;
   const json = ctx.mode === "json";
   if (sub === "list") {
-    const rows = "client" in ctx ? await ctx.client.capabilities() : await listCapabilities(ctx.store ?? ctx.db);
+    const rows = await io.capabilities();
     print(json ? JSON.stringify(rows) : [...rows.map(render), `${rows.length} capabilities`].join("\n"));
     return;
   }
   if (!key) throw new UsageError("capability key required");
   checkKey(key);
   if (sub === "show") {
-    const row = "client" in ctx ? await ctx.client.capability(key) : await showCapability(ctx.store ?? ctx.db, key);
+    const row = await io.capability(key);
     print(json ? JSON.stringify(row) : render(row));
     return;
   }
   if (sub !== "add" && sub !== "set" && sub !== "confirm" && sub !== "need" && sub !== "propose")
     throw new UsageError("Expected capability add, set, list, show, need, confirm or propose");
+  if (sub === "add" && f.name !== undefined) throw new UsageError("Pass the name after the key, without --name");
+  if (sub !== "add" && rest.length)
+    throw new UsageError(sub === "set" ? "Use --name to rename a capability" : "Unexpected capability arguments");
   if (!f.by) throw new UsageError("--by required");
   if (f.on && f.on.length > 1) throw new UsageError("Supply one --on day");
   const input: CapabilityInput = {
@@ -48,9 +63,6 @@ export async function cmdCapability(ctx: Ctx | ApiCtx) {
     stage: f.stage,
   };
   const action = sub === "need" ? "needs" : sub;
-  const row =
-    "client" in ctx
-      ? await ctx.client.writeCapability(action, key, input)
-      : await capabilityWrites[action](ctx.store ?? ctx.db, key, input);
+  const row = await io.writeCapability(action, key, input);
   print(json ? JSON.stringify(row) : key);
 }
