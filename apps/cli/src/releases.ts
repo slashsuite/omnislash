@@ -1,7 +1,7 @@
 import { and, eq, getTableColumns, max } from "drizzle-orm";
 import { nowIso } from "./db.ts";
 import type { Store } from "./db/store.ts";
-import { AppError } from "./errors.ts";
+import { AppError, UsageError } from "./errors.ts";
 import { isUniqueViolation } from "./scheduled-jobs.ts";
 
 export const RELEASE_STAGES: Record<number, string> = {
@@ -98,10 +98,10 @@ export function setReleaseState(s: Store, id: string, { from, to, reason, at = n
 export type RegisterFilter = { stage?: number | undefined; state?: string | undefined; limit?: number | undefined };
 
 export async function releaseRegister(s: Store, { stage, state, limit }: RegisterFilter = {}) {
-  if (stage !== undefined && !validStage(stage)) throw new AppError("stage must be 1 to 7");
-  if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1)) throw new AppError("limit must be a positive integer");
+  if (stage !== undefined && !validStage(stage)) throw new UsageError("stage must be 1 to 7");
+  if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1)) throw new UsageError("limit must be a positive integer");
   if (state !== undefined && state !== "active" && state !== "paused" && state !== "closed") {
-    throw new AppError("status must be active, paused or closed");
+    throw new UsageError("status must be active, paused or closed");
   }
   const { initiative: i, initiativeRelease: r } = s.t;
   const rows = await s.q.select({ ...getTableColumns(r), title: i.title, business: i.business })

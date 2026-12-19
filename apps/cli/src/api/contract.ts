@@ -898,6 +898,9 @@ export interface NoteResponse {
 
 // --- GET /tags (OS-216) -------------------------------------------------------------------------------
 
+export type ReleaseRegisterResponse = Awaited<ReturnType<typeof import("../releases.ts").releaseRegister>>;
+export type { RegisterFilter } from "../releases.ts";
+
 export interface TagCountsResponse {
   /** Every tag in use, most used first; a scoped token counts only its own projects' items. */
   tags: Array<{ tag: string; count: number }>;

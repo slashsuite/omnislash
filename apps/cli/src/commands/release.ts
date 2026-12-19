@@ -1,10 +1,11 @@
+import type { RegisterFilter, ReleaseRegisterResponse } from "../api/contract.ts";
 import type { Ctx } from "../ctx.ts";
 import { asStore } from "../db/store.ts";
 import { UsageError } from "../errors.ts";
 import { print } from "../output.ts";
-import { RELEASE_STAGES, releaseRegister, showingLine, type RegisterFilter } from "../releases.ts";
+import { RELEASE_STAGES, releaseRegister, showingLine } from "../releases.ts";
 
-export async function runRelease(ctx: Pick<Ctx, "flags" | "args" | "mode">, load: (query: RegisterFilter) => ReturnType<typeof releaseRegister>) {
+export async function runRelease(ctx: Pick<Ctx, "flags" | "args" | "mode">, load: (query: RegisterFilter) => Promise<ReleaseRegisterResponse>) {
   if (ctx.args.length !== 1 || ctx.args[0] !== "list") throw new UsageError("usage: ob release list");
   const { stage, status, limit } = ctx.flags;
   if (status === "") throw new UsageError("--status must be active, paused or closed");

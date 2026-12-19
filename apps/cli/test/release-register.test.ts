@@ -25,8 +25,10 @@ test("release list reads the admin register through the API and refuses scoped t
     token: () => ({ token, path: "/nowhere", reason: null, message: null }),
     scopedTokens: () => ({ entries: [{ user: "reader", sha256: sha256Hex(scoped), projects: ["alpha"], families: ["items"] }], path: "/nowhere", message: null }),
   });
+  let httpStatus = 0;
   const transport: ApiTransport = async (req) => {
     const res = await serve(new Request(req.url, { method: req.method, headers: req.headers }));
+    httpStatus = res.status;
     return { status: res.status, body: await res.text() };
   };
   const list = (args: string[], bearer = token) => runCli(freshDbPath(), ["release", "list", ...args], {
@@ -42,6 +44,7 @@ test("release list reads the admin register through the API and refuses scoped t
     expect(text.out).toContain("showing 1 of 2");
     for (const args of [["--status", "unknown"], ["--stage", "8"], ["--limit", "0"]]) {
       expect((await list(args)).code).not.toBe(0);
+      expect(httpStatus).toBe(400);
     }
     const refused = await list(["--json"], scoped);
     expect(refused.code).not.toBe(0);

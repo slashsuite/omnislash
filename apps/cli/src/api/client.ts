@@ -6,7 +6,6 @@
 // this module produces. `redactToken` is the backstop for the last of those: a transport error from fetch
 // can carry the request back with it, so every error text goes through it before it reaches stderr.
 import { closeSync, openSync, renameSync, rmSync } from "node:fs";
-import type { RegisterFilter, releaseRegister } from "../releases.ts";
 import { AppError, UsageError } from "../errors.ts";
 import { CallTimeoutError, timeoutFromEnv, withDeadline } from "../deadline.ts";
 import { resolveAccessCredentials } from "./config.ts";
@@ -281,6 +280,8 @@ type SpinoffsQuery,
 	type StatusResponse,
 	type TagsRequest,
 	type TagsResponse,
+	type RegisterFilter,
+	type ReleaseRegisterResponse,
 	type TagCountsResponse,
 	type TrackerMoveRequest,
 	type TrackerMoveResponse,
@@ -904,7 +905,7 @@ export class ApiClient {
 		return this.call("POST", path.tags(id), body);
 	}
 
-	releases({ stage, state, limit }: RegisterFilter): ReturnType<typeof releaseRegister> {
+	releases({ stage, state, limit }: RegisterFilter): Promise<ReleaseRegisterResponse> {
 		return this.call("GET", `${path.releases}${queryString({ stage, status: state, limit })}`);
 	}
 
