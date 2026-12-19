@@ -2105,6 +2105,29 @@ async function route(
       if (segments[2] === "reopen") return json(await plans.reopen(second, await readJson(req)));
     }
   }
+  if (head === "staff") {
+    const staff = h.staffAdmin(store);
+    const q = url.searchParams;
+    if (method === "GET" && segments.length === 1) return json(await staff.list());
+    if (method === "GET" && second === "resolve" && segments.length === 2)
+      return json(await staff.resolve({
+        email: q.get("email") ?? undefined, releaseId: q.get("release") ?? undefined,
+        decision: q.get("decision") ?? undefined, madeBy: q.get("made_by") ?? undefined,
+      }));
+    if (method !== "POST") return null;
+    const [, , key, action, end] = segments;
+    if (second === "bootstrap-ceo" && segments.length === 2) return json(await staff.bootstrapCeo(await readJson(req)), 201);
+    if (second === "roles" && segments.length === 2) return json(await staff.setRole(await readJson(req)), 201);
+    if (second === "roles" && key === "end" && segments.length === 3) return json(await staff.endRole(await readJson(req)));
+    if (second === "projects" && key && action === "roles") {
+      if (segments.length === 4) return json(await staff.assign(key, await readJson(req)), 201);
+      if (segments.length === 5 && end === "end") return json(await staff.unassign(key, await readJson(req)));
+    }
+    if (second === "grants" && segments.length === 2) return json(await staff.grant(await readJson(req)), 201);
+    if (second === "grants" && key && action === "revoke" && segments.length === 4) {
+      return json(await staff.revoke(key, await readJson(req)));
+    }
+  }
   if (head === "capabilities") {
     if (method === "GET" && segments.length === 1) return json(await h.listCapabilities(store));
     if (method === "GET" && second && segments.length === 2) return json(await h.showCapability(store, second));

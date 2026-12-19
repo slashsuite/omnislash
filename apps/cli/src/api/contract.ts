@@ -345,6 +345,15 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
   { method: "POST", path: "/plans/:id/set", family: "plans", what: "edit planning fields" },
   { method: "POST", path: "/plans/:id/resolve", family: "plans", what: "resolve a question or risk" },
   { method: "POST", path: "/plans/:id/reopen", family: "plans", what: "reopen a question or risk" },
+  { method: "GET", path: "/staff", family: "staff", what: "list active staff roles and grants" },
+  { method: "GET", path: "/staff/resolve", family: "staff", what: "resolve staff authority" },
+  { method: "POST", path: "/staff/bootstrap-ceo", family: "staff", what: "appoint the first CEO" },
+  { method: "POST", path: "/staff/roles", family: "staff", what: "set a company role" },
+  { method: "POST", path: "/staff/roles/end", family: "staff", what: "end a company role" },
+  { method: "POST", path: "/staff/projects/:key/roles", family: "staff", what: "assign a project role" },
+  { method: "POST", path: "/staff/projects/:key/roles/end", family: "staff", what: "end a project role" },
+  { method: "POST", path: "/staff/grants", family: "staff", what: "appoint a grant" },
+  { method: "POST", path: "/staff/grants/:id/revoke", family: "staff", what: "revoke a grant" },
   { method: "GET", path: "/capabilities", family: "capabilities", what: "list capabilities" },
   { method: "POST", path: "/capabilities", family: "capabilities", what: "record a capability" },
   { method: "GET", path: "/capabilities/:key", family: "capabilities", what: "show a capability and all needs" },
@@ -462,6 +471,7 @@ export const OB_API_PERSONAL_FAMILIES: readonly string[] = ["secrets", "creds", 
 
 /** OS-178: the families only the admin token reaches. Named, so a new family must be classified. */
 export const OB_API_ADMIN_FAMILIES: readonly string[] = [
+  "staff",
   "alerts", "brief", "cal", "capabilities", "ci", "config", "creds", "cursors", "db", "deploys", "docs", "plans",
   "focus", "github", "gmail", "google", "health", "host-jobs", "issues", "jobs", "learnings", "log", "machine",
   "overnight", "people", "releases", "review-misses", "roadmaps", "schedules", "secrets", "slack", "snapshot", "standup",

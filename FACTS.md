@@ -9,7 +9,7 @@ It is in alpha, so anything may change or break.
 ## Today
 - `reference-doc-version`: `ob doc show` prints the current version (kept versions plus one). `ob doc set --expect-version <n>` refuses a stale save. Without the flag, saves work as before.
 - `held-input`: Jasper can refuse likely IDs, cards and bank details and hold uncertain input for information officer review. Holds expire after five weekdays. Expiry runs on access, with no scheduled job or user interface yet.
-- `jasper-staff`: Jasper stores company and project roles and grants. Its authority check uses an injected employment directory and checks each delegation against the release, decision and current role holder.
+- `jasper-staff`: Local and admin API users can use `ob staff` to appoint the first CEO, manage company and project roles and grants, and resolve authority. Jasper treats addresses on the configured sign-in domain as employed and checks each delegation against the release, decision and current role holder.
 - `jasper-incidents`: Jasper stores an incident receipt, Needs you entries and queued mail together before checking details. Only the current information officer and deputy can read saved details. No production sender or incident page is connected yet.
 - `jasper-popia`: Jasper stores 14 POPIA checks per release with PM records, session-based IO decisions and revision history. Discovery requires at least one mark and approval of every marked item. Real processing requires approval of all 14. These internal checks have no screen or command yet.
 - `release-register`: Jasper initiatives keep a stable key across releases. Each release tracks its own stage and dates. Admins can read the instance-wide register and portfolio counts with `ob release list`.

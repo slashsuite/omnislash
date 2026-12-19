@@ -73,6 +73,7 @@ export interface ReadRule extends InvocationRule {
  * entry below was justified by reading its handler, not by the shape of its name.
  */
 export const READ_COMMANDS: Record<string, ReadRule> = {
+  staff: { subs: ["list", "resolve"] },
   // pure queries over item state
   next: { bare: true },
   status: { bare: true },

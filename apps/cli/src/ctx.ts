@@ -28,6 +28,8 @@ export interface Flags {
   server?: string;
   priority?: string;
   body?: string;
+  decision?: string[];
+  "made-by"?: string;
   tag?: string[];
   link?: string;
   url?: string;

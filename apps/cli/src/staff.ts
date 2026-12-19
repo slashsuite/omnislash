@@ -118,7 +118,7 @@ async function release(s: Store, id: string) {
   return row;
 }
 type GrantRow = Store["t"]["staffGrant"]["$inferSelect"];
-function current(g: GrantRow, at: string) {
+export function current(g: GrantRow, at: string) {
   return (!g.revoked_at || g.revoked_at > at) && g.appointed_at <= at && (!g.ends_at || g.ends_at > at);
 }
 async function grants(s: Store, email: string, at: string) {
