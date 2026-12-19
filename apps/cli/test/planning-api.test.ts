@@ -1,3 +1,5 @@
+import { testId } from "./held-input-story.ts";
+import { absent, stamps } from "./jasper-write-story.ts";
 import { getTags } from "../src/items.ts";
 import { expect, test } from "bun:test";
 import type { ApiTransport } from "../src/api/client.ts";
@@ -34,6 +36,25 @@ test("plan commands use the admin API and stay out of list --open", async () => 
       return JSON.parse(result.out);
     }
     const base = ["--initiative", "PRJ-14", "--release", "R1", "--project", "intake"];
+    const bad = await run("plan", "add", "question", testId(), ...base);
+    expect(bad.code).not.toBe(0);
+    expect(bad.err).toContain("Looks like an ID number");
+    for (const input of [{ title: testId() }, { extra: testId() }, { title: "x", extra: { note: testId() } }]) {
+      const response = await transport({
+        url: "https://ob.example.test/api/ob/plans", method: "POST",
+        body: JSON.stringify(input), headers: {},
+      });
+      expect(response.status).toBe(400);
+      expect(response.body).toContain("Looks like an ID number");
+    }
+    const held = await transport({
+      url: "https://ob.example.test/api/ob/plans", method: "POST",
+      body: JSON.stringify({ title: "1234567890" }), headers: {},
+    });
+    expect(held.status).toBe(409);
+    expect(held.body).toContain("hold ");
+    await absent(store, testId());
+    expect(await store.q.select().from(store.t.planningDetail)).toEqual([]);
     const q = await ok("plan", "add", "question", "Intake", ...base, "--owner", "PM", "--due", "2027-02-20");
     expect(q.key).toBe("Q1");
     expect((await run("plan", "list", "--initiative", "PRJ-14", "--owner", "PM")).err).toContain("--owner");
@@ -62,6 +83,7 @@ test("plan commands use the admin API and stay out of list --open", async () => 
       expect((await run("plan", action, q.id, "--expect", "1")).err).toContain("changed since you read it");
     }
     expect(await ok("plan", "show", q.id)).toEqual(reopened);
+    expect(await stamps(store, "admin")).toEqual(["plan.add", "plan.set", "plan.resolve", "plan.reopen"]);
     expect((await ok("plan", "add", "scope", "WhatsApp", ...base, "--out")).scope_state).toBe("out");
     expect((await run("add", "Bare", "--type", "planning")).err).toContain("ob plan add");
     const unknown = await api(new Request("https://ob.example.test/api/ob/plans/x/foo", {
@@ -77,6 +99,33 @@ test("plan commands use the admin API and stay out of list --open", async () => 
     expect(await bare.text()).toContain("ob plan add");
     await ok("add", "Build intake", "--project", "intake");
     expect(await ok("list", "--open")).toMatchObject([{ title: "Build intake" }]);
+  } finally {
+    db.close();
+  }
+});
+
+test("Local plan writes screen titles and keys and stamp the caller", async () => {
+  const db = freshDb();
+  try {
+    const s = sqliteStoreFor(db);
+    await registerTestProject(s, { name: "intake", kind: "home" });
+    const run = (...args: string[]) => runCli(db.filename, ["plan", ...args, "--json"]);
+    const add = (...args: string[]) => run("add", "question", ...args, "--initiative", "PRJ-14", "--release", "R1", "--project", "intake");
+    for (const args of [[testId()], ["Title", "--key", "Q" + testId()]]) {
+      const result = await add(...args);
+      expect(result.code).not.toBe(0);
+      expect(result.err).toContain("Looks like an ID number");
+    }
+    const held = await add("1234567890");
+    expect(held.code).not.toBe(0);
+    expect(held.err).toContain("hold ");
+    expect(await s.q.select().from(s.t.planningDetail)).toEqual([]);
+    const { id } = JSON.parse((await add("Title")).out);
+    expect((await run("set", id, "--expect", "1", "--title", "Changed")).code).toBe(0);
+    expect((await run("resolve", id, "--expect", "2", "--resolution", "Done")).code).toBe(0);
+    expect((await run("reopen", id, "--expect", "3")).code).toBe(0);
+    expect((await run("reopen", id, "--expect", "1")).err).toContain("changed since you read it");
+    expect(await stamps(s, "human")).toEqual(["plan.add", "plan.set", "plan.resolve", "plan.reopen"]);
   } finally {
     db.close();
   }

@@ -2092,7 +2092,7 @@ async function route(
   }
 
   if (head === "plans") {
-    const plans = h.plans(store);
+    const plans = h.plans(store, { by: actingAs.get(req) ?? ADMIN_PRINCIPAL.user });
     if (segments.length === 1 && method === "GET") {
       const query = Object.fromEntries(url.searchParams);
       return json(await plans.list({ ...query, open: query.open === "true" }));
@@ -2144,7 +2144,7 @@ async function route(
       state: optString(body, "state"), initiative: optString(body, "initiative"),
       release: optString(body, "release"), stage: optString(body, "stage"),
     };
-    return json(await h.capabilityWrites[action](store, key, input), action === "add" ? 201 : 200);
+    return json(await h.writeCapability(store, { by: actingAs.get(req) ?? ADMIN_PRINCIPAL.user }, action, key, input), action === "add" ? 201 : 200);
   }
 
   if (head === "docs") {

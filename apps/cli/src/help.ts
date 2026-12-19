@@ -720,6 +720,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
   plan: {
     section: "Projects & Docs",
     summary: "Track planning items outside the work queue",
+    notes: ["Saves record the caller and refuse or hold sensitive input."],
     usage: [
       "plan add <kind> <title> --initiative <ref> --release <Rn> [--project <p>] [--key <key>]",
       "plan list --initiative <ref> [--release <Rn>] [--kind <kind>] [--open]",
@@ -768,7 +769,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       "capability propose <key> --initiative I --by X [--on D]",
     ],
     acceptsPositional: true,
-    notes: ["Kinds are none, release, provider_project and vendor.", "States are proposed, planned and live. Days use YYYY-MM-DD."],
+    notes: ["Saves refuse or hold sensitive input and record the caller separately from --by.", "Kinds are none, release, provider_project and vendor.", "States are proposed, planned and live. Days use YYYY-MM-DD."],
   },
 
   doc: {

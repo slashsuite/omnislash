@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { and, eq, inArray, isNull } from "drizzle-orm";
+import { jasperWrite, type WriteCaller } from "./jasper-write.ts";
 import { nowIso } from "./db.ts";
 import { asStore, type Store } from "./db/store.ts";
 import { UsageError } from "./errors.ts";
@@ -217,3 +218,9 @@ export const capabilityWrites = {
   confirm: confirmNeed,
   propose: proposeProvider,
 };
+
+export function writeCapability(db: Db, caller: WriteCaller, action: keyof typeof capabilityWrites, key: string, input: CapabilityInput) {
+  return jasperWrite<unknown>(db, {}, caller, {
+    name: `capability.${action}`, target: `capability:${action}`, texts: { ...input, key },
+  }, s => capabilityWrites[action](s, key, input));
+}

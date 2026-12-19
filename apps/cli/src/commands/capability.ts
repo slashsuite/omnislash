@@ -1,6 +1,7 @@
+import { HUMAN_ACTOR } from "../decisions.ts";
 import type { Ctx } from "../ctx.ts";
 import type { ApiClient } from "../api/client.ts";
-import { checkKey, capabilityWrites, listCapabilities, showCapability, type CapabilityInput } from "../capabilities.ts";
+import { checkKey, writeCapability, listCapabilities, showCapability, type CapabilityInput } from "../capabilities.ts";
 import { UsageError } from "../errors.ts";
 import { print } from "../output.ts";
 import { localToday } from "../overnight.ts";
@@ -21,7 +22,7 @@ export function cmdCapability(ctx: Ctx) {
   return runCapability(ctx, {
     capabilities: () => listCapabilities(db),
     capability: (key) => showCapability(db, key),
-    writeCapability: (action, key, input) => capabilityWrites[action](db, key, input),
+    writeCapability: (action, key, input) => writeCapability(db, { by: HUMAN_ACTOR }, action, key, input),
   });
 }
 
@@ -56,8 +57,8 @@ export async function runCapability(
     return;
   }
   if (!key) throw new UsageError("capability key required");
-  checkKey(key);
   if (sub === "show") {
+    checkKey(key);
     const row = await io.capability(key);
     print(json ? JSON.stringify(row) : render(row));
     return;
