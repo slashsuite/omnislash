@@ -55,6 +55,29 @@ describe("reference documents on Postgres (OB-2004)", () => {
   );
 
   test(
+    "only one concurrent save can replace the same expected version",
+    async () => {
+      const lease = await leaseRealPgDb();
+      const store = await openStore({ kind: "postgres", connection: lease.options as unknown as Record<string, unknown> });
+      try {
+        await registerTestProject(store, { name: "personal", kind: "home" });
+        const doc = await docCreate(store, { title: "Race", project: "personal", body: "original" });
+        const row = (await getItem(store, doc.id))!;
+        const results = await Promise.allSettled(
+          ["first", "second"].map((body) => docSet(store, row, { body, expect_version: 1 })),
+        );
+        expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+        expect(String(results.find((r) => r.status === "rejected")?.reason)).toContain("changed since you read it");
+        expect(await referenceVersions(store, doc.id)).toHaveLength(1);
+        expect((await getItem(store, doc.id))!.body).toBe(results[0]!.status === "fulfilled" ? "first" : "second");
+      } finally {
+        await store.close?.();
+      }
+    },
+    spawnBudget(3),
+  );
+
+  test(
     "two edits at once keep two distinct versions, and two notes at once keep both notes",
     async () => {
       const lease = await leaseRealPgDb();

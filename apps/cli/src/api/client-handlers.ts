@@ -54,7 +54,7 @@ import { renderAlertDigest, renderAlerts } from "../commands/alerts.ts";
 import { renderDecisionList } from "../commands/decision.ts";
 import { assertGenericCreate } from "../items.ts";
 import { cmdPlan } from "../commands/plan.ts";
-import { bodyFromFlags, DOC_USAGE, emitDoc, emitDocHistory, emitDocList, emitDocWritten, pickVersion } from "../commands/doc.ts";
+import { bodyFromFlags, DOC_USAGE, emitDoc, emitDocHistory, emitDocList, emitDocWritten, parseExpectVersion, pickVersion } from "../commands/doc.ts";
 import { renderLearningList } from "../commands/learning.ts";
 import { renderRoadmapList } from "../commands/roadmap.ts";
 import { effectiveText } from "../commands/standup.ts";
@@ -2008,7 +2008,7 @@ async function apiDoc(ctx: ApiCtx): Promise<void> {
 		const id = ctx.args[1];
 		if (!id) throw new UsageError(`doc ${sub} requires an <id|ref>`);
 		if (sub === "set") {
-			emitDocWritten(ctx, await ctx.client.docSet(id, { title: str(ctx.flags, "title"), body: bodyFromFlags(ctx.flags) }));
+			emitDocWritten(ctx, await ctx.client.docSet(id, { expect_version: parseExpectVersion(str(ctx.flags, "expect-version")), title: str(ctx.flags, "title"), body: bodyFromFlags(ctx.flags) }));
 			return;
 		}
 		const doc = await ctx.client.doc(id);

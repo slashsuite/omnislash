@@ -153,6 +153,7 @@ export const FLAGS = {
   "test": { type: "string" },
   "resolution": { type: "string" },
   expect: { type: "string" },
+  "expect-version": { type: "string" },
   "blocking": { type: "boolean" },
   "no-blocking": { type: "boolean" },
   "in": { type: "boolean" },

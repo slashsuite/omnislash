@@ -355,7 +355,7 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
   { method: "GET", path: "/docs", family: "docs", what: "reference documents, newest updated first (?project=) (OB-2004)" },
   { method: "POST", path: "/docs", family: "docs", what: "create a reference document ({title, project, body})" },
   { method: "GET", path: "/docs/:id", family: "docs", what: "one reference document: its whole body and its earlier versions" },
-  { method: "POST", path: "/docs/:id/set", family: "docs", what: "replace a reference's title and/or body in place; the replaced text is kept as a version" },
+  { method: "POST", path: "/docs/:id/set", family: "docs", what: "replace a reference's title and/or body in place; keep the replaced text and refuse a stale expect_version" },
   { method: "GET", path: "/learnings", family: "learnings", what: "learning items (?status=)" },
   { method: "GET", path: "/learnings/:id", family: "learnings", what: "one learning item with detail" },
   { method: "GET", path: "/roadmaps", family: "roadmaps", what: "roadmap items with progress" },
@@ -2406,6 +2406,8 @@ interface DocVersion {
 }
 
 export interface DocResponse extends DocListRow {
+  /** Current version, one plus the number of earlier versions. */
+  version: number;
   body: string;
   status: string;
   created_at: string;
@@ -2420,6 +2422,7 @@ export interface DocCreateRequest {
 }
 
 export interface DocSetRequest {
+  expect_version?: number | undefined;
   title?: string | undefined;
   body?: string | undefined;
 }

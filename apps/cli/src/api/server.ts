@@ -8,6 +8,7 @@
 // API leaks: AUTH FIRST, before the path is looked at, before a body is read, before the store is
 // touched. An unauthenticated request must not be able to tell a real route from a typo, and must not be
 // able to make the server do work.
+import { parseExpectVersion } from "../commands/doc.ts";
 import { join } from "node:path";
 import type { Store } from "../db/store.ts";
 import { AppError, UsageError } from "../errors.ts";
@@ -2141,7 +2142,7 @@ async function route(
     }
     if (second !== undefined && segments.length === 3 && segments[2] === "set" && method === "POST") {
       const body = await readJson(req);
-      return json(await h.docSetHandler(store, second, { title: optString(body, "title"), body: optString(body, "body") }));
+      return json(await h.docSetHandler(store, second, { expect_version: parseExpectVersion(body.expect_version), title: optString(body, "title"), body: optString(body, "body") }));
     }
     if (second !== undefined && segments.length === 2 && method === "GET") {
       return json(await h.docShow(store, second));

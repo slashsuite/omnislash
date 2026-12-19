@@ -2,7 +2,7 @@
 //
 // Local half: the real command through `runCli` against a temp SQLite file. API half: the same commands
 // through the API client against the in-process server (`createObApi`), as `ob decision` is proven.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setSystemTime, test } from "bun:test";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { sqliteStoreFor } from "../../../apps/cli/src/db/store.ts";
 import { createObApi } from "../../../apps/cli/src/api/server.ts";
@@ -10,7 +10,8 @@ import { API_HANDLERS } from "../../../apps/cli/src/api/client-handlers.ts";
 import { API_ROUTED_COMMANDS } from "../../../apps/cli/src/api/routing.ts";
 import type { ApiTransport } from "../../../apps/cli/src/api/client.ts";
 import { computeAlerts } from "../../../apps/cli/src/commands/alerts.ts";
-import { createItem, referenceVersions } from "../../../apps/cli/src/items.ts";
+import { docRead, docSet } from "../../../apps/cli/src/commands/doc.ts";
+import { createItem, getItem, referenceVersions } from "../../../apps/cli/src/items.ts";
 import { setTodayRank } from "../../../apps/cli/src/workflow.ts";
 import { freshDbPath, runCli, spawnBudget, addProject } from "../../../apps/cli/test/helpers.ts";
 
@@ -58,6 +59,39 @@ describe("the reference never enters the queue (1)", () => {
   });
 });
 
+async function checkVersionedSave(path: string, id: string, deps = {}) {
+  const show = async () => JSON.parse(await ok(path, ["doc", "show", id, "--json"], deps));
+  expect((await show()).version).toBe(1);
+  expect(await ok(path, ["doc", "show", id], deps)).toContain("version 1, updated");
+  const set = ["doc", "set", id, "--body", "replaced"];
+  await ok(path, [...set, "--expect-version", "1"], deps);
+  const saved = await show();
+  expect(saved).toMatchObject({ version: 2, body: "replaced" });
+  for (const args of [["--title", "stale", "--expect-version", "1"], ["--expect-version", "1"], ["--expect-version", "3"]]) {
+    const result = await runCli(path, [...set, ...args], deps);
+    expect(result.code).not.toBe(0);
+    expect(result.err).toContain("changed since you read it");
+  }
+  for (const value of ["0", "-1", "1.5", "abc", "01", "9007199254740992"]) {
+    const result = await runCli(path, [...set, `--expect-version=${value}`], deps);
+    expect(result.code).not.toBe(0);
+    expect(result.err).toContain("invalid --expect-version");
+  }
+  expect(await show()).toEqual(saved);
+  expect(JSON.parse(await ok(path, ["doc", "history", id, "--json"], deps))).toHaveLength(1);
+}
+
+test("doc set checks the expected version even for a no-op and after a note", async () => {
+  const { path, id } = await seeded();
+  await checkVersionedSave(path, id);
+  await ok(path, ["note", id, "extra"]);
+  const stale = await runCli(path, ["doc", "set", id, "--body", "lost note", "--expect-version", "2"]);
+  expect(stale.code).not.toBe(0);
+  expect(stale.err).toContain("version 3, you expected 2");
+  await ok(path, ["doc", "set", id, "--body", "unchecked"]);
+  expect(JSON.parse(await ok(path, ["doc", "show", id, "--json"]))).toMatchObject({ body: "unchecked", version: 4 });
+});
+
 describe("every change keeps a version (2)", () => {
   test("doc set --body, doc set --title alone, ob edit --body and ob note each write one", async () => {
     const { path, id } = await seeded();
@@ -95,6 +129,22 @@ describe("every change keeps a version (2)", () => {
     expect(raw).toBe(BODY_ONE);
     const v1json = JSON.parse(await ok(path, ["doc", "show", id, "--version", "1", "--json"]));
     expect(v1json.body).toBe(BODY_ONE);
+    expect(v1json.version).toBe(1);
+  });
+
+  test("replacing identical text twice in one millisecond keeps both changes", async () => {
+    const { path, id } = await seeded();
+    const db = openDb(path);
+    const row = (await getItem(db, id))!;
+    setSystemTime(new Date());
+    try {
+      for (const body of ["Y", BODY_ONE, "Y"]) await docSet(db, row, { body });
+      expect(await referenceVersions(db, id)).toHaveLength(3);
+      expect(await docRead(db, row)).toMatchObject({ version: 4, body: "Y" });
+    } finally {
+      setSystemTime();
+      db.close();
+    }
   });
 
   test("an edit that changes nothing writes no version", async () => {
@@ -190,7 +240,7 @@ describe("over the API (5)", () => {
 
     const id = (await ok(clientDb, ["doc", "add", "Bumble profile", "--project", "personal", "--body", BODY_ONE, "--quiet"], deps)).trim();
     expect(id.length).toBeGreaterThan(0);
-    await ok(clientDb, ["doc", "set", id, "--body", "replaced"], deps);
+    await checkVersionedSave(clientDb, id, deps);
     await ok(clientDb, ["doc", "set", id, "--title", "Renamed"], deps);
 
     const history = JSON.parse(await ok(clientDb, ["doc", "history", id, "--json"], deps));

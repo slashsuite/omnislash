@@ -38,6 +38,7 @@ export interface Flags {
   refs?: string;
   owner?: string;
   expect?: string;
+  "expect-version"?: string;
   rank?: string;
   /** OB-2083: `ob order`. */
   top?: boolean;
