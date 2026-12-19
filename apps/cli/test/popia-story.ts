@@ -2,7 +2,7 @@ import { expect } from "bun:test";
 import type { Store } from "../src/db/store.ts";
 import { docCreate } from "../src/commands/doc.ts";
 import { registerTestProject } from "./helpers.ts";
-import { type Actor, openChecklist, markDiscovery, recordItem, signItem, reopenItems, popiaAllows, popiaCheck6 } from "../src/popia.ts";
+import { POPIA, type Actor, openChecklist, markDiscovery, recordItem, signItem, reopenItems, popiaAllows, popiaCheck6 } from "../src/popia.ts";
 
 export async function popiaStory(s: Store) {
   const rel = { initiative: "PRJ-14", release: "R1" };
@@ -11,6 +11,7 @@ export async function popiaStory(s: Store) {
   const deputy: Actor = { email: "deputy@example.org", roles: ["deputy_io"], session: true };
   const intake = "2026-12-03", scope = "2027-01-08", drill = "2027-01-11";
   const all = Array.from({ length: 14 }, (_, i) => "POP-" + (i + 1));
+  expect(Object.keys(POPIA)).toEqual(all);
   // The story leaves the sample and data map's discovery items unspecified.
   const discovery = ["POP-2", "POP-3", "POP-6"];
   const cleared = { decision: "cleared" } as const;
