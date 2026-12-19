@@ -1312,6 +1312,45 @@ export const initiativeRelease = sqliteTable("initiative_release", {
   closed_at: text(),
 }, (t) => [uniqueIndex("initiative_release_seq").on(t.initiative_key, t.seq)]);
 
+export const staffRole = sqliteTable("staff_role", {
+  id: integer().primaryKey({ autoIncrement: true }),
+  email: text().notNull(),
+  role: text().notNull(),
+  set_by: text().notNull(),
+  set_at: text().notNull(),
+  ended_at: text(),
+  ended_by: text(),
+}, (t) => [index("staff_role_email").on(t.email)]);
+
+export const projectRole = sqliteTable("project_role", {
+  id: integer().primaryKey({ autoIncrement: true }),
+  initiative_key: text().notNull().references(() => initiative.key),
+  role: text().notNull(),
+  email: text().notNull(),
+  assigned_by: text().notNull(),
+  assigned_at: text().notNull(),
+  ended_at: text(),
+  ended_by: text(),
+}, (t) => [uniqueIndex("project_role_active").on(t.initiative_key, t.role).where(sql`${t.ended_at} is null`)]);
+
+export const staffGrant = sqliteTable("staff_grant", {
+  id: integer().primaryKey({ autoIncrement: true }),
+  kind: text().notNull(),
+  grantee: text().notNull(),
+  release_id: text().references(() => initiativeRelease.id),
+  role: text(),
+  decisions: text(),
+  holder: text(),
+  holder_role_id: integer().references(() => projectRole.id),
+  absence_reason: text(),
+  appointed_by: text().notNull(),
+  appointed_at: text().notNull(),
+  ends_at: text(),
+  revoked_at: text(),
+  revoked_by: text(),
+  revoke_reason: text(),
+}, (t) => [index("staff_grant_grantee").on(t.grantee)]);
+
 export const popiaItem = sqliteTable("popia_item", {
 	initiative: text().notNull(),
 	release: text().notNull(),
