@@ -3,14 +3,12 @@ import { eq, getTableColumns, like, or } from "drizzle-orm";
 import type { Store } from "../src/db/store.ts";
 import { AppError } from "../src/errors.ts";
 import { listHolds, purgeExpiredHolds, purgeHold, readHold, releaseHold, screenInput } from "../src/held-input.ts";
-import { refusalMessage } from "../src/sensitive-check.ts";
 
 // Synthetic twelve-digit prefix, with the check digit calculated independently.
 export function testId(prefix = "000229555508") {
-  const sum = prefix.split("").reduce(
-    (total, digit, i) => total + (i % 2 ? Number("0246813579"[Number(digit)]) : Number(digit)),
-    0,
-  );
+  const sum = prefix
+    .split("")
+    .reduce((total, digit, i) => total + (i % 2 ? Number("0246813579"[Number(digit)]) : Number(digit)), 0);
   return prefix + ((10 - (sum % 10)) % 10);
 }
 
@@ -53,14 +51,14 @@ export async function heldInputStory(s: Store) {
     "account 62123456789",
     `+27 82 123 4567 and ${testId()}`,
   ]) {
-    const result = await screen(text);
+    const result = await screenInput(s, { text, target: text.startsWith("+") ? "incident:detail" : target, by: pm.by });
     if (result.verdict !== "refuse") throw new Error("Expected refusal");
-    expect(refusalMessage(result.kind)).not.toContain(text);
+    expect(Object.keys(result).sort()).toEqual(["kind", "verdict"]);
     await absent(text);
   }
   expect(await s.q.select().from(h)).toEqual([]);
   const refused = await s.q.select().from(e).where(eq(e.type, "content.refused"));
-  expect(refused.length).toBeGreaterThanOrEqual(4);
+  expect(refused).toHaveLength(5);
   for (const event of refused) expect(Object.keys(JSON.parse(event.payload!)).sort()).toEqual(["kind", "target"]);
 
   async function hold(text: string) {

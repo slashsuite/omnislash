@@ -20,7 +20,7 @@ test("Recognize definite and uncertain formats without treating planning dates a
     ["4111-1111-1111-1111", "payment card"],
     ["GB82 WEST 1234 5698 7654 32 today", "IBAN"],
     ["gb82west12345698765432", "IBAN"],
-    ...["account", "ACC", "acct", "a/c", "rekening"].map(
+    ...["account", "ACC", "acct", "a/c", "rekening", "bankrekening", "rekeningnr", "bankrekeningnommer"].map(
       (word) => [word + " ".repeat(30) + "1234567", "bank account"] as const,
     ),
   ] as const)
@@ -42,6 +42,8 @@ test("Recognize definite and uncertain formats without treating planning dates a
     "A1234567",
     "08212345",
     "account 123456",
+    "AC71 build runs on staging",
+    "AC10 includes all tests",
     "acc" + " ".repeat(31) + "1234567",
     "2026-03-16 12:34:56 2026-03-17",
     "staff@example.org",

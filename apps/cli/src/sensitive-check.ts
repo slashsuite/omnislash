@@ -30,12 +30,19 @@ function validId(digits: string) {
 function ibanAt(text: string, start: number) {
   // Try each possible end so trailing prose can't hide a valid spaced IBAN.
   let value = "";
+  let standardGroups = true;
   for (let i = start; i < text.length && value.length < 34; i++) {
     const c = text.charAt(i);
-    if (c === " ") continue;
+    if (c === " ") {
+      if (value.length % 4 !== 0) standardGroups = false;
+      continue;
+    }
     if (!/[a-z0-9]/i.test(c)) break;
     value += c.toUpperCase();
     if (value.length < 15 || /[a-z0-9]/i.test(text.charAt(i + 1))) continue;
+    // Avoid joining a planning key and prose into a checksum match. Keep
+    // nonstandard spacing for account details containing digits.
+    if (!standardGroups && !/\d/.test(value.slice(4))) continue;
     let remainder = 0;
     for (const digit of value.slice(4) + value.slice(0, 4)) {
       const n = Number.parseInt(digit, 36);
@@ -58,8 +65,8 @@ export function checkContent(text: string): ContentFinding {
     if (
       digits.length >= 7 &&
       digits.length <= 11 &&
-      /\b(?:account|acc|acct|a\/c|rekening)\b[\s\S]{0,30}$/i.test(
-        input.slice(Math.max(0, match.index - 38), match.index),
+      /\b(?:account|acc|acct|a\/c|(?:bank)?rekening(?:nommer|nr)?)\b[\s\S]{0,30}$/i.test(
+        input.slice(Math.max(0, match.index - 49), match.index),
       )
     )
       return { verdict: "refuse", kind: "bank account" };
