@@ -1310,3 +1310,34 @@ export const initiativeRelease = sqliteTable("initiative_release", {
   stage_entered_at: text().notNull(),
   closed_at: text(),
 }, (t) => [uniqueIndex("initiative_release_seq").on(t.initiative_key, t.seq)]);
+
+export const popiaItem = sqliteTable("popia_item", {
+	initiative: text().notNull(),
+	release: text().notNull(),
+	pop_id: text().notNull(),
+	discovery: integer().notNull().default(0),
+	applicable: integer(),
+	evidence: text().notNull().default("[]"),
+	reason: text(),
+	recorded_by: text(),
+	recorded_at: text(),
+	decision: text(),
+	exception: integer().notNull().default(0),
+	exception_evidence: text().notNull().default("[]"),
+	decided_by: text(),
+	decided_role: text(),
+	decided_at: text(),
+	reopened_reason: text(),
+	revision: integer().notNull().default(1),
+}, (t) => [uniqueIndex("popia_release_item").on(t.initiative, t.release, t.pop_id)]);
+
+export const popiaHistory = sqliteTable("popia_history", {
+	initiative: text().notNull(),
+	release: text().notNull(),
+	pop_id: text().notNull(),
+	action: text().notNull(),
+	actor: text().notNull(),
+	actor_role: text().notNull(),
+	at: text().notNull(),
+	payload: text().notNull(),
+});

@@ -1,12 +1,13 @@
 # OmniSlash facts
 
-Checked against main at dd50c940 on 2026-12-19.
+Checked against main at 42c60362 on 2026-12-19.
 
 ## What it is
 OmniSlash is a command-line tool for keeping track of tickets, projects and the agents that work on them.
 It is in alpha, so anything may change or break.
 
 ## Today
+- `jasper-popia`: Jasper stores 14 POPIA checks per release with PM records, session-based IO decisions and revision history. Discovery requires at least one mark and approval of every marked item. Real processing requires approval of all 14. These internal checks have no screen or command yet.
 - `release-register`: Jasper initiatives keep a stable key across releases. Each release tracks its own stage and dates. Admins can read the instance-wide register and portfolio counts with `ob release list`.
 - `planning`: `ob plan` tracks questions, risks, scope, requirements, acceptance criteria, decisions and sign-offs by initiative and release outside the build queue. Keys stay fixed across release changes.
 - `capability`: The PM records capabilities, including proposals, and needs by initiative and release. Only confirmations made during Scoping count. A provider proposal is due and allowed once two distinct initiatives confirm, if the provider is absent or a release and no proposal exists. The admin-only API records who made each change and on which day.
