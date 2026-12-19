@@ -118,16 +118,11 @@ async function release(s: Store, id: string) {
 }
 type GrantRow = Store["t"]["staffGrant"]["$inferSelect"];
 function current(g: GrantRow, at: string) {
-  return !g.revoked_at && g.appointed_at <= at && (!g.ends_at || g.ends_at > at);
+  return (!g.revoked_at || g.revoked_at > at) && g.appointed_at <= at && (!g.ends_at || g.ends_at > at);
 }
 async function grants(s: Store, email: string, at: string) {
   const t = s.t.staffGrant;
-  return (
-    await s.q
-      .select()
-      .from(t)
-      .where(and(eq(t.grantee, email), isNull(t.revoked_at)))
-  ).filter((g) => current(g, at));
+  return (await s.q.select().from(t).where(eq(t.grantee, email))).filter((g) => current(g, at));
 }
 async function covered(s: Store, g: GrantRow, rows: Awaited<ReturnType<typeof projectRoles>>) {
   const row = rows.find((r) => r.id === g.holder_role_id);
@@ -196,11 +191,8 @@ export async function ioRouting(db: Db, d: StaffDirectory, at = nowIso()) {
         .where(and(eq(r.role, "io"), isNull(r.ended_at)))
     ).map((row) => row.email),
   );
-  for (const row of await s.q
-    .select()
-    .from(g)
-    .where(and(eq(g.kind, "deputy_io"), isNull(g.revoked_at))))
-    people.add(row.grantee);
+  for (const row of await s.q.select().from(g).where(eq(g.kind, "deputy_io")))
+    if (current(row, timestamp(at))) people.add(row.grantee);
   const io: string[] = [],
     deputyIo: string[] = [];
   for (const email of people) {

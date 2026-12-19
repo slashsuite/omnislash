@@ -170,6 +170,7 @@ export async function staffStory(s: Store) {
   const ten = "2027-05-18T10:00:00Z";
   await expect(revokeGrant(s, d, pm, tester.id, "stop", ten)).rejects.toThrow("business owner");
   await revokeGrant(s, d, ops, tester.id, "stop", ten);
+  expect((await read("2027-05-18T09:59:00Z"))?.roles).toContain("tester");
   expect((await read(ten))?.roles).not.toContain("tester");
   expect(await s.q.select().from(s.t.event).where(eq(s.t.event.type, "staff.grant_revoked"))).toHaveLength(1);
   for (const kind of ["tester", "pilot_user", "fallback_owner"] as const)
