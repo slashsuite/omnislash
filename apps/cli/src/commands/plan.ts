@@ -141,10 +141,15 @@ export function planAdd(store: Store, input: Input) {
   });
 }
 
+// Writes must use the same identifier as the moving-project guard.
+async function writablePlan(s: Store, id: string) {
+  if (id.includes(":")) throw new UsageError("use an item id or ref for planning writes");
+  return planRead(s, id);
+}
+
 export function planSet(store: Store, id: string, input: Input) {
   return store.txn("edit planning item", async (s) => {
-    if (id.includes(":")) throw new UsageError("use an item id or ref for planning writes");
-    const row = await planRead(s, id);
+    const row = await writablePlan(s, id);
     const patch = await changes(s, row.initiative, kindOf(row.kind), input, false);
     if (input.title !== undefined) await editItem(s, row.id, { title: required(input.title, "title") });
     const d = s.t.planningDetail;
@@ -155,8 +160,7 @@ export function planSet(store: Store, id: string, input: Input) {
 
 function move(store: Store, id: string, resolution: string | null) {
   return store.txn("change planning status", async (s) => {
-    if (id.includes(":")) throw new UsageError("use an item id or ref for planning writes");
-    const row = await planRead(s, id);
+    const row = await writablePlan(s, id);
     if (!["question", "risk"].includes(row.kind)) throw new UsageError("only questions and risks can be resolved or reopened");
     const to = resolution === null ? "open" : "closed";
     if (row.status === to) throw new UsageError(`${row.key} is already ${to}`);

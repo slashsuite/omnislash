@@ -162,10 +162,18 @@ export interface CreateItemInput {
   learning?: LearningDetailInput | undefined;
 }
 
-export async function createItem(db: Database | Store, input: CreateItemInput,
+/** Check before an optional GitHub issue is opened, as well as at insertion. */
+export function assertGenericCreate(type: string): void {
+  if (type === "planning") throw new UsageError("use ob plan add to create planning items");
+}
+
+export async function createItem(
+  db: Database | Store,
+  input: CreateItemInput,
   planning?: Omit<typeof import("./db/schema.ts").planningDetail.$inferInsert, "item_id">,
 ): Promise<string> {
-  if (input.type === "planning" && !planning) throw new UsageError("use ob plan add to create planning items");
+  if (!planning) assertGenericCreate(input.type);
+  else if (input.type !== "planning") throw new UsageError("planning detail requires a planning item");
   // Store.txn rather than writeTxn (317): writeTxn is built on db.transaction(), which bun:sqlite
   // requires to have a synchronous body, and everything below awaits. The body uses `s`, the store bound
   // to the transaction, and never the outer one -- on Postgres the outer store is the connection POOL,

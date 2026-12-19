@@ -15,6 +15,7 @@ import {
   addLink,
   addTags,
   appendNote,
+  assertGenericCreate,
   createItem,
   deleteItem,
   editItem,
@@ -187,6 +188,7 @@ async function resolveProject(ctx: Ctx): Promise<Project | null> {
 
 export async function cmdAdd(ctx: Ctx): Promise<void> {
   const type = ctx.flags.type ?? "task";
+  assertGenericCreate(type);
   refuseUnreadFlags("ob add", ctx.flags, addReads(ctx.flags, type, "store"));
   const title = ctx.args[0];
   if (!title) throw new UsageError("add requires a <title>");
