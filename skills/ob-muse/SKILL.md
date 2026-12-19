@@ -103,7 +103,7 @@ If no reviewer can run or a check remains incomplete, tell the owner. Offer to k
 ## Hand over after the owner's yes
 
 1. Check the last `review-N.md` against the rerun and pass rules in the review section (not needed for a tiny idea). If it fails them, go back to that section first.
-2. Copy the exploration folder to `~/dev/<team>/home/.muse/<same name>/`. Skip the copy if both paths point to the same folder.
+2. Copy the exploration folder to `~/dev/<team>/home/.muse/<same name>/`. Skip the copy if both paths point to the same folder. Keep `.muse/` out of the team home's git with the same exclude line.
 3. Create tickets on the right project with `ob add` or update existing tickets with `ob note`. Include the decisions, the owner's own words and the paths to the design files in the team's home.
 4. Send one message with `ob send <team> architect --body-file <file> --from muse-<team>`. Address the role, never a thread ID. List one ticket ref per line. Name the ticket or work the owner wants done first. ob stores it in the architect's inbox and queues it into the open run, or starts a run.
 
