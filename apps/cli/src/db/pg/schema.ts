@@ -1281,3 +1281,16 @@ export const mailOutbox = pgTable("mail_outbox", {
 	attempts: integer().notNull().default(0),
 	last_error: text(),
 });
+
+export const heldInput = pgTable("held_input", {
+  id: text("id").primaryKey(),
+  target: text("target").notNull(),
+  body: text("body"),
+  kind: text("kind").notNull(),
+  state: text("state").notNull(),
+  held_by: text("held_by").notNull(),
+  held_at: text("held_at").notNull(),
+  expires_at: text("expires_at").notNull(),
+  decided_by: text("decided_by"),
+  decided_at: text("decided_at"),
+}, (table) => [index("idx_held_input_expiry").on(table.state, table.expires_at)]);
