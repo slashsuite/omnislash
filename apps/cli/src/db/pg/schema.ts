@@ -570,6 +570,37 @@ export const learningDetail = pgTable("learning_detail", {
 	why: text(),
 });
 
+export const capability = pgTable("capability", {
+	key: text().primaryKey(),
+	name: text().notNull(),
+	provider_kind: text().notNull(),
+	provider: text(),
+	state: text().notNull(),
+	proposal_initiative: text(),
+	proposal_by: text(),
+	proposal_on: text(),
+	recorded_by: text().notNull(),
+	recorded_on: text().notNull(),
+	updated_by: text(),
+	updated_on: text(),
+	created_at: text().notNull(),
+	updated_at: text().notNull(),
+});
+
+export const capabilityNeed = pgTable("capability_need", {
+	id: integer().primaryKey().generatedByDefaultAsIdentity(),
+	capability: text().notNull().references(() => capability.key, { onDelete: "cascade" }),
+	initiative: text().notNull(),
+	release: text().notNull(),
+	recorded_by: text().notNull(),
+	recorded_on: text().notNull(),
+	confirmed_by: text(),
+	confirmed_on: text(),
+	confirmed_stage: text(),
+}, (table) => [
+	uniqueIndex("idx_capability_need").on(table.capability, table.initiative, table.release),
+]);
+
 // `label` is UNIQUE, matching the SQLite table (337) — the same ob 321 omission as `tag.name`, found by
 // the same sweep. Nothing upserts on it today, so this one is a silent-divergence risk rather than an
 // error: without it Postgres would accept two test users under one label where SQLite refuses.

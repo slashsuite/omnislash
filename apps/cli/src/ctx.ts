@@ -70,6 +70,11 @@ export interface Flags {
   "while-building"?: boolean;
   /** OS-310: `ob schedule show --runs <n>`. */
   runs?: string;
+  "provider-kind"?: string;
+  "provider"?: string;
+  "state"?: string;
+  "initiative"?: string;
+  "release"?: string;
   by?: string;
   /** `ob inbox --read <id>`: the first message id to mark read. */
   read?: string;

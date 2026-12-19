@@ -1,3 +1,4 @@
+import { cmdCapability } from "./commands/capability.ts";
 import { parseArgs } from "node:util";
 import { openDb, resolveDbPath } from "./db.ts";
 import { replicaUnderPostgresMessage } from "./db/servable.ts";
@@ -191,6 +192,9 @@ export const FLAGS = {
   "updated-after": { type: "string" },
   // OS-170: `ob machine audit --stale-days N`.
   "stale-days": { type: "string" },
+  "provider-kind": { type: "string" },
+  "provider": { type: "string" },
+  "state": { type: "string" },
   by: { type: "string" },
   limit: { type: "string" },
   remote: { type: "string" },
@@ -552,6 +556,7 @@ export const HANDLERS: Record<string, (ctx: Ctx) => void | Promise<void>> = {
   roadmap: cmdRoadmap,
   decision: cmdDecision,
   plan: (ctx) => cmdPlan(ctx, localPlans(ctx.store)),
+  capability: cmdCapability,
   doc: cmdDoc,
   learning: cmdLearning,
   memory: cmdMemory,

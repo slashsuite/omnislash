@@ -5,6 +5,7 @@
 // header and nowhere else -- not in the url, not in a query parameter, not in argv, and not in any message
 // this module produces. `redactToken` is the backstop for the last of those: a transport error from fetch
 // can carry the request back with it, so every error text goes through it before it reaches stderr.
+import type { CapabilityInput, capabilityWrites, listCapabilities, showCapability } from "../capabilities.ts";
 import { closeSync, openSync, renameSync, rmSync } from "node:fs";
 import { AppError, UsageError } from "../errors.ts";
 import { CallTimeoutError, timeoutFromEnv, withDeadline } from "../deadline.ts";
@@ -1492,6 +1493,19 @@ export class ApiClient {
 			resolve: (id, resolution) => this.call("POST", path(id) + "/resolve", { resolution }),
 			reopen: id => this.call("POST", path(id) + "/reopen", {}),
 		};
+	}
+
+	capabilities(): ReturnType<typeof listCapabilities> {
+		return this.call("GET", "/capabilities");
+	}
+
+	capability(key: string): ReturnType<typeof showCapability> {
+		return this.call("GET", `/capabilities/${encodeURIComponent(key)}`);
+	}
+
+	writeCapability(action: keyof typeof capabilityWrites, key: string, input: CapabilityInput): Promise<unknown> {
+		if (action === "add") return this.call("POST", "/capabilities", { key, ...input });
+		return this.call("POST", `/capabilities/${encodeURIComponent(key)}/${action}`, input);
 	}
 
 	docs(project?: string): Promise<DocsResponse> {

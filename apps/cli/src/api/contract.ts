@@ -345,6 +345,13 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
   { method: "POST", path: "/plans/:id/set", family: "plans", what: "edit planning fields" },
   { method: "POST", path: "/plans/:id/resolve", family: "plans", what: "resolve a question or risk" },
   { method: "POST", path: "/plans/:id/reopen", family: "plans", what: "reopen a question or risk" },
+  { method: "GET", path: "/capabilities", family: "capabilities", what: "list capabilities" },
+  { method: "POST", path: "/capabilities", family: "capabilities", what: "record a capability" },
+  { method: "GET", path: "/capabilities/:key", family: "capabilities", what: "show a capability and all needs" },
+  { method: "POST", path: "/capabilities/:key/set", family: "capabilities", what: "update a capability" },
+  { method: "POST", path: "/capabilities/:key/needs", family: "capabilities", what: "record a need" },
+  { method: "POST", path: "/capabilities/:key/confirm", family: "capabilities", what: "confirm a need during Scoping" },
+  { method: "POST", path: "/capabilities/:key/propose", family: "capabilities", what: "propose a provider project" },
   { method: "GET", path: "/docs", family: "docs", what: "reference documents, newest updated first (?project=) (OB-2004)" },
   { method: "POST", path: "/docs", family: "docs", what: "create a reference document ({title, project, body})" },
   { method: "GET", path: "/docs/:id", family: "docs", what: "one reference document: its whole body and its earlier versions" },
@@ -455,7 +462,7 @@ export const OB_API_PERSONAL_FAMILIES: readonly string[] = ["secrets", "creds", 
 
 /** OS-178: the families only the admin token reaches. Named, so a new family must be classified. */
 export const OB_API_ADMIN_FAMILIES: readonly string[] = [
-  "alerts", "brief", "cal", "ci", "config", "creds", "cursors", "db", "deploys", "docs", "plans",
+  "alerts", "brief", "cal", "capabilities", "ci", "config", "creds", "cursors", "db", "deploys", "docs", "plans",
   "focus", "github", "gmail", "google", "health", "host-jobs", "issues", "jobs", "learnings", "log", "machine",
   "overnight", "people", "releases", "review-misses", "roadmaps", "schedules", "secrets", "slack", "snapshot", "standup",
   "status", "sync", "test-users", "today", "tournaments", "triage", "whatsapp", "whois",

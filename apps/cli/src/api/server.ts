@@ -2104,6 +2104,25 @@ async function route(
       if (segments[2] === "reopen") return json(await plans.reopen(second));
     }
   }
+  if (head === "capabilities") {
+    if (method === "GET" && segments.length === 1) return json(await h.listCapabilities(store));
+    if (method === "GET" && second && segments.length === 2) return json(await h.showCapability(store, second));
+    if (method !== "POST") return null;
+    const action = segments.length === 1 ? "add" : segments[2];
+    if (action === "add" && segments.length !== 1) return null;
+    if (action !== "add" && action !== "set" && action !== "needs" && action !== "confirm" && action !== "propose") return null;
+    if (action !== "add" && segments.length !== 3) return null;
+    const body = await readJson(req);
+    const key = second ?? reqString(body, "key");
+    const input = {
+      by: reqString(body, "by"), on: optString(body, "on"), name: optString(body, "name"),
+      provider_kind: optString(body, "provider_kind"), provider: optString(body, "provider"),
+      state: optString(body, "state"), initiative: optString(body, "initiative"),
+      release: optString(body, "release"), stage: optString(body, "stage"),
+    };
+    return json(await h.capabilityWrites[action](store, key, input), action === "add" ? 201 : 200);
+  }
+
   if (head === "docs") {
     if (segments.length === 1 && method === "GET") {
       return json(await h.docsList(store, url.searchParams.get("project")?.trim() || undefined));
