@@ -2100,8 +2100,8 @@ async function route(
     if (second && segments.length === 2 && method === "GET") return json(await plans.show(second));
     if (second && segments.length === 3 && method === "POST") {
       if (segments[2] === "set") return json(await plans.set(second, await readJson(req)));
-      if (segments[2] === "resolve") return json(await plans.resolve(second, (await readJson(req)).resolution));
-      if (segments[2] === "reopen") return json(await plans.reopen(second));
+      if (segments[2] === "resolve") return json(await plans.resolve(second, await readJson(req)));
+      if (segments[2] === "reopen") return json(await plans.reopen(second, await readJson(req)));
     }
   }
   if (head === "capabilities") {

@@ -16,6 +16,7 @@ import {
   addTags,
   appendNote,
   assertGenericCreate,
+  assertGenericEdit,
   createItem,
   deleteItem,
   editItem,
@@ -320,10 +321,13 @@ export async function cmdTag(ctx: Ctx): Promise<void> {
   let id = ctx.args[0];
   const tags = ctx.args.slice(1);
   if (!id || tags.length === 0) throw new UsageError("tag requires <id> <tag>...");
-  id = (await requireItem(ctx, id)).id;
+  const row = await requireItem(ctx, id);
+  id = row.id;
+  const assignProject = ctx.flags.repo !== undefined || ctx.flags.project !== undefined;
+  if (assignProject) assertGenericEdit(row);
   await addTags(ctx.store ?? ctx.db, id, tags);
   // `--repo`/`--project` records the repo alongside the classification, in one command.
-  if (ctx.flags.repo !== undefined || ctx.flags.project !== undefined) {
+  if (assignProject) {
     const project = await resolveProject(ctx);
     await editItem(ctx.store ?? ctx.db, id, { projectId: project ? project.id : null });
   }

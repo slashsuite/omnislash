@@ -4,7 +4,7 @@ import type { planningDetail } from "../db/schema.ts";
 import type { Store } from "../db/store.ts";
 import { recordDecision } from "../decisions.ts";
 import { UsageError } from "../errors.ts";
-import { createItem, editItem, setStatus } from "../items.ts";
+import { createItem, setPlanningTitle, setStatus } from "../items.ts";
 import { print } from "../output.ts";
 import { getProject, inferProjectSpec } from "../project.ts";
 import { resolveItemId } from "../refs.ts";
@@ -145,25 +145,42 @@ export function planAdd(store: Store, input: Input) {
 }
 
 // Writes must use the same identifier as the moving-project guard.
-async function writablePlan(s: Store, id: string) {
+async function writablePlan(s: Store, id: string, action: string, expect: unknown) {
   if (id.includes(":")) throw new UsageError("use an item id or ref for planning writes");
-  return planRead(s, id);
+  const row = await planRead(s, id);
+  if (expect === undefined) throw new UsageError(`plan ${action} requires --expect <revision> (the revision ob plan show prints)`);
+  if ((typeof expect !== "string" && typeof expect !== "number") || !/^[1-9]\d*$/.test(String(expect)) || !Number.isSafeInteger(Number(expect))) {
+    throw new UsageError("invalid --expect: use a whole revision from 1");
+  }
+  const d = s.t.planningDetail;
+  const revision = Number(expect);
+  // Never apply a future expectation to status read before a concurrent commit.
+  const [saved] = revision === row.revision ? await s.q.update(d)
+    .set({ revision: sql`${d.revision} + 1` })
+    .where(and(eq(d.item_id, row.id), eq(d.revision, revision))).returning({ revision: d.revision }) : [];
+  if (!saved) {
+    const current = revision === row.revision ? await planRead(s, row.id) : row;
+    throw new UsageError(`${row.initiative}:${row.key} changed since you read it (revision ${current.revision}, you expected ${revision}); read it again with ob plan show`);
+  }
+  return row;
 }
 
-export function planSet(store: Store, id: string, input: Input) {
+export function planSet(store: Store, id: string, { expect, ...input }: Input) {
   return store.txn("edit planning item", async (s) => {
-    const row = await writablePlan(s, id);
+    const row = await writablePlan(s, id, "set", expect);
     const patch = await changes(s, row.initiative, kindOf(row.kind), input, false);
-    if (input.title !== undefined) await editItem(s, row.id, { title: required(input.title, "title") });
+    if (input.title !== undefined) await setPlanningTitle(s, row.id, required(input.title, "title"));
+    else if (!Object.keys(patch).length) throw new UsageError("plan set needs a field to change");
     const d = s.t.planningDetail;
     if (Object.keys(patch).length) await s.q.update(d).set(patch).where(eq(d.item_id, row.id));
     return planRead(s, row.id);
   });
 }
 
-function move(store: Store, id: string, resolution: string | null) {
+function move(store: Store, id: string, action: "resolve" | "reopen", input: Input) {
   return store.txn("change planning status", async (s) => {
-    const row = await writablePlan(s, id);
+    const row = await writablePlan(s, id, action, input.expect);
+    const resolution = action === "resolve" ? required(input.resolution, "--resolution") : null;
     if (!["question", "risk"].includes(row.kind)) throw new UsageError("only questions and risks can be resolved or reopened");
     const to = resolution === null ? "open" : "closed";
     if (row.status === to) throw new UsageError(`${row.key} is already ${to}`);
@@ -175,12 +192,12 @@ function move(store: Store, id: string, resolution: string | null) {
   });
 }
 
-export async function planResolve(s: Store, id: string, resolution: unknown) {
-  return move(s, id, required(resolution, "--resolution"));
+export async function planResolve(s: Store, id: string, input: Input) {
+  return move(s, id, "resolve", input);
 }
 
-export function planReopen(s: Store, id: string) {
-  return move(s, id, null);
+export function planReopen(s: Store, id: string, input: Input) {
+  return move(s, id, "reopen", input);
 }
 
 interface Plans {
@@ -188,8 +205,8 @@ interface Plans {
   list(input: Input): Promise<Plan[]>;
   show(id: string): Promise<Plan>;
   set(id: string, input: Input): Promise<Plan>;
-  resolve(id: string, resolution: unknown): Promise<Plan>;
-  reopen(id: string): Promise<Plan>;
+  resolve(id: string, input: Input): Promise<Plan>;
+  reopen(id: string, input: Input): Promise<Plan>;
 }
 
 export function localPlans(s: Store): Plans {
@@ -198,8 +215,8 @@ export function localPlans(s: Store): Plans {
     list: input => planList(s, input),
     show: id => planRead(s, id),
     set: (id, input) => planSet(s, id, input),
-    resolve: (id, resolution) => planResolve(s, id, resolution),
-    reopen: id => planReopen(s, id),
+    resolve: (id, input) => planResolve(s, id, input),
+    reopen: (id, input) => planReopen(s, id, input),
   };
 }
 
@@ -207,7 +224,7 @@ export async function cmdPlan(ctx: Pick<Ctx, "args" | "flags" | "mode"> & { cwd?
   const [action, arg, ...rest] = ctx.args;
   const flags: Input = { ...ctx.flags };
   const input: Input = {};
-  for (const field of ["initiative", "release", "kind", "key", "priority", "scope", "step", "covers", "test", "due", "owner", "title", "clear", "open", "project", "resolution"]) {
+  for (const field of ["initiative", "release", "kind", "key", "priority", "scope", "step", "covers", "test", "due", "owner", "title", "clear", "open", "project", "resolution", "expect"]) {
     if (flags[field] !== undefined) input[field] = flags[field];
   }
   if (flags.blocking && flags["no-blocking"]) throw new UsageError("choose --blocking or --no-blocking");
@@ -223,8 +240,8 @@ export async function cmdPlan(ctx: Pick<Ctx, "args" | "flags" | "mode"> & { cwd?
     const id = required(arg, "id");
     if (action === "show") result = await plans.show(id);
     else if (action === "set") result = await plans.set(id, input);
-    else if (action === "resolve") result = await plans.resolve(id, input.resolution);
-    else if (action === "reopen") result = await plans.reopen(id);
+    else if (action === "resolve") result = await plans.resolve(id, input);
+    else if (action === "reopen") result = await plans.reopen(id, input);
     else throw new UsageError("usage: ob plan add|list|show|set|resolve|reopen");
   }
   if (ctx.mode === "json") return print(JSON.stringify(result, null, 2));

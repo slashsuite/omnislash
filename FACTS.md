@@ -1,6 +1,6 @@
 # OmniSlash facts
 
-Checked against main at 6b1c5efe on 2026-12-19.
+Checked against main at eeaf2e13 on 2026-12-19.
 
 ## What it is
 OmniSlash is a command-line tool for keeping track of tickets, projects and the agents that work on them.
@@ -10,7 +10,7 @@ It is in alpha, so anything may change or break.
 - `jasper-incidents`: Jasper stores an incident receipt, Needs you entries and queued mail together before checking details. Only the current information officer and deputy can read saved details. No production sender or incident page is connected yet.
 - `jasper-popia`: Jasper stores 14 POPIA checks per release with PM records, session-based IO decisions and revision history. Discovery requires at least one mark and approval of every marked item. Real processing requires approval of all 14. These internal checks have no screen or command yet.
 - `release-register`: Jasper initiatives keep a stable key across releases. Each release tracks its own stage and dates. Admins can read the instance-wide register and portfolio counts with `ob release list`.
-- `planning`: `ob plan` tracks questions, risks, scope, requirements, acceptance criteria, decisions and sign-offs by initiative and release outside the build queue. Keys stay fixed across release changes.
+- `planning`: `ob plan` tracks questions, risks, scope, requirements, acceptance criteria, decisions and sign-offs by initiative and release outside the build queue. Keys stay fixed across release changes. Set, resolve and reopen require `--expect` with the revision from `ob plan show`. Stale saves, generic edits and notes are refused. Comments stay separate.
 - `capability`: The PM records capabilities, including proposals, and needs by initiative and release. Only confirmations made during Scoping count. A provider proposal is due and allowed once two distinct initiatives confirm, if the provider is absent or a release and no proposal exists. The admin-only API records who made each change and on which day.
 - `spinoff-check`: `spinoff check` stores optional build scopes on both sheets. Launch briefs show declared reads, writes, dependencies, generators and shared resources, or explain why scope remains conservative.
 - `spinoff-gateable`: `spinoff gateable` keeps the stored verdict visible across machines. A replacement worktree must be clean, unique to the branch in the tracked repository and at its current upstream head. Failed verification blocks landing and explains why.
