@@ -302,7 +302,7 @@ async function touch(s: Store, id: string): Promise<void> {
  * so a genuine reopen -> close still stamps a fresh date.
  */
 function closedAtFor(s: Store, status: string, now: string) {
-  return status === "done" || status === "closed" ? sql`COALESCE(${s.t.item.closed_at}, ${now})` : null;
+  return status === "done" ? sql`COALESCE(${s.t.item.closed_at}, ${now})` : null;
 }
 
 /**

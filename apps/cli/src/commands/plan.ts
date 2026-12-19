@@ -1,4 +1,4 @@
-import { and, eq, ne, getTableColumns, type SQL } from "drizzle-orm";
+import { and, eq, getTableColumns, sql, type SQL } from "drizzle-orm";
 import type { Ctx } from "../ctx.ts";
 import type { planningDetail } from "../db/schema.ts";
 import type { Store } from "../db/store.ts";
@@ -50,6 +50,9 @@ const numberOf = (key: string) => Number(key.replace(/^[A-Z]+/, ""));
 
 export async function planList(s: Store, input: Input): Promise<Plan[]> {
   const d = s.t.planningDetail;
+  for (const field of Object.keys(input)) {
+    if (!["initiative", "release", "kind", "open"].includes(field)) throw new UsageError(`plan list does not take --${field}`);
+  }
   const result = await rows(s, and(
     eq(d.initiative, required(input.initiative, "--initiative", initiativePattern)),
     input.release === undefined ? undefined : eq(d.release, required(input.release, "--release", releasePattern)),
@@ -121,6 +124,11 @@ export function planAdd(store: Store, input: Input) {
     const project = await getProject(s, required(input.project, "--project"));
     if (!project) throw new UsageError(`unknown project '${String(input.project)}'`);
     const { planningDetail: d, item: i } = s.t;
+    // No initiative row exists to lock on the first add. SQLite already serializes writers.
+    if (s.kind === "postgres") {
+      await s.q.select({ lock: sql`pg_advisory_xact_lock(hashtext('planning'), hashtext(${initiative}))` })
+        .from(s.t.project).where(eq(s.t.project.id, project.id));
+    }
     const existing = await s.q.select({ key: d.key, kind: d.kind, project: i.project_id })
       .from(d).innerJoin(i, eq(i.id, d.item_id)).where(eq(d.initiative, initiative));
     const conflict = existing.find(row => row.project !== project.id);
@@ -132,11 +140,6 @@ export function planAdd(store: Store, input: Input) {
     if (existing.some(row => row.key === key)) throw new UsageError(`${initiative} already has ${key}`);
     const patch = await changes(s, initiative, kind, input, true);
     const id = await createItem(s, { type: "planning", title, projectId: project.id }, { ...patch, initiative, kind, release, key });
-    // Check after allocating the item id so a concurrent first insert cannot split an initiative.
-    const [other] = await s.q.select({ project: i.project_id })
-      .from(d).innerJoin(i, eq(i.id, d.item_id))
-      .where(and(eq(d.initiative, initiative), ne(i.project_id, project.id))).limit(1);
-    if (other) throw new UsageError(`${initiative} belongs to project ${other.project}`);
     return planRead(s, id);
   });
 }

@@ -36,7 +36,7 @@ export const VALID_TYPES = ["task", "linear_ref", "roadmap", "decision", "learni
 /**
  * Item types that are not work (OB-2004): `queryItems({ open: true })`, `ob next`, `ob list --open`, the
  * `ob status` focus and blocked lists and the aging alert all leave them out.
- * a decided decision is left out of the same lists by `notDecidedDecision` in items.ts (OS-337).
+ * A decided decision is left out of the same lists by `notDecidedDecision` in items.ts (OS-337).
  */
 export const NON_QUEUE_TYPES = ["reference", "planning"];
 

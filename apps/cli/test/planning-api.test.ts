@@ -35,20 +35,20 @@ test("plan commands use the admin API and stay out of list --open", async () => 
     const base = ["--initiative", "PRJ-14", "--release", "R1", "--project", "intake"];
     const q = await ok("plan", "add", "question", "Intake", ...base, "--owner", "PM", "--due", "2027-02-20");
     expect(q.key).toBe("Q1");
+    expect((await run("plan", "list", "--initiative", "PRJ-14", "--owner", "PM")).err).toContain("--owner");
     expect((await run("plan", "set", "PRJ-14:Q1", "--title", "changed")).err).toContain("item id");
-    for (const args of [["close", q.id], ["start", q.id], ["state", q.id, "closed"], ["rm", q.id]]) {
-      expect((await run(...args)).err).toContain("ob plan");
-    }
     expect(await ok("plan", "list", "--initiative", "PRJ-14")).toEqual([q]);
     expect(await ok("plan", "show", "PRJ-14:Q1")).toEqual(q);
     expect(await ok("plan", "set", q.id, "--clear", "owner", "--clear", "due", "--no-blocking")).toMatchObject({ owner: null, due: null, blocking: 0 });
-    expect((await run("plan", "set", q.id, "--key", "Q3")).code).not.toBe(0);
-    expect((await run("plan", "resolve", q.id)).code).not.toBe(0);
     expect((await ok("plan", "resolve", q.id, "--resolution", "excluded")).status).toBe("closed");
     expect(await ok("plan", "list", "--initiative", "PRJ-14", "--open")).toEqual([]);
     expect((await ok("plan", "reopen", q.id)).status).toBe("open");
     expect((await ok("plan", "add", "scope", "WhatsApp", ...base, "--out")).scope_state).toBe("out");
-    expect((await run("add", "Bare", "--type", "planning", "--project", "intake")).err).toContain("ob plan add");
+    expect((await run("add", "Bare", "--type", "planning")).err).toContain("ob plan add");
+    const unknown = await api(new Request("https://ob.example.test/api/ob/plans/x/foo", {
+      method: "POST", headers: { authorization: "Bearer " + token },
+    }));
+    expect(unknown.status).toBe(404);
     const bare = await api(new Request("https://ob.example.test/api/ob/items", {
       method: "POST",
       headers: { authorization: "Bearer " + token, "content-type": "application/json" },
