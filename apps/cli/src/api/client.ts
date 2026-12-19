@@ -5,6 +5,7 @@
 // header and nowhere else -- not in the url, not in a query parameter, not in argv, and not in any message
 // this module produces. `redactToken` is the backstop for the last of those: a transport error from fetch
 // can carry the request back with it, so every error text goes through it before it reaches stderr.
+import { grantId, type staffAdmin } from "../staff-admin.ts";
 import type { CapabilityInput, capabilityWrites, listCapabilities, showCapability } from "../capabilities.ts";
 import { closeSync, openSync, renameSync, rmSync } from "node:fs";
 import { AppError, UsageError } from "../errors.ts";
@@ -1492,6 +1493,21 @@ export class ApiClient {
 			set: (id, body) => this.call("POST", path(id) + "/set", body),
 			resolve: (id, input) => this.call("POST", path(id) + "/resolve", input),
 			reopen: (id, input) => this.call("POST", path(id) + "/reopen", input),
+		};
+	}
+
+	staff(): ReturnType<typeof staffAdmin> {
+		return {
+			list: () => this.call("GET", "/staff"),
+			resolve: ({ email, releaseId, decision, madeBy }) =>
+				this.call("GET", "/staff/resolve" + queryString({ email, release: releaseId, decision, made_by: madeBy })),
+			bootstrapCeo: (body) => this.call("POST", "/staff/bootstrap-ceo", body),
+			setRole: (body) => this.call("POST", "/staff/roles", body),
+			endRole: (body) => this.call("POST", "/staff/roles/end", body),
+			assign: (key, body) => this.call("POST", `/staff/projects/${encodeURIComponent(key)}/roles`, body),
+			unassign: (key, body) => this.call("POST", `/staff/projects/${encodeURIComponent(key)}/roles/end`, body),
+			grant: (body) => this.call("POST", "/staff/grants", body),
+			revoke: (id, body) => this.call("POST", `/staff/grants/${grantId(id)}/revoke`, body),
 		};
 	}
 

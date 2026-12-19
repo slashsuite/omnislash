@@ -1,3 +1,4 @@
+import { cmdStaff } from "./commands/staff.ts";
 import { cmdCapability } from "./commands/capability.ts";
 import { parseArgs } from "node:util";
 import { openDb, resolveDbPath } from "./db.ts";
@@ -162,6 +163,8 @@ export const FLAGS = {
   server: { type: "string" },
   priority: { type: "string" },
   body: { type: "string" },
+  decision: { type: "string", multiple: true },
+  "made-by": { type: "string" },
   tag: { type: "string", multiple: true },
   link: { type: "string" },
   url: { type: "string" },
@@ -557,6 +560,7 @@ export const HANDLERS: Record<string, (ctx: Ctx) => void | Promise<void>> = {
   roadmap: cmdRoadmap,
   decision: cmdDecision,
   plan: (ctx) => cmdPlan(ctx, localPlans(ctx.store)),
+  staff: cmdStaff,
   capability: cmdCapability,
   doc: cmdDoc,
   learning: cmdLearning,
