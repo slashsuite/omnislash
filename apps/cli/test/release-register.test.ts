@@ -2,8 +2,8 @@ import { expect, test } from "bun:test";
 import type { ApiTransport } from "../src/api/client.ts";
 import { sha256Hex } from "../src/api/scoped-tokens.ts";
 import { createObApi } from "../src/api/server.ts";
-import { asStore } from "../src/db/store.ts";
-import { releaseRegister } from "../src/releases.ts";
+import { asStore, type Store } from "../src/db/store.ts";
+import { createInitiative, openRelease, releaseRegister } from "../src/releases.ts";
 import { freshDb, freshDbPath, runCli } from "./helpers.ts";
 import { checkRegister, seedRegister } from "./release-story.ts";
 
@@ -46,6 +46,44 @@ test("release list reads the admin register through the API and refuses scoped t
     const refused = await list(["--json"], scoped);
     expect(refused.code).not.toBe(0);
     expect(refused.err).toContain("releases");
+  } finally {
+    await store.close();
+  }
+});
+
+test("the same initiative number cannot be claimed under a different spelling", async () => {
+  const store = asStore(freshDb());
+  try {
+    const input = { title: "Transfer", business: "Bonds" };
+    await createInitiative(store, { ...input, key: "PRJ-014" });
+    await expect(createInitiative(store, { ...input, key: "PRJ-14" })).rejects.toThrow("PRJ-14: sequence already belongs to PRJ-014");
+  } finally {
+    await store.close();
+  }
+});
+
+test("a unique violation retries the whole allocation transaction at most three times", async () => {
+  const store = asStore(freshDb());
+  try {
+    let attempts = 0;
+    let conflicts = 1;
+    const racing: Store = {
+      ...store,
+      txn: (what, body) => store.txn(what, async (tx) => {
+        attempts++;
+        const result = await body(tx);
+        if (attempts <= conflicts) throw Object.assign(new Error("concurrent allocation"), { code: "23505" });
+        return result;
+      }),
+    };
+    const initiative = await createInitiative(racing, { title: "Next", business: "Bonds" });
+    expect(initiative.key).toBe("PRJ-1");
+    expect(attempts).toBe(2);
+    attempts = 0;
+    conflicts = 3;
+    await expect(openRelease(racing, initiative.key)).rejects.toThrow("allocation kept racing");
+    expect(attempts).toBe(3);
+    expect((await openRelease(store, initiative.key)).id).toBe("PRJ-1/R1");
   } finally {
     await store.close();
   }

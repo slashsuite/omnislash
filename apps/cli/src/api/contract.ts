@@ -457,7 +457,7 @@ export const OB_API_PERSONAL_FAMILIES: readonly string[] = ["secrets", "creds", 
 export const OB_API_ADMIN_FAMILIES: readonly string[] = [
   "alerts", "brief", "cal", "ci", "config", "creds", "cursors", "db", "deploys", "docs", "plans",
   "focus", "github", "gmail", "google", "health", "host-jobs", "issues", "jobs", "learnings", "log", "machine",
-  "overnight", "releases", "people", "review-misses", "roadmaps", "schedules", "secrets", "slack", "snapshot", "standup",
+  "overnight", "people", "releases", "review-misses", "roadmaps", "schedules", "secrets", "slack", "snapshot", "standup",
   "status", "sync", "test-users", "today", "tournaments", "triage", "whatsapp", "whois",
 ];
 

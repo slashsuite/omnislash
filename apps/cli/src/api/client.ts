@@ -1,4 +1,3 @@
-import type { RegisterFilter, releaseRegister } from "../releases.ts";
 // ob 353: the HTTP transport, and the one place a bearer token is ever attached to a request.
 //
 // Every path, the prefix, the header name and the error envelope come from ob 352's shared contract, so
@@ -7,6 +6,7 @@ import type { RegisterFilter, releaseRegister } from "../releases.ts";
 // this module produces. `redactToken` is the backstop for the last of those: a transport error from fetch
 // can carry the request back with it, so every error text goes through it before it reaches stderr.
 import { closeSync, openSync, renameSync, rmSync } from "node:fs";
+import type { RegisterFilter, releaseRegister } from "../releases.ts";
 import { AppError, UsageError } from "../errors.ts";
 import { CallTimeoutError, timeoutFromEnv, withDeadline } from "../deadline.ts";
 import { resolveAccessCredentials } from "./config.ts";

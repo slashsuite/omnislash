@@ -22,7 +22,11 @@ async function allocate<T>(s: Store, label: string, insert: (tx: Store) => Promi
       return await s.txn(label, insert);
     } catch (error) {
       if (!isUniqueViolation(error)) throw error;
-      if (explicit) throw new AppError(`initiative ${explicit} already exists`);
+      if (explicit) {
+        const i = s.t.initiative;
+        const [owner] = await s.q.select({ key: i.key }).from(i).where(eq(i.seq, Number(explicit.slice(4))));
+        throw new AppError(`cannot create ${explicit}: sequence already belongs to ${owner?.key ?? explicit}`);
+      }
     }
   }
   throw new AppError(`${label} allocation kept racing after 3 attempts`);
