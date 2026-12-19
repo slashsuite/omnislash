@@ -140,6 +140,7 @@ export async function signItem(store: Store, rel: Release, id: string,
     if (decision !== "adverse" && decision !== (row.applicable ? "cleared" : "not_applicable"))
       throw new Error("Decision disagrees with applicability");
     if (typeof exception !== "boolean") throw new Error("Invalid exception flag");
+    if (!exception && exceptionEvidence.length) throw new Error("Exception evidence requires an exception");
     if (exception && decision !== "cleared") throw new Error("Exception requires cleared decision");
     if (exception && !exceptionEvidence.length) throw new Error("Exception requires evidence");
     return { decision, exception: Number(exception), exception_evidence: await evidenceJson(tx, exceptionEvidence),
@@ -150,6 +151,7 @@ export async function signItem(store: Store, rel: Release, id: string,
 export async function reopenItems(store: Store, rel: Release, revisions: Record<string, number>, reason: string,
   actor: Actor, at = new Date().toISOString()) {
   if (!reason.trim()) throw new Error("Reopening requires a reason");
+  if (!Object.keys(revisions).length) throw new Error("Select items to reopen");
   await edit(store, rel, actor, role(actor, "pm", "io", "deputy_io"), at, "reopen", Object.keys(revisions), revisions,
     async () => ({ decision: null, exception: 0, exception_evidence: "[]", decided_by: null, decided_role: null,
       decided_at: null, reopened_reason: reason }));

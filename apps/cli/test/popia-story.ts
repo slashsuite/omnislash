@@ -56,6 +56,7 @@ export async function popiaStory(s: Store) {
   await refuse(signItem(s, rel, "POP-2", cleared, { ...pm, roles: ["pm", "deputy_io"] }, 3), "own record");
   await refuse(signItem(s, rel, "POP-2", na, io, 3), "disagrees");
   await refuse(signItem(s, rel, "POP-2", cleared, io, 2), "changed since you read it");
+  await refuse(signItem(s, rel, "POP-2", { ...cleared, exceptionEvidence: record.evidence }, io, 3), "requires an exception");
   await refuse(signItem(s, rel, "POP-2", { ...cleared, exception: true }, io, 3), "Exception requires evidence");
   await refuse(signItem(s, rel, "POP-2", { ...cleared, exception: true, exceptionEvidence: ["999999"] }, io, 3), "999999");
   for (const id of discovery) await signItem(s, rel, id, cleared, io, 3, intake);
@@ -124,4 +125,14 @@ export async function popiaStory(s: Store) {
       expect(JSON.parse(e.payload).revision).toBe(i + 1);
     });
   }
+
+  // A processing change invalidates an outstanding review even before the IO signs.
+  const next = { ...rel, release: "R2" };
+  await openChecklist(s, next, pm, drill);
+  await recordItem(s, next, "POP-1", record, pm, 1, drill);
+  await refuse(reopenItems(s, next, {}, "Change", pm), "Select items to reopen");
+  await reopenItems(s, next, { "POP-1": 2 }, "Processing changed", pm, drill);
+  await refuse(signItem(s, next, "POP-1", cleared, io, 2), "changed since you read it");
+  expect((await popiaCheck6(s, next)).blocking[0]).toEqual({ popId: "POP-1", why: "reopened" });
+  expect(await popiaCheck6(s, rel)).toEqual(blocked("reopened", "POP-3"));
 }
