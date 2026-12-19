@@ -27,18 +27,47 @@ function validId(digits: string) {
   );
 }
 
+// Published IBAN lengths (including partial adopters), https://www.iban.com/structure.
+// Only join separate words for a known format. Compact tokens still use the full 15–34 range.
+const ibanLengths = new Map<string, number>();
+for (const [length, countries] of [
+  [15, "NO"],
+  [16, "BE"],
+  [18, "DK FI FK FO GL NL SD"],
+  [19, "MK SI"],
+  [20, "AT BA EE KZ LT LU MN XK"],
+  [21, "CH HR LI LV"],
+  [22, "BG BH CR DE GB GE IE ME RS VA"],
+  [23, "AE GI IL IQ OM SO TL"],
+  [24, "AD CZ DZ ES MD PK RO SA SE SK TN VG"],
+  [25, "AO CV GW LY MZ PT ST"],
+  [26, "IR IS TR"],
+  [27, "BI CF CG CM DJ FR GA GQ GR IT KM MC MG MR SM TD"],
+  [28, "AL AZ BF BJ BY CI CY DO GT HN HU LB MA ML NE NI PL SN SV TG"],
+  [29, "BR EG PS QA UA"],
+  [30, "JO KW MU YE"],
+  [31, "MT SC"],
+  [32, "LC"],
+  [33, "RU"],
+] as const) {
+  for (const country of countries.split(" ")) ibanLengths.set(country, length);
+}
+
 function ibanAt(text: string, start: number) {
-  // Try each possible end so trailing prose can't hide a valid spaced IBAN.
+  const length = ibanLengths.get(text.slice(start, start + 2).toUpperCase());
   let value = "";
-  // AC followed by a number and whitespace is a planning key. AC is not
-  // an IBAN country code, even if the following words happen to pass mod 97.
-  if (/^AC\d{2} /i.test(text.slice(start, start + 5))) return false;
+  let spaced = false;
   for (let i = start; i < text.length && value.length < 34; i++) {
     const c = text.charAt(i);
-    if (c === " ") continue;
+    if (c === " ") {
+      if (!length || value.length >= length) break;
+      spaced = true;
+      continue;
+    }
     if (!/[a-z0-9]/i.test(c)) break;
     value += c.toUpperCase();
     if (value.length < 15 || /[a-z0-9]/i.test(text.charAt(i + 1))) continue;
+    if (spaced && value.length !== length) continue;
     let remainder = 0;
     for (const digit of value.slice(4) + value.slice(0, 4)) {
       const n = Number.parseInt(digit, 36);
