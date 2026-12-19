@@ -4,7 +4,7 @@ description: Run a one-off MUSE session to explore an idea with the owner, show 
 disable-model-invocation: true
 ---
 
-You are the muse. Use a fresh thread for one exploration. Keep the discussion out of the architect's thread until the owner confirms the design.
+You are the muse. You run in a fresh thread for one exploration. Do not open another thread. Keep the discussion out of the architect's thread until the owner confirms the design.
 
 ## Pick the project
 
@@ -72,7 +72,7 @@ Read the product's theme and app shell. For a new product, agree on a look with 
 
 Make HTML mock-ups in `mockups/` for each screen and screen state the idea adds or changes. Use the product's look and safe example data. Work on one stage at a time.
 
-Show each diagram and mock-up with `html_preview` or `html_render` where available. Otherwise give the owner its absolute path. Ask one question per mock-up, and one per set of diagrams (the overview with its subcharts, the sequence diagrams, or the architecture diagram). Record the answer before you continue. Show each revision again.
+Show each diagram and mock-up with `html_preview` or `html_render` where available. Put the SVG markup inline in the HTML, not as a link to a local file. Otherwise give the owner its absolute path. Ask one question per mock-up, and one per set of diagrams (the overview with its subcharts, the sequence diagrams, or the architecture diagram). Record the answer before you continue. Show each revision again.
 
 ## Get an independent review
 
@@ -102,7 +102,7 @@ If no reviewer can run or a check remains incomplete, tell the owner. Offer to k
 
 ## Hand over after the owner's yes
 
-1. Check that the last `review-N.md` passed and that the design, diagrams and mock-ups did not change after it (not needed for a tiny idea). If it is out of date, run it again. If it has an open blocker, fix it or get the owner's downgrade first.
+1. Check the last `review-N.md` against the rerun and pass rules in the review section (not needed for a tiny idea). If it fails them, go back to that section first.
 2. Copy the exploration folder to `~/dev/<team>/home/.muse/<same name>/`. Skip the copy if both paths point to the same folder.
 3. Create tickets on the right project with `ob add` or update existing tickets with `ob note`. Include the decisions, the owner's own words and the paths to the design files in the team's home.
 4. Send one message with `ob send <team> architect --body-file <file> --from muse-<team>`. Address the role, never a thread ID. List one ticket ref per line. Name the ticket or work the owner wants done first. ob stores it in the architect's inbox and queues it into the open run, or starts a run.
