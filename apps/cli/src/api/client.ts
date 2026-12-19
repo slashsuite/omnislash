@@ -1490,8 +1490,8 @@ export class ApiClient {
 			list: query => this.call("GET", "/plans" + queryString(query as Record<string, QueryValue>)),
 			show: id => this.call("GET", path(id)),
 			set: (id, body) => this.call("POST", path(id) + "/set", body),
-			resolve: (id, resolution) => this.call("POST", path(id) + "/resolve", { resolution }),
-			reopen: id => this.call("POST", path(id) + "/reopen", {}),
+			resolve: (id, input) => this.call("POST", path(id) + "/resolve", input),
+			reopen: (id, input) => this.call("POST", path(id) + "/reopen", input),
 		};
 	}
 

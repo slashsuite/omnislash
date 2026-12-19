@@ -1,9 +1,10 @@
+import { searchItemIds } from "../src/search.ts";
 import { expect } from "bun:test";
 import type { Store } from "../src/db/store.ts";
 import { planAdd, planList, planRead, planReopen, planResolve, planSet } from "../src/commands/plan.ts";
 import { openItemsFor } from "../src/commands/status.ts";
 import { eventsForItemFor } from "../src/events.ts";
-import { createItem, deleteItem, editItem, queryItems } from "../src/items.ts";
+import { appendNote, createItem, deleteItem, editItem, queryItems } from "../src/items.ts";
 import { closeItem, repairItem, startItem, transitionTo } from "../src/workflow.ts";
 import { listWorklist, nextWorklist } from "../src/worklist.ts";
 import { registerTestProject } from "./helpers.ts";
@@ -31,7 +32,8 @@ export async function planningStory(store: Store) {
   const q4 = await read("Q4");
   const resolution = "WhatsApp intake is out of scope (S6)";
   expect(q4.blocking).toBe(1);
-  await planResolve(store, q4.id, resolution);
+  const closed = await planResolve(store, q4.id, { expect: q4.revision, resolution });
+  expect(closed.revision).toBe(2);
   expect(await read("Q4")).toMatchObject({ status: "closed", resolution });
   expect((await list("question")).map(r => r.key)).toEqual(["Q1", "Q2", "Q3", "Q4", "Q5"]);
   expect(await read("Q5")).toMatchObject({ blocking: 0, owner: "PM", due: "2027-02-20", test_key: "AC12" });
@@ -64,18 +66,40 @@ export async function planningStory(store: Store) {
   for (const action of [closeItem, startItem, deleteItem]) await expect(action(store, q5.id)).rejects.toThrow("ob plan");
   await expect(transitionTo(store, q5.id, "closed")).rejects.toThrow("ob plan");
   await expect(repairItem(store, q5.id, "closed", "repair")).rejects.toThrow("ob plan");
-  await expect(editItem(store, q5.id, { projectId: "second" })).rejects.toThrow("ob plan");
-  await expect(planResolve(store, q5.id, "")).rejects.toThrow("resolution");
-  await expect(planResolve(store, (await read("F1")).id, "done")).rejects.toThrow("questions");
-  await expect(planSet(store, (await read("AC1")).id, { clear: ["covers"] })).rejects.toThrow("covers");
-  for (const field of ["key", "initiative", "kind"]) await expect(planSet(store, q5.id, { [field]: "x" })).rejects.toThrow(field);
-  expect(await planSet(store, q5.id, { clear: ["owner", "due", "test"] })).toMatchObject({ owner: null, due: null, test_key: null });
-  expect((await planSet(store, risk.id, { blocking: false })).blocking).toBe(0);
-  expect(await planReopen(store, q4.id)).toMatchObject({ status: "open", resolution: null });
+  for (const fields of [{ projectId: "second" }, { title: "new" }, { body: "new" }, { priority: 1 }]) {
+    await expect(editItem(store, q5.id, fields)).rejects.toThrow("ob plan set");
+  }
+  await expect(appendNote(store, q5.id, "note")).rejects.toThrow("ob log comment");
+  expect(q5.revision).toBe(1);
+  for (const expectRevision of [0, 1.5, [1]]) {
+    await expect(planSet(store, q5.id, { expect: expectRevision, title: "new" })).rejects.toThrow("--expect");
+  }
+  const initial = { expect: q5.revision };
+  await expect(planResolve(store, q5.id, { ...initial, resolution: "" })).rejects.toThrow("resolution");
+  const f1 = await read("F1");
+  const ac1 = await read("AC1");
+  await expect(planResolve(store, f1.id, { expect: f1.revision, resolution: "done" })).rejects.toThrow("questions");
+  await expect(planSet(store, ac1.id, { expect: ac1.revision, clear: ["covers"] })).rejects.toThrow("covers");
+  for (const field of ["key", "initiative", "kind"]) await expect(planSet(store, q5.id, { ...initial, [field]: "x" })).rejects.toThrow(field);
+  await expect(planSet(store, q5.id, initial)).rejects.toThrow("needs a field");
+  expect(await read("Q5")).toEqual(q5);
+  const edited = await planSet(store, q5.id, { ...initial, title: "Intakeverification", clear: ["owner", "due", "test"] });
+  expect(edited).toMatchObject({ revision: 2, owner: null, due: null, test_key: null });
+  expect(await searchItemIds(store, "Intakeverification")).toContain(q5.id);
+  for (const write of [planSet, planResolve, planReopen]) {
+    await expect(write(store, q5.id, {})).rejects.toThrow("requires --expect");
+    await expect(write(store, q5.id, initial)).rejects.toThrow("changed since you read it");
+    expect(await read("Q5")).toEqual(edited);
+  }
+  await expect(planResolve(store, q4.id, { expect: q4.revision, resolution })).rejects.toThrow("changed since you read it");
+  await expect(planResolve(store, q4.id, { expect: closed.revision, resolution })).rejects.toThrow("already closed");
+  expect(await read("Q4")).toEqual(closed);
+  expect((await planSet(store, risk.id, { expect: risk.revision, blocking: false })).blocking).toBe(0);
+  expect(await planReopen(store, q4.id, { expect: closed.revision })).toMatchObject({ revision: 3, status: "open", resolution: null });
   expect((await eventsForItemFor(store, q4.id)).some(e => e.payload?.includes(resolution))).toBe(true);
   const scope = await add("scope");
   expect(scope.scope_state).toBeNull();
   const req = await add("requirement", { scope: scope.key, priority: "could" });
-  for (const row of [scope, req]) await planSet(store, row.id, { release: "R2" });
+  for (const row of [scope, req]) await planSet(store, row.id, { expect: row.revision, release: "R2" });
   expect(await read("F10")).toMatchObject({ release: "R2", scope_key: "S8" });
 }

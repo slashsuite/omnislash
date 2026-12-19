@@ -383,19 +383,9 @@ export async function editItem(
   if (Object.keys(set).length > 0) {
     set.updated_at = nowIso();
     await s.txn("edit the item", async (tx) => {
-      if (fields.projectId !== undefined) {
-        const row = await getItem(tx, id);
-        if (row?.type === "planning" && row.project_id !== fields.projectId) throw new UsageError("cannot move an ob plan item between projects");
-      }
-      let priorityFrom: number | null | undefined;
-      if (fields.priority !== undefined) {
-        const cur = (await tx.q
-          .select({ priority: tx.t.item.priority })
-          .from(tx.t.item)
-          .where(eq(tx.t.item.id, id))
-          .limit(1)) as Array<{ priority: number | null }>;
-        if (cur.length > 0) priorityFrom = cur[0]!.priority;
-      }
+      const row = await getItem(tx, id);
+      if (row) assertGenericEdit(row);
+      const priorityFrom = fields.priority === undefined ? undefined : row?.priority;
       await keepReferenceVersion(tx, id, set.title, set.body ?? undefined);
       await tx.q.update(tx.t.item).set(set).where(eq(tx.t.item.id, id));
       // 1949: a move to a project with another key takes a new ref; the old one stays as an alias.
@@ -412,10 +402,23 @@ export async function editItem(
   if (row) await syncFts(s, id, row.title, row.body);
 }
 
+export function assertGenericEdit(row: ItemRow) {
+  if (row.type === "planning") throw new UsageError(`${row.ref ?? row.id} is a planning item: change it with ob plan set`);
+}
+
+export async function setPlanningTitle(s: Store, id: string, title: string) {
+  const i = s.t.item;
+  const [row] = await s.q.update(i).set({ title, updated_at: nowIso() })
+    .where(and(eq(i.id, id), eq(i.type, "planning"))).returning({ body: i.body });
+  if (!row) throw new UsageError(`no planning item '${id}'`);
+  await syncFts(s, id, title, row.body);
+}
+
 export async function appendNote(db: Database | Store, id: string, text: string): Promise<void> {
   const s = asStore(db);
   const row = await getItem(s, id);
   if (!row) return;
+  if (row.type === "planning") throw new UsageError(`${row.ref ?? id} is a planning item and takes no notes: comment with ob log comment --item ${row.ref ?? id}`);
   const stamp = `[${nowIso()}] ${text}`;
   const body = row.body && row.body.length > 0 ? `${row.body}\n${stamp}` : stamp;
   // A reference keeps the version this note replaces, in the same transaction as the write (OB-2004), and

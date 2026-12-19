@@ -494,6 +494,7 @@ export const decisionDetail = sqliteTable("decision_detail", {
 });
 
 export const planningDetail = sqliteTable("planning_detail", {
+	revision: integer("revision").notNull().default(1),
 	item_id: text("item_id").primaryKey().references(() => item.id, { onDelete: "cascade" }),
 	kind: text("kind").notNull(),
 	initiative: text("initiative").notNull(),
