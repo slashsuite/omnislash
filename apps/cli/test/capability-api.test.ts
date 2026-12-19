@@ -6,29 +6,33 @@ import { testId } from "./held-input-story.ts";
 import { freshDb, freshDbPath, runCli } from "./helpers.ts";
 import { absent, stamps } from "./jasper-write-story.ts";
 
+function adminApi(s: ReturnType<typeof sqliteStoreFor>) {
+  const token = "test-token";
+  const base = "https://ob.example.test";
+  const api = createObApi({
+    store: async () => s,
+    token: () => ({ token, path: "/unused", reason: null, message: null }),
+  });
+  const transport: ApiTransport = async req => {
+    const res = await api(new Request(req.url, {
+      method: req.method,
+      headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+      ...(req.body === undefined ? {} : { body: req.body }),
+    }));
+    return { status: res.status, body: await res.text() };
+  };
+  return { base, token, transport };
+}
+
 for (const actor of ["admin", "human"]) {
   test(`Capability writes screen input and stamp ${actor} separately from --by`, async () => {
     const db = freshDb();
     try {
       const s = sqliteStoreFor(db);
-      const token = "test-token";
-      const base = "https://ob.example.test";
-      const api = createObApi({
-        store: async () => s,
-        token: () => ({ token, path: "/unused", reason: null, message: null }),
-      });
-      const transport: ApiTransport = async req => {
-        const res = await api(new Request(req.url, {
-          method: req.method,
-          headers: { authorization: "Bearer " + token, "content-type": "application/json" },
-          ...(req.body === undefined ? {} : { body: req.body }),
-        }));
-        return { status: res.status, body: await res.text() };
-      };
-      const remote = actor === "admin";
+      const remote = actor === "admin" ? adminApi(s) : undefined;
       const path = remote ? freshDbPath() : db.filename;
       const run = (...args: string[]) => runCli(path, ["capability", ...args, "--by", "PM"],
-        remote ? { api: { base, token, transport } } : {});
+        remote ? { api: remote } : {});
       const refused = await run("add", "scan", testId());
       expect(refused.code).not.toBe(0);
       expect(refused.err).toContain("Looks like an ID number");
@@ -51,8 +55,8 @@ for (const actor of ["admin", "human"]) {
       await ok("propose", "scan", "--initiative", "PRJ-21");
       expect(await stamps(s, actor)).toEqual(["add", "set", "needs", "confirm", "needs", "confirm", "propose"].map(a => "capability." + a));
       if (remote) {
-        const post = (name: string) => transport({
-          method: "POST", url: base + "/api/ob/capabilities", headers: {},
+        const post = (name: string) => remote.transport({
+          method: "POST", url: remote.base + "/api/ob/capabilities", headers: {},
           body: JSON.stringify({ key: "other", by: "PM", name, extra: testId() }),
         });
         expect((await post(testId())).status).toBe(400);

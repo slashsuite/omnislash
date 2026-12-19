@@ -11,7 +11,7 @@ export type WriteSpec = {
   name: string;
   target: string | (() => Promise<string>);
   texts: object;
-  identifier?: { value: string; target: string };
+  identifier?: { value: string; fallback: string };
   decision?: StaffDecision;
   owner?: keyof typeof WRITE_OWNERS;
   releaseId?: string;
@@ -21,7 +21,8 @@ const planFields = new Set("initiative release kind key priority scope step cove
 const capabilityFields = new Set("key by on name provider_kind provider state initiative release stage".split(" "));
 
 function inspect(spec: WriteSpec) {
-  const fields = spec.name.startsWith("capability.") ? capabilityFields : planFields;
+  const fields = spec.name.startsWith("capability.") ? capabilityFields
+    : spec.name.startsWith("plan.") ? planFields : undefined;
   const findings: { text: string; field: string; result: ReturnType<typeof checkContent> }[] = [];
   function visit(field: string, value: unknown) {
     const pending = [value];
@@ -35,8 +36,8 @@ function inspect(spec: WriteSpec) {
       }
     }
   }
-  if (spec.identifier) visit("", spec.identifier.value);
-  for (const [key, value] of Object.entries(spec.texts)) visit(fields.has(key) ? key : "other", value);
+  if (spec.identifier) visit("id", spec.identifier.value);
+  for (const [key, value] of Object.entries(spec.texts)) visit(fields?.has(key) ? key : "other", value);
   return findings;
 }
 
@@ -65,11 +66,11 @@ export async function jasperWrite<T>(
   const refusal = findings.find(f => f.result.verdict === "refuse");
   // Never look up or echo a suspect identifier, even when another field wins.
   const target = typeof spec.target === "string" ? spec.target
-    : findings.some(f => !f.field) ? spec.identifier!.target : await spec.target();
+    : spec.identifier && findings.some(f => f.field === "id") ? spec.identifier.fallback : await spec.target();
   const ids: string[] = [];
   for (const { text, field } of refusal ? [refusal] : findings) {
     const result = await screenInput(db, {
-      text, by: stamp.by, target: field ? `${target}:${field}` : spec.identifier!.target,
+      text, by: stamp.by, target: `${target}:${field}`,
     });
     if (result.verdict === "refuse") throw new UsageError(refusalMessage(result.kind));
     if (result.verdict === "hold") ids.push(result.holdId);

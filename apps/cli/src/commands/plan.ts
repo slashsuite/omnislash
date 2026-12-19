@@ -214,7 +214,7 @@ export function localPlans(s: Store, caller: WriteCaller): Plans {
   function update(action: "set" | "resolve" | "reopen", id: string, input: Input) {
     return jasperWrite(s, {}, caller, {
       name: `plan.${action}`,
-      identifier: { value: id, target: `planning:${action}:id` },
+      identifier: { value: id, fallback: `planning:${action}` },
       target: async () => `planning:${(await planRead(s, id)).id}`,
       texts: input,
     }, tx => ({ set: planSet, resolve: planResolve, reopen: planReopen })[action](tx, id, input));

@@ -29,6 +29,7 @@ export async function jasperWriteStory(s: Store) {
   const draft = { name: "plan.add", target: "planning:add", texts: {} };
   const decision = { ...draft, decision: "release_held_input" } as const;
   const owner = { ...draft, owner: "discovery_budget", releaseId: key + "/R1" } as const;
+  const flow = { ...draft, decision: "start_discovery", releaseId: owner.releaseId } as const;
   let calls = 0;
   const save = async () => ++calls;
   expect(await jasperWrite(s, {}, bare, draft, save)).toBe(1);
@@ -50,12 +51,13 @@ export async function jasperWriteStory(s: Store) {
   await bootstrapCeo(s, directory, ceo, at);
   await expect(jasperWrite(s, { directory }, person, decision, save)).rejects.toThrow("Decision role");
   await expect(jasperWrite(s, { directory }, person, owner, save)).rejects.toThrow("Write owner");
+  await expect(jasperWrite(s, { directory }, person, flow, save)).rejects.toThrow("Decision role");
   expect(calls).toBe(1);
   await setCompanyRole(s, directory, ceo, "io", sponsor, at);
   await assignProjectRole(s, directory, ceo, key, "sponsor", sponsor, at);
-  for (const spec of [decision, owner]) await jasperWrite(s, { directory }, person, spec, save);
+  for (const spec of [decision, owner, flow]) await jasperWrite(s, { directory }, person, spec, save);
   const audit = await events("jasper.write");
-  expect(audit).toHaveLength(3);
+  expect(audit).toHaveLength(4);
   for (const row of audit.filter(r => r.actor !== "admin")) {
     expect(row.actor).toBe(`person:${personId}`);
     expect(JSON.parse(row.payload!)).toMatchObject({ session: true, person_id: personId, accountable: sponsor });
@@ -80,11 +82,14 @@ export async function jasperWriteStory(s: Store) {
   const all = await holds();
   expect(all).toHaveLength(3);
   for (const row of all.filter(r => r.id !== rows[0]!.id)) expect(String(failure)).toContain(row.id);
-  expect(calls).toBe(3);
+  await expect(localPlans(s, bare).set(reference, { title: "1234567891" })).rejects.toThrow("hold ");
+  expect((await holds()).filter(row => row.target.startsWith("planning:set:")).map(row => row.target).sort())
+    .toEqual(["planning:set:id", "planning:set:title"]);
+  expect(calls).toBe(4);
   await expect(jasperWrite(s, {}, bare, draft, async tx => {
     await initiative(tx, "PRJ-33", 33);
     throw new Error("failed save");
   })).rejects.toThrow("failed save");
   expect(await s.q.select().from(s.t.initiative)).toHaveLength(1);
-  expect(await events("jasper.write")).toHaveLength(3);
+  expect(await events("jasper.write")).toHaveLength(4);
 }

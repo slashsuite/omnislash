@@ -769,7 +769,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       "capability propose <key> --initiative I --by X [--on D]",
     ],
     acceptsPositional: true,
-    notes: ["Saves screen sensitive input and record the caller separately from --by.", "Kinds are none, release, provider_project and vendor.", "States are proposed, planned and live. Days use YYYY-MM-DD."],
+    notes: ["Saves refuse or hold sensitive input and record the caller separately from --by.", "Kinds are none, release, provider_project and vendor.", "States are proposed, planned and live. Days use YYYY-MM-DD."],
   },
 
   doc: {
