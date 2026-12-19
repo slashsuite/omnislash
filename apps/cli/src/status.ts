@@ -24,20 +24,21 @@ const LEARNING_STATUSES = ["todo", "in_progress", "done"];
 // OB-2004: a reference document is not work, so it has one status. The moves between statuses are the
 // lifecycle machines in platform/state-machine/src/item.ts (OS-172).
 const REFERENCE_STATUSES = ["active"];
+const PLANNING_STATUSES = ["open", "closed"];
 
 /**
  * The item types anything may create. Here rather than in capture.ts (352) because the API's create
  * endpoint has to refuse an unknown type the same way `ob add --type` does, and importing capture.ts to
  * learn the list would drag the GitHub-issue path into the server for the sake of five strings.
  */
-export const VALID_TYPES = ["task", "linear_ref", "roadmap", "decision", "learning", "reference"];
+export const VALID_TYPES = ["task", "linear_ref", "roadmap", "decision", "learning", "reference", "planning"];
 
 /**
  * Item types that are not work (OB-2004): `queryItems({ open: true })`, `ob next`, `ob list --open`, the
- * `ob status` focus and blocked lists and the aging alert all leave them out. Only `reference` is here;
- * a decided decision is left out of the same lists by `notDecidedDecision` in items.ts (OS-337).
+ * `ob status` focus and blocked lists and the aging alert all leave them out.
+ * A decided decision is left out of the same lists by `notDecidedDecision` in items.ts (OS-337).
  */
-export const NON_QUEUE_TYPES = ["reference"];
+export const NON_QUEUE_TYPES = ["reference", "planning"];
 
 /**
  * The statuses that mean an item of this type is finished work (OB-1929): task, linear_ref and learning at
@@ -47,6 +48,7 @@ export const NON_QUEUE_TYPES = ["reference"];
  */
 export function closedStatuses(type: string): readonly string[] {
   switch (type) {
+    case "planning": return ["closed"];
     case "roadmap":
       return ["archived"];
     case "decision":
@@ -83,6 +85,7 @@ export function statusVocab(type: string, _kind: Kind | null): string[] {
   if (type === "roadmap") return ROADMAP_STATUSES;
   if (type === "decision") return DECISION_STATUSES;
   if (type === "learning") return LEARNING_STATUSES;
+  if (type === "planning") return PLANNING_STATUSES;
   if (type === "reference") return REFERENCE_STATUSES;
   return type === "linear_ref" ? LINEAR_STATUSES : BASIC_STATUSES;
 }

@@ -37,6 +37,7 @@ export const MOVED_TABLES = [
   "roadmap_detail",
   "decision_detail",
   "learning_detail",
+  "planning_detail",
   "item_ref",
   "tag",
   "item_tag",
@@ -64,7 +65,7 @@ export const MOVED_TABLES = [
 ] as const;
 type MovedTable = (typeof MOVED_TABLES)[number];
 
-const DETAIL_TABLES = ["task_detail", "linear_ref", "roadmap_detail", "decision_detail", "learning_detail", "item_ref"] as const;
+const DETAIL_TABLES = ["task_detail", "linear_ref", "roadmap_detail", "decision_detail", "learning_detail", "planning_detail", "item_ref"] as const;
 const TEAM_TABLES = ["team_handoff", "role_run", "role_message", "role_step", "scheduled_job"] as const;
 
 /**
@@ -77,6 +78,7 @@ const KEYS: Partial<Record<MovedTable, string[]>> = {
   linear_ref: ["item_id"],
   roadmap_detail: ["item_id"],
   decision_detail: ["item_id"],
+  planning_detail: ["item_id"],
   learning_detail: ["item_id"],
   item_ref: ["ref"],
   tag: ["name"],

@@ -1475,6 +1475,18 @@ export class ApiClient {
 		return this.call("POST", path.alertsSnooze, { key });
 	}
 
+	plans(): ReturnType<typeof import("../commands/plan.ts").localPlans> {
+		const path = (id: string) => "/plans/" + encodeURIComponent(id);
+		return {
+			add: body => this.call("POST", "/plans", body),
+			list: query => this.call("GET", "/plans" + queryString(query as Record<string, QueryValue>)),
+			show: id => this.call("GET", path(id)),
+			set: (id, body) => this.call("POST", path(id) + "/set", body),
+			resolve: (id, resolution) => this.call("POST", path(id) + "/resolve", { resolution }),
+			reopen: id => this.call("POST", path(id) + "/reopen", {}),
+		};
+	}
+
 	docs(project?: string): Promise<DocsResponse> {
 		return this.call("GET", `${path.docs}${queryString({ project })}`);
 	}

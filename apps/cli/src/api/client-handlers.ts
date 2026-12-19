@@ -51,6 +51,8 @@ import {
 } from "../commands/deploy.ts";
 import { renderAlertDigest, renderAlerts } from "../commands/alerts.ts";
 import { renderDecisionList } from "../commands/decision.ts";
+import { assertGenericCreate } from "../items.ts";
+import { cmdPlan } from "../commands/plan.ts";
 import { bodyFromFlags, DOC_USAGE, emitDoc, emitDocHistory, emitDocList, emitDocWritten, pickVersion } from "../commands/doc.ts";
 import { renderLearningList } from "../commands/learning.ts";
 import { renderRoadmapList } from "../commands/roadmap.ts";
@@ -280,6 +282,7 @@ async function apiStatus(ctx: ApiCtx): Promise<void> {
 
 async function apiAdd(ctx: ApiCtx): Promise<void> {
 	const type = ctx.flags.type ?? "task";
+	assertGenericCreate(type);
 	// --kind is part of the store-side project resolution; POST /items does not carry it. Refuse it with the
 	// reason (the house form for a flag with no endpoint), not as an unknown flag, because HELP lists it.
 	if (ctx.flags.kind !== undefined) {
@@ -2536,6 +2539,7 @@ export const API_HANDLERS: Record<string, (ctx: ApiCtx) => Promise<void>> = {
 	deploy: apiDeploy,
 	alerts: apiAlerts,
 	decision: apiDecision,
+	plan: ctx => cmdPlan(ctx, ctx.client.plans()),
 	doc: apiDoc,
 	learning: apiLearning,
 	memory: apiMemory,

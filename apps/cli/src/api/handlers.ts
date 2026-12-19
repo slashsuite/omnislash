@@ -22,6 +22,7 @@ import {
    addTags,
    appendNote,
   clearTriage,
+  assertGenericCreate,
   createItem,
   deleteItem,
   editItem,
@@ -1159,6 +1160,7 @@ export async function create(
   store: Store,
   input: CreateItemRequest & { priorityValue: number | null },
 ): Promise<CreateItemResponse> {
+  assertGenericCreate(input.type);
   // A project NAME is resolved to its id here rather than stored raw, because `ob add --project <name>`
   // does the same: an item filed under the name and read back by id is an item that vanishes from its
   // own project's list.
@@ -2241,6 +2243,7 @@ import {
   collectSupersedeEdges,
   supersede,
 } from "../commands/decision.ts";
+export { localPlans as plans } from "../commands/plan.ts";
 import { docCreate, docList, docRead, docSet, requireDoc } from "../commands/doc.ts";
 import { getDecisionDetail, getLearningDetail, getLinks, getRoadmapDetail, queryItems } from "../items.ts";
 import { computeProgress, getRoadmapMembers, onTrack } from "../commands/roadmap.ts";

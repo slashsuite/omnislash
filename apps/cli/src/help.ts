@@ -705,6 +705,26 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     examples: ["wiki list", "wiki web", "wiki incidents deploy"],
   },
 
+  plan: {
+    section: "Projects & Docs",
+    summary: "Track planning items outside the work queue",
+    usage: [
+      "plan add <kind> <title> --initiative <ref> --release <Rn> [--project <p>] [--key <key>]",
+      "plan list --initiative <ref> [--release <Rn>] [--kind <kind>] [--open]",
+      "plan show <id|initiative:key>",
+      "plan set <id> [--title <title>] [--release <Rn>] [--clear owner|due|scope|step|test]...",
+      "plan resolve <id> --resolution <text>",
+      "plan reopen <id>",
+    ],
+    flags: [
+      { flag: "--blocking / --no-blocking", description: "Questions and risks block by default" },
+      { flag: "--owner <name> --due YYYY-MM-DD", description: "Assign responsibility and due date" },
+      { flag: "--test <key>", description: "Link a question to a criterion" },
+      { flag: "--in / --out", description: "Set scope membership" },
+      { flag: "--priority must|should|could [--scope <key>] [--step <n>]", description: "Classify a requirement" },
+      { flag: "--covers <key>", description: "Name the requirement tested by a criterion" },
+    ],
+  },
   doc: {
     section: "Projects & Docs",
     summary: "Manage versioned reference documents under a project",

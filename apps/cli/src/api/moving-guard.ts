@@ -40,7 +40,7 @@ class NotMoving extends Set<string> {
 /** The route families whose writes can name a project's row; any other route is let through without a lookup. */
 const PROJECT_ROW_ROUTES = new Set(["items", "agents", "leases", "spinoffs", "teams", "projects", "triage", "decisions"]);
 /** The families the scoped guard does not cover, resolved to their projects here. */
-const OTHER_ROW_ROUTES = new Set(["issues", "today", "log", "docs", "roadmaps", "deploys", "tournaments", "schedules", "overnight", "night", "sync"]);
+const OTHER_ROW_ROUTES = new Set(["issues", "today", "log", "plans", "docs", "roadmaps", "deploys", "tournaments", "schedules", "overnight", "night", "sync"]);
 
 /** A write to a moving project itself (edit, rename, delete) is refused, except an edit that only sets its status. */
 async function refuseProjectWrite(moving: ReadonlyMap<string, Project>, name: string, third: string | undefined, peek: () => Promise<Record<string, unknown>>): Promise<void> {
@@ -93,7 +93,7 @@ async function refuseOtherWrite(
       .limit(1)) as { project: string }[];
     if (ranked[0]) refuseNamed(moving, ranked[0].project);
   } else if (head === "log") await item((await peek()).item);
-  else if (head === "docs") {
+  else if (head === "docs" || head === "plans") {
     if (second === undefined) refuseNamed(moving, await project());
     else await item(second);
   } else if (head === "roadmaps" && third === "members") {

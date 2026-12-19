@@ -25,7 +25,7 @@
 import type { Database } from "bun:sqlite";
 import { and, asc, desc, eq, gte, inArray, ne, not, or, sql } from "drizzle-orm";
 import { nowIso } from "./db.ts";
-import { StatusRaced } from "./errors.ts";
+import { UsageError, StatusRaced } from "./errors.ts";
 import { closedStatuses, defaultStatus, NON_QUEUE_TYPES } from "./status.ts";
 import { eventsForItemFor, parsePayload, recordEventFor } from "./events.ts";
 import { asStore, readNumber, type Store } from "./db/store.ts";
@@ -162,7 +162,18 @@ export interface CreateItemInput {
   learning?: LearningDetailInput | undefined;
 }
 
-export async function createItem(db: Database | Store, input: CreateItemInput): Promise<string> {
+/** Check before an optional GitHub issue is opened, as well as at insertion. */
+export function assertGenericCreate(type: string): void {
+  if (type === "planning") throw new UsageError("use ob plan add to create planning items");
+}
+
+export async function createItem(
+  db: Database | Store,
+  input: CreateItemInput,
+  planning?: Omit<typeof import("./db/schema.ts").planningDetail.$inferInsert, "item_id">,
+): Promise<string> {
+  if (!planning) assertGenericCreate(input.type);
+  else if (input.type !== "planning") throw new UsageError("planning detail requires a planning item");
   // Store.txn rather than writeTxn (317): writeTxn is built on db.transaction(), which bun:sqlite
   // requires to have a synchronous body, and everything below awaits. The body uses `s`, the store bound
   // to the transaction, and never the outer one -- on Postgres the outer store is the connection POOL,
@@ -192,6 +203,7 @@ export async function createItem(db: Database | Store, input: CreateItemInput): 
     // 1949: the per-project ref, allocated in THIS transaction so concurrent adds never share a seq.
     const key = await keyForProject(s, input.projectId ?? null);
     if (key) await assignRef(s, id, key);
+    if (planning) await s.q.insert(s.t.planningDetail).values({ ...planning, item_id: id });
     if (input.type === "task") {
       await s.q.insert(s.t.taskDetail).values({ item_id: id });
     }
@@ -371,6 +383,10 @@ export async function editItem(
   if (Object.keys(set).length > 0) {
     set.updated_at = nowIso();
     await s.txn("edit the item", async (tx) => {
+      if (fields.projectId !== undefined) {
+        const row = await getItem(tx, id);
+        if (row?.type === "planning" && row.project_id !== fields.projectId) throw new UsageError("cannot move an ob plan item between projects");
+      }
       let priorityFrom: number | null | undefined;
       if (fields.priority !== undefined) {
         const cur = (await tx.q
@@ -493,6 +509,7 @@ export async function referenceVersions(db: Database | Store, id: string): Promi
 
 export async function deleteItem(db: Database | Store, id: string): Promise<void> {
   await asStore(db).txn("delete the item", async (s) => {
+    if ((await getItem(s, id))?.type === "planning") throw new UsageError("cannot delete an ob plan item");
     // sqlite only, for syncFts's reason: on Postgres the search vector is a generated column ON item, so
     // deleting the row deletes the index entry with it and there is no second table to clean up.
     if (s.kind === "sqlite") await s.q.run(sql`DELETE FROM item_fts WHERE item_id = ${id}`);

@@ -1,12 +1,13 @@
 # OmniSlash facts
 
-Checked against main at 3155ce1f on 2026-12-19.
+Checked against main at 4a9572e4 on 2026-12-19.
 
 ## What it is
 OmniSlash is a command-line tool for keeping track of tickets, projects and the agents that work on them.
 It is in alpha, so anything may change or break.
 
 ## Today
+- `planning`: `ob plan` tracks questions, risks, scope, requirements, acceptance criteria, decisions and sign-offs by initiative and release outside the build queue. Keys stay fixed across release changes.
 - `spinoff-check`: `spinoff check` stores optional build scopes on both sheets. Launch briefs show declared reads, writes, dependencies, generators and shared resources, or explain why scope remains conservative.
 - `spinoff-gateable`: `spinoff gateable` keeps the stored verdict visible across machines. A replacement worktree must be clean, unique to the branch in the tracked repository and at its current upstream head. Failed verification blocks landing and explains why.
 - `spinoff-output-style`: `spinoff_output_style` config setting (`off` default, `caveman-50` alternates `caveman-ultra` and `normal` across consecutive newly enqueued non-demo, non-trial rows, `caveman-ultra` assigns every eligible row) stamps `spinoff.output_style` (migration `0023_spinoff_output_style.sql` on SQLite and Postgres) and appends the compact inline `ob-caveman` ultra directive with structured-output exemptions idempotently to `caveman-ultra` briefs; demo rows, model-trial legs, and deduped dispatches are left untouched. `spinoff show` prints `style: <output_style>` when set, and `spinoff style-report [--since <date>] [--json]` compares landed builds across `caveman-ultra` vs `normal` by token medians/means, percent deltas, complexity bands (`1-3`, `4-6`, `7-10`), and verdicts, locally and over the API (skills/ob-caveman/SKILL.md, platform/cli-coord/src/spinoff-style.ts, platform/cli-coord/src/commands/spinoff.ts, apps/cli/src/api/spinoff-client.ts; `bun test test/spinoff-style.test.ts` in platform/cli-coord passes).
