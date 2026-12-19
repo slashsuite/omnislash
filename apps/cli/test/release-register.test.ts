@@ -40,6 +40,9 @@ test("release list reads the admin register through the API and refuses scoped t
     const text = await list(["--stage", "7", "--status", "active", "--limit", "1"]);
     expect(text.out).toContain("PRJ-14/R1  7 Live and review  active  Bonds");
     expect(text.out).toContain("showing 1 of 2");
+    for (const args of [["--status", "unknown"], ["--stage", "8"], ["--limit", "0"]]) {
+      expect((await list(args)).code).not.toBe(0);
+    }
     const refused = await list(["--json"], scoped);
     expect(refused.code).not.toBe(0);
     expect(refused.err).toContain("releases");

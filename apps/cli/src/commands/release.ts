@@ -7,6 +7,7 @@ import { RELEASE_STAGES, releaseRegister, showingLine, type RegisterFilter } fro
 export async function runRelease(ctx: Pick<Ctx, "flags" | "args" | "mode">, load: (query: RegisterFilter) => ReturnType<typeof releaseRegister>) {
   if (ctx.args.length !== 1 || ctx.args[0] !== "list") throw new UsageError("usage: ob release list");
   const { stage, status, limit } = ctx.flags;
+  if (status === "") throw new UsageError("--status must be active, paused or closed");
   const result = await load({
     stage: stage === undefined ? undefined : Number(stage),
     state: status,

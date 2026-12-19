@@ -457,6 +457,7 @@ export const SERVER_RULES: Readonly<Record<string, ServerRule>> = {
 	note: "ref",
 	tag: "ref",
 	untag: "ref",
+	release: "flag",
 	tags: "flag",
 	search: "flag",
 	status: "merge",
