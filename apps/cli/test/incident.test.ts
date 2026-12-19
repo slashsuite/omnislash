@@ -181,3 +181,19 @@ test("only old unsent and missing routes need attention", async () => {
   expect(rows).toContainEqual({ ref: old.ref, unsent: 1 });
   expect(rows).toContainEqual({ ref: missing.ref, unsent: 0 });
 });
+
+test("a missing receipt cannot block later mail or overwrite an active claim", async () => {
+  const t = store.t.mailOutbox;
+  await store.q.insert(t).values({
+    kind: "incident_raised", ref: "INC-GONE", created_at: receivedAt, to_email: routing.io,
+  });
+  await raiseIncident(store, input, single);
+  const run = () => sendPendingMail(store, { async send() {} }, render, { now: deps.now });
+  await run();
+  const [missing, sent] = await mails().orderBy(t.id);
+  expect(missing).toMatchObject({ attempts: 1, sent_at: null, last_error: "TypeError" });
+  expect(sent!.sent_at).toBe(receivedAt);
+  await store.q.update(t).set({ claimed_at: receivedAt, claim_token: "active" }).where(eq(t.id, missing!.id));
+  await run();
+  expect((await mails().orderBy(t.id))[0]).toMatchObject({ attempts: 1, claim_token: "active" });
+});

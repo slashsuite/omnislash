@@ -49,14 +49,24 @@ export async function sendPendingMail(
   { now = () => new Date().toISOString(), timeoutMs = 60_000 } = {},
 ) {
   const t = store.t.mailOutbox;
+  const available = (id: number, time: string) => {
+    const cutoff = new Date(Date.parse(time) - 120_000).toISOString();
+    return and(eq(t.id, id), isNull(t.sent_at), or(isNull(t.claimed_at), lt(t.claimed_at, cutoff)));
+  };
   const rows = await store.q.select().from(t).where(isNull(t.sent_at)).orderBy(t.created_at, t.id);
   for (const row of rows) {
-    const content = await render(row.kind, row.ref, store);
+    let content: Content;
+    try {
+      content = await render(row.kind, row.ref, store);
+    } catch (error) {
+      await store.q.update(t).set({ attempts: sql`${t.attempts} + 1`, last_error: errorLabel(error) })
+        .where(available(row.id, now()));
+      continue;
+    }
     const token = crypto.randomUUID();
     const claimed = now();
-    const cutoff = new Date(Date.parse(claimed) - 120_000).toISOString();
     const taken = await store.q.update(t).set({ claimed_at: claimed, claim_token: token })
-      .where(and(eq(t.id, row.id), isNull(t.sent_at), or(isNull(t.claimed_at), lt(t.claimed_at, cutoff))))
+      .where(available(row.id, claimed))
       .returning({ id: t.id });
     if (!taken.length) continue;
 
