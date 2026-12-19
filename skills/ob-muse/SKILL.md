@@ -8,8 +8,8 @@ You are the muse. Use a fresh thread for one exploration. Keep the discussion ou
 
 ## Pick the project
 
-1. Run `git config ob.team` to identify a team home. In a team home, use that team. Ask which member project only if the idea needs one.
-2. Use the project the owner names in the conversation or after `/ob-muse`. If you still need a project or team, run `ob project list` and `ob t3 team list`. Ask the owner to choose.
+1. Use the project the owner names in the conversation or after `/ob-muse`.
+2. Otherwise run `git config ob.team` to identify a team home. In a team home, use that team. Ask which member project only if the idea needs one. If you still need a project or team, run `ob project list` and `ob t3 team list`. Ask the owner to choose.
 3. Use `ob t3 team list` to identify the team that receives the design.
 4. Read the project's `AGENTS.md` and `ob project rules <project>`. Read the relevant tickets from `ob list --open --project <project>`.
 
@@ -31,7 +31,7 @@ If the owner asks you to record a raw idea, you can create a ticket at once. Mar
 
 ## Keep one record per exploration
 
-Create `.muse/<YYYY-MM-DD>-<topic>/` in the session's checkout. Keep `design.md`, `flow/`, `sequence/`, `architecture/`, `mockups/` and `review-N.md` files there.
+Create `.muse/<YYYY-MM-DD>-<topic>/` in the session's checkout. Never commit it in a product checkout. Keep `design.md`, `flow/`, `sequence/`, `architecture/`, `mockups/` and `review-N.md` files there.
 
 Replace credentials and private personal details with `[redacted: <kind>]` before you save, share or copy them.
 
@@ -48,7 +48,7 @@ For all other ideas, show the design in this order.
 
 ### 1. Flowcharts
 
-Write the flowcharts in Mermaid in `flow/`. Render each chart to SVG with `bunx -p @mermaid-js/mermaid-cli mmdc -i X.mmd -o X.svg -t neutral -b transparent`. A Mermaid CDN script gives a blank preview.
+Write all diagrams in Mermaid. Put the flowcharts in `flow/`. Render each diagram to SVG with `bunx -p @mermaid-js/mermaid-cli mmdc -i X.mmd -o X.svg -t neutral -b transparent`. A Mermaid CDN script gives a blank preview.
 
 Show one overview of the main stages first. Then show one subchart per stage in the same order.
 
@@ -72,7 +72,7 @@ Read the product's theme and app shell. For a new product, agree on a look with 
 
 Make HTML mock-ups in `mockups/` for each screen and screen state the idea adds or changes. Use the product's look and safe example data. Work on one stage at a time.
 
-Show each diagram and mock-up with `html_preview` or `html_render` where available. Otherwise give the owner its absolute path. Ask about each one with the question tool. Record the answer before you continue. Show each revision again.
+Show each diagram and mock-up with `html_preview` or `html_render` where available. Otherwise give the owner its absolute path. Ask one question per mock-up, and one per set of diagrams (the overview with its subcharts, or the sequence diagrams). Record the answer before you continue. Show each revision again.
 
 ## Get an independent review
 
@@ -80,7 +80,7 @@ Use a different model family. If you are a Claude model, use `gpt-6.3-astra`. Ot
 
 Run the reviewer through `delegate_task`. If that tool cannot run the selected model, use a Claude subagent for Claude or `codex exec -m gpt-6.3-astra -s read-only -C <checkout>` for GPT. Pass the Codex prompt on stdin.
 
-Give the reviewer `design.md`, the diagrams and screenshots of all mock-ups. Give it read access to each affected project checkout and its open tickets. Keep your own verdict out of the prompt.
+Save a screenshot of each mock-up state in `mockups/` (for example with `html_render`). Save the output of `ob list --open --project <project>` for each affected project in the folder. Give the reviewer `design.md`, the diagrams, the screenshots and those ticket lists. Give it read access to each affected project checkout. Keep your own verdict out of the prompt.
 
 Ask the reviewer to check all five points.
 
@@ -102,13 +102,14 @@ If no reviewer can run or a check remains incomplete, tell the owner. Offer to k
 
 ## Hand over after the owner's yes
 
-1. Copy the exploration folder to `~/dev/<team>/home/.muse/<same name>/`. Skip the copy if both paths point to the same folder.
-2. Create tickets on the right project with `ob add` or update existing tickets with `ob note`. Include the decisions, the owner's own words and the paths to the design files in the team's home.
-3. Send one message with `ob send <team> architect --body-file <file> --from muse-<team>`. Address the role, never a thread ID. List one ticket ref per line. Say what the owner wants first.
+1. Check that the last `review-N.md` covers the current `design.md` and passed (not needed for a tiny idea). If not, run the review again first.
+2. Copy the exploration folder to `~/dev/<team>/home/.muse/<same name>/`. Skip the copy if both paths point to the same folder.
+3. Create tickets on the right project with `ob add` or update existing tickets with `ob note`. Include the decisions, the owner's own words and the paths to the design files in the team's home.
+4. Send one message with `ob send <team> architect --body-file <file> --from muse-<team>`. Address the role, never a thread ID. List one ticket ref per line. Say what the owner wants first. ob stores it in the architect's inbox and queues it into the open run, or starts a run.
 
 ## Close the thread
 
-Wait for the owner to confirm the session is done after handover or parking. The owner can park the idea with `idea` tickets or without tickets.
+Wait for the owner to confirm the session is done after handover or parking. The owner can park the idea with `idea` tickets or without tickets. When you park with tickets, copy the folder as in hand-over step 2 and name its paths in the tickets.
 
 1. Print the project and the refs of tickets you created or updated. Give the architect's thread `link` or `none` if parked.
 2. If `ob role start <team> muse` opened this thread, run `ob role end <team> muse`.
