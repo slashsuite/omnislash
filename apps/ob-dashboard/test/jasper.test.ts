@@ -98,7 +98,9 @@ test("built Jasper signs in through discovery, rejects personal accounts and rev
     expect(rows[0]!.token_sha256).toBe(createHash("sha256").update(token).digest("hex"));
     expect(JSON.stringify(rows)).not.toContain(token);
     missing = true;
-    expect(await (await get("/jasper", cookie)).text()).toContain("Signed in as Sam (sam@example.com)");
+    const home = await (await get("/jasper", cookie)).text();
+    expect(home).toContain("Signed in as Sam (sam@example.com)");
+    expect(home).toContain("No staff roles.");
     const logout = (origin: string) => fetch(base + "/jasper/auth/sign-out", {
       method: "POST", redirect: "manual", headers: { origin, cookie },
     });
@@ -126,6 +128,7 @@ test("built Jasper signs in through discovery, rejects personal accounts and rev
     const second = await signedIn(href, path);
     const page = await (await get(path, second)).text();
     for (const value of [ref, receivedAt, "Raised by staff", "Saved incident details"]) expect(page).toContain(value);
+    expect(await (await get("/jasper", second)).text()).toContain("Role: Information Officer");
     async function unavailable(url: string, session: string) {
       const html = await (await get(url, session)).text();
       expect(html).toContain("This link is not available to you.");
@@ -138,6 +141,7 @@ test("built Jasper signs in through discovery, rejects personal accounts and rev
     await unavailable(path, other);
     await store.q.update(store.t.staffRole).set({ ended_at: new Date().toISOString() });
     await unavailable(path, second);
+    expect(await (await get("/jasper", second)).text()).toContain("No staff roles.");
     await domain("");
     expect((await get("/jasper", second)).headers.get("location")).toContain("/jasper/sign-in");
     expect(await sessions()).toHaveLength(2);
