@@ -12,7 +12,7 @@ test.skipIf(process.platform !== "linux")("offline profile checks are silent, re
   const home = mkdtempSync(resolve(tmpdir(), "credentials-"));
   try {
     const env = { BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", HOME: home, PATH: process.env.PATH };
-    const write = (name: string, value: string) => {
+    const write = (name: string, value: string | Buffer) => {
       const path = resolve(home, name);
       writeFileSync(path, value, { mode: 0o600 });
       return path;
@@ -70,7 +70,22 @@ test.skipIf(process.platform !== "linux")("offline profile checks are silent, re
     symlinkSync(token, link);
     check("api", { ...api, OB_API_TOKEN_FILE: link }, "OB_API_TOKEN_FILE");
     unlinkSync(link);
-    for (const bad of ["\uFEFFpostgres://db.invalid/app", "http://host/db", "postgres:///db", "postgres://host/", "postgres://host/db?host=other"]) {
+    const encoded = write("encoded", "postgres://user:p%40ss@db.invalid:5432/my%20app");
+    check("deploy", { ...common, OMNISLASH_PG_URL_FILE: encoded });
+    for (const bad of [
+      Buffer.concat([Buffer.from("postgres://db.invalid/app"), Buffer.from([0xff])]),
+      "\uFEFFpostgres://db.invalid/app",
+      "postgres://db.invalid/a/../b",
+      "postgres://db.invalid/a/%2E%2e/b",
+      "postgres://db.invalid/app%ff",
+      "postgres://db.invalid/app%",
+      "postgres://db%2Finvalid/app",
+      "postgres://one,two/app",
+      "http://host/db",
+      "postgres:///db",
+      "postgres://host/",
+      "postgres://host/db?host=other",
+    ]) {
       check("deploy", { ...common, OMNISLASH_PG_URL_FILE: write("bad", bad) }, "OMNISLASH_PG_URL_FILE");
     }
     check("deploy", { ...common, OMNISLASH_MASTER_KEY_FILE: write("bad", "invalid-canary") }, "OMNISLASH_MASTER_KEY_FILE");

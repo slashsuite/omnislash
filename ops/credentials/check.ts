@@ -8,14 +8,18 @@ import { fileMasterKey } from "../../apps/cli/src/secrets.ts";
 const profiles = ["api", "ob-web", "deploy"] as const;
 export type Profile = (typeof profiles)[number];
 
-function directDatabase(raw: string): boolean {
+function directDatabase(bytes: Buffer): boolean {
+  const raw = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
   // Deploy uses Python strip(), which preserves a byte order mark.
   if (raw.includes("\uFEFF")) return false;
   const value = raw.trim();
-  if (!/^postgres(?:ql)?:\/\//i.test(value) || /[\s#\\]/.test(value)) return false;
+  if (/[\s#\\]/.test(value) || /[\x00-\x1f\x7f]/.test(decodeURIComponent(value))) return false;
+  const parts = /^postgres(?:ql)?:\/\/([^/?]+)(\/[^?]+)(?:\?.*)?$/i.exec(value);
+  if (!parts) return false;
   const url = new URL(value);
-  if (!url.hostname || url.hostname.includes(",") || url.port === "0" || !url.pathname.slice(1)) return false;
-  if (decodeURIComponent(value).includes("\0")) return false;
+  // Backup passes the host literally and decodes the original path. URL removes dot segments.
+  if (!/^(?:[a-z0-9_.-]+|\[[a-f0-9:]+\])$/i.test(url.hostname) || url.port === "0") return false;
+  if (decodeURIComponent(parts[2]!) !== decodeURIComponent(url.pathname)) return false;
   return !value.includes("?") || /^\?sslmode=(disable|allow|prefer|require|verify-ca|verify-full)$/.test(url.search);
 }
 
@@ -38,7 +42,7 @@ try {
   if (process.argv.length !== 3 || !profiles.some(name => name === profile)) throw new Error();
   field = "OMNISLASH_PG_URL";
   if (process.env.OMNISLASH_PG_URL !== undefined) throw new Error();
-  if (!directDatabase(readFileSync(file("OMNISLASH_PG_URL_FILE"), "utf8"))) throw new Error();
+  if (!directDatabase(readFileSync(file("OMNISLASH_PG_URL_FILE")))) throw new Error();
   fileMasterKey(file("OMNISLASH_MASTER_KEY_FILE")).get();
 
   if (profile !== "deploy") {

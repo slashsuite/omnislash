@@ -8,7 +8,7 @@ The site operator provisions each service from approved escrow through the site'
 
 | Profiles | Setting | Contents |
 | --- | --- | --- |
-| All | `OMNISLASH_PG_URL_FILE` | Direct postgres or postgresql URL with host and database, optional port and only optional sslmode query. Percent-encode reserved characters in credentials. Deploy uses `/home/omnislash/.omnislash_pg_url`. |
+| All | `OMNISLASH_PG_URL_FILE` | UTF-8 without BOM. Direct postgres or postgresql URL with a single ASCII hostname or IP address and database, no dot segments, optional port and only optional sslmode query. Percent-encode reserved characters in credentials. Deploy uses `/home/omnislash/.omnislash_pg_url`. |
 | All | `OMNISLASH_MASTER_KEY_FILE` | Existing 32-byte key in base64. Deploy uses `/etc/omnislash/master.key`. |
 | api, ob-web | `OMNISLASH_WEB_TLS_CERT`, `OMNISLASH_WEB_TLS_KEY` | Each unit's PEM chain and matching unencrypted private key |
 | api | `OB_API_TOKEN_FILE` | Nonempty admin bearer, normally `/home/omnislash/.ob_api_token` |
