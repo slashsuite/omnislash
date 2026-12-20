@@ -36,7 +36,7 @@ async function allocate<T>(s: Store, label: string, insert: (tx: Store) => Promi
 export async function createInitiative(s: Store, { title, business, key, workspace = "live" }: {
   title: string; business: string; key?: string; workspace?: Workspace;
 }) {
-  if (workspace !== "live" && workspace !== "test") throw new AppError(`invalid workspace ${workspace}`);
+  if (workspace !== "live" && workspace !== "test") throw new AppError(`invalid workspace ${String(workspace)}`);
   const prefix = workspace === "live" ? "PRJ" : "TEST";
   if (key !== undefined && !new RegExp(`^${prefix}-[0-9]+$`).test(key)) {
     throw new AppError(`invalid initiative key ${key}`);
