@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { authenticate, loadScopedTokens } from "../../../apps/cli/src/api/scoped-tokens.ts";
 import { loadApiToken } from "../../../apps/cli/src/api/token.ts";
 
+import type { Profile } from "../../../ops/credentials/check.ts";
 const checker = resolve(import.meta.dir, "../../../ops/credentials/check.ts");
 
 test.skipIf(process.platform !== "linux")("offline profile checks are silent, read-only and reject unsafe bundles", () => {
@@ -41,7 +42,7 @@ test.skipIf(process.platform !== "linux")("offline profile checks are silent, re
         return [name, stat.mode, stat.ino, stat.ctimeMs, stat.isFile() && readFileSync(path)];
       });
     }
-    function check(profile: string, settings: Record<string, string>, error?: string) {
+    function check(profile: Profile | "unknown-canary", settings: Record<string, string>, error?: string) {
       const before = snapshot();
       const result = Bun.spawnSync([process.execPath, "--no-env-file", checker, profile], { env: { ...env, ...settings }, cwd: home });
       expect(result.stdout.toString()).toBe("");

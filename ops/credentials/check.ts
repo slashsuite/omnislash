@@ -5,6 +5,9 @@ import { loadScopedTokens } from "../../apps/cli/src/api/scoped-tokens.ts";
 import { loadApiToken } from "../../apps/cli/src/api/token.ts";
 import { fileMasterKey } from "../../apps/cli/src/secrets.ts";
 
+const profiles = ["api", "ob-web", "deploy"] as const;
+export type Profile = (typeof profiles)[number];
+
 function directDatabase(raw: string): boolean {
   const value = raw.trim();
   if (!/^postgres(?:ql)?:\/\//i.test(value) || /[\s#\\]/.test(value)) return false;
@@ -30,7 +33,7 @@ function file(name: string): string {
 
 try {
   const profile = process.argv[2];
-  if (process.argv.length !== 3 || !["deploy", "api", "ob-web"].includes(profile!)) throw new Error();
+  if (process.argv.length !== 3 || !profiles.some(name => name === profile)) throw new Error();
   field = "OMNISLASH_PG_URL";
   if (process.env.OMNISLASH_PG_URL !== undefined) throw new Error();
   if (!directDatabase(readFileSync(file("OMNISLASH_PG_URL_FILE"), "utf8"))) throw new Error();
