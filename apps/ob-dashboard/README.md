@@ -47,12 +47,25 @@ bun apps/ob-dashboard/smoke/run.ts \
 The runner checks the served revision and requires a configured `jasper_signin_domain`.
 It creates a session for Jasper smoke test directly, bypassing Google, and revokes it
 on exit. The person stays for reuse. Normal sign-in also clears expired sessions.
-Bombadil visits Jasper home and Steering without clicking controls or creating requests.
+By default Bombadil visits Jasper home and Steering without clicking controls or creating requests.
+
+Add `--test-journey` to submit one synthetic request through the Test form. This
+requires the Linux x64 Headless Shell version above and active staff eligibility
+under the configured directory. No roles are granted. The runner verifies the
+visible TEST marker, reloads Intake, checks the project's card, reads Scoping,
+the gate and Steering at stage one, and checks the Live register for leaks.
+Projects shows five cards per stage. A request outside that window fails proof.
+The server accepts only the exact fixture bound to that session. It checks for
+notifications by project and release, revokes the session before cleanup and
+retains the audit event. If cleanup fails, inspect the marked Test record before
+retrying with `bun apps/ob-dashboard/smoke/cleanup.ts --run-id <uuid>`.
+A changed request or a dependent record prevents deletion.
+
 The session cookie is visible in process arguments during the run. Use a trusted host.
 
 Linux x64 only. The runner downloads Bombadil 0.8.1 on first use and checks its SHA-256
 on every run, including with `--bombadil /path/to/bombadil`. The default budget is one
-minute. JSON goes to stdout and optionally to `--report`. Exit 0 means both steps passed,
+minute. JSON goes to stdout and optionally to `--report`. Exit 0 means all required steps passed,
 2 means a property failed or a step was missed, and 1 means the run could not be verified.
 Treat the five retained traces under `${XDG_STATE_HOME:-~/.local/state}/omnislash/smoke`
 as private. Only one run can hold the lock there.
@@ -61,6 +74,8 @@ Run `ob lease run cpu:browser -- bunx moon run ob-dashboard:smoke-proof` from th
 root to check the broken and fixed fixtures and the built dashboard with temporary SQLite.
 The proof isolates the shell on PATH, checks both signed-in pages, suppresses client
 JavaScript to trigger `jasperHydrates` (exit 2), then removes the shell from PATH
-(exit 1). It checks for zero remaining sessions after each run.
+(exit 1). It also exercises failed and lost saves, redirects, a hidden marker,
+timeout, unsafe cleanup and a revision mismatch. Each case checks for leftover
+sessions and requests and verifies unrelated Test and Live records.
 Only a loopback HTTP origin on 127.0.0.1 with an explicit port accepts and requires
 `--test-store <sqlite file>`. Use a disposable database.

@@ -73,3 +73,19 @@ test("Jasper selects the sandboxed shell and distinguishes launch errors from hy
     result: "fail", failed_step: "jasperHydrates",
   });
 });
+
+test("journey proof binds ordered browser evidence to the persisted run and rejects replay", () => {
+  const run = { runId: crypto.randomUUID(), saved: "TEST-12" };
+  const steps = ["testHome", "form", "save", "intake", "projects", "scoping", "gate", "testSteering"];
+  const lines = steps.map(done => JSON.stringify({ metadata: {
+    action: { Custom: { name: "journey:" + done } }, violations: [],
+    snapshots: [{ name: "testPage", value: { done, key: run.saved, title: "Synthetic label request " + run.runId, redirected: false } }],
+  } }));
+  const trace = lines.join("\n");
+  expect(verdict(0, trace, run).result).toBe("pass");
+  for (const saved of [null, "TEST-13"]) expect(verdict(0, trace, { ...run, saved }).result).toBe("fail");
+  expect(verdict(0, trace, { ...run, runId: crypto.randomUUID() }).result).toBe("fail");
+  expect(verdict(0, trace.replace('"redirected":false', '"redirected":true'), run).result).toBe("fail");
+  expect(verdict(0, trace + "\n" + lines[2], run).result).toBe("fail");
+  for (const line of lines) expect(verdict(0, trace.replace(line, ""), run).result).toBe("fail");
+});

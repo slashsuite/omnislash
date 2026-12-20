@@ -85,15 +85,30 @@ type Metadata = {
   violations: { name: string }[];
 };
 
-export function verdict(exit: number | null, trace?: string) {
-  const steps = ["home", "steering"].map(name => ({ name, reached: false, completed: false }));
+export function verdict(exit: number | null, trace?: string, run?: { saved: string | null; runId: string }) {
+  const names = run ? ["testHome", "form", "save", "intake", "projects", "scoping", "gate", "testSteering"] : ["home", "steering"];
+  const steps = names.map(name => ({ name, reached: false, completed: false }));
   const violations: { name: string }[] = [];
   let states = 0;
   for (const line of trace?.split("\n") ?? []) {
     if (!line.trim()) continue;
     const m: Metadata = JSON.parse(line).metadata;
     states++;
-    for (const step of steps) {
+    if (run) {
+      const action = m.action?.Custom?.name;
+      const page = m.snapshots.find(s => s.name === "testPage")?.value as
+        { done: string; key: string; title: string; redirected: boolean } | undefined;
+      const next = steps.find(s => !s.completed);
+      if (page?.redirected || (action && (action !== "journey:" + next?.name || next?.reached))) {
+        if (!violations.some(v => v.name === "unexpectedAction")) violations.push({ name: "unexpectedAction" });
+      }
+      if (next) {
+        next.reached ||= action === "journey:" + next.name;
+        next.completed = next.reached && page?.done === next.name &&
+          page.title === "Synthetic label request " + run.runId &&
+          (["testHome", "form"].includes(next.name) || (!!run.saved && page.key === run.saved));
+      }
+    } else for (const step of steps) {
       step.reached ||= m.action?.Custom?.name === "journey:" + step.name;
       step.completed ||= step.reached && m.snapshots.some(s => s.name === step.name + "Done" && s.value === true);
     }

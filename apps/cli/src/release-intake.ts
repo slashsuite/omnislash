@@ -1,6 +1,5 @@
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { intakeChecks, type ReleaseFacts } from "../../../platform/state-machine/src/release-checks.ts";
-import { nowIso } from "./db.ts";
 import { asStore, type Store } from "./db/store.ts";
 import { UsageError } from "./errors.ts";
 import { jasperWrite } from "./jasper-write.ts";
@@ -11,7 +10,7 @@ type Db = Parameters<typeof asStore>[0];
 const required = ["title", "business", "problem", "whoToday", "volume", "success", "safeExample"] as const;
 type Input = Record<typeof required[number], string> & { timePerItem?: string; workspace?: "live" | "test" };
 
-export async function createRequest(db: Db, directory: StaffDirectory, caller: { personId: number }, input: Input, at = nowIso()) {
+export async function createRequest(db: Db, directory: StaffDirectory, caller: { personId: number }, input: Input, at?: string) {
   for (const field of required) {
     if (typeof input?.[field] !== "string" || !input[field].trim()) throw new UsageError(`${field} is required`);
   }
@@ -19,7 +18,8 @@ export async function createRequest(db: Db, directory: StaffDirectory, caller: {
   return jasperWrite(db, { directory }, { personId: caller.personId }, {
     name: "intake.request", target: "intake:new", texts: input,
   }, async (s, stamp) => {
-    const { key } = await createInitiative(s, { title: input.title, business: input.business, workspace: input.workspace === undefined ? "live" : input.workspace });
+    const { key, created_at } = await createInitiative(s, { title: input.title, business: input.business, workspace: input.workspace === undefined ? "live" : input.workspace });
+    at ??= created_at;
     const { id: releaseId } = await openRelease(s, key, { at });
     await s.q.insert(s.t.releaseIntake).values({
       release_id: releaseId, problem: input.problem, who_today: input.whoToday, volume: input.volume,

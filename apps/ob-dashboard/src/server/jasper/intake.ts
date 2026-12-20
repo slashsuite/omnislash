@@ -4,7 +4,8 @@ import { validateWorkspace } from "./workspace.ts";
 import { createRequest, intakeView, releaseWorkspace } from "../../../../cli/src/release-intake.ts";
 import { staffDirectoryFor } from "../../../../cli/src/staff-admin.ts";
 import { providedStore } from "../../../provided-store.ts";
-import { getJasperSession } from "./session.ts";
+import { journeyRequest } from "../../../../cli/src/jasper-smoke.ts";
+import { requestSession, getJasperSession } from "./session.ts";
 
 export const getIntake = createServerFn()
   .validator((data: { initiative: string; release: string }) => data)
@@ -22,11 +23,15 @@ export const getIntake = createServerFn()
 export const createJasperRequest = createServerFn({ method: "POST" })
   .validator((data: Parameters<typeof createRequest>[3] & { workspace: "live" | "test" }) => ({ ...data, workspace: validateWorkspace(data.workspace) }))
   .handler(async ({ data }) => {
-    const person = await getJasperSession();
-    if (!person?.staff) return null;
+    const session = await requestSession();
+    if (!session?.person.staff) return null;
     const store = await providedStore();
     try {
-      return await createRequest(store, staffDirectoryFor(store), person, data);
+      if (session.smoke) {
+        const result = await journeyRequest(store, staffDirectoryFor(store), session.token, session.domain, data);
+        return "key" in result ? result : null;
+      }
+      return await createRequest(store, staffDirectoryFor(store), session.person, data);
     } catch (error) {
       if (error instanceof AppError || error instanceof UsageError) return { error: error.message };
       throw error;

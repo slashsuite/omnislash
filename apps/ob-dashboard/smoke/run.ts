@@ -1,12 +1,14 @@
 import { Database } from "bun:sqlite";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { resolveDbPath } from "../../cli/src/db.ts";
 import { getStore, sqliteStoreFor } from "../../cli/src/db/store.ts";
-import { createSigninSession, deleteSigninSession } from "../../cli/src/jasper-signin.ts";
+import { createSigninSession, revokeSmokeSession, journeySession } from "../../cli/src/jasper-signin.ts";
+import { finishJourney, journeyRequest } from "../../cli/src/jasper-smoke.ts";
+import { staffDirectoryFor } from "../../cli/src/staff-admin.ts";
 import { settingFor } from "../../cli/src/settings.ts";
 import { binary, browserArgs, checkBuild, identity, lock, readTrace, Refusal, target, validSha, verdict } from "./runner.ts";
 
@@ -36,7 +38,7 @@ function testStore(path: string) {
 async function run() {
   const { values } = parseArgs({ options: {
     origin: { type: "string" }, "expect-sha": { type: "string" }, "time-limit": { type: "string", default: "1m" },
-    report: { type: "string" }, "test-store": { type: "string" }, bombadil: { type: "string" },
+    "test-journey": { type: "boolean" }, report: { type: "string" }, "test-store": { type: "string" }, bombadil: { type: "string" },
   } });
   report = values.report;
   const sha = values["expect-sha"] ?? "";
@@ -57,6 +59,12 @@ async function run() {
       const person = identity(await settingFor(store, "jasper_signin_domain"));
       phase = "binary";
       const bin = await binary(values.bombadil);
+      if (values["test-journey"]) {
+        phase = "bombadil";
+        const shell = Bun.which("chrome-headless-shell");
+        if (!shell || createHash("sha256").update(await Bun.file(shell).bytes()).digest("hex") !==
+          "62404d328d63a83b1c99116d53f3df17e51b9e7a2804edb9d7b99c829b63c06f") throw new Refusal("bombadil");
+      }
       phase = "trace";
       const dir = join(root, started_at + "-" + process.pid);
       mkdirSync(dir, { mode: 0o700 });
@@ -65,17 +73,25 @@ async function run() {
         .map(d => d.name).sort().reverse();
       for (const old of runs.slice(5)) rmSync(join(root, old), { recursive: true });
       trace = join(dir, "trace");
-      const token = randomBytes(32).toString("hex");
+      const journey = values["test-journey"] ? journeySession() : null;
+      let saved: string | null = null;
+      const token = journey?.token ?? randomBytes(32).toString("hex");
       // Bombadil 0.8.1 rejects SameSite. Chrome applies its default Lax policy.
       const cookie = `jasper_session=${token}; Path=/; HttpOnly` + (path ? "" : "; Secure");
       phase = "session";
       process.on("SIGINT", interrupt);
       process.on("SIGTERM", interrupt);
-      await createSigninSession(store, person, token);
       try {
+        await createSigninSession(store, person, token);
+        phase = "preflight";
+        let start = "/jasper";
+        if (journey) {
+          const fields = await journeyRequest(store, staffDirectoryFor(store), token, person.hd);
+          start = "/jasper/test#" + encodeURIComponent(JSON.stringify(fields));
+        }
         phase = "bombadil";
         if (interrupted) throw new Refusal("Interrupted");
-        child = Bun.spawn([bin, "browser", "test", url.origin + "/jasper", join(import.meta.dir, "spec.ts"),
+        child = Bun.spawn([bin, "browser", "test", url.origin + start, join(import.meta.dir, "spec.ts"),
           ...browserArgs, "--time-limit", values["time-limit"], "--output-path", trace,
           "--allow-url", url.origin + "/jasper*", "--cookie", cookie], {
           env: { ...process.env, CHROME: undefined, NO_SANDBOX: undefined }, stdout: "ignore", stderr: "ignore",
@@ -83,13 +99,15 @@ async function run() {
         outcome.bombadil_exit = await child.exited;
         child = undefined;
       } finally {
+        const previous = phase;
         phase = "cleanup";
-        await deleteSigninSession(store, token);
-        phase = "bombadil";
+        await revokeSmokeSession(store, token);
+        if (journey) saved = await finishJourney(store, journey.runId);
+        phase = previous;
       }
       phase = "trace";
       if (existsSync(trace)) chmodSync(trace, 0o600);
-      outcome = verdict(outcome.bombadil_exit, await readTrace(bin, trace));
+      outcome = verdict(outcome.bombadil_exit, await readTrace(bin, trace), journey ? { saved, runId: journey.runId } : undefined);
     } finally {
       await store.close();
     }

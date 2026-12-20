@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createInitiative, openRelease } from "../../cli/src/releases.ts";
+import { cleanupSmokeRun } from "../../cli/src/jasper-smoke.ts";
 import { setConfig } from "../../cli/src/config.ts";
 import { openStore } from "../../cli/src/db/store.ts";
 import { createSidecar } from "../../cli/src/realtime.ts";
@@ -40,32 +42,73 @@ async function dashboard() {
   const ssr = (await import(join(dist, "server/server.js"))).default;
   const handler = createObHandler({ ssr, sidecar, clientDir: join(dist, "client"), swSource: null,
     jasperAuth: { async fetch() { throw Error("Unexpected fetch"); }, domain: async () => "example.com", async load() { throw Error("Unexpected OAuth"); } } });
-  let suppress = false;
-  const server = Bun.serve({ ...host, ...handler, fetch(req, srv) {
-    if (suppress && new URL(req.url).pathname.endsWith(".js")) {
+  for (const workspace of ["live", "test"] as const) {
+    const root = await createInitiative(store, { title: "Unrelated", business: "Other", workspace });
+    await openRelease(store, root.key);
+  }
+  const { initiative, initiativeRelease, releaseIntake, signinSession } = store.t;
+  const unrelated = async () => ({
+    roots: await store.q.select().from(initiative).orderBy(initiative.key),
+    releases: await store.q.select().from(initiativeRelease).orderBy(initiativeRelease.id),
+  });
+  const before = await unrelated();
+  let fault = "";
+  let posts = 0;
+  const server = Bun.serve({ ...host, ...handler, async fetch(req, srv) {
+    const path = new URL(req.url).pathname;
+    if (req.method === "POST") {
+      posts++;
+      if (fault === "failed") return new Response("", { status: 500 });
+      const response = await handler.fetch(req, srv);
+      if (fault === "lost") return new Response("", { status: 503 });
+      if (fault === "timeout") await Bun.sleep(7000);
+      return response;
+    }
+    if (fault === "marker" && path === "/jasper/test/requests/new") {
+      const res = await handler.fetch(req, srv);
+      return new HTMLRewriter().on("aside strong", { element(el) { el.setAttribute("hidden", ""); } }).transform(res!);
+    }
+    if (fault === "redirect" && path === "/jasper/test/requests/new") return Response.redirect(new URL("/jasper", req.url));
+    if (fault === "cleanup" && path === "/jasper/test/steering") {
+      await store.q.update(releaseIntake).set({ revision: 2 });
+    }
+    if (fault === "broken" && new URL(req.url).pathname.endsWith(".js")) {
       return new Response("", { headers: { "Content-Type": "text/javascript" } });
     }
     return handler.fetch(req, srv);
   } });
   try {
     for (const [mode, exit, result] of [
-      ["healthy", 0, "pass"], ["broken", 2, "fail"], ["missing", 1, "error"],
+      ["journey", 0, "pass"], ["healthy", 0, "pass"], ["broken", 2, "fail"], ["missing", 1, "error"],
+      ["marker", 2, "fail"], ["redirect", 2, "fail"], ["failed", 2, "fail"], ["lost", 2, "fail"],
+      ["timeout", 2, "fail"], ["cleanup", 1, "error"], ["sha", 1, "error"],
     ] as const) {
-      suppress = mode === "broken";
+      fault = mode;
+      posts = 0;
       const child = Bun.spawn([process.execPath, "smoke/run.ts", "--origin", server.url.origin, "--test-store", path,
-        "--expect-sha", process.env.BUILD_COMMIT!, "--time-limit", "15s"], {
+        ...(mode === "healthy" ? [] : ["--test-journey"]), "--expect-sha", mode === "sha" ? "0".repeat(40) : process.env.BUILD_COMMIT!, "--time-limit", "5s"], {
         env: { ...process.env, XDG_STATE_HOME: dir, PATH: mode === "missing" ? "" : dir }, stdout: "pipe",
       });
       const output = await new Response(child.stdout).text();
       assert(!/jasper_session|[a-f0-9]{64}|\?/.test(output));
       console.log(mode, output);
-      assert.equal((await store.q.select().from(store.t.signinSession)).length, 0);
+      assert.equal((await store.q.select().from(signinSession)).length, 0);
       assert.equal(await child.exited, exit);
       const report = JSON.parse(output);
       assert.equal(report.result, result);
-      if (suppress) assert(report.violations.some(({ name }: { name: string }) => name === "jasperHydrates"));
+      if (mode === "broken") assert(report.violations.some(({ name }: { name: string }) => name === "jasperHydrates"));
       if (mode === "missing") assert.equal(report.failed_step, "bombadil");
-      console.log(mode, "no sessions remain");
+      assert.equal(posts, ["journey", "failed", "lost", "timeout", "cleanup"].includes(mode) ? 1 : 0);
+      if (mode === "cleanup") {
+        assert.equal(report.failed_step, "cleanup");
+        const root = (await unrelated()).roots.find(r => r.smoke_run_id);
+        assert(root?.smoke_run_id);
+        await store.q.update(releaseIntake).set({ revision: 1 });
+        await cleanupSmokeRun(store, root.smoke_run_id);
+      }
+      assert.deepEqual(await unrelated(), before);
+      assert.deepEqual(await store.q.select().from(releaseIntake), []);
+      console.log(mode, "no sessions or synthetic requests remain");
     }
   } finally {
     await server.stop(true);
