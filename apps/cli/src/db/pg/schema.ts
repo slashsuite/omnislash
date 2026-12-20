@@ -1369,3 +1369,26 @@ export const steeringDecision = pgTable("steering_decision", {
 	person_id: integer().notNull().references(() => signinPerson.id),
 	decided_at: text().notNull(),
 }, (t) => [uniqueIndex("steering_decision_release_n").on(t.release_id, t.n)]);
+
+export const overlapCheck = pgTable("overlap_check", {
+  id: integer().primaryKey().generatedByDefaultAsIdentity(),
+  release_id: text().notNull().references(() => initiativeRelease.id),
+  stage: text().$type<"intake" | "scoping" | "change">().notNull(),
+  reason: text(),
+  checked_on: text().notNull(),
+  due_on: text().notNull(),
+  recorded_by: text().notNull(),
+}, (t) => [index("idx_overlap_release").on(t.release_id, t.checked_on)]);
+
+export const overlapMatch = pgTable("overlap_match", {
+  id: integer().primaryKey().generatedByDefaultAsIdentity(),
+  check_id: integer().notNull().references(() => overlapCheck.id),
+  kind: text().$type<"capability" | "project">().notNull(),
+  target: text().notNull(),
+  note: text().notNull(),
+  recorded_by: text().notNull(),
+  recorded_on: text().notNull(),
+  decision: text().$type<"same" | "different">(),
+  decided_by: text(),
+  decided_on: text(),
+}, (t) => [uniqueIndex("idx_overlap_target").on(t.check_id, t.kind, t.target)]);
