@@ -12,16 +12,19 @@ type Match = Store["t"]["overlapMatch"]["$inferSelect"];
 type Scope = { initiative: string; release: string };
 type Caller = { personId: number };
 
+// SQLite serializes writers. Hold Postgres rows stable through screening or save.
+async function shared<T>(s: Store, query: PromiseLike<T>) {
+  if (s.kind === "postgres") return (query as unknown as { for(mode: "share"): Promise<T> }).for("share");
+  return await query;
+}
+
 async function root(s: Store, { initiative, release }: Scope, writing = false) {
   const workspace = await releaseWorkspace(s, initiative, release);
   const { initiative: i, initiativeRelease: r } = s.t;
   const query = s.q.select({ id: r.id, state: r.state }).from(r)
     .innerJoin(i, eq(i.key, r.initiative_key))
     .where(and(eq(r.id, `${initiative}/${release}`), eq(i.key, initiative), isNull(i.smoke_run_id)));
-  // Keep a concurrent close from overtaking the save. SQLite serializes writers.
-  const [row] = writing && s.kind === "postgres"
-    ? await (query as unknown as { for(mode: "share"): Promise<Awaited<typeof query>> }).for("share")
-    : await query;
+  const [row] = writing ? await shared(s, query) : await query;
   if (!workspace || !row) throw new UsageError("Unknown or smoke release");
   if (writing && row.state !== "active") throw new UsageError("An active release is required");
   return { id: row.id, workspace } as const;
@@ -36,15 +39,18 @@ async function write<P, T>(
   save: (db: Store, release: Root, by: string, row: P) => Promise<T>,
 ) {
   input = { ...input };
-  if (await smokeSubject(s, personId)) throw new UsageError("Smoke sessions cannot record overlap");
-  const release = await root(s, input, true);
-  await parent(s, release);
+  async function eligible(db: Store) {
+    if (await smokeSubject(db, personId)) throw new UsageError("Smoke sessions cannot record overlap");
+    const release = await root(db, input, true);
+    return { release, row: await parent(db, release) };
+  }
+  const { release } = await eligible(s);
   return jasperWrite(s, { directory }, { personId }, {
     name, owner: "record_overlap", releaseId: release.id, target: release.id, texts: input,
+    async checkScreening(tx) { await eligible(tx); },
   }, async (tx, stamp) => {
-    const current = await root(tx, input, true);
-    if (current.id !== release.id) throw new UsageError("Release changed");
-    return save(tx, current, stamp.by, await parent(tx, current));
+    const current = await eligible(tx);
+    return save(tx, current.release, stamp.by, current.row);
   });
 }
 
@@ -66,22 +72,24 @@ export function addOverlapMatch(s: Store, directory: StaffDirectory, caller: Cal
   input: Scope & { checkId: number; kind: Match["kind"]; target: string; note: string; recordedOn: string }) {
   const { checkId, kind, target, note, recordedOn, initiative } = input;
   return write(s, directory, caller, input, "overlap.match", async (db, release) => {
-    const c = db.t.overlapCheck;
-    const [check] = await db.q.select().from(c).where(and(eq(c.id, checkId), eq(c.release_id, release.id)));
+    const { overlapCheck: checks, capability: c, initiative: i } = db.t;
+    const [check] = await shared(db, db.q.select().from(checks)
+      .where(and(eq(checks.id, checkId), eq(checks.release_id, release.id))));
     if (!check) throw new UsageError("Unknown overlap check");
-    return check;
-  }, async (tx, release, by, check) => {
-    if (!note?.trim()) throw new UsageError("Match note required");
-    if (parseDate(recordedOn, "recorded") < check.checked_on) throw new UsageError("Match before check");
-    const { capability: c, initiative: i, overlapMatch: m } = tx.t;
     if (kind === "capability") {
-      if (!(await tx.q.select().from(c).where(eq(c.key, target))).length) throw new UsageError("Unknown capability");
+      const [capability] = await shared(db, db.q.select().from(c).where(eq(c.key, target)));
+      if (!capability) throw new UsageError("Unknown capability");
     } else if (kind === "project") {
-      const [project] = await tx.q.select().from(i).where(and(
+      const [project] = await shared(db, db.q.select().from(i).where(and(
         eq(i.key, target), eq(i.workspace, release.workspace), isNull(i.smoke_run_id),
-      ));
+      )));
       if (!project || target === initiative) throw new UsageError("Invalid project");
     } else throw new UsageError("Invalid match kind");
+    return check;
+  }, async (tx, _release, by, check) => {
+    if (!note?.trim()) throw new UsageError("Match note required");
+    if (parseDate(recordedOn, "recorded") < check.checked_on) throw new UsageError("Match before check");
+    const m = tx.t.overlapMatch;
     const [row] = await tx.q.insert(m).values({
       check_id: check.id, kind, target, note, recorded_on: recordedOn, recorded_by: by,
     }).onConflictDoNothing().returning();

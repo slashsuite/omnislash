@@ -55,6 +55,22 @@ export async function overlapStory(s: Store) {
   await addCapability(s, target, { name: "OCR", by: "PM", on: day });
   const proposal = { ...scope, checkId: first.id, kind: "capability", target, note: "Scan", recordedOn: day } as const;
   await expect(match({ ...proposal, release: "R2", note: held })).rejects.toThrow("Unknown overlap check");
+  const audit = async () => ({
+    holds: await s.q.select().from(s.t.heldInput).orderBy(s.t.heldInput.id),
+    events: await s.q.select().from(s.t.event).orderBy(s.t.event.id),
+  });
+  const before = await audit();
+  await expect(match({ ...proposal, kind: "project", target: test.key, note: held })).rejects.toThrow("Invalid project");
+  await openRelease(s, key);
+  const closing: StaffDirectory = { employment: async () => {
+    const r = s.t.initiativeRelease;
+    await s.q.update(r).set({ state: "closed" }).where(eq(r.id, key + "/R3"));
+    return "active";
+  } };
+  await expect(addOverlapCheck(s, closing, actor, {
+    ...intake, release: "R3", stage: "change", reason: held,
+  })).rejects.toThrow("active release");
+  expect(await audit()).toEqual(before);
   await expect(match({ ...proposal, note: held })).rejects.toThrow("held");
   expect(await s.q.select().from(s.t.heldInput)).toHaveLength(2);
   expect(JSON.stringify(await s.q.select().from(s.t.event))).not.toContain(held);
