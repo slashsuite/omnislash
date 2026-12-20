@@ -6,7 +6,8 @@ import { jasperWrite, type WriteCaller } from "./jasper-write.ts";
 import { listSnapshots, showSnapshot } from "./package-snapshot.ts";
 import { moveRelease, RELEASE_STAGES } from "./releases.ts";
 import type { StaffDirectory } from "./staff.ts";
-import { jasperChecks, jasperFacts, UNRECORDED } from "./release-facts.ts";
+import { freezeChecks } from "../../../platform/state-machine/src/release-checks.ts";
+import { jasperFacts, UNRECORDED } from "./release-facts.ts";
 
 type SnapshotItem = { source: string; key: string; content: Record<string, unknown> };
 export type GateCheck = { id: string; label: string; state: "pass" | "gaps" | "not_recorded"; gaps: string[]; note?: string };
@@ -45,7 +46,7 @@ export function snapshotChecks(items: SnapshotItem[]): GateCheck[] {
     criteria: plan("criterion").map(i => ({ key: i.key, covers: text(i.content.covers) ? [text(i.content.covers)!] : [] })),
   });
   // Same results as the Scoping page; a check with no record in Jasper shows as not recorded, never as a gap.
-  return jasperChecks(facts).map(({ id, label, pass, gaps }) => {
+  return freezeChecks(facts).map(({ id, label, pass, gaps }) => {
     if (UNRECORDED.has(id)) return { id, label, state: "not_recorded", gaps: [] };
     const row: GateCheck = { id, label, state: pass ? "pass" : "gaps", gaps };
     if (id === "check-1") row.note = "Sources are not recorded in Jasper yet.";

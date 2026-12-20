@@ -7,12 +7,13 @@ import { recordItem } from "../../cli/src/popia.ts";
 import { createSidecar } from "../../cli/src/realtime.ts";
 import { settingFor } from "../../cli/src/settings.ts";
 import { freshDb } from "../../cli/test/helpers.ts";
+import { NOT_RECORDED } from "../../cli/src/release-facts.ts";
 import { scopedGateView } from "../../cli/src/scoped-gate.ts";
 import { prepareGate } from "../../cli/test/scoped-gate-story.ts";
 import { key } from "../../cli/test/staff-story.ts";
 import { provideStore } from "../provided-store.ts";
 import { createObHandler } from "../serve-handler.ts";
-import { loadScoping, NOT_RECORDED } from "../src/server/jasper/scoping-facts.ts";
+import { loadScoping } from "../src/server/jasper/scoping-facts.ts";
 
 test("built Jasper shows the scoped gate from the frozen snapshot without evidence or reasons", async () => {
   const db = freshDb();
