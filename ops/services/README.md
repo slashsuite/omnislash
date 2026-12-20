@@ -79,16 +79,18 @@ Do not set NoNewPrivileges on the API when using this opt-in.
    certificate trust, key pairing and database readiness separately.
 
    ```bash
-   for role in api ob-web; do
-     systemd-run --wait --collect --pipe --uid=omnislash --gid=omnislash \
-       --working-directory=/opt/omnislash -p "EnvironmentFile=/etc/omnislash/$role.env" \
-       --setenv=HOME=/home/omnislash --setenv=OMNISLASH_STORE=postgres \
-       --setenv=OMNISLASH_PG_URL_FILE=/home/omnislash/.omnislash_pg_url \
-       --setenv=OMNISLASH_MASTER_KEY_FILE=/etc/omnislash/master.key \
-       --setenv=OB_API_TOKEN_FILE=/home/omnislash/.ob_api_token \
-       --setenv=OMNISLASH_API_BIND=127.0.0.1 --setenv=OMNISLASH_API_PORT=5050 \
-       --setenv=PORT=5070 /usr/local/lib/omnislash/preflight.sh "$role" || break
-   done
+   (
+     for role in api ob-web; do
+       systemd-run --wait --collect --pipe --uid=omnislash --gid=omnislash \
+         --working-directory=/opt/omnislash -p "EnvironmentFile=/etc/omnislash/$role.env" \
+         --setenv=HOME=/home/omnislash --setenv=OMNISLASH_STORE=postgres \
+         --setenv=OMNISLASH_PG_URL_FILE=/home/omnislash/.omnislash_pg_url \
+         --setenv=OMNISLASH_MASTER_KEY_FILE=/etc/omnislash/master.key \
+         --setenv=OB_API_TOKEN_FILE=/home/omnislash/.ob_api_token \
+         --setenv=OMNISLASH_API_BIND=127.0.0.1 --setenv=OMNISLASH_API_PORT=5050 \
+         --setenv=PORT=5070 /usr/local/lib/omnislash/preflight.sh "$role" || exit 1
+     done
+   )
    ```
 
 4. Only after both pass and rollout is approved, run `systemctl daemon-reload`
