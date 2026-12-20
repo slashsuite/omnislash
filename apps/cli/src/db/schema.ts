@@ -1460,3 +1460,18 @@ export const snapshotItem = sqliteTable("snapshot_item", {
 	revision: integer().notNull(),
 	content: text().notNull(),
 }, (t) => [primaryKey({ columns: [t.snapshot_id, t.source, t.key], name: "snapshot_item_snapshot_id_source_key_pk" })]);
+
+export const steeringDecision = sqliteTable("steering_decision", {
+	id: text().primaryKey(),
+	release_id: text().notNull().references(() => initiativeRelease.id),
+	n: integer().notNull(),
+	move: text({ enum: ["start", "wait", "ceo"] }).notNull(),
+	from_state: text().notNull(),
+	to_state: text().notNull(),
+	decided_on: text().notNull(),
+	next_review_on: text(),
+	deadline: text(),
+	decided_by: text().notNull(),
+	person_id: integer().notNull().references(() => signinPerson.id),
+	decided_at: text().notNull(),
+}, (t) => [uniqueIndex("steering_decision_release_n").on(t.release_id, t.n)]);
