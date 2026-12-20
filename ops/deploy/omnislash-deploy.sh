@@ -10,6 +10,8 @@ if [[ -n ${OMNISLASH_PG_URL:-} ]]; then
   log "deploy refused: unset OMNISLASH_PG_URL and use OMNISLASH_PG_URL_FILE"
   exit 1
 fi
+# Bun loads checkout dotenv files after this guard. Pin the empty override for all children.
+export OMNISLASH_PG_URL=""
 cd "${OMNISLASH_DIR:?}"
 state=${OMNISLASH_DEPLOY_STATE_DIR:-/var/lib/omnislash}
 TARGET=${OMNISLASH_DEPLOY_TARGET:-omnislash}

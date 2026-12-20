@@ -32,6 +32,7 @@ function fixture() {
     OMNISLASH_DIR: repo, OMNISLASH_DEPLOY_STATE_DIR: root, OMNISLASH_DEPLOY_HOST: "fixture",
     OMNISLASH_DEPLOY_RESOLVE: "127.0.0.1:443:127.0.0.1", OMNISLASH_DEPLOY_ORIGIN: origin,
     OMNISLASH_PG_URL_FILE: join(root, "pg"), LOG: join(root, "calls"),
+    REAL_BUN: process.execPath, STORE: resolve(source, "../../apps/cli/src/db/store.ts"),
     GIT_CONFIG_NOSYSTEM: "1", GIT_ALLOW_PROTOCOL: "file",
   };
   function command(...cmd: string[]) {
@@ -61,7 +62,12 @@ echo 'trace cookie' >&2
 case "\${0##*/} $*" in
   'bun --version') echo 1.4.5;;
   'pg_dump '*) [[ $MODE != backup ]] || exit 1; echo dump;;
-  'bun ops/deploy/migrate.ts') [[ $MODE != migration ]];;
+  'bun ops/deploy/migrate.ts')
+    [[ $MODE != migration ]] || exit 1
+    if [[ $MODE == dotenv ]]; then
+      "$REAL_BUN" -e 'const { resolvePgUrl } = await import(process.env.STORE);
+        if (resolvePgUrl() !== (await Bun.file(process.env.OMNISLASH_PG_URL_FILE).text()).trim()) process.exit(1)'
+    fi;;
   'bun run '*) [[ $MODE != build || $BUILD_COMMIT != "$SHA" ]];;
   'sudo '*) [[ $MODE != restart ]];;
   'ob deploy record '*)
@@ -165,6 +171,14 @@ test("an environment URL cannot redirect migration away from the file-backed dum
   expect(r.calls).toBe("");
   expect(r.log).toContain("OMNISLASH_PG_URL");
   expect(r.log).not.toContain("/other");
+});
+
+test("Bun cannot load a different migration URL from the checkout after the guard", () => {
+  const { root, run } = fixture();
+  writeFileSync(join(root, "checkout/.env.local"), "OMNISLASH_PG_URL=postgres://127.0.0.1/other\n");
+  const r = run("dotenv");
+  expect(r.calls).toContain("bun ops/deploy/migrate.ts");
+  expect(r.code).toBe(0);
 });
 
 test("failed deploy recording never starts smoke", () => {
