@@ -1,3 +1,4 @@
+import { releaseWorkspace } from "../../../../cli/src/release-intake.ts";
 import { createServerFn } from "@tanstack/react-start";
 import { AppError, UsageError } from "../../../../cli/src/errors.ts";
 import { refusePlan, scopedGateView } from "../../../../cli/src/scoped-gate.ts";
@@ -12,10 +13,12 @@ export const getScopedGate = createServerFn()
     initiative: text(data?.initiative), release: text(data?.release),
   }))
   .handler(async ({ data }) => {
-    if (!await getJasperSession()) return null;
+    if (!(await getJasperSession())?.staff) return null;
     const store = await providedStore();
     try {
-      return await scopedGateView(store, data.initiative + "/" + data.release);
+      const workspace = await releaseWorkspace(store, data.initiative, data.release);
+      if (!workspace) return null;
+      return { ...await scopedGateView(store, data.initiative + "/" + data.release), workspace };
     } catch (error) {
       if (error instanceof AppError) return { error: error.message };
       throw error;

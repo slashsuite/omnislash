@@ -4,8 +4,8 @@ import { RELEASE_STAGES, releaseRegister, showingLine } from "../../../../cli/sr
 export const CARDS_PER_STAGE = 5;
 
 // One register read supplies every number on the page. Only the allowed fields leave the server.
-export async function projectsHome(store: Store, perStage = CARDS_PER_STAGE) {
-  const { rows, counts } = await releaseRegister(store);
+export async function projectsHome(store: Store, perStage = CARDS_PER_STAGE, workspace: "live" | "test" = "live") {
+  const { rows, counts } = await releaseRegister(store, { workspace });
   const active = rows.filter((row) => row.state === "active");
   const stages = Object.keys(RELEASE_STAGES).map(Number).map((stage) => {
     const count = counts.byStage[stage] ?? 0;

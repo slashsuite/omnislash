@@ -21,7 +21,7 @@ function Intake() {
   const panel = "space-y-5 rounded-xl border border-slate-700 bg-slate-900 p-5";
   return (
     <main className="mx-auto max-w-6xl space-y-5 px-5 py-8 text-base wrap-anywhere">
-      <a href="/jasper" className="text-blue-300 hover:underline">Jasper</a> / {initiative.key}
+      <a href={view.workspace === "test" ? "/jasper/test" : "/jasper"} className="text-blue-300 hover:underline">Jasper</a> / {initiative.key}
       <h1 className="text-3xl font-semibold">{initiative.title}</h1>
       <div className="flex flex-wrap gap-x-5 gap-y-2">
         <strong className="text-blue-300">{`Stage ${release.stage} of 7: ${stages[release.stage]}`}</strong>

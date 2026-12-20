@@ -9,7 +9,7 @@ import { resolveActor, type StaffDirectory } from "./staff.ts";
 
 type Db = Parameters<typeof asStore>[0];
 const required = ["title", "business", "problem", "whoToday", "volume", "success", "safeExample"] as const;
-type Input = Record<typeof required[number], string> & { timePerItem?: string };
+type Input = Record<typeof required[number], string> & { timePerItem?: string; workspace?: "live" | "test" };
 
 export async function createRequest(db: Db, directory: StaffDirectory, caller: { personId: number }, input: Input, at = nowIso()) {
   for (const field of required) {
@@ -19,7 +19,7 @@ export async function createRequest(db: Db, directory: StaffDirectory, caller: {
   return jasperWrite(db, { directory }, { personId: caller.personId }, {
     name: "intake.request", target: "intake:new", texts: input,
   }, async (s, stamp) => {
-    const { key } = await createInitiative(s, { title: input.title, business: input.business });
+    const { key } = await createInitiative(s, { title: input.title, business: input.business, workspace: input.workspace === undefined ? "live" : input.workspace });
     const { id: releaseId } = await openRelease(s, key, { at });
     await s.q.insert(s.t.releaseIntake).values({
       release_id: releaseId, problem: input.problem, who_today: input.whoToday, volume: input.volume,
@@ -43,6 +43,17 @@ function facts(sponsor: boolean, recorded: boolean, items: Store["t"]["popiaItem
     purposes: [], steps: [], conditions: [], scopeChangedOn: "", evidence: [], costRecorded: false,
     peopleConfirmed: false, usesProvider: false, providerTestsConfirmed: false, dependencies: [],
   };
+}
+
+/** Resolve only a canonical release belonging to the requested initiative. */
+export async function releaseWorkspace(s: Store, key: string, name: string) {
+  const { initiative: i, initiativeRelease: r } = s.t;
+  const [row] = await s.q.select({ workspace: i.workspace, seq: r.seq }).from(i)
+    .innerJoin(r, eq(i.key, r.initiative_key)).where(and(eq(i.key, key), eq(r.id, `${key}/${name}`)));
+  if (!row || name !== `R${row.seq}`) return null;
+  if (row.workspace === "test" && /^TEST-[0-9]+$/.test(key)) return "test";
+  if (row.workspace === "live" && /^PRJ-[0-9]+$/.test(key)) return "live";
+  return null;
 }
 
 export async function intakeView(db: Db, directory: StaffDirectory, personId: number, key: string, name?: string) {

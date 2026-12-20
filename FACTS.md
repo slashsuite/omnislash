@@ -1,6 +1,6 @@
 # OmniSlash facts
 
-Checked against main at 54c589c2 on 2026-12-20.
+Checked against main at 35013d82 on 2026-12-20.
 
 ## What it is
 OmniSlash is a command-line tool for keeping track of tickets, projects and the agents that work on them.
@@ -8,7 +8,7 @@ It is in alpha, so anything may change or break.
 
 ## Today
 - `jasper-link`: Incident mail uses opaque `/jasper/l/<id>` links. Jasper checks current officer or deputy access on every open and returns signed-out viewers to the link after sign-in.
-- `jasper-intake`: A signed-in staff member can raise a request at `/jasper/requests/new` and read its Intake screen at `/jasper/releases/<key>/<release>/intake`.
+- `jasper-intake`: A signed-in staff member can raise a request at `/jasper/requests/new` or `/jasper/test/requests/new` and read its Intake screen at `/jasper/releases/<key>/<release>/intake`. Links between `/jasper` and `/jasper/test` keep each tab independent. Test pages and releases show a persistent TEST banner.
 - `reference-doc-version`: `ob doc show` prints the current version (kept versions plus one). `ob doc set --expect-version <n>` refuses a stale save. Without the flag, saves work as before.
 - `package-snapshot`: During Scoping, a signed-in PM can freeze the document version, planning items and POPIA checks. This session-only operation has no screen or command yet. Admins can list, inspect and compare frozen packages with `ob release snapshots`, `ob release snapshot` and `ob release compare`.
 - `jasper-scoping`: A signed-in Jasper user can open `/jasper/releases/<initiative>/<release>/scoping` to read a release's scope, requirements, acceptance criteria, coverage, questions, risks and POPIA decision states, with every freeze check and its gaps. Checks whose records Jasper does not store yet fail as not recorded. The freeze button stays disabled.
@@ -20,7 +20,7 @@ It is in alpha, so anything may change or break.
 - `jasper-popia`: Jasper stores 14 POPIA checks per release with PM records, session-based IO decisions and revision history. Discovery requires at least one mark and approval of every marked item. Real processing requires approval of all 14. These internal checks have no screen or command yet.
 - `release-register`: Jasper initiatives keep a stable key across releases. Each release tracks its own stage and dates. Each initiative belongs to Live or Test. Test initiatives take TEST keys and never use a PRJ number. The register and portfolio counts in `ob release list`, the API and Steering show Live only.
 - `steering`: A signed-in steering recorder can record the first decision for an active stage 5 release at `/jasper/steering`. Only Start, Wait with a review date and CEO with a deadline are available.
-- `jasper-projects`: A signed-in Jasper user can open `/jasper/projects` to see every active release by stage, with initiative, active, paused and closed counts from the release register. A stage with more than five active releases says how many it shows. Each card links to the release's Intake screen.
+- `jasper-projects`: A signed-in Jasper user can open `/jasper/projects` to see active Live releases by stage, with initiative, active, paused and closed counts from the release register. A stage with more than five active releases says how many it shows. Each card links to the release's Intake screen. Test projects and counts at `/jasper/test/projects` and the agenda at `/jasper/test/steering` include only Test records.
 - `planning`: `ob plan` tracks questions, risks, scope, requirements, acceptance criteria, decisions and sign-offs by initiative and release outside the build queue. Keys stay fixed across release changes. Set, resolve and reopen require `--expect` with the revision from `ob plan show`. Stale saves, generic edits and notes are refused. Comments stay separate. Each save records the caller. Sensitive input is refused or held for information officer review before the item changes.
 - `capability`: The PM records capabilities, including proposals, and needs by initiative and release. Only confirmations made during Scoping count. A provider proposal is due and allowed once two distinct initiatives confirm, if the provider is absent or a release and no proposal exists. The admin-only API records who made each change and on which day. Writes use the same screening as planning items. The caller is recorded separately from `--by`.
 - `jasper-smoke`: A manual Bombadil run checks the deployed revision and visits Jasper home and Steering with a temporary session for a dedicated identity. It creates no request and fails if either page is missed.

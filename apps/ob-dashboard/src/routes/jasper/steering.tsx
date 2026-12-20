@@ -3,8 +3,8 @@ import { useState } from "react";
 import { decideSteering, getSteering } from "../../server/jasper/steering.ts";
 
 export const Route = createFileRoute("/jasper/steering")({
-  loader: () => getSteering(),
-  component: Steering,
+  loader: () => getSteering({ data: "live" }),
+  component: () => <Steering data={Route.useLoaderData()} />,
 });
 
 type Row = NonNullable<Awaited<ReturnType<typeof getSteering>>>["rows"][number];
@@ -54,8 +54,7 @@ function Decisions({ row }: { row: Row }) {
   );
 }
 
-function Steering() {
-  const data = Route.useLoaderData();
+export function Steering({ data }: { data: Awaited<ReturnType<typeof getSteering>> }) {
   if (!data) return null;
   return (
     <main className="mx-auto max-w-screen-2xl space-y-4 px-6 py-10 text-base">

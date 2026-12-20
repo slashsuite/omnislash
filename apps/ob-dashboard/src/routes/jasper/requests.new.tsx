@@ -3,7 +3,7 @@ import { useState, type FormEvent } from "react";
 import { warning } from "../../lib/intake-warning.ts";
 import { createJasperRequest } from "../../server/jasper/intake.ts";
 
-export const Route = createFileRoute("/jasper/requests/new")({ component: NewRequest });
+export const Route = createFileRoute("/jasper/requests/new")({ component: () => <NewRequest workspace="live" /> });
 
 const fields = [
   ["title", "Title"], ["business", "Business"],
@@ -12,7 +12,7 @@ const fields = [
   ["success", "How will you know it works?"], ["safeExample", "Give an example using made-up details"],
 ] as const;
 
-function NewRequest() {
+export function NewRequest({ workspace }: { workspace: "live" | "test" }) {
   const navigate = useNavigate();
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -24,7 +24,7 @@ function NewRequest() {
     setError("");
     try {
       const result = await createJasperRequest({ data: {
-        title: value("title"), business: value("business"), problem: value("problem"), whoToday: value("whoToday"),
+        workspace, title: value("title"), business: value("business"), problem: value("problem"), whoToday: value("whoToday"),
         volume: value("volume"), timePerItem: value("timePerItem"), success: value("success"), safeExample: value("safeExample"),
       } });
       if (!result) return setError("Sign in again to save this request.");
@@ -38,7 +38,7 @@ function NewRequest() {
   }
   return (
     <main className="mx-auto max-w-4xl space-y-5 px-5 py-8 text-base">
-      <a className="text-blue-300 hover:underline" href="/jasper">Jasper</a>
+      <a className="text-blue-300 hover:underline" href={workspace === "test" ? "/jasper/test" : "/jasper"}>Jasper</a>
       <h1 className="text-3xl font-semibold">New request</h1>
       <form className="grid gap-5 rounded-xl border border-slate-700 bg-slate-900 p-6 md:grid-cols-2" onSubmit={submit}>
         {fields.map(([name, label]) => {

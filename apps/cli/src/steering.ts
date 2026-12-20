@@ -18,9 +18,9 @@ async function latest(s: Store, releaseId: string) {
   };
 }
 
-export async function steeringList(db: Database | Store) {
+export async function steeringList(db: Database | Store, workspace: "live" | "test" = "live") {
   const s = asStore(db);
-  const register = await releaseRegister(s, { stage: 5, state: "active" });
+  const register = await releaseRegister(s, { workspace, stage: 5, state: "active" });
   const c = s.t.capabilityNeed;
   const rows = [];
   for (const row of register.rows) {
