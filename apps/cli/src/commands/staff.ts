@@ -6,7 +6,8 @@ import { staffAdmin } from "../staff-admin.ts";
 
 type Admin = ReturnType<typeof staffAdmin>;
 type List = Awaited<ReturnType<Admin["list"]>>;
-function render(row: List[keyof List][number]) {
+type Row = List["roles" | "projectRoles" | "grants"][number];
+function render(row: Row) {
   if ("kind" in row) {
     const scope = [row.release_id, row.role, row.decisions && JSON.parse(row.decisions).join(",")].filter(Boolean);
     return [`#${row.id}`, row.kind, row.grantee, ...scope, ...(row.ends_at ? ["until", row.ends_at] : [])].join(
@@ -33,7 +34,12 @@ export async function runStaff(ctx: Pick<Ctx, "args" | "flags" | "mode">, io: Ad
     check(0);
     const list = await io.list();
     print(
-      json ? JSON.stringify(list) : [...list.roles, ...list.projectRoles, ...list.grants].map(render).join("\n"),
+      json
+        ? JSON.stringify(list)
+        : [
+            `directory: ${list.directory.detail}`,
+            ...[...list.roles, ...list.projectRoles, ...list.grants].map(render),
+          ].join("\n"),
     );
     return;
   }
@@ -61,7 +67,7 @@ export async function runStaff(ctx: Pick<Ctx, "args" | "flags" | "mode">, io: Ad
     return;
   }
   const by = f.by;
-  let row: List[keyof List][number];
+  let row: Row;
   switch (sub) {
     case "bootstrap-ceo":
       check(1);

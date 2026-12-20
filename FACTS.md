@@ -1,6 +1,6 @@
 # OmniSlash facts
 
-Checked against main at 9aa763c3 on 2026-12-20.
+Checked against main at 9bb09bab on 2026-12-20.
 
 ## What it is
 OmniSlash is a command-line tool for keeping track of tickets, projects and the agents that work on them.
@@ -12,7 +12,7 @@ It is in alpha, so anything may change or break.
 - `package-snapshot`: During Scoping, a signed-in PM can freeze the document version, planning items and POPIA checks. This session-only operation has no screen or command yet. Admins can list, inspect and compare frozen packages with `ob release snapshots`, `ob release snapshot` and `ob release compare`.
 - `jasper-write`: Plan and capability writes screen submitted text and stamp the caller in the save transaction. Decisions and owner writes require a signed-in active staff member with the required role.
 - `held-input`: Jasper can refuse likely IDs, cards and bank details and hold uncertain input for information officer review. Holds expire after five weekdays. Expiry runs on access, with no scheduled job or user interface yet.
-- `jasper-staff`: Local and admin API users can use `ob staff` to appoint the first CEO, manage company and project roles and grants, and resolve authority. Jasper treats addresses on the configured sign-in domain as employed and checks each delegation against the release, decision and current role holder.
+- `jasper-staff`: Local and admin API users can use `ob staff` to appoint the first CEO, manage company and project roles and grants, and resolve authority. Without a `jasper-directory-key` secret, every address on the sign-in domain counts as employed. Once stored, only the Workspace directory acting as `jasper_directory_subject` determines employment. If the subject is unset, the master key is unavailable, the secret is unreadable or Google does not answer, every check returns unknown with no domain fallback. `ob staff list` shows which reader is in use. Jasper checks each delegation against the release, decision and current role holder.
 - `jasper-incidents`: Jasper stores an incident receipt, Needs you entries and queued mail together before checking details. Only the current information officer and deputy can read saved details. The link shows a read-only receipt. No production sender is connected yet.
 - `jasper-popia`: Jasper stores 14 POPIA checks per release with PM records, session-based IO decisions and revision history. Discovery requires at least one mark and approval of every marked item. Real processing requires approval of all 14. These internal checks have no screen or command yet.
 - `release-register`: Jasper initiatives keep a stable key across releases. Each release tracks its own stage and dates. Admins can read the instance-wide register and portfolio counts with `ob release list`.

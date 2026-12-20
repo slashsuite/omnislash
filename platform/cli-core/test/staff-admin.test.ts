@@ -8,7 +8,14 @@ import { freshDbPath, runCli, spawnBudget } from "../../../apps/cli/test/helpers
 import { eq } from "drizzle-orm";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { createInitiative, openRelease } from "../../../apps/cli/src/releases.ts";
-import { domainDirectory } from "../../../apps/cli/src/staff-admin.ts";
+import { setConfig } from "../../../apps/cli/src/config.ts";
+import { inMemoryMasterKey, setSecret } from "../../../apps/cli/src/secrets.ts";
+import {
+  directoryStatus,
+  staffDirectoryFor,
+  domainDirectory,
+  staffAdmin,
+} from "../../../apps/cli/src/staff-admin.ts";
 import { key } from "../../../apps/cli/test/staff-story.ts";
 
 test("employment requires the exact configured domain", async () => {
@@ -17,6 +24,87 @@ test("employment requires the exact configured domain", async () => {
   expect(await d.employment(" A@Example.com ")).toBe("active");
   for (const email of ["a@example.com.evil.test", "a@sub.example.com", "aexample.com"])
     expect(await d.employment(email)).toBe("unknown");
+});
+
+const off =
+  "Workspace directory reader off: no jasper-directory-key secret. Employment comes from the sign-in domain.";
+
+test("the stored key switches an existing directory on and configuration failures never restore domain access", async () => {
+  const db = openDb(freshDbPath());
+  try {
+    const store = sqliteStoreFor(db);
+    const masterKey = inMemoryMasterKey();
+    let requests = 0;
+    const fetch = (async (_url) => {
+      requests++;
+      return Response.json(
+        requests === 1 ? { access_token: "token", expires_in: 3600 } : { suspended: true },
+      );
+    }) as typeof globalThis.fetch;
+    const deps = { masterKey, fetch };
+    const directory = staffDirectoryFor(store, deps);
+    const email = "a@example.com";
+    await setConfig(store, "jasper_signin_domain", "example.com");
+    const missing = {
+      get(): never {
+        throw new Error("missing");
+      },
+    };
+    expect(await directoryStatus(store, { masterKey: missing })).toEqual({
+      reader: "domain",
+      state: "off",
+      detail: off,
+    });
+    expect(await directory.employment(email)).toBe(await domainDirectory("example.com").employment(email));
+    expect(requests).toBe(0);
+    const save = (value: string) => setSecret(store, "jasper-directory-key", value, masterKey.get());
+    async function checkError(reason: string, master = masterKey) {
+      const options = { masterKey: master, fetch };
+      expect(await directoryStatus(store, options)).toEqual({
+        reader: "workspace",
+        state: "error",
+        detail: `Workspace directory reader on but not usable: ${reason}. Every employment check answers unknown.`,
+      });
+      expect(await staffDirectoryFor(store, options).employment(email)).toBe("unknown");
+    }
+    await save("not json");
+    await checkError("jasper_directory_subject is not set");
+    await setConfig(store, "jasper_directory_subject", "admin@example.com");
+    await checkError("the master key is not available", missing);
+    await checkError("jasper-directory-key cannot be decrypted with this master key", inMemoryMasterKey(Buffer.alloc(32, 8)));
+    await checkError("jasper-directory-key is not a service account key");
+    await save("{}");
+    await checkError("jasper-directory-key is not a service account key");
+    const pair = await crypto.subtle.generateKey(
+      {
+        name: "RSASSA-PKCS1-v1_5",
+        modulusLength: 2048,
+        publicExponent: new Uint8Array([1, 0, 1]),
+        hash: "SHA-256",
+      },
+      true,
+      ["sign", "verify"],
+    );
+    const pem = Buffer.from(await crypto.subtle.exportKey("pkcs8", pair.privateKey)).toString("base64");
+    await save(
+      JSON.stringify({
+        client_email: "staff@example.com",
+        private_key: `-----BEGIN PRIVATE KEY-----\n${pem}\n-----END PRIVATE KEY-----`,
+      }),
+    );
+    const on = {
+      reader: "workspace",
+      state: "on",
+      detail: "Workspace directory reader on, acting as admin@example.com.",
+    } as const;
+    expect(await directoryStatus(store, deps)).toEqual(on);
+    expect((await staffAdmin(store, deps).list()).directory).toEqual(on);
+    expect(requests).toBe(0);
+    expect(await directory.employment(email)).toBe("suspended");
+    expect(requests).toBe(2);
+  } finally {
+    db.close();
+  }
 });
 
 for (const remote of [false, true]) {
@@ -106,7 +194,9 @@ for (const remote of [false, true]) {
         expect((await resolve("freeze")).roles).toEqual([]);
         expect((await resolve("agree_baseline", "--made-by", deputy)).roles).toEqual([]);
         await expect(run(...grant, "sign_popia_item")).rejects.toThrow("cannot delegate");
-        expect(await run("list")).toContain(`#${id} deputy ${deputy}`);
+        const list = await run("list");
+        expect(list.split("\n")[0]).toBe("directory: " + off);
+        expect(list).toContain(`#${id} deputy ${deputy}`);
         await run("revoke", String(id), "--reason", "returned", "--by", owner);
         expect((await resolve("agree_baseline")).roles).toEqual([]);
         await expect(run("role", "end", "io", io, "--by", pm)).rejects.toThrow("Only the CEO");
@@ -118,6 +208,7 @@ for (const remote of [false, true]) {
           roles: [],
         });
         expect(JSON.parse(await run("list", "--json"))).toMatchObject({
+          directory: { reader: "domain", state: "off" },
           roles: [{ role: "ceo" }, { role: "pm" }],
           projectRoles: [{ role: "sponsor" }, { role: "business_owner" }],
           grants: [],

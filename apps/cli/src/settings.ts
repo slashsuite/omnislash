@@ -9,6 +9,7 @@ import { HEADLESS_MODEL } from "./headless-run.ts";
 
 export const DEFAULTS: Record<string, string> = {
   jasper_signin_domain: "",
+  jasper_directory_subject: "",
   jasper_oidc_issuer: "https://accounts.google.com",
   github_login: "",
   // 1121: branch_age_days stays -- alert rule 3 (stale branch) and the dashboard's PR age chip read it.

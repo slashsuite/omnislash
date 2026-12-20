@@ -480,7 +480,7 @@ this checkout. They do **not** print "run it on the API host" — that host has 
 | `ob db fetch <snapshot>` | `GET /api/ob/db/snapshots/:name` |
 | `ob alerts` / `ob alerts snooze` | `GET /api/ob/alerts`, `POST /api/ob/alerts/snooze` |
 | `ob decision` | `GET /api/ob/decisions`, `GET /api/ob/decisions/:id`, `POST /api/ob/decisions/supersede` |
-| `ob staff list`, `resolve` | Admin only. `GET /api/ob/staff` and `GET /api/ob/staff/resolve?email=...&release=...&decision=...&made_by=...`. Only email is required. |
+| `ob staff list`, `resolve` | Admin only. `GET /api/ob/staff` includes `directory` with the employment reader, state and detail. For authority, use `GET /api/ob/staff/resolve?email=...&release=...&decision=...&made_by=...`. Only email is required. |
 | `ob staff bootstrap-ceo`, `role set`, `role end` | Admin only. `POST /api/ob/staff/bootstrap-ceo`, `POST /api/ob/staff/roles`, `POST /api/ob/staff/roles/end`. Set `jasper_signin_domain` before bootstrap. The admin supplies the acting email for subsequent writes. |
 | `ob staff assign`, `unassign` | Admin only. `POST /api/ob/staff/projects/:key/roles`, `POST /api/ob/staff/projects/:key/roles/end`. |
 | `ob staff grant`, `revoke` | Admin only. `POST /api/ob/staff/grants` takes `by`, `kind`, `grantee` and applicable `releaseId`, `role`, `decisions`, `endsAt`, `absenceReason`. `POST /api/ob/staff/grants/:id/revoke` takes `by` and `reason`. |
