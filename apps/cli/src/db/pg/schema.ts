@@ -1302,3 +1302,23 @@ export const heldInput = pgTable("held_input", {
   decided_by: text("decided_by"),
   decided_at: text("decided_at"),
 }, (table) => [index("idx_held_input_expiry").on(table.state, table.expires_at)]);
+
+export const packageSnapshot = pgTable("package_snapshot", {
+	id: text().primaryKey(),
+	release_id: text().notNull().references(() => initiativeRelease.id),
+	n: integer().notNull(),
+	doc_item_id: text().notNull(),
+	doc_version: integer().notNull(),
+	frozen_by: text().notNull(),
+	person_id: integer().notNull().references(() => signinPerson.id),
+	frozen_at: text().notNull(),
+}, (t) => [uniqueIndex("package_snapshot_release_n").on(t.release_id, t.n)]);
+
+export const snapshotItem = pgTable("snapshot_item", {
+	snapshot_id: text().notNull().references(() => packageSnapshot.id),
+	source: text({ enum: ["planning", "popia"] }).notNull(),
+	key: text().notNull(),
+	item_id: text(),
+	revision: integer().notNull(),
+	content: text().notNull(),
+}, (t) => [primaryKey({ columns: [t.snapshot_id, t.source, t.key], name: "snapshot_item_snapshot_id_source_key_pk" })]);

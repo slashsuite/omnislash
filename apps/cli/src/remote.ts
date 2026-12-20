@@ -88,7 +88,7 @@ export const READ_COMMANDS: Record<string, ReadRule> = {
   jobs: { bare: true }, // 218: per-job health, a pure read over job_run + the daemonJobs() declaration
   // people: the listing/detail halves only
   whois: { anyArgs: true },
-  release: { subs: ["list"] },
+  release: { subs: ["list", "snapshots", "snapshot", "compare"] },
   person: { subs: ["list", "show"] },
   // coordination: the status halves only (`lease acquire`, `agent register` are writes)
   agents: { bare: true },

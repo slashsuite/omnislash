@@ -237,8 +237,8 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
 
   release: {
     section: "Tasks",
-    summary: "List releases across all businesses (admin only)",
-    usage: ["release list [--stage <n>] [--status <state>] [--limit <n>] [--json]"],
+    summary: "List releases and inspect frozen packages (admin only). Freeze requires a PM session and has no screen or command yet.",
+    usage: ["release list [--stage <n>] [--status <state>] [--limit <n>] [--json]", "release snapshots <release-id> [--json]", "release snapshot <snapshot-id> [--json]", "release compare <snapshot-id> [<key>...] [--json]"],
     flags: [
       { flag: "--stage <n>", description: "Filter by stage 1 to 7" },
       { flag: "--status <state>", description: "Filter by active, paused or closed" },

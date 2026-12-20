@@ -246,6 +246,13 @@
       "when": 1797744739526,
       "tag": "0034_jasper_link",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1797745657672,
+      "tag": "0035_package_snapshot",
+      "breakpoints": true
     }
   ]
 }

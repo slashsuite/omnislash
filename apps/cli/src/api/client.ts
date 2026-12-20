@@ -283,6 +283,7 @@ type SpinoffsQuery,
 	type TagsRequest,
 	type TagsResponse,
 	type RegisterFilter,
+	type PackageSnapshotsResponse, type PackageSnapshotResponse, type PackageComparisonResponse,
 	type ReleaseRegisterResponse,
 	type TagCountsResponse,
 	type TrackerMoveRequest,
@@ -476,6 +477,12 @@ function queryString(params: Record<string, QueryValue>): string {
 	}
 	const rendered = search.toString();
 	return rendered ? `?${rendered}` : "";
+}
+
+function packagePath(id: string, single: boolean) {
+	const match = /^([A-Z][A-Z0-9]*-\d+)\/(R\d+)(?:\/S-([1-9]\d*))?$/.exec(id);
+	if (!match || Boolean(match[3]) !== single) throw new AppError(`no ${single ? "snapshot" : "release"} '${id}'`);
+	return `/releases/${match[1]}/${match[2]}/snapshots` + (single ? "/" + match[3] : "");
 }
 
 const path = {
@@ -905,6 +912,20 @@ export class ApiClient {
 
 	tags(id: string, body: TagsRequest): Promise<TagsResponse> {
 		return this.call("POST", path.tags(id), body);
+	}
+
+	listSnapshots(id: string): Promise<PackageSnapshotsResponse> {
+		return this.call("GET", packagePath(id, false));
+	}
+
+	showSnapshot(id: string): Promise<PackageSnapshotResponse> {
+		return this.call("GET", packagePath(id, true));
+	}
+
+	compareSnapshot(id: string, keys: string[]): Promise<PackageComparisonResponse> {
+		const query = new URLSearchParams();
+		for (const key of keys) query.append("key", key);
+		return this.call("GET", packagePath(id, true) + "/compare" + (keys.length ? "?" + query : ""));
 	}
 
 	releases({ stage, state, limit }: RegisterFilter): Promise<ReleaseRegisterResponse> {

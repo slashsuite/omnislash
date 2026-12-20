@@ -478,7 +478,7 @@ export async function referenceVersionCount(db: Database | Store, id: string): P
   return readNumber(rows[0]?.n);
 }
 
-async function checkReferenceVersion(tx: Store, id: string, expected: number): Promise<ItemRow> {
+export async function checkReferenceVersion(tx: Store, id: string, expected: number): Promise<ItemRow> {
   const row = await lockReference(tx, id);
   if (!row) throw new UsageError("--expect-version applies to reference documents only");
   const current = (await referenceVersionCount(tx, id)) + 1;
