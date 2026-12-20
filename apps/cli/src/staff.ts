@@ -50,6 +50,7 @@ export const WRITE_OWNERS = {
   link_vendor_contract_evidence: ["io", "deputy_io"],
   fallback_rehearsal_evidence: ["fallback_owner"],
   record_reconciliation: ["pm"],
+  record_overlap: ["pm"],
   sign_reconciliation: ["business_owner"],
   inconclusive_extension: ["sponsor"],
   change_request_funding: ["sponsor"],
