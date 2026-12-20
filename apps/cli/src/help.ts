@@ -2211,11 +2211,11 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
   // --- Deploy & Ops ---
   deploy: {
     section: "Deploy & Ops",
-    summary: "Check deploy status, record deploys and smoke results, and trigger live deploys",
+    summary: "Show deploy status, record deploys and smoke runs, trigger live deploys",
     usage: ["deploy status", "deploy run [--sha <sha>] [--ssh]", "deploy record [flags]", "deploy smoke record [flags]"],
     subcommands: {
       status: {
-        summary: "Show deployed SHA, host, unit, last result, and whether that SHA passed its smoke run, per target",
+        summary: "Show deployed SHA, host, unit, last result and smoke state, per target",
         usage: ["deploy status"],
         examples: ["deploy status", "deploy status --json"],
       },
@@ -2242,8 +2242,8 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         examples: ["deploy record --target omnislash --host srv --unit omnislash-api.service --sha 82ecccc --result ok"],
       },
       smoke: {
-        summary: "Record the smoke result of one deployed revision; status shows verified only for a pass",
-        usage: ["deploy smoke record --target <t> --sha <s> --result <pass|fail|error|skipped> [--step <name>] [--report-file <path>] [--at <iso>]"],
+        summary: "Record the smoke result of one deployed revision",
+        usage: ["deploy smoke record --target <t> --sha <s> --result <r> [--step <name>] [--report-file <path>] [--at <iso>]"],
         flags: [
           { flag: "--target <name>", description: "Deploy target name (required)" },
           { flag: "--sha <sha>", description: "The revision the smoke run checked (required)" },
