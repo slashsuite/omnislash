@@ -88,6 +88,27 @@ describe("ob deploy smoke record (local)", () => {
     expect((await runCli(path, ["deploy", "status"])).out).toMatch(/ verified$/m);
   });
 
+  test("a write without --at that loses to a newer row with the same result says it was ignored", async () => {
+    const path = freshDbPath();
+    await runCli(path, smoke(SHA_A, "pass", "--at", "2999-01-01T00:00:00.000Z"));
+    const r = await runCli(path, smoke(SHA_A, "pass"));
+    expect(r.out).toContain("ignored: the smoke row for live @ 320207e9 is newer");
+  });
+
+  test("skipped with a blank --step is refused", async () => {
+    const r = await runCli(freshDbPath(), smoke(SHA_A, "skipped", "--step", " "));
+    expect(r.code).toBe(2);
+  });
+
+  test("the report cap counts bytes, not characters", async () => {
+    const path = freshDbPath();
+    const exact = "x".repeat(SMOKE_REPORT_MAX_BYTES);
+    expect((await runCli(path, [...smoke(SHA_A, "pass"), "--report-file", reportFile(exact)])).code).toBe(0);
+    // 8193 two-byte characters: under the cap in characters, over it in bytes
+    const wide = "é".repeat(SMOKE_REPORT_MAX_BYTES / 2 + 1);
+    expect((await runCli(path, [...smoke(SHA_A, "pass"), "--report-file", reportFile(wide)])).code).toBe(2);
+  });
+
   test("skipped without --step is refused", async () => {
     const path = freshDbPath();
     const r = await runCli(path, smoke(SHA_A, "skipped"));
@@ -140,7 +161,7 @@ const LIVE = { target: "live", host: "api-host", unit: "omnislash-web.service", 
 describe("ob deploy smoke record (API client)", () => {
   test("POSTs /deploys/smoke with the report text and prints the stored row", async () => {
     const stored = { target: "live", sha: SHA_A, result: "fail", failed_step: "login", report: "{}", at: T1 };
-    const s = stub({ "POST /deploys/smoke": { smoke: stored } });
+    const s = stub({ "POST /deploys/smoke": { smoke: stored, applied: true } });
     const r = await runCli(freshDbPath(), [...smoke(SHA_A, "fail", "--step", "login", "--at", T1), "--report-file", reportFile("{}")], api(s));
     expect(r.code).toBe(0);
     expect(r.out).toContain("recorded smoke fail (login) for live @ 320207e9");
@@ -204,6 +225,7 @@ describe("POST /deploys/smoke and GET /deploys smoke (real Postgres)", () => {
 
       const fail = await call("/deploys/smoke", { target: "live", sha: SHA_A, result: "fail", step: "login", report: "{}", at: T1 });
       expect(fail.status).toBe(201);
+      expect(fail.body.applied).toBe(true);
       expect(fail.body.smoke).toEqual({ target: "live", sha: SHA_A, result: "fail", failed_step: "login", report: "{}", at: T1 });
       expect((await call("/deploys")).body.deploys[0].smoke).toEqual({ result: "fail", failed_step: "login", at: T1, verified: false });
 
@@ -215,6 +237,7 @@ describe("POST /deploys/smoke and GET /deploys smoke (real Postgres)", () => {
       const older = await call("/deploys/smoke", { target: "live", sha: SHA_A, result: "error", at: T1 });
       expect(older.status).toBe(201);
       expect(older.body.smoke.result).toBe("pass");
+      expect(older.body.applied).toBe(false);
 
       expect((await call("/deploys/smoke", { target: "live", sha: SHA_A, result: "skipped" })).status).toBe(400);
       expect((await call("/deploys/smoke", { target: "live", sha: SHA_A, result: "maybe" })).status).toBe(400);

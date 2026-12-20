@@ -1925,7 +1925,7 @@ async function apiDeploy(ctx: ApiCtx): Promise<void> {
 		const input = smokeInputFromFlags(ctx.args, ctx.flags as Record<string, unknown>);
 		const res = await ctx.client.deploySmokeRecord(input);
 		if (ctx.mode === "json") print(JSON.stringify(res.smoke, null, 2));
-		else if (ctx.mode !== "quiet") print(renderSmokeRecorded(input, res.smoke));
+		else if (ctx.mode !== "quiet") print(renderSmokeRecorded(res.smoke, res.applied));
 		return;
 	}
 	if (sub !== undefined && sub !== "status") {

@@ -2379,6 +2379,8 @@ export interface DeploySmokeRecordResponse {
     report: string | null;
     at: string;
   };
+  /** False when a stored row with a newer `at` kept this write out. */
+  applied: boolean;
 }
 
 export interface DeployRecordRequest {

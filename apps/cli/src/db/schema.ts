@@ -1201,7 +1201,7 @@ export const deploy = sqliteTable("deploy", {
 	result: text().notNull(),
 });
 
-// --- 0039: the smoke result per deployed revision ---
+// --- the smoke result per deployed revision ---
 // ONE row per (target, sha): did that revision pass its smoke run? `ob deploy status` reads the row for the
 // target's current sha and says verified or not verified. `result` is pass|fail|error|skipped, `failed_step`
 // names the step that failed (or why it was skipped), and `report` keeps the runner's redacted JSON report

@@ -2547,7 +2547,7 @@ export async function deploysRead(store: Store): Promise<DeploysResponse> {
 export async function deploySmokeRecord(store: Store, req: DeploySmokeRecordRequest): Promise<DeploySmokeRecordResponse> {
   const problem = smokeInputProblem(req);
   if (problem !== null) throw new ApiFault("invalid_request", 400, problem);
-  return { smoke: await recordSmoke(store, req) };
+  return await recordSmoke(store, req);
 }
 
 export async function deployRecord(store: Store, req: DeployRecordRequest): Promise<DeployRecordResponse> {

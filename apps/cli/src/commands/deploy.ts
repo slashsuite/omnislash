@@ -7,7 +7,7 @@
 // SHA" -- still refreshed so what's live cannot go stale), a rollback (result=rolled-back, sha = the
 // SHA restored), and a refusal (result=refused, sha = the SHA still serving).
 import type { Database } from "bun:sqlite";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { readFileSync } from "node:fs";
 import type { Ctx } from "../ctx.ts";
 import { asStore, type Store } from "../db/store.ts";
@@ -42,7 +42,7 @@ type SmokeResult = (typeof SMOKE_RESULTS)[number];
 /** The stored report is the runner's redacted JSON; longer than this is refused, never cut. */
 export const SMOKE_REPORT_MAX_BYTES = 16 * 1024;
 
-export interface DeploySmokeRow {
+interface DeploySmokeRow {
   target: string;
   sha: string;
   result: SmokeResult;
@@ -52,16 +52,16 @@ export interface DeploySmokeRow {
 }
 
 /** What `status` shows per target: the smoke row for the target's current sha, or null. */
-export interface DeploySmokeStatus {
+interface DeploySmokeStatus {
   result: SmokeResult;
   failed_step: string | null;
   at: string;
   verified: boolean;
 }
 
-export type DeployStatusRow = DeployRow & { smoke: DeploySmokeStatus | null };
+type DeployStatusRow = DeployRow & { smoke: DeploySmokeStatus | null };
 
-export interface RecordSmokeInput {
+interface RecordSmokeInput {
   target: string;
   sha: string;
   result: string;
@@ -75,7 +75,7 @@ export function smokeInputProblem(input: RecordSmokeInput): string | null {
   if (!(SMOKE_RESULTS as readonly string[]).includes(input.result)) {
     return `--result must be one of ${SMOKE_RESULTS.join("|")}, not '${input.result}'`;
   }
-  if (input.result === "skipped" && !input.step) return "--result skipped needs --step naming why (for example no-chrome)";
+  if (input.result === "skipped" && !input.step?.trim()) return "--result skipped needs --step naming why (for example no-chrome)";
   if (input.at !== undefined && canonicalDeployAt(input.at) === null) return `--at must be an ISO date, not '${input.at}'`;
   if (input.report !== undefined) {
     const bytes = Buffer.byteLength(input.report, "utf8");
@@ -86,8 +86,14 @@ export function smokeInputProblem(input: RecordSmokeInput): string | null {
   return null;
 }
 
-/** Same ordering rule as recordDeploy: an older `at` for the same (target, sha) is a silent no-op. */
-export async function recordSmoke(db: Database | Store, input: RecordSmokeInput): Promise<DeploySmokeRow> {
+/**
+ * Same ordering rule as recordDeploy: an older `at` for the same (target, sha) is a no-op. `applied` says whether
+ * this write is the stored row, so the caller can say "ignored" without guessing.
+ */
+export async function recordSmoke(
+  db: Database | Store,
+  input: RecordSmokeInput,
+): Promise<{ smoke: DeploySmokeRow; applied: boolean }> {
   const problem = smokeInputProblem(input);
   if (problem !== null) throw new UsageError(problem);
   const store = asStore(db);
@@ -114,10 +120,13 @@ export async function recordSmoke(db: Database | Store, input: RecordSmokeInput)
       setWhere: sql`excluded.at >= ${t.at}`,
     });
   const [row] = await store.q.select().from(t).where(and(eq(t.target, input.target), eq(t.sha, input.sha)));
-  return row as DeploySmokeRow;
+  const smoke = row as DeploySmokeRow;
+  const applied = smoke.at === at && smoke.result === input.result && smoke.failed_step === (input.step ?? null) &&
+    smoke.report === (input.report ?? null);
+  return { smoke, applied };
 }
 
-function smokeStatus(row: DeploySmokeRow | undefined): DeploySmokeStatus | null {
+function smokeStatus(row: Omit<DeploySmokeRow, "report"> | undefined): DeploySmokeStatus | null {
   if (!row) return null;
   return { result: row.result, failed_step: row.failed_step, at: row.at, verified: row.result === "pass" };
 }
@@ -126,7 +135,15 @@ function smokeStatus(row: DeploySmokeRow | undefined): DeploySmokeStatus | null 
 export async function listDeployStatus(db: Database | Store): Promise<DeployStatusRow[]> {
   const store = asStore(db);
   const rows = await listDeploys(store);
-  const smokes = (await store.q.select().from(store.t.deploySmoke)) as DeploySmokeRow[];
+  const t = store.t.deploySmoke;
+  // Only the served shas, and never the reports: status needs one small row per target.
+  const shas = [...new Set(rows.map((r) => r.sha))];
+  const smokes = shas.length === 0
+    ? []
+    : ((await store.q
+        .select({ target: t.target, sha: t.sha, result: t.result, failed_step: t.failed_step, at: t.at })
+        .from(t)
+        .where(inArray(t.sha, shas))) as Omit<DeploySmokeRow, "report">[]);
   return rows.map((r) => ({
     ...r,
     smoke: smokeStatus(smokes.find((s) => s.target === r.target && s.sha === r.sha)),
@@ -430,10 +447,8 @@ export function smokeInputFromFlags(args: readonly string[], flags: Record<strin
 }
 
 /** What `smoke record` prints: the row as stored, so an older write says it was ignored. */
-export function renderSmokeRecorded(input: RecordSmokeInput, row: DeploySmokeRow): string {
+export function renderSmokeRecorded(row: DeploySmokeRow, applied: boolean): string {
   const short = `${row.target} @ ${row.sha.slice(0, 8)}`;
-  const applied = row.result === input.result && row.failed_step === (input.step ?? null) &&
-    (input.at === undefined || row.at === canonicalDeployAt(input.at));
   return applied
     ? `recorded smoke ${row.result}${row.failed_step ? ` (${row.failed_step})` : ""} for ${short}`
     : `ignored: the smoke row for ${short} is newer (${row.result}, ${row.at})`;
@@ -441,7 +456,7 @@ export function renderSmokeRecorded(input: RecordSmokeInput, row: DeploySmokeRow
 
 async function cmdDeploySmoke(ctx: Ctx): Promise<void> {
   const input = smokeInputFromFlags(ctx.args, ctx.flags as Record<string, unknown>);
-  const row = await recordSmoke(ctx.store ?? ctx.db, input);
-  if (ctx.mode === "json") print(JSON.stringify(row, null, 2));
-  else if (ctx.mode !== "quiet") print(renderSmokeRecorded(input, row));
+  const { smoke, applied } = await recordSmoke(ctx.store ?? ctx.db, input);
+  if (ctx.mode === "json") print(JSON.stringify(smoke, null, 2));
+  else if (ctx.mode !== "quiet") print(renderSmokeRecorded(smoke, applied));
 }
