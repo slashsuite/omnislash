@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
+import { cleanupRunId } from "../../ob-dashboard/smoke/cleanup.ts";
 import { openStore, type Store } from "../src/db/store.ts";
 import { createSigninSession } from "../src/jasper-signin.ts";
 import { cleanupSmokeRun, createSmokeRun } from "../src/jasper-smoke.ts";
@@ -83,6 +84,14 @@ export async function smokeStory(s: Store) {
   expect(await q.select().from(t.event).orderBy(t.event.id)).toEqual(audit);
   return second;
 }
+
+test("cleanup requires exactly one run UUID before opening a store", () => {
+  const id = crypto.randomUUID();
+  for (const args of [[], ["--run-id"], ["--key", id], ["--run-id", id, id], ["--run-id", "TEST-1"]]) {
+    expect(() => cleanupRunId(args)).toThrow();
+  }
+  expect(cleanupRunId(["--run-id", id])).toBe(id);
+});
 
 test("SQLite isolates smoke runs and the local cleanup command uses the configured store", async () => {
   const path = freshDbPath();
