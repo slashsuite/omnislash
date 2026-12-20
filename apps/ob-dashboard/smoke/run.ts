@@ -1,0 +1,113 @@
+import { Database } from "bun:sqlite";
+import { randomBytes } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { resolveDbPath } from "../../cli/src/db.ts";
+import { getStore, sqliteStoreFor } from "../../cli/src/db/store.ts";
+import { createSigninSession, deleteSigninSession } from "../../cli/src/jasper-signin.ts";
+import { settingFor } from "../../cli/src/settings.ts";
+import { binary, checkBuild, identity, lock, readTrace, target, validSha, verdict } from "./runner.ts";
+
+process.umask(0o077);
+const root = join(process.env.XDG_STATE_HOME || join(homedir(), ".local/state"), "omnislash/smoke");
+const started_at = new Date().toISOString();
+let revision: string | null = null;
+let origin_host: string | null = null;
+let trace: string | null = null;
+let report: string | undefined;
+let phase = "arguments";
+let outcome = verdict(null);
+let interrupted = false;
+let child: Bun.Subprocess | undefined;
+function interrupt() {
+  interrupted = true;
+  child?.kill();
+}
+process.on("SIGINT", interrupt);
+process.on("SIGTERM", interrupt);
+
+function testStore(path: string) {
+  const file = statSync(path);
+  const live = statSync(resolveDbPath(), { throwIfNoEntry: false });
+  if (!file.isFile() || (live && file.dev === live.dev && file.ino === live.ino)) throw Error("Invalid test store");
+  return sqliteStoreFor(new Database(resolve(path), { readwrite: true, create: false }));
+}
+
+async function run() {
+  const { values } = parseArgs({ options: {
+    origin: { type: "string" }, "expect-sha": { type: "string" }, "time-limit": { type: "string", default: "1m" },
+    report: { type: "string" }, "test-store": { type: "string" }, bombadil: { type: "string" },
+  } });
+  report = values.report;
+  const sha = values["expect-sha"] ?? "";
+  if (!validSha(sha)) throw Error();
+  revision = sha;
+  const path = values["test-store"];
+  const url = target(values.origin ?? "", path);
+  origin_host = url.host;
+  phase = "build";
+  await checkBuild(await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(15000) }), sha);
+  phase = "lock";
+  const unlock = lock(root);
+  try {
+    phase = "store";
+    const store = path ? testStore(path) : await getStore({ migrate: false });
+    try {
+      phase = "domain";
+      const person = identity(await settingFor(store, "jasper_signin_domain"));
+      phase = "binary";
+      const bin = await binary(values.bombadil);
+      phase = "trace";
+      const dir = join(root, started_at + "-" + process.pid);
+      mkdirSync(dir, { mode: 0o700 });
+      const runs = readdirSync(root, { withFileTypes: true })
+        .filter(d => d.isDirectory() && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z-\d+$/.test(d.name))
+        .map(d => d.name).sort().reverse();
+      for (const old of runs.slice(5)) rmSync(join(root, old), { recursive: true });
+      trace = join(dir, "trace");
+      const token = randomBytes(32).toString("hex");
+      // Bombadil 0.8.1 rejects SameSite. Chrome applies its default Lax policy.
+      const cookie = `jasper_session=${token}; Path=/; HttpOnly` + (path ? "" : "; Secure");
+      phase = "session";
+      if (interrupted) throw Error();
+      await createSigninSession(store, person, token);
+      try {
+        phase = "bombadil";
+        if (interrupted) throw Error();
+        child = Bun.spawn([bin, "browser", "test", url.origin + "/jasper", join(import.meta.dir, "spec.ts"),
+          "--headless", "--time-limit", values["time-limit"], "--output-path", trace,
+          "--allow-url", url.origin + "/jasper*", "--cookie", cookie], { stdout: "ignore", stderr: "ignore" });
+        outcome.bombadil_exit = await child.exited;
+        child = undefined;
+      } finally {
+        phase = "cleanup";
+        await deleteSigninSession(store, token);
+        phase = "bombadil";
+      }
+      phase = "trace";
+      if (existsSync(trace)) chmodSync(trace, 0o600);
+      outcome = verdict(outcome.bombadil_exit, await readTrace(bin, trace));
+    } finally {
+      await store.close();
+    }
+  } finally {
+    unlock();
+  }
+}
+
+try {
+  await run();
+  if (interrupted) { phase = "interrupt"; throw Error(); }
+} catch {
+  outcome.result = "error";
+  outcome.failed_step = phase;
+}
+const data = { revision, origin_host, started_at, finished_at: new Date().toISOString(), ...outcome, trace };
+if (report !== undefined) {
+  try { writeFileSync(report, JSON.stringify(data) + "\n"); }
+  catch { data.result = "error"; data.failed_step = "report"; }
+}
+console.log(JSON.stringify(data));
+process.exitCode = data.result === "pass" ? 0 : data.result === "fail" ? 2 : 1;
