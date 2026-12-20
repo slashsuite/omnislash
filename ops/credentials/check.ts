@@ -10,17 +10,18 @@ export type Profile = (typeof profiles)[number];
 
 function directDatabase(bytes: Buffer): boolean {
   const raw = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
-  // Deploy uses Python strip(), which preserves a byte order mark.
-  if (raw.includes("\uFEFF")) return false;
+  // Python and JS trim different Unicode whitespace. Require ASCII before either can trim it.
+  if (/[^\x20-\x7e\t\r\n]/.test(raw)) return false;
   const value = raw.trim();
-  if (/[\s#\\]/.test(value) || /[\x00-\x1f\x7f]/.test(decodeURIComponent(value))) return false;
-  const parts = /^postgres(?:ql)?:\/\/([^/?]+)(\/[^?]+)(?:\?.*)?$/i.exec(value);
+  if (/[\x00-\x1f\x7f]/.test(decodeURIComponent(value))) return false;
+  const parts = /^postgres(?:ql)?:\/\/([^/?]+)(\/[a-z0-9._~!$&'()*+,;=:%/-]+)(\?.*)?$/i.exec(value);
   if (!parts) return false;
+  if (parts[3] && !/^\?sslmode=(disable|allow|prefer|require|verify-ca|verify-full)$/.test(parts[3])) return false;
+  const authority = parts[1]!;
+  if (!/^(?:[a-z0-9._~!$&'()*+,;=:%-]+@)?(?:[a-z0-9_.-]+|\[[a-f0-9:.]+\])(?::[0-9]+)?$/i.test(authority)) return false;
   const url = new URL(value);
   // Backup passes the host literally and decodes the original path. URL removes dot segments.
-  if (!/^(?:[a-z0-9_.-]+|\[[a-f0-9:]+\])$/i.test(url.hostname) || url.port === "0") return false;
-  if (decodeURIComponent(parts[2]!) !== decodeURIComponent(url.pathname)) return false;
-  return !value.includes("?") || /^\?sslmode=(disable|allow|prefer|require|verify-ca|verify-full)$/.test(url.search);
+  return url.port !== "0" && decodeURIComponent(parts[2]!) === decodeURIComponent(url.pathname);
 }
 
 // Only the current field may cross the error boundary, even for loader or parser errors.

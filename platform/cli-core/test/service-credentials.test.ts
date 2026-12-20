@@ -72,7 +72,15 @@ test.skipIf(process.platform !== "linux")("offline profile checks are silent, re
     unlinkSync(link);
     const encoded = write("encoded", "postgres://user:p%40ss@db.invalid:5432/my%20app");
     check("deploy", { ...common, OMNISLASH_PG_URL_FILE: encoded });
+    const ipv6 = write("ipv6", "postgres://u:p%5D@[::1]/caf%C3%A9");
+    check("deploy", { ...common, OMNISLASH_PG_URL_FILE: ipv6 });
     for (const bad of [
+      "postgres://u:p]@db.invalid/app",
+      "postgres://u:p[@db.invalid/app",
+      "postgres://u:p@@db.invalid/app",
+      "postgres://u/x:pw@db.invalid/app",
+      "postgres://db.invalid/app\u0085",
+      "postgres://db.invalid/café",
       Buffer.concat([Buffer.from("postgres://db.invalid/app"), Buffer.from([0xff])]),
       "\uFEFFpostgres://db.invalid/app",
       "postgres://db.invalid/a/../b",
