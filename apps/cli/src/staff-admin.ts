@@ -2,6 +2,8 @@ import { isNull } from "drizzle-orm";
 import { nowIso } from "./db.ts";
 import { asStore } from "./db/store.ts";
 import { UsageError } from "./errors.ts";
+import { defaultMasterKey, getSecret, hasSecret, type MasterKey } from "./secrets.ts";
+import { workspaceDirectory } from "./workspace-directory.ts";
 import { settingFor } from "./settings.ts";
 import {
   appointGrant,
@@ -31,10 +33,74 @@ export function domainDirectory(domain: string): StaffDirectory {
   };
 }
 
-export function staffDirectoryFor(db: Db): StaffDirectory {
+type DirectoryDeps = { masterKey?: MasterKey; fetch?: typeof fetch };
+const secretName = "jasper-directory-key";
+
+function unavailable(reason: string) {
+  return {
+    reader: "workspace",
+    state: "error",
+    detail: `Workspace directory reader on but not usable: ${reason}. Every employment check answers unknown.`,
+  } as const;
+}
+
+async function directoryConfig(db: Db, deps: DirectoryDeps) {
+  const store = asStore(db);
+  if (!(await hasSecret(store, secretName))) {
+    return {
+      reader: "domain",
+      state: "off",
+      detail:
+        "Workspace directory reader off: no jasper-directory-key secret. Employment comes from the sign-in domain.",
+    } as const;
+  }
+  const subject = (await settingFor(db, "jasper_directory_subject")).trim();
+  if (!subject) return unavailable("jasper_directory_subject is not set");
+  let master;
+  try {
+    master = (deps.masterKey ?? defaultMasterKey()).get();
+  } catch {
+    return unavailable("the master key is not available");
+  }
+  let raw;
+  try {
+    raw = await getSecret(store, secretName, master);
+  } catch {
+    return unavailable("jasper-directory-key cannot be decrypted with this master key");
+  }
+  try {
+    const { client_email, private_key } = JSON.parse(raw ?? "");
+    if (typeof client_email !== "string" || typeof private_key !== "string") throw new Error();
+    return {
+      reader: "workspace",
+      state: "on",
+      detail: `Workspace directory reader on, acting as ${subject}.`,
+      subject,
+      key: { client_email, private_key },
+    } as const;
+  } catch {
+    return unavailable("jasper-directory-key is not a service account key");
+  }
+}
+
+export async function directoryStatus(db: Db, deps: DirectoryDeps = {}) {
+  const { reader, state, detail } = await directoryConfig(db, deps);
+  return { reader, state, detail };
+}
+
+export function staffDirectoryFor(db: Db, deps: DirectoryDeps = {}): StaffDirectory {
   return {
     async employment(email) {
-      return domainDirectory(await settingFor(db, "jasper_signin_domain")).employment(email);
+      const config = await directoryConfig(db, deps);
+      if (config.state === "error") return "unknown";
+      const domain = await settingFor(db, "jasper_signin_domain");
+      if (config.state === "off") return domainDirectory(domain).employment(email);
+      return workspaceDirectory({
+        key: config.key,
+        subject: config.subject,
+        domain,
+        fetch: deps.fetch ?? globalThis.fetch,
+      }).employment(email);
     },
   };
 }
@@ -49,7 +115,7 @@ function optional(input: Input, key: string) {
   return input[key] === undefined ? undefined : required(input, key);
 }
 
-async function staffList(db: Db) {
+async function staffList(db: Db, deps: DirectoryDeps) {
   const s = asStore(db);
   const { staffRole, projectRole, staffGrant } = s.t;
   const roles = await s.q.select().from(staffRole).where(isNull(staffRole.ended_at)).orderBy(staffRole.id);
@@ -60,7 +126,12 @@ async function staffList(db: Db) {
     .orderBy(projectRole.id);
   const grants = await s.q.select().from(staffGrant).orderBy(staffGrant.id);
   const at = nowIso();
-  return { roles, projectRoles, grants: grants.filter((g) => current(g, at)) };
+  return {
+    directory: await directoryStatus(db, deps),
+    roles,
+    projectRoles,
+    grants: grants.filter((g) => current(g, at)),
+  };
 }
 
 export function grantId(raw: string | number) {
@@ -70,10 +141,10 @@ export function grantId(raw: string | number) {
   return id;
 }
 
-export function staffAdmin(db: Db) {
-  const d = staffDirectoryFor(db);
+export function staffAdmin(db: Db, deps: DirectoryDeps = {}) {
+  const d = staffDirectoryFor(db, deps);
   return {
-    list: () => staffList(db),
+    list: () => staffList(db, deps),
     resolve(input: Partial<Record<"email" | "releaseId" | "decision" | "madeBy", string | undefined>>) {
       const releaseId = optional(input, "releaseId"),
         decision = optional(input, "decision"),

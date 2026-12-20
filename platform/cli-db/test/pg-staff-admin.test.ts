@@ -23,7 +23,17 @@ test(
       expect(await directory.employment(email)).toBe("active");
       const ceo = await admin.bootstrapCeo({ email: by });
       const io = await admin.setRole({ by, role: "io", email });
-      expect(await admin.list()).toEqual({ roles: [ceo, io], projectRoles: [], grants: [] });
+      expect(await admin.list()).toEqual({
+        roles: [ceo, io],
+        projectRoles: [],
+        grants: [],
+        directory: {
+          reader: "domain",
+          state: "off",
+          detail:
+            "Workspace directory reader off: no jasper-directory-key secret. Employment comes from the sign-in domain.",
+        },
+      });
       expect(await admin.resolve({ email })).toEqual({
         email,
         session: false,
