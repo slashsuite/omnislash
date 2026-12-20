@@ -3,7 +3,6 @@ import { planRead, planSet } from "../../cli/src/commands/plan.ts";
 import { sqliteStoreFor } from "../../cli/src/db/store.ts";
 import { preparePackage } from "../../cli/test/package-snapshot-story.ts";
 import { freshDb } from "../../cli/test/helpers.ts";
-import { freezeChecks } from "../../../platform/state-machine/src/release-checks.ts";
 import { loadScoping, NOT_RECORDED, scopingFor } from "../src/server/jasper/scoping-facts.ts";
 
 async function fixture() {
@@ -20,9 +19,8 @@ test("the scoping view shows the release, its records and every freeze check", a
   expect(view.scope).toHaveLength(7);
   expect(view.requirements).toHaveLength(9);
   expect(view.criteria).toHaveLength(13);
-  const order = freezeChecks({ steps: [], scope: [], requirements: [], criteria: [], questions: [], risks: [], sources: [], popia: [], claims: [], purposes: [], conditions: [], evidence: [], sr1: { used: false }, sr4: { used: false } } as never).map((c) => c.id);
+  const order = [...Array.from({ length: 10 }, (_, n) => "check-" + (n + 1)), "overlap", "recheck", "cost"];
   expect(view.checks.map((c) => c.id)).toEqual(order);
-  expect(order).toHaveLength(13);
   const byId = Object.fromEntries(view.checks.map((c) => [c.id, c]));
   for (const id of ["check-7", "check-8", "check-10", "recheck"]) {
     expect(byId[id]!.pass).toBe(false);
