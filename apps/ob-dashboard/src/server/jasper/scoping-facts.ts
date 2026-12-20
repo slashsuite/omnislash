@@ -9,7 +9,7 @@ export const NOT_RECORDED = "Not recorded in Jasper yet";
 // These checks pass on empty input, but Jasper has no store for their records yet, so they fail closed.
 const UNRECORDED = new Set(["check-7", "check-8", "check-10", "recheck"]);
 const ROLLOUT_STEPS = [0, 1, 2, 3];
-export const SCOPE_SHOWN = 10;
+const SCOPE_SHOWN = 10;
 
 type Issue = { key: string; title: string; blocking: boolean; open: boolean; owner?: string; due?: string };
 
