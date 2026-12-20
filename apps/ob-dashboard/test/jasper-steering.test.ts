@@ -51,6 +51,12 @@ test("Steering requires sign-in and replaces the decision controls after Wait", 
       expect(before).toContain(label);
     expect(before).not.toContain(early.id);
     expect(before).not.toContain(practice.id);
+    const testPage = await (await fetch(server.url.origin + "/jasper/test/steering", {
+      headers: { cookie: "jasper_session=" + token },
+    })).text();
+    expect(testPage).toContain(practice.id);
+    expect(testPage).toContain("showing 1 of 1");
+    expect(testPage).not.toContain(release.id);
     await recordSteering(store, { directory }, { personId }, {
       releaseId: release.id, move: "wait", on: "2026-12-03", nextReviewOn: "2026-12-15", expectedN: 0,
     });

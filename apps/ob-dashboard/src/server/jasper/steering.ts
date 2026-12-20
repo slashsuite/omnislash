@@ -1,3 +1,4 @@
+import { validateWorkspace } from "./workspace.ts";
 import { createServerFn } from "@tanstack/react-start";
 import { today } from "../../../../cli/src/commands/standup.ts";
 import { AppError, UsageError } from "../../../../cli/src/errors.ts";
@@ -6,9 +7,9 @@ import { recordSteering, steeringList, type SteeringInput } from "../../../../cl
 import { providedStore } from "../../../provided-store.ts";
 import { getJasperSession } from "./session.ts";
 
-export const getSteering = createServerFn({ method: "GET" }).handler(async () => {
-  if (!await getJasperSession()) return null;
-  return steeringList(await providedStore());
+export const getSteering = createServerFn({ method: "GET" }).validator(validateWorkspace).handler(async ({ data }) => {
+  if (!(await getJasperSession())?.staff) return null;
+  return steeringList(await providedStore(), data);
 });
 
 export const decideSteering = createServerFn({ method: "POST" })

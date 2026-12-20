@@ -7,6 +7,7 @@ import { setConfig } from "../../cli/src/config.ts";
 import { provideStore } from "../provided-store.ts";
 import { createObHandler } from "../serve-handler.ts";
 import { createSigninSession } from "../../cli/src/jasper-signin.ts";
+import { validateWorkspace } from "../src/server/jasper/workspace.ts";
 import { createRequest } from "../../cli/src/release-intake.ts";
 
 test("built Intake protects the release and reflects sponsor assignment", async () => {
@@ -41,6 +42,39 @@ test("built Intake protects the release and reflects sponsor assignment", async 
       whoToday: "Clerks use paper", volume: "Daily", success: "Faster counts", safeExample: "Box of pens",
     });
     const page = async (url = path) => (await (await get(url)).text()).replace(/<script[^>]*>[\s\S]*?<\/script>/g, "");
+    const demo = await createRequest(store, { employment: async () => "active" }, { personId }, {
+      workspace: "test", title: "Practice order", business: "Training", problem: "Slow",
+      whoToday: "Team", volume: "Daily", success: "Faster", safeExample: "Pencils",
+    });
+    expect(demo.key).toBe("TEST-1");
+    for (const suffix of ["", "/requests/new", "/projects", "/steering"]) {
+      const testPath = "/jasper/test" + suffix;
+      expect(await page(testPath)).toContain(">TEST<");
+      expect(await page("/jasper" + suffix)).not.toContain(">TEST<");
+      expect((await get(testPath, "")).headers.get("location")).toContain("/jasper/sign-in");
+    }
+    for (const screen of ["intake", "gate", "scoping"]) {
+      const live = path.replace("intake", screen);
+      const testPath = live.replace("PRJ-1", demo.key);
+      const valid = await page(testPath);
+      expect(valid).toContain(">TEST<");
+      expect(await page(live)).not.toContain(">TEST<");
+      expect((await get(testPath, "")).headers.get("location")).toContain("/jasper/sign-in");
+      const missing = await page(testPath.replace("R1", "R9"));
+      if (screen === "gate") {
+        expect(valid).toContain("TEST-1/R1");
+        expect(missing).toContain("This page is not available to you.");
+      } else {
+        expect(missing).not.toContain("Practice order");
+      }
+    }
+    const projects = await page("/jasper/projects");
+    const practice = await page("/jasper/test/projects");
+    expect(projects).toContain("Stock review");
+    expect(projects).not.toContain("Practice order");
+    expect(practice).toContain("Practice order");
+    expect(practice).not.toContain("Stock review");
+    for (const list of [projects, practice]) expect(list.replaceAll("<!-- -->", "")).toContain("1 initiatives · 1 active releases");
     const before = await page();
     for (const text of ["Stock review", "Stage 1 of 7: Intake", "No sponsor yet", "Counts take too long",
       "CEO must assign a sponsor", "PM must record overlap", "Sponsor must record the discovery budget"]) {
@@ -58,5 +92,11 @@ test("built Intake protects the release and reflects sponsor assignment", async 
     sidecar.stop();
     await server.stop(true);
     db.close();
+  }
+});
+
+test("workspace input rejects unknown and missing values", () => {
+  for (const value of ["TEST", "", "other", null, undefined]) {
+    expect(() => validateWorkspace(value as "test")).toThrow("Invalid workspace");
   }
 });

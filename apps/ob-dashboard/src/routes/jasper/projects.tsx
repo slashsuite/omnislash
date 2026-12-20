@@ -3,9 +3,9 @@ import { Board, BoardColumn } from "@slashsuite/ui-react";
 import { getProjectsHome, type ProjectsHome } from "../../server/jasper/projects.ts";
 
 export const Route = createFileRoute("/jasper/projects")({
-  loader: () => getProjectsHome(),
+  loader: () => getProjectsHome({ data: "live" }),
   gcTime: 0,
-  component: Projects,
+  component: () => <Projects data={Route.useLoaderData()} />,
 });
 
 function intakeHref(id: string) {
@@ -13,8 +13,7 @@ function intakeHref(id: string) {
   return `/jasper/releases/${initiative}/${release}/intake`;
 }
 
-function Projects() {
-  const data: ProjectsHome | null = Route.useLoaderData();
+export function Projects({ data }: { data: ProjectsHome | null }) {
   if (!data) return <main className="mx-auto max-w-lg px-6 py-16 text-base">This page is not available to you.</main>;
   const { counts, stages } = data;
   return (
