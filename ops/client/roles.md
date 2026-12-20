@@ -26,7 +26,11 @@ Include these paths in the backup inventory.
 - Antigravity uses `~/.gemini/config/skills` and `~/.gemini/config/skills.json`.
 
 From the selected checkout, use a fresh local database for this session.
-Unset any rules override so the launcher selects the installed rules directory.
+API discovery happens before SQLite selection. A nonempty `OMNISLASH_API`
+wins, followed by the servers file and then the API URL file. Export an
+explicit empty value so Bun cannot refill it from `.env`, and redirect both
+files to absent paths. Run from the fresh directory to avoid checkout dotenv
+settings. These overrides apply only inside the subshell.
 
 ```bash
 (
@@ -36,8 +40,12 @@ Unset any rules override so the launcher selects the installed rules directory.
   client="$HOME/.local/bin/ob"
   bash ops/client/install.sh "$HOME/.local/bin" "$rules"
   scratch=$(mktemp -d)
+  echo "Scratch directory: $scratch"
+  cd "$scratch"
+  export OMNISLASH_API="" OB_SERVERS_FILE="$PWD/absent-servers"
+  export OMNISLASH_API_URL_FILE="$PWD/absent-url"
   export OB_REMOTE=0 OMNISLASH_STORE=sqlite OMNISLASH_DB_CREATE=1
-  export OMNISLASH_DB="$scratch/client.sqlite"
+  export OMNISLASH_DB="$PWD/client.sqlite"
   "$client" project rules demo --json
   cat "$rules/demo/verify/README.md"
   "$client" skills doctor --json

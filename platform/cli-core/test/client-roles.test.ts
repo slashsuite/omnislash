@@ -26,7 +26,9 @@ test("standalone doctor links public skills beside independent project rules and
       cwd: home,
       env: {
         HOME: home, CODEX_HOME: codex, XDG_CONFIG_HOME: join(home, ".config"),
-        PATH: process.env.PATH, OB_REMOTE: "0", OMNISLASH_STORE: "sqlite", OMNISLASH_DB: db, OMNISLASH_DB_CREATE: "1",
+        PATH: process.env.PATH, OB_REMOTE: "0", OMNISLASH_API: "",
+        OB_SERVERS_FILE: join(home, "absent-servers"), OMNISLASH_API_URL_FILE: join(home, "absent-url"),
+        OMNISLASH_STORE: "sqlite", OMNISLASH_DB: db, OMNISLASH_DB_CREATE: "1",
       },
     });
     if (result.exitCode !== 0) throw new Error(result.stderr.toString());
@@ -34,6 +36,11 @@ test("standalone doctor links public skills beside independent project rules and
   }
   const doctor = () => JSON.parse(run(ob, "skills", "doctor", "--fix", "--json"));
   try {
+    // Invalid values fail locally if Bun dotenv or either default file wins discovery.
+    mkdirSync(join(home, ".config/ob"), { recursive: true });
+    writeFileSync(join(home, ".config/ob/servers.jsonc"), "invalid servers");
+    writeFileSync(join(home, ".omnislash_api_url"), "invalid URL");
+    writeFileSync(join(home, ".env"), "OMNISLASH_API=invalid-dotenv-url\n");
     mkdirSync(join(home, "dev"));
     symlinkSync(root, join(home, "dev/omnislash"));
     for (const path of Object.values(providers)) mkdirSync(dirname(path), { recursive: true });
