@@ -9,6 +9,8 @@ const profiles = ["api", "ob-web", "deploy"] as const;
 export type Profile = (typeof profiles)[number];
 
 function directDatabase(raw: string): boolean {
+  // Deploy uses Python strip(), which preserves a byte order mark.
+  if (raw.includes("\uFEFF")) return false;
   const value = raw.trim();
   if (!/^postgres(?:ql)?:\/\//i.test(value) || /[\s#\\]/.test(value)) return false;
   const url = new URL(value);

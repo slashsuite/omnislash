@@ -70,7 +70,7 @@ test.skipIf(process.platform !== "linux")("offline profile checks are silent, re
     symlinkSync(token, link);
     check("api", { ...api, OB_API_TOKEN_FILE: link }, "OB_API_TOKEN_FILE");
     unlinkSync(link);
-    for (const bad of ["http://host/db", "postgres:///db", "postgres://host/", "postgres://host/db?host=other"]) {
+    for (const bad of ["\uFEFFpostgres://db.invalid/app", "http://host/db", "postgres:///db", "postgres://host/", "postgres://host/db?host=other"]) {
       check("deploy", { ...common, OMNISLASH_PG_URL_FILE: write("bad", bad) }, "OMNISLASH_PG_URL_FILE");
     }
     check("deploy", { ...common, OMNISLASH_MASTER_KEY_FILE: write("bad", "invalid-canary") }, "OMNISLASH_MASTER_KEY_FILE");
