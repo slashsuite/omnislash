@@ -1,6 +1,6 @@
 import { checkContent } from "./sensitive-check.ts";
 import { createHash } from "node:crypto";
-import { and, eq, gt, lte, sql, type SQL } from "drizzle-orm";
+import { and, eq, gt, lte, sql } from "drizzle-orm";
 import { timeoutFromEnv } from "./deadline.ts";
 import { isBusyFailure } from "./db/busy.ts";
 import { asStore, type Store } from "./db/store.ts";
@@ -32,11 +32,10 @@ export async function createSigninSession(db: Db, person: Identity, token: strin
 
   // Store deadlines reject without cancelling the transaction. Wait for the
   // actual commit or rollback before the runner can revoke this token.
-  type PgQuery = Store["q"] & { execute(statement: SQL): Promise<unknown> };
-  const pg = store.q as unknown as { transaction(body: (q: PgQuery) => Promise<number>): Promise<number> };
+  const pg = store.q as unknown as { transaction(body: (q: Store["q"]) => Promise<number>): Promise<number> };
   return pg.transaction(async q => {
     const timeout = timeoutFromEnv("OMNISLASH_STORE_TIMEOUT_MS", 30_000);
-    await q.execute(sql`select set_config('statement_timeout', ${timeout + "ms"}, true)`);
+    await q.select({ timeout: sql`value` }).from(sql`set_config('statement_timeout', ${timeout + "ms"}, true) as value`);
     return insert({ q, t: store.t });
   });
 }
