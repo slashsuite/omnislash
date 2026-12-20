@@ -1272,6 +1272,15 @@ async function route(
     return null;
   }
 
+  if (head === "releases" && method === "GET" && segments[3] === "snapshots") {
+    const release = segments[1] + "/" + segments[2];
+    if (segments.length === 4) return json(await h.listSnapshots(store, release));
+    const id = release + "/S-" + segments[4];
+    if (segments.length === 5) return json(await h.showSnapshot(store, id));
+    if (segments.length === 6 && segments[5] === "compare")
+      return json(await h.compareSnapshot(store, id, url.searchParams.getAll("key")));
+  }
+
   if (head === "releases" && segments.length === 1 && method === "GET") {
     return json(await h.releases(store, {
       stage: queryPositiveInt(url.searchParams, "stage"),

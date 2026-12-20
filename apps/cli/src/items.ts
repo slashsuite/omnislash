@@ -465,7 +465,7 @@ export interface ReferenceVersion {
 async function lockReference(s: Store, id: string): Promise<ItemRow | null> {
   const first = await getItem(s, id);
   if (!first || first.type !== "reference") return null;
-  await s.q.update(s.t.item).set({ updated_at: nowIso() }).where(eq(s.t.item.id, id));
+  await s.q.update(s.t.item).set({ updated_at: sql`${s.t.item.updated_at}` }).where(eq(s.t.item.id, id));
   return getItem(s, id);
 }
 
@@ -478,7 +478,7 @@ export async function referenceVersionCount(db: Database | Store, id: string): P
   return readNumber(rows[0]?.n);
 }
 
-async function checkReferenceVersion(tx: Store, id: string, expected: number): Promise<ItemRow> {
+export async function checkReferenceVersion(tx: Store, id: string, expected: number): Promise<ItemRow> {
   const row = await lockReference(tx, id);
   if (!row) throw new UsageError("--expect-version applies to reference documents only");
   const current = (await referenceVersionCount(tx, id)) + 1;

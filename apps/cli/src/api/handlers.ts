@@ -1383,6 +1383,8 @@ export async function note(store: Store, id: string, req: NoteRequest, opts: { b
   return { id, ref: after.ref ?? null, body: after.body };
 }
 
+export { listSnapshots, showSnapshot, compareSnapshot } from "../package-snapshot.ts";
+
 export function releases(store: Store, query: RegisterFilter) {
   return releaseRegister(store, query);
 }

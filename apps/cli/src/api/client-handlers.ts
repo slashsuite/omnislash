@@ -2504,7 +2504,7 @@ export const API_HANDLERS: Record<string, (ctx: ApiCtx) => Promise<void>> = {
 	note: apiNote,
 	tag: apiTag,
 	untag: apiUntag,
-	release: (ctx) => runRelease(ctx, (query) => ctx.client.releases(query)),
+	release: (ctx) => runRelease(ctx, ctx.client),
 	tags: apiTags,
 	close: apiClose,
 	reopen: apiReopen,
