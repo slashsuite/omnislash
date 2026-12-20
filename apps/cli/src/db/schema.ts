@@ -1318,11 +1318,12 @@ export const jasperLink = sqliteTable("jasper_link", {
 
 export const initiative = sqliteTable("initiative", {
   key: text().primaryKey(),
-  seq: integer().notNull().unique(),
+  seq: integer().notNull(),
+  workspace: text().$type<"live" | "test">().notNull().default("live"),
   title: text().notNull(),
   business: text().notNull(),
   created_at: text().notNull(),
-});
+}, (t) => [uniqueIndex("initiative_workspace_seq").on(t.workspace, t.seq)]);
 
 export const initiativeRelease = sqliteTable("initiative_release", {
   id: text().primaryKey(),

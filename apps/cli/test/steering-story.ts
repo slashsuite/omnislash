@@ -16,6 +16,8 @@ export async function steeringStory(s: Store) {
   await setCompanyRole(s, directory, ceo, "steering_recorder", sponsor, at);
   await createInitiative(s, { key, title: "Scheduling", business: "Operations" });
   const { id: releaseId } = await openRelease(s, key, { stage: 5 });
+  const demo = await createInitiative(s, { title: "Practice", business: "Training", workspace: "test" });
+  await openRelease(s, demo.key, { stage: 5 });
   const early = await openRelease(s, key, { stage: 3 });
   const paused = await openRelease(s, key, { stage: 5 });
   await setReleaseState(s, paused.id, { from: "active", to: "paused", reason: "On hold" });
