@@ -44,8 +44,8 @@ test("built Jasper shows the scoped gate from the frozen snapshot without eviden
     for (const value of ["Stage 4 of 7: Scoped gate", "S-9", "Not recorded in Jasper yet",
       "Signing is off until the signing key is set.", "Refuse and return to Scoping"]) expect(page).toContain(value);
     expect(page).not.toContain("Marker reason 7Q4");
-    // The item id is a short number that can show up elsewhere, so look for it as stored evidence.
-    expect(page).not.toContain(JSON.stringify([evidence]));
+    // The id is a short number, so look for it in the escaped forms a leaked evidence list takes.
+    for (const form of [`[\\"${evidence}\\"]`, `[&quot;${evidence}&quot;]`]) expect(page).not.toContain(form);
     expect(page).not.toMatch(/evidence:|exception_evidence|decided_by|reason:/);
     expect((await get()).headers.get("location")).toContain("/jasper/sign-in");
   } finally {

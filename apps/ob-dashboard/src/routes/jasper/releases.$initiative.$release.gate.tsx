@@ -134,16 +134,17 @@ function RefuseForm({ releaseId, snapshotId, onRefused }: { releaseId: string; s
     event.preventDefault();
     setBusy(true);
     setError("");
+    let result: Awaited<ReturnType<typeof refuseScopedGate>>;
     try {
-      const result = await refuseScopedGate({ data: { releaseId, snapshotId, reason } });
-      if ("error" in result) return setError(result.error);
-      onRefused();
-      await router.invalidate();
+      result = await refuseScopedGate({ data: { releaseId, snapshotId, reason } });
     } catch {
-      setError("The refusal was not saved. Try again.");
-    } finally {
       setBusy(false);
+      return setError("The refusal was not saved. Try again.");
     }
+    setBusy(false);
+    if ("error" in result) return setError(result.error);
+    onRefused();
+    await router.invalidate();
   }
   return (
     <form onSubmit={submit} className="space-y-3">

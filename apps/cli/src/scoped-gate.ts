@@ -16,20 +16,23 @@ const NOT_RECORDED = new Set(["check-5", "check-7", "check-8", "check-9", "check
 
 const text = (v: unknown) => typeof v === "string" && v ? v : undefined;
 const num = (v: unknown) => typeof v === "number" ? v : undefined;
-// Leave a field out rather than set it to undefined (exact optional properties).
-const defined = <T extends object>(o: T) =>
-  Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as { [K in keyof T]?: Exclude<T[K], undefined> };
 
 export function snapshotChecks(items: SnapshotItem[]): GateCheck[] {
   const plan = (kind: string) => items.filter(i => i.source === "planning" && i.content.kind === kind);
-  const issue = (i: SnapshotItem) => ({
-    key: i.key, open: i.content.status === "open", blocking: Boolean(i.content.blocking),
-    ...defined({ owner: text(i.content.owner), due: text(i.content.due), testKey: text(i.content.test_key) }),
+  const issue = (i: SnapshotItem) => {
+    const owner = text(i.content.owner), due = text(i.content.due), testKey = text(i.content.test_key);
+    return {
+      key: i.key, open: i.content.status === "open", blocking: Boolean(i.content.blocking),
+      ...(owner && { owner }), ...(due && { due }), ...(testKey && { testKey }),
+    };
+  };
+  const requirements = plan("requirement").map(i => {
+    const scopeKey = text(i.content.scope_key), owner = text(i.content.owner), step = num(i.content.step);
+    return {
+      key: i.key, priority: (text(i.content.priority) ?? "must") as "must" | "should" | "could",
+      ...(scopeKey && { scopeKey }), ...(owner && { owner }), ...(step !== undefined && { step }),
+    };
   });
-  const requirements = plan("requirement").map(i => ({
-    key: i.key, priority: (text(i.content.priority) ?? "must") as "must" | "should" | "could",
-    ...defined({ scopeKey: text(i.content.scope_key), owner: text(i.content.owner), step: num(i.content.step) }),
-  }));
   const steps = [...new Set(requirements.flatMap(r => r.step === undefined ? [] : [r.step]))]
     .map(step => ({ step, requiredConditions: [] }));
   const facts: ReleaseFacts = {
