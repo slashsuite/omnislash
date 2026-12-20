@@ -1,0 +1,11 @@
+{
+  "script": "./clone.sh",
+  "installPath": "/usr/local/libexec/ob/clone.sh",
+  "container": 101,
+  "ssh": ["root@hypervisor.example.invalid"],
+  "runAs": "postgres",
+  "liveDb": "example_source",
+  "protect": ["example_shared"],
+  "target": "example_copy",
+  "grantRole": null
+}
