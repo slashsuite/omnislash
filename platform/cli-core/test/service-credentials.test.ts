@@ -65,6 +65,7 @@ test.skipIf(process.platform !== "linux")("offline profile checks are silent, re
       check("api", api, field);
       chmodSync(path, 0o600);
     }
+    check("deploy", { ...common, OMNISLASH_MASTER_KEY_FILE: write("padded ", master) }, "OMNISLASH_MASTER_KEY_FILE");
     const link = resolve(home, "link");
     symlinkSync(token, link);
     check("api", { ...api, OB_API_TOKEN_FILE: link }, "OB_API_TOKEN_FILE");

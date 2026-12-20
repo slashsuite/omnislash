@@ -22,7 +22,7 @@ let field = "profile";
 function file(name: string): string {
   field = name;
   const path = process.env[name];
-  if (!path || !isAbsolute(path)) throw new Error();
+  if (!path || path !== path.trim() || !isAbsolute(path)) throw new Error();
   const stat = lstatSync(path);
   if (!stat.isFile()) throw new Error();
   if (name !== "OMNISLASH_WEB_TLS_CERT" && (stat.uid !== process.geteuid!() || (stat.mode & 0o7777) !== 0o600)) {
