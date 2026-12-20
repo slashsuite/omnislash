@@ -23,7 +23,7 @@ test("Frozen release packages serialize with other freezes and planning edits on
     });
     expect((await pending!).n).toBe(10);
     const pair = await Promise.all([freeze(), freeze()]);
-    expect(pair.map(row => row.n).sort()).toEqual([11, 12]);
+    expect(pair.map(row => row.n).sort((a, b) => a - b)).toEqual([11, 12]);
     await writer.txn("hold planning edit", async tx => {
       await planSet(tx, f3, { expect: 2, title: "Committed during freeze" });
       await startBlockedFreeze();
