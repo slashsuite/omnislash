@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -95,10 +95,10 @@ case "\${0##*/} $*" in
 esac
 `, { mode: 0o755 });
   }
-  function run(mode = "") {
+  function run(mode = "", overrides: Record<string, string> = {}) {
     writeFileSync(env.LOG, "");
     const p = Bun.spawnSync([join(root, "usr/local/lib/omnislash-deploy/omnislash-deploy.sh")], {
-      cwd: root, env: { ...env, SHA: sha, MODE: mode },
+      cwd: root, env: { ...env, ...overrides, SHA: sha, MODE: mode },
     });
     const log = p.stdout.toString() + p.stderr.toString();
     const calls = readFileSync(env.LOG, "utf8");
@@ -143,6 +143,28 @@ test("pin refusal, rollback and failed restart never run a journey", () => {
     expect(r.calls).toContain("--result " + (["pin", "restart"].includes(mode) ? "refused" : "rolled-back"));
     if (mode !== "restart") expect(r.head).toBe(before);
   }
+});
+
+test("a pin from the API request override cannot silently become an unpinned deploy", () => {
+  const { root, before, run } = fixture();
+  const request = join(root, "custom-request");
+  writeFileSync(request, before);
+  const r = run("", { OMNISLASH_DEPLOY_REQUEST_FILE: request });
+  expect(r.code).toBe(3);
+  expect(r.head).toBe(before);
+  expect(r.calls).toContain("--result refused");
+  expect(r.calls).not.toMatch(/bun install|--test-journey/);
+  expect(existsSync(request)).toBe(false);
+});
+
+test("an environment URL cannot redirect migration away from the file-backed dump", () => {
+  const { before, run } = fixture();
+  const r = run("", { OMNISLASH_PG_URL: "postgres://127.0.0.1/other" });
+  expect(r.code).toBe(1);
+  expect(r.head).toBe(before);
+  expect(r.calls).toBe("");
+  expect(r.log).toContain("OMNISLASH_PG_URL");
+  expect(r.log).not.toContain("/other");
 });
 
 test("failed deploy recording never starts smoke", () => {

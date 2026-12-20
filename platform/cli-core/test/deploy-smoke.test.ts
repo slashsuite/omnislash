@@ -26,7 +26,7 @@ function reportFile(body: string): string {
   return f;
 }
 
-const deployRow = (sha: string) => ["deploy", "record", "--target", "live", "--host", "api-host", "--unit", "omnislash-web.service", "--sha", sha, "--result", "ok"];
+const deployRow = (sha: string, result = "ok") => ["deploy", "record", "--target", "live", "--host", "api-host", "--unit", "omnislash-web.service", "--sha", sha, "--result", result];
 const smoke = (sha: string, result: string, ...rest: string[]) => ["deploy", "smoke", "record", "--target", "live", "--sha", sha, "--result", result, ...rest];
 
 describe("ob deploy smoke record (local)", () => {
@@ -43,6 +43,19 @@ describe("ob deploy smoke record (local)", () => {
     await runCli(path, smoke(SHA_A, "pass", "--at", T2));
     expect((await status()).smoke.verified).toBe(true);
     expect((await runCli(path, ["deploy", "status"])).out).not.toContain("not verified");
+  });
+
+  test("refusal and rollback cannot revive an old pass after same-SHA redeployment", async () => {
+    const path = freshDbPath();
+    await runCli(path, [...deployRow(SHA_A), "--at", T1]);
+    await runCli(path, smoke(SHA_A, "pass", "--at", T1));
+    await runCli(path, [...deployRow(SHA_A), "--at", T2]);
+    for (const [result, hour] of [["refused", 12], ["rolled-back", 13]] as const) {
+      await runCli(path, [...deployRow(SHA_A, result), "--at", `2026-12-20T${hour}:00:00Z`]);
+      const status = JSON.parse((await runCli(path, ["deploy", "status", "--json"])).out)[0];
+      expect(status).toMatchObject({ result, smoke: null });
+      expect((await runCli(path, ["deploy", "status"])).out).toContain("not verified");
+    }
   });
 
   test("each result records and status reads it for the served sha", async () => {

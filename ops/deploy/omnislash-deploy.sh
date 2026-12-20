@@ -5,6 +5,11 @@ umask 077
 exec 3>&2 >/dev/null 2>&1
 log() { printf '%s\n' "$*" >&3; }
 now() { date -u +%FT%T.%3NZ; }
+# The store prefers a URL override to the file used by pg_dump. Fail before any DB access.
+if [[ -n ${OMNISLASH_PG_URL:-} ]]; then
+  log "deploy refused: unset OMNISLASH_PG_URL and use OMNISLASH_PG_URL_FILE"
+  exit 1
+fi
 cd "${OMNISLASH_DIR:?}"
 state=${OMNISLASH_DEPLOY_STATE_DIR:-/var/lib/omnislash}
 TARGET=${OMNISLASH_DEPLOY_TARGET:-omnislash}
@@ -130,9 +135,10 @@ marked=$serving
 serving=${serving:-$previous}
 (( locked )) || refuse busy
 pin=${OMNISLASH_DEPLOY_SHA:-}
-if [[ -f $state/deploy-request ]]; then
-  requested=$(cat "$state/deploy-request") || refuse request
-  rm "$state/deploy-request" || refuse request
+request=${OMNISLASH_DEPLOY_REQUEST_FILE:-$state/deploy-request}
+if [[ -f $request ]]; then
+  requested=$(cat "$request") || refuse request
+  rm "$request" || refuse request
   pin=${pin:-$requested}
 fi
 [[ $(git branch --show-current) == main ]] || refuse branch
