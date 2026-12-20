@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setConfig } from "../../cli/src/config.ts";
@@ -7,7 +7,7 @@ import { openStore } from "../../cli/src/db/store.ts";
 import { createSidecar } from "../../cli/src/realtime.ts";
 import { provideStore } from "../provided-store.ts";
 import { createObHandler } from "../serve-handler.ts";
-import { binary, readTrace, verdict } from "./runner.ts";
+import { binary, browserArgs, readTrace, verdict } from "./runner.ts";
 
 const bin = await binary();
 const dir = mkdtempSync(join(tmpdir(), "jasper-proof-"));
@@ -18,7 +18,7 @@ async function fixture() {
     for (const broken of [1, 0]) {
       const trace = join(dir, String(broken));
       const child = Bun.spawn([bin, "browser", "test", server.url.origin + "/?broken=" + broken,
-        join(import.meta.dir, "fixture/spec.ts"), "--headless", "--time-limit", "5s", "--output-path", trace]);
+        join(import.meta.dir, "fixture/spec.ts"), ...browserArgs, "--time-limit", "5s", "--output-path", trace]);
       const exit = await child.exited;
       const lines = await readTrace(bin, trace);
       const result = verdict(exit, lines);
@@ -40,19 +40,33 @@ async function dashboard() {
   const ssr = (await import(join(dist, "server/server.js"))).default;
   const handler = createObHandler({ ssr, sidecar, clientDir: join(dist, "client"), swSource: null,
     jasperAuth: { async fetch() { throw Error("Unexpected fetch"); }, domain: async () => "example.com", async load() { throw Error("Unexpected OAuth"); } } });
-  const server = Bun.serve({ ...host, ...handler });
+  let suppress = false;
+  const server = Bun.serve({ ...host, ...handler, fetch(req, srv) {
+    if (suppress && new URL(req.url).pathname.endsWith(".js")) {
+      return new Response("", { headers: { "Content-Type": "text/javascript" } });
+    }
+    return handler.fetch(req, srv);
+  } });
   try {
-    const child = Bun.spawn(["bun", "smoke/run.ts", "--origin", server.url.origin, "--test-store", path,
-      "--expect-sha", process.env.BUILD_COMMIT!, "--time-limit", "15s"], {
-      env: { ...process.env, XDG_STATE_HOME: dir }, stdout: "pipe",
-    });
-    const output = await new Response(child.stdout).text();
-    console.log(output);
-    assert.equal((await store.q.select().from(store.t.signinSession)).length, 0);
-    assert.equal(await child.exited, 0);
-    assert.equal(JSON.parse(output).result, "pass");
-    assert(!/jasper_session|[a-f0-9]{64}|\?/.test(output));
-    console.log("homeDone and steeringDone passed, no sessions remain");
+    for (const [mode, exit, result] of [
+      ["healthy", 0, "pass"], ["broken", 2, "fail"], ["missing", 1, "error"],
+    ] as const) {
+      suppress = mode === "broken";
+      const child = Bun.spawn([process.execPath, "smoke/run.ts", "--origin", server.url.origin, "--test-store", path,
+        "--expect-sha", process.env.BUILD_COMMIT!, "--time-limit", "15s"], {
+        env: { ...process.env, XDG_STATE_HOME: dir, PATH: mode === "missing" ? "" : dir }, stdout: "pipe",
+      });
+      const output = await new Response(child.stdout).text();
+      assert(!/jasper_session|[a-f0-9]{64}|\?/.test(output));
+      console.log(mode, output);
+      assert.equal((await store.q.select().from(store.t.signinSession)).length, 0);
+      assert.equal(await child.exited, exit);
+      const report = JSON.parse(output);
+      assert.equal(report.result, result);
+      if (suppress) assert(report.violations.some(({ name }: { name: string }) => name === "jasperHydrates"));
+      if (mode === "missing") assert.equal(report.failed_step, "bombadil");
+      console.log(mode, "no sessions remain");
+    }
   } finally {
     await server.stop(true);
     sidecar.stop();
@@ -61,6 +75,13 @@ async function dashboard() {
 }
 
 try {
+  const shell = Bun.which("chrome-headless-shell");
+  assert(shell, "Put chrome-headless-shell on PATH");
+  symlinkSync(shell, join(dir, "chrome-headless-shell"));
+  process.env.PATH = dir;
+  delete process.env.CHROME;
+  delete process.env.NO_SANDBOX;
+  console.log(shell, Bun.spawnSync([shell, "--version"]).stdout.toString());
   await fixture();
   await dashboard();
 } finally { rmSync(dir, { recursive: true }); }

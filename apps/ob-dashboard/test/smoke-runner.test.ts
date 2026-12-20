@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pkg from "../package.json";
-import { binary, checkBuild, identity, lock, production, target, verdict, version } from "../smoke/runner.ts";
+import { binary, browserArgs, checkBuild, identity, lock, production, target, verdict, version } from "../smoke/runner.ts";
 
 const sha = "a".repeat(40);
 const loopback = "http://127.0.0.1:5001";
@@ -64,4 +64,12 @@ test("only known property names survive in reports", () => {
   const raw = "jasper_session=secret https://example.com/path?token=secret";
   const json = JSON.stringify(verdict(2, state("home", true, raw)));
   expect(json).not.toMatch(/jasper_session|secret|https|\?/);
+});
+
+test("Jasper selects the sandboxed shell and distinguishes launch errors from hydration failures", () => {
+  expect(browserArgs).toEqual(["--headless", "--chrome-variant", "headless-shell"]);
+  expect(verdict(1)).toMatchObject({ result: "error", failed_step: "bombadil" });
+  expect(verdict(2, state("home", false, "jasperHydrates"))).toMatchObject({
+    result: "fail", failed_step: "jasperHydrates",
+  });
 });

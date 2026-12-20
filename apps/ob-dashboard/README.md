@@ -28,9 +28,17 @@ Built: `ob web --port <n>` (ob-dashboard is what bare `ob web` serves).
 ## Manual Jasper smoke test
 
 On the dashboard host, run as the service user with the deployment store settings,
-master key and Chrome available. Use the full deployed commit ID.
+master key and `chrome-headless-shell` on `PATH`. Use the full deployed commit ID.
+
+Verified on Linux x64 with Chrome for Testing Headless Shell 160.0.8195.19.
+Keep the extracted shell directory intact and enable the Chromium sandbox.
+Bombadil 0.8.1 defaults to full Chrome even in headless mode, so the runner passes
+`--headless --chrome-variant headless-shell` and ignores `CHROME` and `NO_SANDBOX`.
+A missing shell or launch error leaves the revision unverified (exit 1).
+There is no desktop fallback.
 
 ```sh
+export PATH="/path/to/chrome-headless-shell-linux64:$PATH"
 bun apps/ob-dashboard/smoke/run.ts \
   --origin https://omnislash.madangryscientist.com:5070 \
   --expect-sha "$DEPLOYED_SHA" --time-limit 1m --report smoke.json
@@ -51,5 +59,8 @@ as private. Only one run can hold the lock there.
 
 Run `ob lease run cpu:browser -- bunx moon run ob-dashboard:smoke-proof` from the repository
 root to check the broken and fixed fixtures and the built dashboard with temporary SQLite.
+The proof isolates the shell on PATH, checks both signed-in pages, suppresses client
+JavaScript to trigger `jasperHydrates` (exit 2), then removes the shell from PATH
+(exit 1). It checks for zero remaining sessions after each run.
 Only a loopback HTTP origin on 127.0.0.1 with an explicit port accepts and requires
 `--test-store <sqlite file>`. Use a disposable database.
