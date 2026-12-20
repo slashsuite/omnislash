@@ -20,7 +20,7 @@ export async function prepareGate(s: Store, beforeFreeze?: (p: Awaited<ReturnTyp
   return prepared;
 }
 
-export function passingChecksCase() {
+function passingChecksCase() {
   const plan = (key: string, content: Record<string, unknown>) => ({ source: "planning", key, content });
   const checks = snapshotChecks([
     plan("S1", { kind: "scope", scope_state: "in" }),
