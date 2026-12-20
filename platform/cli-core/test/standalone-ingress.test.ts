@@ -1,5 +1,4 @@
 import { expect, test } from "bun:test";
-import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,11 +14,12 @@ test("independent HTTPS ingress admits signed pings and hosted consent without a
   const dir = mkdtempSync(join(tmpdir(), "ingress-"));
   const db = freshDb();
   try {
-    execFileSync("openssl", [
+    const generated = Bun.spawnSync(["openssl",
       "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
       "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1",
       "-keyout", "key.pem", "-out", "cert.pem",
-    ], { cwd: dir, stdio: "pipe" });
+    ], { cwd: dir });
+    expect(generated.exitCode).toBe(0);
     const cert = readFileSync(join(dir, "cert.pem"));
     for (const page of ["about", "privacy", "terms"]) {
       writeFileSync(join(dir, page + ".html"), `<title>${page}</title>`);
@@ -102,6 +102,7 @@ test("independent HTTPS ingress admits signed pings and hosted consent without a
       const mint = await send("/api/ob/google/auth-url", { method: "POST", headers: { authorization: `Bearer ${token}` } });
       expect(mint.status).toBe(200);
       const consent = new URL((await mint.json() as { url: string }).url);
+      expect(consent.origin + consent.pathname).toBe("https://accounts.google.com/o/oauth2/v2/auth");
       const state = consent.searchParams.get("state");
       expect(state).toBeTruthy();
       const redirect = await edge(`/api/ob/google/auth?state=${state}`);
