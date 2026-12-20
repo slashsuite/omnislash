@@ -34,7 +34,7 @@
     "@types/react-dom": "catalog:react",
     "@vitejs/plugin-react": "catalog:",
     "happy-dom": "catalog:",
-    "seroval": "^1.8.3",
+    "seroval": "^1.9.4",
     "storybook": "catalog:",
     "tailwindcss": "catalog:",
     "typescript": "catalog:",
