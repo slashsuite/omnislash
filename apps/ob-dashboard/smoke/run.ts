@@ -8,7 +8,7 @@ import { resolveDbPath } from "../../cli/src/db.ts";
 import { getStore, sqliteStoreFor } from "../../cli/src/db/store.ts";
 import { createSigninSession, deleteSigninSession } from "../../cli/src/jasper-signin.ts";
 import { settingFor } from "../../cli/src/settings.ts";
-import { binary, checkBuild, identity, lock, readTrace, target, validSha, verdict } from "./runner.ts";
+import { binary, checkBuild, identity, lock, readTrace, Refusal, target, validSha, verdict } from "./runner.ts";
 
 process.umask(0o077);
 const root = join(process.env.XDG_STATE_HOME || join(homedir(), ".local/state"), "omnislash/smoke");
@@ -25,13 +25,11 @@ function interrupt() {
   interrupted = true;
   child?.kill();
 }
-process.on("SIGINT", interrupt);
-process.on("SIGTERM", interrupt);
 
 function testStore(path: string) {
   const file = statSync(path);
   const live = statSync(resolveDbPath(), { throwIfNoEntry: false });
-  if (!file.isFile() || (live && file.dev === live.dev && file.ino === live.ino)) throw Error("Invalid test store");
+  if (!file.isFile() || (live && file.dev === live.dev && file.ino === live.ino)) throw new Refusal("Invalid test store");
   return sqliteStoreFor(new Database(resolve(path), { readwrite: true, create: false }));
 }
 
@@ -42,7 +40,7 @@ async function run() {
   } });
   report = values.report;
   const sha = values["expect-sha"] ?? "";
-  if (!validSha(sha)) throw Error();
+  if (!validSha(sha)) throw new Refusal("Invalid revision");
   revision = sha;
   const path = values["test-store"];
   const url = target(values.origin ?? "", path);
@@ -71,11 +69,12 @@ async function run() {
       // Bombadil 0.8.1 rejects SameSite. Chrome applies its default Lax policy.
       const cookie = `jasper_session=${token}; Path=/; HttpOnly` + (path ? "" : "; Secure");
       phase = "session";
-      if (interrupted) throw Error();
+      process.on("SIGINT", interrupt);
+      process.on("SIGTERM", interrupt);
       await createSigninSession(store, person, token);
       try {
         phase = "bombadil";
-        if (interrupted) throw Error();
+        if (interrupted) throw new Refusal("Interrupted");
         child = Bun.spawn([bin, "browser", "test", url.origin + "/jasper", join(import.meta.dir, "spec.ts"),
           "--headless", "--time-limit", values["time-limit"], "--output-path", trace,
           "--allow-url", url.origin + "/jasper*", "--cookie", cookie], { stdout: "ignore", stderr: "ignore" });
@@ -99,10 +98,10 @@ async function run() {
 
 try {
   await run();
-  if (interrupted) { phase = "interrupt"; throw Error(); }
-} catch {
+  if (interrupted) throw new Refusal("Interrupted");
+} catch (error) {
   outcome.result = "error";
-  outcome.failed_step = phase;
+  outcome.failed_step = error instanceof Refusal ? error.message : phase;
 }
 const data = { revision, origin_host, started_at, finished_at: new Date().toISOString(), ...outcome, trace };
 if (report !== undefined) {

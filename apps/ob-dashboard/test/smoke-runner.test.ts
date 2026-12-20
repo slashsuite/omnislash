@@ -16,6 +16,7 @@ test("only the production host or loopback with an explicit store can receive a 
   expect(() => target("https://example.com")).toThrow();
   expect(() => target(loopback + "@example.com", "test.db")).toThrow();
   expect(() => identity(" ")).toThrow();
+  expect(identity(" example.com ")).toMatchObject({ hd: "example.com", email: "jasper-smoke@example.com" });
 });
 
 test("requires a full matching revision on a direct 200 response", async () => {
