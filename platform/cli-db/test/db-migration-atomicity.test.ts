@@ -87,6 +87,32 @@ describe("migration atomicity + repair (223)", () => {
     reopened.close();
   });
 
+  test("workspace repair requires the column and the exact replacement index", () => {
+    const migration = readMigrations().find((m) => m.tag === "0039_initiative_workspace")!;
+    const db = openDb(freshDbPath(), { create: true });
+    try {
+      forgetFrom(db, migration.tag);
+      applyMigrations(db, [migration]);
+      expect(recorded(db, migration.tag)).toBe(true);
+      forgetFrom(db, migration.tag);
+      const refuse = () => {
+        expect(() => applyMigrations(db, [migration])).toThrow(MigrationError);
+        expect(recorded(db, migration.tag)).toBe(false);
+      };
+      db.exec("DROP INDEX initiative_workspace_seq");
+      refuse();
+      db.exec("CREATE UNIQUE INDEX initiative_workspace_seq ON initiative(seq)");
+      refuse();
+      db.exec("DROP INDEX initiative_workspace_seq; ALTER TABLE initiative DROP COLUMN workspace");
+      refuse();
+      db.exec("ALTER TABLE initiative ADD workspace TEXT");
+      db.exec(migration.statements[2]!);
+      refuse();
+    } finally {
+      db.close();
+    }
+  });
+
   // Fresh-database creation is the other race, and it used to be survived by RETRYING the loser's
   // "already exists". Under an exclusive lock the loser never sees one.
   test("concurrent openers creating the same fresh database produce one whole schema", async () => {

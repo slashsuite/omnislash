@@ -10,13 +10,14 @@ export const RELEASE_STAGES: Record<number, string> = {
 };
 
 type Release = Store["t"]["initiativeRelease"]["$inferSelect"];
+type Workspace = Store["t"]["initiative"]["$inferSelect"]["workspace"];
 type State = Release["state"];
 
 function validStage(stage: number) {
   return Number.isInteger(stage) && stage >= 1 && stage <= 7;
 }
 
-async function allocate<T>(s: Store, label: string, insert: (tx: Store) => Promise<T>, explicit?: string) {
+async function allocate<T>(s: Store, label: string, insert: (tx: Store) => Promise<T>, explicit?: { key: string; workspace: Workspace; seq: number }) {
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       return await s.txn(label, insert);
@@ -24,23 +25,31 @@ async function allocate<T>(s: Store, label: string, insert: (tx: Store) => Promi
       if (!isUniqueViolation(error)) throw error;
       if (explicit) {
         const i = s.t.initiative;
-        const [owner] = await s.q.select({ key: i.key }).from(i).where(eq(i.seq, Number(explicit.slice(4))));
-        throw new AppError(`cannot create ${explicit}: sequence already belongs to ${owner?.key ?? explicit}`);
+        const [owner] = await s.q.select({ key: i.key }).from(i).where(and(eq(i.workspace, explicit.workspace), eq(i.seq, explicit.seq)));
+        throw new AppError(`cannot create ${explicit.key}: sequence already belongs to ${owner?.key ?? explicit.key}`);
       }
     }
   }
   throw new AppError(`${label} allocation kept racing after 3 attempts`);
 }
 
-export function createInitiative(s: Store, { title, business, key }: { title: string; business: string; key?: string }) {
+export async function createInitiative(s: Store, { title, business, key, workspace = "live" }: {
+  title: string; business: string; key?: string; workspace?: Workspace;
+}) {
+  if (workspace !== "live" && workspace !== "test") throw new AppError(`invalid workspace ${workspace}`);
+  const prefix = workspace === "live" ? "PRJ" : "TEST";
+  if (key !== undefined && !new RegExp(`^${prefix}-[0-9]+$`).test(key)) {
+    throw new AppError(`invalid initiative key ${key}`);
+  }
+  const explicit = key === undefined ? undefined : { key, workspace, seq: Number(key.slice(prefix.length + 1)) };
   return allocate(s, "initiative", async ({ q, t: { initiative: i } }) => {
-    const seq = key === undefined ? ((await q.select({ n: max(i.seq) }).from(i))[0]?.n ?? 0) + 1 : Number(key.slice(4));
-    if ((key !== undefined && !/^PRJ-[0-9]+$/.test(key)) || seq > 2147483647) {
-      throw new AppError(`invalid initiative key ${key ?? seq}`);
-    }
-    const [row] = await q.insert(i).values({ key: key ?? `PRJ-${seq}`, seq, title, business, created_at: nowIso() }).returning();
+    const seq = explicit?.seq ?? ((await q.select({ n: max(i.seq) }).from(i).where(eq(i.workspace, workspace)))[0]?.n ?? 0) + 1;
+    if (seq > 2147483647) throw new AppError(`invalid initiative key ${key ?? seq}`);
+    const [row] = await q.insert(i).values({
+      key: key ?? `${prefix}-${seq}`, workspace, seq, title, business, created_at: nowIso(),
+    }).returning();
     return row!;
-  }, key);
+  }, explicit);
 }
 
 export function openRelease(s: Store, initiativeKey: string, { stage = 1, at = nowIso() }: { stage?: number; at?: string } = {}) {
@@ -95,18 +104,18 @@ export function setReleaseState(s: Store, id: string, { from, to, reason, at = n
   });
 }
 
-export type RegisterFilter = { stage?: number | undefined; state?: string | undefined; limit?: number | undefined };
+export type RegisterFilter = { workspace?: Workspace | undefined; stage?: number | undefined; state?: string | undefined; limit?: number | undefined };
 
-export async function releaseRegister(s: Store, { stage, state, limit }: RegisterFilter = {}) {
+export async function releaseRegister(s: Store, { workspace = "live", stage, state, limit }: RegisterFilter = {}) {
   if (stage !== undefined && !validStage(stage)) throw new UsageError("stage must be 1 to 7");
   if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1)) throw new UsageError("limit must be a positive integer");
   if (state !== undefined && state !== "active" && state !== "paused" && state !== "closed") {
     throw new UsageError("status must be active, paused or closed");
   }
   const { initiative: i, initiativeRelease: r } = s.t;
-  const rows = await s.q.select({ ...getTableColumns(r), title: i.title, business: i.business })
+  const rows = await s.q.select({ ...getTableColumns(r), title: i.title, business: i.business, workspace: i.workspace })
     .from(r).innerJoin(i, eq(r.initiative_key, i.key))
-    .where(and(stage === undefined ? undefined : eq(r.stage, stage), state === undefined ? undefined : eq(r.state, state)))
+    .where(and(eq(i.workspace, workspace), stage === undefined ? undefined : eq(r.stage, stage), state === undefined ? undefined : eq(r.state, state)))
     .orderBy(eq(r.state, "closed"), r.stage, r.stage_entered_at, i.seq, r.seq);
   const byState = { active: 0, paused: 0, closed: 0 };
   const byStage: Record<number, number> = Object.fromEntries(Object.keys(RELEASE_STAGES).map((n) => [n, 0]));

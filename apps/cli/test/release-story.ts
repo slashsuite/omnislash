@@ -72,3 +72,39 @@ export async function checkRegister(s: Store) {
   const initiatives = await Promise.all([createInitiative(s, input), createInitiative(s, input)]);
   expect(initiatives.map((i) => i.key).sort()).toEqual(["PRJ-32", "PRJ-33"]);
 }
+
+export async function checkWorkspaces(s: Store) {
+  const live = { title: "Transfers", business: "Bonds" };
+  const demo = { title: "Practice", business: "Training", workspace: "test" } as const;
+  expect(await createInitiative(s, live)).toMatchObject({ key: "PRJ-1", workspace: "live" });
+  await openRelease(s, "PRJ-1");
+  const before = await releaseRegister(s);
+  expect(before.rows).toMatchObject([{ id: "PRJ-1/R1", workspace: "live" }]);
+
+  expect((await createInitiative(s, demo)).key).toBe("TEST-1");
+  expect((await createInitiative(s, live)).key).toBe("PRJ-2");
+  expect((await createInitiative(s, demo)).key).toBe("TEST-2");
+  const pair = await Promise.all([createInitiative(s, demo), createInitiative(s, demo)]);
+  expect(pair.map((i) => i.key).sort()).toEqual(["TEST-3", "TEST-4"]);
+  const mixed = await Promise.all([createInitiative(s, live), createInitiative(s, demo)]);
+  expect(mixed.map((i) => i.key)).toEqual(["PRJ-3", "TEST-5"]);
+
+  const explicit = { ...demo, key: "TEST-9" };
+  expect(await createInitiative(s, explicit)).toMatchObject({ key: "TEST-9", seq: 9 });
+  await expect(createInitiative(s, { ...live, key: "TEST-9" })).rejects.toThrow("invalid initiative key TEST-9");
+  await expect(createInitiative(s, { ...demo, key: "PRJ-9" })).rejects.toThrow("invalid initiative key PRJ-9");
+  await expect(createInitiative(s, explicit)).rejects.toThrow("sequence already belongs to TEST-9");
+  await expect(createInitiative(s, { ...demo, key: "TEST-01" })).rejects.toThrow("sequence already belongs to TEST-1");
+  // @ts-expect-error Exercise runtime validation for untyped callers.
+  await expect(createInitiative(s, { ...live, workspace: "staging" })).rejects.toThrow("invalid workspace staging");
+
+  await openRelease(s, "TEST-1");
+  await openRelease(s, "TEST-2", { stage: 3 });
+  await openRelease(s, "TEST-3", { stage: 5 });
+  expect(await releaseRegister(s)).toEqual(before);
+  const test = await releaseRegister(s, { workspace: "test" });
+  expect(test.rows.map((r) => [r.id, r.workspace])).toEqual([
+    ["TEST-1/R1", "test"], ["TEST-2/R1", "test"], ["TEST-3/R1", "test"],
+  ]);
+  expect((await openRelease(s, "TEST-1")).id).toBe("TEST-1/R2");
+}

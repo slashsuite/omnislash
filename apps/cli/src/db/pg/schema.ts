@@ -1180,11 +1180,12 @@ export const jasperLink = pgTable("jasper_link", {
 
 export const initiative = pgTable("initiative", {
   key: text().primaryKey(),
-  seq: integer().notNull().unique(),
+  seq: integer().notNull(),
+  workspace: text().$type<"live" | "test">().notNull().default("live"),
   title: text().notNull(),
   business: text().notNull(),
   created_at: text().notNull(),
-});
+}, (t) => [uniqueIndex("initiative_workspace_seq").on(t.workspace, t.seq)]);
 
 export const initiativeRelease = pgTable("initiative_release", {
   id: text().primaryKey(),

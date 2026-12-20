@@ -43,11 +43,14 @@ test("Steering requires sign-in and replaces the decision controls after Wait", 
     expect(await page()).toContain("No releases are at Steering.");
     const { key, title } = await createInitiative(store, { title: "Scheduling", business: "Operations" });
     const release = await openRelease(store, key, { stage: 5 });
+    const demo = await createInitiative(store, { title: "Practice", business: "Training", workspace: "test" });
+    const practice = await openRelease(store, demo.key, { stage: 5 });
     const early = await openRelease(store, key, { stage: 3 });
     const before = await page();
     for (const label of [release.id, title, "showing 1 of 1", "Not recorded", ">Start<", ">Wait<", ">CEO<"])
       expect(before).toContain(label);
     expect(before).not.toContain(early.id);
+    expect(before).not.toContain(practice.id);
     await recordSteering(store, { directory }, { personId }, {
       releaseId: release.id, move: "wait", on: "2026-12-03", nextReviewOn: "2026-12-15", expectedN: 0,
     });

@@ -2,15 +2,25 @@ import { expect, test } from "bun:test";
 import type { ApiTransport } from "../src/api/client.ts";
 import { sha256Hex } from "../src/api/scoped-tokens.ts";
 import { createObApi } from "../src/api/server.ts";
+import { openDb } from "../src/db.ts";
 import { asStore, type Store } from "../src/db/store.ts";
 import { createInitiative, openRelease, releaseRegister } from "../src/releases.ts";
 import { freshDb, freshDbPath, runCli } from "./helpers.ts";
-import { checkRegister, seedRegister } from "./release-story.ts";
+import { checkWorkspaces, checkRegister, seedRegister } from "./release-story.ts";
 
 test("SQLite release register on 20 May, lifecycle and concurrent allocation", async () => {
   const store = asStore(freshDb());
   try {
     await checkRegister(store);
+  } finally {
+    await store.close();
+  }
+});
+
+test("SQLite keeps initiative keys and register counts separate by workspace", async () => {
+  const store = asStore(freshDb());
+  try {
+    await checkWorkspaces(store);
   } finally {
     await store.close();
   }
@@ -90,4 +100,21 @@ test("a unique violation retries the whole allocation transaction at most three 
   } finally {
     await store.close();
   }
+});
+
+test("release list shows only Live releases from a local database", async () => {
+  const path = freshDbPath();
+  const store = asStore(openDb(path));
+  try {
+    for (const workspace of ["live", "test"] as const) {
+      const { key } = await createInitiative(store, { title: "Transfer", business: "Bonds", workspace });
+      await openRelease(store, key);
+    }
+  } finally {
+    await store.close();
+  }
+  const result = await runCli(path, ["release", "list", "--json"]);
+  expect(result.code).toBe(0);
+  expect(JSON.parse(result.out)).toMatchObject({ total: 1, rows: [{ id: "PRJ-1/R1" }] });
+  expect(result.out).not.toContain("TEST-1/R1");
 });

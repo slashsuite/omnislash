@@ -703,6 +703,18 @@ function repairOrphan(db: Database, m: Migration): boolean {
   return true;
 }
 
+// The workspace migration starts with DROP INDEX, so replay cannot prove redundancy by
+// "already exists" errors. Check its full result under the same lock as the journal write.
+function workspaceMigrationApplied(db: Database, m: Migration): boolean {
+  const indexSql = m.statements[2]!.trim().replace(/;$/, "");
+  return db.query(`
+    SELECT 1 FROM pragma_table_info('initiative')
+    WHERE name = 'workspace' AND type = 'TEXT' AND "notnull" = 1 AND dflt_value = quote('live')
+      AND NOT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'initiative_seq_unique')
+      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'index' AND tbl_name = 'initiative' AND sql = ?)
+  `).get(indexSql) != null;
+}
+
 /** Apply every outstanding migration, one transaction each, deciding under the write lock. `migrations`
  *  is the test seam (OB-1913); openDb always passes the real chain. */
 export function applyMigrations(db: Database, migrations: Migration[] = readMigrations()): void {
@@ -713,6 +725,11 @@ export function applyMigrations(db: Database, migrations: Migration[] = readMigr
     try {
       withWriteLock(db, () => {
         if (isRecorded(db, m)) return; // already applied, or applied by whoever held the lock before us
+        if (m.tag === "0039_initiative_workspace" && workspaceMigrationApplied(db, m)) {
+          recordApplied(db, m);
+          console.error(`ob: repaired migration ${m.tag}: workspace column and replacement index already present.`);
+          return;
+        }
         for (const statement of m.statements) {
           if (statement.trim().length === 0) continue;
           runStatement(db, statement);
