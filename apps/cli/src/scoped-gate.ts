@@ -4,7 +4,7 @@ import type { Store } from "./db/store.ts";
 import { AppError, UsageError } from "./errors.ts";
 import { jasperWrite, type WriteCaller } from "./jasper-write.ts";
 import { listSnapshots, showSnapshot } from "./package-snapshot.ts";
-import { moveRelease } from "./releases.ts";
+import { moveRelease, RELEASE_STAGES } from "./releases.ts";
 import type { StaffDirectory } from "./staff.ts";
 import { freezeChecks, type ReleaseFacts } from "../../../platform/state-machine/src/release-checks.ts";
 
@@ -16,16 +16,19 @@ const NOT_RECORDED = new Set(["check-5", "check-7", "check-8", "check-9", "check
 
 const text = (v: unknown) => typeof v === "string" && v ? v : undefined;
 const num = (v: unknown) => typeof v === "number" ? v : undefined;
+// Leave a field out rather than set it to undefined (exact optional properties).
+const defined = <T extends object>(o: T) =>
+  Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as { [K in keyof T]?: Exclude<T[K], undefined> };
 
 export function snapshotChecks(items: SnapshotItem[]): GateCheck[] {
   const plan = (kind: string) => items.filter(i => i.source === "planning" && i.content.kind === kind);
   const issue = (i: SnapshotItem) => ({
     key: i.key, open: i.content.status === "open", blocking: Boolean(i.content.blocking),
-    owner: text(i.content.owner), due: text(i.content.due), testKey: text(i.content.test_key),
+    ...defined({ owner: text(i.content.owner), due: text(i.content.due), testKey: text(i.content.test_key) }),
   });
   const requirements = plan("requirement").map(i => ({
     key: i.key, priority: (text(i.content.priority) ?? "must") as "must" | "should" | "could",
-    scopeKey: text(i.content.scope_key), owner: text(i.content.owner), step: num(i.content.step),
+    ...defined({ scopeKey: text(i.content.scope_key), owner: text(i.content.owner), step: num(i.content.step) }),
   }));
   const steps = [...new Set(requirements.flatMap(r => r.step === undefined ? [] : [r.step]))]
     .map(step => ({ step, requiredConditions: [] }));
@@ -34,7 +37,7 @@ export function snapshotChecks(items: SnapshotItem[]): GateCheck[] {
     popia: items.filter(i => i.source === "popia").map(i => {
       const d = i.content.decision;
       return { key: i.key, discovery: Boolean(i.content.discovery),
-        ioDecision: d === "cleared" || d === "not_applicable" ? d : undefined };
+        ...(d === "cleared" || d === "not_applicable" ? { ioDecision: d } : {}) };
     }),
     processValidated: false, mapValidated: false, namesAndPlacesOnly: false, baseline: {},
     sr1: { used: false }, sr4: { used: false }, sr2Approved: false,
@@ -61,10 +64,11 @@ const GROUPS = ["scope", "requirement", "criterion", "question", "risk"] as cons
 export async function scopedGateView(s: Store, releaseId: string) {
   const snapshots = await listSnapshots(s, releaseId);
   const r = s.t.initiativeRelease;
-  const [release] = await s.q.select({ id: r.id, stage: r.stage, state: r.state }).from(r).where(eq(r.id, releaseId));
-  const atGate = release!.stage === 4 && release!.state === "active";
+  const [row] = await s.q.select({ id: r.id, stage: r.stage, state: r.state }).from(r).where(eq(r.id, releaseId));
+  const release = { ...row!, stage_name: RELEASE_STAGES[row!.stage] ?? "" };
+  const atGate = release.stage === 4 && release.state === "active";
   const newest = snapshots[0];
-  if (!newest) return { release: release!, atGate, snapshot: null, groups: [], popia: [], checks: [], signing: { on: false } };
+  if (!newest) return { release: release, atGate, snapshot: null, groups: [], popia: [], checks: [], signing: { on: false } };
   const { items } = await showSnapshot(s, newest.id);
   const groups = GROUPS.map(kind => ({
     kind,
@@ -83,7 +87,7 @@ export async function scopedGateView(s: Store, releaseId: string) {
   }));
   const { id, n, frozen_at, frozen_by, doc_ref, doc_version, item_count } = newest;
   return {
-    release: release!, atGate,
+    release: release, atGate,
     snapshot: { id, n, frozen_at, frozen_by, doc_ref, doc_version, item_count: Number(item_count) },
     groups, popia, checks: snapshotChecks(items), signing: { on: false },
   };
