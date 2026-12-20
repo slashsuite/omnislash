@@ -4,7 +4,7 @@ import { RELEASE_STAGES, setReleaseState } from "../../../../cli/src/releases.ts
 import { bootstrapCeo } from "../../../../cli/src/staff.ts";
 import { freshDb } from "../../../../cli/test/helpers.ts";
 import { seedRegister } from "../../../../cli/test/release-story.ts";
-import { CARDS_PER_STAGE, projectsHome } from "./projects.ts";
+import { CARDS_PER_STAGE, projectsHome } from "./projects-home.server.ts";
 
 async function seeded() {
   const store = sqliteStoreFor(freshDb());
