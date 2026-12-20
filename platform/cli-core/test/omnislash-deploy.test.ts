@@ -3,6 +3,17 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
+import { migrate } from "../../../ops/deploy/migrate.ts";
+
+test("migration opens the local store with migrations enabled and closes it", async () => {
+  let closed = false;
+  await migrate(async options => {
+    expect(options.migrate).toBe(true);
+    return { async close() { closed = true; } };
+  });
+  expect(closed).toBe(true);
+});
+
 const source = resolve(import.meta.dir, "../../../ops/deploy");
 const origin = "https://127.0.0.1";
 const roots: string[] = [];

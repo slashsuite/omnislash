@@ -156,10 +156,10 @@ else
   git merge-base --is-ancestor "$previous" "$target_sha" || refuse history
   git merge --ff-only "$target_sha" || refuse history
   bun install --frozen-lockfile || rollback dependencies
-  ob --help || rollback cli
-  ob deploy status || rollback cli
   backup || rollback backup
   bun ops/deploy/migrate.ts || rollback migration
+  ob --help || rollback cli
+  ob deploy status || rollback cli
   build "$target_sha" || rollback build
   decision=$(now)
   restart || refuse restart
