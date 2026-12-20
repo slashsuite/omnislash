@@ -60,6 +60,7 @@ describe("ob deploy status (582)", () => {
         sha: SHA_A,
         at: "2026-09-03T12:00:00.000Z",
         result: "ok",
+        smoke: null,
       },
     ]);
   });
@@ -93,6 +94,7 @@ describe("ob deploy status (582)", () => {
       sha: SHA_B,
       at: "2026-09-03T13:00:00.000Z",
       result: "rolled-back",
+      smoke: null,
     });
   });
 

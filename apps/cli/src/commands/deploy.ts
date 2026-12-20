@@ -7,7 +7,8 @@
 // SHA" -- still refreshed so what's live cannot go stale), a rollback (result=rolled-back, sha = the
 // SHA restored), and a refusal (result=refused, sha = the SHA still serving).
 import type { Database } from "bun:sqlite";
-import { asc, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
+import { readFileSync } from "node:fs";
 import type { Ctx } from "../ctx.ts";
 import { asStore, type Store } from "../db/store.ts";
 import { nowIso } from "../db.ts";
@@ -30,6 +31,113 @@ export async function listDeploys(db: Database | Store): Promise<DeployRow[]> {
   const store = asStore(db);
   const rows = await store.q.select().from(store.t.deploy).orderBy(asc(store.t.deploy.target));
   return rows as DeployRow[];
+}
+
+// --- the smoke result per deployed revision ---
+// The smoke runner (apps/ob-dashboard/smoke/run.ts) exits 0 pass, 2 fail, 1 error; `skipped` is a run that
+// could not start (no Chrome, say) and names why in its step. One row per (target, sha); `ob deploy status`
+// reads the row for each target's current sha. A failed smoke never changes the deploy row or rolls back.
+export const SMOKE_RESULTS = ["pass", "fail", "error", "skipped"] as const;
+export type SmokeResult = (typeof SMOKE_RESULTS)[number];
+/** The stored report is the runner's redacted JSON; longer than this is refused, never cut. */
+export const SMOKE_REPORT_MAX_BYTES = 16 * 1024;
+
+export interface DeploySmokeRow {
+  target: string;
+  sha: string;
+  result: SmokeResult;
+  failed_step: string | null;
+  report: string | null;
+  at: string;
+}
+
+/** What `status` shows per target: the smoke row for the target's current sha, or null. */
+export interface DeploySmokeStatus {
+  result: SmokeResult;
+  failed_step: string | null;
+  at: string;
+  verified: boolean;
+}
+
+export type DeployStatusRow = DeployRow & { smoke: DeploySmokeStatus | null };
+
+export interface RecordSmokeInput {
+  target: string;
+  sha: string;
+  result: string;
+  step?: string | undefined;
+  report?: string | undefined;
+  at?: string | undefined;
+}
+
+/** Every rule a smoke record must meet, shared by the CLI, the client and the server. Null when it is fine. */
+export function smokeInputProblem(input: RecordSmokeInput): string | null {
+  if (!(SMOKE_RESULTS as readonly string[]).includes(input.result)) {
+    return `--result must be one of ${SMOKE_RESULTS.join("|")}, not '${input.result}'`;
+  }
+  if (input.result === "skipped" && !input.step) return "--result skipped needs --step naming why (for example no-chrome)";
+  if (input.at !== undefined && canonicalDeployAt(input.at) === null) return `--at must be an ISO date, not '${input.at}'`;
+  if (input.report !== undefined) {
+    const bytes = Buffer.byteLength(input.report, "utf8");
+    if (bytes > SMOKE_REPORT_MAX_BYTES) {
+      return `the smoke report is ${bytes} bytes; the most it may be is ${SMOKE_REPORT_MAX_BYTES}`;
+    }
+  }
+  return null;
+}
+
+/** Same ordering rule as recordDeploy: an older `at` for the same (target, sha) is a silent no-op. */
+export async function recordSmoke(db: Database | Store, input: RecordSmokeInput): Promise<DeploySmokeRow> {
+  const problem = smokeInputProblem(input);
+  if (problem !== null) throw new UsageError(problem);
+  const store = asStore(db);
+  const at = input.at === undefined ? nowIso() : (canonicalDeployAt(input.at) as string);
+  const t = store.t.deploySmoke;
+  await store.q
+    .insert(t)
+    .values({
+      target: input.target,
+      sha: input.sha,
+      result: input.result,
+      failed_step: input.step ?? null,
+      report: input.report ?? null,
+      at,
+    })
+    .onConflictDoUpdate({
+      target: [t.target, t.sha],
+      set: {
+        result: sql`excluded.result`,
+        failed_step: sql`excluded.failed_step`,
+        report: sql`excluded.report`,
+        at: sql`excluded.at`,
+      },
+      setWhere: sql`excluded.at >= ${t.at}`,
+    });
+  const [row] = await store.q.select().from(t).where(and(eq(t.target, input.target), eq(t.sha, input.sha)));
+  return row as DeploySmokeRow;
+}
+
+function smokeStatus(row: DeploySmokeRow | undefined): DeploySmokeStatus | null {
+  if (!row) return null;
+  return { result: row.result, failed_step: row.failed_step, at: row.at, verified: row.result === "pass" };
+}
+
+/** The deploy rows, each with the smoke row for the sha it serves. */
+export async function listDeployStatus(db: Database | Store): Promise<DeployStatusRow[]> {
+  const store = asStore(db);
+  const rows = await listDeploys(store);
+  const smokes = (await store.q.select().from(store.t.deploySmoke)) as DeploySmokeRow[];
+  return rows.map((r) => ({
+    ...r,
+    smoke: smokeStatus(smokes.find((s) => s.target === r.target && s.sha === r.sha)),
+  }));
+}
+
+/** `verified`, `not verified (fail: login)`, or `not verified` with no row. */
+export function renderSmoke(smoke: DeploySmokeStatus | null | undefined): string {
+  if (!smoke) return "not verified";
+  if (smoke.verified) return "verified";
+  return `not verified (${smoke.result}${smoke.failed_step ? `: ${smoke.failed_step}` : ""})`;
 }
 
 export interface RecordDeployInput {
@@ -75,12 +183,12 @@ export async function recordDeploy(db: Database | Store, input: RecordDeployInpu
     });
 }
 
-export function renderDeploys(rows: DeployRow[]): string {
+export function renderDeploys(rows: (DeployRow & { smoke?: DeploySmokeStatus | null })[]): string {
   if (rows.length === 0) return "no deploys recorded yet — ob-deploy.sh writes the first row on its next run";
   return rows
     .map(
       (r) =>
-        `${r.target.padEnd(10)} ${r.host.padEnd(8)} ${r.unit.padEnd(22)} ${r.sha}  ${r.at}  ${r.result}`,
+        `${r.target.padEnd(10)} ${r.host.padEnd(8)} ${r.unit.padEnd(22)} ${r.sha}  ${r.at}  ${r.result.padEnd(11)}  ${renderSmoke(r.smoke)}`,
     )
     .join("\n");
 }
@@ -242,10 +350,14 @@ export async function cmdDeploy(ctx: Ctx): Promise<void> {
     await cmdDeployRun(ctx);
     return;
   }
-  if (sub !== undefined && sub !== "status") {
-    throw new UsageError(`unknown deploy subcommand '${sub}' (status|record|run)`);
+  if (sub === "smoke") {
+    await cmdDeploySmoke(ctx);
+    return;
   }
-  const rows = await listDeploys(ctx.store ?? ctx.db);
+  if (sub !== undefined && sub !== "status") {
+    throw new UsageError(`unknown deploy subcommand '${sub}' (status|record|run|smoke)`);
+  }
+  const rows = await listDeployStatus(ctx.store ?? ctx.db);
   if (ctx.mode === "json") {
     print(JSON.stringify(rows, null, 2));
   } else if (ctx.mode === "quiet") {
@@ -287,4 +399,49 @@ async function cmdDeployRecord(ctx: Ctx): Promise<void> {
         : `ignored: the ${target} row is newer (${row?.result} @ ${row?.sha.slice(0, 8)}, ${row?.at})`,
     );
   }
+}
+/** The flags of `ob deploy smoke record`, read and checked the same way in local and API mode. */
+export function smokeInputFromFlags(args: readonly string[], flags: Record<string, unknown>): RecordSmokeInput {
+  if (args[1] !== "record") throw new UsageError(`unknown deploy smoke subcommand '${args[1] ?? ""}' (record)`);
+  const flag = (name: string): string | undefined => {
+    const v = flags[name];
+    return typeof v === "string" && v.length > 0 ? v : undefined;
+  };
+  const target = flag("target");
+  const sha = flag("sha");
+  const result = flag("result");
+  const missing = [["target", target], ["sha", sha], ["result", result]].filter(([, v]) => v === undefined);
+  if (missing.length > 0) {
+    throw new UsageError(`deploy smoke record requires ${missing.map(([l]) => `--${l}`).join(" ")}`);
+  }
+  const reportFile = flag("report-file");
+  let report: string | undefined;
+  if (reportFile !== undefined) {
+    try {
+      report = readFileSync(reportFile, "utf8");
+    } catch (e) {
+      throw new UsageError(`--report-file ${reportFile}: ${(e as Error).message}`);
+    }
+  }
+  const input: RecordSmokeInput = { target: target!, sha: sha!, result: result!, step: flag("step"), report, at: flag("at") };
+  const problem = smokeInputProblem(input);
+  if (problem !== null) throw new UsageError(problem);
+  return input;
+}
+
+/** What `smoke record` prints: the row as stored, so an older write says it was ignored. */
+export function renderSmokeRecorded(input: RecordSmokeInput, row: DeploySmokeRow): string {
+  const short = `${row.target} @ ${row.sha.slice(0, 8)}`;
+  const applied = row.result === input.result && row.failed_step === (input.step ?? null) &&
+    (input.at === undefined || row.at === canonicalDeployAt(input.at));
+  return applied
+    ? `recorded smoke ${row.result}${row.failed_step ? ` (${row.failed_step})` : ""} for ${short}`
+    : `ignored: the smoke row for ${short} is newer (${row.result}, ${row.at})`;
+}
+
+async function cmdDeploySmoke(ctx: Ctx): Promise<void> {
+  const input = smokeInputFromFlags(ctx.args, ctx.flags as Record<string, unknown>);
+  const row = await recordSmoke(ctx.store ?? ctx.db, input);
+  if (ctx.mode === "json") print(JSON.stringify(row, null, 2));
+  else if (ctx.mode !== "quiet") print(renderSmokeRecorded(input, row));
 }

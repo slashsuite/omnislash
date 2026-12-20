@@ -1201,6 +1201,22 @@ export const deploy = sqliteTable("deploy", {
 	result: text().notNull(),
 });
 
+// --- 0039: the smoke result per deployed revision ---
+// ONE row per (target, sha): did that revision pass its smoke run? `ob deploy status` reads the row for the
+// target's current sha and says verified or not verified. `result` is pass|fail|error|skipped, `failed_step`
+// names the step that failed (or why it was skipped), and `report` keeps the runner's redacted JSON report
+// (at most 16 KB). A newer `at` replaces the row; an older one changes nothing, as for `deploy`.
+export const deploySmoke = sqliteTable("deploy_smoke", {
+	target: text().notNull(),
+	sha: text().notNull(),
+	result: text().notNull(),
+	failed_step: text("failed_step"),
+	report: text(),
+	at: text().notNull(),
+}, (table) => [
+	primaryKey({ columns: [table.target, table.sha], name: "deploy_smoke_target_sha_pk" }),
+]);
+
 // --- 0026 (ob 219): the last live check of each credential, the job_run idea one layer down ---
 // A credential check costs a provider call, so it only runs when a person clicks "check now" or types
 // `ob creds check`, or from the one daily job that asks (creds-check, ob 1655: `ob creds check --all` at 07:45,
