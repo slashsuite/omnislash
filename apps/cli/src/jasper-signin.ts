@@ -1,6 +1,8 @@
 import { checkContent } from "./sensitive-check.ts";
 import { createHash } from "node:crypto";
-import { and, eq, gt, lte } from "drizzle-orm";
+import { and, eq, gt, lte, sql, type SQL } from "drizzle-orm";
+import { timeoutFromEnv } from "./deadline.ts";
+import { isBusyFailure } from "./db/busy.ts";
 import { asStore, type Store } from "./db/store.ts";
 
 type Db = Parameters<typeof asStore>[0];
@@ -10,7 +12,8 @@ const digest = (token: string) => createHash("sha256").update(token).digest("hex
 export const SESSION_SECONDS = 12 * 3600;
 
 export async function createSigninSession(db: Db, person: Identity, token: string, now = Date.now()) {
-  return asStore(db).txn("Jasper sign-in", async (s: Store) => {
+  const store = asStore(db);
+  const insert = async (s: Pick<Store, "q" | "t">) => {
     const { signinPerson: p, signinSession: sessions } = s.t;
     const created_at = new Date(now).toISOString();
     const profile = { email: person.email.toLowerCase(), name: person.name, hd: person.hd, last_signin_at: created_at };
@@ -23,6 +26,18 @@ export async function createSigninSession(db: Db, person: Identity, token: strin
       expires_at: new Date(now + SESSION_SECONDS * 1000).toISOString(),
     });
     return row.id as number;
+  };
+  if (store.kind !== "postgres" || person.google_sub !== "jasper-smoke")
+    return store.txn("Jasper sign-in", insert);
+
+  // Store deadlines reject without cancelling the transaction. Wait for the
+  // actual commit or rollback before the runner can revoke this token.
+  type PgQuery = Store["q"] & { execute(statement: SQL): Promise<unknown> };
+  const pg = store.q as unknown as { transaction(body: (q: PgQuery) => Promise<number>): Promise<number> };
+  return pg.transaction(async q => {
+    const timeout = timeoutFromEnv("OMNISLASH_STORE_TIMEOUT_MS", 30_000);
+    await q.execute(sql`select set_config('statement_timeout', ${timeout + "ms"}, true)`);
+    return insert({ q, t: store.t });
   });
 }
 
@@ -39,6 +54,21 @@ export async function findSigninSession(db: Db, token: string, domain: string, n
 export async function deleteSigninSession(db: Db, token: string) {
   const s = asStore(db);
   await s.q.delete(s.t.signinSession).where(eq(s.t.signinSession.token_sha256, digest(token)));
+}
+
+// A separate SQLite handle can still own BEGIN IMMEDIATE after the browser
+// times out. Yield between attempts so the request can finish and release it.
+export async function revokeSmokeSession(store: Store, token: string) {
+  const until = performance.now() + 30_000;
+  for (;;) {
+    try {
+      await deleteSigninSession(store, token);
+      return;
+    } catch (error) {
+      if (store.kind !== "sqlite" || !isBusyFailure(error) || performance.now() >= until) throw error;
+      await Bun.sleep(50);
+    }
+  }
 }
 
 export function journeySession() {

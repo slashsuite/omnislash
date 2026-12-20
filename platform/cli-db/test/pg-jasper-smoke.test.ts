@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { createSigninSession, journeySession, revokeSmokeSession } from "../../../apps/cli/src/jasper-signin.ts";
 import { cleanupSmokeRun } from "../../../apps/cli/src/jasper-smoke.ts";
 import { openStore } from "../../../apps/cli/src/db/store.ts";
 import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
@@ -28,3 +29,31 @@ test(
   },
   spawnBudget(3),
 );
+
+test("Postgres rolls back blocked smoke sign-in before revocation can finish", async () => {
+  const lease = await leaseRealPgDb();
+  const prior = process.env.OMNISLASH_STORE_TIMEOUT_MS;
+  try {
+    process.env.OMNISLASH_STORE_TIMEOUT_MS = "100";
+    const store = await openStore({ kind: "postgres", connection: lease.options as unknown as Record<string, unknown> });
+    const person = { google_sub: "jasper-smoke", email: "jasper-smoke@example.test", name: "Smoke", hd: "example.test" };
+    const { token } = journeySession();
+    try {
+      await createSigninSession(store, person, "initial");
+      await revokeSmokeSession(store, "initial");
+      await lease.sql.begin(async tx => {
+        await tx`select id from signin_person where google_sub = 'jasper-smoke' for update`;
+        await expect(createSigninSession(store, person, token)).rejects.toThrow();
+        await revokeSmokeSession(store, token);
+      });
+    } finally {
+      // Drain any orphaned query before checking for a late commit.
+      await store.close();
+    }
+    expect(await lease.sql`select 1 from signin_session`).toHaveLength(0);
+  } finally {
+    if (prior === undefined) delete process.env.OMNISLASH_STORE_TIMEOUT_MS;
+    else process.env.OMNISLASH_STORE_TIMEOUT_MS = prior;
+    await lease.release();
+  }
+}, spawnBudget(3));

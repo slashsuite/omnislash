@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { resolveDbPath } from "../../cli/src/db.ts";
 import { getStore, sqliteStoreFor } from "../../cli/src/db/store.ts";
-import { createSigninSession, deleteSigninSession, journeySession } from "../../cli/src/jasper-signin.ts";
+import { createSigninSession, revokeSmokeSession, journeySession } from "../../cli/src/jasper-signin.ts";
 import { finishJourney, journeyRequest } from "../../cli/src/jasper-smoke.ts";
 import { staffDirectoryFor } from "../../cli/src/staff-admin.ts";
 import { settingFor } from "../../cli/src/settings.ts";
@@ -101,7 +101,7 @@ async function run() {
       } finally {
         const previous = phase;
         phase = "cleanup";
-        await deleteSigninSession(store, token);
+        await revokeSmokeSession(store, token);
         if (journey) saved = await finishJourney(store, journey.runId);
         phase = previous;
       }

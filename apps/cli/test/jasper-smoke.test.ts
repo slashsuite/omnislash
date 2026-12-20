@@ -1,8 +1,10 @@
+import { Database } from "bun:sqlite";
+import { withDeadline } from "../src/deadline.ts";
 import { expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { cleanupRunId } from "../../ob-dashboard/smoke/cleanup.ts";
-import { openStore, type Store } from "../src/db/store.ts";
-import { createSigninSession, journeySession, deleteSigninSession } from "../src/jasper-signin.ts";
+import { openStore, sqliteStoreFor, type Store } from "../src/db/store.ts";
+import { createSigninSession, journeySession, revokeSmokeSession, deleteSigninSession } from "../src/jasper-signin.ts";
 import { cleanupSmokeRun, createSmokeRun, journeyFields, journeyRequest, finishJourney } from "../src/jasper-smoke.ts";
 import { createInitiative, openRelease } from "../src/releases.ts";
 import { freshDbPath, spawnBudget } from "./helpers.ts";
@@ -153,3 +155,38 @@ test("SQLite isolates smoke runs and the local cleanup command uses the configur
     expect(await s.q.select().from(s.t.initiative)).toHaveLength(2);
   } finally { await s.close(); }
 }, spawnBudget(3));
+
+test("SQLite revocation waits for a timed-out form transaction on another handle", async () => {
+  const path = freshDbPath();
+  const server = await openStore({ kind: "sqlite", path, create: true });
+  const runner = sqliteStoreFor(new Database(path, { readwrite: true, create: false }));
+  const { runId, token } = journeySession();
+  const entered = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  const blocked = { async employment() {
+    entered.resolve();
+    await resume.promise;
+    return "active" as const;
+  } };
+  try {
+    await createSigninSession(runner, {
+      google_sub: "jasper-smoke", email: "jasper-smoke@example.test", name: "Smoke", hd: "example.test",
+    }, token);
+    const submit = () => journeyRequest(server, blocked, token, "example.test", journeyFields(runId));
+    const save = submit();
+    await entered.promise;
+    await expect(withDeadline("browser", 10, () => save)).rejects.toThrow("timed out");
+    const revoke = revokeSmokeSession(runner, token);
+    resume.resolve();
+    await revoke;
+    await save;
+    expect(await finishJourney(runner, runId)).toBe("TEST-1");
+    await expect(submit()).rejects.toThrow();
+    for (const table of [runner.t.signinSession, runner.t.initiative, runner.t.initiativeRelease, runner.t.releaseIntake])
+      expect(await runner.q.select().from(table)).toHaveLength(0);
+  } finally {
+    resume.resolve();
+    await runner.close();
+    await server.close();
+  }
+});
