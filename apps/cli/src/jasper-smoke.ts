@@ -1,4 +1,4 @@
-import { and, eq, getTableColumns, inArray, isNull, like, or, sql, type SQL, type Column } from "drizzle-orm";
+import { and, eq, getTableColumns, inArray, isNull, sql, type SQL, type Column } from "drizzle-orm";
 import type { Store } from "./db/store.ts";
 import { AppError, UsageError } from "./errors.ts";
 import { jasperWrite } from "./jasper-write.ts";
@@ -78,8 +78,6 @@ async function checkDependents({ q, t }: Store, key: string, id: string) {
     q.select().from(t.archivePlanningDetail).where(eq(archive.initiative!, key)),
     q.select().from(t.popiaItem).where(eq(t.popiaItem.initiative, key)),
     q.select().from(t.popiaHistory).where(eq(t.popiaHistory.initiative, key)),
-    q.select({ id: t.heldInput.id }).from(t.heldInput).where(or(inArray(t.heldInput.target, [key, id]),
-      like(t.heldInput.target, `${key}:%`), like(t.heldInput.target, `${id}:%`))),
     q.select().from(t.mailOutbox).where(inArray(t.mailOutbox.ref, [key, id])),
     q.select().from(t.needsYou).where(inArray(t.needsYou.ref, [key, id])),
   ];
@@ -98,7 +96,7 @@ export async function cleanupSmokeRun(store: Store, runId: string) {
     // prevent phantoms explicitly and refuse immediately if a writer is active.
     if (tx.kind === "postgres") {
       const tables = [t.capability, t.capabilityNeed, t.planningDetail, t.archivePlanningDetail,
-        t.popiaItem, t.popiaHistory, t.needsYou, t.mailOutbox, t.heldInput];
+        t.popiaItem, t.popiaHistory, t.needsYou, t.mailOutbox];
       await (q as unknown as { execute(statement: SQL): Promise<unknown> })
         .execute(sql`lock table ${sql.join(tables, sql`, `)} in share mode nowait`);
     }
