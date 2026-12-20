@@ -13,6 +13,7 @@ import {
   coverageState,
   dependencyCycle,
   freezeChecks,
+  intakeChecks,
   measureDefinitionGaps,
   staffingChecks,
   type ReleaseFacts,
@@ -91,9 +92,30 @@ it("starts discovery only with budget, clearance and sponsor authority", () => {
     ...guard,
     message: expect.stringContaining("budget"),
   });
-  expect(decideFlow("intake", m, { ...dec3, popia: [{ key: "POP-1", discovery: true }] })).toMatchObject(guard);
   expect(decideFlow("intake", move(m.type, "business_owner", m.on), dec3)).toMatchObject(guard);
   expect(decideFlow("unknown", m, dec3)).toMatchObject(machine);
+});
+it("requires a discovery mark and IO clearance or exemption for every marked item", () => {
+  const m = move("start_discovery", "sponsor", "2026-12-03");
+  const unmarked = { key: "POP-1", discovery: false };
+  const pending = { key: "POP-2", discovery: true };
+  const cleared = { key: "POP-3", discovery: true, ioDecision: "cleared" } as const;
+  const exempt = { key: "POP-4", discovery: true, ioDecision: "not_applicable" } as const;
+  const mark = "PM must mark the POPIA items that discovery needs";
+  const clearance = "POP-2 needs IO clearance or a signed exemption";
+  function check(popia: ReleaseFacts["popia"], gap?: string) {
+    const facts = { ...dec3, popia };
+    const failures = gap ? [{ id: "discovery", pass: false, gaps: [gap] }] : [];
+    expect(intakeChecks(facts).filter((c) => !c.pass)).toMatchObject(failures);
+    expect(decideFlow("intake", m, facts)).toMatchObject(gap ? { ...guard, checks: failures } : to("current_process"));
+  }
+  check([], mark);
+  check([unmarked], mark);
+  check([pending], clearance);
+  check([cleared]);
+  check([exempt]);
+  check([cleared, pending], clearance);
+  check([unmarked, cleared, exempt]);
 });
 it("requires approval by the first sample day", () => {
   for (const day of ["06", "07", "08"]) {

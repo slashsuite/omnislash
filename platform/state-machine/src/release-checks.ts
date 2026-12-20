@@ -92,12 +92,17 @@ function popiaGaps(items: ReleaseFacts["popia"]) {
   );
 }
 export function intakeChecks(f: ReleaseFacts): Check[] {
+  const discovery = f.popia.filter((i) => i.discovery);
   return [
     check("sponsor", "Sponsor", need(f.sponsorAssignedByCeo, "CEO must assign a sponsor")),
     check("sensitive", "Sensitive data", need(f.sensitiveDataPassed, "Sensitive data check must pass")),
     check("overlap", "PM overlap", need(validDate(f.overlapOn), "PM must record overlap")),
     check("budget", "Discovery budget", need(f.discoveryBudgetRecorded, "Sponsor must record the discovery budget")),
-    check("discovery", "Discovery POPIA", popiaGaps(f.popia.filter((i) => i.discovery))),
+    check(
+      "discovery",
+      "Discovery POPIA",
+      discovery.length ? popiaGaps(discovery) : ["PM must mark the POPIA items that discovery needs"],
+    ),
   ];
 }
 export function baselineChecks(f: ReleaseFacts): Check[] {
