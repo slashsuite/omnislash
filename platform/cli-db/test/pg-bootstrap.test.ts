@@ -26,14 +26,17 @@ test("bootstrap confines migrations to a fresh dedicated database", async () => 
     await admin.unsafe(`CREATE ROLE ${other} LOGIN`);
     await admin.unsafe(`GRANT pg_read_all_data TO ${other}`);
     const initial = await snapshot();
-    for (const result of [
-      bootstrap(app, "wrong"), bootstrap(db.options.username), bootstrap(other),
-      bootstrap("missing"), bootstrap(`${app}'; COMMIT; --`), bootstrap(app, `${db.name}"`),
-      psql(db.options.username, "-f", script),
-    ]) {
+    async function refused(result: ReturnType<typeof bootstrap>, reason: string) {
       expect(result.exitCode).toBe(3);
+      expect(result.stderr.toString()).toContain(reason);
       expect(await snapshot()).toEqual(initial);
     }
+    await refused(bootstrap(app, "wrong"), "unexpected or protected database");
+    await refused(bootstrap(app, `${db.name}"`), "unexpected or protected database");
+    for (const role of [db.options.username, other, "missing", `${app}'; COMMIT; --`]) {
+      await refused(bootstrap(role), "expected a pre-created restricted login");
+    }
+    await refused(psql(db.options.username, "-f", script), "syntax error");
     await admin.unsafe(`REVOKE pg_read_all_data FROM ${other}`);
     await db.sql.unsafe(`GRANT CONNECT ON DATABASE ${db.name} TO ${other}`);
     const shared = await snapshot();
