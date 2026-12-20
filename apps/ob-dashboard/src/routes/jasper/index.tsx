@@ -13,6 +13,7 @@ function Jasper() {
       <form method="post" action="/jasper/auth/sign-out">
         <button className="cursor-pointer underline" type="submit">Sign out</button>
       </form>
+      <a href="/jasper/requests/new">New request</a>
     </main>
   );
 }

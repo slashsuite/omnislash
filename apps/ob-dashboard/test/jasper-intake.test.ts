@@ -1,0 +1,62 @@
+import { expect, test } from "bun:test";
+import { join } from "node:path";
+import { freshDb } from "../../cli/test/helpers.ts";
+import { sqliteStoreFor } from "../../cli/src/db/store.ts";
+import { createSidecar } from "../../cli/src/realtime.ts";
+import { setConfig } from "../../cli/src/config.ts";
+import { provideStore } from "../provided-store.ts";
+import { createObHandler } from "../serve-handler.ts";
+import { createSigninSession } from "../../cli/src/jasper-signin.ts";
+import { createRequest } from "../../cli/src/release-intake.ts";
+
+test("built Intake protects the release and reflects sponsor assignment", async () => {
+  const db = freshDb();
+  const store = sqliteStoreFor(db);
+  provideStore(async () => store);
+  const sidecar = createSidecar({ store });
+  const domain = "example.test";
+  await setConfig(store, "jasper_signin_domain", domain);
+  const personId = await createSigninSession(store, {
+    google_sub: "requester", email: "staff@example.test", name: "Staff", hd: domain,
+  }, "intake-token");
+  const dist = join(import.meta.dir, "../dist");
+  const ssr = (await import(join(dist, "server/server.js"))).default;
+  const handler = createObHandler({
+    ssr, sidecar, clientDir: join(dist, "client"), swSource: null,
+    jasperAuth: {
+      domain: async () => domain,
+      async load() { throw new Error("Unexpected OAuth"); },
+      async fetch() { throw new Error("Unexpected network request"); },
+    },
+  });
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, ...handler });
+  const get = (path: string, cookie = "jasper_session=intake-token") =>
+    fetch(new URL(path, server.url), { redirect: "manual", headers: { cookie } });
+  const path = "/jasper/releases/PRJ-1/R1/intake";
+  try {
+    expect((await get(path, "")).headers.get("location")).toContain("/jasper/sign-in");
+    expect(await (await get("/jasper")).text()).toContain("New request");
+    await createRequest(store, { employment: async () => "active" }, { personId }, {
+      title: "Stock review", business: "Warehouse", problem: "Counts take too long",
+      whoToday: "Clerks use paper", volume: "Daily", success: "Faster counts", safeExample: "Box of pens",
+    });
+    const page = async (url = path) => (await (await get(url)).text()).replace(/<script[^>]*>[\s\S]*?<\/script>/g, "");
+    const before = await page();
+    for (const text of ["Stock review", "Stage 1 of 7: Intake", "No sponsor yet", "Counts take too long",
+      "CEO must assign a sponsor", "PM must record overlap", "Sponsor must record the discovery budget"]) {
+      expect(before).toContain(text);
+    }
+    await store.q.insert(store.t.projectRole).values({
+      initiative_key: "PRJ-1", role: "sponsor", email: "lead@example.test", assigned_by: "CEO", assigned_at: new Date().toISOString(),
+    });
+    const after = await page();
+    expect(after).toContain("Sponsor lead@example.test");
+    expect(after).not.toContain("CEO must assign a sponsor");
+    expect(await page(path.replace("PRJ-1", "PRJ-99"))).toContain("No project PRJ-99");
+    expect(await page(path.replace("R1", "R9"))).toContain("No release PRJ-1 R9");
+  } finally {
+    sidecar.stop();
+    await server.stop(true);
+    db.close();
+  }
+});
