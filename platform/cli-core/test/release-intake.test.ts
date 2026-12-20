@@ -61,7 +61,7 @@ export async function intakeStory(s: Store) {
   expect(initial.release).toMatchObject({ id: releaseId, stage: 1, state: "active" });
   expect(initial.request).toMatchObject({ revision: 1, requested_by: `person:${personId}`, time_per_item: null });
   expect(initial.checks.map(c => [c.id, c.pass])).toEqual([
-    ["sponsor", false], ["sensitive", true], ["overlap", false], ["budget", false], ["discovery", true],
+    ["sponsor", false], ["sensitive", true], ["overlap", false], ["budget", false], ["discovery", false],
   ]);
   const at = new Date().toISOString();
   await q.insert(t.projectRole).values({ initiative_key: key, email: "lead@example.test", role: "sponsor", assigned_at: at, assigned_by: "CEO" });
