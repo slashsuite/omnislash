@@ -64,7 +64,9 @@ case "\${0##*/} $*" in
   'bun ops/deploy/migrate.ts') [[ $MODE != migration ]];;
   'bun run '*) [[ $MODE != build || $BUILD_COMMIT != "$SHA" ]];;
   'sudo '*) [[ $MODE != restart ]];;
-  'ob deploy record '*) echo "recorded \${12} for fixture";;
+  'ob deploy record '*)
+    [[ $MODE != deploy-write ]] || exit 1
+    echo "recorded \${12} for fixture";;
   'ob deploy smoke record '*)
     [[ $MODE != recording ]] || exit 1
     jq -ce --arg result "$9" 'select(.result==$result)' "\${11}" >>"$LOG" || exit 1
@@ -108,6 +110,12 @@ esac
 
 test("installed job runs one journey after each success including unchanged manual starts", () => {
   const { root, sha, run } = fixture();
+  const unit = readFileSync(join(root, "etc/systemd/system/omnislash-deploy.service"), "utf8");
+  for (const line of ["User=omnislash", "Group=omnislash", "Type=oneshot", "SuccessExitStatus=3",
+    "Environment=HOME=/home/omnislash", "Environment=OMNISLASH_STORE=postgres",
+    "Environment=OMNISLASH_MASTER_KEY_FILE=/etc/omnislash/master.key",
+    "ExecStart=/usr/local/lib/omnislash-deploy/omnislash-deploy.sh"]) expect(unit.split("\n")).toContain(line);
+  expect(unit).not.toContain("[Install]");
   writeFileSync(join(root, "deploy-request"), sha);
   for (const changed of [true, false]) {
     const { code, log, calls, head } = run();
@@ -135,6 +143,13 @@ test("pin refusal, rollback and failed restart never run a journey", () => {
     expect(r.calls).toContain("--result " + (["pin", "restart"].includes(mode) ? "refused" : "rolled-back"));
     if (mode !== "restart") expect(r.head).toBe(before);
   }
+});
+
+test("failed deploy recording never starts smoke", () => {
+  const r = fixture().run("deploy-write");
+  expect(r.code).toBe(1);
+  expect(r.calls).not.toMatch(/--test-journey|deploy smoke record/);
+  expect(r.log).toContain("deploy record failed");
 });
 
 test("unavailable or inconsistent evidence and failed recording keep deployment successful", () => {
