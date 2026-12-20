@@ -3,12 +3,15 @@
 Run from the repository root with Bun and PostgreSQL clients on PATH. The test
 harness supplies a private Unix socket and disposable databases. No live URL,
 download, system initdb or master key is needed.
+For direct test runs, leave `PGPORT` unset or set it to `5432`. The harness
+expects that socket port when it starts PostgreSQL, before the test launches
+its dump and restore clients.
 
 ```sh
 bun install --frozen-lockfile
 pg_dump --version
 pg_restore --version
-bun test platform/cli-db/test/pg-recovery.test.ts
+PGPORT=5432 bun test platform/cli-db/test/pg-recovery.test.ts
 ```
 
 Use matching dump and restore clients at least as new as the source server.
