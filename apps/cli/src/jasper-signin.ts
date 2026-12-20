@@ -1,3 +1,4 @@
+import { checkContent } from "./sensitive-check.ts";
 import { createHash } from "node:crypto";
 import { and, eq, gt, lte } from "drizzle-orm";
 import { asStore, type Store } from "./db/store.ts";
@@ -38,4 +39,31 @@ export async function findSigninSession(db: Db, token: string, domain: string, n
 export async function deleteSigninSession(db: Db, token: string) {
   const s = asStore(db);
   await s.q.delete(s.t.signinSession).where(eq(s.t.signinSession.token_sha256, digest(token)));
+}
+
+export function journeySession() {
+  let runId = crypto.randomUUID();
+  while (checkContent(runId).verdict !== "pass") runId = crypto.randomUUID();
+  const secret = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("hex");
+  return { runId, token: `journey.${runId}.${secret}` };
+}
+
+export async function smokeSubject(s: Store, personId: number) {
+  const p = s.t.signinPerson;
+  const [row] = await s.q.select({ sub: p.google_sub }).from(p).where(eq(p.id, personId));
+  if (!row) throw new Error("Missing session subject");
+  return row.sub === "jasper-smoke";
+}
+
+// Called inside BEGIN IMMEDIATE or a Postgres transaction. Revocation waits
+// for the same row, so a late save cannot outlive cleanup.
+export async function lockJourney(s: Store, token: string, domain: string) {
+  const sessions = s.t.signinSession;
+  const query = s.q.select().from(sessions).where(eq(sessions.token_sha256, digest(token)));
+  if (s.kind === "postgres") await (query as unknown as { for(mode: "update"): Promise<unknown> }).for("update");
+  const person = await findSigninSession(s, token, domain);
+  const match = /^journey\.([a-f0-9-]{36})\.[a-f0-9]{64}$/.exec(token);
+  if (!person || !match || person.email !== `jasper-smoke@${domain}` || !await smokeSubject(s, person.personId))
+    throw new Error("Invalid journey session");
+  return { runId: match[1]!, personId: person.personId };
 }

@@ -1,7 +1,6 @@
 import { lastAction } from "@antithesishq/bombadil/browser/defaults/actions";
 import { always, eventually } from "@antithesishq/bombadil";
 import { actions, extract, registerCustomAction } from "@antithesishq/bombadil/browser";
-export { scroll, waitOnce, back, forward, reload } from "@antithesishq/bombadil/browser/defaults/actions";
 export {
   noHttpErrorCodes, noUncaughtExceptions, noUnhandledPromiseRejections, noConsoleErrors,
 } from "@antithesishq/bombadil/browser/defaults/properties";
@@ -26,6 +25,7 @@ const steering = registerCustomAction("journey:steering", async (_, window) => w
 let visitedHome = false;
 let visitedSteering = false;
 export const journey = actions(() => {
+  if (testPage.current.active) return testActions();
   const action = lastAction.current;
   const name = action && typeof action === "object" && "Custom" in action ? action.Custom.name : null;
   visitedHome ||= name === "journey:home" && homeDone.current;
@@ -35,3 +35,66 @@ export const journey = actions(() => {
   if (!visitedSteering) return [steering()];
   return [home(), steering()];
 });
+
+// The initial fragment carries only synthetic fields after staff preflight.
+// Session storage survives full page loads but grants no server authority.
+const testPage = extract(({ document, window }) => {
+  const path = document.location.pathname;
+  const raw = window.sessionStorage.getItem("fixture") || decodeURIComponent(document.location.hash.slice(1));
+  const title = raw ? JSON.parse(raw).title as string : "";
+  const key = window.sessionStorage.getItem("key") || path.match(/^\/jasper\/releases\/(TEST-\d+)\/R1\/intake$/)?.[1] || "";
+  const base = "/jasper/releases/" + key + "/R1/";
+  const navigation = window.performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+  const text = document.body.innerText;
+  const h = document.querySelector("h1")?.textContent;
+  const marker = document.querySelector<HTMLElement>("aside strong");
+  let done = "";
+  if (title && marker?.innerText === "TEST" && marker.checkVisibility({ visibilityProperty: true, opacityProperty: true })) {
+    if (path === "/jasper/test" && text.includes("Signed in as Jasper smoke test") && window.sessionStorage.getItem("fixture")) done = "testHome";
+    if (path === "/jasper/test/requests/new" && h === "New request" && document.querySelector("form button")?.textContent === "Save") done = "form";
+    if (key && path === base + "intake" && h === title && text.includes("Stage 1 of 7: Intake") && text.includes("Release R1"))
+      done = navigation?.type === "reload" ? "intake" : "save";
+    if (path === "/jasper/test/projects" && h === "Projects" &&
+      document.querySelector(`a[href="${base}intake"]`)?.textContent?.includes(title)) done = "projects";
+    if (path === base + "scoping" && h === title + ": Intake" && text.includes("Stage 1 of 7 · active")) done = "scoping";
+    if (path === base + "gate" && text.includes(key + "/R1") && text.includes("It is at stage 1: Intake.")) done = "gate";
+    if (path === "/jasper/test/steering" && h === "Steering" && /showing \d+ of \d+/.test(text) && !text.includes(title)) done = "testSteering";
+  }
+  return { active: !!raw, title, key, done, redirected: !!navigation?.redirectCount };
+});
+
+const testHome = registerCustomAction("journey:testHome", async (d, w) => {
+  w.sessionStorage.setItem("fixture", decodeURIComponent(d.location.hash.slice(1)));
+});
+const form = registerCustomAction("journey:form", async d => d.location.assign("/jasper/test/requests/new"));
+const save = registerCustomAction("journey:save", async (d, w) => {
+  const marker = d.querySelector<HTMLElement>("aside strong");
+  if (d.location.pathname !== "/jasper/test/requests/new" || marker?.innerText !== "TEST" ||
+    !marker.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || w.sessionStorage.getItem("submitted")) return;
+  const fields = JSON.parse(w.sessionStorage.getItem("fixture")!);
+  const form = d.querySelector("form")!;
+  for (const control of form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input,textarea"))
+    control.value = fields[control.name];
+  w.sessionStorage.setItem("submitted", "1");
+  form.querySelector("button")!.click();
+});
+const intake = registerCustomAction("journey:intake", async (d, w, key: string) => {
+  w.sessionStorage.setItem("key", key);
+  d.location.reload();
+});
+const projects = registerCustomAction("journey:projects", async d => d.location.assign("/jasper/test/projects"));
+const scoping = registerCustomAction("journey:scoping", async (d, _, key: string) => d.location.assign("/jasper/releases/" + key + "/R1/scoping"));
+const gate = registerCustomAction("journey:gate", async (d, _, key: string) => d.location.assign("/jasper/releases/" + key + "/R1/gate"));
+const testSteering = registerCustomAction("journey:testSteering", async d => d.location.assign("/jasper/test/steering"));
+
+let pending = "";
+function testActions(): ReturnType<typeof home>[] | ["Wait"] {
+  const { done, key } = testPage.current;
+  if (testPage.current.redirected || !hydrated.current || done !== pending) return ["Wait"];
+  const next = { "": testHome, testHome: form, form: save, save: () => intake(key), intake: projects,
+    projects: () => scoping(key), scoping: () => gate(key), gate: testSteering }[done];
+  if (!next) return ["Wait"];
+  pending = { "": "testHome", testHome: "form", form: "save", save: "intake", intake: "projects",
+    projects: "scoping", scoping: "gate", gate: "testSteering" }[done]!;
+  return [next()];
+}

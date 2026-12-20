@@ -2,8 +2,8 @@ import { expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { cleanupRunId } from "../../ob-dashboard/smoke/cleanup.ts";
 import { openStore, type Store } from "../src/db/store.ts";
-import { createSigninSession } from "../src/jasper-signin.ts";
-import { cleanupSmokeRun, createSmokeRun } from "../src/jasper-smoke.ts";
+import { createSigninSession, journeySession, deleteSigninSession } from "../src/jasper-signin.ts";
+import { cleanupSmokeRun, createSmokeRun, journeyFields, journeyRequest, finishJourney } from "../src/jasper-smoke.ts";
 import { createInitiative, openRelease } from "../src/releases.ts";
 import { freshDbPath, spawnBudget } from "./helpers.ts";
 
@@ -12,6 +12,47 @@ async function signIn(s: Store, sub = "jasper-smoke") {
   return createSigninSession(s, {
     google_sub: sub, email: "jasper-smoke@example.test", name: "Smoke", hd: "example.test",
   }, sub);
+}
+
+export async function journeyStory(s: Store) {
+  const domain = "example.test";
+  const person = { google_sub: "jasper-smoke", email: "jasper-smoke@example.test", name: "Smoke", hd: domain };
+  const { token, runId } = journeySession();
+  const fields = journeyFields(runId);
+  const submit = () => journeyRequest(s, directory, token, domain, fields);
+  await createSigninSession(s, { ...person, google_sub: "other" }, token);
+  await expect(submit()).rejects.toThrow();
+  await deleteSigninSession(s, token);
+  await createSigninSession(s, person, token, 0);
+  await expect(submit()).rejects.toThrow();
+  await deleteSigninSession(s, token);
+  await createSigninSession(s, person, token);
+  expect(await journeyRequest(s, directory, token, domain)).toEqual(fields);
+  await expect(journeyRequest(s, directory, token, "wrong", fields)).rejects.toThrow();
+  await expect(journeyRequest(s, directory, token + "x", domain, fields)).rejects.toThrow();
+  await expect(journeyRequest(s, directory, token, domain, { ...fields, workspace: "live" })).rejects.toThrow();
+  await expect(journeyRequest(s, directory, token, domain, { ...fields, title: "edited" })).rejects.toThrow();
+  await expect(journeyRequest(s, { employment: async () => "unknown" }, token, domain, fields)).rejects.toThrow();
+  const ordinary = crypto.randomUUID();
+  await createSigninSession(s, person, ordinary);
+  await expect(journeyRequest(s, directory, ordinary, domain, fields)).rejects.toThrow();
+  await deleteSigninSession(s, ordinary);
+  const mail = { kind: "review", ref: "TEST-1/R1", to_email: "demo@example.test", created_at: "today" };
+  await s.q.insert(s.t.mailOutbox).values(mail);
+  await expect(submit()).rejects.toThrow("unsafe");
+  expect(await s.q.select().from(s.t.initiative)).toHaveLength(0);
+  await s.q.delete(s.t.mailOutbox).where(eq(s.t.mailOutbox.ref, mail.ref));
+  await s.q.insert(s.t.mailOutbox).values({ ...mail, ref: "PRJ-1" });
+  const saves = await Promise.allSettled([submit(), submit()]);
+  expect(saves.filter(r => r.status === "fulfilled")).toHaveLength(1);
+  await expect(submit()).rejects.toThrow();
+  await deleteSigninSession(s, token);
+  expect(await finishJourney(s, runId)).toMatch(/^TEST-\d+$/);
+  await expect(submit()).rejects.toThrow();
+  expect(await finishJourney(s, runId)).toBeNull();
+  expect(await s.q.select().from(s.t.initiative)).toHaveLength(0);
+  expect(await s.q.select().from(s.t.signinSession)).toHaveLength(0);
+  expect((await s.q.select().from(s.t.mailOutbox)).map(m => m.ref)).toEqual(["PRJ-1"]);
 }
 
 export async function smokeStory(s: Store) {
@@ -32,7 +73,7 @@ export async function smokeStory(s: Store) {
   const live = await createInitiative(s, fields);
   const plain = await createInitiative(s, { ...fields, workspace: "test" });
   const audit = await q.select().from(t.event).orderBy(t.event.id);
-  expect(audit.filter(e => e.type === "jasper.write")).toHaveLength(2);
+  expect(audit.filter(e => e.type === "jasper.write")).toHaveLength(3);
   const { runId, key, releaseId } = first;
   const root = eq(i.key, key);
   const request = eq(a.release_id, releaseId);
@@ -50,6 +91,7 @@ export async function smokeStory(s: Store) {
   }
   await refuse(tx => tx.q.update(i).set({ smoke_run_id: runId }).where(eq(i.key, live.key)));
   await refuse(tx => tx.q.update(i).set({ workspace: "live", seq: 20 }).where(root));
+  await refuse(tx => tx.q.update(i).set({ title: fields.title }).where(root));
   await refuse(tx => tx.q.update(i).set({ seq: 20 }).where(root));
   await refuse(tx => tx.q.update(i).set({ smoke_run_id: null }).where(root));
   await refuse(tx => tx.q.update(a).set({ requested_by: `person:${spoof}` }).where(request));
@@ -58,6 +100,9 @@ export async function smokeStory(s: Store) {
   await refuse(tx => tx.q.delete(a).where(request));
   await refuse(tx => tx.q.update(r).set({ stage: 2 }).where(eq(r.id, releaseId)));
   await refuse(tx => openRelease(tx, key));
+  await refuse(tx => tx.q.insert(t.mailOutbox).values({
+    ref: releaseId, to_email: "demo@example.test", kind: "review", created_at: "today",
+  }));
   await refuse(tx => tx.q.insert(t.needsYou).values({
     ref: key, person_email: "a@example.test", kind: "review", created_at: "today",
   }));
@@ -97,6 +142,7 @@ test("SQLite isolates smoke runs and the local cleanup command uses the configur
   const path = freshDbPath();
   const s = await openStore({ kind: "sqlite", path, create: true });
   try {
+    await journeyStory(s);
     const second = await smokeStory(s);
     const run = (id: string) => Bun.spawnSync([process.execPath, import.meta.dir + "/../../ob-dashboard/smoke/cleanup.ts", "--run-id", id], {
       env: { ...process.env, OMNISLASH_STORE: "sqlite", OMNISLASH_DB: path },
