@@ -1292,6 +1292,14 @@ export const signinSession = sqliteTable("signin_session", {
 	expires_at: text().notNull(),
 });
 
+export const jasperLink = sqliteTable("jasper_link", {
+	id: text().primaryKey(),
+	kind: text().notNull(),
+	target: text().notNull(),
+	mail_id: integer().unique(),
+	created_at: text().notNull(),
+});
+
 export const initiative = sqliteTable("initiative", {
   key: text().primaryKey(),
   seq: integer().notNull().unique(),

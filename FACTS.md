@@ -1,17 +1,18 @@
 # OmniSlash facts
 
-Checked against main at 723f4fb9 on 2026-12-19.
+Checked against main at 5766f7eb on 2026-12-20.
 
 ## What it is
 OmniSlash is a command-line tool for keeping track of tickets, projects and the agents that work on them.
 It is in alpha, so anything may change or break.
 
 ## Today
+- `jasper-link`: Incident mail uses opaque `/jasper/l/<id>` links. Jasper checks current officer or deputy access on every open and returns signed-out viewers to the link after sign-in.
 - `reference-doc-version`: `ob doc show` prints the current version (kept versions plus one). `ob doc set --expect-version <n>` refuses a stale save. Without the flag, saves work as before.
 - `jasper-write`: Plan and capability writes screen submitted text and stamp the caller in the save transaction. Decisions and owner writes require a signed-in active staff member with the required role.
 - `held-input`: Jasper can refuse likely IDs, cards and bank details and hold uncertain input for information officer review. Holds expire after five weekdays. Expiry runs on access, with no scheduled job or user interface yet.
 - `jasper-staff`: Local and admin API users can use `ob staff` to appoint the first CEO, manage company and project roles and grants, and resolve authority. Jasper treats addresses on the configured sign-in domain as employed and checks each delegation against the release, decision and current role holder.
-- `jasper-incidents`: Jasper stores an incident receipt, Needs you entries and queued mail together before checking details. Only the current information officer and deputy can read saved details. No production sender or incident page is connected yet.
+- `jasper-incidents`: Jasper stores an incident receipt, Needs you entries and queued mail together before checking details. Only the current information officer and deputy can read saved details. The link shows a read-only receipt. No production sender is connected yet.
 - `jasper-popia`: Jasper stores 14 POPIA checks per release with PM records, session-based IO decisions and revision history. Discovery requires at least one mark and approval of every marked item. Real processing requires approval of all 14. These internal checks have no screen or command yet.
 - `release-register`: Jasper initiatives keep a stable key across releases. Each release tracks its own stage and dates. Admins can read the instance-wide register and portfolio counts with `ob release list`.
 - `planning`: `ob plan` tracks questions, risks, scope, requirements, acceptance criteria, decisions and sign-offs by initiative and release outside the build queue. Keys stay fixed across release changes. Set, resolve and reopen require `--expect` with the revision from `ob plan show`. Stale saves, generic edits and notes are refused. Comments stay separate. Each save records the caller. Sensitive input is refused or held for information officer review before the item changes.

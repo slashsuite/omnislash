@@ -45,7 +45,7 @@ async function deliver(mailer: Mailer, message: Content & { to: string }, timeou
 
 export async function sendPendingMail(
   store: Store, mailer: Mailer,
-  render: (kind: string, ref: string, store: Store) => Content | Promise<Content>,
+  render: (kind: string, ref: string, store: Store, mailId: number) => Content | Promise<Content>,
   { now = () => new Date().toISOString(), timeoutMs = 60_000 } = {},
 ) {
   const t = store.t.mailOutbox;
@@ -57,7 +57,7 @@ export async function sendPendingMail(
   for (const row of rows) {
     let content: Content;
     try {
-      content = await render(row.kind, row.ref, store);
+      content = await render(row.kind, row.ref, store, row.id);
     } catch (error) {
       await store.q.update(t).set({ attempts: sql`${t.attempts} + 1`, last_error: errorLabel(error) })
         .where(available(row.id, now()));
