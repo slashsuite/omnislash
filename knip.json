@@ -34,6 +34,7 @@
     "apps/ob-dashboard": {
       "entry": [
         "smoke/run.ts",
+        "smoke/proof.ts",
         "smoke/spec.ts",
         "smoke/fixture/spec.ts",
         "src/styles.css",
