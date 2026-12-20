@@ -18,7 +18,7 @@ Never approve a source or shared database as a target. Keep the client protect l
 
 Copy [the profile](db-clone.example.json) and [the executable](clone.sh) together into a private configuration directory. Set OB_DB_CLONE_FILE to the absolute JSON path or use ~/.config/ob/db-clone.json under the default XDG configuration. Relative script paths follow the real profile. Replace the sample container, SSH destination, database names and protections. Keep installPath in a root-controlled directory. Store no credentials in either file or the allowlist.
 
-Run `ob db clone --dry-run` to inspect the commands offline. After rehearsal, `ob db clone` installs the executable when needed and calls it as postgres with OBPG_DB and OBPG_DEV_DB. Omit OBPG_GRANT_ROLE with `--no-grant` or select an existing dedicated login with `--grant-role`. It must have no role memberships, administrative attributes, source ownership or source CONNECT, including via PUBLIC. The helper never adjusts source privileges. Only the copy receives CONNECT and public schema usage, table reads and writes and sequence privileges. PUBLIC has no database access.
+Run `ob db clone --dry-run` to inspect the commands offline. After rehearsal, `ob db clone` installs the executable when needed and calls it as postgres with OBPG_DB and OBPG_DEV_DB. Omit OBPG_GRANT_ROLE with `--no-grant` or select an existing dedicated login with `--grant-role`. It must have no role memberships in either direction, administrative attributes, source ownership or source CONNECT, including via PUBLIC. The helper never adjusts source privileges. Only the copy receives CONNECT and public schema usage, table reads and writes and sequence privileges. PUBLIC has no database access.
 
 ## Verification and rollback
 

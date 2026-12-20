@@ -28,6 +28,7 @@ test.if(process.platform === "linux")("private verified refresh preserves data, 
 	const home = mkdtempSync(join(tmpdir(), "clone-"));
 	const target = "copy_" + db.name.slice(-16);
 	const role = target + "_login";
+	const other = target + "_other";
 	const policy = join(home, ".config/ob/clone.allow");
 	const env = {
 		PATH: process.env.PATH, HOME: home, PGHOST: db.options.path, PGPORT: "5432",
@@ -77,6 +78,11 @@ test.if(process.platform === "linux")("private verified refresh preserves data, 
 		expect(admin(`GRANT pg_read_all_data TO ${role}`)).toBe("");
 		expect(clone()).toContain("unsafe grant");
 		expect(admin(`REVOKE pg_read_all_data FROM ${role}`)).toBe("");
+		expect(admin(`CREATE ROLE ${other} LOGIN`)).toBe("");
+		expect(admin(`GRANT ${role} TO ${other}`)).toBe("");
+		expect(clone()).toContain("unsafe grant");
+		previous();
+		expect(admin(`REVOKE ${role} FROM ${other}`)).toBe("");
 		expect(admin(`CREATE DATABASE ${target}_incoming`)).toBe("");
 		expect(clone()).toContain("scratch");
 		expect(admin(`DROP DATABASE ${target}_incoming`)).toBe("");
@@ -115,7 +121,7 @@ psql -Xw -d ${target}_incoming -c "set search_path=public; ${drift}"
 		expect(query(db.name, "ob", marker)).toBe("source");
 	} finally {
 		for (const suffix of ["", "_incoming", "_old"]) admin(`DROP DATABASE IF EXISTS ${target}${suffix}`);
-		admin(`DROP ROLE IF EXISTS ${role}`);
+		admin(`DROP ROLE IF EXISTS ${role}, ${other}`);
 		await db.drop();
 		rmSync(home, { recursive: true, force: true });
 	}

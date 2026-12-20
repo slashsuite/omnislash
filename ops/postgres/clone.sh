@@ -47,7 +47,7 @@ check_role() {
   [[ $(admin "SELECT rolcanlogin AND NOT (rolsuper OR rolcreatedb OR rolcreaterole
     OR rolreplication OR rolbypassrls OR oid=(SELECT datdba FROM pg_database WHERE datname='$source_db')
     OR has_database_privilege(oid,'$source_db','CONNECT'))
-    AND NOT EXISTS (SELECT FROM pg_auth_members WHERE member=r.oid)
+    AND NOT EXISTS (SELECT FROM pg_auth_members WHERE member=r.oid OR roleid=r.oid)
     FROM pg_roles r WHERE rolname='$role'") == t ]] || fail "unsafe grant role"
 }
 check_role
