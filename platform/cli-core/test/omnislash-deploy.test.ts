@@ -55,6 +55,8 @@ function fixture() {
   command("git", "clone", "remote", repo);
   const sha = commit();
   writeFileSync(env.OMNISLASH_PG_URL_FILE, "postgres://127.0.0.1/test");
+  // Keep the runner and both freshness bounds on one clock even if wall time steps back.
+  writeFileSync(join(bin, "date"), "#!/bin/bash\necho 2026-01-01T00:00:00.000Z\n", { mode: 0o755 });
   for (const name of ["bun", "ob", "curl", "pg_dump", "sudo", "systemctl", "sleep"]) {
     writeFileSync(join(bin, name), `#!/bin/bash
 echo "\${0##*/} $*" >> "$LOG"
