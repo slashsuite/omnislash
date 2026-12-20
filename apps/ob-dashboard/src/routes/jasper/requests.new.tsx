@@ -1,6 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState, type FormEvent } from "react";
-import { createJasperRequest, warning } from "../../server/jasper/intake.ts";
+import { warning } from "../../lib/intake-warning.ts";
+import { createJasperRequest } from "../../server/jasper/intake.ts";
 
 export const Route = createFileRoute("/jasper/requests/new")({ component: NewRequest });
 

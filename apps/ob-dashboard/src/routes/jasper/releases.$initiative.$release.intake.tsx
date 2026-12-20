@@ -1,5 +1,6 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import { getIntake, warning } from "../../server/jasper/intake.ts";
+import { warning } from "../../lib/intake-warning.ts";
+import { getIntake } from "../../server/jasper/intake.ts";
 
 export const Route = createFileRoute("/jasper/releases/$initiative/$release/intake")({
   loader: async ({ params, location }) => {

@@ -75,7 +75,7 @@ export function identity(raw: string) {
   return { google_sub: "jasper-smoke", name: "Jasper smoke test", email: `jasper-smoke@${domain}`, hd: domain };
 }
 
-const properties = new Set(["stayedSignedIn", "noHttpErrorCodes", "noUncaughtExceptions",
+const properties = new Set(["jasperHydrates", "stayedSignedIn", "noHttpErrorCodes", "noUncaughtExceptions",
   "noUnhandledPromiseRejections", "noConsoleErrors", "markerPersists"]);
 
 type Metadata = {
