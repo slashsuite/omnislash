@@ -13,6 +13,7 @@
     "apps/cli": {
       "entry": [
         "src/sentry/selftest.ts",
+        "src/api/serve.ts",
         "src/t3/probe.ts",
         "src/t3/surface-probe.ts",
         "src/plugin-api.ts",
