@@ -9,7 +9,8 @@ import { setCompanyRole } from "../src/staff.ts";
 import { preparePackage } from "./package-snapshot-story.ts";
 import { at, ceo, key } from "./staff-story.ts";
 
-const UNRECORDED = ["check-5", "check-7", "check-8", "check-9", "check-10", "overlap", "recheck", "cost"];
+// The same four the Scoping page marks; the other checks show their real gaps on both pages.
+const UNRECORDED = ["check-7", "check-8", "check-10", "recheck"];
 const ORDER = ["check-1", "check-2", "check-3", "check-4", "check-5", "check-6", "check-7", "check-8", "check-9", "check-10", "overlap", "recheck", "cost"];
 
 export async function prepareGate(s: Store, beforeFreeze?: (p: Awaited<ReturnType<typeof preparePackage>>) => Promise<void>) {
@@ -48,6 +49,7 @@ export async function scopedGateStory(s: Store) {
   expect(by("check-3").gaps).toEqual([2, 3, 4, 5, 6, 7, 8, 9].map(n => `F${n} has no acceptance criteria`));
   expect(by("check-6").state).toBe("gaps");
   for (const cid of UNRECORDED) expect(by(cid)).toMatchObject({ state: "not_recorded", gaps: [] });
+  for (const cid of ["check-5", "check-9", "overlap", "cost"]) expect(by(cid).state).toBe("gaps");
 
   passingChecksCase();
 

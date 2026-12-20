@@ -7,10 +7,12 @@ import { recordItem } from "../../cli/src/popia.ts";
 import { createSidecar } from "../../cli/src/realtime.ts";
 import { settingFor } from "../../cli/src/settings.ts";
 import { freshDb } from "../../cli/test/helpers.ts";
+import { scopedGateView } from "../../cli/src/scoped-gate.ts";
 import { prepareGate } from "../../cli/test/scoped-gate-story.ts";
 import { key } from "../../cli/test/staff-story.ts";
 import { provideStore } from "../provided-store.ts";
 import { createObHandler } from "../serve-handler.ts";
+import { loadScoping, NOT_RECORDED } from "../src/server/jasper/scoping-facts.ts";
 
 test("built Jasper shows the scoped gate from the frozen snapshot without evidence or reasons", async () => {
   const db = freshDb();
@@ -52,5 +54,19 @@ test("built Jasper shows the scoped gate from the frozen snapshot without eviden
     sidecar.stop();
     await server.stop(true);
     db.close();
+  }
+});
+
+test("the scoped gate and the scoping page give a release the same check results", async () => {
+  const store = sqliteStoreFor(freshDb());
+  await prepareGate(store);
+  const scoping = (await loadScoping(store, key, "R1"))!.checks;
+  const gate = (await scopedGateView(store, `${key}/R1`)).checks;
+  expect(gate.map(c => c.id)).toEqual(scoping.map(c => c.id));
+  for (const c of gate) {
+    const other = scoping.find(x => x.id === c.id)!;
+    const state = other.pass ? "pass" : other.gaps.includes(NOT_RECORDED) ? "not_recorded" : "gaps";
+    expect([c.id, c.state]).toEqual([c.id, state]);
+    if (c.state === "gaps") expect([c.id, c.gaps]).toEqual([c.id, other.gaps]);
   }
 });

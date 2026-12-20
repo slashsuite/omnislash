@@ -6,13 +6,10 @@ import { jasperWrite, type WriteCaller } from "./jasper-write.ts";
 import { listSnapshots, showSnapshot } from "./package-snapshot.ts";
 import { moveRelease, RELEASE_STAGES } from "./releases.ts";
 import type { StaffDirectory } from "./staff.ts";
-import { freezeChecks, type ReleaseFacts } from "../../../platform/state-machine/src/release-checks.ts";
+import { jasperChecks, jasperFacts, UNRECORDED } from "./release-facts.ts";
 
 type SnapshotItem = { source: string; key: string; content: Record<string, unknown> };
 export type GateCheck = { id: string; label: string; state: "pass" | "gaps" | "not_recorded"; gaps: string[]; note?: string };
-
-// Jasper keeps no record yet for these checks, so they are never shown as a pass.
-const NOT_RECORDED = new Set(["check-5", "check-7", "check-8", "check-9", "check-10", "overlap", "recheck", "cost"]);
 
 const text = (v: unknown) => typeof v === "string" && v ? v : undefined;
 const num = (v: unknown) => typeof v === "number" ? v : undefined;
@@ -33,29 +30,23 @@ export function snapshotChecks(items: SnapshotItem[]): GateCheck[] {
       ...(scopeKey && { scopeKey }), ...(owner && { owner }), ...(step !== undefined && { step }),
     };
   });
-  const steps = [...new Set(requirements.flatMap(r => r.step === undefined ? [] : [r.step]))]
-    .map(step => ({ step, requiredConditions: [] }));
-  const facts: ReleaseFacts = {
-    provider: false, sponsorAssignedByCeo: false, sensitiveDataPassed: false, discoveryBudgetRecorded: false,
+  const facts = jasperFacts({
     popia: items.filter(i => i.source === "popia").map(i => {
       const d = i.content.decision;
       return { key: i.key, discovery: Boolean(i.content.discovery),
         ...(d === "cleared" || d === "not_applicable" ? { ioDecision: d } : {}) };
     }),
-    processValidated: false, mapValidated: false, namesAndPlacesOnly: false, baseline: {},
-    sr1: { used: false }, sr4: { used: false }, sr2Approved: false,
-    questions: plan("question").map(issue), risks: plan("risk").map(issue), sources: [],
+    questions: plan("question").map(issue), risks: plan("risk").map(issue),
     scope: plan("scope").map(i => {
       const state = i.content.scope_state;
       return { key: i.key, scopeState: state === "in" || state === "out" ? state : null };
     }),
     requirements,
     criteria: plan("criterion").map(i => ({ key: i.key, covers: text(i.content.covers) ? [text(i.content.covers)!] : [] })),
-    claims: [], purposes: [], steps, conditions: [], scopeChangedOn: "", evidence: [], costRecorded: false,
-    peopleConfirmed: false, usesProvider: false, providerTestsConfirmed: false, dependencies: [],
-  };
-  return freezeChecks(facts).map(({ id, label, pass, gaps }) => {
-    if (NOT_RECORDED.has(id)) return { id, label, state: "not_recorded", gaps: [] };
+  });
+  // Same results as the Scoping page; a check with no record in Jasper shows as not recorded, never as a gap.
+  return jasperChecks(facts).map(({ id, label, pass, gaps }) => {
+    if (UNRECORDED.has(id)) return { id, label, state: "not_recorded", gaps: [] };
     const row: GateCheck = { id, label, state: pass ? "pass" : "gaps", gaps };
     if (id === "check-1") row.note = "Sources are not recorded in Jasper yet.";
     return row;
