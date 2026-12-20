@@ -30,9 +30,24 @@ const deployRow = (sha: string) => ["deploy", "record", "--target", "live", "--h
 const smoke = (sha: string, result: string, ...rest: string[]) => ["deploy", "smoke", "record", "--target", "live", "--sha", sha, "--result", result, ...rest];
 
 describe("ob deploy smoke record (local)", () => {
+  test("redeploying the same revision invalidates a pass even if recording fails", async () => {
+    const path = freshDbPath();
+    const status = async () => JSON.parse((await runCli(path, ["deploy", "status", "--json"])).out)[0];
+    await runCli(path, [...deployRow(SHA_A), "--at", T1]);
+    await runCli(path, smoke(SHA_A, "pass", "--at", T1));
+    expect((await status()).smoke.verified).toBe(true);
+    await runCli(path, [...deployRow(SHA_A), "--at", T2]);
+    expect((await runCli(path, smoke(SHA_A, "error", "--report-file", reportFile("").concat(".missing")))).code).toBe(2);
+    expect(await status()).toMatchObject({ result: "ok", at: T2, smoke: null });
+    expect((await runCli(path, ["deploy", "status"])).out).toContain("not verified");
+    await runCli(path, smoke(SHA_A, "pass", "--at", T2));
+    expect((await status()).smoke.verified).toBe(true);
+    expect((await runCli(path, ["deploy", "status"])).out).not.toContain("not verified");
+  });
+
   test("each result records and status reads it for the served sha", async () => {
     const path = freshDbPath();
-    await runCli(path, deployRow(SHA_A));
+    await runCli(path, [...deployRow(SHA_A), "--at", T1]);
     const none = await runCli(path, ["deploy", "status"]);
     expect(none.out).toMatch(/not verified$/m);
     expect(JSON.parse((await runCli(path, ["deploy", "status", "--json"])).out)[0].smoke).toBeNull();
@@ -58,7 +73,7 @@ describe("ob deploy smoke record (local)", () => {
 
   test("a fail row only, then a pass row: not verified (fail: <step>), then verified", async () => {
     const path = freshDbPath();
-    await runCli(path, deployRow(SHA_A));
+    await runCli(path, [...deployRow(SHA_A), "--at", T1]);
     await runCli(path, smoke(SHA_A, "fail", "--step", "report", "--at", T1));
     expect((await runCli(path, ["deploy", "status"])).out).toContain("not verified (fail: report)");
     await runCli(path, smoke(SHA_A, "pass", "--at", T2));
@@ -69,7 +84,7 @@ describe("ob deploy smoke record (local)", () => {
 
   test("a smoke row for another sha does not verify the served one, and a fail never changes the deploy row", async () => {
     const path = freshDbPath();
-    await runCli(path, deployRow(SHA_A));
+    await runCli(path, [...deployRow(SHA_A), "--at", T1]);
     await runCli(path, smoke(SHA_B, "pass"));
     await runCli(path, smoke(SHA_A, "fail", "--step", "login"));
     const j = JSON.parse((await runCli(path, ["deploy", "status", "--json"])).out)[0];
@@ -80,7 +95,7 @@ describe("ob deploy smoke record (local)", () => {
 
   test("an older --at for the same target and sha is a no-op", async () => {
     const path = freshDbPath();
-    await runCli(path, deployRow(SHA_A));
+    await runCli(path, [...deployRow(SHA_A), "--at", T1]);
     await runCli(path, smoke(SHA_A, "pass", "--at", T2));
     const old = await runCli(path, smoke(SHA_A, "fail", "--step", "login", "--at", T1));
     expect(old.code).toBe(0);
@@ -226,7 +241,7 @@ async function withApi(fn: (call: (path: string, body?: unknown) => Promise<{ st
 describe("POST /deploys/smoke and GET /deploys smoke (real Postgres)", () => {
   test("records each rule the CLI has, and status reads the served sha's row", async () => {
     await withApi(async (call) => {
-      expect((await call("/deploys", { target: "live", host: "api-host", unit: "u", sha: SHA_A, result: "ok" })).status).toBe(201);
+      expect((await call("/deploys", { target: "live", host: "api-host", unit: "u", sha: SHA_A, result: "ok", at: T1 })).status).toBe(201);
       expect((await call("/deploys")).body.deploys[0].smoke).toBeNull();
 
       const fail = await call("/deploys/smoke", { target: "live", sha: SHA_A, result: "fail", step: "login", report: "{}", at: T1 });

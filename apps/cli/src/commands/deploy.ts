@@ -147,7 +147,7 @@ export async function listDeployStatus(db: Database | Store): Promise<DeployStat
         .where(inArray(t.sha, shas))) as Omit<DeploySmokeRow, "report">[]);
   return rows.map((r) => ({
     ...r,
-    smoke: smokeStatus(smokes.find((s) => s.target === r.target && s.sha === r.sha)),
+    smoke: smokeStatus(smokes.find((s) => s.target === r.target && s.sha === r.sha && (r.result !== "ok" || s.at >= r.at))),
   }));
 }
 
