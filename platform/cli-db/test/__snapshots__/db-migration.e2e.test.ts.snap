@@ -3832,6 +3832,13 @@ exports[`DB migration safety-net (097) schema fingerprint is stable (golden the 
       "pk": 0,
       "type": "TEXT",
     },
+    {
+      "dflt": null,
+      "name": "smoke_run_id",
+      "notnull": 0,
+      "pk": 0,
+      "type": "TEXT",
+    },
   ],
   "initiative_release": [
     {

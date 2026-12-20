@@ -1182,6 +1182,7 @@ export const initiative = pgTable("initiative", {
   key: text().primaryKey(),
   seq: integer().notNull(),
   workspace: text().$type<"live" | "test">().notNull().default("live"),
+  smoke_run_id: text(),
   title: text().notNull(),
   business: text().notNull(),
   created_at: text().notNull(),

@@ -281,6 +281,13 @@
       "when": 1797779300156,
       "tag": "0039_initiative_workspace",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797784100982,
+      "tag": "0040_jasper_smoke_run",
+      "breakpoints": true
     }
   ]
 }
