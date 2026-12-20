@@ -1320,6 +1320,20 @@ export const initiativeRelease = sqliteTable("initiative_release", {
   closed_at: text(),
 }, (t) => [uniqueIndex("initiative_release_seq").on(t.initiative_key, t.seq)]);
 
+export const releaseIntake = sqliteTable("release_intake", {
+  release_id: text().primaryKey().references(() => initiativeRelease.id),
+  problem: text().notNull(),
+  who_today: text().notNull(),
+  volume: text().notNull(),
+  time_per_item: text(),
+  success: text().notNull(),
+  safe_example: text().notNull(),
+  requested_by: text().notNull(),
+  revision: integer().notNull().default(1),
+  updated_by: text().notNull(),
+  updated_at: text().notNull(),
+});
+
 export const staffRole = sqliteTable("staff_role", {
   id: integer().primaryKey({ autoIncrement: true }),
   email: text().notNull(),

@@ -1,6 +1,6 @@
 # OmniSlash facts
 
-Checked against main at f8c49e3b on 2026-12-20.
+Checked against main at 864a8df7 on 2026-12-20.
 
 ## What it is
 OmniSlash is a command-line tool for keeping track of tickets, projects and the agents that work on them.
@@ -8,6 +8,7 @@ It is in alpha, so anything may change or break.
 
 ## Today
 - `jasper-link`: Incident mail uses opaque `/jasper/l/<id>` links. Jasper checks current officer or deputy access on every open and returns signed-out viewers to the link after sign-in.
+- `jasper-intake`: A signed-in staff member can raise a request at `/jasper/requests/new` and read its Intake screen at `/jasper/releases/<key>/<release>/intake`.
 - `reference-doc-version`: `ob doc show` prints the current version (kept versions plus one). `ob doc set --expect-version <n>` refuses a stale save. Without the flag, saves work as before.
 - `package-snapshot`: During Scoping, a signed-in PM can freeze the document version, planning items and POPIA checks. This session-only operation has no screen or command yet. Admins can list, inspect and compare frozen packages with `ob release snapshots`, `ob release snapshot` and `ob release compare`.
 - `jasper-write`: Plan and capability writes screen submitted text and stamp the caller in the save transaction. Decisions and owner writes require a signed-in active staff member with the required role.
