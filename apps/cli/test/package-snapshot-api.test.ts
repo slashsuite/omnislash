@@ -1,4 +1,4 @@
-import { packageSnapshotStory } from "./package-snapshot-story.ts";
+import { preparePackage } from "./package-snapshot-story.ts";
 import { expect, test } from "bun:test";
 import type { ApiTransport } from "../src/api/client.ts";
 import { createObApi } from "../src/api/server.ts";
@@ -9,7 +9,10 @@ test("release package reads match locally and through the admin API", async () =
   const db = freshDb();
   try {
     const store = sqliteStoreFor(db);
-    const { id, releaseId } = await packageSnapshotStory(store);
+    const { id, releaseId, freeze, add } = await preparePackage(store);
+    await freeze();
+    await add("scope", "Additional scope");
+    await add("requirement", "Additional requirement");
     const token = "test-token";
     const api = createObApi({
       store: async () => store,

@@ -2,7 +2,7 @@ import { expect, setSystemTime } from "bun:test";
 import { eq } from "drizzle-orm";
 import { planAdd, planRead, planSet } from "../src/commands/plan.ts";
 import type { Store } from "../src/db/store.ts";
-import { createItem, editItem } from "../src/items.ts";
+import { createItem, editItem, getItem } from "../src/items.ts";
 import { createSigninSession } from "../src/jasper-signin.ts";
 import { compareSnapshot, freezeSnapshot, listSnapshots, showSnapshot } from "../src/package-snapshot.ts";
 import { openChecklist } from "../src/popia.ts";
@@ -11,7 +11,7 @@ import { assignProjectRole, bootstrapCeo, setCompanyRole, type StaffDirectory } 
 import { registerTestProject } from "./helpers.ts";
 import { at, ceo, initiative, key, sponsor } from "./staff-story.ts";
 
-export async function packageSnapshotStory(s: Store) {
+export async function preparePackage(s: Store) {
   const releaseId = key + "/R1", id = releaseId + "/S-9";
   const directory: StaffDirectory = { employment: async () => "active" };
   const pm = "manager@example.test", owner = "owner@example.test";
@@ -45,6 +45,11 @@ export async function packageSnapshotStory(s: Store) {
   const freeze = (patch = {}) => freezeSnapshot(s, { directory }, { personId }, { ...input, ...patch });
   const events = () => s.q.select().from(e).where(eq(e.type, "jasper.write"));
   const f3 = (await planRead(s, key + ":F3")).id;
+  return { id, releaseId, doc, directory, personId, ownerId, actor, input, events, f3, add, freeze };
+}
+
+export async function packageSnapshotStory(s: Store) {
+  const { id, releaseId, doc, directory, personId, ownerId, actor, input, events, f3, add, freeze } = await preparePackage(s);
   await expect(freezeSnapshot(s, {}, { by: "admin" }, input)).rejects.toThrow("snapshot.freeze is a decision and needs a signed-in person");
   await expect(freezeSnapshot(s, { directory }, { personId: ownerId }, input)).rejects.toThrow("Decision role required");
   await moveRelease(s, releaseId, { fromStage: 3, toStage: 4 });
@@ -57,12 +62,14 @@ export async function packageSnapshotStory(s: Store) {
   expect(await events()).toHaveLength(0);
   expect(await listSnapshots(s, releaseId)).toHaveLength(8);
   const frozen_at = "2027-01-12T09:00:00.000Z";
+  const updated = (await getItem(s, doc))!.updated_at;
   setSystemTime(new Date(frozen_at));
   try {
     expect(await freeze()).toMatchObject({ id, frozen_at, doc_version: 9, person_id: personId, frozen_by: actor, item_count: 43 });
   } finally {
     setSystemTime();
   }
+  expect((await getItem(s, doc))!.updated_at).toBe(updated);
   expect(await events()).toMatchObject([{ source: "jasper", actor }]);
   expect((await listSnapshots(s, releaseId))[0]).toMatchObject({ id, item_count: 43 });
   await expect(listSnapshots(s, key + "/R2")).rejects.toThrow("no release");
@@ -86,5 +93,5 @@ export async function packageSnapshotStory(s: Store) {
   for (const [key, status] of Object.entries({ S8: "new", F10: "new", S1: "same", F9: "gone" }))
     expect(changes.find(i => i.key === key)?.status).toBe(status);
   await expect(compareSnapshot(s, id, ["S8", "S99"])).rejects.toThrow(`S99 is not in ${id} and is not an item of ${releaseId}`);
-  return { freeze, f3, releaseId, id };
+  return { freeze, f3, releaseId, directory, personId };
 }

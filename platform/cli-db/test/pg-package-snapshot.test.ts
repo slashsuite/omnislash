@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { planSet } from "../../../apps/cli/src/commands/plan.ts";
 import { openStore } from "../../../apps/cli/src/db/store.ts";
-import { showSnapshot } from "../../../apps/cli/src/package-snapshot.ts";
+import { createItem } from "../../../apps/cli/src/items.ts";
+import { freezeSnapshot, showSnapshot } from "../../../apps/cli/src/package-snapshot.ts";
 import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
 import { spawnBudget } from "../../../apps/cli/test/helpers.ts";
 import { packageSnapshotStory } from "../../../apps/cli/test/package-snapshot-story.ts";
@@ -11,7 +12,7 @@ test("Frozen release packages serialize with other freezes and planning edits on
   const connect = () => openStore({ kind: "postgres", connection: lease.options as unknown as Record<string, unknown> });
   const store = await connect(), writer = await connect();
   try {
-    const { freeze, f3, releaseId } = await packageSnapshotStory(store);
+    const { freeze, f3, releaseId, directory, personId } = await packageSnapshotStory(store);
     let pending: ReturnType<typeof freeze>;
     async function startBlockedFreeze() {
       pending = freeze();
@@ -22,7 +23,12 @@ test("Frozen release packages serialize with other freezes and planning edits on
       await startBlockedFreeze();
     });
     expect((await pending!).n).toBe(10);
-    const pair = await Promise.all([freeze(), freeze()]);
+    // A shared document lock could serialize the pair even with no release lock.
+    const doc = await createItem(writer, { type: "reference", title: "Other package" });
+    const pair = await Promise.all([
+      freeze(),
+      freezeSnapshot(writer, { directory }, { personId }, { releaseId, doc, docVersion: 1 }),
+    ]);
     expect(pair.map(row => row.n).sort((a, b) => a - b)).toEqual([11, 12]);
     await writer.txn("hold planning edit", async tx => {
       await planSet(tx, f3, { expect: 2, title: "Committed during freeze" });
