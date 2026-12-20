@@ -253,6 +253,13 @@
       "when": 1797745657672,
       "tag": "0035_package_snapshot",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797752940394,
+      "tag": "0036_steering_decision",
+      "breakpoints": true
     }
   ]
 }
