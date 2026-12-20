@@ -99,6 +99,9 @@ describe("migration atomicity + repair (223)", () => {
         expect(() => applyMigrations(db, [migration])).toThrow(MigrationError);
         expect(recorded(db, migration.tag)).toBe(false);
       };
+      db.exec("CREATE UNIQUE INDEX INITIATIVE_SEQ_UNIQUE ON initiative(seq)");
+      refuse();
+      db.exec("DROP INDEX INITIATIVE_SEQ_UNIQUE");
       db.exec("DROP INDEX initiative_workspace_seq");
       refuse();
       db.exec("CREATE UNIQUE INDEX initiative_workspace_seq ON initiative(seq)");
