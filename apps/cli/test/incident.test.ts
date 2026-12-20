@@ -1,10 +1,11 @@
+import { openLink } from "../src/jasper-link.ts";
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import { openStore, type Store } from "../src/db/store.ts";
-import { raiseIncident, readIncident, renderIncidentMail, unroutedIncidents } from "../src/incident.ts";
+import { raiseIncident, readIncident, renderIncidentMailFor, unroutedIncidents } from "../src/incident.ts";
 import { needsYouFor, sendPendingMail } from "../src/needs-you.ts";
 
 const routing = { io: "io@example.com", deputyIo: "deputy.io@example.com" };
@@ -29,9 +30,7 @@ afterEach(async () => {
 const mails = () => store.q.select().from(store.t.mailOutbox);
 async function render(kind: string, ref: string, db: Store) {
   expect(kind).toBe("incident_raised");
-  const i = db.t.incident;
-  const [receipt] = await db.q.select({ ref: i.ref, received_at: i.received_at, source: i.source }).from(i).where(eq(i.ref, ref));
-  return renderIncidentMail(receipt!, "https://example.com");
+  return renderIncidentMailFor(db, ref, "https://example.com");
 }
 
 test("receipt is visible on another connection before checking, saved body follows current grants", async () => {
@@ -114,11 +113,17 @@ test("normalized routing, empty details, distinct references and collision retry
 test("concurrent sends and repeat run deliver only safe operator receipts", async () => {
   const alertKey = "private-alert-key";
   const { ref } = await raiseIncident(store, { ...input, source: "operator_alert", raisedBy: "job-name", alertKey }, deps);
+  await store.q.insert(store.t.staffRole).values({ email: routing.io, role: "io", set_by: raisedBy, set_at: receivedAt });
   const sent: string[] = [];
   const run = () => sendPendingMail(store, { async send({ to, text, subject }) {
     sent.push(to);
     expect(subject).toBe(`Incident ${ref} needs you`);
-    expect(text).toBe(`${ref} received ${receivedAt}, raised from an operator alert\nhttps://example.com/jasper/incident/${ref}`);
+    const url = text.split("\n")[1]!;
+    expect(text).toBe(`${ref} received ${receivedAt}, raised from an operator alert\n${url}`);
+    expect(url).toMatch(/^https:\/\/example\.com\/jasper\/l\/[A-Za-z0-9_-]{43}$/);
+    expect(url).not.toContain(ref);
+    const link = await openLink(store, { employment: async () => "active" }, url.split("/").pop()!, routing.io);
+    expect(link?.incident.ref).toBe(ref);
     await Bun.sleep(5);
   } }, render);
   await Promise.all([run(), run()]);

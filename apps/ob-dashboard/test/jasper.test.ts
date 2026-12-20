@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
+import { createLink } from "../../cli/src/jasper-link.ts";
+import { raiseIncident } from "../../cli/src/incident.ts";
 import { freshDb } from "../../cli/test/helpers.ts";
 import { sqliteStoreFor } from "../../cli/src/db/store.ts";
 import { createSidecar } from "../../cli/src/realtime.ts";
@@ -36,7 +38,7 @@ test("built Jasper signs in through discovery, rejects personal accounts and rev
     expect(params.get("code")).toBe("grant");
     expect(createHash("sha256").update(params.get("code_verifier")!).digest("base64url")).toBe(challenge);
     const claims = { iss: origin, aud: "client", nonce, exp: Date.now()/1000 + 60, email,
-      sub: "123", name: "Sam", email_verified: true, hd: email.split("@")[1] };
+      sub: email === "other@example.com" ? "456" : "123", name: "Sam", email_verified: true, hd: email.split("@")[1] };
     return Response.json({ id_token: "e30." + Buffer.from(JSON.stringify(claims)).toString("base64url") + "." });
   } });
   const issuer = fake.url.origin;
@@ -61,8 +63,8 @@ test("built Jasper signs in through discovery, rejects personal accounts and rev
   const start = "/jasper/auth/start";
   const sessions = () => store.q.select().from(store.t.signinSession);
   const domain = (value: string) => setConfig(store, "jasper_signin_domain", value);
-  async function login() {
-    const res = await get(start);
+  async function login(path = start) {
+    const res = await get(path);
     expect(res.status).toBe(302);
     const flow = res.headers.get("set-cookie")!.split(";")[0]!;
     const authorize = new URL(res.headers.get("location")!);
@@ -72,9 +74,9 @@ test("built Jasper signs in through discovery, rejects personal accounts and rev
     expect(callback.origin).toBe(base);
     return get(callback.pathname + callback.search, flow);
   }
-  async function signedIn() {
-    const res = await login();
-    expect(res.headers.get("location")).toBe("/jasper");
+  async function signedIn(path = start, destination = "/jasper") {
+    const res = await login(path);
+    expect(res.headers.get("location")).toBe(destination);
     const cookies = res.headers.getSetCookie();
     expect(cookies.some(c => c.startsWith("jasper_oidc_flow=;") && c.includes("Max-Age=0"))).toBeTrue();
     const session = cookies.find(c => c.startsWith("jasper_session="))!;
@@ -110,10 +112,35 @@ test("built Jasper signs in through discovery, rejects personal accounts and rev
     expect((await login()).headers.get("location")).toStartWith("/jasper/sign-in?error=");
     expect(await sessions()).toHaveLength(0);
     email = "sam@example.com";
-    const second = await signedIn();
+    const { ref, receivedAt } = await raiseIncident(store, {
+      raisedBy: "reporter@example.com", source: "staff", details: "Saved incident details",
+    }, { routing: { io: email, deputyIo: null }, checkDetails: async () => ({ verdict: "pass" }) });
+    await store.q.insert(store.t.staffRole).values({ email, role: "io", set_by: "admin", set_at: receivedAt });
+    const path = "/jasper/l/" + await createLink(store, "incident", ref);
+    const redirect = new URL((await get(path)).headers.get("location")!, base);
+    expect(redirect.pathname).toBe("/jasper/sign-in");
+    expect(redirect.searchParams.get("returnTo")).toBe(path);
+    const signIn = await (await get(redirect.pathname + redirect.search)).text();
+    const href = signIn.match(/href="(\/jasper\/auth\/start\?[^"]+)"/)?.[1];
+    expect(href).toBe(start + "?returnTo=" + encodeURIComponent(path));
+    const second = await signedIn(href, path);
+    const page = await (await get(path, second)).text();
+    for (const value of [ref, receivedAt, "Raised by staff", "Saved incident details"]) expect(page).toContain(value);
+    async function unavailable(url: string, session: string) {
+      const html = await (await get(url, session)).text();
+      expect(html).toContain("This link is not available to you.");
+      expect(html).not.toContain(ref);
+      expect(html).not.toContain("Saved incident details");
+    }
+    await unavailable("/jasper/l/" + "x".repeat(43), second);
+    email = "other@example.com";
+    const other = await signedIn();
+    await unavailable(path, other);
+    await store.q.update(store.t.staffRole).set({ ended_at: new Date().toISOString() });
+    await unavailable(path, second);
     await domain("");
     expect((await get("/jasper", second)).headers.get("location")).toContain("/jasper/sign-in");
-    expect(await sessions()).toHaveLength(1);
+    expect(await sessions()).toHaveLength(2);
   } finally {
     sidecar.stop();
     await server.stop(true);

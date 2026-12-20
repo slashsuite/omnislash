@@ -1154,6 +1154,13 @@ export const signinSession = pgTable("signin_session", {
 	expires_at: text().notNull(),
 });
 
+export const jasperLink = pgTable("jasper_link", {
+	id: text().primaryKey(),
+	kind: text().notNull(),
+	target: text().notNull(),
+	created_at: text().notNull(),
+});
+
 export const initiative = pgTable("initiative", {
   key: text().primaryKey(),
   seq: integer().notNull().unique(),

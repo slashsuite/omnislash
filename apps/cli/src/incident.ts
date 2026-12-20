@@ -1,9 +1,11 @@
+import { createLink } from "./jasper-link.ts";
 import { and, count, eq, isNull, lt } from "drizzle-orm";
 import type { Store } from "./db/store.ts";
 import { recordEventFor } from "./events.ts";
 import { normalizeEmail, queueNotification } from "./needs-you.ts";
 
 type Routing = { io: string | null; deputyIo: string | null };
+type ReadRouting = { io: string | string[] | null; deputyIo: string | string[] | null };
 type Incident = Store["t"]["incident"]["$inferSelect"];
 type DetailVerdict = { verdict: "pass" } | { verdict: "refuse" } | { verdict: "hold"; holdId: string };
 type Input = { raisedBy: string; source: Incident["source"]; alertKey?: string; details?: string };
@@ -66,22 +68,29 @@ async function saveDetails(store: Store, ref: string, body: string, check: Depen
   }
 }
 
-export async function readIncident(store: Store, ref: string, viewerEmail: string, routing: Routing) {
+export async function readIncident(store: Store, ref: string, viewerEmail: string, routing: ReadRouting) {
   const email = normalizeEmail(viewerEmail);
-  if (!email || ![routing.io, routing.deputyIo].some(person => person && normalizeEmail(person) === email)) return null;
+  if (!email || ![routing.io, routing.deputyIo].flat().some(person => person && normalizeEmail(person) === email)) return null;
   const { incident: i, incidentDetail: d } = store.t;
   const [row] = await store.q.select({ ref: i.ref, received_at: i.received_at, source: i.source, detail_state: i.detail_state, body: d.body })
     .from(i).leftJoin(d, and(eq(i.ref, d.ref), eq(i.detail_state, "saved"))).where(eq(i.ref, ref));
   return row ?? null;
 }
 
-export function renderIncidentMail(incident: Pick<Incident, "ref" | "received_at" | "source">, linkBase: string) {
+function renderIncidentMail(incident: Pick<Incident, "ref" | "received_at" | "source">, linkBase: string, linkId: string) {
   const { ref, received_at, source } = incident;
   const origin = source === "staff" ? "raised by staff" : "raised from an operator alert";
   return {
     subject: `Incident ${ref} needs you`,
-    text: `${ref} received ${received_at}, ${origin}\n${linkBase.replace(/\/$/, "")}/jasper/incident/${ref}`,
+    text: `${ref} received ${received_at}, ${origin}\n${linkBase.replace(/\/$/, "")}/jasper/l/${linkId}`,
   };
+}
+
+export async function renderIncidentMailFor(store: Store, ref: string, linkBase: string) {
+  const i = store.t.incident;
+  const [receipt] = await store.q.select({ ref: i.ref, received_at: i.received_at, source: i.source }).from(i).where(eq(i.ref, ref));
+  if (!receipt) throw new TypeError("Incident receipt missing");
+  return renderIncidentMail(receipt, linkBase, await createLink(store, "incident", ref));
 }
 
 export async function unroutedIncidents(store: Store, now: string, minutes: number) {
