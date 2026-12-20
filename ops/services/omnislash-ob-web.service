@@ -1,0 +1,25 @@
+[Unit]
+Description=OmniSlash ob-web HTTPS
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=omnislash
+Group=omnislash
+WorkingDirectory=/opt/omnislash
+Environment=HOME=/home/omnislash
+Environment=OMNISLASH_DIR=/opt/omnislash
+Environment=OMNISLASH_STORE=postgres
+Environment=OMNISLASH_PG_URL_FILE=/home/omnislash/.omnislash_pg_url
+Environment=OMNISLASH_MASTER_KEY_FILE=/etc/omnislash/master.key
+Environment=HOST=127.0.0.1 PORT=5070
+EnvironmentFile=/etc/omnislash/ob-web.env
+ExecStartPre=/usr/local/lib/omnislash/preflight.sh ob-web
+ExecStart=/usr/local/bin/bun --no-env-file /opt/omnislash/apps/ob-dashboard/serve.ts
+Restart=on-failure
+RestartSec=5s
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
