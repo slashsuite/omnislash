@@ -28,7 +28,7 @@ export async function runRelease(ctx: Pick<Ctx, "flags" | "args" | "mode">, load
     const rows = await load.compareSnapshot(id, keys);
     return render(rows, rows.map(r => `${r.key}  ${r.status}  ${r.frozen_revision ?? "-"} -> ${r.current_revision ?? "-"}`));
   }
-  if (ctx.args.length !== 1 || ctx.args[0] !== "list") throw new UsageError("usage: ob release list");
+  if (ctx.args.length !== 1 || ctx.args[0] !== "list") throw new UsageError("usage: ob release list | snapshots <release-id> | snapshot <snapshot-id> | compare <snapshot-id> [<key>...]");
   const { stage, status, limit } = ctx.flags;
   if (status === "") throw new UsageError("--status must be active, paused or closed");
   const result = await load.releases({

@@ -237,7 +237,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
 
   release: {
     section: "Tasks",
-    summary: "List releases and inspect frozen packages (admin only). Freeze requires a PM session and has no screen or command yet.",
+    summary: "List releases and inspect frozen packages (admin only)",
     usage: ["release list [--stage <n>] [--status <state>] [--limit <n>] [--json]", "release snapshots <release-id> [--json]", "release snapshot <snapshot-id> [--json]", "release compare <snapshot-id> [<key>...] [--json]"],
     flags: [
       { flag: "--stage <n>", description: "Filter by stage 1 to 7" },
@@ -245,6 +245,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       { flag: "--limit <n>", description: "Limit rows while keeping all matching counts" },
       { flag: "--json", description: "Print rows, total and counts" },
     ],
+    notes: ["Freeze requires a PM session during Scoping and has no screen or command yet."],
     examples: ["release list --status active --limit 6"],
   },
   tags: {
