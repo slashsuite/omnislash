@@ -1,4 +1,6 @@
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { useState, type ComponentProps } from "react";
+import { RequestForm } from "./requests.new.tsx";
+import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
 import { warning } from "../../lib/intake-warning.ts";
 import { getIntake } from "../../server/jasper/intake.ts";
 
@@ -12,12 +14,18 @@ export const Route = createFileRoute("/jasper/releases/$initiative/$release/inta
 });
 
 function Intake() {
+  const router = useRouter();
+  const [edit, setEdit] = useState<ComponentProps<typeof RequestForm>["edit"]>();
   const view = Route.useLoaderData();
   const params = Route.useParams();
   if (view.kind === "denied") return <p>You are not an active staff member</p>;
   if (view.kind === "missing") return <p>{`No project ${params.initiative}`}</p>;
   if (view.kind === "missingRelease") return <p>{`No release ${params.initiative} ${params.release}`}</p>;
   const { initiative, request, release, stages, sponsor, checks } = view;
+  if (edit && edit.initiative === params.initiative && edit.release === params.release) {
+    return <RequestForm workspace={view.workspace} edit={edit}
+      onClose={async () => { await router.invalidate(); setEdit(undefined); }} />;
+  }
   const panel = "space-y-5 rounded-xl border border-slate-700 bg-slate-900 p-5";
   return (
     <main className="mx-auto max-w-6xl space-y-5 px-5 py-8 text-base wrap-anywhere">
@@ -41,7 +49,14 @@ function Intake() {
       </ol>
       <div className="grid items-start gap-5 md:grid-cols-[3fr_2fr]">
         <section className={panel}>
-          <h2 className="text-xl font-semibold">Request</h2>
+          <div className="flex items-center justify-between">
+            <h2 className="text-xl font-semibold">Request</h2>
+            {view.canEdit && request && <button className="cursor-pointer rounded-md bg-blue-300 px-4 py-2 font-semibold text-slate-950"
+              onClick={() => setEdit({ ...params, revision: request.revision, fields: {
+                title: initiative.title, business: initiative.business, problem: request.problem, whoToday: request.who_today,
+                volume: request.volume, timePerItem: request.time_per_item ?? "", success: request.success, safeExample: request.safe_example,
+              } })}>Edit</button>}
+          </div>
           {request ? <dl className="space-y-4">
             {[
               ["Problem today", request.problem], ["People and tools", request.who_today],

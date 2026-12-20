@@ -1,6 +1,9 @@
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, isNull, ne } from "drizzle-orm";
 import { intakeChecks, type ReleaseFacts } from "../../../platform/state-machine/src/release-checks.ts";
 import { asStore, type Store } from "./db/store.ts";
+import { nowIso } from "./db.ts";
+import { hasOpenHold } from "./held-input.ts";
+import { smokeSubject } from "./jasper-signin.ts";
 import { UsageError } from "./errors.ts";
 import { jasperWrite } from "./jasper-write.ts";
 import { createInitiative, openRelease, RELEASE_STAGES } from "./releases.ts";
@@ -10,11 +13,15 @@ type Db = Parameters<typeof asStore>[0];
 const required = ["title", "business", "problem", "whoToday", "volume", "success", "safeExample"] as const;
 type Input = Record<typeof required[number], string> & { timePerItem?: string; workspace?: "live" | "test" };
 
-export async function createRequest(db: Db, directory: StaffDirectory, caller: { personId: number }, input: Input, at?: string) {
+function validate(input: Input) {
   for (const field of required) {
     if (typeof input?.[field] !== "string" || !input[field].trim()) throw new UsageError(`${field} is required`);
   }
   if (input.timePerItem !== undefined && typeof input.timePerItem !== "string") throw new UsageError("Invalid time per item");
+}
+
+export async function createRequest(db: Db, directory: StaffDirectory, caller: { personId: number }, input: Input, at?: string) {
+  validate(input);
   return jasperWrite(db, { directory }, { personId: caller.personId }, {
     name: "intake.request", target: "intake:new", texts: input,
   }, async (s, stamp) => {
@@ -27,6 +34,56 @@ export async function createRequest(db: Db, directory: StaffDirectory, caller: {
       requested_by: stamp.by, updated_by: stamp.by, updated_at: at, revision: 1,
     });
     return { key, releaseId };
+  });
+}
+
+type Edit = { initiative: string; release: string; revision: number; fields: Omit<Input, "workspace"> };
+
+export async function saveRequest(db: Db, directory: StaffDirectory, { personId }: { personId: number }, edit: Edit) {
+  const { initiative: key, release, revision, fields } = edit;
+  if (typeof key !== "string" || typeof release !== "string" || !Number.isSafeInteger(revision) || revision < 1)
+    throw new UsageError("Invalid request version or release");
+  validate(fields);
+  if (Object.keys(fields).some(k => ![...required, "timePerItem"].includes(k)))
+    throw new UsageError("Unexpected request field");
+  const id = `${key}/${release}`;
+  const stale = "This request changed. Reload before editing again.";
+  async function check(s: Store, lock: boolean) {
+    const { initiative: i, initiativeRelease: r, releaseIntake: a } = s.t;
+    const query = s.q.select({ initiative: i, release: r, request: a }).from(i)
+      .innerJoin(r, eq(r.initiative_key, i.key)).innerJoin(a, eq(a.release_id, r.id))
+      .where(and(eq(i.key, key), eq(r.id, id)));
+    // SQLite holds BEGIN IMMEDIATE. The shared query type omits Postgres FOR UPDATE.
+    const [row] = lock && s.kind === "postgres"
+      ? await (query as unknown as { for(mode: "update"): Promise<Awaited<typeof query>> }).for("update")
+      : await query;
+    if (!row || row.initiative.smoke_run_id !== null || row.request.requested_by !== `person:${personId}`
+      || !await releaseWorkspace(s, key, release) || await smokeSubject(s, personId))
+      throw new UsageError("You cannot edit this request");
+    if (row.release.state !== "active" || row.release.stage !== 1) throw new UsageError("This release is no longer in active Intake");
+    if (row.request.revision !== revision) throw new UsageError(stale);
+    const changed = fields.title !== row.initiative.title || fields.business !== row.initiative.business;
+    if (changed) {
+      const [other] = await s.q.select({ id: r.id }).from(r).where(and(eq(r.initiative_key, key), ne(r.id, id))).limit(1);
+      if (other) throw new UsageError("Title and business are shared with another release and cannot be changed");
+    }
+    return changed;
+  }
+  await check(asStore(db), false);
+  return jasperWrite(db, { directory }, { personId }, {
+    name: "intake.edit", target: `intake:${id}`, texts: fields,
+    async checkScreening(s) { await check(s, true); },
+  }, async (s, stamp) => {
+    const changed = await check(s, true);
+    const { initiative: i, releaseIntake: a } = s.t;
+    if (changed) await s.q.update(i).set({ title: fields.title, business: fields.business }).where(eq(i.key, key));
+    const [saved] = await s.q.update(a).set({
+      problem: fields.problem, who_today: fields.whoToday, volume: fields.volume,
+      time_per_item: fields.timePerItem?.trim() || null, success: fields.success, safe_example: fields.safeExample,
+      updated_by: stamp.by, updated_at: nowIso(), revision: revision + 1,
+    }).where(and(eq(a.release_id, id), eq(a.revision, revision))).returning({ revision: a.revision });
+    if (!saved) throw new UsageError(stale);
+    return saved;
   });
 }
 
@@ -58,7 +115,8 @@ export async function releaseWorkspace(s: Store, key: string, name: string) {
 
 export async function intakeView(db: Db, directory: StaffDirectory, personId: number, key: string, name?: string) {
   if (!await resolveActor(db, directory, { personId })) return { kind: "denied" } as const;
-  const { q, t } = asStore(db);
+  const store = asStore(db);
+  const { q, t } = store;
   const { initiative: i, initiativeRelease: r, projectRole: role, popiaItem: p } = t;
   const [initiative] = await q.select().from(i).where(eq(i.key, key));
   if (!initiative) return { kind: "missing" } as const;
@@ -70,9 +128,10 @@ export async function intakeView(db: Db, directory: StaffDirectory, personId: nu
     .where(eq(t.signinPerson.id, Number(request.requested_by.slice("person:".length)))) : [];
   const [sponsor] = await q.select({ email: role.email }).from(role)
     .where(and(eq(role.initiative_key, key), eq(role.role, "sponsor"), isNull(role.ended_at)));
+  const hold = await hasOpenHold(store, `intake:${release.id}`);
   const items = await q.select().from(p).where(and(eq(p.initiative, key), eq(p.release, `R${release.seq}`), eq(p.discovery, 1)));
   return {
     kind: "ok" as const, initiative, release, stages: RELEASE_STAGES, request: request ?? null,
-    requester: requester?.name ?? request?.requested_by ?? null, sponsor: sponsor?.email ?? null, checks: intakeChecks(facts(!!sponsor, !!request, items)),
+    requester: requester?.name ?? request?.requested_by ?? null, sponsor: sponsor?.email ?? null, checks: intakeChecks(facts(!!sponsor, !!request && !hold, items)),
   };
 }
