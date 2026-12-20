@@ -92,6 +92,7 @@ test.skipIf(process.platform !== "linux")("offline profile checks are silent, re
       "http://host/db",
       "postgres:///db",
       "postgres://host/",
+      "postgres://host:005432/app",
       "postgres://host/db?host=other",
     ]) {
       check("deploy", { ...common, OMNISLASH_PG_URL_FILE: write("bad", bad) }, "OMNISLASH_PG_URL_FILE");

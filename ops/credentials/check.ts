@@ -18,7 +18,7 @@ function directDatabase(bytes: Buffer): boolean {
   if (!parts) return false;
   if (parts[3] && !/^\?sslmode=(disable|allow|prefer|require|verify-ca|verify-full)$/.test(parts[3])) return false;
   const authority = parts[1]!;
-  if (!/^(?:[a-z0-9._~!$&'()*+,;=:%-]+@)?(?:[a-z0-9_.-]+|\[[a-f0-9:.]+\])(?::[0-9]+)?$/i.test(authority)) return false;
+  if (!/^(?:[a-z0-9._~!$&'()*+,;=:%-]+@)?(?:[a-z0-9_.-]+|\[[a-f0-9:.]+\])(?::[0-9]{1,5})?$/i.test(authority)) return false;
   const url = new URL(value);
   // Backup passes the host literally and decodes the original path. URL removes dot segments.
   return url.port !== "0" && decodeURIComponent(parts[2]!) === decodeURIComponent(url.pathname);
