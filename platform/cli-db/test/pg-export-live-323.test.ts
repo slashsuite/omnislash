@@ -153,7 +153,7 @@ describe("the export against a real Postgres 17 (323)", () => {
 			 WHERE n.nspname = 'public' AND c.relkind = 'r'
 			   AND pg_get_serial_sequence(c.relname, a.attname) IS NOT NULL`,
 		);
-		expect(identities).toHaveLength(25);
+		expect(identities).toHaveLength(27);
 		const collisions: string[] = [];
 		for (const row of identities) {
 			const table = String(row.table_name);
