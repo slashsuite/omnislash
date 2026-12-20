@@ -95,6 +95,12 @@ describe("ob deploy smoke record (local)", () => {
     expect(r.out).toContain("ignored: the smoke row for live @ 320207e9 is newer");
   });
 
+  test("a pass with --step is refused", async () => {
+    const r = await runCli(freshDbPath(), smoke(SHA_A, "pass", "--step", "login"));
+    expect(r.code).toBe(2);
+    expect(r.err).toContain("a pass takes none");
+  });
+
   test("skipped with a blank --step is refused", async () => {
     const r = await runCli(freshDbPath(), smoke(SHA_A, "skipped", "--step", " "));
     expect(r.code).toBe(2);

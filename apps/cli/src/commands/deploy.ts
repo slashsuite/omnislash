@@ -75,6 +75,7 @@ export function smokeInputProblem(input: RecordSmokeInput): string | null {
   if (!(SMOKE_RESULTS as readonly string[]).includes(input.result)) {
     return `--result must be one of ${SMOKE_RESULTS.join("|")}, not '${input.result}'`;
   }
+  if (input.result === "pass" && input.step !== undefined) return "--step names a failed or skipped step, so a pass takes none";
   if (input.result === "skipped" && !input.step?.trim()) return "--result skipped needs --step naming why (for example no-chrome)";
   if (input.at !== undefined && canonicalDeployAt(input.at) === null) return `--at must be an ISO date, not '${input.at}'`;
   if (input.report !== undefined) {
