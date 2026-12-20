@@ -8,7 +8,7 @@ import { resolveDbPath } from "../../cli/src/db.ts";
 import { getStore, sqliteStoreFor } from "../../cli/src/db/store.ts";
 import { createSigninSession, deleteSigninSession } from "../../cli/src/jasper-signin.ts";
 import { settingFor } from "../../cli/src/settings.ts";
-import { binary, checkBuild, identity, lock, readTrace, Refusal, target, validSha, verdict } from "./runner.ts";
+import { binary, browserArgs, checkBuild, identity, lock, readTrace, Refusal, target, validSha, verdict } from "./runner.ts";
 
 process.umask(0o077);
 const root = join(process.env.XDG_STATE_HOME || join(homedir(), ".local/state"), "omnislash/smoke");
@@ -76,8 +76,10 @@ async function run() {
         phase = "bombadil";
         if (interrupted) throw new Refusal("Interrupted");
         child = Bun.spawn([bin, "browser", "test", url.origin + "/jasper", join(import.meta.dir, "spec.ts"),
-          "--headless", "--time-limit", values["time-limit"], "--output-path", trace,
-          "--allow-url", url.origin + "/jasper*", "--cookie", cookie], { stdout: "ignore", stderr: "ignore" });
+          ...browserArgs, "--time-limit", values["time-limit"], "--output-path", trace,
+          "--allow-url", url.origin + "/jasper*", "--cookie", cookie], {
+          env: { ...process.env, CHROME: undefined, NO_SANDBOX: undefined }, stdout: "ignore", stderr: "ignore",
+        });
         outcome.bombadil_exit = await child.exited;
         child = undefined;
       } finally {

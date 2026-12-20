@@ -7,6 +7,7 @@ import { join } from "node:path";
 // Only fixed diagnostics may cross the report boundary. Native errors can contain URLs or secrets.
 export class Refusal extends Error {}
 
+export const browserArgs = ["--headless", "--chrome-variant", "headless-shell"] as const;
 export const version = "0.8.1";
 export const production = "https://omnislash.madangryscientist.com:5070";
 const asset = `https://github.com/antithesishq/bombadil/releases/download/v${version}/bombadil-x86_64-linux`;
