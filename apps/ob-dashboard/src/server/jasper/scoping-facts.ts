@@ -1,0 +1,145 @@
+// The Scoping page's read half: one release's scoping records and its freeze readiness. It only reads the store
+// and builds the facts the shared release checks expect; the checks themselves live in platform/state-machine.
+import { coverageState, freezeChecks, type Check, type ReleaseFacts } from "../../../../../platform/state-machine/src/release-checks.ts";
+import { planList } from "../../../../cli/src/commands/plan.ts";
+import type { Store } from "../../../../cli/src/db/store.ts";
+import { RELEASE_STAGES, showingLine } from "../../../../cli/src/releases.ts";
+
+export const NOT_RECORDED = "Not recorded in Jasper yet";
+// These checks pass on empty input, but Jasper has no store for their records yet, so they fail closed.
+const UNRECORDED = new Set(["check-7", "check-8", "check-10", "recheck"]);
+const ROLLOUT_STEPS = [0, 1, 2, 3];
+export const SCOPE_SHOWN = 10;
+
+type Issue = { key: string; title: string; blocking: boolean; open: boolean; owner?: string; due?: string };
+
+export type ScopingView = {
+  header: { initiative: string; title: string; business: string; release: string; stage: number; stageName: string; state: string };
+  scope: { key: string; title: string; scopeState: "in" | "out" | null }[];
+  scopeCounts: { total: number; in: number; out: number; showing: string };
+  requirements: { key: string; title: string; priority: "must" | "should" | "could"; scopeKey?: string; owner?: string; step?: number }[];
+  criteria: { key: string; title: string; covers: string[] }[];
+  questions: (Issue & { testKey?: string })[];
+  risks: Issue[];
+  popia: { key: string; discovery: boolean; decision: "cleared" | "not_applicable" | "adverse" | "open" }[];
+  coverage: "draft" | "complete";
+  checks: Check[];
+};
+
+const opt = <T,>(v: T | null | undefined) => (v === null || v === undefined || v === "" ? undefined : v);
+// Drops the unset fields, so the result fits the checks' optional (never undefined) fields.
+type Defined<T> = { [K in keyof T as undefined extends T[K] ? never : K]: T[K] } & {
+  [K in keyof T as undefined extends T[K] ? K : never]?: Exclude<T[K], undefined>;
+};
+const omitEmpty = <T extends object>(o: T) =>
+  Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Defined<T>;
+
+export async function loadScoping(s: Store, initiative: string, release: string): Promise<ScopingView | null> {
+  const { initiative: i, initiativeRelease: r, popiaItem: p } = s.t;
+  // The dashboard has no query builder of its own, so it reads these small tables whole and filters here.
+  const rel = (await s.q.select().from(r)).find((x) => x.initiative_key === initiative && x.id === initiative + "/" + release);
+  const init = rel && (await s.q.select().from(i)).find((x) => x.key === initiative);
+  const head = rel && init && { title: init.title, business: init.business, stage: rel.stage, state: rel.state };
+  if (!head) return null;
+  const items = await planList(s, { initiative, release });
+  const of = (kind: string) => items.filter((x) => x.kind === kind);
+  const issue = (x: (typeof items)[number]): Issue =>
+    omitEmpty({ key: x.key, title: x.title, blocking: x.blocking === 1, open: x.status === "open", owner: opt(x.owner), due: opt(x.due) });
+  const scope = of("scope").map((x): ScopingView["scope"][number] => ({
+    key: x.key,
+    title: x.title,
+    scopeState: x.scope_state === "in" || x.scope_state === "out" ? x.scope_state : null,
+  }));
+  const requirements = of("requirement").map((x) =>
+    omitEmpty({
+      key: x.key,
+      title: x.title,
+      priority: (x.priority ?? "could") as "must" | "should" | "could",
+      scopeKey: opt(x.scope_key),
+      owner: opt(x.owner),
+      step: opt(x.step),
+    }),
+  );
+  const criteria = of("criterion").map((x) => ({ key: x.key, title: x.title, covers: x.covers ? [x.covers] : [] }));
+  const questions = of("question").map((x) => omitEmpty({ ...issue(x), testKey: opt(x.test_key) }));
+  const risks = of("risk").map(issue);
+  // Only the id, the discovery mark and the decision state: never the evidence or reasons behind them.
+  const popiaRows = (await s.q.select().from(p))
+    .filter((x) => x.initiative === initiative && x.release === release)
+    .map((x) => ({ key: x.pop_id, discovery: x.discovery, decision: x.decision }))
+    .sort((a, b) => a.key.localeCompare(b.key, undefined, { numeric: true }));
+  const popia = popiaRows.map((x) => ({
+    key: x.key,
+    discovery: x.discovery === 1,
+    decision: (x.decision === "cleared" || x.decision === "not_applicable" || x.decision === "adverse" ? x.decision : "open") as ScopingView["popia"][number]["decision"],
+  }));
+  const facts: ReleaseFacts = {
+    provider: false,
+    sponsorAssignedByCeo: false,
+    sensitiveDataPassed: false,
+    discoveryBudgetRecorded: false,
+    popia: popia.map((x) =>
+      omitEmpty({ key: x.key, discovery: x.discovery, ioDecision: x.decision === "cleared" || x.decision === "not_applicable" ? x.decision : undefined }),
+    ),
+    processValidated: false,
+    mapValidated: false,
+    namesAndPlacesOnly: false,
+    baseline: {},
+    sr1: { used: false },
+    sr4: { used: false },
+    sr2Approved: false,
+    questions,
+    risks,
+    sources: [],
+    scope,
+    requirements,
+    criteria,
+    claims: [],
+    purposes: [],
+    steps: ROLLOUT_STEPS.map((step) => ({ step, requiredConditions: [] })),
+    conditions: [],
+    scopeChangedOn: "",
+    evidence: [],
+    costRecorded: false,
+    peopleConfirmed: false,
+    usesProvider: false,
+    providerTestsConfirmed: false,
+    dependencies: [],
+  };
+  const checks = freezeChecks(facts).map((c) =>
+    UNRECORDED.has(c.id) ? { ...c, pass: false, gaps: [...c.gaps, NOT_RECORDED] } : c,
+  );
+  return {
+    header: {
+      initiative,
+      title: head.title,
+      business: head.business,
+      release,
+      stage: head.stage,
+      stageName: RELEASE_STAGES[head.stage] ?? "",
+      state: head.state,
+    },
+    scope: scope.slice(0, SCOPE_SHOWN),
+    scopeCounts: {
+      total: scope.length,
+      in: scope.filter((x) => x.scopeState === "in").length,
+      out: scope.filter((x) => x.scopeState === "out").length,
+      showing: showingLine(Math.min(SCOPE_SHOWN, scope.length), scope.length),
+    },
+    requirements,
+    criteria,
+    questions,
+    risks,
+    popia,
+    coverage: coverageState(facts),
+    checks,
+  };
+}
+
+export type ScopingResult = { signedIn: false } | { signedIn: true; view: ScopingView | null };
+
+/** The session guard: nobody signed in gets no release data. */
+export async function scopingFor(s: Store, person: unknown, initiative: string, release: string): Promise<ScopingResult> {
+  if (!person) return { signedIn: false };
+  return { signedIn: true, view: await loadScoping(s, initiative, release) };
+}
