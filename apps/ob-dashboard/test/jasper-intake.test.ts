@@ -56,10 +56,17 @@ test("built Intake protects the release and reflects sponsor assignment", async 
     for (const screen of ["intake", "gate", "scoping"]) {
       const live = path.replace("intake", screen);
       const testPath = live.replace("PRJ-1", demo.key);
-      expect(await page(testPath)).toContain(">TEST<");
+      const valid = await page(testPath);
+      expect(valid).toContain(">TEST<");
       expect(await page(live)).not.toContain(">TEST<");
       expect((await get(testPath, "")).headers.get("location")).toContain("/jasper/sign-in");
-      expect(await page(testPath.replace("R1", "R9"))).not.toContain("Practice order");
+      const missing = await page(testPath.replace("R1", "R9"));
+      if (screen === "gate") {
+        expect(valid).toContain("TEST-1/R1");
+        expect(missing).toContain("This page is not available to you.");
+      } else {
+        expect(missing).not.toContain("Practice order");
+      }
     }
     const projects = await page("/jasper/projects");
     const practice = await page("/jasper/test/projects");
