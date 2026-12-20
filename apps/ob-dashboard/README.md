@@ -24,3 +24,32 @@ Commands (moon): `bunx moon run ob-dashboard:build`, `ob-dashboard:test` (builds
 and `src/`, then vitest for the happy-dom route tests in `src/route-tests/*.vitest.tsx`), `ob-dashboard:typecheck`.
 Dev: `PORT=$(ob ports next -q --holder <you>) bunx moon run ob-dashboard:dev` (binds `--host`, on that port only).
 Built: `ob web --port <n>` (ob-dashboard is what bare `ob web` serves).
+
+## Manual Jasper smoke test
+
+On the dashboard host, run as the service user with the deployment store settings,
+master key and Chrome available. Use the full deployed commit ID.
+
+```sh
+bun apps/ob-dashboard/smoke/run.ts \
+  --origin https://omnislash.madangryscientist.com:5070 \
+  --expect-sha "$DEPLOYED_SHA" --time-limit 1m --report smoke.json
+```
+
+The runner checks the served revision and requires a configured `jasper_signin_domain`.
+It creates a session for Jasper smoke test directly, bypassing Google, and revokes it
+on exit. The person stays for reuse. Normal sign-in also clears expired sessions.
+Bombadil visits Jasper home and Steering without clicking controls or creating requests.
+The session cookie is visible in process arguments during the run. Use a trusted host.
+
+Linux x64 only. The runner downloads Bombadil 0.8.1 on first use and checks its SHA-256
+on every run, including with `--bombadil /path/to/bombadil`. The default budget is one
+minute. JSON goes to stdout and optionally to `--report`. Exit 0 means both steps passed,
+2 means a property failed or a step was missed, and 1 means the run could not be verified.
+Treat the five retained traces under `${XDG_STATE_HOME:-~/.local/state}/omnislash/smoke`
+as private. Only one run can hold the lock there.
+
+Run `ob lease run cpu:browser -- bunx moon run ob-dashboard:smoke-proof` from the repository
+root to check the broken and fixed fixtures and the built dashboard with temporary SQLite.
+Only a loopback HTTP origin on 127.0.0.1 with an explicit port accepts and requires
+`--test-store <sqlite file>`. Use a disposable database.

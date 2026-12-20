@@ -1,0 +1,9 @@
+<!doctype html>
+<title>Marker check</title>
+<p>TEST</p>
+<button>Continue</button>
+<script>
+  document.querySelector("button").onclick = () => {
+    if (new URLSearchParams(location.search).get("broken") === "1") document.querySelector("p")?.remove();
+  };
+</script>

@@ -46,3 +46,7 @@ tasks:
     command: 'bunx playwright test'
     options:
       cache: false
+  smoke-proof:
+    script: 'export BUILD_COMMIT=$(git rev-parse HEAD) && bun run build && bun smoke/proof.ts'
+    options:
+      cache: false
