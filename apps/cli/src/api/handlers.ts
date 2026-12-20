@@ -345,6 +345,8 @@ import type {
   JobsResponse,
   DeploysResponse,
   DeployRecordRequest,
+  DeploySmokeRecordRequest,
+  DeploySmokeRecordResponse,
   DeployRecordResponse,
   AlertsResponse,
   AlertSnoozeRequest,
@@ -2243,7 +2245,7 @@ import {
 } from "../commands/log.ts";
 import { getCursorFor } from "../settings.ts";
 import { jobHealth } from "../jobs.ts";
-import { canonicalDeployAt, DEPLOY_RESULTS, listDeploys, recordDeploy } from "../commands/deploy.ts";
+import { canonicalDeployAt, DEPLOY_RESULTS, listDeployStatus, listDeploys, recordDeploy, recordSmoke, smokeInputProblem } from "../commands/deploy.ts";
 import { computeAlerts, filterSnoozed, snoozeAlert } from "../commands/alerts.ts";
 import {
   chainFrom,
@@ -2539,7 +2541,13 @@ export async function jobsRead(store: Store): Promise<JobsResponse> {
 }
 
 export async function deploysRead(store: Store): Promise<DeploysResponse> {
-  return { deploys: await listDeploys(store) };
+  return { deploys: await listDeployStatus(store) };
+}
+
+export async function deploySmokeRecord(store: Store, req: DeploySmokeRecordRequest): Promise<DeploySmokeRecordResponse> {
+  const problem = smokeInputProblem(req);
+  if (problem !== null) throw new ApiFault("invalid_request", 400, problem);
+  return await recordSmoke(store, req);
 }
 
 export async function deployRecord(store: Store, req: DeployRecordRequest): Promise<DeployRecordResponse> {

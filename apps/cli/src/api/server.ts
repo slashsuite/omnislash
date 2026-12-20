@@ -2040,6 +2040,20 @@ async function route(
 
   if (head === "deploys") {
     if (segments.length === 1 && method === "GET") return json(await h.deploysRead(store));
+    if (second === "smoke" && segments.length === 2 && method === "POST") {
+      const body = await readJson(req);
+      return json(
+        await h.deploySmokeRecord(store, {
+          target: reqString(body, "target"),
+          sha: reqString(body, "sha"),
+          result: reqString(body, "result"),
+          step: optString(body, "step") ?? undefined,
+          report: optString(body, "report") ?? undefined,
+          at: optString(body, "at") ?? undefined,
+        }),
+        201,
+      );
+    }
     if (second === "run" && segments.length === 2 && method === "POST") {
       const body = await readJson(req);
       return json(await kickLiveDeploy(store, { sha: body.sha === undefined ? undefined : reqString(body, "sha") }, deps.deployKick));

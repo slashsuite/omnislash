@@ -49,6 +49,8 @@ import {
 	deploySshHost,
 	deployTarget,
 	renderDeploys,
+	renderSmokeRecorded,
+	smokeInputFromFlags,
 	runLiveDeploy,
 } from "../commands/deploy.ts";
 import { renderAlertDigest, renderAlerts } from "../commands/alerts.ts";
@@ -1919,11 +1921,19 @@ async function apiDeploy(ctx: ApiCtx): Promise<void> {
 		else if (ctx.mode !== "quiet") print(`${target} deploy kicked${overSsh ? " over ssh" : ""}${pin === undefined ? "" : `, pinned to ${pin}`}`);
 		return;
 	}
+	if (sub === "smoke") {
+		const input = smokeInputFromFlags(ctx.args, ctx.flags as Record<string, unknown>);
+		const res = await ctx.client.deploySmokeRecord(input);
+		if (ctx.mode === "json") print(JSON.stringify(res.smoke, null, 2));
+		else if (ctx.mode !== "quiet") print(renderSmokeRecorded(res.smoke, res.applied));
+		return;
+	}
 	if (sub !== undefined && sub !== "status") {
-		throw new UsageError(`unknown deploy subcommand '${sub}' (status|record|run)`);
+		throw new UsageError(`unknown deploy subcommand '${sub}' (status|record|run|smoke)`);
 	}
 	const res = await ctx.client.deploys();
-	if (ctx.mode === "json") print(JSON.stringify(res.deploys, null, 2));
+	// A host older than the smoke record sends no `smoke`; it reads as not verified.
+	if (ctx.mode === "json") print(JSON.stringify(res.deploys.map((d) => ({ ...d, smoke: d.smoke ?? null })), null, 2));
 	else if (ctx.mode === "quiet") print(res.deploys.map((r) => r.target).join("\n"));
 	else print(renderDeploys(res.deploys));
 }

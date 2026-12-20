@@ -335,6 +335,7 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
   { method: "GET", path: "/log", family: "log", what: "standup journal entries (?type=&since=)" },
   { method: "POST", path: "/log", family: "log", what: "capture a journal entry (kudos|suggestion|comment)" },
   { method: "GET", path: "/jobs", family: "jobs", what: "per-job health of the declared daemon fleet" },
+  { method: "POST", path: "/deploys/smoke", family: "deploys", what: "record the smoke result of one revision per target ({target, sha, result, step?, report?, at?}); an older at changes nothing" },
   { method: "POST", path: "/deploys/run", family: "deploys", what: "start the live deploy fire-and-forget through systemd ({sha?} pins it); the bearer token is required, with no exemption (OB-1809)" },
   { method: "GET", path: "/alerts", family: "alerts", what: "active unsnoozed alerts" },
   { method: "POST", path: "/alerts/snooze", family: "alerts", what: "snooze one alert by key, answering the fresh alert list" },
@@ -2346,8 +2347,40 @@ interface DeployRow {
   result: "ok" | "rolled-back" | "refused";
 }
 
+/** The smoke row for the sha a target serves; null when none was recorded. Absent from an older host. */
+interface DeploySmokeStatus {
+  result: "pass" | "fail" | "error" | "skipped";
+  failed_step: string | null;
+  at: string;
+  verified: boolean;
+}
+
 export interface DeploysResponse {
-  deploys: DeployRow[];
+  deploys: (DeployRow & { smoke?: DeploySmokeStatus | null })[];
+}
+
+export interface DeploySmokeRecordRequest {
+  target: string;
+  sha: string;
+  result: string;
+  /** The failed step, or why the run was skipped (required for skipped). */
+  step?: string | undefined;
+  /** The runner's redacted JSON report, at most 16 KB. */
+  report?: string | undefined;
+  at?: string | undefined;
+}
+
+export interface DeploySmokeRecordResponse {
+  smoke: {
+    target: string;
+    sha: string;
+    result: "pass" | "fail" | "error" | "skipped";
+    failed_step: string | null;
+    report: string | null;
+    at: string;
+  };
+  /** False when a stored row with a newer `at` kept this write out. */
+  applied: boolean;
 }
 
 export interface DeployRecordRequest {

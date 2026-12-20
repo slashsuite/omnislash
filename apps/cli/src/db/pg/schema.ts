@@ -1060,6 +1060,22 @@ export const deploy = pgTable("deploy", {
 	result: text().notNull(),
 });
 
+// --- the smoke result per deployed revision ---
+// ONE row per (target, sha): did that revision pass its smoke run? `ob deploy status` reads the row for the
+// target's current sha and says verified or not verified. `result` is pass|fail|error|skipped, `failed_step`
+// names the step that failed (or why it was skipped), and `report` keeps the runner's redacted JSON report
+// (at most 16 KB). A newer `at` replaces the row; an older one changes nothing, as for `deploy`.
+export const deploySmoke = pgTable("deploy_smoke", {
+	target: text().notNull(),
+	sha: text().notNull(),
+	result: text().notNull(),
+	failed_step: text("failed_step"),
+	report: text(),
+	at: text().notNull(),
+}, (table) => [
+	primaryKey({ columns: [table.target, table.sha], name: "deploy_smoke_target_sha_pk" }),
+]);
+
 // --- ob 219: the last live check of each credential, the job_run idea one layer down ---
 // ONE row per credential holding the LATEST verdict only: the question asked of it is always "is it good
 // right now", never "how has it behaved over the month". `detail` is a short human reason and NEVER

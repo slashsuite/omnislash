@@ -3271,6 +3271,50 @@ exports[`DB migration safety-net (097) schema fingerprint is stable (golden the 
       "type": "TEXT",
     },
   ],
+  "deploy_smoke": [
+    {
+      "dflt": null,
+      "name": "target",
+      "notnull": 1,
+      "pk": 1,
+      "type": "TEXT",
+    },
+    {
+      "dflt": null,
+      "name": "sha",
+      "notnull": 1,
+      "pk": 2,
+      "type": "TEXT",
+    },
+    {
+      "dflt": null,
+      "name": "result",
+      "notnull": 1,
+      "pk": 0,
+      "type": "TEXT",
+    },
+    {
+      "dflt": null,
+      "name": "failed_step",
+      "notnull": 0,
+      "pk": 0,
+      "type": "TEXT",
+    },
+    {
+      "dflt": null,
+      "name": "report",
+      "notnull": 0,
+      "pk": 0,
+      "type": "TEXT",
+    },
+    {
+      "dflt": null,
+      "name": "at",
+      "notnull": 1,
+      "pk": 0,
+      "type": "TEXT",
+    },
+  ],
   "email_fts": [
     {
       "dflt": null,

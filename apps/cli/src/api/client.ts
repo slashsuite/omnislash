@@ -189,6 +189,8 @@ type SpinoffsQuery,
   type JobsResponse,
   type DeploysResponse,
   type DeployRecordRequest,
+  type DeploySmokeRecordRequest,
+  type DeploySmokeRecordResponse,
   type DeployRecordResponse,
   type AlertsResponse,
   type AlertSnoozeResponse,
@@ -551,6 +553,7 @@ const path = {
 	jobs: "/jobs",
 	deploys: "/deploys",
 	deployRun: "/deploys/run",
+	deploySmoke: "/deploys/smoke",
 	alerts: "/alerts",
 	alertsSnooze: "/alerts/snooze",
 	docs: "/docs",
@@ -1491,6 +1494,10 @@ export class ApiClient {
 
 	deployRecord(body: DeployRecordRequest): Promise<DeployRecordResponse> {
 		return this.call("POST", path.deploys, body);
+	}
+
+	deploySmokeRecord(body: DeploySmokeRecordRequest): Promise<DeploySmokeRecordResponse> {
+		return this.call("POST", path.deploySmoke, body);
 	}
 
 	deployRun(body: DeployRunRequest): Promise<DeployRunResponse> {

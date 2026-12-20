@@ -2211,11 +2211,11 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
   // --- Deploy & Ops ---
   deploy: {
     section: "Deploy & Ops",
-    summary: "Check deploy status, record deploys, and trigger live deploys",
-    usage: ["deploy status", "deploy run [--sha <sha>] [--ssh]", "deploy record [flags]"],
+    summary: "Show deploy status, record deploys and smoke runs, trigger live deploys",
+    usage: ["deploy status", "deploy run [--sha <sha>] [--ssh]", "deploy record [flags]", "deploy smoke record [flags]"],
     subcommands: {
       status: {
-        summary: "Show deployed SHA, host, unit, and last result per target",
+        summary: "Show deployed SHA, host, unit, last result and smoke state, per target",
         usage: ["deploy status"],
         examples: ["deploy status", "deploy status --json"],
       },
@@ -2240,6 +2240,19 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
           { flag: "--at <iso>", description: "Explicit ISO timestamp" },
         ],
         examples: ["deploy record --target omnislash --host srv --unit omnislash-api.service --sha 82ecccc --result ok"],
+      },
+      smoke: {
+        summary: "Record the smoke result of one deployed revision",
+        usage: ["deploy smoke record --target <t> --sha <s> --result <r> [--step <s>] [--report-file <f>] [--at <iso>]"],
+        flags: [
+          { flag: "--target <name>", description: "Deploy target name (required)" },
+          { flag: "--sha <sha>", description: "The revision the smoke run checked (required)" },
+          { flag: "--result <res>", description: "pass, fail, error, or skipped (required)" },
+          { flag: "--step <name>", description: "The step that failed, or why it was skipped (required for skipped)" },
+          { flag: "--report-file <path>", description: "The smoke runner's JSON report; at most 16 KB" },
+          { flag: "--at <iso>", description: "Explicit ISO timestamp; an older one than the stored row changes nothing" },
+        ],
+        examples: ["deploy smoke record --target omnislash --sha 82ecccc --result skipped --step no-chrome"],
       },
     },
     examples: ["deploy status", "deploy run --sha 82ecccc"],

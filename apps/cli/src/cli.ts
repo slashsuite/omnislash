@@ -488,6 +488,8 @@ export const FLAGS = {
   sha: { type: "string" },
   result: { type: "string" },
   at: { type: "string" },
+  // `ob deploy smoke record --report-file <path>`: the smoke runner's JSON report.
+  "report-file": { type: "string" },
   // 1102: `ob t3`. `--base-url` points the seam at a non-default T3 server;
   // `--access` picks the MCP access level `ob t3 login` approves.
   "base-url": { type: "string" },
