@@ -1,7 +1,7 @@
 # Prepare a dedicated PostgreSQL database
 
 An operator creates a new database from template0 and a separate, ordinary
-LOGIN role with no memberships or administrative attributes. Keep the database
+LOGIN role with no members, memberships or administrative attributes. Keep the database
 and public schema under admin control. Set site network and authentication
 rules separately. Keep other clients out until setup finishes. The server
 must provide unaccent and pg_trgm.

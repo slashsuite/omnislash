@@ -38,6 +38,9 @@ test("bootstrap confines migrations to a fresh dedicated database", async () => 
     }
     await refused(psql(db.options.username, "-f", script), "syntax error");
     await admin.unsafe(`REVOKE pg_read_all_data FROM ${other}`);
+    await admin.unsafe(`GRANT ${app} TO ${other}`);
+    await refused(bootstrap(), "expected a pre-created restricted login");
+    await admin.unsafe(`REVOKE ${app} FROM ${other}`);
     await db.sql.unsafe(`GRANT CONNECT ON DATABASE ${db.name} TO ${other}`);
     const shared = await snapshot();
     expect(bootstrap().stderr.toString()).toContain("unexpected database or schema grants");

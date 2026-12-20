@@ -22,7 +22,7 @@ BEGIN
   IF NOT FOUND OR NOT app.rolcanlogin OR app.rolsuper OR app.rolcreatedb
      OR app.rolcreaterole OR app.rolreplication OR app.rolbypassrls
      OR app.oid = db.datdba OR app.oid = (SELECT nspowner FROM pg_namespace WHERE nspname = 'public')
-     OR EXISTS (SELECT FROM pg_auth_members WHERE member = app.oid) THEN
+     OR EXISTS (SELECT FROM pg_auth_members WHERE member = app.oid OR roleid = app.oid) THEN
     RAISE EXCEPTION 'expected a pre-created restricted login';
   END IF;
 
