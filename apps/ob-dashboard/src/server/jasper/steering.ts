@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { today } from "../../../../cli/src/commands/standup.ts";
 import { AppError, UsageError } from "../../../../cli/src/errors.ts";
 import { staffDirectoryFor } from "../../../../cli/src/staff-admin.ts";
 import { recordSteering, steeringList, type SteeringInput } from "../../../../cli/src/steering.ts";
@@ -24,7 +25,7 @@ export const decideSteering = createServerFn({ method: "POST" })
     const store = await providedStore();
     try {
       await recordSteering(store, { directory: staffDirectoryFor(store) }, { personId: person.personId },
-        { ...data, on: new Date().toISOString().slice(0, 10) });
+        { ...data, on: today() });
       return { ok: true } as const;
     } catch (error) {
       if (error instanceof AppError || error instanceof UsageError) return { ok: false, message: error.message } as const;
