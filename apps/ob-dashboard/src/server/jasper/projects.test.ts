@@ -4,7 +4,7 @@ import { RELEASE_STAGES, setReleaseState } from "../../../../cli/src/releases.ts
 import { bootstrapCeo } from "../../../../cli/src/staff.ts";
 import { freshDb } from "../../../../cli/test/helpers.ts";
 import { seedRegister } from "../../../../cli/test/release-story.ts";
-import { projectsHome } from "./projects.ts";
+import { CARDS_PER_STAGE, projectsHome } from "./projects.ts";
 
 async function seeded() {
   const store = sqliteStoreFor(freshDb());
@@ -23,6 +23,7 @@ test("the 20 May story shows every active release by stage with the register cou
   ]);
   expect(home.stages.flatMap((s) => s.cards.map((c) => c.id))).not.toContain("PRJ-6/R1");
   expect(home.stages.every((s) => s.showing === "" && s.cards.length === s.count)).toBe(true);
+  expect(CARDS_PER_STAGE).toBe(5);
 });
 
 test("a column cut to fewer cards says how many it shows", async () => {
