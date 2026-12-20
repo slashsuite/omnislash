@@ -24,6 +24,11 @@ test("Postgres incident links recheck officer roles, deputy grants and employmen
     const id = await createLink(store, "incident", ref);
     expect(id).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(await store.q.select().from(store.t.jasperLink)).toMatchObject([{ id, kind: "incident", target: ref }]);
+    const [mail] = await store.q.select().from(store.t.mailOutbox);
+    const render = () => createLink(store, "incident", ref, mail!.id);
+    const ids = await Promise.all([render(), render()]);
+    expect(ids[0]).toBe(ids[1]);
+    expect(ids[0]).not.toBe(id);
     const open = (email: string, token = id, now = at) => openLink(store, directory, token, email, now);
     for (const email of [io, deputyIo]) {
       expect(await open(email)).toMatchObject({ kind: "incident", incident: { ref, body: input.details } });
@@ -32,6 +37,7 @@ test("Postgres incident links recheck officer roles, deputy grants and employmen
     expect(await open(input.raisedBy)).toBeNull();
     expect(await open("")).toBeNull();
     expect(await open(io, "x".repeat(43))).toBeNull();
+    expect(await open(io, "invalid")).toBeNull();
     for (const verdict of ["hold", "refuse"] as const) {
       const receipt = await raiseIncident(store, input, { routing, checkDetails: async () => ({ verdict, holdId: "held" }) });
       const link = await open(io, await createLink(store, "incident", receipt.ref));

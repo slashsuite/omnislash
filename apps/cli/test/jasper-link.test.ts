@@ -31,6 +31,7 @@ test("incident links recheck officer roles, deputy grants and employment on ever
     expect(await open(input.raisedBy)).toBeNull();
     expect(await open("")).toBeNull();
     expect(await open(io, "x".repeat(43))).toBeNull();
+    expect(await open(io, "invalid")).toBeNull();
     for (const verdict of ["hold", "refuse"] as const) {
       const receipt = await raiseIncident(store, input, { routing, checkDetails: async () => ({ verdict, holdId: "held" }) });
       const link = await open(io, await createLink(store, "incident", receipt.ref));

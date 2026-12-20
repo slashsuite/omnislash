@@ -1296,6 +1296,7 @@ export const jasperLink = sqliteTable("jasper_link", {
 	id: text().primaryKey(),
 	kind: text().notNull(),
 	target: text().notNull(),
+	mail_id: integer().unique(),
 	created_at: text().notNull(),
 });
 

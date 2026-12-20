@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "a8c6b11f-bad5-4aa5-9ca6-9b48b3c1d7b6",
+  "id": "d73d3e2c-17c7-4526-a9cf-43d78e8696dc",
   "prevId": "c1a15468-61ea-40fb-890e-604738937128",
   "tables": {
     "agent": {
@@ -5120,6 +5120,13 @@
           "notNull": true,
           "autoincrement": false
         },
+        "mail_id": {
+          "name": "mail_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "text",
@@ -5128,7 +5135,15 @@
           "autoincrement": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "jasper_link_mail_id_unique": {
+          "name": "jasper_link_mail_id_unique",
+          "columns": [
+            "mail_id"
+          ],
+          "isUnique": true
+        }
+      },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},

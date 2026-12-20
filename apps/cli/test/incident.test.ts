@@ -28,9 +28,9 @@ afterEach(async () => {
 });
 
 const mails = () => store.q.select().from(store.t.mailOutbox);
-async function render(kind: string, ref: string, db: Store) {
+async function render(kind: string, ref: string, db: Store, mailId: number) {
   expect(kind).toBe("incident_raised");
-  return renderIncidentMailFor(db, ref, "https://example.com");
+  return renderIncidentMailFor(db, ref, "https://example.com", mailId);
 }
 
 test("receipt is visible on another connection before checking, saved body follows current grants", async () => {
@@ -128,8 +128,24 @@ test("concurrent sends and repeat run deliver only safe operator receipts", asyn
   } }, render);
   await Promise.all([run(), run()]);
   await run();
+  expect(await store.q.select().from(store.t.jasperLink)).toHaveLength(2);
   expect(sent.sort()).toEqual([routing.deputyIo, routing.io]);
   expect((await mails()).every(row => row.sent_at)).toBe(true);
+});
+
+test("five failed attempts reuse one incident link per outbox message", async () => {
+  await raiseIncident(store, input, deps);
+  const attempts: string[] = [];
+  for (let i = 0; i < 5; i++) {
+    await sendPendingMail(store, { async send({ text }) {
+      attempts.push(text);
+      throw new Error("Unavailable");
+    } }, render);
+  }
+  expect((await mails()).map(row => row.attempts)).toEqual([5, 5]);
+  expect(attempts).toHaveLength(10);
+  expect(new Set(attempts).size).toBe(2);
+  expect(await store.q.select().from(store.t.jasperLink)).toHaveLength(2);
 });
 
 test("ordinary failure records only name and status, releases claim for retry", async () => {

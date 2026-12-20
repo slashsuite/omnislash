@@ -86,11 +86,11 @@ function renderIncidentMail(incident: Pick<Incident, "ref" | "received_at" | "so
   };
 }
 
-export async function renderIncidentMailFor(store: Store, ref: string, linkBase: string) {
+export async function renderIncidentMailFor(store: Store, ref: string, linkBase: string, mailId: number) {
   const i = store.t.incident;
   const [receipt] = await store.q.select({ ref: i.ref, received_at: i.received_at, source: i.source }).from(i).where(eq(i.ref, ref));
   if (!receipt) throw new TypeError("Incident receipt missing");
-  return renderIncidentMail(receipt, linkBase, await createLink(store, "incident", ref));
+  return renderIncidentMail(receipt, linkBase, await createLink(store, "incident", ref, mailId));
 }
 
 export async function unroutedIncidents(store: Store, now: string, minutes: number) {

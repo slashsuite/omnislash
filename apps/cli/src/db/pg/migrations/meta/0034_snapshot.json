@@ -1,5 +1,5 @@
 {
-  "id": "70c4cc90-5218-4082-864a-21354f222a64",
+  "id": "265ab2fe-78da-4842-9f9f-62caa3725078",
   "prevId": "5b514e8c-12ea-480d-9391-3147a382acc6",
   "version": "7",
   "dialect": "postgresql",
@@ -4647,6 +4647,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "mail_id": {
+          "name": "mail_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "text",
@@ -4657,7 +4663,15 @@
       "indexes": {},
       "foreignKeys": {},
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "jasper_link_mail_id_unique": {
+          "name": "jasper_link_mail_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "mail_id"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
