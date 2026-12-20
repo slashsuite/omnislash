@@ -1925,3 +1925,7 @@ An initiative such as PRJ-14 keeps its key while PRJ-14/R1 and PRJ-14/R2 move th
 Admins can run `ob release list --status active --stage 3 --limit 6` to see releases in scoping.
 The register supplies all portfolio counts from the same filtered rows. Stage counts include active releases only.
 A limit shortens the list and prints `showing N of M` when rows were omitted. Use `--json` for rows, total and counts.
+
+### Verifying a deployment
+
+With the [deploy job](../../../ops/deploy/README.md) installed, every successful deploy runs the Jasper Test journey, including manual starts and unchanged revisions. Check `ob deploy status` or `ob deploy status --json`. Only a pass for that target and SHA dated at or after the latest deploy decision verifies it. A refusal or rollback also advances this cutoff because only the latest attempt is stored. Earlier evidence appears as `not verified` (`smoke: null`), including while the new run is pending or if recording fails. Smoke failure leaves the deploy successful.

@@ -2215,7 +2215,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     usage: ["deploy status", "deploy run [--sha <sha>] [--ssh]", "deploy record [flags]", "deploy smoke record [flags]"],
     subcommands: {
       status: {
-        summary: "Show deployed SHA, host, unit, last result and smoke state, per target",
+        summary: "Show deploys. Only a pass at or after the latest attempt verifies the SHA",
         usage: ["deploy status"],
         examples: ["deploy status", "deploy status --json"],
       },
