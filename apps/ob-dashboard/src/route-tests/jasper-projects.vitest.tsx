@@ -61,7 +61,9 @@ describe("Projects home", () => {
   it("shows the empty text in an empty column and the partial line on a cut column", () => {
     show(DATA);
     expect(screen.getAllByText("No releases")).toHaveLength(5);
-    expect(screen.getByText("showing 5 of 7")).toBeTruthy();
+    const line = screen.getByText("showing 5 of 7");
+    expect(line.closest("li")).toBeNull();
+    expect(screen.getAllByRole("listitem")).toHaveLength(6);
   });
 
   it("uses no 12px text", () => {

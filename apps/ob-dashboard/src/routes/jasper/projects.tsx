@@ -25,17 +25,17 @@ function Projects() {
       </p>
       <Board label="Releases by stage">
         {stages.map((s) => (
-          <BoardColumn key={s.stage} title={`${s.stage}. ${s.name}`} count={s.count} empty="No releases">
-            {[
-              ...s.cards.map((card) => (
+          <div key={s.stage} className="flex flex-col gap-2">
+            <BoardColumn title={`${s.stage}. ${s.name}`} count={s.count} empty="No releases">
+              {s.cards.map((card) => (
                 <a key={card.id} href={intakeHref(card.id)} className="block space-y-1 hover:underline">
                   <span className="block text-sm">{card.business} · {card.id}</span>
                   <span className="block">{card.title}</span>
                 </a>
-              )),
-              ...(s.showing ? [<span key="showing" className="text-sm">{s.showing}</span>] : []),
-            ]}
-          </BoardColumn>
+              ))}
+            </BoardColumn>
+            {s.showing && <p className="px-3 text-sm">{s.showing}</p>}
+          </div>
         ))}
       </Board>
     </main>
