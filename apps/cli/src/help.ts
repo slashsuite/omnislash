@@ -2243,7 +2243,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       },
       smoke: {
         summary: "Record the smoke result of one deployed revision",
-        usage: ["deploy smoke record --target <t> --sha <s> --result <r> [--step <name>] [--report-file <path>] [--at <iso>]"],
+        usage: ["deploy smoke record --target <t> --sha <s> --result <r> [--step <s>] [--report-file <f>] [--at <iso>]"],
         flags: [
           { flag: "--target <name>", description: "Deploy target name (required)" },
           { flag: "--sha <sha>", description: "The revision the smoke run checked (required)" },
