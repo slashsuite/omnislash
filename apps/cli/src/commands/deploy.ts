@@ -37,8 +37,8 @@ export async function listDeploys(db: Database | Store): Promise<DeployRow[]> {
 // The smoke runner (apps/ob-dashboard/smoke/run.ts) exits 0 pass, 2 fail, 1 error; `skipped` is a run that
 // could not start (no Chrome, say) and names why in its step. One row per (target, sha); `ob deploy status`
 // reads the row for each target's current sha. A failed smoke never changes the deploy row or rolls back.
-export const SMOKE_RESULTS = ["pass", "fail", "error", "skipped"] as const;
-export type SmokeResult = (typeof SMOKE_RESULTS)[number];
+const SMOKE_RESULTS = ["pass", "fail", "error", "skipped"] as const;
+type SmokeResult = (typeof SMOKE_RESULTS)[number];
 /** The stored report is the runner's redacted JSON; longer than this is refused, never cut. */
 export const SMOKE_REPORT_MAX_BYTES = 16 * 1024;
 
@@ -134,7 +134,7 @@ export async function listDeployStatus(db: Database | Store): Promise<DeployStat
 }
 
 /** `verified`, `not verified (fail: login)`, or `not verified` with no row. */
-export function renderSmoke(smoke: DeploySmokeStatus | null | undefined): string {
+function renderSmoke(smoke: DeploySmokeStatus | null | undefined): string {
   if (!smoke) return "not verified";
   if (smoke.verified) return "verified";
   return `not verified (${smoke.result}${smoke.failed_step ? `: ${smoke.failed_step}` : ""})`;
