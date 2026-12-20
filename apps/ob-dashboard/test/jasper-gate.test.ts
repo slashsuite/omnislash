@@ -1,0 +1,73 @@
+import { expect, test } from "bun:test";
+import { join } from "node:path";
+import { setConfig } from "../../cli/src/config.ts";
+import { sqliteStoreFor } from "../../cli/src/db/store.ts";
+import { createItem } from "../../cli/src/items.ts";
+import { recordItem } from "../../cli/src/popia.ts";
+import { createSidecar } from "../../cli/src/realtime.ts";
+import { settingFor } from "../../cli/src/settings.ts";
+import { freshDb } from "../../cli/test/helpers.ts";
+import { NOT_RECORDED } from "../../cli/src/release-facts.ts";
+import { scopedGateView } from "../../cli/src/scoped-gate.ts";
+import { prepareGate } from "../../cli/test/scoped-gate-story.ts";
+import { key } from "../../cli/test/staff-story.ts";
+import { provideStore } from "../provided-store.ts";
+import { createObHandler } from "../serve-handler.ts";
+import { loadScoping } from "../src/server/jasper/scoping-facts.ts";
+
+test("built Jasper shows the scoped gate from the frozen snapshot without evidence or reasons", async () => {
+  const db = freshDb();
+  const store = sqliteStoreFor(db);
+  provideStore(async () => store);
+  const sidecar = createSidecar({ store });
+  let evidence = "";
+  await prepareGate(store, async () => {
+    const rel = { initiative: key, release: "R1" };
+    const pm = { email: "manager@example.test", roles: ["pm" as const], session: true };
+    const rows = await store.q.select().from(store.t.popiaItem).orderBy(store.t.popiaItem.pop_id);
+    evidence = await createItem(store, { type: "reference", title: "Evidence" });
+    await recordItem(store, rel, rows[0]!.pop_id, { applicable: false, reason: "Marker reason 7Q4" }, pm, rows[0]!.revision);
+    await recordItem(store, rel, rows[1]!.pop_id, { applicable: true, evidence: [evidence] }, pm, rows[1]!.revision);
+  });
+  await setConfig(store, "jasper_signin_domain", "example.test");
+  const dist = join(import.meta.dir, "../dist");
+  const ssr = (await import(join(dist, "server/server.js"))).default;
+  const handler = createObHandler({ ssr, sidecar, clientDir: join(dist, "client"), swSource: null,
+    jasperAuth: {
+      domain: () => settingFor(store, "jasper_signin_domain"),
+      async load() { throw new Error("No sign-in in this test"); },
+      fetch() { throw new Error("No sign-in in this test"); },
+    },
+  });
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, ...handler });
+  const path = `/jasper/releases/${key}/R1/gate`;
+  const get = (cookie = "") => fetch(server.url.origin + path, { redirect: "manual", headers: { cookie } });
+  try {
+    const page = await (await get("jasper_session=owner@example.test")).text();
+    for (const value of ["Stage 4 of 7: Scoped gate", "S-9", "Not recorded in Jasper yet",
+      "Signing is off until the signing key is set.", "Refuse and return to Scoping"]) expect(page).toContain(value);
+    expect(page).not.toContain("Marker reason 7Q4");
+    // The id is a short number, so look for it in the escaped forms a leaked evidence list takes.
+    for (const form of [`[\\"${evidence}\\"]`, `[&quot;${evidence}&quot;]`]) expect(page).not.toContain(form);
+    expect(page).not.toMatch(/evidence:|exception_evidence|decided_by|reason:/);
+    expect((await get()).headers.get("location")).toContain("/jasper/sign-in");
+  } finally {
+    sidecar.stop();
+    await server.stop(true);
+    db.close();
+  }
+});
+
+test("the scoped gate and the scoping page give a release the same check results", async () => {
+  const store = sqliteStoreFor(freshDb());
+  await prepareGate(store);
+  const scoping = (await loadScoping(store, key, "R1"))!.checks;
+  const gate = (await scopedGateView(store, `${key}/R1`)).checks;
+  expect(gate.map(c => c.id)).toEqual(scoping.map(c => c.id));
+  for (const c of gate) {
+    const other = scoping.find(x => x.id === c.id)!;
+    const state = other.pass ? "pass" : other.gaps.includes(NOT_RECORDED) ? "not_recorded" : "gaps";
+    expect([c.id, c.state]).toEqual([c.id, state]);
+    if (c.state === "gaps") expect([c.id, c.gaps]).toEqual([c.id, other.gaps]);
+  }
+});

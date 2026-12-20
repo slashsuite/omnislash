@@ -1,14 +1,12 @@
 // The Scoping page's read half: one release's scoping records and its freeze readiness. It only reads the store
 // and builds the facts the shared release checks expect; the checks themselves live in platform/state-machine.
-import { coverageState, freezeChecks, type Check, type ReleaseFacts } from "../../../../../platform/state-machine/src/release-checks.ts";
+import { coverageState, type Check } from "../../../../../platform/state-machine/src/release-checks.ts";
+import { jasperChecks, jasperFacts } from "../../../../cli/src/release-facts.ts";
 import { planList } from "../../../../cli/src/commands/plan.ts";
 import type { Store } from "../../../../cli/src/db/store.ts";
 import { RELEASE_STAGES, showingLine } from "../../../../cli/src/releases.ts";
 
-export const NOT_RECORDED = "Not recorded in Jasper yet";
-// These checks pass on empty input, but Jasper has no store for their records yet, so they fail closed.
-const UNRECORDED = new Set(["check-7", "check-8", "check-10", "recheck"]);
-const ROLLOUT_STEPS = [0, 1, 2, 3];
+export { NOT_RECORDED } from "../../../../cli/src/release-facts.ts";
 const SCOPE_SHOWN = 10;
 
 type Issue = { key: string; title: string; blocking: boolean; open: boolean; owner?: string; due?: string };
@@ -73,42 +71,17 @@ export async function loadScoping(s: Store, initiative: string, release: string)
     discovery: x.discovery === 1,
     decision: (x.decision === "cleared" || x.decision === "not_applicable" || x.decision === "adverse" ? x.decision : "open") as ScopingView["popia"][number]["decision"],
   }));
-  const facts: ReleaseFacts = {
-    provider: false,
-    sponsorAssignedByCeo: false,
-    sensitiveDataPassed: false,
-    discoveryBudgetRecorded: false,
+  const facts = jasperFacts({
     popia: popia.map((x) =>
       omitEmpty({ key: x.key, discovery: x.discovery, ioDecision: x.decision === "cleared" || x.decision === "not_applicable" ? x.decision : undefined }),
     ),
-    processValidated: false,
-    mapValidated: false,
-    namesAndPlacesOnly: false,
-    baseline: {},
-    sr1: { used: false },
-    sr4: { used: false },
-    sr2Approved: false,
     questions,
     risks,
-    sources: [],
     scope,
     requirements,
     criteria,
-    claims: [],
-    purposes: [],
-    steps: ROLLOUT_STEPS.map((step) => ({ step, requiredConditions: [] })),
-    conditions: [],
-    scopeChangedOn: "",
-    evidence: [],
-    costRecorded: false,
-    peopleConfirmed: false,
-    usesProvider: false,
-    providerTestsConfirmed: false,
-    dependencies: [],
-  };
-  const checks = freezeChecks(facts).map((c) =>
-    UNRECORDED.has(c.id) ? { ...c, pass: false, gaps: [...c.gaps, NOT_RECORDED] } : c,
-  );
+  });
+  const checks = jasperChecks(facts);
   return {
     header: {
       initiative,
