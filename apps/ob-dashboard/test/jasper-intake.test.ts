@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import { toJSON } from "seroval";
 import { join } from "node:path";
 import { freshDb } from "../../cli/test/helpers.ts";
 import { sqliteStoreFor } from "../../cli/src/db/store.ts";
@@ -47,6 +49,34 @@ test("built Intake protects the release and reflects sponsor assignment", async 
       whoToday: "Team", volume: "Daily", success: "Faster", safeExample: "Pencils",
     });
     expect(demo.key).toBe("TEST-1");
+    const testIntake = path.replace("PRJ-1", demo.key);
+    expect(await page(testIntake)).toContain(">Edit<");
+    const assets = join(dist, "server/assets");
+    const id = readdirSync(assets).map(file =>
+      /id: "([0-9a-f]+)",\s*name: "saveJasperRequest"/.exec(readFileSync(join(assets, file), "utf8"))?.[1]).find(Boolean);
+    expect(id).toBeTruthy();
+    const data = { initiative: demo.key, release: "R1", revision: 1, personId, fields: {
+      title: "Practice order", business: "Training", problem: "Missing pencils",
+      whoToday: "Team", volume: "Daily", success: "Faster", safeExample: "Pencils",
+    } };
+    const post = async (token: string) => {
+      const response = await fetch(new URL(`/_serverFn/${id}`, server.url), {
+        method: "POST", headers: { "content-type": "application/json", "x-tsr-serverFn": "true",
+          "sec-fetch-site": "same-origin", cookie: "jasper_session=" + token },
+        body: JSON.stringify(toJSON({ data })),
+      });
+      expect(response.ok).toBe(true);
+      await response.text();
+    };
+    for (const name of ["other", "jasper-smoke"]) {
+      await createSigninSession(store, { google_sub: name, email: name + "@example.test", name, hd: domain }, name);
+      expect(await (await get(testIntake, "jasper_session=" + name)).text()).not.toContain(">Edit<");
+      await post(name);
+    }
+    await post("");
+    expect(await page(testIntake)).not.toContain("Missing pencils");
+    await post("intake-token");
+    expect(await page(testIntake)).toContain("Missing pencils");
     for (const suffix of ["", "/requests/new", "/projects", "/steering"]) {
       const testPath = "/jasper/test" + suffix;
       expect(await page(testPath)).toContain(">TEST<");

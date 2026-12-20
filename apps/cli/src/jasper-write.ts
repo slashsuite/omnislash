@@ -11,6 +11,8 @@ export type WriteSpec = {
   name: string;
   target: string | (() => Promise<string>);
   texts: object;
+  /** Recheck and lock the target in the transaction recording a hold or refusal. */
+  checkScreening?: (s: Store) => Promise<void>;
   identifier?: { value: string; fallback: string };
   decision?: StaffDecision;
   owner?: keyof typeof WRITE_OWNERS;
@@ -71,7 +73,7 @@ export async function jasperWrite<T>(
   for (const { text, field } of refusal ? [refusal] : findings) {
     const result = await screenInput(db, {
       text, by: stamp.by, target: `${target}:${field}`,
-    });
+    }, spec.checkScreening);
     if (result.verdict === "refuse") throw new UsageError(refusalMessage(result.kind));
     if (result.verdict === "hold") ids.push(result.holdId);
   }

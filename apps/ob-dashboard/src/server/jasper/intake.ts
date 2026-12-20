@@ -1,23 +1,25 @@
 import { createServerFn } from "@tanstack/react-start";
 import { AppError, UsageError } from "../../../../cli/src/errors.ts";
 import { validateWorkspace } from "./workspace.ts";
-import { createRequest, intakeView, releaseWorkspace } from "../../../../cli/src/release-intake.ts";
+import { createRequest, intakeView, releaseWorkspace, saveRequest } from "../../../../cli/src/release-intake.ts";
 import { staffDirectoryFor } from "../../../../cli/src/staff-admin.ts";
 import { providedStore } from "../../../provided-store.ts";
 import { journeyRequest } from "../../../../cli/src/jasper-smoke.ts";
-import { requestSession, getJasperSession } from "./session.ts";
+import { requestSession } from "./session.ts";
 
 export const getIntake = createServerFn()
   .validator((data: { initiative: string; release: string }) => data)
   .handler(async ({ data }) => {
-    const person = await getJasperSession();
-    if (!person) return null;
+    const session = await requestSession();
+    if (!session) return null;
     const store = await providedStore();
-    const view = await intakeView(store, staffDirectoryFor(store), person.personId, data.initiative, data.release);
+    const view = await intakeView(store, staffDirectoryFor(store), session.person.personId, data.initiative, data.release);
     if (view.kind !== "ok") return view;
     const workspace = await releaseWorkspace(store, data.initiative, data.release);
     if (!workspace || workspace !== view.initiative.workspace) return { kind: "missingRelease" } as const;
-    return { ...view, workspace };
+    const canEdit = !session.smoke && view.initiative.smoke_run_id === null && view.release.stage === 1
+      && view.release.state === "active" && view.request?.requested_by === `person:${session.person.personId}`;
+    return { ...view, workspace, canEdit };
   });
 
 export const createJasperRequest = createServerFn({ method: "POST" })
@@ -32,6 +34,20 @@ export const createJasperRequest = createServerFn({ method: "POST" })
         return "key" in result ? result : null;
       }
       return await createRequest(store, staffDirectoryFor(store), session.person, data);
+    } catch (error) {
+      if (error instanceof AppError || error instanceof UsageError) return { error: error.message };
+      throw error;
+    }
+  });
+
+export const saveJasperRequest = createServerFn({ method: "POST" })
+  .validator((data: Parameters<typeof saveRequest>[3]) => data)
+  .handler(async ({ data }) => {
+    const session = await requestSession();
+    if (!session?.person.staff || session.smoke) return null;
+    const store = await providedStore();
+    try {
+      return await saveRequest(store, staffDirectoryFor(store), session.person, data);
     } catch (error) {
       if (error instanceof AppError || error instanceof UsageError) return { error: error.message };
       throw error;

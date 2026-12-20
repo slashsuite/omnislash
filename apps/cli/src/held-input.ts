@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { randomBytes } from "node:crypto";
-import { and, eq, lte } from "drizzle-orm";
+import { and, eq, lte, or, sql } from "drizzle-orm";
 import { nowIso } from "./db.ts";
 import { asStore, type Store } from "./db/store.ts";
 import { AppError } from "./errors.ts";
@@ -53,8 +53,10 @@ async function afterExpiry<T>(db: Db, name: string, run: (s: Store) => Promise<T
 }
 
 // target is built from trusted record keys, never from the submitted text.
-export function screenInput(db: Db, { text, target, by }: { text: string; target: string; by: string }) {
+export function screenInput(db: Db, { text, target, by }: { text: string; target: string; by: string },
+  checkEligibility?: (s: Store) => Promise<void>) {
   return afterExpiry(db, "screen input", async (s) => {
+    await checkEligibility?.(s);
     const finding = checkContent(text);
     if (finding.verdict === "pass") return finding;
     const ts = nowIso();
@@ -82,6 +84,19 @@ function authorize(actor: HoldActor, action: "list" | "read" | "decide") {
   const officer = actor.roles.includes("io") || actor.roles.includes("deputy_io");
   if (!officer && (action === "decide" || !actor.roles.includes("pm"))) throw new AppError("Hold role required");
   if (action !== "list" && !actor.session) throw new AppError("Session required");
+}
+
+/** Check the record and its field targets without reading held content. */
+export function hasOpenHold(store: Store, target: string) {
+  return afterExpiry(store, "check open hold", async s => {
+    const h = s.t.heldInput;
+    const prefix = target + ":";
+    const [match] = await s.q.select({ found: sql`1` }).from(h).where(and(
+      eq(h.state, "held"),
+      or(eq(h.target, target), sql`substr(${h.target}, 1, length(${prefix})) = ${prefix}`),
+    )).limit(1);
+    return !!match;
+  });
 }
 
 export function listHolds(db: Db, actor: HoldActor) {
