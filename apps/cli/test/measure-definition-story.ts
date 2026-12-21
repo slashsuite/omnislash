@@ -1,3 +1,7 @@
+import { createItem } from "../src/items.ts";
+import { freezeSnapshot } from "../src/package-snapshot.ts";
+import { moveRelease } from "../src/releases.ts";
+import { refusePlan } from "../src/scoped-gate.ts";
 import { eq } from "drizzle-orm";
 import { expect } from "bun:test";
 import type { Store } from "../src/db/store.ts";
@@ -138,27 +142,35 @@ export async function measureStory(s: Store, check?: (pass: boolean) => Promise<
   const attempts = await Promise.allSettled([sign("sign_pm", 3), sign("sign_pm", 3)]);
   expect(attempts.filter((x) => x.status === "fulfilled")).toHaveLength(1);
   await sign("sign_owner", 3, data);
-  await q.insert(t.packageSnapshot).values({
-    id: "frozen",
-    release_id: releaseId,
-    n: 1,
-    doc_item_id: "doc",
-    doc_version: 1,
-    frozen_by: "pm",
-    person_id: pm.personId,
-    frozen_at: at,
-  });
+  const doc = await createItem(s, { type: "reference", title: "Package" });
+  const freeze = () => freezeSnapshot(s, { directory }, pm, { releaseId, doc, docVersion: 1 });
+  async function refuse(snapshotId: string) {
+    await moveRelease(s, releaseId, { fromStage: 3, toStage: 4 });
+    await refusePlan(s, { directory }, data, { releaseId, snapshotId, reason: "Review the sample" });
+  }
+  const first = await freeze();
   await expect(save(3)).rejects.toThrow("frozen");
   expect((await read()).definition).toBeNull();
   await check?.(false);
-  await q.delete(t.packageSnapshot).where(eq(t.packageSnapshot.id, "frozen"));
-  await correct(3, { measures: [{ key: "Time", unit: "hours" }] });
+  await refuse(first.id);
+  await save(3);
+  expect(await read()).toMatchObject({ revision: 4, pm: null, owner: null });
+  await sign("sign_owner", 4, data);
+  await sign("sign_pm", 4);
+  await check?.(true);
+  const second = await freeze();
+  await expect(save(4)).rejects.toThrow("frozen");
+  await expect(correct(4, { sample: "1234567890" })).rejects.toThrow("frozen");
+  await check?.(false);
+  expect(await q.select().from(t.packageSnapshot)).toHaveLength(2);
+  await refuse(second.id);
+  await correct(4, { measures: [{ key: "Time", unit: "hours" }] });
   expect((await read()).definition?.measures).toEqual([{ key: "Time", unit: "hours" }]);
-  await invalid({ ...limits, revision: 4, limits: [{ key: "Time", day30: day }] }, data);
-  await expect(sign("sign_owner", 5, data)).rejects.toThrow();
-  await correct(5, { measures: [{ key: "Speed", unit: "hours" }] });
+  await invalid({ ...limits, revision: 5, limits: [{ key: "Time", day30: day }] }, data);
+  await expect(sign("sign_owner", 6, data)).rejects.toThrow();
+  await correct(6, { measures: [{ key: "Speed", unit: "hours" }] });
   expect((await read()).definition?.measures).toEqual([{ key: "Speed", unit: "hours" }]);
-  expect(await q.select().from(t.measureRevision)).toHaveLength(6);
+  expect(await q.select().from(t.measureRevision)).toHaveLength(7);
   expect(
     (await q.select().from(t.event)).some((e) => e.type === "jasper.write" && e.payload?.includes("measure.sign_pm")),
   ).toBe(true);
@@ -169,10 +181,10 @@ export async function measureStory(s: Store, check?: (pass: boolean) => Promise<
     { qualityLimits: [] },
     { savingsFormula: "Minutes saved times rate" },
   ].entries()) {
-    await correct(6 + n, patch);
+    await correct(7 + n, patch);
     expect((await read()).definition).toMatchObject(patch);
   }
   await expect(correct(5, { sample: "1234567890" })).rejects.toThrow("Stale");
-  await expect(correct(11, { sample: "1234567890" })).rejects.toThrow("held");
-  await expect(save(11)).rejects.toThrow("hold");
+  await expect(correct(12, { sample: "1234567890" })).rejects.toThrow("held");
+  await expect(save(12)).rejects.toThrow("hold");
 }
