@@ -480,8 +480,8 @@ export function planExecution(input: {
   if (command === "project" && (args[0] === "rules" || args[0] === "wire")) {
     return { mode: "nodb", host, reason: "reads the repo-private files in the OmniSlash checkout; no tracker" };
   }
-  // OS-222: `db clone` reaches the database container from THIS machine (pct or ssh) and opens no tracker.
-  if (command === "db" && args[0] === "clone") {
+  // Clone and inspect use machine-local profiles and open no tracker.
+  if (command === "db" && (args[0] === "clone" || args[0] === "inspect")) {
     return { mode: "nodb", host, reason: "reaches the database container from this machine; no tracker" };
   }
   // OS-210: `gate` runs this checkout's gate.json and reads no tracker, so CI runs it with no database.
