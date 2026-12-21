@@ -2,7 +2,8 @@ import { expect } from "bun:test";
 import { eq } from "drizzle-orm";
 import { planAdd, planRead } from "../src/commands/plan.ts";
 import type { Store } from "../src/db/store.ts";
-import { saveScoping } from "../src/scoping-plan.ts";
+import { saveScoping } from "../../ob-dashboard/src/server/jasper/scoping-write.ts";
+import { registerTestProject } from "./helpers.ts";
 import { preparePackage } from "./package-snapshot-story.ts";
 
 export async function scopingStory(s: Store) {
@@ -30,6 +31,20 @@ export async function scopingStory(s: Store) {
   const other = await planAdd(s, { initiative: target.initiative, release: "R2", project: "intake", kind: "scope", title: "Elsewhere" });
   await expect(save("requirement", { ...held, scope: other.key, priority: "must" })).rejects.toThrow();
   await expect(save("scope", { scope_state: "in" }, { id: other.id, expect: 1 })).rejects.toThrow();
+  await registerTestProject(s, { name: "elsewhere", kind: "home" });
+  const item = s.t.item;
+  await s.q.update(item).set({ project_id: "elsewhere" }).where(eq(item.id, other.id));
+  await expect(save("risk", held)).rejects.toThrow("single tracker");
+  await s.q.update(item).set({ project_id: "intake" }).where(eq(item.id, other.id));
+  // Move after preflight, when jasperWrite resolves its stamp. Neither transaction may proceed.
+  for (const fields of [held, { title: "Ordinary risk" }]) {
+    let calls = 0;
+    await expect(saveScoping(s, { async employment() {
+      if (++calls === 2) await s.q.update(s.t.initiativeRelease).set({ stage: 4 });
+      return "active";
+    } }, personId, { ...target, kind: "risk", fields })).rejects.toThrow("unfrozen");
+    await s.q.update(s.t.initiativeRelease).set({ stage: 3 });
+  }
   expect(await s.q.select().from(s.t.heldInput)).toHaveLength(0);
   expect(await events()).toHaveLength(0);
   const scope = await planRead(s, "PRJ-14:S1");

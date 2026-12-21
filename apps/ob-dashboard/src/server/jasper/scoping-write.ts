@@ -1,6 +1,9 @@
 import type { Store } from "../../../../cli/src/db/store.ts";
 import type { StaffDirectory } from "../../../../cli/src/staff.ts";
-import { saveScoping, type ScopingInput } from "../../../../cli/src/scoping-plan.ts";
+import { planAdd, planList, planSet } from "../../../../cli/src/commands/plan.ts";
+import { UsageError } from "../../../../cli/src/errors.ts";
+import { jasperWrite } from "../../../../cli/src/jasper-write.ts";
+import { scopingAccess, type ScopingInput } from "../../../../cli/src/scoping-plan.ts";
 
 export type SaveResult = { error?: string; stale?: boolean };
 
@@ -20,4 +23,59 @@ export async function scopingWrite(s: Store, directory: StaffDirectory,
     if (message.startsWith("Choose a linked")) return { error: "Choose a linked record from this release." };
     return { error: "Could not save. Check the fields and reload to confirm you can still edit.", stale: true };
   }
+}
+
+const fieldsByKind = {
+  scope: ["scope_state"], requirement: ["priority", "scope", "step"],
+  criterion: ["covers"], question: ["blocking", "test"], risk: ["blocking"],
+};
+const links = { scope: "scope", covers: "requirement", test: "criterion" };
+const stale = "This record changed. Reload Scoping and try again.";
+
+export async function saveScoping(db: Store, directory: StaffDirectory, personId: number, data: ScopingInput) {
+  const { initiative, release, kind, id, expect, fields } = data;
+  const invalid = new UsageError("Invalid Scoping fields.");
+  if (Object.keys(data).some(k => !["initiative", "release", "workspace", "kind", "id", "expect", "fields"].includes(k)) ||
+    typeof initiative !== "string" || typeof release !== "string" || typeof kind !== "string" ||
+    !Object.hasOwn(fieldsByKind, kind) || !fields || typeof fields !== "object" || Array.isArray(fields) ||
+    (id === undefined ? kind === "scope" || expect !== undefined || !fields.title :
+      typeof id !== "string" || !id || !Number.isSafeInteger(expect) || Number(expect) < 1)) throw invalid;
+  const allowed = [...fieldsByKind[kind as keyof typeof fieldsByKind]];
+  if (kind !== "scope") allowed.push("title", "owner", "due");
+  const patch: Record<string, unknown> = {};
+  const clear: string[] = [];
+  for (const [key, value] of Object.entries(fields)) {
+    if (!allowed.includes(key) || typeof value !== (key === "blocking" ? "boolean" : "string")) throw invalid;
+    if (value === "" && ["owner", "due", "step", "test", "scope"].includes(key)) {
+      if (id) clear.push(key);
+    } else patch[key] = value;
+  }
+  if (clear.length) patch.clear = clear;
+  async function check(s: Store, lock: boolean) {
+    const access = await scopingAccess(s, directory, personId, data, lock);
+    if (access.error) throw new UsageError(access.error);
+    const rows = await planList(s, { initiative, release });
+    const row = rows.find(x => x.id === id);
+    if (id && (!row || row.kind !== kind || row.revision !== expect)) throw new UsageError(stale);
+    const previous: Record<string, string | null | undefined> = { scope: row?.scope_key, covers: row?.covers, test: row?.test_key };
+    for (const [field, target] of Object.entries(links)) {
+      const link = clear.includes(field) ? null : patch[field] ?? previous[field];
+      if (link != null && !rows.some(x => x.key === link && x.kind === target))
+        throw new UsageError("Choose a linked record from this release.");
+    }
+    return access.project;
+  }
+  const project = await check(db, false);
+  async function recheck(s: Store) {
+    if (await check(s, true) !== project) throw new UsageError(stale);
+  }
+  return jasperWrite(db, { directory }, { personId }, {
+    name: id ? "plan.set" : "plan.add", target: `planning:${initiative}/${release}:${id ?? kind}`,
+    texts: patch, checkScreening: recheck,
+  }, async s => {
+    await recheck(s);
+    const row = id ? await planSet(s, id, { ...patch, expect }) :
+      await planAdd(s, { ...patch, kind, initiative, release, project });
+    return { id: row.id, revision: row.revision };
+  });
 }
