@@ -5,6 +5,8 @@ import { createRequest, intakeView, releaseWorkspace, saveRequest } from "../../
 import { staffDirectoryFor } from "../../../../cli/src/staff-admin.ts";
 import { providedStore } from "../../../provided-store.ts";
 import { journeyRequest } from "../../../../cli/src/jasper-smoke.ts";
+import { reviewIntake } from "../../../../cli/src/intake-review.ts";
+import { mayDecide, ownsWrite, resolveActor } from "../../../../cli/src/staff.ts";
 import { requestSession } from "./session.ts";
 
 export const getIntake = createServerFn()
@@ -19,7 +21,22 @@ export const getIntake = createServerFn()
     if (!workspace || workspace !== view.initiative.workspace) return { kind: "missingRelease" } as const;
     const canEdit = !session.smoke && view.initiative.smoke_run_id === null && view.release.stage === 1
       && view.release.state === "active" && view.request?.requested_by === `person:${session.person.personId}`;
-    return { ...view, workspace, canEdit };
+    const open = !session.smoke && view.initiative.smoke_run_id === null && view.release.stage === 1
+      && view.release.state === "active" && !!view.request && !view.hold && view.history[0]?.revision !== view.request.revision;
+    const directory = staffDirectoryFor(store);
+    const context = { releaseId: view.release.id };
+    const caller = { personId: session.person.personId };
+    const actor = open ? await resolveActor(store, directory, caller, context) : null;
+    const decisions: ("start_discovery" | "send_back" | "reject")[] = [];
+    if (actor) {
+      for (const decision of ["start_discovery", "send_back", "reject"] as const) {
+        const authorized = mayDecide(actor, decision) ? actor
+          : await resolveActor(store, directory, caller, { ...context, decision });
+        if (authorized && mayDecide(authorized, decision)) decisions.push(decision);
+      }
+    }
+    return { ...view, workspace, canEdit, decisions,
+      canBudget: !!actor && ownsWrite(actor, "discovery_budget"), canCheck: !!actor && ownsWrite(actor, "record_overlap") };
   });
 
 export const createJasperRequest = createServerFn({ method: "POST" })
@@ -48,6 +65,21 @@ export const saveJasperRequest = createServerFn({ method: "POST" })
     const store = await providedStore();
     try {
       return await saveRequest(store, staffDirectoryFor(store), session.person, data);
+    } catch (error) {
+      if (error instanceof AppError || error instanceof UsageError) return { error: error.message };
+      throw error;
+    }
+  });
+
+export const reviewJasperIntake = createServerFn({ method: "POST" })
+  .validator((data: Parameters<typeof reviewIntake>[3]) => data)
+  .handler(async ({ data }) => {
+    const session = await requestSession();
+    if (!session?.person.staff || session.smoke) return null;
+    const store = await providedStore();
+    try {
+      await reviewIntake(store, staffDirectoryFor(store), session.person, data);
+      return { saved: true } as const;
     } catch (error) {
       if (error instanceof AppError || error instanceof UsageError) return { error: error.message };
       throw error;

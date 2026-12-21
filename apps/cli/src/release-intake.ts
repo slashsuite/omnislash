@@ -1,7 +1,8 @@
-import { and, desc, eq, isNull, ne } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne } from "drizzle-orm";
 import { intakeChecks, type ReleaseFacts } from "../../../platform/state-machine/src/release-checks.ts";
 import { asStore, type Store } from "./db/store.ts";
 import { nowIso } from "./db.ts";
+import { overlapRecord } from "./overlap.ts";
 import { hasOpenHold } from "./held-input.ts";
 import { smokeSubject } from "./jasper-signin.ts";
 import { UsageError } from "./errors.ts";
@@ -37,6 +38,12 @@ export async function createRequest(db: Db, directory: StaffDirectory, caller: {
   });
 }
 
+// SQLite holds BEGIN IMMEDIATE. The shared query type omits PostgreSQL row locks.
+export async function lockIntakeRows<T>(s: Store, query: PromiseLike<T>, mode: "share" | "update" = "update") {
+  if (s.kind === "postgres") return (query as unknown as { for(mode: "share" | "update"): Promise<T> }).for(mode);
+  return await query;
+}
+
 type Edit = { initiative: string; release: string; revision: number; fields: Omit<Input, "workspace"> };
 
 export async function saveRequest(db: Db, directory: StaffDirectory, { personId }: { personId: number }, edit: Edit) {
@@ -53,10 +60,7 @@ export async function saveRequest(db: Db, directory: StaffDirectory, { personId 
     const query = s.q.select({ initiative: i, release: r, request: a }).from(i)
       .innerJoin(r, eq(r.initiative_key, i.key)).innerJoin(a, eq(a.release_id, r.id))
       .where(and(eq(i.key, key), eq(r.id, id)));
-    // SQLite holds BEGIN IMMEDIATE. The shared query type omits Postgres FOR UPDATE.
-    const [row] = lock && s.kind === "postgres"
-      ? await (query as unknown as { for(mode: "update"): Promise<Awaited<typeof query>> }).for("update")
-      : await query;
+    const [row] = lock ? await lockIntakeRows(s, query) : await query;
     if (!row || row.initiative.smoke_run_id !== null || row.request.requested_by !== `person:${personId}`
       || !await releaseWorkspace(s, key, release) || await smokeSubject(s, personId))
       throw new UsageError("You cannot edit this request");
@@ -87,9 +91,10 @@ export async function saveRequest(db: Db, directory: StaffDirectory, { personId 
   });
 }
 
-function facts(sponsor: boolean, recorded: boolean, items: Store["t"]["popiaItem"]["$inferSelect"][]): ReleaseFacts {
+function facts(sponsor: boolean, recorded: boolean, budget: boolean, overlapOn: string | undefined, items: Store["t"]["popiaItem"]["$inferSelect"][]): ReleaseFacts {
   return {
-    sponsorAssignedByCeo: sponsor, sensitiveDataPassed: recorded, discoveryBudgetRecorded: false,
+    sponsorAssignedByCeo: sponsor, sensitiveDataPassed: recorded, discoveryBudgetRecorded: budget,
+    ...(overlapOn ? { overlapOn } : {}),
     popia: items.map(({ pop_id, decision }) => ({
       key: pop_id, discovery: true,
       ...(decision === "cleared" || decision === "not_applicable" ? { ioDecision: decision } : {}),
@@ -117,21 +122,43 @@ export async function intakeView(db: Db, directory: StaffDirectory, personId: nu
   if (!await resolveActor(db, directory, { personId })) return { kind: "denied" } as const;
   const store = asStore(db);
   const { q, t } = store;
-  const { initiative: i, initiativeRelease: r, projectRole: role, popiaItem: p } = t;
+  const { initiative: i, initiativeRelease: r } = t;
   const [initiative] = await q.select().from(i).where(eq(i.key, key));
   if (!initiative) return { kind: "missing" } as const;
   const [release] = await q.select().from(r).where(and(eq(r.initiative_key, key),
     name === undefined ? undefined : eq(r.id, `${key}/${name}`))).orderBy(desc(r.seq)).limit(1);
   if (!release) return { kind: "missingRelease" } as const;
   const [request] = await q.select().from(t.releaseIntake).where(eq(t.releaseIntake.release_id, release.id));
-  const [requester] = request ? await q.select({ name: t.signinPerson.name }).from(t.signinPerson)
-    .where(eq(t.signinPerson.id, Number(request.requested_by.slice("person:".length)))) : [];
-  const [sponsor] = await q.select({ email: role.email }).from(role)
-    .where(and(eq(role.initiative_key, key), eq(role.role, "sponsor"), isNull(role.ended_at)));
-  const hold = await hasOpenHold(store, `intake:${release.id}`);
-  const items = await q.select().from(p).where(and(eq(p.initiative, key), eq(p.release, `R${release.seq}`), eq(p.discovery, 1)));
+  const review = await intakeEvidence(store, key, `R${release.seq}`, !!request, initiative.smoke_run_id === null);
+  const history = await q.select().from(t.intakeDecision).where(eq(t.intakeDecision.release_id, release.id))
+    .orderBy(desc(t.intakeDecision.revision));
+  const people = [request?.requested_by, review.overlap?.recorded_by, ...history.map(h => h.signed_by)]
+    .flatMap(by => by?.startsWith("person:") ? [Number(by.slice(7))] : []).filter(Number.isSafeInteger);
+  const names = new Map((await q.select({ id: t.signinPerson.id, name: t.signinPerson.name }).from(t.signinPerson)
+    .where(inArray(t.signinPerson.id, people))).map(person => [`person:${person.id}`, person.name]));
+  const display = (by: string) => names.get(by) || by;
   return {
     kind: "ok" as const, initiative, release, stages: RELEASE_STAGES, request: request ?? null,
-    requester: requester?.name ?? request?.requested_by ?? null, sponsor: sponsor?.email ?? null, checks: intakeChecks(facts(!!sponsor, !!request && !hold, items)),
+    requester: request ? display(request.requested_by) : null, sponsor: review.sponsor, checks: intakeChecks(review.facts),
+    history: history.map(item => ({ ...item, signer: display(item.signed_by) })),
+    checker: review.overlap ? display(review.overlap.recorded_by) : null, budget: review.budget, overlap: review.overlap, hold: review.hold,
+  };
+}
+
+export async function intakeEvidence(store: Store, key: string, name: string, request: boolean, readOverlap = true) {
+  const { q, t } = store;
+  const { projectRole: role, popiaItem: p, intakeBudget: budgetTable } = t;
+  const id = `${key}/${name}`;
+  const [sponsor] = await q.select({ email: role.email }).from(role)
+    .where(and(eq(role.initiative_key, key), eq(role.role, "sponsor"), isNull(role.ended_at)));
+  const hold = await hasOpenHold(store, `intake:${id}`);
+  const items = await q.select().from(p).where(and(eq(p.initiative, key), eq(p.release, name), eq(p.discovery, 1)));
+  const [budget] = await q.select().from(budgetTable).where(eq(budgetTable.release_id, id));
+  // Intake needs the latest PM check even if its matches have no decision yet.
+  const overlap = readOverlap && await releaseWorkspace(store, key, name)
+    ? (await overlapRecord(store, key, name, "intake")).latest : null;
+  return {
+    sponsor: sponsor?.email ?? null, hold, budget: budget ?? null, overlap,
+    facts: facts(!!sponsor, request && !hold, !!budget?.value.trim(), overlap?.checked_on, items),
   };
 }

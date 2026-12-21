@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
-import { toJSON } from "seroval";
+import { fromCrossJSON, toJSON } from "seroval";
 import { join } from "node:path";
 import { freshDb } from "../../cli/test/helpers.ts";
 import { sqliteStoreFor } from "../../cli/src/db/store.ts";
@@ -59,17 +59,17 @@ test("built Intake protects the release and reflects sponsor assignment", async 
       title: "Practice order", business: "Training", problem: "Missing pencils",
       whoToday: "Team", volume: "Daily", success: "Faster", safeExample: "Pencils",
     } };
-    const post = async (token: string) => {
-      const response = await fetch(new URL(`/_serverFn/${id}`, server.url), {
+    const post = async (token: string, fn = id, payload: unknown = data) => {
+      const response = await fetch(new URL(`/_serverFn/${fn}`, server.url), {
         method: "POST", headers: { "content-type": "application/json", "x-tsr-serverFn": "true",
           "sec-fetch-site": "same-origin", cookie: "jasper_session=" + token },
-        body: JSON.stringify(toJSON({ data })),
+        body: JSON.stringify(toJSON({ data: payload })),
       });
       expect(response.ok).toBe(true);
-      await response.text();
+      return fromCrossJSON(await response.json(), { refs: new Map() });
     };
     for (const name of ["other", "jasper-smoke"]) {
-      await createSigninSession(store, { google_sub: name, email: name + "@example.test", name, hd: domain }, name);
+      await createSigninSession(store, { google_sub: name, email: name === "jasper-smoke" ? "lead@example.test" : name + "@example.test", name, hd: domain }, name);
       expect(await (await get(testIntake, "jasper_session=" + name)).text()).not.toContain(">Edit<");
       await post(name);
     }
@@ -115,6 +115,34 @@ test("built Intake protects the release and reflects sponsor assignment", async 
     });
     const after = await page();
     expect(after).toContain("Sponsor lead@example.test");
+    expect(after).toContain("Decision history");
+    const reviewId = readdirSync(assets).map(file =>
+      /id: "([0-9a-f]+)",\s*name: "reviewJasperIntake"/.exec(readFileSync(join(assets, file), "utf8"))?.[1]).find(Boolean);
+    expect(reviewId).toBeTruthy();
+    const lead = await createSigninSession(store, {
+      google_sub: "lead", email: "lead@example.test", name: "Lead", hd: domain,
+    }, "lead-token");
+    const review = (token: string, action: object, revision = 1, workspace = "live") => post(token, reviewId, {
+      initiative: "PRJ-1", release: "R1", revision, workspace, action, personId: lead,
+    });
+    const back = { type: "send_back", reason: "Clarify counts" };
+    const leadPage = async () => (await (await get(path, "jasper_session=lead-token")).text()).replace(/<script[^>]*>[\s\S]*?<\/script>/g, "");
+    expect(await leadPage()).toMatch(/<button[^>]*disabled[^>]*>Start discovery/);
+    expect(after).not.toContain(">Start discovery<");
+    for (const token of ["", "jasper-smoke"]) expect(await review(token, back)).toEqual({ result: null });
+    expect(await review("intake-token", back)).toEqual({ result: { error: "Decision role required" } });
+    await review("lead-token", back, 1, "test");
+
+    expect(await store.q.select().from(store.t.intakeDecision)).toEqual([]);
+    await review("lead-token", back);
+    expect(await page()).toContain("Clarify counts");
+    expect(await leadPage()).not.toContain(">Start discovery<");
+    await post("intake-token", id, { ...data, initiative: "PRJ-1", fields: { ...data.fields, volume: "Weekly" } });
+    expect(await leadPage()).toContain("Weekly");
+    await review("lead-token", { type: "reject", reason: "Already covered" }, 2);
+    expect(await page()).toContain("Release closed");
+    expect(await page()).toContain("Already covered");
+    expect(await page()).toContain("Clarify counts");
     expect(after).not.toContain("CEO must assign a sponsor");
     expect(await page(path.replace("PRJ-1", "PRJ-99"))).toContain("No project PRJ-99");
     expect(await page(path.replace("R1", "R9"))).toContain("No release PRJ-1 R9");

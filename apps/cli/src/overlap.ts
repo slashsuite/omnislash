@@ -4,18 +4,17 @@ import { UsageError } from "./errors.ts";
 import { smokeSubject } from "./jasper-signin.ts";
 import { jasperWrite } from "./jasper-write.ts";
 import { parseDate } from "./overnight.ts";
-import { releaseWorkspace } from "./release-intake.ts";
+import { lockIntakeRows, releaseWorkspace } from "./release-intake.ts";
 import type { StaffDirectory } from "./staff.ts";
 
 type Check = Store["t"]["overlapCheck"]["$inferSelect"];
 type Match = Store["t"]["overlapMatch"]["$inferSelect"];
 type Scope = { initiative: string; release: string };
+type IntakeGuard = (tx: Store) => Promise<void>;
 type Caller = { personId: number };
 
-// SQLite serializes writers. Hold Postgres rows stable through screening or save.
-async function shared<T>(s: Store, query: PromiseLike<T>) {
-  if (s.kind === "postgres") return (query as unknown as { for(mode: "share"): Promise<T> }).for("share");
-  return await query;
+function shared<T>(s: Store, query: PromiseLike<T>) {
+  return lockIntakeRows(s, query, "share");
 }
 
 async function root(s: Store, { initiative, release }: Scope, writing = false) {
@@ -37,25 +36,27 @@ async function write<P, T>(
   s: Store, directory: StaffDirectory, { personId }: Caller, input: Scope, name: string,
   parent: (db: Store, release: Root) => Promise<P>,
   save: (db: Store, release: Root, by: string, row: P) => Promise<T>,
+  guard?: IntakeGuard,
 ) {
   input = { ...input };
-  async function eligible(db: Store) {
+  async function eligible(db: Store, locked = false) {
+    if (locked) await guard?.(db);
     if (await smokeSubject(db, personId)) throw new UsageError("Smoke sessions cannot record overlap");
     const release = await root(db, input, true);
     return { release, row: await parent(db, release) };
   }
   const { release } = await eligible(s);
   return jasperWrite(s, { directory }, { personId }, {
-    name, owner: "record_overlap", releaseId: release.id, target: release.id, texts: input,
-    async checkScreening(tx) { await eligible(tx); },
+    name, owner: "record_overlap", releaseId: release.id, target: guard ? `intake:${release.id}` : release.id, texts: input,
+    async checkScreening(tx) { await eligible(tx, true); },
   }, async (tx, stamp) => {
-    const current = await eligible(tx);
+    const current = await eligible(tx, true);
     return save(tx, current.release, stamp.by, current.row);
   });
 }
 
 export function addOverlapCheck(s: Store, directory: StaffDirectory, caller: Caller,
-  input: Scope & { stage: Check["stage"]; reason?: string; checkedOn: string; dueOn: string }) {
+  input: Scope & { stage: Check["stage"]; reason?: string; checkedOn: string; dueOn: string }, guard?: IntakeGuard) {
   const { stage, reason, checkedOn, dueOn } = input;
   return write(s, directory, caller, input, "overlap.check", async () => undefined, async (tx, release, by) => {
     if (!["intake", "scoping", "change"].includes(stage)) throw new UsageError("Invalid check stage");
@@ -65,11 +66,11 @@ export function addOverlapCheck(s: Store, directory: StaffDirectory, caller: Cal
       release_id: release.id, stage, reason: reason?.trim() || null, checked_on: checkedOn, due_on: dueOn, recorded_by: by,
     }).returning();
     return row!;
-  });
+  }, guard);
 }
 
 export function addOverlapMatch(s: Store, directory: StaffDirectory, caller: Caller,
-  input: Scope & { checkId: number; kind: Match["kind"]; target: string; note: string; recordedOn: string }) {
+  input: Scope & { checkId: number; kind: Match["kind"]; target: string; note: string; recordedOn: string }, guard?: IntakeGuard) {
   const { checkId, kind, target, note, recordedOn, initiative } = input;
   return write(s, directory, caller, input, "overlap.match", async (db, release) => {
     const { overlapCheck: checks, capability: c, initiative: i } = db.t;
@@ -95,7 +96,7 @@ export function addOverlapMatch(s: Store, directory: StaffDirectory, caller: Cal
     }).onConflictDoNothing().returning();
     if (!row) throw new UsageError("Duplicate match");
     return row;
-  });
+  }, guard);
 }
 
 export function decideOverlapMatch(s: Store, directory: StaffDirectory, caller: Caller,
@@ -132,8 +133,8 @@ export async function listOverlapChecks(s: Store, initiative: string, release: s
   return [...history.values()];
 }
 
-export async function overlapRecord(s: Store, initiative: string, release: string) {
-  const history = await listOverlapChecks(s, initiative, release);
+export async function overlapRecord(s: Store, initiative: string, release: string, stage?: Check["stage"]) {
+  const history = (await listOverlapChecks(s, initiative, release)).filter(c => !stage || c.stage === stage);
   const latest = history[0] ?? null;
   return {
     latest,

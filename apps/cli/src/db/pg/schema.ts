@@ -1392,3 +1392,19 @@ export const overlapMatch = pgTable("overlap_match", {
   decided_by: text(),
   decided_on: text(),
 }, (t) => [uniqueIndex("idx_overlap_target").on(t.check_id, t.kind, t.target)]);
+
+export const intakeBudget = pgTable("intake_budget", {
+  release_id: text().primaryKey().references(() => releaseIntake.release_id),
+  value: text().notNull(),
+  recorded_by: text().notNull(),
+  recorded_at: text().notNull(),
+});
+
+export const intakeDecision = pgTable("intake_decision", {
+  release_id: text().notNull().references(() => releaseIntake.release_id),
+  revision: integer().notNull(),
+  outcome: text().$type<"start_discovery" | "send_back" | "reject">().notNull(),
+  reason: text(),
+  signed_by: text().notNull(),
+  signed_at: text().notNull(),
+}, (t) => [primaryKey({ columns: [t.release_id, t.revision] })]);
