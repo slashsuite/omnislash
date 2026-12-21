@@ -41,14 +41,15 @@ for (const workspace of ["live", "test"] as const) {
 
 test("Steering keeps register order, skips failed reads and caps eligible rows without an ownership filter", async () => {
   const { store, session } = await world();
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < 12; i++) {
     const { key } = await createInitiative(store, { title: "Stock " + i, business: "Warehouse" });
     await openRelease(store, key, { stage: i ? 3 : 1 });
   }
   const { rows } = await releaseRegister(store, { workspace: "live", state: "active" });
   const candidates = rows.filter(row => row.stage === 3);
-  let running = 0, peak = 0;
+  let running = 0, peak = 0, reads = 0;
   const read: typeof projectPreview = async (_store, _session, key) => {
+    reads++;
     const index = candidates.findIndex(row => row.initiative_key === key);
     peak = Math.max(peak, ++running);
     await Promise.resolve();
@@ -62,5 +63,6 @@ test("Steering keeps register order, skips failed reads and caps eligible rows w
   expect(peak).toBe(0);
   const result = await nearGate(store, session, "live", read);
   expect(peak).toBe(2);
+  expect(reads).toBeLessThanOrEqual(9);
   expect(result).toEqual({ unavailable: true, links: candidates.slice(3, 8).map(({ id, title }) => ({ id, title })) });
 });

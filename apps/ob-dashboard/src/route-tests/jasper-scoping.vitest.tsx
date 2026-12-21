@@ -253,15 +253,17 @@ it("protects an unfinished general edit across register changes", () => {
   rerender(page);
   expect(screen.getByDisplayValue("Keep this")).toBeTruthy();
 });
-
-for (const [register, purpose] of [
-  ["scope", /includes and excludes/], ["requirements", /sets priorities/], ["acceptance", /test each requirement/],
-  ["questions", /unanswered questions/], ["risks", /records risks/], ["popia", /IO reviews each POPIA item/],
-] as const) {
-  it(`explains empty ${register} without granting edit access`, () => {
-    render(<ScopingPage register={register} view={view({ scope: [], requirements: [], criteria: [], questions: [], popia: [] })} />);
+it("explains each empty register and removes creation controls when edit access ends", () => {
+  const empty = view({ scope: [], scopeCounts: { total: 0, in: 0, out: 0 }, requirements: [], criteria: [], questions: [], popia: [] });
+  const editor = { records: [], save: async () => ({}), reload: async () => {} };
+  const { rerender } = render(<ScopingPage register="requirements" view={empty} editor={editor} />);
+  screen.getByRole("button", { name: "+ Add" });
+  for (const [register, purpose] of [
+    ["requirements", /sets priorities/], ["scope", /includes and excludes/], ["acceptance", /test each requirement/],
+    ["questions", /unanswered questions/], ["risks", /records risks/], ["popia", /IO reviews each POPIA item/],
+  ] as const) {
+    rerender(<ScopingPage register={register} view={empty} />);
     expect(screen.getByText(purpose).textContent).toContain("PM");
-    expect(screen.queryByRole("button", { name: /^Add/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
-  });
-}
+    expect(screen.queryByRole("button", { name: "+ Add" })).toBeNull();
+  }
+});

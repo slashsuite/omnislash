@@ -29,18 +29,20 @@ export async function nearGate(store: Store, session: Session, workspace: Worksp
   let unavailable = false;
   if (session.smoke || !session.person.staff) return { links, unavailable };
   try {
-    const { rows } = await releaseRegister(store, { workspace, state: "active" });
-    const candidates = rows.filter(row => row.stage === 3);
+    const { rows: candidates } = await releaseRegister(store, { workspace, state: "active", stage: 3 });
     const ordered: Link[] = [];
-    let next = 0;
+    let next = 0, found = 0;
     async function worker() {
-      while (next < candidates.length) {
+      while (next < candidates.length && found < 5) {
         const index = next++;
         const { id, title, initiative_key } = candidates[index]!;
         try {
           const preview = await read(store, session, initiative_key, id.split("/")[1]!, workspace);
           if (!preview?.checks || preview.stage !== 3) unavailable = true;
-          else if (preview.checks.filter(check => !check.pass).length <= 1) ordered[index] = { id, title };
+          else if (preview.checks.filter(check => !check.pass).length <= 1) {
+            ordered[index] = { id, title };
+            found++;
+          }
         } catch {
           unavailable = true;
         }

@@ -16,6 +16,7 @@ export const getSteering = createServerFn({ method: "GET" }).validator(validateW
     const list = await steeringList(store, data);
     return { ...list, workspace: data, preview: list.rows.length ? null : await nearGate(store, session, data) };
   } catch {
+    console.error("Jasper Steering read failed");
     return null;
   }
 });

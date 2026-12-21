@@ -22,6 +22,7 @@ export const getScopedGate = createServerFn()
       if (preview.stage < 4) return { kind: "early", ...preview } as const;
       return { kind: "gate", ...await scopedGateView(store, data.initiative + "/" + data.release), workspace: preview.workspace } as const;
     } catch {
+      console.error("Jasper Scoped gate read failed");
       return null;
     }
   });

@@ -57,6 +57,7 @@ export const getCurrentProcess = createServerFn()
         canData: open && ownsWrite(actor, "validate_map"),
       };
     } catch {
+      console.error("Jasper Current process read failed");
       return { kind: "missing" } as const;
     }
   });
