@@ -60,7 +60,7 @@ test("built Jasper signs in through discovery, rejects personal accounts and rev
   const server = Bun.serve({ ...host, ...handler });
   const base = server.url.origin;
   const get = (path: string, cookie = "") => fetch(base + path, { redirect: "manual", headers: { cookie } });
-  const start = "/jasper/auth/start";
+  const start = "/projects/auth/start";
   const sessions = () => store.q.select().from(store.t.signinSession);
   const domain = (value: string) => setConfig(store, "jasper_signin_domain", value);
   async function login(path = start) {
@@ -72,9 +72,10 @@ test("built Jasper signs in through discovery, rejects personal accounts and rev
     const back = await fetch(authorize, { redirect: "manual" });
     const callback = new URL(back.headers.get("location")!);
     expect(callback.origin).toBe(base);
+    expect(callback.pathname).toBe("/jasper/auth/callback");
     return get(callback.pathname + callback.search, flow);
   }
-  async function signedIn(path = start, destination = "/jasper") {
+  async function signedIn(path = start, destination = "/projects") {
     const res = await login(path);
     expect(res.headers.get("location")).toBe(destination);
     const cookies = res.headers.getSetCookie();
@@ -84,8 +85,18 @@ test("built Jasper signs in through discovery, rejects personal accounts and rev
     return session.split(";")[0]!;
   }
   try {
+    for (const [oldPath, target] of [
+      ["/jasper", "/projects"],
+      ["/jasper/projects", "/projects"],
+      ["/jasper/test/projects?stage=2", "/projects/test?stage=2"],
+      ["/jasper/l/example", "/projects/l/example"],
+    ] as const) {
+      const bookmark = await get(oldPath);
+      expect(bookmark.status).toBe(302);
+      expect(bookmark.headers.get("location")).toBe(target);
+    }
     expect((await get(start)).status).toBe(404);
-    expect(await (await get("/jasper/sign-in")).text()).toContain("Sign-in is not set up");
+    expect(await (await get("/projects/sign-in")).text()).toContain("Sign-in is not set up");
     await domain("example.com");
     missing = true;
     expect((await get(start)).status).toBe(503);
@@ -98,52 +109,52 @@ test("built Jasper signs in through discovery, rejects personal accounts and rev
     expect(rows[0]!.token_sha256).toBe(createHash("sha256").update(token).digest("hex"));
     expect(JSON.stringify(rows)).not.toContain(token);
     missing = true;
-    const home = await (await get("/jasper", cookie)).text();
+    const home = await (await get("/projects/my-work", cookie)).text();
     expect(home).toContain("Signed in as Sam (sam@example.com)");
     expect(home).toContain("No staff roles.");
-    const logout = (origin: string) => fetch(base + "/jasper/auth/sign-out", {
+    const logout = (origin: string) => fetch(base + "/projects/auth/sign-out", {
       method: "POST", redirect: "manual", headers: { origin, cookie },
     });
     expect((await logout("https://evil.example")).status).toBe(403);
     expect(await sessions()).toHaveLength(1);
     expect((await logout(base)).status).toBe(303);
     expect(await sessions()).toHaveLength(0);
-    expect((await get("/jasper", cookie)).headers.get("location")).toContain("/jasper/sign-in");
+    expect((await get("/projects/my-work", cookie)).headers.get("location")).toContain("/projects/sign-in");
     missing = false;
     email = "sam@gmail.com";
-    expect((await login()).headers.get("location")).toStartWith("/jasper/sign-in?error=");
+    expect((await login()).headers.get("location")).toStartWith("/projects/sign-in?error=");
     expect(await sessions()).toHaveLength(0);
     email = "sam@example.com";
     const { ref, receivedAt } = await raiseIncident(store, {
       raisedBy: "reporter@example.com", source: "staff", details: "Saved incident details",
     }, { routing: { io: email, deputyIo: null }, checkDetails: async () => ({ verdict: "pass" }) });
     await store.q.insert(store.t.staffRole).values({ email, role: "io", set_by: "admin", set_at: receivedAt });
-    const path = "/jasper/l/" + await createLink(store, "incident", ref);
+    const path = "/projects/l/" + await createLink(store, "incident", ref);
     const redirect = new URL((await get(path)).headers.get("location")!, base);
-    expect(redirect.pathname).toBe("/jasper/sign-in");
+    expect(redirect.pathname).toBe("/projects/sign-in");
     expect(redirect.searchParams.get("returnTo")).toBe(path);
     const signIn = await (await get(redirect.pathname + redirect.search)).text();
-    const href = signIn.match(/href="(\/jasper\/auth\/start\?[^"]+)"/)?.[1];
+    const href = signIn.match(/href="(\/projects\/auth\/start\?[^"]+)"/)?.[1];
     expect(href).toBe(start + "?returnTo=" + encodeURIComponent(path));
     const second = await signedIn(href, path);
     const page = await (await get(path, second)).text();
     for (const value of [ref, receivedAt, "Raised by staff", "Saved incident details"]) expect(page).toContain(value);
-    expect(await (await get("/jasper", second)).text()).toContain("Role: Information Officer");
+    expect(await (await get("/projects/my-work", second)).text()).toContain("Role: Information Officer");
     async function unavailable(url: string, session: string) {
       const html = await (await get(url, session)).text();
       expect(html).toContain("This link is not available to you.");
       expect(html).not.toContain(ref);
       expect(html).not.toContain("Saved incident details");
     }
-    await unavailable("/jasper/l/" + "x".repeat(43), second);
+    await unavailable("/projects/l/" + "x".repeat(43), second);
     email = "other@example.com";
     const other = await signedIn();
     await unavailable(path, other);
     await store.q.update(store.t.staffRole).set({ ended_at: new Date().toISOString() });
     await unavailable(path, second);
-    expect(await (await get("/jasper", second)).text()).toContain("No staff roles.");
+    expect(await (await get("/projects/my-work", second)).text()).toContain("No staff roles.");
     await domain("");
-    expect((await get("/jasper", second)).headers.get("location")).toContain("/jasper/sign-in");
+    expect((await get("/projects/my-work", second)).headers.get("location")).toContain("/projects/sign-in");
     expect(await sessions()).toHaveLength(2);
   } finally {
     sidecar.stop();

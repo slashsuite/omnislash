@@ -82,7 +82,7 @@ function renderIncidentMail(incident: Pick<Incident, "ref" | "received_at" | "so
   const origin = source === "staff" ? "raised by staff" : "raised from an operator alert";
   return {
     subject: `Incident ${ref} needs you`,
-    text: `${ref} received ${received_at}, ${origin}\n${linkBase.replace(/\/$/, "")}/jasper/l/${linkId}`,
+    text: `${ref} received ${received_at}, ${origin}\n${linkBase.replace(/\/$/, "")}/projects/l/${linkId}`,
   };
 }
 

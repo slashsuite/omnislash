@@ -64,12 +64,12 @@ async function dashboard() {
       if (fault === "timeout") await Bun.sleep(7000);
       return response;
     }
-    if (fault === "marker" && path === "/jasper/test/requests/new") {
+    if (fault === "marker" && path === "/projects/test/requests/new") {
       const res = await handler.fetch(req, srv);
       return new HTMLRewriter().on("aside strong", { element(el) { el.setAttribute("hidden", ""); } }).transform(res!);
     }
-    if (fault === "redirect" && path === "/jasper/test/requests/new") return Response.redirect(new URL("/jasper", req.url));
-    if (fault === "cleanup" && path === "/jasper/test/steering") {
+    if (fault === "redirect" && path === "/projects/test/requests/new") return Response.redirect(new URL("/projects", req.url));
+    if (fault === "cleanup" && path === "/projects/test/steering") {
       await store.q.update(releaseIntake).set({ revision: 2 });
     }
     if (fault === "broken" && new URL(req.url).pathname.endsWith(".js")) {

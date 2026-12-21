@@ -28,7 +28,7 @@ test("Steering requires sign-in and replaces the decision controls after Wait", 
     },
   });
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, ...handler });
-  const get = (cookie = "") => fetch(server.url.origin + "/jasper/steering", { redirect: "manual", headers: { cookie } });
+  const get = (cookie = "") => fetch(server.url.origin + "/projects/steering", { redirect: "manual", headers: { cookie } });
   try {
     await setConfig(store, "jasper_signin_domain", "example.com");
     const email = "recorder@example.com", ceo = "chief@example.com", token = crypto.randomUUID();
@@ -38,7 +38,7 @@ test("Steering requires sign-in and replaces the decision controls after Wait", 
     await setCompanyRole(store, directory, ceo, "steering_recorder", email);
     const signedOut = await get();
     expect(signedOut.status).toBe(307);
-    expect(signedOut.headers.get("location")).toContain("/jasper/sign-in");
+    expect(signedOut.headers.get("location")).toContain("/projects/sign-in");
     const page = async () => (await get("jasper_session=" + token)).text();
     expect(await page()).toContain("No releases are at Steering.");
     const { key, title } = await createInitiative(store, { title: "Scheduling", business: "Operations" });
@@ -51,7 +51,7 @@ test("Steering requires sign-in and replaces the decision controls after Wait", 
       expect(before).toContain(label);
     expect(before).not.toContain(early.id);
     expect(before).not.toContain(practice.id);
-    const testPage = await (await fetch(server.url.origin + "/jasper/test/steering", {
+    const testPage = await (await fetch(server.url.origin + "/projects/test/steering", {
       headers: { cookie: "jasper_session=" + token },
     })).text();
     expect(testPage).toContain(practice.id);

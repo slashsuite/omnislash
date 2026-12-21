@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { getJasperLink } from "../../server/jasper/link.ts";
 
-export const Route = createFileRoute("/jasper/l/$token")({
+export const Route = createFileRoute("/projects/l/$token")({
   loader: ({ params }) => getJasperLink({ data: params.token }),
   gcTime: 0,
   component: JasperLink,

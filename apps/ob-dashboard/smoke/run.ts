@@ -84,16 +84,16 @@ async function run() {
       try {
         await createSigninSession(store, person, token);
         phase = "preflight";
-        let start = "/jasper";
+        let start = "/projects/my-work";
         if (journey) {
           const fields = await journeyRequest(store, staffDirectoryFor(store), token, person.hd);
-          start = "/jasper/test#" + encodeURIComponent(JSON.stringify(fields));
+          start = "/projects/test/my-work#" + encodeURIComponent(JSON.stringify(fields));
         }
         phase = "bombadil";
         if (interrupted) throw new Refusal("Interrupted");
         child = Bun.spawn([bin, "browser", "test", url.origin + start, join(import.meta.dir, "spec.ts"),
           ...browserArgs, "--time-limit", values["time-limit"], "--output-path", trace,
-          "--allow-url", url.origin + "/jasper*", "--cookie", cookie], {
+          "--allow-url", url.origin + "/projects*", "--cookie", cookie], {
           env: { ...process.env, CHROME: undefined, NO_SANDBOX: undefined }, stdout: "ignore", stderr: "ignore",
         });
         outcome.bombadil_exit = await child.exited;

@@ -22,7 +22,7 @@ export const Route = createRootRoute({
       ...PWA_LINKS,
     ],
   }),
-  loader: ({ location }) => /^\/jasper(?:\/|$)/.test(location.pathname) ? null : getProjectGroups(),
+  loader: ({ location }) => /^\/projects(?:\/|$)/.test(location.pathname) ? null : getProjectGroups(),
   shellComponent: RootDocument,
   component: RootLayout,
 });

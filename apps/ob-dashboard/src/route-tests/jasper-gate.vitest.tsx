@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { Route } from "../routes/jasper/releases.$initiative.$release.gate.tsx";
+import { Route } from "../routes/projects/releases.$initiative.$release.gate.tsx";
 
 vi.mock("@tanstack/react-router", async (original) => ({
   ...await original<typeof import("@tanstack/react-router")>(),

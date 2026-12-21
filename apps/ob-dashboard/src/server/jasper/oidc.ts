@@ -12,8 +12,10 @@ export interface JasperAuth {
 
 const FLOW = "jasper_oidc_flow";
 const LABEL = "jasper oidc flow v1";
-const AUTH = "/jasper/auth";
-const signIn = "/jasper/sign-in";
+const AUTH = "/projects/auth";
+// Keep the registered Google redirect URI and the flow cookie scoped to its path.
+const CALLBACK = "/jasper/auth/callback";
+const signIn = "/projects/sign-in";
 const loopback = (url: URL) => ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
 
 function secureUrl(value: unknown, allowHttp: boolean): value is string {
@@ -23,15 +25,15 @@ function secureUrl(value: unknown, allowHttp: boolean): value is string {
 }
 
 export function returnPath(path: string | null) {
-  if (!path || !/^\/jasper(?:[/?#]|$)/.test(path) || /\\|\/\//.test(path) || /\p{Cc}/u.test(path)) return "/jasper";
+  if (!path || !/^\/projects(?:[/?#]|$)/.test(path) || /\\|\/\//.test(path) || /\p{Cc}/u.test(path)) return "/projects";
   const url = new URL(path, "https://example.com");
-  return /^\/jasper(?:\/|$)/.test(url.pathname) ? url.pathname + url.search + url.hash : "/jasper";
+  return /^\/projects(?:\/|$)/.test(url.pathname) ? url.pathname + url.search + url.hash : "/projects";
 }
 
 function cookie(url: URL, name: string, value = "") {
   const flow = name === FLOW;
   const age = value ? (flow ? 600 : SESSION_SECONDS) : 0;
-  return `${name}=${value}; Path=${flow ? AUTH : "/"}; HttpOnly; SameSite=Lax; Max-Age=${age}${loopback(url) ? "" : "; Secure"}`;
+  return `${name}=${value}; Path=${flow ? "/jasper/auth" : "/"}; HttpOnly; SameSite=Lax; Max-Age=${age}${loopback(url) ? "" : "; Secure"}`;
 }
 
 function redirect(location: string, cookies: string[], status = 302) {
@@ -51,7 +53,7 @@ async function issuerJson(auth: JasperAuth, url: string, init: RequestInit = {})
   return data;
 }
 
-const callback = (url: URL) => url.origin + AUTH + "/callback";
+const callback = (url: URL) => url.origin + CALLBACK;
 
 async function start(url: URL, config: Config, auth: JasperAuth) {
   const { issuer, clientId, domain, secret } = config;
@@ -131,11 +133,11 @@ export async function handleAuth(req: Request, url: URL, auth?: JasperAuth) {
       return redirect(signIn, [cookie(url, "jasper_session")], 303);
     }
     if (req.method === "GET" && url.pathname === AUTH + "/start") return await start(url, await auth.load(domain), auth);
-    if (req.method === "GET" && url.pathname === AUTH + "/callback") return await finish(req, url, await auth.load(domain), auth);
+    if (req.method === "GET" && url.pathname === CALLBACK) return await finish(req, url, await auth.load(domain), auth);
     return missing;
   } catch (error) {
     console.warn("Jasper sign-in failed", error instanceof SignInError ? error.message : "Configuration, network or storage unavailable");
-    if (url.pathname === AUTH + "/callback") return redirect(signIn + "?error=failed", [cookie(url, FLOW)]);
+    if (url.pathname === CALLBACK) return redirect(signIn + "?error=failed", [cookie(url, FLOW)]);
     return new Response(null, { status: 503 });
   }
 }

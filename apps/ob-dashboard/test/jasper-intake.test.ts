@@ -35,10 +35,10 @@ test("built Intake protects the release and reflects sponsor assignment", async 
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, ...handler });
   const get = (path: string, cookie = "jasper_session=intake-token") =>
     fetch(new URL(path, server.url), { redirect: "manual", headers: { cookie } });
-  const path = "/jasper/releases/PRJ-1/R1/intake";
+  const path = "/projects/releases/PRJ-1/R1/intake";
   try {
-    expect((await get(path, "")).headers.get("location")).toContain("/jasper/sign-in");
-    expect(await (await get("/jasper")).text()).toContain("New request");
+    expect((await get(path, "")).headers.get("location")).toContain("/projects/sign-in");
+    expect(await (await get("/projects")).text()).toContain("New request");
     await createRequest(store, { employment: async () => "active" }, { personId }, {
       title: "Stock review", business: "Warehouse", problem: "Counts take too long",
       whoToday: "Clerks use paper", volume: "Daily", success: "Faster counts", safeExample: "Box of pens",
@@ -77,11 +77,11 @@ test("built Intake protects the release and reflects sponsor assignment", async 
     expect(await page(testIntake)).not.toContain("Missing pencils");
     await post("intake-token");
     expect(await page(testIntake)).toContain("Missing pencils");
-    for (const suffix of ["", "/requests/new", "/projects", "/steering"]) {
-      const testPath = "/jasper/test" + suffix;
+    for (const suffix of ["", "/requests/new", "/my-work", "/steering"]) {
+      const testPath = "/projects/test" + suffix;
       expect(await page(testPath)).toContain(">TEST<");
-      expect(await page("/jasper" + suffix)).not.toContain(">TEST<");
-      expect((await get(testPath, "")).headers.get("location")).toContain("/jasper/sign-in");
+      expect(await page("/projects" + suffix)).not.toContain(">TEST<");
+      expect((await get(testPath, "")).headers.get("location")).toContain("/projects/sign-in");
     }
     for (const screen of ["intake", "gate", "scoping"]) {
       const live = path.replace("intake", screen);
@@ -89,7 +89,7 @@ test("built Intake protects the release and reflects sponsor assignment", async 
       const valid = await page(testPath);
       expect(valid).toContain(">TEST<");
       expect(await page(live)).not.toContain(">TEST<");
-      expect((await get(testPath, "")).headers.get("location")).toContain("/jasper/sign-in");
+      expect((await get(testPath, "")).headers.get("location")).toContain("/projects/sign-in");
       const missing = await page(testPath.replace("R1", "R9"));
       if (screen === "gate") {
         expect(valid).toContain("TEST-1/R1");
@@ -98,8 +98,8 @@ test("built Intake protects the release and reflects sponsor assignment", async 
         expect(missing).not.toContain("Practice order");
       }
     }
-    const projects = await page("/jasper/projects");
-    const practice = await page("/jasper/test/projects");
+    const projects = await page("/projects");
+    const practice = await page("/projects/test");
     expect(projects).toContain("Stock review");
     expect(projects).not.toContain("Practice order");
     expect(practice).toContain("Practice order");

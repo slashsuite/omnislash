@@ -1,14 +1,14 @@
 // @vitest-environment happy-dom
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { Route } from "../routes/jasper/releases.$initiative.$release.intake.tsx";
+import { Route } from "../routes/projects/releases.$initiative.$release.intake.tsx";
 
 vi.mock("@tanstack/react-router", async (original) => ({
   ...await original<typeof import("@tanstack/react-router")>(),
   useRouter: () => ({}),
 }));
 vi.mock("../server/jasper/intake.ts", () => ({}));
-vi.mock("../routes/jasper/requests.new.tsx", () => ({}));
+vi.mock("../routes/projects/requests.new.tsx", () => ({}));
 
 const Page = Route.options.component as (() => React.ReactElement) & { preload?: () => Promise<void> };
 await Page.preload?.();

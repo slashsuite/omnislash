@@ -6,10 +6,10 @@ import { warning } from "../../lib/intake-warning.ts";
 import type { ReviewAction } from "../../../../cli/src/intake-review.ts";
 import { getIntake, reviewJasperIntake } from "../../server/jasper/intake.ts";
 
-export const Route = createFileRoute("/jasper/releases/$initiative/$release/intake")({
+export const Route = createFileRoute("/projects/releases/$initiative/$release/intake")({
   loader: async ({ params, location }) => {
     const view = await getIntake({ data: params });
-    if (!view) throw redirect({ to: "/jasper/sign-in", search: { returnTo: location.href } });
+    if (!view) throw redirect({ to: "/projects/sign-in", search: { returnTo: location.href } });
     return view;
   },
   component: Intake,
@@ -31,9 +31,9 @@ function Intake() {
   const panel = "space-y-5 rounded-xl border border-slate-700 bg-slate-900 p-5";
   return (
     <main className="mx-auto max-w-6xl space-y-5 px-5 py-8 text-base wrap-anywhere">
-      <a href={view.workspace === "test" ? "/jasper/test" : "/jasper"} className="text-blue-300 hover:underline">Jasper</a> / {initiative.key}
+      <a href={view.workspace === "test" ? "/projects/test" : "/projects"} className="text-blue-300 hover:underline">Projects</a> / {initiative.key}
       <h1 className="text-3xl font-semibold">{initiative.title}</h1>
-      {release.stage >= 2 && initiative.smoke_run_id === null && <a className="block text-blue-300 underline" href={`/jasper/releases/${initiative.key}/R${release.seq}/current-process`}>Current process →</a>}
+      {release.stage >= 2 && initiative.smoke_run_id === null && <a className="block text-blue-300 underline" href={`/projects/releases/${initiative.key}/R${release.seq}/current-process`}>Current process →</a>}
       <div className="flex flex-wrap gap-x-5 gap-y-2">
         <strong className="text-blue-300">{`Stage ${release.stage} of 7: ${stages[release.stage]}`}</strong>
         <span>{initiative.business}</span>

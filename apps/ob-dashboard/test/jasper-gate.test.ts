@@ -40,7 +40,7 @@ test("built Jasper shows the scoped gate from the frozen snapshot without eviden
     },
   });
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, ...handler });
-  const path = `/jasper/releases/${key}/R1/gate`;
+  const path = `/projects/releases/${key}/R1/gate`;
   const get = (cookie = "") => fetch(server.url.origin + path, { redirect: "manual", headers: { cookie } });
   try {
     const page = await (await get("jasper_session=owner@example.test")).text();
@@ -51,7 +51,7 @@ test("built Jasper shows the scoped gate from the frozen snapshot without eviden
     // The id is a short number, so look for it in the escaped forms a leaked evidence list takes.
     for (const form of [`[\\"${evidence}\\"]`, `[&quot;${evidence}&quot;]`]) expect(page).not.toContain(form);
     expect(page).not.toMatch(/evidence:|exception_evidence|decided_by|reason:/);
-    expect((await get()).headers.get("location")).toContain("/jasper/sign-in");
+    expect((await get()).headers.get("location")).toContain("/projects/sign-in");
   } finally {
     sidecar.stop();
     await server.stop(true);

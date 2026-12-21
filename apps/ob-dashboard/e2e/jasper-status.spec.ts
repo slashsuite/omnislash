@@ -40,7 +40,7 @@ async function readPills(page: Page) {
   });
 }
 
-for (const [workspace, path, key] of [["live", "/jasper", "PRJ-14"], ["test", "/jasper/test", "TEST-1"]] as const) {
+for (const [workspace, path, key] of [["live", "/projects", "PRJ-14"], ["test", "/projects/test", "TEST-1"]] as const) {
   test(`Jasper ${workspace} release checks stay readable from intake to gate`, async ({ page, context }, info) => {
     const phone = info.project.name === "phone";
     await page.setViewportSize(phone ? { width: 390, height: 844 } : { width: 1440, height: 900 });
@@ -62,7 +62,7 @@ for (const [workspace, path, key] of [["live", "/jasper", "PRJ-14"], ["test", "/
     for (const view of ["intake", "scoping", "gate"]) {
       if (view !== "intake") {
         await signIn("manager@example.test");
-        await openPage(page, `/jasper/releases/${key}/R1/${view}`);
+        await openPage(page, `/projects/releases/${key}/R1/${view}`);
       }
       const pills = await readPills(page);
       expect(pills.length).toBeGreaterThan(0);

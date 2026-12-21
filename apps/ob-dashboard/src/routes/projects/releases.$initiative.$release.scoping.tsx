@@ -2,7 +2,7 @@ import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { ScopingPage } from "../../components/jasper/ScopingPage.tsx";
 import { getScoping, saveJasperMeasure, saveJasperScoping } from "../../server/jasper/scoping.ts";
 
-export const Route = createFileRoute("/jasper/releases/$initiative/$release/scoping")({
+export const Route = createFileRoute("/projects/releases/$initiative/$release/scoping")({
   loader: ({ params }) => getScoping({ data: { initiative: params.initiative, release: params.release } }),
   component: Scoping,
 });
