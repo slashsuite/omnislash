@@ -7,6 +7,7 @@ import { releaseWorkspace } from "../../../../cli/src/release-intake.ts";
 import { createServerFn } from "@tanstack/react-start";
 import { providedStore } from "../../../provided-store.ts";
 import { editableRecords, scopingFor } from "./scoping-facts.ts";
+import { writePlan, type PlanInput } from "./scoping-plans.ts";
 import { requestSession } from "./session.ts";
 
 const input = (d: { initiative: string; release: string }) => {
@@ -25,7 +26,7 @@ export const getScoping = createServerFn({ method: "GET" })
     const store = await providedStore();
     const workspace = await releaseWorkspace(store, data.initiative, data.release);
     if (!workspace) return { signedIn: true, view: null } as const;
-    const result = await scopingFor(store, person, data.initiative, data.release);
+    const result = await scopingFor(store, person, data.initiative, data.release, session.smoke ? undefined : person.personId);
     if (session.smoke) return { ...result, workspace };
     const measureRoles = await measureAccess(
       store,
@@ -78,4 +79,11 @@ export const saveJasperMeasure = createServerFn({ method: "POST" })
       console.error("Unexpected failure saving Jasper measures");
       return { error: "Could not confirm the save. Reload Scoping before trying again." };
     }
+  });
+
+export const saveJasperPlan = createServerFn({ method: "POST" })
+  .validator((data: PlanInput) => data)
+  .handler(async ({ data }) => {
+    const session = await requestSession();
+    return writePlan(await providedStore(), session, data);
   });

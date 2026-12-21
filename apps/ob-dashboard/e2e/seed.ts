@@ -300,11 +300,39 @@ async function seedJasper(store: Store) {
   await moveRelease(store, releaseId, { fromStage: 3, toStage: 4 });
 }
 
+async function seedPlans(store: Store, workspace: "live" | "test") {
+  await seedJasper(store);
+  const { ceo, sponsor } = await import("../../cli/test/staff-story.ts");
+  const { createInitiative, openRelease } = await import("../../cli/src/releases.ts");
+  const { createSigninSession } = await import("../../cli/src/jasper-signin.ts");
+  const { appointGrant, assignProjectRole, setCompanyRole } = await import("../../cli/src/staff.ts");
+  const directory = { employment: async () => "active" as const };
+  const { key } = await createInitiative(store, { title: "Warehouse continuity", business: "Stock control", workspace });
+  const signIn = async (role: string) => {
+    const token = (role + "-" + key).toLowerCase();
+    const email = token + "@example.test";
+    await createSigninSession(store, { google_sub: email, email, name: role, hd: "example.test" }, token);
+    return { email, token };
+  };
+  const pm = await signIn("manager");
+  const viewer = await signIn("viewer");
+  const business = "owner@example.test";
+  await setCompanyRole(store, directory, ceo, "pm", pm.email);
+  await assignProjectRole(store, directory, ceo, key, "sponsor", sponsor);
+  await assignProjectRole(store, directory, sponsor, key, "pm", pm.email);
+  await assignProjectRole(store, directory, sponsor, key, "business_owner", business);
+  const { id } = await openRelease(store, key, { stage: 3 });
+  const owner = "operator@example.test";
+  await appointGrant(store, directory, business, { kind: "fallback_owner", releaseId: id, grantee: owner });
+  return { id, pm: pm.token, viewer: viewer.token, owner };
+}
+
 if (import.meta.main) {
   const db = openDb(DB_PATH);
   const store = sqliteStoreFor(db);
   const [what, state] = process.argv.slice(2);
   if (what === "jasper") await seedJasper(store);
+  else if (what === "plans" && (state === "live" || state === "test")) console.log(JSON.stringify(await seedPlans(store, state)));
   else if (what === "home") {
     if (state !== "full" && state !== "empty") throw new Error(`seed home: full or empty, not ${state}`);
     await seedHome(store, state);

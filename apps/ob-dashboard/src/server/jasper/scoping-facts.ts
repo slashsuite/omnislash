@@ -1,3 +1,6 @@
+import { readScopingPlans } from "../../../../cli/src/scoping-plans.ts";
+import { resolveActor } from "../../../../cli/src/staff.ts";
+import { scopingEdit } from "../../../../cli/src/scoping-guard.ts";
 import { packV2 } from "../../../../cli/src/pack-v2.ts";
 import { measureRecord } from "../../../../cli/src/measure-definition.ts";
 import { staffDirectoryFor } from "../../../../cli/src/staff-admin.ts";
@@ -26,6 +29,7 @@ export type ScopingView = {
   popia: { key: string; discovery: boolean; decision: "cleared" | "not_applicable" | "adverse" | "open" }[];
   coverage: "draft" | "complete";
   measure?: Awaited<ReturnType<typeof measureRecord>>;
+  plans?: Omit<Awaited<ReturnType<typeof readScopingPlans>>, "facts"> & { canEdit: boolean };
   checks: Check[];
 };
 
@@ -37,7 +41,7 @@ type Defined<T> = { [K in keyof T as undefined extends T[K] ? never : K]: T[K] }
 const omitEmpty = <T extends object>(o: T) =>
   Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Defined<T>;
 
-export async function loadScoping(s: Store, initiative: string, release: string): Promise<ScopingView | null> {
+export async function loadScoping(s: Store, initiative: string, release: string, planReaderId?: number): Promise<ScopingView | null> {
   const { initiative: i, initiativeRelease: r, popiaItem: p } = s.t;
   // The dashboard has no query builder of its own, so it reads these small tables whole and filters here.
   const rel = (await s.q.select().from(r)).find((x) => x.initiative_key === initiative && x.id === initiative + "/" + release);
@@ -91,6 +95,16 @@ export async function loadScoping(s: Store, initiative: string, release: string)
   const sr1 = await staffStatus(s, rel.id, "SR-1");
   const sr4 = await staffStatus(s, rel.id, "SR-4");
   const pack = await packV2(s, { initiative, release }).catch(() => null);
+  let plans: ScopingView["plans"];
+  if (planReaderId !== undefined) {
+    const directory = staffDirectoryFor(s);
+    const { facts: planFacts, ...pair } = await readScopingPlans(s, rel.id, directory);
+    Object.assign(facts, planFacts);
+    const actor = await resolveActor(s, directory, { personId: planReaderId }, { releaseId: rel.id });
+    const canEdit = init.smoke_run_id === null && rel.stage === 3 && rel.state === "active" &&
+      !!actor?.roles.includes("pm") && (await scopingEdit(s, rel.id)).editable;
+    plans = { ...pair, canEdit };
+  }
   const checks = jasperChecks(facts, sr1.revision && sr4.revision ? { sr1: sr1.fact, sr4: sr4.fact } : undefined);
   return {
     header: {
@@ -116,6 +130,7 @@ export async function loadScoping(s: Store, initiative: string, release: string)
     popia,
     coverage: coverageState(facts),
     measure,
+    ...(plans && { plans }),
     // Pack condition bindings alone cannot establish rollout readiness.
     checks: checks.map(check => {
       if (check.id !== "check-7" || !pack) return check;
@@ -127,9 +142,9 @@ export async function loadScoping(s: Store, initiative: string, release: string)
 export type ScopingResult = { signedIn: false } | { signedIn: true; view: ScopingView | null };
 
 /** The session guard: nobody signed in gets no release data. */
-export async function scopingFor(s: Store, person: unknown, initiative: string, release: string): Promise<ScopingResult> {
+export async function scopingFor(s: Store, person: unknown, initiative: string, release: string, planReaderId?: number): Promise<ScopingResult> {
   if (!person) return { signedIn: false };
-  return { signedIn: true, view: await loadScoping(s, initiative, release) };
+  return { signedIn: true, view: await loadScoping(s, initiative, release, planReaderId) };
 }
 
 export async function editableRecords(s: Store, initiative: string, release: string) {

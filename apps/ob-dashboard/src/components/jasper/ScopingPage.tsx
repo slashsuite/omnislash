@@ -1,3 +1,4 @@
+import { ScopingPlans, type SavePlan } from "./ScopingPlans.tsx";
 import { StatusPill } from "./StatusPill.tsx";
 import { NOT_RECORDED } from "../../../../cli/src/release-facts.ts";
 import { MeasureEditor, type MeasureActions } from "./MeasureEditor.tsx";
@@ -51,7 +52,7 @@ function Issues({ items, what }: { items: ScopingView["questions"]; what: string
   );
 }
 
-export function ScopingPage({ view, editor, measures, notice }: { measures?: MeasureActions | undefined; view: ScopingView | null; editor?: Editor | undefined; notice?: string | undefined }) {
+export function ScopingPage({ view, editor, measures, notice, savePlan }: { savePlan?: SavePlan | undefined; measures?: MeasureActions | undefined; view: ScopingView | null; editor?: Editor | undefined; notice?: string | undefined }) {
   if (!view) {
     return (
       <div>
@@ -102,6 +103,8 @@ export function ScopingPage({ view, editor, measures, notice }: { measures?: Mea
           <p>{`${passing} of ${checks.length} checks pass. The button opens when every check passes.`}</p>
         </div>
       </Section>
+
+      {view.plans && <ScopingPlans key={h.initiative + "/" + h.release} plans={view.plans} save={savePlan} />}
 
       <Section
         title="Scope"
