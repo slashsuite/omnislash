@@ -398,7 +398,7 @@ export async function writeStaffRecord(
     caller,
     {
       name: "staff." + action,
-      target,
+      target: target + ":" + revision,
       releaseId,
       texts,
       ...(pm ? {} : { decision }),

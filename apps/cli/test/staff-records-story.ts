@@ -73,11 +73,23 @@ export async function staffStory(s: Store, cancel = false) {
   await expect(
     writeStaffRecord(s, directory, pm, { ...scope, workspace: "test", rule, revision: 0, ...record }, calendar),
   ).rejects.toThrow();
-  await expect(write(0, record, await login("smoke", "jasper-smoke"))).rejects.toThrow();
+  await expect(write(0, record, await login("pm", "jasper-smoke"))).rejects.toThrow();
   await expect(
     write(0, { ...record, policy: { ...record.policy, notice: "4111111111111111" } }, pm),
   ).rejects.toThrow();
-  await write(0, record, pm);
+  // A concurrent revision between preflight and screening must not create a hold.
+  const racing: Store = {
+    ...s,
+    async txn(name, body) {
+      if (name === "screen input") await write(0, record, pm);
+      return s.txn(name, body);
+    },
+  };
+  await expect(writeStaffRecord(racing, directory, pm, {
+    ...scope, rule, revision: 0, ...record, policy: { ...record.policy, purpose: "1234567890" },
+  }, calendar)).rejects.toThrow("stale");
+  expect(await q.select().from(t.heldInput)).toEqual([]);
+  expect((await status()).revision).toBe(1);
   await expect(write(1, { action: "approve" }, pm)).rejects.toThrow();
   await expect(write(0, { action: "approve" })).rejects.toThrow();
   const race = await Promise.allSettled([write(1, { action: "approve" }), write(1, { action: "approve" })]);
