@@ -32,7 +32,7 @@ function requirements(pack: Pack | null) {
     const { key, step, document, version, check } = e.condition;
     const binding = { key, step, document, version, check };
     if (!pack.facts.conditions.some(c => c.key === key && c.step === step) ||
-      !Bun.deepEquals(binding, e.condition, true) || document !== e.document || version !== e.version) return null;
+      !Bun.deepEquals(binding, e.condition, true)) return null;
     const previous = rules.get(key);
     if (previous && !Bun.deepEquals(previous.binding, binding)) return null;
     rules.set(key, { key, step, binding });
