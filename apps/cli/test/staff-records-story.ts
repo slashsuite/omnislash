@@ -125,13 +125,19 @@ export async function staffStory(s: Store, cancel = false) {
   await write(6, { action: "notice" });
   await write(7, { action: "lift" });
   date = "2026-12-19";
+  if (cancel) {
+    await expect(write(8, { action: "dates", dates: { baselineAgreed: "2026-12-20" } }, pm)).rejects.toThrow();
+  }
   await write(8, { action: "dates", dates: { baselineAgreed: date } }, pm);
   expect((await status()).endsOn).toBe("2027-03-19");
   if (cancel) {
-    await write(9, { action: "dates", dates: { cancel: "2026-12-23", close: "2026-12-25" } }, pm);
+    await write(9, { action: "dates", dates: { baselineAgreed: "2026-12-18" } }, pm);
+    expect((await status()).endsOn).toBe("2027-03-18");
+    await write(10, { action: "dates", dates: { cancel: "2026-12-23", close: "2026-12-25" } }, pm);
     expect((await status()).endsOn).toBe("2026-12-23");
     calendar.now = () => new Date("2026-12-22T22:00:00Z");
-    expect(await allowed(10)).toBe(false);
+    await expect(write(11, { action: "dates", dates: { baselineAgreed: date } }, pm)).rejects.toThrow();
+    expect(await allowed(11)).toBe(false);
     expect((await work())[0]?.expiry?.due).toBe("2026-12-23");
     return;
   }
@@ -148,12 +154,29 @@ export async function staffStory(s: Store, cancel = false) {
     pm,
   );
   expect(await allowed(3)).toBe(false);
+  await expect(write(3, { action: "approve" })).rejects.toThrow();
+  expect((await status()).fact).toEqual({ used: true });
   await write(3, { action: "dates", dates: { applicationEnd: "2027-04-01" } }, pm);
-  await write(4, { action: "approve" });
+  expect(await allowed(4)).toBe(false);
+  expect((await status()).fact).toEqual({ used: true });
+  const deputy = await login("deputy");
+  await q.insert(t.staffGrant).values({
+    kind: "deputy_io", grantee: "deputy@example.test", appointed_by: "CEO",
+    appointed_at: "2027-01-12T12:00:00.000Z", ends_at: "2027-01-13T12:00:00.000Z",
+  });
+  date = "2027-01-11";
+  await expect(write(4, { action: "approve" }, deputy)).rejects.toThrow();
+  date = "2027-01-12";
+  expect(await staffWorkList(s, directory, deputy, calendar)).toEqual([]);
+  await write(4, { action: "approve" }, deputy);
+  await expect(write(5, { action: "dates", dates: { applicationEnd: "2027-05-01" } }, pm)).rejects.toThrow();
   expect((await status()).approvedOn).toBe(date);
   expect(await allowed(5)).toBe(true);
   await write(5, { action: "object" }, pm);
   expect((await work())[0]?.objection).toBe("pending");
+  date = "2027-01-13";
+  await expect(staffWorkList(s, directory, deputy, calendar)).rejects.toThrow();
+  await expect(write(6, { action: "uphold" }, deputy)).rejects.toThrow();
   await write(6, { action: "uphold" });
   expect(await allowed(7)).toBe(false);
   await expect(write(7, record, pm)).rejects.toThrow();

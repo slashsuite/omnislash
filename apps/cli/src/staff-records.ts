@@ -47,6 +47,7 @@ type Evidence = {
   policy?: Policy;
   maker?: string;
   approvedOn?: string;
+  approvedApplicationEnd?: string;
   firstUse?: string;
   firstApproval?: string;
   dates: Dates;
@@ -126,7 +127,10 @@ async function read(s: Store, id: string, rule: Rule) {
 function evaluate(e: Evidence | undefined, rule: Rule, today: string, held: boolean) {
   const endsOn = e && end(rule, e.dates);
   const expired = !!endsOn && endsOn <= today;
-  const approved = !!e && validDate(e.approvedOn) && e.approvedOn <= today;
+  const approved =
+    !!e && validDate(e.approvedOn) && e.approvedOn <= today &&
+    (rule !== "SR-4" || e.applicability === "unused" ||
+      (validDate(endsOn) && e.approvedApplicationEnd === endsOn));
   const clear = approved && !held && !e.contested && !e.objection && !e.retention;
   const usable =
     clear && e.applicability === "used" && !!e.policy && !expired && !e.completedOn && !e.deleted.length;
@@ -142,7 +146,7 @@ function evaluate(e: Evidence | undefined, rule: Rule, today: string, held: bool
   const unused = clear && e.applicability === "unused" && !e.firstUse;
   return {
     applicability: e?.applicability ?? "unknown",
-    approvedOn: e?.approvedOn,
+    approvedOn: approved ? e.approvedOn : undefined,
     endsOn,
     expired,
     usable,
@@ -190,6 +194,7 @@ function transition(old: Evidence | undefined, input: Scope & Action, today: str
     requireRule(!state.expired && !old?.contested && !old?.objection && !old?.retention && !old?.deleted.length);
     const e: Evidence = old ?? { applicability: "unused", dates: {}, corrected: [], deleted: [] };
     delete e.approvedOn;
+    delete e.approvedApplicationEnd;
     e.maker = actor;
     if (input.action === "unused") {
       requireRule(!e.firstUse);
@@ -209,6 +214,10 @@ function transition(old: Evidence | undefined, input: Scope & Action, today: str
   switch (action) {
     case "approve":
       requireRule(!e.approvedOn && !state.expired && !e.contested && !e.objection && e.maker && e.maker !== actor);
+      if (rule === "SR-4" && e.applicability === "used") {
+        requireRule(validDate(e.dates.applicationEnd));
+        e.approvedApplicationEnd = e.dates.applicationEnd;
+      }
       e.approvedOn = today;
       delete e.maker;
       break;
@@ -220,8 +229,15 @@ function transition(old: Evidence | undefined, input: Scope & Action, today: str
         requireRule(
           (rule === "SR-1" ? ["baselineAgreed", "cancel", "close"] : ["applicationEnd"]).includes(key) &&
             validDate(date) &&
-            !e.dates[key],
+            (key === "baselineAgreed"
+              ? date <= today && (!e.dates.baselineAgreed || date < e.dates.baselineAgreed)
+              : !e.dates[key]),
         );
+        if (key === "applicationEnd" && e.applicability === "used") {
+          delete e.approvedOn;
+          delete e.approvedApplicationEnd;
+          e.maker = actor;
+        }
         e.dates[key] = date;
       }
       break;
@@ -394,7 +410,7 @@ export async function writeStaffRecord(
         : {};
   await jasperWrite(
     s,
-    { directory },
+    { directory, ...(calendar.now ? { now: calendar.now } : {}) },
     caller,
     {
       name: "staff." + action,

@@ -45,7 +45,7 @@ function inspect(spec: WriteSpec) {
 
 export async function jasperWrite<T>(
   db: Parameters<typeof asStore>[0],
-  deps: { directory?: StaffDirectory },
+  deps: { directory?: StaffDirectory; now?: () => Date },
   caller: WriteCaller,
   spec: WriteSpec,
   save: (s: Store, stamp: WriteStamp) => Promise<T>,
@@ -57,7 +57,7 @@ export async function jasperWrite<T>(
     stamp = { by: caller.by, session: false };
   } else {
     if (!deps.directory) throw new Error("Session writes require a staff directory");
-    const actor = await resolveActor(db, deps.directory, caller, spec);
+    const actor = await resolveActor(db, deps.directory, caller, deps.now ? { ...spec, at: deps.now().toISOString() } : spec);
     if (!actor) throw new AppError("not an active staff member");
     if (spec.owner && !ownsWrite(actor, spec.owner)) throw new AppError("Write owner required");
     if (spec.decision && !mayDecide(actor, spec.decision)) throw new AppError("Decision role required");
@@ -83,7 +83,7 @@ export async function jasperWrite<T>(
     const result = await save(s, stamp);
     // Identical writes in one millisecond each need a stamp. recordEventFor deduplicates them.
     await s.q.insert(s.t.event).values({
-      ts: nowIso(), source: "jasper", type: "jasper.write", actor: stamp.by,
+      ts: deps.now?.().toISOString() ?? nowIso(), source: "jasper", type: "jasper.write", actor: stamp.by,
       payload: JSON.stringify({ write: spec.name, target, session: stamp.session, person_id: stamp.personId, accountable: stamp.accountable }),
     });
     return result;
