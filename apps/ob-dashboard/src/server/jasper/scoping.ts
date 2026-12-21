@@ -65,11 +65,16 @@ export const saveJasperMeasure = createServerFn({ method: "POST" })
       await writeMeasure(store, staffDirectoryFor(store), session.person, data);
       return { error: null };
     } catch (error) {
-      return {
-        error:
-          error instanceof UsageError || error instanceof AppError
-            ? error.message
-            : "Could not save. Check your assignment and reload the current version.",
-      };
+      if (error instanceof UsageError || error instanceof AppError) {
+        if (error.message.startsWith("held for") || error.message.includes("on hold"))
+          return { error: "Input held for review. Nothing was saved." };
+        if (error.message.startsWith("Looks like"))
+          return { error: "Remove sensitive information and save again." };
+        if (error.message.startsWith("Check measure fields"))
+          return { error: "Check the fields, unique measure keys and numeric limits." };
+        return { error: "Check your assignment and reload the latest version before trying again." };
+      }
+      console.error("Unexpected failure saving Jasper measures");
+      return { error: "Could not confirm the save. Reload Scoping before trying again." };
     }
   });

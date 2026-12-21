@@ -144,7 +144,6 @@ async function assignment(
     .where(and(eq(r.email, actor.email), eq(r.role, "pm"), isNull(r.ended_at)));
   return company ? { assignment_id: row.id, staff_id: company.id } : null;
 }
-// Writers already hold the release lock used by freezeSnapshot and moveRelease.
 // A refusal reopens only the package it names, never a subsequent freeze.
 async function frozenPackage(s: Store, id: string) {
   const { packageSnapshot: f, initiativeRelease: r, event: e } = s.t;
@@ -261,6 +260,7 @@ export async function writeMeasure(
       throw new UsageError("Active Scoping release required.");
     const grant = await assignment(tx, directory, id, personId, role);
     if (!grant) throw new UsageError("Current assignment required.");
+    // The release lock serializes this snapshot check with freezeSnapshot and moveRelease.
     const record = await measureRecord(tx, id, directory);
     if (record.frozen || record.hold) throw new UsageError("Release frozen or on hold.");
     if (record.revision !== revision) throw new UsageError("Stale version. Reload the page.");
