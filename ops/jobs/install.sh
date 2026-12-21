@@ -1,5 +1,5 @@
 #!/bin/bash
-# The CLI exit is the signal to systemd. Reporting runs in separate units.
+# The CLI exit is the signal to systemd. Ignored post-hook exits cannot replace it.
 set -euo pipefail
 umask 022
 [[ ${DESTDIR:-} == /* && -d $DESTDIR ]] || { echo 'Provide an absolute staging directory' >&2; exit 1; }
@@ -16,6 +16,10 @@ mkdir -p "$tmp/$units" "$tmp/${helper%/*}"
 ids=()
 job() {
   local id=$1 schedule=$2 command=$3 type=oneshot
+  local condition=
+  if [[ $id == doctor ]]; then
+    condition=ConditionPathExists=/etc/omnislash/doctor.enabled
+  fi
   ids+=("$id")
   if [[ $schedule == bridge ]]; then
     type=exec
@@ -23,6 +27,7 @@ job() {
     cat > "$tmp/$units/omnislash-$id.timer" <<UNIT
 [Unit]
 Description=Schedule OmniSlash $id
+$condition
 
 [Timer]
 OnCalendar=$schedule
@@ -37,9 +42,9 @@ UNIT
   cat > "$service" <<UNIT
 [Unit]
 Description=OmniSlash $id
+$condition
 Wants=network-online.target
 After=network-online.target
-OnFailure=omnislash-host-failed@$id.service
 
 [Service]
 Type=$type
@@ -51,10 +56,14 @@ Environment=OMNISLASH_DIR=/opt/omnislash
 Environment=OMNISLASH_STORE=postgres
 Environment=OMNISLASH_PG_URL_FILE=/home/omnislash/.omnislash_pg_url
 Environment=OMNISLASH_MASTER_KEY_FILE=/etc/omnislash/master.key
+Environment=OMNISLASH_API_BIND=127.0.0.1 OMNISLASH_API_PORT=5050
 Environment=OB_API_TOKEN_FILE=/home/omnislash/.ob_api_token
 EnvironmentFile=/etc/omnislash/api.env
 ExecStartPre=/usr/local/lib/omnislash/preflight.sh api
 ExecStart=/usr/local/bin/ob $command
+StateDirectory=omnislash-jobs
+ExecStartPost=-/$helper recovered $id
+ExecStopPost=-/$helper stopped $id
 StandardOutput=null
 StandardError=null
 UNIT
@@ -62,14 +71,10 @@ UNIT
     cat >> "$service" <<UNIT
 Restart=always
 RestartSec=30s
-StateDirectory=omnislash-jobs
-ExecStartPost=-/$helper recovered $id
 
 [Install]
 WantedBy=multi-user.target
 UNIT
-  else
-    printf '\n[Unit]\nOnSuccess=omnislash-host-recovered@%s.service\n' "$id" >> "$service"
   fi
 }
 
@@ -85,19 +90,6 @@ job snapshot hourly 'db snapshot'
 job doctor '*-*-* 06:00:00' doctor
 job whatsapp-bridge bridge 'whatsapp bridge run'
 
-for event in failed recovered; do
-  cat > "$tmp/$units/omnislash-host-$event@.service" <<UNIT
-[Unit]
-Description=Report OmniSlash host job $event
-
-[Service]
-Type=oneshot
-User=omnislash
-Group=omnislash
-StateDirectory=omnislash-jobs
-ExecStart=/$helper $event %i
-UNIT
-done
 {
   echo '#!/bin/bash'
   echo 'set -eu'
@@ -105,7 +97,8 @@ done
   cat <<'REPORT'
 marker=$STATE_DIRECTORY/$2.failed
 case $1 in
-  failed)
+  stopped)
+    [[ ${SERVICE_RESULT:-} != success ]] || exit 0
     logger -t omnislash-jobs -- "$2 failed; check unit status and site inputs"
     touch -- "$marker"
     ;;

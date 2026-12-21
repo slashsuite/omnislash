@@ -9,6 +9,12 @@ each unconfigured integration disabled, including both WhatsApp units when
 unpaired. A missing site file fails startup. A missing plugin may fail the
 command or leave its data stale. Never enable the whole set by wildcard.
 
+The public CLI currently has no top-level `ob doctor`. Leave its daily timer
+disabled. Both units skip unless the operator creates the root-owned marker
+`/etc/omnislash/doctor.enabled` after verifying a site-provided `ob doctor`
+through the service shim. Remove the marker when withdrawing that command.
+The client-side T3 check is unrelated.
+
 ## Prepare without activating
 
 From the checkout run `stage=$(mktemp -d)` then
@@ -24,7 +30,7 @@ Calendar times use host local time. Monthly backup runs on day one at 03:15,
 doctor at 06:00 daily, tunnel check at 07:30, credential check at 07:45 and
 alerts at 08:00. Snapshot and main CI run hourly. Gmail runs every five
 minutes, calendar every fifteen and WhatsApp every minute. A persistent
-timer can fire immediately after downtime. Certbot retains renewal ownership.
+timer can fire immediately after downtime, including notification jobs. Certbot retains renewal ownership.
 
 ## Switch one writer at a time
 
@@ -44,10 +50,14 @@ timer can fire immediately after downtime. Certbot retains renewal ownership.
    known new input even after a clean exit. A timer firing proves no write.
 4. Inspect `journalctl -t omnislash-jobs` and unit Result and ExecMainStatus.
    Job streams are suppressed. The CLI keeps its own recording and exit code.
+   Use `systemctl show -p Result -p ExecMainStatus` with the service name.
+   Run `/usr/local/lib/omnislash/preflight.sh api` as the service account
+   in the checkout with the same systemd environment to identify missing
+   fields. Never source api.env or paste private values into a shell.
    Fix site inputs or provider access, retry the service and verify freshness.
    A success after failure clears its marker in /var/lib/omnislash-jobs.
    Bridge recovery indicates process launch only. Verify authentication again.
-   Check failed reporter units separately if the journal is silent.
+   Check logger and state directory access if the journal is silent.
 
 For rollback disable and stop the new timers first, drain their services,
 then stop and disable the new bridge. Confirm zero writers. Remove only
