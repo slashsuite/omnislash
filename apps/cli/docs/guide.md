@@ -1931,7 +1931,8 @@ For version 3, save with `ob doc set <id> --body-file package.md --expect-versio
 Use `--title` to rename it. API clients send `expect_version` to `POST /api/ob/docs/:id/set`.
 If another save wins, read the document again and reconcile your changes before retrying.
 
-Each snapshot still points to the text you can read with `ob doc show <id> --version <n>`.
+If the snapshot names the current version, read it with `ob doc show <id>`.
+For an earlier version, use `ob doc show <id> --version <n>` with the version number from the snapshot.
 Later snapshots leave earlier documents protected. You can still change metadata such as priority.
 Generic title or body edits, notes and deletion are refused. References outside snapshots still allow unversioned saves.
 
