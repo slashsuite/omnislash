@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, gte, sql } from "drizzle-orm";
 import { freezeChecks, type ReleaseFacts } from "../../../platform/state-machine/src/release-checks.ts";
 import { planRead } from "./commands/plan.ts";
 import type { Store } from "./db/store.ts";
@@ -92,6 +92,24 @@ async function current(s: Store, releaseId: string) {
     .map(({ revision, review }) => ({ ...revision, record: JSON.parse(revision.record) as PackRecord, review }));
 }
 
+// The release row is locked by the caller, as it is during freeze and refusal.
+async function editableSnapshot(tx: Store, releaseId: string) {
+  const { packageSnapshot: snap, event } = tx.t;
+  const [latest] = await tx.q.select().from(snap).where(eq(snap.release_id, releaseId)).orderBy(desc(snap.n)).limit(1);
+  if (!latest) return true;
+  const refusals = await tx.q.select().from(event)
+    .where(and(eq(event.source, "jasper"), eq(event.type, "release.refused"), gte(event.ts, latest.frozen_at)));
+  return refusals.some(row => {
+    if (!row.payload || !row.actor?.startsWith("person:")) return false;
+    try {
+      const refusal = JSON.parse(row.payload);
+      return refusal?.release === releaseId && refusal.snapshot === latest.id && named(refusal.reason);
+    } catch {
+      return false;
+    }
+  });
+}
+
 export async function writePackV2(s: Store, directory: StaffDirectory, personId: number, input: Change) {
   const change = structuredClone(input);
   const { initiative, release, workspace, key, action, expected } = change;
@@ -100,7 +118,7 @@ export async function writePackV2(s: Store, directory: StaffDirectory, personId:
   const releaseId = initiative + "/" + release;
   async function validate(tx: Store) {
     const { q, t } = tx;
-    const { signinPerson: p, initiative: i, initiativeRelease: r, packageSnapshot: snap } = t;
+    const { signinPerson: p, initiative: i, initiativeRelease: r } = t;
     if (tx.kind === "postgres") await q.select({
       staff: sql`pg_advisory_xact_lock(hashtext('staff'))`,
       planning: sql`pg_advisory_xact_lock(hashtext('planning'), hashtext(${initiative}))`,
@@ -110,7 +128,7 @@ export async function writePackV2(s: Store, directory: StaffDirectory, personId:
       .from(i).innerJoin(r, eq(i.key, r.initiative_key)).where(and(eq(i.key, initiative), eq(r.id, releaseId))));
     valid(person && row && row.smoke === null && !(await smokeSubject(tx, personId)) && workspace &&
       await releaseWorkspace(tx, initiative, release) === workspace && row.stage === 3 && row.state === "active" &&
-      !(await q.select().from(snap).where(eq(snap.release_id, releaseId)).limit(1)).length, "Requires active unfrozen Scoping");
+      await editableSnapshot(tx, releaseId), "Requires active unfrozen Scoping");
     const actor = await resolveActor(tx, directory, { personId }, { releaseId });
     valid(actor, "Active staff required");
     const items = await current(tx, releaseId);
@@ -161,9 +179,19 @@ export async function packV2(s: Store, rel: Release) {
   const items = await current(s, rel.initiative + "/" + rel.release);
   const project = await projectFor(s, rel.initiative, false);
   const facts: ReleaseFacts = jasperFacts({ requirements: [], criteria: [], popia: [], questions: [], risks: [], scope: [] });
+  // Include stale links too. A document moved back into the project can revive
+  // a second definition of a condition that was reused while it was absent.
+  const bindings = new Map<string, DocumentLink["condition"] | null>();
+  for (const { record: { evidence } } of items) {
+    if (evidence?.kind !== "document" || !evidence.condition) continue;
+    const c = evidence.condition;
+    const previous = bindings.get(c.key);
+    bindings.set(c.key, previous === undefined || Bun.deepEquals(previous, c) ? c : null);
+  }
   for (const { key, record, review } of items) {
     const e = record.evidence;
-    const ok = complete(record) && await linked(s, rel, project, e, false).catch(() => false);
+    const ok = complete(record) && (e?.kind !== "document" || !!bindings.get(e.condition?.key)) &&
+      await linked(s, rel, project, e, false).catch(() => false);
     const list = key.startsWith("C-") ? facts.claims : facts.purposes;
     const item: ReleaseFacts["claims"][number] = {
       key, reviewer: record.reviewer, ioChecked: !!review && ok, linksComplete: ok,

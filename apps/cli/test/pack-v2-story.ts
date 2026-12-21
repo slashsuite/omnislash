@@ -2,7 +2,11 @@ import { expect } from "bun:test";
 import { eq } from "drizzle-orm";
 import { planRead, planSet } from "../src/commands/plan.ts";
 import type { Store } from "../src/db/store.ts";
-import { editItem } from "../src/items.ts";
+import { docSet } from "../src/commands/doc.ts";
+import { createItem, getItem } from "../src/items.ts";
+import { showSnapshot } from "../src/package-snapshot.ts";
+import { moveRelease } from "../src/releases.ts";
+import { refusePlan } from "../src/scoped-gate.ts";
 import { createSigninSession } from "../src/jasper-signin.ts";
 import { packV2, writePackV2, type PackRecord } from "../src/pack-v2.ts";
 import { setCompanyRole } from "../src/staff.ts";
@@ -10,7 +14,7 @@ import { preparePackage } from "./package-snapshot-story.ts";
 import { at, ceo } from "./staff-story.ts";
 
 export async function packStory(s: Store) {
-  const { personId, ownerId, directory, doc, events } = await preparePackage(s);
+  const { personId, ownerId, directory, doc, events, freeze, releaseId } = await preparePackage(s);
   const target = { initiative: "PRJ-14", release: "R1", workspace: "live" } as const;
   const read = () => packV2(s, target);
   const email = "officer@example.test";
@@ -34,7 +38,11 @@ export async function packStory(s: Store) {
     writePackV2(s, directory, who, { ...target, key, expected, action: "check" });
   expect((await read()).check.gaps).toHaveLength(2);
   await expect(save("C-1")).rejects.toThrow("unfrozen");
-  await s.q.delete(s.t.packageSnapshot);
+  const original = await showSnapshot(s, (await freeze()).id);
+  await moveRelease(s, releaseId, { fromStage: 3, toStage: 4 });
+  await refusePlan(s, { directory }, { personId: ownerId }, {
+    releaseId, snapshotId: original.id, reason: "Revise evidence",
+  });
   const draft = { ...target, key: "C-1", action: "record", expected: null, record: base } as const;
   await expect(writePackV2(s, directory, personId, { ...draft, workspace: "test" })).rejects.toThrow();
   await s.q.update(s.t.initiative).set({ smoke_run_id: "synthetic" });
@@ -54,7 +62,7 @@ export async function packStory(s: Store) {
   await expect(save("C-1", { ...base, reviewer: " " })).rejects.toThrow();
   await expect(save("C-1", { ...base, text: "1234567890" })).rejects.toThrow("held");
   expect(await s.q.select().from(s.t.heldInput)).toHaveLength(1);
-  expect(await events()).toHaveLength(0);
+  expect(await events()).toHaveLength(2);
   const keys = [...Array.from({ length: 8 }, (_, i) => "C-" + (i + 1)), "P-1", "P-2"];
   const ids = new Map<string, string>();
   for (const key of keys) {
@@ -81,7 +89,24 @@ export async function packStory(s: Store) {
   expect(changed.check.gaps).toEqual(["C-1 needs IO review"]);
   await check("C-1", changed.items.find(i => i.key === "C-1")!.id);
   expect((await read()).check.pass).toBe(true);
-  await editItem(s, doc, { body: "Updated notice" });
+  // A temporarily inaccessible document can return with its old condition intact.
+  const other = await createItem(s, { type: "reference", title: "Other notice", projectId: "intake" });
+  const move = (project_id: string | null) => s.q.update(s.t.item).set({ project_id }).where(eq(s.t.item.id, doc));
+  await move(null);
+  const replacement = await save("P-1", { ...base, evidence: {
+    kind: "document", designated: true, document: other, version: 1,
+    condition: { key: "notice", step: 2, document: other, version: 1, check: "exists_before_real_access" },
+  } }, ids.get("P-1")!);
+  await check("P-1", replacement);
+  await move("intake");
+  const conflict = await read();
+  expect(conflict.check.pass).toBe(false);
+  expect(conflict.facts.conditions).toEqual([]);
+  expect(conflict.facts.claims.filter(c => !c.linksComplete)).toHaveLength(3);
+  expect(conflict.facts.purposes.find(p => p.key === "P-1")?.linksComplete).toBe(false);
+  await check("P-1", await save("P-1", base, replacement));
+  expect((await read()).check.pass).toBe(true);
+  await docSet(s, (await getItem(s, doc))!, { body: "Updated notice", expect_version: 9 });
   expect((await read()).facts.claims.filter(c => !c.linksComplete)).toHaveLength(3);
   if (document.evidence.kind !== "document") throw new Error("Expected document");
   const e = document.evidence;
@@ -90,8 +115,11 @@ export async function packStory(s: Store) {
     await check(key, id);
   }
   expect((await read()).check.pass).toBe(true);
+  expect((await freeze({ docVersion: 10 })).n).toBe(original.n + 1);
+  await expect(save("C-9")).rejects.toThrow("unfrozen");
+  expect(await showSnapshot(s, original.id)).toEqual(original);
   await planSet(s, criterion.id, { expect: 1, title: "Changed test" });
   expect((await read()).facts.purposes.every(p => !p.ioChecked)).toBe(true);
-  expect(await s.q.select().from(s.t.packReview)).toHaveLength(14);
-  expect(await events()).toHaveLength(28);
+  expect(await s.q.select().from(s.t.packReview)).toHaveLength(16);
+  expect(await events()).toHaveLength(35);
 }
