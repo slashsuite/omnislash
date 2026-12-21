@@ -327,6 +327,18 @@ async function seedPlans(store: Store, workspace: "live" | "test") {
   return { id, pm: pm.token, viewer: viewer.token, owner };
 }
 
+async function seedCost(store: Store, workspace: "live" | "test") {
+  const { id, viewer } = await seedPlans(store, workspace);
+  const { ceo } = await import("../../cli/test/staff-story.ts");
+  const { setCompanyRole } = await import("../../cli/src/staff.ts");
+  const { createSigninSession } = await import("../../cli/src/jasper-signin.ts");
+  const architect = "architect-" + viewer;
+  const email = architect + "@example.test";
+  await createSigninSession(store, { google_sub: email, email, name: "Architect", hd: "example.test" }, architect);
+  await setCompanyRole(store, { employment: async () => "active" }, ceo, "architect", email);
+  return { id, architect, viewer };
+}
+
 async function seedMyWork(store: Store, workspace: "live" | "test") {
   const { id, pm, viewer } = await seedPlans(store, workspace);
   const { ceo, sponsor } = await import("../../cli/test/staff-story.ts");
@@ -382,6 +394,7 @@ if (import.meta.main) {
   if (what === "jasper") await seedJasper(store);
   else if (what === "my-work" && (state === "live" || state === "test")) console.log(JSON.stringify(await seedMyWork(store, state)));
   else if (what === "process" && (state === "live" || state === "test")) console.log(JSON.stringify(await seedProcess(store, state)));
+  else if (what === "cost" && (state === "live" || state === "test")) console.log(JSON.stringify(await seedCost(store, state)));
   else if (what === "plans" && (state === "live" || state === "test")) console.log(JSON.stringify(await seedPlans(store, state)));
   else if (what === "home") {
     if (state !== "full" && state !== "empty") throw new Error(`seed home: full or empty, not ${state}`);

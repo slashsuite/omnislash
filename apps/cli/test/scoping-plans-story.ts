@@ -6,7 +6,9 @@ import { jasperFacts } from "../src/release-facts.ts";
 import { setReleaseState } from "../src/releases.ts";
 import { createSigninSession } from "../src/jasper-signin.ts";
 import { readScopingPlans, saveScopingPlan } from "../src/scoping-plans.ts";
-import { setCompanyRole, appointGrant, assignProjectRole, bootstrapCeo, revokeGrant, type StaffDirectory } from "../src/staff.ts";
+import { readScopingCost, saveScopingCost } from "../src/scoping-cost.ts";
+import { steeringList } from "../src/steering.ts";
+import { endCompanyRole, setCompanyRole, appointGrant, assignProjectRole, bootstrapCeo, revokeGrant, type StaffDirectory } from "../src/staff.ts";
 import { at, ceo, initiative, key, sponsor } from "./staff-story.ts";
 
 export async function scopingPlansStory(s: Store) {
@@ -33,7 +35,7 @@ export async function scopingPlansStory(s: Store) {
   await assignProjectRole(s, directory, ceo, key, "sponsor", sponsor);
   await assignProjectRole(s, directory, sponsor, key, "business_owner", business);
 
-  const insert = (kind: "fallback" | "incident", revision: number, value: unknown, id = releaseId, name = "plan") =>
+  const insert = (kind: "fallback" | "incident" | "cost", revision: number, value: unknown, id = releaseId, name = "plan") =>
     s.q.insert(s.t.scopingRecord).values({
       release_id: id, kind, key: name, revision, record: typeof value === "string" ? value : JSON.stringify(value),
       recorded_at: at, recorded_by: sponsor,
@@ -153,12 +155,68 @@ export async function scopingPlansStory(s: Store) {
   const update = { ...response, expected: i, plan: { ...incident, contain: "Isolate" } };
   const snapshot = { id: "freeze", release_id: releaseId, n: 1, doc_item_id: "doc", doc_version: 1,
     frozen_by: pm, person_id: personId, frozen_at: at };
+  const architect = "architect@example.test";
+  const architectId = await signIn(architect);
+  await setCompanyRole(s, directory, ceo, "architect", architect);
+  const estimate = "ZAR 500 per month";
+  const cost = { ...target, estimate };
+  const readCost = () => readScopingCost(s, releaseId);
+  const writeCost = (input: unknown, id = architectId) => saveScopingCost(s, directory, id, input);
+  async function rejectCost(input: unknown, message?: string, id = architectId) {
+    const before = await rows();
+    await expect(writeCost(input, id)).rejects.toThrow(message);
+    expect(await rows()).toEqual(before);
+  }
+  await insert("cost", 80, { estimate }, other, "estimate");
+  await insert("cost", 81, { estimate }, releaseId, "draft");
+  expect(await readCost()).toEqual({ estimate: null, revision: 0 });
+  await rejectCost(cost, "owner", personId);
+  for (const patch of [
+    { workspace: "test" }, { release: "R9" }, { personId }, { expected: -1 }, { expected: 1.5 },
+    { expected: 2147483647 }, { estimate: null },
+  ]) await rejectCost({ ...cost, ...patch });
+  const invalid = ["", " ZAR", "ZAR ", "a\nb", "a\0b", "a\x7fb", "a\x85b", "<", ">", "a".repeat(201)];
+  for (const text of invalid) await rejectCost({ ...cost, estimate: text }, "Invalid");
+  await s.q.update(p).set({ google_sub: "jasper-smoke" }).where(eq(p.id, architectId));
+  await rejectCost(cost, "Scoping");
+  await s.q.update(p).set({ google_sub: architect }).where(eq(p.id, architectId));
+  await s.q.update(t).set({ smoke_run_id: "isolated" }).where(eq(t.key, key));
+  await rejectCost(cost, "Scoping");
+  await s.q.update(t).set({ smoke_run_id: null }).where(eq(t.key, key));
+  await rejectCost({ ...cost, estimate: "1234567890" }, "held");
+  expect(await writeCost(cost)).toEqual({ revision: 1 });
+  const firstCost = (await rows()).find(x => x.release_id === releaseId && x.kind === "cost" && x.key === "estimate")!;
+  expect(firstCost.recorded_by).toBe("person:" + architectId);
+  expect(new Date(firstCost.recorded_at).toISOString()).toBe(firstCost.recorded_at);
+  expect(await readCost()).toEqual({ estimate, revision: 1 });
+  await rejectCost(cost, "Stale");
+  await rejectCost({ ...cost, expected: 1 }, "Duplicate");
+  const revise = { ...cost, expected: 1, estimate: "ZAR 600 per month" };
+  const race = await Promise.allSettled([writeCost(revise), writeCost({ ...revise, estimate: "ZAR 700 per month" })]);
+  expect(race.filter(x => x.status === "fulfilled")).toHaveLength(1);
+  expect((await rows()).filter(x => x.release_id === releaseId && x.kind === "cost" && x.key === "estimate")).toHaveLength(2);
+  let revision = 2;
+  for (const bad of ["{", { estimate, extra: true }, ...invalid.map(text => ({ estimate: text }))]) {
+    await insert("cost", ++revision, bad, releaseId, "estimate");
+    expect(await readCost()).toEqual({ revision, estimate: null });
+  }
+  await rejectCost(revise, "Stale");
+  expect(await writeCost({ ...cost, expected: revision })).toEqual({ revision: ++revision });
+  const nextCost = { ...revise, expected: revision };
   await s.q.insert(s.t.packageSnapshot).values(snapshot);
+  await rejectCost(nextCost, "Scoping");
+  await rejectCost({ ...nextCost, estimate: "1234567890" }, "Scoping");
   await reject(update, "Scoping");
   await reject({ ...sensitive, expected: i }, "Scoping");
-  expect(await s.q.select().from(s.t.heldInput)).toHaveLength(1);
+  expect(await s.q.select().from(s.t.heldInput)).toHaveLength(2);
   await s.q.insert(s.t.event).values({ ts: at, source: "jasper", type: "release.refused", actor: "person:" + businessId,
     payload: JSON.stringify({ release: releaseId, snapshot: snapshot.id, reason: "Revise" }) });
+  expect(await writeCost(nextCost)).toEqual({ revision: ++revision });
+  await endCompanyRole(s, directory, ceo, "architect", architect);
+  await rejectCost({ ...cost, expected: revision }, "owner");
+  await s.q.update(r).set({ stage: 5 }).where(eq(r.id, releaseId));
+  expect((await steeringList(s)).rows.find(row => row.id === releaseId)?.cost).toBe(revise.estimate);
+  await s.q.update(r).set({ stage: 3 }).where(eq(r.id, releaseId));
   expect(await save(update)).toEqual({ revision: ++i });
   expect(await save({ ...response, expected: i })).toEqual({ revision: ++i });
   expect(await s.q.select().from(s.t.packageSnapshot)).toEqual([snapshot]);
