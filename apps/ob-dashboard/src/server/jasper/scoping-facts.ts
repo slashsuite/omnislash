@@ -1,4 +1,5 @@
 import { readScopingCost } from "../../../../cli/src/scoping-cost.ts";
+import { readScopingConditions } from "../../../../cli/src/scoping-conditions.ts";
 import { readScopingPlans } from "../../../../cli/src/scoping-plans.ts";
 import { resolveActor } from "../../../../cli/src/staff.ts";
 import { scopingEdit } from "../../../../cli/src/scoping-guard.ts";
@@ -7,7 +8,7 @@ import { measureRecord } from "../../../../cli/src/measure-definition.ts";
 import { staffDirectoryFor } from "../../../../cli/src/staff-admin.ts";
 // The Scoping page's read half: one release's scoping records and its freeze readiness. It only reads the store
 // and builds the facts the shared release checks expect; the checks themselves live in platform/state-machine.
-import { coverageState, type Check } from "../../../../../platform/state-machine/src/release-checks.ts";
+import { freezeChecks, coverageState, type Check } from "../../../../../platform/state-machine/src/release-checks.ts";
 import { jasperChecks, jasperFacts } from "../../../../cli/src/release-facts.ts";
 import { staffStatus } from "../../../../cli/src/staff-records.ts";
 import { planList } from "../../../../cli/src/commands/plan.ts";
@@ -31,6 +32,7 @@ export type ScopingView = {
   coverage: "draft" | "complete";
   measure?: Awaited<ReturnType<typeof measureRecord>>;
   cost?: Awaited<ReturnType<typeof readScopingCost>> & { canEdit: boolean };
+  conditions?: Awaited<ReturnType<typeof readScopingConditions>> & { canEdit: boolean };
   plans?: Omit<Awaited<ReturnType<typeof readScopingPlans>>, "facts"> & { canEdit: boolean };
   checks: Check[];
 };
@@ -97,6 +99,7 @@ export async function loadScoping(s: Store, initiative: string, release: string,
   const sr1 = await staffStatus(s, rel.id, "SR-1");
   const sr4 = await staffStatus(s, rel.id, "SR-4");
   const pack = await packV2(s, { initiative, release }).catch(() => null);
+  let conditions: ScopingView["conditions"];
   let cost: ScopingView["cost"];
   let plans: ScopingView["plans"];
   if (planReaderId !== undefined) {
@@ -108,6 +111,13 @@ export async function loadScoping(s: Store, initiative: string, release: string,
       (await scopingEdit(s, rel.id)).editable;
     plans = { ...pair, canEdit: canEdit && !!actor?.roles.includes("pm") };
     cost = { ...await readScopingCost(s, rel.id), canEdit: canEdit && !!actor?.roles.includes("architect") };
+    const rollout = await readScopingConditions(s, rel.id, pack);
+    conditions = { ...rollout, canEdit: rollout.available && plans.canEdit };
+    if (rollout.current) {
+      for (const step of facts.steps)
+        step.requiredConditions = rollout.rows.filter(row => row.step === step.step).map(row => row.key);
+      facts.conditions = rollout.rows;
+    }
     facts.costRecorded = cost.estimate !== null;
   }
   const checks = jasperChecks(facts, sr1.revision && sr4.revision ? { sr1: sr1.fact, sr4: sr4.fact } : undefined);
@@ -135,10 +145,12 @@ export async function loadScoping(s: Store, initiative: string, release: string,
     popia,
     coverage: coverageState(facts),
     measure,
+    ...(conditions && { conditions }),
     ...(cost && { cost }),
     ...(plans && { plans }),
     // Pack condition bindings alone cannot establish rollout readiness.
     checks: checks.map(check => {
+      if (check.id === "check-10" && conditions?.current) return freezeChecks(facts).find(c => c.id === check.id)!;
       if (check.id !== "check-7" || !pack) return check;
       return pack.items.length ? pack.check : { ...check, gaps: [...check.gaps, ...pack.check.gaps] };
     }),

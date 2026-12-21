@@ -327,6 +327,17 @@ async function seedPlans(store: Store, workspace: "live" | "test") {
   return { id, pm: pm.token, viewer: viewer.token, owner };
 }
 
+async function seedConditions(store: Store, workspace: "live" | "test") {
+  const fixture = await seedPlans(store, workspace);
+  const { linkNotice } = await import("../../cli/test/scoping-plans-story.ts");
+  const { planAdd } = await import("../../cli/src/commands/plan.ts");
+  const [initiative, release] = fixture.id.split("/");
+  await planAdd(store, { initiative: initiative!, release: release!, project: "intake", kind: "scope", title: "Stock" });
+  const doc = await createItem(store, { type: "reference", title: "Pilot notice", projectId: "intake" });
+  await linkNotice(store, fixture.id, doc, 1);
+  return { ...fixture, doc };
+}
+
 async function seedCost(store: Store, workspace: "live" | "test") {
   const { id, viewer } = await seedPlans(store, workspace);
   const { ceo } = await import("../../cli/test/staff-story.ts");
@@ -394,6 +405,7 @@ if (import.meta.main) {
   if (what === "jasper") await seedJasper(store);
   else if (what === "my-work" && (state === "live" || state === "test")) console.log(JSON.stringify(await seedMyWork(store, state)));
   else if (what === "process" && (state === "live" || state === "test")) console.log(JSON.stringify(await seedProcess(store, state)));
+  else if (what === "conditions" && (state === "live" || state === "test")) console.log(JSON.stringify(await seedConditions(store, state)));
   else if (what === "cost" && (state === "live" || state === "test")) console.log(JSON.stringify(await seedCost(store, state)));
   else if (what === "plans" && (state === "live" || state === "test")) console.log(JSON.stringify(await seedPlans(store, state)));
   else if (what === "home") {

@@ -1,12 +1,13 @@
 # OmniSlash facts
 
-Checked against main at 39fb3027 on 2026-12-21.
+Checked against main at da1b006a on 2026-12-21.
 
 ## What it is
 OmniSlash is a command-line tool for keeping track of tickets, projects and the agents that work on them.
 It is in alpha, so anything may change or break.
 
 ## Today
+- `scoping-conditions`: Assigned project managers can revise rollout plans during active, unfrozen Scoping. Staff can read them. Check 10 requires complete plans for all four steps and current pack document versions. Plans grant no approval or access.
 - `scoping-cost`: Architects can record and revise a plain-text cost estimate during active, unfrozen Scoping. Staff see the latest valid revision in Scoping and Steering. A missing or malformed latest revision leaves the live cost check incomplete. Smoke sessions cannot read or edit the estimate in Scoping.
 - `scoping-plans`: Staff can read the latest fallback and incident response plans in Scoping. The assigned PM can edit each plan during active, unfrozen Scoping. Live readiness check 9 needs both valid plans and a currently appointed fallback owner. Frozen Scoped checks stay unchanged. Smoke sessions cannot read or edit these plans.
 - `projects-routes`: Projects lives at `/projects` and `/projects/test`, with personal pages at `/projects/my-work` and `/projects/test/my-work`. Old bookmarks redirect to the matching workspace. Jasper is the CLI name.
