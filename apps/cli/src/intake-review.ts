@@ -33,6 +33,7 @@ export async function reviewIntake(s: Store, directory: StaffDirectory, { person
   async function current(tx: Store) {
     const { q, t } = tx;
     const { initiative: i, initiativeRelease: r, releaseIntake: a, intakeDecision: d, popiaItem: p } = t;
+    const [person] = await lockIntakeRows(tx, q.select().from(t.signinPerson).where(eq(t.signinPerson.id, personId)));
     const [row] = await lockIntakeRows(tx, q.select({ initiative: i, release: r, request: a }).from(i)
       .innerJoin(r, eq(r.initiative_key, i.key)).innerJoin(a, eq(a.release_id, r.id))
       .where(and(eq(i.key, initiative), eq(r.id, releaseId))));
@@ -42,7 +43,6 @@ export async function reviewIntake(s: Store, directory: StaffDirectory, { person
     if (row.request.revision !== revision) throw new UsageError("Stale request revision. Reload Intake.");
     const [signed] = await q.select().from(d).where(and(eq(d.release_id, releaseId), eq(d.revision, revision)));
     if (signed) throw new UsageError("Already signed. Waiting for a corrected request.");
-    const [person] = await lockIntakeRows(tx, q.select().from(t.signinPerson).where(eq(t.signinPerson.id, personId)));
     if (!person || await smokeSubject(tx, personId)) throw new UsageError("Invalid session");
     if (tx.kind === "postgres") {
       await lockIntakeRows(tx, q.select().from(t.projectRole).where(eq(t.projectRole.initiative_key, initiative)));

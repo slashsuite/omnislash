@@ -217,6 +217,7 @@ export async function lockProcess(
   const { q, t } = tx;
   const i = t.initiative,
     r = t.initiativeRelease;
+  const [person] = await lockIntakeRows(tx, q.select().from(t.signinPerson).where(eq(t.signinPerson.id, personId)));
   const [row] = await lockIntakeRows(
     tx,
     q
@@ -228,7 +229,6 @@ export async function lockProcess(
   if (!row || row.i.smoke_run_id !== null || (await releaseWorkspace(tx, initiative, release)) !== workspace)
     throw new UsageError("Invalid release");
   if (row.r.stage !== 2 || row.r.state !== "active") throw new UsageError("Active stage 2 required");
-  const [person] = await lockIntakeRows(tx, q.select().from(t.signinPerson).where(eq(t.signinPerson.id, personId)));
   if (!person || (await smokeSubject(tx, personId))) throw new UsageError("Invalid session");
   if (tx.kind === "postgres") {
     await lockIntakeRows(tx, q.select().from(t.projectRole).where(eq(t.projectRole.initiative_key, initiative)));

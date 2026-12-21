@@ -380,6 +380,10 @@ export async function writeStaffRecord(
   let bound: string | undefined;
   async function current(tx: Store) {
     const { q, t } = tx;
+    const [person] = await lockIntakeRows(
+      tx,
+      q.select().from(t.signinPerson).where(eq(t.signinPerson.id, personId)),
+    );
     const [row] = await lockIntakeRows(
       tx,
       q
@@ -390,10 +394,6 @@ export async function writeStaffRecord(
     );
     requireRule(
       row && row.i.smoke_run_id === null && (await releaseWorkspace(tx, initiative, release)) === workspace,
-    );
-    const [person] = await lockIntakeRows(
-      tx,
-      q.select().from(t.signinPerson).where(eq(t.signinPerson.id, personId)),
     );
     requireRule(person && !(await smokeSubject(tx, personId)));
     if (tx.kind === "postgres") {
