@@ -30,3 +30,13 @@ it("leaves token links unselected and lets a non-staff visitor sign out without 
   expect(form?.getAttribute("method")).toBe("post");
   expect(form?.getAttribute("action")).toBe("/jasper/auth/sign-out");
 });
+
+it("offers Live destinations to a non-staff visitor on a denied Test page", () => {
+  render(<JasperSidebar path="/jasper/test/projects" test person={{ ...person, staff: null }} />);
+  expect(screen.queryByRole("link", { name: "Test" })).toBeNull();
+  expect(link("Home").getAttribute("href")).toBe("/jasper");
+  expect(link("Projects").getAttribute("href")).toBe("/jasper/projects");
+  expect(link("Steering").getAttribute("href")).toBe("/jasper/steering");
+  expect(link("New request").getAttribute("href")).toBe("/jasper/requests/new");
+  expect(link("Live").getAttribute("href")).toBe("/jasper/projects");
+});

@@ -12,9 +12,10 @@ type Props = {
 };
 
 export function JasperSidebar({ path, test, person }: Props) {
-  const base = test ? "/jasper/test" : "/jasper";
+  const workspace = test ? "/jasper/test" : "/jasper";
+  const base = person.staff ? workspace : "/jasper";
   const current = path.replace(/\/$/, "");
-  const suffix = pages.find(([, route]) => current === base + route)?.[1] ?? "";
+  const suffix = pages.find(([, route]) => current === workspace + route)?.[1] ?? "";
   const items = pages.map(([label, route]) => ({
     label, href: base + route,
     selected: current === base + route || (route === "/projects" && current.startsWith("/jasper/releases/")),
