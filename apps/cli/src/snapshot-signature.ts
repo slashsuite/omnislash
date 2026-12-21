@@ -60,8 +60,7 @@ export async function sign(db: Store, deps: { directory: StaffDirectory; keyring
     const [release] = await lockIntakeRows(s, s.q.select({ initiative: i.key, seq: r.seq }).from(r)
       .innerJoin(i, eq(i.key, r.initiative_key))
       .where(and(eq(r.id, releaseId), eq(r.stage, 4), eq(r.state, "active"), isNull(i.smoke_run_id))));
-    if (!release || releaseId !== `${release.initiative}/R${release.seq}` ||
-      !workspace || await releaseWorkspace(s, release.initiative, "R" + release.seq) !== workspace)
+    if (!release || !workspace || await releaseWorkspace(s, release.initiative, "R" + release.seq) !== workspace)
       throw new AppError("Expected an active Scoped release in this workspace");
     const current = await newest(s, releaseId);
     if (!current || current.snapshot !== snapshotId || current.version !== expectedVersion)
