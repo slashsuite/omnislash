@@ -1,4 +1,5 @@
-import { and, desc, eq, gte, sql } from "drizzle-orm";
+import { scopingEdit } from "./scoping-guard.ts";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { freezeChecks, type ReleaseFacts } from "../../../platform/state-machine/src/release-checks.ts";
 import { planRead } from "./commands/plan.ts";
 import type { Store } from "./db/store.ts";
@@ -92,24 +93,6 @@ async function current(s: Store, releaseId: string) {
     .map(({ revision, review }) => ({ ...revision, record: JSON.parse(revision.record) as PackRecord, review }));
 }
 
-// The release row is locked by the caller, as it is during freeze and refusal.
-async function editableSnapshot(tx: Store, releaseId: string) {
-  const { packageSnapshot: snap, event } = tx.t;
-  const [latest] = await tx.q.select().from(snap).where(eq(snap.release_id, releaseId)).orderBy(desc(snap.n)).limit(1);
-  if (!latest) return true;
-  const refusals = await tx.q.select().from(event)
-    .where(and(eq(event.source, "jasper"), eq(event.type, "release.refused"), gte(event.ts, latest.frozen_at)));
-  return refusals.some(row => {
-    if (!row.payload || !row.actor?.startsWith("person:")) return false;
-    try {
-      const refusal = JSON.parse(row.payload);
-      return refusal?.release === releaseId && refusal.snapshot === latest.id && named(refusal.reason);
-    } catch {
-      return false;
-    }
-  });
-}
-
 export async function writePackV2(s: Store, directory: StaffDirectory, personId: number, input: Change) {
   const change = structuredClone(input);
   const { initiative, release, workspace, key, action, expected } = change;
@@ -128,7 +111,7 @@ export async function writePackV2(s: Store, directory: StaffDirectory, personId:
       .from(i).innerJoin(r, eq(i.key, r.initiative_key)).where(and(eq(i.key, initiative), eq(r.id, releaseId))));
     valid(person && row && row.smoke === null && !(await smokeSubject(tx, personId)) && workspace &&
       await releaseWorkspace(tx, initiative, release) === workspace && row.stage === 3 && row.state === "active" &&
-      await editableSnapshot(tx, releaseId), "Requires active unfrozen Scoping");
+      (await scopingEdit(tx, releaseId)).editable, "Requires active unfrozen Scoping");
     const actor = await resolveActor(tx, directory, { personId }, { releaseId });
     valid(actor, "Active staff required");
     const items = await current(tx, releaseId);

@@ -1,3 +1,4 @@
+import { scopingEdit } from "./scoping-guard.ts";
 import { and, eq, sql } from "drizzle-orm";
 import type { Store } from "./db/store.ts";
 import { smokeSubject } from "./jasper-signin.ts";
@@ -18,7 +19,7 @@ export async function scopingAccess(s: Store, directory: StaffDirectory, personI
   const { initiative, release, workspace } = target;
   const releaseId = initiative + "/" + release;
   const lock = writing && s.kind === "postgres";
-  const { initiative: i, initiativeRelease: r, packageSnapshot: p, planningDetail: d, item, project, signinPerson } = s.t;
+  const { initiative: i, initiativeRelease: r, planningDetail: d, item, project, signinPerson } = s.t;
   if (lock) {
     // Serialize with staff changes, first plan adds and session subject changes.
     await s.q.select({ staff: sql`pg_advisory_xact_lock(hashtext('staff'))`,
@@ -32,7 +33,7 @@ export async function scopingAccess(s: Store, directory: StaffDirectory, personI
     await smokeSubject(s, personId) || !(await resolveActor(s, directory, { personId }, { releaseId }))?.roles.includes("pm"))
     return { error: "Only the assigned PM can edit this release." } as const;
   if (row.stage !== 3 || row.state !== "active" ||
-    (await s.q.select({ id: p.id }).from(p).where(eq(p.release_id, releaseId)).limit(1)).length)
+    !(await scopingEdit(s, releaseId)).editable)
     return { error: "Editing requires an active, unfrozen release in Scoping." } as const;
   const owners = await read(s.q.select({ project: item.project_id }).from(d)
     .innerJoin(item, eq(item.id, d.item_id)).where(eq(d.initiative, initiative)), lock);
