@@ -1,3 +1,4 @@
+import { ticketHref } from "../lib/ticketHref.ts";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import {
@@ -90,9 +91,7 @@ function Entry({ e, projectLabel }: { e: FeedEntry; projectLabel: string | null 
             {k.label}
           </Pill>
           {e.ref && (
-            <Pill size="sm" tone="accent">
-              {e.ref}
-            </Pill>
+            <TextLink href={ticketHref(e.ref)}>{e.ref}</TextLink>
           )}
           {projectLabel && <Pill size="sm">{projectLabel}</Pill>}
           <Text as="span">{e.title}</Text>

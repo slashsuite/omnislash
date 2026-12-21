@@ -3,6 +3,8 @@ name: ob-verify-an-auth-gated-page-without-oauth
 description: "Reach and verify a signed-in page (owner tools, admin screens, any /manage/ID) in a local TanStack Start + Cloudflare D1 app when Google OAuth cannot be completed, then prove the whole write loop with a real browser. Use when an acceptance criterion says an owner or admin can do something from a gated page, when the page redirects to a provider you cannot sign in to, or when a form revision \"does not work\" but you have not yet watched a real submit go out."
 ---
 
+**Ticket links.** In user-facing text, link every ticket mention, including repeats, table entries and both ends of a range. Show only the full ticket key. For ob, replace both REF tokens in `[REF](https://omnislash.madangryscientist.com:5070/tickets/REF)`. For other trackers use the ticket’s own URL. Preserve literal commands and code.
+
 # Verify an auth-gated page without OAuth
 
 A gated page cannot be verified through the front door: the redirect leaves the

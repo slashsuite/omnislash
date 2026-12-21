@@ -3,6 +3,8 @@ name: ob-babysit-pr
 description: Monitor an OmniSlash pull request after a builder hands it off. The ARCHITECT owns the watch; builders never watch or merge. Use when the architect has a PR URL to gate, or the user asks to watch, monitor or babysit a PR.
 ---
 
+**Ticket links.** In user-facing text, link every ticket mention, including repeats, table entries and both ends of a range. Show only the full ticket key. For ob, replace both REF tokens in `[REF](https://omnislash.madangryscientist.com:5070/tickets/REF)`. For other trackers use the ticket’s own URL. Preserve literal commands and code.
+
 # Babysit PR
 
 Adapted from [t3dotgg/tstack](https://github.com/t3dotgg/tstack) `babysit-pr` (see `skills/README.md`).

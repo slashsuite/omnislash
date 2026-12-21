@@ -3,6 +3,8 @@ name: ob-live-proof-local-tracker
 description: Run a REAL end-to-end ob proof (a real close, a real T3/daemon seam, the real launcher) without writing a single row to the live tracker. Use when an acceptance criterion says "live-proven against the running T3/daemon/API", when a fake seam cannot show the failure at all, or before any ob command whose side effects would otherwise land on the human's tracker. Moves the store and the seam; says plainly which half it cannot make real (the daemon, the launch).
 ---
 
+**Ticket links.** In user-facing text, link every ticket mention, including repeats, table entries and both ends of a range. Show only the full ticket key. For ob, replace both REF tokens in `[REF](https://omnislash.madangryscientist.com:5070/tickets/REF)`. For other trackers use the ticket’s own URL. Preserve literal commands and code.
+
 # Live-proof an ob change without touching the live tracker
 
 A live proof needs the REAL seam (T3 on `127.0.0.1:3773`, the launcher, the git checkouts) and NOT the

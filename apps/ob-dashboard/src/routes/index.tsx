@@ -1,3 +1,4 @@
+import { ticketHref } from "../lib/ticketHref.ts";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { Caption, Card, Cluster, ListRow, PageHeader, Pill, Stack, Text } from "@slashsuite/ui-react";
@@ -92,6 +93,7 @@ function Home() {
         </Card>
       </Stack>
       <ItemDrawer
+        ticketHref={ticketHref}
         itemId={openId}
         onClose={() => {
           setOpenId(null);

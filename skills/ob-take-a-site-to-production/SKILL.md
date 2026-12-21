@@ -3,6 +3,8 @@ name: ob-take-a-site-to-production
 description: Take a new website live on its real domain, or audit one already live. Covers the contract, getting paid and the owner's written sign-off, who owns each account, billing with spend limits and alerts so a bot flood cannot run up a bill, DNS, email, TLS and security headers, caching, opening the site to search engines (Search Console, Bing, redirects from the old site), monitoring, legal pages, the cut-over and the handover. Use before any site goes to production, replaces a client's live site, or leaves a bot-blocked prototype.
 ---
 
+**Ticket links.** In user-facing text, link every ticket mention, including repeats, table entries and both ends of a range. Show only the full ticket key. For ob, replace both REF tokens in `[REF](https://omnislash.madangryscientist.com:5070/tickets/REF)`. For other trackers use the ticket’s own URL. Preserve literal commands and code.
+
 # Take a site to production
 
 A site is **live** when the real domain serves the build you meant, search engines can index it,

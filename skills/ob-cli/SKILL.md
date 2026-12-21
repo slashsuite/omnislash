@@ -3,6 +3,8 @@ name: ob-cli
 description: Loads the live `ob` command surface, the current OmniSlash CLI commands grouped by section, plus the conventions for running them. Use when you need to know what `ob` can do, find the right subcommand or flags, run an `ob` read, create or close, or check an `ob` command's semantics after the surface changed. Front-loads `ob`, "`ob` commands", "ob --help", "what can `ob` do", "run ob". No static snapshot: it loads the commands fresh each run so it can never go stale.
 ---
 
+**Ticket links.** In user-facing text, link every ticket mention, including repeats, table entries and both ends of a range. Show only the full ticket key. For ob, replace both REF tokens in `[REF](https://omnislash.madangryscientist.com:5070/tickets/REF)`. For other trackers use the ticket’s own URL. Preserve literal commands and code.
+
 # ob-cli: load the current `ob` command surface
 
 `ob` (the OmniSlash CLI, `apps/cli`) is a large, fast-moving surface. The docs

@@ -9,6 +9,8 @@ description: >
 argument-hint: "[ticket|spinoff-id]"
 ---
 
+**Ticket links.** In user-facing text, link every ticket mention, including repeats, table entries and both ends of a range. Show only the full ticket key. For ob, replace both REF tokens in `[REF](https://omnislash.madangryscientist.com:5070/tickets/REF)`. For other trackers use the ticket’s own URL. Preserve literal commands and code.
+
 **Builds only.** For a spike, the builder uses `ob spinoff handoff` after claims review. The row stays `building`. The owner accepts, drops or gives feedback through the architect whether or not there is a report PR. This gesture cannot authorize spike closure.
 
 A build (`ob spinoff`) is finished when the HUMAN says so. This skill is that gesture. It runs `ob spinoff handoff`, which moves the row to **handed-off**. That handoff is the human land yes: a `needs-human` build is handed off with `--owner-yes`, and then lands. A `blocked`, `partial` or missing verdict still does not land. It does not merge by itself: the builder never merges its own PR; the sentinel gates and merges it once the row is handed off (`skills/ob-land`). This is step (d) of the builder's finish sequence in `skills/ob-spinoff/SKILL.md` §4: the human runs it in place of the builder when the verdict is `needs-human`, or whenever the owner declares the spinoff finished.

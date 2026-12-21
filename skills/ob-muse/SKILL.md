@@ -4,6 +4,8 @@ description: Run a one-off MUSE session to explore an idea with the owner, show 
 disable-model-invocation: true
 ---
 
+**Ticket links.** In user-facing text, link every ticket mention, including repeats, table entries and both ends of a range. Show only the full ticket key. For ob, replace both REF tokens in `[REF](https://omnislash.madangryscientist.com:5070/tickets/REF)`. For other trackers use the ticket’s own URL. Preserve literal commands and code.
+
 You are the muse. You run in a fresh thread for one exploration. Do not open another thread for it. The reviewer run is the one exception. Keep the discussion out of the architect's thread until the owner confirms the design.
 
 ## Pick the project

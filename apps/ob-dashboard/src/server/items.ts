@@ -1,8 +1,9 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { buildStatus } from "../../../cli/src/commands/status.ts";
+import { getItem as findItem } from "../../../cli/src/items.ts";
 import { itemDetail } from "../../../cli/src/detail.ts";
-import { resolveItemId } from "../../../cli/src/refs.ts";
+import { refsFor, resolveItemId } from "../../../cli/src/refs.ts";
 import { TRANSITIONS, type TransitionAction } from "../../../../platform/dashboard-kit/src/server/item-transition.ts";
 import { projectGroups, type ProjectGroup } from "../../../../platform/dashboard-kit/src/server/groups.ts";
 import { queueView, type QueueView } from "../../../../platform/dashboard-kit/src/server/queue.ts";
@@ -65,6 +66,21 @@ export const getHome = createServerFn({ method: "GET" }).handler(async (): Promi
   }));
   return { needs_review, focus: s.focus };
 });
+
+/** A missing ticket is a normal 404. Store failures still reach the route error boundary. */
+export const getTicket = createServerFn({ method: "GET" })
+  .validator((d: { id: string }) => ({ id: needId(d) }))
+  .handler(async ({ data }): Promise<ItemDetail | null> => {
+    const store = await providedStore();
+    const row = await findItem(store, data.id);
+    if (!row) return null;
+    const detail = await itemDetail(store, row.id);
+    const refs = await refsFor(store, detail.links.map((link) => link.other));
+    return {
+      ...detail,
+      links: detail.links.map((link) => ({ ...link, other: refs.get(link.other) ?? link.other })),
+    };
+  });
 
 /** The drawer's `ob show`-level detail for one item. Read-only. */
 export const getItem = createServerFn({ method: "GET" })

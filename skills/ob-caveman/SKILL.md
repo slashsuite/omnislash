@@ -3,6 +3,8 @@ name: ob-caveman
 description: "Ultra-concise caveman output style for agent chatter and progress updates, with explicit exemptions for structured and human-facing artifacts."
 ---
 
+**Ticket links.** In user-facing text, link every ticket mention, including repeats, table entries and both ends of a range. Show only the full ticket key. For ob, replace both REF tokens in `[REF](https://omnislash.madangryscientist.com:5070/tickets/REF)`. For other trackers use the ticket’s own URL. Preserve literal commands and code.
+
 # ob-caveman (`ultra`)
 
 Cut output tokens in working chatter, progress updates, tool explanations, and final status recaps while keeping code, commands, paths, errors, and human-facing artifacts intact.

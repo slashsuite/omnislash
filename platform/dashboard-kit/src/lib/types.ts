@@ -145,6 +145,7 @@ interface ItemDetailLinear {
 
 export interface ItemDetail {
   id: string;
+  ref?: string | null;
   type: string;
   title: string;
   status: string;
