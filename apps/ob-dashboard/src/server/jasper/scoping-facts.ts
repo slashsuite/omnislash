@@ -1,3 +1,5 @@
+import { measureRecord } from "../../../../cli/src/measure-definition.ts";
+import { staffDirectoryFor } from "../../../../cli/src/staff-admin.ts";
 // The Scoping page's read half: one release's scoping records and its freeze readiness. It only reads the store
 // and builds the facts the shared release checks expect; the checks themselves live in platform/state-machine.
 import { coverageState, type Check } from "../../../../../platform/state-machine/src/release-checks.ts";
@@ -22,6 +24,7 @@ export type ScopingView = {
   risks: Issue[];
   popia: { key: string; discovery: boolean; decision: "cleared" | "not_applicable" | "adverse" | "open" }[];
   coverage: "draft" | "complete";
+  measure?: Awaited<ReturnType<typeof measureRecord>>;
   checks: Check[];
 };
 
@@ -82,6 +85,8 @@ export async function loadScoping(s: Store, initiative: string, release: string)
     requirements,
     criteria,
   });
+  const measure = await measureRecord(s, rel.id, staffDirectoryFor(s));
+  if (measure.definition) facts.measure = measure.definition;
   const sr1 = await staffStatus(s, rel.id, "SR-1");
   const sr4 = await staffStatus(s, rel.id, "SR-4");
   const checks = jasperChecks(facts, sr1.revision && sr4.revision ? { sr1: sr1.fact, sr4: sr4.fact } : undefined);
@@ -108,6 +113,7 @@ export async function loadScoping(s: Store, initiative: string, release: string)
     risks,
     popia,
     coverage: coverageState(facts),
+    measure,
     checks,
   };
 }
