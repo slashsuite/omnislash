@@ -18,6 +18,7 @@ import {
   Stack,
   TextLink,
 } from "@slashsuite/ui-react";
+import { TicketMarkdown } from "./TicketMarkdown.tsx";
 import { fmtDateTime } from "../lib/localTime.ts";
 import type { ItemDetail } from "../lib/types.ts";
 
@@ -289,7 +290,7 @@ export function ItemDetails({ detail, ticketHref }: {
       {detail.body && (
         <Stack gap="xs">
           <Overline as="h3" tone="muted">Body</Overline>
-          <Text preserveNewlines>{detail.body}</Text>
+          <TicketMarkdown body={detail.body} ticketHref={ticketHref} />
         </Stack>
       )}
 

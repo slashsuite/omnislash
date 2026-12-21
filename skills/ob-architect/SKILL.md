@@ -402,6 +402,8 @@ Scale it to the ticket: a one-line copy fix may take a few lines, a cross-cuttin
 
 ## Every dispatched ticket has `## Done when`
 
+Write each acceptance item as a Markdown task, `- [ ] <criterion and proof>`. Leave the boxes empty. The sentinel checks them against evidence at the gate.
+
 Builders need clear definitions of done, goals they must reach so they can sign the work off. With UX it is harder, but there is still a "this is complete" sound-off.
 
 - Give each PR its own outcome and verification steps. Name what can roll back together and any prerequisite that must stay in place.

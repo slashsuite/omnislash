@@ -57,6 +57,8 @@ current head SHA after the last push. Red, missing, pending or on an older SHA i
 **2. The merge is correct.**
 
 - The verdict on the row is landable, or needs-human with the owner's handoff (`ob-land` step 1), and the builder's Done check answers every `## Done when` item.
+- **The sentinel owns the ticket checkboxes.** At each gate compare every acceptance item with the evidence on the current head. Mark only verified passes `- [x]`. Keep pending, failed, waived or unsupported items `- [ ]`. Clear a previous mark if a later change invalidates its proof. Leave deployment items open until the live check passes. A green build, merge or closed state alone proves no item.
+- Persist the result on the ticket. Read `ob show <ref> --json` and copy its exact `.body` to a temporary file. Change only task markers in the acceptance checklist. Under `## Done when`, convert legacy criterion bullets to tasks as needed. Preserve unrelated lists, fenced examples, notes and all other text. Reread the original immediately before saving and reapply on any concurrent edit. Use `ob edit <ref> --body-file <file>` only for a changed body, then reread and verify the saved marks. Record the evidence in the sign-off. If the write fails, report it and finish the update before closing. Repeat after deployment for outstanding criteria.
 - The order is right: a PR that another one needs goes first, and two PRs that touch the same code go one at a time,
   the second checked against the refreshed target before it merges. Keep valid evidence on an unchanged head.
 - Confirmed clean merge with the refreshed PR target (`ob-land` step 3), and the land guard passes.
