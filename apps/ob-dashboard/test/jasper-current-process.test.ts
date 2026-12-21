@@ -66,7 +66,7 @@ test("built process page protects writes and shows saved evidence", async () => 
         safeExample: "Box of pens",
       },
     );
-    const page = async (url = path) => (await (await get(url)).text()).replace(/<script[^>]*>[\s\S]*?<\/script>/g, "");
+    const page = async (url = path) => (await (await get(url)).text()).replace(/<script[^>]*>[\s\S]*?<\/script>/g, "").replaceAll("<!-- -->", "");
     const assets = join(dist, "server/assets");
     const id = readdirSync(assets)
       .map(
@@ -88,10 +88,20 @@ test("built process page protects writes and shows saved evidence", async () => 
       expect(response.ok).toBe(true);
       return (fromCrossJSON(await response.json(), { refs: new Map() }) as { result: unknown }).result;
     };
+    expect(await page()).toContain("Current process unavailable");
+    await createSigninSession(store, {
+      google_sub: "jasper-smoke", email: "lead@example.test", name: "Smoke", hd: domain,
+    }, "smoke-token");
     const at = new Date().toISOString();
     await store.q.update(store.t.initiativeRelease).set({ stage: 2 });
+    expect(await page(path.replace("R1", "R9"))).toContain("Current process unavailable");
     expect(await page(path.replace("current-process", "intake"))).toContain(path);
     expect(await page()).toContain("Read only");
+    expect(await page()).toContain("The PM drafts this.");
+    expect(await page()).not.toContain("Edit evidence");
+    const denied = await (await get(path, "jasper_session=smoke-token")).text();
+    expect(denied).toContain("Active staff account required");
+    expect(denied).not.toContain("Not drafted yet");
     const payload = {
       initiative: "PRJ-1",
       release: "R1",
@@ -121,8 +131,27 @@ test("built process page protects writes and shows saved evidence", async () => 
         assigned_by: "CEO",
         assigned_at: at,
       });
+    expect(await page()).toContain("Staff (PM) drafts this.");
+    await store.q.update(store.t.staffRole).set({ ended_at: at });
+    expect(await page()).toContain("The PM drafts this.");
+    await store.q.update(store.t.staffRole).set({ ended_at: null });
+    await store.q.update(store.t.signinPerson).set({ name: "staff@example.test" });
+    expect(await page()).toContain("The PM drafts this.");
+    await store.q.update(store.t.signinPerson).set({ name: "Staff" });
+    await store.q.insert(store.t.heldInput).values({
+      id: "process", target: "process:PRJ-1/R1", kind: "number", state: "held",
+      held_by: "PM", held_at: at, expires_at: "2099-01-01T00:00:00.000Z",
+    });
+    const onHold = await page();
+    expect(onHold).toContain("Not drafted yet");
+    expect(onHold).not.toContain("Edit evidence");
+    await store.q.delete(store.t.heldInput);
     expect(await post("intake-token", id, payload)).toEqual({ saved: true });
-    expect(await page()).toContain("Count stock");
+    const recorded = await page();
+    expect(recorded).toContain("Count stock");
+    expect(recorded.match(/Gate met when/g)).toHaveLength(4);
+    expect(recorded).not.toContain("drafts this");
+    expect(recorded).toContain("Awaiting validation");
     expect(await page()).toContain("Record SR-1");
     const baseline = {
       initiative: "PRJ-1",
@@ -153,6 +182,10 @@ test("built process page protects writes and shows saved evidence", async () => 
     ).toMatchObject({ error: expect.any(String) });
     expect(await page()).not.toContain("Start collection today");
     expect(await post("intake-token", id, payload)).toMatchObject({ error: expect.stringContaining("Stale") });
+    await store.q.update(store.t.initiativeRelease).set({ stage: 3 });
+    const later = await page();
+    expect(later).toContain("Count stock");
+    expect(later).not.toContain("Edit evidence");
   } finally {
     sidecar.stop();
     await server.stop(true);
