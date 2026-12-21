@@ -272,11 +272,40 @@ export async function seed(store: Store): Promise<void> {
   await seedSchedules(store, "full");
 }
 
+async function seedJasper(store: Store) {
+  const releases = store.t.initiativeRelease;
+  if ((await store.q.select().from(releases).where(eq(releases.id, "PRJ-14/R1"))).length) return;
+
+  const { preparePackage } = await import("../../cli/test/package-snapshot-story.ts");
+  const { at, ceo, sponsor } = await import("../../cli/test/staff-story.ts");
+  const { createInitiative, moveRelease, openRelease } = await import("../../cli/src/releases.ts");
+  const { assignProjectRole } = await import("../../cli/src/staff.ts");
+  const { planAdd } = await import("../../cli/src/commands/plan.ts");
+  const { freezeSnapshot } = await import("../../cli/src/package-snapshot.ts");
+  const live = await preparePackage(store);
+  await live.freeze();
+  await moveRelease(store, live.releaseId, { fromStage: 3, toStage: 4 });
+
+  const { directory, personId } = live;
+  const { key } = await createInitiative(store, { title: "Stock counts", business: "Warehouse", workspace: "test" });
+  await assignProjectRole(store, directory, ceo, key, "sponsor", sponsor, at);
+  await assignProjectRole(store, directory, sponsor, key, "pm", "manager@example.test", at);
+  const { id: releaseId } = await openRelease(store, key, { stage: 3 });
+  const plan = { project: "intake", initiative: key, release: "R1" };
+  await planAdd(store, { ...plan, kind: "scope", title: "Warehouse" });
+  await planAdd(store, { ...plan, kind: "requirement", title: "Count stock", priority: "must" });
+  await planAdd(store, { ...plan, kind: "criterion", title: "Counts match", covers: "F1" });
+  const doc = await createItem(store, { type: "reference", title: "Stock package" });
+  await freezeSnapshot(store, { directory }, { personId }, { releaseId, doc, docVersion: 1 });
+  await moveRelease(store, releaseId, { fromStage: 3, toStage: 4 });
+}
+
 if (import.meta.main) {
   const db = openDb(DB_PATH);
   const store = sqliteStoreFor(db);
   const [what, state] = process.argv.slice(2);
-  if (what === "home") {
+  if (what === "jasper") await seedJasper(store);
+  else if (what === "home") {
     if (state !== "full" && state !== "empty") throw new Error(`seed home: full or empty, not ${state}`);
     await seedHome(store, state);
   } else if (what === "schedules") {

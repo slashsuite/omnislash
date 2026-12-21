@@ -1,3 +1,4 @@
+import { StatusPill } from "../../components/jasper/StatusPill.tsx";
 import { useState, type ComponentProps } from "react";
 import { RequestForm } from "./requests.new.tsx";
 import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
@@ -78,7 +79,9 @@ function Intake() {
               <li key={check.id} className="border-t border-slate-700 pt-3">
                 <div className="flex flex-wrap justify-between gap-2">
                   <strong>{check.label}</strong>
-                  {check.pass ? <span className="text-green-300">Passed</span> : <span className="text-amber-300">Pending</span>}
+                  <span className="ml-auto">
+                    {check.pass ? <StatusPill tone="ok">Passed</StatusPill> : <StatusPill tone="wait">Pending</StatusPill>}
+                  </span>
                 </div>
                 {check.gaps.map(gap => <p key={gap}>{gap}</p>)}
               </li>
