@@ -335,6 +335,8 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
   { method: "GET", path: "/log", family: "log", what: "standup journal entries (?type=&since=)" },
   { method: "POST", path: "/log", family: "log", what: "capture a journal entry (kudos|suggestion|comment)" },
   { method: "GET", path: "/jobs", family: "jobs", what: "per-job health of the declared daemon fleet" },
+  { method: "GET", path: "/deploys", family: "deploys", what: "list deployment status by target, including smoke results when available" },
+  { method: "POST", path: "/deploys", family: "deploys", what: "record a deployment result ({target, host, unit, sha, result, at?})" },
   { method: "POST", path: "/deploys/smoke", family: "deploys", what: "record the smoke result of one revision per target ({target, sha, result, step?, report?, at?}); an older at changes nothing" },
   { method: "POST", path: "/deploys/run", family: "deploys", what: "start the live deploy fire-and-forget through systemd ({sha?} pins it); the bearer token is required, with no exemption (OB-1809)" },
   { method: "GET", path: "/alerts", family: "alerts", what: "active unsnoozed alerts" },

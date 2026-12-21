@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { OB_API_PREFIX, OB_API_ROUTES, matchApiRoute } from "../src/api/contract.ts";
+import { ApiClient, path as clientPaths } from "../src/api/client.ts";
 import { createObApi } from "../src/api/server.ts";
 import { openStore } from "../src/db/store.ts";
 import { classify, planSweep, runSweep, sweep } from "../src/api/route-sweep.ts";
@@ -19,6 +20,42 @@ function captured(): { lines: string[]; out: (line: string) => void } {
   const lines: string[] = [];
   return { lines, out: (line) => lines.push(line) };
 }
+
+test("every client path matches a contract template", () => {
+  const methods = [...new Set(OB_API_ROUTES.map((route) => route.method))];
+  const missing: string[] = [];
+  for (const entry of Object.values(clientPaths)) {
+    const path = typeof entry === "string" ? entry : entry("sample/id");
+    expect(path).toStartWith("/");
+    const segments = path.slice(1).split("/");
+    if (!methods.some((method) => matchApiRoute(method, segments))) missing.push(path);
+  }
+  expect(missing).toEqual([]);
+});
+
+test("deployment status and recording are admin only and only status is probed", async () => {
+  const calls: string[] = [];
+  const client = new ApiClient({
+    base: "https://example.invalid",
+    token: TOKEN,
+    transport: async ({ method, url }) => {
+      calls.push(`${method} ${new URL(url).pathname}`);
+      return { status: 200, body: "{}" };
+    },
+  });
+  await client.deploys();
+  await client.deployRecord({ target: "test", host: "test", unit: "test", sha: "abc", result: "ok" });
+  expect(calls).toEqual([`GET ${OB_API_PREFIX}/deploys`, `POST ${OB_API_PREFIX}/deploys`]);
+
+  const routes = OB_API_ROUTES.filter((route) => route.path === "/deploys");
+  expect(routes.map((route) => route.method).sort()).toEqual(["GET", "POST"]);
+  for (const route of routes) {
+    expect(route.family).toBe("deploys");
+    expect(route.scoped).toBeUndefined();
+  }
+  const probes = planSweep().probes.filter((probe) => probe.path === "/deploys");
+  expect(probes.map(({ route }) => route.method)).toEqual(["GET"]);
+});
 
 describe("planSweep", () => {
   test("plans every GET route and nothing else, each path matching its own route", () => {

@@ -487,7 +487,7 @@ function packagePath(id: string, single: boolean) {
 	return `/releases/${match[1]}/${match[2]}/snapshots` + (single ? "/" + match[3] : "");
 }
 
-const path = {
+export const path = {
 	next: "/next",
 	items: "/items",
 	item: (id: string) => `/items/${encodeURIComponent(id)}`,
@@ -595,7 +595,9 @@ const path = {
 	machineAudit: "/machine/audit",
 	schedules: "/schedules",
 	night: "/night",
-	flake: "/flake",
+	flakeHolds: "/flake/holds",
+	flakeHold: "/flake/hold",
+	flakeLift: "/flake/lift",
 	cursors: "/cursors",
 	testUsers: "/test-users",
 	testUsersShow: "/test-users/show",
@@ -1731,15 +1733,15 @@ export class ApiClient {
 
 	/** The machine holds for flake work (`ob flake holds`, the launch prompt). */
 	flakeHolds(): Promise<FlakeHoldsResponse> {
-		return this.call("GET", `${path.flake}/holds`);
+		return this.call("GET", path.flakeHolds);
 	}
 
 	flakeHold(body: FlakeHoldRequest): Promise<FlakeHoldResponse> {
-		return this.call("POST", `${path.flake}/hold`, body);
+		return this.call("POST", path.flakeHold, body);
 	}
 
 	flakeLift(body: FlakeLiftRequest): Promise<FlakeLiftResponse> {
-		return this.call("POST", `${path.flake}/lift`, body);
+		return this.call("POST", path.flakeLift, body);
 	}
 
 	nightStart(body: NightStartRequest): Promise<NightStartResponse> {
