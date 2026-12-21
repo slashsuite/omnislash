@@ -14,7 +14,12 @@ function schedules(home: string, platform: "linux" | "darwin", run: (...args: st
   const dir = linux ? systemdUserDir(home) : join(home, "Library/LaunchAgents");
   mkdirSync(dir, { recursive: true });
   const prior = linux ? "omnislash-role-tick.timer" : "com.omnislash.role-tick.plist";
-  writeFileSync(join(dir, prior), "previous schedule");
+  const serviceName = "omnislash-role-tick.service";
+  const baseline: Record<string, string> = linux ? {
+    [prior]: `[Timer]\nUnit=${serviceName}\nOnBootSec=60s\n[Install]\nWantedBy=timers.target\n`,
+    [serviceName]: `[Service]\nType=oneshot\nExecStart=${join(home, ".local/bin/ob")} role tick\n`,
+  } : { [prior]: "previous schedule" };
+  for (const [name, contents] of Object.entries(baseline)) writeFileSync(join(dir, name), contents);
   const enabled = new Set([linux ? prior : join(dir, prior)]);
   const before = [...enabled];
   let active = [...enabled];
@@ -41,7 +46,7 @@ function schedules(home: string, platform: "linux" | "darwin", run: (...args: st
     ["settle-sweep", "t3", "settle-sweep", 1800],
   ] as const;
   const ids = jobs.map(([name]) => linux ? `omnislash-${name}.timer` : join(dir, `com.omnislash.${name}.plist`));
-  const saved = read(join(dir, prior));
+  const saved = readdirSync(dir).map((name) => ({ name, contents: read(join(dir, name)) }));
   daemon("install");
   expect(registrations.splice(0).sort()).toEqual(ids);
   expect(active.sort()).toEqual(ids);
@@ -74,11 +79,17 @@ function schedules(home: string, platform: "linux" | "darwin", run: (...args: st
   expect(active).toEqual([]);
   expect(enabled.size).toBe(0);
   expect(readdirSync(dir)).toEqual([]);
-  writeFileSync(join(dir, prior), saved);
-  enabled.add(before[0]!);
-  active = [...enabled];
+  for (const { name, contents } of saved) writeFileSync(join(dir, name), contents);
+  expect(readdirSync(dir).sort()).toEqual(Object.keys(baseline).sort());
+  for (const [name, contents] of Object.entries(baseline)) expect(read(join(dir, name))).toBe(contents);
+  if (linux) {
+    spawn(["systemctl", "--user", "daemon-reload"]);
+    spawn(["systemctl", "--user", "enable", "--now", prior]);
+  } else {
+    spawn(["launchctl", "load", "-w", join(dir, prior)]);
+  }
+  expect([...enabled]).toEqual(before);
   expect(active).toEqual(before);
-  expect(read(join(dir, prior))).toBe("previous schedule");
 }
 
 test("standalone client dispatches once and restores links and both user schedules", () => {

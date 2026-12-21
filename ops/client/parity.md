@@ -91,6 +91,7 @@ done
 ```bash
 sysctl kern.boottime
 launchctl list | grep omnislash
+launchctl print-disabled "gui/$(id -u)"
 for job in role-tick settle-sweep; do
   label="com.omnislash.$job"
   plutil -p "$HOME/Library/LaunchAgents/$label.plist"
@@ -98,6 +99,8 @@ for job in role-tick settle-sweep; do
 done
 ```
 
+Record each label’s override as enabled, disabled or absent. The `-w` flag
+persists an override even when the job is unloaded.
 Compare the run count, last exit status and output logs named in each plist.
 An idle interval job can be healthy between runs.
 
@@ -110,4 +113,7 @@ states, and follow the [skill rollback](roles.md#roll-back) and
 [launcher rollback](README.md#change-or-remove-the-launcher). Restore any
 changed plugin registry from the saved copy after checking for intervening
 edits. Repeat the read-only inventory against the baseline, including previously
-disabled jobs and dangling links. Escalate any mismatch before retrying.
+disabled jobs and dangling links. On macOS, repeat
+`launchctl print-disabled "gui/$(id -u)"` and compare both labels with the
+saved overrides, including any that were absent. Escalate any mismatch
+before retrying.
