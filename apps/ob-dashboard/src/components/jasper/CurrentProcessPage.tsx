@@ -1,3 +1,5 @@
+import { Baseline } from "./Baseline.tsx";
+import type { BaselineAction } from "../../../../cli/src/baseline.ts";
 import { useState } from "react";
 import type { Evidence } from "../../../../cli/src/current-process.ts";
 import type { getCurrentProcess } from "../../server/jasper/current-process.ts";
@@ -170,8 +172,10 @@ export function CurrentProcessPage({
   view,
   params,
   submit,
+  saveBaseline,
 }: {
   view: View;
+  saveBaseline: (action: BaselineAction) => Promise<string>;
   params: { initiative: string; release: string };
   submit: (input: { action: "save"; evidence: Evidence } | { action: "process" | "data" }) => Promise<string>;
 }) {
@@ -191,7 +195,7 @@ export function CurrentProcessPage({
             ? "Process owner to validate"
             : !record.data
               ? "Data owner to validate"
-              : "PM to prepare the baseline";
+              : view.baseline.next;
   return (
     <main className="mx-auto max-w-6xl space-y-5 px-5 py-8 wrap-anywhere">
       <a className={link} href={`/jasper/releases/${params.initiative}/${params.release}/intake`}>
@@ -209,7 +213,7 @@ export function CurrentProcessPage({
         {record.corrections.map((text) => (
           <p key={text}>{text}</p>
         ))}
-        {!canEdit && !canProcess && !canData && <p>Read only</p>}
+        {!canEdit && !canProcess && !canData && !view.canAgree && !view.canApprove && <p>Read only</p>}
         {canEdit && (
           <>
             <p>
@@ -270,6 +274,21 @@ export function CurrentProcessPage({
         })}
         {error && <p role="alert">{error}</p>}
       </section>
+      {!editing && (
+        <Baseline
+          key={JSON.stringify(view.baseline.version)}
+          baseline={view.baseline}
+          canEdit={canEdit}
+          canAgree={view.canAgree}
+          canApprove={view.canApprove}
+          save={saveBaseline}
+        />
+      )}
+      {stage >= 3 && (
+        <a className={link} href={`/jasper/releases/${params.initiative}/${params.release}/scoping`}>
+          Continue to Scoping →
+        </a>
+      )}
     </main>
   );
 }

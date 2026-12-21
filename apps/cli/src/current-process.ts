@@ -68,7 +68,7 @@ function clean(input: Evidence): Evidence {
 }
 // Step order carries meaning. Map rows identify fields independently of display order.
 function comparable({ fields, ...walk }: Evidence, sharedOnly = false) {
-  const rows = fields.map(field => JSON.stringify(sharedOnly ? [field.name, field.source] : field));
+  const rows = fields.map((field) => JSON.stringify(sharedOnly ? [field.name, field.source] : field));
   return JSON.stringify({ ...walk, fields: rows.sort() });
 }
 
@@ -161,26 +161,7 @@ export async function writeProcess(
     caller = { personId },
     owner = owners[action];
   async function current(tx: Store) {
-    const { q, t } = tx;
-    const i = t.initiative,
-      r = t.initiativeRelease;
-    const [row] = await lockIntakeRows(
-      tx,
-      q
-        .select({ i, r })
-        .from(i)
-        .innerJoin(r, eq(i.key, r.initiative_key))
-        .where(and(eq(i.key, initiative), eq(r.id, releaseId))),
-    );
-    if (!row || row.i.smoke_run_id !== null || (await releaseWorkspace(tx, initiative, release)) !== workspace)
-      throw new UsageError("Invalid release");
-    if (row.r.stage !== 2 || row.r.state !== "active") throw new UsageError("Active stage 2 required");
-    const [person] = await lockIntakeRows(tx, q.select().from(t.signinPerson).where(eq(t.signinPerson.id, personId)));
-    if (!person || (await smokeSubject(tx, personId))) throw new UsageError("Invalid session");
-    if (tx.kind === "postgres") {
-      await lockIntakeRows(tx, q.select().from(t.projectRole).where(eq(t.projectRole.initiative_key, initiative)));
-      await lockIntakeRows(tx, q.select().from(t.staffRole).where(eq(t.staffRole.email, person.email)));
-    }
+    const person = await lockProcess(tx, input, personId);
     const actor = await resolveActor(tx, directory, caller, { releaseId });
     if (!actor || !ownsWrite(actor, owner) || actor.email !== person.email.toLowerCase())
       throw new UsageError("Current assignment required");
@@ -225,4 +206,34 @@ export async function writeProcess(
       });
     },
   );
+}
+
+export async function lockProcess(
+  tx: Store,
+  { initiative, release, workspace }: Pick<Input, "initiative" | "release" | "workspace">,
+  personId: number,
+) {
+  const releaseId = initiative + "/" + release;
+  const { q, t } = tx;
+  const i = t.initiative,
+    r = t.initiativeRelease;
+  const [row] = await lockIntakeRows(
+    tx,
+    q
+      .select({ i, r })
+      .from(i)
+      .innerJoin(r, eq(i.key, r.initiative_key))
+      .where(and(eq(i.key, initiative), eq(r.id, releaseId))),
+  );
+  if (!row || row.i.smoke_run_id !== null || (await releaseWorkspace(tx, initiative, release)) !== workspace)
+    throw new UsageError("Invalid release");
+  if (row.r.stage !== 2 || row.r.state !== "active") throw new UsageError("Active stage 2 required");
+  const [person] = await lockIntakeRows(tx, q.select().from(t.signinPerson).where(eq(t.signinPerson.id, personId)));
+  if (!person || (await smokeSubject(tx, personId))) throw new UsageError("Invalid session");
+  if (tx.kind === "postgres") {
+    await lockIntakeRows(tx, q.select().from(t.projectRole).where(eq(t.projectRole.initiative_key, initiative)));
+    await lockIntakeRows(tx, q.select().from(t.staffGrant).where(eq(t.staffGrant.grantee, person.email)));
+    await lockIntakeRows(tx, q.select().from(t.staffRole).where(eq(t.staffRole.email, person.email)));
+  }
+  return person;
 }

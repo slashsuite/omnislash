@@ -112,17 +112,35 @@ test("built process page protects writes and shows saved evidence", async () => 
     await store.q
       .insert(store.t.staffRole)
       .values({ role: "pm", email: "staff@example.test", set_by: "CEO", set_at: at });
-    await store.q
-      .insert(store.t.projectRole)
-      .values({
-        initiative_key: "PRJ-1",
-        role: "pm",
-        email: "staff@example.test",
-        assigned_by: "CEO",
-        assigned_at: at,
-      });
+    await store.q.insert(store.t.projectRole).values({
+      initiative_key: "PRJ-1",
+      role: "pm",
+      email: "staff@example.test",
+      assigned_by: "CEO",
+      assigned_at: at,
+    });
     expect(await post("intake-token", id, payload)).toEqual({ saved: true });
     expect(await page()).toContain("Count stock");
+    expect(await page()).toContain("Record SR-1");
+    const baseline = {
+      initiative: "PRJ-1",
+      release: "R1",
+      workspace: "live",
+      version: { id: "PRJ-1/R1", revision: 0, process: 0, map: 1, staff: 0, pmSigned: false },
+      action: { type: "record" },
+    };
+    expect(await post("intake-token", id, { ...baseline, confirmed: true })).toMatchObject({
+      error: expect.any(String),
+    });
+    expect(await post("intake-token", id, baseline)).toEqual({ saved: true });
+    expect(
+      await post("intake-token", id, {
+        ...baseline,
+        version: { ...baseline.version, staff: 1 },
+        action: { type: "collect", calendar: { confirmed: true } },
+      }),
+    ).toMatchObject({ error: expect.any(String) });
+    expect(await page()).not.toContain("Start collection today");
     expect(await post("intake-token", id, payload)).toMatchObject({ error: expect.stringContaining("Stale") });
   } finally {
     sidecar.stop();

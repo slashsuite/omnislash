@@ -27,16 +27,7 @@ export type Action =
   | { action: "record"; policy: Policy }
   | {
       action:
-        | "unused"
-        | "approve"
-        | "collect"
-        | "contest"
-        | "notice"
-        | "lift"
-        | "object"
-        | "uphold"
-        | "dismiss"
-        | "review";
+        "unused" | "approve" | "collect" | "contest" | "notice" | "lift" | "object" | "uphold" | "dismiss" | "review";
     }
   | { action: "dates"; dates: Dates }
   | { action: "correct" | "delete"; copy: string }
@@ -89,8 +80,7 @@ function policy(p: Policy): Policy {
   requireRule(
     new Set(copies).size === copies.length &&
       copies.every(
-        (c) =>
-          typeof c === "string" && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(c),
+        (c) => typeof c === "string" && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(c),
       ),
   );
   return {
@@ -132,12 +122,9 @@ function evaluate(e: Evidence | undefined, rule: Rule, today: string, held: bool
     !!e &&
     validDate(e.approvedOn) &&
     e.approvedOn <= today &&
-    (rule !== "SR-4" ||
-      e.applicability === "unused" ||
-      (validDate(endsOn) && e.approvedApplicationEnd === endsOn));
+    (rule !== "SR-4" || e.applicability === "unused" || (validDate(endsOn) && e.approvedApplicationEnd === endsOn));
   const clear = approved && !held && !e.contested && !e.objection && !e.retention;
-  const usable =
-    clear && e.applicability === "used" && !!e.policy && !expired && !e.completedOn && !e.deleted.length;
+  const usable = clear && e.applicability === "used" && !!e.policy && !expired && !e.completedOn && !e.deleted.length;
   const historical =
     clear &&
     rule === "SR-1" &&
@@ -155,11 +142,7 @@ function evaluate(e: Evidence | undefined, rule: Rule, today: string, held: bool
     expired,
     usable,
     historical,
-    fact: unused
-      ? { used: false }
-      : usable || historical
-        ? { used: true, approvedOn: e!.approvedOn! }
-        : { used: true },
+    fact: unused ? { used: false } : usable || historical ? { used: true, approvedOn: e!.approvedOn! } : { used: true },
     contested: !!e?.contested,
     objection: e?.objection,
     completedOn: e?.completedOn,
@@ -168,7 +151,11 @@ function evaluate(e: Evidence | undefined, rule: Rule, today: string, held: bool
 const targetFor = (id: string, rule: Rule) => "staff-record:" + id + ":" + rule;
 export async function staffStatus(s: Store, id: string, rule: Rule, calendar: Calendar = {}) {
   const { revision, evidence } = await read(s, id, rule);
-  return { revision, ...evaluate(evidence, rule, day(calendar), await hasOpenHold(s, targetFor(id, rule))) };
+  return {
+    revision,
+    firstUse: evidence?.firstUse,
+    ...evaluate(evidence, rule, day(calendar), await hasOpenHold(s, targetFor(id, rule))),
+  };
 }
 async function canCollect(s: Store, scope: Scope, stage: number, calendar: Calendar) {
   if (!calendar.confirmed || !calendar.holidays) return false;
@@ -362,6 +349,7 @@ export async function writeStaffRecord(
   { personId }: { personId: number },
   request: Scope & Action,
   calendar: Calendar = {},
+  guard?: (tx: Store) => Promise<void>,
 ) {
   const input = structuredClone(request);
   const { initiative, release, rule, workspace, revision, action } = input;
@@ -387,13 +375,8 @@ export async function writeStaffRecord(
         .innerJoin(t.initiativeRelease, eq(t.initiative.key, t.initiativeRelease.initiative_key))
         .where(and(eq(t.initiative.key, initiative), eq(t.initiativeRelease.id, releaseId))),
     );
-    requireRule(
-      row && row.i.smoke_run_id === null && (await releaseWorkspace(tx, initiative, release)) === workspace,
-    );
-    const [person] = await lockIntakeRows(
-      tx,
-      q.select().from(t.signinPerson).where(eq(t.signinPerson.id, personId)),
-    );
+    requireRule(row && row.i.smoke_run_id === null && (await releaseWorkspace(tx, initiative, release)) === workspace);
+    const [person] = await lockIntakeRows(tx, q.select().from(t.signinPerson).where(eq(t.signinPerson.id, personId)));
     requireRule(person && !(await smokeSubject(tx, personId)));
     if (tx.kind === "postgres") {
       await lockIntakeRows(tx, q.select().from(t.projectRole).where(eq(t.projectRole.initiative_key, initiative)));
@@ -446,12 +429,12 @@ export async function writeStaffRecord(
               .orderBy(t.popiaItem.pop_id),
           );
         requireRule(
-          (rule === "SR-1" || evidence?.dates.applicationEnd) &&
-            (await canCollect(tx, input, row.r.stage, calendar)),
+          (rule === "SR-1" || evidence?.dates.applicationEnd) && (await canCollect(tx, input, row.r.stage, calendar)),
         );
       }
     }
 
+    await guard?.(tx);
     return transition(evidence, input, local.format(now));
   }
   await s.txn("check staff record", current);
@@ -521,9 +504,7 @@ export async function staffWorkList(
     const due = end(rule, e.dates);
     if (!e.policy || e.completedOn) return [];
     const expiry =
-      due && due <= today
-        ? { due, overdue: calendar.holidays ? overdue(due, today, calendar.holidays) : null }
-        : null;
+      due && due <= today ? { due, overdue: calendar.holidays ? overdue(due, today, calendar.holidays) : null } : null;
     if (!expiry && !e.contested && e.objection !== "pending") return [];
     return [
       {
@@ -543,4 +524,22 @@ export async function staffWorkList(
       },
     ];
   });
+}
+
+// Caller holds the release lock inside the audited agreement transaction.
+export async function stampBaselineAgreement(tx: Store, id: string, revision: number, at: string) {
+  const record = await read(tx, id, "SR-1");
+  const e = record.evidence;
+  const today = local.format(new Date(at));
+  requireRule(
+    record.revision === revision &&
+      e?.firstUse &&
+      evaluate(e, "SR-1", today, await hasOpenHold(tx, targetFor(id, "SR-1"))).usable,
+  );
+  if (!e.dates.baselineAgreed || today < e.dates.baselineAgreed) e.dates.baselineAgreed = today;
+  const t = tx.t.staffRecord;
+  await tx.q
+    .update(t)
+    .set({ revision: revision + 1, evidence: JSON.stringify(e) })
+    .where(and(eq(t.release_id, id), eq(t.rule, "SR-1"), eq(t.revision, revision)));
 }
