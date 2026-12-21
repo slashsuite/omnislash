@@ -14,6 +14,7 @@
 // master key is an in-memory one: the real provider refuses under a test runner (`realKeychainBlocked`)
 // precisely so a suite can never contend for the developer's login Keychain.
 import { describe, expect, test } from "bun:test";
+import { loadSigningKey } from "../../../apps/ob-dashboard/src/server/jasper/signing-key.server.ts";
 import { randomUUID } from "node:crypto";
 import { openStore, type Store } from "../../../apps/cli/src/db/store.ts";
 import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
@@ -629,8 +630,14 @@ describe("`ob creds` over the API (357)", () => {
 
 test("POST /secrets/read refuses the Jasper signing key before master key access", async () => {
   let reads = 0;
-  await withApi(async ({ call }) => {
-    const reply = await call("/secrets/read", { body: { name: "jasper-signing-key" } });
+  await withApi(async ({ call, store }) => {
+    const name = "jasper-signing-key", value = fakeValue("signing");
+    expect(await loadSigningKey(store, KEY)).toBeNull();
+    await setSecret(store, name, value, KEY.get());
+    const ring = await loadSigningKey(store, KEY);
+    expect(ring?.keys.get(ring.active)).toBe(value);
+    const reply = await call("/secrets/read", { body: { name } });
+    expect(reply.text).not.toContain(value);
     expect(reply.status).toBe(403);
     expect(reads).toBe(0);
   }, { masterKey: { get() { reads++; return KEY.get(); } } });
