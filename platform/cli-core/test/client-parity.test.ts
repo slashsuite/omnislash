@@ -18,6 +18,7 @@ function schedules(home: string, platform: "linux" | "darwin", run: (...args: st
   const enabled = new Set([linux ? prior : join(dir, prior)]);
   const before = [...enabled];
   let active = [...enabled];
+  const registrations: string[] = [];
   const spawn: DaemonSpawn = (cmd) => {
     const id = cmd.at(-1)!;
     expect(cmd[0]).toBe(linux ? "systemctl" : "launchctl");
@@ -25,6 +26,7 @@ function schedules(home: string, platform: "linux" | "darwin", run: (...args: st
     const action = cmd[linux ? 2 : 1];
     if (action === "enable" || action === "load") {
       expect(cmd).toContain(linux ? "--now" : "-w");
+      registrations.push(id);
       enabled.add(id);
       if (!linux || !active.includes(id)) active.push(id);
     } else if (action === "disable" || action === "unload") {
@@ -41,19 +43,23 @@ function schedules(home: string, platform: "linux" | "darwin", run: (...args: st
   const ids = jobs.map(([name]) => linux ? `omnislash-${name}.timer` : join(dir, `com.omnislash.${name}.plist`));
   const saved = read(join(dir, prior));
   daemon("install");
+  expect(registrations.splice(0).sort()).toEqual(ids);
   expect(active.sort()).toEqual(ids);
   active = [...enabled]; // New user session starts only persisted registrations.
   expect(active.sort()).toEqual(ids);
-  for (const [i, [, command, sub, interval]] of jobs.entries()) {
+  for (const [i, [name, command, sub, interval]] of jobs.entries()) {
     const id = ids[i]!;
     const definition = read(linux ? join(dir, id) : id);
     let argv: string[];
     if (linux) {
+      expect(definition).toContain("WantedBy=timers.target");
+      expect(definition).toContain(`OnBootSec=${interval}s`);
       expect(definition).toContain(`OnUnitActiveSec=${interval}s`);
       const service = id.replace(/\.timer$/, ".service");
       expect(definition).toContain(`Unit=${service}`);
       argv = read(join(dir, service)).match(/^ExecStart=(.+)$/m)![1]!.split(" ");
     } else {
+      expect(definition).toContain(`<string>com.omnislash.${name}</string>`);
       expect(definition).toMatch(new RegExp(`<key>StartInterval</key>\\s*<integer>${interval}</integer>`));
       const args = definition.split("<key>ProgramArguments</key>")[1]!.split("</array>")[0]!;
       argv = [...args.matchAll(/<string>(.*?)<\/string>/g)].map((m) => m[1]!);
@@ -62,6 +68,7 @@ function schedules(home: string, platform: "linux" | "darwin", run: (...args: st
     run(...argv);
   }
   daemon("install");
+  expect(registrations.splice(0).sort()).toEqual(ids);
   expect(active.sort()).toEqual(ids);
   daemon("uninstall");
   expect(active).toEqual([]);
@@ -134,7 +141,7 @@ test("standalone client dispatches once and restores links and both user schedul
       import { appendFileSync } from "node:fs";
       const fake = installFakeT3([process.cwd()]);
       process.on("exit", () => appendFileSync("events", JSON.stringify({
-        args: process.argv.slice(2), launches: fake.launches, sends: fake.sends
+        entry: process.argv[1], args: process.argv.slice(2), launches: fake.launches, sends: fake.sends
       }) + "\\n"));
     `);
     writeFileSync(join(bin, "bun"), '#!/bin/bash\nexec "' + process.execPath + '" --preload "$HOME/fake.ts" "$@"\n', { mode: 0o755 });
@@ -145,9 +152,10 @@ test("standalone client dispatches once and restores links and both user schedul
     writeFileSync(plugins, JSON.stringify({ plugins: [join(root, "apps/cli/test/fixtures/plugins/hello.ts")] }));
     expect(run(ob, "greet", "site")).toContain("hello, site");
     unlinkSync(plugins);
-    expect(() => run(ob, "greet", "site")).toThrow();
+    expect(() => run(ob, "greet", "site")).toThrow("unknown command 'greet'");
     for (const platform of ["linux", "darwin"] as const) schedules(home, platform, run);
-    const calls = read(events).trim().split("\n").map((line) => JSON.parse(line));
+    const calls: { entry: string; args: string[]; launches: { message: string }[]; sends: unknown[] }[] = read(events).trim().split("\n").map((line) => JSON.parse(line));
+    expect([...new Set(calls.map((c) => c.entry))]).toEqual([join(root, "apps/cli/src/index.ts")]);
     expect(calls.flatMap((c) => c.launches)).toEqual([expect.objectContaining({ message: expect.stringContaining("sample dispatch") })]);
     expect(calls.flatMap((c) => c.sends)).toEqual([]);
     expect(calls.slice(-4).map((c) => c.args)).toEqual([
