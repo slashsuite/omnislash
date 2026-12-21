@@ -7165,6 +7165,57 @@ exports[`DB migration safety-net (097) schema fingerprint is stable (golden the 
       "type": "TEXT",
     },
   ],
+  "snapshot_signature": [
+    {
+      "dflt": null,
+      "name": "snapshot_id",
+      "notnull": 1,
+      "pk": 1,
+      "type": "TEXT",
+    },
+    {
+      "dflt": null,
+      "name": "decision",
+      "notnull": 1,
+      "pk": 2,
+      "type": "TEXT",
+    },
+    {
+      "dflt": null,
+      "name": "person_id",
+      "notnull": 1,
+      "pk": 0,
+      "type": "INTEGER",
+    },
+    {
+      "dflt": null,
+      "name": "signed_at",
+      "notnull": 1,
+      "pk": 0,
+      "type": "TEXT",
+    },
+    {
+      "dflt": null,
+      "name": "key_id",
+      "notnull": 1,
+      "pk": 0,
+      "type": "TEXT",
+    },
+    {
+      "dflt": null,
+      "name": "record_version",
+      "notnull": 1,
+      "pk": 0,
+      "type": "TEXT",
+    },
+    {
+      "dflt": null,
+      "name": "hmac",
+      "notnull": 1,
+      "pk": 0,
+      "type": "TEXT",
+    },
+  ],
   "spinoff": [
     {
       "dflt": null,
