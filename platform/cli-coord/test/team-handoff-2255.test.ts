@@ -83,7 +83,7 @@ function fakeGit(): void {
   );
 }
 
-const REPO = "/r/omnibus";
+const REPO = "/r/personal";
 const input = (over: Partial<EnqueueInput> = {}): EnqueueInput => ({
   ticketRef: "1",
   repo: REPO,

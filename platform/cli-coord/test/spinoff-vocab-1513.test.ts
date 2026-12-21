@@ -28,7 +28,7 @@ const OLD_WORDS = /\b(pending|launched|ready-for-gate|merged)\b/;
 
 const input = (over: Partial<EnqueueInput> = {}): EnqueueInput => ({
   ticketRef: "1513",
-  repo: "/r/omnibus",
+  repo: "/r/personal",
   branch: "1513",
   mode: "interactive",
   brief: "vocabulary",

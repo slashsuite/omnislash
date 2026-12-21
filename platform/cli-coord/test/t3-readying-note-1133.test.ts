@@ -410,7 +410,7 @@ describe("replyLandedToBuilders (1133)", () => {
 
 const input = (over: Partial<EnqueueInput> = {}): EnqueueInput => ({
   ticketRef: "1133",
-  repo: "/r/omnibus",
+  repo: "/r/personal",
   branch: "1133",
   mode: "interactive",
   brief: "the readying note",

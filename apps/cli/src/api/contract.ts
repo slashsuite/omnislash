@@ -241,7 +241,7 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
   { method: "POST", path: "/spinoffs/resume", family: "spinoffs", what: "move a handed-off row back to building because the work continues on the same row (OS-235), not a send-back", scoped: "write" },
   { method: "POST", path: "/spinoffs/reopen", family: "spinoffs", what: "move a landed row back to building (OB-2180: a wrong land; the client has already checked main for a landing commit)" },
   { method: "POST", path: "/spinoffs/note-error", family: "spinoffs", what: "record or clear why a row's readying note did not reach the architect (OB-2172)", scoped: "write" },
-  { method: "POST", path: "/spinoffs/verdict", family: "spinoffs", what: "record a build's verdict on its row, in every repo but omnibus (`ob spinoff state`, OB-1992)", scoped: "write" },
+  { method: "POST", path: "/spinoffs/verdict", family: "spinoffs", what: "record a build's verdict on its row, in every repo but personal (`ob spinoff state`, OB-1992)", scoped: "write" },
   { method: "POST", path: "/spinoffs/phase", family: "spinoffs", what: "move a row's role phase inside its status through the phase machine (`ob spinoff phase`, OS-183)", scoped: "write" },
   { method: "POST", path: "/spinoffs/trial", family: "spinoffs", what: "one model-trial operation: start, status, stop, a pair's open/attach/void, record, report (OB-1991)" },
   { method: "POST", path: "/spinoffs/reclaim", family: "spinoffs", what: "take back rows claimed by a drain that never stamped them" },

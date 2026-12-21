@@ -20,7 +20,7 @@ const README = cliDocs();
 
 const input = (over: Partial<EnqueueInput> = {}): EnqueueInput => ({
   ticketRef: "471",
-  repo: "/r/omnibus",
+  repo: "/r/personal",
   branch: "471",
   mode: "interactive",
   brief: "ready is the land yes",
@@ -63,14 +63,14 @@ describe("isLandable, the one predicate (471, OB-1924)", () => {
 
   test("assessGateable for a ready-for-gate row with needs-human is landable", () => {
     const row = assessGateable(
-      { id: 1, ticket_ref: "471", branch: "471", worktree: "/wt/471", repo: "/r/omnibus" },
+      { id: 1, ticket_ref: "471", branch: "471", worktree: "/wt/471", repo: "/r/personal" },
       { missing: false, state: "State: needs-human — look", paths: ["apps/cli/src/cli.ts"] },
     );
     expect(row.landable).toBe(true);
   });
 
   test("blocked / partial / missing State / missing worktree are not landable", () => {
-    const src = { id: 1, ticket_ref: "471", branch: "471", worktree: "/wt/471", repo: "/r/omnibus" };
+    const src = { id: 1, ticket_ref: "471", branch: "471", worktree: "/wt/471", repo: "/r/personal" };
     expect(assessGateable(src, { missing: false, state: "State: blocked", paths: ["a.ts"] }).landable).toBe(false);
     expect(assessGateable(src, { missing: false, state: "State: partial — wip", paths: ["a.ts"] }).landable).toBe(false);
     expect(assessGateable(src, { missing: false, state: null, paths: ["a.ts"] }).landable).toBe(false);

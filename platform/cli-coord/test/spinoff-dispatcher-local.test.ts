@@ -144,7 +144,7 @@ async function launchedRow(db: Db, ref: string, dispatch: { by: string | null; t
   const branch = `ob-${ref}`;
   const { row } = await enqueueSpinoff(db, {
     ticketRef: ref,
-    repo: "/r/omnibus",
+    repo: "/r/personal",
     branch,
     mode: "interactive",
     brief: "b",

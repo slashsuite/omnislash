@@ -64,8 +64,8 @@ describe("ob spinoff handoff on a needs-human build", () => {
     expect((await s.notes()).filter((n) => n === YES)).toHaveLength(1);
   });
 
-  test("omnibus: the State: line in git is the verdict, refused without the flag and accepted with it", async () => {
-    const s = await seed({ repo: "/r/omnibus", verdict: null, state: "feat(cli): x\n\nState: needs-human\n" });
+  test("personal: the State: line in git is the verdict, refused without the flag and accepted with it", async () => {
+    const s = await seed({ repo: "/r/personal", verdict: null, state: "feat(cli): x\n\nState: needs-human\n" });
     const refused = await runCli(s.dbPath, ["spinoff", "handoff", s.itemId]);
     expect([refused.code, (await s.read()).status]).toEqual([1, "launched"]);
     expect(refused.err).toContain("--owner-yes");

@@ -71,7 +71,7 @@ async function drifted(opts: { scopedTokens?: () => TokensLoad } = {}) {
   const ob = await createItem(db, { type: "task", title: "ob one" });
   const wt = mkdtempSync(join(tmpdir(), "ob-wt-2704-"));
   restores.push(() => rmSync(wt, { recursive: true, force: true }));
-  const { row } = await enqueueSpinoff(db, { ticketRef: "PS-1", repo: "/r/omnibus", branch: "ps-1", mode: "interactive", brief: "b", worktree: wt });
+  const { row } = await enqueueSpinoff(db, { ticketRef: "PS-1", repo: "/r/personal", branch: "ps-1", mode: "interactive", brief: "b", worktree: wt });
   db.query("UPDATE spinoff SET status = 'launched', agent_id = 'ps-1', launcher = 't3', t3_thread_id = 'builder-thread', item_id = ? WHERE id = ?").run(ps, row.id);
   await registerAgent(db, { id: "ps-1", ticket: "PS-1", branch: "ps-1", worktree: wt, status: "readying", ttlS: 900 });
   omnislashTeamFor(db, "pixelslash");
