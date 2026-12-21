@@ -64,7 +64,7 @@ function fakeProbes(overrides: Partial<Probes> = {}): Probes {
 
 async function withApi(
   fn: (ctx: ApiCtx) => Promise<void>,
-  deps: { probes?: Probes; http?: typeof fetch } = {},
+  deps: { probes?: Probes; http?: typeof fetch; masterKey?: typeof KEY } = {},
 ): Promise<void> {
   const lease = await leaseRealPgDb();
   const store = await openStore({
@@ -74,7 +74,7 @@ async function withApi(
   const api = createObApi({
     store: async () => store,
     token: () => ({ token: TOKEN, path: "/nowhere/.ob_api_token", reason: null, message: null }),
-    secrets: { masterKey: KEY },
+    secrets: { masterKey: deps.masterKey ?? KEY },
     creds: {
       probes: deps.probes ?? fakeProbes(),
       check: {
@@ -626,3 +626,12 @@ describe("`ob creds` over the API (357)", () => {
     expect(s.calls).toEqual([]);
   });
 });
+
+test("POST /secrets/read refuses the Jasper signing key before master key access", async () => {
+  let reads = 0;
+  await withApi(async ({ call }) => {
+    const reply = await call("/secrets/read", { body: { name: "jasper-signing-key" } });
+    expect(reply.status).toBe(403);
+    expect(reads).toBe(0);
+  }, { masterKey: { get() { reads++; return KEY.get(); } } });
+}, BUDGET);

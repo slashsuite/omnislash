@@ -1628,6 +1628,7 @@ export async function readSecret(
   req: ReadSecretRequest,
   deps?: SecretDeps,
 ): Promise<ReadSecretResponse> {
+  if (req.name === "jasper-signing-key") throw new ApiFault("forbidden", 403, "Server-only signing key");
   let value: string | null;
   try {
     value = await getSecret(store, req.name, keyOf(deps).get());

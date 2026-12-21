@@ -1,12 +1,13 @@
 # OmniSlash facts
 
-Checked against main at aef92457 on 2026-12-21.
+Checked against main at 729cbf62 on 2026-12-21.
 
 ## What it is
 OmniSlash is a command-line tool for keeping track of tickets, projects and the agents that work on them.
 It is in alpha, so anything may change or break.
 
 ## Today
+- `snapshot-signature`: At Scoped, the signing service records separate business owner and IO or deputy IO decisions for the newest frozen package. Only verified signatures count. Refreezing preserves history and requires both decisions again. The secret read API refuses `jasper-signing-key`. No signing screen or stage change yet.
 - `jasper-link`: Incident mail uses opaque `/jasper/l/<id>` links. Jasper checks current officer or deputy access on every open and returns signed-out viewers to the link after sign-in.
 - `jasper-intake`: A signed-in staff member can raise a request at `/jasper/requests/new` or `/jasper/test/requests/new` and read its Intake screen at `/jasper/releases/<key>/<release>/intake`. The original active requester can edit during active stage 1. Each save checks the version and advances it once. Shared titles and businesses stay fixed. An open hold on that release’s intake makes the sensitive data check pending. Links between `/jasper` and `/jasper/test` keep each tab independent. Test pages and releases show a persistent TEST banner. The PM can record dated overlap checks and manual matches. The sponsor can record a discovery budget and sign one decision per request version. Starting discovery requires all checks. Sending back for correction or rejecting requires a reason. Revert the page and writers together and retain the additive tables.
 - `jasper-current-process`: After discovery starts, staff can follow Intake to the current process. The assigned PM records ordered steps, paths, exceptions, handoffs and field metadata. Process and data owners validate shared evidence independently. Location, sensitivity and handling edits require only the data owner to sign again. Validation leaves the release at stage 2. Roll back the page, link and writers together and retain the evidence and signature tables.
