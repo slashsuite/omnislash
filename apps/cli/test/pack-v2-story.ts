@@ -13,10 +13,14 @@ import { setCompanyRole } from "../src/staff.ts";
 import { preparePackage } from "./package-snapshot-story.ts";
 import { at, ceo } from "./staff-story.ts";
 
-export async function packStory(s: Store) {
+export async function packStory(s: Store, observe?: (check: Awaited<ReturnType<typeof packV2>>["check"]) => Promise<void>) {
   const { personId, ownerId, directory, doc, events, freeze, releaseId } = await preparePackage(s);
   const target = { initiative: "PRJ-14", release: "R1", workspace: "live" } as const;
-  const read = () => packV2(s, target);
+  const read = async () => {
+    const pack = await packV2(s, target);
+    await observe?.(pack.check);
+    return pack;
+  };
   const email = "officer@example.test";
   const io = await createSigninSession(s, { google_sub: email, email, name: email, hd: "example.test" }, email);
   await setCompanyRole(s, directory, ceo, "io", email, at);
@@ -68,6 +72,7 @@ export async function packStory(s: Store) {
   for (const key of keys) {
     const record = ["C-5", "C-6", "C-8"].includes(key) ? document : base;
     ids.set(key, await save(key, { ...record, text: record.text + " " + key }));
+    if (key === "C-1") expect((await read()).check.gaps).toContain("Pack needs purposes");
   }
   const first = ids.get("C-1")!;
   await expect(check("C-1", first, personId)).rejects.toThrow();

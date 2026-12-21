@@ -1,3 +1,4 @@
+import { packV2 } from "../../../../cli/src/pack-v2.ts";
 import { measureRecord } from "../../../../cli/src/measure-definition.ts";
 import { staffDirectoryFor } from "../../../../cli/src/staff-admin.ts";
 // The Scoping page's read half: one release's scoping records and its freeze readiness. It only reads the store
@@ -89,6 +90,7 @@ export async function loadScoping(s: Store, initiative: string, release: string)
   if (measure.definition) facts.measure = measure.definition;
   const sr1 = await staffStatus(s, rel.id, "SR-1");
   const sr4 = await staffStatus(s, rel.id, "SR-4");
+  const pack = await packV2(s, { initiative, release }).catch(() => null);
   const checks = jasperChecks(facts, sr1.revision && sr4.revision ? { sr1: sr1.fact, sr4: sr4.fact } : undefined);
   return {
     header: {
@@ -114,7 +116,11 @@ export async function loadScoping(s: Store, initiative: string, release: string)
     popia,
     coverage: coverageState(facts),
     measure,
-    checks,
+    // Pack condition bindings alone cannot establish rollout readiness.
+    checks: checks.map(check => {
+      if (check.id !== "check-7" || !pack) return check;
+      return pack.items.length ? pack.check : { ...check, gaps: [...check.gaps, ...pack.check.gaps] };
+    }),
   };
 }
 
