@@ -1,3 +1,4 @@
+/// <reference lib="dom.asynciterable" />
 import { scopingWrite } from "../src/server/jasper/scoping-write.ts";
 import { expect, test } from "bun:test";
 import { planRead, planSet } from "../../cli/src/commands/plan.ts";
