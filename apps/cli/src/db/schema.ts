@@ -1427,6 +1427,26 @@ export const packReview = sqliteTable("pack_review", {
 	at: text().notNull(),
 });
 
+export const scopingRecord = sqliteTable("scoping_record", {
+	release_id: text().notNull().references(() => initiativeRelease.id),
+	kind: text().$type<"fallback" | "incident" | "condition" | "cost">().notNull(),
+	key: text().notNull(),
+	revision: integer().notNull(),
+	record: text().notNull(),
+	recorded_by: text().notNull(),
+	recorded_at: text().notNull(),
+}, (t) => [primaryKey({ columns: [t.release_id, t.kind, t.key, t.revision] })]);
+
+export const evidenceConfirmation = sqliteTable("evidence_confirmation", {
+	release_id: text().notNull().references(() => initiativeRelease.id),
+	evidence: text().notNull(),
+	seq: integer().notNull(),
+	// Input revisions at confirmation time, keyed by store and key.
+	against: text().notNull(),
+	confirmed_by: text().notNull(),
+	confirmed_at: text().notNull(),
+}, (t) => [primaryKey({ columns: [t.release_id, t.evidence, t.seq] })]);
+
 export const popiaHistory = sqliteTable("popia_history", {
 	initiative: text().notNull(),
 	release: text().notNull(),
