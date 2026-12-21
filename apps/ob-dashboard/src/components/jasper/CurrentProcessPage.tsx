@@ -278,7 +278,7 @@ export function CurrentProcessPage({
         <Baseline
           key={JSON.stringify(view.baseline.version)}
           baseline={view.baseline}
-          canEdit={canEdit}
+          canEdit={canEdit && !view.baseline.hold}
           canAgree={view.canAgree}
           canApprove={view.canApprove}
           save={saveBaseline}

@@ -106,6 +106,12 @@ export async function baselineStory(s: Store) {
   );
 
   await act({ type: "collect" });
+  const [collected] = await q.select().from(t.staffRecord);
+  const rule = JSON.parse(collected!.evidence);
+  const yesterday = new Date(Date.parse(rule.approvedOn) - 86400000).toISOString().slice(0, 10);
+  await q.update(t.staffRecord).set({ evidence: JSON.stringify({ ...rule, firstUse: yesterday }) });
+  await expect(act(totals)).rejects.toThrow("Check SR-1");
+  await q.update(t.staffRecord).set({ evidence: collected!.evidence });
   await expect(act({ ...totals, people: 1 })).rejects.toThrow();
   await expect(act({ ...totals, rows: ["secret"] } as typeof totals)).rejects.toThrow();
   for (const field of ["source", "method", "measuredBy", "cases", "people", "median"]) {
@@ -172,5 +178,11 @@ export async function baselineStory(s: Store) {
   expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
   expect((await q.select().from(t.initiativeRelease))[0]?.stage).toBe(3);
   expect(await q.select().from(t.baselineSignature)).toHaveLength(4);
+  const audit = (await q.select().from(t.event).where(eq(t.event.type, "jasper.write")))
+    .map(row => JSON.parse(row.payload!));
+  expect(audit.filter(e => e.write === "baseline.agree")).toHaveLength(1);
+  expect(audit.filter(e => e.write === "staff.baselineAgreed")).toEqual([
+    expect.objectContaining({ target: "staff-record:" + releaseId + ":SR-1:3", person_id: owner.personId }),
+  ]);
   expect((await staffStatus(s, releaseId, "SR-1")).endsOn).toBeTruthy();
 }

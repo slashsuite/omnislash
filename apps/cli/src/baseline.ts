@@ -291,7 +291,7 @@ export async function writeBaseline(
           signed_at: at,
         });
       if (decision) {
-        await stampBaselineAgreement(tx, releaseId, version.staff, at);
+        await stampBaselineAgreement(tx, releaseId, version.staff, at, stamp);
         await moveRelease(tx, releaseId, { fromStage: 2, toStage: 3, at });
       }
     },

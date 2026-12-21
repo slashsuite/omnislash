@@ -112,13 +112,15 @@ test("built process page protects writes and shows saved evidence", async () => 
     await store.q
       .insert(store.t.staffRole)
       .values({ role: "pm", email: "staff@example.test", set_by: "CEO", set_at: at });
-    await store.q.insert(store.t.projectRole).values({
-      initiative_key: "PRJ-1",
-      role: "pm",
-      email: "staff@example.test",
-      assigned_by: "CEO",
-      assigned_at: at,
-    });
+    await store.q
+      .insert(store.t.projectRole)
+      .values({
+        initiative_key: "PRJ-1",
+        role: "pm",
+        email: "staff@example.test",
+        assigned_by: "CEO",
+        assigned_at: at,
+      });
     expect(await post("intake-token", id, payload)).toEqual({ saved: true });
     expect(await page()).toContain("Count stock");
     expect(await page()).toContain("Record SR-1");
@@ -132,6 +134,15 @@ test("built process page protects writes and shows saved evidence", async () => 
     expect(await post("intake-token", id, { ...baseline, confirmed: true })).toMatchObject({
       error: expect.any(String),
     });
+    await store.q.insert(store.t.heldInput).values({
+      id: "rule", target: "staff-record:PRJ-1/R1:SR-1", kind: "number", state: "held",
+      held_by: "PM", held_at: at, expires_at: "2099-01-01T00:00:00.000Z",
+    });
+    const held = await page();
+    expect(held).toContain("Edit evidence");
+    expect(held).not.toContain("Record SR-1");
+    expect(await post("intake-token", id, baseline)).toMatchObject({ error: expect.any(String) });
+    await store.q.delete(store.t.heldInput);
     expect(await post("intake-token", id, baseline)).toEqual({ saved: true });
     expect(
       await post("intake-token", id, {

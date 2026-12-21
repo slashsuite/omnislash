@@ -68,7 +68,7 @@ function clean(input: Evidence): Evidence {
 }
 // Step order carries meaning. Map rows identify fields independently of display order.
 function comparable({ fields, ...walk }: Evidence, sharedOnly = false) {
-  const rows = fields.map((field) => JSON.stringify(sharedOnly ? [field.name, field.source] : field));
+  const rows = fields.map(field => JSON.stringify(sharedOnly ? [field.name, field.source] : field));
   return JSON.stringify({ ...walk, fields: rows.sort() });
 }
 
@@ -232,8 +232,8 @@ export async function lockProcess(
   if (!person || (await smokeSubject(tx, personId))) throw new UsageError("Invalid session");
   if (tx.kind === "postgres") {
     await lockIntakeRows(tx, q.select().from(t.projectRole).where(eq(t.projectRole.initiative_key, initiative)));
-    await lockIntakeRows(tx, q.select().from(t.staffGrant).where(eq(t.staffGrant.grantee, person.email)));
     await lockIntakeRows(tx, q.select().from(t.staffRole).where(eq(t.staffRole.email, person.email)));
+    await lockIntakeRows(tx, q.select().from(t.staffGrant).where(eq(t.staffGrant.grantee, person.email)));
   }
   return person;
 }

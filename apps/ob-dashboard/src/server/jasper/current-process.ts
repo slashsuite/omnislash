@@ -27,7 +27,7 @@ export const getCurrentProcess = createServerFn()
     if (!actor) return { kind: "denied" } as const;
     const record = await processRecord(s, release.id);
     const baseline = await baselineView(s, { initiative: data.initiative, release: data.release, workspace });
-    const hold = record.hold || baseline.hold;
+    const hold = record.hold;
     const route = await ioRouting(s, directory);
     const signer = await resolveActor(
       s,
@@ -45,9 +45,9 @@ export const getCurrentProcess = createServerFn()
       hold,
       record,
       baseline,
-      canAgree: open && !!signer && mayDecide(signer, "agree_baseline"),
+      canAgree: open && !baseline.hold && !!signer && mayDecide(signer, "agree_baseline"),
       canApprove:
-        open && mayDecide(actor, "approve_staff_record_rule") && [...route.io, ...route.deputyIo].includes(actor.email),
+        open && !baseline.hold && mayDecide(actor, "approve_staff_record_rule") && [...route.io, ...route.deputyIo].includes(actor.email),
       canEdit: open && ownsWrite(actor, "edit_process"),
       canProcess: open && ownsWrite(actor, "validate_process"),
       canData: open && ownsWrite(actor, "validate_map"),
