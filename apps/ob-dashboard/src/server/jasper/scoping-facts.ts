@@ -1,3 +1,4 @@
+import { readScopingOverlap } from "../../../../cli/src/scoping-overlap.ts";
 import { readScopingCost } from "../../../../cli/src/scoping-cost.ts";
 import { readScopingConditions } from "../../../../cli/src/scoping-conditions.ts";
 import { readScopingPlans } from "../../../../cli/src/scoping-plans.ts";
@@ -31,6 +32,7 @@ export type ScopingView = {
   popia: { key: string; discovery: boolean; decision: "cleared" | "not_applicable" | "adverse" | "open" }[];
   coverage: "draft" | "complete";
   measure?: Awaited<ReturnType<typeof measureRecord>>;
+  overlap?: Omit<Awaited<ReturnType<typeof readScopingOverlap>>, "blocked" | "overlapOn"> & { canEdit: boolean };
   cost?: Awaited<ReturnType<typeof readScopingCost>> & { canEdit: boolean };
   conditions?: Awaited<ReturnType<typeof readScopingConditions>> & { canEdit: boolean };
   plans?: Omit<Awaited<ReturnType<typeof readScopingPlans>>, "facts"> & { canEdit: boolean };
@@ -100,6 +102,7 @@ export async function loadScoping(s: Store, initiative: string, release: string,
   const sr4 = await staffStatus(s, rel.id, "SR-4");
   const pack = await packV2(s, { initiative, release }).catch(() => null);
   let conditions: ScopingView["conditions"];
+  let overlap: ScopingView["overlap"];
   let cost: ScopingView["cost"];
   let plans: ScopingView["plans"];
   if (planReaderId !== undefined) {
@@ -110,6 +113,12 @@ export async function loadScoping(s: Store, initiative: string, release: string,
     const canEdit = init.smoke_run_id === null && rel.stage === 3 && rel.state === "active" &&
       (await scopingEdit(s, rel.id)).editable;
     plans = { ...pair, canEdit: canEdit && !!actor?.roles.includes("pm") };
+    if (init.smoke_run_id === null) {
+      const { overlapOn, blocked, ...review } = await readScopingOverlap(s, initiative, release, rel.stage_entered_at);
+      facts.scopeChangedOn = review.scopeChangedOn;
+      if (overlapOn) facts.overlapOn = overlapOn;
+      overlap = { ...review, canEdit: !blocked && plans.canEdit };
+    }
     cost = { ...await readScopingCost(s, rel.id), canEdit: canEdit && !!actor?.roles.includes("architect") };
     const rollout = await readScopingConditions(s, rel.id, pack);
     conditions = { ...rollout, canEdit: rollout.available && plans.canEdit };
@@ -146,6 +155,7 @@ export async function loadScoping(s: Store, initiative: string, release: string,
     coverage: coverageState(facts),
     measure,
     ...(conditions && { conditions }),
+    ...(overlap && { overlap }),
     ...(cost && { cost }),
     ...(plans && { plans }),
     // Pack condition bindings alone cannot establish rollout readiness.

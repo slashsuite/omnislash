@@ -8,6 +8,7 @@ import { releaseWorkspace } from "../../../../cli/src/release-intake.ts";
 import { createServerFn } from "@tanstack/react-start";
 import { providedStore } from "../../../provided-store.ts";
 import { editableRecords, scopingFor } from "./scoping-facts.ts";
+import { writeOverlap, type OverlapInput } from "./scoping-overlap.ts";
 import { writeCost, type CostInput } from "./scoping-cost.ts";
 import { writeConditions, type ConditionsInput } from "./scoping-conditions.ts";
 import { writePlan, type PlanInput } from "./scoping-plans.ts";
@@ -95,6 +96,12 @@ export const saveJasperPlan = createServerFn({ method: "POST" })
     return writePlan(await providedStore(), session, data);
   });
 
+export const saveJasperOverlap = createServerFn({ method: "POST" })
+  .validator((data: OverlapInput) => data)
+  .handler(async ({ data }) => {
+    const session = await requestSession();
+    return writeOverlap(await providedStore(), session, data);
+  });
 export const saveJasperCost = createServerFn({ method: "POST" })
   .validator((data: CostInput) => data)
   .handler(async ({ data }) => {

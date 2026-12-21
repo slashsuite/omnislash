@@ -735,7 +735,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       { flag: "--blocking / --no-blocking", description: "Questions and risks block by default" },
       { flag: "--owner <name> --due YYYY-MM-DD", description: "Assign responsibility and due date" },
       { flag: "--test <key>", description: "Link a question to a criterion" },
-      { flag: "--in / --out", description: "Set scope membership" },
+      { flag: "--in / --out", description: "Set scope and renew the PM review in Scoping." },
       { flag: "--priority must|should|could [--scope <key>] [--step <n>]", description: "Classify a requirement" },
       { flag: "--covers <key>", description: "Name the requirement tested by a criterion" },
     ],

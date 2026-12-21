@@ -1939,3 +1939,7 @@ Generic title or body edits, notes and deletion are refused. References outside 
 ### Verifying a deployment
 
 With the [deploy job](../../../ops/deploy/README.md) installed, every successful deploy runs the Jasper Test journey, including manual starts and unchanged revisions. Check `ob deploy status` or `ob deploy status --json`. Only a pass for that target and SHA dated at or after the latest deploy decision verifies it. A refusal or rollback also advances this cutoff because only the latest attempt is stored. Earlier evidence appears as `not verified` (`smoke: null`), including while the new run is pending or if recording fails. Smoke failure leaves the deploy successful.
+
+## Scoping overlap
+
+After adding or revising scope with `ob plan`, the assigned PM reviews the current release for overlap in Scoping. With no outstanding matches, confirm the manual review and choose a due date of today (UTC) or later. Changes on the same day also require a fresh review.
