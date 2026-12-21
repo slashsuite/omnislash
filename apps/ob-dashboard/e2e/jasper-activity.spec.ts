@@ -29,6 +29,11 @@ for (const [workspace, key] of [["Live", "PRJ-14"], ["Test", "TEST-1"]] as const
     await expect(tabs.getByRole("link")).toHaveText(["Overview", "Intake", "Current process", "Scoping", "Scoped gate", "Activity"]);
     await page.evaluate(async () => { await document.fonts.ready; window.scrollTo(0, 0); });
     for (const tab of await tabs.getByRole("link").all()) await expect(tab).toBeInViewport({ ratio: 1 });
+    if (phone) {
+      const tops = await tabs.getByRole("link").evaluateAll(links => links.map(link => link.getBoundingClientRect().top));
+      expect(tops).toEqual([tops[0], tops[0], tops[0], tops[3], tops[3], tops[3]]);
+      expect(tops[3]).toBeGreaterThan(tops[0]!);
+    }
     await expectNoSideScroll(page, width);
     await page.screenshot({
       path: join(tmpdir(), "activity-shots", `${workspace.toLowerCase()}-${width}.png`), fullPage: true, scale: "css",
