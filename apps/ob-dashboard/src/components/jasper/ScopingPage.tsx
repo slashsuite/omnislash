@@ -11,7 +11,7 @@ import { ScopingEditor, type Editor } from "./ScopingEditor.tsx";
 import type { ReactNode } from "react";
 import type { ScopingView } from "../../server/jasper/scoping-facts.ts";
 
-const DECISION = { cleared: "Cleared", not_applicable: "Not applicable", adverse: "Adverse", open: "Open" } as const;
+import { ScopingRegisters, registers, labels, type Register } from "./ScopingRegisters.tsx";
 
 function Section({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
   const id = "scoping-" + title.toLowerCase().replace(/[^a-z]+/g, "-");
@@ -26,38 +26,7 @@ function Section({ title, aside, children }: { title: string; aside?: ReactNode;
   );
 }
 
-function Empty({ what }: { what: string }) {
-  return <p className="text-neutral-600 dark:text-neutral-400">{`No ${what} yet.`}</p>;
-}
-
-function Rows({ children }: { children: ReactNode }) {
-  return <ul className="divide-y divide-neutral-200 dark:divide-neutral-800">{children}</ul>;
-}
-
-function Row({ name, children }: { name: string; children: ReactNode }) {
-  return (
-    <li className="flex flex-wrap gap-x-3 gap-y-1 py-2">
-      <span className="font-mono font-semibold">{name}</span>
-      {children}
-    </li>
-  );
-}
-
-function Issues({ items, what }: { items: ScopingView["questions"]; what: string }) {
-  if (!items.length) return <Empty what={what} />;
-  return (
-    <Rows>
-      {items.map((x) => (
-        <Row key={x.key} name={x.key}>
-          <span className="min-w-0 flex-1">{x.title}</span>
-          <span>{[x.open ? "Open" : "Done", x.blocking ? "blocking" : "", x.owner ?? "no owner", x.due ? "due " + x.due : ""].filter(Boolean).join(" · ")}</span>
-        </Row>
-      ))}
-    </Rows>
-  );
-}
-
-export function ScopingPage({ checkContext, view, editor, measures, notice, savePlan, saveCost, saveOverlap, saveConditions }: { saveConditions?: SaveConditions | undefined; saveOverlap?: SaveOverlap | undefined; saveCost?: SaveCost | undefined; checkContext?: CheckContext | undefined; savePlan?: SavePlan | undefined; measures?: MeasureActions | undefined; view: ScopingView | null; editor?: Editor | undefined; notice?: string | undefined }) {
+export function ScopingPage({ register = "readiness", onRegister, checkContext, view, editor, measures, notice, savePlan, saveCost, saveOverlap, saveConditions }: { register?: Register; onRegister?: (next: Register) => void; saveConditions?: SaveConditions | undefined; saveOverlap?: SaveOverlap | undefined; saveCost?: SaveCost | undefined; checkContext?: CheckContext | undefined; savePlan?: SavePlan | undefined; measures?: MeasureActions | undefined; view: ScopingView | null; editor?: Editor | undefined; notice?: string | undefined }) {
   if (!view) {
     return (
       <div>
@@ -70,8 +39,17 @@ export function ScopingPage({ checkContext, view, editor, measures, notice, save
   const passing = checks.filter((c) => c.pass).length;
   return (
     <div className="space-y-6">
+      <nav aria-label="Scoping registers" className="flex flex-wrap gap-3">
+        {registers.map(key => <button key={key} aria-pressed={key === register}
+          className="rounded-full border px-3 py-2 text-base aria-pressed:bg-neutral-900 aria-pressed:text-white dark:aria-pressed:bg-neutral-100 dark:aria-pressed:text-neutral-900"
+          onClick={() => onRegister?.(key)}>
+          {labels[key]} {key === "readiness" ? passing + "/" + checks.length : key === "scope" ? view.scopeCounts.total : view[key === "acceptance" ? "criteria" : key].length}
+        </button>)}
+      </nav>
       {notice && <p>{notice}</p>}
-      {editor && <ScopingEditor key={h.initiative + h.release} {...editor} />}
+      {editor && <ScopingEditor key={h.initiative + h.release} {...editor} register={register} />}
+      {register !== "readiness" && <ScopingRegisters key={register} view={view} register={register} />}
+      <div hidden={register !== "readiness"} className="space-y-6">
 
       {view.measure && <Section title="Team measures">
         <MeasureEditor key={h.initiative + "/" + h.release + "/" + view.measure.revision} record={view.measure} actions={measures} active={h.stage===3 && h.state==="active"} />
@@ -111,93 +89,7 @@ export function ScopingPage({ checkContext, view, editor, measures, notice, save
       {view.conditions && <ScopingConditions key={"conditions/" + h.initiative + "/" + h.release} conditions={view.conditions} save={saveConditions} />}
       {view.plans && <ScopingPlans key={h.initiative + "/" + h.release} plans={view.plans} save={savePlan} />}
 
-      <Section
-        title="Scope"
-        aside={
-          <span>
-            {`${view.scopeCounts.in} In · ${view.scopeCounts.out} Out`}
-            {view.scopeCounts.showing && ` · ${view.scopeCounts.showing}`}
-          </span>
-        }
-      >
-        {view.scope.length ? (
-          <Rows>
-            {view.scope.map((x) => (
-              <Row key={x.key} name={x.key}>
-                <span className="min-w-0 flex-1">{x.title}</span>
-                <span>{x.scopeState === "in" ? "In" : x.scopeState === "out" ? "Out" : "Not decided"}</span>
-              </Row>
-            ))}
-          </Rows>
-        ) : (
-          <Empty what="scope items" />
-        )}
-      </Section>
-
-      <Section
-        title="Requirements and coverage"
-        aside={
-          <span className="ml-auto">
-            {view.coverage === "draft" ? <StatusPill tone="wait">Draft</StatusPill> : <StatusPill tone="ok">Complete</StatusPill>}
-          </span>
-        }
-      >
-        {view.requirements.length ? (
-          <Rows>
-            {view.requirements.map((x) => {
-              const tests = view.criteria.filter((c) => c.covers.includes(x.key)).map((c) => c.key);
-              return (
-                <Row key={x.key} name={x.key}>
-                  <span className="min-w-0 flex-1">{x.title}</span>
-                  <span>
-                    {[x.priority, x.scopeKey ?? "no scope", x.owner ?? "no owner", x.step === undefined ? "no step" : "step " + x.step, tests.length ? "tests " + tests.join(", ") : "no test"].join(" · ")}
-                  </span>
-                </Row>
-              );
-            })}
-          </Rows>
-        ) : (
-          <Empty what="requirements" />
-        )}
-      </Section>
-
-      <Section title="Acceptance criteria">
-        {view.criteria.length ? (
-          <Rows>
-            {view.criteria.map((x) => (
-              <Row key={x.key} name={x.key}>
-                <span className="min-w-0 flex-1">{x.title}</span>
-                <span>{x.covers.length ? "covers " + x.covers.join(", ") : "covers nothing"}</span>
-              </Row>
-            ))}
-          </Rows>
-        ) : (
-          <Empty what="acceptance criteria" />
-        )}
-      </Section>
-
-      <Section title="Questions">
-        <Issues items={view.questions} what="questions" />
-      </Section>
-
-      <Section title="Risks">
-        <Issues items={view.risks} what="risks" />
-      </Section>
-
-      <Section title="POPIA">
-        {view.popia.length ? (
-          <Rows>
-            {view.popia.map((x) => (
-              <Row key={x.key} name={x.key}>
-                <span className="min-w-0 flex-1">{DECISION[x.decision]}</span>
-                {x.discovery && <span>Discovery</span>}
-              </Row>
-            ))}
-          </Rows>
-        ) : (
-          <Empty what="POPIA checklist" />
-        )}
-      </Section>
+      </div>
     </div>
   );
 }

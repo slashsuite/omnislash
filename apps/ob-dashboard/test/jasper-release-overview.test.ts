@@ -42,7 +42,7 @@ test("uses full scope counts, open questions and the same failed checks and veri
   const intake = await intakeView(store, staffDirectoryFor(store), personId, "PRJ-14", "R1");
   const scope = await loadScoping(store, "PRJ-14", "R1", personId);
   if (!scope || intake.kind !== "ok") throw new Error("Missing source");
-  expect(scope.scope).toHaveLength(10);
+  expect(scope.scope).toHaveLength(13);
   expect(scope.scopeCounts.total).toBe(13);
   for (const smoke of [false, true]) {
     const data = await releaseOverview(store, { ...session, smoke }, "PRJ-14", "R1");

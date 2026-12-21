@@ -17,7 +17,7 @@ const view = (over: Partial<ScopingView> = {}): ScopingView => ({
     { key: "S2", title: "Second area", scopeState: "out" },
     { key: "S3", title: "Third area", scopeState: null },
   ],
-  scopeCounts: { total: 12, in: 1, out: 1, showing: "showing 10 of 12" },
+  scopeCounts: { total: 3, in: 1, out: 1 },
   requirements: [{ key: "F1", title: "First need", priority: "must", scopeKey: "S1", owner: "pm", step: 1 }],
   criteria: [{ key: "AC1", title: "First test", covers: ["F1"] }],
   questions: [{ key: "Q1", title: "Open point", blocking: true, open: true }],
@@ -58,16 +58,21 @@ describe("ScopingPage", () => {
   });
 
   it("shows the Draft label only while coverage is a draft", () => {
-    render(<ScopingPage view={view()} />);
+    render(<ScopingPage register="requirements" view={view()} />);
     expect(screen.getByText("Draft").dataset.status).toBe("wait");
     cleanup();
-    render(<ScopingPage view={view({ coverage: "complete" })} />);
+    render(<ScopingPage register="requirements" view={view({ coverage: "complete" })} />);
     expect(screen.getByText("Complete").dataset.status).toBe("ok");
   });
 
   it("shows the scope counts and the showing line", () => {
-    render(<ScopingPage view={view()} />);
-    expect(screen.getByText(/1 In · 1 Out · showing 10 of 12/)).toBeTruthy();
+    const scope = Array.from({ length: 12 }, (_, i) => ({ key: "S" + i, title: "Area " + i, scopeState: null }));
+    render(<ScopingPage register="scope" view={view({ scope, scopeCounts: { total: 12, in: 0, out: 0 } })} />);
+    expect(screen.queryByRole("combobox", { name: "Owner" })).toBeNull();
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "aREA 11" } });
+    expect(screen.getByText(/0 In · 0 Out · Showing 1 of 12/)).toBeTruthy();
+    expect(screen.getByText("S11")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Scope 12" })).toBeTruthy();
   });
 
   it("says No release for an unknown release", () => {
@@ -178,4 +183,73 @@ it("clears the named action and summary count when the last check passes", () =>
   expect(screen.getByText("0 checks open")).toBeTruthy();
   expect(screen.queryByText(/^Waiting on:/)).toBeNull();
   expect(screen.queryByText("Record the cost estimate.")).toBeNull();
+});
+
+it("marks just the selected register and limits creation to supported PM records", () => {
+  const editor = { records: [], save: async () => ({}), reload: async () => {} };
+  const { rerender } = render(<ScopingPage view={view()} />);
+  for (const [register, name, kind] of [
+    ["readiness", "Readiness 0/13", ""], ["scope", "Scope 3", ""], ["requirements", "Requirements 1", "requirement"],
+    ["acceptance", "Acceptance 1", "criterion"], ["questions", "Questions 1", "question"],
+    ["risks", "Risks 0", "risk"], ["popia", "POPIA 1", ""],
+  ] as const) {
+    rerender(<ScopingPage register={register} view={view()} />);
+    expect(screen.getByRole("button", { pressed: true }).textContent).toBe(name);
+    expect(screen.queryByRole("button", { name: "+ Add" })).toBeNull();
+    rerender(<ScopingPage register={register} view={view()} editor={editor} />);
+    const add = screen.queryByRole("button", { name: "+ Add" });
+    if (!kind) expect(add).toBeNull();
+    else {
+      fireEvent.click(add!);
+      expect(screen.getByRole("group", { name: "New " + kind })).toBeTruthy();
+      expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Title" }));
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    }
+  }
+});
+
+it("combines metadata, priority and owner, clears filters and resets on switch", () => {
+  const data = view({ requirements: [...view().requirements, { key: "F2", title: "Other", priority: "could" }] });
+  const { rerender } = render(<ScopingPage register="requirements" view={data} />);
+  const change = (name: string, value: string) => fireEvent.change(screen.getByRole("combobox", { name }), { target: { value } });
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "ac1" } });
+  change("Priority", "Must");
+  change("Owner", "+pm");
+  expect(screen.getByText("Showing 1 of 2")).toBeTruthy();
+  change("Owner", "-");
+  expect(screen.getByText("No matching records.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+  expect(screen.getByText("Showing 2 of 2")).toBeTruthy();
+  change("Priority", "Could");
+  expect(screen.queryByText("First need")).toBeNull();
+  rerender(<ScopingPage register="risks" view={data} />);
+  expect(screen.getByText("No records yet.")).toBeTruthy();
+  rerender(<ScopingPage register="requirements" view={data} />);
+  expect(screen.getByText("Showing 2 of 2")).toBeTruthy();
+});
+
+it("includes blockers in open and excludes resolved blockers", () => {
+  render(<ScopingPage register="questions" view={view({ questions: [
+    ...view().questions, { key: "Q2", title: "Resolved", blocking: true, open: false },
+    { key: "Q3", title: "Later", blocking: false, open: true },
+  ] })} />);
+  for (const [value, count] of [["Open", 2], ["Blocking", 1], ["Closed", 1]]) {
+    fireEvent.change(screen.getByRole("combobox", { name: "Status" }), { target: { value } });
+    expect(screen.getByText("Showing " + count + " of 3")).toBeTruthy();
+    expect(!!screen.queryByText("Resolved")).toBe(value === "Closed");
+  }
+});
+
+it("protects an unfinished general edit across register changes", () => {
+  const editor = { records: [], save: async () => ({}), reload: async () => {} };
+  const page = <ScopingPage view={view()} editor={editor} />;
+  const { rerender } = render(page);
+  fireEvent.click(screen.getByRole("button", { name: "Add requirement" }));
+  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Keep this" } });
+  rerender(<ScopingPage register="risks" view={view()} editor={editor} />);
+  expect(screen.getByText(/Resume your draft in Readiness/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "+ Add" })).toBeNull();
+  expect(screen.queryByRole("textbox", { name: "Title" })).toBeNull();
+  rerender(page);
+  expect(screen.getByDisplayValue("Keep this")).toBeTruthy();
 });

@@ -23,7 +23,7 @@ test("the scoping view shows the release, its records and every freeze check", a
   const s = await fixture();
   const view = (await loadScoping(s, "PRJ-14", "R1"))!;
   expect(view.header).toMatchObject({ initiative: "PRJ-14", release: "R1", stage: 3, stageName: "Scoping", state: "active" });
-  expect(view.scopeCounts.total).toBe(7);
+  expect(view.scopeCounts).toEqual({ total: 7, in: 0, out: 0 });
   expect(view.scope).toHaveLength(7);
   expect(view.requirements).toHaveLength(9);
   expect(view.criteria).toHaveLength(13);
