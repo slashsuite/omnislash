@@ -4,7 +4,7 @@ import type { Ctx } from "../ctx.ts";
 import { requireItem } from "../ctx.ts";
 import { UsageError } from "../errors.ts";
 import type { Store } from "../db/store.ts";
-import { createItem, editItem, getItem, queryItems, referenceVersionCount, referenceVersions, type ItemRow, type ReferenceVersion } from "../items.ts";
+import { createItem, editDocument, getItem, queryItems, referenceVersionCount, referenceVersions, type ItemRow, type ReferenceVersion } from "../items.ts";
 import { getProject } from "../project.ts";
 import { print, printRaw } from "../output.ts";
 
@@ -91,7 +91,7 @@ export function parseExpectVersion(raw: unknown): number | undefined {
   throw new UsageError(`invalid --expect-version: use a whole version from 1 (got '${value}')`);
 }
 
-/** Replace the title and/or body in place; `editItem` keeps the replaced text as a version. */
+/** Replace the title and/or body in place; `editDocument` keeps the replaced text as a version. */
 export async function docSet(
   db: Database | Store,
   row: ItemRow,
@@ -101,7 +101,7 @@ export async function docSet(
     throw new UsageError("doc set requires --body, --body-file or --title");
   }
   if (fields.title !== undefined && fields.title.trim().length === 0) throw new UsageError("--title cannot be empty");
-  await editItem(db, row.id, { title: fields.title?.trim(), body: fields.body, expectVersion: fields.expect_version });
+  await editDocument(db, row.id, { title: fields.title?.trim(), body: fields.body }, parseExpectVersion(fields.expect_version));
   return docRead(db, row);
 }
 
@@ -185,7 +185,7 @@ export function emitDocWritten(ctx: { mode: string }, doc: DocDetail): void {
 }
 
 export const DOC_USAGE =
-  "doc [list [--project <p>] | add <title> --project <p> (--body <text>|--body-file <file>) | show <id|ref> [--version <n>] | history <id|ref> | set <id|ref> (--body <text>|--body-file <file>) [--title <t>] [--expect-version <n>]]";
+  "doc [list [--project <p>] | add <title> --project <p> (--body <text>|--body-file <file>) | show <id|ref> [--version <n>] | history <id|ref> | set <id|ref> [--body <text>|--body-file <file>] [--title <t>] [--expect-version <n>]]";
 
 export async function cmdDoc(ctx: Ctx): Promise<void> {
   const store = ctx.store ?? ctx.db;
@@ -209,9 +209,10 @@ export async function cmdDoc(ctx: Ctx): Promise<void> {
   if (sub === "show" || sub === "history" || sub === "set") {
     const id = ctx.args[1];
     if (!id) throw new UsageError(`doc ${sub} requires an <id|ref>`);
+    const expected = sub === "set" ? parseExpectVersion(ctx.flags["expect-version"]) : undefined;
     const row = requireDoc(await requireItem(ctx, id), id);
     if (sub === "set") {
-      emitDocWritten(ctx, await docSet(store, row, { title: ctx.flags.title, body: bodyFromFlags(ctx.flags), expect_version: parseExpectVersion(ctx.flags["expect-version"]) }));
+      emitDocWritten(ctx, await docSet(store, row, { title: ctx.flags.title, body: bodyFromFlags(ctx.flags), expect_version: expected }));
       return;
     }
     const doc = await docRead(store, row);

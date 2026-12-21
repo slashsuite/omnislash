@@ -1924,6 +1924,17 @@ Admins can run `ob release list --status active --stage 3 --limit 6` to see rele
 The register supplies all portfolio counts from the same filtered rows. Stage counts include active releases only.
 A limit shortens the list and prints `showing N of M` when rows were omitted. Use `--json` for rows, total and counts.
 
+### Updating a package document
+
+Once a package snapshot names a reference, read its current version with `ob doc show <id>`.
+For version 3, save with `ob doc set <id> --body-file package.md --expect-version 3`.
+Use `--title` to rename it. API clients send `expect_version` to `POST /api/ob/docs/:id/set`.
+If another save wins, read the document again and reconcile your changes before retrying.
+
+Each snapshot still points to the text you can read with `ob doc show <id> --version <n>`.
+Later snapshots leave earlier documents protected. You can still change metadata such as priority.
+Generic title or body edits, notes and deletion are refused. References outside snapshots still allow unversioned saves.
+
 ### Verifying a deployment
 
 With the [deploy job](../../../ops/deploy/README.md) installed, every successful deploy runs the Jasper Test journey, including manual starts and unchanged revisions. Check `ob deploy status` or `ob deploy status --json`. Only a pass for that target and SHA dated at or after the latest deploy decision verifies it. A refusal or rollback also advances this cutoff because only the latest attempt is stored. Earlier evidence appears as `not verified` (`smoke: null`), including while the new run is pending or if recording fails. Smoke failure leaves the deploy successful.

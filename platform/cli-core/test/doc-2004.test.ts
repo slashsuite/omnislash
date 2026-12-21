@@ -3,6 +3,7 @@
 // Local half: the real command through `runCli` against a temp SQLite file. API half: the same commands
 // through the API client against the in-process server (`createObApi`), as `ob decision` is proven.
 import { describe, expect, setSystemTime, test } from "bun:test";
+import { preparePackage } from "../../../apps/cli/test/package-snapshot-story.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { sqliteStoreFor } from "../../../apps/cli/src/db/store.ts";
 import { createObApi } from "../../../apps/cli/src/api/server.ts";
@@ -221,21 +222,7 @@ describe("over the API (5)", () => {
     await addProject((a) => ok(serverPath, a), "personal", "--kind", "home");
     const db = openDb(serverPath);
     const store = sqliteStoreFor(db);
-    const obApi = createObApi({
-      store: async () => store,
-      token: () => ({ token: TOKEN, path: "/nowhere/.ob_api_token", reason: null, message: null }),
-    });
-    const transport: ApiTransport = async (req) => {
-      const res = await obApi(
-        new Request(req.url.replace(BASE, "http://api-host.local"), {
-          method: req.method,
-          headers: { authorization: `Bearer ${TOKEN}`, ...(req.body === undefined ? {} : { "content-type": "application/json" }) },
-          ...(req.body === undefined ? {} : { body: req.body }),
-        }),
-      );
-      return { status: res.status, body: await res.text() };
-    };
-    const deps = { api: { base: BASE, token: TOKEN, transport } };
+    const deps = apiDeps(store);
     const clientDb = freshDbPath();
 
     const id = (await ok(clientDb, ["doc", "add", "Bumble profile", "--project", "personal", "--body", BODY_ONE, "--quiet"], deps)).trim();
@@ -256,3 +243,83 @@ describe("over the API (5)", () => {
     expect((await referenceVersions(store, id)).length).toBe(2);
   }, spawnBudget(1));
 });
+
+function apiDeps(store: ReturnType<typeof sqliteStoreFor>) {
+  const obApi = createObApi({
+    store: async () => store,
+    token: () => ({ token: TOKEN, path: "/nowhere/.ob_api_token", reason: null, message: null }),
+  });
+  const transport: ApiTransport = async (req) => {
+    const res = await obApi(
+      new Request(req.url.replace(BASE, "http://api-host.local"), {
+        method: req.method,
+        headers: { authorization: `Bearer ${TOKEN}`, ...(req.body === undefined ? {} : { "content-type": "application/json" }) },
+        ...(req.body === undefined ? {} : { body: req.body }),
+      }),
+    );
+    expect(res.status).toBeLessThan(500);
+    return { status: res.status, body: await res.text() };
+  };
+  return { api: { base: BASE, token: TOKEN, transport } };
+}
+
+for (const api of [false, true]) {
+  test(`frozen reference writes through ${api ? "the API" : "local CLI"}`, async () => {
+    const path = freshDbPath();
+    const db = openDb(path);
+    const store = sqliteStoreFor(db);
+    const { freeze, f3 } = await preparePackage(store);
+    const id = (await ok(path, ["doc", "add", "Bumble profile", "--project", "intake", "--body", BODY_ONE, "--quiet"])).trim();
+    const first = await freeze({ doc: id, docVersion: 1 });
+    const client = api ? freshDbPath() : path;
+    const server = apiDeps(store);
+    const deps = api ? server : {};
+    const state = () => ["item", "item_fts", "event", "package_snapshot", "snapshot_item"]
+      .map(table => db.query(`SELECT * FROM ${table} ORDER BY rowid`).all());
+    const before = state();
+    if (api) {
+      for (const [route, version, message] of [
+        [`items/${id}/edit`, 1, first.id],
+        [`docs/${id}/set`, 0, "invalid --expect-version"],
+        ["docs/missing/set", "abc", "invalid --expect-version"],
+      ] as const) {
+        const response = await server.api.transport({
+          method: "POST", url: `${BASE}/api/ob/${route}`, headers: {},
+          body: JSON.stringify({ body: "lost", expect_version: version, expectVersion: version }),
+        });
+        expect(response.status).toBe(400);
+        expect(response.body).toContain(message);
+        expect(state()).toEqual(before);
+      }
+    }
+    const set = ["doc", "set", id, "--body", "new"];
+    for (const args of [
+      set, [...set, "--expect-version", "2"], ["doc", "set", id, "--title", "new"],
+      ["edit", id, "--title", "new"], ["edit", id, "--body", "new", "--priority", "high"],
+      ["note", id, "new"], ["rm", id],
+    ]) {
+      const r = await runCli(client, args, deps);
+      expect(r.err).toContain(first.id);
+      expect(r.err).toContain("ob doc set");
+      expect(r.err).toContain("--expect-version");
+      expect(r.code).not.toBe(0);
+      expect(state()).toEqual(before);
+    }
+    expect((await runCli(client, [...set, "--expect-version", "0"], deps)).err).toContain("invalid --expect-version");
+    expect(state()).toEqual(before);
+    expect((await runCli(client, ["edit", f3, "--title", "new"], deps)).err).toContain("planning item");
+    await ok(client, ["edit", id, "--priority", "high"], deps);
+    await ok(client, [...set, "--title", "Next", "--expect-version", "1"], deps);
+    expect(await referenceVersions(store, id)).toMatchObject([{ n: 1, title: "Bumble profile", body: BODY_ONE }]);
+    expect((await runCli(client, ["note", id, "lost"], deps)).err).toContain(first.id);
+    await freeze({ doc: id, docVersion: 2 });
+    await freeze(); // The newest snapshot now names a different document.
+    const frozen = state();
+    expect((await runCli(client, [...set, "--expect-version", "1"], deps)).err).toContain(first.id);
+    expect(state()).toEqual(frozen);
+    await ok(client, ["doc", "set", id, "--title", "Final", "--expect-version", "2"], deps);
+    expect(await referenceVersions(store, id)).toMatchObject([{ body: BODY_ONE }, { title: "Next", body: "new" }]);
+    expect(state().slice(3)).toEqual(frozen.slice(3));
+    db.close();
+  }, spawnBudget(20));
+}
