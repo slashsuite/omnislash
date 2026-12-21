@@ -1546,3 +1546,20 @@ export const intakeDecision = sqliteTable("intake_decision", {
   signed_by: text().notNull(),
   signed_at: text().notNull(),
 }, (t) => [primaryKey({ columns: [t.release_id, t.revision] })]);
+
+export const processRevision = sqliteTable("process_revision", {
+  release_id: text().notNull().references(() => initiativeRelease.id),
+  revision: integer().notNull(),
+  shared_revision: integer().notNull(),
+  evidence: text().notNull(),
+  recorded_by: text().notNull(),
+  recorded_at: text().notNull(),
+}, (t) => [primaryKey({ columns: [t.release_id, t.revision] })]);
+
+export const processValidation = sqliteTable("process_validation", {
+  release_id: text().notNull().references(() => initiativeRelease.id),
+  revision: integer().notNull(),
+  owner: text().$type<"process" | "data">().notNull(),
+  signed_by: text().notNull(),
+  signed_at: text().notNull(),
+}, (t) => [primaryKey({ columns: [t.release_id, t.revision, t.owner] })]);
