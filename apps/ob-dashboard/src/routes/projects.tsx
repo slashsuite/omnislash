@@ -1,4 +1,6 @@
-import { createFileRoute, Outlet, redirect, useMatches } from "@tanstack/react-router";
+import { SidebarLayout } from "@slashsuite/ui-react";
+import { JasperSidebar } from "../components/jasper/JasperSidebar.tsx";
+import { createFileRoute, Outlet, redirect, useLocation, useMatches } from "@tanstack/react-router";
 import { getJasperSession } from "../server/jasper/session.ts";
 
 export const Route = createFileRoute("/projects")({
@@ -16,13 +18,20 @@ function ProjectsLayout() {
     routeId.startsWith("/projects/test/") ||
     (loaderData && typeof loaderData === "object" && "workspace" in loaderData && loaderData.workspace === "test")
   ) });
-  if (test && !person.staff) return <main>This page is not available to you.</main>;
+  const path = useLocation({ select: location => location.pathname });
   return <>
-    {test && <aside className="sticky top-0 z-50 flex items-center justify-center gap-6 bg-amber-300 px-4 py-2 text-slate-950">
+    {test && <aside className="sticky top-0 z-50 bg-amber-300 px-4 py-2 text-center leading-6 text-slate-950">
       <strong>TEST</strong>
-      <a className="underline" href="/projects/test">Test workspace</a>
-      <a className="underline" href="/projects">Live workspace</a>
     </aside>}
-    <Outlet />
+    <div className={`mx-auto w-full max-w-[1180px] px-4 py-4 md:px-6 ${test ? "[--app-header:2.5rem]" : ""}`}>
+      <SidebarLayout asideLabel="Menu" aside={<JasperSidebar path={path} test={test} person={person} />}>
+        {test && !person.staff ? <main>This page is not available to you.</main> : (
+          // Release pages already have 1rem phone gutters. A second inset clips Scoped gate.
+          <div className={path.startsWith("/projects/releases/") ? "max-md:-mx-4" : undefined}>
+            <Outlet />
+          </div>
+        )}
+      </SidebarLayout>
+    </div>
   </>;
 }
