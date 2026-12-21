@@ -1,3 +1,4 @@
+import { ScopingEditor, type Editor } from "./ScopingEditor.tsx";
 import type { ReactNode } from "react";
 import type { ScopingView } from "../../server/jasper/scoping-facts.ts";
 
@@ -48,8 +49,7 @@ function Issues({ items, what }: { items: ScopingView["questions"]; what: string
   );
 }
 
-/** The Scoping page (stage 3). Read only: every record and every freeze check, with the freeze button closed. */
-export function ScopingPage({ view }: { view: ScopingView | null }) {
+export function ScopingPage({ view, editor, notice }: { view: ScopingView | null; editor?: Editor | undefined; notice?: string | undefined }) {
   if (!view) {
     return (
       <main className="mx-auto max-w-4xl px-4 py-10 sm:px-6">
@@ -81,6 +81,8 @@ export function ScopingPage({ view }: { view: ScopingView | null }) {
           ))}
         </ol>
       </header>
+      {notice && <p>{notice}</p>}
+      {editor && <ScopingEditor key={h.initiative + h.release} {...editor} />}
 
       <Section title="Freeze readiness">
         <ul className="space-y-2">

@@ -1,6 +1,6 @@
 # OmniSlash facts
 
-Checked against main at 2f50d814 on 2026-12-21.
+Checked against main at f9b18eff on 2026-12-21.
 
 ## What it is
 OmniSlash is a command-line tool for keeping track of tickets, projects and the agents that work on them.
@@ -11,7 +11,7 @@ It is in alpha, so anything may change or break.
 - `jasper-intake`: A signed-in staff member can raise a request at `/jasper/requests/new` or `/jasper/test/requests/new` and read its Intake screen at `/jasper/releases/<key>/<release>/intake`. The original active requester can edit during active stage 1. Each save checks the version and advances it once. Shared titles and businesses stay fixed. An open hold on that release’s intake makes the sensitive data check pending. Links between `/jasper` and `/jasper/test` keep each tab independent. Test pages and releases show a persistent TEST banner.
 - `reference-doc-version`: `ob doc show` prints the current version (kept versions plus one). `ob doc set --expect-version <n>` refuses a stale save. Without the flag, saves work as before.
 - `package-snapshot`: During Scoping, a signed-in PM can freeze the document version, planning items and POPIA checks. This session-only operation has no screen or command yet. Admins can list, inspect and compare frozen packages with `ob release snapshots`, `ob release snapshot` and `ob release compare`.
-- `jasper-scoping`: A signed-in Jasper user can open `/jasper/releases/<initiative>/<release>/scoping` to read a release's scope, requirements, acceptance criteria, coverage, questions, risks and POPIA decision states, with every freeze check and its gaps. Checks whose records Jasper does not store yet fail as not recorded. The freeze button stays disabled.
+- `jasper-scoping`: A signed-in Jasper user can open `/jasper/releases/<initiative>/<release>/scoping` to read a release's scope, requirements, acceptance criteria, coverage, questions, risks and POPIA decision states, with every freeze check and its gaps. Checks whose records Jasper does not store yet fail as not recorded. The assigned PM can set existing scope rows In or Out and add or edit requirements, criteria, questions and risks on an active, unfrozen stage 3 release with a single existing tracker project. The freeze button stays disabled.
 - `jasper-write`: Plan and capability writes screen submitted text and stamp the caller in the save transaction. Decisions and owner writes require a signed-in active staff member with the required role.
 - `held-input`: Jasper can refuse likely IDs, cards and bank details and hold uncertain input for information officer review. Holds expire after five weekdays. Expiry runs on access, with no scheduled job or user interface yet.
 - `scoped-gate`: Signed-in Jasper staff can open `/jasper/releases/<initiative>/<release>/gate` to see the newest frozen snapshot of a release, its checks with the same results as the Scoping page (checks with no Jasper record show as not recorded, never as a pass), its frozen items and the POPIA checked summary without evidence or reasons. The business owner or the information officer can refuse it back to Scoping with a reason. Signing is shown off until a signing key exists.

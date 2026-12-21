@@ -1,3 +1,4 @@
+import { scopingWrite } from "../src/server/jasper/scoping-write.ts";
 import { expect, test } from "bun:test";
 import { planRead, planSet } from "../../cli/src/commands/plan.ts";
 import { sqliteStoreFor } from "../../cli/src/db/store.ts";
@@ -60,4 +61,33 @@ test("an unknown release is null, and nobody signed in gets no release data", as
   expect(await scopingFor(s, null, "PRJ-14", "R1")).toEqual({ signedIn: false });
   const signed = await scopingFor(s, { personId: 1 }, "PRJ-14", "R1");
   expect(signed.signedIn && signed.view?.header.initiative).toBe("PRJ-14");
+});
+
+test("Scoping saves refresh counts and coverage and keep sensitive input out of replies", async () => {
+  const s = sqliteStoreFor(freshDb());
+  const { personId, directory } = await preparePackage(s);
+  await s.q.delete(s.t.packageSnapshot);
+  const session = { person: { personId, staff: true }, smoke: false };
+  const data = { initiative: "PRJ-14", release: "R1", workspace: "live" as const };
+  const risk = { ...data, kind: "risk", fields: { title: "1234567890" } };
+  expect(await scopingWrite(s, directory, { ...session, smoke: true }, risk)).toHaveProperty("error");
+  expect(await s.q.select().from(s.t.heldInput)).toHaveLength(0);
+  expect(await scopingWrite(s, directory, session, { ...risk, fields: { title: "4111 1111 1111 1111" } }))
+    .toEqual({ error: expect.stringContaining("payment card. Remove") });
+  expect((await scopingWrite(s, directory, session, { ...risk, fields: { title: "Review", owner: "   " } })).stale).toBeUndefined();
+  const reply = await scopingWrite(s, directory, session, risk);
+  expect(JSON.stringify(reply)).not.toContain("1234567890");
+  expect(reply.error).toMatch(/held/);
+  const scope = await planRead(s, "PRJ-14:S1");
+  expect(await scopingWrite(s, directory, session, { ...data, kind: "scope", id: scope.id, expect: 1, fields: { scope_state: "in" } })).toEqual({});
+  for (let n = 1; n <= 9; n++) {
+    const req = await planRead(s, "PRJ-14:F" + n);
+    expect(await scopingWrite(s, directory, session, { ...data, kind: "requirement", id: req.id, expect: 1, fields: { scope: "S1", owner: "PM", step: "1" } })).toEqual({});
+  }
+  for (let n = 2; n <= 9; n++) {
+    expect(await scopingWrite(s, directory, session, { ...data, kind: "criterion", fields: { title: "Verify", covers: "F" + n } })).toEqual({});
+  }
+  const refreshed = await loadScoping(s, "PRJ-14", "R1");
+  expect(refreshed?.scopeCounts.in).toBe(1);
+  expect(refreshed?.coverage).toBe("complete");
 });
