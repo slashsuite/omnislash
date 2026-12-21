@@ -1,6 +1,6 @@
 # OmniSlash facts
 
-Checked against main at 2f50d814 on 2026-12-21.
+Checked against main at f9b18eff on 2026-12-21.
 
 ## What it is
 OmniSlash is a command-line tool for keeping track of tickets, projects and the agents that work on them.
@@ -8,7 +8,7 @@ It is in alpha, so anything may change or break.
 
 ## Today
 - `jasper-link`: Incident mail uses opaque `/jasper/l/<id>` links. Jasper checks current officer or deputy access on every open and returns signed-out viewers to the link after sign-in.
-- `jasper-intake`: A signed-in staff member can raise a request at `/jasper/requests/new` or `/jasper/test/requests/new` and read its Intake screen at `/jasper/releases/<key>/<release>/intake`. The original active requester can edit during active stage 1. Each save checks the version and advances it once. Shared titles and businesses stay fixed. An open hold on that release’s intake makes the sensitive data check pending. Links between `/jasper` and `/jasper/test` keep each tab independent. Test pages and releases show a persistent TEST banner.
+- `jasper-intake`: A signed-in staff member can raise a request at `/jasper/requests/new` or `/jasper/test/requests/new` and read its Intake screen at `/jasper/releases/<key>/<release>/intake`. The original active requester can edit during active stage 1. Each save checks the version and advances it once. Shared titles and businesses stay fixed. An open hold on that release’s intake makes the sensitive data check pending. Links between `/jasper` and `/jasper/test` keep each tab independent. Test pages and releases show a persistent TEST banner. The PM can record dated overlap checks and manual matches. The sponsor can record a discovery budget and sign one decision per request version. Starting discovery requires all checks. Sending back for correction or rejecting requires a reason. Revert the page and writers together and retain the additive tables.
 - `reference-doc-version`: `ob doc show` prints the current version (kept versions plus one). `ob doc set --expect-version <n>` refuses a stale save. Without the flag, saves work as before.
 - `package-snapshot`: During Scoping, a signed-in PM can freeze the document version, planning items and POPIA checks. This session-only operation has no screen or command yet. Admins can list, inspect and compare frozen packages with `ob release snapshots`, `ob release snapshot` and `ob release compare`.
 - `jasper-scoping`: A signed-in Jasper user can open `/jasper/releases/<initiative>/<release>/scoping` to read a release's scope, requirements, acceptance criteria, coverage, questions, risks and POPIA decision states, with every freeze check and its gaps. Checks whose records Jasper does not store yet fail as not recorded. The freeze button stays disabled.
