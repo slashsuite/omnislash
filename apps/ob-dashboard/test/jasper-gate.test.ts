@@ -44,8 +44,9 @@ test("built Jasper shows the scoped gate from the frozen snapshot without eviden
   const get = (cookie = "") => fetch(server.url.origin + path, { redirect: "manual", headers: { cookie } });
   try {
     const page = await (await get("jasper_session=owner@example.test")).text();
-    for (const value of ["Stage 4 of 7: Scoped gate", "S-9", "Not recorded in Jasper yet",
+    for (const value of ["Stage 4 of 7: Scoped gate", "S-9",
       "Signing is off until the signing key is set.", "Refuse and return to Scoping"]) expect(page).toContain(value);
+    expect(page).toMatch(/data-status="todo"[^>]*>Not recorded<\/span>/);
     expect(page).not.toContain("Marker reason 7Q4");
     // The id is a short number, so look for it in the escaped forms a leaked evidence list takes.
     for (const form of [`[\\"${evidence}\\"]`, `[&quot;${evidence}&quot;]`]) expect(page).not.toContain(form);
