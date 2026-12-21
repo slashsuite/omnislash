@@ -5,7 +5,7 @@ import { ReleaseHeader } from "../components/jasper/ReleaseHeader.tsx";
 
 afterEach(cleanup);
 
-const pages = { intake: "Intake", "current-process": "Current process", scoping: "Scoping", gate: "Scoped gate" };
+const pages = { "": "Overview", intake: "Intake", "current-process": "Current process", scoping: "Scoping", gate: "Scoped gate" };
 
 for (const workspace of ["live", "test"] as const) {
   const live = workspace === "live";
@@ -23,7 +23,7 @@ for (const workspace of ["live", "test"] as const) {
       const nav = within(screen.getByRole("navigation", { name: "Release pages" }));
       expect(nav.getByRole("link", { current: "page" }).textContent).toBe(label);
       for (const [slug, name] of Object.entries(pages)) {
-        expect(nav.getByRole("link", { name }).getAttribute("href")).toBe(`/projects/releases/${initiative}/R1/${slug}`);
+        expect(nav.getByRole("link", { name }).getAttribute("href")).toBe(`/projects/releases/${initiative}/R1${slug ? "/" + slug : ""}`);
       }
       const crumbs = within(screen.getByRole("navigation", { name: "Breadcrumb" }));
       expect(crumbs.getByText(label)).toBeTruthy();

@@ -57,13 +57,13 @@ describe("Projects home", () => {
     expect(headings[2]).toContain("7");
   });
 
-  it("shows each card's business, id and title, linked to its intake page", () => {
+  it("shows each card's business, id and title, linked to its overview", () => {
     show(DATA);
     fireEvent.click(screen.getByRole("button", { name: "Board view" }));
     const link = screen.getByRole("link", { name: /PRJ-1\/R1/ });
     expect(link.textContent).toContain("Jasper");
     expect(link.textContent).toContain("Initiative 1");
-    expect(link.getAttribute("href")).toBe("/projects/releases/PRJ-1/R1/intake");
+    expect(link.getAttribute("href")).toBe("/projects/releases/PRJ-1/R1");
   });
 
   it("shows the empty text in an empty column and the partial line on a cut column", () => {
@@ -93,7 +93,7 @@ it("keeps the title first and routes each next action to its stage in Test", asy
   const links = screen.getAllByRole("link");
   expect(links[0]!.textContent).toBe("Project 1");
   expect(links[1]!.textContent).toBe("Assign a sponsor.");
-  expect(links[0]!.getAttribute("href")).toBe("/projects/releases/PRJ-1/R1/intake");
+  expect(links[0]!.getAttribute("href")).toBe("/projects/releases/PRJ-1/R1");
   ["intake", "current-process", "scoping", "gate", "steering", "intake", "intake"].forEach((path, i) => {
     expect(links[i * 2 + 1]!.getAttribute("href")).toBe(i === 4 ? "/projects/test/steering" : `/projects/releases/PRJ-${i+1}/R1/${path}`);
   });

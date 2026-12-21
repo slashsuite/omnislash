@@ -33,10 +33,14 @@ test("switch project views and open the frozen gate in each workspace", async ({
     };
     await findGate();
     await capture("Table");
+    const title = workspace === "live" ? "PRJ-14" : "Stock counts";
+    const overview = "/projects/releases/" + (workspace === "live" ? "PRJ-14" : "TEST-1") + "/R1";
+    await expect(page.getByRole("link", { name: title, exact: true })).toHaveAttribute("href", overview);
     await page.getByRole("button", { name: "Board view" }).click();
     await expect(page.getByRole("heading", { name: /^4\. Scoped gate/ })).toBeVisible();
     await openPage(page, base);
     await capture("Board");
+    await expect(page.getByRole("link", { name: new RegExp(title) }).first()).toHaveAttribute("href", overview);
     await page.getByRole("button", { name: "Table view" }).click();
     await findGate();
     await gate.click();

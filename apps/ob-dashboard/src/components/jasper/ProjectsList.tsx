@@ -50,7 +50,7 @@ function Table({ base, data, start, ready }: Props & { start: number; ready: boo
             const [href, fallback] = destination(base, id, stage);
             const action = actions[id];
             const cells = [
-              id, <a key="title" className={link + " font-semibold"} href={`/projects/releases/${id}/intake`}>{title}</a>,
+              id, <a key="title" className={link + " font-semibold"} href={`/projects/releases/${id}`}>{title}</a>,
               business, <StatusPill key="stage" tone="todo">{data.stages[stage - 1]!.name}</StatusPill>,
               days ?? "—", action?.role ?? "—", <a key="action" className={link} href={href}>{action?.text ?? fallback}</a>,
             ];
@@ -114,7 +114,7 @@ export function ProjectsList({ base, data }: Props) {
             <div key={s.stage} className="flex min-w-0 flex-col gap-2 [overflow-wrap:anywhere] [&>section]:w-full [&>section]:rounded-lg [&>section]:p-4">
               <BoardColumn title={`${s.stage}. ${s.name}`} count={s.count} empty="No releases">
                 {s.cards.map(card => (
-                  <a key={card.id} href={`/projects/releases/${card.id}/intake`} className="block space-y-1 hover:underline">
+                  <a key={card.id} href={`/projects/releases/${card.id}`} className="block space-y-1 hover:underline">
                     <span className="block text-sm">{card.business} · {card.id}</span>
                     <span className="block">{card.title}</span>
                   </a>

@@ -54,8 +54,10 @@ const testPage = extract(({ document, window }) => {
     if (path === "/projects/test/requests/new" && h === "New request" && document.querySelector("main form button")?.textContent === "Save") done = "form";
     if (key && path === base + "intake" && h === title && text.includes("Stage 1 of 7: Intake") && text.includes("Release R1"))
       done = navigation?.type === "reload" ? "intake" : "save";
-    if (path === "/projects/test" && h === "Projects" &&
-      document.querySelector(`a[href="${base}intake"]`)?.textContent?.includes(title)) done = "projects";
+    if (path === "/projects/test" && h === "Projects") {
+      const link = document.querySelector(`a[href="${base.slice(0, -1)}"]`);
+      if ((link?.lastElementChild ?? link)?.textContent === title) done = "projects";
+    }
     if (path === base + "scoping" && h === title && text.includes("Stage 1 of 7: Intake") &&
       document.querySelector('nav[aria-label="Release pages"] [aria-current="page"]')?.textContent === "Scoping") done = "scoping";
     if (path === base + "gate" && h === title && text.includes("It is at stage 1: Intake.")) done = "gate";

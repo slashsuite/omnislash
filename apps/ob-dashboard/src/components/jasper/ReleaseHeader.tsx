@@ -1,9 +1,10 @@
-import { Breadcrumbs, Tabs } from "@slashsuite/ui-react";
+import { Breadcrumbs, LinkProvider, Tabs } from "@slashsuite/ui-react";
 import type { getReleaseHeader } from "../../server/jasper/release-header.ts";
 
 type Header = Extract<Awaited<ReturnType<typeof getReleaseHeader>>, { kind: "ok" }>;
 
 const RELEASE_TABS = [
+  { value: "", label: "Overview" },
   { value: "intake", label: "Intake" },
   { value: "current-process", label: "Current process" },
   { value: "scoping", label: "Scoping" },
@@ -29,8 +30,13 @@ export function ReleaseHeader({ header, current }: { header: Header; current: st
         {version !== null && <span>Version {version}</span>}
         {state !== "active" && <span>{state === "paused" ? "Paused" : "Closed"}</span>}
       </div>
-      <Tabs label="Release pages" value={current}
-        items={RELEASE_TABS.map(tab => ({ ...tab, href: `${base}/${tab.value}` }))} />
+      <div className="max-sm:[&_nav]:flex-wrap max-sm:[&_nav>a:first-child]:basis-full">
+        {/* Router prefix matching also marks Overview current on every child page. */}
+        <LinkProvider link={props => <a {...props} />}>
+          <Tabs label="Release pages" value={current}
+            items={RELEASE_TABS.map(tab => ({ ...tab, href: tab.value ? `${base}/${tab.value}` : base }))} />
+        </LinkProvider>
+      </div>
     </header>
   );
 }
