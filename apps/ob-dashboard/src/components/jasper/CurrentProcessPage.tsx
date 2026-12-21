@@ -155,7 +155,7 @@ export function ProcessEditor({
             setBusy(true);
             const error = await save(draft);
             if (error) setDraft(initial ?? empty);
-            setMessage(error || "Evidence saved.");
+            setMessage(error);
             setBusy(false);
           }}
         >
@@ -249,7 +249,7 @@ export function CurrentProcessPage({
               <span>
                 {label} ·{" "}
                 {signature
-                  ? `Validated by ${signature.signed_by} at ${signature.signed_at} on revision ${signature.revision}`
+                  ? `Validated by ${signature.signer} at ${signature.signed_at} on revision ${signature.revision}`
                   : "Awaiting validation"}
               </span>
               {!editing && !signature && !record.corrections.length && (owner === "process" ? canProcess : canData) && (

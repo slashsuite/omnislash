@@ -90,6 +90,7 @@ export async function processStory(s: Store) {
   await expect(sign("process", data)).rejects.toThrow("owner");
   await sign("process");
   expect((await read()).facts).toMatchObject({ processValidated: true, mapValidated: false, namesAndPlacesOnly: true });
+  expect((await read()).process?.signer).toBe("process_owner");
   await sign("data");
   await expect(sign("data")).rejects.toThrow("Already");
   expect((await read()).checks.map((c) => [c.id, c.pass])).toEqual([
@@ -126,6 +127,10 @@ export async function processStory(s: Store) {
     expect((await read()).facts).toMatchObject({ processValidated: !shared, mapValidated: false });
     if (shared) await sign("process");
     await sign("data");
+    if (current.fields.length > 1) {
+      await save({ ...current, fields: [...current.fields].reverse() });
+      expect(await read()).toMatchObject({ revision, facts: { processValidated: true, mapValidated: true } });
+    }
   }
   expect(await q.select().from(t.processValidation)).toHaveLength(revision * 2 - 3);
   expect((await q.select().from(t.initiativeRelease))[0]?.stage).toBe(2);
@@ -134,6 +139,7 @@ export async function processStory(s: Store) {
   await expect(sign("process")).rejects.toThrow("incomplete");
   await expect(sign("data")).rejects.toThrow("incomplete");
   await expect(save({ ...current, steps: [{ ...step, step: "1234567890" }] })).rejects.toThrow("held");
+  expect((await read()).facts.namesAndPlacesOnly).toBe(false);
   expect(JSON.stringify(await read())).not.toContain("1234567890");
   await expect(save(original)).rejects.toThrow("hold");
 }

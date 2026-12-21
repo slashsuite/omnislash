@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { AppError, UsageError } from "../../../../cli/src/errors.ts";
-import { processHold, processRecord, writeProcess } from "../../../../cli/src/current-process.ts";
+import { processRecord, writeProcess } from "../../../../cli/src/current-process.ts";
 import { intakeView, releaseWorkspace } from "../../../../cli/src/release-intake.ts";
 import { staffDirectoryFor } from "../../../../cli/src/staff-admin.ts";
 import { providedStore } from "../../../provided-store.ts";
@@ -24,7 +24,8 @@ export const getCurrentProcess = createServerFn()
       return { kind: "missing" } as const;
     const actor = await resolveActor(s, directory, { personId: session.person.personId }, { releaseId: release.id });
     if (!actor) return { kind: "denied" } as const;
-    const hold = await processHold(s, release.id);
+    const record = await processRecord(s, release.id);
+    const { hold } = record;
     const open = !hold && release.stage === 2 && release.state === "active";
     return {
       kind: "ok" as const,
@@ -33,7 +34,7 @@ export const getCurrentProcess = createServerFn()
       stage: release.stage,
       state: release.state,
       hold,
-      record: await processRecord(s, release.id),
+      record,
       canEdit: open && ownsWrite(actor, "edit_process"),
       canProcess: open && ownsWrite(actor, "validate_process"),
       canData: open && ownsWrite(actor, "validate_map"),

@@ -107,6 +107,7 @@ test("built process page protects writes and shows saved evidence", async () => 
         fields: [{ name: "Product", source: "Catalogue", location: "Shelf", sensitive: false, handling: "Keep" }],
       },
     };
+    expect(await post("intake-token", id, null)).toMatchObject({ error: expect.any(String) });
     expect(await post("intake-token", id, payload)).toMatchObject({ error: expect.any(String) });
     await store.q
       .insert(store.t.staffRole)

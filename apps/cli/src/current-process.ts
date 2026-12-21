@@ -1,4 +1,4 @@
-import { and, desc, eq, gte } from "drizzle-orm";
+import { and, desc, eq, gte, inArray } from "drizzle-orm";
 import { baselineChecks } from "../../../platform/state-machine/src/release-checks.ts";
 import type { Store } from "./db/store.ts";
 import { nowIso } from "./db.ts";
@@ -66,11 +66,15 @@ function clean(input: Evidence): Evidence {
   valid(!(noExceptions && exceptions.length) && !(noHandoffs && handoffs.length));
   return { steps, exceptions, noExceptions, handoffs, noHandoffs, fields };
 }
-function shared({ fields, ...walk }: Evidence) {
-  return JSON.stringify({ ...walk, fields: fields.map(({ name, source }) => ({ name, source })) });
+// Step order carries meaning. Map rows identify fields independently of display order.
+function comparable({ fields, ...walk }: Evidence, sharedOnly = false) {
+  const rows = fields.map(field => JSON.stringify(sharedOnly ? [field.name, field.source] : field));
+  return JSON.stringify({ ...walk, fields: rows.sort() });
 }
 
-export async function processRecord({ q, t }: Store, id: string) {
+export async function processRecord(s: Store, id: string) {
+  const { q, t } = s;
+  const hold = await processHold(s, id);
   const r = t.processRevision,
     v = t.processValidation;
   const [latest] = await q.select().from(r).where(eq(r.release_id, id)).orderBy(desc(r.revision)).limit(1);
@@ -82,8 +86,8 @@ export async function processRecord({ q, t }: Store, id: string) {
     corrections.push("List exceptions or confirm none.");
   if (!evidence || !(evidence.noHandoffs || filled(evidence.handoffs)))
     corrections.push("List handoffs and destinations or confirm none.");
-  const namesAndPlacesOnly = !!evidence && filled(evidence.fields);
-  if (!namesAndPlacesOnly) corrections.push("Complete the data map.");
+  const namesAndPlacesOnly = !hold && !!evidence && filled(evidence.fields);
+  if (!evidence || !filled(evidence.fields)) corrections.push("Complete the data map.");
   const revision = latest?.revision ?? 0;
   const signatures = latest
     ? await q
@@ -93,6 +97,18 @@ export async function processRecord({ q, t }: Store, id: string) {
     : [];
   const process = signatures.find((s) => s.owner === "process" && s.revision <= revision) ?? null;
   const data = signatures.find((s) => s.owner === "data" && s.revision === revision) ?? null;
+  const ids = [process, data].flatMap((signature) => (signature ? [Number(signature.signed_by.slice(7))] : []));
+  const people = ids.length
+    ? await q
+        .select({ id: t.signinPerson.id, name: t.signinPerson.name })
+        .from(t.signinPerson)
+        .where(inArray(t.signinPerson.id, ids))
+    : [];
+  function signed(signature: typeof process) {
+    if (!signature) return null;
+    const person = people.find((p) => "person:" + p.id === signature.signed_by);
+    return { ...signature, signer: person?.name || signature.signed_by };
+  }
   const facts = { processValidated: !!process, mapValidated: !!data, namesAndPlacesOnly };
   const checks = baselineChecks({
     ...jasperFacts({ popia: [], questions: [], risks: [], scope: [], requirements: [], criteria: [] }),
@@ -103,14 +119,15 @@ export async function processRecord({ q, t }: Store, id: string) {
     sharedRevision: latest?.shared_revision ?? 0,
     evidence,
     corrections,
-    process,
-    data,
+    hold,
+    process: signed(process),
+    data: signed(data),
     facts,
     checks,
   };
 }
 
-export async function processHold(s: Store, id: string) {
+async function processHold(s: Store, id: string) {
   return (await hasOpenHold(s, "process:" + id)) || (await hasOpenHold(s, "intake:" + id));
 }
 
@@ -120,10 +137,11 @@ export async function writeProcess(
   { personId }: { personId: number },
   input: Input,
 ) {
+  valid(input && typeof input === "object");
   const { initiative, release, workspace, revision, action } = input;
   valid(
-    Object.hasOwn(owners, action) &&
-      typeof action === "string" &&
+    typeof action === "string" &&
+      Object.hasOwn(owners, action) &&
       Number.isSafeInteger(revision) &&
       revision >= 0 &&
       typeof initiative === "string" &&
@@ -166,8 +184,8 @@ export async function writeProcess(
     const actor = await resolveActor(tx, directory, caller, { releaseId });
     if (!actor || !ownsWrite(actor, owner) || actor.email !== person.email.toLowerCase())
       throw new UsageError("Current assignment required");
-    if (await processHold(tx, releaseId)) throw new UsageError("Resolve the open hold first.");
     const record = await processRecord(tx, releaseId);
+    if (record.hold) throw new UsageError("Resolve the open hold first.");
     if (record.revision !== revision) throw new UsageError("Stale revision. Reload the page.");
     return record;
   }
@@ -195,18 +213,16 @@ export async function writeProcess(
           .values({ release_id: releaseId, revision, owner: action, signed_by: stamp.by, signed_at: nowIso() });
         return;
       }
-      if (!evidence || JSON.stringify(record.evidence) === JSON.stringify(evidence)) return;
-      const unchanged = record.evidence && shared(record.evidence) === shared(evidence);
-      await tx.q
-        .insert(tx.t.processRevision)
-        .values({
-          release_id: releaseId,
-          revision: revision + 1,
-          shared_revision: unchanged ? record.sharedRevision : revision + 1,
-          evidence: JSON.stringify(evidence),
-          recorded_by: stamp.by,
-          recorded_at: nowIso(),
-        });
+      if (!evidence || (record.evidence && comparable(record.evidence) === comparable(evidence))) return;
+      const unchanged = record.evidence && comparable(record.evidence, true) === comparable(evidence, true);
+      await tx.q.insert(tx.t.processRevision).values({
+        release_id: releaseId,
+        revision: revision + 1,
+        shared_revision: unchanged ? record.sharedRevision : revision + 1,
+        evidence: JSON.stringify(evidence),
+        recorded_by: stamp.by,
+        recorded_at: nowIso(),
+      });
     },
   );
 }
