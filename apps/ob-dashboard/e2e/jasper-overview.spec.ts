@@ -22,7 +22,7 @@ for (const [workspace, key] of [["Live", "PRJ-14"], ["Test", "TEST-1"]] as const
     const tabs = page.getByRole("navigation", { name: "Release pages" });
     const overview = tabs.getByRole("link", { name: "Overview" });
     await expect(overview).toHaveAttribute("aria-current", "page");
-    await expect(tabs.getByRole("link")).toHaveText(["Overview", "Intake", "Current process", "Scoping", "Scoped gate"]);
+    await expect(tabs.getByRole("link")).toHaveText(["Overview", "Intake", "Current process", "Scoping", "Scoped gate", "Activity"]);
     await page.evaluate(async () => { await document.fonts.ready; window.scrollTo(0, 0); });
     for (const tab of await tabs.getByRole("link").all()) await expect(tab).toBeInViewport({ ratio: 1 });
     await expectNoSideScroll(page, width);

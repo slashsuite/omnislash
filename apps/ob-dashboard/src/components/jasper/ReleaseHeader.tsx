@@ -9,6 +9,7 @@ const RELEASE_TABS = [
   { value: "current-process", label: "Current process" },
   { value: "scoping", label: "Scoping" },
   { value: "gate", label: "Scoped gate" },
+  { value: "activity", label: "Activity" },
 ];
 
 export function ReleaseHeader({ header, current }: { header: Header; current: string }) {
@@ -30,7 +31,7 @@ export function ReleaseHeader({ header, current }: { header: Header; current: st
         {version !== null && <span>Version {version}</span>}
         {state !== "active" && <span>{state === "paused" ? "Paused" : "Closed"}</span>}
       </div>
-      <div className="max-sm:[&_nav]:flex-wrap max-sm:[&_nav>a:first-child]:basis-full">
+      <div className="max-sm:[&_nav]:grid max-sm:[&_nav]:grid-cols-3 max-sm:[&_nav]:gap-x-3 max-sm:[&_nav]:whitespace-normal max-sm:[&_nav>a]:text-center">
         {/* Router prefix matching also marks Overview current on every child page. */}
         <LinkProvider link={props => <a {...props} />}>
           <Tabs label="Release pages" value={current}

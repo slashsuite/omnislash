@@ -60,7 +60,7 @@ test("navigate Jasper pages, switch workspaces and sign out", async ({ page, con
       if (phone && name === "Intake") {
         await expect(link("Projects")).toBeHidden();
         const tabs = page.getByRole("navigation", { name: "Release pages" });
-        await expect(tabs.getByRole("link")).toHaveText(["Overview", "Intake", "Current process", "Scoping", "Scoped gate"]);
+        await expect(tabs.getByRole("link")).toHaveText(["Overview", "Intake", "Current process", "Scoping", "Scoped gate", "Activity"]);
         const row = await tabs.evaluate(async nav => {
           await document.fonts.ready;
           const labels = Array.from(nav.querySelectorAll("a"), anchor => {
