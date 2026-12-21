@@ -22,9 +22,24 @@ it("marks passed and pending sponsor checks", () => {
   vi.spyOn(Route, "useParams").mockReturnValue({ initiative: "Example", release: "R1" });
   vi.spyOn(Route, "useLoaderData").mockReturnValue({
     initiative: { key: "Example", title: "Claims" }, release: { stage: 1, seq: 1 }, stages: { 1: "Intake" },
-    checks: [true, false].map(pass => ({ id: String(pass), label: String(pass), pass, gaps: [] })),
+    checkContext: { names: { PM: "Sam Jones" } },
+    checks: [true, false].map(pass => ({ id: pass ? "budget" : "overlap", label: String(pass), pass, gaps: [] })),
   } as never);
   render(<Page />);
   expect(screen.getByText("Passed").dataset.status).toBe("ok");
   expect(screen.getByText("Pending").dataset.status).toBe("wait");
+  expect(screen.getByText("1 check open: PM 1")).toBeTruthy();
+  expect(screen.getAllByText(/^Waiting on:/).map(node => node.textContent)).toEqual(["Waiting on: Sam Jones (PM)"]);
+  expect(screen.queryByText("Record the discovery budget.")).toBeNull();
+});
+
+it("keeps held requests with the IO even without name lookup data", () => {
+  vi.spyOn(Route, "useParams").mockReturnValue({ initiative: "Example", release: "R1" });
+  vi.spyOn(Route, "useLoaderData").mockReturnValue({
+    initiative: { key: "Example", title: "Claims" }, release: { stage: 1, seq: 1 }, stages: { 1: "Intake" },
+    hold: true, checks: [{ id: "sensitive", label: "Sensitive data", pass: false, gaps: [] }],
+  } as never);
+  render(<Page />);
+  expect(screen.getByText("1 check open: IO 1")).toBeTruthy();
+  expect(screen.getByText("Waiting on: IO")).toBeTruthy();
 });

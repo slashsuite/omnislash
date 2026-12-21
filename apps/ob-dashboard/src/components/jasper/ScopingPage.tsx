@@ -1,3 +1,5 @@
+import { CheckAction, CheckSummary } from "./CheckActions.tsx";
+import { checkActions, type CheckContext } from "../../lib/check-actions.ts";
 import { ScopingPlans, type SavePlan } from "./ScopingPlans.tsx";
 import { StatusPill } from "./StatusPill.tsx";
 import { NOT_RECORDED } from "../../../../cli/src/release-facts.ts";
@@ -52,7 +54,7 @@ function Issues({ items, what }: { items: ScopingView["questions"]; what: string
   );
 }
 
-export function ScopingPage({ view, editor, measures, notice, savePlan }: { savePlan?: SavePlan | undefined; measures?: MeasureActions | undefined; view: ScopingView | null; editor?: Editor | undefined; notice?: string | undefined }) {
+export function ScopingPage({ checkContext, view, editor, measures, notice, savePlan }: { checkContext?: CheckContext | undefined; savePlan?: SavePlan | undefined; measures?: MeasureActions | undefined; view: ScopingView | null; editor?: Editor | undefined; notice?: string | undefined }) {
   if (!view) {
     return (
       <div>
@@ -61,6 +63,7 @@ export function ScopingPage({ view, editor, measures, notice, savePlan }: { save
     );
   }
   const { header: h, checks } = view;
+  const actions = checkActions("scoping", checks, checkContext);
   const passing = checks.filter((c) => c.pass).length;
   return (
     <div className="space-y-6">
@@ -71,8 +74,9 @@ export function ScopingPage({ view, editor, measures, notice, savePlan }: { save
         <MeasureEditor key={h.initiative + "/" + h.release + "/" + view.measure.revision} record={view.measure} actions={measures} active={h.stage===3 && h.state==="active"} />
       </Section>}
       <Section title="Freeze readiness">
+        <CheckSummary summary={actions.summary} />
         <ul className="space-y-2">
-          {checks.map((c) => (
+          {actions.rows.map(({ check: c, action }) => (
             <li key={c.id} data-check={c.id} className="rounded border border-neutral-200 p-3 dark:border-neutral-800">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <span className="font-medium">{c.label}</span>
@@ -82,13 +86,7 @@ export function ScopingPage({ view, editor, measures, notice, savePlan }: { save
                     : <StatusPill tone="hot">Fail</StatusPill>}
                 </span>
               </div>
-              {c.gaps.length > 0 && (
-                <ul className="mt-1 list-disc pl-5 text-sm text-neutral-700 dark:text-neutral-300">
-                  {c.gaps.map((g) => (
-                    <li key={g}>{g}</li>
-                  ))}
-                </ul>
-              )}
+              <CheckAction row={{ check: c, action }} names={checkContext?.names} />
             </li>
           ))}
         </ul>

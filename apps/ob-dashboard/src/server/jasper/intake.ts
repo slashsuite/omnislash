@@ -1,3 +1,4 @@
+import { checkActors } from "./check-actors.ts";
 import { createServerFn } from "@tanstack/react-start";
 import { AppError, UsageError } from "../../../../cli/src/errors.ts";
 import { validateWorkspace } from "./workspace.ts";
@@ -35,7 +36,10 @@ export const getIntake = createServerFn()
         if (authorized && mayDecide(authorized, decision)) decisions.push(decision);
       }
     }
-    return { ...view, workspace, canEdit, decisions,
+    const checkContext = session.person.staff ? await checkActors(store, {
+      ...data, workspace, smoke: session.smoke, area: "intake", checks: view.checks, hold: view.hold,
+    }, directory) : {};
+    return { ...view, workspace, checkContext, canEdit, decisions,
       canBudget: !!actor && ownsWrite(actor, "discovery_budget"), canCheck: !!actor && ownsWrite(actor, "record_overlap") };
   });
 

@@ -13,6 +13,7 @@ function Scoping() {
   const params = Route.useParams();
   return (
     <ScopingPage
+      checkContext={"checkContext" in result ? result.checkContext : undefined}
       view={result.signedIn ? result.view : null}
       notice={"notice" in result ? result.notice : undefined}
       savePlan={"workspace" in result && result.view?.plans?.canEdit ? async change => {
