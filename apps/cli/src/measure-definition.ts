@@ -210,6 +210,7 @@ export async function writeMeasure(
         .select({ staff: sql`pg_advisory_xact_lock(hashtext('staff'))` })
         .from(p)
         .where(eq(p.id, personId));
+    await lockIntakeRows(tx, q.select().from(p).where(eq(p.id, personId)));
     const [row] = await lockIntakeRows(
       tx,
       q
@@ -218,7 +219,6 @@ export async function writeMeasure(
         .innerJoin(r, eq(i.key, r.initiative_key))
         .where(and(eq(i.key, initiative), eq(r.id, id))),
     );
-    await lockIntakeRows(tx, q.select().from(p).where(eq(p.id, personId)));
     if (
       !row ||
       row.i.smoke_run_id !== null ||

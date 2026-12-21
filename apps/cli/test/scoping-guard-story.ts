@@ -12,7 +12,10 @@ import { scopingEdit } from "../src/scoping-guard.ts";
 import { preparePackage } from "./package-snapshot-story.ts";
 import { initiative, key } from "./staff-story.ts";
 
-export async function guardStory(s: Store) {
+type Race = <F, E>(releaseId: string, freeze: () => Promise<F>, edit: () => Promise<E>) =>
+  Promise<[PromiseSettledResult<F>, PromiseSettledResult<E>]>;
+
+export async function guardStory(s: Store, race: Race = (_, freeze, edit) => Promise.allSettled([freeze(), edit()])) {
   const { id, releaseId, personId, ownerId, directory, freeze } = await preparePackage(s);
   const target = { initiative: key, release: "R1", workspace: "live" } as const;
   const blocked = { editable: false, frozen: true };
@@ -121,15 +124,19 @@ export async function guardStory(s: Store) {
     expect(await scopingEdit(s, other)).toEqual(open);
 
     tick();
-    const count = (await listSnapshots(s, releaseId)).length;
-    const [snapshot, edit] = await Promise.allSettled([freeze(), save("Late delivery", { id: risk.id, expect: 2 })]);
+    const previous = await listSnapshots(s, releaseId);
+    const history = () => Promise.all(previous.map(row => showSnapshot(s, row.id)));
+    const prior = await history();
+    const [snapshot, edit] = await race(releaseId, freeze, () => save("Late delivery", { id: risk.id, expect: 2 }));
     if (snapshot.status === "rejected") throw snapshot.reason;
-    expect(await listSnapshots(s, releaseId)).toHaveLength(count + 1);
+    expect(await listSnapshots(s, releaseId)).toHaveLength(previous.length + 1);
+    expect(await history()).toEqual(prior);
     if (edit.status === "fulfilled") {
       expect(await frozenRisk(snapshot.value.id)).toMatchObject({ revision: 3, content: { title: "Late delivery" } });
     } else {
       expect(String(edit.reason)).toContain("frozen");
       expect(await planRead(s, risk.id)).toEqual(live);
+      expect(await frozenRisk(snapshot.value.id)).toMatchObject({ revision: 2, content: { title: "Supplier delay" } });
     }
   } finally {
     setSystemTime();

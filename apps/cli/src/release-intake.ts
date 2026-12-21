@@ -39,8 +39,8 @@ export async function createRequest(db: Db, directory: StaffDirectory, caller: {
 }
 
 // SQLite holds BEGIN IMMEDIATE. The shared query type omits PostgreSQL row locks.
-export async function lockIntakeRows<T>(s: Store, query: PromiseLike<T>, mode: "share" | "update" = "update") {
-  if (s.kind === "postgres") return (query as unknown as { for(mode: "share" | "update"): Promise<T> }).for(mode);
+export async function lockIntakeRows<T>(s: Store, query: PromiseLike<T>, mode: "key share" | "share" | "update" = "update") {
+  if (s.kind === "postgres") return (query as unknown as { for(mode: "key share" | "share" | "update"): Promise<T> }).for(mode);
   return await query;
 }
 
