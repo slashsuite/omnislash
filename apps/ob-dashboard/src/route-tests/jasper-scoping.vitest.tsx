@@ -70,7 +70,9 @@ it("lets the PM cancel and reload a stale edit", async () => {
     reload: async () => { reloads++; } }} />);
   const edit = () => fireEvent.click(screen.getByRole("button", { name: "Edit record" }));
   edit();
+  expect(document.activeElement).toBe(screen.getByLabelText("Scope state"));
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Edit record" }));
   expect(saves).toBe(0);
   edit();
   fireEvent.change(screen.getByLabelText("Scope state"), { target: { value: "in" } });
@@ -97,4 +99,21 @@ it("keeps the draft revision across a background refresh and reports a pending s
   expect(screen.getByRole("button", { name: "Saving…" })).toBeTruthy();
   finish();
   expect(await screen.findByRole("button", { name: "Edit record" })).toBeTruthy();
+});
+
+it("does not silently clear an unavailable scope link during a title edit", async () => {
+  let scope: unknown;
+  render(<ScopingPage view={view()} editor={{
+    records: [{ id: "1", key: "F1", kind: "requirement", revision: 1, title: "First need", fields: { scope: "S9", priority: "must" } }],
+    save: async change => { scope = change.fields.scope; return { error: "Choose a linked record from this release." }; },
+    reload: async () => {},
+  }} />);
+  fireEvent.click(screen.getByRole("button", { name: "Edit record" }));
+  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Updated need" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await screen.findByRole("alert");
+  expect(scope).toBe("S9");
+  fireEvent.change(screen.getByRole("combobox", { name: "Scope" }), { target: { value: "" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(scope).toBe("");
 });

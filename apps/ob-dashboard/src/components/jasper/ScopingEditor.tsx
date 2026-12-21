@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { editableRecords } from "../../server/jasper/scoping-facts.ts";
 import type { SaveResult } from "../../server/jasper/scoping-write.ts";
 import type { ScopingInput } from "../../../../cli/src/scoping-plan.ts";
@@ -16,6 +16,16 @@ export function ScopingEditor({ records, save, reload }: Editor) {
   const [choice, choose] = useState(records[0]?.id ?? "new-requirement");
   // Keep the revision that populated the form even if the router refreshes its loader.
   const [draft, edit] = useState<{ row: Editor["records"][number] | undefined }>();
+  const first = useRef<HTMLInputElement>(null);
+  const scopeState = useRef<HTMLSelectElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const opened = useRef(false);
+  useEffect(() => {
+    if (draft) {
+      opened.current = true;
+      (first.current ?? scopeState.current)?.focus();
+    } else if (opened.current) trigger.current?.focus();
+  }, [draft]);
   const [pending, wait] = useState(false);
   const [result, report] = useState<SaveResult>({});
   const row = draft ? draft.row : records.find(x => x.id === choice);
@@ -25,6 +35,8 @@ export function ScopingEditor({ records, save, reload }: Editor) {
     <label>{label}
       <select className={control} name={name} defaultValue={value(name)} required={name === "covers"}>
         <option value="">{name === "covers" ? "Choose a requirement" : "None"}</option>
+        {value(name) && !records.some(x => x.kind === target && x.key === value(name)) &&
+          <option value={value(name)}>{value(name)} · Unavailable in this release</option>}
         {records.filter(x => x.kind === target).map(x => <option key={x.id} value={x.key}>{x.key} · {x.title}</option>)}
       </select>
     </label>
@@ -56,16 +68,16 @@ export function ScopingEditor({ records, save, reload }: Editor) {
           {records.map(x => <option key={x.id} value={x.id}>{x.key} · {x.title}</option>)}
         </select>
       </label>
-      <button className={button} onClick={() => edit({ row })}>{row ? "Edit record" : "Add " + kind}</button>
+      <button ref={trigger} className={button} onClick={() => edit({ row })}>{row ? "Edit record" : "Add " + kind}</button>
     </> : <form onSubmit={e => { e.preventDefault(); void submit(e.currentTarget); }}>
       <fieldset disabled={pending} className="grid min-w-0 gap-3">
         <legend className="mb-3 font-semibold">{row ? row.key + " · " + row.title : "New " + kind}</legend>
         {kind === "scope" ? <label>Scope state
-          <select className={control} name="scope_state" required defaultValue={value("scope_state")}>
+          <select ref={scopeState} className={control} name="scope_state" required defaultValue={value("scope_state")}>
             <option value="">Choose In or Out</option><option value="in">In</option><option value="out">Out</option>
           </select>
         </label> : <>
-          <label>Title<input className={control} required name="title" defaultValue={row?.title} /></label>
+          <label>Title<input ref={first} className={control} required name="title" defaultValue={row?.title} /></label>
           {kind === "requirement" && <>
             <label>Priority<select className={control} required name="priority" defaultValue={value("priority") || "must"}>
               <option value="must">Must</option><option value="should">Should</option><option value="could">Could</option>

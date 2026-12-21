@@ -72,6 +72,9 @@ test("Scoping saves refresh counts and coverage and keep sensitive input out of 
   const risk = { ...data, kind: "risk", fields: { title: "1234567890" } };
   expect(await scopingWrite(s, directory, { ...session, smoke: true }, risk)).toHaveProperty("error");
   expect(await s.q.select().from(s.t.heldInput)).toHaveLength(0);
+  expect(await scopingWrite(s, directory, session, { ...risk, fields: { title: "4111 1111 1111 1111" } }))
+    .toEqual({ error: expect.stringContaining("payment card. Remove") });
+  expect((await scopingWrite(s, directory, session, { ...risk, fields: { title: "Review", owner: "   " } })).stale).toBeUndefined();
   const reply = await scopingWrite(s, directory, session, risk);
   expect(JSON.stringify(reply)).not.toContain("1234567890");
   expect(reply.error).toMatch(/held/);

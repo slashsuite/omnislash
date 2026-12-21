@@ -1,9 +1,12 @@
 import type { Store } from "../../../../cli/src/db/store.ts";
 import type { StaffDirectory } from "../../../../cli/src/staff.ts";
 import { planAdd, planList, planSet } from "../../../../cli/src/commands/plan.ts";
-import { UsageError } from "../../../../cli/src/errors.ts";
+import { AppError, UsageError } from "../../../../cli/src/errors.ts";
+import { refusalMessage } from "../../../../cli/src/sensitive-check.ts";
 import { jasperWrite } from "../../../../cli/src/jasper-write.ts";
 import { scopingAccess, type ScopingInput } from "../../../../cli/src/scoping-plan.ts";
+
+class AccessError extends UsageError {}
 
 export type SaveResult = { error?: string; stale?: boolean };
 
@@ -16,12 +19,20 @@ export async function scopingWrite(s: Store, directory: StaffDirectory,
     return {};
   } catch (error) {
     // Plan validation errors can include submitted text. Only return fixed messages.
-    const message = error instanceof Error ? error.message : "";
+    if (!(error instanceof UsageError || error instanceof AppError)) {
+      console.error("Unexpected failure saving Jasper Scoping");
+      return { error: "Could not confirm the save. Reload Scoping before trying again.", stale: true };
+    }
+    if (error instanceof AccessError) return { error: error.message, stale: true };
+    const message = error.message;
+    for (const kind of ["ID number", "payment card", "IBAN", "bank account"] as const) {
+      if (message === refusalMessage(kind)) return { error: message };
+    }
     if (message.startsWith("held for")) return { error: "Input held for review. Nothing was saved." };
     if (message.startsWith("This record changed") || message.includes("changed since you read"))
       return { error: "This record changed. Reload Scoping before editing again.", stale: true };
     if (message.startsWith("Choose a linked")) return { error: "Choose a linked record from this release." };
-    return { error: "Could not save. Check the fields and reload to confirm you can still edit.", stale: true };
+    return { error: "Check the title, owner, date and planning fields, then save again." };
   }
 }
 
@@ -53,7 +64,7 @@ export async function saveScoping(db: Store, directory: StaffDirectory, personId
   if (clear.length) patch.clear = clear;
   async function check(s: Store, lock: boolean) {
     const access = await scopingAccess(s, directory, personId, data, lock);
-    if (access.error) throw new UsageError(access.error);
+    if (access.error) throw new AccessError(access.error);
     const rows = await planList(s, { initiative, release });
     const row = rows.find(x => x.id === id);
     if (id && (!row || row.kind !== kind || row.revision !== expect)) throw new UsageError(stale);
