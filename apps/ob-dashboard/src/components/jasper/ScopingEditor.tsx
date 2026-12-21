@@ -1,3 +1,4 @@
+import { labels, type Register } from "./ScopingRegisters.tsx";
 import { useEffect, useRef, useState } from "react";
 import type { editableRecords } from "../../server/jasper/scoping-facts.ts";
 import type { SaveResult } from "../../server/jasper/scoping-write.ts";
@@ -12,10 +13,15 @@ const control = "block w-full min-w-0 rounded border bg-transparent p-2";
 const button = "rounded border px-3 py-2 disabled:opacity-50";
 const kinds = ["requirement", "criterion", "question", "risk"];
 
-export function ScopingEditor({ records, save, reload }: Editor) {
+const addKinds: Partial<Record<Register, string>> = {
+  requirements: "requirement", acceptance: "criterion", questions: "question", risks: "risk",
+};
+
+export function ScopingEditor({ records, save, reload, register }: Editor & { register: Register }) {
+  const addKind = addKinds[register];
   const [choice, choose] = useState(records[0]?.id ?? "new-requirement");
   // Keep the revision that populated the form even if the router refreshes its loader.
-  const [draft, edit] = useState<{ row: Editor["records"][number] | undefined }>();
+  const [draft, edit] = useState<{ origin: Register; row: Editor["records"][number] | undefined }>();
   const first = useRef<HTMLInputElement>(null);
   const scopeState = useRef<HTMLSelectElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -28,7 +34,10 @@ export function ScopingEditor({ records, save, reload }: Editor) {
   }, [draft]);
   const [pending, wait] = useState(false);
   const [result, report] = useState<SaveResult>({});
-  const row = draft ? draft.row : records.find(x => x.id === choice);
+  const scopeOnly = register === "scope";
+  const options = scopeOnly ? records.filter(x => x.kind === "scope") : records;
+  const selected = options.find(x => x.id === choice) ?? (scopeOnly ? options[0] : undefined);
+  const row = draft ? draft.row : selected;
   const kind = row?.kind ?? choice.slice(4);
   const value = (name: string) => String(row?.fields[name] ?? "");
   const link = (name: string, label: string, target: string) => (
@@ -60,16 +69,25 @@ export function ScopingEditor({ records, save, reload }: Editor) {
       report({ error: "Could not confirm the latest changes. Reload before trying again.", stale: true });
     } finally { wait(false); }
   }
+  const active = draft?.origin === register;
+  if (!draft && !addKind && register !== "readiness" && register !== "scope") return null;
+  if (!draft && scopeOnly && !selected) return null;
   return <section aria-label="Scoping editor" className="space-y-3 rounded border p-4">
-    {!draft ? <>
-      <label>Planning record
-        <select className={control} value={choice} onChange={e => choose(e.target.value)}>
-          {kinds.map(k => <option key={k} value={"new-" + k}>New {k}</option>)}
-          {records.map(x => <option key={x.id} value={x.id}>{x.key} · {x.title}</option>)}
+    {draft && !active && <p>Resume your draft in {labels[draft.origin]} or cancel it there before starting another.</p>}
+    {!draft ? addKind ? (
+      <button ref={trigger} className={button} onClick={() => {
+        choose("new-" + addKind);
+        edit({ origin: register, row: undefined });
+      }}>+ Add</button>
+    ) : <>
+      <label>{scopeOnly ? "Scope record" : "Planning record"}
+        <select className={control} value={selected?.id ?? choice} onChange={e => choose(e.target.value)}>
+          {!scopeOnly && kinds.map(k => <option key={k} value={"new-" + k}>New {k}</option>)}
+          {options.map(x => <option key={x.id} value={x.id}>{x.key} · {x.title}</option>)}
         </select>
       </label>
-      <button ref={trigger} className={button} onClick={() => edit({ row })}>{row ? "Edit record" : "Add " + kind}</button>
-    </> : <form onSubmit={e => { e.preventDefault(); void submit(e.currentTarget); }}>
+      <button ref={trigger} className={button} onClick={() => edit({ origin: register, row })}>{row ? "Edit record" : "Add " + kind}</button>
+    </> : <form hidden={!active} onSubmit={e => { e.preventDefault(); void submit(e.currentTarget); }}>
       <fieldset disabled={pending} className="grid min-w-0 gap-3">
         <legend className="mb-3 font-semibold">{row ? row.key + " · " + row.title : "New " + kind}</legend>
         {kind === "scope" ? <label>Scope state

@@ -14,17 +14,16 @@ import { jasperChecks, jasperFacts } from "../../../../cli/src/release-facts.ts"
 import { staffStatus } from "../../../../cli/src/staff-records.ts";
 import { planList } from "../../../../cli/src/commands/plan.ts";
 import type { Store } from "../../../../cli/src/db/store.ts";
-import { RELEASE_STAGES, showingLine } from "../../../../cli/src/releases.ts";
+import { RELEASE_STAGES } from "../../../../cli/src/releases.ts";
 
 export { NOT_RECORDED } from "../../../../cli/src/release-facts.ts";
-const SCOPE_SHOWN = 10;
 
 type Issue = { key: string; title: string; blocking: boolean; open: boolean; owner?: string; due?: string };
 
 export type ScopingView = {
   header: { initiative: string; title: string; business: string; release: string; stage: number; stageName: string; state: string };
   scope: { key: string; title: string; scopeState: "in" | "out" | null }[];
-  scopeCounts: { total: number; in: number; out: number; showing: string };
+  scopeCounts: { total: number; in: number; out: number };
   requirements: { key: string; title: string; priority: "must" | "should" | "could"; scopeKey?: string; owner?: string; step?: number }[];
   criteria: { key: string; title: string; covers: string[] }[];
   questions: (Issue & { testKey?: string })[];
@@ -140,12 +139,11 @@ export async function loadScoping(s: Store, initiative: string, release: string,
       stageName: RELEASE_STAGES[head.stage] ?? "",
       state: head.state,
     },
-    scope: scope.slice(0, SCOPE_SHOWN),
+    scope,
     scopeCounts: {
       total: scope.length,
       in: scope.filter((x) => x.scopeState === "in").length,
       out: scope.filter((x) => x.scopeState === "out").length,
-      showing: showingLine(Math.min(SCOPE_SHOWN, scope.length), scope.length),
     },
     requirements,
     criteria,
