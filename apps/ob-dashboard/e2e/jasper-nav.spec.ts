@@ -57,6 +57,26 @@ test("navigate Jasper pages, switch workspaces and sign out", async ({ page, con
         }
       };
       if (phone) await expect(menu.getByText(`Menu: ${current}`, { exact: true })).toBeVisible();
+      if (phone && name === "Intake") {
+        await expect(link("Projects")).toBeHidden();
+        const tabs = page.getByRole("navigation", { name: "Release pages" });
+        await expect(tabs.getByRole("link")).toHaveText(["Intake", "Current process", "Scoping", "Scoped gate"]);
+        const row = await tabs.evaluate(async nav => {
+          await document.fonts.ready;
+          const labels = Array.from(nav.querySelectorAll("a"), anchor => {
+            const range = document.createRange();
+            range.selectNodeContents(anchor);
+            const box = range.getBoundingClientRect();
+            const clear = [box.left + 1, box.right - 1].every(x =>
+              anchor.contains(document.elementFromPoint(x, box.top + box.height / 2)));
+            return { clear, size: getComputedStyle(anchor).fontSize };
+          });
+          return { scroll: nav.scrollWidth, width: nav.clientWidth, labels };
+        });
+        expect(row.scroll).toBeLessThanOrEqual(row.width);
+        for (const label of row.labels) expect(label).toEqual({ clear: true, size: "14px" });
+        await expect(page.getByRole("main")).toHaveCSS("font-size", "16px");
+      }
       await capture();
       await unfold();
       for (const [label, href] of Object.entries(pages)) await expect(link(label)).toHaveAttribute("href", href);

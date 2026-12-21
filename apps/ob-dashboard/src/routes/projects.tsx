@@ -25,7 +25,12 @@ function ProjectsLayout() {
     </aside>}
     <div className={`mx-auto w-full max-w-[1180px] px-4 py-4 md:px-6 ${test ? "[--app-header:2.5rem]" : ""}`}>
       <SidebarLayout asideLabel="Menu" aside={<JasperSidebar path={path} test={test} person={person} />}>
-        {test && !person.staff ? <main>This page is not available to you.</main> : <Outlet />}
+        {test && !person.staff ? <main>This page is not available to you.</main> : (
+          // Release pages already have 1rem phone gutters. A second inset clips Scoped gate.
+          <div className={path.startsWith("/projects/releases/") ? "max-md:-mx-4" : undefined}>
+            <Outlet />
+          </div>
+        )}
       </SidebarLayout>
     </div>
   </>;
