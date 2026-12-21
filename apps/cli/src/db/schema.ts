@@ -1411,6 +1411,22 @@ export const popiaItem = sqliteTable("popia_item", {
 	revision: integer().notNull().default(1),
 }, (t) => [uniqueIndex("popia_release_item").on(t.initiative, t.release, t.pop_id)]);
 
+export const packRevision = sqliteTable("pack_revision", {
+	id: text().primaryKey(),
+	release_id: text().notNull(),
+	key: text().notNull(),
+	revision: integer().notNull(),
+	record: text().notNull(),
+	author: text().notNull(),
+	at: text().notNull(),
+}, (t) => [uniqueIndex("pack_release_revision").on(t.release_id, t.key, t.revision)]);
+
+export const packReview = sqliteTable("pack_review", {
+	revision_id: text().primaryKey().references(() => packRevision.id),
+	checked_by: text().notNull(),
+	at: text().notNull(),
+});
+
 export const popiaHistory = sqliteTable("popia_history", {
 	initiative: text().notNull(),
 	release: text().notNull(),
