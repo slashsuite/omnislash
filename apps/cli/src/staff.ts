@@ -47,6 +47,7 @@ export const IO_DECISIONS = [
 ] as const;
 export const WRITE_OWNERS = {
   record_pack_v2: ["pm"],
+  record_scoping_plan: ["pm"],
   discovery_budget: ["sponsor"],
   consumer_commitment: ["business_owner"],
   link_vendor_contract_evidence: ["io", "deputy_io"],
