@@ -6,7 +6,7 @@ import { UsageError } from "./errors.ts";
 import { smokeSubject } from "./jasper-signin.ts";
 import { jasperWrite } from "./jasper-write.ts";
 import { addOverlapCheck, addOverlapMatch } from "./overlap.ts";
-import { intakeEvidence, releaseWorkspace } from "./release-intake.ts";
+import { intakeEvidence, lockIntakeRows, releaseWorkspace } from "./release-intake.ts";
 import { moveRelease, setReleaseState } from "./releases.ts";
 import { mayDecide, ownsWrite, resolveActor, type StaffDirectory } from "./staff.ts";
 
@@ -21,11 +21,6 @@ type Review = {
   initiative: string; release: string; workspace: "live" | "test"; revision: number; action: ReviewAction;
 };
 
-// The SQLite transaction already holds BEGIN IMMEDIATE. Store's shared query type omits FOR UPDATE.
-async function lock<T>(s: Store, query: PromiseLike<T>) {
-  return s.kind === "postgres" ? (query as unknown as { for(mode: "update"): Promise<T> }).for("update") : await query;
-}
-
 export async function reviewIntake(s: Store, directory: StaffDirectory, { personId }: { personId: number }, input: Review) {
   const { initiative, release, workspace, revision, action } = input;
   if (!Number.isSafeInteger(revision) || revision < 1 || typeof initiative !== "string" || typeof release !== "string"
@@ -38,7 +33,7 @@ export async function reviewIntake(s: Store, directory: StaffDirectory, { person
   async function current(tx: Store) {
     const { q, t } = tx;
     const { initiative: i, initiativeRelease: r, releaseIntake: a, intakeDecision: d, popiaItem: p } = t;
-    const [row] = await lock(tx, q.select({ initiative: i, release: r, request: a }).from(i)
+    const [row] = await lockIntakeRows(tx, q.select({ initiative: i, release: r, request: a }).from(i)
       .innerJoin(r, eq(r.initiative_key, i.key)).innerJoin(a, eq(a.release_id, r.id))
       .where(and(eq(i.key, initiative), eq(r.id, releaseId))));
     if (!row || row.initiative.smoke_run_id !== null || await releaseWorkspace(tx, initiative, release) !== workspace)
@@ -47,13 +42,13 @@ export async function reviewIntake(s: Store, directory: StaffDirectory, { person
     if (row.request.revision !== revision) throw new UsageError("Stale request revision. Reload Intake.");
     const [signed] = await q.select().from(d).where(and(eq(d.release_id, releaseId), eq(d.revision, revision)));
     if (signed) throw new UsageError("Already signed. Waiting for a corrected request.");
-    const [person] = await lock(tx, q.select().from(t.signinPerson).where(eq(t.signinPerson.id, personId)));
+    const [person] = await lockIntakeRows(tx, q.select().from(t.signinPerson).where(eq(t.signinPerson.id, personId)));
     if (!person || await smokeSubject(tx, personId)) throw new UsageError("Invalid session");
     if (tx.kind === "postgres") {
-      await lock(tx, q.select().from(t.projectRole).where(eq(t.projectRole.initiative_key, initiative)));
-      await lock(tx, q.select().from(t.staffRole).where(eq(t.staffRole.email, person.email)));
-      await lock(tx, q.select().from(t.staffGrant).where(eq(t.staffGrant.grantee, person.email)));
-      await lock(tx, q.select().from(p).where(and(eq(p.initiative, initiative), eq(p.release, release))));
+      await lockIntakeRows(tx, q.select().from(t.projectRole).where(eq(t.projectRole.initiative_key, initiative)));
+      await lockIntakeRows(tx, q.select().from(t.staffRole).where(eq(t.staffRole.email, person.email)));
+      await lockIntakeRows(tx, q.select().from(t.staffGrant).where(eq(t.staffGrant.grantee, person.email)));
+      await lockIntakeRows(tx, q.select().from(p).where(and(eq(p.initiative, initiative), eq(p.release, release))));
     }
     const actor = await resolveActor(tx, directory, caller, { releaseId, ...(decision && { decision }) });
     if (!actor || !(decision ? mayDecide(actor, decision) : ownsWrite(actor, owner)))

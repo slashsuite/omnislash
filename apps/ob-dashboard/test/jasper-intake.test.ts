@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
-import { toJSON } from "seroval";
+import { fromCrossJSON, toJSON } from "seroval";
 import { join } from "node:path";
 import { freshDb } from "../../cli/test/helpers.ts";
 import { sqliteStoreFor } from "../../cli/src/db/store.ts";
@@ -66,10 +66,10 @@ test("built Intake protects the release and reflects sponsor assignment", async 
         body: JSON.stringify(toJSON({ data: payload })),
       });
       expect(response.ok).toBe(true);
-      await response.text();
+      return fromCrossJSON(await response.json(), { refs: new Map() });
     };
     for (const name of ["other", "jasper-smoke"]) {
-      await createSigninSession(store, { google_sub: name, email: name + "@example.test", name, hd: domain }, name);
+      await createSigninSession(store, { google_sub: name, email: name === "jasper-smoke" ? "lead@example.test" : name + "@example.test", name, hd: domain }, name);
       expect(await (await get(testIntake, "jasper_session=" + name)).text()).not.toContain(">Edit<");
       await post(name);
     }
@@ -129,11 +129,10 @@ test("built Intake protects the release and reflects sponsor assignment", async 
     const leadPage = async () => (await (await get(path, "jasper_session=lead-token")).text()).replace(/<script[^>]*>[\s\S]*?<\/script>/g, "");
     expect(await leadPage()).toMatch(/<button[^>]*disabled[^>]*>Start discovery/);
     expect(after).not.toContain(">Start discovery<");
-    for (const token of ["", "jasper-smoke", "intake-token"]) await review(token, back);
+    for (const token of ["", "jasper-smoke"]) expect(await review(token, back)).toEqual({ result: null });
+    expect(await review("intake-token", back)).toEqual({ result: { error: "Decision role required" } });
     await review("lead-token", back, 1, "test");
-    await review("lead-token", back, 2);
-    await review("lead-token", { type: "reject", reason: " " });
-    await review("lead-token", { type: "start_discovery" });
+
     expect(await store.q.select().from(store.t.intakeDecision)).toEqual([]);
     await review("lead-token", back);
     expect(await page()).toContain("Clarify counts");

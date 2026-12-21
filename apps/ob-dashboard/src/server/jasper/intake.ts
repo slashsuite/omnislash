@@ -30,13 +30,9 @@ export const getIntake = createServerFn()
     const decisions: ("start_discovery" | "send_back" | "reject")[] = [];
     if (actor) {
       for (const decision of ["start_discovery", "send_back", "reject"] as const) {
-        if (mayDecide(actor, decision)) decisions.push(decision);
-        else {
-          // Reuse the employment result only for this view of the same signed-in person.
-          const deputy = await resolveActor(store, { employment: async email => email === actor.email ? "active" : "unknown" },
-            caller, { ...context, decision });
-          if (deputy && mayDecide(deputy, decision)) decisions.push(decision);
-        }
+        const authorized = mayDecide(actor, decision) ? actor
+          : await resolveActor(store, directory, caller, { ...context, decision });
+        if (authorized && mayDecide(authorized, decision)) decisions.push(decision);
       }
     }
     return { ...view, workspace, canEdit, decisions,

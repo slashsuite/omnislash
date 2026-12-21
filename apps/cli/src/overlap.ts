@@ -4,7 +4,7 @@ import { UsageError } from "./errors.ts";
 import { smokeSubject } from "./jasper-signin.ts";
 import { jasperWrite } from "./jasper-write.ts";
 import { parseDate } from "./overnight.ts";
-import { releaseWorkspace } from "./release-intake.ts";
+import { lockIntakeRows, releaseWorkspace } from "./release-intake.ts";
 import type { StaffDirectory } from "./staff.ts";
 
 type Check = Store["t"]["overlapCheck"]["$inferSelect"];
@@ -13,10 +13,8 @@ type Scope = { initiative: string; release: string };
 type IntakeGuard = (tx: Store) => Promise<void>;
 type Caller = { personId: number };
 
-// SQLite serializes writers. Hold Postgres rows stable through screening or save.
-async function shared<T>(s: Store, query: PromiseLike<T>) {
-  if (s.kind === "postgres") return (query as unknown as { for(mode: "share"): Promise<T> }).for("share");
-  return await query;
+function shared<T>(s: Store, query: PromiseLike<T>) {
+  return lockIntakeRows(s, query, "share");
 }
 
 async function root(s: Store, { initiative, release }: Scope, writing = false) {

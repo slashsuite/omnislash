@@ -38,6 +38,12 @@ export async function createRequest(db: Db, directory: StaffDirectory, caller: {
   });
 }
 
+// SQLite holds BEGIN IMMEDIATE. The shared query type omits PostgreSQL row locks.
+export async function lockIntakeRows<T>(s: Store, query: PromiseLike<T>, mode: "share" | "update" = "update") {
+  if (s.kind === "postgres") return (query as unknown as { for(mode: "share" | "update"): Promise<T> }).for(mode);
+  return await query;
+}
+
 type Edit = { initiative: string; release: string; revision: number; fields: Omit<Input, "workspace"> };
 
 export async function saveRequest(db: Db, directory: StaffDirectory, { personId }: { personId: number }, edit: Edit) {
@@ -54,10 +60,7 @@ export async function saveRequest(db: Db, directory: StaffDirectory, { personId 
     const query = s.q.select({ initiative: i, release: r, request: a }).from(i)
       .innerJoin(r, eq(r.initiative_key, i.key)).innerJoin(a, eq(a.release_id, r.id))
       .where(and(eq(i.key, key), eq(r.id, id)));
-    // SQLite holds BEGIN IMMEDIATE. The shared query type omits Postgres FOR UPDATE.
-    const [row] = lock && s.kind === "postgres"
-      ? await (query as unknown as { for(mode: "update"): Promise<Awaited<typeof query>> }).for("update")
-      : await query;
+    const [row] = lock ? await lockIntakeRows(s, query) : await query;
     if (!row || row.initiative.smoke_run_id !== null || row.request.requested_by !== `person:${personId}`
       || !await releaseWorkspace(s, key, release) || await smokeSubject(s, personId))
       throw new UsageError("You cannot edit this request");

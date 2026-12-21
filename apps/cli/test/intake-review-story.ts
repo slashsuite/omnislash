@@ -11,9 +11,9 @@ import { stamps } from "./jasper-write-story.ts";
 export async function reviewStory(s: Store) {
   const { q, t } = s;
   const directory = { employment: async () => "active" as const };
-  const login = async (name: string) => ({ personId: await createSigninSession(s, {
-    google_sub: name, email: name + "@example.test", name, hd: "example.test",
-  }, name) });
+  const login = async (name: string, subject = name) => ({ personId: await createSigninSession(s, {
+    google_sub: subject, email: name + "@example.test", name, hd: "example.test",
+  }, subject) });
   const sponsor = await login("lead"), pm = await login("manager"), requester = await login("staff");
   const fields = { title: "Labels", business: "Shipping", problem: "Slow", volume: "Daily",
     whoToday: "Packers", success: "Faster", safeExample: "Box" };
@@ -26,18 +26,18 @@ export async function reviewStory(s: Store) {
   const budget = { type: "budget", value: "Two days" } as const;
   const check = { type: "check", checkedOn: "2026-12-01", dueOn: "2026-12-15" } as const;
   const at = new Date().toISOString();
-  await expect(run(start)).rejects.toThrow();
+  await expect(run(start)).rejects.toThrow("Decision role required");
   await q.insert(t.staffRole).values({ role: "pm", email: "manager@example.test", set_by: "CEO", set_at: at });
   for (const [role, email] of [["pm", "manager"], ["sponsor", "lead"]] as const)
     await q.insert(t.projectRole).values({ initiative_key: key, role, email: email + "@example.test", assigned_by: "CEO", assigned_at: at });
   for (const type of ["send_back", "reject"] as const)
     await expect(run({ type, reason: "  " })).rejects.toThrow("reason");
-  await expect(run(back, pm)).rejects.toThrow();
-  await expect(run(budget, pm)).rejects.toThrow();
-  await expect(run(check)).rejects.toThrow();
-  await expect(run({ type: "budget", value: " " })).rejects.toThrow();
-  await expect(reviewIntake(s, directory, sponsor, { ...scope, workspace: "test", action: back })).rejects.toThrow();
-  await expect(run(back, await login("jasper-smoke"))).rejects.toThrow();
+  await expect(run(back, pm)).rejects.toThrow("Decision role required");
+  await expect(run(budget, pm)).rejects.toThrow("Write owner required");
+  await expect(run(check)).rejects.toThrow("Write owner required");
+  await expect(run({ type: "budget", value: " " })).rejects.toThrow("Invalid budget");
+  await expect(reviewIntake(s, directory, sponsor, { ...scope, workspace: "test", action: back })).rejects.toThrow("Invalid Intake release");
+  await expect(run(back, await login("lead", "jasper-smoke"))).rejects.toThrow("Invalid session");
   // Change the database after initial authorization but before the write transaction begins.
   const racing = (change: () => Promise<unknown>): Store => ({
     ...s, async txn(name, body) {
@@ -45,18 +45,18 @@ export async function reviewStory(s: Store) {
       return s.txn(name, body);
     },
   });
-  for (const [change, restore] of [
-    [() => q.update(t.staffRole).set({ ended_at: at }), () => q.update(t.staffRole).set({ ended_at: null })],
-    [() => q.update(t.initiativeRelease).set({ stage: 2 }), () => q.update(t.initiativeRelease).set({ stage: 1 })],
-    [() => q.update(t.releaseIntake).set({ revision: 2 }), () => q.update(t.releaseIntake).set({ revision: 1 })],
+  for (const [change, restore, message] of [
+    [() => q.update(t.staffRole).set({ ended_at: at }), () => q.update(t.staffRole).set({ ended_at: null }), "Current assignment"],
+    [() => q.update(t.initiativeRelease).set({ stage: 2 }), () => q.update(t.initiativeRelease).set({ stage: 1 }), "Active Intake"],
+    [() => q.update(t.releaseIntake).set({ revision: 2 }), () => q.update(t.releaseIntake).set({ revision: 1 }), "revision"],
   ] as const) {
-    await expect(run(check, pm, 1, racing(change))).rejects.toThrow();
+    await expect(run(check, pm, 1, racing(change))).rejects.toThrow(message);
     await restore();
   }
   expect(await q.select().from(t.overlapCheck)).toEqual([]);
   expect(await stamps(s, "person:" + pm.personId)).toEqual([]);
   await run(back);
-  await expect(run(back)).rejects.toThrow();
+  await expect(run(back)).rejects.toThrow("Already signed");
   await saveRequest(s, directory, requester, { ...scope, fields: { ...fields, volume: "Ten daily" } });
   await expect(run(start)).rejects.toThrow("revision");
   await q.insert(t.popiaItem).values({ initiative: key, release: "R1", pop_id: "purpose", discovery: 1, decision: "cleared" });
@@ -114,5 +114,5 @@ export async function reviewStory(s: Store) {
   const reject = (reason: string) => reviewIntake(s, directory, sponsor, { ...scope, initiative: second.key, action: { type: "reject", reason } });
   await reject("Duplicate");
   expect(await release(second.releaseId)).toMatchObject({ state: "closed", close_reason: "Duplicate", stage: 1 });
-  await expect(reject("Replay")).rejects.toThrow();
+  await expect(reject("Replay")).rejects.toThrow("Active Intake");
 }
