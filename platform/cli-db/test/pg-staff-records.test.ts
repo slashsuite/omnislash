@@ -1,11 +1,11 @@
-import { staffStory } from "../../../apps/cli/test/staff-records-story.ts";
+import { cases, staffStory } from "../../../apps/cli/test/staff-records-story.ts";
 import { test } from "bun:test";
 import { openStore } from "../../../apps/cli/src/db/store.ts";
 import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
 import { spawnBudget } from "../../../apps/cli/test/helpers.ts";
-for (const cancel of [false, true])
+for (const scenario of cases)
   test(
-    cancel ? "Postgres ends collection on cancellation" : "Postgres enforces staff record rules",
+    "Staff records on Postgres - " + scenario,
     async () => {
       const lease = await leaseRealPgDb();
       const store = await openStore({
@@ -13,7 +13,7 @@ for (const cancel of [false, true])
         connection: lease.options as unknown as Record<string, unknown>,
       });
       try {
-        await staffStory(store, cancel);
+        await staffStory(store, scenario);
       } finally {
         await store.close?.();
       }

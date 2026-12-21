@@ -46,6 +46,7 @@ type Evidence = {
   applicability: "used" | "unused";
   policy?: Policy;
   maker?: string;
+  applicationEndBy?: string;
   approvedOn?: string;
   approvedApplicationEnd?: string;
   firstUse?: string;
@@ -128,8 +129,11 @@ function evaluate(e: Evidence | undefined, rule: Rule, today: string, held: bool
   const endsOn = e && end(rule, e.dates);
   const expired = !!endsOn && endsOn <= today;
   const approved =
-    !!e && validDate(e.approvedOn) && e.approvedOn <= today &&
-    (rule !== "SR-4" || e.applicability === "unused" ||
+    !!e &&
+    validDate(e.approvedOn) &&
+    e.approvedOn <= today &&
+    (rule !== "SR-4" ||
+      e.applicability === "unused" ||
       (validDate(endsOn) && e.approvedApplicationEnd === endsOn));
   const clear = approved && !held && !e.contested && !e.objection && !e.retention;
   const usable =
@@ -215,7 +219,7 @@ function transition(old: Evidence | undefined, input: Scope & Action, today: str
     case "approve":
       requireRule(!e.approvedOn && !state.expired && !e.contested && !e.objection && e.maker && e.maker !== actor);
       if (rule === "SR-4" && e.applicability === "used") {
-        requireRule(validDate(e.dates.applicationEnd));
+        requireRule(validDate(e.dates.applicationEnd) && e.applicationEndBy && e.applicationEndBy !== actor);
         e.approvedApplicationEnd = e.dates.applicationEnd;
       }
       e.approvedOn = today;
@@ -229,14 +233,15 @@ function transition(old: Evidence | undefined, input: Scope & Action, today: str
         requireRule(
           (rule === "SR-1" ? ["baselineAgreed", "cancel", "close"] : ["applicationEnd"]).includes(key) &&
             validDate(date) &&
-            (key === "baselineAgreed"
-              ? date <= today && (!e.dates.baselineAgreed || date < e.dates.baselineAgreed)
-              : !e.dates[key]),
+            (key !== "baselineAgreed" || date <= today) &&
+            (!e.dates[key] || (key !== "applicationEnd" && date < e.dates[key])),
         );
-        if (key === "applicationEnd" && e.applicability === "used") {
-          delete e.approvedOn;
-          delete e.approvedApplicationEnd;
-          e.maker = actor;
+        if (key === "applicationEnd") {
+          e.applicationEndBy = actor;
+          if (e.applicability === "used") {
+            delete e.approvedOn;
+            delete e.approvedApplicationEnd;
+          }
         }
         e.dates[key] = date;
       }
@@ -313,6 +318,7 @@ function transition(old: Evidence | undefined, input: Scope & Action, today: str
   ) {
     delete e.policy;
     delete e.maker;
+    delete e.applicationEndBy;
     e.corrected = [];
     e.deleted = [];
     e.completedOn = today;

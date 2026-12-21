@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import { expect } from "bun:test";
 import type { Store } from "../src/db/store.ts";
 import { createSigninSession } from "../src/jasper-signin.ts";
@@ -11,7 +12,9 @@ import {
 } from "../src/staff-records.ts";
 import { openChecklist, markDiscovery, recordItem, signItem } from "../src/popia.ts";
 
-export async function staffStory(s: Store, cancel = false) {
+export const cases = ["lifecycle", "cancel", "close", "policy first", "end first"] as const;
+export async function staffStory(s: Store, scenario: (typeof cases)[number]) {
+  const cancel = scenario === "cancel" || scenario === "close";
   const { q, t } = s;
   const directory = { employment: async () => "active" as const };
   const login = async (name: string, subject = name) => ({
@@ -68,6 +71,31 @@ export async function staffStory(s: Store, cancel = false) {
   const write = (revision: number, change: Action, who = io) =>
     writeStaffRecord(s, directory, who, { ...scope, rule, revision, ...change }, calendar);
   const allowed = (revision: number) => staffCollectionAllowed(s, { ...scope, rule, revision }, calendar);
+  if (scenario === "policy first" || scenario === "end first") {
+    rule = "SR-4";
+    const successor = await login("successor");
+    await q.insert(t.staffRole).values({ role: "pm", email: "successor@example.test", set_by: "CEO", set_at: at });
+    for (const grantee of ["pm@example.test", "successor@example.test"]) {
+      await q.insert(t.staffGrant).values({
+        kind: "deputy_io",
+        grantee,
+        appointed_by: "CEO",
+        appointed_at: "2026-01-01T00:00:00.000Z",
+      });
+    }
+    const dates = { action: "dates", dates: { applicationEnd: "2027-04-01" } } as const;
+    await write(0, scenario === "policy first" ? record : { action: "unused" }, pm);
+    if (scenario === "end first") await write(1, dates, pm);
+    await q.update(t.projectRole).set({ email: "successor@example.test" }).where(eq(t.projectRole.role, "pm"));
+    if (scenario === "policy first") await write(1, dates, successor);
+    else await write(2, record, successor);
+    const revision = (await status()).revision;
+    await expect(write(revision, { action: "approve" }, pm)).rejects.toThrow();
+    await expect(write(revision, { action: "approve" }, successor)).rejects.toThrow();
+    await write(revision, { action: "approve" }, io);
+    expect(await allowed(revision + 1)).toBe(true);
+    return;
+  }
   expect((await status()).applicability).toBe("unknown");
   await expect(write(0, record)).rejects.toThrow();
   await expect(
@@ -85,9 +113,21 @@ export async function staffStory(s: Store, cancel = false) {
       return s.txn(name, body);
     },
   };
-  await expect(writeStaffRecord(racing, directory, pm, {
-    ...scope, rule, revision: 0, ...record, policy: { ...record.policy, purpose: "1234567890" },
-  }, calendar)).rejects.toThrow("stale");
+  await expect(
+    writeStaffRecord(
+      racing,
+      directory,
+      pm,
+      {
+        ...scope,
+        rule,
+        revision: 0,
+        ...record,
+        policy: { ...record.policy, purpose: "1234567890" },
+      },
+      calendar,
+    ),
+  ).rejects.toThrow("stale");
   expect(await q.select().from(t.heldInput)).toEqual([]);
   expect((await status()).revision).toBe(1);
   await expect(write(1, { action: "approve" }, pm)).rejects.toThrow();
@@ -135,10 +175,13 @@ export async function staffStory(s: Store, cancel = false) {
     expect((await status()).endsOn).toBe("2027-03-18");
     await write(10, { action: "dates", dates: { cancel: "2026-12-23", close: "2026-12-25" } }, pm);
     expect((await status()).endsOn).toBe("2026-12-23");
-    calendar.now = () => new Date("2026-12-22T22:00:00Z");
-    await expect(write(11, { action: "dates", dates: { baselineAgreed: date } }, pm)).rejects.toThrow();
-    expect(await allowed(11)).toBe(false);
-    expect((await work())[0]?.expiry?.due).toBe("2026-12-23");
+    await write(11, { action: "dates", dates: { [scenario]: "2026-12-21" } }, pm);
+    expect(await allowed(12)).toBe(true);
+    calendar.now = () => new Date("2026-12-20T22:00:00Z");
+    await expect(write(12, { action: "dates", dates: { [scenario]: "2026-12-22" } }, pm)).rejects.toThrow();
+    await expect(write(12, { action: "dates", dates: { baselineAgreed: date } }, pm)).rejects.toThrow();
+    expect(await allowed(12)).toBe(false);
+    expect((await work())[0]?.expiry?.due).toBe("2026-12-21");
     return;
   }
   rule = "SR-4";
@@ -161,8 +204,11 @@ export async function staffStory(s: Store, cancel = false) {
   expect((await status()).fact).toEqual({ used: true });
   const deputy = await login("deputy");
   await q.insert(t.staffGrant).values({
-    kind: "deputy_io", grantee: "deputy@example.test", appointed_by: "CEO",
-    appointed_at: "2027-01-12T12:00:00.000Z", ends_at: "2027-01-13T12:00:00.000Z",
+    kind: "deputy_io",
+    grantee: "deputy@example.test",
+    appointed_by: "CEO",
+    appointed_at: "2027-01-12T12:00:00.000Z",
+    ends_at: "2027-01-13T12:00:00.000Z",
   });
   date = "2027-01-11";
   await expect(write(4, { action: "approve" }, deputy)).rejects.toThrow();
