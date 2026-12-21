@@ -1,3 +1,4 @@
+import { reviewStory } from "../../../apps/cli/test/intake-review-story.ts";
 import { expect, test } from "bun:test";
 import { sqliteStoreFor, type Store } from "../../../apps/cli/src/db/store.ts";
 import { createSigninSession } from "../../../apps/cli/src/jasper-signin.ts";
@@ -82,6 +83,16 @@ test("SQLite keeps intake and its audited release together", async () => {
   const db = freshDb();
   try {
     await intakeStory(sqliteStoreFor(db));
+  } finally {
+    db.close();
+  }
+});
+
+
+test("SQLite signs one Intake outcome per request revision", async () => {
+  const db = freshDb();
+  try {
+    await reviewStory(sqliteStoreFor(db));
   } finally {
     db.close();
   }
