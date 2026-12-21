@@ -5,7 +5,7 @@ import { ReleaseHeader } from "../components/jasper/ReleaseHeader.tsx";
 
 afterEach(cleanup);
 
-const pages = { "": "Overview", intake: "Intake", "current-process": "Current process", scoping: "Scoping", gate: "Scoped gate" };
+const pages = { "": "Overview", intake: "Intake", "current-process": "Current process", scoping: "Scoping", gate: "Scoped gate", activity: "Activity" };
 
 for (const workspace of ["live", "test"] as const) {
   const live = workspace === "live";

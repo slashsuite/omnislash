@@ -1,0 +1,119 @@
+import { expect, test } from "bun:test";
+import { setConfig } from "../../cli/src/config.ts";
+import { eq } from "../../cli/src/db/orm.ts";
+import { sqliteStoreFor } from "../../cli/src/db/store.ts";
+import { reviewIntake } from "../../cli/src/intake-review.ts";
+import { createSigninSession } from "../../cli/src/jasper-signin.ts";
+import { createRequest, saveRequest } from "../../cli/src/release-intake.ts";
+import { createInitiative, moveRelease, openRelease } from "../../cli/src/releases.ts";
+import { sign, signedFor } from "../../cli/src/snapshot-signature.ts";
+import { freshDb } from "../../cli/test/helpers.ts";
+import { preparePackage } from "../../cli/test/package-snapshot-story.ts";
+import { releaseActivity } from "../src/server/jasper/release-activity.server.ts";
+import { saveScoping } from "../src/server/jasper/scoping-write.ts";
+
+const ts = "2026-12-20T09:01:00.000Z";
+const session = (personId: number) => ({ person: { personId, staff: true }, smoke: false });
+async function fixture() {
+  const s = sqliteStoreFor(freshDb());
+  await setConfig(s, "jasper_signin_domain", "example.test");
+  const story = await preparePackage(s);
+  const viewer = session(story.personId);
+  const read = async (older?: { ts: string; id: number }) => {
+    const page = await releaseActivity(s, viewer, "PRJ-14", "R1", older);
+    if (page.kind !== "ok") throw new Error("Missing release");
+    return page;
+  };
+  const event = (target: string, write = "plan.add") => ({
+    source: "jasper", type: "jasper.write", ts, actor: story.actor, payload: JSON.stringify({ write, target, reason: "secret" }),
+  });
+  return { s, ...story, read, viewer, event };
+}
+
+test("Intake attributes the sponsor outcome and correction, never the ambiguous creation or reason", async () => {
+  const s = sqliteStoreFor(freshDb());
+  await setConfig(s, "jasper_signin_domain", "example.test");
+  const directory = { employment: async () => "active" as const };
+  const login = async (name: string) => ({ personId: await createSigninSession(s, {
+    google_sub: name, email: name + "@example.test", name, hd: "example.test",
+  }, name) });
+  const sponsor = await login("Lead"), requester = await login("Staff");
+  const fields = { title: "Labels", business: "Shipping", problem: "Slow", volume: "Daily",
+    whoToday: "Packers", success: "Faster", safeExample: "Box" };
+  const { key } = await createRequest(s, directory, requester, fields);
+  const scope = { initiative: key, release: "R1", workspace: "live", revision: 1 } as const;
+  await s.q.insert(s.t.projectRole).values({ initiative_key: key, role: "sponsor", email: "lead@example.test", assigned_by: "CEO", assigned_at: ts });
+  await reviewIntake(s, directory, sponsor, { ...scope, action: { type: "send_back", reason: "Private reason" } });
+  await saveRequest(s, directory, requester, { ...scope, fields: { ...fields, volume: "Weekly" } });
+  expect(await releaseActivity(s, session(requester.personId), key, "R1")).toEqual({ kind: "ok", cursor: null, rows: [
+    { ts: expect.any(String), actor: "Staff", label: "Request edited" },
+    { ts: expect.any(String), actor: "Lead", label: "Request sent back" },
+  ] });
+});
+
+test("Scoping adds a release-linked planning item", async () => {
+  const { s, read, personId, directory } = await fixture();
+  await s.q.delete(s.t.packageSnapshot);
+  await saveScoping(s, directory, personId, { initiative: "PRJ-14", release: "R1", workspace: "live",
+    kind: "risk", fields: { title: "Delay" } });
+  expect((await read()).rows.map(r => r.label)).toEqual(["Planning item added"]);
+});
+
+test("freeze and owner signature use their own stamps and suppress unsafe and smoke names", async () => {
+  const { s, read, viewer, ownerId, directory, releaseId, freeze, id } = await fixture();
+  await freeze();
+  await moveRelease(s, releaseId, { fromStage: 3, toStage: 4 });
+  const keyring = { active: "test", keys: new Map([["test", "synthetic key"]]) };
+  await sign(s, { directory, keyring }, { personId: ownerId }, { releaseId, workspace: "live", snapshotId: id,
+    expectedVersion: (await signedFor(s, releaseId, keyring)).version!, decision: "plan_signed" });
+  const p = s.t.signinPerson;
+  await s.q.update(p).set({ name: "Zoë D’Souza" }).where(eq(p.id, ownerId));
+  expect((await read()).rows.map(r => [r.actor, r.label])).toEqual([
+    ["Zoë D’Souza", "Plan signed"], ["Staff member", "Package frozen"],
+  ]);
+  viewer.smoke = true;
+  expect((await read()).rows[0]?.actor).toBe("Staff member");
+  viewer.smoke = false;
+  await s.q.update(s.t.initiative).set({ smoke_run_id: "fixture" });
+  expect((await read()).rows[0]?.actor).toBe("Staff member");
+});
+
+test("only exact direct and verified indirect targets survive malformed and adjacent writes", async () => {
+  const { s, read, event, f3, releaseId: id } = await fixture();
+  const bad = event(id);
+  await s.q.insert(s.t.event).values([
+    ...["intake:new", "planning:add", "planning:missing", "snapshot:" + id + "/S-99", id + "0",
+      id + "0/estimate", "planning:" + id + "0:item", "measure:" + id + "0:1", "intake:" + id + "0"].map(t => event(t)),
+    { ...bad, source: "other" }, { ...bad, type: "other" }, { ...bad, payload: "{" }, { ...bad, payload: "{}" },
+    event("planning:" + f3, "plan.set"), event(id, "secret"), event(id + "/estimate", "scoping.cost"),
+    event("measure:" + id + ":0", "measure.define"), event("baseline:" + id + ":1", "baseline.sign"),
+    event("staff-record:" + id + ":SR-1:2", "staff.record"), event("process:" + id, "process.save"),
+  ]);
+  const result = await read();
+  expect(result.rows.map(r => r.label)).toEqual(["Current process saved", "Staff record saved", "Baseline signed",
+    "Measure defined", "Cost estimate saved", "Release updated", "Planning item updated"]);
+  expect(JSON.stringify(result)).not.toMatch(/secret|@|person:|PRJ-/);
+});
+
+test("same-time pages resume after 1000 unrelated writes and after the 25th match", async () => {
+  const { s, read, event, releaseId } = await fixture();
+  await s.q.insert(s.t.event).values([event(releaseId, "plan.set"), ...Array.from({ length: 25 }, () => event(releaseId))]);
+  for (let i = 0; i < 11; i++) await s.q.insert(s.t.event).values(Array.from({ length: 100 }, () => event(releaseId + "0")));
+  const sparse = await read();
+  expect(sparse.rows).toEqual([]);
+  const full = await read(sparse.cursor!);
+  expect(full.rows.map(r => r.label)).toEqual(Array(25).fill("Planning item added"));
+  expect(await read(full.cursor!)).toEqual({ kind: "ok", cursor: null, rows: [{ ts, label: "Planning item updated", actor: "Staff member" }] });
+});
+
+test("Test and Live are separate and denied or missing releases are unavailable", async () => {
+  const { s, viewer, event, read } = await fixture();
+  const { key } = await createInitiative(s, { workspace: "test", title: "Test", business: "Office" });
+  const { id } = await openRelease(s, key);
+  await s.q.insert(s.t.event).values(event(id));
+  expect((await read()).rows).toEqual([]);
+  expect(await releaseActivity(s, viewer, key, "R1")).toMatchObject({ kind: "ok", rows: [{ label: "Planning item added" }] });
+  for (const actor of [null, session(-1), { ...viewer, person: { ...viewer.person, staff: false } }])
+    expect(await releaseActivity(s, actor, key, "R1")).toEqual({ kind: "none" });
+  expect(await releaseActivity(s, viewer, key, "R2")).toEqual({ kind: "none" });
+});
