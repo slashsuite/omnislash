@@ -21,14 +21,14 @@ test("navigate Jasper pages, switch workspaces and sign out", async ({ page, con
   const link = (name: string) => menu.getByRole("link", { name, exact: true });
   const unfold = async () => {
     if (phone) {
-      await expect(link("Home")).toBeHidden();
+      await expect(link("Projects")).toBeHidden();
       await menu.getByText(/^Menu:/).click();
     }
-    await expect(link("Home")).toBeVisible();
+    await expect(link("Projects")).toBeVisible();
   };
 
   for (const workspace of ["Live", "Test"]) {
-    const base = workspace === "Live" ? "/jasper" : "/jasper/test";
+    const base = workspace === "Live" ? "/projects" : "/projects/test";
     await openPage(page, base + "/requests/new");
     const title = `Navigation ${workspace} ${info.project.name}`;
     await page.getByLabel("Title").fill(title);
@@ -43,16 +43,17 @@ test("navigate Jasper pages, switch workspaces and sign out", async ({ page, con
     const intake = new URL(page.url()).pathname;
     expect(intake).toMatch(workspace === "Live" ? /\/releases\/PRJ-\d+\/R1\/intake$/ : /\/releases\/TEST-\d+\/R1\/intake$/);
 
-    const pages = { Home: base, Projects: base + "/projects", "New request": base + "/requests/new", Steering: base + "/steering" };
+    const pages = { Projects: base, "My work": base + "/my-work", "New request": base + "/requests/new", Steering: base + "/steering" };
     for (const [name, path] of Object.entries({ Intake: intake, ...pages })) {
       await openPage(page, path);
       await expect(menu).toBeVisible();
+      if (name === "My work") await expect(page.getByRole("main").getByText(/^Signed in as Staff/)).toBeVisible();
       const current = name === "Intake" ? "Projects" : name;
       const capture = async (suffix = "") => {
         await expectNoSideScroll(page, width);
         expect(await textUnder(page.locator("body"), 14)).toEqual([]);
         if (shots && name !== "New request") {
-          await page.screenshot({ scale: "css", path: `${shots}/${workspace.toLowerCase()}-${name.toLowerCase()}-${width}${suffix}.png` });
+          await page.screenshot({ scale: "css", path: `${shots}/${workspace.toLowerCase()}-${name === "My work" ? "home" : name.toLowerCase()}-${width}${suffix}.png` });
         }
       };
       if (phone) await expect(menu.getByText(`Menu: ${current}`, { exact: true })).toBeVisible();
@@ -70,15 +71,15 @@ test("navigate Jasper pages, switch workspaces and sign out", async ({ page, con
     await expect(page).toHaveURL(pages.Steering);
     await unfold();
     await link(workspace === "Live" ? "Test" : "Live").click();
-    await expect(page).toHaveURL(workspace === "Live" ? "/jasper/test/steering" : "/jasper/steering");
+    await expect(page).toHaveURL(workspace === "Live" ? "/projects/test/steering" : "/projects/steering");
   }
 
   await unfold();
-  await page.route("**/jasper/auth/sign-out", route =>
-    route.fulfill({ status: 303, headers: { Location: "/jasper/sign-in" } }));
-  const post = page.waitForRequest("**/jasper/auth/sign-out");
+  await page.route("**/projects/auth/sign-out", route =>
+    route.fulfill({ status: 303, headers: { Location: "/projects/sign-in" } }));
+  const post = page.waitForRequest("**/projects/auth/sign-out");
   await menu.getByRole("button", { name: "Sign out" }).click();
   expect((await post).method()).toBe("POST");
-  await expect(page).toHaveURL("/jasper/sign-in");
+  await expect(page).toHaveURL("/projects/sign-in");
   await expect(menu).toHaveCount(0);
 });
