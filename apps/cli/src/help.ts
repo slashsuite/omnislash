@@ -2324,14 +2324,25 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
 
   db: {
     section: "Deploy & Ops",
-    summary: "Postgres snapshots, backups, and refreshing a personal test copy",
+    summary: "Postgres migration checks, snapshots, backups and test copies",
     usage: [
+      "db inspect <NNNN> [--json]",
       "db snapshot [flags]",
       "db fetch <snapshot> [--out <dir>] [--force]",
       "db backup [--dry-run]",
       "db clone [--target <db>] [--grant-role <role> | --no-grant] [--dry-run]",
     ],
     subcommands: {
+      inspect: {
+        summary: "Check a Postgres migration hash and its tables and indexes over SSH",
+        usage: ["db inspect <NNNN> [--json]"],
+        notes: [
+          "Set host (SSH alias), urlFile (absolute remote path) and database in db-inspect.json.",
+          "Use $XDG_CONFIG_HOME/ob/db-inspect.json or, when unset, ~/.config/ob/db-inspect.json.",
+          "Requires Bun on the host. Checks current object presence in a read-only transaction.",
+        ],
+        examples: ["db inspect 0030"],
+      },
       clone: {
         summary: "Refresh a personal test copy of live Postgres from a fresh dump, grants included",
         usage: ["db clone [--target <db>] [--grant-role <role> | --no-grant] [--dry-run]"],
