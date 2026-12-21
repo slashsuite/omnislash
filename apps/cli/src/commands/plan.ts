@@ -116,6 +116,16 @@ async function changes(s: Store, initiative: string, kind: Kind, input: Input, a
   return patch;
 }
 
+async function recordScopeChange(s: Store, row: Plan, before?: Plan) {
+  if (row.kind === "scope" && (!before || row.title !== before.title || row.scope_state !== before.scope_state)) {
+    await s.q.insert(s.t.event).values({
+      source: "jasper", type: "scope.changed", ts: new Date().toISOString(), item_id: row.id,
+      payload: JSON.stringify({ release: row.initiative + "/" + row.release, key: row.key, revision: row.revision }),
+    });
+  }
+  return row;
+}
+
 export function planAdd(store: Store, input: Input) {
   return store.txn("add planning item", async (s) => {
     const kind = kindOf(input.kind);
@@ -141,7 +151,7 @@ export function planAdd(store: Store, input: Input) {
     if (existing.some(row => row.key === key)) throw new UsageError(`${initiative} already has ${key}`);
     const patch = await changes(s, initiative, kind, input, true);
     const id = await createItem(s, { type: "planning", title, projectId: project.id }, { ...patch, initiative, kind, release, key });
-    return planRead(s, id);
+    return recordScopeChange(s, await planRead(s, id));
   });
 }
 
@@ -154,6 +164,11 @@ async function writablePlan(s: Store, id: string, action: string, expect: unknow
     throw new UsageError("invalid --expect: use a whole revision from 1");
   }
   const d = s.t.planningDetail;
+  // A scope move can enter a release whose review currently has no rows to lock.
+  if (s.kind === "postgres" && row.kind === "scope") {
+    await s.q.select({ lock: sql`pg_advisory_xact_lock(hashtext('planning'), hashtext(${row.initiative}))` })
+      .from(d).where(eq(d.item_id, row.id));
+  }
   const revision = Number(expect);
   // Never apply a future expectation to status read before a concurrent commit.
   const [saved] = revision === row.revision ? await s.q.update(d)
@@ -174,7 +189,7 @@ export function planSet(store: Store, id: string, { expect, ...input }: Input) {
     else if (!Object.keys(patch).length) throw new UsageError("plan set needs a field to change");
     const d = s.t.planningDetail;
     if (Object.keys(patch).length) await s.q.update(d).set(patch).where(eq(d.item_id, row.id));
-    return planRead(s, row.id);
+    return recordScopeChange(s, await planRead(s, row.id), row);
   });
 }
 

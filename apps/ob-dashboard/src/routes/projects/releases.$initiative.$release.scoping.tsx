@@ -1,6 +1,6 @@
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { ScopingPage } from "../../components/jasper/ScopingPage.tsx";
-import { getScoping, saveJasperConditions, saveJasperCost, saveJasperPlan, saveJasperMeasure, saveJasperScoping } from "../../server/jasper/scoping.ts";
+import { getScoping, saveJasperConditions, saveJasperCost, saveJasperOverlap, saveJasperPlan, saveJasperMeasure, saveJasperScoping } from "../../server/jasper/scoping.ts";
 
 export const Route = createFileRoute("/projects/releases/$initiative/$release/scoping")({
   loader: ({ params }) => getScoping({ data: { initiative: params.initiative, release: params.release } }),
@@ -18,6 +18,11 @@ function Scoping() {
       notice={"notice" in result ? result.notice : undefined}
       savePlan={"workspace" in result && result.view?.plans?.canEdit ? async change => {
         const response = await saveJasperPlan({ data: { ...change, ...params, workspace: result.workspace } });
+        if (!response.error) await router.invalidate();
+        return response;
+      } : undefined}
+      saveOverlap={"workspace" in result && result.view?.overlap?.canEdit ? async change => {
+        const response = await saveJasperOverlap({ data: { ...change, ...params, workspace: result.workspace } });
         if (!response.error) await router.invalidate();
         return response;
       } : undefined}

@@ -1,3 +1,4 @@
+import { ScopingOverlap, type SaveOverlap } from "./ScopingOverlap.tsx";
 import { CheckAction, CheckSummary } from "./CheckActions.tsx";
 import { checkActions, type CheckContext } from "../../lib/check-actions.ts";
 import { ScopingCost, type SaveCost } from "./ScopingCost.tsx";
@@ -56,7 +57,7 @@ function Issues({ items, what }: { items: ScopingView["questions"]; what: string
   );
 }
 
-export function ScopingPage({ checkContext, view, editor, measures, notice, savePlan, saveCost, saveConditions }: { saveConditions?: SaveConditions | undefined; saveCost?: SaveCost | undefined; checkContext?: CheckContext | undefined; savePlan?: SavePlan | undefined; measures?: MeasureActions | undefined; view: ScopingView | null; editor?: Editor | undefined; notice?: string | undefined }) {
+export function ScopingPage({ checkContext, view, editor, measures, notice, savePlan, saveCost, saveOverlap, saveConditions }: { saveConditions?: SaveConditions | undefined; saveOverlap?: SaveOverlap | undefined; saveCost?: SaveCost | undefined; checkContext?: CheckContext | undefined; savePlan?: SavePlan | undefined; measures?: MeasureActions | undefined; view: ScopingView | null; editor?: Editor | undefined; notice?: string | undefined }) {
   if (!view) {
     return (
       <div>
@@ -104,6 +105,8 @@ export function ScopingPage({ checkContext, view, editor, measures, notice, save
         </div>
       </Section>
 
+      {view.overlap && <ScopingOverlap key={[h.initiative, h.release, view.overlap.expected, view.overlap.fingerprint].join("/")}
+        review={view.overlap} save={saveOverlap} />}
       {view.cost && <ScopingCost key={"cost/" + h.initiative + "/" + h.release} cost={view.cost} save={saveCost} />}
       {view.conditions && <ScopingConditions key={"conditions/" + h.initiative + "/" + h.release} conditions={view.conditions} save={saveConditions} />}
       {view.plans && <ScopingPlans key={h.initiative + "/" + h.release} plans={view.plans} save={savePlan} />}

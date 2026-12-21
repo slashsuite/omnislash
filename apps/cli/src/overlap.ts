@@ -10,7 +10,7 @@ import type { StaffDirectory } from "./staff.ts";
 type Check = Store["t"]["overlapCheck"]["$inferSelect"];
 type Match = Store["t"]["overlapMatch"]["$inferSelect"];
 type Scope = { initiative: string; release: string };
-type IntakeGuard = (tx: Store) => Promise<void>;
+type OverlapGuard = (tx: Store) => Promise<void>;
 type Caller = { personId: number };
 
 function shared<T>(s: Store, query: PromiseLike<T>) {
@@ -36,7 +36,7 @@ async function write<P, T>(
   s: Store, directory: StaffDirectory, { personId }: Caller, input: Scope, name: string,
   parent: (db: Store, release: Root) => Promise<P>,
   save: (db: Store, release: Root, by: string, row: P) => Promise<T>,
-  guard?: IntakeGuard,
+  guard?: OverlapGuard, intakeTarget = !!guard,
 ) {
   input = { ...input };
   async function eligible(db: Store, locked = false) {
@@ -47,7 +47,7 @@ async function write<P, T>(
   }
   const { release } = await eligible(s);
   return jasperWrite(s, { directory }, { personId }, {
-    name, owner: "record_overlap", releaseId: release.id, target: guard ? `intake:${release.id}` : release.id, texts: input,
+    name, owner: "record_overlap", releaseId: release.id, target: intakeTarget ? `intake:${release.id}` : release.id, texts: input,
     async checkScreening(tx) { await eligible(tx, true); },
   }, async (tx, stamp) => {
     const current = await eligible(tx, true);
@@ -56,7 +56,8 @@ async function write<P, T>(
 }
 
 export function addOverlapCheck(s: Store, directory: StaffDirectory, caller: Caller,
-  input: Scope & { stage: Check["stage"]; reason?: string; checkedOn: string; dueOn: string }, guard?: IntakeGuard) {
+  input: Scope & { stage: Check["stage"]; reason?: string; checkedOn: string; dueOn: string }, guard?: OverlapGuard,
+  afterInsert?: (tx: Store, check: Check) => Promise<void>) {
   const { stage, reason, checkedOn, dueOn } = input;
   return write(s, directory, caller, input, "overlap.check", async () => undefined, async (tx, release, by) => {
     if (!["intake", "scoping", "change"].includes(stage)) throw new UsageError("Invalid check stage");
@@ -65,12 +66,13 @@ export function addOverlapCheck(s: Store, directory: StaffDirectory, caller: Cal
     const [row] = await tx.q.insert(tx.t.overlapCheck).values({
       release_id: release.id, stage, reason: reason?.trim() || null, checked_on: checkedOn, due_on: dueOn, recorded_by: by,
     }).returning();
+    await afterInsert?.(tx, row!);
     return row!;
-  }, guard);
+  }, guard, !!guard && stage === "intake");
 }
 
 export function addOverlapMatch(s: Store, directory: StaffDirectory, caller: Caller,
-  input: Scope & { checkId: number; kind: Match["kind"]; target: string; note: string; recordedOn: string }, guard?: IntakeGuard) {
+  input: Scope & { checkId: number; kind: Match["kind"]; target: string; note: string; recordedOn: string }, guard?: OverlapGuard) {
   const { checkId, kind, target, note, recordedOn, initiative } = input;
   return write(s, directory, caller, input, "overlap.match", async (db, release) => {
     const { overlapCheck: checks, capability: c, initiative: i } = db.t;
