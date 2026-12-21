@@ -1,3 +1,4 @@
+import { scopingStory } from "../../../apps/cli/test/scoping-plan-story.ts";
 import { planAdd, planList, planRead, planSet } from "../../../apps/cli/src/commands/plan.ts";
 import { expect, test } from "bun:test";
 import { openStore } from "../../../apps/cli/src/db/store.ts";
@@ -26,6 +27,16 @@ test("initiative planning on Postgres", async () => {
     const refused = results.find(r => r.status === "rejected");
     expect(String(refused?.reason)).toContain("belongs to project");
     expect(await planList(store, { initiative: first.initiative })).toHaveLength(1);
+  } finally {
+    await store.close?.();
+    await lease.release();
+  }
+}, 120_000);
+test("signed scoping on Postgres", async () => {
+  const lease = await leaseRealPgDb();
+  const store = await openStore({ kind: "postgres", connection: lease.options as unknown as Record<string, unknown> });
+  try {
+    await scopingStory(store);
   } finally {
     await store.close?.();
     await lease.release();

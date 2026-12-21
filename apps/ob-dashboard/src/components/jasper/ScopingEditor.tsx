@@ -1,0 +1,92 @@
+import { useState } from "react";
+import type { editableRecords } from "../../server/jasper/scoping-facts.ts";
+import type { SaveResult } from "../../server/jasper/scoping-write.ts";
+import type { ScopingInput } from "../../../../cli/src/scoping-plan.ts";
+
+export type Editor = {
+  records: Awaited<ReturnType<typeof editableRecords>>;
+  save: (change: Pick<ScopingInput, "kind" | "id" | "expect" | "fields">) => Promise<SaveResult>;
+  reload: () => Promise<void>;
+};
+const control = "block w-full min-w-0 rounded border bg-transparent p-2";
+const button = "rounded border px-3 py-2 disabled:opacity-50";
+const kinds = ["requirement", "criterion", "question", "risk"];
+
+export function ScopingEditor({ records, save, reload }: Editor) {
+  const [choice, choose] = useState(records[0]?.id ?? "new-requirement");
+  // Keep the revision that populated the form even if the router refreshes its loader.
+  const [draft, edit] = useState<{ row: Editor["records"][number] | undefined }>();
+  const [pending, wait] = useState(false);
+  const [result, report] = useState<SaveResult>({});
+  const row = draft ? draft.row : records.find(x => x.id === choice);
+  const kind = row?.kind ?? choice.slice(4);
+  const value = (name: string) => String(row?.fields[name] ?? "");
+  const link = (name: string, label: string, target: string) => (
+    <label>{label}
+      <select className={control} name={name} defaultValue={value(name)} required={name === "covers"}>
+        <option value="">{name === "covers" ? "Choose a requirement" : "None"}</option>
+        {records.filter(x => x.kind === target).map(x => <option key={x.id} value={x.key}>{x.key} · {x.title}</option>)}
+      </select>
+    </label>
+  );
+  async function submit(form?: HTMLFormElement) {
+    if (pending || (form && result.stale)) return;
+    wait(true);
+    report({});
+    try {
+      if (form) {
+        const data = new FormData(form);
+        const fields: ScopingInput["fields"] = {};
+        data.forEach((v, k) => { fields[k] = String(v); });
+        if (kind === "question" || kind === "risk") fields.blocking = data.has("blocking");
+        const reply = await save({ kind, fields, ...(row && { id: row.id, expect: row.revision }) });
+        if (reply.error) { report(reply); return; }
+      }
+      await reload();
+      edit(undefined);
+    } catch {
+      report({ error: "Could not confirm the latest changes. Reload before trying again.", stale: true });
+    } finally { wait(false); }
+  }
+  return <section aria-label="Scoping editor" className="space-y-3 rounded border p-4">
+    {!draft ? <>
+      <label>Planning record
+        <select className={control} value={choice} onChange={e => choose(e.target.value)}>
+          {kinds.map(k => <option key={k} value={"new-" + k}>New {k}</option>)}
+          {records.map(x => <option key={x.id} value={x.id}>{x.key} · {x.title}</option>)}
+        </select>
+      </label>
+      <button className={button} onClick={() => edit({ row })}>{row ? "Edit record" : "Add " + kind}</button>
+    </> : <form onSubmit={e => { e.preventDefault(); void submit(e.currentTarget); }}>
+      <fieldset disabled={pending} className="grid min-w-0 gap-3">
+        <legend className="mb-3 font-semibold">{row ? row.key + " · " + row.title : "New " + kind}</legend>
+        {kind === "scope" ? <label>Scope state
+          <select className={control} name="scope_state" required defaultValue={value("scope_state")}>
+            <option value="">Choose In or Out</option><option value="in">In</option><option value="out">Out</option>
+          </select>
+        </label> : <>
+          <label>Title<input className={control} required name="title" defaultValue={row?.title} /></label>
+          {kind === "requirement" && <>
+            <label>Priority<select className={control} required name="priority" defaultValue={value("priority") || "must"}>
+              <option value="must">Must</option><option value="should">Should</option><option value="could">Could</option>
+            </select></label>
+            {link("scope", "Scope", "scope")}
+            <label>Rollout step<input className={control} name="step" type="number" min="1" max="2147483647" defaultValue={value("step")} /></label>
+          </>}
+          {kind === "criterion" && link("covers", "Covers", "requirement")}
+          {kind === "question" && link("test", "Test", "criterion")}
+          {(kind === "question" || kind === "risk") &&
+            <label><input type="checkbox" name="blocking" defaultChecked={!row || !!row.fields.blocking} /> Blocking</label>}
+          <label>Owner<input className={control} name="owner" defaultValue={value("owner")} /></label>
+          <label>Due<input className={control} name="due" type="date" defaultValue={value("due")} /></label>
+        </>}
+        {result.error && <p role="alert">{result.error}</p>}
+        <div className="flex flex-wrap gap-2">
+          <button className={button} disabled={result.stale} type="submit">{pending ? "Saving…" : "Save"}</button>
+          <button className={button} type="button" onClick={() => { edit(undefined); report({}); }}>Cancel</button>
+          {result.stale && <button className={button} type="button" onClick={() => void submit()}>Reload Scoping</button>}
+        </div>
+      </fieldset>
+    </form>}
+  </section>;
+}

@@ -2,7 +2,7 @@
 // @vitest-environment happy-dom
 // The Scoping page: the freeze button stays closed, each failing check shows its gaps, the coverage draft label
 // follows the coverage state, and scope shows its counts.
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { ScopingPage } from "../components/jasper/ScopingPage.tsx";
 import type { ScopingView } from "../server/jasper/scoping-facts.ts";
@@ -60,4 +60,41 @@ describe("ScopingPage", () => {
     render(<ScopingPage view={null} />);
     expect(screen.getByRole("heading", { name: "No release" })).toBeTruthy();
   });
+});
+
+it("lets the PM cancel and reload a stale edit", async () => {
+  let saves = 0;
+  let reloads = 0;
+  render(<ScopingPage view={view()} editor={{ records: [{ id: "1", key: "S1", kind: "scope", revision: 1, title: "First area", fields: { scope_state: "out" } }],
+    save: async () => { saves++; return { error: "Record changed", stale: true }; },
+    reload: async () => { reloads++; } }} />);
+  const edit = () => fireEvent.click(screen.getByRole("button", { name: "Edit record" }));
+  edit();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(saves).toBe(0);
+  edit();
+  fireEvent.change(screen.getByLabelText("Scope state"), { target: { value: "in" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("Record changed");
+  fireEvent.click(screen.getByRole("button", { name: "Reload Scoping" }));
+  expect(reloads).toBe(1);
+});
+
+it("keeps the draft revision across a background refresh and reports a pending save", async () => {
+  let revision: number | undefined;
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  const page = (version: number) => <ScopingPage view={view()} editor={{
+    records: [{ id: "1", key: "Q1", kind: "question", revision: version, title: "Which day?", fields: { blocking: true } }],
+    save: async change => { revision = change.expect; await pending; return {}; },
+    reload: async () => {},
+  }} />;
+  const { rerender } = render(page(1));
+  fireEvent.click(screen.getByRole("button", { name: "Edit record" }));
+  rerender(page(2));
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(revision).toBe(1);
+  expect(screen.getByRole("button", { name: "Saving…" })).toBeTruthy();
+  finish();
+  expect(await screen.findByRole("button", { name: "Edit record" })).toBeTruthy();
 });
