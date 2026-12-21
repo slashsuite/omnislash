@@ -19,7 +19,7 @@ async function fixture() {
   await setConfig(s, "jasper_signin_domain", "example.test");
   const story = await preparePackage(s);
   const viewer = session(story.personId);
-  const read = async (older?: { ts: string; id: number }) => {
+  const read = async (older?: number) => {
     const page = await releaseActivity(s, viewer, "PRJ-14", "R1", older);
     if (page.kind !== "ok") throw new Error("Missing release");
     return page;
@@ -98,9 +98,12 @@ test("only exact direct and verified indirect targets survive malformed and adja
 test("same-time pages resume after 1000 unrelated writes and after the 25th match", async () => {
   const { s, read, event, releaseId } = await fixture();
   await s.q.insert(s.t.event).values([event(releaseId, "plan.set"), ...Array.from({ length: 25 }, () => event(releaseId))]);
-  for (let i = 0; i < 11; i++) await s.q.insert(s.t.event).values(Array.from({ length: 100 }, () => event(releaseId + "0")));
+  for (let i = 0; i < 11; i++) await s.q.insert(s.t.event).values(Array.from({ length: 100 }, () => ({
+    ...event(releaseId + "0"), ts: "2026-12-21 09:01:00",
+  })));
   const sparse = await read();
   expect(sparse.rows).toEqual([]);
+  expect(sparse.cursor).toBeGreaterThan(0);
   const full = await read(sparse.cursor!);
   expect(full.rows.map(r => r.label)).toEqual(Array(25).fill("Planning item added"));
   expect(await read(full.cursor!)).toEqual({ kind: "ok", cursor: null, rows: [{ ts, label: "Planning item updated", actor: "Staff member" }] });

@@ -9,11 +9,11 @@ afterEach(cleanup);
 
 const params = { initiative: "TEST-1", release: "R1" };
 const ts = "2026-12-21T11:03:00.000Z";
-const cursor = { ts, id: 20 };
+const cursor = 20;
 const first = { label: "Plan signed", ts, actor: "Sam Lee" };
 
 it("appends earlier activity across empty batches and stops at the end", async () => {
-  vi.mocked(getReleaseActivity).mockResolvedValueOnce({ kind: "ok", rows: [first], cursor: { ts, id: 8 } })
+  vi.mocked(getReleaseActivity).mockResolvedValueOnce({ kind: "ok", rows: [first], cursor: 8 })
     .mockResolvedValueOnce({ kind: "ok", rows: [{ ...first, label: "Package frozen" }], cursor: null });
   render(<ReleaseActivity {...params} data={{ kind: "ok", rows: [], cursor }} />);
   const earlier = screen.getByRole("button", { name: "Earlier activity" });

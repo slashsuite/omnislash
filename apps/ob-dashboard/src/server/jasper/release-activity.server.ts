@@ -75,7 +75,7 @@ async function verifiedTargets(s: Store, targets: string[], initiative: string, 
   return verified;
 }
 
-export async function releaseActivity(s: Store, session: Session | null, initiative: string, release: string, older?: Cursor) {
+export async function releaseActivity(s: Store, session: Session | null, initiative: string, release: string, older?: number) {
   if (!session?.person.staff) return none;
   const workspace = await releaseWorkspace(s, initiative, release);
   if (!workspace) return none;
@@ -85,7 +85,15 @@ export async function releaseActivity(s: Store, session: Session | null, initiat
   const { signinPerson: person } = s.t;
   const showNames = !session.smoke && view.initiative.smoke_run_id === null;
   const matches: { ts: string; label: string; actor: string | null }[] = [];
-  let cursor: Cursor | null = older ?? null;
+  // Keep the journal's exact timestamp ordering even for older or malformed timestamp strings.
+  let cursor: Cursor | null = null;
+  if (older !== undefined) {
+    const e = s.t.event;
+    const [position] = await s.q.select({ ts: e.ts, id: e.id }).from(e)
+      .where(and(eq(e.id, older), eq(e.source, "jasper"), eq(e.type, "jasper.write")));
+    if (!position) return none;
+    cursor = position;
+  }
   for (let batch = 0; batch < 10; batch++) {
     const before: Cursor | null = cursor;
     const events = await s.q.query.event.findMany({
@@ -120,5 +128,5 @@ export async function releaseActivity(s: Store, session: Session | null, initiat
     }
   }
   const rows: Entry[] = matches.map(({ ts, label, actor }) => ({ ts, label, actor: names.get(actor ?? "") ?? "Staff member" }));
-  return { kind: "ok" as const, rows, cursor };
+  return { kind: "ok" as const, rows, cursor: cursor?.id ?? null };
 }
