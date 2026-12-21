@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, like } from "drizzle-orm";
 import { validDate } from "../../../platform/state-machine/src/release-checks.ts";
 import type { Store } from "./db/store.ts";
 import { UsageError } from "./errors.ts";
@@ -45,8 +45,8 @@ type Scope = { initiative: string; release: string; workspace: "live" | "test"; 
 type Evidence = {
   applicability: "used" | "unused";
   policy?: Policy;
-  maker?: string;
-  applicationEndBy?: string;
+  declarationRevision?: number;
+  endRevision?: number;
   approvedOn?: string;
   approvedApplicationEnd?: string;
   firstUse?: string;
@@ -190,7 +190,7 @@ export async function staffCollectionAllowed(s: Store, scope: Scope, calendar: C
   );
 }
 
-function transition(old: Evidence | undefined, input: Scope & Action, today: string, actor: string) {
+function transition(old: Evidence | undefined, input: Scope & Action, today: string) {
   const { rule, action } = input;
   const state = evaluate(old, rule, today, false);
   requireRule(!old?.completedOn);
@@ -199,7 +199,7 @@ function transition(old: Evidence | undefined, input: Scope & Action, today: str
     const e: Evidence = old ?? { applicability: "unused", dates: {}, corrected: [], deleted: [] };
     delete e.approvedOn;
     delete e.approvedApplicationEnd;
-    e.maker = actor;
+    e.declarationRevision = input.revision;
     if (input.action === "unused") {
       requireRule(!e.firstUse);
       delete e.policy;
@@ -217,13 +217,13 @@ function transition(old: Evidence | undefined, input: Scope & Action, today: str
   const e = old;
   switch (action) {
     case "approve":
-      requireRule(!e.approvedOn && !state.expired && !e.contested && !e.objection && e.maker && e.maker !== actor);
+      requireRule(!e.approvedOn && !state.expired && !e.contested && !e.objection);
       if (rule === "SR-4" && e.applicability === "used") {
-        requireRule(validDate(e.dates.applicationEnd) && e.applicationEndBy && e.applicationEndBy !== actor);
+        requireRule(validDate(e.dates.applicationEnd));
         e.approvedApplicationEnd = e.dates.applicationEnd;
       }
       e.approvedOn = today;
-      delete e.maker;
+      delete e.declarationRevision;
       break;
     case "dates": {
       const keys = Object.keys(input.dates) as (keyof Dates)[];
@@ -237,7 +237,7 @@ function transition(old: Evidence | undefined, input: Scope & Action, today: str
             (!e.dates[key] || (key !== "applicationEnd" && date < e.dates[key])),
         );
         if (key === "applicationEnd") {
-          e.applicationEndBy = actor;
+          e.endRevision = input.revision;
           if (e.applicability === "used") {
             delete e.approvedOn;
             delete e.approvedApplicationEnd;
@@ -317,13 +317,43 @@ function transition(old: Evidence | undefined, input: Scope & Action, today: str
     e.objection !== "pending"
   ) {
     delete e.policy;
-    delete e.maker;
-    delete e.applicationEndBy;
+    delete e.declarationRevision;
+    delete e.endRevision;
     e.corrected = [];
     e.deleted = [];
     e.completedOn = today;
   }
   return e;
+}
+
+// Keep identities in the existing write audit only. Each successful command
+// stamps its input revision in the target atomically with the rule update.
+async function independentOf(
+  tx: Store,
+  target: string,
+  revision: number | undefined,
+  action: string,
+  personId: number,
+  email: string,
+) {
+  requireRule(revision !== undefined);
+  const t = tx.t.event;
+  const key = target + ":" + revision;
+  const rows = await tx.q
+    .select({ payload: t.payload })
+    .from(t)
+    .where(and(eq(t.source, "jasper"), eq(t.type, "jasper.write"), like(t.payload, '%"target":"' + key + '"%')));
+  requireRule(rows.length === 1 && rows[0]?.payload);
+  const stamp = JSON.parse(rows[0].payload);
+  requireRule(
+    stamp.target === key &&
+      stamp.write === "staff." + action &&
+      stamp.session === true &&
+      Number.isSafeInteger(stamp.person_id) &&
+      stamp.person_id !== personId &&
+      typeof stamp.accountable === "string" &&
+      stamp.accountable !== email,
+  );
 }
 
 export async function writeStaffRecord(
@@ -377,7 +407,6 @@ export async function writeStaffRecord(
     const actor = await resolveActor(tx, directory, caller, {
       releaseId,
       at,
-      ...(evidence?.maker ? { madeBy: evidence.maker } : {}),
     });
     requireRule(actor && actor.email === person.email.toLowerCase() && (!bound || bound === actor.email));
     bound = actor.email;
@@ -385,6 +414,19 @@ export async function writeStaffRecord(
     else {
       const route = await ioRouting(tx, directory, at);
       requireRule(mayDecide(actor, decision) && [...route.io, ...route.deputyIo].includes(actor.email));
+    }
+    if (action === "approve") {
+      requireRule(evidence);
+      await independentOf(
+        tx,
+        target,
+        evidence.declarationRevision,
+        evidence.applicability === "used" ? "record" : "unused",
+        personId,
+        actor.email,
+      );
+      if (rule === "SR-4" && evidence.applicability === "used")
+        await independentOf(tx, target, evidence.endRevision, "dates", personId, actor.email);
     }
     if (["record", "unused", "approve", "collect"].includes(action)) {
       requireRule(row.r.state === "active" && !(await hasOpenHold(tx, target)));
@@ -405,7 +447,7 @@ export async function writeStaffRecord(
       }
     }
 
-    return transition(evidence, input, local.format(now), actor.email);
+    return transition(evidence, input, local.format(now));
   }
   await s.txn("check staff record", current);
   const texts =

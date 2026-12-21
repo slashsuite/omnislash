@@ -12,7 +12,15 @@ import {
 } from "../src/staff-records.ts";
 import { openChecklist, markDiscovery, recordItem, signItem } from "../src/popia.ts";
 
-export const cases = ["lifecycle", "cancel", "close", "policy first", "end first"] as const;
+export const cases = [
+  "lifecycle",
+  "cancel",
+  "close",
+  "policy first",
+  "end first",
+  "pending unused",
+  "approved unused",
+] as const;
 export async function staffStory(s: Store, scenario: (typeof cases)[number]) {
   const cancel = scenario === "cancel" || scenario === "close";
   const { q, t } = s;
@@ -71,6 +79,18 @@ export async function staffStory(s: Store, scenario: (typeof cases)[number]) {
   const write = (revision: number, change: Action, who = io) =>
     writeStaffRecord(s, directory, who, { ...scope, rule, revision, ...change }, calendar);
   const allowed = (revision: number) => staffCollectionAllowed(s, { ...scope, rule, revision }, calendar);
+  if (scenario === "pending unused" || scenario === "approved unused") {
+    rule = "SR-4";
+    await write(0, { action: "unused" }, pm);
+    await write(1, { action: "dates", dates: { applicationEnd: "2027-04-01" } }, pm);
+    if (scenario === "approved unused") await write(2, { action: "approve" });
+    date = "2027-04-01";
+    const [stored] = await q.select().from(t.staffRecord);
+    expect(stored!.evidence).not.toMatch(/example.test|person:|applicationEndBy|"maker"/);
+    expect((await status()).expired).toBe(true);
+    expect(await work()).toEqual([]);
+    return;
+  }
   if (scenario === "policy first" || scenario === "end first") {
     rule = "SR-4";
     const successor = await login("successor");
