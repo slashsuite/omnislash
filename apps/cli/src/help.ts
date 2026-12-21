@@ -807,12 +807,12 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       },
       set: {
         summary: "Update a document's body and/or title, preserving prior version",
-        usage: ["doc set <id|ref> (--body <text> | --body-file <file>) [--title <t>] [--expect-version <n>]"],
+        usage: ["doc set <id|ref> [--body <text> | --body-file <file>] [--title <t>] [--expect-version <n>]"],
         flags: [
           { flag: "--body <text>", description: "Replacement body text" },
           { flag: "--body-file <file>", description: "Read replacement body from a local file" },
           { flag: "--title <text>", description: "Optional new document title" },
-          { flag: "--expect-version <n>", description: "Save only if the current version is n" },
+          { flag: "--expect-version <n>", description: "Save only if the current version is n. Required for documents in any package snapshot." },
         ],
         examples: ["doc set OPS-4 --body-file runbook.md --expect-version 3"],
       },
