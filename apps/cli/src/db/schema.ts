@@ -1508,6 +1508,23 @@ export const steeringDecision = sqliteTable("steering_decision", {
 	decided_at: text().notNull(),
 }, (t) => [uniqueIndex("steering_decision_release_n").on(t.release_id, t.n)]);
 
+export const measureRevision = sqliteTable("measure_revision", {
+  release_id: text().notNull().references(() => initiativeRelease.id),
+  revision: integer().notNull(),
+  definition: text().notNull(),
+  recorded_by: integer().notNull().references(() => signinPerson.id),
+  recorded_at: text().notNull(),
+}, (t) => [uniqueIndex("measure_version").on(t.release_id, t.revision)]);
+
+export const measureSignature = sqliteTable("measure_signature", {
+  release_id: text().notNull().references(() => initiativeRelease.id),
+  revision: integer().notNull(),
+  assignment_id: integer().notNull().references(() => projectRole.id),
+  staff_id: integer().references(() => staffRole.id),
+  person_id: integer().notNull().references(() => signinPerson.id),
+  signed_at: text().notNull(),
+}, (t) => [index("measure_signatures").on(t.release_id, t.revision)]);
+
 export const overlapCheck = sqliteTable("overlap_check", {
   id: integer().primaryKey({ autoIncrement: true }),
   release_id: text().notNull().references(() => initiativeRelease.id),

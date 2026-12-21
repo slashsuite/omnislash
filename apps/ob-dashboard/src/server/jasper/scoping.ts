@@ -1,3 +1,5 @@
+import { UsageError, AppError } from "../../../../cli/src/errors.ts";
+import { measureAccess, writeMeasure, type MeasureInput } from "../../../../cli/src/measure-definition.ts";
 import { scopingAccess, type ScopingInput } from "../../../../cli/src/scoping-plan.ts";
 import { staffDirectoryFor } from "../../../../cli/src/staff-admin.ts";
 import { scopingWrite } from "./scoping-write.ts";
@@ -8,7 +10,8 @@ import { editableRecords, scopingFor } from "./scoping-facts.ts";
 import { requestSession } from "./session.ts";
 
 const input = (d: { initiative: string; release: string }) => {
-  if (!d || typeof d.initiative !== "string" || typeof d.release !== "string") throw new Error("initiative and release required");
+  if (!d || typeof d.initiative !== "string" || typeof d.release !== "string")
+    throw new Error("initiative and release required");
   return { initiative: d.initiative, release: d.release };
 };
 
@@ -24,9 +27,24 @@ export const getScoping = createServerFn({ method: "GET" })
     if (!workspace) return { signedIn: true, view: null } as const;
     const result = await scopingFor(store, person, data.initiative, data.release);
     if (session.smoke) return { ...result, workspace };
+    const measureRoles = await measureAccess(
+      store,
+      staffDirectoryFor(store),
+      data.initiative + "/" + data.release,
+      person.personId,
+    );
     const access = await scopingAccess(store, staffDirectoryFor(store), person.personId, { ...data, workspace });
-    if (access.error) return { ...result, workspace, notice: access.error };
-    return { ...result, workspace, records: await editableRecords(store, data.initiative, data.release) };
+    if (access.error)
+      return {
+        ...result,
+        workspace,
+        measureRoles,
+        notice:
+          measureRoles.owner && !measureRoles.pm
+            ? "Planning records are read only for the business owner."
+            : access.error,
+      };
+    return { ...result, workspace, measureRoles, records: await editableRecords(store, data.initiative, data.release) };
   });
 
 export const saveJasperScoping = createServerFn({ method: "POST" })
@@ -35,4 +53,23 @@ export const saveJasperScoping = createServerFn({ method: "POST" })
     const session = await requestSession();
     const store = await providedStore();
     return scopingWrite(store, staffDirectoryFor(store), session, data);
+  });
+
+export const saveJasperMeasure = createServerFn({ method: "POST" })
+  .validator((data: MeasureInput) => data)
+  .handler(async ({ data }) => {
+    const session = await requestSession();
+    if (!session?.person.staff || session.smoke) return { error: "Sign in with an assigned staff account." };
+    const store = await providedStore();
+    try {
+      await writeMeasure(store, staffDirectoryFor(store), session.person, data);
+      return { error: null };
+    } catch (error) {
+      return {
+        error:
+          error instanceof UsageError || error instanceof AppError
+            ? error.message
+            : "Could not save. Check your assignment and reload the current version.",
+      };
+    }
   });

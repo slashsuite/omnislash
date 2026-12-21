@@ -1,3 +1,4 @@
+import { MeasureEditor, type MeasureActions } from "./MeasureEditor.tsx";
 import { ScopingEditor, type Editor } from "./ScopingEditor.tsx";
 import type { ReactNode } from "react";
 import type { ScopingView } from "../../server/jasper/scoping-facts.ts";
@@ -49,7 +50,7 @@ function Issues({ items, what }: { items: ScopingView["questions"]; what: string
   );
 }
 
-export function ScopingPage({ view, editor, notice }: { view: ScopingView | null; editor?: Editor | undefined; notice?: string | undefined }) {
+export function ScopingPage({ view, editor, measures, notice }: { measures?: MeasureActions | undefined; view: ScopingView | null; editor?: Editor | undefined; notice?: string | undefined }) {
   if (!view) {
     return (
       <main className="mx-auto max-w-4xl px-4 py-10 sm:px-6">
@@ -84,6 +85,9 @@ export function ScopingPage({ view, editor, notice }: { view: ScopingView | null
       {notice && <p>{notice}</p>}
       {editor && <ScopingEditor key={h.initiative + h.release} {...editor} />}
 
+      {view.measure && <Section title="Team measures">
+        <MeasureEditor key={h.initiative + "/" + h.release + "/" + view.measure.revision} record={view.measure} actions={measures} active={h.stage===3 && h.state==="active"} />
+      </Section>}
       <Section title="Freeze readiness">
         <ul className="space-y-2">
           {checks.map((c) => (

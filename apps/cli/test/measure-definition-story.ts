@@ -1,0 +1,162 @@
+import { eq } from "drizzle-orm";
+import { expect } from "bun:test";
+import type { Store } from "../src/db/store.ts";
+import { createSigninSession } from "../src/jasper-signin.ts";
+import { createRequest } from "../src/release-intake.ts";
+import { measureRecord, writeMeasure, type MeasureInput } from "../src/measure-definition.ts";
+
+export async function measureStory(s: Store, check?: (pass: boolean) => Promise<void>) {
+  const { q, t } = s;
+  const directory = { employment: async () => "active" as const };
+  const login = async (name: string, subject = name) => ({
+    personId: await createSigninSession(
+      s,
+      {
+        google_sub: subject,
+        email: name + "@example.test",
+        name,
+        hd: "example.test",
+      },
+      subject,
+    ),
+  });
+  const pm = await login("pm"),
+    owner = await login("business_owner"),
+    data = await login("data_owner");
+  const { key, releaseId } = await createRequest(s, directory, pm, {
+    title: "Labels",
+    business: "Shipping",
+    problem: "Slow",
+    volume: "Daily",
+    whoToday: "Packers",
+    success: "Faster",
+    safeExample: "Box",
+  });
+  const at = new Date().toISOString();
+  await q.insert(t.staffRole).values({ role: "pm", email: "pm@example.test", set_by: "CEO", set_at: at });
+  for (const role of ["pm", "business_owner", "data_owner"] as const)
+    await q
+      .insert(t.projectRole)
+      .values({ initiative_key: key, role, email: role + "@example.test", assigned_by: "CEO", assigned_at: at });
+  const scope = { initiative: key, release: "R1", workspace: "live" } as const;
+  const read = () => measureRecord(s, releaseId, directory);
+  const change = {
+    action: "define" as const,
+    definition: {
+      register: "Orders",
+      countRule: "Once per order",
+      exclusions: [],
+      qualityLimits: ["No duplicates"],
+      sample: "All orders",
+      savingsFormula: "Time saved times rate",
+      measures: [{ key: "Time", unit: "min" }],
+    },
+  };
+  const save = (revision: number, caller = pm) => writeMeasure(s, directory, caller, { ...scope, revision, ...change });
+  await expect(save(0)).rejects.toThrow();
+  await q.update(t.initiativeRelease).set({ stage: 3 });
+  await expect(save(0, data)).rejects.toThrow();
+  const invalid = (patch: object, caller = pm) =>
+    writeMeasure(s, directory, caller, { ...scope, revision: 0, ...patch } as MeasureInput);
+  await expect(save(0, owner)).rejects.toThrow();
+  await expect(save(0, await login("pm", "jasper-smoke"))).rejects.toThrow();
+  for (const measures of [
+    [{ key: "Time", unit: "min", day30: {} }],
+    [
+      { key: "Time", unit: "min" },
+      { key: "time", unit: "hours" },
+    ],
+    [{ key: " ", unit: "days" }],
+  ]) {
+    await expect(invalid({ ...change, definition: { ...change.definition, measures } })).rejects.toThrow();
+  }
+  await expect(
+    invalid({ ...change, workspace: "test", definition: { ...change.definition, sample: "1234567890" } }),
+  ).rejects.toThrow();
+  expect(await q.select().from(t.heldInput)).toHaveLength(0);
+  const edits = await Promise.allSettled([save(0), save(0)]);
+  expect(edits.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+  const sign = (action: "sign_pm" | "sign_owner", revision: number, caller = action === "sign_pm" ? pm : owner) =>
+    writeMeasure(s, directory, caller, { ...scope, action, revision });
+  await expect(sign("sign_pm", 1)).rejects.toThrow();
+  const day = { success: { op: "<", value: 5 }, failure: { op: ">=", value: 9 } } as const;
+  const limits = { revision: 1, action: "limits", limits: [{ key: "Time", day30: day, day90: day }] };
+  await expect(invalid(limits)).rejects.toThrow();
+  for (const success of [
+    { op: "=", value: 2 },
+    { op: "<", value: NaN },
+    { op: ">", value: Infinity },
+  ]) {
+    await expect(invalid({ ...limits, limits: [{ key: "Time", day30: { success } }] }, owner)).rejects.toThrow();
+  }
+  await expect(invalid({ ...limits, definition: change.definition }, owner)).rejects.toThrow();
+  await writeMeasure(s, directory, owner, {
+    ...scope,
+    revision: 1,
+    action: "limits",
+    limits: [{ key: "Time", day30: day, day90: day }],
+  });
+  await Promise.all([sign("sign_owner", 2), sign("sign_pm", 2)]);
+  await save(2);
+  expect((await read()).gaps).toEqual([]);
+  await expect(sign("sign_pm", 2)).rejects.toThrow();
+  await expect(save(1)).rejects.toThrow();
+
+  await check?.(true);
+  await q.update(t.projectRole).set({ ended_at: at }).where(eq(t.projectRole.role, "business_owner"));
+  await check?.(false);
+  expect(await read()).toMatchObject({ owner: null, pm: { name: "pm" } });
+  await expect(sign("sign_owner", 2)).rejects.toThrow();
+  await q.insert(t.projectRole).values({
+    initiative_key: key,
+    role: "business_owner",
+    email: "data_owner@example.test",
+    assigned_by: "CEO",
+    assigned_at: at,
+  });
+  await sign("sign_owner", 2, data);
+  await check?.(true);
+  await q.update(t.staffRole).set({ ended_at: at });
+  expect(await read()).toMatchObject({ pm: null, owner: { name: "data_owner" } });
+  await q.insert(t.staffRole).values({ role: "pm", email: "pm@example.test", set_by: "CEO", set_at: at });
+  await check?.(false);
+  await sign("sign_pm", 2);
+  await check?.(true);
+  expect(await q.select().from(t.measureSignature)).toHaveLength(4);
+  const correct = (revision: number, patch: object) =>
+    invalid({ ...change, revision, definition: { ...change.definition, ...patch } });
+  await correct(2, { sample: "Every team" });
+  expect(await read()).toMatchObject({ pm: null, owner: null, complete: true });
+  await check?.(false);
+  await sign("sign_pm", 3);
+  await sign("sign_owner", 3, data);
+  await q
+    .insert(t.packageSnapshot)
+    .values({
+      id: "frozen",
+      release_id: releaseId,
+      n: 1,
+      doc_item_id: "doc",
+      doc_version: 1,
+      frozen_by: "pm",
+      person_id: pm.personId,
+      frozen_at: at,
+    });
+  await expect(save(3)).rejects.toThrow("frozen");
+  expect((await read()).definition).toBeNull();
+  await check?.(false);
+  await q.delete(t.packageSnapshot).where(eq(t.packageSnapshot.id, "frozen"));
+  await correct(3, { measures: [{ key: "Time", unit: "hours" }] });
+  expect((await read()).definition?.measures).toEqual([{ key: "Time", unit: "hours" }]);
+  await invalid({ ...limits, revision: 4, limits: [{ key: "Time", day30: day }] }, data);
+  await expect(sign("sign_owner", 5, data)).rejects.toThrow();
+  await correct(5, { measures: [{ key: "Speed", unit: "hours" }] });
+  expect((await read()).definition?.measures).toEqual([{ key: "Speed", unit: "hours" }]);
+  expect(await q.select().from(t.measureRevision)).toHaveLength(6);
+  expect(
+    (await q.select().from(t.event)).some((e) => e.type === "jasper.write" && e.payload?.includes("measure.sign_pm")),
+  ).toBe(true);
+  await expect(correct(5, { sample: "1234567890" })).rejects.toThrow("Stale");
+  await expect(correct(6, { sample: "1234567890" })).rejects.toThrow("held");
+  await expect(save(6)).rejects.toThrow("hold");
+}

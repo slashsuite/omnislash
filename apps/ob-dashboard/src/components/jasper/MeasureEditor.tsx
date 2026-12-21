@@ -1,0 +1,259 @@
+import { useState } from "react";
+import type { MeasureChange } from "../../../../cli/src/measure-definition.ts";
+import type { ScopingView } from "../../server/jasper/scoping-facts.ts";
+
+export type MeasureActions = { pm: boolean; owner: boolean; save: (change: MeasureChange) => Promise<void> };
+type RecordView = NonNullable<ScopingView["measure"]>;
+const fields = {
+  register: "Register",
+  countRule: "Count rule",
+  sample: "Team sample",
+  savingsFormula: "Savings formula",
+  exclusions: "Exclusions",
+  qualityLimits: "Quality limits",
+};
+const days = ["day30", "day90"] as const;
+const outcomes = ["success", "failure"] as const;
+const button = "min-h-11 rounded border px-3 py-2 font-medium disabled:opacity-50";
+const control = "block w-full min-w-0 rounded border p-2 bg-transparent";
+export function MeasureEditor({
+  record: r,
+  actions,
+  active,
+}: {
+  record: RecordView;
+  actions: MeasureActions | undefined;
+  active: boolean;
+}) {
+  const d = r.definition;
+  const [editing, setEditing] = useState<"define" | "limits" | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [rows, setRows] = useState<number[]>([]);
+  const can = active && !r.frozen && !r.hold && actions;
+  const pm = can && actions.pm,
+    owner = can && actions.owner;
+  const measures = d?.measures ?? [];
+  function cancel() {
+    setEditing(null);
+    setError("");
+  }
+  async function submit(change: MeasureChange) {
+    if (!actions || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await actions.save(change);
+      cancel();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not save. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  function save(form: HTMLFormElement) {
+    const data = new FormData(form);
+    const text = (key: string) => String(data.get(key) ?? "");
+    const lines = (key: string) =>
+      text(key)
+        .split("\n")
+        .map((x) => x.trim())
+        .filter(Boolean);
+    if (editing === "define") {
+      void submit({
+        action: "define",
+        definition: {
+          register: text("register"),
+          countRule: text("countRule"),
+          sample: text("sample"),
+          savingsFormula: text("savingsFormula"),
+          exclusions: lines("exclusions"),
+          qualityLimits: lines("qualityLimits"),
+          measures: rows.map((i) => ({ key: text("key" + i), unit: text("unit" + i) })),
+        },
+      });
+    } else {
+      void submit({
+        action: "limits",
+        limits: measures.map(({ key }, i) => {
+          function at(day: string) {
+            const limits: NonNullable<(typeof measures)[number]["day30"]> = {};
+            for (const outcome of outcomes) {
+              const field = i + day + outcome;
+              if (text(field) !== "")
+                limits[outcome] = { op: text(field + "op") as "<" | "<=" | ">" | ">=", value: Number(text(field)) };
+            }
+            return limits;
+          }
+          return { key, day30: at("day30"), day90: at("day90") };
+        }),
+      });
+    }
+  }
+  if (r.frozen) return <p>Frozen package. Measure evidence is unavailable here.</p>;
+  return (
+    <div className="space-y-4 break-words">
+      <p className="font-semibold">
+        {r.revision ? "Version " + r.revision : "No version yet"} ·{" "}
+        {r.hold ? "Resolve the open hold" : r.gaps[0] ? "Next: " + r.gaps[0] : "Both signatures recorded"}
+      </p>
+      <p>
+        PM · {r.pm ? r.pm.name + " · " + r.pm.at : "Unsigned"}
+        <br />
+        Business owner · {r.owner ? r.owner.name + " · " + r.owner.at : "Unsigned"}
+      </p>
+      {!pm && !owner && <p>Read only</p>}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (editing) save(e.currentTarget);
+        }}
+      >
+        <fieldset disabled={busy} className="min-w-0 space-y-4">
+          {(Object.keys(fields) as (keyof typeof fields)[]).map((k) => {
+            const value = d?.[k],
+              multiple = k === "exclusions" || k === "qualityLimits";
+            return editing === "define" ? (
+              <label className="block" key={k}>
+                {fields[k]}
+                {multiple ? " (one per line, leave blank for none)" : ""}
+                <textarea
+                  className={control}
+                  rows={2}
+                  name={k}
+                  defaultValue={Array.isArray(value) ? value.join("\n") : (value ?? "")}
+                />
+              </label>
+            ) : (
+              <p key={k}>
+                <strong>{fields[k]}</strong> · {Array.isArray(value) ? value.join(", ") || "None" : value || "Not set"}
+              </p>
+            );
+          })}
+          {editing === "define" ? (
+            <>
+              <p>Changing a key or unit clears its limits. Saving changes clears both signatures.</p>
+              {rows.map((i, n) => (
+                <div key={i} className="grid gap-2 sm:grid-cols-3 sm:items-end">
+                  <label>
+                    Measure key {n + 1}
+                    <input className={control} name={"key" + i} defaultValue={measures[i]?.key} />
+                  </label>
+                  <label>
+                    Unit {n + 1}
+                    <input className={control} name={"unit" + i} defaultValue={measures[i]?.unit} />
+                  </label>
+                  <button type="button" className={button} onClick={() => setRows(rows.filter((x) => x !== i))}>
+                    Remove measure {n + 1}
+                  </button>
+                </div>
+              ))}
+              <button
+                className={button}
+                type="button"
+                onClick={() => setRows([...rows, Math.max(measures.length, ...rows) + 1])}
+              >
+                Add measure
+              </button>
+            </>
+          ) : (
+            measures.map((m, i) => (
+              <fieldset key={m.key} className="min-w-0 space-y-2 rounded border p-3">
+                <legend>
+                  {m.key} · {m.unit || "Unit missing"}
+                </legend>
+                {days.map((day) =>
+                  outcomes.map((outcome) => {
+                    const l = m[day]?.[outcome],
+                      name = i + day + outcome,
+                      label = "Day " + day.slice(3) + " " + outcome;
+                    return editing === "limits" ? (
+                      <div key={name} className="grid grid-cols-[1fr_5rem_1fr] items-center gap-2">
+                        <label htmlFor={name}>{label}</label>
+                        <select
+                          name={name + "op"}
+                          aria-label={label + " comparison"}
+                          className={control}
+                          defaultValue={l?.op}
+                        >
+                          {["<", "<=", ">", ">="].map((op) => (
+                            <option key={op}>{op}</option>
+                          ))}
+                        </select>
+                        <input
+                          id={name}
+                          className={control}
+                          name={name}
+                          type="number"
+                          step="any"
+                          defaultValue={l?.value}
+                        />
+                      </div>
+                    ) : (
+                      <p key={name}>
+                        {label} · {l ? l.op + " " + l.value : "Not set"}
+                      </p>
+                    );
+                  }),
+                )}
+              </fieldset>
+            ))
+          )}
+          <div className="flex flex-wrap gap-2">
+            {editing ? (
+              <>
+                <button className={button} type="submit">
+                  {editing === "define" ? "Save definition" : "Save limits"}
+                </button>
+                <button className={button} type="button" onClick={cancel}>
+                  Cancel
+                </button>
+              </>
+            ) : (
+              <>
+                {pm && (
+                  <button
+                    className={button}
+                    type="button"
+                    onClick={() => {
+                      setRows(Array.from({ length: measures.length || 1 }, (_, i) => i));
+                      setEditing("define");
+                    }}
+                  >
+                    Edit definition
+                  </button>
+                )}
+                {owner && measures.length > 0 && (
+                  <button className={button} type="button" onClick={() => setEditing("limits")}>
+                    Edit limits
+                  </button>
+                )}
+                {pm && !r.pm && (
+                  <button
+                    type="button"
+                    className={button}
+                    disabled={!r.complete}
+                    onClick={() => void submit({ action: "sign_pm" })}
+                  >
+                    Sign as PM
+                  </button>
+                )}
+                {owner && !r.owner && (
+                  <button
+                    type="button"
+                    className={button}
+                    disabled={!r.complete}
+                    onClick={() => void submit({ action: "sign_owner" })}
+                  >
+                    Sign as business owner
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        </fieldset>
+      </form>
+      {error && <p role="alert">{error}</p>}
+    </div>
+  );
+}
