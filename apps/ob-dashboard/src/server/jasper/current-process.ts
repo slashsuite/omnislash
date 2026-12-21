@@ -1,0 +1,56 @@
+import { createServerFn } from "@tanstack/react-start";
+import { AppError, UsageError } from "../../../../cli/src/errors.ts";
+import { processHold, processRecord, writeProcess } from "../../../../cli/src/current-process.ts";
+import { intakeView, releaseWorkspace } from "../../../../cli/src/release-intake.ts";
+import { staffDirectoryFor } from "../../../../cli/src/staff-admin.ts";
+import { providedStore } from "../../../provided-store.ts";
+import { ownsWrite, resolveActor } from "../../../../cli/src/staff.ts";
+import { requestSession } from "./session.ts";
+
+export const getCurrentProcess = createServerFn()
+  .validator((data: { initiative: string; release: string }) => data)
+  .handler(async ({ data }) => {
+    const session = await requestSession();
+    if (!session) return null;
+    if (!session.person.staff || session.smoke) return { kind: "denied" } as const;
+    const s = await providedStore(),
+      directory = staffDirectoryFor(s);
+    const workspace = await releaseWorkspace(s, data.initiative, data.release);
+    if (!workspace) return { kind: "missing" } as const;
+    const view = await intakeView(s, directory, session.person.personId, data.initiative, data.release);
+    if (view.kind !== "ok") return view;
+    const { initiative, release } = view;
+    if (initiative.smoke_run_id !== null || release.stage < 2 || initiative.workspace !== workspace)
+      return { kind: "missing" } as const;
+    const actor = await resolveActor(s, directory, { personId: session.person.personId }, { releaseId: release.id });
+    if (!actor) return { kind: "denied" } as const;
+    const hold = await processHold(s, release.id);
+    const open = !hold && release.stage === 2 && release.state === "active";
+    return {
+      kind: "ok" as const,
+      workspace,
+      title: initiative.title,
+      stage: release.stage,
+      state: release.state,
+      hold,
+      record: await processRecord(s, release.id),
+      canEdit: open && ownsWrite(actor, "edit_process"),
+      canProcess: open && ownsWrite(actor, "validate_process"),
+      canData: open && ownsWrite(actor, "validate_map"),
+    };
+  });
+
+export const saveCurrentProcess = createServerFn({ method: "POST" })
+  .validator((data: Parameters<typeof writeProcess>[3]) => data)
+  .handler(async ({ data }) => {
+    const session = await requestSession();
+    if (!session?.person.staff || session.smoke) return null;
+    const s = await providedStore();
+    try {
+      await writeProcess(s, staffDirectoryFor(s), session.person, data);
+      return { saved: true } as const;
+    } catch (error) {
+      if (error instanceof AppError || error instanceof UsageError) return { error: error.message };
+      throw error;
+    }
+  });

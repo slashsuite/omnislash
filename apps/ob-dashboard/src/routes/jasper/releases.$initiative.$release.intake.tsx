@@ -32,6 +32,7 @@ function Intake() {
     <main className="mx-auto max-w-6xl space-y-5 px-5 py-8 text-base wrap-anywhere">
       <a href={view.workspace === "test" ? "/jasper/test" : "/jasper"} className="text-blue-300 hover:underline">Jasper</a> / {initiative.key}
       <h1 className="text-3xl font-semibold">{initiative.title}</h1>
+      {release.stage >= 2 && initiative.smoke_run_id === null && <a className="block text-blue-300 underline" href={`/jasper/releases/${initiative.key}/R${release.seq}/current-process`}>Current process →</a>}
       <div className="flex flex-wrap gap-x-5 gap-y-2">
         <strong className="text-blue-300">{`Stage ${release.stage} of 7: ${stages[release.stage]}`}</strong>
         <span>{initiative.business}</span>
