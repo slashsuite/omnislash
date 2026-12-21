@@ -1,10 +1,16 @@
 import { scopingWrite } from "../src/server/jasper/scoping-write.ts";
 import { expect, test } from "bun:test";
 import { planRead, planSet } from "../../cli/src/commands/plan.ts";
-import { sqliteStoreFor } from "../../cli/src/db/store.ts";
+import { inArray } from "../../cli/src/db/orm.ts";
+import { scopedGateView } from "../../cli/src/scoped-gate.ts";
+import { packStory } from "../../cli/test/pack-v2-story.ts";
+import { leaseRealPgDb } from "../../cli/test/pg/real-schema.ts";
+import { openStore, sqliteStoreFor, type Store } from "../../cli/src/db/store.ts";
 import { preparePackage } from "../../cli/test/package-snapshot-story.ts";
-import { freshDb } from "../../cli/test/helpers.ts";
+import { freshDb, spawnBudget } from "../../cli/test/helpers.ts";
 import { loadScoping, NOT_RECORDED, scopingFor } from "../src/server/jasper/scoping-facts.ts";
+
+const order = [...Array.from({ length: 10 }, (_, n) => "check-" + (n + 1)), "overlap", "recheck", "cost"];
 
 async function fixture() {
   const s = sqliteStoreFor(freshDb());
@@ -20,7 +26,6 @@ test("the scoping view shows the release, its records and every freeze check", a
   expect(view.scope).toHaveLength(7);
   expect(view.requirements).toHaveLength(9);
   expect(view.criteria).toHaveLength(13);
-  const order = [...Array.from({ length: 10 }, (_, n) => "check-" + (n + 1)), "overlap", "recheck", "cost"];
   expect(view.checks.map((c) => c.id)).toEqual(order);
   const byId = Object.fromEntries(view.checks.map((c) => [c.id, c]));
   for (const id of ["check-7", "check-8", "check-10", "recheck"]) {
@@ -104,3 +109,63 @@ test("Scoping needs independent IO approval for both non-use declarations", asyn
   await s.q.update(t).set({ revision: 3, evidence: JSON.stringify({ applicability: "unused", dates: {} }) });
   expect((await check()).pass).toBe(false);
 });
+
+async function livePack(s: Store) {
+  const read = async () => (await loadScoping(s, "PRJ-14", "R1"))!;
+  let passed = false;
+  await packStory(s, async (check) => {
+    const view = await read();
+    expect(view.checks.map(c => c.id)).toEqual(order);
+    expect(view.checks[9]).toMatchObject({ pass: false, gaps: [NOT_RECORDED] });
+    expect(JSON.stringify(view)).not.toMatch(/Notify applicants|Dispatch lead|Consent|officer@example/);
+    if (check.gaps.includes("Pack needs plan claims")) {
+      expect(view.checks[6]).toEqual({ ...check, gaps: [NOT_RECORDED, "Pack needs plan claims", "Pack needs purposes"] });
+      return;
+    }
+    expect(view.checks[6]).toEqual(check);
+    if (!check.pass || passed) return;
+    passed = true;
+    const frozen = await scopedGateView(s, "PRJ-14/R1");
+    expect(frozen.checks[6]).toMatchObject({ id: "check-7", state: "not_recorded" });
+
+    const t = s.t.packRevision;
+    const ids: string[] = [];
+    try {
+      for (const release of ["R2", "R1"]) {
+        const id = crypto.randomUUID();
+        await s.q.insert(t).values({
+          id, release_id: "PRJ-14/" + release, key: "C-1", revision: 99,
+          record: "{private payload", author: "PM", at: new Date().toISOString(),
+        });
+        ids.push(id);
+        const latest = await read();
+        expect(JSON.stringify(latest)).not.toContain("private payload");
+        if (release === "R2") expect(latest.checks).toEqual(view.checks);
+        else expect(latest.checks).toEqual(view.checks.map(c =>
+          c.id === "check-7" ? { ...check, pass: false, gaps: [NOT_RECORDED] } : c));
+      }
+    } finally {
+      await s.q.delete(t).where(inArray(t.id, ids));
+    }
+  });
+  expect(passed).toBe(true);
+}
+
+test("Scoping follows current pack reviews on SQLite", async () => {
+  const db = freshDb();
+  try {
+    await livePack(sqliteStoreFor(db));
+  } finally {
+    db.close();
+  }
+});
+
+test("Scoping follows current pack reviews on Postgres", async () => {
+  const lease = await leaseRealPgDb();
+  const store = await openStore({ kind: "postgres", connection: lease.options as unknown as Record<string, unknown> });
+  try {
+    await livePack(store);
+  } finally {
+    await store.close?.();
+  }
+}, spawnBudget(3));
