@@ -2,24 +2,30 @@
 // @vitest-environment happy-dom
 // The Projects home: the counts line, one column per stage with its full count, cards, the empty text,
 // the partial line and the signed-out case.
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProjectsHome } from "../server/jasper/projects.ts";
 
-vi.mock("../server/jasper/projects.ts", () => ({ getProjectsHome: vi.fn(async () => null) }));
+const fetchActions = vi.hoisted(() => vi.fn(async () => ({})));
+vi.mock("../server/jasper/projects.ts", () => ({ getProjectActions: fetchActions, getProjectsHome: vi.fn(async () => null) }));
 
-import { Route } from "../routes/projects/index.tsx";
+import { Projects, Route } from "../routes/projects/index.tsx";
 
 const Page = Route.options.component as (() => React.ReactElement) & { preload?: () => Promise<void> };
 await Page.preload?.();
 
 afterEach(() => {
   cleanup();
+  localStorage.clear();
+  fetchActions.mockClear();
   vi.restoreAllMocks();
 });
 
 const names = ["Intake", "Current process", "Scoping", "Scoped gate", "Steering", "Build and accept", "Live and review"];
 const DATA: ProjectsHome = {
+  list: Array.from({ length: 14 }, (_, n) => ({
+    id: `PRJ-${n+1}/R1`, business: "Sales", title: `Project ${n+1}`, stage: n % 7 + 1, days: n || null,
+  })),
   counts: { initiatives: 13, active: 14, paused: 2, closed: 1 },
   stages: names.map((name, n) => ({ stage: n + 1, name, count: 0, cards: [], showing: "" })),
 };
@@ -43,6 +49,7 @@ describe("Projects home", () => {
 
   it("shows one column per stage in order, with its title and full count", () => {
     show(DATA);
+    fireEvent.click(screen.getByRole("button", { name: "Board view" }));
     const headings = screen.getAllByRole("heading").slice(1).map((h) => h.textContent);
     expect(screen.getAllByRole("heading")[0]!.textContent).toBe("Projects");
     names.forEach((name, n) => expect(headings[n]).toContain(`${n + 1}. ${name}`));
@@ -52,6 +59,7 @@ describe("Projects home", () => {
 
   it("shows each card's business, id and title, linked to its intake page", () => {
     show(DATA);
+    fireEvent.click(screen.getByRole("button", { name: "Board view" }));
     const link = screen.getByRole("link", { name: /PRJ-1\/R1/ });
     expect(link.textContent).toContain("Jasper");
     expect(link.textContent).toContain("Initiative 1");
@@ -60,6 +68,7 @@ describe("Projects home", () => {
 
   it("shows the empty text in an empty column and the partial line on a cut column", () => {
     show(DATA);
+    fireEvent.click(screen.getByRole("button", { name: "Board view" }));
     expect(screen.getAllByText("No releases")).toHaveLength(5);
     const line = screen.getByText("showing 5 of 7");
     expect(line.closest("li")).toBeNull();
@@ -75,4 +84,63 @@ describe("Projects home", () => {
     show(null);
     expect(screen.getByText("This page is not available to you.")).toBeTruthy();
   });
+});
+
+it("keeps the title first and routes each next action to its stage in Test", async () => {
+  fetchActions.mockResolvedValueOnce({ "PRJ-1/R1": { role: "CEO", text: "Assign a sponsor." } });
+  render(<Projects base="/projects/test" data={DATA} />);
+  expect(await screen.findByText("CEO")).toBeTruthy();
+  const links = screen.getAllByRole("link");
+  expect(links[0]!.textContent).toBe("Project 1");
+  expect(links[1]!.textContent).toBe("Assign a sponsor.");
+  expect(links[0]!.getAttribute("href")).toBe("/projects/releases/PRJ-1/R1/intake");
+  ["intake", "current-process", "scoping", "gate", "steering", "intake", "intake"].forEach((path, i) => {
+    expect(links[i * 2 + 1]!.getAttribute("href")).toBe(i === 4 ? "/projects/test/steering" : `/projects/releases/PRJ-${i+1}/R1/${path}`);
+  });
+});
+
+it("fetches visible actions and keeps stage links after paging back to a failed request", async () => {
+  fetchActions.mockResolvedValueOnce({}).mockRejectedValueOnce(new Error("offline"));
+  show(DATA);
+  expect(fetchActions).toHaveBeenCalledWith({ data: { workspace: "live", ids: ["PRJ-1/R1", "PRJ-3/R1", "PRJ-8/R1", "PRJ-10/R1"] } });
+  fireEvent.click(screen.getByRole("button", { name: "Next" }));
+  expect(screen.getByText("11–14 of 14")).toBeTruthy();
+  expect(screen.queryByText("Project 1")).toBeNull();
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Previous" })); });
+  expect(fetchActions).toHaveBeenCalledTimes(2);
+  expect(screen.getAllByRole("link", { name: "Open stage" })[0]!.getAttribute("href")).toBe("/projects/releases/PRJ-1/R1/intake");
+});
+
+it("restores Board only in the selected workspace without fetching hidden actions", () => {
+  const view = render(<Projects base="/projects" data={DATA} />);
+  fireEvent.click(screen.getByRole("button", { name: "Board view" }));
+  view.rerender(<Projects base="/projects/test" data={DATA} />);
+  expect(screen.getByRole("table")).toBeTruthy();
+  fetchActions.mockClear();
+  view.rerender(<Projects base="/projects" data={DATA} />);
+  expect(screen.getByRole("button", { name: "Board view", pressed: true })).toBeTruthy();
+  expect(fetchActions).not.toHaveBeenCalled();
+});
+
+it("distinguishes an empty Test workspace from inactive requests", () => {
+  const counts = { initiatives: 0, paused: 0, active: 0, closed: 0 };
+  const data = { ...DATA, counts, list: [] };
+  const view = render(<Projects base="/projects/test" data={data} />);
+  expect(screen.getByText("No requests yet")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "New request" }).getAttribute("href")).toBe("/projects/test/requests/new");
+  view.rerender(<Projects base="/projects" data={{ ...data, counts: { ...counts, paused: 1 } }} />);
+  expect(screen.getByText("No active requests")).toBeTruthy();
+});
+
+it("ignores the old request when the same page refreshes", async () => {
+  const pending = Promise.withResolvers<object>();
+  fetchActions.mockReturnValueOnce(pending.promise).mockResolvedValueOnce({
+    "PRJ-1/R1": { role: "CEO", text: "Assign a sponsor." },
+  });
+  const view = render(<Projects base="/projects" data={DATA} />);
+  view.rerender(<Projects base="/projects" data={{ ...DATA }} />);
+  expect(await screen.findByText("Assign a sponsor.")).toBeTruthy();
+  await act(async () => pending.resolve({ "PRJ-1/R1": { role: "PM", text: "Late" } }));
+  expect(screen.queryByText("Late")).toBeNull();
+  expect(screen.getByText("Assign a sponsor.")).toBeTruthy();
 });
