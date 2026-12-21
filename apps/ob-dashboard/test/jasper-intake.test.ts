@@ -45,8 +45,9 @@ test("built Intake protects the release and reflects sponsor assignment", async 
     });
     const page = async (url = path) => (await (await get(url)).text()).replace(/<script[^>]*>[\s\S]*?<\/script>/g, "");
     const bare = await get("/projects/releases/PRJ-1/R1");
-    expect(bare.status).toBe(404);
-    expect(await bare.text()).not.toContain('aria-label="Release pages"');
+    expect(bare.status).toBe(200);
+    expect((await get("/projects/releases/PRJ-1/R1/unknown")).status).toBe(404);
+    expect(await bare.text()).toContain('aria-label="Release pages"');
     const demo = await createRequest(store, { employment: async () => "active" }, { personId }, {
       workspace: "test", title: "Practice order", business: "Training", problem: "Slow",
       whoToday: "Team", volume: "Daily", success: "Faster", safeExample: "Pencils",

@@ -1,0 +1,45 @@
+import type { Store } from "../../../../cli/src/db/store.ts";
+import { intakeView, releaseWorkspace } from "../../../../cli/src/release-intake.ts";
+import { staffDirectoryFor } from "../../../../cli/src/staff-admin.ts";
+import { checkActions } from "../../lib/check-actions.ts";
+import { checkActors } from "./check-actors.ts";
+import { scopingFor } from "./scoping-facts.ts";
+
+type Session = { person: { staff: unknown; personId: number }; smoke: boolean };
+const none = { kind: "none" } as const;
+
+export async function releaseOverview(store: Store, session: Session | null, initiative: string, release: string, now = Date.now()) {
+  if (!session?.person.staff) return none;
+  const { person, smoke } = session;
+  const workspace = await releaseWorkspace(store, initiative, release);
+  if (!workspace) return none;
+  const view = await intakeView(store, staffDirectoryFor(store), person.personId, initiative, release);
+  if (view.kind !== "ok" || view.initiative.workspace !== workspace) return none;
+  const result = await scopingFor(store, person, initiative, release, smoke ? undefined : person.personId);
+  const scope = result.signedIn ? result.view : null;
+
+  const section = async (area: "intake" | "scoping", checks: typeof view.checks | undefined) => {
+    if (!checks?.length) return null;
+    const context = await checkActors(store, {
+      initiative, release, workspace, area, smoke, checks, hold: area === "intake" && !!view.hold,
+    });
+    const waiting = checkActions(area, checks, context).rows.flatMap(({ check, action }) =>
+      action ? [{ id: check.id, ...action, name: context.names?.[action.role] ?? null }] : []);
+    return { passed: checks.length - waiting.length, total: checks.length, waiting };
+  };
+
+  const { stage, state, stage_entered_at } = view.release;
+  const elapsed = now - Date.parse(stage_entered_at);
+  return {
+    kind: "ok", workspace, initiative, release: `R${view.release.seq}`, stage, state, stageName: view.stages[stage],
+    title: view.initiative.title, business: view.initiative.business, requester: view.requester,
+    sponsor: view.sponsor, version: view.request?.revision ?? null,
+    overview: {
+      days: Number.isFinite(elapsed) ? Math.max(0, Math.floor(elapsed / 86400000)) : null,
+      intake: await section("intake", view.checks),
+      scoping: await section("scoping", scope?.checks),
+      questions: scope?.questions.filter(question => question.open).length ?? null,
+      scope: scope ? { in: scope.scopeCounts.in, out: scope.scopeCounts.out } : null,
+    },
+  } as const;
+}
