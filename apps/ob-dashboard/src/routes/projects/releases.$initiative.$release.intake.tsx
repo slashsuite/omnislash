@@ -23,33 +23,14 @@ function Intake() {
   if (view.kind === "denied") return <p>You are not an active staff member</p>;
   if (view.kind === "missing") return <p>{`No project ${params.initiative}`}</p>;
   if (view.kind === "missingRelease") return <p>{`No release ${params.initiative} ${params.release}`}</p>;
-  const { initiative, request, release, stages, sponsor, checks } = view;
+  const { initiative, request, release, checks } = view;
   if (edit && edit.initiative === params.initiative && edit.release === params.release) {
     return <RequestForm workspace={view.workspace} edit={edit}
       onClose={async () => { await router.invalidate(); setEdit(undefined); }} />;
   }
   const panel = "space-y-5 rounded-xl border border-slate-700 bg-slate-900 p-5";
   return (
-    <main className="mx-auto max-w-6xl space-y-5 px-5 py-8 text-base wrap-anywhere">
-      <a href={view.workspace === "test" ? "/projects/test" : "/projects"} className="text-blue-300 hover:underline">Projects</a> / {initiative.key}
-      <h1 className="text-3xl font-semibold">{initiative.title}</h1>
-      {release.stage >= 2 && initiative.smoke_run_id === null && <a className="block text-blue-300 underline" href={`/projects/releases/${initiative.key}/R${release.seq}/current-process`}>Current process →</a>}
-      <div className="flex flex-wrap gap-x-5 gap-y-2">
-        <strong className="text-blue-300">{`Stage ${release.stage} of 7: ${stages[release.stage]}`}</strong>
-        <span>{initiative.business}</span>
-        {request && <span>Requested by {view.requester}</span>}
-        <span>{sponsor ? `Sponsor ${sponsor}` : "No sponsor yet"}</span>
-        <span>Release R{release.seq}</span>
-        {request && <span>Version {request.revision}</span>}
-      </div>
-      <ol className="flex flex-wrap gap-1 text-sm">
-        {Object.entries(stages).map(([number, label]) => (
-          <li key={number} aria-current={Number(number) === release.stage ? "step" : undefined}
-            className={`grow rounded-md p-2 text-center ${Number(number) === release.stage ? "bg-blue-300 text-slate-950" : "bg-slate-900"}`}>
-            {number}. {label}
-          </li>
-        ))}
-      </ol>
+    <div className="space-y-5">
       <div className="grid items-start gap-5 md:grid-cols-[3fr_2fr]">
         <section className={panel}>
           <div className="flex items-center justify-between">
@@ -90,7 +71,7 @@ function Intake() {
           {request && <Review key={release.id + "/" + request.revision} view={view} />}
         </section>
       </div>
-    </main>
+    </div>
   );
 }
 

@@ -27,7 +27,7 @@ async function readPills(page: Page) {
       const rgb = ctx.getImageData(0, 0, 1, 1).data;
       return 0.2126 * linear(rgb[0]!) + 0.7152 * linear(rgb[1]!) + 0.0722 * linear(rgb[2]!);
     }
-    return Array.from(main.querySelectorAll<HTMLElement>("[data-status]"), pill => {
+    return Array.from(main.querySelectorAll<HTMLElement>("[data-status]:not(a)"), pill => {
       const layers = [];
       for (let el: HTMLElement | null = pill; el; el = el.parentElement) layers.push(getComputedStyle(el).backgroundColor);
       paint("white");
@@ -71,7 +71,7 @@ for (const [workspace, path, key] of [["live", "/projects", "PRJ-14"], ["test", 
         tones.add(tone!);
       }
       const words = page.getByText(/^(Pass|Fail|Passed|Pending|Gaps)$/);
-      expect(await words.evaluateAll(nodes => nodes.filter(n => !n.closest("[data-status]")).map(n => n.textContent))).toEqual([]);
+      expect(await words.evaluateAll(nodes => nodes.filter(n => !n.closest("[data-status]:not(a)")).map(n => n.textContent))).toEqual([]);
       expect(await textUnder(page.getByRole("main"), 14)).toEqual([]);
       if (phone) await expectNoSideScroll(page, 390);
       await page.screenshot({ path: join(E2E_DIR, `${workspace}-${view}-${info.project.name}.png`), fullPage: true, scale: "css" });

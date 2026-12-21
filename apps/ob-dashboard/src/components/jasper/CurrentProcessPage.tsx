@@ -197,14 +197,7 @@ export function CurrentProcessPage({
               ? "Data owner to validate"
               : view.baseline.next;
   return (
-    <main className="mx-auto max-w-6xl space-y-5 px-5 py-8 wrap-anywhere">
-      <a className={link} href={`/projects/releases/${params.initiative}/${params.release}/intake`}>
-        ← Intake
-      </a>
-      <p>
-        {view.workspace.toUpperCase()} · {params.initiative} / {params.release} · Stage {stage} of 7 · {state}
-      </p>
-      <h1 className="text-3xl font-semibold">Current process</h1>
+    <div className="space-y-5">
       <p>
         {view.title} · Revision {record.revision}
       </p>
@@ -289,6 +282,6 @@ export function CurrentProcessPage({
           Continue to Scoping →
         </a>
       )}
-    </main>
+    </div>
   );
 }
