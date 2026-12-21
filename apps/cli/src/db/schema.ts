@@ -1529,6 +1529,16 @@ export const snapshotItem = sqliteTable("snapshot_item", {
 	content: text().notNull(),
 }, (t) => [primaryKey({ columns: [t.snapshot_id, t.source, t.key], name: "snapshot_item_snapshot_id_source_key_pk" })]);
 
+export const snapshotSignature = sqliteTable("snapshot_signature", {
+	snapshot_id: text().notNull().references(() => packageSnapshot.id),
+	decision: text({ enum: ["plan_signed", "sign_pack_v2"] }).notNull(),
+	person_id: integer().notNull().references(() => signinPerson.id),
+	signed_at: text().notNull(),
+	key_id: text().notNull(),
+	record_version: text().notNull(),
+	hmac: text().notNull(),
+}, (t) => [primaryKey({ columns: [t.snapshot_id, t.decision], name: "snapshot_signature_snapshot_id_decision_pk" })]);
+
 export const steeringDecision = sqliteTable("steering_decision", {
 	id: text().primaryKey(),
 	release_id: text().notNull().references(() => initiativeRelease.id),
