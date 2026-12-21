@@ -1,3 +1,4 @@
+import { checkActors } from "./check-actors.ts";
 import { UsageError, AppError } from "../../../../cli/src/errors.ts";
 import { measureAccess, writeMeasure, type MeasureInput } from "../../../../cli/src/measure-definition.ts";
 import { scopingAccess, type ScopingInput } from "../../../../cli/src/scoping-plan.ts";
@@ -26,7 +27,11 @@ export const getScoping = createServerFn({ method: "GET" })
     const store = await providedStore();
     const workspace = await releaseWorkspace(store, data.initiative, data.release);
     if (!workspace) return { signedIn: true, view: null } as const;
-    const result = await scopingFor(store, person, data.initiative, data.release, session.smoke ? undefined : person.personId);
+    const scoped = await scopingFor(store, person, data.initiative, data.release, session.smoke ? undefined : person.personId);
+    const checkContext = scoped.signedIn && scoped.view ? await checkActors(store, {
+      ...data, workspace, smoke: session.smoke, area: "scoping", checks: scoped.view.checks,
+    }) : {};
+    const result = { ...scoped, checkContext };
     if (session.smoke) return { ...result, workspace };
     const measureRoles = await measureAccess(
       store,

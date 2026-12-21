@@ -47,10 +47,14 @@ describe("ScopingPage", () => {
   it("distinguishes passing checks from missing records even alongside other gaps", () => {
     render(<ScopingPage view={view({ checks: [
       { id: "one", label: "First", pass: true, gaps: [] },
-      { id: "two", label: "Second", pass: false, gaps: ["Missing evidence", NOT_RECORDED] },
+      { id: "check-8", label: "Second", pass: false, gaps: ["Missing evidence", NOT_RECORDED] },
     ] })} />);
     expect(screen.getByText("Pass").dataset.status).toBe("ok");
     expect(screen.getByText("Not recorded").dataset.status).toBe("todo");
+    expect(screen.queryByText(NOT_RECORDED)).toBeNull();
+    expect(screen.getByText("Missing evidence")).toBeTruthy();
+    expect(screen.getByText("1 check open: PM 1")).toBeTruthy();
+    expect(screen.getByText("Waiting on: PM")).toBeTruthy();
   });
 
   it("shows the Draft label only while coverage is a draft", () => {
@@ -162,4 +166,16 @@ it("keeps an unsuccessful measure edit until the PM cancels", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   fireEvent.click(screen.getByRole("button", { name: "Edit definition" }));
   expect((screen.getByLabelText("Register") as HTMLInputElement).value).toBe("");
+});
+
+it("clears the named action and summary count when the last check passes", () => {
+  const page = (pass: boolean) => <ScopingPage checkContext={{ names: { Architect: "Jamie Lane" } }}
+    view={view({ checks: [{ id: "cost", label: "Cost", pass, gaps: [] }] })} />;
+  const { rerender } = render(page(false));
+  expect(screen.getByText("Waiting on: Jamie Lane (Architect)")).toBeTruthy();
+  expect(screen.getByText("1 check open: Architect 1")).toBeTruthy();
+  rerender(page(true));
+  expect(screen.getByText("0 checks open")).toBeTruthy();
+  expect(screen.queryByText(/^Waiting on:/)).toBeNull();
+  expect(screen.queryByText("Record the cost estimate.")).toBeNull();
 });

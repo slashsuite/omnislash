@@ -1,3 +1,5 @@
+import { CheckAction, CheckSummary } from "../../components/jasper/CheckActions.tsx";
+import { checkActions } from "../../lib/check-actions.ts";
 import { StatusPill } from "../../components/jasper/StatusPill.tsx";
 import { useState, type ComponentProps } from "react";
 import { RequestForm } from "./requests.new.tsx";
@@ -24,6 +26,7 @@ function Intake() {
   if (view.kind === "missing") return <p>{`No project ${params.initiative}`}</p>;
   if (view.kind === "missingRelease") return <p>{`No release ${params.initiative} ${params.release}`}</p>;
   const { initiative, request, release, checks } = view;
+  const actions = checkActions("intake", checks, { ...view.checkContext, hold: view.hold });
   if (edit && edit.initiative === params.initiative && edit.release === params.release) {
     return <RequestForm workspace={view.workspace} edit={edit}
       onClose={async () => { await router.invalidate(); setEdit(undefined); }} />;
@@ -55,8 +58,9 @@ function Intake() {
         </section>
         <section className={panel}>
           <h2 className="text-xl font-semibold">Sponsor review</h2>
+          <CheckSummary summary={actions.summary} />
           <ul className="space-y-4">
-            {checks.map(check => (
+            {actions.rows.map(({ check, action }) => (
               <li key={check.id} className="border-t border-slate-700 pt-3">
                 <div className="flex flex-wrap justify-between gap-2">
                   <strong>{check.label}</strong>
@@ -64,7 +68,7 @@ function Intake() {
                     {check.pass ? <StatusPill tone="ok">Passed</StatusPill> : <StatusPill tone="wait">Pending</StatusPill>}
                   </span>
                 </div>
-                {check.gaps.map(gap => <p key={gap}>{gap}</p>)}
+                <CheckAction row={{ check, action }} names={view.checkContext?.names} />
               </li>
             ))}
           </ul>
