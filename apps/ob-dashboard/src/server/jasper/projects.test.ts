@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { sqliteStoreFor } from "../../../../cli/src/db/store.ts";
-import { RELEASE_STAGES, setReleaseState } from "../../../../cli/src/releases.ts";
+import { RELEASE_STAGES, openRelease, setReleaseState } from "../../../../cli/src/releases.ts";
 import { bootstrapCeo } from "../../../../cli/src/staff.ts";
 import { freshDb } from "../../../../cli/test/helpers.ts";
 import { seedRegister } from "../../../../cli/test/release-story.ts";
@@ -38,6 +38,7 @@ test("a paused release counts as paused and has no card", async () => {
   await setReleaseState(store, "PRJ-18/R1", { from: "active", to: "paused" });
   const home = await projectsHome(store);
   expect(home.counts).toEqual({ initiatives: 13, active: 13, paused: 1, closed: 1 });
+  expect(home.list.some(r => r.id === "PRJ-18/R1")).toBe(false);
   expect(home.stages[3]).toMatchObject({ count: 0, cards: [], showing: "" });
 });
 
@@ -53,4 +54,19 @@ test("no individual evidence leaves the server", async () => {
   expect(home.counts).toEqual({ initiatives: 13, active: 13, paused: 0, closed: 2 });
   expect(home.stages[0]!.cards[0]).toEqual({ id: "PRJ-30/R1", business: "Sales", title: "Initiative 30" });
   expect(Object.keys(home.stages[0]!)).toEqual(["stage", "name", "count", "cards", "showing"]);
+});
+
+test("the list keeps register order and all Intake cards on page one regardless of the board cap", async () => {
+  const store = await seeded();
+  for (let n = 0; n < 4; n++) await openRelease(store, "PRJ-1", { stage: 1, at: "2026-05-11" });
+  const home = await projectsHome(store, 5, "live", Date.parse("2026-05-04T23:59:59Z"));
+  expect(home.list).toHaveLength(18);
+  expect(home.list[0]).toEqual({ id: "PRJ-30/R1", title: "Initiative 30", business: "Sales", stage: 1, days: 3 });
+  expect(home.list[1]?.days).toBe(0);
+  expect(home.list.slice(0, 5).map(r => r.id)).toEqual(home.stages[0]!.cards.map(c => c.id));
+  expect(home.list[5]?.stage).toBe(1);
+  expect(home.list[6]?.stage).toBe(2);
+  await store.q.update(store.t.initiativeRelease).set({ stage_entered_at: "unknown" });
+  expect((await projectsHome(store)).list.every(row => row.days === null)).toBe(true);
+  expect((await projectsHome(store, 5, "test")).list).toEqual([]);
 });

@@ -1,6 +1,6 @@
 # OmniSlash facts
 
-Checked against main at c6e6e13e on 2026-12-21.
+Checked against main at 83ac1514 on 2026-12-21.
 
 ## What it is
 OmniSlash is a command-line tool for keeping track of tickets, projects and the agents that work on them.
@@ -9,6 +9,7 @@ It is in alpha, so anything may change or break.
 ## Today
 - `scoping-plans`: Staff can read the latest fallback and incident response plans in Scoping. The assigned PM can edit each plan during active, unfrozen Scoping. Live readiness check 9 needs both valid plans and a currently appointed fallback owner. Frozen Scoped checks stay unchanged. Smoke sessions cannot read or edit these plans.
 - `projects-routes`: Projects lives at `/projects` and `/projects/test`, with personal pages at `/projects/my-work` and `/projects/test/my-work`. Old bookmarks redirect to the matching workspace. Jasper is the CLI name.
+- `projects-list`: Live and Test default to ten active releases per page in stage order, with days in stage, a role and a next action where known. Each workspace remembers its table or board view. The board shows up to five cards per stage.
 - `snapshot-signature`: At Scoped, the signing service records separate business owner and IO or deputy IO decisions for the newest frozen package. Only verified signatures count. Refreezing preserves history and requires both decisions again. The secret read API refuses `jasper-signing-key`. No signing screen or stage change yet.
 - `jasper-link`: Incident mail uses opaque `/projects/l/<id>` links. Jasper checks current officer or deputy access on every open and returns signed-out viewers to the link after sign-in.
 - `jasper-intake`: A signed-in staff member can raise a request at `/projects/requests/new` or `/projects/test/requests/new` and read its Intake screen at `/projects/releases/<key>/<release>/intake`. The original active requester can edit during active stage 1. Each save checks the version and advances it once. Shared titles and businesses stay fixed. An open hold on that release’s intake makes the sensitive data check pending. Links between `/projects` and `/projects/test` keep each tab independent. Test pages and releases show a persistent TEST banner. The PM can record dated overlap checks and manual matches. The sponsor can record a discovery budget and sign one decision per request version. Starting discovery requires all checks. Sending back for correction or rejecting requires a reason. Revert the page and writers together and retain the additive tables.
