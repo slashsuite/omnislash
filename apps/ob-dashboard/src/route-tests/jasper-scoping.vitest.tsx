@@ -5,6 +5,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { ScopingPage } from "../components/jasper/ScopingPage.tsx";
+import { NOT_RECORDED } from "../../../cli/src/release-facts.ts";
 import type { ScopingView } from "../server/jasper/scoping-facts.ts";
 
 afterEach(cleanup);
@@ -38,17 +39,26 @@ describe("ScopingPage", () => {
     const { container } = render(<ScopingPage view={view()} />);
     for (let n = 1; n <= 13; n++) {
       const item = container.querySelector(`[data-check="check-${n}"]`) as HTMLElement;
-      expect(within(item).getByText("Fail")).toBeTruthy();
+      expect(within(item).getByText("Fail").dataset.status).toBe("hot");
       expect(within(item).getByText("Gap " + n)).toBeTruthy();
     }
   });
 
+  it("distinguishes passing checks from missing records even alongside other gaps", () => {
+    render(<ScopingPage view={view({ checks: [
+      { id: "one", label: "First", pass: true, gaps: [] },
+      { id: "two", label: "Second", pass: false, gaps: ["Missing evidence", NOT_RECORDED] },
+    ] })} />);
+    expect(screen.getByText("Pass").dataset.status).toBe("ok");
+    expect(screen.getByText("Not recorded").dataset.status).toBe("todo");
+  });
+
   it("shows the Draft label only while coverage is a draft", () => {
     render(<ScopingPage view={view()} />);
-    expect(screen.getByText("Draft")).toBeTruthy();
+    expect(screen.getByText("Draft").dataset.status).toBe("wait");
     cleanup();
     render(<ScopingPage view={view({ coverage: "complete" })} />);
-    expect(screen.queryByText("Draft")).toBeNull();
+    expect(screen.getByText("Complete").dataset.status).toBe("ok");
   });
 
   it("shows the scope counts and the showing line", () => {

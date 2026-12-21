@@ -1,3 +1,4 @@
+import { StatusPill } from "../../components/jasper/StatusPill.tsx";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { getScopedGate, refuseScopedGate } from "../../server/jasper/gate.ts";
@@ -60,8 +61,10 @@ function GateBody({ view, snapshot, onRefused }: {
             <li key={check.id} className="space-y-1 p-3">
               <div className="flex flex-wrap justify-between gap-2">
                 <span className="font-medium">{check.label}</span>
-                <span>
-                  {check.state === "pass" ? "Pass" : check.state === "not_recorded" ? "Not recorded in Jasper yet" : "Gaps"}
+                <span className="ml-auto">
+                  {check.state === "pass" ? <StatusPill tone="ok">Pass</StatusPill>
+                    : check.state === "not_recorded" ? <StatusPill tone="todo">Not recorded</StatusPill>
+                    : <StatusPill tone="hot">Gaps</StatusPill>}
                 </span>
               </div>
               {check.gaps.length > 0 && (

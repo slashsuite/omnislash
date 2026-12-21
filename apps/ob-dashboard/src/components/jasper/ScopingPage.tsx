@@ -1,3 +1,5 @@
+import { StatusPill } from "./StatusPill.tsx";
+import { NOT_RECORDED } from "../../../../cli/src/release-facts.ts";
 import { MeasureEditor, type MeasureActions } from "./MeasureEditor.tsx";
 import { ScopingEditor, type Editor } from "./ScopingEditor.tsx";
 import type { ReactNode } from "react";
@@ -92,12 +94,14 @@ export function ScopingPage({ view, editor, measures, notice }: { measures?: Mea
         <ul className="space-y-2">
           {checks.map((c) => (
             <li key={c.id} data-check={c.id} className="rounded border border-neutral-200 p-3 dark:border-neutral-800">
-              <p className="font-medium">
-                <span className={c.pass ? "text-green-700 dark:text-green-400" : "text-red-700 dark:text-red-400"}>
-                  {c.pass ? "Pass" : "Fail"}
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <span className="font-medium">{c.label}</span>
+                <span className="ml-auto">
+                  {c.pass ? <StatusPill tone="ok">Pass</StatusPill>
+                    : c.gaps.includes(NOT_RECORDED) ? <StatusPill tone="todo">Not recorded</StatusPill>
+                    : <StatusPill tone="hot">Fail</StatusPill>}
                 </span>
-                {" · " + c.label}
-              </p>
+              </div>
               {c.gaps.length > 0 && (
                 <ul className="mt-1 list-disc pl-5 text-sm text-neutral-700 dark:text-neutral-300">
                   {c.gaps.map((g) => (
@@ -146,11 +150,9 @@ export function ScopingPage({ view, editor, measures, notice }: { measures?: Mea
       <Section
         title="Requirements and coverage"
         aside={
-          view.coverage === "draft" ? (
-            <span className="rounded bg-amber-100 px-2 font-medium text-amber-900 dark:bg-amber-900 dark:text-amber-100">Draft</span>
-          ) : (
-            <span>Complete</span>
-          )
+          <span className="ml-auto">
+            {view.coverage === "draft" ? <StatusPill tone="wait">Draft</StatusPill> : <StatusPill tone="ok">Complete</StatusPill>}
+          </span>
         }
       >
         {view.requirements.length ? (
