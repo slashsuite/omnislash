@@ -4,7 +4,8 @@ import { processRecord, writeProcess } from "../../../../cli/src/current-process
 import { intakeView, releaseWorkspace } from "../../../../cli/src/release-intake.ts";
 import { staffDirectoryFor } from "../../../../cli/src/staff-admin.ts";
 import { providedStore } from "../../../provided-store.ts";
-import { ownsWrite, resolveActor } from "../../../../cli/src/staff.ts";
+import { baselineView, writeBaseline } from "../../../../cli/src/baseline.ts";
+import { ioRouting, mayDecide, ownsWrite, resolveActor } from "../../../../cli/src/staff.ts";
 import { requestSession } from "./session.ts";
 
 export const getCurrentProcess = createServerFn()
@@ -25,7 +26,15 @@ export const getCurrentProcess = createServerFn()
     const actor = await resolveActor(s, directory, { personId: session.person.personId }, { releaseId: release.id });
     if (!actor) return { kind: "denied" } as const;
     const record = await processRecord(s, release.id);
-    const { hold } = record;
+    const baseline = await baselineView(s, { initiative: data.initiative, release: data.release, workspace });
+    const hold = record.hold;
+    const route = await ioRouting(s, directory);
+    const signer = await resolveActor(
+      s,
+      directory,
+      { personId: session.person.personId },
+      { releaseId: release.id, decision: "agree_baseline" },
+    );
     const open = !hold && release.stage === 2 && release.state === "active";
     return {
       kind: "ok" as const,
@@ -35,6 +44,10 @@ export const getCurrentProcess = createServerFn()
       state: release.state,
       hold,
       record,
+      baseline,
+      canAgree: open && !baseline.hold && !!signer && mayDecide(signer, "agree_baseline"),
+      canApprove:
+        open && !baseline.hold && mayDecide(actor, "approve_staff_record_rule") && [...route.io, ...route.deputyIo].includes(actor.email),
       canEdit: open && ownsWrite(actor, "edit_process"),
       canProcess: open && ownsWrite(actor, "validate_process"),
       canData: open && ownsWrite(actor, "validate_map"),
@@ -42,13 +55,15 @@ export const getCurrentProcess = createServerFn()
   });
 
 export const saveCurrentProcess = createServerFn({ method: "POST" })
-  .validator((data: Parameters<typeof writeProcess>[3]) => data)
+  .validator((data: Parameters<typeof writeProcess>[3] | Parameters<typeof writeBaseline>[3]) => data)
   .handler(async ({ data }) => {
     const session = await requestSession();
     if (!session?.person.staff || session.smoke) return null;
     const s = await providedStore();
     try {
-      await writeProcess(s, staffDirectoryFor(s), session.person, data);
+      if (data && typeof data === "object" && "version" in data)
+        await writeBaseline(s, staffDirectoryFor(s), session.person, data);
+      else await writeProcess(s, staffDirectoryFor(s), session.person, data);
       return { saved: true } as const;
     } catch (error) {
       if (error instanceof AppError || error instanceof UsageError) return { error: error.message };

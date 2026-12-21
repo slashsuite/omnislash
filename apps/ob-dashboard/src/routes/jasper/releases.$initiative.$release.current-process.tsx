@@ -18,22 +18,24 @@ function CurrentProcess() {
   if (view.kind === "denied") return <p>Active staff account required.</p>;
   if (view.kind !== "ok") return <p>Current process unavailable for this release.</p>;
   const scope = { ...params, workspace: view.workspace, revision: view.record.revision };
+  const save = async (data: Parameters<typeof saveCurrentProcess>[0]["data"]) => {
+    try {
+      const result = await saveCurrentProcess({ data });
+      if (!result) return "Sign in again.";
+      if ("error" in result) return result.error;
+      await router.invalidate();
+      return "";
+    } catch {
+      return "Could not confirm this change. Reload before retrying.";
+    }
+  };
   return (
     <CurrentProcessPage
       key={JSON.stringify(scope)}
       view={view}
       params={params}
-      submit={async (action) => {
-        try {
-          const result = await saveCurrentProcess({ data: { ...scope, ...action } });
-          if (!result) return "Sign in again.";
-          if ("error" in result) return result.error;
-          await router.invalidate();
-          return "";
-        } catch {
-          return "Could not confirm this change. Reload before retrying.";
-        }
-      }}
+      submit={(action) => save({ ...scope, ...action })}
+      saveBaseline={(action) => save({ ...params, workspace: view.workspace, version: view.baseline.version, action })}
     />
   );
 }

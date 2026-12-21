@@ -4,7 +4,7 @@ import type { Store } from "./db/store.ts";
 import { UsageError } from "./errors.ts";
 import { hasOpenHold } from "./held-input.ts";
 import { smokeSubject } from "./jasper-signin.ts";
-import { jasperWrite } from "./jasper-write.ts";
+import { jasperWrite, type WriteStamp } from "./jasper-write.ts";
 import { popiaAllows } from "./popia.ts";
 import { lockIntakeRows, releaseWorkspace } from "./release-intake.ts";
 import { ioRouting, mayDecide, resolveActor, type StaffDirectory } from "./staff.ts";
@@ -168,7 +168,7 @@ function evaluate(e: Evidence | undefined, rule: Rule, today: string, held: bool
 const targetFor = (id: string, rule: Rule) => "staff-record:" + id + ":" + rule;
 export async function staffStatus(s: Store, id: string, rule: Rule, calendar: Calendar = {}) {
   const { revision, evidence } = await read(s, id, rule);
-  return { revision, ...evaluate(evidence, rule, day(calendar), await hasOpenHold(s, targetFor(id, rule))) };
+  return { revision, firstUse: evidence?.firstUse, ...evaluate(evidence, rule, day(calendar), await hasOpenHold(s, targetFor(id, rule))) };
 }
 async function canCollect(s: Store, scope: Scope, stage: number, calendar: Calendar) {
   if (!calendar.confirmed || !calendar.holidays) return false;
@@ -362,6 +362,7 @@ export async function writeStaffRecord(
   { personId }: { personId: number },
   request: Scope & Action,
   calendar: Calendar = {},
+  guard?: (tx: Store) => Promise<void>,
 ) {
   const input = structuredClone(request);
   const { initiative, release, rule, workspace, revision, action } = input;
@@ -452,6 +453,7 @@ export async function writeStaffRecord(
       }
     }
 
+    await guard?.(tx);
     return transition(evidence, input, local.format(now));
   }
   await s.txn("check staff record", current);
@@ -542,5 +544,30 @@ export async function staffWorkList(
         })),
       },
     ];
+  });
+}
+
+// Caller holds the release lock inside the audited agreement transaction.
+export async function stampBaselineAgreement(tx: Store, id: string, revision: number, at: string, stamp: WriteStamp) {
+  const record = await read(tx, id, "SR-1");
+  const e = record.evidence;
+  const today = local.format(new Date(at));
+  requireRule(
+    record.revision === revision &&
+      e?.firstUse &&
+      evaluate(e, "SR-1", today, await hasOpenHold(tx, targetFor(id, "SR-1"))).usable,
+  );
+  if (!e.dates.baselineAgreed || today < e.dates.baselineAgreed) e.dates.baselineAgreed = today;
+  const t = tx.t.staffRecord;
+  await tx.q
+    .update(t)
+    .set({ revision: revision + 1, evidence: JSON.stringify(e) })
+    .where(and(eq(t.release_id, id), eq(t.rule, "SR-1"), eq(t.revision, revision)));
+  await tx.q.insert(tx.t.event).values({
+    ts: at, source: "jasper", type: "jasper.write", actor: stamp.by,
+    payload: JSON.stringify({
+      write: "staff.baselineAgreed", target: targetFor(id, "SR-1") + ":" + revision,
+      session: stamp.session, person_id: stamp.personId, accountable: stamp.accountable,
+    }),
   });
 }
