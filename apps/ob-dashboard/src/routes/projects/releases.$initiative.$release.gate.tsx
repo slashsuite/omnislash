@@ -20,11 +20,10 @@ const DECISIONS: Record<string, string> = { cleared: "Cleared", not_applicable: 
 function ScopedGate() {
   const view = Route.useLoaderData();
   const [returned, setReturned] = useState(false);
-  const params = Route.useParams();
-  const base = `/projects/releases/${params.initiative}/${params.release}`;
-  const overview = { href: base, label: "Open Overview" };
   const shell = "space-y-8";
   if (!view) return <div className={shell}>This page is not available to you.</div>;
+  const base = "/projects/releases/" + (view.kind === "early" ? view.id : view.release.id);
+  const overview = { href: base, label: "Open Overview" };
   if (view.kind === "early") {
     const { checks, stage, stageName, state } = view;
     return <ProjectEmpty title="This release is not at the Scoped gate."

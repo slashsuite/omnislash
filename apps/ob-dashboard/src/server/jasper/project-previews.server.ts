@@ -15,7 +15,7 @@ export async function projectPreview(store: Store, session: Session, initiative:
   const view = await intakeView(store, staffDirectoryFor(store), person.personId, initiative, release);
   if (view.kind !== "ok" || view.initiative.workspace !== workspace) return null;
   const { stage, state } = view.release;
-  const header = { workspace, stage, state, stageName: view.stages[stage] };
+  const header = { id: view.release.id, workspace, stage, state, stageName: view.stages[stage] };
   if (session.smoke || view.initiative.smoke_run_id !== null || stage > 3 || state !== "active")
     return { ...header, checks: null };
   const scope = await scopingFor(store, person, initiative, release, person.personId);

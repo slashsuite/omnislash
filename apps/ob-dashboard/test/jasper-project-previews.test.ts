@@ -55,7 +55,7 @@ test("Steering keeps register order, skips failed reads and caps eligible rows w
     running--;
     if (index === 0) throw new Error("private");
     if (index === 1) return null;
-    return { stage: 3, state: "active", workspace: "live", stageName: "Scoping",
+    return { id: key + "/R1", stage: 3, state: "active", workspace: "live", stageName: "Scoping",
       checks: [{ label: "First", pass: index > 2 }, { label: "Second", pass: index > 3 }] };
   };
   expect(await nearGate(store, { ...session, smoke: true }, "live", read)).toEqual({ links: [], unavailable: false });
