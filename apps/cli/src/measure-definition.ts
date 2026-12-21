@@ -1,4 +1,5 @@
-import { and, desc, eq, gte, isNull, sql } from "drizzle-orm";
+import { scopingEdit } from "./scoping-guard.ts";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { measureDefinitionGaps, type MeasureDefinition } from "../../../platform/state-machine/src/release-checks.ts";
 import type { Store } from "./db/store.ts";
 import { nowIso } from "./db.ts";
@@ -144,40 +145,9 @@ async function assignment(
     .where(and(eq(r.email, actor.email), eq(r.role, "pm"), isNull(r.ended_at)));
   return company ? { assignment_id: row.id, staff_id: company.id } : null;
 }
-// A refusal reopens only the package it names, never a subsequent freeze.
-async function frozenPackage(s: Store, id: string) {
-  const { packageSnapshot: f, initiativeRelease: r, event: e } = s.t;
-  const [latest] = await s.q
-    .select({ snapshot: f.id, at: f.frozen_at, stage: r.stage, state: r.state, entered: r.stage_entered_at })
-    .from(f)
-    .innerJoin(r, eq(f.release_id, r.id))
-    .where(eq(f.release_id, id))
-    .orderBy(desc(f.n))
-    .limit(1);
-  if (!latest) return false;
-  if (latest.stage !== 3 || latest.state !== "active") return true;
-  const refusals = await s.q
-    .select({ payload: e.payload, actor: e.actor })
-    .from(e)
-    .where(and(eq(e.source, "jasper"), eq(e.type, "release.refused"), gte(e.ts, latest.at), gte(e.ts, latest.entered)));
-  return !refusals.some(({ payload, actor }) => {
-    if (!payload || !actor || !/^person:[1-9]\d*$/.test(actor)) return false;
-    try {
-      const decision = JSON.parse(payload);
-      return (
-        decision?.release === id &&
-        decision.snapshot === latest.snapshot &&
-        typeof decision.reason === "string" &&
-        !!decision.reason.trim()
-      );
-    } catch {
-      return false;
-    }
-  });
-}
 export async function measureRecord(s: Store, id: string, directory: StaffDirectory) {
   const { measureRevision: r, measureSignature: v, signinPerson: p, projectRole: a } = s.t;
-  const frozen = await frozenPackage(s, id);
+  const { frozen } = await scopingEdit(s, id);
   // Frozen packages have their own evidence. Never substitute a live definition.
   const [row] = frozen ? [] : await s.q.select().from(r).where(eq(r.release_id, id)).orderBy(desc(r.revision)).limit(1);
   const revision = row?.revision ?? 0;
