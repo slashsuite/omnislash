@@ -18,6 +18,7 @@ export const cases = [
   "close",
   "policy first",
   "end first",
+  "pending deputy",
   "pending unused",
   "approved unused",
 ] as const;
@@ -79,6 +80,46 @@ export async function staffStory(s: Store, scenario: (typeof cases)[number]) {
   const write = (revision: number, change: Action, who = io) =>
     writeStaffRecord(s, directory, who, { ...scope, rule, revision, ...change }, calendar);
   const allowed = (revision: number) => staffCollectionAllowed(s, { ...scope, rule, revision }, calendar);
+  if (scenario === "pending deputy") {
+    await q.insert(t.staffGrant).values({
+      kind: "deputy_io",
+      grantee: "pm@example.test",
+      appointed_by: "CEO",
+      appointed_at: "2026-01-01T00:00:00.000Z",
+    });
+    await write(0, record, pm);
+    await write(1, { action: "object" }, pm);
+    await expect(write(2, { action: "dismiss" }, pm)).rejects.toThrow();
+    await expect(write(2, { action: "uphold" }, pm)).rejects.toThrow();
+    expect(await status()).toMatchObject({ revision: 2, objection: "pending" });
+    await write(2, { action: "dismiss" });
+    await write(3, { action: "contest" }, pm);
+    for (const [revision, change] of [
+      [4, { action: "correct", copy: a }],
+      [5, { action: "correct", copy: b }],
+      [6, { action: "notice" }],
+      [7, { action: "lift" }],
+    ] as const) {
+      await expect(write(revision, change, pm)).rejects.toThrow();
+      await write(revision, change);
+    }
+    await write(8, { action: "dates", dates: { cancel: date } }, pm);
+    const retain = { action: "retain", reason: "Statutory duty", until: "2026-12-08" } as const;
+    await expect(write(9, retain, pm)).rejects.toThrow();
+    await write(9, retain);
+    date = retain.until;
+    await expect(write(10, { action: "review" }, pm)).rejects.toThrow();
+    await write(10, { action: "review" });
+    await expect(write(11, { action: "delete", copy: a }, pm)).rejects.toThrow();
+    const stamp = (await q.select().from(t.event)).find((row) => row.payload?.includes('"write":"staff.record"'))!;
+    const { id, ...duplicate } = stamp;
+    await q.insert(t.event).values(duplicate);
+    await expect(write(11, { action: "delete", copy: a })).rejects.toThrow();
+    await q.delete(t.event).where(eq(t.event.payload, stamp.payload!));
+    await expect(write(11, { action: "delete", copy: a })).rejects.toThrow();
+    expect((await status()).revision).toBe(11);
+    return;
+  }
   if (scenario === "pending unused" || scenario === "approved unused") {
     rule = "SR-4";
     await write(0, { action: "unused" }, pm);

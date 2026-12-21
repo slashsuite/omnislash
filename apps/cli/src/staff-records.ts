@@ -328,7 +328,7 @@ function transition(old: Evidence | undefined, input: Scope & Action, today: str
 
 // Keep identities in the existing write audit only. Each successful command
 // stamps its input revision in the target atomically with the rule update.
-async function independentOf(
+async function contributed(
   tx: Store,
   target: string,
   revision: number | undefined,
@@ -350,10 +350,10 @@ async function independentOf(
       stamp.write === "staff." + action &&
       stamp.session === true &&
       Number.isSafeInteger(stamp.person_id) &&
-      stamp.person_id !== personId &&
       typeof stamp.accountable === "string" &&
-      stamp.accountable !== email,
+      stamp.accountable.trim(),
   );
+  return stamp.person_id === personId || stamp.accountable.toLowerCase() === email;
 }
 
 export async function writeStaffRecord(
@@ -404,29 +404,34 @@ export async function writeStaffRecord(
       at = now.toISOString();
     const { revision: version, evidence } = await read(tx, releaseId, rule);
     requireRule(version === revision);
-    const actor = await resolveActor(tx, directory, caller, {
-      releaseId,
-      at,
-    });
-    requireRule(actor && actor.email === person.email.toLowerCase() && (!bound || bound === actor.email));
-    bound = actor.email;
-    if (pm) requireRule(actor.roles.includes("pm"));
-    else {
-      const route = await ioRouting(tx, directory, at);
-      requireRule(mayDecide(actor, decision) && [...route.io, ...route.deputyIo].includes(actor.email));
-    }
-    if (action === "approve") {
-      requireRule(evidence);
-      await independentOf(
+    const email = person.email.toLowerCase();
+    let own = false;
+    if (!pm && evidence && !evidence.approvedOn) {
+      own = await contributed(
         tx,
         target,
         evidence.declarationRevision,
         evidence.applicability === "used" ? "record" : "unused",
         personId,
-        actor.email,
+        email,
       );
-      if (rule === "SR-4" && evidence.applicability === "used")
-        await independentOf(tx, target, evidence.endRevision, "dates", personId, actor.email);
+      if (rule === "SR-4" && evidence.applicability === "used" && evidence.dates.applicationEnd) {
+        const setEnd = await contributed(tx, target, evidence.endRevision, "dates", personId, email);
+        own ||= setEnd;
+      }
+    }
+    const actor = await resolveActor(tx, directory, caller, {
+      releaseId,
+      at,
+      ...(own ? { madeBy: email } : {}),
+    });
+    requireRule(actor && actor.email === email && (!bound || bound === actor.email));
+    bound = actor.email;
+    if (pm) requireRule(actor.roles.includes("pm"));
+    else {
+      if (action === "approve") requireRule(!own);
+      const route = await ioRouting(tx, directory, at);
+      requireRule(mayDecide(actor, decision) && [...route.io, ...route.deputyIo].includes(actor.email));
     }
     if (["record", "unused", "approve", "collect"].includes(action)) {
       requireRule(row.r.state === "active" && !(await hasOpenHold(tx, target)));
