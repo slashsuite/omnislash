@@ -4,7 +4,7 @@ import { sqliteStoreFor } from "../../cli/src/db/store.ts";
 import { createSigninSession } from "../../cli/src/jasper-signin.ts";
 import { freshDb } from "../../cli/test/helpers.ts";
 import { seedRegister } from "../../cli/test/release-story.ts";
-import { projectActions, validateActions } from "../src/server/jasper/project-actions.server.ts";
+import { firstAction, projectActions, validateActions } from "../src/server/jasper/project-actions.server.ts";
 
 const query = { workspace: "live", ids: ["PRJ-1/R1", "PRJ-16/R1"] } as const;
 async function world() {
@@ -47,4 +47,10 @@ test("returns only the first unmet role and action even in smoke, isolating unav
     const missing = await projectActions(store, { person: { ...person, personId: -1 }, smoke }, request);
     expect(missing).toEqual({ "PRJ-16/R1": actions["PRJ-16/R1"]! });
   }
+});
+
+test("passing every check leaves a stage-specific review action", () => {
+  const checks = [{ id: "overlap", label: "Overlap", pass: true, gaps: [] }];
+  expect(firstAction("intake", checks)).toEqual({ role: "Sponsor", text: "Review intake" });
+  expect(firstAction("scoping", checks)).toEqual({ role: "PM", text: "Review readiness" });
 });

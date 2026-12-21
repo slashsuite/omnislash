@@ -133,3 +133,16 @@ it("distinguishes an empty Test workspace from inactive requests", () => {
   view.rerender(<Projects base="/projects" data={{ ...data, counts: { ...counts, paused: 1 } }} />);
   expect(screen.getByText("No active requests")).toBeTruthy();
 });
+
+it("ignores the old request when the same page refreshes", async () => {
+  const pending = Promise.withResolvers<object>();
+  fetchActions.mockReturnValueOnce(pending.promise).mockResolvedValueOnce({
+    "PRJ-1/R1": { role: "CEO", text: "Assign a sponsor." },
+  });
+  const view = render(<Projects base="/projects" data={DATA} />);
+  view.rerender(<Projects base="/projects" data={{ ...DATA }} />);
+  expect(await screen.findByText("Assign a sponsor.")).toBeTruthy();
+  await act(async () => pending.resolve({ "PRJ-1/R1": { role: "PM", text: "Late" } }));
+  expect(screen.queryByText("Late")).toBeNull();
+  expect(screen.getByText("Assign a sponsor.")).toBeTruthy();
+});

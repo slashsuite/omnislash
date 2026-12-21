@@ -20,9 +20,16 @@ export function validateActions(data: Query) {
   return { workspace, ids };
 }
 
+export function firstAction(...args: Parameters<typeof checkActions>) {
+  const first = checkActions(...args).rows.find(row => row.action);
+  return first?.action ?? (args[0] === "intake"
+    ? { role: "Sponsor", text: "Review intake" }
+    : { role: "PM", text: "Review readiness" });
+}
+
 export async function projectActions(store: Store, session: Session | null, query: Query): Promise<Actions> {
   if (!session?.person.staff) return {};
-  const { workspace, ids } = validateActions(query);
+  const { workspace, ids } = query;
   const { person, smoke } = session;
   const { rows } = await releaseRegister(store, { workspace, state: "active" });
   const page = rows.filter(row => ids.includes(row.id));
@@ -44,12 +51,9 @@ export async function projectActions(store: Store, session: Session | null, quer
           workspace, initiative, release, area, checks: facts.checks, smoke: true,
           hold: "hold" in facts && !!facts.hold,
         });
-        const first = checkActions(area, facts.checks, context).rows.find(check => check.action);
-        result[id] = first?.action ?? (stage === 1
-          ? { role: "Sponsor", text: "Review intake" }
-          : { role: "PM", text: "Review readiness" });
+        result[id] = firstAction(area, facts.checks, context);
       } catch {
-        // A missing row leaves its stage link available without disclosing the failure.
+        console.error("Jasper project action unavailable", id);
       }
     }
   }

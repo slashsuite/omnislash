@@ -26,13 +26,19 @@ test("switch project views and open the frozen gate in each workspace", async ({
       });
     };
     const gate = page.getByRole("link", { name: "Open Scoped gate" }).first();
-    await expect(gate).toBeVisible();
+    const findGate = async () => {
+      const next = page.getByRole("button", { name: "Next" });
+      while (!await gate.count() && await next.isEnabled()) await next.click();
+      await expect(gate).toBeVisible();
+    };
+    await findGate();
     await capture("Table");
     await page.getByRole("button", { name: "Board view" }).click();
     await expect(page.getByRole("heading", { name: /^4\. Scoped gate/ })).toBeVisible();
     await openPage(page, base);
     await capture("Board");
     await page.getByRole("button", { name: "Table view" }).click();
+    await findGate();
     await gate.click();
     await expect(page.getByRole("heading", { name: "Frozen items" })).toBeVisible();
   }

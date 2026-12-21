@@ -23,7 +23,8 @@ function destination(base: string, id: string, stage: number) {
 }
 
 function Table({ base, data, start, ready }: Props & { start: number; ready: boolean }) {
-  const [actions, setActions] = useState<Actions>({});
+  const [response, setResponse] = useState<{ data: ProjectsHome; actions: Actions }>();
+  const actions = response?.data === data ? response.actions : {};
   const rows = data.list.slice(start, start + size);
   useEffect(() => {
     const ids = data.list.slice(start, start + size).filter(r => r.stage === 1 || r.stage === 3).map(r => r.id);
@@ -31,8 +32,8 @@ function Table({ base, data, start, ready }: Props & { start: number; ready: boo
     let current = true;
     const workspace = base === "/projects" ? "live" : "test";
     getProjectActions({ data: { workspace, ids } }).then(result => {
-      if (current) setActions(result);
-    }).catch(() => { /* Stage links remain usable. */ });
+      if (current) setResponse({ data, actions: result });
+    }).catch(() => { if (current) console.warn("Jasper project actions unavailable"); });
     return () => { current = false; };
   }, [base, data, start, ready]);
 

@@ -12,7 +12,5 @@ export const getProjectsHome = createServerFn({ method: "GET" }).validator(valid
 });
 
 export const getProjectActions = createServerFn({ method: "GET" }).validator(validateActions).handler(async ({ data }) => {
-  const session = await requestSession();
-  if (!session?.person.staff) return {};
-  return projectActions(await providedStore(), session, data);
+  return projectActions(await providedStore(), await requestSession(), data);
 });
