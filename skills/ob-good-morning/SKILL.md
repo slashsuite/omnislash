@@ -3,6 +3,8 @@ name: ob-good-morning
 description: "Morning catch-up across every architect. Gathers what each architect shipped and everything it left for the owner overnight (or while they were away), shows one short digest, then walks every open item one question at a time and sends each answer back to the architect that asked, so the owner never has to visit architect threads one by one. It is step 3 of ob-morning-planning, which the owner runs on good morning. Use it alone when they say I'm back, morning review, catch me up, what needs me, or run /ob-good-morning. Runs in any thread; it routes answers and never does the architects' work itself."
 ---
 
+**Ticket links.** In user-facing text, link every ticket mention, including repeats, table entries and both ends of a range. Show only the full ticket key. For ob, replace both REF tokens in `[REF](https://omnislash.madangryscientist.com:5070/tickets/REF)`. For other trackers use the ticket’s own URL. Preserve literal commands and code.
+
 # ob-good-morning
 
 After a night away, every report and everything that needs the owner should be answerable in one thread: all the questions from all the architects that left something overnight, resolved one by one, instead of going to each architect to work out what it needs.

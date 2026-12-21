@@ -3,6 +3,8 @@ name: ob-skeptical-review
 description: "Adversarial pass on a builder's diff. The readers presume every changed line is wrong (buggy, stupid or overbuilt) and clear a line only when they can show it is right. Triggers: skeptical review, adversarial review, council, overkill, overboard, YAGNI on this diff, spinoff self-review. Not Standards, not Spec, not nits, not CodeRabbit."
 ---
 
+**Ticket links.** In user-facing text, link every ticket mention, including repeats, table entries and both ends of a range. Show only the full ticket key. For ob, replace both REF tokens in `[REF](https://omnislash.madangryscientist.com:5070/tickets/REF)`. For other trackers use the ticket’s own URL. Preserve literal commands and code.
+
 # Skeptical review
 
 A **subagent** pass on `git diff main...HEAD` (or the PR diff).

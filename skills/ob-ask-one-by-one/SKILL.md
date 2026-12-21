@@ -3,6 +3,8 @@ name: ob-ask-one-by-one
 description: "How to put ANY question, decision, approval or review item to the owner: through the harness's question tool (AskUserQuestion), or as plain-text numbered questions on Gemini models and harnesses without a question tool, and one question at a time when there are several. Use every time you are about to ask the owner anything, one question or twenty: a yes/no, a pick between options, a \"needs you\" from a builder, a good morning, a batch of PRs or tickets to approve, a grilling round. Triggers: ask the owner, question for the owner, decision for you, needs you, approve, one by one, review these, morning review, going to bed review, a pile of decisions."
 ---
 
+**Ticket links.** In user-facing text, link every ticket mention, including repeats, table entries and both ends of a range. Show only the full ticket key. For ob, replace both REF tokens in `[REF](https://omnislash.madangryscientist.com:5070/tickets/REF)`. For other trackers use the ticket’s own URL. Preserve literal commands and code.
+
 # Ask with the question tool, one by one
 
 **Every question for the owner goes through the question tool, every time, in every circumstance, except on a Gemini model or a harness with no question tool.**

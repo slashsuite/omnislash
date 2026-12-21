@@ -3,6 +3,8 @@ name: ob-good-night
 description: End the owner's working day. Stops every builder after a checkpoint (snoozing each until 07:00, when it starts again), tells every architect and sentinel to stop, pauses their scheduled watchdogs, shows the owner the day report (what shipped, the day's token usage, a retro) saved as a day-report item good morning can reopen, and locks work until 07:00 so the owner goes to sleep. The opposite of ob-going-to-bed, which keeps working overnight. Triggers on "good night", "goodnight", "shut it all down for the night", "I'm done for the day", /ob-good-night. Also read by any agent that finds the lock on.
 ---
 
+**Ticket links.** In user-facing text, link every ticket mention, including repeats, table entries and both ends of a range. Show only the full ticket key. For ob, replace both REF tokens in `[REF](https://omnislash.madangryscientist.com:5070/tickets/REF)`. For other trackers use the ticket’s own URL. Preserve literal commands and code.
+
 # ob-good-night
 
 Unlike going to bed, good night works no tickets. It shuts down all the architects and everything else for the day, and it stops the owner from doing more work until the next morning around 07:00, so they get more sleep.

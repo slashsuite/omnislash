@@ -3,6 +3,8 @@ name: ob-wire-ob-architect-into-a-repo
 description: Set up a repo other than OmniSlash so ob's planning workflow works in it, with the architect agent, the /ob-architect command, a launcher, a SOUL, the repo conventions the architect adapts to, and ob's four runtime plugins. Use when someone asks for "an ob architect for this project", wants a repo to use ob's skills and resources, or the repo's sessions are not appearing in `ob agents`.
 ---
 
+**Ticket links.** In user-facing text, link every ticket mention, including repeats, table entries and both ends of a range. Show only the full ticket key. For ob, replace both REF tokens in `[REF](https://omnislash.madangryscientist.com:5070/tickets/REF)`. For other trackers use the ticket’s own URL. Preserve literal commands and code.
+
 # Wire the ob architect into a repo
 
 Make a repo other than OmniSlash a first-class scope for ob's planning workflow. Worked

@@ -3,6 +3,8 @@ name: ob-morning-planning
 description: "The owner's one planning thread for the day, across every team. It sets today's focus, writes any missing day report, runs good morning, then builds one day plan from every team's tickets, their child tickets and the builds in flight, and every planning change for the rest of the day goes through it. Use when the owner says good morning, morning planning, plan the day, change today's plan, or run /ob-morning-planning."
 ---
 
+**Ticket links.** In user-facing text, link every ticket mention, including repeats, table entries and both ends of a range. Show only the full ticket key. For ob, replace both REF tokens in `[REF](https://omnislash.madangryscientist.com:5070/tickets/REF)`. For other trackers use the ticket’s own URL. Preserve literal commands and code.
+
 # ob-morning-planning
 
 Morning planning is the owner's one planning thread for the day. It plans across every team at once, so no team plans alone, and no question goes out about work that already shipped. Every planning decision of the day goes through this thread: the focus, the tickets in it, the order across teams, and every change to these.

@@ -3,6 +3,8 @@ name: ob-ux-hill-climb
 description: UI hill climbing. Score our site's UI against one or more rival sites on eight metrics, in light and dark, with the table at the end, then keep re-scoring until every cell beats the best rival. Use to compare sites, hill climb the UX or UI, or re-score after fixes. UI only; backend and planning climbs are separate skills.
 ---
 
+**Ticket links.** In user-facing text, link every ticket mention, including repeats, table entries and both ends of a range. Show only the full ticket key. For ob, replace both REF tokens in `[REF](https://omnislash.madangryscientist.com:5070/tickets/REF)`. For other trackers use the ticket’s own URL. Preserve literal commands and code.
+
 # UX hill climb
 
 A **climb** compares our site against rivals until ours wins every cell. The caller may be any repo's architect. Rivals are only looked at: no asset, copy or code is taken from them. The fix work is ordinary tickets, dispatched with `ob spinoff`; this skill never builds a fix.

@@ -1,4 +1,5 @@
-import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
+import { ticketHref } from "../lib/ticketHref.ts";
+import { createFileRoute, redirect, useNavigate, useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { GroupPicker, groupSearch, type GroupSearch } from "../components/GroupPicker.tsx";
 import { Callout, Caption, Cluster, PageHeader, Pill, Select, SortableItem, SortableList, SortableSection, Stack, type SortableMove } from "@slashsuite/ui-react";
@@ -16,7 +17,13 @@ import { getItem, getQueue, setPriority, setQueueOrder, setTodayRank, transition
 // CLI moves the live snapshot's itemsStamp, and the page re-reads.
 
 export const Route = createFileRoute("/queue")({
-  validateSearch: (s: Record<string, unknown>): GroupSearch => groupSearch(s),
+  validateSearch: (s: Record<string, unknown>): GroupSearch & { ticket?: string } => ({
+    ...groupSearch(s),
+    ...(typeof s.ticket === "string" && /^[a-z]{2,4}-[0-9]+$/i.test(s.ticket) ? { ticket: s.ticket } : {}),
+  }),
+  beforeLoad: ({ search }) => {
+    if (search.ticket) throw redirect({ to: "/tickets/$ref", params: { ref: search.ticket }, replace: true });
+  },
   loaderDeps: ({ search }) => ({ team: search.team, project: search.project }),
   loader: async ({ deps }) => await getQueue({ data: deps }),
   component: Queue,
@@ -157,6 +164,7 @@ function Queue() {
         </SortableList>
       </Stack>
       <ItemDrawer
+        ticketHref={ticketHref}
         itemId={openId}
         onClose={() => {
           setOpenId(null);
