@@ -6,6 +6,7 @@ import { asStore, type Store } from "./db/store.ts";
 import { UsageError } from "./errors.ts";
 import { jasperWrite, type WriteCaller } from "./jasper-write.ts";
 import { popiaAllows } from "./popia.ts";
+import { readScopingCost } from "./scoping-cost.ts";
 import { releaseRegister } from "./releases.ts";
 import type { StaffDirectory } from "./staff.ts";
 
@@ -30,7 +31,7 @@ export async function steeringList(db: Database | Store, workspace: "live" | "te
     const { allowed, blocking } = await popiaAllows(s, rel, "real");
     const popia = allowed ? "Cleared" : blocking.length === 1 && blocking[0]?.why === "no_checklist"
       ? "No checklist" : blocking.length + " open";
-    rows.push({ ...row, ...await latest(s, row.id), needs: needs!.n, popia, valueAMonth: null, cost: null });
+    rows.push({ ...row, ...await latest(s, row.id), needs: needs!.n, popia, valueAMonth: null, cost: (await readScopingCost(s, row.id)).estimate });
   }
   return { rows, total: register.total, showing: `showing ${rows.length} of ${register.total}` };
 }

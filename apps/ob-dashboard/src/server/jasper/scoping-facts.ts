@@ -1,3 +1,4 @@
+import { readScopingCost } from "../../../../cli/src/scoping-cost.ts";
 import { readScopingPlans } from "../../../../cli/src/scoping-plans.ts";
 import { resolveActor } from "../../../../cli/src/staff.ts";
 import { scopingEdit } from "../../../../cli/src/scoping-guard.ts";
@@ -29,6 +30,7 @@ export type ScopingView = {
   popia: { key: string; discovery: boolean; decision: "cleared" | "not_applicable" | "adverse" | "open" }[];
   coverage: "draft" | "complete";
   measure?: Awaited<ReturnType<typeof measureRecord>>;
+  cost?: Awaited<ReturnType<typeof readScopingCost>> & { canEdit: boolean };
   plans?: Omit<Awaited<ReturnType<typeof readScopingPlans>>, "facts"> & { canEdit: boolean };
   checks: Check[];
 };
@@ -95,6 +97,7 @@ export async function loadScoping(s: Store, initiative: string, release: string,
   const sr1 = await staffStatus(s, rel.id, "SR-1");
   const sr4 = await staffStatus(s, rel.id, "SR-4");
   const pack = await packV2(s, { initiative, release }).catch(() => null);
+  let cost: ScopingView["cost"];
   let plans: ScopingView["plans"];
   if (planReaderId !== undefined) {
     const directory = staffDirectoryFor(s);
@@ -102,8 +105,10 @@ export async function loadScoping(s: Store, initiative: string, release: string,
     Object.assign(facts, planFacts);
     const actor = await resolveActor(s, directory, { personId: planReaderId }, { releaseId: rel.id });
     const canEdit = init.smoke_run_id === null && rel.stage === 3 && rel.state === "active" &&
-      !!actor?.roles.includes("pm") && (await scopingEdit(s, rel.id)).editable;
-    plans = { ...pair, canEdit };
+      (await scopingEdit(s, rel.id)).editable;
+    plans = { ...pair, canEdit: canEdit && !!actor?.roles.includes("pm") };
+    cost = { ...await readScopingCost(s, rel.id), canEdit: canEdit && !!actor?.roles.includes("architect") };
+    facts.costRecorded = cost.estimate !== null;
   }
   const checks = jasperChecks(facts, sr1.revision && sr4.revision ? { sr1: sr1.fact, sr4: sr4.fact } : undefined);
   return {
@@ -130,6 +135,7 @@ export async function loadScoping(s: Store, initiative: string, release: string,
     popia,
     coverage: coverageState(facts),
     measure,
+    ...(cost && { cost }),
     ...(plans && { plans }),
     // Pack condition bindings alone cannot establish rollout readiness.
     checks: checks.map(check => {
