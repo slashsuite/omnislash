@@ -5,7 +5,6 @@ import { ScopingEditor, type Editor } from "./ScopingEditor.tsx";
 import type { ReactNode } from "react";
 import type { ScopingView } from "../../server/jasper/scoping-facts.ts";
 
-const STAGES = ["Intake", "Current process", "Scoping", "Scoped gate", "Steering", "Build and accept", "Live and review"];
 const DECISION = { cleared: "Cleared", not_applicable: "Not applicable", adverse: "Adverse", open: "Open" } as const;
 
 function Section({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
@@ -55,35 +54,15 @@ function Issues({ items, what }: { items: ScopingView["questions"]; what: string
 export function ScopingPage({ view, editor, measures, notice }: { measures?: MeasureActions | undefined; view: ScopingView | null; editor?: Editor | undefined; notice?: string | undefined }) {
   if (!view) {
     return (
-      <main className="mx-auto max-w-4xl px-4 py-10 sm:px-6">
+      <div>
         <h1 className="text-2xl font-semibold">No release</h1>
-      </main>
+      </div>
     );
   }
   const { header: h, checks } = view;
   const passing = checks.filter((c) => c.pass).length;
   return (
-    <main className="mx-auto max-w-4xl space-y-6 px-4 py-10 text-base sm:px-6">
-      <header className="space-y-3">
-        <p className="text-neutral-600 dark:text-neutral-400">{`${h.initiative} · ${h.release} · ${h.business}`}</p>
-        <h1 className="text-2xl font-semibold">{`${h.title}: ${h.stageName}`}</h1>
-        <p>{`Stage ${h.stage} of 7 · ${h.state}`}</p>
-        <ol aria-label="Stages" className="grid grid-cols-7 gap-1">
-          {STAGES.map((name, n) => (
-            <li
-              key={name}
-              title={name}
-              aria-current={n + 1 === h.stage ? "step" : undefined}
-              className={
-                "h-2 rounded " +
-                (n + 1 < h.stage ? "bg-neutral-500" : n + 1 === h.stage ? "bg-blue-600" : "bg-neutral-200 dark:bg-neutral-800")
-              }
-            >
-              <span className="sr-only">{name}</span>
-            </li>
-          ))}
-        </ol>
-      </header>
+    <div className="space-y-6">
       {notice && <p>{notice}</p>}
       {editor && <ScopingEditor key={h.initiative + h.release} {...editor} />}
 
@@ -211,6 +190,6 @@ export function ScopingPage({ view, editor, measures, notice }: { measures?: Mea
           <Empty what="POPIA checklist" />
         )}
       </Section>
-    </main>
+    </div>
   );
 }

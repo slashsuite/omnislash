@@ -51,13 +51,14 @@ const testPage = extract(({ document, window }) => {
   let done = "";
   if (title && marker?.innerText === "TEST" && marker.checkVisibility({ visibilityProperty: true, opacityProperty: true })) {
     if (path === "/projects/test/my-work" && text.includes("Signed in as Jasper smoke test") && window.sessionStorage.getItem("fixture")) done = "testHome";
-    if (path === "/projects/test/requests/new" && h === "New request" && document.querySelector("form button")?.textContent === "Save") done = "form";
+    if (path === "/projects/test/requests/new" && h === "New request" && document.querySelector("main form button")?.textContent === "Save") done = "form";
     if (key && path === base + "intake" && h === title && text.includes("Stage 1 of 7: Intake") && text.includes("Release R1"))
       done = navigation?.type === "reload" ? "intake" : "save";
     if (path === "/projects/test" && h === "Projects" &&
       document.querySelector(`a[href="${base}intake"]`)?.textContent?.includes(title)) done = "projects";
-    if (path === base + "scoping" && h === title + ": Intake" && text.includes("Stage 1 of 7 · active")) done = "scoping";
-    if (path === base + "gate" && text.includes(key + "/R1") && text.includes("It is at stage 1: Intake.")) done = "gate";
+    if (path === base + "scoping" && h === title && text.includes("Stage 1 of 7: Intake") &&
+      document.querySelector('nav[aria-label="Release pages"] [aria-current="page"]')?.textContent === "Scoping") done = "scoping";
+    if (path === base + "gate" && h === title && text.includes("It is at stage 1: Intake.")) done = "gate";
     if (path === "/projects/test/steering" && h === "Steering" && /showing \d+ of \d+/.test(text) && !text.includes(title)) done = "testSteering";
   }
   return { active: !!raw, title, key, done, redirected: !!navigation?.redirectCount };
@@ -72,7 +73,7 @@ const save = registerCustomAction("journey:save", async (d, w) => {
   if (d.location.pathname !== "/projects/test/requests/new" || marker?.innerText !== "TEST" ||
     !marker.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || w.sessionStorage.getItem("submitted")) return;
   const fields = JSON.parse(w.sessionStorage.getItem("fixture")!);
-  const form = d.querySelector("form")!;
+  const form = d.querySelector("main form")!;
   for (const control of form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input,textarea"))
     control.value = fields[control.name];
   w.sessionStorage.setItem("submitted", "1");

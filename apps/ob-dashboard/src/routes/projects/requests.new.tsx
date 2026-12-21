@@ -50,10 +50,13 @@ export function RequestForm({ workspace, edit, onClose }: {
       setSaving(false);
     }
   }
+  const Container = edit ? "section" : "main";
   return (
-    <main className="mx-auto max-w-4xl space-y-5 px-5 py-8 text-base">
-      <a className="text-blue-300 hover:underline" href={workspace === "test" ? "/projects/test" : "/projects"}>Projects</a>
-      <h1 className="text-3xl font-semibold">{edit ? "Edit request" : "New request"}</h1>
+    <Container className={edit ? "space-y-5" : "mx-auto max-w-4xl space-y-5 px-5 py-8 text-base"}>
+      {edit ? <h2 className="text-2xl font-semibold">Edit request</h2> : <>
+        <a className="text-blue-300 hover:underline" href={workspace === "test" ? "/projects/test" : "/projects"}>Projects</a>
+        <h1 className="text-3xl font-semibold">New request</h1>
+      </>}
       <form className="grid gap-5 rounded-xl border border-slate-700 bg-slate-900 p-6 md:grid-cols-2" onSubmit={submit}>
         {fields.map(([name, label]) => {
           const Control = ["problem", "whoToday", "success", "safeExample"].includes(name) ? "textarea" : "input";
@@ -72,6 +75,6 @@ export function RequestForm({ workspace, edit, onClose }: {
         </button>
         {edit && <button type="button" disabled={saving} onClick={onClose} className="cursor-pointer justify-self-start text-blue-300">Cancel</button>}
       </form>
-    </main>
+    </Container>
   );
 }

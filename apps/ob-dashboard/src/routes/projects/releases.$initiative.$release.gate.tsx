@@ -19,22 +19,18 @@ const DECISIONS: Record<string, string> = { cleared: "Cleared", not_applicable: 
 function ScopedGate() {
   const view = Route.useLoaderData();
   const [returned, setReturned] = useState(false);
-  const shell = "mx-auto max-w-3xl space-y-8 px-4 py-10 sm:px-6";
-  if (!view) return <main className={shell}>This page is not available to you.</main>;
-  if ("error" in view) return <main className={shell}>{view.error}</main>;
+  const shell = "space-y-8";
+  if (!view) return <div className={shell}>This page is not available to you.</div>;
+  if ("error" in view) return <div className={shell}>{view.error}</div>;
   const { release, snapshot } = view;
   return (
-    <main className={shell}>
-      <header className="space-y-2">
-        <p>{release.id}</p>
-        <h1 className="text-2xl font-semibold">Stage 4 of 7: Scoped gate</h1>
-        {snapshot && (
-          <p>
-            Snapshot S-{snapshot.n}, frozen by {snapshot.frozen_by}{" "}
-            <time className="text-sm" dateTime={snapshot.frozen_at}>{snapshot.frozen_at.slice(0, 10)}</time>
-          </p>
-        )}
-      </header>
+    <div className={shell}>
+      {snapshot && (
+        <p>
+          Snapshot S-{snapshot.n}, frozen by {snapshot.frozen_by}{" "}
+          <time className="text-sm" dateTime={snapshot.frozen_at}>{snapshot.frozen_at.slice(0, 10)}</time>
+        </p>
+      )}
       {returned && <p role="status" className="font-semibold">Returned to Scoping.</p>}
       {!view.atGate ? (
         <p>
@@ -45,7 +41,7 @@ function ScopedGate() {
       ) : (
         <GateBody view={view} snapshot={snapshot} onRefused={() => setReturned(true)} />
       )}
-    </main>
+    </div>
   );
 }
 

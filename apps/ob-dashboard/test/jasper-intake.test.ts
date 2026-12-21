@@ -44,6 +44,9 @@ test("built Intake protects the release and reflects sponsor assignment", async 
       whoToday: "Clerks use paper", volume: "Daily", success: "Faster counts", safeExample: "Box of pens",
     });
     const page = async (url = path) => (await (await get(url)).text()).replace(/<script[^>]*>[\s\S]*?<\/script>/g, "");
+    const bare = await get("/projects/releases/PRJ-1/R1");
+    expect(bare.status).toBe(404);
+    expect(await bare.text()).not.toContain('aria-label="Release pages"');
     const demo = await createRequest(store, { employment: async () => "active" }, { personId }, {
       workspace: "test", title: "Practice order", business: "Training", problem: "Slow",
       whoToday: "Team", volume: "Daily", success: "Faster", safeExample: "Pencils",
@@ -83,14 +86,27 @@ test("built Intake protects the release and reflects sponsor assignment", async 
       expect(await page("/projects" + suffix)).not.toContain(">TEST<");
       expect((await get(testPath, "")).headers.get("location")).toContain("/projects/sign-in");
     }
-    for (const screen of ["intake", "gate", "scoping"]) {
+    for (const screen of ["intake", "current-process", "gate", "scoping"]) {
       const live = path.replace("intake", screen);
       const testPath = live.replace("PRJ-1", demo.key);
       const valid = await page(testPath);
       expect(valid).toContain(">TEST<");
-      expect(await page(live)).not.toContain(">TEST<");
+      const liveHtml = await page(live);
+      expect(liveHtml).not.toContain(">TEST<");
+      for (const [html, title] of [[valid, "Practice order"], [liveHtml, "Stock review"]] as const) {
+        const markup = html.replaceAll("<!-- -->", "");
+        expect(markup.match(/<h1[^>]*>.*?<\/h1>/g)?.map(h => h.replace(/<[^>]+>/g, ""))).toEqual([title]);
+        expect(markup).toContain("Stage 1 of 7: Intake");
+        expect(markup).toContain("Release R1");
+        expect(markup).not.toContain('aria-label="Stages"');
+        const nav = markup.match(/<nav[^>]*aria-label="Release pages"[^>]*>(.*?)<\/nav>/s)?.[1];
+        const current = nav?.match(/<a [^>]*aria-current="page"[^>]*>/g);
+        expect(current).toHaveLength(1);
+        expect(current?.[0]).toContain('/R1/' + screen + '"');
+      }
       expect((await get(testPath, "")).headers.get("location")).toContain("/projects/sign-in");
       const missing = await page(testPath.replace("R1", "R9"));
+      expect(missing).not.toContain('aria-label="Release pages"');
       if (screen === "gate") {
         expect(valid).toContain("TEST-1/R1");
         expect(missing).toContain("This page is not available to you.");
