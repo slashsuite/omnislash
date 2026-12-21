@@ -22,7 +22,7 @@
     "react-dom": "catalog:react"
   },
   "devDependencies": {
-    "@antithesishq/bombadil": "0.8.1",
+    "@antithesishq/bombadil": "0.9.0",
     "@playwright/test": "catalog:",
     "@storybook/react-vite": "catalog:",
     "@tailwindcss/vite": "catalog:",
@@ -34,7 +34,7 @@
     "@types/react-dom": "catalog:react",
     "@vitejs/plugin-react": "catalog:",
     "happy-dom": "catalog:",
-    "seroval": "^1.8.3",
+    "seroval": "^1.9.4",
     "storybook": "catalog:",
     "tailwindcss": "catalog:",
     "typescript": "catalog:",
