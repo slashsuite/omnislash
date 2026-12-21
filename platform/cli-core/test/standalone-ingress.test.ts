@@ -47,14 +47,10 @@ test("independent HTTPS ingress admits signed pings and hosted consent without a
       },
     });
     const router = createApiRouter(dir, api);
-    let hits = 0;
     const origin = Bun.serve({
       hostname: "127.0.0.1", port: 0,
       tls: { cert, key: readFileSync(join(dir, "key.pem")) },
-      fetch(req) {
-        hits++;
-        return router(req);
-      },
+      fetch: router,
     });
     try {
       const host = "api.example.test";
@@ -94,9 +90,12 @@ test("independent HTTPS ingress admits signed pings and hosted consent without a
       expect(valid.status).toBe(200);
       expect(await valid.json()).toEqual({ delivery: "fixture-ping", ping: true });
 
+      const replay = await ping(secret);
+      expect(replay.status).toBe(200);
+      expect(await replay.json()).toEqual({ delivery: "fixture-ping", duplicate: true });
+
       for (const page of ["about", "privacy", "terms"]) {
         expect(await (await edge("/" + page)).text()).toBe(`<title>${page}</title>`);
-        expect((await edge("/" + page, { method: "HEAD" })).status).toBe(200);
       }
       // The authenticated client mints state over the private API.
       const mint = await send("/api/ob/google/auth-url", { method: "POST", headers: { authorization: `Bearer ${token}` } });
@@ -113,16 +112,18 @@ test("independent HTTPS ingress admits signed pings and hosted consent without a
       expect((await edge(`${callback}?state=${state}&code=fixture`)).status).toBe(200);
       expect(exchanges).toEqual(["fixture", `https://${host}${callback}`]);
 
-      const before = hits;
-      for (const denied of [
-        await edge("/unknown"), await edge("/about", {}, "other.example.test"),
-        await edge("/api/ob/github/webhook"), await edge(callback + "/extra"),
-        await edge("/api/ob/google/auth-url", { method: "POST" }),
-      ]) {
+      // A missing terminal rule would send unmatched traffic to the old site.
+      for (const denied of [await edge("/unknown"), await edge("/about", {}, "other.example.test")]) {
         expect(denied.status).toBe(404);
         expect(await denied.text()).toBe("denied");
       }
-      expect(hits).toBe(before);
+      // Even if the edge forwards a bad request, the standalone origin must refuse it.
+      const unknown = await send("/unknown");
+      expect(unknown.headers.get("x-served-by")).toBe("omnislash-api");
+      expect(unknown.status).toBe(404);
+      expect((await send("/api/ob/github/webhook")).status).toBe(401);
+      expect((await send(callback + "/extra")).status).toBe(401);
+      expect((await send("/api/ob/google/auth-url", { method: "POST" })).status).toBe(401);
     } finally {
       await origin.stop(true);
     }

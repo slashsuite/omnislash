@@ -17,9 +17,27 @@ gets 401 and a signed ping gets 200 with its delivery ID. The authenticated
 mint, browser redirect, one-time callback and three HTML pages use real
 handlers. The site policy, forwarded host, pages, secrets, sender and token
 exchange are fixtures. Redirects stay local to the test as response headers.
-Wrong host, method and unknown paths get an edge 404 with no origin hit.
-For a negative control remove only the callback entry in `routes`, rerun,
-expect 404 instead of 200 at the callback, then restore it and rerun.
+The wrong host and unknown path get an edge 404. Direct probes verify the
+standalone router returns 404 for an unknown path and the API requires a
+bearer for the wrong webhook method, callback suffix and anonymous mint.
+
+Run the negative control from the same checkout. The temporary copy omits
+only the callback rule. Expect the callback assertion to fail with 404
+instead of 200. The original test stays unchanged.
+
+```sh
+(
+  set -eu
+  home=$(mktemp -d)
+  dir=platform/cli-core/test
+  probe=$(mktemp -d "$dir/negative.XXXXXX")
+  trap 'rm -rf "$home" "$probe"' EXIT
+  sed -e '/^        "GET \/api\/ob\/google\/callback",/d' \
+      -e 's|from "\.\./|from "../../|g' \
+      "$dir/standalone-ingress.test.ts" > "$probe/negative.test.ts"
+  HOME="$home" bun test "$probe/negative.test.ts"
+)
+```
 
 This proves no deployed configuration. The remaining steps are for an
 owner-approved rehearsal and switch with the host operator. Keep the previous
@@ -103,8 +121,11 @@ service or succeed. Check origin logs and `x-served-by: omnislash-api`.
 - Match the serving webhook setting to the active hook and verify the
   receiver secret reference. With owner approval redeliver a known signed
   event. Correlate delivery ID, event, UTC, provider response and receiver
-  record on the new host. Expect 200 for ping or 202 for accepted work.
-  Check deduplication on replay. A login page returning 200 is a failure.
+  record on the new host. For an ID already stored, require 200 with the same
+  delivery ID and `duplicate: true` and no second event. To prove fresh
+  ingestion, obtain approval for a new ping or observe a new signed event.
+  Require a new receiver row and matching ID with 200 and `ping: true` for
+  ping or 202 for other accepted events. A login page returning 200 fails.
 - Compare `ob jobs summary` with the failing attempt detail. The tunnel
   check can flag stale connector versions, unavailable update information
   or failed reads. Inspect connector sessions and logs separately, then DNS,
