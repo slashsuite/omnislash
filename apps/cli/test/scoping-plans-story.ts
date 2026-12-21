@@ -1,3 +1,8 @@
+import { readScopingConditions, saveScopingConditions } from "../src/scoping-conditions.ts";
+import { packV2 } from "../src/pack-v2.ts";
+import { planAdd } from "../src/commands/plan.ts";
+import { createItem, editItem } from "../src/items.ts";
+import { registerTestProject } from "./helpers.ts";
 import { expect } from "bun:test";
 import { eq } from "drizzle-orm";
 import { freezeChecks } from "../../../platform/state-machine/src/release-checks.ts";
@@ -8,8 +13,19 @@ import { createSigninSession } from "../src/jasper-signin.ts";
 import { readScopingPlans, saveScopingPlan } from "../src/scoping-plans.ts";
 import { readScopingCost, saveScopingCost } from "../src/scoping-cost.ts";
 import { steeringList } from "../src/steering.ts";
-import { endCompanyRole, setCompanyRole, appointGrant, assignProjectRole, bootstrapCeo, revokeGrant, type StaffDirectory } from "../src/staff.ts";
+import { endProjectRole, endCompanyRole, setCompanyRole, appointGrant, assignProjectRole, bootstrapCeo, revokeGrant, type StaffDirectory } from "../src/staff.ts";
 import { at, ceo, initiative, key, sponsor } from "./staff-story.ts";
+
+export async function linkNotice(s: Store, releaseId: string, document: string, version: number, name = "notice", claim = "C-1") {
+  const record = {
+    text: "Notify applicants", lawfulGround: "Consent", fields: ["Address"], recipients: ["Dispatch"],
+    reviewer: "Dispatch lead", staffRule: "not_applicable",
+    evidence: { kind: "document", designated: true, document, version,
+      condition: { key: name, step: 1, document, version, check: "exists_before_real_access" } },
+  };
+  await s.q.insert(s.t.packRevision).values({ id: crypto.randomUUID(), release_id: releaseId, key: claim,
+    revision: version, record: JSON.stringify(record), author: sponsor, at });
+}
 
 export async function scopingPlansStory(s: Store) {
   const business = "head@example.test", owner = "operator@example.test";
@@ -35,7 +51,7 @@ export async function scopingPlansStory(s: Store) {
   await assignProjectRole(s, directory, ceo, key, "sponsor", sponsor);
   await assignProjectRole(s, directory, sponsor, key, "business_owner", business);
 
-  const insert = (kind: "fallback" | "incident" | "cost", revision: number, value: unknown, id = releaseId, name = "plan") =>
+  const insert = (kind: "fallback" | "incident" | "cost" | "condition", revision: number, value: unknown, id = releaseId, name = "plan") =>
     s.q.insert(s.t.scopingRecord).values({
       release_id: id, kind, key: name, revision, record: typeof value === "string" ? value : JSON.stringify(value),
       recorded_at: at, recorded_by: sponsor,
@@ -202,15 +218,81 @@ export async function scopingPlansStory(s: Store) {
   }
   await rejectCost(revise, "Stale");
   expect(await writeCost({ ...cost, expected: revision })).toEqual({ revision: ++revision });
+  await registerTestProject(s, { name: "intake", kind: "home" });
+  await planAdd(s, { initiative: key, release: "R1", project: "intake", kind: "scope", title: "Warehouse" });
+  const document = await createItem(s, { type: "reference", title: "Notice", projectId: "intake" });
+  const readConditions = async () => readScopingConditions(s, releaseId, await packV2(s, target));
+  expect((await readConditions()).rows).toHaveLength(15);
+  await linkNotice(s, releaseId, document, 1);
+  const empty = (await readConditions()).rows;
+  expect(empty).toHaveLength(16);
+  const partial = { ...target, rows: empty.map((row, n) => n ? row : { ...row, owner: "Lead" }) };
+  const fill = (list: typeof empty) => list.map(row => ({
+    ...row, owner: "Lead", evidence: "Log", passRule: "Checked", validity: "One day",
+  }));
+  const full = { ...target, rows: fill(empty), expected: 1 };
+  const write = (data: unknown, who = personId) => saveScopingConditions(s, directory, who, data);
+  async function refuse(data: unknown, message?: string, who = personId) {
+    const before = await rows();
+    await expect(write(data, who)).rejects.toThrow(message);
+    expect(await rows()).toEqual(before);
+  }
+  await refuse(partial, "owner", businessId);
+  await refuse({ ...partial, workspace: "test" }, "Scoping");
+  await refuse({ ...partial, expected: 2147483647 }, "Invalid");
+  await refuse({ ...target, rows: empty });
+  await refuse({ ...target, rows: partial.rows.slice(0, -1) });
+  await refuse({ ...target, rows: [...partial.rows, empty[0]] });
+  for (const patch of [{ key: "other" }, { step: 2 }, { owner: " Lead" }, { extra: 1 }, { evidence: "<" },
+    { validity: "a\nb" }, { passRule: "x".repeat(301) }])
+    await refuse({ ...target, rows: [{ ...partial.rows[0], ...patch }, ...empty.slice(1)] });
+  const linked = empty.at(-1)!;
+  await refuse({ ...target, rows: [...partial.rows.slice(0, -1), { ...linked, binding: { ...linked.binding, document: "999" } }] });
+  await s.q.update(p).set({ google_sub: "jasper-smoke" }).where(eq(p.id, personId));
+  await refuse(partial, "Scoping");
+  await s.q.update(p).set({ google_sub: pm }).where(eq(p.id, personId));
+  await s.q.update(t).set({ smoke_run_id: "isolated" }).where(eq(t.key, key));
+  await refuse(partial, "Scoping");
+  await s.q.update(t).set({ smoke_run_id: null }).where(eq(t.key, key));
+  await refuse({ ...target, rows: [{ ...empty[0], validity: "1234567890" }, ...empty.slice(1)] }, "held");
+  expect(await write(partial)).toEqual({ revision: 1 });
+  expect((await rows()).find(x => x.kind === "condition")?.recorded_by).toBe("person:" + personId);
+  expect(await readConditions()).toMatchObject({ current: true, rows: partial.rows });
+  await refuse(partial, "Stale");
+  await refuse({ ...partial, expected: 1, rows: empty });
+  await refuse({ ...partial, expected: 1, rows: [...partial.rows].reverse() }, "Duplicate");
+  const concurrent = await Promise.allSettled([write(full), write(full)]);
+  expect(concurrent.filter(result => result.status === "fulfilled")).toHaveLength(1);
+  expect((await rows()).filter(x => x.kind === "condition")).toHaveLength(2);
+  expect(await readConditions()).toMatchObject({ current: true, rows: full.rows });
+  await editItem(s, document, { body: "Revised" });
+  expect((await readConditions()).available).toBe(false);
+  await refuse({ ...full, expected: 2 }, "unavailable");
+  await linkNotice(s, releaseId, document, 2);
+  const changed = await readConditions();
+  expect(changed.current).toBe(false);
+  expect(changed.rows[0]?.owner).toBe("Lead");
+  expect(changed.rows.at(-1)?.owner).toBe("");
+  await refuse({ ...full, expected: 2 }, "Stale");
+  await insert("condition", 3, "{", releaseId, "rollout");
+  expect(await readConditions()).toMatchObject({ revision: 3, current: false });
+  const repaired = fill(changed.rows);
+  await insert("condition", 4, { rows: [{ ...repaired[0], owner: " Lead" }, ...repaired.slice(1)] }, releaseId, "rollout");
+  expect(await readConditions()).toMatchObject({ revision: 4, current: false });
+  const fixed = { ...target, expected: 4, rows: repaired };
+  expect(await write(fixed)).toEqual({ revision: 5 });
+  const later = { ...fixed, expected: 5, rows: changed.rows };
   const nextCost = { ...revise, expected: revision };
   await s.q.insert(s.t.packageSnapshot).values(snapshot);
+  await refuse(later, "Scoping");
   await rejectCost(nextCost, "Scoping");
   await rejectCost({ ...nextCost, estimate: "1234567890" }, "Scoping");
   await reject(update, "Scoping");
   await reject({ ...sensitive, expected: i }, "Scoping");
-  expect(await s.q.select().from(s.t.heldInput)).toHaveLength(2);
+  expect(await s.q.select().from(s.t.heldInput)).toHaveLength(3);
   await s.q.insert(s.t.event).values({ ts: at, source: "jasper", type: "release.refused", actor: "person:" + businessId,
     payload: JSON.stringify({ release: releaseId, snapshot: snapshot.id, reason: "Revise" }) });
+  expect(await write(later)).toEqual({ revision: 6 });
   expect(await writeCost(nextCost)).toEqual({ revision: ++revision });
   await endCompanyRole(s, directory, ceo, "architect", architect);
   await rejectCost({ ...cost, expected: revision }, "owner");
@@ -225,6 +307,8 @@ export async function scopingPlansStory(s: Store) {
   await insert("incident", 2147483647, incident);
   await reject({ ...update, expected: 2147483647 }, "Invalid");
   i = 2147483647;
+  await endProjectRole(s, directory, sponsor, key, "pm");
+  await refuse({ ...fixed, expected: 6 }, "owner");
   await setReleaseState(s, releaseId, { from: "active", to: "closed", reason: "Complete" });
   await check(f, i, false, true);
 }

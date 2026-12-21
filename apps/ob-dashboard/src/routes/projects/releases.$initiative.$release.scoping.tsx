@@ -1,6 +1,6 @@
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { ScopingPage } from "../../components/jasper/ScopingPage.tsx";
-import { getScoping, saveJasperCost, saveJasperPlan, saveJasperMeasure, saveJasperScoping } from "../../server/jasper/scoping.ts";
+import { getScoping, saveJasperConditions, saveJasperCost, saveJasperPlan, saveJasperMeasure, saveJasperScoping } from "../../server/jasper/scoping.ts";
 
 export const Route = createFileRoute("/projects/releases/$initiative/$release/scoping")({
   loader: ({ params }) => getScoping({ data: { initiative: params.initiative, release: params.release } }),
@@ -23,6 +23,11 @@ function Scoping() {
       } : undefined}
       saveCost={"workspace" in result && result.view?.cost?.canEdit ? async change => {
         const response = await saveJasperCost({ data: { ...change, ...params, workspace: result.workspace } });
+        if (!response.error) await router.invalidate();
+        return response;
+      } : undefined}
+      saveConditions={"workspace" in result && result.view?.conditions?.canEdit ? async change => {
+        const response = await saveJasperConditions({ data: { ...change, ...params, workspace: result.workspace } });
         if (!response.error) await router.invalidate();
         return response;
       } : undefined}

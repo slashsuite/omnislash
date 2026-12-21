@@ -9,6 +9,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { providedStore } from "../../../provided-store.ts";
 import { editableRecords, scopingFor } from "./scoping-facts.ts";
 import { writeCost, type CostInput } from "./scoping-cost.ts";
+import { writeConditions, type ConditionsInput } from "./scoping-conditions.ts";
 import { writePlan, type PlanInput } from "./scoping-plans.ts";
 import { requestSession } from "./session.ts";
 
@@ -99,4 +100,10 @@ export const saveJasperCost = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const session = await requestSession();
     return writeCost(await providedStore(), session, data);
+  });
+export const saveJasperConditions = createServerFn({ method: "POST" })
+  .validator((data: ConditionsInput) => data)
+  .handler(async ({ data }) => {
+    const session = await requestSession();
+    return writeConditions(await providedStore(), session, data);
   });
