@@ -36,6 +36,7 @@ type Actor = {
 export const IO_DECISIONS = [
   "sign_popia_item",
   "approve_staff_record_rule",
+  "check_pack_v2_item",
   "sign_pack_v2",
   "clear_pack_v3",
   "link_vendor_contract_evidence",
@@ -45,6 +46,7 @@ export const IO_DECISIONS = [
   "purge_held_input",
 ] as const;
 export const WRITE_OWNERS = {
+  record_pack_v2: ["pm"],
   discovery_budget: ["sponsor"],
   consumer_commitment: ["business_owner"],
   link_vendor_contract_evidence: ["io", "deputy_io"],
