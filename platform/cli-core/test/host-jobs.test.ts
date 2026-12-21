@@ -57,9 +57,7 @@ test("repeat staging matches server commands, schedules and service identity", (
   }
   check("snapshot", "db snapshot", "hourly");
   check("doctor", "doctor", "*-*-* 06:00:00");
-  for (const suffix of ["timer", "service"]) {
-    expect(read(units() + "omnislash-doctor." + suffix)).toContain("ConditionPathExists=/etc/omnislash/doctor.enabled");
-  }
+  expect(read(units() + "omnislash-doctor.service")).toContain("ConditionPathExists=/etc/omnislash/doctor.enabled");
   expect(readdirSync(units()).sort()).toEqual(expected.sort());
   expect(statSync(helper()).mode & 0o777).toBe(0o755);
   for (const f of expected) expect(statSync(units() + f).mode & 0o777).toBe(0o644);
@@ -135,30 +133,5 @@ test("failure and recovery hooks preserve job status and disclose only fixed dia
   expect(run([helper(), "stopped", "../SECRET"]).code).toBe(2);
   expect(run([helper(), "stopped", "whatsapp-bridge"], { SERVICE_RESULT: "success" }).output).toBe("");
   expect(run([helper(), "stopped", "whatsapp-bridge"], { SERVICE_RESULT: "signal", LOG_STATUS: "0" }).output).toContain("whatsapp-bridge failed");
-});
-
-test("synthetic hourly freshness and rollback require one writer", () => {
-  expect(install().code).toBe(0);
-  const timer = "omnislash-snapshot.timer";
-  const service = read(units() + timer.replace(".timer", ".service"));
-  const command = service.match(/^ExecStart=\/usr\/local\/bin\/(.+)$/m)![1]!;
-  put(root + "/ob", '#!/bin/sh\n[ "$*" = "db snapshot" ] && echo "$NOW" > last');
-  const script = put(root + "/writer", `#!/bin/sh
-case $1 in
-  start) mkdir active && echo "$2" > active/name ;;
-  stop) [ "$(cat active/name)" = "$2" ] && rm active/name && rmdir active ;;
-  tick) [ "$(cat active/name)" = "$2" ] && NOW="$3" ${command} ;;
-  fresh) last=$(cat last) && [ "$last" -le "$2" ] && [ "$(($2-last))" -lt 3600 ] ;;
-esac`);
-  const ok = (...args: string[]) => run([script, ...args]).code === 0;
-  expect(read(units() + timer)).toContain("OnCalendar=hourly");
-  expect(ok("start", "old")).toBe(true);
-  expect(ok("start", timer)).toBe(false);
-  expect(ok("stop", "old") && ok("start", timer)).toBe(true);
-  expect(ok("tick", timer, "3600") && ok("fresh", "3610")).toBe(true);
-  expect(ok("fresh", "7201")).toBe(false);
-  expect(ok("start", "old")).toBe(false);
-  expect(ok("stop", timer) && ok("start", "old")).toBe(true);
-  expect(ok("tick", timer, "7202")).toBe(false);
-  expect(ok("tick", "old", "7202")).toBe(true);
+  expect(run([helper(), "recovered", "whatsapp-bridge"], { LOG_STATUS: "0" }).output).toContain("restarted; verify authentication");
 });

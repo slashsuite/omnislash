@@ -2,7 +2,7 @@
 
 After the CLI cutover, use the [service prerequisites](../services/README.md)
 including the local shim, api.env, API preflight, TLS, consent pages, token,
-PostgreSQL URL and master key. Use systemd 249 or newer and util-linux logger.
+PostgreSQL URL and master key. Use systemd 240 or newer and util-linux logger.
 Keep the service home local to this database with no remote routing. Supply
 plugins, accounts, sessions, bridge binary and paired store separately. Leave
 each unconfigured integration disabled, including both WhatsApp units when
@@ -10,7 +10,7 @@ unpaired. A missing site file fails startup. A missing plugin may fail the
 command or leave its data stale. Never enable the whole set by wildcard.
 
 The public CLI currently has no top-level `ob doctor`. Leave its daily timer
-disabled. Both units skip unless the operator creates the root-owned marker
+disabled. The service skips unless the operator creates the root-owned marker
 `/etc/omnislash/doctor.enabled` after verifying a site-provided `ob doctor`
 through the service shim. Remove the marker when withdrawing that command.
 The client-side T3 check is unrelated.
@@ -56,7 +56,7 @@ timer can fire immediately after downtime, including notification jobs. Certbot 
    fields. Never source api.env or paste private values into a shell.
    Fix site inputs or provider access, retry the service and verify freshness.
    A success after failure clears its marker in /var/lib/omnislash-jobs.
-   Bridge recovery indicates process launch only. Verify authentication again.
+   Bridge restart indicates process launch only. Verify authentication again.
    Check logger and state directory access if the journal is silent.
 
 For rollback disable and stop the new timers first, drain their services,

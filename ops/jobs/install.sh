@@ -27,7 +27,6 @@ job() {
     cat > "$tmp/$units/omnislash-$id.timer" <<UNIT
 [Unit]
 Description=Schedule OmniSlash $id
-$condition
 
 [Timer]
 OnCalendar=$schedule
@@ -104,7 +103,11 @@ case $1 in
     ;;
   recovered)
     [[ -f $marker ]] || exit 0
-    logger -t omnislash-jobs -- "$2 recovered; verify data freshness"
+    if [[ $2 == whatsapp-bridge ]]; then
+      logger -t omnislash-jobs -- "whatsapp-bridge restarted; verify authentication"
+    else
+      logger -t omnislash-jobs -- "$2 recovered; verify data freshness"
+    fi
     rm -- "$marker"
     ;;
   *) exit 2 ;;
