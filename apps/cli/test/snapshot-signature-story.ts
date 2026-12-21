@@ -48,6 +48,7 @@ export async function signatureStory(s: Store, rival?: Store) {
   if (rival) {
     const results = await Promise.allSettled([save(), save({}, ownerId, keyring, rival)]);
     expect(results.filter(r => r.status === "fulfilled")).toHaveLength(1);
+    expect(results.find(r => r.status === "rejected")?.reason.message).toContain("already signed");
   } else await save();
   await expect(save()).rejects.toThrow("already signed");
   expect(await facts()).toEqual({ snapshot: id, version: expectedVersion, packageSignedFor: id });
