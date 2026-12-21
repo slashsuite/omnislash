@@ -198,7 +198,7 @@ export function CurrentProcessPage({
               : view.baseline.next;
   return (
     <main className="mx-auto max-w-6xl space-y-5 px-5 py-8 wrap-anywhere">
-      <a className={link} href={`/jasper/releases/${params.initiative}/${params.release}/intake`}>
+      <a className={link} href={`/projects/releases/${params.initiative}/${params.release}/intake`}>
         ← Intake
       </a>
       <p>
@@ -285,7 +285,7 @@ export function CurrentProcessPage({
         />
       )}
       {stage >= 3 && (
-        <a className={link} href={`/jasper/releases/${params.initiative}/${params.release}/scoping`}>
+        <a className={link} href={`/projects/releases/${params.initiative}/${params.release}/scoping`}>
           Continue to Scoping →
         </a>
       )}

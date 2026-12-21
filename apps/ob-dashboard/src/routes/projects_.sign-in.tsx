@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { jasperEnabled } from "../server/jasper/session.ts";
 
-export const Route = createFileRoute("/jasper_/sign-in")({
+export const Route = createFileRoute("/projects_/sign-in")({
   validateSearch: (search): { error?: string; returnTo?: string } => ({
     ...(search.error ? { error: "failed" } : {}),
     ...(typeof search.returnTo === "string" ? { returnTo: search.returnTo } : {}),
@@ -15,9 +15,9 @@ function SignIn() {
   const { error, returnTo } = Route.useSearch();
   return (
     <main className="mx-auto max-w-lg space-y-6 px-6 py-16">
-      <h1 className="text-2xl font-semibold">Jasper</h1>
+      <h1 className="text-2xl font-semibold">Projects</h1>
       {error && <p role="alert">Sign-in failed. Try again with your Workspace account.</p>}
-      {enabled ? <a className="underline" href={returnTo ? `/jasper/auth/start?returnTo=${encodeURIComponent(returnTo)}` : "/jasper/auth/start"}>Sign in with Google</a> : <p>Sign-in is not set up</p>}
+      {enabled ? <a className="underline" href={returnTo ? `/projects/auth/start?returnTo=${encodeURIComponent(returnTo)}` : "/projects/auth/start"}>Sign in with Google</a> : <p>Sign-in is not set up</p>}
     </main>
   );
 }

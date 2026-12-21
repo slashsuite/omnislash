@@ -48,10 +48,10 @@ test("built process page protects writes and shows saved evidence", async () => 
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, ...handler });
   const get = (path: string, cookie = "jasper_session=intake-token") =>
     fetch(new URL(path, server.url), { redirect: "manual", headers: { cookie } });
-  const path = "/jasper/releases/PRJ-1/R1/current-process";
+  const path = "/projects/releases/PRJ-1/R1/current-process";
   try {
-    expect((await get(path, "")).headers.get("location")).toContain("/jasper/sign-in");
-    expect(await (await get("/jasper")).text()).toContain("New request");
+    expect((await get(path, "")).headers.get("location")).toContain("/projects/sign-in");
+    expect(await (await get("/projects")).text()).toContain("New request");
     await createRequest(
       store,
       { employment: async () => "active" },

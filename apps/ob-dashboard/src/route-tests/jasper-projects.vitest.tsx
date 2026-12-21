@@ -8,7 +8,7 @@ import type { ProjectsHome } from "../server/jasper/projects.ts";
 
 vi.mock("../server/jasper/projects.ts", () => ({ getProjectsHome: vi.fn(async () => null) }));
 
-import { Route } from "../routes/jasper/projects.tsx";
+import { Route } from "../routes/projects/index.tsx";
 
 const Page = Route.options.component as (() => React.ReactElement) & { preload?: () => Promise<void> };
 await Page.preload?.();
@@ -55,7 +55,7 @@ describe("Projects home", () => {
     const link = screen.getByRole("link", { name: /PRJ-1\/R1/ });
     expect(link.textContent).toContain("Jasper");
     expect(link.textContent).toContain("Initiative 1");
-    expect(link.getAttribute("href")).toBe("/jasper/releases/PRJ-1/R1/intake");
+    expect(link.getAttribute("href")).toBe("/projects/releases/PRJ-1/R1/intake");
   });
 
   it("shows the empty text in an empty column and the partial line on a cut column", () => {

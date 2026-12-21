@@ -28,13 +28,13 @@ for (const patch of [
 }
 
 test("redirects stay within Jasper", () => {
-  for (const path of ["https://evil.example", "//evil.example", "/tokens", "/jasper/../tokens", "/jasperish"])
-    expect(returnPath(path)).toBe("/jasper");
-  expect(returnPath("/jasper/tasks?q=1")).toBe("/jasper/tasks?q=1");
+  for (const path of ["https://evil.example", "//evil.example", "/tokens", "/projects/../tokens", "/projectsish"])
+    expect(returnPath(path)).toBe("/projects");
+  expect(returnPath("/projects/tasks?q=1")).toBe("/projects/tasks?q=1");
 });
 
 test("discovery refuses insecure token endpoints", async () => {
-  const url = new URL("https://example.com/jasper/auth/start");
+  const url = new URL("https://example.com/projects/auth/start");
   const res = await handleAuth(new Request(url), url, {
     domain: async () => config.domain, load: async () => config,
     fetch: async () => Response.json({ issuer, authorization_endpoint: issuer + "/authorize", token_endpoint: "http://example.com/token" }),
@@ -45,7 +45,7 @@ test("discovery refuses insecure token endpoints", async () => {
 test("wrong state, tampering and expiry clear the flow before exchange", async () => {
   const url = new URL("https://example.com/jasper/auth/callback?code=c&state=s");
   const flow = { issuer, clientId: "app", state: "s", nonce: "n", verifier: "v", endpoint: issuer + "/token",
-    returnTo: "/jasper", expires: Date.now() + 60000 };
+    returnTo: "/projects", expires: Date.now() + 60000 };
   let calls = 0;
   for (const patch of [{ state: "other" }, { expires: 1 }, {}]) {
     const value = await seal(config.secret, "jasper oidc flow v1", { ...flow, ...patch });
@@ -54,7 +54,7 @@ test("wrong state, tampering and expiry clear the flow before exchange", async (
       domain: async () => config.domain, load: async () => config,
       fetch: async () => { calls++; return Response.json({}); },
     });
-    expect(res.headers.get("location")).toStartWith("/jasper/sign-in?error=");
+    expect(res.headers.get("location")).toStartWith("/projects/sign-in?error=");
     expect(res.headers.get("set-cookie")).toContain("Max-Age=0; Secure");
   }
   expect(calls).toBe(0);

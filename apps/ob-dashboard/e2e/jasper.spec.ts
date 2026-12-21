@@ -15,7 +15,7 @@ test("signed-in Jasper hydrates and saves a new request by POST", async ({ page,
       },
     });
   });
-  await openPage(page, "/jasper/requests/new");
+  await openPage(page, "/projects/requests/new");
   expect(await page.evaluate(() => Reflect.get(window, "initialRouter")?.hydrated)).toBe(true);
 
   const title = `Stock review ${testInfo.project.name}`;
@@ -31,6 +31,6 @@ test("signed-in Jasper hydrates and saves a new request by POST", async ({ page,
     new URL(response.url()).pathname.startsWith("/_serverFn/") && response.request().method() === "POST");
   await page.getByRole("button", { name: "Save" }).click();
   expect((await save).ok()).toBe(true);
-  await expect(page).toHaveURL(/\/jasper\/releases\/PRJ-\d+\/R1\/intake$/);
+  await expect(page).toHaveURL(/\/projects\/releases\/PRJ-\d+\/R1\/intake$/);
   await expect(page.getByRole("heading", { name: title })).toBeVisible();
 });

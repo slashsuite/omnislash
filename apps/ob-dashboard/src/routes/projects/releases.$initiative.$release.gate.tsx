@@ -3,7 +3,7 @@ import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { getScopedGate, refuseScopedGate } from "../../server/jasper/gate.ts";
 
-export const Route = createFileRoute("/jasper/releases/$initiative/$release/gate")({
+export const Route = createFileRoute("/projects/releases/$initiative/$release/gate")({
   loader: ({ params }) => getScopedGate({ data: { initiative: params.initiative, release: params.release } }),
   gcTime: 0,
   component: ScopedGate,

@@ -5,7 +5,7 @@ export {
   noHttpErrorCodes, noUncaughtExceptions, noUnhandledPromiseRejections, noConsoleErrors,
 } from "@antithesishq/bombadil/browser/defaults/properties";
 
-const signedIn = extract(({ document }) => !document.location.pathname.startsWith("/jasper/sign-in"));
+const signedIn = extract(({ document }) => !document.location.pathname.startsWith("/projects/sign-in"));
 export const stayedSignedIn = always(() => signedIn.current);
 // TanStack deletes $_TSR when hydration and streaming finish. The root effect leaves a
 // persistent marker on the document, so a missing router alone cannot pass.
@@ -15,12 +15,12 @@ const hydrated = extract(({ document, window }) =>
     : document.documentElement.dataset.hydrated === "true");
 export const jasperHydrates = always(eventually(() => hydrated.current).within(3, "seconds"));
 const homeDone = extract(({ document }) =>
-  document.location.pathname === "/jasper" && document.body.innerText.includes("Signed in as Jasper smoke test"));
+  document.location.pathname === "/projects/my-work" && document.body.innerText.includes("Signed in as Jasper smoke test"));
 const steeringDone = extract(({ document }) =>
-  document.location.pathname === "/jasper/steering" && document.querySelector("h1")?.textContent === "Steering");
+  document.location.pathname === "/projects/steering" && document.querySelector("h1")?.textContent === "Steering");
 
-const home = registerCustomAction("journey:home", async (_, window) => window.location.assign("/jasper"));
-const steering = registerCustomAction("journey:steering", async (_, window) => window.location.assign("/jasper/steering"));
+const home = registerCustomAction("journey:home", async (_, window) => window.location.assign("/projects/my-work"));
+const steering = registerCustomAction("journey:steering", async (_, window) => window.location.assign("/projects/steering"));
 
 let visitedHome = false;
 let visitedSteering = false;
@@ -42,23 +42,23 @@ const testPage = extract(({ document, window }) => {
   const path = document.location.pathname;
   const raw = window.sessionStorage.getItem("fixture") || decodeURIComponent(document.location.hash.slice(1));
   const title = raw ? JSON.parse(raw).title as string : "";
-  const key = window.sessionStorage.getItem("key") || path.match(/^\/jasper\/releases\/(TEST-\d+)\/R1\/intake$/)?.[1] || "";
-  const base = "/jasper/releases/" + key + "/R1/";
+  const key = window.sessionStorage.getItem("key") || path.match(/^\/projects\/releases\/(TEST-\d+)\/R1\/intake$/)?.[1] || "";
+  const base = "/projects/releases/" + key + "/R1/";
   const navigation = window.performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
   const text = document.body.innerText;
   const h = document.querySelector("h1")?.textContent;
   const marker = document.querySelector<HTMLElement>("aside strong");
   let done = "";
   if (title && marker?.innerText === "TEST" && marker.checkVisibility({ visibilityProperty: true, opacityProperty: true })) {
-    if (path === "/jasper/test" && text.includes("Signed in as Jasper smoke test") && window.sessionStorage.getItem("fixture")) done = "testHome";
-    if (path === "/jasper/test/requests/new" && h === "New request" && document.querySelector("form button")?.textContent === "Save") done = "form";
+    if (path === "/projects/test/my-work" && text.includes("Signed in as Jasper smoke test") && window.sessionStorage.getItem("fixture")) done = "testHome";
+    if (path === "/projects/test/requests/new" && h === "New request" && document.querySelector("form button")?.textContent === "Save") done = "form";
     if (key && path === base + "intake" && h === title && text.includes("Stage 1 of 7: Intake") && text.includes("Release R1"))
       done = navigation?.type === "reload" ? "intake" : "save";
-    if (path === "/jasper/test/projects" && h === "Projects" &&
+    if (path === "/projects/test" && h === "Projects" &&
       document.querySelector(`a[href="${base}intake"]`)?.textContent?.includes(title)) done = "projects";
     if (path === base + "scoping" && h === title + ": Intake" && text.includes("Stage 1 of 7 · active")) done = "scoping";
     if (path === base + "gate" && text.includes(key + "/R1") && text.includes("It is at stage 1: Intake.")) done = "gate";
-    if (path === "/jasper/test/steering" && h === "Steering" && /showing \d+ of \d+/.test(text) && !text.includes(title)) done = "testSteering";
+    if (path === "/projects/test/steering" && h === "Steering" && /showing \d+ of \d+/.test(text) && !text.includes(title)) done = "testSteering";
   }
   return { active: !!raw, title, key, done, redirected: !!navigation?.redirectCount };
 });
@@ -66,10 +66,10 @@ const testPage = extract(({ document, window }) => {
 const testHome = registerCustomAction("journey:testHome", async (d, w) => {
   w.sessionStorage.setItem("fixture", decodeURIComponent(d.location.hash.slice(1)));
 });
-const form = registerCustomAction("journey:form", async d => d.location.assign("/jasper/test/requests/new"));
+const form = registerCustomAction("journey:form", async d => d.location.assign("/projects/test/requests/new"));
 const save = registerCustomAction("journey:save", async (d, w) => {
   const marker = d.querySelector<HTMLElement>("aside strong");
-  if (d.location.pathname !== "/jasper/test/requests/new" || marker?.innerText !== "TEST" ||
+  if (d.location.pathname !== "/projects/test/requests/new" || marker?.innerText !== "TEST" ||
     !marker.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || w.sessionStorage.getItem("submitted")) return;
   const fields = JSON.parse(w.sessionStorage.getItem("fixture")!);
   const form = d.querySelector("form")!;
@@ -82,10 +82,10 @@ const intake = registerCustomAction("journey:intake", async (d, w, key: string) 
   w.sessionStorage.setItem("key", key);
   d.location.reload();
 });
-const projects = registerCustomAction("journey:projects", async d => d.location.assign("/jasper/test/projects"));
-const scoping = registerCustomAction("journey:scoping", async (d, _, key: string) => d.location.assign("/jasper/releases/" + key + "/R1/scoping"));
-const gate = registerCustomAction("journey:gate", async (d, _, key: string) => d.location.assign("/jasper/releases/" + key + "/R1/gate"));
-const testSteering = registerCustomAction("journey:testSteering", async d => d.location.assign("/jasper/test/steering"));
+const projects = registerCustomAction("journey:projects", async d => d.location.assign("/projects/test"));
+const scoping = registerCustomAction("journey:scoping", async (d, _, key: string) => d.location.assign("/projects/releases/" + key + "/R1/scoping"));
+const gate = registerCustomAction("journey:gate", async (d, _, key: string) => d.location.assign("/projects/releases/" + key + "/R1/gate"));
+const testSteering = registerCustomAction("journey:testSteering", async d => d.location.assign("/projects/test/steering"));
 
 let pending = "";
 function testActions(): ReturnType<typeof home>[] | ["Wait"] {

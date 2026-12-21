@@ -3,7 +3,7 @@ import { useState, type FormEvent } from "react";
 import { warning } from "../../lib/intake-warning.ts";
 import { createJasperRequest, saveJasperRequest } from "../../server/jasper/intake.ts";
 
-export const Route = createFileRoute("/jasper/requests/new")({ component: () => <NewRequest workspace="live" /> });
+export const Route = createFileRoute("/projects/requests/new")({ component: () => <NewRequest workspace="live" /> });
 
 const fields = [
   ["title", "Title"], ["business", "Business"],
@@ -43,7 +43,7 @@ export function RequestForm({ workspace, edit, onClose }: {
       if (!result) return setError("Sign in again to save this request.");
       if ("error" in result) return setError(result.error);
       if ("revision" in result) return await onClose?.();
-      await navigate({ to: "/jasper/releases/$initiative/$release/intake", params: { initiative: result.key, release: "R1" } });
+      await navigate({ to: "/projects/releases/$initiative/$release/intake", params: { initiative: result.key, release: "R1" } });
     } catch {
       setError("Could not confirm the save. Check your connection.");
     } finally {
@@ -52,7 +52,7 @@ export function RequestForm({ workspace, edit, onClose }: {
   }
   return (
     <main className="mx-auto max-w-4xl space-y-5 px-5 py-8 text-base">
-      <a className="text-blue-300 hover:underline" href={workspace === "test" ? "/jasper/test" : "/jasper"}>Jasper</a>
+      <a className="text-blue-300 hover:underline" href={workspace === "test" ? "/projects/test" : "/projects"}>Projects</a>
       <h1 className="text-3xl font-semibold">{edit ? "Edit request" : "New request"}</h1>
       <form className="grid gap-5 rounded-xl border border-slate-700 bg-slate-900 p-6 md:grid-cols-2" onSubmit={submit}>
         {fields.map(([name, label]) => {

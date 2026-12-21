@@ -2,23 +2,29 @@ import { createFileRoute } from "@tanstack/react-router";
 import { Board, BoardColumn } from "@slashsuite/ui-react";
 import { getProjectsHome, type ProjectsHome } from "../../server/jasper/projects.ts";
 
-export const Route = createFileRoute("/jasper/projects")({
+export const Route = createFileRoute("/projects/")({
   loader: () => getProjectsHome({ data: "live" }),
   gcTime: 0,
-  component: () => <Projects data={Route.useLoaderData()} />,
+  component: () => <Projects base="/projects" data={Route.useLoaderData()} />,
 });
 
 function intakeHref(id: string) {
   const [initiative, release] = id.split("/");
-  return `/jasper/releases/${initiative}/${release}/intake`;
+  return `/projects/releases/${initiative}/${release}/intake`;
 }
 
-export function Projects({ data }: { data: ProjectsHome | null }) {
+export function Projects({ data, base }: { base: string; data: ProjectsHome | null }) {
   if (!data) return <main className="mx-auto max-w-lg px-6 py-16 text-base">This page is not available to you.</main>;
   const { counts, stages } = data;
   return (
     <main className="mx-auto max-w-7xl space-y-6 px-6 py-10 text-base">
       <h1 className="text-2xl font-semibold">Projects</h1>
+      <nav className="flex flex-wrap gap-5 text-blue-300 underline">
+        <a href={`${base}/my-work`}>My work</a>
+        <a href={`${base}/requests/new`}>New request</a>
+        <a href={`${base}/steering`}>Steering</a>
+        {base === "/projects" && <a href="/projects/test">Test workspace</a>}
+      </nav>
       <p className="text-sm" data-counts>
         {counts.initiatives} initiatives · {counts.active} active releases · {counts.paused} paused · {counts.closed} closed
       </p>

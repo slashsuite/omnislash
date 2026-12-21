@@ -120,7 +120,7 @@ test("concurrent sends and repeat run deliver only safe operator receipts", asyn
     expect(subject).toBe(`Incident ${ref} needs you`);
     const url = text.split("\n")[1]!;
     expect(text).toBe(`${ref} received ${receivedAt}, raised from an operator alert\n${url}`);
-    expect(url).toMatch(/^https:\/\/example\.com\/jasper\/l\/[A-Za-z0-9_-]{43}$/);
+    expect(url).toMatch(/^https:\/\/example\.com\/projects\/l\/[A-Za-z0-9_-]{43}$/);
     expect(url).not.toContain(ref);
     const link = await openLink(store, { employment: async () => "active" }, url.split("/").pop()!, routing.io);
     expect(link?.incident.ref).toBe(ref);

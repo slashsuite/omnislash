@@ -55,7 +55,13 @@ export function createObHandler({ clientDir, ssr, sidecar, swSource, jasperAuth 
     // `undefined` is an upgraded socket, which has no Response (Bun's contract for an upgrade).
     async fetch(req: Request, srv: Server<undefined>): Promise<Response | undefined> {
       const url = new URL(req.url);
-      if (url.pathname.startsWith("/jasper/auth/")) return handleAuth(req, url, jasperAuth);
+      if ((req.method === "GET" || req.method === "HEAD") &&
+          /^\/jasper(?:\/|$)/.test(url.pathname) && url.pathname !== "/jasper/auth/callback") {
+        const path = url.pathname.replace(/^\/jasper/, "/projects")
+          .replace(/^\/projects(\/test)?\/projects\/?$/, "/projects$1");
+        return new Response(null, { status: 302, headers: { Location: path + url.search } });
+      }
+      if (url.pathname === "/jasper/auth/callback" || url.pathname.startsWith("/projects/auth/")) return handleAuth(req, url, jasperAuth);
       if (url.pathname === REALTIME_WS_PATH) {
         const res = await sidecar.fetch(req, (r) => srv.upgrade(r, { data: undefined }));
         if (res !== null) return res;

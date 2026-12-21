@@ -2,10 +2,10 @@ import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
 import { CurrentProcessPage } from "../../components/jasper/CurrentProcessPage.tsx";
 import { getCurrentProcess, saveCurrentProcess } from "../../server/jasper/current-process.ts";
 
-export const Route = createFileRoute("/jasper/releases/$initiative/$release/current-process")({
+export const Route = createFileRoute("/projects/releases/$initiative/$release/current-process")({
   loader: async ({ params, location }) => {
     const view = await getCurrentProcess({ data: params });
-    if (!view) throw redirect({ to: "/jasper/sign-in", search: { returnTo: location.href } });
+    if (!view) throw redirect({ to: "/projects/sign-in", search: { returnTo: location.href } });
     return view;
   },
   component: CurrentProcess,

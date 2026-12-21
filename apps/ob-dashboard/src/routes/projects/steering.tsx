@@ -2,7 +2,7 @@ import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { decideSteering, getSteering } from "../../server/jasper/steering.ts";
 
-export const Route = createFileRoute("/jasper/steering")({
+export const Route = createFileRoute("/projects/steering")({
   loader: () => getSteering({ data: "live" }),
   component: () => <Steering data={Route.useLoaderData()} />,
 });
