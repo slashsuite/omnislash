@@ -1,3 +1,4 @@
+import { ProjectEmpty } from "./ProjectEmpty.tsx";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { BoardColumn } from "@slashsuite/ui-react";
 import { getProjectActions, type ProjectsHome } from "../../server/jasper/projects.ts";
@@ -104,10 +105,11 @@ export function ProjectsList({ base, data }: Props) {
         {counts.initiatives} initiatives · {counts.active} active releases · {counts.paused} paused · {counts.closed} closed
       </p>
       {!list.length ? (
-        <section className="space-y-3 rounded-lg border border-current/20 p-4">
-          <h2 className="font-semibold">{counts.paused || counts.closed ? "No active requests" : "No requests yet"}</h2>
-          <a className={link} href={base + "/requests/new"}>New request</a>
-        </section>
+        <ProjectEmpty title={counts.paused || counts.closed ? "No active requests" : "No requests yet"}
+          link={{ href: base + "/requests/new", label: "New request" }}>
+          {base === "/projects/test" && <p>Test requests stay separate from Live projects.</p>}
+          <p>Staff can start a request by describing the problem, who does the work today and what success looks like.</p>
+        </ProjectEmpty>
       ) : board ? (
         <section aria-label="Releases by stage" className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {stages.map(s => (

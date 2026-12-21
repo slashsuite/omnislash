@@ -1,3 +1,4 @@
+import { ProjectEmpty } from "../../components/jasper/ProjectEmpty.tsx";
 import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
 import { CurrentProcessPage } from "../../components/jasper/CurrentProcessPage.tsx";
 import { getCurrentProcess, saveCurrentProcess } from "../../server/jasper/current-process.ts";
@@ -15,8 +16,20 @@ function CurrentProcess() {
   const view = Route.useLoaderData();
   const params = Route.useParams();
   const router = useRouter();
-  if (view.kind === "denied") return <p>Active staff account required.</p>;
-  if (view.kind !== "ok") return <p>Current process unavailable for this release.</p>;
+  if (view.kind === "denied") return <ProjectEmpty title="Active staff account required."><p>Use Projects in the sidebar to return.</p></ProjectEmpty>;
+  if (view.kind === "early") {
+    const base = `/projects/releases/${params.initiative}/${params.release}`;
+    return view.state === "active"
+      ? <ProjectEmpty title="Current process unavailable" link={{ href: base + "/intake", label: "Open Intake" }}>
+          <p>After the sponsor starts discovery, the PM drafts how the work is done today.</p>
+        </ProjectEmpty>
+      : <ProjectEmpty title="Current process unavailable" link={{ href: base, label: "Open Overview" }}>
+          <p>This release is {view.state}. Discovery requires an active release.</p>
+        </ProjectEmpty>;
+  }
+  if (view.kind !== "ok") return <ProjectEmpty title="Current process unavailable for this release.">
+    <p>Use Projects in the sidebar to find an available release.</p>
+  </ProjectEmpty>;
   const scope = { ...params, workspace: view.workspace, revision: view.record.revision };
   const save = async (data: Parameters<typeof saveCurrentProcess>[0]["data"]) => {
     try {

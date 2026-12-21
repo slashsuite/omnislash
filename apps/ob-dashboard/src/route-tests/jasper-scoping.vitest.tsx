@@ -223,7 +223,7 @@ it("combines metadata, priority and owner, clears filters and resets on switch",
   change("Priority", "Could");
   expect(screen.queryByText("First need")).toBeNull();
   rerender(<ScopingPage register="risks" view={data} />);
-  expect(screen.getByText("No records yet.")).toBeTruthy();
+  expect(screen.getByText(/PM records risks/)).toBeTruthy();
   rerender(<ScopingPage register="requirements" view={data} />);
   expect(screen.getByText("Showing 2 of 2")).toBeTruthy();
 });
@@ -252,4 +252,18 @@ it("protects an unfinished general edit across register changes", () => {
   expect(screen.queryByRole("textbox", { name: "Title" })).toBeNull();
   rerender(page);
   expect(screen.getByDisplayValue("Keep this")).toBeTruthy();
+});
+it("explains each empty register and removes creation controls when edit access ends", () => {
+  const empty = view({ scope: [], scopeCounts: { total: 0, in: 0, out: 0 }, requirements: [], criteria: [], questions: [], popia: [] });
+  const editor = { records: [], save: async () => ({}), reload: async () => {} };
+  const { rerender } = render(<ScopingPage register="requirements" view={empty} editor={editor} />);
+  screen.getByRole("button", { name: "+ Add" });
+  for (const [register, purpose] of [
+    ["requirements", /sets priorities/], ["scope", /includes and excludes/], ["acceptance", /test each requirement/],
+    ["questions", /unanswered questions/], ["risks", /records risks/], ["popia", /IO reviews each POPIA item/],
+  ] as const) {
+    rerender(<ScopingPage register={register} view={empty} />);
+    expect(screen.getByText(purpose).textContent).toContain("PM");
+    expect(screen.queryByRole("button", { name: "+ Add" })).toBeNull();
+  }
 });

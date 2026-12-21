@@ -1,3 +1,4 @@
+import { ProjectEmpty } from "../../components/jasper/ProjectEmpty.tsx";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { decideSteering, getSteering } from "../../server/jasper/steering.ts";
@@ -55,13 +56,12 @@ function Decisions({ row }: { row: Row }) {
 }
 
 export function Steering({ data }: { data: Awaited<ReturnType<typeof getSteering>> }) {
-  if (!data) return null;
+  if (!data) return <p>Steering unavailable.</p>;
   return (
-    <main className="mx-auto max-w-screen-2xl space-y-4 px-6 py-10 text-base">
+    <main className="mx-auto w-full min-w-0 max-w-[1180px] space-y-3 px-4 py-6 text-base">
       <h1 className="text-3xl font-semibold">Steering</h1>
       <p className="text-sm">{data.showing}</p>
-      {!data.rows.length ? <p>No releases are at Steering.</p> : (
-        <div className="overflow-x-auto rounded-xl border border-current/20">
+        <div className="overflow-x-auto rounded-lg border border-current/20">
           <table className="w-full text-left [&_td]:p-3 [&_th]:p-3">
             <caption className="p-3 text-left text-sm">Order: date entered Steering</caption>
             <thead className="bg-current/5">
@@ -79,7 +79,17 @@ export function Steering({ data }: { data: Awaited<ReturnType<typeof getSteering
             ))}</tbody>
           </table>
         </div>
-      )}
+      {!data.rows.length && <ProjectEmpty title="No releases are at Steering."
+        link={{ href: data.workspace === "test" ? "/projects/test" : "/projects", label: "Back to Projects" }}>
+        <p>At stage 5, Steering decides whether to start work, wait for another review or refer the decision to the CEO.</p>
+        {!!data.preview?.links.length && <>
+          <h3 className="font-semibold">Near the Scoped gate</h3>
+          <ul className="space-y-3">{data.preview.links.map(row => <li key={row.id}>
+            <a className="underline" href={"/projects/releases/" + row.id}>{row.id} · {row.title}</a>
+          </li>)}</ul>
+        </>}
+        {data.preview?.unavailable && <p>Some previews are unavailable.</p>}
+      </ProjectEmpty>}
     </main>
   );
 }

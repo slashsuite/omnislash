@@ -1,3 +1,4 @@
+import { ProjectEmpty } from "./ProjectEmpty.tsx";
 import { useState } from "react";
 import type { ScopingView } from "../../server/jasper/scoping-facts.ts";
 import { StatusPill } from "./StatusPill.tsx";
@@ -6,6 +7,14 @@ export const registers = ["readiness", "scope", "requirements", "acceptance", "q
 export type Register = typeof registers[number];
 type List = Exclude<Register, "readiness">;
 export const labels = { readiness: "Readiness", scope: "Scope", requirements: "Requirements", acceptance: "Acceptance", questions: "Questions", risks: "Risks", popia: "POPIA" };
+const purpose = {
+  scope: "The PM records what this release includes and excludes.",
+  requirements: "The PM lists what the release must do and sets priorities.",
+  acceptance: "The PM defines how to test each requirement.",
+  questions: "The PM tracks unanswered questions and who will resolve them.",
+  risks: "The PM records risks and flags those that block the release.",
+  popia: "The PM marks which privacy requirements apply. The IO reviews each POPIA item.",
+};
 const decisions = { cleared: "Cleared", not_applicable: "Not applicable", adverse: "Adverse", open: "Open" };
 type Row = {
   key: string;
@@ -76,7 +85,7 @@ export function ScopingRegisters({ view, register }: { view: ScopingView; regist
       <h2 className="text-lg font-semibold">{register === "acceptance" ? "Acceptance criteria" : labels[register]}</h2>
       {register === "requirements" && (view.coverage === "draft" ? <StatusPill tone="wait">Draft</StatusPill> : <StatusPill tone="ok">Complete</StatusPill>)}
     </div>
-    {!all.length ? <p>No records yet.</p> : <>
+    {!all.length ? <ProjectEmpty title="No entries yet"><p>{purpose[register]}</p></ProjectEmpty> : <>
       <div className="flex flex-wrap items-end gap-3">
         <label className="grid min-w-0 flex-auto">Search<input type="search" className={control} value={query} onChange={e => search(e.target.value)} /></label>
         <label className="grid min-w-0">{register === "requirements" ? "Priority" : "Status"}
