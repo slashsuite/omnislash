@@ -91,3 +91,16 @@ test("Scoping saves refresh counts and coverage and keep sensitive input out of 
   expect(refreshed?.scopeCounts.in).toBe(1);
   expect(refreshed?.coverage).toBe("complete");
 });
+
+test("Scoping needs independent IO approval for both non-use declarations", async () => {
+  const s = await fixture();
+  const check = async () => (await loadScoping(s, "PRJ-14", "R1"))!.checks.find(c => c.id === "check-8")!;
+  const t = s.t.staffRecord;
+  const evidence = JSON.stringify({ applicability: "unused", dates: {}, approvedOn: "2026-01-01" });
+  await s.q.insert(t).values({ release_id: "PRJ-14/R1", rule: "SR-1", revision: 2, evidence });
+  expect((await check()).pass).toBe(false);
+  await s.q.insert(t).values({ release_id: "PRJ-14/R1", rule: "SR-4", revision: 2, evidence });
+  expect((await check()).pass).toBe(true);
+  await s.q.update(t).set({ revision: 3, evidence: JSON.stringify({ applicability: "unused", dates: {} }) });
+  expect((await check()).pass).toBe(false);
+});

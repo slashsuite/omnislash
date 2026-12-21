@@ -1,0 +1,181 @@
+import { expect } from "bun:test";
+import type { Store } from "../src/db/store.ts";
+import { createSigninSession } from "../src/jasper-signin.ts";
+import { createRequest } from "../src/release-intake.ts";
+import {
+  type Action,
+  staffCollectionAllowed,
+  staffWorkList,
+  staffStatus,
+  writeStaffRecord,
+} from "../src/staff-records.ts";
+import { openChecklist, markDiscovery, recordItem, signItem } from "../src/popia.ts";
+
+export async function staffStory(s: Store, cancel = false) {
+  const { q, t } = s;
+  const directory = { employment: async () => "active" as const };
+  const login = async (name: string, subject = name) => ({
+    personId: await createSigninSession(
+      s,
+      {
+        google_sub: subject,
+        email: name + "@example.test",
+        name,
+        hd: "example.test",
+      },
+      subject,
+    ),
+  });
+  const pm = await login("pm"),
+    io = await login("io");
+  const { key, releaseId } = await createRequest(s, directory, pm, {
+    title: "Labels",
+    business: "Shipping",
+    problem: "Slow",
+    volume: "Daily",
+    whoToday: "Packers",
+    success: "Faster",
+    safeExample: "Box",
+  });
+  const at = new Date().toISOString();
+  await q.insert(t.staffRole).values({ role: "pm", email: "pm@example.test", set_by: "CEO", set_at: at });
+  for (const role of ["pm", "process_owner", "data_owner"] as const)
+    await q
+      .insert(t.projectRole)
+      .values({ initiative_key: key, role, email: role + "@example.test", assigned_by: "CEO", assigned_at: at });
+  const scope = { initiative: key, release: "R1", workspace: "live" } as const;
+  await q.insert(t.staffRole).values({ role: "io", email: "io@example.test", set_by: "CEO", set_at: at });
+  await q.update(t.initiativeRelease).set({ stage: 2 });
+  let date = "2026-12-07";
+  const calendar = { now: () => new Date(date + "T12:00Z"), confirmed: true, holidays: new Set(["2027-03-22"]) };
+  const a = crypto.randomUUID(),
+    b = crypto.randomUUID();
+  const policy = {
+    purpose: "Baseline timing",
+    ground: "s11(1)(f)",
+    reason: "Compare elapsed time",
+    readers: "Owners",
+    notice: "Staff briefing",
+    access: "Help desk",
+    correction: "Request review",
+    restriction: "Suspend processing",
+    copies: [a, b],
+  } as const;
+  const record = { action: "record" as const, policy: { ...policy, copies: [a, b] } };
+  let rule: "SR-1" | "SR-4" = "SR-1";
+  const status = () => staffStatus(s, releaseId, rule, calendar);
+  const work = () => staffWorkList(s, directory, io, calendar);
+  const write = (revision: number, change: Action, who = io) =>
+    writeStaffRecord(s, directory, who, { ...scope, rule, revision, ...change }, calendar);
+  const allowed = (revision: number) => staffCollectionAllowed(s, { ...scope, rule, revision }, calendar);
+  expect((await status()).applicability).toBe("unknown");
+  await expect(write(0, record)).rejects.toThrow();
+  await expect(
+    writeStaffRecord(s, directory, pm, { ...scope, workspace: "test", rule, revision: 0, ...record }, calendar),
+  ).rejects.toThrow();
+  await expect(write(0, record, await login("smoke", "jasper-smoke"))).rejects.toThrow();
+  await expect(
+    write(0, { ...record, policy: { ...record.policy, notice: "4111111111111111" } }, pm),
+  ).rejects.toThrow();
+  await write(0, record, pm);
+  await expect(write(1, { action: "approve" }, pm)).rejects.toThrow();
+  await expect(write(0, { action: "approve" })).rejects.toThrow();
+  const race = await Promise.allSettled([write(1, { action: "approve" }), write(1, { action: "approve" })]);
+  expect(race.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+  expect((await status()).approvedOn).toBe("2026-12-07");
+  expect((await staffStatus(s, releaseId, "SR-4", calendar)).usable).toBe(false);
+  expect((await staffStatus(s, key + "/R2", rule, calendar)).usable).toBe(false);
+  expect(await allowed(2)).toBe(false);
+  await expect(write(2, { action: "collect" }, pm)).rejects.toThrow();
+  const manager = { email: "pm@example.test", roles: ["pm" as const], session: true };
+  await openChecklist(s, scope, manager);
+  await markDiscovery(s, scope, ["POP-1"], manager);
+  await recordItem(s, scope, "POP-1", { applicable: false, reason: "Synthetic" }, manager, 2);
+  await signItem(
+    s,
+    scope,
+    "POP-1",
+    { decision: "not_applicable" },
+    { email: "io@example.test", roles: ["io"], session: true },
+    3,
+  );
+  date = "2026-12-08";
+  expect(await allowed(2)).toBe(true);
+  expect(await staffCollectionAllowed(s, { ...scope, rule, revision: 2 })).toBe(false);
+  await write(2, { action: "collect" }, pm);
+  await expect(write(3, { action: "unused" }, pm)).rejects.toThrow();
+  await write(3, { action: "contest" }, pm);
+  expect(await allowed(4)).toBe(false);
+  await write(4, { action: "correct", copy: a });
+  await expect(write(5, { action: "notice" })).rejects.toThrow();
+  await write(5, { action: "correct", copy: b });
+  await expect(write(6, { action: "lift" })).rejects.toThrow();
+  await write(6, { action: "notice" });
+  await write(7, { action: "lift" });
+  date = "2026-12-19";
+  await write(8, { action: "dates", dates: { baselineAgreed: date } }, pm);
+  expect((await status()).endsOn).toBe("2027-03-19");
+  if (cancel) {
+    await write(9, { action: "dates", dates: { cancel: "2026-12-23", close: "2026-12-25" } }, pm);
+    expect((await status()).endsOn).toBe("2026-12-23");
+    calendar.now = () => new Date("2026-12-22T22:00:00Z");
+    expect(await allowed(10)).toBe(false);
+    expect((await work())[0]?.expiry?.due).toBe("2026-12-23");
+    return;
+  }
+  rule = "SR-4";
+  await write(0, { action: "unused" }, pm);
+  expect((await status()).fact).toEqual({ used: true });
+  await write(1, { action: "approve" });
+  expect((await status()).fact).toEqual({ used: false });
+  expect(await allowed(2)).toBe(false);
+  date = "2027-01-12";
+  await write(
+    2,
+    { ...record, policy: { ...record.policy, purpose: "Checker audit", copies: [crypto.randomUUID()] } },
+    pm,
+  );
+  expect(await allowed(3)).toBe(false);
+  await write(3, { action: "dates", dates: { applicationEnd: "2027-04-01" } }, pm);
+  await write(4, { action: "approve" });
+  expect((await status()).approvedOn).toBe(date);
+  expect(await allowed(5)).toBe(true);
+  await write(5, { action: "object" }, pm);
+  expect((await work())[0]?.objection).toBe("pending");
+  await write(6, { action: "uphold" });
+  expect(await allowed(7)).toBe(false);
+  await expect(write(7, record, pm)).rejects.toThrow();
+  rule = "SR-1";
+  date = "2027-03-18";
+  expect(await allowed(9)).toBe(true);
+  date = "2027-03-19";
+  expect(await allowed(9)).toBe(false);
+  expect((await status()).fact).toEqual({ used: true });
+  expect(await work()).toEqual(await work());
+  await expect(staffWorkList(s, directory, pm, calendar)).rejects.toThrow();
+  date = "2027-03-29";
+  expect((await work())[0]?.expiry?.overdue).toBe(false);
+  date = "2027-03-30";
+  expect((await work())[0]?.expiry?.overdue).toBe(true);
+  await write(9, { action: "delete", copy: a });
+  await expect(write(10, record, pm)).rejects.toThrow();
+  await write(10, { action: "retain", reason: "Legal duty", until: "2027-03-31" });
+  await expect(write(11, { action: "delete", copy: b })).rejects.toThrow();
+  await expect(write(11, { action: "review" })).rejects.toThrow();
+  date = "2027-03-31";
+  expect((await work())[0]?.retention?.reviewDue).toBe(true);
+  await write(11, { action: "review" });
+  await write(12, { action: "delete", copy: b });
+  expect(await work()).toEqual([]);
+  expect((await status()).historical).toBe(true);
+  expect(await allowed(13)).toBe(false);
+  await expect(write(13, record, pm)).rejects.toThrow();
+  const completed = (await q.select().from(t.staffRecord)).find((r) => r.rule === "SR-1")!;
+  expect(completed.evidence).not.toMatch(/Baseline timing|Legal duty|example.test/);
+  expect(completed.evidence).not.toContain(a);
+  const audit = JSON.stringify(await q.select().from(t.event));
+  expect(audit).toContain("staff.approve");
+  expect(audit).not.toMatch(/4111111111111111|Baseline timing|Legal duty/);
+  date = "2027-04-01";
+  expect((await work())[0]?.rule).toBe("SR-4");
+}

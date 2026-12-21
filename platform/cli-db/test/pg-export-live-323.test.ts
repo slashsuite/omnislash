@@ -95,7 +95,7 @@ describe("the export against a real Postgres 17 (323)", () => {
 		const tables = await pg.query(
 			`SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'`,
 		);
-		expect(tables[0]!.n).toBe(112);
+		expect(tables[0]!.n).toBe(113);
 	}, 60_000);
 
 	test("every one of the 112 ported tables is planned, loaded and verified on both sides", async () => {
