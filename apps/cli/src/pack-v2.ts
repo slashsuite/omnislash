@@ -29,7 +29,7 @@ export type PackRecord = {
   lawfulGround: string;
   fields: string[];
   recipients: string[];
-  staffRule: "SR-1" | "SR-2" | "SR-3" | "SR-4" | "not_applicable";
+  staffRule: "SR-1" | "SR-2" | "SR-4" | "not_applicable";
   reviewer: string;
   evidence: DocumentLink | { kind: "plan"; requirement: PlanLink; criterion: PlanLink };
 };
@@ -47,7 +47,7 @@ function named(value: unknown) {
 function complete(record: PackRecord) {
   return [record.text, record.lawfulGround, record.reviewer].every(named) &&
     [record.fields, record.recipients].every(a => Array.isArray(a) && a.length && a.every(named)) &&
-    ["SR-1", "SR-2", "SR-3", "SR-4", "not_applicable"].includes(record.staffRule);
+    ["SR-1", "SR-2", "SR-4", "not_applicable"].includes(record.staffRule);
 }
 
 async function projectFor(s: Store, initiative: string, lock: boolean) {
@@ -66,11 +66,11 @@ async function linked(s: Store, rel: Release, project: string | null, e: PackRec
   if (!project || !e) return false;
   if (e.kind === "document") {
     const c = e.condition;
-    if (e.designated !== true || !named(e.document) || !Number.isSafeInteger(e.version) || !named(c?.key) ||
+    if (e.designated !== true || !/^[1-9]\d*$/.test(e.document) || !Number.isSafeInteger(e.version) || !named(c?.key) ||
       ![0, 1, 2, 3].includes(c.step) || c.document !== e.document || c.version !== e.version ||
       c.check !== "exists_before_real_access") return false;
     const row = lock ? await checkReferenceVersion(s, e.document, e.version) : await getItem(s, e.document);
-    return row?.type === "reference" && row.project_id === project &&
+    return row?.id === e.document && row.type === "reference" && row.project_id === project &&
       (lock || await referenceVersionCount(s, e.document) + 1 === e.version);
   }
   if (e.kind !== "plan") return false;
