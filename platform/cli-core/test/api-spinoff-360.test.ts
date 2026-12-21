@@ -1848,8 +1848,8 @@ describe("ob spinoff ready over the API client (391)", () => {
     // A REAL directory since 1188: `spinoff ready` (here over the API) refuses a row whose worktree is gone,
     // which is the guard that stops a woken builder announcing landed work.
     const wt = mkdtempSync(join(tmpdir(), "ob-wt-391-api-"));
-    // omnibus: the State line in git is the verdict there (OB-1992), which is what this stub's git answers.
-    const launched = row({ status: "launched", ticket_ref: "391", branch: "391", worktree: wt, launcher: "t3", repo: "/tmp/fake/omnibus" });
+    // The private fixture reads its verdict from the stubbed git log.
+    const launched = row({ status: "launched", ticket_ref: "391", branch: "391", worktree: wt, launcher: "t3", repo: "/tmp/fake/personal" });
     const s = stub({
       "GET /spinoffs": { spinoffs: [launched] },
       "POST /spinoffs/ready": {
@@ -1932,7 +1932,7 @@ describe("ob spinoff ready over the API client (391)", () => {
     // pins the strongest form of "no note": the announce machinery is never even reached, so nothing
     // resolves the architect's grouping, reads its registry row, or opens a T3 seam.
     const wt = mkdtempSync(join(tmpdir(), "ob-wt-1205-api-"));
-    const launched = row({ status: "launched", ticket_ref: "1205", branch: "1205", worktree: wt, launcher: "t3", repo: "/tmp/fake/omnibus" });
+    const launched = row({ status: "launched", ticket_ref: "1205", branch: "1205", worktree: wt, launcher: "t3", repo: "/tmp/fake/personal" });
     const s = stub({
       "GET /spinoffs": { spinoffs: [launched] },
       "POST /spinoffs/ready": {
@@ -1970,10 +1970,10 @@ describe("ob spinoff handoff reads the PR's CI over the API client (OB-2044)", (
   const prList = (checks: unknown[], headRefOid = HEAD) => JSON.stringify([{ number: 431, url: "https://github.com/o/r/pull/431", baseRefName: "main", mergeable: "MERGEABLE", headRefOid, statusCheckRollup: checks }]);
   const check = (name: string, status: string, conclusion: string) => ({ __typename: "CheckRun", name, status, conclusion, detailsUrl: `https://github.com/o/r/actions/runs/${name}` });
 
-  /** A launched omnibus row in a real worktree, the stubbed transport, and a git/gh seam answering the given `gh pr list`. */
+  /** A launched personal row in a real worktree, the stubbed transport, and a git/gh seam answering the given `gh pr list`. */
   function setup(ghOut: string | { err: string }) {
     const wt = mkdtempSync(join(tmpdir(), "ob-wt-2044-api-"));
-    const launched = row({ status: "launched", ticket_ref: "2044", branch: "2044", worktree: wt, launcher: "t3", repo: "/tmp/fake/omnibus" });
+    const launched = row({ status: "launched", ticket_ref: "2044", branch: "2044", worktree: wt, launcher: "t3", repo: "/tmp/fake/personal" });
     const s = stub({
       "GET /spinoffs": { spinoffs: [launched] },
       "POST /spinoffs/ready": { row: { ...launched, status: "ready-for-gate" }, already: false, leasesReleased: true, builder_note: "moon clean; skeptical-review: 0 cut, 0 open" },
@@ -2071,7 +2071,7 @@ describe("the API readying note carries the ci line (OB-2044)", () => {
   test("the note sent to the dispatcher's thread has the ci line on its gate line", async () => {
     const HEAD = "a".repeat(40);
     const wt = mkdtempSync(join(tmpdir(), "ob-wt-2044-api-note-"));
-    const launched = row({ status: "launched", ticket_ref: "2044", branch: "2044", worktree: wt, launcher: "t3", repo: "/tmp/fake/omnibus", dispatched_by: "alice", dispatcher_thread_id: "thread-a" });
+    const launched = row({ status: "launched", ticket_ref: "2044", branch: "2044", worktree: wt, launcher: "t3", repo: "/tmp/fake/personal", dispatched_by: "alice", dispatcher_thread_id: "thread-a" });
     const s = stub({
       "GET /spinoffs": { spinoffs: [launched] },
       "POST /spinoffs/ready": { row: { ...launched, status: "ready-for-gate" }, already: false, leasesReleased: true, builder_note: "moon clean; skeptical-review: 0 cut, 0 open" },

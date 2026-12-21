@@ -1,4 +1,4 @@
-// OS-182: `ob skills doctor [--fix]` against a temp HOME with two fake checkouts, ~/dev/omnibus and
+// OS-182: `ob skills doctor [--fix]` against a temp HOME with two fake checkouts, ~/dev/personal and
 // ~/dev/omnislash, each a real git repo whose commit dates decide which copy of a skill is newer.
 import { afterEach, expect, test } from "bun:test";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -27,37 +27,37 @@ function skill(repo: string, name: string, body: string, date: string): void {
 }
 
 /**
- * HOME with ~/.claude/skills linking every skill at the omnibus checkout:
+ * HOME with ~/.claude/skills linking every skill at the personal checkout:
  *   same      identical in both
  *   newer     differs, omnislash committed later  -> --fix repoints it
- *   older     differs, omnibus committed later    -> listed only
- *   busonly   only in omnibus                      -> left alone
+ *   older     differs, personal committed later    -> listed only
+ *   exclusive only in personal                  -> left alone
  * plus a link outside both checkouts and a plain directory, which are not listed.
  */
-function fakeHome(folder = "dev"): { home: string; bus: string; slash: string; links: string } {
+function fakeHome(folder = "dev"): { home: string; personal: string; slash: string; links: string } {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "ob-os182-")));
   cleanups.push(() => rmSync(home, { recursive: true, force: true }));
-  const bus = join(home, folder, "omnibus");
+  const personal = join(home, folder, "personal");
   const slash = join(home, folder, "omnislash");
-  for (const repo of [bus, slash]) {
+  for (const repo of [personal, slash]) {
     mkdirSync(repo, { recursive: true });
     git(repo, ["init", "-q"]);
   }
-  skill(bus, "same", "one\n", "2026-11-01T00:00:00Z");
+  skill(personal, "same", "one\n", "2026-11-01T00:00:00Z");
   skill(slash, "same", "one\n", "2026-11-01T00:00:00Z");
-  skill(bus, "newer", "old\n", "2026-11-02T00:00:00Z");
+  skill(personal, "newer", "old\n", "2026-11-02T00:00:00Z");
   skill(slash, "newer", "new\n", "2026-11-10T00:00:00Z");
   skill(slash, "older", "stale\n", "2026-11-03T00:00:00Z");
-  skill(bus, "older", "fresh\n", "2026-11-12T00:00:00Z");
-  skill(bus, "busonly", "x\n", "2026-11-04T00:00:00Z");
+  skill(personal, "older", "fresh\n", "2026-11-12T00:00:00Z");
+  skill(personal, "exclusive", "x\n", "2026-11-04T00:00:00Z");
   const links = join(home, ".claude", "skills");
   mkdirSync(links, { recursive: true });
-  for (const name of ["same", "newer", "older", "busonly"]) symlinkSync(join(bus, "skills", name), join(links, name));
+  for (const name of ["same", "newer", "older", "exclusive"]) symlinkSync(join(personal, "skills", name), join(links, name));
   const elsewhere = join(home, "elsewhere");
   mkdirSync(elsewhere);
   symlinkSync(elsewhere, join(links, "foreign"));
   mkdirSync(join(links, "plain"));
-  return { home, bus, slash, links };
+  return { home, personal, slash, links };
 }
 
 async function doctor(home: string, args: string[] = []) {
@@ -75,46 +75,46 @@ async function doctor(home: string, args: string[] = []) {
 }
 
 test("doctor lists every link into a checkout with its state and changes nothing", async () => {
-  const { home, bus, links } = fakeHome();
+  const { home, personal, links } = fakeHome();
   const res = await doctor(home);
   expect(res.err).toBe("");
   expect(res.code).toBe(0);
   expect(res.out.trim().split("\n")).toEqual([
-    `busonly ${join(bus, "skills", "busonly")} omnibus-only`,
-    `newer ${join(bus, "skills", "newer")} differs (omnislash newer)`,
-    `older ${join(bus, "skills", "older")} differs (omnibus newer)`,
-    `same ${join(bus, "skills", "same")} same`,
+    `exclusive ${join(personal, "skills", "exclusive")} personal-only`,
+    `newer ${join(personal, "skills", "newer")} differs (omnislash newer)`,
+    `older ${join(personal, "skills", "older")} differs (personal newer)`,
+    `same ${join(personal, "skills", "same")} same`,
     `codex ${join(home, "custom-codex", "skills")} no-codex (start Codex first)`,
     `antigravity ${join(home, ".gemini", "config", "skills")} no-agy (start Antigravity first)`,
     `antigravity ${join(home, ".gemini", "config", "skills.json")} no-agy (no ~/.gemini; left as is)`,
   ]);
-  for (const name of ["same", "newer", "older", "busonly"]) expect(readlinkSync(join(links, name))).toBe(join(bus, "skills", name));
+  for (const name of ["same", "newer", "older", "exclusive"]) expect(readlinkSync(join(links, name))).toBe(join(personal, "skills", name));
 }, spawnBudget(20));
 
 test("doctor finds both checkouts in a team folder", async () => {
-  const { home, bus } = fakeHome("dev/crew");
+  const { home, personal } = fakeHome("dev/crew");
   const teamHome = join(home, "dev", "crew", "home");
   mkdirSync(teamHome);
   git(teamHome, ["init", "-q"]);
   git(teamHome, ["config", "ob.team", "crew"]);
   const res = await doctor(home);
   expect(res.code).toBe(0);
-  expect(res.out).toContain(`newer ${join(bus, "skills", "newer")} differs (omnislash newer)`);
+  expect(res.out).toContain(`newer ${join(personal, "skills", "newer")} differs (omnislash newer)`);
 }, spawnBudget(20));
 
 test("--fix repoints only the link omnislash is newer on", async () => {
-  const { home, bus, slash, links } = fakeHome();
+  const { home, personal, slash, links } = fakeHome();
   const res = await doctor(home, ["--fix"]);
   expect(res.code).toBe(0);
-  expect(res.out).toContain(`newer ${join(bus, "skills", "newer")} differs (omnislash newer; repointed to ${join(slash, "skills", "newer")})`);
-  expect(res.out).toContain(`older ${join(bus, "skills", "older")} differs (omnibus newer; left as is)`);
+  expect(res.out).toContain(`newer ${join(personal, "skills", "newer")} differs (omnislash newer; repointed to ${join(slash, "skills", "newer")})`);
+  expect(res.out).toContain(`older ${join(personal, "skills", "older")} differs (personal newer; left as is)`);
   expect(readlinkSync(join(links, "newer"))).toBe(join(slash, "skills", "newer"));
-  expect(readlinkSync(join(links, "older"))).toBe(join(bus, "skills", "older"));
-  expect(readlinkSync(join(links, "busonly"))).toBe(join(bus, "skills", "busonly"));
-  expect(readlinkSync(join(links, "same"))).toBe(join(bus, "skills", "same"));
+  expect(readlinkSync(join(links, "older"))).toBe(join(personal, "skills", "older"));
+  expect(readlinkSync(join(links, "exclusive"))).toBe(join(personal, "skills", "exclusive"));
+  expect(readlinkSync(join(links, "same"))).toBe(join(personal, "skills", "same"));
   expect(readlinkSync(join(links, "foreign"))).toBe(join(home, "elsewhere"));
   expect(lstatSync(join(links, "plain")).isDirectory()).toBe(true);
-  expect(existsSync(join(bus, "skills", "newer", "SKILL.md"))).toBe(true);
+  expect(existsSync(join(personal, "skills", "newer", "SKILL.md"))).toBe(true);
 
   // A second run reads the repointed link as the omnislash copy.
   const again = await doctor(home);
@@ -132,22 +132,22 @@ test("a bare --fix is expanded only when skills is the command", async () => {
 });
 
 test("--fix with a value is refused and changes nothing", async () => {
-  const { home, bus, links } = fakeHome();
+  const { home, personal, links } = fakeHome();
   const res = await doctor(home, ["--fix=false"]);
   expect(res.code).toBe(2);
   expect((await doctor(home, ["--fix", "false"])).code).toBe(2);
-  expect(readlinkSync(join(links, "newer"))).toBe(join(bus, "skills", "newer"));
+  expect(readlinkSync(join(links, "newer"))).toBe(join(personal, "skills", "newer"));
 }, spawnBudget(20));
 
-test("a dangling link into omnibus whose skill omnislash still has is differs, and --fix repoints it", async () => {
-  const { home, bus, links } = fakeHome();
-  symlinkSync(join(bus, "skills", "gone"), join(links, "gone"));
+test("a dangling link into personal whose skill omnislash still has is differs, and --fix repoints it", async () => {
+  const { home, personal, links } = fakeHome();
+  symlinkSync(join(personal, "skills", "gone"), join(links, "gone"));
   mkdirSync(join(home, "dev", "omnislash", "skills", "gone"), { recursive: true });
   writeFileSync(join(home, "dev", "omnislash", "skills", "gone", "SKILL.md"), "here\n");
   git(join(home, "dev", "omnislash"), ["add", "-A"]);
   git(join(home, "dev", "omnislash"), ["commit", "-q", "-m", "gone"], "2026-11-20T00:00:00Z");
   const res = await doctor(home);
-  expect(res.out).toContain(`gone ${join(bus, "skills", "gone")} differs (omnislash newer)`);
+  expect(res.out).toContain(`gone ${join(personal, "skills", "gone")} differs (omnislash newer)`);
   await doctor(home, ["--fix"]);
   expect(readlinkSync(join(links, "gone"))).toBe(join(home, "dev", "omnislash", "skills", "gone"));
 }, spawnBudget(20));
@@ -168,19 +168,23 @@ function privateHome(names: string[]): { home: string; repos: Record<string, str
   return { home, repos };
 }
 
-test("a home with ~/dev/personal and no omnibus: the doctor compares against personal", async () => {
-  const { home, repos } = privateHome(["personal"]);
-  const res = await doctor(home);
-  expect(res.code).toBe(0);
-  expect(res.out.trim().split("\n")[0]).toBe(`mine-personal ${join(repos.personal!, "skills", "mine-personal")} omnibus-only`);
-}, spawnBudget(20));
-
-test("with both personal and omnibus present, personal wins", async () => {
-  const { home, repos } = privateHome(["personal", "omnibus"]);
-  const res = await doctor(home);
-  expect(res.code).toBe(0);
-  expect(res.out.trim().split("\n")[0]).toBe(`mine-personal ${join(repos.personal!, "skills", "mine-personal")} omnibus-only`);
-}, spawnBudget(20));
+for (const names of [[], ["omnibus"], ["personal", "omnibus"]]) {
+  test(`doctor and --fix ignore legacy links with checkouts [${names.join(", ")}]`, async () => {
+    const { home, repos } = privateHome(names);
+    const target = join(home, "dev", "omnibus", "skills", "mine-omnibus");
+    const link = join(home, ".claude", "skills", "mine-omnibus");
+    if (!names.includes("omnibus")) symlinkSync(target, link);
+    skill(repos.omnislash!, "mine-omnibus", "new", "2026-11-20T00:00:00Z");
+    for (const args of [["--json"], ["--fix", "--json"]]) {
+      const res = await doctor(home, args);
+      expect(res.code).toBe(0);
+      const report = JSON.parse(res.out);
+      expect(report.links).toEqual(names.includes("personal") ? [expect.objectContaining({ name: "mine-personal", state: "personal-only" })] : []);
+      expect(report.claude.conflicts).toContain("mine-omnibus");
+      expect(readlinkSync(link)).toBe(target);
+    }
+  }, spawnBudget(20));
+}
 
 // Antigravity reads no ~/.claude/skills; ~/.gemini/config/skills.json names omnislash's skills folder instead.
 const agyLine = (home: string) => `antigravity ${join(home, ".gemini", "config", "skills.json")}`;

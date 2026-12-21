@@ -64,7 +64,7 @@ function fakeGit(): void {
   );
 }
 
-const REPO = "/r/omnibus";
+const REPO = "/r/personal";
 /** The checkout a started run opens in: the cwd's repo, as `ob role start` resolves it. */
 const CWD_REPO = worktreeRepoOf(checkoutOf(process.cwd())) ?? checkoutOf(process.cwd());
 

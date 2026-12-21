@@ -8,31 +8,28 @@ import { print } from "../output.ts";
 import { machineConfigIo } from "../model-routes-io.ts";
 
 // -----------------------------------------------------------------------------
-// `ob skills doctor [--fix]` (OS-182): the links in ~/.claude/skills drift. Every `ob-*` link pointed at the
-// omnibus checkout while the skill moved on in omnislash, so a review leg ran an old review-leg.ts that read
-// `antigravity:gemini-4-neon` as a Claude model and failed on every run. This lists each link into an
-// omnibus or omnislash checkout and whether omnislash's copy is the same. `--fix` repoints a link that
-// differs at the omnislash copy, only when omnislash's last commit on that skill is the newer one.
+// Compare Claude links into the personal and omnislash checkouts. Only repoint a differing link
+// when the omnislash copy is newer.
 // It never deletes or writes anything but those links, flat provider links and the Antigravity entry below.
 // -----------------------------------------------------------------------------
 
-type SkillState = "same" | "differs" | "omnibus-only";
+type SkillState = "same" | "differs" | "personal-only";
 
 interface SkillLink {
   name: string;
   /** The link's target as it resolves. */
   target: string;
   state: SkillState;
-  /** The omnislash copy the link is compared against (null when omnibus-only). */
+  /** The omnislash copy the link is compared against (null when personal-only). */
   omnislash: string | null;
   /** For `differs`: which checkout's last commit on the skill is newer, or `unknown` when git cannot say. */
-  newer?: "omnislash" | "omnibus" | "unknown";
+  newer?: "omnislash" | "personal" | "unknown";
   /** Set by `--fix`: the link now points at the omnislash copy. */
   fixed?: boolean;
 }
 
 interface Checkouts {
-  omnibus: string;
+  personal: string;
   omnislash: string;
 }
 
@@ -55,9 +52,7 @@ async function skillCheckouts(ctx: Ctx, home: string): Promise<Checkouts> {
     const candidates = checkoutCandidates(name, home, teams);
     return [map[name], ...candidates].find((p) => p && existsSync(join(p, ".git"))) ?? candidates.at(-1)!;
   };
-  const personal = pick("personal");
-  const priv = existsSync(join(personal, ".git")) ? personal : pick("omnibus");
-  return { omnibus: priv, omnislash: pick("omnislash") };
+  return { personal: pick("personal"), omnislash: pick("omnislash") };
 }
 
 /** The real path; for a path that does not exist (a dangling link's target), its deepest existing ancestor's real path plus the rest. */
@@ -113,11 +108,11 @@ function lastCommitTime(repo: string, rel: string): number | null {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
-/** Read every link in `<home>/.claude/skills` into an omnibus or omnislash checkout. Reads only. */
+/** Read every link in `<home>/.claude/skills` into a personal or omnislash checkout. Reads only. */
 function inspectSkillLinks(home: string, checkouts: Checkouts): SkillLink[] {
   const dir = join(home, ".claude", "skills");
   if (!existsSync(dir)) return [];
-  const omnibus = canonical(checkouts.omnibus);
+  const personal = canonical(checkouts.personal);
   const omnislash = canonical(checkouts.omnislash);
   const out: SkillLink[] = [];
   for (const name of readdirSync(dir).sort()) {
@@ -135,14 +130,14 @@ function inspectSkillLinks(home: string, checkouts: Checkouts): SkillLink[] {
       out.push({ name, target, state: "same", omnislash: target });
       continue;
     }
-    const inBus = inside(omnibus, target);
-    if (inBus === null) continue;
-    const copy = join(omnislash, inBus);
+    const inPersonal = inside(personal, target);
+    if (inPersonal === null) continue;
+    const copy = join(omnislash, inPersonal);
     if (!existsSync(copy)) {
-      out.push({ name, target, state: "omnibus-only", omnislash: null });
+      out.push({ name, target, state: "personal-only", omnislash: null });
       continue;
     }
-    // A dangling link (the skill left omnibus) has no omnibus copy to be newer, so the omnislash one is.
+    // A dangling link (the skill left personal) has no personal copy to be newer, so the omnislash one is.
     if (!existsSync(target)) {
       out.push({ name, target, state: "differs", omnislash: copy, newer: "omnislash" });
       continue;
@@ -151,9 +146,9 @@ function inspectSkillLinks(home: string, checkouts: Checkouts): SkillLink[] {
       out.push({ name, target, state: "same", omnislash: copy });
       continue;
     }
-    const slashAt = lastCommitTime(omnislash, inBus);
-    const busAt = lastCommitTime(omnibus, inBus);
-    const newer = slashAt === null || busAt === null || slashAt === busAt ? "unknown" : slashAt > busAt ? "omnislash" : "omnibus";
+    const slashAt = lastCommitTime(omnislash, inPersonal);
+    const personalAt = lastCommitTime(personal, inPersonal);
+    const newer = slashAt === null || personalAt === null || slashAt === personalAt ? "unknown" : slashAt > personalAt ? "omnislash" : "personal";
     out.push({ name, target, state: "differs", omnislash: copy, newer });
   }
   return out;
@@ -255,7 +250,7 @@ function renderAgy(a: AgyEntry, fix: boolean): string {
 }
 
 function renderSkillLinks(links: SkillLink[], fix: boolean): string {
-  if (links.length === 0) return "no skill links into omnibus or omnislash";
+  if (links.length === 0) return "no skill links into personal or omnislash";
   return links
     .map((l) => {
       const base = `${l.name} ${l.target} ${l.state}`;
@@ -272,7 +267,7 @@ function renderSkillLinks(links: SkillLink[], fix: boolean): string {
 // .agents/skills is project-scoped for Antigravity.
 function providerLinks(provider: "claude" | "codex" | "antigravity", root: string, checkouts: Checkouts, fix: boolean) {
   const skills = join(canonical(checkouts.omnislash), "skills");
-  const omnibus = canonical(checkouts.omnibus);
+  const personal = canonical(checkouts.personal);
   const link = provider === "antigravity" ? join(root, "config", "skills") : join(root, "skills");
   const names: string[] = [];
   const pending: string[] = [];
@@ -303,7 +298,7 @@ function providerLinks(provider: "claude" | "codex" | "antigravity", root: strin
       if (existing) {
         if (existing.isSymbolicLink()) {
           const actual = canonical(resolve(link, readlinkSync(path)));
-          if (provider === "claude" && inside(omnibus, actual) !== null) continue;
+          if (provider === "claude" && inside(personal, actual) !== null) continue;
           if (actual === canonical(target)) continue;
         }
         conflicts.push(name);
@@ -318,7 +313,7 @@ function providerLinks(provider: "claude" | "codex" | "antigravity", root: strin
       const path = join(link, name);
       if (!lstatSync(path).isSymbolicLink()) continue;
       const target = canonical(resolve(link, readlinkSync(path)));
-      if (provider === "claude" && inside(omnibus, target) !== null) continue;
+      if (provider === "claude" && inside(personal, target) !== null) continue;
       const legacy = provider === "codex" && name === "omnislash" && target === skills;
       if (!legacy && target !== join(skills, name)) continue;
       if (fix) unlinkSync(path);

@@ -3932,8 +3932,8 @@ function threadlessVerdictError(row: Pick<SpinoffRow, "ticket_ref" | "branch" | 
  * - a `launching` row older than `CLAIM_TTL_S` with no live claim (the launch died or timed out after its
  *   thread opened) whose work exists: its ticket is `done`, a landing commit names it on origin/main past its
  *   `base_sha` (a row with none would match every old commit, as in `alreadyLandedReason`), or its builder
- *   recorded a verdict: on the row (every repo but omnibus), or as a `State:` line on the row's own branch (the
- *   usual omnibus case: a stuck row has no `base_sha`). It is
+ *   recorded a verdict: on the row (every repo but personal), or as a `State:` line on the row's own branch (the
+ *   usual personal case: a stuck row has no `base_sha`). It is
  *   stamped `launched` (`launching` has no `land` edge), so it is never relaunched: the landing pass that follows
  *   ends it `merged` when its work landed, and otherwise it is an ordinary building row. A spike has nothing to
  *   land and ends failed with the spike end a close writes.
@@ -3988,7 +3988,7 @@ export async function settleStuckSpinoffs(
       let baseSha = row.base_sha ?? null;
       const landedNow = done || byCommit.has(row.id);
       if (!landedNow) {
-        // A verdict recorded on the row (every repo but omnibus) is finished work, as a State: line in git is.
+        // A verdict recorded on the row (every repo but personal) is finished work, as a State: line in git is.
         const forkSha = await read.committed(row);
         if (!forkSha && !row.verdict) continue;
         baseSha ??= forkSha;
@@ -5129,7 +5129,7 @@ export function rowVerdictState(row: { worktree: string; branch: string } & RowV
 
 /**
  * Record a build's verdict on its row (`ob spinoff state`). The verdict cannot live in a clean or public
- * repo's commits, so it lives here for every repo, OmniSlash included; omnibus keeps its `State:` line in git and
+ * repo's commits, so it lives here for every repo, OmniSlash included; personal keeps its `State:` line in git and
  * is refused (`verdictInGit`). A landed row is refused too: its verdict is history.
  */
 export async function recordSpinoffVerdict(
@@ -5144,7 +5144,7 @@ export async function recordSpinoffVerdict(
     throw new UsageError((e as Error).message);
   }
   if (verdictInGit(row.repo)) {
-    throw new AppError(`${row.ticket_ref} is an omnibus build: its verdict is the State: line in the commit, not 'ob spinoff state'`);
+    throw new AppError(`${row.ticket_ref} is a personal build: its verdict is the State: line in the commit, not 'ob spinoff state'`);
   }
   if (row.status === "merged") throw new AppError(`${row.ticket_ref} (#${row.id}) is already landed: its verdict is not recorded again`);
   // OS-211: a verdict judges a build, so only a row with a builder (launching, building, handed-off) takes one, and
@@ -5197,7 +5197,7 @@ function readPrText(worktree: string, branch: string): { title: string; body: st
 /**
  * What of ob a clean repo's branch, commits and PR carry (OB-1992), one refusal line per hit; empty for a clean PR.
  * OmniSlash is read for verdict lines only, in its commits and PR, and its PR is skipped when gh cannot read it (the
- * gate job checks the body); omnibus is not read. The branch name is read as words (so `ps-12` is the ref it is); the commits are the
+ * gate job checks the body); personal is not read. The branch name is read as words (so `ps-12` is the ref it is); the commits are the
  * messages past main; the PR is read only when one exists. A git or gh read that fails is a line too (it fails
  * closed): the guard exists to keep ob out of a public PR. The diff itself is never read.
  */

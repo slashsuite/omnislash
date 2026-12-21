@@ -12,7 +12,7 @@ import { acquireLeases, liveHold, ticketLeaseKey, worktreeLeaseKey } from "../sr
 
 const input = (over: Partial<EnqueueInput> = {}): EnqueueInput => ({
   ticketRef: "577",
-  repo: "/r/omnibus",
+  repo: "/r/personal",
   branch: "577",
   mode: "interactive",
   brief: "ready must not let register re-claim",

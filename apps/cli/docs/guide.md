@@ -1142,7 +1142,7 @@ ob spinoff sweep                  # every project
 
 ### A PR outside OmniSlash carries nothing of ob (OB-1992)
 
-ob is private, so a PR in any other repo (a *clean* repo; `isObRepo` is true for OmniSlash and omnibus, ob's own two) reads like an ordinary
+ob is private, so a PR in any other repo (a *clean* repo; `isObRepo` is true for OmniSlash and personal, ob's own two) reads like an ordinary
 open-source PR. OmniSlash keeps its ref branch and builder id, but records its verdict on the row (below).
 
 - **Branch:** a slug of the ticket title, at most 40 characters, with refs and ob's own words dropped; `-2`, `-3` when the
@@ -1150,14 +1150,14 @@ open-source PR. OmniSlash keeps its ref branch and builder id, but records its v
 - **Subjects:** `<type>(<area>): <subject>`, the area being the code it touches. No ref, no `State:`/`Gate:`/`Visual:` line.
 - **Verdict:** recorded on the spinoff row with `ob spinoff state <ref> <verdict> [--reason] [--gate]`, read by every place
   that shows a verdict. A row with nothing recorded falls back to the last commit's `State:` line. OmniSlash records its
-  verdict the same way, since it is public; only omnibus (or personal, its name after a rename) keeps the verdict as a `State:` line in its commits, and
+  verdict the same way, since it is public; only personal keeps the verdict as a `State:` line in its commits, and
   `ob spinoff state` refuses such a row.
 - **Done check and review:** `ob spinoff handoff <ref> --report <file>` puts them on the ticket's Decisions trail, not in the PR.
 - **Leak check:** the handoff reads the branch, each commit message and the PR title and body, and refuses on any hit.
   `land-guard.ts` runs the same check on the squash subject and body (`--body`/`--body-file`; default the head commit's
   body; `--keys PS,HC` narrows what counts as a ref; `--clean` forces the check when the origin url does not tell). The diff is
   never scanned. In OmniSlash both look only for a `State:`/`Gate:`/`Visual:` line (refs and `ob` commands are fine there, and the
-  branch name is not read); omnibus is not checked.
+  branch name is not read); personal is not checked.
 - **Landed:** `ob issue landed` answers from the row and the merged branch it recorded.
 
 ### Hold the ticket while you gate it (#97)
@@ -1381,28 +1381,26 @@ ob db fetch omnislash-snap-20261105-100000.dump --out ~/restore   # written 0600
 
 ### Skill links: `ob skills doctor` (OS-182)
 
-The skills an agent loads are symlinks in `~/.claude/skills`, and they drift. Every `ob-*` link pointed at the
-omnibus checkout after the skills moved on in omnislash, so the skeptical review ran omnibus's old
-`review-leg.ts`, which has no Antigravity runner, and the `neon` leg failed on every run (OS-182).
+A skill linked from the personal checkout can fall behind its copy in omnislash.
 
-`ob skills doctor` lists each link into an omnibus or omnislash checkout, one line each:
+`ob skills doctor` lists each link into a personal or omnislash checkout, one line each:
 
 ```
-<name> <link target> same|differs|omnibus-only
+<name> <link target> same|differs|personal-only
 ```
 
-- `same`: the link points into omnislash, or the omnibus copy is byte for byte the omnislash one.
+- `same`: the link points into omnislash, or the personal copy is byte for byte the omnislash one.
 - `differs`: the copies differ. The line ends with which side's last git commit on that skill directory is newer:
-  `(omnislash newer)`, `(omnibus newer)` or `(newer side unknown)`.
-- `omnibus-only`: omnislash has no copy at that path.
-- A dangling link into omnibus (the skill left omnibus) whose omnislash copy exists reads `differs (omnislash newer)`, since
-  omnibus has no copy to be newer.
+  `(omnislash newer)`, `(personal newer)` or `(newer side unknown)`.
+- `personal-only`: omnislash has no copy at that path.
+- A dangling link into personal (the skill left personal) whose omnislash copy exists reads `differs (omnislash newer)`, since
+  personal has no copy to be newer.
 
 This comparison skips links outside both checkouts and plain directories. The Claude summary handles stale same-name links and conflicts separately. `--fix` repoints a `differs` link at the
-omnislash copy only when omnislash is newer, and says `repointed to <path>`; a link omnibus is newer on says
-`left as is`, and an `omnibus-only` link is left alone. `--json` prints the rows.
+omnislash copy only when omnislash is newer, and says `repointed to <path>`; a link marked `(personal newer)` says
+`left as is`, and a `personal-only` link is left alone. `--json` prints the rows.
 
-The checkouts come from the `repo_checkouts` setting (what `ob spinoff` resolves a repo with), else `omnibus`
+The checkouts come from the `repo_checkouts` setting (what `ob spinoff` resolves a repo with), else `personal`
 and `omnislash` in a team folder (`$HOME/dev/<team>`), else in `$HOME/dev`. `HOME` is honoured, so a test runs it against a temp home.
 
 **T3 skill menus.** Start each provider once. After adding or removing skills in the

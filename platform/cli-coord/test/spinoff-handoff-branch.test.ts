@@ -86,7 +86,7 @@ describe("markSpinoffReady on a later PR's branch", () => {
   test("a row whose builder id was its branch keeps that id when the branch moves", async () => {
     const d = dbAt();
     const { id } = await seedHandedOff(d);
-    d.query("UPDATE spinoff SET repo = '/r/omnibus', agent_id = NULL WHERE id = ?").run(id);
+    d.query("UPDATE spinoff SET repo = '/r/personal', agent_id = NULL WHERE id = ?").run(id);
     await markSpinoffReady(d, (await getSpinoffRow(d, id))!, {}, null, "part-2");
     const row = (await getSpinoffRow(d, id))!;
     expect([row.branch, row.agent_id]).toEqual(["part-2", "part-1"]);

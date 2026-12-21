@@ -1130,7 +1130,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         ],
       },
       state: {
-        summary: "Record a spinoff's verdict on its row (every repo but omnibus or personal)",
+        summary: "Record a spinoff's verdict on its row (every repo but personal)",
         usage: ["spinoff state <ticket|id> <landable|needs-human|blocked|partial> [--reason <r>] [--gate <g>]"],
         flags: [
           { flag: "--reason <line>", description: "Short reason for needs-human, blocked, or partial" },
@@ -2873,7 +2873,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     },
     notes: [
       "Checkouts: the repo_checkouts setting, else ~/dev/<team>/<name>, else ~/dev/<name>. Honours HOME.",
-      "A link omnibus is newer on is listed, not changed; omnibus-only links are left alone.",
+      "Leaves personal-only links and links marked (personal newer) unchanged.",
       "--fix installs each folder with a SKILL.md for Claude, Codex and Antigravity.",
       "It prunes stale links to this checkout and removes the old nested Codex link after migration.",
       "--fix skips Codex if its home or role policies are missing and preserves conflicting paths.",
