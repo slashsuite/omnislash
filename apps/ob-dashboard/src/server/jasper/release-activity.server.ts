@@ -108,8 +108,11 @@ export async function releaseActivity(s: Store, session: Session | null, initiat
     for (const { ts, id, actor } of events) {
       cursor = { ts, id };
       const write = writes[examined++];
-      if (!write || !Number.isFinite(Date.parse(ts)) || !linked(write.target, view.release.id, verified)) continue;
-      matches.push({ ts, actor, label: labels.get(write.write) ?? "Release updated" });
+      if (!write || !linked(write.target, view.release.id, verified)) continue;
+      // Interpret unzoned journal dates as UTC once, independent of the viewer's time zone.
+      const time = Date.parse(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(ts) ? ts : ts.replace(" ", "T") + "Z");
+      if (!Number.isFinite(time)) continue;
+      matches.push({ ts: new Date(time).toISOString(), actor, label: labels.get(write.write) ?? "Release updated" });
       if (matches.length === 25) break;
     }
     if (examined === events.length && events.length < 100) cursor = null;

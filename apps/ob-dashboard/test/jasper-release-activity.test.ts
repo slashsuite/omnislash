@@ -113,9 +113,9 @@ test("Test and Live are separate and denied or missing releases are unavailable"
   const { s, viewer, event, read } = await fixture();
   const { key } = await createInitiative(s, { workspace: "test", title: "Test", business: "Office" });
   const { id } = await openRelease(s, key);
-  await s.q.insert(s.t.event).values(event(id));
+  await s.q.insert(s.t.event).values({ ...event(id), ts: "2026-12-20 09:01:00" });
   expect((await read()).rows).toEqual([]);
-  expect(await releaseActivity(s, viewer, key, "R1")).toMatchObject({ kind: "ok", rows: [{ label: "Planning item added" }] });
+  expect(await releaseActivity(s, viewer, key, "R1")).toMatchObject({ kind: "ok", rows: [{ ts, label: "Planning item added" }] });
   for (const actor of [null, session(-1), { ...viewer, person: { ...viewer.person, staff: false } }])
     expect(await releaseActivity(s, actor, key, "R1")).toEqual({ kind: "none" });
   expect(await releaseActivity(s, viewer, key, "R2")).toEqual({ kind: "none" });
