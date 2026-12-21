@@ -327,6 +327,19 @@ async function seedPlans(store: Store, workspace: "live" | "test") {
   return { id, pm: pm.token, viewer: viewer.token, owner };
 }
 
+async function seedMyWork(store: Store, workspace: "live" | "test") {
+  const { id, pm, viewer } = await seedPlans(store, workspace);
+  const { ceo, sponsor } = await import("../../cli/test/staff-story.ts");
+  const { createInitiative, openRelease } = await import("../../cli/src/releases.ts");
+  const { assignProjectRole } = await import("../../cli/src/staff.ts");
+  const directory = { employment: async () => "active" as const };
+  const { key } = await createInitiative(store, { title: "Delivery review", business: "Stock control", workspace });
+  await assignProjectRole(store, directory, ceo, key, "sponsor", sponsor);
+  await assignProjectRole(store, directory, sponsor, key, "pm", pm + "@example.test");
+  const intake = await openRelease(store, key, { stage: 1 });
+  return { id, intake: intake.id, pm, viewer };
+}
+
 async function seedProcess(store: Store, workspace: "live" | "test") {
   await seedJasper(store);
   const { ceo, sponsor } = await import("../../cli/test/staff-story.ts");
@@ -367,6 +380,7 @@ if (import.meta.main) {
   const store = sqliteStoreFor(db);
   const [what, state] = process.argv.slice(2);
   if (what === "jasper") await seedJasper(store);
+  else if (what === "my-work" && (state === "live" || state === "test")) console.log(JSON.stringify(await seedMyWork(store, state)));
   else if (what === "process" && (state === "live" || state === "test")) console.log(JSON.stringify(await seedProcess(store, state)));
   else if (what === "plans" && (state === "live" || state === "test")) console.log(JSON.stringify(await seedPlans(store, state)));
   else if (what === "home") {
