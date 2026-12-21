@@ -21,6 +21,7 @@ export function jasperFacts(r: Recorded): ReleaseFacts {
   };
 }
 
-export function jasperChecks(facts: ReleaseFacts): Check[] {
-  return freezeChecks(facts).map((c) => (UNRECORDED.has(c.id) ? { ...c, pass: false, gaps: [...c.gaps, NOT_RECORDED] } : c));
+// Frozen snapshots still use UNRECORDED until they carry immutable staff evidence.
+export function jasperChecks(facts: ReleaseFacts, staff?: Pick<ReleaseFacts,"sr1"|"sr4">): Check[] {
+  return freezeChecks({...facts,...staff}).map((c) => (UNRECORDED.has(c.id) && !(staff && c.id === "check-8") ? { ...c, pass: false, gaps: [...c.gaps, NOT_RECORDED] } : c));
 }

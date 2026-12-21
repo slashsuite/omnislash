@@ -1563,3 +1563,10 @@ export const processValidation = sqliteTable("process_validation", {
   signed_by: text().notNull(),
   signed_at: text().notNull(),
 }, (t) => [primaryKey({ columns: [t.release_id, t.revision, t.owner] })]);
+
+export const staffRecord = sqliteTable("staff_record", {
+  release_id: text().notNull().references(() => initiativeRelease.id),
+  rule: text().$type<"SR-1" | "SR-4">().notNull(),
+  revision: integer().notNull(),
+  evidence: text().notNull(),
+}, (t) => [primaryKey({ columns: [t.release_id, t.rule] })]);
