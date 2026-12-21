@@ -1,8 +1,14 @@
+import { execFileSync } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { expectNoSideScroll, openPage } from "./nav.ts";
 import { textUnder } from "./text-size.ts";
-import { BASE_URL } from "./world.ts";
+import { BASE_URL, cliEnv, SEED_SCRIPT } from "./world.ts";
+
+test.beforeAll(() => {
+  // Reserve the shared gate releases before navigation creates any intake requests.
+  execFileSync("bun", [SEED_SCRIPT, "jasper"], { env: cliEnv() });
+});
 
 test("navigate Jasper pages, switch workspaces and sign out", async ({ page, context }, info) => {
   const phone = info.project.name === "phone";
