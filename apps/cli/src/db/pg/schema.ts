@@ -1465,3 +1465,22 @@ export const staffRecord = pgTable("staff_record", {
   revision: integer().notNull(),
   evidence: text().notNull(),
 }, (t) => [primaryKey({ columns: [t.release_id, t.rule] })]);
+
+export const baselineRevision = pgTable("baseline_revision", {
+  release_id: text().notNull().references(() => initiativeRelease.id),
+  revision: integer().notNull(),
+  evidence: text().notNull(),
+  recorded_by: text().notNull(),
+  recorded_at: text().notNull(),
+}, (t) => [primaryKey({ columns: [t.release_id, t.revision] })]);
+
+export const baselineSignature = pgTable("baseline_signature", {
+  release_id: text().notNull().references(() => initiativeRelease.id),
+  revision: integer().notNull(),
+  role: text().$type<"pm" | "business_owner">().notNull(),
+  process_revision: integer().notNull(),
+  map_revision: integer().notNull(),
+  staff_revision: integer().notNull(),
+  signed_by: text().notNull(),
+  signed_at: text().notNull(),
+}, (t) => [primaryKey({ columns: [t.release_id, t.revision, t.role] })]);
