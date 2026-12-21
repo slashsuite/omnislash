@@ -91,11 +91,22 @@ export function MeasureEditor({
     }
   }
   if (r.frozen) return <p>Frozen package. Measure evidence is unavailable here.</p>;
+  function nextAction() {
+    if (r.hold) return "Resolve the open hold";
+    if (!r.gaps.length) return "Both signatures recorded";
+    if (r.complete) {
+      if (!r.pm && !r.owner) return "The PM and business owner can sign in either order";
+      return r.pm ? "The business owner needs to sign" : "The PM needs to sign";
+    }
+    return r.gaps[0]?.includes("needs a numeric limit")
+      ? "The business owner needs to complete the limits"
+      : "The PM needs to complete the definition";
+  }
   return (
     <div className="space-y-4 break-words">
       <p className="font-semibold">
         {r.revision ? "Version " + r.revision : "No version yet"} ·{" "}
-        {r.hold ? "Resolve the open hold" : r.gaps[0] ? "Next: " + r.gaps[0] : "Both signatures recorded"}
+        {nextAction()}
       </p>
       <p>
         PM · {r.pm ? r.pm.name + " · " + r.pm.at : "Unsigned"}

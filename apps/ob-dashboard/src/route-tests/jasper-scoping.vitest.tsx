@@ -118,16 +118,38 @@ it("does not silently clear an unavailable scope link during a title edit", asyn
   expect(scope).toBe("");
 });
 
-it("keeps an unsuccessful measure edit until the PM cancels",async()=>{
- render(<ScopingPage view={view({measure:{definition:null,revision:0,pm:null,owner:null,hold:false,frozen:false,gaps:["Missing measure definition"],complete:false}})} measures={{pm:true,owner:false,save:async()=>{throw new Error("Stale version")}}}/>);
- const edit=screen.getByRole("button",{name:"Edit definition"});
- fireEvent.click(edit);
- const register=screen.getByLabelText("Register") as HTMLInputElement;
- fireEvent.change(register,{target:{value:"Orders"}});
- fireEvent.click(screen.getByRole("button",{name:"Save definition"}));
- await screen.findByText("Stale version");
- expect(register.value).toBe("Orders");
- fireEvent.click(screen.getByRole("button",{name:"Cancel"}));
- fireEvent.click(screen.getByRole("button",{name:"Edit definition"}));
- expect((screen.getByLabelText("Register") as HTMLInputElement).value).toBe("");
+it("keeps an unsuccessful measure edit until the PM cancels", async () => {
+  render(
+    <ScopingPage
+      view={view({
+        measure: {
+          definition: null,
+          revision: 0,
+          pm: null,
+          owner: null,
+          hold: false,
+          frozen: false,
+          gaps: ["Missing measure definition"],
+          complete: false,
+        },
+      })}
+      measures={{
+        pm: true,
+        owner: false,
+        save: async () => {
+          throw new Error("Stale version");
+        },
+      }}
+    />,
+  );
+  const edit = screen.getByRole("button", { name: "Edit definition" });
+  fireEvent.click(edit);
+  const register = screen.getByLabelText("Register") as HTMLInputElement;
+  fireEvent.change(register, { target: { value: "Orders" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save definition" }));
+  await screen.findByText("Stale version");
+  expect(register.value).toBe("Orders");
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  fireEvent.click(screen.getByRole("button", { name: "Edit definition" }));
+  expect((screen.getByLabelText("Register") as HTMLInputElement).value).toBe("");
 });

@@ -98,6 +98,13 @@ export async function measureStory(s: Store, check?: (pass: boolean) => Promise<
   });
   await Promise.all([sign("sign_owner", 2), sign("sign_pm", 2)]);
   await save(2);
+  await invalid({ ...limits, revision: 2 }, owner);
+  expect((await read()).definition).toMatchObject({
+    ...change.definition,
+    measures: [{ key: "Time", unit: "min", day30: day, day90: day }],
+    pmSigned: true,
+    ownerSigned: true,
+  });
   expect((await read()).gaps).toEqual([]);
   await expect(sign("sign_pm", 2)).rejects.toThrow();
   await expect(save(1)).rejects.toThrow();
@@ -128,20 +135,19 @@ export async function measureStory(s: Store, check?: (pass: boolean) => Promise<
   await correct(2, { sample: "Every team" });
   expect(await read()).toMatchObject({ pm: null, owner: null, complete: true });
   await check?.(false);
-  await sign("sign_pm", 3);
+  const attempts = await Promise.allSettled([sign("sign_pm", 3), sign("sign_pm", 3)]);
+  expect(attempts.filter((x) => x.status === "fulfilled")).toHaveLength(1);
   await sign("sign_owner", 3, data);
-  await q
-    .insert(t.packageSnapshot)
-    .values({
-      id: "frozen",
-      release_id: releaseId,
-      n: 1,
-      doc_item_id: "doc",
-      doc_version: 1,
-      frozen_by: "pm",
-      person_id: pm.personId,
-      frozen_at: at,
-    });
+  await q.insert(t.packageSnapshot).values({
+    id: "frozen",
+    release_id: releaseId,
+    n: 1,
+    doc_item_id: "doc",
+    doc_version: 1,
+    frozen_by: "pm",
+    person_id: pm.personId,
+    frozen_at: at,
+  });
   await expect(save(3)).rejects.toThrow("frozen");
   expect((await read()).definition).toBeNull();
   await check?.(false);
@@ -156,7 +162,17 @@ export async function measureStory(s: Store, check?: (pass: boolean) => Promise<
   expect(
     (await q.select().from(t.event)).some((e) => e.type === "jasper.write" && e.payload?.includes("measure.sign_pm")),
   ).toBe(true);
+  for (const [n, patch] of [
+    { register: "Ledger" },
+    { countRule: "Once per team" },
+    { exclusions: ["Training"] },
+    { qualityLimits: [] },
+    { savingsFormula: "Minutes saved times rate" },
+  ].entries()) {
+    await correct(6 + n, patch);
+    expect((await read()).definition).toMatchObject(patch);
+  }
   await expect(correct(5, { sample: "1234567890" })).rejects.toThrow("Stale");
-  await expect(correct(6, { sample: "1234567890" })).rejects.toThrow("held");
-  await expect(save(6)).rejects.toThrow("hold");
+  await expect(correct(11, { sample: "1234567890" })).rejects.toThrow("held");
+  await expect(save(11)).rejects.toThrow("hold");
 }
