@@ -1,3 +1,4 @@
+import { primaryPmName } from "./check-actors.ts";
 import { createServerFn } from "@tanstack/react-start";
 import { AppError, UsageError } from "../../../../cli/src/errors.ts";
 import { processRecord, writeProcess } from "../../../../cli/src/current-process.ts";
@@ -44,6 +45,7 @@ export const getCurrentProcess = createServerFn()
       state: release.state,
       hold,
       record,
+      drafter: record.revision === 0 ? await primaryPmName(s, data.initiative, directory) : null,
       baseline,
       canAgree: open && !baseline.hold && !!signer && mayDecide(signer, "agree_baseline"),
       canApprove:

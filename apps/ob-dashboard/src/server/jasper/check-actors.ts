@@ -18,7 +18,7 @@ type View = {
 export async function checkActors(s: Store, view: View, directory = staffDirectoryFor(s)): Promise<CheckContext> {
   const { initiative, release, workspace, area, checks } = view;
   if (await releaseWorkspace(s, initiative, release) !== workspace) return {};
-  const { initiative: i, popiaItem: item, signinPerson: person } = s.t;
+  const { initiative: i, popiaItem: item } = s.t;
   const context: CheckContext = { hold: !!view.hold };
   if (checks.some(check => !check.pass && check.id === (area === "intake" ? "discovery" : "check-6"))) {
     // The check reports clearance gaps even before the PM records applicability.
@@ -31,6 +31,17 @@ export async function checkActors(s: Store, view: View, directory = staffDirecto
   if (project?.smoke !== null) return context;
 
   const { open } = checkActions(area, checks, context);
+  const names = await actorNames(s, initiative, open, directory);
+  return names ? { ...context, names } : context;
+}
+
+export async function primaryPmName(s: Store, initiative: string, directory = staffDirectoryFor(s)) {
+  return (await actorNames(s, initiative, ["PM"], directory))?.PM ?? null;
+}
+
+async function actorNames(s: Store, initiative: string, open: ReturnType<typeof checkActions>["open"], directory: ReturnType<typeof staffDirectoryFor>) {
+  const person = s.t.signinPerson;
+  const names: NonNullable<CheckContext["names"]> = {};
   const company = await s.q.query.staffRole.findMany({
     columns: { role: true, email: true },
     where: (role, { isNull }) => and(isNull(role.ended_at), inArray(role.role, ["pm", "ceo", "io", "architect"])),
@@ -49,10 +60,9 @@ export async function checkActors(s: Store, view: View, directory = staffDirecto
     if (role === "PM" && !company.some(row => row.role === "pm" && row.email === email)) continue;
     candidates.set(email, [...(candidates.get(email) ?? []), role]);
   }
-  if (!candidates.size) return context;
+  if (!candidates.size) return;
   const people = await s.q.select({ email: person.email, name: person.name }).from(person)
     .where(inArray(person.email, [...candidates.keys()]));
-  const names: NonNullable<CheckContext["names"]> = {};
   await Promise.all([...candidates].map(async ([email, roles]) => {
     const matches = people.filter(row => row.email === email);
     const name = matches[0]?.name.trim();
@@ -63,5 +73,5 @@ export async function checkActors(s: Store, view: View, directory = staffDirecto
       // Directory outages leave the role visible.
     }
   }));
-  return { ...context, names };
+  return names;
 }

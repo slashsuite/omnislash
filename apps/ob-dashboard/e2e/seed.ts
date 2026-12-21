@@ -327,11 +327,47 @@ async function seedPlans(store: Store, workspace: "live" | "test") {
   return { id, pm: pm.token, viewer: viewer.token, owner };
 }
 
+async function seedProcess(store: Store, workspace: "live" | "test") {
+  await seedJasper(store);
+  const { ceo, sponsor } = await import("../../cli/test/staff-story.ts");
+  const { createInitiative, openRelease } = await import("../../cli/src/releases.ts");
+  const { createSigninSession } = await import("../../cli/src/jasper-signin.ts");
+  const { assignProjectRole, setCompanyRole } = await import("../../cli/src/staff.ts");
+  const { writeProcess } = await import("../../cli/src/current-process.ts");
+  const directory = { employment: async () => "active" as const };
+  const create = (title: string) => createInitiative(store, { title, business: "Warehouse", workspace });
+  const { key: recorded } = await create("Stock reconciliation");
+  const { key: empty } = await create("Delivery checks");
+  const pm = "process-" + recorded.toLowerCase();
+  const email = pm + "@example.test";
+  const personId = await createSigninSession(store, { google_sub: email, email, name: "Morgan Lee", hd: "example.test" }, pm);
+  await setCompanyRole(store, directory, ceo, "pm", email);
+  for (const key of [recorded, empty]) {
+    await assignProjectRole(store, directory, ceo, key, "sponsor", sponsor);
+    await assignProjectRole(store, directory, sponsor, key, "pm", email);
+    await openRelease(store, key, { stage: 2 });
+  }
+  await writeProcess(store, directory, { personId }, {
+    initiative: recorded, release: "R1", workspace, revision: 0, action: "save",
+    evidence: {
+      steps: [
+        { lane: "Stock clerk", path: "Main", step: "Count stock" },
+        { lane: "Supervisor", path: "Recount", step: "Check discrepancies" },
+      ],
+      exceptions: [{ exception: "Damaged packaging" }], noExceptions: false,
+      handoffs: [{ today: "Paper tally", destination: "Stock register" }], noHandoffs: false,
+      fields: [{ name: "Product", location: "Shelf", source: "Catalogue", sensitive: false, handling: "Keep" }],
+    },
+  });
+  return { recorded, empty, pm, viewer: "owner@example.test" };
+}
+
 if (import.meta.main) {
   const db = openDb(DB_PATH);
   const store = sqliteStoreFor(db);
   const [what, state] = process.argv.slice(2);
   if (what === "jasper") await seedJasper(store);
+  else if (what === "process" && (state === "live" || state === "test")) console.log(JSON.stringify(await seedProcess(store, state)));
   else if (what === "plans" && (state === "live" || state === "test")) console.log(JSON.stringify(await seedPlans(store, state)));
   else if (what === "home") {
     if (state !== "full" && state !== "empty") throw new Error(`seed home: full or empty, not ${state}`);

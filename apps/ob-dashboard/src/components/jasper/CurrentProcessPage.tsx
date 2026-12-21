@@ -1,3 +1,4 @@
+import { ProcessGates } from "./ProcessGates.tsx";
 import { Baseline } from "./Baseline.tsx";
 import type { BaselineAction } from "../../../../cli/src/baseline.ts";
 import { useState } from "react";
@@ -219,19 +220,18 @@ export function CurrentProcessPage({
           </>
         )}
       </div>
-      <ProcessEditor
-        key={String(editing)}
-        initial={record.evidence}
-        save={
-          canEdit && editing
-            ? async (evidence) => {
-                const message = await submit({ action: "save", evidence });
-                if (!message) setEditing(false);
-                return message;
-              }
-            : undefined
-        }
-      />
+      {canEdit && editing ? (
+        <ProcessEditor
+          initial={record.evidence}
+          save={async (evidence) => {
+            const message = await submit({ action: "save", evidence });
+            if (!message) setEditing(false);
+            return message;
+          }}
+        />
+      ) : (
+        <ProcessGates evidence={record.evidence} drafter={view.drafter} />
+      )}
       <section className={panel}>
         <h2 className="text-xl font-semibold">Owner validation</h2>
         <p>
