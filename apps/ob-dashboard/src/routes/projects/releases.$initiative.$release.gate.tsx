@@ -1,3 +1,4 @@
+import { ProjectEmpty } from "../../components/jasper/ProjectEmpty.tsx";
 import { StatusPill } from "../../components/jasper/StatusPill.tsx";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
@@ -9,7 +10,7 @@ export const Route = createFileRoute("/projects/releases/$initiative/$release/ga
   component: ScopedGate,
 });
 
-type View = Exclude<Awaited<ReturnType<typeof getScopedGate>>, null | { error: string }>;
+type View = Extract<Awaited<ReturnType<typeof getScopedGate>>, { kind: "gate" }>;
 
 const GROUP_TITLES: Record<string, string> = {
   scope: "Scope", requirement: "Requirements", criterion: "Acceptance criteria", question: "Questions", risk: "Risks",
@@ -19,9 +20,29 @@ const DECISIONS: Record<string, string> = { cleared: "Cleared", not_applicable: 
 function ScopedGate() {
   const view = Route.useLoaderData();
   const [returned, setReturned] = useState(false);
+  const params = Route.useParams();
+  const base = `/projects/releases/${params.initiative}/${params.release}`;
+  const overview = { href: base, label: "Open Overview" };
   const shell = "space-y-8";
   if (!view) return <div className={shell}>This page is not available to you.</div>;
-  if ("error" in view) return <div className={shell}>{view.error}</div>;
+  if (view.kind === "early") {
+    const { checks, stage, stageName, state } = view;
+    return <ProjectEmpty title="This release is not at the Scoped gate."
+      link={checks ? { href: base + "/scoping", label: "Open Scoping" } : state !== "active" ? overview : undefined}>
+      <p>It is at stage {stage}: {stageName}.</p>
+      {state !== "active" && <p>This release is {state}. Only active releases can reach the gate.</p>}
+      {checks && <>
+        <p>The PM prepares the plan in Scoping. Freezing it saves a fixed copy of the scope, requirements,
+          acceptance criteria, questions, risks and POPIA decisions for review.</p>
+        <h3 className="font-semibold">{checks.filter(check => check.pass).length} of {checks.length} checks pass</h3>
+        <ul className="divide-y divide-current/20">
+          {checks.map(check => <li key={check.label} className="flex justify-between gap-3 py-2">
+            <span>{check.label}</span><StatusPill tone={check.pass ? "ok" : "todo"}>{check.pass ? "Pass" : "Fail"}</StatusPill>
+          </li>)}
+        </ul>
+      </>}
+    </ProjectEmpty>;
+  }
   const { release, snapshot } = view;
   return (
     <div className={shell}>
@@ -33,11 +54,14 @@ function ScopedGate() {
       )}
       {returned && <p role="status" className="font-semibold">Returned to Scoping.</p>}
       {!view.atGate ? (
-        <p>
-          This release is not at the Scoped gate. It is at stage {release.stage}: {release.stage_name}.
-        </p>
+        <ProjectEmpty title="This release is not at the Scoped gate." link={overview}>
+          <p>It is at stage {release.stage}: {release.stage_name}.</p>
+          <p>Review is only available at stage 4 while the release is active.</p>
+        </ProjectEmpty>
       ) : !snapshot ? (
-        <p>No frozen snapshot yet.</p>
+        <ProjectEmpty title="No frozen snapshot yet." link={overview}>
+          <p>Review requires a frozen copy of the plan. No package is available for this release.</p>
+        </ProjectEmpty>
       ) : (
         <GateBody view={view} snapshot={snapshot} onRefused={() => setReturned(true)} />
       )}

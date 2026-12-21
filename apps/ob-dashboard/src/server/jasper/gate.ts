@@ -1,10 +1,10 @@
-import { releaseWorkspace } from "../../../../cli/src/release-intake.ts";
+import { projectPreview } from "./project-previews.server.ts";
 import { createServerFn } from "@tanstack/react-start";
 import { AppError, UsageError } from "../../../../cli/src/errors.ts";
 import { refusePlan, scopedGateView } from "../../../../cli/src/scoped-gate.ts";
 import { staffDirectoryFor } from "../../../../cli/src/staff-admin.ts";
 import { providedStore } from "../../../provided-store.ts";
-import { getJasperSession } from "./session.ts";
+import { getJasperSession, requestSession } from "./session.ts";
 
 const text = (value: unknown) => typeof value === "string" ? value : "";
 
@@ -13,15 +13,16 @@ export const getScopedGate = createServerFn()
     initiative: text(data?.initiative), release: text(data?.release),
   }))
   .handler(async ({ data }) => {
-    if (!(await getJasperSession())?.staff) return null;
-    const store = await providedStore();
     try {
-      const workspace = await releaseWorkspace(store, data.initiative, data.release);
-      if (!workspace) return null;
-      return { ...await scopedGateView(store, data.initiative + "/" + data.release), workspace };
-    } catch (error) {
-      if (error instanceof AppError) return { error: error.message };
-      throw error;
+      const session = await requestSession();
+      if (!session?.person.staff) return null;
+      const store = await providedStore();
+      const preview = await projectPreview(store, session, data.initiative, data.release);
+      if (!preview) return null;
+      if (preview.stage < 4) return { kind: "early", ...preview } as const;
+      return { kind: "gate", ...await scopedGateView(store, data.initiative + "/" + data.release), workspace: preview.workspace } as const;
+    } catch {
+      return null;
     }
   });
 

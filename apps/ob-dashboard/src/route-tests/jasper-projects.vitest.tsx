@@ -127,9 +127,12 @@ it("distinguishes an empty Test workspace from inactive requests", () => {
   const data = { ...DATA, counts, list: [] };
   const view = render(<Projects base="/projects/test" data={data} />);
   expect(screen.getByText("No requests yet")).toBeTruthy();
+  screen.getByText(/Test requests stay separate/);
   expect(screen.getByRole("link", { name: "New request" }).getAttribute("href")).toBe("/projects/test/requests/new");
   view.rerender(<Projects base="/projects" data={{ ...data, counts: { ...counts, paused: 1 } }} />);
   expect(screen.getByText("No active requests")).toBeTruthy();
+  expect(screen.queryByText(/Test requests stay separate/)).toBeNull();
+  expect(screen.getByRole("link", { name: "New request" }).getAttribute("href")).toBe("/projects/requests/new");
 });
 
 it("ignores the old request when the same page refreshes", async () => {

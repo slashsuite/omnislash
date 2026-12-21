@@ -223,7 +223,7 @@ it("combines metadata, priority and owner, clears filters and resets on switch",
   change("Priority", "Could");
   expect(screen.queryByText("First need")).toBeNull();
   rerender(<ScopingPage register="risks" view={data} />);
-  expect(screen.getByText("No records yet.")).toBeTruthy();
+  expect(screen.getByText(/PM records risks/)).toBeTruthy();
   rerender(<ScopingPage register="requirements" view={data} />);
   expect(screen.getByText("Showing 2 of 2")).toBeTruthy();
 });
@@ -253,3 +253,15 @@ it("protects an unfinished general edit across register changes", () => {
   rerender(page);
   expect(screen.getByDisplayValue("Keep this")).toBeTruthy();
 });
+
+for (const [register, purpose] of [
+  ["scope", /includes and excludes/], ["requirements", /sets priorities/], ["acceptance", /test each requirement/],
+  ["questions", /unanswered questions/], ["risks", /records risks/], ["popia", /IO reviews each POPIA item/],
+] as const) {
+  it(`explains empty ${register} without granting edit access`, () => {
+    render(<ScopingPage register={register} view={view({ scope: [], requirements: [], criteria: [], questions: [], popia: [] })} />);
+    expect(screen.getByText(purpose).textContent).toContain("PM");
+    expect(screen.queryByRole("button", { name: /^Add/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+  });
+}

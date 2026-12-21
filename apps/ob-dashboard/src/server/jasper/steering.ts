@@ -1,3 +1,4 @@
+import { nearGate } from "./project-previews.server.ts";
 import { validateWorkspace } from "./workspace.ts";
 import { createServerFn } from "@tanstack/react-start";
 import { today } from "../../../../cli/src/commands/standup.ts";
@@ -5,11 +6,18 @@ import { AppError, UsageError } from "../../../../cli/src/errors.ts";
 import { staffDirectoryFor } from "../../../../cli/src/staff-admin.ts";
 import { recordSteering, steeringList, type SteeringInput } from "../../../../cli/src/steering.ts";
 import { providedStore } from "../../../provided-store.ts";
-import { getJasperSession } from "./session.ts";
+import { getJasperSession, requestSession } from "./session.ts";
 
 export const getSteering = createServerFn({ method: "GET" }).validator(validateWorkspace).handler(async ({ data }) => {
-  if (!(await getJasperSession())?.staff) return null;
-  return steeringList(await providedStore(), data);
+  try {
+    const session = await requestSession();
+    if (!session?.person.staff) return null;
+    const store = await providedStore();
+    const list = await steeringList(store, data);
+    return { ...list, workspace: data, preview: list.rows.length ? null : await nearGate(store, session, data) };
+  } catch {
+    return null;
+  }
 });
 
 export const decideSteering = createServerFn({ method: "POST" })

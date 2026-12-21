@@ -89,10 +89,15 @@ test("built process page protects writes and shows saved evidence", async () => 
       return (fromCrossJSON(await response.json(), { refs: new Map() }) as { result: unknown }).result;
     };
     expect(await page()).toContain("Current process unavailable");
+    expect(await page()).toContain("Open Intake");
+    expect(await page(path.replace("R1", "R9"))).not.toContain("Open Intake");
     await createSigninSession(store, {
       google_sub: "jasper-smoke", email: "lead@example.test", name: "Smoke", hd: domain,
     }, "smoke-token");
     const at = new Date().toISOString();
+    const smokeGate = (await (await get(path.replace("current-process", "gate"), "jasper_session=smoke-token")).text()).replaceAll("<!-- -->", "");
+    expect(smokeGate).toContain("It is at stage 1:");
+    expect(smokeGate).not.toContain("Open Scoping");
     await store.q.update(store.t.initiativeRelease).set({ stage: 2 });
     expect(await page(path.replace("R1", "R9"))).toContain("Current process unavailable");
     expect(await page(path.replace("current-process", "intake"))).toContain(path);
