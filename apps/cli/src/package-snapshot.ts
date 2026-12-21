@@ -4,6 +4,7 @@ import type { Store } from "./db/store.ts";
 import { AppError } from "./errors.ts";
 import { checkReferenceVersion, getItem } from "./items.ts";
 import { jasperWrite, type WriteCaller } from "./jasper-write.ts";
+import { lockIntakeRows } from "./release-intake.ts";
 import { resolveItemId } from "./refs.ts";
 import type { StaffDirectory } from "./staff.ts";
 
@@ -40,6 +41,11 @@ export function freezeSnapshot(db: Store, deps: { directory?: StaffDirectory }, 
     name: "snapshot.freeze", target: `release:${releaseId}`, texts: {}, decision: "freeze", releaseId,
   }, async (s, stamp) => {
     const { initiativeRelease: r, packageSnapshot: p } = s.t;
+    // Take the snapshot FK lock before the release, in the same order as Scoping edits.
+    if (s.kind === "postgres") {
+      const person = s.t.signinPerson;
+      await lockIntakeRows(s, s.q.select({ id: person.id }).from(person).where(eq(person.id, stamp.personId!)), "key share");
+    }
     // Serialize number allocation and stage changes on this release.
     const [active] = await s.q.update(r).set({ stage: sql`${r.stage}` })
       .where(and(eq(r.id, releaseId), eq(r.stage, 3), eq(r.state, "active"))).returning({ id: r.id });
