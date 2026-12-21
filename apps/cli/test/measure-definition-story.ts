@@ -149,7 +149,7 @@ export async function measureStory(s: Store, check?: (pass: boolean) => Promise<
     await refusePlan(s, { directory }, data, { releaseId, snapshotId, reason: "Review the sample" });
   }
   const first = await freeze();
-  await expect(save(3)).rejects.toThrow("frozen");
+  await expect(save(3)).rejects.toThrow("Release frozen.");
   expect((await read()).definition).toBeNull();
   await check?.(false);
   await refuse(first.id);
@@ -159,8 +159,8 @@ export async function measureStory(s: Store, check?: (pass: boolean) => Promise<
   await sign("sign_pm", 4);
   await check?.(true);
   const second = await freeze();
-  await expect(save(4)).rejects.toThrow("frozen");
-  await expect(correct(4, { sample: "1234567890" })).rejects.toThrow("frozen");
+  await expect(save(4)).rejects.toThrow("Release frozen.");
+  await expect(correct(4, { sample: "1234567890" })).rejects.toThrow("Release frozen.");
   await check?.(false);
   expect(await q.select().from(t.packageSnapshot)).toHaveLength(2);
   await refuse(second.id);
@@ -186,5 +186,5 @@ export async function measureStory(s: Store, check?: (pass: boolean) => Promise<
   }
   await expect(correct(5, { sample: "1234567890" })).rejects.toThrow("Stale");
   await expect(correct(12, { sample: "1234567890" })).rejects.toThrow("held");
-  await expect(save(12)).rejects.toThrow("hold");
+  await expect(save(12)).rejects.toThrow("Release on hold.");
 }

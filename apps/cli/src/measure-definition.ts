@@ -262,7 +262,8 @@ export async function writeMeasure(
     if (!grant) throw new UsageError("Current assignment required.");
     // The release lock serializes this snapshot check with freezeSnapshot and moveRelease.
     const record = await measureRecord(tx, id, directory);
-    if (record.frozen || record.hold) throw new UsageError("Release frozen or on hold.");
+    if (record.frozen) throw new UsageError("Release frozen.");
+    if (record.hold) throw new UsageError("Release on hold.");
     if (record.revision !== revision) throw new UsageError("Stale version. Reload the page.");
     const previous = record.definition;
     let content: Omit<MeasureDefinition, "pmSigned" | "ownerSigned"> | null = null;

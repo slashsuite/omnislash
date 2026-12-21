@@ -66,7 +66,8 @@ export const saveJasperMeasure = createServerFn({ method: "POST" })
       return { error: null };
     } catch (error) {
       if (error instanceof UsageError || error instanceof AppError) {
-        if (error.message.startsWith("held for") || error.message.includes("on hold"))
+        if (error.message === "Release frozen.") return { error: "This package is frozen. Reload Scoping." };
+        if (error.message.startsWith("held for") || error.message === "Release on hold.")
           return { error: "Input held for review. Nothing was saved." };
         if (error.message.startsWith("Looks like"))
           return { error: "Remove sensitive information and save again." };
