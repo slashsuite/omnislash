@@ -42,12 +42,12 @@ export function ScopingOverlap({ review, save }: Props) {
             I manually reviewed the current scope for overlap and found no outstanding matches.
           </label>
           <label className="flex flex-wrap items-center gap-3">Next review due (UTC)
-            <input type="date" className="min-w-0 rounded-lg border bg-transparent p-2 dark:scheme-dark"
+            <input type="date" className="min-w-0 rounded-lg border border-current/20 bg-transparent p-2 dark:scheme-dark"
               min={review.today} disabled={saving} value={dueOn} onChange={event => setDueOn(event.target.value)} />
           </label>
           {error && <p role="alert">{error} {error.includes("Reload") &&
             <button type="button" className="underline" onClick={() => window.location.reload()}>Reload</button>}</p>}
-          <button disabled={saving} className="rounded-lg border px-4 py-2 font-medium disabled:opacity-60">
+          <button disabled={saving} className="rounded-lg border border-current/20 px-4 py-2 font-medium disabled:opacity-60">
             {saving ? "Saving…" : "Record review"}
           </button>
         </form>

@@ -1,3 +1,4 @@
+import { CheckGaps } from "../../components/jasper/CheckActions.tsx";
 import { ProjectEmpty } from "../../components/jasper/ProjectEmpty.tsx";
 import { StatusPill } from "../../components/jasper/StatusPill.tsx";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
@@ -36,7 +37,7 @@ function ScopedGate() {
         <h3 className="font-semibold">{checks.filter(check => check.pass).length} of {checks.length} checks pass</h3>
         <ul className="divide-y divide-current/20">
           {checks.map(check => <li key={check.label} className="flex justify-between gap-3 py-2">
-            <span>{check.label}</span><StatusPill tone={check.pass ? "ok" : "todo"}>{check.pass ? "Pass" : "Fail"}</StatusPill>
+            <span>{check.label}</span><StatusPill tone={check.pass ? "ok" : "hot"}>{check.pass ? "Pass" : "Fail"}</StatusPill>
           </li>)}
         </ul>
       </>}
@@ -75,7 +76,7 @@ function GateBody({ view, snapshot, onRefused }: {
     <>
       <section className="space-y-3">
         <h2 className="text-xl font-semibold">Checks</h2>
-        <ul className="divide-y rounded border">
+        <ul className="divide-y divide-current/20 rounded border border-current/20">
           {view.checks.map(check => (
             <li key={check.id} className="space-y-1 p-3">
               <div className="flex flex-wrap justify-between gap-2">
@@ -86,9 +87,7 @@ function GateBody({ view, snapshot, onRefused }: {
                     : <StatusPill tone="hot">Gaps</StatusPill>}
                 </span>
               </div>
-              {check.gaps.length > 0 && (
-                <ul className="list-disc pl-6">{check.gaps.map(gap => <li key={gap}>{gap}</li>)}</ul>
-              )}
+              <CheckGaps gaps={check.gaps} list />
               {check.note && <p>{check.note}</p>}
             </li>
           ))}
@@ -96,49 +95,55 @@ function GateBody({ view, snapshot, onRefused }: {
       </section>
       <section className="space-y-4">
         <h2 className="text-xl font-semibold">Frozen items</h2>
-        {view.groups.filter(group => group.items.length > 0).map(group => (
-          <div key={group.kind} className="space-y-1">
-            <h3 className="font-semibold">{GROUP_TITLES[group.kind]}</h3>
-            <ul>
-              {group.items.map(item => (
-                <li key={item.key} className="break-words">
-                  <span className="font-mono">{item.key}</span> {item.title}
-                  {group.kind === "scope" && <> ({item.scope_state === "in" ? "In" : item.scope_state === "out" ? "Out" : "Not set"})</>}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
+        <details className="space-y-3">
+          <summary className="cursor-pointer">Show {view.groups.reduce((sum, group) => sum + group.items.length, 0)} items</summary>
+          {view.groups.filter(group => group.items.length > 0).map(group => (
+            <div key={group.kind} className="space-y-1">
+              <h3 className="font-semibold">{GROUP_TITLES[group.kind]}</h3>
+              <ul>
+                {group.items.map(item => (
+                  <li key={item.key} className="break-words">
+                    <span className="font-mono">{item.key}</span> {item.title}
+                    {group.kind === "scope" && <> ({item.scope_state === "in" ? "In" : item.scope_state === "out" ? "Out" : "Not set"})</>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </details>
       </section>
       <section className="space-y-3">
         <h2 className="text-xl font-semibold">POPIA checked summary</h2>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left">
-            <thead>
-              <tr><th className="p-2">Check</th><th className="p-2">Applies</th><th className="p-2">Decision</th><th className="p-2">Decided</th></tr>
-            </thead>
-            <tbody>
-              {view.popia.map(row => (
-                <tr key={row.key} className="border-t">
-                  <td className="p-2 font-mono">{row.key}</td>
-                  <td className="p-2">{row.applicable === null ? "Not recorded" : row.applicable ? "Yes" : "No"}</td>
-                  <td className="p-2">{row.decision ? DECISIONS[row.decision] ?? row.decision : "Not decided"}</td>
-                  <td className="p-2">
-                    {row.decided_at ? <>{row.decided_role === "deputy_io" ? "Deputy IO" : "IO"} <time className="text-sm" dateTime={row.decided_at}>{row.decided_at.slice(0, 10)}</time></> : "-"}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <details className="space-y-3">
+          <summary className="cursor-pointer">Show {view.popia.length} checks</summary>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left">
+              <thead>
+                <tr><th className="p-2">Check</th><th className="p-2">Applies</th><th className="p-2">Decision</th><th className="p-2">Decided</th></tr>
+              </thead>
+              <tbody>
+                {view.popia.map(row => (
+                  <tr key={row.key} className="border-t border-current/20">
+                    <td className="p-2 font-mono">{row.key}</td>
+                    <td className="p-2">{row.applicable === null ? "Not recorded" : row.applicable ? "Yes" : "No"}</td>
+                    <td className="p-2">{row.decision ? DECISIONS[row.decision] ?? row.decision : "Not decided"}</td>
+                    <td className="p-2">
+                      {row.decided_at ? <>{row.decided_role === "deputy_io" ? "Deputy IO" : "IO"} <time className="text-sm" dateTime={row.decided_at}>{row.decided_at.slice(0, 10)}</time></> : "-"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
       </section>
       <section className="grid gap-4 sm:grid-cols-2">
         {["Business owner: package", "Information Officer: pack v2"].map(title => (
-          <div key={title} className="space-y-2 rounded border p-4">
+          <div key={title} className="space-y-2 rounded border border-current/20 p-4">
             <h2 className="font-semibold">{title}</h2>
             <p>Not signed</p>
             <p>Signing is off until the signing key is set.</p>
-            <button type="button" disabled className="rounded border px-3 py-2 opacity-50">Sign S-{snapshot.n}</button>
+            <button type="button" disabled className="rounded border border-current/20 px-3 py-2 opacity-50">Sign S-{snapshot.n}</button>
           </div>
         ))}
       </section>
@@ -174,9 +179,9 @@ function RefuseForm({ releaseId, snapshotId, onRefused }: { releaseId: string; s
       {error && <p role="alert" className="text-red-700">{error}</p>}
       <label className="block space-y-1">
         <span>Reason for refusal</span>
-        <textarea value={reason} onChange={e => setReason(e.target.value)} rows={3} className="w-full rounded border p-2" />
+        <textarea value={reason} onChange={e => setReason(e.target.value)} rows={3} className="w-full rounded border border-current/20 p-2" />
       </label>
-      <button type="submit" disabled={busy} className="cursor-pointer rounded border px-3 py-2">Refuse and return to Scoping</button>
+      <button type="submit" disabled={busy} className="cursor-pointer rounded border border-current/20 px-3 py-2">Refuse and return to Scoping</button>
     </form>
   );
 }

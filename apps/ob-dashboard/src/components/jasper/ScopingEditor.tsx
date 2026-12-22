@@ -9,8 +9,8 @@ export type Editor = {
   save: (change: Pick<ScopingInput, "kind" | "id" | "expect" | "fields">) => Promise<SaveResult>;
   reload: () => Promise<void>;
 };
-const control = "block w-full min-w-0 rounded border bg-transparent p-2";
-const button = "rounded border px-3 py-2 disabled:opacity-50";
+const control = "block w-full min-w-0 rounded border border-current/20 bg-transparent p-2";
+const button = "rounded border border-current/20 px-3 py-2 disabled:opacity-50";
 const kinds = ["requirement", "criterion", "question", "risk"];
 
 export const recordKinds: Partial<Record<Register, string>> = {
@@ -81,7 +81,7 @@ export function ScopingEditor({ records, save, reload, register, draft, edit, ca
   const active = draft?.origin === register;
   if (!draft && !addKind && register !== "readiness" && register !== "scope") return null;
   if (!draft && scopeOnly && !selected) return null;
-  return <section aria-label="Scoping editor" className="space-y-3 rounded border p-4">
+  return <section aria-label="Scoping editor" className="space-y-3 rounded border border-current/20 p-4">
     {draft && !active && <p>Resume your draft in {labels[draft.origin]} or cancel it there before starting another.</p>}
     {!draft ? addKind ? (
       <button ref={trigger} className={button} onClick={() => {

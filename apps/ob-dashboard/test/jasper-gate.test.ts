@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
+import { eq } from "../../cli/src/db/orm.ts";
 import { setConfig } from "../../cli/src/config.ts";
 import { sqliteStoreFor } from "../../cli/src/db/store.ts";
 import { createItem } from "../../cli/src/items.ts";
@@ -21,7 +22,7 @@ test("built Jasper shows the scoped gate from the frozen snapshot without eviden
   provideStore(async () => store);
   const sidecar = createSidecar({ store });
   let evidence = "";
-  await prepareGate(store, async () => {
+  const { personId, id } = await prepareGate(store, async () => {
     const rel = { initiative: key, release: "R1" };
     const pm = { email: "manager@example.test", roles: ["pm" as const], session: true };
     const rows = await store.q.select().from(store.t.popiaItem).orderBy(store.t.popiaItem.pop_id);
@@ -51,6 +52,16 @@ test("built Jasper shows the scoped gate from the frozen snapshot without eviden
     // The id is a short number, so look for it in the escaped forms a leaked evidence list takes.
     for (const form of [`[\\"${evidence}\\"]`, `[&quot;${evidence}&quot;]`]) expect(page).not.toContain(form);
     expect(page).not.toMatch(/evidence:|exception_evidence|decided_by|reason:/);
+    const { signinPerson, packageSnapshot } = store.t;
+    await store.q.update(signinPerson).set({ name: "Manager" }).where(eq(signinPerson.id, personId));
+    for (const [actor, label] of [
+      ["person:" + personId, "Manager"], ["person:999999", "Staff member"],
+      ["Planning team", "Planning team"], ["manager@example.test", "Staff member"],
+    ] as const) {
+      await store.q.update(packageSnapshot).set({ frozen_by: actor }).where(eq(packageSnapshot.id, id));
+      const html = await (await get("jasper_session=owner@example.test")).text();
+      expect(html.replaceAll("<!-- -->", "")).toContain("frozen by " + label);
+    }
     expect((await get()).headers.get("location")).toContain("/projects/sign-in");
   } finally {
     sidecar.stop();

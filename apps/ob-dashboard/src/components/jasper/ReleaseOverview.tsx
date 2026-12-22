@@ -39,7 +39,8 @@ export function ReleaseOverview({ data }: { data: Data }) {
       {cards.map(([title, value, url]) => <a key={title} href={url}
         className="rounded-lg border border-current/20 p-4 hover:bg-current/5">
         <span className="block text-sm underline underline-offset-4">{title}</span>
-        <strong className="block mt-1">{value}</strong>
+        <strong className={`block mt-1 ${value === unavailable ? "text-base"
+          : title === "Sponsor review" || title === "Freeze readiness" || title === "Open questions" ? "text-2xl" : "text-lg"}`}>{value}</strong>
       </a>)}
     </div>
     <div className="grid gap-3 md:grid-cols-2">
@@ -70,7 +71,7 @@ export function ReleaseOverview({ data }: { data: Data }) {
             <span className="text-sm tabular-nums">{!counts ? unavailable : counts.total ? `${counts.passed}/${counts.total}` : "No items"}</span>
           </div>
           {counts && counts.total > 0 && <progress aria-label={name} value={counts.passed} max={counts.total}
-            className="mt-1 block h-2 w-full overflow-hidden rounded-full accent-emerald-500" />}
+            className="mt-1 block h-2 w-full overflow-hidden rounded-full appearance-none bg-current/15 [&::-webkit-progress-bar]:bg-transparent [&::-webkit-progress-value]:bg-emerald-500 [&::-moz-progress-bar]:bg-emerald-500" />}
         </div>)}
       </section>
     </div>

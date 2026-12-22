@@ -29,6 +29,19 @@ const view = (over: Partial<ScopingView> = {}): ScopingView => ({
 });
 
 describe("ScopingPage", () => {
+  it.each([3, 4])("shows the action and owner alongside %i recorded gaps", count => {
+    const gaps = [...Array.from({ length: count }, (_, i) => "Missing " + i), NOT_RECORDED];
+    render(<ScopingPage view={view({ checks: [{ id: "check-1", label: "Questions", pass: false, gaps }] })} />);
+    expect(screen.queryByText(NOT_RECORDED)).toBeNull();
+    expect(screen.queryByText("4 gaps") !== null).toBe(count === 4);
+    for (const gap of gaps.slice(0, count)) {
+      expect(screen.getByText(gap).closest("details")?.open).toBe(count > 3 ? false : undefined);
+    }
+    for (const label of ["Resolve gaps in questions, risks and sources.", "Waiting on: PM"]) {
+      expect(screen.getByText(label).closest("details")).toBeNull();
+    }
+  });
+
   it("keeps the freeze button disabled and counts the passing checks", () => {
     render(<ScopingPage view={view()} />);
     expect((screen.getByRole("button", { name: "Freeze the package" }) as HTMLButtonElement).disabled).toBe(true);

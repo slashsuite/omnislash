@@ -127,7 +127,7 @@ export function Baseline({
           </button>
         </form>
       )}
-      {!b.owner && b.gaps.map((gap) => <p key={gap}>{gap}</p>)}
+      {!b.owner && b.gaps.map((gap) => <p key={gap}>{gap === "Baseline needs measuredBy" ? "Baseline needs measured by" : gap}</p>)}
       {b.pm && (
         <p>
           PM signed version {b.version.revision} at {b.pm}
