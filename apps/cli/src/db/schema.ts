@@ -1447,6 +1447,17 @@ export const evidenceConfirmation = sqliteTable("evidence_confirmation", {
 	confirmed_at: text().notNull(),
 }, (t) => [primaryKey({ columns: [t.release_id, t.evidence, t.seq] })]);
 
+export const checkDeadline = sqliteTable("check_deadline", {
+	release_id: text().notNull().references(() => initiativeRelease.id),
+	area: text().$type<"intake" | "scoping">().notNull(),
+	check_id: text().notNull(),
+	revision: integer().notNull(),
+	// ISO YYYY-MM-DD. A null revision date explicitly clears the deadline.
+	due_on: text(),
+	person_id: integer().notNull().references(() => signinPerson.id),
+	recorded_at: text().notNull(), // UTC
+}, (t) => [primaryKey({ name: "check_deadline_pk", columns: [t.release_id, t.area, t.check_id, t.revision] })]);
+
 export const popiaHistory = sqliteTable("popia_history", {
 	initiative: text().notNull(),
 	release: text().notNull(),
