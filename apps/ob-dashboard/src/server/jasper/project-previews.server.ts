@@ -1,3 +1,4 @@
+import { NOT_RECORDED } from "../../../../cli/src/release-facts.ts";
 import type { Store } from "../../../../cli/src/db/store.ts";
 import { intakeView, releaseWorkspace } from "../../../../cli/src/release-intake.ts";
 import { releaseRegister } from "../../../../cli/src/releases.ts";
@@ -20,7 +21,7 @@ export async function projectPreview(store: Store, session: Session, initiative:
     return { ...header, checks: null };
   const scope = await scopingFor(store, person, initiative, release, person.personId);
   if (!scope.signedIn || !scope.view?.checks.length) return null;
-  return { ...header, checks: scope.view.checks.map(({ label, pass }) => ({ label, pass })) };
+  return { ...header, checks: scope.view.checks.map(({ label, pass, gaps }) => ({ label, pass, recorded: !gaps.includes(NOT_RECORDED) })) };
 }
 
 type Link = { id: string; title: string };

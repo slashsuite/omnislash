@@ -1,3 +1,4 @@
+import { NOT_RECORDED } from "../../cli/src/release-facts.ts";
 import { expect, test } from "bun:test";
 import { setConfig } from "../../cli/src/config.ts";
 import { sqliteStoreFor } from "../../cli/src/db/store.ts";
@@ -30,7 +31,7 @@ for (const workspace of ["live", "test"] as const) {
       await store.q.update(store.t.initiativeRelease).set({ stage });
       const scope = await scopingFor(store, session.person, key, "R1", session.person.personId);
       if (!scope.signedIn || !scope.view) throw new Error("Missing Scoping fixture");
-      expect((await read())?.checks).toEqual(scope.view.checks.map(({ label, pass }) => ({ label, pass })));
+      expect((await read())?.checks).toEqual(scope.view.checks.map(({ label, pass, gaps }) => ({ label, pass, recorded: !gaps.includes(NOT_RECORDED) })));
     }
     for (const state of ["paused", "closed"] as const) {
       await store.q.update(store.t.initiativeRelease).set({ state });
@@ -57,7 +58,7 @@ test("Steering keeps register order, skips failed reads and caps eligible rows w
     if (index === 0) throw new Error("private");
     if (index === 1) return null;
     return { id: key + "/R1", stage: 3, state: "active", workspace: "live", stageName: "Scoping",
-      checks: [{ label: "First", pass: index > 2 }, { label: "Second", pass: index > 3 }] };
+      checks: [{ label: "First", recorded: true, pass: index > 2 }, { label: "Second", recorded: true, pass: index > 3 }] };
   };
   expect(await nearGate(store, { ...session, smoke: true }, "live", read)).toEqual({ links: [], unavailable: false });
   expect(peak).toBe(0);

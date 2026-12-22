@@ -49,7 +49,7 @@ it("links counts and every failed check to its own area with verified name or ro
   for (const name of [/^Freeze readiness 12\/13/, /^Open questions 2/, /^Scope 12 in · 4 out/])
     expect(href(name)).toBe(base + "/scoping");
   expect(href(/^Assign a sponsor\. CEO$/)).toBe(base + "/intake#action-sponsor");
-  expect(href(/^Record the cost estimate\. Sam Lee \(Architect\)$/)).toBe(base + "/scoping#action-cost");
+  expect(href(/^Record the cost estimate\. Sam Lee Architect$/)).toBe(base + "/scoping#action-cost");
 });
 
 it("distinguishes passing checks from unavailable facts", () => {
@@ -79,8 +79,9 @@ it("labels progress with the exact counts and links dated and undated questions 
     ["Sponsor review", 4, 5], ["Freeze readiness", 12, 13], ["Question closure", 1, 3],
   ] as const) {
     const bar = screen.getByRole("progressbar", { name });
-    expect(bar.getAttribute("value")).toBe(String(done));
-    expect(bar.getAttribute("max")).toBe(String(total));
+    expect(bar.getAttribute("aria-valuemin")).toBe("0");
+    expect(bar.getAttribute("aria-valuenow")).toBe(String(done));
+    expect(bar.getAttribute("aria-valuemax")).toBe(String(total));
     expect(bar.parentElement?.textContent).toContain(done + "/" + total);
   }
   for (const name of [/Q2 Blocking Sam Due 2026-01-02 Which warehouse/, /^Q3 Which shift/, /View all questions/])

@@ -1,3 +1,4 @@
+import { Button } from "@slashsuite/ui-react";
 import { CheckDeadline } from "../../components/jasper/CheckDeadline.tsx";
 import { TicketMarkdown } from "../../../../../platform/dashboard-kit/src/components/TicketMarkdown.tsx";
 import { CheckAction, CheckSummary } from "../../components/jasper/CheckActions.tsx";
@@ -33,18 +34,18 @@ function Intake() {
     return <RequestForm workspace={view.workspace} edit={edit}
       onClose={async () => { await router.invalidate(); setEdit(undefined); }} />;
   }
-  const panel = "space-y-5 rounded-xl border border-slate-700 bg-slate-900 p-5";
+  const panel = "space-y-5 rounded-lg border border-current/20 p-5";
   return (
     <div className="space-y-5">
       <div className="grid items-start gap-5 md:grid-cols-[3fr_2fr]">
         <section className={`min-w-0 ${panel}`}>
           <div className="flex items-center justify-between">
             <h2 className="text-xl font-semibold">Request</h2>
-            {view.canEdit && request && <button className="cursor-pointer rounded-md bg-blue-300 px-4 py-2 font-semibold text-slate-950"
+            {view.canEdit && request && <Button
               onClick={() => setEdit({ ...params, revision: request.revision, fields: {
                 title: initiative.title, business: initiative.business, problem: request.problem, whoToday: request.who_today,
                 volume: request.volume, timePerItem: request.time_per_item ?? "", success: request.success, safeExample: request.safe_example,
-              } })}>Edit</button>}
+              } })}>Edit</Button>}
           </div>
           {request ? <dl className="space-y-4">
             {([
@@ -52,19 +53,19 @@ function Intake() {
               ["Estimated volume", request.volume], ["Time per item", request.time_per_item ?? "Not provided"],
               ["How to measure success", request.success, true], ["Safe example", request.safe_example, true],
             ] as const).map(([label, value, markdown]) => (
-              <div key={label}><dt className="font-semibold text-blue-300">{label}</dt>
+              <div key={label}><dt className="font-semibold">{label}</dt>
                 {markdown ? <dd className="text-base"><TicketMarkdown body={value} /></dd>
                   : <dd className="whitespace-pre-wrap wrap-anywhere">{value}</dd>}</div>
             ))}
           </dl> : <p>No request recorded</p>}
-          <p className="text-amber-200">{warning}</p>
+          <p>{warning}</p>
         </section>
         <section className={panel}>
           <h2 className="text-xl font-semibold">Sponsor review</h2>
           <CheckSummary summary={actions.summary} />
           <ul className="space-y-4">
             {actions.rows.map(({ check, action }) => (
-              <li key={check.id} className="border-t border-slate-700 pt-3">
+              <li key={check.id} className="border-t border-current/20 pt-3">
                 <div className="flex flex-wrap justify-between gap-2">
                   <strong>{check.label}</strong>
                   <span className="ml-auto">
@@ -84,8 +85,7 @@ function Intake() {
 }
 
 const labels = { start_discovery: "Start discovery", send_back: "Send back", reject: "Reject" };
-const field = "mt-1 block w-full min-w-0 rounded-md border border-slate-600 bg-slate-800 p-2";
-const button = "cursor-pointer rounded-md bg-blue-300 px-4 py-2 font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-50";
+const field = "mt-1 block w-full min-w-0 rounded-md border border-current/20 bg-current/5 p-2";
 type IntakeData = Extract<NonNullable<Awaited<ReturnType<typeof getIntake>>>, { kind: "ok" }>;
 
 function Review({ view }: { view: IntakeData }) {
@@ -113,7 +113,7 @@ function Review({ view }: { view: IntakeData }) {
   }
   return <>
     {view.hold && <p role="alert">An open hold needs information officer review before you can continue.</p>}
-    <fieldset disabled={busy} className="min-w-0 space-y-5 border-t border-slate-700 pt-4">
+    <fieldset disabled={busy} className="min-w-0 space-y-5 border-t border-current/20 pt-4">
       {overlap && <div>
         <p>Checked by {view.checker} on {overlap.checked_on} · Due {overlap.due_on}</p>
         {overlap.matches.map(m => <p key={m.id}>{m.kind} {m.target} · {m.note} ({m.decision ?? "Open"})</p>)}
@@ -125,7 +125,7 @@ function Review({ view }: { view: IntakeData }) {
       }}>
         <label>Check date<input className={field} required type="date" name="checkedOn" /></label>
         <label>Due date<input className={field} required type="date" name="dueOn" /></label>
-        <button className={button}>Record overlap check</button>
+        <Button type="submit">Record overlap check</Button>
       </form>}
       {view.canCheck && overlap && <form key={overlap.id + "/" + overlap.matches.length} className="grid gap-3" onSubmit={event => {
         event.preventDefault();
@@ -139,7 +139,7 @@ function Review({ view }: { view: IntakeData }) {
         <label>Match key<input required className={field} name="target" /></label>
         <label>Match note<textarea required className={field} name="note" /></label>
         <label>Recorded on<input required type="date" min={overlap.checked_on} className={field} name="recordedOn" /></label>
-        <button className={button}>Add match</button>
+        <Button type="submit">Add match</Button>
       </form>}
       {budget && <p>Discovery budget · {budget.value}</p>}
       {view.canBudget && <form className="grid gap-3" onSubmit={event => {
@@ -147,20 +147,20 @@ function Review({ view }: { view: IntakeData }) {
         void save({ type: "budget", value: String(new FormData(event.currentTarget).get("budget")) });
       }}>
         <label>Discovery budget<textarea required className={field} name="budget" defaultValue={budget?.value} /></label>
-        <button className={button}>Save budget</button>
+        <Button type="submit">Save budget</Button>
       </form>}
       {decisions.length > 0 && <div className="space-y-3">
         <label>Reason (required to send back or reject)
           <textarea className={field} value={reason} onChange={event => setReason(event.target.value)} />
         </label>
         <div className="flex flex-wrap gap-2">
-          {decisions.map(type => <button key={type} className={button}
+          {decisions.map(type => <Button key={type}
             disabled={type === "start_discovery" ? view.checks.some(c => !c.pass) : !reason.trim()}
-            onClick={() => void save({ type, reason })}>{labels[type]}</button>)}
+            onClick={() => void save({ type, reason })}>{labels[type]}</Button>)}
         </div>
       </div>}
     </fieldset>
-    {error && <p role="alert" className="text-red-300">{error}</p>}
+    {error && <p role="alert">{error}</p>}
     <h3 className="font-semibold">Decision history</h3>
     {!history.length && <p>No decision recorded</p>}
     {history.map(item => <div key={item.revision}>

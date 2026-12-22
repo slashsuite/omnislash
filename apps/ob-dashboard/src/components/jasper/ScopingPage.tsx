@@ -49,6 +49,37 @@ export function ScopingPage({ register = "readiness", onRegister, checkContext, 
         </button>)}
       </nav>
       {notice && <p>{notice}</p>}
+      <div hidden={register !== "readiness"}>
+        <Section title="Freeze readiness">
+          <CheckSummary summary={actions.summary} />
+          <ul className="space-y-2">
+            {actions.rows.map(({ check: c, action }) => (
+              <li key={c.id} data-check={c.id} className="rounded-lg border border-current/20 p-3">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <span className="font-medium">{c.label}</span>
+                  <span className="ml-auto">
+                    {c.pass ? <StatusPill tone="ok">Pass</StatusPill>
+                      : c.gaps.includes(NOT_RECORDED) ? <StatusPill tone="todo">Not recorded</StatusPill>
+                      : <StatusPill tone="hot">Fail</StatusPill>}
+                  </span>
+                </div>
+                <CheckDeadline deadlines={view.deadlines} check={c} />
+                <CheckAction row={{ check: c, action }} names={checkContext?.names} />
+              </li>
+            ))}
+          </ul>
+          <div className="space-y-2 pt-2">
+            <button
+              type="button"
+              disabled
+              className="cursor-not-allowed rounded bg-neutral-300 px-4 py-2 font-medium text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400"
+            >
+              Freeze the package
+            </button>
+            <p>{`${passing} of ${checks.length} checks pass. The button opens when every check passes.`}</p>
+          </div>
+        </Section>
+      </div>
       <ScopingRegisters key={h.initiative + "/" + h.release} register={register} view={view} editor={editor} />
       <div hidden={register !== "readiness"} className="space-y-6">
 
@@ -56,36 +87,6 @@ export function ScopingPage({ register = "readiness", onRegister, checkContext, 
         <MeasureEditor key={h.initiative + "/" + h.release + "/" + view.measure.revision} record={view.measure} actions={measures} active={h.stage===3 && h.state==="active"} />
       </Section>}
       {register === "readiness" && <ScopingWork key={h.initiative + "/" + h.release} view={view} />}
-      <Section title="Freeze readiness">
-        <CheckSummary summary={actions.summary} />
-        <ul className="space-y-2">
-          {actions.rows.map(({ check: c, action }) => (
-            <li key={c.id} data-check={c.id} className="rounded-lg border border-current/20 p-3">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <span className="font-medium">{c.label}</span>
-                <span className="ml-auto">
-                  {c.pass ? <StatusPill tone="ok">Pass</StatusPill>
-                    : c.gaps.includes(NOT_RECORDED) ? <StatusPill tone="todo">Not recorded</StatusPill>
-                    : <StatusPill tone="hot">Fail</StatusPill>}
-                </span>
-              </div>
-              <CheckDeadline deadlines={view.deadlines} check={c} />
-              <CheckAction row={{ check: c, action }} names={checkContext?.names} />
-            </li>
-          ))}
-        </ul>
-        <div className="space-y-2 pt-2">
-          <button
-            type="button"
-            disabled
-            className="cursor-not-allowed rounded bg-neutral-300 px-4 py-2 font-medium text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400"
-          >
-            Freeze the package
-          </button>
-          <p>{`${passing} of ${checks.length} checks pass. The button opens when every check passes.`}</p>
-        </div>
-      </Section>
-
       {view.overlap && <ScopingOverlap key={[h.initiative, h.release, view.overlap.expected, view.overlap.fingerprint].join("/")}
         review={view.overlap} save={saveOverlap} />}
       {view.cost && <ScopingCost key={"cost/" + h.initiative + "/" + h.release} cost={view.cost} save={saveCost} />}

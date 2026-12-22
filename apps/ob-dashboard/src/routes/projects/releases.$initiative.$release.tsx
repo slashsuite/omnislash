@@ -20,7 +20,7 @@ function ReleaseLayout() {
   const header = Route.useLoaderData();
   const current = useMatches({ select: matches => matches.at(-1)?.routeId.split("$release/")[1] ?? "" });
   return (
-    <div className="mx-auto w-full max-w-[1180px] space-y-3 px-4 py-6 text-base wrap-anywhere">
+    <div className="mx-auto max-md:pt-0 w-full max-w-[1180px] space-y-3 px-4 py-6 text-base wrap-anywhere">
       {header.kind === "ok" && <ReleaseHeader header={header} current={current} />}
       {current ? <Outlet /> : header.kind === "ok" && "overview" in header
         ? <ReleaseOverview data={header} /> : <p>Release unavailable.</p>}

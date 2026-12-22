@@ -6,11 +6,12 @@ import { RequestForm } from "../routes/projects/requests.new.tsx";
 
 vi.mock("@tanstack/react-router", async (original) => ({
   ...await original<typeof import("@tanstack/react-router")>(),
-  useRouter: () => ({}),
+  useRouter: () => ({ invalidate: vi.fn() }),
   useNavigate: () => vi.fn(),
 }));
 const save = vi.hoisted(() => vi.fn());
-vi.mock("../server/jasper/intake.ts", () => ({ saveJasperRequest: save }));
+const review = vi.hoisted(() => vi.fn());
+vi.mock("../server/jasper/intake.ts", () => ({ saveJasperRequest: save, reviewJasperIntake: review }));
 
 const Page = Route.options.component as (() => React.ReactElement) & { preload?: () => Promise<void> };
 await Page.preload?.();
@@ -51,6 +52,23 @@ const edit = {
   fields: { title: "Claims", business: "Sales", problem: "**Old**", whoToday: "Sam",
     volume: "Daily", timePerItem: "", success: "Faster", safeExample: "Sample" },
 };
+
+it("submits the discovery budget from the sponsor review button", async () => {
+  const params = { initiative: edit.initiative, release: edit.release };
+  vi.spyOn(Route, "useParams").mockReturnValue(params);
+  vi.spyOn(Route, "useLoaderData").mockReturnValue({
+    initiative: { key: edit.initiative }, release: { stage: 1, seq: 1 }, workspace: "test",
+    request: { ...edit.fields, revision: edit.revision, who_today: "Team", safe_example: "Sample" },
+    canBudget: true, checks: [], decisions: [], history: [],
+  } as never);
+  review.mockResolvedValueOnce({ error: "Stale budget" });
+  render(<Page />);
+  fireEvent.change(screen.getByLabelText("Discovery budget"), { target: { value: "Two days" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save budget" }));
+  await screen.findByText("Stale budget");
+  expect(review).toHaveBeenCalledWith({ data: { ...params, workspace: "test", revision: edit.revision,
+    action: { type: "budget", value: "Two days" } } });
+});
 
 it("keeps the untrimmed draft through previews and save errors until Cancel", async () => {
   const onClose = vi.fn();

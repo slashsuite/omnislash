@@ -35,25 +35,30 @@ export function Baseline({
       </Button>
     );
   }
+  const collect = canEdit && b.allowed && !b.firstUse;
+  const approve = canApprove && !!b.version.staff && !b.approvedOn;
+  const record = canEdit && !b.version.staff;
   return (
     <section className="space-y-4 rounded-lg border border-current/20 p-5">
       <h2 className="text-xl font-semibold">Baseline · Version {b.version.revision}</h2>
       <strong>{b.next}</strong>
-      <h3 className="font-semibold">SR-1 · Restricted timing sample</h3>
-      <p>
-        Only the PM and business owner may read the restricted sample and backup. Case timings are needed to measure the
-        team under s11(1)(f). Brief staff before collection. Ask the PM for access or correction across both copies.
-        Stop use during a dispute and notify staff before resuming. Refer objections to the information officer.
-      </p>
-      <p>
-        Use ends at cancellation, closure or 90 days after agreement, whichever comes first. The information officer
-        tracks deletion of both copies.
-      </p>
+      <details open={record || approve || collect} className="space-y-3">
+        <summary className="cursor-pointer"><h3 className="inline font-semibold">SR-1 · Restricted timing sample</h3></summary>
+        <p>
+          Only the PM and business owner may read the restricted sample and backup. Case timings are needed to measure the
+          team under s11(1)(f). Brief staff before collection. Ask the PM for access or correction across both copies.
+          Stop use during a dispute and notify staff before resuming. Refer objections to the information officer.
+        </p>
+        <p>
+          Use ends at cancellation, closure or 90 days after agreement, whichever comes first. The information officer
+          tracks deletion of both copies.
+        </p>
+      </details>
       {b.approvedOn && <p>Approved {b.approvedOn}</p>}
       {b.firstUse && <p>First collection {b.firstUse}</p>}
-      {canEdit && !b.version.staff && command("record", "Record SR-1")}
-      {canApprove && !!b.version.staff && !b.approvedOn && command("approve", "Approve SR-1")}
-      {canEdit && b.allowed && !b.firstUse && command("collect", "Start collection today")}
+      {record && command("record", "Record SR-1")}
+      {approve && command("approve", "Approve SR-1")}
+      {collect && command("collect", "Start collection today")}
       {e && (
         <div className="rounded-lg bg-current/5 p-4">
           <p className="text-2xl font-semibold">{e.median} min per case · team median</p>

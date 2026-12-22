@@ -27,15 +27,21 @@ it("removes readiness and its link when the release pauses or visibility is lost
   const { Route } = await import("../routes/projects/releases.$initiative.$release.gate.tsx");
   const Page = Route.options.component as (() => React.ReactElement) & { preload?: () => Promise<void> };
   await Page.preload?.();
-  const early = { kind: "early", id: "example/R1", workspace: "live", stage: 1, state: "active", stageName: "Intake",
-    checks: [{ label: "Scope", pass: true }, { label: "Evidence", pass: false }] } as const;
+  const early = { kind: "early", id: "example/R1", workspace: "live", stage: 3, state: "active", stageName: "Scoping",
+    checks: [{ label: "Scope", pass: true, recorded: true }, { label: "Evidence", pass: false, recorded: false },
+      { label: "Cost", pass: false, recorded: true }] } as const;
   const loader = vi.spyOn(Route, "useLoaderData").mockReturnValue({ ...early, checks: [...early.checks] });
   try {
     const { rerender } = render(<Page />);
-    screen.getByRole("heading", { name: "1 of 2 checks pass" });
-    screen.getByText("Fail");
+    screen.getByRole("heading", { name: "1 of 3 checks pass" });
+    expect(screen.getByText("Pass").dataset.status).toBe("ok");
+    expect(screen.getByText("Not recorded").dataset.status).toBe("todo");
+    expect(screen.getByText("Fail").dataset.status).toBe("hot");
     expect(screen.getByRole("link").getAttribute("href")).toBe("/projects/releases/example/R1/scoping");
     expect(screen.queryByRole("button")).toBeNull();
+    loader.mockReturnValue({ ...early, stage: 1, stageName: "Intake", checks: [...early.checks] });
+    rerender(<Page />);
+    screen.getByRole("heading", { name: "1 of 3 checks pass" });
     loader.mockReturnValue({ ...early, state: "paused", checks: null });
     rerender(<Page />);
     expect(screen.getByRole("link").getAttribute("href")).toBe("/projects/releases/example/R1");

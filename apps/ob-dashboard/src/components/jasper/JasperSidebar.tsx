@@ -24,7 +24,7 @@ export function JasperSidebar({ path, test, person }: Props) {
   return <div className="space-y-6">
     {/* Router prefix matching also marks Projects on every child, masking the folded menu label. */}
     <LinkProvider link={props => <a {...props} />}>
-      <Tabs label="Jasper" orientation="vertical" size="sm" items={items} />
+      <Tabs label="Projects pages" orientation="vertical" size="sm" items={items} />
     </LinkProvider>
     <div className="space-y-2">
       <Caption>Workspace</Caption>
