@@ -1640,6 +1640,7 @@ export interface LandSpinoffResponse {
 }
 
 export interface ReadySpinoffRequest {
+  pr_urls?: string[] | undefined;
   /** The owner's yes to a needs-human build (`--owner-yes`). Without it a row whose recorded verdict is needs-human is a 409. */
   owner_yes?: boolean | undefined;
   /** Spinoff row id. Preferred when the client already resolved the row. */

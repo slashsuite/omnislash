@@ -42,6 +42,11 @@ export interface HandoffCiResult {
   line: string | null;
   /** OB-2544: one `PixelSlash review owed: ...` line per pending PixelSlash status; also folded into `line`. */
   owed?: string[];
+  pr_urls?: string[];
+}
+
+export function isHandoffPrUrl(value: unknown): value is string {
+  return typeof value === "string" && /^https:\/\/github\.com\/[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*\/(?!\.{1,2}\/)[A-Za-z0-9_.-]+\/pull\/[1-9][0-9]*$/.test(value);
 }
 
 /**
@@ -180,9 +185,11 @@ export function assertHandoffCi(input: HandoffCiInput, fail: (message: string) =
   // `gh pr list --head` matches by branch name, so more than one open PR can come back: every one must pass.
   const results = prs.map((pr) => checkPr(pr, input, fail, cannot));
   // One PR reports its own line; several report each, so the trail never names just the first.
-  if (results.length === 1) return results[0]!;
+  const urls = [...new Set(prs.map((pr) => pr.url).filter(isHandoffPrUrl))];
+  const links = urls.length ? { pr_urls: urls } : {};
+  if (results.length === 1) return { ...results[0]!, ...links };
   const owed = results.flatMap((r) => r.owed ?? []);
-  return { kind: results[0]!.kind, line: results.map((r) => r.line).filter(Boolean).join("; ") || null, ...(owed.length > 0 ? { owed } : {}) };
+  return { ...links, kind: results[0]!.kind, line: results.map((r) => r.line).filter(Boolean).join("; ") || null, ...(owed.length > 0 ? { owed } : {}) };
 }
 
 /** The text a branch with no open PR and no commit past main hands off with (OS-211). */

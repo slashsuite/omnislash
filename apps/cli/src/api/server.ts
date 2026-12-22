@@ -16,6 +16,7 @@ import { reportError } from "../sentry/report.ts";
 import { CallTimeoutError, timeoutFromEnv, withDeadline } from "../deadline.ts";
 import { parsePriority, PRIORITY_OPTIONS } from "../priority.ts";
 import { isTeamServer } from "../web-bind.ts";
+import { isHandoffPrUrl } from "../../../../platform/cli-coord/src/commands/handoff-ci.ts";
 import { DEFAULT_LEASE_TTL_S, leaseKeyClass, normalizeLeaseResource } from "../../../../platform/cli-coord/src/lease.ts";
 import { AGENT_STATUSES, parseAgentStatus } from "../../../../platform/cli-coord/src/agent.ts";
 import {
@@ -1653,8 +1654,13 @@ async function route(
     }
     if (second === "ready" && segments.length === 2 && method === "POST") {
       const body = await readJson(req);
+      const urls = body.pr_urls;
+      if (urls !== undefined && (!Array.isArray(urls) || !urls.every(isHandoffPrUrl))) {
+        bad("pr_urls must be an array of GitHub pull request URLs");
+      }
       return json(
         await h.spinoffReady(store, {
+          pr_urls: urls?.length ? [...new Set(urls)] : undefined,
           id: body.id === undefined ? undefined : reqPositiveInt(body, "id"),
           ticket_ref: optString(body, "ticket_ref"),
           tier_fit: optString(body, "tier_fit") ?? null,

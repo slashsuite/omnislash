@@ -1670,6 +1670,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
       tier_fit: tierFit?.fit ?? null,
       tier_fit_why: tierFit?.why ?? null,
       note: report,
+      ...(ci.pr_urls ? { pr_urls: ci.pr_urls } : {}),
       ...(branch ? { branch } : {}),
       ...(ownerYes ? { owner_yes: true } : {}),
     });

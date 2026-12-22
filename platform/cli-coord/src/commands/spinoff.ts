@@ -4667,7 +4667,7 @@ async function reviewSpike(s: Store, row: SpinoffRow, itemId: string, decision: 
 export async function markSpinoffReady(
   db: Database | Store,
   row: SpinoffRow,
-  decision: DecisionOpts = {},
+  { pr_urls, ...decision }: DecisionOpts & { pr_urls?: string[] | undefined } = {},
   tierFit: TierFitRating | null = null,
   /** The branch this handoff gates when it is not the row's: a later PR of the same ticket (`handoffBranchFor`). */
   branch: string | null = null,
@@ -4718,7 +4718,8 @@ export async function markSpinoffReady(
       // above), so the row waits for the sentinel too, never back on the owner's merge call.
       updated = await moveSpinoff(s, row.id, "handoff", rebind ? { branch: rebind, agent_id: builderIdOf(row) } : {}, ["launched"]);
     }
-    await recordRowDecision(s, row, spinoffStatusWord(row.status), spinoffStatusWord(READY_FOR_GATE), decision, "handoff");
+    const handoff = pr_urls?.length ? { ...decision, extra: { ...decision.extra, pr_urls } } : decision;
+    await recordRowDecision(s, row, spinoffStatusWord(row.status), spinoffStatusWord(READY_FOR_GATE), handoff, "handoff");
     if (ownerYes === "given") {
       await recordRowDecision(s, row, spinoffStatusWord(row.status), spinoffStatusWord(READY_FOR_GATE), { ...decision, note: OWNER_YES_NOTE });
     }
@@ -7651,7 +7652,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
     // Read the builder's own readying note BEFORE the stamp: the stamp rewrites that row's note to
     // "handed-off: the sentinel gates it", and the gate the builder reported would be lost.
     const builderNote = gateNoteWithCi((await getAgent(store, builderIdOf(found)))?.note ?? null, ci);
-    const result = await markSpinoffReady(store, found, { ...decisionOptsOf(ctx), note: report }, tierFit, branch, ownerYes ? "given" : null);
+    const result = await markSpinoffReady(store, found, { ...decisionOptsOf(ctx), note: report, pr_urls: ci.pr_urls }, tierFit, branch, ownerYes ? "given" : null);
     // OB-2227: a spike may carry a documentation commit and its PR; the note and the report name the PR.
     // After the stamp the tags are read again: the stamp may have put the spike on the owner's review.
     const spikeDoc = result.spike
