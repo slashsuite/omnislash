@@ -27,7 +27,7 @@ it("records explicit empty sections and clears held input", async () => {
 
 it("submits only team totals and offers recovery after a stale edit", async () => {
   const save = vi.fn(async () => "Stale evidence");
-  render(
+  const policy = (firstUse: string | null) => (
     <Baseline
       baseline={{
         version: { id: "TEST-1/R1", revision: 0, process: 1, map: 1, staff: 3, pmSigned: false },
@@ -36,7 +36,7 @@ it("submits only team totals and offers recovery after a stale edit", async () =
         ready: false,
         next: "PM to save a new baseline version",
         approvedOn: "2026-12-07",
-        firstUse: "2026-12-08",
+        firstUse,
         evidence: null,
         pm: null,
         owner: null,
@@ -46,8 +46,14 @@ it("submits only team totals and offers recovery after a stale edit", async () =
       canAgree={false}
       canApprove={false}
       save={save}
-    />,
+    />
   );
+  const { rerender } = render(policy(null));
+  const details = screen.getByText(/Restricted timing sample/).closest("details");
+  screen.getByRole("button", { name: "Start collection today" });
+  expect(details?.open).toBe(true);
+  rerender(policy("2026-12-08"));
+  expect(details?.open).toBe(false);
   const summary = screen.getByText("4 gaps");
   expect(summary.closest("details")?.open).toBe(false);
   fireEvent.click(summary);

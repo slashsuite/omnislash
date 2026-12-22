@@ -43,7 +43,7 @@ export async function scopedGateStory(s: Store) {
   const checks = snapshotChecks((await showSnapshot(s, id)).items);
   expect(checks.map(c => c.id)).toEqual(ORDER);
   const by = (cid: string) => checks.find(c => c.id === cid)!;
-  expect(by("check-1")).toMatchObject({ state: "pass", note: "Sources are not recorded in Jasper yet." });
+  expect(by("check-1")).toMatchObject({ state: "pass", note: "Sources are not recorded yet." });
   expect(by("check-2").state).toBe("gaps");
   expect(by("check-3").state).toBe("gaps");
   expect(by("check-3").gaps).toEqual([2, 3, 4, 5, 6, 7, 8, 9].map(n => `F${n} has no acceptance criteria`));

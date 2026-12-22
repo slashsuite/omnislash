@@ -49,7 +49,7 @@ export function snapshotChecks(items: SnapshotItem[]): GateCheck[] {
   return freezeChecks(facts).map(({ id, label, pass, gaps }) => {
     if (UNRECORDED.has(id)) return { id, label, state: "not_recorded", gaps: [] };
     const row: GateCheck = { id, label, state: pass ? "pass" : "gaps", gaps };
-    if (id === "check-1") row.note = "Sources are not recorded in Jasper yet.";
+    if (id === "check-1") row.note = "Sources are not recorded yet.";
     return row;
   });
 }

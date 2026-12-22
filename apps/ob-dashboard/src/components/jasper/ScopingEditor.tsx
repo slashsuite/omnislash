@@ -89,7 +89,7 @@ export function ScopingEditor({ records, save, reload, register, draft, edit, ca
         edit({ origin: register, row: undefined });
       }}>+ Add</button>
     ) : <>
-      <label>{scopeOnly ? "Scope record" : "Planning record"}
+      <label className="block">{scopeOnly ? "Scope record" : "Planning record"}
         <select className={control} value={selected?.id ?? choice} onChange={e => choose(e.target.value)}>
           {!scopeOnly && kinds.map(k => <option key={k} value={"new-" + k}>New {k}</option>)}
           {options.map(x => <option key={x.id} value={x.id}>{x.key} · {x.title}</option>)}

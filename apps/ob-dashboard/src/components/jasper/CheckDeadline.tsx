@@ -53,10 +53,10 @@ function Editor({ target, check, row }: { target: Deadlines; check: Check; row: 
       setPending(false);
     }
   }
-  const button = "rounded border border-slate-600 px-3 py-2 disabled:opacity-50";
+  const button = "rounded border border-current/20 bg-current/5 px-3 py-2 disabled:opacity-50";
   return <div className="flex min-w-0 flex-wrap items-center gap-2 text-base">
     <input ref={input} aria-label={"Due date for " + check.label} type="date" value={date} disabled={pending}
-      className="min-w-0 max-w-full rounded border border-slate-600 bg-slate-900 p-2 text-white [color-scheme:dark]"
+      className="min-w-0 max-w-full rounded border border-current/20 bg-current/5 p-2"
       onChange={event => setDraft({ revision: row.revision, date: event.target.value })} />
     <button className={button} type="button" disabled={pending || !date || date === row.due_on} onClick={() => void save(date)}>Save</button>
     <button className={button} type="button" disabled={pending || !row.due_on} onClick={() => void save(null)}>Clear</button>

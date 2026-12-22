@@ -174,6 +174,9 @@ it("keeps an unsuccessful measure edit until the PM cancels", async () => {
       }}
     />,
   );
+  expect(screen.getAllByRole("heading", { name: /^(Freeze readiness|Team measures)$/ }).map(h => h.textContent))
+    .toEqual(["Freeze readiness", "Team measures"]);
+  screen.getByText("Not set: Register, Count rule, Team sample, Savings formula, Exclusions, Quality limits");
   const edit = screen.getByRole("button", { name: "Edit definition" });
   fireEvent.click(edit);
   const register = screen.getByLabelText("Register") as HTMLInputElement;

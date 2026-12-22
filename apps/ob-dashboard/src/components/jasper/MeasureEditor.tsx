@@ -26,6 +26,8 @@ export function MeasureEditor({
   active: boolean;
 }) {
   const d = r.definition;
+  const keys = Object.keys(fields) as (keyof typeof fields)[];
+  const missing = keys.filter(k => !d?.[k]).map(k => fields[k]);
   const [editing, setEditing] = useState<"define" | "limits" | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -121,7 +123,7 @@ export function MeasureEditor({
         }}
       >
         <fieldset disabled={busy} className="min-w-0 space-y-4">
-          {(Object.keys(fields) as (keyof typeof fields)[]).map((k) => {
+          {keys.map((k) => {
             const value = d?.[k],
               multiple = k === "exclusions" || k === "qualityLimits";
             return editing === "define" ? (
@@ -135,12 +137,13 @@ export function MeasureEditor({
                   defaultValue={Array.isArray(value) ? value.join("\n") : (value ?? "")}
                 />
               </label>
-            ) : (
+            ) : !value ? null : (
               <p key={k}>
-                <strong>{fields[k]}</strong> · {Array.isArray(value) ? value.join(", ") || "None" : value || "Not set"}
+                <strong>{fields[k]}</strong> · {Array.isArray(value) ? value.join(", ") || "None" : value}
               </p>
             );
           })}
+          {editing !== "define" && missing.length > 0 && <p>Not set: {missing.join(", ")}</p>}
           {editing === "define" ? (
             <>
               <p>Changing a key or unit clears its limits. Saving changes clears both signatures.</p>

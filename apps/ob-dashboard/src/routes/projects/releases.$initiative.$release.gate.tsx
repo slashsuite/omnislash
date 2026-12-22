@@ -37,7 +37,10 @@ function ScopedGate() {
         <h3 className="font-semibold">{checks.filter(check => check.pass).length} of {checks.length} checks pass</h3>
         <ul className="divide-y divide-current/20">
           {checks.map(check => <li key={check.label} className="flex justify-between gap-3 py-2">
-            <span>{check.label}</span><StatusPill tone={check.pass ? "ok" : "hot"}>{check.pass ? "Pass" : "Fail"}</StatusPill>
+            <span>{check.label}</span>
+            {check.pass ? <StatusPill tone="ok">Pass</StatusPill>
+              : !check.recorded ? <StatusPill tone="todo">Not recorded</StatusPill>
+              : <StatusPill tone="hot">Fail</StatusPill>}
           </li>)}
         </ul>
       </>}

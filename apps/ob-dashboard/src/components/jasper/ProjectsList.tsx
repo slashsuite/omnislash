@@ -25,7 +25,7 @@ function destination(base: string, id: string, stage: number) {
 
 function Table({ base, data, start, ready }: Props & { start: number; ready: boolean }) {
   const [response, setResponse] = useState<{ data: ProjectsHome; actions: Actions }>();
-  const actions = response?.data === data ? response.actions : {};
+  const actions = response?.data === data ? response.actions : undefined;
   const rows = data.list.slice(start, start + size);
   useEffect(() => {
     const ids = data.list.slice(start, start + size).filter(r => r.stage === 1 || r.stage === 3).map(r => r.id);
@@ -34,7 +34,11 @@ function Table({ base, data, start, ready }: Props & { start: number; ready: boo
     const workspace = base === "/projects" ? "live" : "test";
     getProjectActions({ data: { workspace, ids } }).then(result => {
       if (current) setResponse({ data, actions: result });
-    }).catch(() => { if (current) console.warn("Jasper project actions unavailable"); });
+    }).catch(() => {
+      if (!current) return;
+      console.warn("Jasper project actions unavailable");
+      setResponse({ data, actions: {} });
+    });
     return () => { current = false; };
   }, [base, data, start, ready]);
 
@@ -49,11 +53,11 @@ function Table({ base, data, start, ready }: Props & { start: number; ready: boo
         <tbody className="max-lg:block">
           {rows.map(({ id, title, business, stage, days }) => {
             const [href, fallback] = destination(base, id, stage);
-            const action = actions[id];
+            const action = actions?.[id];
             const cells = [
               id, <a key="title" className={link + " font-semibold"} href={`/projects/releases/${id}`}>{title}</a>,
               business, <StatusPill key="stage" tone={stage <= 3 ? "todo" : stage <= 5 ? "wait" : "ok"}>{data.stages[stage - 1]!.name}</StatusPill>,
-              days ?? "—", action?.role ?? "—", <a key="action" className={link} href={href}>{action?.text ?? fallback}</a>,
+              days ?? "—", !actions && (stage === 1 || stage === 3) ? "Loading…" : action?.role ?? "—", <a key="action" className={link} href={href}>{action?.text ?? fallback}</a>,
             ];
             return (
               <tr key={id} className="border-current/15 [overflow-wrap:anywhere] max-lg:block max-lg:space-y-2 max-lg:p-4 [&+tr]:border-t">
@@ -93,7 +97,7 @@ export function ProjectsList({ base, data }: Props) {
     catch { /* Storage is optional. */ }
   }
   return (
-    <div className="mx-auto w-full max-w-[1180px] space-y-4 px-4 py-8 text-base sm:px-6">
+    <div className="mx-auto max-md:pt-0 w-full max-w-[1180px] space-y-4 px-4 py-8 text-base sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-3xl font-semibold">Projects</h1>
         {!!list.length && <div className="flex gap-2">

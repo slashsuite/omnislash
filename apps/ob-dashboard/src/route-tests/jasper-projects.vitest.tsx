@@ -90,6 +90,7 @@ describe("Projects home", () => {
 it("keeps the title first and routes each next action to its stage in Test", async () => {
   fetchActions.mockResolvedValueOnce({ "PRJ-1/R1": { role: "CEO", text: "Assign a sponsor." } });
   render(<Projects base="/projects/test" data={DATA} />);
+  expect(screen.getAllByText("Loading…")).toHaveLength(4);
   expect(await screen.findByText("CEO")).toBeTruthy();
   const links = screen.getAllByRole("link");
   expect(links[0]!.textContent).toBe("Project 1");
@@ -109,6 +110,8 @@ it("fetches visible actions and keeps stage links after paging back to a failed 
   expect(screen.queryByText("Project 1")).toBeNull();
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Previous" })); });
   expect(fetchActions).toHaveBeenCalledTimes(2);
+  expect(screen.queryByText("Loading…")).toBeNull();
+  expect(screen.getAllByRole("row")[1]?.textContent).toContain("Waiting on—");
   expect(screen.getAllByRole("link", { name: "Open stage" })[0]!.getAttribute("href")).toBe("/projects/releases/PRJ-1/R1/intake");
 });
 

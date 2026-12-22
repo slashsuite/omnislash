@@ -71,8 +71,12 @@ export function ReleaseOverview({ data }: { data: Data }) {
             <span>{name}</span>
             <span className="text-sm tabular-nums">{!counts ? unavailable : counts.total ? `${counts.passed}/${counts.total}` : "No items"}</span>
           </div>
-          {counts && counts.total > 0 && (name === "Scope decisions" && scope ? <ScopeBar scope={scope} /> : <progress aria-label={name} value={counts.passed} max={counts.total}
-            className="mt-1 block h-2 w-full overflow-hidden rounded-full appearance-none bg-current/15 [&::-webkit-progress-bar]:bg-transparent [&::-webkit-progress-value]:bg-emerald-500 [&::-moz-progress-bar]:bg-emerald-500" />)}
+          {counts && counts.total > 0 && (name === "Scope decisions" && scope ? <ScopeBar scope={scope} /> : (
+            <div role="progressbar" aria-label={name} aria-valuemin={0} aria-valuenow={counts.passed}
+              aria-valuemax={counts.total} className="mt-1 h-2 overflow-hidden rounded-full bg-current/15">
+              <div className="h-full bg-emerald-500" style={{ width: counts.passed / counts.total * 100 + "%" }} />
+            </div>
+          ))}
         </div>)}
       </section>
     </div>
@@ -90,7 +94,10 @@ export function ReleaseOverview({ data }: { data: Data }) {
             {section.waiting.map(({ id, role, text, name }) => <li key={id}>
               <a href={base + area + "#action-" + id} className="group flex flex-wrap justify-between gap-x-3 py-2 hover:bg-current/5">
                 <span className="underline-offset-4 group-hover:underline group-focus:underline">{text}</span>
-                <span className="text-sm">{name ? `${name} (${role})` : role}</span>
+                <span className="flex flex-wrap items-center gap-2">
+                  {name && <span className="text-sm">{name}</span>}
+                  <StatusPill tone="todo">{role}</StatusPill>
+                </span>
               </a>
             </li>)}
           </ul>

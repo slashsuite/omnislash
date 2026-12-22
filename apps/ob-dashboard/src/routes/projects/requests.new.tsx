@@ -1,3 +1,4 @@
+import { Button } from "@slashsuite/ui-react";
 import { TicketMarkdown } from "../../../../../platform/dashboard-kit/src/components/TicketMarkdown.tsx";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState, type FormEvent } from "react";
@@ -13,7 +14,7 @@ const fields = [
   ["success", "How will you know it works?", "success"], ["safeExample", "Give an example using made-up details", "safe example"],
 ] as const;
 
-const control = "mt-auto min-w-0 rounded-md border border-slate-600 bg-slate-800 px-3 py-2 text-base focus:outline-blue-300";
+const control = "mt-auto min-w-0 rounded-md border border-current/20 bg-current/5 px-3 py-2 text-base focus:outline-blue-300";
 
 function Answer({ name, label, topic, initial = "", saving }: {
   name: string; label: string; topic: string; initial?: string | undefined; saving: boolean;
@@ -26,10 +27,10 @@ function Answer({ name, label, topic, initial = "", saving }: {
   return (
     <div className="min-w-0 space-y-2 md:col-span-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <label htmlFor={name}>{label} <span className="text-amber-300">*</span></label>
+        <label htmlFor={name}>{label} <span>*</span></label>
         <button type="button" aria-expanded={preview}
           aria-controls={`${name}-preview`} onClick={() => setPreview(!preview)}
-          className="cursor-pointer text-blue-300 hover:underline">
+          className="cursor-pointer underline">
           {preview ? "Hide preview" : "Preview"} <span className="sr-only">{topic}</span>
         </button>
       </div>
@@ -37,7 +38,7 @@ function Answer({ name, label, topic, initial = "", saving }: {
         onChange={event => setDraft(event.currentTarget.value)}
         className={`${control} block w-full field-sizing-content min-h-[calc(8lh+1rem+2px)] max-h-[calc(24lh+1rem+2px)] resize-y overflow-y-auto`} />
       <div id={`${name}-preview`} hidden={!preview} onClick={preventNavigation} onAuxClick={preventNavigation}
-        className="rounded-md border border-slate-700 p-3 text-base">
+        className="rounded-md border border-current/20 bg-current/5 p-3 text-base">
         {preview && (draft.trim() ? <TicketMarkdown body={draft} /> : <p className="text-sm">Nothing to preview</p>)}
       </div>
     </div>
@@ -84,30 +85,32 @@ export function RequestForm({ workspace, edit, onClose }: {
   }
   const Container = edit ? "section" : "div";
   return (
-    <Container className={edit ? "space-y-5" : "mx-auto max-w-4xl space-y-5 px-5 py-8 text-base"}>
+    <Container className={edit ? "space-y-5" : "mx-auto max-md:pt-0 max-w-4xl space-y-5 px-5 py-8 text-base"}>
       {edit ? <h2 className="text-2xl font-semibold">Edit request</h2> : <>
-        <a className="text-blue-300 hover:underline" href={workspace === "test" ? "/projects/test" : "/projects"}>Projects</a>
+        <a className="underline" href={workspace === "test" ? "/projects/test" : "/projects"}>Projects</a>
         <h1 className="text-3xl font-semibold">New request</h1>
       </>}
-      <form className="grid grid-cols-1 gap-5 rounded-xl border border-slate-700 bg-slate-900 p-6 md:grid-cols-2" onSubmit={submit}>
+      <form className="grid grid-cols-1 gap-5 rounded-lg border border-current/20 p-5 md:grid-cols-2" onSubmit={submit}>
         {fields.map(([name, label, topic]) => {
           if (topic) {
             return <Answer key={name} name={name} label={label} topic={topic} initial={edit?.fields[name]} saving={saving} />;
           }
           return (
             <label key={name} className="flex min-w-0 flex-col gap-2">
-              <span>{label}{name !== "timePerItem" && <span className="text-amber-300"> *</span>}</span>
+              <span>{label}{name !== "timePerItem" && <span> *</span>}</span>
               <input className={control}
                 name={name} defaultValue={edit?.fields[name]} disabled={saving} required={name !== "timePerItem"} />
             </label>
           );
         })}
-        <p className="text-amber-200 md:col-span-2">{warning}</p>
-        {error && <p role="alert" className="text-red-300 md:col-span-2">{error}</p>}
-        <button type="submit" disabled={saving} className="cursor-pointer justify-self-start rounded-md bg-blue-300 px-6 py-2 font-semibold text-slate-950 disabled:opacity-50">
-          {saving ? "Saving…" : "Save"}
-        </button>
-        {edit && <button type="button" disabled={saving} onClick={onClose} className="cursor-pointer justify-self-start text-blue-300">Cancel</button>}
+        <p className="md:col-span-2">{warning}</p>
+        {error && <p role="alert" className="md:col-span-2">{error}</p>}
+        <div className="flex flex-wrap gap-3 md:col-span-2">
+          <Button type="submit" disabled={saving}>
+            {saving ? "Saving…" : "Save"}
+          </Button>
+          {edit && <Button variant="outline" disabled={saving} onClick={onClose}>Cancel</Button>}
+        </div>
       </form>
     </Container>
   );
