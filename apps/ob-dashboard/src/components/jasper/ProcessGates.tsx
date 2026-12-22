@@ -49,7 +49,7 @@ function ProcessDiagram({ steps }: { steps: Evidence["steps"] }) {
   const rows = steps.map(({ lane }) => lanes.indexOf(lane) + 1);
   return (
     <div role="region" aria-label="Process diagram" tabIndex={0}
-      className="hidden overflow-x-auto rounded-lg border border-current/20 lg:block">
+      className="hidden isolate overflow-x-auto rounded-lg border border-current/20 lg:block">
       <div className="grid min-w-full"
         style={{ width: `calc(10rem + ${steps.length} * 13rem + ${steps.length - 1} * 3rem)`,
           gridTemplateColumns: `10rem repeat(${steps.length - 1}, minmax(13rem, 1fr) 3rem) minmax(13rem, 1fr)` }}>

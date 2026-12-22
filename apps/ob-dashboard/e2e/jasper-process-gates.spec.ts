@@ -37,6 +37,16 @@ for (const workspace of ["live", "test"]) {
     if (!phone) {
       await diagram.focus();
       await expect(diagram).toBeFocused();
+      if (workspace === "test") {
+        const banner = page.getByRole("complementary").filter({ hasText: /^TEST$/ });
+        const top = await banner.evaluate(node => node.getBoundingClientRect().top);
+        await diagram.evaluate((node, y) => window.scrollBy(0, node.getBoundingClientRect().top - y), top);
+        const left = await diagram.evaluate(node => node.getBoundingClientRect().left);
+        expect(await banner.evaluate((node, x) => {
+          const bounds = node.getBoundingClientRect();
+          return node.contains(document.elementFromPoint(x + 20, bounds.top + bounds.height / 2));
+        }, left)).toBe(true);
+      }
     }
     for (const row of await steps.all()) {
       await expect(row).toBeVisible();
