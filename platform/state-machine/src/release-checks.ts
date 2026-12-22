@@ -258,6 +258,76 @@ export function freezeChecks(f: ReleaseFacts): Check[] {
     check("cost", "Cost estimate", need(f.costRecorded, "Architect must record the cost estimate")),
   ];
 }
+type Input = { store: string; key: string; revision: number };
+type EvidenceSnapshot = {
+  releaseId: string;
+  evidenceKey: string;
+  ownerPersonId: number;
+  assignmentRevision: number;
+  inputs: Map<string, Map<string, number>>;
+};
+const text = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.trim() === v;
+const positive = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0;
+function exact(v: unknown, keys: string[]): Record<string, unknown> | undefined {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return;
+  const proto = Object.getPrototypeOf(v);
+  if (proto !== Object.prototype && proto !== null) return;
+  const own = Reflect.ownKeys(v);
+  if (own.length !== keys.length || !keys.every((k) => own.includes(k))) return;
+  const out: Record<string, unknown> = {};
+  // A getter is read as undefined, so it never runs and the field checks refuse it.
+  for (const k of keys) out[k] = Object.getOwnPropertyDescriptor(v, k)?.value;
+  return out;
+}
+// Store and key stay separate map levels, so no delimiter can make two pairs collide.
+function inputMap(v: unknown): Map<string, Map<string, number>> | undefined {
+  if (!Array.isArray(v) || v.length === 0) return;
+  const stores = new Map<string, Map<string, number>>();
+  for (let i = 0; i < v.length; i++) {
+    const input = exact(v[i], ["store", "key", "revision"]) as Input | undefined;
+    if (!input || !text(input.store) || !text(input.key) || !positive(input.revision)) return;
+    const keys = stores.get(input.store) ?? new Map<string, number>();
+    if (keys.has(input.key)) return;
+    stores.set(input.store, keys.set(input.key, input.revision));
+  }
+  return stores;
+}
+function snapshot(v: unknown, extra: string[]): (EvidenceSnapshot & Record<string, unknown>) | undefined {
+  const base = ["releaseId", "evidenceKey", "ownerPersonId", "assignmentRevision", "inputs"];
+  const s = exact(v, [...base, ...extra]);
+  if (!s || !text(s.releaseId) || !text(s.evidenceKey)) return;
+  if (!positive(s.ownerPersonId) || !positive(s.assignmentRevision)) return;
+  const inputs = inputMap(s.inputs);
+  return inputs && { ...s, inputs } as EvidenceSnapshot & Record<string, unknown>;
+}
+function sameInputs(a: EvidenceSnapshot["inputs"], b: EvidenceSnapshot["inputs"]) {
+  if (a.size !== b.size) return false;
+  for (const [store, keys] of a) {
+    const other = b.get(store);
+    if (!other || other.size !== keys.size) return false;
+    for (const [key, revision] of keys) if (other.get(key) !== revision) return false;
+  }
+  return true;
+}
+/**
+ * True when one evidence item needs a fresh confirmation: the recorded confirmation is missing or
+ * malformed, or the owner, assignment or exact input revisions changed since it was signed. Only the
+ * active owner's own signature on the current assignment and inputs keeps it confirmed.
+ */
+export function evidenceNeedsConfirmation(current: unknown, confirmed: unknown): boolean {
+  const now = snapshot(current, ["ownerActive"]);
+  const was = snapshot(confirmed, ["confirmedByPersonId", "seq"]);
+  if (!now || !was || now.ownerActive !== true) return true;
+  if (!positive(was.seq)) return true;
+  return !(
+    now.releaseId === was.releaseId &&
+    now.evidenceKey === was.evidenceKey &&
+    now.ownerPersonId === was.ownerPersonId &&
+    now.assignmentRevision === was.assignmentRevision &&
+    was.confirmedByPersonId === now.ownerPersonId &&
+    sameInputs(now.inputs, was.inputs)
+  );
+}
 export function signatureCheck(f: ReleaseFacts): Check[] {
   return [
     check("signatures", "Frozen snapshot", [
