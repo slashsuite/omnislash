@@ -51,7 +51,7 @@ const testPage = extract(({ document, window }) => {
   let done = "";
   if (title && marker?.innerText === "TEST" && marker.checkVisibility({ visibilityProperty: true, opacityProperty: true })) {
     if (path === "/projects/test/my-work" && text.includes("Signed in as Jasper smoke test") && window.sessionStorage.getItem("fixture")) done = "testHome";
-    if (path === "/projects/test/requests/new" && h === "New request" && document.querySelector("main form button[type=submit]")?.textContent === "Save") done = "form";
+    if (path === "/projects/test/requests/new" && h === "New request" && document.querySelector("main form:not(aside *) button[type=submit]")?.textContent === "Save") done = "form";
     if (key && path === base + "intake" && h === title && text.includes("Stage 1 of 7: Intake") && text.includes("Release R1"))
       done = navigation?.type === "reload" ? "intake" : "save";
     if (path === "/projects/test" && h === "Projects") {
@@ -75,7 +75,7 @@ const save = registerCustomAction("journey:save", async (d, w) => {
   if (d.location.pathname !== "/projects/test/requests/new" || marker?.innerText !== "TEST" ||
     !marker.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || w.sessionStorage.getItem("submitted")) return;
   const fields = JSON.parse(w.sessionStorage.getItem("fixture")!);
-  const form = d.querySelector("main form")!;
+  const form = d.querySelector("main form:not(aside *)")!;
   for (const control of form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input,textarea"))
     control.value = fields[control.name];
   w.sessionStorage.setItem("submitted", "1");

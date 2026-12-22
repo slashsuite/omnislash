@@ -69,6 +69,16 @@ describe("ObFrame nav (OS-24)", () => {
     });
   }
 
+  for (const path of ["/projects", "/projects/my-work"]) {
+    test(`${path} marks Projects current and ignores the team filter`, async () => {
+      const html = await header(`${path}?team=slash`, GROUPS);
+      expect(navLinks(html).filter(link => link.current).map(link => link.href)).toEqual(["/projects"]);
+      expect(html).not.toContain('aria-label="Team"');
+      expect(html).not.toContain("team=slash");
+      expect(html).toContain('aria-label="No alerts"');
+    });
+  }
+
   test("renders Team selector with All teams, each team, and Other, and preserves ?team= across all links", async () => {
     const html = await header("/queue?team=slash", GROUPS);
     expect(teamSelect(html).options).toEqual([

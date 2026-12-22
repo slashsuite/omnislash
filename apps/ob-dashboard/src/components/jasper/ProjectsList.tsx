@@ -93,7 +93,7 @@ export function ProjectsList({ base, data }: Props) {
     catch { /* Storage is optional. */ }
   }
   return (
-    <main className="mx-auto w-full max-w-[1180px] space-y-4 px-4 py-8 text-base sm:px-6">
+    <div className="mx-auto w-full max-w-[1180px] space-y-4 px-4 py-8 text-base sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">Projects</h1>
         {!!list.length && <div className="flex gap-2">
@@ -136,6 +136,6 @@ export function ProjectsList({ base, data }: Props) {
           </div>
         </>
       )}
-    </main>
+    </div>
   );
 }

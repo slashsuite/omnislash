@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
-import { expectNoSideScroll, openPage } from "./nav.ts";
+import { expectNoSideScroll, openPage, pagesNav } from "./nav.ts";
 import { textUnder } from "./text-size.ts";
 import { BASE_URL, cliEnv, SEED_SCRIPT } from "./world.ts";
 
@@ -47,7 +47,7 @@ test("navigate Jasper pages, switch workspaces and sign out", async ({ page, con
     for (const [name, path] of Object.entries({ Intake: intake, ...pages })) {
       await openPage(page, path);
       await expect(menu).toBeVisible();
-      if (name === "My work") await expect(page.getByRole("main").getByText(/^Signed in as Staff/)).toHaveCount(0);
+      if (name === "My work") await expect(page.getByRole("main").getByText(/^Signed in as Staff/).and(page.locator(":not(aside *)"))).toHaveCount(0);
       const current = name === "Intake" ? "Projects" : name;
       const capture = async (suffix = "") => {
         await expectNoSideScroll(page, width);
@@ -103,4 +103,33 @@ test("navigate Jasper pages, switch workspaces and sign out", async ({ page, con
   expect((await post).method()).toBe("POST");
   await expect(page).toHaveURL("/projects/sign-in");
   await expect(menu).toHaveCount(0);
+});
+
+test("Projects keeps the header until sign-in and restores it on return", async ({ page, context }, info) => {
+  const phone = info.project.name === "phone";
+  await page.setViewportSize(phone ? { width: 390, height: 844 } : { width: 1440, height: 900 });
+  await context.addCookies([{ name: "jasper_session", value: "manager@example.test", url: BASE_URL, httpOnly: true }]);
+  const header = page.getByRole("banner");
+  const checkProjects = async () => {
+    await expect(header).toBeVisible();
+    await expect(page.getByRole("main")).toHaveCount(1);
+    const nav = await pagesNav(page, info);
+    await expect(nav.getByRole("link", { name: "Projects" })).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("combobox", { name: "Team", includeHidden: true })).toHaveCount(0);
+    if (phone) await page.keyboard.press("Escape");
+  };
+
+  await openPage(page, "/projects/sign-in");
+  await expect(header).toHaveCount(0);
+  for (const path of ["/projects/my-work", "/projects/requests/new", "/projects/releases/PRJ-14/R1", "/projects"]) {
+    await openPage(page, path);
+    await checkProjects();
+  }
+
+  // Sign out normally posts a form and replaces the document. Exercise the router in place too.
+  await page.evaluate(() => window.__TSR_ROUTER__!.navigate({ to: "/projects/sign-in" }));
+  await expect(page.getByRole("heading", { name: "Projects", exact: true })).toBeVisible();
+  await expect(header).toHaveCount(0);
+  await page.evaluate(() => window.__TSR_ROUTER__!.navigate({ to: "/projects" }));
+  await checkProjects();
 });
