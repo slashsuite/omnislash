@@ -193,7 +193,7 @@ export function planSet(store: Store, id: string, { expect, ...input }: Input) {
   });
 }
 
-function move(store: Store, id: string, action: "resolve" | "reopen", input: Input) {
+function move(store: Store, id: string, action: "resolve" | "reopen", input: Input, actor?: string) {
   return store.txn("change planning status", async (s) => {
     const row = await writablePlan(s, id, action, input.expect);
     const resolution = action === "resolve" ? required(input.resolution, "--resolution") : null;
@@ -203,13 +203,13 @@ function move(store: Store, id: string, action: "resolve" | "reopen", input: Inp
     await setStatus(s, row.id, row.status, to);
     const d = s.t.planningDetail;
     await s.q.update(d).set({ resolution }).where(eq(d.item_id, row.id));
-    await recordDecision(s, row.id, row.status, to, { extra: { resolution } });
+    await recordDecision(s, row.id, row.status, to, { actor, extra: { resolution } });
     return planRead(s, row.id);
   });
 }
 
-export async function planResolve(s: Store, id: string, input: Input) {
-  return move(s, id, "resolve", input);
+export async function planResolve(s: Store, id: string, input: Input, actor?: string) {
+  return move(s, id, "resolve", input, actor);
 }
 
 export function planReopen(s: Store, id: string, input: Input) {

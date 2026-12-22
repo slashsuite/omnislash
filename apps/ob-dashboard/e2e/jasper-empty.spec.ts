@@ -40,7 +40,7 @@ for (const workspace of ["live", "test"]) {
     await capture("gate");
     await page.getByRole("link", { name: "Open Scoping" }).click();
     await expect(page).toHaveURL(`/projects/releases/${id}/scoping`);
-    await expect(page.getByText(summary + ". The button opens when every check passes.")).toBeVisible();
+    await expect(page.getByText(summary + ". Freezing is not available yet.")).toBeVisible();
     await page.getByRole("link", { name: "Scoped gate", exact: true }).click();
     await expect(page).toHaveURL(gate);
     await expect(count).toHaveText(summary);

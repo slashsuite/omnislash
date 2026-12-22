@@ -7,7 +7,7 @@ import { resolveActor, type StaffDirectory } from "./staff.ts";
 
 type Target = { initiative: string; release: string; workspace: "live" | "test" };
 export type ScopingInput = Target & {
-  kind: string; id?: string; expect?: number; fields: Record<string, string | boolean>;
+  kind: string; id?: string; expect?: number; resolution?: string; fields: Record<string, string | boolean>;
 };
 const setup = "Set up a single tracker project for this initiative before editing Scoping.";
 

@@ -6,7 +6,7 @@ import type { ScopingInput } from "../../../../cli/src/scoping-plan.ts";
 
 export type Editor = {
   records: Awaited<ReturnType<typeof editableRecords>>;
-  save: (change: Pick<ScopingInput, "kind" | "id" | "expect" | "fields">) => Promise<SaveResult>;
+  save: (change: Pick<ScopingInput, "kind" | "id" | "expect" | "fields" | "resolution">) => Promise<SaveResult>;
   reload: () => Promise<void>;
 };
 const control = "block w-full min-w-0 rounded border border-current/20 bg-transparent p-2";
@@ -18,7 +18,7 @@ export const recordKinds: Partial<Record<Register, string>> = {
 };
 
 // Keep the revision that populated the form even if the router refreshes its loader.
-export type Draft = { origin: Register; row: Editor["records"][number] | undefined };
+export type Draft = { answer?: true; origin: Register; row: Editor["records"][number] | undefined };
 
 export function ScopingEditor({ records, save, reload, register, draft, edit, cancel, onPending }: Editor & {
   register: Register;
@@ -29,6 +29,7 @@ export function ScopingEditor({ records, save, reload, register, draft, edit, ca
 }) {
   const addKind = register === "scope" ? undefined : recordKinds[register];
   const [choice, choose] = useState(records[0]?.id ?? "new-requirement");
+  const answer = useRef<HTMLTextAreaElement>(null);
   const first = useRef<HTMLInputElement>(null);
   const scopeState = useRef<HTMLSelectElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -36,7 +37,7 @@ export function ScopingEditor({ records, save, reload, register, draft, edit, ca
   useEffect(() => {
     if (draft) {
       opened.current = true;
-      (first.current ?? scopeState.current)?.focus();
+      (answer.current ?? first.current ?? scopeState.current)?.focus();
     } else if (opened.current) trigger.current?.focus();
   }, [draft]);
   const [pending, wait] = useState(false);
@@ -66,9 +67,11 @@ export function ScopingEditor({ records, save, reload, register, draft, edit, ca
       if (form) {
         const data = new FormData(form);
         const fields: ScopingInput["fields"] = {};
-        data.forEach((v, k) => { fields[k] = String(v); });
-        if (kind === "question" || kind === "risk") fields.blocking = data.has("blocking");
-        const reply = await save({ kind, fields, ...(row && { id: row.id, expect: row.revision }) });
+        if (!draft?.answer) {
+          data.forEach((v, k) => { fields[k] = String(v); });
+          if (kind === "question" || kind === "risk") fields.blocking = data.has("blocking");
+        }
+        const reply = await save({ kind, fields, ...(draft?.answer && { resolution: String(data.get("resolution")) }), ...(row && { id: row.id, expect: row.revision }) });
         if (reply.error) { report(reply); return; }
       }
       await reload();
@@ -99,7 +102,8 @@ export function ScopingEditor({ records, save, reload, register, draft, edit, ca
     </> : <form hidden={!active} onSubmit={e => { e.preventDefault(); void submit(e.currentTarget); }}>
       <fieldset disabled={pending} className="grid min-w-0 grid-cols-1 gap-3">
         <legend className={cancel ? "sr-only" : "mb-3 font-semibold"}>{row ? row.key + " · " + row.title : "New " + kind}</legend>
-        {kind === "scope" ? <label>Scope state
+        {draft.answer ? <label>Answer<textarea ref={answer} className={control} required rows={5} name="resolution" /></label> :
+          kind === "scope" ? <label>Scope state
           <select ref={scopeState} className={control} name="scope_state" required defaultValue={value("scope_state")}>
             <option value="">Choose In or Out</option><option value="in">In</option><option value="out">Out</option>
           </select>
@@ -122,7 +126,7 @@ export function ScopingEditor({ records, save, reload, register, draft, edit, ca
         {unavailable && <p role="alert">This record is no longer editable.</p>}
         {result.error && <p role="alert">{result.error}</p>}
         <div className="flex flex-wrap gap-2">
-          <button className={button} disabled={result.stale || unavailable} type="submit">{pending ? "Saving…" : "Save"}</button>
+          <button className={button} disabled={result.stale || unavailable} type="submit">{pending ? "Saving…" : draft.answer ? "Answer and close" : "Save"}</button>
           <button className={button} type="button" onClick={cancel ?? (() => { edit(undefined); report({}); })}>Cancel</button>
           {result.stale && <button className={button} type="button" onClick={() => void submit()}>Reload Scoping</button>}
         </div>

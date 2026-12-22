@@ -9,7 +9,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 const view: ScopingView = {
   header: { initiative: "Example", release: "R1", title: "Dispatch", business: "Shop", stage: 3, stageName: "Scoping", state: "active" },
-  scope: [], scopeCounts: { total: 0, in: 0, out: 0 }, requirements: [], criteria: [], risks: [], checks: [], coverage: "draft",
+  scope: [], scopeCounts: { total: 0, in: 0, out: 0 }, requirements: [], criteria: [], decisions: [], signoffs: [], risks: [], checks: [], coverage: "draft",
   popia: [{ key: "Q2", discovery: true, decision: "open" }],
   questions: [
     { key: "Q1", title: "Where?", open: true, blocking: false },
@@ -121,4 +121,54 @@ it("keeps focus inside during save and retains input if the record becomes unava
   rerender(<ScopingPage register="questions" view={view} editor={{ ...editor, records: [] }} />);
   expect(screen.getByDisplayValue("My draft")).toBeTruthy();
   expect((button("Save") as HTMLButtonElement).disabled).toBe(true);
+});
+
+it.each([false, true])("keeps the answer after a refused save (stale %s) until discard", async stale => {
+  const editor = fixture();
+  editor.save = vi.fn(async () => ({ error: "Try again", stale }));
+  render(<ScopingPage register="questions" view={view} editor={editor} />);
+  open();
+  fireEvent.click(button("Answer and close"));
+  const field = screen.getByLabelText("Answer");
+  expect(document.activeElement).toBe(field);
+  expect(screen.queryByLabelText("Title")).toBeNull();
+  fireEvent.change(field, { target: { value: "At noon" } });
+  fireEvent.click(button("Answer and close"));
+  expect(await screen.findByRole("alert")).toBeTruthy();
+  expect(editor.save).toHaveBeenCalledWith({ kind: "question", id: second.id, expect: 7, fields: {}, resolution: "At noon" });
+  expect((button("Answer and close") as HTMLButtonElement).disabled).toBe(stale);
+  const confirm = vi.fn().mockReturnValue(false);
+  vi.stubGlobal("confirm", confirm);
+  fireEvent.click(button("Close"));
+  expect(confirm).toHaveBeenCalledWith("Discard unsaved changes?");
+  expect(screen.getByDisplayValue("At noon")).toBe(field);
+});
+
+it("shows a closed question's answer to readers and never offers to answer it again", () => {
+  const closed = { ...view.questions[1]!, open: false };
+  const { rerender } = render(<ScopingPage register="questions" view={{ ...view, questions: [{ ...closed, answer: "At noon" }] }} />);
+  open();
+  expect(screen.getByText("At noon")).toBeTruthy();
+  expect(screen.queryByText("Answer and close")).toBeNull();
+  fireEvent.click(button("Close"));
+  rerender(<ScopingPage register="questions" view={{ ...view, questions: [closed] }} editor={fixture()} />);
+  open();
+  expect(screen.getByText("No answer recorded.")).toBeTruthy();
+  expect(screen.queryByText("Answer and close")).toBeNull();
+  fireEvent.click(button("Close"));
+  rerender(<ScopingPage register="risks" view={{ ...view, risks: view.questions }} editor={fixture()} />);
+  open();
+  expect(button("Edit")).toBeTruthy();
+  expect(screen.queryByText("Answer and close")).toBeNull();
+});
+
+it.each(["decisions", "signoffs"] as const)("opens %s without status or editing controls", register => {
+  const entry = { key: second.key, title: "When?", owner: "Dispatch", due: "2027-01-12" };
+  render(<ScopingPage register={register} view={{ ...view, [register]: [entry] }} editor={fixture()} />);
+  expect(screen.queryByLabelText("Status")).toBeNull();
+  expect(screen.queryByText("+ Add")).toBeNull();
+  expect(screen.getByLabelText("Owner")).toBeTruthy();
+  const row = open();
+  expect(row.textContent).toBe("Q2When?Dispatch · Due 2027-01-12");
+  expect(within(screen.getByRole("dialog")).getAllByRole("button")).toEqual([button("Close")]);
 });

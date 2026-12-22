@@ -76,7 +76,7 @@ export function ScopingPage({ register = "readiness", onRegister, checkContext, 
             >
               Freeze the package
             </button>
-            <p>{`${passing} of ${checks.length} checks pass. The button opens when every check passes.`}</p>
+            <p>{`${passing} of ${checks.length} checks pass. Freezing is not available yet.`}</p>
           </div>
         </Section>
       </div>
