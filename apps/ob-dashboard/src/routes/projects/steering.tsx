@@ -60,7 +60,7 @@ export function Steering({ data }: { data: Awaited<ReturnType<typeof getSteering
   return (
     <div className="mx-auto w-full min-w-0 max-w-[1180px] space-y-3 px-4 py-6 text-base">
       <h1 className="text-3xl font-semibold">Steering</h1>
-      <p className="text-sm">{data.showing}</p>
+      {data.rows.length > 0 && <p className="text-sm">{data.showing}</p>}
       {data.rows.length > 0 && (
         <div className="overflow-x-auto rounded-lg border border-current/20">
           <table className="w-full text-left [&_td]:p-3 [&_th]:p-3">

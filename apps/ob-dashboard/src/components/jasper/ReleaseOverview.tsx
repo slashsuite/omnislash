@@ -27,7 +27,7 @@ export function ReleaseOverview({ data }: { data: Data }) {
     : current === null ? unavailable : current?.waiting[0]?.text ?? "Open " + label;
   const score = (section: typeof intake) => section ? `${section.passed}/${section.total}` : unavailable;
   const cards = [
-    ["Stage", `${stage} · ${stageName} · ${days === null ? "Days unknown" : days + (days === 1 ? " day" : " days")}`, href],
+    ["Stage", `${stage} · ${stageName}`, href],
     ["Sponsor review", score(intake), base + "intake"],
     ["Freeze readiness", score(scoping), base + "scoping"],
     ["Open questions", questions ?? unavailable, base + "scoping"],
@@ -37,10 +37,11 @@ export function ReleaseOverview({ data }: { data: Data }) {
   return <>
     <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
       {cards.map(([title, value, url]) => <a key={title} href={url}
-        className="rounded-lg border border-current/20 p-4 hover:bg-current/5">
-        <span className="block text-sm underline underline-offset-4">{title}</span>
+        className="group rounded-lg border border-current/20 p-4 hover:bg-current/5">
+        <span className="block underline-offset-4 group-hover:underline group-focus:underline">{title}</span>
         <strong className={`block mt-1 ${value === unavailable ? "text-base"
-          : title === "Sponsor review" || title === "Freeze readiness" || title === "Open questions" ? "text-2xl" : "text-lg"}`}>{value}</strong>
+          : title === "Next step" ? "text-lg" : "text-2xl"}`}>{value}</strong>
+        {title === "Stage" && <span className="block text-sm">{days === null ? "Days unknown" : days + (days === 1 ? " day" : " days")}</span>}
       </a>)}
     </div>
     <div className="grid gap-3 md:grid-cols-2">
@@ -70,14 +71,14 @@ export function ReleaseOverview({ data }: { data: Data }) {
             <span>{name}</span>
             <span className="text-sm tabular-nums">{!counts ? unavailable : counts.total ? `${counts.passed}/${counts.total}` : "No items"}</span>
           </div>
-          {counts && counts.total > 0 && <progress aria-label={name} value={counts.passed} max={counts.total}
-            className="mt-1 block h-2 w-full overflow-hidden rounded-full appearance-none bg-current/15 [&::-webkit-progress-bar]:bg-transparent [&::-webkit-progress-value]:bg-emerald-500 [&::-moz-progress-bar]:bg-emerald-500" />}
+          {counts && counts.total > 0 && (name === "Scope decisions" && scope ? <ScopeBar scope={scope} /> : <progress aria-label={name} value={counts.passed} max={counts.total}
+            className="mt-1 block h-2 w-full overflow-hidden rounded-full appearance-none bg-current/15 [&::-webkit-progress-bar]:bg-transparent [&::-webkit-progress-value]:bg-emerald-500 [&::-moz-progress-bar]:bg-emerald-500" />)}
         </div>)}
       </section>
     </div>
     <section className="space-y-3 rounded-lg border border-current/20 p-4">
-      <p>Overdue checks {overview.overdue ?? "unavailable"}</p>
       <h2 className="text-xl font-semibold">Waiting on</h2>
+      {overview.overdue !== 0 && <p>Overdue checks {overview.overdue ?? "unavailable"}</p>}
       {intake && scoping && !intake.waiting.length && !scoping.waiting.length && <p>All checks passed.</p>}
       {(["intake", "scoping"] as const).map(area => {
         const section = overview[area];
@@ -87,8 +88,8 @@ export function ReleaseOverview({ data }: { data: Data }) {
           <h3 className="font-semibold">{areas[area]}</h3>
           <ul className="divide-y divide-current/15">
             {section.waiting.map(({ id, role, text, name }) => <li key={id}>
-              <a href={base + area + "#action-" + id} className="flex flex-wrap justify-between gap-x-3 py-2">
-                <span className="underline underline-offset-4">{text}</span>
+              <a href={base + area + "#action-" + id} className="group flex flex-wrap justify-between gap-x-3 py-2 hover:bg-current/5">
+                <span className="underline-offset-4 group-hover:underline group-focus:underline">{text}</span>
                 <span className="text-sm">{name ? `${name} (${role})` : role}</span>
               </a>
             </li>)}
@@ -96,5 +97,24 @@ export function ReleaseOverview({ data }: { data: Data }) {
         </div>;
       })}
     </section>
+  </>;
+}
+
+function ScopeBar({ scope }: { scope: NonNullable<Data["overview"]["scope"]> }) {
+  const parts = [
+    ["In", scope.in, "bg-emerald-500"],
+    ["Out", scope.out, "bg-amber-500"],
+    ["Undecided", scope.total - scope.in - scope.out, "bg-current/15"],
+  ] as const;
+  return <>
+    <div role="img" aria-label={"Scope decisions: " + parts.map(([label, count]) => label + " " + count).join(", ")}
+      className="mt-1 flex h-2 overflow-hidden rounded-full">
+      {parts.map(([label, count, color]) => <span key={label} className={color} style={{ flex: count }} />)}
+    </div>
+    <div className="mt-2 flex flex-wrap gap-x-4 text-sm">
+      {parts.map(([label, count, color]) => <span key={label} className="flex items-center gap-1">
+        <span className={"size-2 rounded-full " + color} />{label} {count}
+      </span>)}
+    </div>
   </>;
 }

@@ -40,7 +40,7 @@ it("submits only team totals and offers recovery after a stale edit", async () =
         evidence: null,
         pm: null,
         owner: null,
-        gaps: [],
+        gaps: ["Baseline needs measuredBy", "Missing cases", "Missing people", "Missing minutes"],
       }}
       canEdit
       canAgree={false}
@@ -48,6 +48,10 @@ it("submits only team totals and offers recovery after a stale edit", async () =
       save={save}
     />,
   );
+  const summary = screen.getByText("4 gaps");
+  expect(summary.closest("details")?.open).toBe(false);
+  fireEvent.click(summary);
+  expect(screen.getByText("Baseline needs measured by").closest("details")?.open).toBe(true);
   for (const [name, value] of Object.entries({ Cases: "60", "People sampled": "4", "Median minutes per case": "6" }))
     fireEvent.change(screen.getByLabelText(name), { target: { value } });
   fireEvent.submit(screen.getByRole("form", { name: "Team totals" }));

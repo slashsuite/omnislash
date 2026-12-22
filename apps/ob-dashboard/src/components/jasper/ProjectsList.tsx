@@ -52,7 +52,7 @@ function Table({ base, data, start, ready }: Props & { start: number; ready: boo
             const action = actions[id];
             const cells = [
               id, <a key="title" className={link + " font-semibold"} href={`/projects/releases/${id}`}>{title}</a>,
-              business, <StatusPill key="stage" tone="todo">{data.stages[stage - 1]!.name}</StatusPill>,
+              business, <StatusPill key="stage" tone={stage <= 3 ? "todo" : stage <= 5 ? "wait" : "ok"}>{data.stages[stage - 1]!.name}</StatusPill>,
               days ?? "—", action?.role ?? "—", <a key="action" className={link} href={href}>{action?.text ?? fallback}</a>,
             ];
             return (
@@ -95,15 +95,19 @@ export function ProjectsList({ base, data }: Props) {
   return (
     <div className="mx-auto w-full max-w-[1180px] space-y-4 px-4 py-8 text-base sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold">Projects</h1>
+        <h1 className="text-3xl font-semibold">Projects</h1>
         {!!list.length && <div className="flex gap-2">
           <button className={button} aria-pressed={!board} onClick={() => choose(false)}>Table view</button>
           <button className={button} aria-pressed={!!board} onClick={() => choose(true)}>Board view</button>
         </div>}
       </div>
-      <p className="text-sm" data-counts>
-        {counts.initiatives} initiatives · {counts.active} active releases · {counts.paused} paused · {counts.closed} closed
-      </p>
+      <dl data-counts className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        {Object.entries({ Initiatives: counts.initiatives, "Active releases": counts.active, Paused: counts.paused, Closed: counts.closed })
+          .map(([label, value]) => <div key={label} className="rounded-lg border border-current/20 p-4">
+            <dt>{label}</dt>
+            <dd className="text-2xl font-semibold">{value}</dd>
+          </div>)}
+      </dl>
       {!list.length ? (
         <ProjectEmpty title={counts.paused || counts.closed ? "No active requests" : "No requests yet"}
           link={{ href: base + "/requests/new", label: "New request" }}>

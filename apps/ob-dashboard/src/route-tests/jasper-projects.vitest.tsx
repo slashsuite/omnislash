@@ -1,6 +1,6 @@
 // Route component tests (happy-dom). Named *.vitest.tsx so repo-root `bun test` skips them; `vitest run` includes them.
 // @vitest-environment happy-dom
-// The Projects home: the counts line, one column per stage with its full count, cards, the empty text,
+// The Projects home: the tiles, one column per stage with its full count, cards, the empty text,
 // the partial line and the signed-out case.
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -41,10 +41,11 @@ function show(data: ProjectsHome | null) {
 }
 
 describe("Projects home", () => {
-  it("shows the counts line from the register counts", () => {
+  it("shows the tiles from the register counts", () => {
     const { container } = show(DATA);
-    expect(container.querySelector("[data-counts]")!.textContent)
-      .toBe("13 initiatives · 14 active releases · 2 paused · 1 closed");
+    const tiles = container.querySelector("[data-counts]")!;
+    expect(Array.from(tiles.querySelectorAll("dt"), label => [label.textContent, label.nextElementSibling?.textContent]))
+      .toEqual([["Initiatives", "13"], ["Active releases", "14"], ["Paused", "2"], ["Closed", "1"]]);
   });
 
   it("shows one column per stage in order, with its title and full count", () => {

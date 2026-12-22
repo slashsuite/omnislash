@@ -10,7 +10,7 @@ it("keeps Test navigation and visible previews when another read fails", () => {
   const data = { workspace: "test" as const, total: 0, showing: "showing 0 of 0", rows: [],
     preview: { unavailable: true, links: [{ id: "example/R1", title: "Stock" }] } };
   const { rerender } = render(<Steering data={data} />);
-  screen.getByText("showing 0 of 0");
+  expect(screen.queryByText("showing 0 of 0")).toBeNull();
   expect(screen.queryByRole("table")).toBeNull();
   expect(screen.queryByRole("columnheader", { name: "Decision" })).toBeNull();
   screen.getByText("Some previews are unavailable.");

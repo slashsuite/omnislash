@@ -19,6 +19,8 @@ for (const workspace of ["live", "test"]) {
       const input = row.getByLabel("Due date for PM overlap");
       await signIn(fixture.pm);
       await openPage(page, base + "/" + area);
+      await expect(input).toBeHidden();
+      await row.getByText("Set due date").click();
       await input.fill("2000-02-29");
       const save = row.getByRole("button", { name: "Save", exact: true });
       await save.focus();
@@ -42,11 +44,15 @@ for (const workspace of ["live", "test"]) {
       }
       await signIn(fixture.pm);
       await openPage(page, base + "/" + area);
+      await row.getByText("Change due date").click();
       await row.getByRole("button", { name: "Clear", exact: true }).click();
-      await expect(row.getByText("No due date")).toBeVisible();
+      await expect(row.getByText("Set due date")).toBeVisible();
       await expect(input).toBeFocused();
       await page.reload();
       await expect(input).toHaveValue("");
+      await signIn(fixture.viewer);
+      await page.reload();
+      await expect(row.getByText("No due date")).toBeVisible();
     }
   });
 }

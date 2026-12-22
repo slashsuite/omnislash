@@ -3,6 +3,12 @@ import { StatusPill } from "./StatusPill.tsx";
 
 export function MyWork({ data }: { data: Work | null }) {
   if (!data) return <p>This page is not available to you.</p>;
+  const releases = new Map<string, typeof data.tasks>();
+  for (const task of data.tasks) {
+    const tasks = releases.get(task.id);
+    if (tasks) tasks.push(task);
+    else releases.set(task.id, [task]);
+  }
   const cards = [
     ["Active releases I sponsor or own", data.owned],
     ["My open checks", data.open],
@@ -22,16 +28,17 @@ export function MyWork({ data }: { data: Work | null }) {
     {data.open === null && <p role="alert">My work is incomplete. Some records could not be read. Affected totals are hidden.</p>}
     {data.open === 0 && <p>No open checks assigned to you.</p>}
     <ul className="space-y-3">
-      {data.tasks.map(({ id, title, area, check, role, text }) => (
-        <li key={id + check} className="grid gap-3 rounded-lg border border-current/20 p-4 sm:grid-cols-2 sm:items-center">
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-3 text-sm">
+      {Array.from(releases, ([id, tasks]) => (
+        <li key={id} className="rounded-lg border border-current/20 p-4 [overflow-wrap:anywhere]">
+          <h3 className="font-semibold">{tasks[0]!.title}</h3>
+          <p className="mb-2 text-sm">{id} · {tasks.length} {tasks.length === 1 ? "check" : "checks"}</p>
+          {tasks.map(({ area, check, role, text }) => (
+            <div key={area + check} className="flex flex-wrap items-center gap-3 border-t border-current/20 py-3">
               <StatusPill tone="todo">{area === "intake" ? "Intake" : "Scoping"}</StatusPill>
-              {id} · {role}
+              {role}
+              <a className="underline underline-offset-4" href={`/projects/releases/${id}/${area}`}>{text}</a>
             </div>
-            <p className="font-semibold">{title}</p>
-          </div>
-          <a className="underline underline-offset-4" href={`/projects/releases/${id}/${area}`}>{text}</a>
+          ))}
         </li>
       ))}
     </ul>

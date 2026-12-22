@@ -25,6 +25,10 @@ it("distinguishes passing gate checks, gaps and missing records", () => {
     checks: ["pass", "gaps", "not_recorded"].map(state => ({ id: state, label: state, state, gaps: [] })),
   } as never);
   render(<Page />);
+  screen.getByRole("heading", { name: "Signatures" });
+  expect(screen.getAllByText("Not signed")).toHaveLength(2);
+  screen.getByText("Signing is off until the signing key is set.");
+  expect(screen.queryByRole("button", { name: /^Sign / })).toBeNull();
   expect(screen.getByText("Pass").dataset.status).toBe("ok");
   expect(screen.getByText("Gaps").dataset.status).toBe("hot");
   expect(screen.getByText("Not recorded").dataset.status).toBe("todo");

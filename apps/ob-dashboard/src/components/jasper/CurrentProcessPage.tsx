@@ -1,3 +1,5 @@
+import { Button } from "@slashsuite/ui-react";
+import { CheckGaps } from "./CheckActions.tsx";
 import { ProcessGates } from "./ProcessGates.tsx";
 import { Baseline } from "./Baseline.tsx";
 import type { BaselineAction } from "../../../../cli/src/baseline.ts";
@@ -6,9 +8,8 @@ import type { Evidence } from "../../../../cli/src/current-process.ts";
 import type { getCurrentProcess } from "../../server/jasper/current-process.ts";
 
 type View = Extract<Awaited<ReturnType<typeof getCurrentProcess>>, { kind: "ok" }>;
-const panel = "space-y-4 rounded-xl border border-slate-700 bg-slate-900 p-5";
-const button = "rounded-lg bg-blue-300 px-4 py-2 font-semibold text-slate-950 disabled:opacity-50";
-const link = "text-blue-300 underline underline-offset-4";
+const panel = "space-y-4 rounded-lg border border-current/20 p-5";
+const link = "underline underline-offset-4";
 const empty: Evidence = { steps: [], exceptions: [], noExceptions: false, handoffs: [], noHandoffs: false, fields: [] };
 const groups = [
   { key: "steps", title: "Process walk", noun: "step", blank: { path: "Main", step: "", lane: "" } },
@@ -70,7 +71,7 @@ export function ProcessEditor({
               ))}
             {!save && !rows.length && !(none && evidence[none]) && <p>Not recorded</p>}
             {rows.map((row, index) => (
-              <div key={index} className="space-y-3 rounded-lg bg-slate-800 p-4">
+              <div key={index} className="space-y-3 rounded-lg bg-current/5 p-4">
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   {Object.entries(row).map(([key, value]) => {
                     const label = labels[key] + " " + (index + 1);
@@ -83,7 +84,7 @@ export function ProcessEditor({
                     if (!save)
                       return (
                         <div key={key}>
-                          <small className="block text-slate-300">{label}</small>
+                          <small className="block text-sm">{label}</small>
                           {typeof value === "boolean" ? (value ? "Yes" : "No") : value || "Missing"}
                         </div>
                       );
@@ -100,7 +101,7 @@ export function ProcessEditor({
                           />
                         ) : (
                           <input
-                            className="mt-1 block w-full rounded border border-slate-600 bg-slate-950 p-2"
+                            className="mt-1 block w-full rounded border border-current/20 bg-current/5 p-2"
                             disabled={busy}
                             maxLength={300}
                             value={value}
@@ -151,8 +152,7 @@ export function ProcessEditor({
       })}
       {message && <p role="alert">{message}</p>}
       {save && (
-        <button
-          className={button}
+        <Button
           disabled={busy}
           onClick={async () => {
             setBusy(true);
@@ -163,7 +163,7 @@ export function ProcessEditor({
           }}
         >
           Save evidence
-        </button>
+        </Button>
       )}
     </div>
   );
@@ -204,9 +204,7 @@ export function CurrentProcessPage({
       </p>
       <div className={panel}>
         <strong>Next · {next}</strong>
-        {record.corrections.map((text) => (
-          <p key={text}>{text}</p>
-        ))}
+        <CheckGaps list gaps={record.corrections} />
         {!canEdit && !canProcess && !canData && !view.canAgree && !view.canApprove && <p>Read only</p>}
         {canEdit && (
           <>
@@ -250,8 +248,7 @@ export function CurrentProcessPage({
                   : "Awaiting validation"}
               </span>
               {!editing && !signature && !record.corrections.length && (owner === "process" ? canProcess : canData) && (
-                <button
-                  className={button}
+                <Button
                   disabled={busy}
                   onClick={async () => {
                     setBusy(true);
@@ -260,7 +257,7 @@ export function CurrentProcessPage({
                   }}
                 >
                   {owner === "process" ? "Validate process" : "Validate data map"}
-                </button>
+                </Button>
               )}
             </div>
           );

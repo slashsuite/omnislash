@@ -27,3 +27,18 @@ it("shows no totals on denial", () => {
   screen.getByText(/not available/);
   expect(screen.queryByRole("definition")).toBeNull();
 });
+
+it("groups interleaved checks in release order and retains every destination", () => {
+  const task = { id: "TEST-1/R1", title: "Orders", role: "PM", text: "Add criteria", area: "scoping", check: "criteria" } as const;
+  render(<MyWork data={{ owned: 2, near: 0, open: 3, tasks: [
+    task, { ...task, id: "TEST-2/R1", title: "Returns", text: "Review criteria" },
+    { ...task, area: "intake", text: "Add sponsor", check: "sponsor" },
+  ] }} />);
+  expect(screen.getAllByRole("heading", { level: 3 }).map(el => el.textContent)).toEqual(["Orders", "Returns"]);
+  screen.getByText("TEST-1/R1 · 2 checks");
+  expect(screen.getAllByRole("link").map(el => [el.textContent, el.getAttribute("href")])).toEqual([
+    ["Add criteria", "/projects/releases/TEST-1/R1/scoping"],
+    ["Add sponsor", "/projects/releases/TEST-1/R1/intake"],
+    ["Review criteria", "/projects/releases/TEST-2/R1/scoping"],
+  ]);
+});
