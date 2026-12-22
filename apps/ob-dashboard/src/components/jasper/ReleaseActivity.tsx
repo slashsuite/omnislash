@@ -39,9 +39,7 @@ export function ReleaseActivity({ data, initiative, release }: { data: Data; ini
       </li>)}
     </ol> : <p>{cursor ? "No matching activity in this group." : "No recorded activity for this release."}</p>}
     {failed && <p role="alert">Could not load earlier activity. Try again.</p>}
-    <div className="flex flex-wrap items-center gap-3">
-      {cursor && <button type="button" disabled={loading} onClick={earlier}
-        className="rounded-lg border border-current/30 px-4 py-2 hover:bg-current/5">Earlier activity</button>}
-    </div>
+    {cursor && <button type="button" disabled={loading} onClick={earlier}
+      className="rounded-lg border border-current/30 px-4 py-2 hover:bg-current/5">Earlier activity</button>}
   </section>;
 }
