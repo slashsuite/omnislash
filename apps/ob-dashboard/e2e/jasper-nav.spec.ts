@@ -47,6 +47,15 @@ test("navigate Jasper pages, switch workspaces and sign out", async ({ page, con
     for (const [name, path] of Object.entries({ Intake: intake, ...pages })) {
       await openPage(page, path);
       await expect(menu).toBeVisible();
+      const banner = page.getByRole("banner");
+      await expect(banner).toHaveCSS("height", "57px");
+      if (workspace === "Test") {
+        await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+        await expect(banner.getByText("TEST", { exact: true })).toBeInViewport({ ratio: 1 });
+        await page.evaluate(() => window.scrollTo(0, 0));
+      } else {
+        await expect(page.getByText("TEST", { exact: true })).toHaveCount(0);
+      }
       if (name === "My work") await expect(page.getByRole("main").getByText(/^Signed in as Staff/).and(page.locator(":not(aside *)"))).toHaveCount(0);
       const current = name === "Intake" ? "Projects" : name;
       const capture = async (suffix = "") => {

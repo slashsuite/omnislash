@@ -1,8 +1,9 @@
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import { AppShell, AppShellBrand, Container, Select, Tabs } from "@slashsuite/ui-react";
+import { AppShell, AppShellBrand, Container, Pill, Select, Tabs } from "@slashsuite/ui-react";
 import { type ChangeEvent, type ReactNode, useEffect } from "react";
 import { LiveBadge } from "../../../../platform/dashboard-kit/src/components/LiveBadge.tsx";
 import type { ProjectGroup } from "../../../../platform/dashboard-kit/src/server/groups.ts";
+import { useTestWorkspace } from "../lib/use-test-workspace.ts";
 import { AlertBell } from "./AlertBell.tsx";
 
 // OB-2207: the OB dashboard's header: the app name (the way home), the page nav, then the team filter, the alert
@@ -42,6 +43,7 @@ export function ObFrame({ children, groups = [] }: { children: ReactNode; groups
   });
   const projects = pathname === "/projects" || pathname.startsWith("/projects/");
   const team = projects ? ALL_TEAMS : queryTeam;
+  const test = useTestWorkspace();
   const navigate = useNavigate();
   const selectedTeam = groups.some((g) => g.id === team) ? team : ALL_TEAMS;
   // A team that matches no group (a typo, or a team with no projects left) means All teams: drop it from the URL so
@@ -71,7 +73,13 @@ export function ObFrame({ children, groups = [] }: { children: ReactNode; groups
     <AppShell
       density={projects ? undefined : "compact"}
       bleed="full"
-      brand={<AppShellBrand logo={<img src="/omnislash-logo-light.svg" alt="" />} label="OmniSlash" href={withTeam("/", selectedTeam)} />}
+      brand={
+        <>
+          {/* On a phone the marker takes the place of the name, so the bell, live badge and Menu still fit. */}
+          <AppShellBrand collapse={test} logo={<img src="/omnislash-logo-light.svg" alt="" />} label="OmniSlash" href={withTeam("/", selectedTeam)} />
+          {test && <aside><strong><Pill tone="warn">TEST</Pill></strong></aside>}
+        </>
+      }
       nav={<Tabs label="Pages" items={PAGES.map((p) => ({ label: p.label, href: p.href === "/projects" ? p.href : withTeam(p.href, selectedTeam), selected: p.href === "/projects" ? projects : pathname === p.href }))} />}
       controls={
         <>
