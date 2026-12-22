@@ -100,7 +100,7 @@ for (const workspace of ["live", "test"]) {
     const field = page.getByRole("textbox", { name: "Answer" });
     await expect(field).toBeFocused();
     await page.getByRole("button", { name: "Cancel" }).click();
-    await expect(page.getByRole("dialog").getByRole("button", { name: "Close" })).toBeFocused();
+    await expect(page.getByRole("dialog").getByRole("button", { name: "Close", exact: true })).toBeFocused();
     await answer.click();
     await field.fill("Use the delivery address.");
     await capture("answer");
