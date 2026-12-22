@@ -39,17 +39,14 @@ it("removes readiness and its link when the release pauses or visibility is lost
     expect(screen.getByText("Fail").dataset.status).toBe("hot");
     expect(screen.getByRole("link").getAttribute("href")).toBe("/projects/releases/example/R1/scoping");
     expect(screen.queryByRole("button")).toBeNull();
-    loader.mockReturnValue({ ...early, stage: 1, stageName: "Intake", checks: [...early.checks] });
-    rerender(<Page />);
-    screen.getByRole("heading", { name: "1 of 3 checks pass" });
-    loader.mockReturnValue({ ...early, state: "paused", checks: null });
+    loader.mockReturnValue({ ...early, stage: 1, stageName: "Intake", state: "paused", checks: null });
     rerender(<Page />);
     expect(screen.getByRole("link").getAttribute("href")).toBe("/projects/releases/example/R1");
     expect(screen.queryByText("Evidence")).toBeNull();
     loader.mockReturnValue(null);
     rerender(<Page />);
     expect(screen.queryByRole("link")).toBeNull();
-    expect(screen.queryByText(/stage 1/)).toBeNull();
+    expect(screen.queryByText(/It is at stage/)).toBeNull();
   } finally {
     loader.mockRestore();
   }

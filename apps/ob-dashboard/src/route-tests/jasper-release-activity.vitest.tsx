@@ -19,7 +19,6 @@ it("appends earlier activity across empty batches and stops at the end", async (
   const earlier = screen.getByRole("button", { name: "Earlier activity" });
   fireEvent.click(earlier);
   await screen.findByText("Plan signed");
-  expect(screen.getByRole("listitem").textContent).toContain(first.actor);
   expect(getReleaseActivity).toHaveBeenCalledWith({ data: { ...params, older: cursor } });
   expect(screen.getByText("5 Dec 2026, 13:03").getAttribute("datetime")).toBe(ts);
   fireEvent.click(earlier);

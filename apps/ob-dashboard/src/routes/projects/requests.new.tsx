@@ -105,10 +105,12 @@ export function RequestForm({ workspace, edit, onClose }: {
         })}
         <p className="md:col-span-2">{warning}</p>
         {error && <p role="alert" className="md:col-span-2">{error}</p>}
-        <Button type="submit" disabled={saving}>
-          {saving ? "Saving…" : "Save"}
-        </Button>
-        {edit && <Button type="button" disabled={saving} onClick={onClose}>Cancel</Button>}
+        <div className="flex flex-wrap gap-3 md:col-span-2">
+          <Button type="submit" disabled={saving}>
+            {saving ? "Saving…" : "Save"}
+          </Button>
+          {edit && <Button variant="outline" disabled={saving} onClick={onClose}>Cancel</Button>}
+        </div>
       </form>
     </Container>
   );
