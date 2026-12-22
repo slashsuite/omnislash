@@ -82,10 +82,11 @@ case "\${0##*/} $*" in
   'bun apps/ob-dashboard/smoke/run.ts '*)
     file=\${10}
     stamp=$(date -u +%FT%T.%3NZ)
-    result=pass; rc=0
+    result=pass; rc=0; step=""
     case "$MODE" in
-      shell|dns) result=error; rc=1;;
-      fail) result=fail; rc=2;;
+      shell) result=error; rc=1; step="Sign-in disabled";;
+      dns) result=error; rc=1; step=$'invalid\\n';;
+      fail) result=fail; rc=2; step=testSteering;;
       mismatch) SHA=bad;;
       timeout) rc=124;;
       stale) stamp=2000-01-01T00:00:00.000Z;;
@@ -94,9 +95,9 @@ case "\${0##*/} $*" in
       huge) head -c 16385 /dev/zero > "$file"; exit 0;;
     esac
     echo trace
-    jq -n --arg at "$stamp" --arg sha "$SHA" --arg result "$result" '{
+    jq -n --arg at "$stamp" --arg sha "$SHA" --arg step "$step" --arg result "$result" '{
       revision:$sha, origin_host:"127.0.0.1", started_at:$at, finished_at:$at, result:$result,
-      states:8, bombadil_exit:0, failed_step:null, violations:[], trace:"cookie",
+      states:8, bombadil_exit:0, failed_step:($step | if . == "" then null else . end), violations:[], trace:"cookie",
       steps:("testHome form save intake projects scoping gate testSteering"|split(" ")|map({name:.,reached:true,completed:true}))
     }' >"$file"
     exit "$rc";;
@@ -137,6 +138,7 @@ test("installed job runs one journey after each success including unchanged manu
     expect(calls.indexOf("--result ok")).toBeGreaterThan(0);
     expect(calls.indexOf("--result ok")).toBeLessThan(calls.indexOf(runners[0]!));
     expect(calls).toContain(`ob deploy smoke record --target omnislash --sha ${sha} --result pass --report-file`);
+    expect(calls).not.toContain("--step");
     expect(log).toContain("Jasper smoke pass");
   }
 });
@@ -197,6 +199,12 @@ test("unavailable or inconsistent evidence and failed recording keep deployment 
     expect(r.code).toBe(0);
     expect(r.head).toBe(sha);
     expect(r.calls).toContain("--result ok");
+    const step = mode === "fail" ? "testSteering" : mode === "shell" ? "Sign-in disabled"
+      : ["dns", "recording"].includes(mode) ? null : "evidence";
+    if (step) {
+      expect(r.calls).toContain(`--at 2026-01-01T00:00:00.000Z --step ${step}\n`);
+      expect(r.log).toContain(`Jasper smoke ${mode === "fail" ? "fail" : "error"} (${step})`);
+    } else expect(r.calls).not.toContain("--step");
     expect(r.log).not.toContain("Jasper smoke pass");
     expect(r.log).toContain("Jasper smoke " + (mode === "recording" ? "recording failed" : mode === "fail" ? "fail" : "error"));
   }

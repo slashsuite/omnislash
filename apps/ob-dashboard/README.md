@@ -75,7 +75,9 @@ root to check the broken and fixed fixtures and the built dashboard with tempora
 The proof isolates the shell on PATH, checks both signed-in pages, suppresses client
 JavaScript to trigger `jasperHydrates` (exit 2), then removes the shell from PATH
 (exit 1). It also exercises failed and lost saves, redirects, a hidden marker,
-timeout, unsafe cleanup and a revision mismatch. Each case checks for leftover
+timeout, unsafe cleanup and a revision mismatch. The Test journey accepts empty and
+populated Steering pages and rejects a page with neither state or one listing the
+smoke fixture. Each case checks for leftover
 sessions and requests and verifies unrelated Test and Live records.
 Only a loopback HTTP origin on 127.0.0.1 with an explicit port accepts and requires
 `--test-store <sqlite file>`. Use a disposable database.

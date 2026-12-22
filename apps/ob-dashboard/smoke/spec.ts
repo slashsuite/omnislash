@@ -61,7 +61,11 @@ const testPage = extract(({ document, window }) => {
     if (path === base + "scoping" && h === title && text.includes("Stage 1 of 7: Intake") &&
       document.querySelector('nav[aria-label="Release pages"] [aria-current="page"]')?.textContent === "Scoping") done = "scoping";
     if (path === base + "gate" && h === title && text.includes("It is at stage 1: Intake.")) done = "gate";
-    if (path === "/projects/test/steering" && h === "Steering" && /showing \d+ of \d+/.test(text) && !text.includes(title)) done = "testSteering";
+    if (path === "/projects/test/steering" && h === "Steering" && !text.includes(title)) {
+      const rows = document.querySelectorAll('main tbody th[scope="row"]').length;
+      const empty = Array.from(document.querySelectorAll("main h2")).some(el => el.textContent === "No releases are at Steering.");
+      if (rows ? !empty && text.includes(`showing ${rows} of `) : empty) done = "testSteering";
+    }
   }
   return { active: !!raw, title, key, done, redirected: !!navigation?.redirectCount };
 });

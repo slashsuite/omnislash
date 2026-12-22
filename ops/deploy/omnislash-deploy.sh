@@ -93,7 +93,8 @@ served() {
 }
 
 smoke() {
-  local report=$tmp/journey.json start rc=0 result=error
+  local report=$tmp/journey.json start rc=0 result=error step=""
+  local -a step_args=()
   start=$(now) || return 1
   # Leave time for session revocation, then force the whole process group down.
   if (( SECONDS < 1020 )); then
@@ -115,15 +116,20 @@ smoke() {
           all(.steps[]; .reached == true and .completed == true)))) |
       {revision,started_at,finished_at,result}' "$report" >"$tmp/validated"; then
     result=$(jq -r .result "$tmp/validated") || return 1
+    if [[ $result != pass ]]; then
+      step=$(jq -r '.failed_step | strings | select(test("\\A[A-Za-z][A-Za-z -]{0,39}\\z"))' "$report") || return 1
+    fi
   else
+    step=evidence
     log "Jasper smoke unavailable or invalid evidence"
     jq -n --arg revision "$target_sha" --arg started_at "$start" --arg finished_at "$(now)" \
       '{revision:$revision,started_at:$started_at,finished_at:$finished_at,result:"error"}' >"$tmp/validated" || return 1
   fi
+  if [[ -n $step ]]; then step_args=(--step "$step"); fi
   timeout -k 5 20 ob deploy smoke record --target "$TARGET" --sha "$target_sha" --result "$result" \
-    --report-file "$tmp/validated" --at "$start" >"$tmp/receipt" &&
+    --report-file "$tmp/validated" --at "$start" "${step_args[@]}" >"$tmp/receipt" &&
     grep -q "^recorded smoke $result " "$tmp/receipt" || return 1
-  log "Jasper smoke $result"
+  log "Jasper smoke $result${step:+ ($step)}"
 }
 
 exec 9>>"$state/deploy.lock"
