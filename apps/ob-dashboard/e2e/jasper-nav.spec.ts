@@ -1,9 +1,12 @@
 import { execFileSync } from "node:child_process";
 import { mkdir } from "node:fs/promises";
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { expectNoSideScroll, openPage } from "./nav.ts";
 import { textUnder } from "./text-size.ts";
 import { BASE_URL, cliEnv, SEED_SCRIPT } from "./world.ts";
+
+const headerProjects = (page: Page) => page.getByRole("navigation", { name: "Pages", exact: true, includeHidden: true })
+  .getByRole("link", { name: "Projects", exact: true, includeHidden: true });
 
 test.beforeAll(() => {
   // Reserve the shared gate releases before navigation creates any intake requests.
@@ -49,6 +52,7 @@ test("navigate Jasper pages, switch workspaces and sign out", async ({ page, con
       await expect(menu).toBeVisible();
       const banner = page.getByRole("banner");
       await expect(banner).toHaveCSS("height", "57px");
+      await expect(headerProjects(page)).toHaveAttribute("href", base);
       if (workspace === "Test") {
         await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
         await expect(banner.getByText("TEST", { exact: true })).toBeInViewport({ ratio: 1 });
@@ -143,4 +147,31 @@ test("Projects keeps the header until sign-in and restores it on return", async 
   await expect(header).toHaveCount(0);
   await page.evaluate(() => window.__TSR_ROUTER__!.navigate({ to: "/projects" }));
   await checkProjects();
+});
+
+test("missing releases keep their workspace until leaving Projects", async ({ page, context }, info) => {
+  const phone = info.project.name === "phone";
+  await page.setViewportSize(phone ? { width: 390, height: 844 } : { width: 1440, height: 900 });
+  await context.addCookies([{ name: "jasper_session", value: "intake-token", url: BASE_URL, httpOnly: true }]);
+  const banner = page.getByRole("banner");
+  const pill = banner.getByText("TEST", { exact: true });
+  const menu = page.getByRole("complementary", { name: "Menu" });
+  for (const release of ["PRJ-99999/R1", "TEST-99999/R1/intake", "TEST-99999/R1"]) {
+    const isTest = release.startsWith("TEST-");
+    await openPage(page, `/projects/releases/${release}`);
+    if (isTest) await expect(pill).toBeVisible();
+    else await expect(pill).toHaveCount(0);
+    await expect(headerProjects(page)).toHaveAttribute("href", isTest ? "/projects/test" : "/projects");
+    await expect(banner.getByText(/^online/)).toBeInViewport({ ratio: 1 });
+    if (phone) await menu.getByText(/^Menu:/).click();
+    await expect(menu.getByRole("link", { name: isTest ? "Test" : "Live", exact: true })).toHaveAttribute("aria-current", "true");
+  }
+  if (phone) await banner.getByText("Menu", { exact: true }).click();
+  await headerProjects(page).click();
+  await expect(page).toHaveURL("/projects/test");
+  await expect(page.getByRole("heading", { name: "Projects", exact: true })).toBeVisible();
+  await expect(pill).toBeVisible();
+  await expect(banner.getByText(/^online/)).toBeInViewport({ ratio: 1 });
+  await openPage(page, "/queue");
+  await expect(headerProjects(page)).toHaveAttribute("href", "/projects");
 });
