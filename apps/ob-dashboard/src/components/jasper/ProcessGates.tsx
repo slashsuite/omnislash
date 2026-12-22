@@ -10,7 +10,7 @@ function Gate({ number, title, rule, children }: {
   children: ReactNode;
 }) {
   return (
-    <section className={card} aria-label={title}>
+    <section className={`${card} scroll-mt-20`} aria-label={title} id={number === 4 ? "data-map" : undefined} tabIndex={number === 4 ? -1 : undefined}>
       <div className="flex items-center gap-3">
         <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-current/5 font-semibold">{number}</span>
         <div>
@@ -45,33 +45,43 @@ function Rows({ rows, none }: { rows: [string, string][][]; none?: string | unde
 }
 
 type Field = Evidence["fields"][number];
-const columns = "lg:grid-cols-[3fr_4fr_3fr_3fr_minmax(5rem,1fr)]";
-const control = "min-h-11 max-w-full rounded-lg border border-current/25 px-3 py-2 text-left text-base";
-const handlingOf = (field: Field) => field.handling || "Not recorded";
+const control = "min-h-11 min-w-0 rounded-lg border border-current/25 px-2 py-2 text-left text-base";
+const handlingOf = ({ handling }: Field) =>
+  handling.includes(". ") || handling.length > 48 ? null : handling.replace(/\.+$/, "") || "Not recorded";
+const dimensions = [
+  { key: "role", label: "Role", all: "All roles" },
+  { key: "flowStep", label: "Flow step", all: "All flow steps" },
+] as const;
+type Dimension = typeof dimensions[number];
 
-/** One table from lg. Below it, name and handling lead each field and the places sit side by side. */
-function FieldRows({ fields }: { fields: Field[] }) {
+function FieldRows({ fields, visible }: { fields: Field[]; visible: Dimension[] }) {
   if (!fields.length) return <p>Not recorded</p>;
+  const columns = [
+    "lg:grid-cols-[3fr_4fr_3fr_3fr_5rem]",
+    "lg:grid-cols-[3fr_4fr_3fr_3fr_3fr_5rem]",
+    "lg:grid-cols-[3fr_4fr_3fr_3fr_3fr_3fr_5rem]",
+  ][visible.length];
+  const cells = [
+    { key: "name", label: "Field name", place: "max-lg:col-span-2 max-lg:font-semibold" },
+    { key: "handling", label: "Planned handling", place: "max-lg:col-span-2" },
+    ...visible.map(({ key, label }) => ({ key, label, place: "" })),
+    { key: "location", label: "Current location", place: "" },
+    { key: "source", label: "True source", place: "" },
+    { key: "sensitive", label: "Sensitive", place: "max-lg:flex max-lg:items-baseline max-lg:gap-2" },
+  ] as const;
   return (
     <div>
-      {/* Sits under the app header while the rows scroll. Each row keeps its own labels for a screen reader. */}
       <div aria-hidden="true" className={`sticky top-(--app-header) z-5 hidden gap-3 border-b border-current/20 bg-white py-2 text-sm font-medium lg:grid ${columns}`}>
-        {["Field name", "Planned handling", "Current location", "True source", "Sensitive"].map(label => <span key={label}>{label}</span>)}
+        {cells.map(({ label }) => <span key={label}>{label}</span>)}
       </div>
       <ol className="divide-y divide-current/20">
         {fields.map((field, index) => (
           <li key={index} className="py-3 lg:py-2">
             <dl className={`grid grid-cols-2 gap-x-3 gap-y-1 ${columns}`}>
-              {([
-                ["Field name", field.name, "max-lg:col-span-2 max-lg:font-semibold"],
-                ["Planned handling", field.handling, "max-lg:col-span-2"],
-                ["Current location", field.location, ""],
-                ["True source", field.source, ""],
-                ["Sensitive", field.sensitive ? "Yes" : "No", "max-lg:col-span-2 max-lg:flex max-lg:items-baseline max-lg:gap-2"],
-              ] as const).map(([label, value, place]) => (
-                <div key={label} className={`min-w-0 ${place}`}>
-                  <dt className={`text-sm font-medium ${label === "Field name" ? "sr-only" : "lg:sr-only"}`}>{label}</dt>
-                  <dd className="whitespace-pre-wrap">{value || "Not recorded"}</dd>
+              {cells.map(({ key, label, place }) => (
+                <div key={key} className={`min-w-0 ${place}`}>
+                  <dt className={`text-sm font-medium ${key === "name" ? "sr-only" : "lg:sr-only"}`}>{label}</dt>
+                  <dd className="whitespace-pre-wrap">{key === "sensitive" ? (field.sensitive ? "Yes" : "No") : field[key] || "Not recorded"}</dd>
                 </div>
               ))}
             </dl>
@@ -84,32 +94,64 @@ function FieldRows({ fields }: { fields: Field[] }) {
 
 function DataMap({ fields }: { fields: Field[] }) {
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState("all");
-  if (fields.length <= 10) return <FieldRows fields={fields} />;
-  const sensitive = fields.filter(field => field.sensitive);
+  const [selected, setSelected] = useState({ role: "", flowStep: "" });
+  const [sensitiveOnly, setSensitiveOnly] = useState(false);
+  const [filter, setFilter] = useState("");
+  const visible = dimensions.filter(({ key }) => fields.some(field => field[key]));
+  if (fields.length <= 10) return <FieldRows fields={fields} visible={visible} />;
+  const sensitive = fields.filter(field => field.sensitive).length;
   const handling = new Map<string, number>();
-  for (const field of fields) handling.set(handlingOf(field), (handling.get(handlingOf(field)) ?? 0) + 1);
-  const filters: [id: string, text: string, count: number][] = [["all", "All", fields.length], ["sensitive", "Sensitive", sensitive.length]];
-  // Handling is free text. With many different texts the buttons say nothing, and the search still finds them.
-  if (handling.size <= 8) for (const [text, count] of [...handling].sort((a, b) => b[1] - a[1])) filters.push(["=" + text, text, count]);
+  for (const field of fields) {
+    const label = handlingOf(field);
+    if (!label) continue;
+    handling.set(label, (handling.get(label) ?? 0) + 1);
+  }
+  const labels = handling.size <= 8 ? [...handling].sort((a, b) => b[1] - a[1]) : [];
   const words = query.trim().toLowerCase();
-  const shown = (filter === "sensitive" ? sensitive : fields).filter(field =>
-    (!filter.startsWith("=") || filter === "=" + handlingOf(field)) &&
-    [field.name, field.location, field.source, field.handling].map(value => value || "Not recorded").join(" ").toLowerCase().includes(words));
+  const shown = fields.filter(field =>
+    (!sensitiveOnly || field.sensitive) &&
+    (!filter || filter === handlingOf(field)) &&
+    visible.every(({ key }) => !selected[key] || selected[key] === (field[key] || "Not recorded")) &&
+    [field.name, field.location, field.source, field.handling, ...visible.map(({ key }) => field[key])]
+      .map(value => value || "Not recorded").join(" ").toLowerCase().includes(words));
+  const button = `${control} shrink-0 cursor-pointer aria-pressed:bg-current/10 aria-pressed:font-semibold`;
   return (
-    <details className="open:space-y-3">
-      <summary className="cursor-pointer">{fields.length} fields, {sensitive.length} sensitive</summary>
-      <label className="grid max-w-md">Search fields
-        <input type="search" className={control} value={query} onChange={event => setQuery(event.target.value)} />
-      </label>
-      <div role="group" aria-label="Filter fields" className="flex flex-wrap gap-2">
-        {filters.map(([id, text, count]) => (
-          <button key={id} type="button" aria-pressed={filter === id} onClick={() => setFilter(id)}
-            className={`${control} cursor-pointer aria-pressed:bg-current/10 aria-pressed:font-semibold`}>{text} {count}</button>
+    <details className="open:space-y-2">
+      <summary className="cursor-pointer">{fields.length} fields, {sensitive} sensitive</summary>
+      <div className="grid grid-cols-2 gap-2 lg:flex">
+        <input aria-label="Search fields" placeholder="Search fields" type="search" className={`${control} col-span-2 lg:flex-1`}
+          value={query} onChange={event => setQuery(event.target.value)} />
+        {visible.map(({ key, label, all }) => {
+          const values = new Set(fields.map(field => field[key] || ""));
+          if (values.delete("")) values.add("Not recorded");
+          return (
+            <select key={key} aria-label={label} className={`${control} lg:max-w-64`} value={selected[key]}
+              onChange={event => setSelected({ ...selected, [key]: event.target.value })}>
+              <option value="">{all}</option>
+              {[...values].map(value => <option key={value}>{value}</option>)}
+            </select>
+          );
+        })}
+      </div>
+      <div role="group" aria-label="Filter fields" className="flex gap-2 lg:flex-wrap">
+        <button type="button" className={button} aria-pressed={!filter && !sensitiveOnly}
+          onClick={() => { setFilter(""); setSensitiveOnly(false); }}>All {fields.length}</button>
+        <button type="button" className={button} aria-pressed={sensitiveOnly}
+          onClick={() => setSensitiveOnly(!sensitiveOnly)}>Sensitive {sensitive}</button>
+        {labels.length > 0 && (
+          <select aria-label="Planned handling" className={`${control} flex-1 lg:hidden`}
+            value={filter} onChange={event => setFilter(event.target.value)}>
+            <option value="">All handling</option>
+            {labels.map(([text, count]) => <option key={text} value={text}>{text} {count}</option>)}
+          </select>
+        )}
+        {labels.map(([text, count]) => (
+          <button key={text} type="button" className={`${button} hidden lg:block`} aria-pressed={filter === text}
+            onClick={() => setFilter(filter === text ? "" : text)}>{text} {count}</button>
         ))}
       </div>
       <p aria-live="polite">Showing {shown.length} of {fields.length}</p>
-      {shown.length > 0 && <FieldRows fields={shown} />}
+      {shown.length > 0 && <FieldRows fields={shown} visible={visible} />}
     </details>
   );
 }

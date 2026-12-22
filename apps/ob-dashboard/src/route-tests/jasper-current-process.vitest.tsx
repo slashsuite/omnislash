@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { ProcessEditor } from "../components/jasper/CurrentProcessPage.tsx";
+import { CurrentProcessPage, ProcessEditor } from "../components/jasper/CurrentProcessPage.tsx";
 import { ProcessGates } from "../components/jasper/ProcessGates.tsx";
 import { Baseline } from "../components/jasper/Baseline.tsx";
 
@@ -187,6 +187,7 @@ it("finds a field by its text, its handling or its sensitivity", () => {
   screen.getByText("Showing 2 of 12");
   expect(screen.queryByText("Item 8")).toBeNull();
   screen.getByText("Item 9");
+  fireEvent.click(filters.getByRole("button", { name: "All 12" }));
   fireEvent.click(filters.getByRole("button", { name: "Sensitive 3", pressed: false }));
   screen.getByText("Showing 3 of 12");
   expect(screen.queryByText("Item 9")).toBeNull();
@@ -260,4 +261,66 @@ it("keeps phase starts in place when moving steps and transfers a removed start"
   expect(save).toHaveBeenLastCalledWith(expect.objectContaining({
     steps: [row("a", "Prepare"), row("c"), row("d", "Finish")],
   }));
+});
+
+it("opens and focuses the saved map again after the reader closes it", () => {
+  const view = {
+    stage: 2, state: "active", baseline: { version: {}, gaps: [] },
+    record: { revision: 1, corrections: [], evidence: {
+      steps: [], exceptions: [], handoffs: [], fields: Array.from({ length: 11 }, (_, i) => ({
+        name: "Item " + i, location: "Shelf", source: "List", sensitive: false, handling: "Keep",
+      })),
+    } },
+  } as unknown as Parameters<typeof CurrentProcessPage>[0]["view"];
+  render(<CurrentProcessPage view={view} params={{ initiative: "sample", release: "first" }} submit={vi.fn()} saveBaseline={vi.fn()} />);
+  const jump = screen.getByRole("link", { name: "Data map, 11 fields" });
+  const fold = screen.getByText("11 fields, 0 sensitive").closest("details");
+  const map = screen.getByRole("region", { name: "Data map" });
+  expect(jump.getAttribute("href")).toBe("#data-map");
+  expect(map.id).toBe("data-map");
+  for (let i = 0; i < 2; i++) {
+    fireEvent.click(jump);
+    expect(document.activeElement).toBe(map);
+    expect(fold?.open).toBe(true);
+    expect(screen.queryByRole("combobox", { name: "Role" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Flow step" })).toBeNull();
+    fireEvent.click(screen.getByText("11 fields, 0 sensitive"));
+    expect(fold?.open).toBe(false);
+  }
+});
+
+it("combines role, flow step, search, sensitivity and short handling labels", () => {
+  const note = "Keep. Review before release";
+  const long = "x".repeat(49);
+  const map = (length: number) => <ProcessGates drafter={null} evidence={{
+    steps: [], exceptions: [], handoffs: [], noExceptions: true, noHandoffs: true,
+    fields: Array.from({ length }, (_, i) => ({
+      name: "Item " + i, location: "Shelf", source: i ? "List" : "Ledger", sensitive: i < 6,
+      role: i === 2 ? "" : i === 3 ? "Lead" : "Clerk", flowStep: i === 4 ? "Step 1" : "Step 2",
+      handling: i === 9 ? long : i === 10 ? note : i === 5 ? "Drop" : i ? "Keep." : "Keep",
+    })),
+  }} />;
+  const { rerender } = render(map(1));
+  screen.getByText("Clerk");
+  screen.getByText("Step 2");
+  expect(screen.queryByRole("combobox")).toBeNull();
+  rerender(map(11));
+  fireEvent.click(screen.getByText("11 fields, 6 sensitive"));
+  screen.getByText(note);
+  screen.getByText(long);
+  expect(screen.getAllByRole("button").map(b => b.textContent)).toEqual(["All 11", "Sensitive 6", "Keep 8", "Drop 1"]);
+  const role = screen.getByRole("combobox", { name: "Role" });
+  expect(within(role).getAllByRole("option").map(o => o.textContent)).toEqual(["All roles", "Clerk", "Lead", "Not recorded"]);
+  const search = screen.getByRole("searchbox");
+  fireEvent.change(search, { target: { value: "clerk step 2" } });
+  screen.getByText("Showing 8 of 11");
+  fireEvent.change(search, { target: { value: "" } });
+  fireEvent.change(role, { target: { value: "Clerk" } });
+  fireEvent.change(screen.getByRole("combobox", { name: "Flow step" }), { target: { value: "Step 2" } });
+  fireEvent.click(screen.getByRole("button", { name: "Sensitive 6" }));
+  fireEvent.click(screen.getByRole("button", { name: "Keep 8" }));
+  screen.getByText("Showing 2 of 11");
+  fireEvent.change(search, { target: { value: "Ledger" } });
+  screen.getByText("Showing 1 of 11");
+  screen.getByText("Item 0");
 });

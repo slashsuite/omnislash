@@ -102,14 +102,19 @@ export async function processStory(s: Store) {
   ]);
   await save(original);
   expect(await read()).toMatchObject({ revision, facts: { processValidated: true, mapValidated: true } });
-  await save({ ...original, steps: [{ ...step, phase: " " }] });
+  await save({ ...original, steps: [{ ...step, phase: " " }], fields: [{ ...field, role: " ", flowStep: "" }] });
   const unchanged = await read();
   expect(unchanged).toMatchObject({ revision, facts: { processValidated: true, mapValidated: true } });
   expect(unchanged.evidence).toEqual(original);
   await expect(save({ ...original, steps: [{ ...step, extra: "Unknown" }] } as unknown as Evidence)).rejects.toThrow("Use only");
+  for (const key of ["role", "flowStep"]) {
+    for (const value of ["x".repeat(301), "two\nlines"]) {
+      await expect(save({ ...original, fields: [{ ...field, [key]: value }] })).rejects.toThrow("Use only");
+    }
+  }
   let current = original;
   for (const [patch, shared] of [
-    ...[{ location: "Shelf" }, { sensitive: true }, { handling: "Delete" }].map(
+    ...[{ role: "Clerk" }, { role: "Clerk", flowStep: "Before step 1" }, { location: "Shelf" }, { sensitive: true }, { handling: "Delete" }].map(
       (change): [Partial<Evidence>, boolean] => [{ fields: [{ ...field, ...change }] }, false],
     ),
     ...[
@@ -133,6 +138,7 @@ export async function processStory(s: Store) {
     current = { ...current, ...patch };
     await save(current);
     revision++;
+    expect((await read()).evidence).toEqual(current);
     expect((await read()).facts).toMatchObject({ processValidated: !shared, mapValidated: false });
     if (shared) await sign("process");
     await sign("data");
@@ -141,7 +147,7 @@ export async function processStory(s: Store) {
       expect(await read()).toMatchObject({ revision, facts: { processValidated: true, mapValidated: true } });
     }
   }
-  expect(await q.select().from(t.processValidation)).toHaveLength(revision * 2 - 3);
+  expect(await q.select().from(t.processValidation)).toHaveLength(revision * 2 - 5);
   expect((await q.select().from(t.initiativeRelease))[0]?.stage).toBe(2);
   await save({ ...current, noExceptions: false, exceptions: [], noHandoffs: false, handoffs: [] });
   revision++;
