@@ -29,12 +29,16 @@ for (const workspace of ["live", "test"]) {
     await expect(page.locator("html[data-hydrated]")).toBeAttached();
     const list = page.getByRole("list", { name: "Recorded steps" });
     const diagram = page.getByRole("region", { name: "Process diagram" });
-    await expect(phone ? diagram : list).toHaveCount(0);
-    const steps = phone ? list.getByRole("listitem") : diagram.getByRole("article");
-    await expect(steps).toHaveText(phone ? [
+    const steps = list.getByRole("listitem");
+    await expect(steps).toHaveText([
       /^1Role: Stock clerk.*Path: Main.*Count stock/, /^2Role: Supervisor.*Path: Recount.*Check discrepancies/,
-    ] : ["1Count stock", "2Check discrepanciesPath: Recount"]);
-    if (!phone) {
+    ]);
+    if (phone) {
+      await expect(diagram).toHaveCount(0);
+    } else {
+      await expect(diagram.getByRole("link")).toHaveText(["1", "2"]);
+      expect(await diagram.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+      expect(await diagram.evaluate(node => node.getBoundingClientRect().height)).toBeLessThan(200);
       await diagram.focus();
       await expect(diagram).toBeFocused();
       // The sticky role labels stay inside the diagram, so they never cover the app header.
@@ -61,6 +65,16 @@ for (const workspace of ["live", "test"]) {
     ]);
     await expect(edit).toHaveCount(0);
     await capture("recorded");
+    if (!phone) {
+      await diagram.getByRole("link", { name: "Step 2, Supervisor" }).click();
+      const target = page.locator("#step-2:target");
+      await expect(target).toBeInViewport({ ratio: 1 });
+      expect(await target.evaluate(card =>
+        card.getBoundingClientRect().top >= document.querySelector("header")!.getBoundingClientRect().bottom,
+      )).toBe(true);
+      await page.goBack();
+      await expect(page).toHaveURL(/current-process$/);
+    }
     await openPage(page, `/projects/releases/${empty}/R1/current-process`);
     await expect(page.getByText("Morgan Lee (PM) drafts this.")).toBeVisible();
     await expect(edit).toHaveCount(0);
