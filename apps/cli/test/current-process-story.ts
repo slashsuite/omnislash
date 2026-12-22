@@ -102,6 +102,11 @@ export async function processStory(s: Store) {
   ]);
   await save(original);
   expect(await read()).toMatchObject({ revision, facts: { processValidated: true, mapValidated: true } });
+  await save({ ...original, steps: [{ ...step, phase: " " }] });
+  const unchanged = await read();
+  expect(unchanged).toMatchObject({ revision, facts: { processValidated: true, mapValidated: true } });
+  expect(unchanged.evidence).toEqual(original);
+  await expect(save({ ...original, steps: [{ ...step, extra: "Unknown" }] } as unknown as Evidence)).rejects.toThrow("Use only");
   let current = original;
   for (const [patch, shared] of [
     ...[{ location: "Shelf" }, { sensitive: true }, { handling: "Delete" }].map(
@@ -110,6 +115,10 @@ export async function processStory(s: Store) {
     ...[
       { steps: [{ ...step, path: "Alternate" }] },
       { steps: [step, { ...step, step: "Check" }] },
+      { steps: [{ ...step, step: "Check" }, step] },
+      { steps: [{ ...step, step: "Check", phase: "Prepare" }, step] },
+      { steps: [{ ...step, step: "Check", phase: "Review" }, step] },
+      { steps: [{ ...step, step: "Check" }, { ...step, phase: "Review" }] },
       { steps: [{ ...step, step: "Check" }, step] },
       { exceptions: [{ exception: "Missing label" }], noExceptions: false },
       { handoffs: [{ today: "Desk", destination: "Queue" }], noHandoffs: false },
@@ -138,7 +147,7 @@ export async function processStory(s: Store) {
   revision++;
   await expect(sign("process")).rejects.toThrow("incomplete");
   await expect(sign("data")).rejects.toThrow("incomplete");
-  await expect(save({ ...current, steps: [{ ...step, step: "1234567890" }] })).rejects.toThrow("held");
+  await expect(save({ ...current, steps: [{ ...step, phase: "1234567890" }] })).rejects.toThrow("held");
   expect((await read()).facts.namesAndPlacesOnly).toBe(false);
   expect(JSON.stringify(await read())).not.toContain("1234567890");
   await expect(save(original)).rejects.toThrow("hold");

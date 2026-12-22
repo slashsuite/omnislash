@@ -166,3 +166,54 @@ it("folds the data map only above ten fields and reports sensitive fields", () =
   fireEvent.click(summary);
   expect(details?.open).toBe(true);
 });
+
+it("links phase boundaries to grouped steps without renumbering the walk", () => {
+  render(<ProcessGates drafter={null} evidence={{
+    steps: [
+      { lane: "Clerk", path: "Main", step: "Start" },
+      { lane: "Lead", path: "Main", step: "Read", phase: "Review" },
+      { lane: "Clerk", path: "Main", step: "Check" },
+      { lane: "Lead", path: "Main", step: "File", phase: "Finish" },
+    ],
+    noExceptions: true, exceptions: [], noHandoffs: true, handoffs: [], fields: [],
+  }} />);
+  const diagram = within(screen.getByRole("region", { name: "Process diagram" }));
+  expect(diagram.getAllByRole("link").map(link => [
+    link.style.gridRow, link.style.gridColumn, link.getAttribute("aria-label"), link.getAttribute("href"),
+  ])).toEqual([
+    ["1", "3 / span 2", "Phase 1, Review", "#phase-1"],
+    ["1", "5 / span 1", "Phase 2, Finish", "#phase-2"],
+    ["2", "2", "Step 1, Clerk", "#step-1"],
+    ["3", "3", "Step 2, Lead", "#step-2"],
+    ["2", "4", "Step 3, Clerk", "#step-3"],
+    ["3", "5", "Step 4, Lead", "#step-4"],
+  ]);
+  for (const [id, name] of [["phase-1", "Phase 1 · Review"], ["phase-2", "Phase 2 · Finish"]] as const)
+    expect(screen.getByRole("heading", { name }).parentElement?.id).toBe(id);
+  const ids = (name: string) => within(screen.getByRole("list", { name })).getAllByRole("listitem").map(row => row.id);
+  expect(ids("Recorded steps")).toEqual(["step-1"]);
+  expect(ids("Phase 1 steps")).toEqual(["step-2", "step-3"]);
+  expect(ids("Phase 2 steps")).toEqual(["step-4"]);
+});
+
+it("keeps phase starts in place when moving steps and transfers a removed start", async () => {
+  const save = vi.fn(async () => "");
+  const row = (step: string, phase = "") => ({ step, phase, path: "Main", lane: "Clerk" });
+  render(<ProcessEditor save={save} initial={{
+    steps: [row("a", "Prepare"), row("b"), row("c"), row("d")],
+    noExceptions: true, exceptions: [], noHandoffs: true, handoffs: [], fields: [],
+  }} />);
+  fireEvent.change(screen.getByLabelText("Phase that starts at step 3"), { target: { value: "Finish" } });
+  const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+  click("Move step 3 up");
+  click("Save evidence");
+  expect(save).toHaveBeenLastCalledWith(expect.objectContaining({
+    steps: [row("a", "Prepare"), row("c"), row("b", "Finish"), row("d")],
+  }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Remove step 3" }).hasAttribute("disabled")).toBe(false));
+  click("Remove step 3");
+  click("Save evidence");
+  expect(save).toHaveBeenLastCalledWith(expect.objectContaining({
+    steps: [row("a", "Prepare"), row("c"), row("d", "Finish")],
+  }));
+});

@@ -11,7 +11,8 @@ import { lockIntakeRows, releaseWorkspace } from "./release-intake.ts";
 import { ownsWrite, resolveActor, type StaffDirectory } from "./staff.ts";
 
 export type Evidence = {
-  steps: { path: string; step: string; lane: string }[];
+  /** A phase starts at this step and runs until the next named step. */
+  steps: { path: string; step: string; lane: string; phase?: string }[];
   exceptions: { exception: string }[];
   noExceptions: boolean;
   handoffs: { today: string; destination: string }[];
@@ -59,7 +60,12 @@ function clean(input: Evidence): Evidence {
   }
   const { noExceptions, noHandoffs } = input;
   valid(typeof noExceptions === "boolean" && typeof noHandoffs === "boolean");
-  const steps = rows(input.steps, ["path", "step", "lane"]);
+  valid(Array.isArray(input.steps));
+  // Omit blank names so revisions without phases compare exactly as before.
+  const steps = rows(
+    input.steps.map((row) => ({ phase: "", ...row })),
+    ["path", "step", "lane", "phase"],
+  ).map(({ phase, ...row }) => (phase ? { ...row, phase } : row));
   const exceptions = rows(input.exceptions, ["exception"]);
   const handoffs = rows(input.handoffs, ["today", "destination"]);
   const fields = rows(input.fields, ["name", "location", "source", "sensitive", "handling"]);
