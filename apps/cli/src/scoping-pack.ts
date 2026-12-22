@@ -67,14 +67,15 @@ export async function saveScopingPack(s: Store, directory: StaffDirectory, perso
   const keys = ["initiative", "release", "workspace", "key", "action", "expected"];
   if (input?.action === "record") keys.push("text", "fields", "recipients", "staffRule", "lawfulGround", "reviewer", "requirement", "criterion");
   if (!input || Object.keys(input).some(k => !keys.includes(k)) || !named(input.initiative) || !named(input.release) ||
-    !named(input.key) || (input.expected !== null && !named(input.expected))) throw new Error("Invalid pack target");
+    !named(input.key) || !/^(PRJ|TEST)-\d+$/.test(input.initiative) || !/^R\d+$/.test(input.release) ||
+    !/^[CP]-[1-9]\d*$/.test(input.key) || (input.expected !== null && !named(input.expected))) throw new Error("Invalid pack target");
   if (input.action === "check" && named(input.expected)) return writePackV2(s, directory, personId, input);
   if (input.action !== "record" || !named(input.text, 2000) || !named(input.lawfulGround) || !named(input.reviewer) ||
     !list(input.fields) || !list(input.recipients) || !["SR-1","SR-2","SR-4","not_applicable"].includes(input.staffRule) ||
     !validLink(input.requirement) || !validLink(input.criterion)) throw new Error("Invalid pack fields");
   const { initiative, release, workspace, key, expected, text, lawfulGround, reviewer, fields, recipients, staffRule } = input;
   const releaseId = initiative + "/" + release;
-  if (expected && (await resolveActor(s, directory, { personId }, { releaseId }))?.roles.includes("pm")) {
+  if (expected && !await smokeSubject(s, personId) && (await resolveActor(s, directory, { personId }, { releaseId }))?.roles.includes("pm")) {
     const r = s.t.packRevision;
     const [old] = await s.q.select().from(r).where(eq(r.id, expected));
     if (old?.release_id === releaseId && old.key === key && JSON.parse(old.record).evidence.kind === "document")
@@ -83,8 +84,8 @@ export async function saveScopingPack(s: Store, directory: StaffDirectory, perso
   const rows = await planList(s, { initiative, release });
   function resolve({ key, revision }: Link, kind: string) {
     const row = rows.find(r => r.key === key && r.kind === kind);
-    if (!row) throw new Error("Incomplete pack links");
-    return { key, revision, id: row.id };
+    // An empty id fails linked() only after the writer checks access and the expected version.
+    return { key, revision, id: row?.id ?? "" };
   }
   const record: PackRecord = { text, lawfulGround, reviewer, fields, recipients, staffRule, evidence: {
     kind: "plan", requirement: resolve(input.requirement, "requirement"), criterion: resolve(input.criterion, "criterion"),

@@ -4,6 +4,7 @@ import { staffDirectoryFor } from "../../../../cli/src/staff-admin.ts";
 
 const denied = "Sign in as the assigned PM, IO or deputy IO.";
 const messages = new Map([
+  ["A known release is required.", "Check the pack item and reload Scoping."],
   ["Invalid pack target", "Check the pack item and reload Scoping."],
   ["Invalid pack fields", "Complete all fields. Use up to 2000 characters for the item, 300 per other value and 20 lines per list."],
   ["Stale pack revision", "This item changed. Reload Scoping before trying again."],

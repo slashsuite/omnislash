@@ -19,6 +19,8 @@ test("pack details and failures stay private and smoke sessions cannot check", a
     const input = { initiative: key, release: "R1", workspace: "live", key: "C-1", action: "check", expected: "old" } as const;
     for (const session of [null, { person: { personId, staff: true }, smoke: true }])
       expect((await writePack(s, session, input)).error).toContain("Sign in");
+    const unknown = await writePack(s, { person: { personId, staff: true }, smoke: false }, { ...input, release: "R99" });
+    expect(unknown.error).toBe("Check the pack item and reload Scoping.");
     const read = (id: number) => loadScoping(s, key, "R1", id);
     const other = await read(ownerId);
     expect(other).not.toHaveProperty("pack");

@@ -38,6 +38,11 @@ export async function scopingPackStory(s: Store) {
   await setReleaseState(s, releaseId, { from: "paused", to: "active" });
   expect(await read()).toMatchObject({ canRecord: true, nextClaim: "C-1", nextPurpose: "P-1" });
   const before = await events();
+  const missing = { ...base, requirement: { key: "F99", revision: 1 } };
+  await expect(save(missing, ownerId)).rejects.toThrow("Write owner required");
+  await expect(save({ ...missing, workspace: "test" })).rejects.toThrow("unfrozen");
+  await expect(save(missing)).rejects.toThrow("Incomplete pack links");
+  await expect(save({ ...base, initiative: "bad" })).rejects.toThrow("Invalid pack target");
   for (const who of [ownerId, otherId, io]) await expect(save(base, who)).rejects.toThrow();
   const endsAt = new Date(Date.now() + 86400000).toISOString();
   await appointGrant(s, directory, manager, { kind: "deputy", releaseId, role: "pm", decisions: ["freeze"], grantee: other, endsAt });
@@ -91,6 +96,9 @@ export async function scopingPackStory(s: Store) {
   const change = { ...base, key: item.key, expected: item.expected };
   await expect(save(change)).rejects.toThrow("links to a document");
   await expect(save(change, ownerId)).rejects.toThrow("Write owner");
+  await s.q.update(p).set({ google_sub: "jasper-smoke" }).where(eq(p.id, personId));
+  await expect(save(change)).rejects.toThrow("unfrozen");
+  await s.q.update(p).set({ google_sub: manager }).where(eq(p.id, personId));
   await check(item.key, item.expected);
   expect(await passes()).toBe(true);
   await planSet(s, (await planRead(s, initiative + ":AC1")).id, { expect: 1, title: "New test" });
