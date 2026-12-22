@@ -27,9 +27,14 @@ for (const workspace of ["live", "test"]) {
     await openPage(page, `/projects/releases/${recorded}/R1/current-process`);
     await page.reload();
     await expect(page.locator("html[data-hydrated]")).toBeAttached();
-    await expect(page.getByRole("region", { name: "Process walk" }).getByRole("listitem")).toContainText([
-      /Stock clerk.*Main.*Count stock/, /Supervisor.*Recount.*Check discrepancies/,
+    const steps = page.getByRole("list", { name: "Recorded steps" }).getByRole("listitem");
+    await expect(steps).toContainText([
+      /1.*Stock clerk.*Path: Main.*Count stock/, /2.*Supervisor.*Path: Recount.*Check discrepancies/,
     ]);
+    for (const row of await steps.all()) {
+      await expect(row).toBeVisible();
+      expect(await row.evaluate(node => node.scrollWidth <= node.clientWidth && node.scrollHeight <= node.clientHeight)).toBe(true);
+    }
     await expect(page.getByText("Damaged packaging")).toBeVisible();
     await expect(page.getByText("Stock register", { exact: true })).toBeVisible();
     await expect(page.getByText("Catalogue")).toBeVisible();
