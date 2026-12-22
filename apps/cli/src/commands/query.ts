@@ -1,3 +1,5 @@
+import { ticketPrs } from "../ticket-prs.ts";
+import { asStore } from "../db/store.ts";
 import { decisionsForItem, renderDecision } from "../decisions.ts";
 import { type Ctx, requireItem } from "../ctx.ts";
 import { AppError, UsageError } from "../errors.ts";
@@ -110,6 +112,7 @@ export async function cmdShow(ctx: Ctx): Promise<void> {
           task_detail: taskDetail,
           detail,
           events: [],
+          prs: await ticketPrs(asStore(store), id, item.project_id, taskDetail?.pr_url),
           decisions,
         },
         null,
