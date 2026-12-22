@@ -66,10 +66,10 @@ interface World {
   slashslash: string;
   ssRef: string;
   obRef: string;
-  personalRef: string;
+  missingRef: string;
 }
 
-/** A tracker with a slashslash ticket, an omnislash ticket and a personal one; slashslash's checkout is mapped. */
+/** A tracker with a slashslash ticket, an omnislash ticket and a ticket without a checkout; slashslash's checkout is mapped. */
 async function world(): Promise<World> {
   const omnislash = checkout("omnislash");
   const slashslash = checkout("slashslash");
@@ -79,13 +79,14 @@ async function world(): Promise<World> {
   await setProjectKey(db, "slashslash", "SS");
   await registerTestProject(db, { name: "omnislash", kind: "side" });
   await setProjectKey(db, "omnislash", "OB").catch(() => {});
-  await registerTestProject(db, { name: "personal", kind: "home" });
+  const missingProject = `missing-${crypto.randomUUID().slice(0, 12).replaceAll("-", "")}`;
+  await registerTestProject(db, { name: missingProject, kind: "home" });
   await setConfig(db, "repo_checkouts", JSON.stringify({ slashslash, omnislash }));
   const ss = await createItem(db, { type: "task", title: "Ship the pricing page", projectId: "slashslash" });
   const ob = await createItem(db, { type: "task", title: "An omnislash change", projectId: "omnislash" });
-  const personal = await createItem(db, { type: "task", title: "A personal errand", projectId: "personal" });
+  const missing = await createItem(db, { type: "task", title: "An errand", projectId: missingProject });
   const refOf = (id: string) => (db.query("SELECT ref FROM item WHERE id = ?").get(id) as { ref: string | null }).ref ?? id;
-  const w = { dbPath, omnislash, slashslash, ssRef: refOf(ss), obRef: refOf(ob), personalRef: refOf(personal) };
+  const w = { dbPath, omnislash, slashslash, ssRef: refOf(ss), obRef: refOf(ob), missingRef: refOf(missing) };
   db.close();
   return w;
 }
@@ -156,15 +157,15 @@ describe("the local enqueue builds in the ticket's project (OB-2130)", () => {
     expect(row!.worktree).toBe(`${w.omnislash}.${w.obRef.toLowerCase()}`);
   });
 
-  test("a project with no checkout here (personal) keeps the cwd; --repo still overrides the ticket's project", async () => {
+  test("a project with no checkout here keeps the cwd; --repo still overrides the ticket's project", async () => {
     const w = await world();
     stubGit();
     const other = checkout("widgets");
     const t3 = installFakeT3([w.omnislash, other]);
     cleanup.push(t3.restore);
-    const personal = await inDir(w.omnislash, w.dbPath, ["spinoff", w.personalRef, ...NO_CHECK]);
-    expect(personal.code).toBe(0);
-    expect((await listSpinoffs(openDb(w.dbPath))).find((r) => r.ticket_ref === w.personalRef)!.repo).toBe(w.omnislash);
+    const fallback = await inDir(w.omnislash, w.dbPath, ["spinoff", w.missingRef, ...NO_CHECK]);
+    expect(fallback.code).toBe(0);
+    expect((await listSpinoffs(openDb(w.dbPath))).find((r) => r.ticket_ref === w.missingRef)!.repo).toBe(w.omnislash);
 
     const overridden = await inDir(w.omnislash, w.dbPath, ["spinoff", w.ssRef, "--repo", other, ...NO_CHECK]);
     expect(overridden.code).toBe(0);
