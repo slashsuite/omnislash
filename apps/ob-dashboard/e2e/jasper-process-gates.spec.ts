@@ -37,16 +37,14 @@ for (const workspace of ["live", "test"]) {
     if (!phone) {
       await diagram.focus();
       await expect(diagram).toBeFocused();
-      if (workspace === "test") {
-        const banner = page.getByRole("complementary").filter({ hasText: /^TEST$/ });
-        const top = await banner.evaluate(node => node.getBoundingClientRect().top);
-        await diagram.evaluate((node, y) => window.scrollBy(0, node.getBoundingClientRect().top - y), top);
-        const left = await diagram.evaluate(node => node.getBoundingClientRect().left);
-        expect(await banner.evaluate((node, x) => {
-          const bounds = node.getBoundingClientRect();
-          return node.contains(document.elementFromPoint(x + 20, bounds.top + bounds.height / 2));
-        }, left)).toBe(true);
-      }
+      // The sticky role labels stay inside the diagram, so they never cover the app header.
+      const covered = await diagram.evaluate(node => {
+        const header = document.querySelector("header")!;
+        window.scrollBy(0, node.getBoundingClientRect().top);
+        const { left, top } = node.getBoundingClientRect();
+        return { top, header: header.contains(document.elementFromPoint(left + 20, header.clientHeight / 2)) };
+      });
+      expect(covered).toEqual({ top: 0, header: true });
     }
     for (const row of await steps.all()) {
       await expect(row).toBeVisible();

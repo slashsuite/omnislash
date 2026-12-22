@@ -81,9 +81,10 @@ test("built Intake protects the release and reflects sponsor assignment", async 
     expect(await page(testIntake)).not.toContain("Missing pencils");
     await post("intake-token");
     expect(await page(testIntake)).toContain("Missing pencils");
+    const header = (html: string) => html.match(/<header\b[^>]*>.*?<\/header>/s)?.[0];
     for (const suffix of ["", "/requests/new", "/my-work", "/steering"]) {
       const testPath = "/projects/test" + suffix;
-      expect(await page(testPath)).toContain(">TEST<");
+      expect(header(await page(testPath))).toContain(">TEST<");
       expect(await page("/projects" + suffix)).not.toContain(">TEST<");
       expect((await get(testPath, "")).headers.get("location")).toContain("/projects/sign-in");
     }
@@ -91,7 +92,8 @@ test("built Intake protects the release and reflects sponsor assignment", async 
       const live = path.replace("intake", screen);
       const testPath = live.replace("PRJ-1", demo.key);
       const valid = await page(testPath);
-      expect(valid).toContain(">TEST<");
+      expect(header(valid)).toContain(">TEST<");
+      expect(valid.match(/>TEST</g)).toHaveLength(1);
       const liveHtml = await page(live);
       expect(liveHtml).not.toContain(">TEST<");
       for (const [html, title] of [[valid, "Practice order"], [liveHtml, "Stock review"]] as const) {
