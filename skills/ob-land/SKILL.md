@@ -9,7 +9,7 @@ description: >
   1-4a on its own branch (check mergeability, gate, push, open the PR, hand off with the
   URL) and STOPS; it never merges. The team's SENTINEL runs steps 2-5 on the PR
   (the architect only for its own chart and docs(skill) PRs and a spike's report
-  PR): gate the PR head, squash-merge, deploy, close (a chart or docs(skill) PR has no ticket to close).
+  PR): gate the PR head, squash-merge, deploy, and close build tickets only.
 ---
 
 **Ticket links.** In user-facing text, link every ticket mention, including repeats, table entries and both ends of a range. Show only the full ticket key. For ob, replace both REF tokens in `[REF](https://omnislash.madangryscientist.com:5070/tickets/REF)`. For other trackers use the ticket’s own URL. Preserve literal commands and code.
@@ -39,11 +39,11 @@ Land one ob ticket onto its PR target (normally `main`) through a pull request; 
 - Step 2: the two `ob lease acquire` lines only, with `--holder architect-<team>`. No `ob spinoff handoff` and no `ob spinoff phase`.
 - Step 3: the target check, and the local-only checks whose paths the PR touches (normally none). The verdict item does not apply. The land guard takes the row's `base_sha` as `--base` and, as `--subject`, the subject step 4b writes for this repo.
 - Step 4b: merge when the CI gate on the PR head is green and the report answers the spike's `## Questions` (`ob-architect`, Spikes). It gets no skill review. Before merging or closing (also on the step 1 shortcut), verify the owner decision against the latest handoff timestamp and row in `ob show <spike>`, parent findings and accepted PR head SHA. Merge only that SHA. If the decision no longer matches after untagging, restore `ob tag <spike> for-owner needs-owner` immediately for a pending reviewed answer and ask again. A changed head, including a rebase, requires rework instead. Before sending back a conflict, red gate or changed report, run `ob tag <spike> for-owner` with `needs-owner` absent, invalidate acceptance with `ob note` naming the handoff and head, and cancel the planned merge. Release both leases and queue the failure to the same builder with `t3_thread_send`. The builder fixes on the branch, pushes, waits for green CI, repeats claims review and hands off again; the architect receives the revision directly and waits for fresh owner acceptance before starting again at step 1. A known flake follows 4b's flake rule, with the leases released while it waits. The subject follows step 4b's rule for the repo. `--body-file` is the PR body as it stands, with no `State:` line and no approval line. Run 4b's land guard with that subject and body.
-- Step 5: on both first run and recovery, apply the post-merge CI and deployment branch rules below. On the deployment branch, verify successful deployment of the merged SHA with `ob deploy status` or run the required deploy and confirm success. If deploying a newer tip, verify it contains the merge. Keep the spike open if deployment is pending, failed or unverified. Record what it settled and the PR URL with `ob note <spike>`, then release both leases with `--holder architect-<team>`. Never run `ob close` or `ob spinoff reconcile` on it: tell the owner it is ready, and only the owner closes it. After that, remove its worktree and branch as `ob-architect` says.
+- Step 5: on both first run and recovery, apply the post-merge CI and deployment branch rules below. On the deployment branch, verify successful deployment of the merged SHA with `ob deploy status` or run the required deploy and confirm success. If deploying a newer tip, verify it contains the merge. If deployment is pending, failed or unverified, do not tell the owner it is ready. Record what it settled and the PR URL with `ob note <spike>`, then release both leases with `--holder architect-<team>`. Never run `ob close` or `ob spinoff reconcile` on it: tell the owner it is ready, and only the owner closes it. After that, remove its worktree and branch as `ob-architect` says.
 
 Except while GitHub is down (below), the merge is a GitHub squash of the PR, never a local squash pushed to `main`, and nobody pushes to `main`.
 
-**GitHub outage exception for proven main targets only.** Stop if the target is unknown, is not `main`, or a fresh merge check against fetched `main` cannot confirm a clean merge. Never infer the target from an outage. When githubstatus.com shows an outage, or `gh` keeps failing, gated work may land without a PR: the architect or sentinel that gates it squashes it onto `main` and pushes. Every other step still applies: the gate, the verdict (step 1), the deploy and `ob close`. The closing note (`ob close --note`) says it landed without a PR because GitHub was down. A builder still never lands its own work. A chart or `docs(skill)` change has no verdict and no `ob close`: its squash commit body carries the skill review record instead of a PR body. With no PR there is no CI: run the repo's gate locally, and report the merge SHA in place of the PR URL. A spike's report has no verdict to check: squash it with its report PR body, and its close note names the merge SHA in place of the PR URL and says GitHub was down.
+**GitHub outage exception for proven main targets only.** Stop if the target is unknown, is not `main`, or a fresh merge check against fetched `main` cannot confirm a clean merge. Never infer the target from an outage. When githubstatus.com shows an outage, or `gh` keeps failing, gated work may land without a PR: the architect or sentinel that gates it squashes it onto `main` and pushes. Every other step still applies: the gate, the verdict (step 1), the deploy and `ob close`. The closing note (`ob close --note`) says it landed without a PR because GitHub was down. A builder still never lands its own work. A chart or `docs(skill)` change has no verdict and no `ob close`: its squash commit body carries the skill review record instead of a PR body. With no PR there is no CI: run the repo's gate locally, and report the merge SHA in place of the PR URL. For an accepted spike report, skip the verdict, squash with its report PR body and follow the spike's step 5, recording the merge SHA and outage instead of the PR URL.
 
 **CI replaces the local typecheck and test re-run.** `.github/workflows/ci.yml` runs the `gate` job on
 every PR: `ob gate run`, the repo's `gate.json` (moon `:typecheck :test :lint`, the state-machine check and the workflow check, OS-210). A green `gate` check on the **current PR head SHA** is the gate for
@@ -298,7 +298,7 @@ reach for a timer.
 
 **`ob deploy run --sha` deploys omnislash.** The proof is `ob deploy status` reading `ok` at that sha for target `omnislash`.
 
-Then:
+Then, for a build:
 
 ```
 ob close <n> --note 'gate: CI gate success on <sha> (typecheck+test); local-only: <what ran>; done: <checked myself>; on builder evidence: <items>; taste: <whose yes>; waived: <none or what, why>; <PR URL>'
@@ -330,5 +330,5 @@ gateable`). An architect that reads one for a ticket already merged and closed h
 
 Report the PR URL and the merge SHA.
 
-Criterion: the squash SHA is deployed and recorded `ok` (`ob deploy status`), item closed, leases
+Criterion: the squash SHA is deployed and recorded `ok` (`ob deploy status`), build ticket closed if applicable, leases
 released under the same holder (a chart or `docs(skill)` PR has no item to close and no leases to release), the PR URL reported.
