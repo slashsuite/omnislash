@@ -13,8 +13,7 @@ import { recordNoFlakeSlot, refuseHeldFlakeSlot } from "../../../../platform/cli
 import { recordParallel, refuseHeldRepoSlot } from "../../../../platform/cli-coord/src/spinoff-repo-slot.ts";
 import { pausedRowReason, recordAllowPaused, refusePausedProject } from "../../../../platform/cli-coord/src/spinoff-paused.ts";
 import { parseOutputStyleSetting } from "../../../../platform/cli-coord/src/spinoff-style.ts";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Store } from "../db/store.ts";
 import { AppError, UsageError } from "../errors.ts";
@@ -2244,7 +2243,7 @@ import {
   orderJournal,
   JOURNAL_TYPES,
 } from "../commands/log.ts";
-import { getCursorFor } from "../settings.ts";
+import { getCursorFor, settingFor } from "../settings.ts";
 import { jobHealth } from "../jobs.ts";
 import { canonicalDeployAt, DEPLOY_RESULTS, listDeployStatus, listDeploys, recordDeploy, recordSmoke, smokeInputProblem } from "../commands/deploy.ts";
 import { computeAlerts, filterSnoozed, snoozeAlert } from "../commands/alerts.ts";
@@ -3102,7 +3101,10 @@ export async function whatsappSend(store: Store, req: WhatsappSendRequest, deps:
       if (!BASE64_RE.test(data_base64)) throw new ApiFault("invalid_request", 400, "'file.data_base64' is not base64");
       // Under a private directory, for the bridge to read during the send: it runs as this same user, and it
       // takes a path rather than bytes. Described again here, so the allow-list holds for any caller.
-      dir = mkdtempSync(join(tmpdir(), "ob-whatsapp-send-"));
+      // The bridge refuses a path outside its media roots, so the directory is made in its outbox.
+      const outbox = expandHome(await settingFor(store, "whatsapp_outbox_dir"));
+      mkdirSync(outbox, { recursive: true, mode: 0o700 });
+      dir = mkdtempSync(join(outbox, "ob-whatsapp-send-"));
       const path = join(dir, name);
       writeFileSync(path, Buffer.from(data_base64, "base64"), { mode: 0o600 });
       file = describeAttachment(path);
@@ -3150,7 +3152,7 @@ import {
   type CiDeps,
   type GithubRest,
 } from "../ci-main.ts";
-import { readGithubToken } from "../net.ts";
+import { expandHome, readGithubToken } from "../net.ts";
 import { teamInScope } from "./scope-filter.ts";
 import type { CiMainNotifyResponse, CiMainResponse, GithubHooksResponse } from "./contract.ts";
 import type { NightEndRequest, NightEndResponse, NightResponse, NightStartRequest, NightStartResponse } from "./contract.ts";
