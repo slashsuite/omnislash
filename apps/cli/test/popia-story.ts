@@ -40,7 +40,11 @@ export async function popiaStory(s: Store) {
   await refuse(recordItem(s, rel, "POP-15", record, pm, 1), "Unknown POPIA item POP-15");
   await refuse(signItem(s, rel, "POP-15", cleared, io, 1), "Unknown POPIA item POP-15");
   await refuse(reopenItems(s, rel, { "POP-15": 1 }, "Change", pm), "Unknown POPIA item POP-15");
+  const old = Object.fromEntries(all.map(id => [id, 1]));
   await markDiscovery(s, rel, discovery, pm, intake);
+  const before = await rows();
+  await refuse(markDiscovery(s, rel, ["POP-1"], pm, intake, old), "changed since");
+  expect(await rows()).toEqual(before);
   await markDiscovery(s, rel, discovery, pm, intake);
   await refuse(recordItem(s, rel, "POP-2", record, io, 2), "Requires pm");
   await refuse(signItem(s, rel, "POP-2", cleared, io, 2), "PM record required");

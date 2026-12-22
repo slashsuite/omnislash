@@ -19,7 +19,7 @@ export function ReleaseHeader({ header, current }: { header: Header; current: st
     <header className="space-y-3">
       <Breadcrumbs items={[
         { label: "Projects", href: workspace === "test" ? "/projects/test" : "/projects" },
-        initiative, release, RELEASE_TABS.find(tab => tab.value === current)?.label,
+        initiative, release, current === "popia" ? "POPIA" : RELEASE_TABS.find(tab => tab.value === current)?.label,
       ]} />
       <h1 className="text-3xl font-semibold">{header.title}</h1>
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">

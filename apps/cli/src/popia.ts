@@ -1,3 +1,4 @@
+import { UsageError } from "./errors.ts";
 import { and, eq, inArray } from "drizzle-orm";
 import type { Store } from "./db/store.ts";
 
@@ -26,22 +27,22 @@ type Action = "open" | "mark" | "record" | "sign" | "reopen";
 type Decision = "cleared" | "not_applicable" | "adverse";
 
 function key({ initiative, release }: Release) {
-  if (!/^[A-Z][A-Z0-9]*-[0-9]+$/.test(initiative)) throw new Error("Invalid initiative");
-  if (!/^R[0-9]+$/.test(release)) throw new Error("Invalid release");
+  if (!/^[A-Z][A-Z0-9]*-[0-9]+$/.test(initiative)) throw new UsageError("Invalid initiative");
+  if (!/^R[0-9]+$/.test(release)) throw new UsageError("Invalid release");
   return { initiative, release };
 }
 
 function role(actor: Actor, ...allowed: Role[]) {
   const found = allowed.find(r => actor.roles.includes(r));
-  if (!found || !actor.email.trim()) throw new Error("Requires " + allowed.join(" or "));
+  if (!found || !actor.email.trim()) throw new UsageError("Requires " + allowed.join(" or "));
   return found;
 }
 
 function checkId(id: string) {
-  if (!ids.includes(id)) throw new Error("Unknown POPIA item " + id);
+  if (!ids.includes(id)) throw new UsageError("Unknown POPIA item " + id);
 }
 
-async function checklist(store: Store, rel: Release, lock = false) {
+export async function checklist(store: Store, rel: Release, lock = false) {
   const { initiative, release } = key(rel);
   const t = store.t.popiaItem;
   const query = store.q.select().from(t).where(and(eq(t.initiative, initiative), eq(t.release, release))).orderBy(t.pop_id);
@@ -58,7 +59,7 @@ export async function openChecklist(store: Store, rel: Release, actor: Actor, at
   const rows = ids.map(pop_id => ({ ...key(rel), pop_id }));
   await store.txn("open POPIA checklist", async tx => {
     const inserted = await tx.q.insert(tx.t.popiaItem).values(rows).onConflictDoNothing().returning();
-    if (inserted.length !== ids.length) throw new Error("Checklist already open");
+    if (inserted.length !== ids.length) throw new UsageError("Checklist already open");
     await tx.q.insert(tx.t.popiaHistory).values(rows.map(row => ({
       ...row, action: "open", actor: actor.email, actor_role, at,
       payload: JSON.stringify({ discovery: 0, revision: 1 }),
@@ -75,8 +76,8 @@ async function edit(store: Store, rel: Release, actor: Actor, actor_role: Role, 
     const t = tx.t.popiaItem;
     for (const pop_id of targets) {
       const row = rows.get(pop_id);
-      if (!row) throw new Error("Checklist not open");
-      if (revisions && row.revision !== revisions[pop_id]) throw new Error(pop_id + " changed since you read it");
+      if (!row) throw new UsageError("Checklist not open");
+      if (revisions && row.revision !== revisions[pop_id]) throw new UsageError(pop_id + " changed since you read it");
       const fields = await change(row, tx);
       if (!fields) continue;
       const patch = { ...fields, revision: row.revision + 1 };
@@ -90,13 +91,13 @@ async function edit(store: Store, rel: Release, actor: Actor, actor_role: Role, 
 }
 
 function unsigned(row: Item) {
-  if (row.decision !== null) throw new Error(row.pop_id + " already signed, reopen it first");
+  if (row.decision !== null) throw new UsageError(row.pop_id + " already signed, reopen it first");
 }
 
-export async function markDiscovery(store: Store, rel: Release, popIds: string[], actor: Actor, at = new Date().toISOString()) {
+export async function markDiscovery(store: Store, rel: Release, popIds: string[], actor: Actor, at = new Date().toISOString(), expected?: Record<string, number>) {
   popIds.forEach(checkId);
   const marked = new Set(popIds);
-  await edit(store, rel, actor, role(actor, "pm"), at, "mark", ids, null, async row => {
+  await edit(store, rel, actor, role(actor, "pm"), at, "mark", ids, expected ?? null, async row => {
     const discovery = Number(marked.has(row.pop_id));
     if (discovery === row.discovery) return null;
     unsigned(row);
@@ -105,12 +106,12 @@ export async function markDiscovery(store: Store, rel: Release, popIds: string[]
 }
 
 async function evidenceJson(tx: Store, evidence: string[]) {
-  if (!Array.isArray(evidence) || !evidence.every(id => typeof id === "string")) throw new Error("Invalid evidence ids");
+  if (!Array.isArray(evidence) || !evidence.every(id => typeof id === "string")) throw new UsageError("Invalid evidence ids");
   if (!evidence.length) return "[]";
   const t = tx.t.item;
   const rows = await tx.q.select({ id: t.id }).from(t).where(inArray(t.id, evidence));
   const present = new Set(rows.map(row => row.id));
-  for (const id of evidence) if (!present.has(id)) throw new Error("Unknown evidence item " + id);
+  for (const id of evidence) if (!present.has(id)) throw new UsageError("Unknown evidence item " + id);
   return JSON.stringify(evidence);
 }
 
@@ -119,9 +120,9 @@ export async function recordItem(store: Store, rel: Release, id: string,
   await edit(store, rel, actor, role(actor, "pm"), at, "record", [id], { [id]: expectedRevision }, async (row, tx) => {
     unsigned(row);
     const { applicable, evidence = [], reason } = record;
-    if (typeof applicable !== "boolean") throw new Error("Applicability required");
-    if (applicable && !evidence.length) throw new Error("Applicable item requires evidence");
-    if (!applicable && !reason?.trim()) throw new Error("Non-applicable item requires a reason");
+    if (typeof applicable !== "boolean") throw new UsageError("Applicability required");
+    if (applicable && !evidence.length) throw new UsageError("Applicable item requires evidence");
+    if (!applicable && !reason?.trim()) throw new UsageError("Non-applicable item requires a reason");
     return { applicable: Number(applicable), evidence: await evidenceJson(tx, evidence), reason: reason ?? null,
       recorded_by: actor.email, recorded_at: at };
   });
@@ -130,19 +131,19 @@ export async function recordItem(store: Store, rel: Release, id: string,
 export async function signItem(store: Store, rel: Release, id: string,
   signature: { decision: Decision; exception?: boolean; exceptionEvidence?: string[] }, actor: Actor, expectedRevision: number, at = new Date().toISOString()) {
   const decided_role = role(actor, "io", "deputy_io");
-  if (actor.session !== true) throw new Error("Signing requires a session");
+  if (actor.session !== true) throw new UsageError("Signing requires a session");
   await edit(store, rel, actor, decided_role, at, "sign", [id], { [id]: expectedRevision }, async (row, tx) => {
     unsigned(row);
-    if (row.applicable === null) throw new Error("PM record required");
+    if (row.applicable === null) throw new UsageError("PM record required");
     if (decided_role === "deputy_io" && row.recorded_by?.trim().toLowerCase() === actor.email.trim().toLowerCase())
-      throw new Error("Deputy cannot approve their own record");
+      throw new UsageError("Deputy cannot approve their own record");
     const { decision, exception = false, exceptionEvidence = [] } = signature;
     if (decision !== "adverse" && decision !== (row.applicable ? "cleared" : "not_applicable"))
-      throw new Error("Decision disagrees with applicability");
-    if (typeof exception !== "boolean") throw new Error("Invalid exception flag");
-    if (!exception && exceptionEvidence.length) throw new Error("Exception evidence requires an exception");
-    if (exception && decision !== "cleared") throw new Error("Exception requires cleared decision");
-    if (exception && !exceptionEvidence.length) throw new Error("Exception requires evidence");
+      throw new UsageError("Decision disagrees with applicability");
+    if (typeof exception !== "boolean") throw new UsageError("Invalid exception flag");
+    if (!exception && exceptionEvidence.length) throw new UsageError("Exception evidence requires an exception");
+    if (exception && decision !== "cleared") throw new UsageError("Exception requires cleared decision");
+    if (exception && !exceptionEvidence.length) throw new UsageError("Exception requires evidence");
     return { decision, exception: Number(exception), exception_evidence: await evidenceJson(tx, exceptionEvidence),
       decided_by: actor.email, decided_role, decided_at: at };
   });
@@ -150,8 +151,8 @@ export async function signItem(store: Store, rel: Release, id: string,
 
 export async function reopenItems(store: Store, rel: Release, revisions: Record<string, number>, reason: string,
   actor: Actor, at = new Date().toISOString()) {
-  if (!reason.trim()) throw new Error("Reopening requires a reason");
-  if (!Object.keys(revisions).length) throw new Error("Select items to reopen");
+  if (!reason.trim()) throw new UsageError("Reopening requires a reason");
+  if (!Object.keys(revisions).length) throw new UsageError("Select items to reopen");
   await edit(store, rel, actor, role(actor, "pm", "io", "deputy_io"), at, "reopen", Object.keys(revisions), revisions,
     async () => ({ decision: null, exception: 0, exception_evidence: "[]", decided_by: null, decided_role: null,
       decided_at: null, reopened_reason: reason }));

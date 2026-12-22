@@ -30,6 +30,9 @@ for (const workspace of ["live", "test"] as const) {
       expect(crumbs.getByRole("link", { name: "Projects" }).getAttribute("href"))
         .toBe(live ? "/projects" : "/projects/test");
     }
+    rerender(<ReleaseHeader header={header} current="popia" />);
+    expect(within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByText("POPIA")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "POPIA" })).toBeNull();
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(header.title);
     expect(screen.getByText(live ? "No sponsor yet" : "Sponsor lead@example.test")).toBeTruthy();
     expect(!!screen.queryByText(/Requested by/)).toBe(live);

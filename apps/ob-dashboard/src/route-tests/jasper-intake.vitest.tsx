@@ -99,3 +99,16 @@ it("keeps the untrimmed draft through previews and save errors until Cancel", as
   expect(onClose).toHaveBeenCalledOnce();
   expect(save).toHaveBeenCalledTimes(2);
 });
+
+it.each([true, false])("links POPIA when discovery passes = %s", pass => {
+  vi.spyOn(Route, "useParams").mockReturnValue({ initiative: "TEST-1", release: "R1" });
+  vi.spyOn(Route, "useLoaderData").mockReturnValue({
+    initiative: { key: "TEST-1" }, release: { stage: 1, seq: 1 }, workspace: "test",
+    request: { ...edit.fields, revision: 1, who_today: "Team", safe_example: "Sample" },
+    checks: [{ id: "discovery", label: "Discovery POPIA", pass, gaps: [] }], decisions: ["start_discovery"], history: [],
+  } as never);
+  render(<Page />);
+  expect(screen.getByRole("link", { name: "Open POPIA items" }).getAttribute("href")).toBe("/projects/releases/TEST-1/R1/popia");
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Start discovery" }).disabled).toBe(!pass);
+  expect(!!screen.queryByText("Start discovery opens when all five checks pass.")).toBe(!pass);
+});

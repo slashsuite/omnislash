@@ -46,7 +46,9 @@ export function ReadinessChecks({ rows, view, names, go }: {
             : <StatusPill tone="wait">Pending</StatusPill>}
         </div>
         {action && <>
-          {place ? <button type="button" className="text-left underline underline-offset-4" onClick={() => go(place)}>{action.text}</button>
+          {check.id === "check-6" ? <a className="inline-flex min-h-11 items-center underline"
+            href={`/projects/releases/${view.header.initiative}/${view.header.release}/popia`}>{action.text}</a>
+            : place ? <button type="button" className="text-left underline underline-offset-4" onClick={() => go(place)}>{action.text}</button>
             : <p>{action.text}</p>}
           <p className="text-sm">Waiting on: {name ? name + " (" + action.role + ")" : action.role}</p>
         </>}
