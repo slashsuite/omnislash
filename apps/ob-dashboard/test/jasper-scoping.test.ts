@@ -215,7 +215,7 @@ test("requirement status is editable without changing readiness, coverage or sco
   const data = { initiative: "PRJ-14", release: "R1", workspace: "live" as const };
   const load = async () => (await loadScoping(s, data.initiative, data.release))!;
   const { checks, coverage, scopeCounts } = await load();
-  for (const scope_state of ["proposed", "to_confirm", "confirmed", ""]) {
+  for (const scope_state of ["proposed", "to_confirm", "confirmed", ""] as const) {
     const req = await planRead(s, data.initiative + ":F1");
     expect(await scopingWrite(s, directory, session, {
       ...data, kind: "requirement", id: req.id, expect: req.revision, fields: { scope_state },
