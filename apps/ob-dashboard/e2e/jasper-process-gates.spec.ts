@@ -27,10 +27,17 @@ for (const workspace of ["live", "test"]) {
     await openPage(page, `/projects/releases/${recorded}/R1/current-process`);
     await page.reload();
     await expect(page.locator("html[data-hydrated]")).toBeAttached();
-    const steps = page.getByRole("list", { name: "Recorded steps" }).getByRole("listitem");
-    await expect(steps).toContainText([
+    const list = page.getByRole("list", { name: "Recorded steps" });
+    const diagram = page.getByRole("region", { name: "Process diagram" });
+    await expect(phone ? diagram : list).toHaveCount(0);
+    const steps = phone ? list.getByRole("listitem") : diagram.getByRole("article");
+    await expect(steps).toHaveText(phone ? [
       /^1Role: Stock clerk.*Path: Main.*Count stock/, /^2Role: Supervisor.*Path: Recount.*Check discrepancies/,
-    ]);
+    ] : ["1Count stock", "2Check discrepanciesPath: Recount"]);
+    if (!phone) {
+      await diagram.focus();
+      await expect(diagram).toBeFocused();
+    }
     for (const row of await steps.all()) {
       await expect(row).toBeVisible();
       expect(await row.evaluate(node => [node, ...node.querySelectorAll("*")].every(element =>
