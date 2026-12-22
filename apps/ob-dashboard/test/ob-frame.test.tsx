@@ -1,4 +1,4 @@
-// OS-24: the OB header nav lists the pages that exist (Home, Queue, Alerts, Tokens, Models, Timeline, Machine, Overview, Schedules), in that order, and marks
+// OS-24: the OB header nav lists the pages that exist (Home, Projects, Queue, Alerts, Tokens, Models, Timeline, Machine, Overview, Schedules), in that order, and marks
 // the current one with aria-current. The e2e (e2e/home.spec.ts) checks the same at desktop and phone width.
 import { describe, expect, mock, test } from "bun:test";
 import { renderToString } from "react-dom/server";
@@ -55,6 +55,7 @@ describe("ObFrame nav (OS-24)", () => {
       const links = navLinks(await header(page));
       expect(links.map((l) => [l.href, l.label])).toEqual([
         ["/", "Home"],
+        ["/projects", "Projects"],
         ["/queue", "Queue"],
         ["/alerts", "Alerts"],
         ["/tokens", "Tokens"],
@@ -79,6 +80,7 @@ describe("ObFrame nav (OS-24)", () => {
     const links = navLinks(html);
     expect(links.map((l) => l.href)).toEqual([
       "/?team=slash",
+      "/projects",
       "/queue?team=slash",
       "/alerts?team=slash",
       "/tokens?team=slash",

@@ -1,5 +1,5 @@
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import { AppShell, AppShellBrand, Select, Tabs } from "@slashsuite/ui-react";
+import { AppShell, AppShellBrand, Container, Select, Tabs } from "@slashsuite/ui-react";
 import { type ChangeEvent, type ReactNode, useEffect } from "react";
 import { LiveBadge } from "../../../../platform/dashboard-kit/src/components/LiveBadge.tsx";
 import type { ProjectGroup } from "../../../../platform/dashboard-kit/src/server/groups.ts";
@@ -8,9 +8,11 @@ import { AlertBell } from "./AlertBell.tsx";
 // OB-2207: the OB dashboard's header: the app name (the way home), the page nav, then the team filter, the alert
 // bell and the live badge. OS-24 (OB-2199 step 8): the nav lists only the pages that exist; OS-25 added Queue and
 // OS-27 Timeline, and OS-308 Overview. Below `md` AppShell moves the nav into its Menu, so every page stays reachable
-// on a phone.
+// on a phone. Projects sits right after Home and always links to bare /projects: its pages have their own sign-in and
+// workspaces, so the team filter does not travel there, and RootLayout renders them without this frame.
 const PAGES = [
   { label: "Home", href: "/" },
+  { label: "Projects", href: "/projects" },
   { label: "Queue", href: "/queue" },
   { label: "Alerts", href: "/alerts" },
   { label: "Tokens", href: "/tokens" },
@@ -64,12 +66,15 @@ export function ObFrame({ children, groups = [] }: { children: ReactNode; groups
   };
   return (
     // 0.11 sets running text at 1rem; the OB dashboard keeps the 14px step, as the dashboard does.
-    // The machine's graph is wider than the page's column, so /machine takes the whole width (MachinePage pads the rest).
+    // The header bleeds edge to edge on every page, so the page nav (Projects included) keeps its row on a desktop
+    // instead of folding into the Menu inside the 72rem column. Every page but /machine puts its content back in the
+    // standard Container with the shell's own vertical padding; the machine's graph is wider than the column, so
+    // /machine takes the whole width (MachinePage pads the rest).
     <AppShell
       density="compact"
-      bleed={pathname === "/machine" ? "full" : false}
+      bleed="full"
       brand={<AppShellBrand logo={<img src="/omnislash-logo-light.svg" alt="" />} label="OmniSlash" href={withTeam("/", selectedTeam)} />}
-      nav={<Tabs label="Pages" items={PAGES.map((p) => ({ label: p.label, href: withTeam(p.href, selectedTeam), selected: pathname === p.href }))} />}
+      nav={<Tabs label="Pages" items={PAGES.map((p) => ({ label: p.label, href: p.href === "/projects" ? p.href : withTeam(p.href, selectedTeam), selected: pathname === p.href }))} />}
       controls={
         <>
           <Select
@@ -84,7 +89,13 @@ export function ObFrame({ children, groups = [] }: { children: ReactNode; groups
         </>
       }
     >
-      {children}
+      {pathname === "/machine" ? (
+        children
+      ) : (
+        <div className="py-8">
+          <Container>{children}</Container>
+        </div>
+      )}
     </AppShell>
   );
 }
