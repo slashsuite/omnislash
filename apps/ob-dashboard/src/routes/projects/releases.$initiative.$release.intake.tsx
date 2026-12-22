@@ -1,3 +1,4 @@
+import { TicketMarkdown } from "../../../../../platform/dashboard-kit/src/components/TicketMarkdown.tsx";
 import { CheckAction, CheckSummary } from "../../components/jasper/CheckActions.tsx";
 import { checkActions } from "../../lib/check-actions.ts";
 import { StatusPill } from "../../components/jasper/StatusPill.tsx";
@@ -35,7 +36,7 @@ function Intake() {
   return (
     <div className="space-y-5">
       <div className="grid items-start gap-5 md:grid-cols-[3fr_2fr]">
-        <section className={panel}>
+        <section className={`min-w-0 ${panel}`}>
           <div className="flex items-center justify-between">
             <h2 className="text-xl font-semibold">Request</h2>
             {view.canEdit && request && <button className="cursor-pointer rounded-md bg-blue-300 px-4 py-2 font-semibold text-slate-950"
@@ -45,13 +46,14 @@ function Intake() {
               } })}>Edit</button>}
           </div>
           {request ? <dl className="space-y-4">
-            {[
-              ["Problem today", request.problem], ["People and tools", request.who_today],
+            {([
+              ["Problem today", request.problem, true], ["People and tools", request.who_today, true],
               ["Estimated volume", request.volume], ["Time per item", request.time_per_item ?? "Not provided"],
-              ["How to measure success", request.success], ["Safe example", request.safe_example],
-            ].map(([label, value]) => (
+              ["How to measure success", request.success, true], ["Safe example", request.safe_example, true],
+            ] as const).map(([label, value, markdown]) => (
               <div key={label}><dt className="font-semibold text-blue-300">{label}</dt>
-                <dd className="whitespace-pre-wrap">{value}</dd></div>
+                {markdown ? <dd className="text-base"><TicketMarkdown body={value} /></dd>
+                  : <dd className="whitespace-pre-wrap wrap-anywhere">{value}</dd>}</div>
             ))}
           </dl> : <p>No request recorded</p>}
           <p className="text-amber-200">{warning}</p>

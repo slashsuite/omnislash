@@ -1,14 +1,16 @@
 // @vitest-environment happy-dom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { Route } from "../routes/projects/releases.$initiative.$release.intake.tsx";
+import { RequestForm } from "../routes/projects/requests.new.tsx";
 
 vi.mock("@tanstack/react-router", async (original) => ({
   ...await original<typeof import("@tanstack/react-router")>(),
   useRouter: () => ({}),
+  useNavigate: () => vi.fn(),
 }));
-vi.mock("../server/jasper/intake.ts", () => ({}));
-vi.mock("../routes/projects/requests.new.tsx", () => ({}));
+const save = vi.hoisted(() => vi.fn());
+vi.mock("../server/jasper/intake.ts", () => ({ saveJasperRequest: save }));
 
 const Page = Route.options.component as (() => React.ReactElement) & { preload?: () => Promise<void> };
 await Page.preload?.();
@@ -42,4 +44,40 @@ it("keeps held requests with the IO even without name lookup data", () => {
   render(<Page />);
   expect(screen.getByText("1 check open: IO 1")).toBeTruthy();
   expect(screen.getByText("Waiting on: IO")).toBeTruthy();
+});
+
+const edit = {
+  initiative: "Example", release: "R1", revision: 3,
+  fields: { title: "Claims", business: "Sales", problem: "**Old**", whoToday: "Sam",
+    volume: "Daily", timePerItem: "", success: "Faster", safeExample: "Sample" },
+};
+
+it("keeps the untrimmed draft through previews and save errors until Cancel", async () => {
+  const onClose = vi.fn();
+  save.mockResolvedValueOnce({ error: "Stale version" }).mockRejectedValueOnce(new Error());
+  render(<RequestForm workspace="test" edit={edit} onClose={onClose} />);
+  const answer = screen.getByRole<HTMLTextAreaElement>("textbox", { name: /What goes wrong/ });
+  const toggle = screen.getByRole("button", { name: /Preview problem/ });
+  fireEvent.change(answer, { target: { value: "  " } });
+  fireEvent.click(toggle);
+  expect(screen.getByRole("button", { name: "Hide preview problem", expanded: true })).toBe(toggle);
+  expect(screen.getByText("Nothing to preview")).toBeTruthy();
+  const draft = "  [safe](https://example.test) [unsafe](javascript:alert)  ";
+  fireEvent.change(answer, { target: { value: draft } });
+  for (const name of ["safe", "unsafe"]) {
+    expect(fireEvent.click(screen.getByText(name))).toBe(false);
+  }
+  fireEvent.click(toggle);
+  expect(save).not.toHaveBeenCalled();
+  const submit = screen.getByRole("button", { name: "Save" });
+  fireEvent.click(submit);
+  expect((await screen.findByRole("alert")).textContent).toBe("Stale version");
+  expect(save).toHaveBeenCalledWith({ data: { ...edit, fields: { ...edit.fields, problem: draft.trim() } } });
+  fireEvent.click(submit);
+  expect(await screen.findByText(/Could not confirm/)).toBeTruthy();
+  expect(answer.value).toBe(draft);
+  expect(onClose).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(save).toHaveBeenCalledTimes(2);
 });
