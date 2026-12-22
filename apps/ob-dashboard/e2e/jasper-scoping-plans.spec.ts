@@ -17,6 +17,7 @@ for (const workspace of ["live", "test"]) {
     await openPage(page, `/projects/releases/${fixture.id}/scoping`);
     const check = page.getByRole("listitem").filter({ hasText: "Fallback and incident plans" });
     await expect(check).toContainText("Fail");
+    await page.getByRole("tab", { name: "Plans" }).click();
     const fallback = page.getByRole("region", { name: "Fallback plan" });
     const incident = page.getByRole("region", { name: "Incident response" });
     for (const [section, values] of [
@@ -35,7 +36,11 @@ for (const workspace of ["live", "test"]) {
     for (const role of ["pm", "viewer"]) {
       if (role === "viewer") await signIn(fixture.viewer);
       await page.reload();
+      await page.getByRole("tab", { name: "Checks" }).click();
+      await expect(check).toBeVisible();
       await expect(check).toContainText("Pass");
+      await page.getByRole("tab", { name: "Plans" }).click();
+      await expect(page.getByRole("tabpanel", { name: "Plans" })).toBeVisible();
       await expect(fallback).toContainText("Switch to paper");
       await expect(incident).toContainText("Disconnect scanners");
       for (const section of [fallback, incident])

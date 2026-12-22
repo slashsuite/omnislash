@@ -153,6 +153,7 @@ it("does not silently clear an unavailable scope link during a title edit", asyn
 it("keeps an unsuccessful measure edit until the PM cancels", async () => {
   render(
     <ScopingPage
+      section="measures"
       view={view({
         measure: {
           definition: null,
@@ -174,8 +175,8 @@ it("keeps an unsuccessful measure edit until the PM cancels", async () => {
       }}
     />,
   );
-  expect(screen.getAllByRole("heading", { name: /^(Freeze readiness|Team measures)$/ }).map(h => h.textContent))
-    .toEqual(["Freeze readiness", "Team measures"]);
+  expect(screen.getByRole("heading", { name: "Team measures" })).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "Freeze readiness" })).toBeNull();
   screen.getByText("Not set: Register, Count rule, Team sample, Savings formula, Exclusions, Quality limits");
   const edit = screen.getByRole("button", { name: "Edit definition" });
   fireEvent.click(edit);
@@ -282,4 +283,13 @@ it("explains each empty register and removes creation controls when edit access 
     expect(screen.getByText(purpose).textContent).toContain("PM");
     expect(screen.queryByRole("button", { name: "+ Add" })).toBeNull();
   }
+});
+
+it("falls back to Checks for missing plans and counts only open release work", () => {
+  render(<ScopingPage section="plans" view={view({ risks: [
+    { key: "R1", title: "Supply", blocking: false, open: true },
+    { key: "R2", title: "Timing", blocking: true, open: false },
+  ] })} />);
+  expect(screen.getByRole("tab", { name: "Checks", selected: true })).toBeTruthy();
+  expect(screen.getByRole("tab", { name: /Release work.*2/ })).toBeTruthy();
 });

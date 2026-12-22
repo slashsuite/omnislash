@@ -22,7 +22,7 @@ const view: ScopingView = {
 };
 
 function release() {
-  render(<ScopingPage view={view} />);
+  render(<ScopingPage section="work" view={view} />);
   return within(screen.getByRole("region", { name: "Release work" }));
 }
 
@@ -55,7 +55,7 @@ it("combines filters across views and distinguishes no matches from an empty rel
 });
 
 it("shows the empty release without filters", () => {
-  render(<ScopingPage view={{ ...view, questions: [], risks: [] }} />);
+  render(<ScopingPage section="work" view={{ ...view, questions: [], risks: [] }} />);
   screen.getByText("No questions or risks for this release.");
   expect(screen.queryByLabelText("Search work")).toBeNull();
 });

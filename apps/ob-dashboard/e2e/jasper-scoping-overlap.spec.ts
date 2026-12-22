@@ -17,15 +17,23 @@ for (const workspace of ["live", "test"]) {
     await openPage(page, `/projects/releases/${fixture.id}/scoping`);
     const check = page.getByRole("listitem").filter({ hasText: "PM overlap" });
     await expect(check).toContainText("Fail");
+    await page.getByRole("tab", { name: "PM overlap" }).click();
     const section = page.getByRole("region", { name: "PM overlap" });
     await section.getByRole("checkbox", { name: /manually reviewed/ }).check();
     await section.getByLabel("Next review due").fill("2099-01-01");
     await section.getByRole("button", { name: "Record review" }).click();
+    await expect(section.getByText(/Due 2099-01-01/)).toBeVisible();
+    await page.getByRole("tab", { name: "Checks" }).click();
+    await expect(check).toBeVisible();
     await expect(check).toContainText("Pass");
     for (const role of ["pm", "viewer"]) {
       if (role === "viewer") await signIn(fixture.viewer);
       await page.reload();
+      await page.getByRole("tab", { name: "Checks" }).click();
+      await expect(check).toBeVisible();
       await expect(check).toContainText("Pass");
+      await page.getByRole("tab", { name: "PM overlap" }).click();
+      await expect(page.getByRole("tabpanel", { name: "PM overlap" })).toBeVisible();
       await expect(section).toContainText("Due 2099-01-01");
       await expect(section.getByRole("button", { name: "Record review" })).toHaveCount(role === "pm" ? 1 : 0);
       await expectNoSideScroll(page, page.viewportSize()!.width);

@@ -38,7 +38,7 @@ for (const [workspace, key] of [["live", "PRJ-14"], ["test", "TEST-1"]] as const
         .filter(role => actors.includes(role)).map(role => role + " " + actors.filter(a => a === role).length);
       expect(actors.length).toBeGreaterThan(1);
       if (area === "intake") expect(actors).toEqual(["Requester", "PM", "Sponsor", "PM"]);
-      await expect(section.getByText(actors.length + " checks open: " + groups.join(", "), { exact: true })).toBeVisible();
+      await expect(page.getByText(actors.length + " checks open: " + groups.join(", "), { exact: true })).toBeVisible();
       await expect(section).not.toContainText("Not recorded in Jasper yet");
       await expectNoSideScroll(page, width);
       await page.evaluate(() => window.scrollTo(0, 0));

@@ -128,7 +128,63 @@ for (const workspace of ["live", "test"]) {
     await openPage(page, path + "#action-cost");
     await expect(page).toHaveURL(path + "#action-cost");
     await expect(page.locator(":target")).toBeInViewport();
-    await openPage(page, path + "?register=unknown");
+    await openPage(page, path + "?register=unknown&section=unknown");
+    await expect(page.getByRole("tabpanel", { name: "Checks" })).toBeVisible();
     await expect(chip(/^Readiness/)).toHaveAttribute("aria-pressed", "true");
   });
 }
+
+test("readiness tabs preserve both drafts across history, hidden matches and registers", async ({ page, context }, info) => {
+  await page.setViewportSize(info.project.name === "phone" ? { width: 390, height: 844 } : { width: 1440, height: 900 });
+  const fixture = JSON.parse(execFileSync("bun", [SEED_SCRIPT, "overlap", "live"], {
+    env: cliEnv(), encoding: "utf8",
+  })) as { id: string; pm: string };
+  await context.addCookies([{ name: "jasper_session", value: fixture.pm, url: BASE_URL, httpOnly: true }]);
+  const path = `/projects/releases/${fixture.id}/scoping`;
+  await openPage(page, path);
+  const tab = (name: string) => page.getByRole("tab", { name });
+  async function selected(name: string, section: string) {
+    await expect(tab(name)).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tabpanel", { name })).toBeVisible();
+    await expect(page).toHaveURL(path + (section ? "?section=" + section : ""));
+    await expect(page.getByText(/checks open:/)).toBeVisible();
+    await expectNoSideScroll(page, page.viewportSize()!.width);
+  }
+  await selected("Checks", "");
+  const editor = page.getByRole("region", { name: "Scoping editor" });
+  await editor.getByLabel("Planning record").selectOption({ label: "New question" });
+  await editor.getByRole("button", { name: "Add question" }).click();
+  const title = editor.getByLabel("Title");
+  await title.fill("Which delivery window?");
+  await tab("Team measures").click();
+  await selected("Team measures", "measures");
+  await page.getByRole("button", { name: "Edit definition" }).click();
+  const register = page.getByLabel("Register", { exact: true });
+  await register.fill("Deliveries");
+  for (const [name, section] of [
+    ["Release work", "work"], ["PM overlap", "overlap"], ["Cost estimate", "cost"],
+    ["Rollout conditions", "conditions"], ["Plans", "plans"],
+  ] as const) {
+    await tab(name).click();
+    await selected(name, section);
+  }
+  await page.goBack();
+  await selected("Rollout conditions", "conditions");
+  await page.evaluate(() => { location.hash = "action-cost"; });
+  await selected("Checks", "");
+  await expect(title).toHaveValue("Which delivery window?");
+  await page.getByRole("tabpanel", { name: "Team measures", includeHidden: true }).dispatchEvent("beforematch");
+  await selected("Team measures", "measures");
+  await expect(register).toHaveValue("Deliveries");
+  const chips = page.getByRole("navigation", { name: "Scoping registers" });
+  await chips.getByRole("button", { name: /^Risks/ }).click();
+  await expect(page).toHaveURL(path + "?register=risks");
+  await chips.getByRole("button", { name: /^Readiness/ }).click();
+  await selected("Checks", "");
+  await expect(title).toHaveValue("Which delivery window?");
+  await tab("Team measures").click();
+  await selected("Team measures", "measures");
+  await expect(register).toHaveValue("Deliveries");
+  await page.reload();
+  await selected("Team measures", "measures");
+});

@@ -17,6 +17,7 @@ for (const workspace of ["live", "test"]) {
     await openPage(page, `/projects/releases/${fixture.id}/scoping`);
     const check = page.getByRole("listitem").filter({ hasText: "Step conditions" });
     await expect(check).toContainText("Not recorded");
+    await page.getByRole("tab", { name: "Rollout conditions" }).click();
     const section = page.getByRole("region", { name: "Rollout conditions" });
     await section.getByRole("button", { name: "Edit" }).click();
     async function expand() {
@@ -33,12 +34,18 @@ for (const workspace of ["live", "test"]) {
     await expectNoSideScroll(page, page.viewportSize()!.width);
     for (const field of await section.getByRole("textbox").all()) await field.fill("Pilot plan");
     await section.getByRole("button", { name: "Save" }).click();
-    await expect(check).toContainText("Pass");
     await expect(section.getByText("Revision 1")).toBeVisible();
+    await page.getByRole("tab", { name: "Checks" }).click();
+    await expect(check).toBeVisible();
+    await expect(check).toContainText("Pass");
     for (const role of ["pm", "viewer"]) {
       if (role === "viewer") await signIn(fixture.viewer);
       await page.reload();
+      await page.getByRole("tab", { name: "Checks" }).click();
+      await expect(check).toBeVisible();
       await expect(check).toContainText("Pass");
+      await page.getByRole("tab", { name: "Rollout conditions" }).click();
+      await expect(page.getByRole("tabpanel", { name: "Rollout conditions" })).toBeVisible();
       await expand();
       await expect(section.getByText("Pilot plan", { exact: true })).toHaveCount(64);
       await expect(section.getByRole("button", { name: "Edit" })).toHaveCount(role === "pm" ? 1 : 0);

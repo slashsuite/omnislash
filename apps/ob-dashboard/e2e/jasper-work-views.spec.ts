@@ -13,7 +13,7 @@ for (const workspace of ["live", "test"]) {
       env: cliEnv(), encoding: "utf8",
     })) as { id: string; pm: string };
     await context.addCookies([{ name: "jasper_session", value: fixture.pm, url: BASE_URL, httpOnly: true }]);
-    const path = `/projects/releases/${fixture.id}/scoping`;
+    const path = `/projects/releases/${fixture.id}/scoping?section=work`;
     await openPage(page, path);
     const work = page.getByRole("region", { name: "Release work" });
     async function capture(state: string) {
@@ -29,12 +29,15 @@ for (const workspace of ["live", "test"]) {
       ["question", "Confirm the pilot window", "2027-01-12"],
       ["risk", "Supplier lead time", ""],
     ] as const) {
+      await page.getByRole("tab", { name: "Checks" }).click();
       await editor.getByLabel("Planning record").selectOption({ label: "New " + kind });
       await editor.getByRole("button", { name: "Add " + kind }).click();
       await editor.getByLabel("Title").fill(title);
       await editor.getByLabel("Owner").fill("Morgan");
       if (due) await editor.getByLabel("Due").fill(due);
       await editor.getByRole("button", { name: "Save" }).click();
+      await expect(editor.getByRole("button", { name: "Save" })).toBeHidden();
+      await page.getByRole("tab", { name: /Release work/ }).click();
       await expect(work.getByText(title)).toBeVisible();
     }
     await capture("tasks");
