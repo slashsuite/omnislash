@@ -12,7 +12,7 @@ import { AlertBell } from "./AlertBell.tsx";
 // workspaces, so the team filter does not travel there, and RootLayout renders them without this frame.
 const PAGES = [
   { label: "Home", href: "/" },
-  { label: "Projects", href: "/projects", keepsTeam: false },
+  { label: "Projects", href: "/projects" },
   { label: "Queue", href: "/queue" },
   { label: "Alerts", href: "/alerts" },
   { label: "Tokens", href: "/tokens" },
@@ -74,7 +74,7 @@ export function ObFrame({ children, groups = [] }: { children: ReactNode; groups
       density="compact"
       bleed="full"
       brand={<AppShellBrand logo={<img src="/omnislash-logo-light.svg" alt="" />} label="OmniSlash" href={withTeam("/", selectedTeam)} />}
-      nav={<Tabs label="Pages" items={PAGES.map((p) => ({ label: p.label, href: "keepsTeam" in p ? p.href : withTeam(p.href, selectedTeam), selected: pathname === p.href }))} />}
+      nav={<Tabs label="Pages" items={PAGES.map((p) => ({ label: p.label, href: p.href === "/projects" ? p.href : withTeam(p.href, selectedTeam), selected: pathname === p.href }))} />}
       controls={
         <>
           <Select
