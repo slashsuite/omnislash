@@ -12,6 +12,7 @@ import {
 import {
   coverageState,
   dependencyCycle,
+  evidenceNeedsConfirmation,
   freezeChecks,
   intakeChecks,
   measureDefinitionGaps,
@@ -383,4 +384,121 @@ it("requires a sponsor reason to cancel before build", () => {
   expect(decideFlow("scoping", cancel, jan12)).toEqual(to("closed"));
   expect(decideFlow("scoping", { ...cancel, reason: "  " }, jan12)).toMatchObject(guard);
   expect(decideFlow("build", cancel, jan12)).toMatchObject(machine);
+});
+const links = [
+  { store: "requirement", key: "F2", revision: 3 },
+  { store: "criterion", key: "AC1", revision: 1 },
+];
+const current = {
+  releaseId: "S-9",
+  evidenceKey: "E1",
+  ownerPersonId: 7,
+  ownerActive: true,
+  assignmentRevision: 2,
+  inputs: links,
+};
+const confirmed = {
+  releaseId: "S-9",
+  evidenceKey: "E1",
+  ownerPersonId: 7,
+  assignmentRevision: 2,
+  inputs: links,
+  confirmedByPersonId: 7,
+  seq: 41,
+};
+const stale = (now: Record<string, unknown>, was: unknown = confirmed) =>
+  evidenceNeedsConfirmation({ ...current, ...now }, was);
+it("keeps a confirmation by the active owner on the same assignment and input revisions", () => {
+  expect(evidenceNeedsConfirmation(current, confirmed)).toBe(false);
+  expect(stale({ inputs: [...links].reverse() })).toBe(false);
+  expect(evidenceNeedsConfirmation(structuredClone(current), JSON.parse(JSON.stringify(confirmed)))).toBe(false);
+  expect(stale({ inputs: [{ store: "a b", key: "Mixed Case", revision: 1 }] }, {
+    ...confirmed,
+    inputs: [{ store: "a b", key: "Mixed Case", revision: 1 }],
+  })).toBe(false);
+});
+it.each<[string, Record<string, unknown>]>([
+  ["an added link", { inputs: [...links, { store: "document", key: "doc5", revision: 1 }] }],
+  ["a removed link", { inputs: links.slice(1) }],
+  ["a changed revision", { inputs: [{ ...links[0]!, revision: 4 }, links[1]] }],
+  ["the same key in another store", { inputs: [{ ...links[0]!, store: "criterion" }, links[1]] }],
+  ["a different key case", { inputs: [{ ...links[0]!, key: "f2" }, links[1]] }],
+  ["a reassigned owner", { ownerPersonId: 8 }],
+  ["a reassignment back to the same owner", { assignmentRevision: 3 }],
+  ["an inactive owner", { ownerActive: false }],
+  ["another release", { releaseId: "S-10" }],
+  ["other evidence", { evidenceKey: "E2" }],
+])("asks again after %s", (_, change) => {
+  expect(stale(change)).toBe(true);
+});
+it("compares store and key as a pair so no delimiter collides", () => {
+  const pair = (store: string, key: string) => [{ store, key, revision: 1 }];
+  expect(stale({ inputs: pair("a:b", "c") }, { ...confirmed, inputs: pair("a", "b:c") })).toBe(true);
+  expect(stale({ inputs: pair("a", "b\u0000c") }, { ...confirmed, inputs: pair("a\u0000b", "c") })).toBe(true);
+  expect(stale({ inputs: pair("a:b", "c") }, { ...confirmed, inputs: pair("a:b", "c") })).toBe(false);
+});
+it("asks again when the signer is not the current owner", () => {
+  expect(stale({}, { ...confirmed, confirmedByPersonId: 8 })).toBe(true);
+  expect(stale({ ownerPersonId: 8 }, { ...confirmed, ownerPersonId: 8 })).toBe(true);
+});
+it("treats an absent confirmation or malformed facts as needing confirmation", () => {
+  for (const was of [undefined, null, {}, [], "confirmed", 41, true])
+    expect(evidenceNeedsConfirmation(current, was)).toBe(true);
+  for (const now of [undefined, null, {}, [], "current"]) expect(evidenceNeedsConfirmation(now, confirmed)).toBe(true);
+  const { seq: _seq, ...noSeq } = confirmed;
+  const { ownerActive: _active, ...noActive } = current;
+  expect(stale({}, noSeq)).toBe(true);
+  expect(evidenceNeedsConfirmation(noActive, confirmed)).toBe(true);
+  expect(stale({ extra: 1 })).toBe(true);
+  expect(stale({}, { ...confirmed, ownerActive: true })).toBe(true);
+  expect(evidenceNeedsConfirmation({ ...current, seq: 41 }, confirmed)).toBe(true);
+  expect(stale({ inputs: [{ ...links[0]!, note: "x" }] })).toBe(true);
+  expect(evidenceNeedsConfirmation(Object.assign(Object.create({ x: 1 }), current), confirmed)).toBe(true);
+  expect(evidenceNeedsConfirmation(new Map(Object.entries(current)), confirmed)).toBe(true);
+  expect(evidenceNeedsConfirmation(current, { ...confirmed, [Symbol("x")]: 1 })).toBe(true);
+});
+it.each<[string, Record<string, unknown>]>([
+  ["a null owner", { ownerPersonId: null }],
+  ["a string owner", { ownerPersonId: "7" }],
+  ["a zero owner", { ownerPersonId: 0 }],
+  ["a fractional assignment revision", { assignmentRevision: 2.5 }],
+  ["an unsafe assignment revision", { assignmentRevision: 2 ** 53 }],
+  ["a negative assignment revision", { assignmentRevision: -2 }],
+  ["a string active flag", { ownerActive: "true" }],
+  ["a blank release", { releaseId: "   " }],
+  ["an empty evidence key", { evidenceKey: "" }],
+  ["a padded evidence key", { evidenceKey: " E1" }],
+  ["no inputs", { inputs: [] }],
+  ["inputs that are not a list", { inputs: { 0: links[0] } }],
+  ["a sparse input list", { inputs: [links[0], , links[1]] }],
+  ["a null input", { inputs: [null] }],
+  ["a duplicate pair", { inputs: [...links, links[0]] }],
+  ["a duplicate pair at another revision", { inputs: [...links, { ...links[0]!, revision: 9 }] }],
+  ["a padded store", { inputs: [{ ...links[0]!, store: "requirement " }, links[1]] }],
+  ["a padded key", { inputs: [{ ...links[0]!, key: "\tF2" }, links[1]] }],
+  ["a missing revision", { inputs: [{ store: "requirement", key: "F2" }] }],
+  ["a zero revision", { inputs: [{ ...links[0]!, revision: 0 }, links[1]] }],
+  ["a string revision", { inputs: [{ ...links[0]!, revision: "3" }, links[1]] }],
+])("rejects %s on either side", (_, change) => {
+  expect(stale(change)).toBe(true);
+  expect(stale({}, { ...confirmed, ...change })).toBe(true);
+  if ("inputs" in change) expect(stale(change, { ...confirmed, ...change })).toBe(true);
+});
+it.each([0, -1, 1.5, NaN, Infinity, 2 ** 53, "41", null])("rejects a bad sequence or signer %s", (bad) => {
+  expect(stale({}, { ...confirmed, seq: bad })).toBe(true);
+  expect(stale({}, { ...confirmed, confirmedByPersonId: bad })).toBe(true);
+});
+it("names the affected dependents in the evidence recheck only when the evidence is stale", () => {
+  const recheck = (now: Record<string, unknown>) => {
+    const f = structuredClone(jan12);
+    f.evidence.push({ key: "E1", changedSinceValidation: stale(now), dependents: ["F2", "AC1"] });
+    return freezeChecks(f).find((c) => c.id === "recheck");
+  };
+  expect(recheck({})).toEqual({ id: "recheck", label: "Evidence", pass: true, gaps: [] });
+  expect(recheck({ inputs: [...links].reverse() })).toMatchObject({ pass: true, gaps: [] });
+  expect(recheck({ assignmentRevision: 3 })).toMatchObject({
+    pass: false,
+    gaps: ["E1 needs confirmation for F2, AC1"],
+  });
+  expect(recheck({ inputs: [links[0]] })?.gaps).toEqual(["E1 needs confirmation for F2, AC1"]);
 });
