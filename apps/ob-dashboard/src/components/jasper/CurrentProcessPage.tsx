@@ -206,7 +206,7 @@ export function CurrentProcessPage({
       <div className={panel}>
         <strong>Next · {next}</strong>
         <CheckGaps list gaps={record.corrections} />
-        {!canEdit && !canProcess && !canData && !view.canAgree && !view.canApprove && <p>Read only</p>}
+        {next !== "Review only" && !canEdit && !canProcess && !canData && !view.canAgree && !view.canApprove && <p>Read only</p>}
         {canEdit && (
           <>
             <p>
