@@ -23,7 +23,7 @@ const labels: Record<string, string> = {
   "3-no-open-harm": "Confirm no open harm report before retirement",
 };
 const fields = [["owner", "Owner"], ["evidence", "Evidence"], ["passRule", "Pass rule"], ["validity", "Validity"]] as const;
-const button = "rounded-lg border px-4 py-2 font-medium disabled:opacity-60";
+const button = "rounded-lg border border-current/20 px-4 py-2 font-medium disabled:opacity-60";
 
 export function ScopingConditions({ conditions, save }: Props) {
   const [draft, setDraft] = useState<ConditionsChange | null>(null);
@@ -77,7 +77,7 @@ export function ScopingConditions({ conditions, save }: Props) {
             <div className="grid gap-3 md:grid-cols-2">
               {fields.map(([field, label]) => editing ?
                 <label key={field}>{label}
-                  <textarea className="mt-1 block w-full rounded-lg border bg-transparent p-2" rows={2} disabled={saving}
+                  <textarea className="mt-1 block w-full rounded-lg border border-current/20 bg-transparent p-2" rows={2} disabled={saving}
                     value={row[field]} onChange={event => setDraft({ ...editing,
                       rows: rows.map(r => r === row ? { ...r, [field]: event.target.value } : r) })} />
                 </label> :

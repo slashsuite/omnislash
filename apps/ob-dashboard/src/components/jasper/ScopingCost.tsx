@@ -10,7 +10,7 @@ export function ScopingCost({ cost, save }: Props) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const editable = cost.canEdit && save;
-  const button = "rounded-lg border px-4 py-2 font-medium disabled:opacity-60";
+  const button = "rounded-lg border border-current/20 px-4 py-2 font-medium disabled:opacity-60";
   return (
     <section aria-label="Cost estimate" className="space-y-3 rounded-lg border border-neutral-200 p-4 text-base dark:border-neutral-800">
       <div className="flex flex-wrap items-baseline gap-3">
@@ -41,7 +41,7 @@ export function ScopingCost({ cost, save }: Props) {
           }
         }}>
           <label className="block">Estimated cost including currency and period
-            <textarea rows={2} className="mt-1 block w-full rounded-lg border bg-transparent p-2"
+            <textarea rows={2} className="mt-1 block w-full rounded-lg border border-current/20 bg-transparent p-2"
               disabled={saving} value={draft.estimate} placeholder="ZAR 500 per month"
               onChange={event => setDraft({ ...draft, estimate: event.target.value })} />
           </label>

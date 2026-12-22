@@ -62,7 +62,7 @@ function rows(view: ScopingView, register: List): Row[] {
   }
 }
 
-const control = "min-w-0 max-w-full rounded-lg border bg-transparent p-2";
+const control = "min-w-0 max-w-full rounded-lg border border-current/20 bg-transparent p-2";
 type Props = { view: ScopingView; register: Register; editor: Editor | undefined };
 
 export function ScopingRegisters({ view, register, editor }: Props) {

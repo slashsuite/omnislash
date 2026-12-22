@@ -43,7 +43,7 @@ function Table({ base, data, start, ready }: Props & { start: number; ready: boo
       <table aria-label="Active releases" className="w-full text-left max-lg:block lg:table-fixed [&_th]:px-2 [&_th]:py-3 [&_td]:align-top lg:[&_td]:px-2 lg:[&_td]:py-3">
         <thead className="bg-current/5 text-sm max-lg:sr-only">
           <tr>{labels.map((label, i) => (
-            <th key={label} scope="col" style={{ width: [15, 16, 13, 15, 11, 12, 18][i] + "%" }}>{label}</th>
+            <th key={label} scope="col" style={{ width: [15, 16, 13, 18, 8, 12, 18][i] + "%" }}>{label}</th>
           ))}</tr>
         </thead>
         <tbody className="max-lg:block">
@@ -60,7 +60,7 @@ function Table({ base, data, start, ready }: Props & { start: number; ready: boo
                 {cells.map((cell, i) => (
                   <td key={labels[i]} className="max-lg:grid max-lg:grid-cols-[7rem_1fr] max-lg:gap-3">
                     <span aria-hidden className="text-sm font-medium lg:hidden">{labels[i]}</span>
-                    <div className="min-w-0 [&_[data-status]]:max-w-full [&_[data-status]]:whitespace-normal">{cell}</div>
+                    <div className="min-w-0 [&_[data-status]]:max-w-full">{cell}</div>
                   </td>
                 ))}
               </tr>

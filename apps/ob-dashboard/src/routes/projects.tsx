@@ -23,7 +23,7 @@ function ProjectsLayout() {
     {test && <aside className="sticky top-0 z-50 bg-amber-300 px-4 py-2 text-center leading-6 text-slate-950">
       <strong>TEST</strong>
     </aside>}
-    <div className={`mx-auto w-full max-w-[1180px] px-4 py-4 md:px-6 ${test ? "[--app-header:2.5rem]" : ""}`}>
+    <div className={`mx-auto w-full max-w-[1400px] px-4 py-4 md:px-6 ${test ? "[--app-header:2.5rem]" : ""}`}>
       <SidebarLayout asideLabel="Menu" aside={<JasperSidebar path={path} test={test} person={person} />}>
         {test && !person.staff ? <main>This page is not available to you.</main> : (
           // Release pages already have 1rem phone gutters. A second inset clips Scoped gate.

@@ -30,7 +30,7 @@ function PlanSection({ plans, save, kind, title }: Props & { kind: PlanChange["k
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fields = Object.entries(labels[kind]);
-  const button = "rounded border px-4 py-2 font-medium disabled:opacity-60";
+  const button = "rounded border border-current/20 px-4 py-2 font-medium disabled:opacity-60";
   const editable = plans.canEdit && save;
   return (
     <section aria-label={title} className="space-y-3 border-t border-neutral-200 pt-6 text-base dark:border-neutral-800">
@@ -60,7 +60,7 @@ function PlanSection({ plans, save, kind, title }: Props & { kind: PlanChange["k
             {fields.map(([name, label]) => {
               const control = {
                 required: true, value: draft.plan[name] ?? "",
-                className: "mt-1 block w-full rounded border bg-transparent p-2",
+                className: "mt-1 block w-full rounded border border-current/20 bg-transparent p-2",
                 onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
                   setDraft({ ...draft, plan: { ...draft.plan, [name]: e.target.value } }),
               };

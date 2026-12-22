@@ -47,7 +47,7 @@ test("navigate Jasper pages, switch workspaces and sign out", async ({ page, con
     for (const [name, path] of Object.entries({ Intake: intake, ...pages })) {
       await openPage(page, path);
       await expect(menu).toBeVisible();
-      if (name === "My work") await expect(page.getByRole("main").getByText(/^Signed in as Staff/)).toBeVisible();
+      if (name === "My work") await expect(page.getByRole("main").getByText(/^Signed in as Staff/)).toHaveCount(0);
       const current = name === "Intake" ? "Projects" : name;
       const capture = async (suffix = "") => {
         await expectNoSideScroll(page, width);
@@ -79,6 +79,7 @@ test("navigate Jasper pages, switch workspaces and sign out", async ({ page, con
       }
       await capture();
       await unfold();
+      if (name === "My work") await expect(menu.getByText(/^Signed in as Staff/)).toBeVisible();
       for (const [label, href] of Object.entries(pages)) await expect(link(label)).toHaveAttribute("href", href);
       await expect(link(current)).toHaveAttribute("aria-current", "page");
       await expect(link(workspace)).toHaveAttribute("aria-current", "true");

@@ -37,7 +37,7 @@ export function JasperSidebar({ path, test, person }: Props) {
       <Caption>{`Signed in as ${person.name} (${person.email})`}</Caption>
       <Caption>{roleLine(person.staff)}</Caption>
       <form method="post" action="/projects/auth/sign-out">
-        <Button type="submit" size="sm">Sign out</Button>
+        <Button variant="outline" type="submit" size="sm">Sign out</Button>
       </form>
     </div>
   </div>;

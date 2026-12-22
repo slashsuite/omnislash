@@ -14,8 +14,8 @@ const fields = {
 };
 const days = ["day30", "day90"] as const;
 const outcomes = ["success", "failure"] as const;
-const button = "min-h-11 rounded border px-3 py-2 font-medium disabled:opacity-50";
-const control = "block w-full min-w-0 rounded border p-2 bg-transparent";
+const button = "min-h-11 rounded border border-current/20 px-3 py-2 font-medium disabled:opacity-50";
+const control = "block w-full min-w-0 rounded border border-current/20 p-2 bg-transparent";
 export function MeasureEditor({
   record: r,
   actions,
@@ -169,7 +169,7 @@ export function MeasureEditor({
             </>
           ) : (
             measures.map((m, i) => (
-              <fieldset key={m.key} className="min-w-0 space-y-2 rounded border p-3">
+              <fieldset key={m.key} className="min-w-0 space-y-2 rounded border border-current/20 p-3">
                 <legend>
                   {m.key} · {m.unit || "Unit missing"}
                 </legend>

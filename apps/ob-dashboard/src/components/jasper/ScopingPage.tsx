@@ -43,7 +43,7 @@ export function ScopingPage({ register = "readiness", onRegister, checkContext, 
     <div className="space-y-6">
       <nav aria-label="Scoping registers" className="flex flex-wrap gap-3">
         {registers.map(key => <button key={key} aria-pressed={key === register}
-          className="rounded-full border px-3 py-2 text-base aria-pressed:bg-neutral-900 aria-pressed:text-white dark:aria-pressed:bg-neutral-100 dark:aria-pressed:text-neutral-900"
+          className="rounded-full border border-current/20 px-3 py-2 text-base aria-pressed:bg-neutral-900 aria-pressed:text-white dark:aria-pressed:bg-neutral-100 dark:aria-pressed:text-neutral-900"
           onClick={() => onRegister?.(key)}>
           {labels[key]} {key === "readiness" ? passing + "/" + checks.length : key === "scope" ? view.scopeCounts.total : view[key === "acceptance" ? "criteria" : key].length}
         </button>)}
