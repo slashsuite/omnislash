@@ -10,9 +10,9 @@ export const Route = createFileRoute("/projects/my-work")({
 
 export function Jasper({ data }: { data: Work | null }) {
   return (
-    <main className="mx-auto w-full max-w-[1180px] space-y-3 p-4 text-base [overflow-wrap:anywhere]">
+    <div className="mx-auto w-full max-w-[1180px] space-y-3 p-4 text-base [overflow-wrap:anywhere]">
       <h1 className="text-2xl font-semibold">My work</h1>
       <MyWork data={data} />
-    </main>
+    </div>
   );
 }

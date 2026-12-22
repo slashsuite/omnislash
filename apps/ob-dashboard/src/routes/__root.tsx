@@ -1,4 +1,4 @@
-import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
+import { createRootRoute, HeadContent, Outlet, Scripts, useLocation } from "@tanstack/react-router";
 import { useEffect } from "react";
 
 import appCss from "../styles.css?url";
@@ -9,6 +9,8 @@ import { BUILD_COMMIT_META } from "../../../../platform/dashboard-kit/src/lib/bu
 import { ObFrame } from "../components/ObFrame.tsx";
 import { PWA_LINKS, PWA_META, VIEWPORT } from "../lib/pwa.ts";
 import { getProjectGroups } from "../server/items.ts";
+
+const isSignIn = (path: string) => /^\/projects\/sign-in\/?$/.test(path);
 
 export const Route = createRootRoute({
   head: () => ({
@@ -22,7 +24,7 @@ export const Route = createRootRoute({
       ...PWA_LINKS,
     ],
   }),
-  loader: ({ location }) => /^\/projects(?:\/|$)/.test(location.pathname) ? null : getProjectGroups(),
+  loader: ({ location }) => isSignIn(location.pathname) ? null : getProjectGroups(),
   shellComponent: RootDocument,
   component: RootLayout,
 });
@@ -49,9 +51,10 @@ function RootDocument({ children }: { children: React.ReactNode }) {
 
 function RootLayout() {
   const groups = Route.useLoaderData();
-  if (groups === null) return <Outlet />;
+  const signIn = useLocation({ select: location => isSignIn(location.pathname) });
+  if (signIn) return <Outlet />;
   return (
-    <ObFrame groups={groups}>
+    <ObFrame groups={groups ?? []}>
       <Outlet />
     </ObFrame>
   );

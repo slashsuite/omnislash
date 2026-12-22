@@ -9,6 +9,6 @@ export const Route = createFileRoute("/projects/")({
 });
 
 export function Projects({ base, data }: { base: string; data: ProjectsHome | null }) {
-  if (!data) return <main className="mx-auto max-w-lg px-6 py-16 text-base">This page is not available to you.</main>;
+  if (!data) return <div className="mx-auto max-w-lg px-6 py-16 text-base">This page is not available to you.</div>;
   return <ProjectsList key={base} base={base} data={data} />;
 }

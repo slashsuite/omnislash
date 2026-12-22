@@ -82,7 +82,7 @@ export function RequestForm({ workspace, edit, onClose }: {
       setSaving(false);
     }
   }
-  const Container = edit ? "section" : "main";
+  const Container = edit ? "section" : "div";
   return (
     <Container className={edit ? "space-y-5" : "mx-auto max-w-4xl space-y-5 px-5 py-8 text-base"}>
       {edit ? <h2 className="text-2xl font-semibold">Edit request</h2> : <>
