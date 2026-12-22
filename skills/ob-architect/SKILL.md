@@ -496,7 +496,7 @@ A spike investigates a question that requires a prototype, test or measurement. 
   - **Drop:** `ob untag <spike> needs-owner for-owner`. Close any report PR unmerged and record the owner's reason with `ob note`.
   - **Feedback:** Record the owner's words with `ob note` unless already recorded. Run `ob untag <spike> needs-owner` only, keep `for-owner` and leave any PR open. Read the same builder's thread from `ob spinoff show <spike>` with `t3_thread_read` and queue feedback with `t3_thread_send` unless already received there. If the original thread is unavailable, keep the spike open and ask the owner how to restore access before continuing. The builder reviews and hands off the revision for a fresh decision.
   - **Later:** keep both tags and send nothing.
-- **Only the owner closes a spike.** Accept and drop decide the answer, not the closure: never run `ob close` on a spike or settle its thread. After accept or drop, and any merge and deploy, tell the owner it is ready to close, store a step naming it (`ob role next`) and leave it open. When the owner closes it, the row ends `failed` with a `spike: …` error (not `landed`), `ob spinoff mix` leaves it out, and the builder thread is told it is closed. Only then remove what it left: `git worktree remove --force <wt>` and `git branch -D <branch>`; the close does not.
+- **A spike closes only on the owner's word to close it by name.** Accept and drop decide the answer, not the closure. Until that word, never run `ob close` on a spike or settle its thread. After accept or drop, and any merge and deploy, tell the owner it is ready to close, store a step naming it (`ob role next`) and leave it open. Once it is closed, the row ends `failed` with a `spike: …` error (not `landed`), `ob spinoff mix` leaves it out, and the builder thread is told it is closed. Only then remove what it left: `git worktree remove --force <wt>` and `git branch -D <branch>`; the close does not.
 - Record the parent’s score before and after acceptance with `ob note` on the spike. On drop record that no rescore used the dropped answer.
 
 ## Rate every dispatch
@@ -678,7 +678,7 @@ tracks EVERY session's work no matter which repo you're in. So **always** regist
   a build's `ob spinoff handoff` / `/ob-spinoff-handoff` sends a readying note to the team's sentinel, which tells you of each land and send-back; spike answers come directly to you (Spikes). Do not run a watcher for it. `ob spinoff watch` reads sqlite only and would hold a whole turn. The note
   is a SNAPSHOT: T3 delivers it when your turn ends, which can be after the land. So confirm with
   `ob spinoff gateable` / `ob spinoff show <row>` and `gh pr list`; the sentinel gates and merges the PR the builder opened, except a spike's report PR, which you merge yourself only after owner acceptance (Spikes).
-  A build row stuck at `building` long after merge needs `ob spinoff reconcile`. Spikes stay `building` until the owner closes them.
+  A build row stuck at `building` long after merge needs `ob spinoff reconcile`. Spikes stay `building` until closed on the owner's word (Spikes).
 
 The repo's own tracker (your planning maps / GitHub issues) stays the **source of truth for the tickets**;
 `ob` is the **unified cross-repo view + the live agent registry** across all of them.
