@@ -55,7 +55,7 @@ export function ScopingPage({ register = "readiness", onRegister, checkContext, 
       {view.measure && <Section title="Team measures">
         <MeasureEditor key={h.initiative + "/" + h.release + "/" + view.measure.revision} record={view.measure} actions={measures} active={h.stage===3 && h.state==="active"} />
       </Section>}
-      <ScopingWork key={h.initiative + "/" + h.release} view={view} />
+      {register === "readiness" && <ScopingWork key={h.initiative + "/" + h.release} view={view} />}
       <Section title="Freeze readiness">
         <CheckSummary summary={actions.summary} />
         <ul className="space-y-2">

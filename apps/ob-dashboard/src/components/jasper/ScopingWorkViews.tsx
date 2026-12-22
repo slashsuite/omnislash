@@ -58,8 +58,8 @@ export function ScopingWork({ view }: { view: ScopingView }) {
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="text-lg font-semibold">Release work</h2>
       <div className="flex rounded-lg border border-neutral-300 p-1 dark:border-neutral-700">
-        {["Tasks", "Timeline"].map(name => <button key={name} type="button" aria-pressed={mode === name}
-          className="rounded-md px-3 py-1 text-base aria-pressed:bg-neutral-900 aria-pressed:text-white dark:aria-pressed:bg-neutral-100 dark:aria-pressed:text-neutral-900"
+        {["Tasks", "Timeline"].map(name => <button key={name} type="button" aria-current={mode === name}
+          className="rounded-md px-3 py-1 text-base aria-[current=true]:bg-neutral-900 aria-[current=true]:text-white dark:aria-[current=true]:bg-neutral-100 dark:aria-[current=true]:text-neutral-900"
           onClick={() => setMode(name)}>{name}</button>)}
       </div>
     </div>

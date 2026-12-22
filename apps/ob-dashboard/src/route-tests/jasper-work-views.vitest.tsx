@@ -30,7 +30,7 @@ it("prioritises open blockers then switches to chronological groups with key tie
   const keys = () => work.getAllByRole("listitem").map(row => within(row).getByText(/^[QR]\d$/).textContent);
   expect(keys()).toEqual(["R1", "Q2", "R2", "Q1", "Q3"]);
   expect(work.getByRole("status").textContent).toBe("5 of 5 items · 4 open");
-  work.getByText("Unassigned");
+  within(work.getByRole("list")).getByText("Unassigned");
   fireEvent.click(work.getByRole("button", { name: "Timeline" }));
   expect(work.getAllByRole("heading", { level: 3 }).map(h => h.textContent)).toEqual(["2027-01-10", "2027-02-10", "Undated"]);
   expect(keys()).toEqual(["Q1", "Q3", "R1", "Q2", "R2"]);
@@ -39,6 +39,7 @@ it("prioritises open blockers then switches to chronological groups with key tie
 it("combines filters across views and distinguishes no matches from an empty release", () => {
   const work = release();
   fireEvent.change(work.getByLabelText("Work owner"), { target: { value: "owner:Lee" } });
+  expect(work.getAllByRole("listitem")).toHaveLength(3);
   fireEvent.change(work.getByLabelText("Work status"), { target: { value: "closed" } });
   fireEvent.change(work.getByRole("searchbox"), { target: { value: " CONFIRM " } });
   fireEvent.click(work.getByRole("button", { name: "Timeline" }));
@@ -47,6 +48,9 @@ it("combines filters across views and distinguishes no matches from an empty rel
   fireEvent.change(work.getByRole("searchbox"), { target: { value: "q2" } });
   work.getByText("No matching work.");
   expect(work.queryByRole("heading", { level: 3 })).toBeNull();
+  fireEvent.change(work.getByLabelText("Work status"), { target: { value: "open" } });
+  fireEvent.click(work.getByRole("button", { name: "Tasks" }));
+  expect(work.getByRole("listitem").textContent).toContain("Confirm pilot");
 });
 
 it("shows the empty release without filters", () => {
