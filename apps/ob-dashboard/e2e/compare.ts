@@ -176,14 +176,15 @@ async function main() {
   const dir = mkdtempSync(join(tmpdir(), "dashboard-compare-"));
   cleanup.defer(() => rmSync(dir, { recursive: true, force: true }));
   const interrupt = async () => {
+    if (cleanup.disposed) return;
     try {
       await cleanup.disposeAsync();
     } finally {
       process.exit(1);
     }
   };
-  process.once("SIGINT", interrupt);
-  process.once("SIGTERM", interrupt);
+  process.on("SIGINT", interrupt);
+  process.on("SIGTERM", interrupt);
   const db = join(dir, "copy.sqlite");
   Object.assign(process.env, cliEnv(), {
     OMNISLASH_DB: db, OB_MODELS_FILE: join(dir, "models.jsonc"), OMNISLASH_API_URL_FILE: join(dir, "no-api-url"),
