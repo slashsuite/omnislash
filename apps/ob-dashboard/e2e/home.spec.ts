@@ -18,7 +18,7 @@ const drawer = (page: Page) => page.getByRole("dialog");
 test.beforeEach(() => reseed());
 
 // The ob-frame test checks every page's marking; this checks the nav a person sees, phone Menu included.
-const PAGES = ["Home", "Queue", "Alerts", "Tokens", "Models", "Timeline", "Machine", "Overview", "Schedules"];
+const PAGES = ["Home", "Projects", "Queue", "Alerts", "Tokens", "Models", "Timeline", "Machine", "Overview", "Schedules"];
 
 test("the header nav lists every page and marks the current one", async ({ page }, info) => {
   await openPage(page, "/alerts");
@@ -54,6 +54,13 @@ test("home lists the builders waiting on you and today's ranked focus", async ({
   const focus = card(page, "Focus").getByRole("button");
   await expect(focus).toHaveCount(FOCUS_TITLES.length);
   for (const [i, title] of FOCUS_TITLES.entries()) await expect(focus.nth(i)).toHaveAccessibleName(title);
+});
+
+test("home links to Projects at bare /projects, even with a team selected", async ({ page }) => {
+  await openPage(page, `/?team=${GROUP_TEAM.name}`);
+  const link = page.getByRole("main").getByRole("link", { name: "Projects", exact: true });
+  await expect(link).toBeVisible();
+  await expect(link).toHaveAttribute("href", "/projects");
 });
 
 test("home says so when nothing waits on you and nothing is ranked", async ({ page }) => {

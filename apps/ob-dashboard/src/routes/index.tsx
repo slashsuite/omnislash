@@ -46,6 +46,12 @@ function Home() {
   return (
     <>
       <PageHeader title="OmniSlash" description="What is waiting on you: builders parked on your answer, and today's ranked focus." />
+      {/* Always shown and always bare /projects: the projects pages handle sign-in and their own workspaces. */}
+      <p className="mb-4 text-base">
+        <a className="underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2" href="/projects">
+          Projects
+        </a>
+      </p>
       <Stack>
         <Card title="To review" count={needsReview.length} flush={needsReview.length > 0}>
           {needsReview.length === 0 ? (

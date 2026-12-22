@@ -1,4 +1,4 @@
-// OS-24: the OB header nav lists the pages that exist (Home, Queue, Alerts, Tokens, Models, Timeline, Machine, Overview, Schedules), in that order, and marks
+// OS-24: the OB header nav lists the pages that exist (Home, Projects, Queue, Alerts, Tokens, Models, Timeline, Machine, Overview, Schedules), in that order, and marks
 // the current one with aria-current. The e2e (e2e/home.spec.ts) checks the same at desktop and phone width.
 import { describe, expect, mock, test } from "bun:test";
 import { renderToString } from "react-dom/server";
@@ -55,6 +55,7 @@ describe("ObFrame nav (OS-24)", () => {
       const links = navLinks(await header(page));
       expect(links.map((l) => [l.href, l.label])).toEqual([
         ["/", "Home"],
+        ["/projects", "Projects"],
         ["/queue", "Queue"],
         ["/alerts", "Alerts"],
         ["/tokens", "Tokens"],
@@ -79,6 +80,7 @@ describe("ObFrame nav (OS-24)", () => {
     const links = navLinks(html);
     expect(links.map((l) => l.href)).toEqual([
       "/?team=slash",
+      "/projects",
       "/queue?team=slash",
       "/alerts?team=slash",
       "/tokens?team=slash",
@@ -92,6 +94,16 @@ describe("ObFrame nav (OS-24)", () => {
     // Brand link and AlertBell link preserve ?team= as well.
     expect(html).toContain('href="/?team=slash"');
     expect(html).toMatch(/<a[^>]*href="\/alerts\?team=slash"[^>]*aria-label="No alerts"|<a[^>]*aria-label="No alerts"[^>]*href="\/alerts\?team=slash"/);
+  });
+
+  test("Projects links to bare /projects with and without a team, and is never the current page", async () => {
+    for (const path of ["/", "/?team=slash", "/queue?team=slash", "/alerts"]) {
+      const links = navLinks(await header(path, GROUPS));
+      expect(links.map((l) => l.label).slice(0, 2)).toEqual(["Home", "Projects"]);
+      const projects = links.find((l) => l.label === "Projects");
+      expect(projects).toEqual({ href: "/projects", label: "Projects", current: false });
+      expect(links.filter((l) => l.current)).toHaveLength(1);
+    }
   });
 
   test("defaults the Team selector to All teams when ?team= is omitted or unknown", async () => {
