@@ -75,6 +75,7 @@ export async function ticketPrs(s: Store, id: string, projectId: string | null, 
       for (const url of urls) add(url, null, kind, e.ts);
     } else if (kind === "land") add(urls, null, kind, e.ts);
   }
-  add(scalar, null, null, null);
+  const savedLabel = typeof scalar === "string" && label.exec(scalar)?.[1] ? scalar : null;
+  add(scalar, savedLabel, null, null);
   return [...prs.values()];
 }

@@ -154,3 +154,15 @@ test("repository-free GitHub labels never join by number alone", async () => {
   }
   expect((await itemDetail(sqliteStoreFor(db), id)).prs.map(p => p.pr)).toEqual(["43", "43"]);
 });
+
+test("a saved repository label survives without turning free text into a link", async () => {
+  const db = freshDb();
+  const id = await createItem(db, { type: "task", title: "Saved label" });
+  const save = db.query("UPDATE task_detail SET pr_url=? WHERE item_id=?");
+  save.run("acme/web#43", id);
+  expect((await itemDetail(sqliteStoreFor(db), id)).prs).toEqual([
+    { pr: "acme/web#43", url: null, latest_type: null, ts: null },
+  ]);
+  save.run("43", id);
+  expect((await itemDetail(sqliteStoreFor(db), id)).prs).toEqual([]);
+});
