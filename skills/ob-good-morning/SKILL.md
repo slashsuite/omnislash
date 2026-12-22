@@ -109,7 +109,7 @@ As soon as an answer comes back, before the next question:
 5. If the answer is "yes, land it" for a `needs-human` build, that is the owner's handoff: the architect runs `/ob-spinoff-handoff` with `--owner-yes` and the land. Do not run it here.
 
 **Spike answers** (a spike item, as step 4 defines it). If it has no `Architect:` item block, the team is the one in `ob t3 team list` whose members include the spike's project. Apply step 2 as follows only for explicit decisions on the current answer. Later changes nothing. Step 3 sends the decision once.
-- Accept or drop: `ob untag <ref> needs-owner for-owner`. The architect gates and merges any accepted report or closes a dropped PR unmerged, then closes the spike. With no PR the same decision authorizes closure.
+- Accept or drop: `ob untag <ref> needs-owner for-owner`. The architect gates and merges any accepted report or closes a dropped PR unmerged. The spike stays open until the owner says to close it by name.
 - Feedback: `ob untag <ref> needs-owner` only; `for-owner` stays. Do not send it to the builder thread: step 3 sends it to the team's architect, which routes it to the same builder for rework. The spike's next handoff adds `needs-owner` again.
 - Later: keep both tags, no note, nothing sent.
 
@@ -124,7 +124,7 @@ When every item has an answer or a "Later", end with one table:
 | Project | Ticket | Question | Answer | Sent to |
 |---|---|---|---|---|
 
-Then a line for what is still open ("Later" items, anything an architect could not be reached for, and spikes sent back with feedback, which keep `for-owner`). Nothing else: no recap of the digest. Inside morning planning, this table closes good morning, and morning planning goes on to its step 4.
+Then a line for what is still open ("Later" items, anything an architect could not be reached for, spikes sent back with feedback, which keep `for-owner`, and every accepted or dropped spike still open, from `ob list --open --tag spike` and the decision in each one's `ob show <ref>`). Nothing else: no recap of the digest. Inside morning planning, this table closes good morning, and morning planning goes on to its step 4.
 
 ## Done when
 
