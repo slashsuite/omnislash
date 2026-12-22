@@ -340,6 +340,18 @@ async function seedOverlap(store: Store, workspace: "live" | "test") {
   return fixture;
 }
 
+async function seedPack(store: Store, workspace: "live" | "test") {
+  const { id, pm, viewer: io } = await seedPlans(store, workspace);
+  const { ceo } = await import("../../cli/test/staff-story.ts");
+  const { setCompanyRole } = await import("../../cli/src/staff.ts");
+  const { planAdd } = await import("../../cli/src/commands/plan.ts");
+  await setCompanyRole(store, { employment: async () => "active" }, ceo, "io", io + "@example.test");
+  const plan = { initiative: id.split("/")[0]!, release: "R1", project: "intake" };
+  await planAdd(store, { ...plan, kind: "requirement", title: "Notify dispatch", priority: "must" });
+  await planAdd(store, { ...plan, kind: "criterion", title: "Notification arrives", covers: "F1" });
+  return { id, pm, io };
+}
+
 async function seedConditions(store: Store, workspace: "live" | "test") {
   const fixture = await seedOverlap(store, workspace);
   const { linkNotice } = await import("../../cli/test/scoping-plans-story.ts");
@@ -430,6 +442,7 @@ if (import.meta.main) {
   else if (what === "reviewers" && state) await assignReviewers(store, state);
   else if (what === "my-work" && (state === "live" || state === "test")) console.log(JSON.stringify(await seedMyWork(store, state)));
   else if (what === "process" && (state === "live" || state === "test")) console.log(JSON.stringify(await seedProcess(store, state)));
+  else if (what === "pack" && (state === "live" || state === "test")) console.log(JSON.stringify(await seedPack(store, state)));
   else if (what === "conditions" && (state === "live" || state === "test")) console.log(JSON.stringify(await seedConditions(store, state)));
   else if (what === "overlap" && (state === "live" || state === "test")) console.log(JSON.stringify(await seedOverlap(store, state)));
   else if (what === "cost" && (state === "live" || state === "test")) console.log(JSON.stringify(await seedCost(store, state)));

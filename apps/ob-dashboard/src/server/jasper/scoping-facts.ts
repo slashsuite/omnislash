@@ -1,3 +1,4 @@
+import { readScopingPack } from "../../../../cli/src/scoping-pack.ts";
 import { readScopingOverlap } from "../../../../cli/src/scoping-overlap.ts";
 import { readScopingCost } from "../../../../cli/src/scoping-cost.ts";
 import { readScopingConditions } from "../../../../cli/src/scoping-conditions.ts";
@@ -38,6 +39,7 @@ export type ScopingView = {
   cost?: Awaited<ReturnType<typeof readScopingCost>> & { canEdit: boolean };
   conditions?: Awaited<ReturnType<typeof readScopingConditions>> & { canEdit: boolean };
   plans?: Omit<Awaited<ReturnType<typeof readScopingPlans>>, "facts"> & { canEdit: boolean };
+  pack?: NonNullable<Awaited<ReturnType<typeof readScopingPack>>>;
   checks: Check[];
 };
 
@@ -114,12 +116,14 @@ export async function loadScoping(s: Store, initiative: string, release: string,
   const sr1 = await staffStatus(s, rel.id, "SR-1");
   const sr4 = await staffStatus(s, rel.id, "SR-4");
   const pack = await packV2(s, { initiative, release }).catch(() => null);
+  let documentPack: ScopingView["pack"];
   let conditions: ScopingView["conditions"];
   let overlap: ScopingView["overlap"];
   let cost: ScopingView["cost"];
   let plans: ScopingView["plans"];
   if (planReaderId !== undefined) {
     const directory = staffDirectoryFor(s);
+    documentPack = await readScopingPack(s, directory, planReaderId, { initiative, release }, pack) ?? undefined;
     const { facts: planFacts, ...pair } = await readScopingPlans(s, rel.id, directory);
     Object.assign(facts, planFacts);
     const actor = await resolveActor(s, directory, { personId: planReaderId }, { releaseId: rel.id });
@@ -168,6 +172,7 @@ export async function loadScoping(s: Store, initiative: string, release: string,
     popia,
     coverage: coverageState(facts),
     measure,
+    ...(documentPack && { pack: documentPack }),
     ...(conditions && { conditions }),
     ...(overlap && { overlap }),
     ...(cost && { cost }),

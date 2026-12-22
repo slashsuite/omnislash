@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { registers, type Register } from "../../components/jasper/ScopingRegisters.tsx";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { ScopingPage, sections, type ReadinessSection } from "../../components/jasper/ScopingPage.tsx";
-import { getScoping, saveJasperConditions, saveJasperCost, saveJasperOverlap, saveJasperPlan, saveJasperMeasure, saveJasperScoping } from "../../server/jasper/scoping.ts";
+import { getScoping, saveJasperPack, saveJasperConditions, saveJasperCost, saveJasperOverlap, saveJasperPlan, saveJasperMeasure, saveJasperScoping } from "../../server/jasper/scoping.ts";
 
 export const Route = createFileRoute("/projects/releases/$initiative/$release/scoping")({
   validateSearch: (search): { register?: Register | undefined; section?: ReadinessSection | undefined } => {
@@ -48,6 +48,12 @@ function Scoping() {
       } : undefined}
       saveCost={"workspace" in result && result.view?.cost?.canEdit ? async change => {
         const response = await saveJasperCost({ data: { ...change, ...params, workspace: result.workspace } });
+        if (!response.error) await router.invalidate();
+        return response;
+      } : undefined}
+      savePack={"workspace" in result && result.view?.pack?.available &&
+        (result.view.pack.canRecord || result.view.pack.items.some(item => item.canCheck)) ? async change => {
+        const response = await saveJasperPack({ data: { ...change, ...params, workspace: result.workspace } });
         if (!response.error) await router.invalidate();
         return response;
       } : undefined}
