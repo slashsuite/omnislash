@@ -6,13 +6,13 @@ import { intakeView } from "../../../../cli/src/release-intake.ts";
 import { releaseRegister } from "../../../../cli/src/releases.ts";
 import { staffDirectoryFor } from "../../../../cli/src/staff-admin.ts";
 import { checkActions } from "../../lib/check-actions.ts";
-import { checkActors } from "./check-actors.ts";
+import { checkActors, holderName } from "./check-actors.ts";
 import { scopingFor } from "./scoping-facts.ts";
 import { validateWorkspace } from "./workspace.ts";
 
 type Query = { workspace: "live" | "test"; ids: string[] };
 type Session = { person: { staff: unknown; personId: number }; smoke: boolean };
-type Actions = Record<string, { role: string; text: string }>;
+export type Actions = Record<string, { role: string; text: string; name?: string }>;
 
 export function validateActions(data: Query) {
   const workspace = validateWorkspace(data?.workspace);
@@ -38,6 +38,22 @@ export async function projectActions(store: Store, session: Session | null, quer
   const page = rows.filter(row => ids.includes(row.id));
   if (page.length !== ids.length) return {};
   const result: Actions = {};
+  const directory = staffDirectoryFor(store);
+  const asked = new Map<string, ReturnType<typeof directory.employment>>();
+  // A holder can appear on several releases in one batch.
+  const once: typeof directory = {
+    employment(email) {
+      const answer = asked.get(email) ?? directory.employment(email);
+      asked.set(email, answer);
+      return answer;
+    },
+  };
+  async function add(id: string, action: Actions[string]) {
+    result[id] = action;
+    const name = smoke ? null : await holderName(store, id.split("/")[0]!, action.role, once);
+    if (name) result[id] = { ...action, name };
+  }
+
   async function worker() {
     for (let row = page.pop(); row; row = page.pop()) {
       const { stage, id } = row;
@@ -51,7 +67,7 @@ export async function projectActions(store: Store, session: Session | null, quer
           const record = await processRecord(store, id);
           const baseline = await baselineView(store, { initiative, release, workspace });
           const action = processAction(processNext(record, baseline));
-          if (action) result[id] = action;
+          if (action) await add(id, action);
           continue;
         }
         const area = stage === 1 ? "intake" : "scoping";
@@ -64,7 +80,7 @@ export async function projectActions(store: Store, session: Session | null, quer
           workspace, initiative, release, area, checks: facts.checks, smoke: true,
           hold: "hold" in facts && !!facts.hold,
         });
-        result[id] = firstAction(area, facts.checks, context);
+        await add(id, firstAction(area, facts.checks, context));
       } catch {
         console.error("Jasper project action unavailable", id);
       }

@@ -14,3 +14,5 @@ export const getProjectsHome = createServerFn({ method: "GET" }).validator(valid
 export const getProjectActions = createServerFn({ method: "GET" }).validator(validateActions).handler(async ({ data }) => {
   return projectActions(await providedStore(), await requestSession(), data);
 });
+
+export type { Actions } from "./project-actions.server.ts";

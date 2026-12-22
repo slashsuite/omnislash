@@ -80,12 +80,18 @@ test("projects only five open questions by blocking, due date and numeric key af
   ] as const) {
     await planAdd(store, { ...input, key, title: "Check " + key, blocking, ...(due && { due, owner: "Sam" }) });
   }
+  await planAdd(store, { ...input, title: "Shared", blocking: false, owner: "Sam, Ana" });
   const closed = await planAdd(store, { ...input, title: "Answered", due: "2025-12-01" });
   await planResolve(store, closed.id, { expect: closed.revision, resolution: "Confirmed" });
   const data = await releaseOverview(store, session, "PRJ-14", "R1", Date.parse("2026-02-02T12:00Z"));
   if (data.kind !== "ok") throw new Error("Missing overview");
-  expect(data.overview.questions).toBe(6);
-  expect(data.overview.questionTotal).toBe(7);
+  expect(data.overview.questions).toBe(7);
+  expect(data.overview.questionTotal).toBe(8);
+  expect(data.overview.questionOwners).toEqual([
+    { owner: "Sam", open: 4, blocking: 3, overdue: 2 },
+    { owner: "Sam, Ana", open: 1, blocking: 0, overdue: 0 },
+    { owner: null, open: 2, blocking: 1, overdue: 0 },
+  ]);
   const rows = data.overview.nextQuestions;
   expect(data.overview.blocking).toBe(4);
   expect(rows?.map(row => row.overdue)).toEqual([true, false, false, false, true]);

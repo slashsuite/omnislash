@@ -1,7 +1,14 @@
 // @vitest-environment happy-dom
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { MyWork } from "../components/jasper/MyWork.tsx";
+
+import { load } from "../routes/projects/my-work.tsx";
+import { getMyWork } from "../server/jasper/my-work.ts";
+import { getProjectsHome } from "../server/jasper/projects.ts";
+
+vi.mock("../server/jasper/my-work.ts", () => ({ getMyWork: vi.fn() }));
+vi.mock("../server/jasper/projects.ts", () => ({ getProjectsHome: vi.fn(), getProjectActions: async () => ({}) }));
 
 afterEach(cleanup);
 
@@ -49,4 +56,30 @@ it("directs people without releases or open checks to their workspace", () => {
   screen.getByText(/Intake or Scoping check shows here when it waits on a role that you hold/);
   expect(screen.getByRole("link", { name: "Open Projects" }).getAttribute("href")).toBe("/projects/test");
   expect(screen.queryByRole("definition")).toBeNull();
+});
+
+const empty = { owned: 0, near: 0, open: 0, tasks: [] };
+it.each([12, 2])("links to a new request and previews up to ten of %i releases", count => {
+  const home = {
+    list: Array.from({ length: count }, (_, i) => ({
+      id: `TEST-${i + 1}/R1`, title: "Delivery", business: "Sales", stage: 1, days: 1,
+    })),
+    stages: [{ stage: 1, name: "Intake", count, cards: [], showing: "" }],
+    counts: { initiatives: count, active: count, paused: 0, closed: 0 },
+  };
+  render(<MyWork base="/projects/test" data={empty} home={home} />);
+  expect(screen.getByRole("link", { name: "New request" }).getAttribute("href")).toBe("/projects/test/requests/new");
+  expect(screen.getAllByRole("link", { name: "Delivery" })).toHaveLength(Math.min(count, 10));
+  expect(screen.queryByText(/to see all 12\./) !== null).toBe(count > 10);
+});
+
+it("loads projects only for an authorized, confirmed empty queue", async () => {
+  for (const data of [null, { ...empty, open: null }, { ...empty, owned: 1 }, { ...empty, open: 1 }]) {
+    vi.mocked(getMyWork).mockResolvedValueOnce(data);
+    expect(await load("live")).toEqual({ data, home: null });
+  }
+  expect(getProjectsHome).not.toHaveBeenCalled();
+  vi.mocked(getMyWork).mockResolvedValueOnce(empty);
+  await load("test");
+  expect(getProjectsHome).toHaveBeenCalledWith({ data: "test" });
 });

@@ -37,6 +37,8 @@ for (const workspace of ["live", "test"]) {
     await expect(page.getByText(`Signed in as viewer (${viewer}@example.test)`)).toHaveCount(1);
     await expect(page.getByRole("main").getByText(`Signed in as viewer (${viewer}@example.test)`).and(page.locator(":not(aside *)"))).toHaveCount(0);
     await expect(page.getByRole("main").getByText("No open checks assigned to you.")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Active projects" })).toBeVisible();
+    await expect(page.getByRole("table", { name: "Active releases" }).getByRole("row").nth(1)).toBeVisible();
     await capture("empty");
   });
 }

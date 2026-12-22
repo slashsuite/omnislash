@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import type { ComponentProps } from "react";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 import { ReleaseOverview } from "../components/jasper/ReleaseOverview.tsx";
 
@@ -11,6 +11,10 @@ const release: ComponentProps<typeof ReleaseOverview>["data"] = {
   stageName: "Intake", title: "Stock", business: "Sales", requester: null, sponsor: null, version: null,
   overview: {
     days: 1, questions: 2, blocking: 1, scope: { in: 12, out: 4, total: 20 }, questionTotal: 3,
+    questionOwners: [
+      { owner: "Sam", open: 1, blocking: 1, overdue: 1 },
+      { owner: null, open: 1, blocking: 0, overdue: 0 },
+    ],
     nextQuestions: [
       { key: "Q2", title: "Which warehouse?", blocking: true, owner: "Sam", due: "2026-01-02", overdue: true },
       { key: "Q3", title: "Which shift?", blocking: false, owner: null, due: null, overdue: false },
@@ -61,7 +65,7 @@ it("distinguishes passing checks from unavailable facts", () => {
   rerender(<ReleaseOverview data={{ ...release, stage: 3, overview: all }} />);
   expect(href(/^Next step Open Scoping/)).toBe(base + "/scoping");
   rerender(<ReleaseOverview data={{ ...release, overview: {
-    days: null, scope: null, questions: null, blocking: null, questionTotal: null, nextQuestions: null, intake: null, scoping: null,
+    days: null, scope: null, questions: null, blocking: null, questionTotal: null, nextQuestions: null, questionOwners: [], intake: null, scoping: null,
   } }} />);
   expect(screen.queryByText("All checks passed.")).toBeNull();
   expect(screen.getAllByText("Unavailable")).toHaveLength(10);
@@ -91,7 +95,7 @@ it("labels progress with the exact counts and links dated and undated questions 
 });
 
 it("shows completed progress and omits bars for empty registers", () => {
-  const complete = { ...overview, questions: 0, blocking: 0, nextQuestions: [], scope: { in: 1, out: 2, total: 3 } };
+  const complete = { ...overview, questions: 0, blocking: 0, nextQuestions: [], questionOwners: [], scope: { in: 1, out: 2, total: 3 } };
   const { rerender } = render(<ReleaseOverview data={{ ...release, overview: complete }} />);
   expect(screen.getAllByText("3/3")).toHaveLength(2);
   expect(screen.getByText("No open questions")).toBeTruthy();
@@ -101,4 +105,13 @@ it("shows completed progress and omits bars for empty registers", () => {
   expect(screen.getAllByText("No items")).toHaveLength(2);
   expect(screen.getAllByRole("progressbar")).toHaveLength(2);
   expect(href(/^Open questions 0/)).toBe(base + "/scoping");
+});
+
+it("shows counts by owner until all questions close", () => {
+  const { rerender } = render(<ReleaseOverview data={release} />);
+  const name = "Open questions by owner";
+  const rows = within(screen.getByRole("region", { name })).getAllByRole("listitem");
+  expect(rows.map(row => row.textContent)).toEqual(["Sam1 open1 blocking1 overdue", "Unassigned1 open"]);
+  rerender(<ReleaseOverview data={{ ...release, overview: { ...overview, questions: 0, blocking: 0, nextQuestions: [], questionOwners: [] } }} />);
+  expect(screen.queryByRole("region", { name })).toBeNull();
 });

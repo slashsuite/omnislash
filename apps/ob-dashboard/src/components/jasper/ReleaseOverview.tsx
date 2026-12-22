@@ -7,7 +7,7 @@ const unavailable = "Unavailable";
 
 export function ReleaseOverview({ data }: { data: Data }) {
   const { initiative, release, workspace, stage, state, stageName, overview } = data;
-  const { days, intake, scoping, questions, questionTotal, blocking, nextQuestions, scope } = overview;
+  const { days, intake, scoping, questions, questionTotal, blocking, nextQuestions, questionOwners, scope } = overview;
   const base = `/projects/releases/${initiative}/${release}/`;
   const register = base + "scoping?register=questions";
   const progress = [
@@ -77,21 +77,37 @@ export function ReleaseOverview({ data }: { data: Data }) {
             </li>)}
           </ol>}
       </section>
-      <section aria-labelledby="progress" className="space-y-4 rounded-lg border border-current/20 p-4">
-        <h2 id="progress" className="text-xl font-semibold">Progress</h2>
-        {progress.map(([name, counts]) => <div key={name}>
-          <div className="flex flex-wrap justify-between gap-x-2">
-            <span>{name}</span>
-            <span className="text-sm tabular-nums">{!counts ? unavailable : counts.total ? `${counts.passed}/${counts.total}` : "No items"}</span>
-          </div>
-          {counts && counts.total > 0 && (split[name] ? <SplitBar name={name} parts={split[name]} /> : (
-            <div role="progressbar" aria-label={name} aria-valuemin={0} aria-valuenow={counts.passed}
-              aria-valuemax={counts.total} className="mt-1 h-2 overflow-hidden rounded-full bg-current/15">
-              <div className="h-full bg-emerald-500" style={{ width: counts.passed / counts.total * 100 + "%" }} />
+      <div className="grid min-w-0 content-start gap-3">
+        <section aria-labelledby="progress" className="space-y-4 rounded-lg border border-current/20 p-4">
+          <h2 id="progress" className="text-xl font-semibold">Progress</h2>
+          {progress.map(([name, counts]) => <div key={name}>
+            <div className="flex flex-wrap justify-between gap-x-2">
+              <span>{name}</span>
+              <span className="text-sm tabular-nums">{!counts ? unavailable : counts.total ? `${counts.passed}/${counts.total}` : "No items"}</span>
             </div>
-          ))}
-        </div>)}
-      </section>
+            {counts && counts.total > 0 && (split[name] ? <SplitBar name={name} parts={split[name]} /> : (
+              <div role="progressbar" aria-label={name} aria-valuemin={0} aria-valuenow={counts.passed}
+                aria-valuemax={counts.total} className="mt-1 h-2 overflow-hidden rounded-full bg-current/15">
+                <div className="h-full bg-emerald-500" style={{ width: counts.passed / counts.total * 100 + "%" }} />
+              </div>
+            ))}
+          </div>)}
+        </section>
+        {questionOwners.length > 0 && <section aria-labelledby="question-owners" className="rounded-lg border border-current/20 p-4">
+          <h2 id="question-owners" className="text-xl font-semibold">Open questions by owner</h2>
+          <ul className="mt-2 divide-y divide-current/15">
+            {questionOwners.map(({ owner, open, blocking, overdue }) => <li key={owner ?? ""}
+              className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 [overflow-wrap:anywhere]">
+              <span className="min-w-0 whitespace-pre-wrap">{owner ?? "Unassigned"}</span>
+              <span className="flex flex-wrap items-center gap-2 text-sm">
+                {open} open
+                {blocking > 0 && <StatusPill tone="hot">{`${blocking} blocking`}</StatusPill>}
+                {overdue > 0 && <StatusPill tone="hot">{`${overdue} overdue`}</StatusPill>}
+              </span>
+            </li>)}
+          </ul>
+        </section>}
+      </div>
     </div>
     <section className="space-y-3 rounded-lg border border-current/20 p-4">
       <h2 className="text-xl font-semibold">Waiting on</h2>

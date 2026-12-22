@@ -30,6 +30,18 @@ export async function releaseOverview(store: Store, session: Session | null, ini
     key, title, blocking, owner: owner ?? null, due: due ?? null, overdue: !!due && due < today,
   })) ?? null;
 
+  // Owners are free text. A comma can be part of a single owner.
+  const owners = new Map<string | null, { owner: string | null; open: number; blocking: number; overdue: number }>();
+  for (const { owner = null, blocking, due } of open ?? []) {
+    const row = owners.get(owner) ?? { owner, open: 0, blocking: 0, overdue: 0 };
+    row.open++;
+    if (blocking) row.blocking++;
+    if (due && due < today) row.overdue++;
+    owners.set(owner, row);
+  }
+  const questionOwners = [...owners.values()].sort((a, b) =>
+    Number(!a.owner) - Number(!b.owner) || b.open - a.open || (a.owner ?? "").localeCompare(b.owner ?? "", "en"));
+
   const section = async (area: "intake" | "scoping", checks: typeof view.checks | undefined) => {
     if (!checks?.length) return null;
     const context = await checkActors(store, {
@@ -63,6 +75,7 @@ export async function releaseOverview(store: Store, session: Session | null, ini
       blocking: open?.filter(question => question.blocking).length ?? null,
       questionTotal: scope?.questions.length ?? null,
       nextQuestions,
+      questionOwners,
       scope: scope?.scopeCounts ?? null,
     },
   } as const;

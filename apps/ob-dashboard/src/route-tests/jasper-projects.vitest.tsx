@@ -88,10 +88,15 @@ describe("Projects home", () => {
 });
 
 it("keeps the title first and routes each next action to its stage in Test", async () => {
-  fetchActions.mockResolvedValueOnce({ "PRJ-1/R1": { role: "CEO", text: "Assign a sponsor." } });
+  fetchActions.mockResolvedValueOnce({
+    "PRJ-1/R1": { role: "CEO", text: "Assign a sponsor." },
+    "PRJ-2/R1": { role: "PM", name: "Sam Lee", text: "Complete the evidence." },
+  });
   render(<Projects base="/projects/test" data={DATA} />);
   expect(screen.getAllByText("Loading…")).toHaveLength(6);
   expect(await screen.findByText("CEO")).toBeTruthy();
+  screen.getByRole("cell", { name: "CEO" });
+  screen.getByRole("cell", { name: "Sam Lee PM" });
   const links = screen.getAllByRole("link");
   expect(links[0]!.textContent).toBe("Project 1");
   expect(links[1]!.textContent).toBe("Assign a sponsor.");
