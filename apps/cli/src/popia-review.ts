@@ -20,6 +20,22 @@ export type PopiaAction =
 type Input = Target & { workspace: "live" | "test"; revision: number; action: PopiaAction };
 const ids = Object.keys(POPIA);
 
+// The hold store expires old holds on every lookup. Roll that maintenance back
+// on page loads so only writes can change the store.
+async function previewHold(s: Store, target: string) {
+  const rollback = new Error("Read-only hold preview");
+  let held = false;
+  try {
+    await s.txn("preview Intake hold", async tx => {
+      held = await hasOpenHold(tx, target);
+      throw rollback;
+    });
+  } catch (error) {
+    if (error !== rollback) throw error;
+  }
+  return held;
+}
+
 async function context(s: Store, directory: StaffDirectory, personId: number, target: Target, lock: boolean) {
   const { initiative, release } = target;
   const releaseId = initiative + "/" + release;
@@ -52,6 +68,7 @@ async function context(s: Store, directory: StaffDirectory, personId: number, ta
   else if (stage === 1 && (!request || (await q.select().from(d).where(and(eq(d.release_id, releaseId), eq(d.revision, revision)))).length))
     readOnly = "Waiting for the requester to save a new version.";
   else if (!pm && !officer) readOnly = "Only the assigned PM, IO or deputy IO can edit these items.";
+  else if (await (lock ? hasOpenHold : previewHold)(s, "intake:" + releaseId)) readOnly = "Resolve the open Intake hold first.";
   const rows = await checklist(s, target, lock);
   // Reopening retains the old record. Marks can change before the PM records again.
   const latest = new Map<string, { action: string; revision: number }>();
@@ -85,7 +102,7 @@ export async function popiaView(s: Store, directory: StaffDirectory, personId: n
         : row?.decision === "adverse" ? "Rejected" : reopened(id) ? "Reopened" : row?.applicable != null ? "Waiting for IO" : "To record";
       return { id, name, discovery: !!row?.discovery, status, revision: pm || officer ? row?.revision ?? 0 : 0,
         ...(row && (pm || officer) && { detail: {
-          applicable: row.applicable, reason: row.reason, evidence: evidence(row.evidence), recordedBy: row.recorded_by,
+          applicable: row.applicable, reason: row.reason, evidence: evidence(row.evidence), recordedBy: row.recorded_by, recordedAt: row.recorded_at,
           decidedBy: row.decided_by, exception: !!row.exception, exceptionEvidence: evidence(row.exception_evidence),
           reopenedReason: row.reopened_reason, changed: !!(updated && row.decided_at && updated > row.decided_at),
           own: officer && !actor.roles.includes("io") && row.recorded_by?.trim().toLowerCase() === actor.email,
@@ -119,8 +136,6 @@ export async function reviewPopia(s: Store, directory: StaffDirectory, { personI
       const known = new Set<string>(JSON.parse(c.rows.get(action.id)!.evidence));
       if (action.keep.some(id => !known.has(id))) throw new UsageError("Invalid evidence");
     }
-    // The hold API also expires old holds, so only call it inside a write.
-    if (await hasOpenHold(tx, "intake:" + releaseId)) throw new UsageError("Resolve the open Intake hold first.");
     const roles = c.actor.roles.filter((role): role is Actor["roles"][number] => ["pm", "io", "deputy_io", "project_deputy"].includes(role));
     return { actor: { email: c.actor.email, roles, session: true }, open: c.rows.size > 0 };
   }

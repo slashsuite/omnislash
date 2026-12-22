@@ -30,7 +30,7 @@ export async function popiaReviewStory(s: Store) {
   const holder = await assign(key, "pm", "manager");
   await assign(key, "sponsor", "lead");
   await q.insert(t.staffGrant).values({ kind: "deputy", grantee: "cover@example.test", release_id: releaseId, role: "pm",
-    holder: holder.email, holder_role_id: holder.id, decisions: '["record_overlap"]', appointed_by: "lead", appointed_at: at });
+    holder: holder.email, holder_role_id: holder.id, decisions: '["record_popia"]', appointed_by: "lead", appointed_at: at });
   const run = (action: PopiaAction, caller = pm, target: Omit<Parameters<typeof reviewPopia>[3], "action"> = scope) =>
     reviewPopia(s, directory, caller, { ...target, action });
   const view = (caller = pm) => popiaView(s, directory, caller.personId, scope);
@@ -83,6 +83,8 @@ export async function popiaReviewStory(s: Store) {
   await expect(intake(start)).rejects.toThrow("POPIA");
   await expect(intake({ type: "budget", value: "1234567890" })).rejects.toThrow("held");
   await expect(run(record)).rejects.toThrow("Intake hold");
+  expect((await view()).canRecord).toBe(false);
+  expect((await view(io)).readOnly).toContain("hold");
   const hold = t.heldInput;
   await q.update(hold).set({ expires_at: "2000-01-01T00:00:00.000Z" }).where(eq(hold.target, "intake:" + releaseId + ":other"));
   expect((await view()).canRecord).toBe(true);

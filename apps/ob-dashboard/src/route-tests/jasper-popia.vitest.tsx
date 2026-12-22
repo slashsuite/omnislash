@@ -10,15 +10,16 @@ afterEach(cleanup);
 function page(role: "pm" | "io" | "deputy" | "viewer", status = "Waiting for IO") {
   const save = vi.fn().mockResolvedValue("Stale POPIA revision. Reload items.");
   const reload = vi.fn().mockResolvedValue(undefined);
-  const detail = { applicable: 1, reason: null, evidence: [], recordedBy: "manager", decidedBy: null, exception: false,
+  const detail = { applicable: 1, reason: null, evidence: [], recordedBy: "manager", recordedAt: null, decidedBy: null, exception: false,
     exceptionEvidence: [], reopenedReason: null, changed: false, own: role === "deputy" };
-  render(<PopiaPage save={save} reload={reload} view={{
+  const component = (discovery = true, revision = 3) => <PopiaPage save={save} reload={reload} view={{
     initiative: "TEST-1", release: "R1", revision: 1, workspace: "test",
     canRecord: role === "pm", canDecide: role === "io" || role === "deputy", canReopen: role !== "viewer",
     readOnly: role === "viewer" ? "The package is frozen." : "",
-    rows: [{ id: "POP-1", name: "Accountability", status, discovery: true, revision: 3, ...(role !== "viewer" && { detail }) }],
-  }} />);
-  return { save, reload };
+    rows: [{ id: "POP-1", name: "Accountability", status, discovery, revision, ...(role !== "viewer" && { detail }) }],
+  }} />;
+  const { rerender } = render(component());
+  return { save, reload, update: (discovery: boolean, revision: number) => rerender(component(discovery, revision)) };
 }
 
 it("keeps the PM draft until reload after a stale save", async () => {
@@ -66,4 +67,16 @@ it("links freeze check six to this release", () => {
   const { rows } = checkActions("scoping", [{ id: "check-6", label: "POPIA", pass: false, gaps: [] }]);
   render(<ReadinessChecks rows={rows} view={{ header: { initiative: "TEST-1", release: "R2" } } as never} names={{}} go={vi.fn()} />);
   expect(screen.getByRole("link", { name: "Complete the POPIA items." }).getAttribute("href")).toBe("/projects/releases/TEST-1/R2/popia");
+});
+
+
+it("keeps unsaved evidence when discovery marks change", () => {
+  const { update, save } = page("pm", "To record");
+  update(false, 3);
+  fireEvent.change(screen.getByLabelText("Evidence title"), { target: { value: "Log" } });
+  fireEvent.change(screen.getByLabelText("Evidence note"), { target: { value: "Review" } });
+  update(true, 4);
+  expect(screen.getByLabelText<HTMLInputElement>("Evidence title").value).toBe("Log");
+  fireEvent.click(screen.getByRole("button", { name: "Save record" }));
+  expect(save).toHaveBeenCalledWith(expect.objectContaining({ title: "Log", note: "Review", revision: 4 }));
 });

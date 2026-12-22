@@ -73,7 +73,7 @@ export function PopiaPage({ view, save, reload }: Props) {
             <StatusPill tone={approved(row) ? "ok" : row.status === "Rejected" ? "hot" : "wait"}>{row.status}</StatusPill>
           </div>
         </div>
-        <Item key={row.revision} row={row} view={view} submit={submit} />
+        <Item key={row.status + row.detail?.recordedAt} row={row} view={view} submit={submit} />
         {alert(row.id)}
       </article>)}
   </fieldset>;
