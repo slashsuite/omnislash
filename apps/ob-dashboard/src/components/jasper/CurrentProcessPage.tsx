@@ -26,6 +26,7 @@ const groups = [
 const labels: Record<string, string> = {
   path: "Path",
   step: "Step",
+  phase: "Phase that starts at step",
   lane: "Who does it",
   exception: "Exception",
   today: "Handoff today",
@@ -56,6 +57,9 @@ export function ProcessEditor({
         return (
           <section key={group.key} className={panel}>
             <h2 className="text-xl font-semibold">{group.title}</h2>
+            {save && group.key === "steps" && (
+              <p>Phases are optional. Name a phase only at its first step. It runs until the next named phase.</p>
+            )}
             {none &&
               (save ? (
                 <label className="block">
@@ -74,7 +78,7 @@ export function ProcessEditor({
             {rows.map((row, index) => (
               <div key={index} className="space-y-3 rounded-lg bg-current/5 p-4">
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  {Object.entries(row).map(([key, value]) => {
+                  {Object.entries(save && group.key === "steps" ? { phase: "", ...row } : row).map(([key, value]) => {
                     const label = labels[key] + " " + (index + 1);
                     function update(next: string | boolean) {
                       setDraft({
@@ -122,7 +126,8 @@ export function ProcessEditor({
                         onClick={() => {
                           const steps = [...draft.steps];
                           steps.splice(index - 1, 0, ...steps.splice(index, 1));
-                          setDraft({ ...draft, steps });
+                          // The step moves. The phase starts keep their place.
+                          setDraft({ ...draft, steps: steps.map((step, i) => ({ ...step, phase: draft.steps[i]?.phase ?? "" })) });
                         }}
                       >
                         Move step {index + 1} up
@@ -131,7 +136,14 @@ export function ProcessEditor({
                     <button
                       disabled={busy}
                       className={link}
-                      onClick={() => setDraft({ ...draft, [group.key]: rows.filter((_, i) => i !== index) })}
+                      onClick={() => {
+                        const left: object[] = rows.filter((_, i) => i !== index);
+                        const phase = group.key === "steps" && draft.steps[index]?.phase;
+                        // A phase that loses its first step starts at the next one.
+                        if (phase && draft.steps[index + 1] && !draft.steps[index + 1]?.phase?.trim())
+                          left[index] = { ...left[index], phase };
+                        setDraft({ ...draft, [group.key]: left });
+                      }}
                     >
                       Remove {group.noun} {index + 1}
                     </button>
