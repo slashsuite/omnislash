@@ -2041,7 +2041,7 @@ export async function spinoffReady(store: Store, req: ReadySpinoffRequest): Prom
     // "handed-off: the sentinel gates it". Done HERE rather than on the client so the read and
     // the overwrite cannot drift apart across two processes — the readying note is composed from this.
     const builderNote = (await getAgent(store, builderIdOf(found)))?.note ?? null;
-    const result = await markSpinoffReady(store, found, { note: req.note ?? null, actor: req.actor }, tierFit, branch, req.owner_yes ? "given" : null);
+    const result = await markSpinoffReady(store, found, { note: req.note ?? null, actor: req.actor, pr_urls: req.pr_urls }, tierFit, branch, req.owner_yes ? "given" : null);
     return { ...result, builder_note: builderNote };
   } catch (e) {
     if (e instanceof ApiFault) throw e;

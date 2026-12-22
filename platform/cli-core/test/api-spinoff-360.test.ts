@@ -14,6 +14,7 @@
 // The client half runs against a STUBBED transport (no network, no token file, no database). The server
 // half runs against a REAL Postgres store through the ob 325 harness, because ob 308's claim is the one
 // property that only a real database can demonstrate: two drains asking for one row get one row.
+import { eventsForItemFor, parsePayload } from "../../../apps/cli/src/events.ts";
 import { describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -1725,6 +1726,33 @@ describe("the served queue, against a real store (360)", () => {
   );
 
   test(
+    "ready validates links before stamping and keeps them only on the transition",
+    async () => {
+      await withApi(async ({ store, call }) => {
+        const item = await createItem(store, { type: "task", title: "Record checked links" });
+        const created = await call("/spinoffs", {
+          body: { no_check: "fixture", ticket_ref: item, repo: "omnislash", branch: "topic", mode: "interactive", brief: "links" },
+        });
+        const id = created.body.row.id as number;
+        await call("/spinoffs/claim", { body: { id } });
+        await call("/spinoffs/stamp", { body: { id, outcome: "launched", worktree: "/tmp/topic" } });
+        const url = "https://github.com/o/r/pull/1";
+        for (const pr_urls of [null, url, [1], [url, "bad"], [url + "?x"], [url.replace("https", "http")], [url.replace("github.com", "github.com.example")], [url.replace("/1", "/0")]]) {
+          expect((await call("/spinoffs/ready", { body: { id, pr_urls } })).status).toBe(400);
+        }
+        const ready = await call("/spinoffs/ready", { body: { id, pr_urls: [url, url, url + "2"], note: "checked", tier_fit: "right", tier_fit_why: "as expected" } });
+        expect(ready.body.already).toBe(false);
+        expect((await call("/spinoffs/ready", { body: { id, pr_urls: [] } })).body.already).toBe(true);
+        const payloads = (await eventsForItemFor(store, item)).map((event) => parsePayload(event));
+        expect(payloads.filter((p) => p.pr_urls || p.event === "handoff")).toEqual([
+          expect.objectContaining({ event: "handoff", note: "checked", pr_urls: [url, url + "2"] }),
+        ]);
+      });
+    },
+    BUDGET,
+  );
+
+  test(
     "POST /spinoffs/ready with a branch hands a handed-off row off afresh on that branch",
     async () => {
       await withApi(async ({ store, call }) => {
@@ -2045,6 +2073,7 @@ describe("ob spinoff handoff reads the PR's CI over the API client (OB-2044)", (
       const through = await runCli(freshDbPath(), ["spinoff", "handoff", "2044", "--ci-unchecked", "gh is not installed here"], api(a.s));
       expect(through.code).toBe(0);
       const body = a.s.bodies[a.s.calls.findIndex((c) => c.url.endsWith("/spinoffs/ready"))]!;
+      expect(body.pr_urls).toBeUndefined();
       expect(String(body.note)).toContain("ci: UNCHECKED (--ci-unchecked: gh is not installed here)");
     } finally {
       a.restore();
@@ -2058,6 +2087,7 @@ describe("ob spinoff handoff reads the PR's CI over the API client (OB-2044)", (
       const r = await runCli(freshDbPath(), ["spinoff", "handoff", "2044", "--note", "guard landed"], api(s));
       expect(r.code).toBe(0);
       const body = s.bodies[s.calls.findIndex((c) => c.url.endsWith("/spinoffs/ready"))]!;
+      expect(body.pr_urls).toEqual(["https://github.com/o/r/pull/431"]);
       expect(String(body.note)).toContain("guard landed");
       expect(String(body.note)).toContain("ci: gate pass, ui-review pass on aaaaaaa");
     } finally {

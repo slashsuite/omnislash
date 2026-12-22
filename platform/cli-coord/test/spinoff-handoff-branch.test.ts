@@ -2,6 +2,7 @@
 // or the branch the worktree has checked out), and a handed-off row is handed off afresh on it, so the sentinel
 // gates the new PR. Fresh SQLite file per test, a real git repo in a temp dir for the branch reads, and the `sh`
 // and T3 seams faked for the CLI path. No network.
+import { eventsForItemFor, parsePayload } from "../../../apps/cli/src/events.ts";
 import { liveRead, openRunsOnSeats } from "../../../apps/cli/test/role-run-fixture.ts";
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -222,7 +223,8 @@ describe("ob spinoff handoff --branch", () => {
         const line = cmd.join(" ");
         if (cmd[0] === "gh") {
           prHeads.push(cmd[cmd.indexOf("--head") + 1] ?? "");
-          return { ok: true, err: "", out: JSON.stringify([{ number: 7, url: "https://github.com/o/r/pull/7", baseRefName: "main", mergeable: "MERGEABLE", headRefOid: HEAD, statusCheckRollup: [{ __typename: "CheckRun", name: "gate", status: "COMPLETED", conclusion: "SUCCESS" }] }]) };
+          const number = prHeads.at(-1) === "part-2" ? 8 : 7;
+          return { ok: true, err: "", out: JSON.stringify([{ number, url: `https://github.com/o/r/pull/${number}`, baseRefName: "main", mergeable: "MERGEABLE", headRefOid: HEAD, statusCheckRollup: [{ __typename: "CheckRun", name: "gate", status: "COMPLETED", conclusion: "SUCCESS" }] }]) };
         }
         if (line.includes("--porcelain")) return { ok: true, err: "", out: "" };
         if (line.includes("rev-list --count")) return { ok: true, err: "", out: "1\n" };
@@ -275,6 +277,8 @@ describe("ob spinoff handoff --branch", () => {
     expect(first.code, first.err).toBe(0);
     expect(sends).toHaveLength(1);
 
+    const repeat = await runCli(dbPath, ["spinoff", "handoff", itemId, "--note", "repeat"]);
+    expect(repeat.code, repeat.err).toBe(0);
     HEAD = "b".repeat(40);
     const second = await runCli(dbPath, ["spinoff", "handoff", itemId, "--branch", "part-2", "--note", "second PR"]);
     expect(second.code, second.err).toBe(0);
@@ -285,6 +289,16 @@ describe("ob spinoff handoff --branch", () => {
     const row = (await getSpinoffRow(openDb(dbPath), id))!;
     expect([row.status, row.branch]).toEqual(["ready-for-gate", "part-2"]);
     expect((await getAgent(openDb(dbPath), "app-12"))?.branch).toBe("part-2");
+
+    const history = await eventsForItemFor(openDb(dbPath), itemId);
+    const payloads = history.map((event) => parsePayload(event));
+    const moves = payloads.filter((p) => p.event === "handoff");
+    expect(moves).toHaveLength(2);
+    for (const [label, n] of [["first", 7], ["second", 8]] as const) {
+      expect(moves).toContainEqual(expect.objectContaining({ note: `${label} PR\n\nci: gate pass on ${n === 7 ? "aaaaaaa" : "bbbbbbb"}`, pr_urls: [`https://github.com/o/r/pull/${n}`] }));
+    }
+    expect(payloads.filter((p) => p.pr_urls)).toHaveLength(2);
+    expect(history.some((event) => event.source === "github")).toBe(false);
 
     const trunk = await runCli(dbPath, ["spinoff", "handoff", itemId, "--branch", "main", "--note", "nope"]);
     expect(trunk.code).not.toBe(0);
