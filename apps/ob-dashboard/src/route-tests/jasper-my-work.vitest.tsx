@@ -45,8 +45,8 @@ it("groups interleaved checks in release order and retains every destination", (
 
 it("directs people without releases or open checks to their workspace", () => {
   render(<MyWork base="/projects/test" data={{ owned: 0, near: 0, open: 0, tasks: [] }} />);
-  screen.getByRole("heading", { name: "Nothing is waiting on you" });
-  screen.getByText(/when it waits on a role that you hold/);
+  screen.getByRole("heading", { name: "No open checks assigned to you." });
+  screen.getByText(/Intake or Scoping check shows here when it waits on a role that you hold/);
   expect(screen.getByRole("link", { name: "Open Projects" }).getAttribute("href")).toBe("/projects/test");
   expect(screen.queryByRole("definition")).toBeNull();
 });
