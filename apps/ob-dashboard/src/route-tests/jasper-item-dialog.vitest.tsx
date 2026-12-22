@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { ScopingPage } from "../components/jasper/ScopingPage.tsx";
 import type { Editor } from "../components/jasper/ScopingEditor.tsx";
@@ -45,8 +45,8 @@ it("saves the selected question at its original revision and retains filters", a
   fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Which day?" } });
   fireEvent.click(button("Save"));
   expect(editor.save).toHaveBeenCalledWith({ id: "second", kind: "question", expect: 7, fields: expect.objectContaining({ title: "Which day?" }) });
-  await screen.findByText("Showing 2 of 2");
-  expect(screen.queryByRole("dialog")).toBeNull();
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.getByText("Showing 2 of 2")).toBeTruthy();
   expect(document.activeElement).toBe(trigger);
   expect(screen.getByDisplayValue("?")).toBeTruthy();
   expect(screen.getByDisplayValue("Open")).toBeTruthy();
@@ -99,7 +99,8 @@ it("returns focus to the register when the saved item leaves the filter", async 
   const updated = { ...view, questions: view.questions.map(x => ({ ...x, title: "Which day?" })) };
   rerender(<ScopingPage register="questions" view={updated} editor={editor} />);
   fireEvent.click(button("Save"));
-  await screen.findByText("No matching records.");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.getByText("No matching records.")).toBeTruthy();
   expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Questions" }));
 });
 
