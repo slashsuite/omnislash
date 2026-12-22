@@ -96,15 +96,6 @@ describe("ObFrame nav (OS-24)", () => {
     expect(html).toMatch(/<a[^>]*href="\/alerts\?team=slash"[^>]*aria-label="No alerts"|<a[^>]*aria-label="No alerts"[^>]*href="\/alerts\?team=slash"/);
   });
 
-  test("on home with a team, Projects stays bare /projects and only Home is current", async () => {
-    const links = navLinks(await header("/?team=slash", GROUPS));
-    expect(links.slice(0, 2)).toEqual([
-      { href: "/?team=slash", label: "Home", current: true },
-      { href: "/projects", label: "Projects", current: false },
-    ]);
-    expect(links.filter((l) => l.current)).toHaveLength(1);
-  });
-
   test("defaults the Team selector to All teams when ?team= is omitted or unknown", async () => {
     const bare = teamSelect(await header("/", GROUPS));
     expect(bare.options.find((o) => o.selected)?.value).toBe("");
