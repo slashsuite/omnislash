@@ -102,14 +102,19 @@ it("keeps the walk in saved order and distinguishes explicit none from missing e
   ]);
   const diagram = within(walk.getByRole("region", { name: "Process diagram" }));
   expect(diagram.getAllByRole("strong").map(label => label.textContent)).toEqual(["Clerk", "Lead", long, "Not recorded"]);
-  expect(diagram.getAllByRole("article").map(box => [box.style.gridRow, box.style.gridColumn, box.textContent])).toEqual([
-    ["1", "2", "1Count"],
-    ["2", "4", "2ReviewPath: Alternate"],
-    ["3", "6", "3" + long],
-    ["4", "8", "4Not recordedPath: " + long],
-    ["2", "10", "5ClosePath: Not recorded"],
-    ["4", "12", "6File"],
+  const links = diagram.getAllByRole("link");
+  expect(links.map(link => [link.style.gridRow, link.style.gridColumn, link.getAttribute("aria-label")])).toEqual([
+    ["1", "2", "Step 1, Clerk"],
+    ["2", "3", "Step 2, Lead"],
+    ["3", "4", `Step 3, ${long}`],
+    ["4", "5", "Step 4, Not recorded"],
+    ["2", "6", "Step 5, Lead"],
+    ["4", "7", "Step 6, Not recorded"],
   ]);
+  const cards = flow.getAllByRole("listitem");
+  links.forEach((link, index) => {
+    expect(document.querySelector(link.getAttribute("href")!)).toBe(cards[index]);
+  });
   expect(screen.getByText("No exceptions")).toBeTruthy();
   expect(screen.getByText("No handoffs")).toBeTruthy();
   for (const name of ["Exceptions", "Handoffs"]) {
@@ -128,6 +133,7 @@ it("keeps a single step in the list at every width", () => {
   }} />);
   expect(screen.getByRole("list", { name: "Recorded steps" }).textContent).toContain("Count");
   expect(screen.queryByRole("region", { name: "Process diagram" })).toBeNull();
+  expect(screen.queryByText(/recorded order only/)).toBeNull();
 });
 
 it("shows partial saved rows even without steps and treats markup as text", () => {

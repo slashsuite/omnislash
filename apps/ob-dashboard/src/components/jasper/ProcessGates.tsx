@@ -44,52 +44,37 @@ function Rows({ rows, none }: { rows: [string, string][][]; none?: string | unde
   );
 }
 
+/** Who acts when: one row per role, one column per step. The cards below hold the text. */
 function ProcessDiagram({ steps }: { steps: Evidence["steps"] }) {
   const lanes = [...new Set(steps.map(({ lane }) => lane))];
-  const rows = steps.map(({ lane }) => lanes.indexOf(lane) + 1);
+  const rows = steps.map(({ lane }) => lanes.indexOf(lane));
   return (
     <div role="region" aria-label="Process diagram" tabIndex={0}
-      className="hidden isolate overflow-x-auto rounded-lg border border-current/20 lg:block">
-      <div className="grid min-w-full"
-        style={{ width: `calc(10rem + ${steps.length} * 13rem + ${steps.length - 1} * 3rem)`,
-          gridTemplateColumns: `10rem repeat(${steps.length - 1}, minmax(13rem, 1fr) 3rem) minmax(13rem, 1fr)` }}>
-        {lanes.map((lane, index) => (
+      className="mb-4 hidden isolate scroll-pl-52 scroll-pr-6 overflow-x-auto rounded-lg border border-current/20 lg:block">
+      <div className="grid min-w-fit auto-rows-fr"
+        style={{ gridTemplateColumns: `13rem repeat(${steps.length}, minmax(2.125rem, 1fr)) 1.5rem` }}>
+        {lanes.map((lane, row) => (
           <Fragment key={lane}>
-            <div aria-hidden="true" className="border-b border-current/15 bg-current/5"
-              style={{ gridRow: index + 1, gridColumn: "1 / -1" }} />
-            <strong className="sticky left-0 z-10 border-r border-b border-current/20 bg-white p-4 font-semibold"
-              style={{ gridRow: index + 1, gridColumn: 1 }}>{lane || "Not recorded"}</strong>
+            <div aria-hidden="true" className="border-current/15 not-first:border-t bg-current/5" style={{ gridRow: row + 1, gridColumn: "1 / -1" }} />
+            <strong className="sticky left-0 z-10 flex min-h-12 items-center border-r border-current/20 bg-white px-3 py-1 leading-tight font-semibold"
+              style={{ gridRow: row + 1, gridColumn: 1 }}><span className="line-clamp-2">{lane || "Not recorded"}</span></strong>
           </Fragment>
         ))}
-        {steps.map(({ lane, path, step }, index) => {
-          const row = rows[index]!;
-          const next = rows[index + 1];
-          const column = 2 * index + 2;
-          return (
-            <Fragment key={index}>
-              <article aria-label={lane || "Not recorded"}
-                className="my-4 flex self-start items-start gap-2 rounded-lg border border-blue-400/60 bg-blue-500/10 p-3"
-                style={{ gridRow: row, gridColumn: column }}>
-                <span className="grid size-7 shrink-0 place-items-center rounded-full bg-blue-950 font-semibold text-blue-200">{index + 1}</span>
-                <div className="min-w-0 space-y-2 whitespace-pre-wrap">
-                  <p>{step || "Not recorded"}</p>
-                  {path !== "Main" && <p className="w-fit rounded-md bg-teal-950 px-2 py-1 text-sm text-teal-200">Path: {path || "Not recorded"}</p>}
-                </div>
-              </article>
-              {next !== undefined && (
-                // Both ends meet the number badges, even when intervening rows grow.
-                <div aria-hidden="true" className="relative translate-y-[2.75rem] text-blue-400"
-                  style={{ height: row === next ? 0 : undefined, gridColumn: column + 1, gridRow: row === next ? row : `${Math.min(row, next)} / ${Math.max(row, next)}` }}>
-                  <span className={`absolute left-0 w-1/2 border-t-2 ${row > next ? "bottom-0" : "top-0"}`} />
-                  {row !== next && <span className="absolute inset-y-0 left-1/2 border-l-2" />}
-                  <span className={`absolute right-0 w-1/2 border-t-2 ${row < next ? "bottom-0" : "top-0"}`}>
-                    <span className="absolute -top-[5px] right-px size-2 rotate-45 border-t-2 border-r-2" />
-                  </span>
-                </div>
-              )}
-            </Fragment>
-          );
-        })}
+        {/* The absolute box keeps the SVG's own ratio from setting the row height. */}
+        <div aria-hidden="true" className="relative" style={{ gridRow: `1 / ${lanes.length + 1}`, gridColumn: "2 / -2" }}>
+          <svg className="absolute inset-0 size-full text-blue-400" viewBox={`0 0 ${steps.length} ${lanes.length}`} preserveAspectRatio="none">
+            <polyline fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke"
+              points={rows.map((row, step) => `${step + 0.5},${row + 0.5}`).join(" ")} />
+          </svg>
+        </div>
+        {rows.map((row, step) => (
+          <a key={step} href={`#step-${step + 1}`} aria-label={`Step ${step + 1}, ${lanes[row] || "Not recorded"}`}
+            className="z-[1] grid size-8 place-items-center place-self-center rounded-full bg-blue-950 font-semibold text-blue-200 ring-1 ring-blue-400 hover:ring-3 focus-visible:ring-3"
+            style={{ gridRow: row + 1, gridColumn: step + 2 }}>{step + 1}</a>
+        ))}
+        {/* Fades steps that run past the edge. At the end it covers only the empty last column. */}
+        <div aria-hidden="true" className="pointer-events-none sticky right-0 z-[2] w-6 justify-self-end bg-white [mask-image:linear-gradient(to_right,transparent,black)]"
+          style={{ gridRow: `1 / ${lanes.length + 1}`, gridColumn: "2 / -1" }} />
       </div>
     </div>
   );
@@ -97,24 +82,26 @@ function ProcessDiagram({ steps }: { steps: Evidence["steps"] }) {
 
 function ProcessWalk({ steps }: { steps: Evidence["steps"] }) {
   if (!steps.length) return <p>Not recorded</p>;
+  const map = steps.length > 1;
   return (
     <>
-      {steps.length > 1 && <p className="text-sm">Arrows show recorded order only.</p>}
-      {steps.length > 1 && <ProcessDiagram steps={steps} />}
-      <ol aria-label="Recorded steps" role="list" className={steps.length > 1 ? "lg:hidden" : undefined}>
+      {map && <p className="text-sm">Numbers show recorded order only.</p>}
+      {map && <ProcessDiagram steps={steps} />}
+      <ol aria-label="Recorded steps" role="list" className={map ? "lg:grid lg:grid-cols-[repeat(auto-fit,minmax(14rem,1fr))] lg:gap-3" : undefined}>
         {steps.map(({ lane, path, step }, index) => (
-          <li key={index} className="relative flex items-start gap-3 pb-4 last:pb-0">
+          <li key={index} id={`step-${index + 1}`}
+            className={`relative flex scroll-mt-20 items-start gap-3 pb-4 last:pb-0 ${map ? "lg:rounded-lg lg:border lg:border-current/20 lg:bg-current/5 lg:p-3 lg:last:pb-3 lg:target:ring-2 lg:target:ring-blue-400" : ""}`}>
             <span className="grid size-8 shrink-0 place-items-center rounded-full bg-blue-950 font-semibold text-blue-200 ring-1 ring-blue-400">
               {index + 1}
             </span>
             {index < steps.length - 1 && (
-              <span aria-hidden="true" className="absolute bottom-1 left-4 top-9 w-px bg-blue-400">
+              <span aria-hidden="true" className="absolute bottom-1 left-4 top-9 w-px bg-blue-400 lg:hidden">
                 <span className="absolute bottom-0 left-1/2 size-2 -translate-x-1/2 rotate-45 border-b border-r border-blue-400" />
               </span>
             )}
-            <div className="grid min-w-0 flex-1 items-center gap-2 rounded-lg bg-current/5 px-3 py-2 whitespace-pre-wrap sm:grid-cols-[1fr_1fr_2fr] sm:gap-4">
+            <div className={`grid min-w-0 flex-1 items-center gap-2 rounded-lg bg-current/5 px-3 py-2 whitespace-pre-wrap sm:grid-cols-[1fr_1fr_2fr] sm:gap-4 ${map ? "lg:grid-cols-1 lg:gap-1 lg:bg-transparent lg:p-0" : ""}`}>
               <strong className="font-semibold"><span className="sr-only">Role: </span>{lane || "Not recorded"}</strong>
-              <span className="max-w-full justify-self-start rounded-md bg-teal-950 px-2 py-1 text-sm text-teal-200">
+              <span className={`max-w-full justify-self-start rounded-md bg-teal-950 px-2 py-1 text-sm text-teal-200 ${map ? path === "Main" ? "lg:hidden" : "lg:order-last" : ""}`}>
                 Path: {path || "Not recorded"}
               </span>
               <p><span className="sr-only">Step: </span>{step || "Not recorded"}</p>
