@@ -1,3 +1,4 @@
+import { deadlinesFor } from "./check-deadlines.ts";
 import { checkActors } from "./check-actors.ts";
 import { createServerFn } from "@tanstack/react-start";
 import { AppError, UsageError } from "../../../../cli/src/errors.ts";
@@ -39,7 +40,10 @@ export const getIntake = createServerFn()
     const checkContext = session.person.staff ? await checkActors(store, {
       ...data, workspace, smoke: session.smoke, area: "intake", checks: view.checks, hold: view.hold,
     }, directory) : {};
-    return { ...view, workspace, checkContext, canEdit, decisions,
+    const deadlines = await deadlinesFor(store, session, {
+      initiative: data.initiative, release: data.release, workspace, area: "intake",
+    }, view.checks);
+    return { ...view, deadlines, workspace, checkContext, canEdit, decisions,
       canBudget: !!actor && ownsWrite(actor, "discovery_budget"), canCheck: !!actor && ownsWrite(actor, "record_overlap") };
   });
 

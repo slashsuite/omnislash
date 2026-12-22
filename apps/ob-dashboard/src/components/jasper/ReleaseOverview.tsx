@@ -75,6 +75,7 @@ export function ReleaseOverview({ data }: { data: Data }) {
       </section>
     </div>
     <section className="space-y-3 rounded-lg border border-current/20 p-4">
+      <p>Overdue checks {overview.overdue ?? "unavailable"}</p>
       <h2 className="text-xl font-semibold">Waiting on</h2>
       {intake && scoping && !intake.waiting.length && !scoping.waiting.length && <p>All checks passed.</p>}
       {(["intake", "scoping"] as const).map(area => {
