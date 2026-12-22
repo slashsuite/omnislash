@@ -29,6 +29,12 @@ for (const workspace of ["live", "test"]) {
     await expect(chip(/^Risks/)).toHaveAttribute("aria-pressed", "true");
     await chip(/^Requirements/).click();
     const add = page.getByRole("button", { name: "+ Add", exact: true });
+    const capture = async (state: string) => {
+      await expectNoSideScroll(page, page.viewportSize()!.width);
+      await page.screenshot({ path: join(tmpdir(), "register-shots", `${workspace}-${viewport}-${state}.png`) });
+    };
+    await expect(page.getByText("No entries yet")).toBeVisible();
+    await capture("empty");
     await add.click();
     const title = page.getByRole("textbox", { name: "Title", exact: true });
     await expect(title).toBeFocused();
@@ -40,7 +46,26 @@ for (const workspace of ["live", "test"]) {
     await chip(/^Requirements/).click();
     await expect(title).toHaveValue(need);
     await page.getByRole("button", { name: "Save", exact: true }).click();
-    const saved = page.getByText(need, { exact: true });
+    const trigger = page.getByRole("button", { name: new RegExp(need) });
+    await trigger.focus();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog", { name: new RegExp(need) });
+    await expect(dialog).toBeInViewport({ ratio: 1 });
+    await capture("details");
+    await page.keyboard.press("Shift+Tab");
+    await expect(dialog.getByRole("button", { name: "Edit" })).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(dialog.getByRole("button", { name: "Close" })).toBeFocused();
+    await dialog.getByRole("button", { name: "Edit" }).click();
+    await expect(title).toBeFocused();
+    await expect(dialog).toBeInViewport({ ratio: 1 });
+    expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await capture("edit");
+    const updated = "Show delivery window on receipts";
+    await title.fill(updated);
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(dialog).toHaveCount(0);
+    const saved = page.getByText(updated, { exact: true });
     await expect(saved).toBeVisible();
     for (const role of ["pm", "viewer"]) {
       if (role === "viewer") await signIn(fixture.viewer);
@@ -48,6 +73,14 @@ for (const workspace of ["live", "test"]) {
       await expect(chip(/^Requirements/)).toHaveAttribute("aria-pressed", "true");
       await expect(saved).toBeVisible();
       await expect(add).toHaveCount(role === "pm" ? 1 : 0);
+      const row = page.getByRole("button", { name: new RegExp(updated) });
+      expect(await row.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+      await row.click();
+      const details = page.getByRole("dialog", { name: new RegExp(updated) });
+      await expect(details).toBeVisible();
+      await expect(details.getByRole("button", { name: "Edit" })).toHaveCount(role === "pm" ? 1 : 0);
+      await page.keyboard.press("Escape");
+      await expect(row).toBeFocused();
       await expectNoSideScroll(page, page.viewportSize()!.width);
       await page.evaluate(() => window.scrollTo(0, 0));
       await page.screenshot({ fullPage: true, path: join(tmpdir(), "register-shots", `${workspace}-${viewport}-${role}.png`) });

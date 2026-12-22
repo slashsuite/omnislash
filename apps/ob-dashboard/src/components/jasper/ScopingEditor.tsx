@@ -17,11 +17,18 @@ const addKinds: Partial<Record<Register, string>> = {
   requirements: "requirement", acceptance: "criterion", questions: "question", risks: "risk",
 };
 
-export function ScopingEditor({ records, save, reload, register }: Editor & { register: Register }) {
+// Keep the revision that populated the form even if the router refreshes its loader.
+export type Draft = { origin: Register; row: Editor["records"][number] | undefined };
+
+export function ScopingEditor({ records, save, reload, register, draft, edit, cancel, onPending }: Editor & {
+  register: Register;
+  draft: Draft | undefined;
+  edit: (draft: Draft | undefined) => void;
+  cancel?: () => void;
+  onPending?: (pending: boolean) => void;
+}) {
   const addKind = addKinds[register];
   const [choice, choose] = useState(records[0]?.id ?? "new-requirement");
-  // Keep the revision that populated the form even if the router refreshes its loader.
-  const [draft, edit] = useState<{ origin: Register; row: Editor["records"][number] | undefined }>();
   const first = useRef<HTMLInputElement>(null);
   const scopeState = useRef<HTMLSelectElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -53,6 +60,7 @@ export function ScopingEditor({ records, save, reload, register }: Editor & { re
   async function submit(form?: HTMLFormElement) {
     if (pending || (form && result.stale)) return;
     wait(true);
+    onPending?.(true);
     report({});
     try {
       if (form) {
@@ -67,7 +75,7 @@ export function ScopingEditor({ records, save, reload, register }: Editor & { re
       edit(undefined);
     } catch {
       report({ error: "Could not confirm the latest changes. Reload before trying again.", stale: true });
-    } finally { wait(false); }
+    } finally { wait(false); onPending?.(false); }
   }
   const active = draft?.origin === register;
   if (!draft && !addKind && register !== "readiness" && register !== "scope") return null;
@@ -88,8 +96,8 @@ export function ScopingEditor({ records, save, reload, register }: Editor & { re
       </label>
       <button ref={trigger} className={button} onClick={() => edit({ origin: register, row })}>{row ? "Edit record" : "Add " + kind}</button>
     </> : <form hidden={!active} onSubmit={e => { e.preventDefault(); void submit(e.currentTarget); }}>
-      <fieldset disabled={pending} className="grid min-w-0 gap-3">
-        <legend className="mb-3 font-semibold">{row ? row.key + " · " + row.title : "New " + kind}</legend>
+      <fieldset disabled={pending} className="grid min-w-0 grid-cols-1 gap-3">
+        <legend className={cancel ? "sr-only" : "mb-3 font-semibold"}>{row ? row.key + " · " + row.title : "New " + kind}</legend>
         {kind === "scope" ? <label>Scope state
           <select ref={scopeState} className={control} name="scope_state" required defaultValue={value("scope_state")}>
             <option value="">Choose In or Out</option><option value="in">In</option><option value="out">Out</option>
@@ -113,7 +121,7 @@ export function ScopingEditor({ records, save, reload, register }: Editor & { re
         {result.error && <p role="alert">{result.error}</p>}
         <div className="flex flex-wrap gap-2">
           <button className={button} disabled={result.stale} type="submit">{pending ? "Saving…" : "Save"}</button>
-          <button className={button} type="button" onClick={() => { edit(undefined); report({}); }}>Cancel</button>
+          <button className={button} type="button" onClick={cancel ?? (() => { edit(undefined); report({}); })}>Cancel</button>
           {result.stale && <button className={button} type="button" onClick={() => void submit()}>Reload Scoping</button>}
         </div>
       </fieldset>

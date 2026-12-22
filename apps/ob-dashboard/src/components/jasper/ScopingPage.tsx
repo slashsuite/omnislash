@@ -7,7 +7,7 @@ import { ScopingPlans, type SavePlan } from "./ScopingPlans.tsx";
 import { StatusPill } from "./StatusPill.tsx";
 import { NOT_RECORDED } from "../../../../cli/src/release-facts.ts";
 import { MeasureEditor, type MeasureActions } from "./MeasureEditor.tsx";
-import { ScopingEditor, type Editor } from "./ScopingEditor.tsx";
+import type { Editor } from "./ScopingEditor.tsx";
 import type { ReactNode } from "react";
 import type { ScopingView } from "../../server/jasper/scoping-facts.ts";
 
@@ -47,8 +47,7 @@ export function ScopingPage({ register = "readiness", onRegister, checkContext, 
         </button>)}
       </nav>
       {notice && <p>{notice}</p>}
-      {editor && <ScopingEditor key={h.initiative + h.release} {...editor} register={register} />}
-      {register !== "readiness" && <ScopingRegisters key={register} view={view} register={register} />}
+      <ScopingRegisters key={h.initiative + "/" + h.release} register={register} view={view} editor={editor} />
       <div hidden={register !== "readiness"} className="space-y-6">
 
       {view.measure && <Section title="Team measures">
