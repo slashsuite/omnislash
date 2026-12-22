@@ -27,10 +27,27 @@ for (const workspace of ["live", "test"]) {
     await openPage(page, `/projects/releases/${recorded}/R1/current-process`);
     await page.reload();
     await expect(page.locator("html[data-hydrated]")).toBeAttached();
-    const steps = page.getByRole("list", { name: "Recorded steps" }).getByRole("listitem");
-    await expect(steps).toContainText([
+    const list = page.getByRole("list", { name: "Recorded steps" });
+    const diagram = page.getByRole("region", { name: "Process diagram" });
+    await expect(phone ? diagram : list).toHaveCount(0);
+    const steps = phone ? list.getByRole("listitem") : diagram.getByRole("article");
+    await expect(steps).toHaveText(phone ? [
       /^1Role: Stock clerk.*Path: Main.*Count stock/, /^2Role: Supervisor.*Path: Recount.*Check discrepancies/,
-    ]);
+    ] : ["1Count stock", "2Check discrepanciesPath: Recount"]);
+    if (!phone) {
+      await diagram.focus();
+      await expect(diagram).toBeFocused();
+      if (workspace === "test") {
+        const banner = page.getByRole("complementary").filter({ hasText: /^TEST$/ });
+        const top = await banner.evaluate(node => node.getBoundingClientRect().top);
+        await diagram.evaluate((node, y) => window.scrollBy(0, node.getBoundingClientRect().top - y), top);
+        const left = await diagram.evaluate(node => node.getBoundingClientRect().left);
+        expect(await banner.evaluate((node, x) => {
+          const bounds = node.getBoundingClientRect();
+          return node.contains(document.elementFromPoint(x + 20, bounds.top + bounds.height / 2));
+        }, left)).toBe(true);
+      }
+    }
     for (const row of await steps.all()) {
       await expect(row).toBeVisible();
       expect(await row.evaluate(node => [node, ...node.querySelectorAll("*")].every(element =>

@@ -78,6 +78,7 @@ it("keeps the walk in saved order and distinguishes explicit none from missing e
       { lane: long, path: "Main", step: long },
       { lane: "", path: long, step: "" },
       { lane: "Lead", path: "", step: "Close" },
+      { lane: "", path: "Main", step: "File" },
     ],
     noExceptions: true, exceptions: [], noHandoffs: true, handoffs: [],
     fields: [{ name: "Item", location: "Shelf", source: "List", sensitive: false, handling: "Keep" }],
@@ -91,6 +92,17 @@ it("keeps the walk in saved order and distinguishes explicit none from missing e
     `3Role: ${long}Path: MainStep: ${long}`,
     `4Role: Not recordedPath: ${long}Step: Not recorded`,
     "5Role: LeadPath: Not recordedStep: Close",
+    "6Role: Not recordedPath: MainStep: File",
+  ]);
+  const diagram = within(walk.getByRole("region", { name: "Process diagram" }));
+  expect(diagram.getAllByRole("strong").map(label => label.textContent)).toEqual(["Clerk", "Lead", long, "Not recorded"]);
+  expect(diagram.getAllByRole("article").map(box => [box.style.gridRow, box.style.gridColumn, box.textContent])).toEqual([
+    ["1", "2", "1Count"],
+    ["2", "4", "2ReviewPath: Alternate"],
+    ["3", "6", "3" + long],
+    ["4", "8", "4Not recordedPath: " + long],
+    ["2", "10", "5ClosePath: Not recorded"],
+    ["4", "12", "6File"],
   ]);
   expect(screen.getByText("No exceptions")).toBeTruthy();
   expect(screen.getByText("No handoffs")).toBeTruthy();
@@ -101,6 +113,15 @@ it("keeps the walk in saved order and distinguishes explicit none from missing e
   expect(screen.getByText("Keep")).toBeTruthy();
   expect(screen.getAllByText("Lead · Process owner")).toHaveLength(3);
   expect(screen.getByText("Lead · Data owner")).toBeTruthy();
+});
+
+it("keeps a single step in the list at every width", () => {
+  render(<ProcessGates drafter={null} evidence={{
+    steps: [{ lane: "Clerk", path: "Main", step: "Count" }],
+    noExceptions: true, exceptions: [], noHandoffs: true, handoffs: [], fields: [],
+  }} />);
+  expect(screen.getByRole("list", { name: "Recorded steps" }).textContent).toContain("Count");
+  expect(screen.queryByRole("region", { name: "Process diagram" })).toBeNull();
 });
 
 it("shows partial saved rows even without steps and treats markup as text", () => {

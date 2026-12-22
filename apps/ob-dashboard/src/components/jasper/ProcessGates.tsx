@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import type { Evidence } from "../../../../cli/src/current-process.ts";
 
 const card = "space-y-3 rounded-lg border border-current/20 p-5 text-base [overflow-wrap:anywhere]";
@@ -44,12 +44,64 @@ function Rows({ rows, none }: { rows: [string, string][][]; none?: string | unde
   );
 }
 
+function ProcessDiagram({ steps }: { steps: Evidence["steps"] }) {
+  const lanes = [...new Set(steps.map(({ lane }) => lane))];
+  const rows = steps.map(({ lane }) => lanes.indexOf(lane) + 1);
+  return (
+    <div role="region" aria-label="Process diagram" tabIndex={0}
+      className="hidden isolate overflow-x-auto rounded-lg border border-current/20 lg:block">
+      <div className="grid min-w-full"
+        style={{ width: `calc(10rem + ${steps.length} * 13rem + ${steps.length - 1} * 3rem)`,
+          gridTemplateColumns: `10rem repeat(${steps.length - 1}, minmax(13rem, 1fr) 3rem) minmax(13rem, 1fr)` }}>
+        {lanes.map((lane, index) => (
+          <Fragment key={lane}>
+            <div aria-hidden="true" className="border-b border-current/15 bg-current/5"
+              style={{ gridRow: index + 1, gridColumn: "1 / -1" }} />
+            <strong className="sticky left-0 z-10 border-r border-b border-current/20 bg-white p-4 font-semibold"
+              style={{ gridRow: index + 1, gridColumn: 1 }}>{lane || "Not recorded"}</strong>
+          </Fragment>
+        ))}
+        {steps.map(({ lane, path, step }, index) => {
+          const row = rows[index]!;
+          const next = rows[index + 1];
+          const column = 2 * index + 2;
+          return (
+            <Fragment key={index}>
+              <article aria-label={lane || "Not recorded"}
+                className="my-4 flex self-start items-start gap-2 rounded-lg border border-blue-400/60 bg-blue-500/10 p-3"
+                style={{ gridRow: row, gridColumn: column }}>
+                <span className="grid size-7 shrink-0 place-items-center rounded-full bg-blue-950 font-semibold text-blue-200">{index + 1}</span>
+                <div className="min-w-0 space-y-2 whitespace-pre-wrap">
+                  <p>{step || "Not recorded"}</p>
+                  {path !== "Main" && <p className="w-fit rounded-md bg-teal-950 px-2 py-1 text-sm text-teal-200">Path: {path || "Not recorded"}</p>}
+                </div>
+              </article>
+              {next !== undefined && (
+                // Both ends meet the number badges, even when intervening rows grow.
+                <div aria-hidden="true" className="relative translate-y-[2.75rem] text-blue-400"
+                  style={{ height: row === next ? 0 : undefined, gridColumn: column + 1, gridRow: row === next ? row : `${Math.min(row, next)} / ${Math.max(row, next)}` }}>
+                  <span className={`absolute left-0 w-1/2 border-t-2 ${row > next ? "bottom-0" : "top-0"}`} />
+                  {row !== next && <span className="absolute inset-y-0 left-1/2 border-l-2" />}
+                  <span className={`absolute right-0 w-1/2 border-t-2 ${row < next ? "bottom-0" : "top-0"}`}>
+                    <span className="absolute -top-[5px] right-px size-2 rotate-45 border-t-2 border-r-2" />
+                  </span>
+                </div>
+              )}
+            </Fragment>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function ProcessWalk({ steps }: { steps: Evidence["steps"] }) {
   if (!steps.length) return <p>Not recorded</p>;
   return (
     <>
       {steps.length > 1 && <p className="text-sm">Arrows show recorded order only.</p>}
-      <ol aria-label="Recorded steps" role="list">
+      {steps.length > 1 && <ProcessDiagram steps={steps} />}
+      <ol aria-label="Recorded steps" role="list" className={steps.length > 1 ? "lg:hidden" : undefined}>
         {steps.map(({ lane, path, step }, index) => (
           <li key={index} className="relative flex items-start gap-3 pb-4 last:pb-0">
             <span className="grid size-8 shrink-0 place-items-center rounded-full bg-blue-950 font-semibold text-blue-200 ring-1 ring-blue-400">
