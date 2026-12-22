@@ -1,3 +1,4 @@
+import { splitOwners } from "../../lib/owners.ts";
 import { Button } from "@slashsuite/ui-react";
 import { ProjectEmpty } from "./ProjectEmpty.tsx";
 import { recordKinds, ScopingEditor, type Draft, type Editor } from "./ScopingEditor.tsx";
@@ -85,18 +86,18 @@ function rows(view: ScopingView, register: List): Row[] {
 }
 
 const control = "min-w-0 max-w-full rounded-lg border border-current/20 bg-transparent p-2";
-type Props = { view: ScopingView; register: Register; editor: Editor | undefined };
+type Props = { owner?: string | undefined; view: ScopingView; register: Register; editor: Editor | undefined };
 
-export function ScopingRegisters({ view, register, editor }: Props) {
+export function ScopingRegisters({ owner, view, register, editor }: Props) {
   const [draft, edit] = useState<Draft>();
   const addButton = useRef<HTMLButtonElement>(null);
   return <>
     {editor && <ScopingEditor {...editor} register={register} draft={draft} edit={edit} addButton={addButton} />}
-    {register !== "readiness" && <RegisterList edit={edit} addButton={addButton} key={register} view={view} register={register} editor={draft ? undefined : editor} />}
+    {register !== "readiness" && <RegisterList edit={edit} addButton={addButton} key={register + ":" + (owner ?? "")} owner={owner} view={view} register={register} editor={draft ? undefined : editor} />}
   </>;
 }
 
-function RegisterList({ view, register, editor, edit, addButton }: Props & {
+function RegisterList({ owner: initialOwner, view, register, editor, edit, addButton }: Props & {
   register: List;
   edit: (draft: Draft) => void;
   addButton: React.RefObject<HTMLButtonElement | null>;
@@ -105,18 +106,22 @@ function RegisterList({ view, register, editor, edit, addButton }: Props & {
   const heading = useRef<HTMLHeadingElement>(null);
   const [selected, select] = useState<{ row: Row; trigger: HTMLButtonElement }>();
   const [query, search] = useState("");
-  const [status, selectStatus] = useState("");
-  const [owner, selectOwner] = useState("");
-  const all = rows(view, register);
+  const all = rows(view, register).map(row => ({ ...row, names: splitOwners(row.owner) }));
   const hasOwner = ["requirements", "questions", "risks", "decisions", "signoffs"].includes(register);
-  const owners = [...new Set(all.map(x => x.owner).filter((x): x is string => !!x))].sort();
+  const owners = [...new Set(all.flatMap(x => x.names))].sort();
+  const unassigned = all.some(x => !x.names.length);
+  const [status, selectStatus] = useState(initialOwner ? "Open" : "");
+  const [owner, selectOwner] = useState(() => {
+    if (initialOwner === "-") return unassigned ? "-" : "";
+    return initialOwner && owners.includes(initialOwner) ? "+" + initialOwner : "";
+  });
   const statuses = register === "questions" || register === "risks" ? ["Open", "Blocking", "Closed"] :
     [...new Set(all.flatMap(x => x.status ? [x.status] : []))];
   const ownerText = (x: Row) => owners.length ? x.owner ?? "Unassigned" : "";
   const rowNote = (x: Row) => [ownerText(x), hasOwner && x.due && "Due " + x.due].filter(Boolean).join(" · ");
   const visible = all.filter(x =>
     (!status || status === x.status || (status === "Open" && x.status === "Blocking")) &&
-    (!owners.length || !owner || (owner === "-" ? !x.owner : x.owner === owner.slice(1))) &&
+    (!owners.length || !owner || (owner === "-" ? !x.names.length : x.names.includes(owner.slice(1)))) &&
     [x.key, x.title, x.status, x.extra?.text, register === "decisions" ? x.answer : undefined, x.meta, ownerText(x)].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
   function clear() {
     search("");
@@ -145,7 +150,7 @@ function RegisterList({ view, register, editor, edit, addButton }: Props & {
         </select>}
         {owners.length > 0 && <select aria-label="Owner" className={control + " h-11 max-sm:flex-1"} value={owner} onChange={e => selectOwner(e.target.value)}>
           <option value="">Any owner</option>
-          {all.some(x => !x.owner) && <option value="-">Unassigned</option>}
+          {unassigned && <option value="-">Unassigned</option>}
           {owners.map(o => <option key={o} value={"+" + o}>{o}</option>)}
         </select>}
         <button className={control + " h-11"} onClick={clear}>Clear filters</button>

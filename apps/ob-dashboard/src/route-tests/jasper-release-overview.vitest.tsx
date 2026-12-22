@@ -112,6 +112,15 @@ it("shows counts by owner until all questions close", () => {
   const name = "Open questions by owner";
   const rows = within(screen.getByRole("region", { name })).getAllByRole("listitem");
   expect(rows.map(row => row.textContent)).toEqual(["Sam1 open1 blocking1 overdue", "Unassigned1 open"]);
+  const target = base + "/scoping?register=questions&owner=";
+  expect(href(/^Sam 1 open/)).toBe(target + "Sam");
+  expect(href(/^Unassigned/)).toBe(target + "-");
+  const caption = "A question with more than one owner counts once for each owner.";
+  expect(screen.queryByText(caption)).toBeNull();
+  const questionOwners = [...overview.questionOwners, { owner: "Sales & Support", open: 1, blocking: 0, overdue: 0 }];
+  rerender(<ReleaseOverview data={{ ...release, overview: { ...overview, questionOwners } }} />);
+  expect(href(/^Sales & Support/)).toBe(target + "Sales%20%26%20Support");
+  expect(screen.getByText(caption)).toBeTruthy();
   rerender(<ReleaseOverview data={{ ...release, overview: { ...overview, questions: 0, blocking: 0, nextQuestions: [], questionOwners: [] } }} />);
   expect(screen.queryByRole("region", { name })).toBeNull();
 });
