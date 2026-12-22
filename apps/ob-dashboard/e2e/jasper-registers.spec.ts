@@ -63,6 +63,12 @@ for (const workspace of ["live", "test"]) {
     await capture("edit");
     const updated = "Show delivery window on receipts";
     await title.fill(updated);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      page.once("dialog", prompt => prompt.dismiss());
+      await page.keyboard.press("Escape");
+      await expect(title).toHaveValue(updated);
+      await expect(dialog).toBeVisible();
+    }
     await dialog.getByRole("button", { name: "Save" }).click();
     await expect(dialog).toHaveCount(0);
     const saved = page.getByText(updated, { exact: true });

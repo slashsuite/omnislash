@@ -13,8 +13,8 @@ const control = "block w-full min-w-0 rounded border bg-transparent p-2";
 const button = "rounded border px-3 py-2 disabled:opacity-50";
 const kinds = ["requirement", "criterion", "question", "risk"];
 
-const addKinds: Partial<Record<Register, string>> = {
-  requirements: "requirement", acceptance: "criterion", questions: "question", risks: "risk",
+export const recordKinds: Partial<Record<Register, string>> = {
+  scope: "scope", requirements: "requirement", acceptance: "criterion", questions: "question", risks: "risk",
 };
 
 // Keep the revision that populated the form even if the router refreshes its loader.
@@ -27,7 +27,7 @@ export function ScopingEditor({ records, save, reload, register, draft, edit, ca
   cancel?: () => void;
   onPending?: (pending: boolean) => void;
 }) {
-  const addKind = addKinds[register];
+  const addKind = register === "scope" ? undefined : recordKinds[register];
   const [choice, choose] = useState(records[0]?.id ?? "new-requirement");
   const first = useRef<HTMLInputElement>(null);
   const scopeState = useRef<HTMLSelectElement>(null);
@@ -58,7 +58,7 @@ export function ScopingEditor({ records, save, reload, register, draft, edit, ca
     </label>
   );
   async function submit(form?: HTMLFormElement) {
-    if (pending || (form && result.stale)) return;
+    if (pending || (form && (result.stale || unavailable))) return;
     wait(true);
     onPending?.(true);
     report({});
@@ -77,6 +77,7 @@ export function ScopingEditor({ records, save, reload, register, draft, edit, ca
       report({ error: "Could not confirm the latest changes. Reload before trying again.", stale: true });
     } finally { wait(false); onPending?.(false); }
   }
+  const unavailable = !!draft && !!row && !records.some(x => x.id === row.id && x.kind === kind && x.key === row.key);
   const active = draft?.origin === register;
   if (!draft && !addKind && register !== "readiness" && register !== "scope") return null;
   if (!draft && scopeOnly && !selected) return null;
@@ -118,9 +119,10 @@ export function ScopingEditor({ records, save, reload, register, draft, edit, ca
           <label>Owner<input className={control} name="owner" defaultValue={value("owner")} /></label>
           <label>Due<input className={control} name="due" type="date" defaultValue={value("due")} /></label>
         </>}
+        {unavailable && <p role="alert">This record is no longer editable.</p>}
         {result.error && <p role="alert">{result.error}</p>}
         <div className="flex flex-wrap gap-2">
-          <button className={button} disabled={result.stale} type="submit">{pending ? "Saving…" : "Save"}</button>
+          <button className={button} disabled={result.stale || unavailable} type="submit">{pending ? "Saving…" : "Save"}</button>
           <button className={button} type="button" onClick={cancel ?? (() => { edit(undefined); report({}); })}>Cancel</button>
           {result.stale && <button className={button} type="button" onClick={() => void submit()}>Reload Scoping</button>}
         </div>

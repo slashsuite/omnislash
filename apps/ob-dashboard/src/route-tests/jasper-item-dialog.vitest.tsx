@@ -88,3 +88,36 @@ it("allows viewing during inline drafts, without permission and for unsupported 
   open();
   expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
 });
+
+it("returns focus to the register when the saved item leaves the filter", async () => {
+  const editor = fixture();
+  const { rerender } = render(<ScopingPage register="questions" view={view} editor={editor} />);
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "When" } });
+  open();
+  fireEvent.click(button("Edit"));
+  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Which day?" } });
+  const updated = { ...view, questions: view.questions.map(x => ({ ...x, title: "Which day?" })) };
+  rerender(<ScopingPage register="questions" view={updated} editor={editor} />);
+  fireEvent.click(button("Save"));
+  await screen.findByText("No matching records.");
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Questions" }));
+});
+
+it("keeps focus inside during save and retains input if the record becomes unavailable", async () => {
+  const editor = fixture();
+  let finish!: () => void;
+  editor.save = () => new Promise(resolve => { finish = () => resolve({ error: "Try again" }); });
+  const { rerender } = render(<ScopingPage register="questions" view={view} editor={editor} />);
+  open();
+  fireEvent.click(button("Edit"));
+  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "My draft" } });
+  fireEvent.click(button("Save"));
+  expect(document.activeElement).toBe(button("Close"));
+  fireEvent.keyDown(button("Close"), { key: "Escape" });
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  finish();
+  await screen.findByText("Try again");
+  rerender(<ScopingPage register="questions" view={view} editor={{ ...editor, records: [] }} />);
+  expect(screen.getByDisplayValue("My draft")).toBeTruthy();
+  expect((button("Save") as HTMLButtonElement).disabled).toBe(true);
+});

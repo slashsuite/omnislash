@@ -1,5 +1,5 @@
 import { ProjectEmpty } from "./ProjectEmpty.tsx";
-import { ScopingEditor, type Draft, type Editor } from "./ScopingEditor.tsx";
+import { recordKinds, ScopingEditor, type Draft, type Editor } from "./ScopingEditor.tsx";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ScopingView } from "../../server/jasper/scoping-facts.ts";
 import { StatusPill } from "./StatusPill.tsx";
@@ -74,6 +74,7 @@ export function ScopingRegisters({ view, register, editor }: Props) {
 }
 
 function RegisterList({ view, register, editor }: Props & { register: List }) {
+  const heading = useRef<HTMLHeadingElement>(null);
   const [selected, select] = useState<{ row: Row; trigger: HTMLButtonElement }>();
   const [query, search] = useState("");
   const [status, selectStatus] = useState("");
@@ -95,7 +96,7 @@ function RegisterList({ view, register, editor }: Props & { register: List }) {
   }
   return <section aria-label={labels[register]} className="min-w-0 space-y-3 text-base [overflow-wrap:anywhere]">
     <div className="flex flex-wrap items-center gap-3">
-      <h2 className="text-lg font-semibold">{register === "acceptance" ? "Acceptance criteria" : labels[register]}</h2>
+      <h2 ref={heading} tabIndex={-1} className="text-lg font-semibold">{register === "acceptance" ? "Acceptance criteria" : labels[register]}</h2>
       {register === "requirements" && (view.coverage === "draft" ? <StatusPill tone="wait">Draft</StatusPill> : <StatusPill tone="ok">Complete</StatusPill>)}
     </div>
     {!all.length ? <ProjectEmpty title="No entries yet"><p>{purpose[register]}</p></ProjectEmpty> : <>
@@ -136,33 +137,40 @@ function RegisterList({ view, register, editor }: Props & { register: List }) {
         </li>)}
       </ul>}
     </>}
-    {selected && <ItemDialog {...selected} register={register} editor={editor} close={() => select(undefined)} />}
+    {selected && <ItemDialog {...selected} register={register} editor={editor} heading={heading} close={() => select(undefined)} />}
   </section>;
 }
 
-const kinds = { scope: "scope", requirements: "requirement", acceptance: "criterion", questions: "question", risks: "risk", popia: null };
-
-function ItemDialog({ row, trigger, register, editor, close }: {
+function ItemDialog({ row, trigger, register, editor, heading, close }: {
+  heading: React.RefObject<HTMLHeadingElement | null>;
   row: Row; trigger: HTMLButtonElement; register: List; editor: Editor | undefined; close: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [draft, edit] = useState<Draft>();
   const [pending, setPending] = useState(false);
   const dirty = useRef(false);
-  const record = editor?.records.find(x => x.kind === kinds[register] && x.key === row.key);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => { if (pending) closeButton.current?.focus(); }, [pending]);
+  const record = editor?.records.find(x => x.kind === recordKinds[register] && x.key === row.key);
   useLayoutEffect(() => {
     const node = dialog.current!;
     node.showModal();
     return () => {
       node.close();
-      trigger.focus();
+      (trigger.isConnected ? trigger : heading.current)?.focus();
     };
-  }, [trigger]);
+  }, [trigger, heading]);
   function cancel() {
     if (!pending && (!dirty.current || window.confirm("Discard unsaved changes?"))) close();
   }
   return <dialog ref={dialog} aria-labelledby="scoping-item" onCancel={e => { e.preventDefault(); cancel(); }}
+    onClose={e => { if (!e.currentTarget.open) close(); }}
     onKeyDown={e => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        cancel();
+        return;
+      }
       if (e.key !== "Tab") return;
       const buttons = e.currentTarget.querySelectorAll<HTMLButtonElement>("button:enabled");
       const first = buttons[0];
@@ -176,9 +184,9 @@ function ItemDialog({ row, trigger, register, editor, close }: {
     className="m-auto max-h-[90dvh] w-full max-w-xl space-y-4 overflow-y-auto rounded-xl border border-neutral-700 bg-neutral-950 p-4 text-base text-neutral-100 shadow-xl backdrop:bg-black/65 sm:p-6">
     <div className="flex items-start justify-between gap-3">
       <h2 id="scoping-item" className="min-w-0 text-lg font-semibold">{row.key} · {row.title || labels[register]}</h2>
-      <button className={control + " shrink-0"} disabled={pending} onClick={cancel}>Close</button>
+      <button ref={closeButton} className={control + " shrink-0"} aria-disabled={pending} onClick={cancel}>Close</button>
     </div>
-    {draft && editor && record ? <ScopingEditor {...editor} register={register} draft={draft} edit={close} cancel={cancel} onPending={setPending} /> : <>
+    {draft && editor ? <ScopingEditor {...editor} register={register} draft={draft} edit={close} cancel={cancel} onPending={setPending} /> : <>
       <StatusPill tone={row.tone}>{row.status}</StatusPill>
       {row.owner && <p>Owner · {row.owner}</p>}
       {row.meta && <p>{row.meta}</p>}
