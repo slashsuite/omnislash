@@ -88,7 +88,7 @@ export async function popiaReviewStory(s: Store) {
   const hold = t.heldInput;
   await q.update(hold).set({ expires_at: "2000-01-01T00:00:00.000Z" }).where(eq(hold.target, "intake:" + releaseId + ":other"));
   expect((await view()).canRecord).toBe(true);
-  expect((await q.select().from(hold).where(eq(hold.target, "intake:" + releaseId + ":other")))[0]?.state).toBe("held");
+  expect((await q.select().from(hold).where(eq(hold.target, "intake:" + releaseId + ":other")))[0]?.state).toBe("purged");
   await run(record);
   await expect(intake(start)).rejects.toThrow("POPIA");
   await expect(run(sign)).rejects.toThrow("role");

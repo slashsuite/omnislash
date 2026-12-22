@@ -20,22 +20,6 @@ export type PopiaAction =
 type Input = Target & { workspace: "live" | "test"; revision: number; action: PopiaAction };
 const ids = Object.keys(POPIA);
 
-// The hold store expires old holds on every lookup. Roll that maintenance back
-// on page loads so only writes can change the store.
-async function previewHold(s: Store, target: string) {
-  const rollback = new Error("Read-only hold preview");
-  let held = false;
-  try {
-    await s.txn("preview Intake hold", async tx => {
-      held = await hasOpenHold(tx, target);
-      throw rollback;
-    });
-  } catch (error) {
-    if (error !== rollback) throw error;
-  }
-  return held;
-}
-
 async function context(s: Store, directory: StaffDirectory, personId: number, target: Target, lock: boolean) {
   const { initiative, release } = target;
   const releaseId = initiative + "/" + release;
@@ -68,7 +52,7 @@ async function context(s: Store, directory: StaffDirectory, personId: number, ta
   else if (stage === 1 && (!request || (await q.select().from(d).where(and(eq(d.release_id, releaseId), eq(d.revision, revision)))).length))
     readOnly = "Waiting for the requester to save a new version.";
   else if (!pm && !officer) readOnly = "Only the assigned PM, IO or deputy IO can edit these items.";
-  else if (await (lock ? hasOpenHold : previewHold)(s, "intake:" + releaseId)) readOnly = "Resolve the open Intake hold first.";
+  else if (await hasOpenHold(s, "intake:" + releaseId)) readOnly = "Resolve the open Intake hold first.";
   const rows = await checklist(s, target, lock);
   // Reopening retains the old record. Marks can change before the PM records again.
   const latest = new Map<string, { action: string; revision: number }>();
