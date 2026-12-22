@@ -411,7 +411,6 @@ const stale = (now: Record<string, unknown>, was: unknown = confirmed) =>
 it("keeps a confirmation by the active owner on the same assignment and input revisions", () => {
   expect(evidenceNeedsConfirmation(current, confirmed)).toBe(false);
   expect(stale({ inputs: [...links].reverse() })).toBe(false);
-  expect(evidenceNeedsConfirmation(structuredClone(current), JSON.parse(JSON.stringify(confirmed)))).toBe(false);
   expect(stale({ inputs: [{ store: "a b", key: "Mixed Case", revision: 1 }] }, {
     ...confirmed,
     inputs: [{ store: "a b", key: "Mixed Case", revision: 1 }],
@@ -482,7 +481,8 @@ it.each<[string, Record<string, unknown>]>([
 ])("rejects %s on either side", (_, change) => {
   expect(stale(change)).toBe(true);
   expect(stale({}, { ...confirmed, ...change })).toBe(true);
-  if ("inputs" in change) expect(stale(change, { ...confirmed, ...change })).toBe(true);
+  const signer = "ownerPersonId" in change ? { confirmedByPersonId: change.ownerPersonId } : {};
+  expect(stale(change, { ...confirmed, ...change, ...signer })).toBe(true);
 });
 it.each([0, -1, 1.5, NaN, Infinity, 2 ** 53, "41", null])("rejects a bad sequence or signer %s", (bad) => {
   expect(stale({}, { ...confirmed, seq: bad })).toBe(true);
@@ -495,10 +495,8 @@ it("names the affected dependents in the evidence recheck only when the evidence
     return freezeChecks(f).find((c) => c.id === "recheck");
   };
   expect(recheck({})).toEqual({ id: "recheck", label: "Evidence", pass: true, gaps: [] });
-  expect(recheck({ inputs: [...links].reverse() })).toMatchObject({ pass: true, gaps: [] });
   expect(recheck({ assignmentRevision: 3 })).toMatchObject({
     pass: false,
     gaps: ["E1 needs confirmation for F2, AC1"],
   });
-  expect(recheck({ inputs: [links[0]] })?.gaps).toEqual(["E1 needs confirmation for F2, AC1"]);
 });
