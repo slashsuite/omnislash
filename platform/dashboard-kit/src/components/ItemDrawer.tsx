@@ -245,6 +245,8 @@ export function ItemDetails({ detail, ticketHref }: {
   ticketHref?: ((id: string) => string) | undefined;
 }) {
   const stamp = fmtDateTime;
+  const fields = Object.entries(detail.detail ?? {}).filter(([k, v]) =>
+    k !== "item_id" && k !== "pr_url" && v !== null && v !== undefined && v !== "");
   return (
     <>
       {/* Fields */}
@@ -287,6 +289,26 @@ export function ItemDetails({ detail, ticketHref }: {
         </TextLink>
       )}
 
+      <Stack gap="xs">
+        <Overline as="h3" tone="muted">Pull requests</Overline>
+        {detail.prs.length === 0 ? <Text tone="muted">No pull requests</Text> : (
+          <Stack as="ul" gap="xs">
+            {detail.prs.map((p, index) => {
+              const [repo, number] = p.pr.includes("#") ? p.pr.split("#") : ["", p.pr];
+              return (
+                <li key={p.url ?? `${p.pr}-${index}`}>
+                  <Cluster gap="xs">
+                    {repo && <Text as="span">{repo}</Text>}
+                    {p.url ? <TextLink href={p.url} external>#{number}</TextLink> : <Text as="span" strong>#{number}</Text>}
+                    {p.latest_type && <Caption as="span">{p.latest_type}</Caption>}
+                  </Cluster>
+                </li>
+              );
+            })}
+          </Stack>
+        )}
+      </Stack>
+
       {detail.body && (
         <Stack gap="xs">
           <Overline as="h3" tone="muted">Body</Overline>
@@ -294,15 +316,13 @@ export function ItemDetails({ detail, ticketHref }: {
         </Stack>
       )}
 
-      {detail.detail && Object.keys(detail.detail).length > 0 && (
+      {fields.length > 0 && (
         <Stack gap="xs">
           <Overline as="h3" tone="muted">Detail</Overline>
           <KeyValueList align="start">
-            {Object.entries(detail.detail)
-              .filter(([k, v]) => k !== "item_id" && v !== null && v !== undefined && v !== "")
-              .map(([k, v]) => (
-                <KeyValue key={k} label={k}>{String(v)}</KeyValue>
-              ))}
+            {fields.map(([k, v]) => (
+              <KeyValue key={k} label={k}>{String(v)}</KeyValue>
+            ))}
           </KeyValueList>
         </Stack>
       )}
@@ -317,26 +337,6 @@ export function ItemDetails({ detail, ticketHref }: {
                 {ticketHref ? (
                   <TextLink href={ticketHref(l.other)}>{/^\d+$/.test(l.other) ? "#" + l.other : l.other}</TextLink>
                 ) : <Text as="span">#{l.other}</Text>}
-              </li>
-            ))}
-          </Stack>
-        </Stack>
-      )}
-
-      {detail.prs.length > 0 && (
-        <Stack gap="xs">
-          <Overline as="h3" tone="muted">PRs</Overline>
-          <Stack as="ul" gap="xs">
-            {detail.prs.map((p) => (
-              <li key={p.pr}>
-                <Cluster gap="xs">
-                  {p.url ? (
-                    <TextLink href={p.url} external>{p.pr}</TextLink>
-                  ) : (
-                    <Text as="span" strong>{p.pr}</Text>
-                  )}
-                  {p.latest_type && <Caption as="span">{p.latest_type}</Caption>}
-                </Cluster>
               </li>
             ))}
           </Stack>
