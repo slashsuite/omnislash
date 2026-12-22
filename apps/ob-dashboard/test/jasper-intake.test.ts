@@ -121,7 +121,10 @@ test("built Intake protects the release and reflects sponsor assignment", async 
     expect(projects).not.toContain("Practice order");
     expect(practice).toContain("Practice order");
     expect(practice).not.toContain("Stock review");
-    for (const list of [projects, practice]) expect(list.replaceAll("<!-- -->", "")).toContain("1 initiatives · 1 active releases");
+    for (const list of [projects, practice]) {
+      expect(list).toMatch(/<dt>Initiatives<\/dt><dd[^>]*>1<\/dd>/);
+      expect(list).toMatch(/<dt>Active releases<\/dt><dd[^>]*>1<\/dd>/);
+    }
     const before = await page();
     for (const text of ["Stock review", "Stage 1 of 7: Intake", "No sponsor yet", "Counts take too long",
       "CEO must assign a sponsor", "PM must record overlap", "Sponsor must record the discovery budget"]) {
