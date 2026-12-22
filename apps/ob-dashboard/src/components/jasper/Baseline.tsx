@@ -40,7 +40,7 @@ export function Baseline({
   const record = canEdit && !b.version.staff;
   return (
     <section className="space-y-4 rounded-lg border border-current/20 p-5">
-      <h2 className="text-xl font-semibold">Baseline · Version {b.version.revision}</h2>
+      <h2 className="text-xl font-semibold">Baseline{b.version.revision > 0 && ` · Version ${b.version.revision}`}</h2>
       <strong>{b.next}</strong>
       <details open={record || approve || collect} className="space-y-3">
         <summary className="cursor-pointer"><h3 className="inline font-semibold">SR-1 · Restricted timing sample</h3></summary>

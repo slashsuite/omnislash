@@ -104,6 +104,11 @@ test("built process page protects writes and shows saved evidence", async () => 
     expect(await page()).toContain("Read only");
     expect(await page()).toContain("The PM drafts this.");
     expect(await page()).not.toContain("Edit evidence");
+    await store.q.update(store.t.initiativeRelease).set({ stage: 3 });
+    const reviewed = await page();
+    expect(reviewed).toContain("Next · Review only");
+    expect(reviewed).not.toContain("Read only");
+    await store.q.update(store.t.initiativeRelease).set({ stage: 2 });
     const denied = await (await get(path, "jasper_session=smoke-token")).text();
     expect(denied).toContain("Active staff account required");
     expect(denied).not.toContain("Not drafted yet");

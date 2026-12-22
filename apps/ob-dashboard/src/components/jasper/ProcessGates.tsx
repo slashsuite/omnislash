@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import type { Evidence } from "../../../../cli/src/current-process.ts";
 
 const card = "space-y-3 rounded-lg border border-current/20 p-5 text-base [overflow-wrap:anywhere]";
@@ -24,16 +24,16 @@ function Gate({ number, title, rule, children }: {
   );
 }
 
-function Rows({ rows, none, table }: { rows: [string, string][][]; none?: string | undefined; table?: boolean }) {
+function Rows({ rows, none }: { rows: [string, string][][]; none?: string | undefined }) {
   if (!rows.length) return <p>{none ?? "Not recorded"}</p>;
   return (
     <ol className="divide-y divide-current/20">
       {rows.map((row, index) => (
-        <li key={index} className={`py-3 first:pt-0 last:pb-0 ${table ? "lg:py-2" : ""}`}>
-          <dl className={`grid gap-3 sm:grid-cols-3 ${table ? "lg:grid-cols-[2fr_2fr_2fr_1fr_3fr]" : ""}`}>
+        <li key={index} className="py-3 first:pt-0 last:pb-0">
+          <dl className="grid gap-3 sm:grid-cols-3">
             {row.map(([label, value]) => (
               <div key={label}>
-                <dt className={`text-sm font-medium ${table && index ? "lg:sr-only" : ""}`}>{label}</dt>
+                <dt className="text-sm font-medium">{label}</dt>
                 <dd className="whitespace-pre-wrap">{value || "Not recorded"}</dd>
               </div>
             ))}
@@ -44,16 +44,72 @@ function Rows({ rows, none, table }: { rows: [string, string][][]; none?: string
   );
 }
 
-function DataMap({ fields }: { fields: Evidence["fields"] }) {
-  const map = <Rows table rows={fields.map(row => [
-    ["Field name", row.name], ["Current location", row.location], ["True source", row.source],
-    ["Sensitive", row.sensitive ? "Yes" : "No"], ["Planned handling", row.handling],
-  ])} />;
-  if (fields.length <= 10) return map;
+type Field = Evidence["fields"][number];
+const columns = "lg:grid-cols-[3fr_4fr_3fr_3fr_minmax(5rem,1fr)]";
+const control = "min-h-11 max-w-full rounded-lg border border-current/25 px-3 py-2 text-left text-base";
+const handlingOf = (field: Field) => field.handling || "Not recorded";
+
+/** One table from lg. Below it, name and handling lead each field and the places sit side by side. */
+function FieldRows({ fields }: { fields: Field[] }) {
+  if (!fields.length) return <p>Not recorded</p>;
+  return (
+    <div>
+      {/* Sits under the app header while the rows scroll. Each row keeps its own labels for a screen reader. */}
+      <div aria-hidden="true" className={`sticky top-(--app-header) z-5 hidden gap-3 border-b border-current/20 bg-white py-2 text-sm font-medium lg:grid ${columns}`}>
+        {["Field name", "Planned handling", "Current location", "True source", "Sensitive"].map(label => <span key={label}>{label}</span>)}
+      </div>
+      <ol className="divide-y divide-current/20">
+        {fields.map((field, index) => (
+          <li key={index} className="py-3 lg:py-2">
+            <dl className={`grid grid-cols-2 gap-x-3 gap-y-1 ${columns}`}>
+              {([
+                ["Field name", field.name, "max-lg:col-span-2 max-lg:font-semibold"],
+                ["Planned handling", field.handling, "max-lg:col-span-2"],
+                ["Current location", field.location, ""],
+                ["True source", field.source, ""],
+                ["Sensitive", field.sensitive ? "Yes" : "No", "max-lg:col-span-2 max-lg:flex max-lg:items-baseline max-lg:gap-2"],
+              ] as const).map(([label, value, place]) => (
+                <div key={label} className={`min-w-0 ${place}`}>
+                  <dt className={`text-sm font-medium ${label === "Field name" ? "sr-only" : "lg:sr-only"}`}>{label}</dt>
+                  <dd className="whitespace-pre-wrap">{value || "Not recorded"}</dd>
+                </div>
+              ))}
+            </dl>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+function DataMap({ fields }: { fields: Field[] }) {
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState("all");
+  if (fields.length <= 10) return <FieldRows fields={fields} />;
+  const sensitive = fields.filter(field => field.sensitive);
+  const handling = new Map<string, number>();
+  for (const field of fields) handling.set(handlingOf(field), (handling.get(handlingOf(field)) ?? 0) + 1);
+  const filters: [id: string, text: string, count: number][] = [["all", "All", fields.length], ["sensitive", "Sensitive", sensitive.length]];
+  // Handling is free text. With many different texts the buttons say nothing, and the search still finds them.
+  if (handling.size <= 8) for (const [text, count] of [...handling].sort((a, b) => b[1] - a[1])) filters.push(["=" + text, text, count]);
+  const words = query.trim().toLowerCase();
+  const shown = (filter === "sensitive" ? sensitive : fields).filter(field =>
+    (!filter.startsWith("=") || filter === "=" + handlingOf(field)) &&
+    [field.name, field.location, field.source, field.handling].map(value => value || "Not recorded").join(" ").toLowerCase().includes(words));
   return (
     <details className="open:space-y-3">
-      <summary className="cursor-pointer">Show {fields.length} fields, {fields.filter(row => row.sensitive).length} sensitive</summary>
-      {map}
+      <summary className="cursor-pointer">{fields.length} fields, {sensitive.length} sensitive</summary>
+      <label className="grid max-w-md">Search fields
+        <input type="search" className={control} value={query} onChange={event => setQuery(event.target.value)} />
+      </label>
+      <div role="group" aria-label="Filter fields" className="flex flex-wrap gap-2">
+        {filters.map(([id, text, count]) => (
+          <button key={id} type="button" aria-pressed={filter === id} onClick={() => setFilter(id)}
+            className={`${control} cursor-pointer aria-pressed:bg-current/10 aria-pressed:font-semibold`}>{text} {count}</button>
+        ))}
+      </div>
+      <p aria-live="polite">Showing {shown.length} of {fields.length}</p>
+      {shown.length > 0 && <FieldRows fields={shown} />}
     </details>
   );
 }

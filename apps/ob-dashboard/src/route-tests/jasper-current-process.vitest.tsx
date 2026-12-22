@@ -27,10 +27,10 @@ it("records explicit empty sections and clears held input", async () => {
 
 it("submits only team totals and offers recovery after a stale edit", async () => {
   const save = vi.fn(async () => "Stale evidence");
-  const policy = (firstUse: string | null) => (
+  const policy = (firstUse: string | null, revision = 0) => (
     <Baseline
       baseline={{
-        version: { id: "TEST-1/R1", revision: 0, process: 1, map: 1, staff: 3, pmSigned: false },
+        version: { id: "TEST-1/R1", revision, process: 1, map: 1, staff: 3, pmSigned: false },
         hold: false,
         allowed: true,
         ready: false,
@@ -49,10 +49,12 @@ it("submits only team totals and offers recovery after a stale edit", async () =
     />
   );
   const { rerender } = render(policy(null));
+  screen.getByRole("heading", { name: "Baseline" });
   const details = screen.getByText(/Restricted timing sample/).closest("details");
   screen.getByRole("button", { name: "Start collection today" });
   expect(details?.open).toBe(true);
-  rerender(policy("2026-12-08"));
+  rerender(policy("2026-12-08", 1));
+  screen.getByRole("heading", { name: "Baseline · Version 1" });
   expect(details?.open).toBe(false);
   const summary = screen.getByText("4 gaps");
   expect(summary.closest("details")?.open).toBe(false);
@@ -159,12 +161,54 @@ it("folds the data map only above ten fields and reports sensitive fields", () =
   }} />;
   const { rerender } = render(map(10));
   expect(screen.getByText("Item 9").closest("details")).toBeNull();
+  expect(screen.queryByRole("searchbox")).toBeNull();
+  expect(screen.queryByRole("group", { name: "Filter fields" })).toBeNull();
   rerender(map(11));
-  const summary = screen.getByText("Show 11 fields, 3 sensitive");
+  const summary = screen.getByText("11 fields, 3 sensitive");
   const details = screen.getByText("Item 10").closest("details");
   expect(details?.open).toBe(false);
   fireEvent.click(summary);
   expect(details?.open).toBe(true);
+  screen.getByText("Showing 11 of 11");
+});
+
+it("finds a field by its text, its handling or its sensitivity", () => {
+  render(<ProcessGates drafter={null} evidence={{
+    steps: [], noExceptions: true, exceptions: [], noHandoffs: true, handoffs: [],
+    fields: Array.from({ length: 12 }, (_, i) => ({
+      name: "Item " + i, location: i === 2 ? "" : "Shelf", source: i ? "List" : "Ledger", sensitive: i < 3, handling: i < 9 ? "Keep" : i < 11 ? "Drop" : "",
+    })),
+  }} />);
+  fireEvent.click(screen.getByText("12 fields, 3 sensitive"));
+  const filters = within(screen.getByRole("group", { name: "Filter fields" }));
+  expect(filters.getAllByRole("button").map(button => button.textContent))
+    .toEqual(["All 12", "Sensitive 3", "Keep 9", "Drop 2", "Not recorded 1"]);
+  fireEvent.click(filters.getByRole("button", { name: "Drop 2" }));
+  screen.getByText("Showing 2 of 12");
+  expect(screen.queryByText("Item 8")).toBeNull();
+  screen.getByText("Item 9");
+  fireEvent.click(filters.getByRole("button", { name: "Sensitive 3", pressed: false }));
+  screen.getByText("Showing 3 of 12");
+  expect(screen.queryByText("Item 9")).toBeNull();
+  screen.getByText("Item 2");
+  fireEvent.change(screen.getByRole("searchbox", { name: "Search fields" }), { target: { value: " ledger " } });
+  screen.getByText("Showing 1 of 12");
+  expect(screen.queryByText("Item 2")).toBeNull();
+  screen.getByText("Item 0");
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "not recorded" } });
+  screen.getByText("Showing 1 of 12");
+  screen.getByText("Item 2");
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "none of these" } });
+  screen.getByText("Showing 0 of 12");
+});
+
+it("offers no handling filters when most texts differ", () => {
+  render(<ProcessGates drafter={null} evidence={{
+    steps: [], noExceptions: true, exceptions: [], noHandoffs: true, handoffs: [],
+    fields: Array.from({ length: 11 }, (_, i) => ({ name: "Item " + i, location: "", source: "", sensitive: false, handling: "Rule " + i })),
+  }} />);
+  fireEvent.click(screen.getByText("11 fields, 0 sensitive"));
+  expect(screen.getAllByRole("button").map(button => button.textContent)).toEqual(["All 11", "Sensitive 0"]);
 });
 
 it("links phase boundaries to grouped steps without renumbering the walk", () => {
