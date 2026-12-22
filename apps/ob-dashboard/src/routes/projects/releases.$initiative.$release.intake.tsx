@@ -1,3 +1,4 @@
+import { CheckDeadline } from "../../components/jasper/CheckDeadline.tsx";
 import { TicketMarkdown } from "../../../../../platform/dashboard-kit/src/components/TicketMarkdown.tsx";
 import { CheckAction, CheckSummary } from "../../components/jasper/CheckActions.tsx";
 import { checkActions } from "../../lib/check-actions.ts";
@@ -70,6 +71,7 @@ function Intake() {
                     {check.pass ? <StatusPill tone="ok">Passed</StatusPill> : <StatusPill tone="wait">Pending</StatusPill>}
                   </span>
                 </div>
+                <CheckDeadline deadlines={view.deadlines} check={check} />
                 <CheckAction row={{ check, action }} names={view.checkContext?.names} />
               </li>
             ))}

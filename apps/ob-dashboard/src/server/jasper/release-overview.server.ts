@@ -1,3 +1,4 @@
+import { deadlinesFor } from "./check-deadlines.ts";
 import type { Store } from "../../../../cli/src/db/store.ts";
 import { intakeView, releaseWorkspace } from "../../../../cli/src/release-intake.ts";
 import { staffDirectoryFor } from "../../../../cli/src/staff-admin.ts";
@@ -38,6 +39,15 @@ export async function releaseOverview(store: Store, session: Session | null, ini
     return { passed: checks.length - waiting.length, total: checks.length, waiting };
   };
 
+  const today = new Date(now).toISOString().slice(0, 10);
+  const target = { initiative, release, workspace } as const;
+  const intakeDates = await deadlinesFor(store, session, { ...target, area: "intake" }, view.checks, today);
+  const scopeDates = scope && await deadlinesFor(store, session, { ...target, area: "scoping" }, scope.checks, today);
+  const counts: { overdue?: number | null } = {
+    overdue: intakeDates && scopeDates
+      ? [...Object.values(intakeDates.rows), ...Object.values(scopeDates.rows)].filter(row => row.overdue).length
+      : null,
+  };
   const { stage, state, stage_entered_at } = view.release;
   const elapsed = now - Date.parse(stage_entered_at);
   return {
@@ -45,6 +55,7 @@ export async function releaseOverview(store: Store, session: Session | null, ini
     title: view.initiative.title, business: view.initiative.business, requester: view.requester,
     sponsor: view.sponsor, version: view.request?.revision ?? null,
     overview: {
+      ...counts,
       days: Number.isFinite(elapsed) ? Math.max(0, Math.floor(elapsed / 86400000)) : null,
       intake: await section("intake", view.checks),
       scoping: await section("scoping", scope?.checks),

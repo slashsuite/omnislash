@@ -1,3 +1,4 @@
+import { CheckDeadline, type DeadlineView } from "./CheckDeadline.tsx";
 import { ScopingOverlap, type SaveOverlap } from "./ScopingOverlap.tsx";
 import { ScopingWork } from "./ScopingWorkViews.tsx";
 import { CheckAction, CheckSummary } from "./CheckActions.tsx";
@@ -27,7 +28,7 @@ function Section({ title, aside, children }: { title: string; aside?: ReactNode;
   );
 }
 
-export function ScopingPage({ register = "readiness", onRegister, checkContext, view, editor, measures, notice, savePlan, saveCost, saveOverlap, saveConditions }: { register?: Register; onRegister?: (next: Register) => void; saveConditions?: SaveConditions | undefined; saveOverlap?: SaveOverlap | undefined; saveCost?: SaveCost | undefined; checkContext?: CheckContext | undefined; savePlan?: SavePlan | undefined; measures?: MeasureActions | undefined; view: ScopingView | null; editor?: Editor | undefined; notice?: string | undefined }) {
+export function ScopingPage({ register = "readiness", onRegister, checkContext, view, editor, measures, notice, savePlan, saveCost, saveOverlap, saveConditions }: { register?: Register; onRegister?: (next: Register) => void; saveConditions?: SaveConditions | undefined; saveOverlap?: SaveOverlap | undefined; saveCost?: SaveCost | undefined; checkContext?: CheckContext | undefined; savePlan?: SavePlan | undefined; measures?: MeasureActions | undefined; view: (ScopingView & DeadlineView) | null; editor?: Editor | undefined; notice?: string | undefined }) {
   if (!view) {
     return (
       <div>
@@ -68,6 +69,7 @@ export function ScopingPage({ register = "readiness", onRegister, checkContext, 
                     : <StatusPill tone="hot">Fail</StatusPill>}
                 </span>
               </div>
+              <CheckDeadline deadlines={view.deadlines} check={c} />
               <CheckAction row={{ check: c, action }} names={checkContext?.names} />
             </li>
           ))}

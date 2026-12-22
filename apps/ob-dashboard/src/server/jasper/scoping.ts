@@ -1,3 +1,4 @@
+import { deadlinesFor } from "./check-deadlines.ts";
 import { checkActors } from "./check-actors.ts";
 import { UsageError, AppError } from "../../../../cli/src/errors.ts";
 import { measureAccess, writeMeasure, type MeasureInput } from "../../../../cli/src/measure-definition.ts";
@@ -34,7 +35,10 @@ export const getScoping = createServerFn({ method: "GET" })
     const checkContext = scoped.signedIn && scoped.view ? await checkActors(store, {
       ...data, workspace, smoke: session.smoke, area: "scoping", checks: scoped.view.checks,
     }) : {};
-    const result = { ...scoped, checkContext };
+    const result = scoped.signedIn && scoped.view ? {
+      ...scoped, checkContext, view: { ...scoped.view,
+        deadlines: await deadlinesFor(store, session, { ...data, workspace, area: "scoping" }, scoped.view.checks) },
+    } : { ...scoped, checkContext };
     if (session.smoke) return { ...result, workspace };
     const measureRoles = await measureAccess(
       store,
