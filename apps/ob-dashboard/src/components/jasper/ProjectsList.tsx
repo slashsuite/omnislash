@@ -1,7 +1,7 @@
 import { ProjectEmpty } from "./ProjectEmpty.tsx";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { Fragment, useEffect, useState, useSyncExternalStore } from "react";
 import { BoardColumn } from "@slashsuite/ui-react";
-import { getProjectActions, type ProjectsHome } from "../../server/jasper/projects.ts";
+import { getProjectActions, type Actions, type ProjectsHome } from "../../server/jasper/projects.ts";
 import { StatusPill } from "./StatusPill.tsx";
 
 const labels = ["Code", "Title", "Business", "Stage", "Days in stage", "Waiting on", "Next action"];
@@ -9,7 +9,6 @@ const size = 10;
 const button = "cursor-pointer rounded-lg border border-current/25 px-3 py-2 aria-pressed:bg-current/10 aria-pressed:font-semibold disabled:opacity-50";
 const link = "underline underline-offset-4";
 type Props = { base: string; data: ProjectsHome };
-type Actions = Record<string, { role: string; text: string }>;
 
 function destination(base: string, id: string, stage: number) {
   const root = `/projects/releases/${id}`;
@@ -23,7 +22,7 @@ function destination(base: string, id: string, stage: number) {
   }
 }
 
-function Table({ base, data, start, ready }: Props & { start: number; ready: boolean }) {
+export function ReleaseTable({ base, data, start = 0, ready = true }: Props & { start?: number; ready?: boolean }) {
   const [response, setResponse] = useState<{ data: ProjectsHome; actions: Actions }>();
   const actions = response?.data === data ? response.actions : undefined;
   const rows = data.list.slice(start, start + size);
@@ -54,10 +53,12 @@ function Table({ base, data, start, ready }: Props & { start: number; ready: boo
           {rows.map(({ id, title, business, stage, days }) => {
             const [href, fallback] = destination(base, id, stage);
             const action = actions?.[id];
+            const holder = action?.name
+              ? <Fragment key="holder">{action.name} <span className="block text-sm">{action.role}</span></Fragment> : action?.role;
             const cells = [
               id, <a key="title" className={link + " font-semibold"} href={`/projects/releases/${id}`}>{title}</a>,
               business, <StatusPill key="stage" tone={stage <= 3 ? "todo" : stage <= 5 ? "wait" : "ok"}>{data.stages[stage - 1]!.name}</StatusPill>,
-              days ?? "—", !actions && stage <= 3 ? "Loading…" : action?.role ?? "—", <a key="action" className={link} href={href}>{action?.text ?? fallback}</a>,
+              days ?? "—", !actions && stage <= 3 ? "Loading…" : holder ?? "—", <a key="action" className={link} href={href}>{action?.text ?? fallback}</a>,
             ];
             return (
               <tr key={id} className="border-current/15 [overflow-wrap:anywhere] max-lg:block max-lg:space-y-2 max-lg:p-4 [&+tr]:border-t">
@@ -136,7 +137,7 @@ export function ProjectsList({ base, data }: Props) {
         </section>
       ) : (
         <>
-          <Table ready={board !== null} key={start} base={base} data={data} start={start} />
+          <ReleaseTable ready={board !== null} key={start} base={base} data={data} start={start} />
           <div className="flex flex-wrap items-center justify-end gap-3">
             <span aria-live="polite" className="mr-auto text-sm">{start + 1}–{Math.min(start + size, list.length)} of {list.length}</span>
             <button className={button} disabled={!start} onClick={() => setStart(start - size)}>Previous</button>

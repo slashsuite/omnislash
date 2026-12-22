@@ -39,6 +39,15 @@ export async function primaryPmName(s: Store, initiative: string, directory = st
   return (await actorNames(s, initiative, ["PM"], directory))?.PM ?? null;
 }
 
+/** Use the same verification and smoke exclusions as the release checks. */
+export async function holderName(s: Store, initiative: string, role: string, directory = staffDirectoryFor(s)) {
+  const { initiative: i } = s.t;
+  const [project] = await s.q.select({ smoke: i.smoke_run_id }).from(i).where(eq(i.key, initiative));
+  if (project?.smoke !== null) return null;
+  const known = role as keyof NonNullable<CheckContext["names"]>;
+  return (await actorNames(s, initiative, [known], directory))?.[known] ?? null;
+}
+
 async function actorNames(s: Store, initiative: string, open: ReturnType<typeof checkActions>["open"], directory: ReturnType<typeof staffDirectoryFor>) {
   const person = s.t.signinPerson;
   const names: NonNullable<CheckContext["names"]> = {};

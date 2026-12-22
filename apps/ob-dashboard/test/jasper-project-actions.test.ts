@@ -1,3 +1,4 @@
+import { eq } from "../../cli/src/db/orm.ts";
 import { processAction, processNext } from "../src/lib/process-next.ts";
 import { expect, test } from "bun:test";
 import { setConfig } from "../../cli/src/config.ts";
@@ -77,4 +78,21 @@ test("holds precede corrections, validation and baseline actions", () => {
   expect(action({ process: true })?.role).toBe("Data owner");
   expect(action({ process: true, data: true })).toEqual({ role: "PM and IO", text: "Agree." });
   expect(processAction("Site calendar confirmation required")).toBeNull();
+});
+
+test("names one verified holder and keeps only the role for smoke or unsafe names", async () => {
+  const { store, person } = await world();
+  const { staffRole, initiative, signinPerson } = store.t;
+  const email = "staff@example.test";
+  await store.q.insert(staffRole).values({ role: "ceo", email, set_by: "admin", set_at: new Date().toISOString() });
+  const id = "PRJ-1/R1";
+  const action = async (smoke = false) => (await projectActions(store, { person, smoke }, { ...query, ids: [id] }))[id];
+  const role = { role: "CEO", text: "Assign a sponsor." };
+  expect(await action()).toEqual({ ...role, name: "Private Staff" });
+  expect(await action(true)).toEqual(role);
+  await store.q.update(signinPerson).set({ name: email }).where(eq(signinPerson.id, person.personId));
+  expect(await action()).toEqual(role);
+  await store.q.update(signinPerson).set({ name: "Private Staff" }).where(eq(signinPerson.id, person.personId));
+  await store.q.update(initiative).set({ smoke_run_id: "practice" }).where(eq(initiative.key, "PRJ-1"));
+  expect(await action()).toEqual(role);
 });
