@@ -149,3 +149,20 @@ it("shows partial saved rows even without steps and treats markup as text", () =
   expect(screen.getAllByText("Not recorded")).toHaveLength(7);
   expect(screen.getAllByText("Gate met when")).toHaveLength(4);
 });
+
+it("folds the data map only above ten fields and reports sensitive fields", () => {
+  const map = (length: number) => <ProcessGates drafter={null} evidence={{
+    steps: [], noExceptions: true, exceptions: [], noHandoffs: true, handoffs: [],
+    fields: Array.from({ length }, (_, i) => ({
+      name: "Item " + i, location: "Shelf", source: "List", sensitive: i < 3, handling: "Keep",
+    })),
+  }} />;
+  const { rerender } = render(map(10));
+  expect(screen.getByText("Item 9").closest("details")).toBeNull();
+  rerender(map(11));
+  const summary = screen.getByText("Show 11 fields, 3 sensitive");
+  const details = screen.getByText("Item 10").closest("details");
+  expect(details?.open).toBe(false);
+  fireEvent.click(summary);
+  expect(details?.open).toBe(true);
+});

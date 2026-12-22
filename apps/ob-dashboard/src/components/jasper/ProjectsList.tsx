@@ -28,7 +28,7 @@ function Table({ base, data, start, ready }: Props & { start: number; ready: boo
   const actions = response?.data === data ? response.actions : undefined;
   const rows = data.list.slice(start, start + size);
   useEffect(() => {
-    const ids = data.list.slice(start, start + size).filter(r => r.stage === 1 || r.stage === 3).map(r => r.id);
+    const ids = data.list.slice(start, start + size).filter(r => r.stage <= 3).map(r => r.id);
     if (!ready || !ids.length) return;
     let current = true;
     const workspace = base === "/projects" ? "live" : "test";
@@ -57,7 +57,7 @@ function Table({ base, data, start, ready }: Props & { start: number; ready: boo
             const cells = [
               id, <a key="title" className={link + " font-semibold"} href={`/projects/releases/${id}`}>{title}</a>,
               business, <StatusPill key="stage" tone={stage <= 3 ? "todo" : stage <= 5 ? "wait" : "ok"}>{data.stages[stage - 1]!.name}</StatusPill>,
-              days ?? "—", !actions && (stage === 1 || stage === 3) ? "Loading…" : action?.role ?? "—", <a key="action" className={link} href={href}>{action?.text ?? fallback}</a>,
+              days ?? "—", !actions && stage <= 3 ? "Loading…" : action?.role ?? "—", <a key="action" className={link} href={href}>{action?.text ?? fallback}</a>,
             ];
             return (
               <tr key={id} className="border-current/15 [overflow-wrap:anywhere] max-lg:block max-lg:space-y-2 max-lg:p-4 [&+tr]:border-t">

@@ -5,5 +5,5 @@ import { Jasper } from "./my-work.tsx";
 export const Route = createFileRoute("/projects/test/my-work")({
   loader: () => getMyWork({ data: "test" }),
   gcTime: 0,
-  component: () => <Jasper data={Route.useLoaderData()} />,
+  component: () => <Jasper base="/projects/test" data={Route.useLoaderData()} />,
 });
