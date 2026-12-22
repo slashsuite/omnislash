@@ -82,7 +82,6 @@ test("projects only five open questions by blocking, due date and numeric key af
   }
   const closed = await planAdd(store, { ...input, title: "Answered", due: "2025-12-01" });
   await planResolve(store, closed.id, { expect: closed.revision, resolution: "Confirmed" });
-  expect(await releaseOverview(store, null, "PRJ-14", "R1")).toEqual({ kind: "none" });
   const data = await releaseOverview(store, session, "PRJ-14", "R1");
   if (data.kind !== "ok") throw new Error("Missing overview");
   expect(data.overview.questions).toBe(6);

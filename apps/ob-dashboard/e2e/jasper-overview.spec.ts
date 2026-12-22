@@ -103,7 +103,7 @@ test.describe("Question register", () => {
       await expect(progress.getByText("No items")).toHaveCount(2);
       await capture("empty");
       const add = (...args: string[]) => execFileSync("bun", ["../cli/src/index.ts", "plan", "add", ...args,
-        "--project", "intake", "--initiative", initiative!, "--release", release!], { env });
+        "--project", "intake", "--initiative", initiative!, "--release", release!], { cwd: new URL("..", import.meta.url), env });
       add("scope", "Warehouse", "--in");
       add("question", "Which shift counts stock?", "--no-blocking");
       const title = "Who confirms the final stock count before the warehouse reopens?";
