@@ -5,7 +5,7 @@ type Work = ScopingView["risks"][number];
 const control = "min-w-0 rounded-md border border-neutral-300 bg-white px-3 py-2 text-base dark:border-neutral-700 dark:bg-neutral-900";
 
 function byDate(a: Work, b: Work) {
-  return Number(!a.due) - Number(!b.due) || (a.due ?? "").localeCompare(b.due ?? "") || a.key.localeCompare(b.key);
+  return Number(!a.due) - Number(!b.due) || (a.due ?? "").localeCompare(b.due ?? "") || a.key.localeCompare(b.key, undefined, { numeric: true });
 }
 
 function byPriority(a: Work, b: Work) {
