@@ -31,6 +31,8 @@ const labels: Record<string, string> = {
   exception: "Exception",
   today: "Handoff today",
   destination: "New home",
+  role: "Role",
+  flowStep: "Flow step",
   name: "Field name",
   location: "Current location",
   source: "True source",
@@ -78,7 +80,10 @@ export function ProcessEditor({
             {rows.map((row, index) => (
               <div key={index} className="space-y-3 rounded-lg bg-current/5 p-4">
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  {Object.entries(save && group.key === "steps" ? { phase: "", ...row } : row).map(([key, value]) => {
+                  {Object.entries(
+                    save && group.key === "steps" ? { phase: "", ...row } :
+                    save && group.key === "fields" ? { role: "", flowStep: "", ...row } : row
+                  ).map(([key, value]) => {
                     const label = labels[key] + " " + (index + 1);
                     function update(next: string | boolean) {
                       setDraft({
@@ -197,6 +202,7 @@ export function CurrentProcessPage({
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const fieldCount = record.evidence?.fields.length ?? 0;
   const next = !hold && (stage !== 2 || state !== "active") ? "Review only" : processNext(record, view.baseline);
   return (
     <div className="space-y-5">
@@ -205,6 +211,18 @@ export function CurrentProcessPage({
       </p>
       <div className={panel}>
         <strong>Next · {next}</strong>
+        {!editing && fieldCount > 0 && (
+          <p>
+            <a className={link} href="#data-map" onClick={() => {
+              const map = document.getElementById("data-map");
+              const fold = map?.querySelector("details");
+              if (fold) fold.open = true;
+              map?.focus({ preventScroll: true });
+            }}>
+              Data map, {fieldCount} {fieldCount === 1 ? "field" : "fields"}
+            </a>
+          </p>
+        )}
         <CheckGaps list gaps={record.corrections} />
         {next !== "Review only" && !canEdit && !canProcess && !canData && !view.canAgree && !view.canApprove && <p>Read only</p>}
         {canEdit && (
@@ -235,7 +253,7 @@ export function CurrentProcessPage({
         <h2 className="text-xl font-semibold">Owner validation</h2>
         <p>
           Both owners confirm the walk, exceptions, handoffs, field names and true sources. The data owner also confirms
-          locations, sensitivity and handling.
+          roles, flow steps, locations, sensitivity and handling.
         </p>
         {(["process", "data"] as const).map((owner) => {
           const signature = record[owner];

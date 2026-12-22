@@ -17,7 +17,7 @@ export type Evidence = {
   noExceptions: boolean;
   handoffs: { today: string; destination: string }[];
   noHandoffs: boolean;
-  fields: { name: string; location: string; source: string; sensitive: boolean; handling: string }[];
+  fields: { name: string; location: string; source: string; sensitive: boolean; handling: string; role?: string; flowStep?: string }[];
 };
 const owners = { save: "edit_process", process: "validate_process", data: "validate_map" } as const;
 type Input = {
@@ -68,7 +68,11 @@ function clean(input: Evidence): Evidence {
   ).map(({ phase, ...row }) => (phase ? { ...row, phase } : row));
   const exceptions = rows(input.exceptions, ["exception"]);
   const handoffs = rows(input.handoffs, ["today", "destination"]);
-  const fields = rows(input.fields, ["name", "location", "source", "sensitive", "handling"]);
+  valid(Array.isArray(input.fields));
+  const fields = rows(
+    input.fields.map(row => ({ role: "", flowStep: "", ...row })),
+    ["name", "location", "source", "sensitive", "handling", "role", "flowStep"],
+  ).map(({ role, flowStep, ...row }) => ({ ...row, ...(role && { role }), ...(flowStep && { flowStep }) }));
   valid(!(noExceptions && exceptions.length) && !(noHandoffs && handoffs.length));
   return { steps, exceptions, noExceptions, handoffs, noHandoffs, fields };
 }
