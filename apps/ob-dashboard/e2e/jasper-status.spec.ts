@@ -59,7 +59,7 @@ for (const [workspace, path, key] of [["live", "/projects", "PRJ-14"], ["test", 
     await expect(page.getByRole("heading", { name: title })).toBeVisible();
 
     const tones = new Set<string>();
-    for (const view of ["intake", "scoping", "gate"]) {
+    for (const view of ["intake", "scoping", "scoping?register=questions", "gate"]) {
       if (view !== "intake") {
         await signIn("manager@example.test");
         await openPage(page, `/projects/releases/${key}/R1/${view}`);

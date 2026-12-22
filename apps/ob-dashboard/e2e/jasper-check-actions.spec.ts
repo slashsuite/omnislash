@@ -30,7 +30,7 @@ for (const [workspace, key] of [["live", "PRJ-14"], ["test", "TEST-1"]] as const
           await expect(line).toHaveCount(0);
           continue;
         }
-        await expect(row.getByText(/^(Pending|Fail|Not recorded)$/)).toBeVisible();
+        await expect(row.getByText(/^(Pending|Not recorded)$/)).toBeVisible();
         await expect(line).toHaveCSS("font-size", "14px");
         actors.push((await line.innerText()).replace("Waiting on: ", ""));
       }

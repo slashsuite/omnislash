@@ -15,9 +15,9 @@ export function ScopingCost({ cost, save }: Props) {
     <section aria-label="Cost estimate" className="space-y-3 rounded-lg border border-neutral-200 p-4 text-base dark:border-neutral-800">
       <div className="flex flex-wrap items-baseline gap-3">
         <h2 className="text-lg font-semibold">Cost estimate</h2>
-        <span className="text-sm">Revision {editable && draft ? draft.expected : cost.revision}</span>
+        {cost.revision > 0 && <span className="text-sm">Revision {editable && draft ? draft.expected : cost.revision}</span>}
         {editable && !draft && <button type="button" className={button + " ml-auto"}
-          onClick={() => setDraft({ estimate: cost.estimate ?? "", expected: cost.revision })}>Edit</button>}
+          onClick={() => setDraft({ estimate: cost.estimate ?? "", expected: cost.revision })}>{cost.revision ? "Edit" : "Add"}</button>}
       </div>
       {editable && draft ? (
         <form className="space-y-3" onSubmit={async event => {
@@ -53,7 +53,7 @@ export function ScopingCost({ cost, save }: Props) {
           </div>
         </form>
       ) : <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
-        {cost.estimate ?? (cost.revision ? "The latest estimate is invalid." : "Not recorded")}
+        {cost.estimate ?? (cost.revision ? "The latest estimate is invalid." : "No cost estimate yet. The architect records the expected cost with its currency and period, such as ZAR 500 per month.")}
       </p>}
     </section>
   );

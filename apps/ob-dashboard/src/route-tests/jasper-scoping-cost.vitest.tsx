@@ -14,7 +14,10 @@ it("shows staff the estimate and distinguishes missing from invalid without edit
   rerender(<ScopingCost cost={{ ...viewer, estimate: null }} />);
   screen.getByText("The latest estimate is invalid.");
   rerender(<ScopingCost cost={{ ...viewer, estimate: null, revision: 0 }} />);
-  screen.getByText("Not recorded");
+  screen.getByText(/No cost estimate yet. The architect records/);
+  expect(screen.queryByText("Revision 0")).toBeNull();
+  rerender(<ScopingCost cost={{ ...cost, estimate: null, revision: 0 }} save={vi.fn()} />);
+  screen.getByRole("button", { name: "Add" });
 });
 
 it("validates locally and keeps the original revision and stale draft until cancel", async () => {

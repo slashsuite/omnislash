@@ -163,22 +163,23 @@ test("readiness tabs preserve both drafts across history, hidden matches and reg
     await expect(tab(name)).toHaveAttribute("aria-selected", "true");
     await expect(page.getByRole("tabpanel", { name })).toBeVisible();
     await expect(page).toHaveURL(path + (section ? "?section=" + section : ""));
-    await expect(page.getByText(/checks open:/)).toBeVisible();
     await expectNoSideScroll(page, page.viewportSize()!.width);
   }
   await selected("Checks", "");
-  const editor = page.getByRole("region", { name: "Scoping editor" });
-  await editor.getByLabel("Planning record").selectOption({ label: "New question" });
-  await editor.getByRole("button", { name: "Add question" }).click();
-  const title = editor.getByLabel("Title");
+  const questions = page.getByRole("button", { name: /^Questions/ });
+  const readiness = page.getByRole("button", { name: /^Readiness/ });
+  await questions.click();
+  await page.getByRole("button", { name: "+ Add", exact: true }).click();
+  const title = page.getByLabel("Title", { exact: true });
   await title.fill("Which delivery window?");
+  await readiness.click();
   await tab("Team measures").click();
   await selected("Team measures", "measures");
-  await page.getByRole("button", { name: "Edit definition" }).click();
+  await page.getByRole("button", { name: "Add definition" }).click();
   const register = page.getByLabel("Register", { exact: true });
   await register.fill("Deliveries");
   for (const [name, section] of [
-    ["Release work", "work"], ["PM overlap", "overlap"], ["Cost estimate", "cost"],
+    ["PM overlap", "overlap"], ["Cost estimate", "cost"],
     ["Rollout conditions", "conditions"], ["Plans", "plans"],
   ] as const) {
     await tab(name).click();
@@ -188,7 +189,7 @@ test("readiness tabs preserve both drafts across history, hidden matches and reg
   await selected("Rollout conditions", "conditions");
   await page.evaluate(() => { location.hash = "action-cost"; });
   await selected("Checks", "");
-  await expect(title).toHaveValue("Which delivery window?");
+  await expect(page.getByText(/Resume your draft in Questions/)).toBeVisible();
   await page.getByRole("tabpanel", { name: "Team measures", includeHidden: true }).dispatchEvent("beforematch");
   await selected("Team measures", "measures");
   await expect(register).toHaveValue("Deliveries");
@@ -197,7 +198,9 @@ test("readiness tabs preserve both drafts across history, hidden matches and reg
   await expect(page).toHaveURL(path + "?register=risks");
   await chips.getByRole("button", { name: /^Readiness/ }).click();
   await selected("Checks", "");
+  await questions.click();
   await expect(title).toHaveValue("Which delivery window?");
+  await readiness.click();
   await tab("Team measures").click();
   await selected("Team measures", "measures");
   await expect(register).toHaveValue("Deliveries");
@@ -207,4 +210,30 @@ test("readiness tabs preserve both drafts across history, hidden matches and reg
   await expect(tab("Checks")).toHaveAttribute("aria-selected", "true");
   await expect(page).toHaveURL(path + "#action-cost");
   await expect(page.locator(":target")).toBeInViewport();
+});
+
+test("a check opens the place that fixes it and the chips stay on one line", async ({ page, context }, info) => {
+  const phone = info.project.name === "phone";
+  await page.setViewportSize(phone ? { width: 390, height: 844 } : { width: 1440, height: 900 });
+  const fixture = JSON.parse(execFileSync("bun", [SEED_SCRIPT, "overlap", "live"], {
+    env: cliEnv(), encoding: "utf8",
+  })) as { id: string; pm: string };
+  await context.addCookies([{ name: "jasper_session", value: fixture.pm, url: BASE_URL, httpOnly: true }]);
+  const path = `/projects/releases/${fixture.id}/scoping`;
+  await openPage(page, path);
+  const chips = page.getByRole("navigation", { name: "Scoping registers" });
+  const tops = await chips.getByRole("button").evaluateAll(items => items.map(item => item.getBoundingClientRect().top));
+  expect(new Set(tops).size).toBe(1);
+  const first = page.getByRole("region", { name: "Freeze readiness" }).getByRole("listitem").first();
+  expect((await first.boundingBox())!.y).toBeLessThanOrEqual(phone ? 610 : 430);
+  await expectNoSideScroll(page, page.viewportSize()!.width);
+  await page.getByRole("button", { name: "Record the fallback and incident plans." }).click();
+  await expect(page).toHaveURL(path + "?section=plans");
+  const plans = page.getByRole("tab", { name: "Plans" });
+  await expect(plans).toBeFocused();
+  await expect(plans).toBeInViewport({ ratio: 0.95 });
+  await openPage(page, path + "?register=signoffs");
+  await expect(chips.getByRole("button", { name: /^Sign-off/ })).toBeInViewport({ ratio: 0.95 });
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+  await expectNoSideScroll(page, page.viewportSize()!.width);
 });
