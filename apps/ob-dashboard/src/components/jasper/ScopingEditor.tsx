@@ -83,14 +83,19 @@ export function ScopingEditor({ records, save, reload, register, draft, edit, ca
         <legend className={cancel ? "sr-only" : "mb-3 font-semibold"}>{row ? row.key + " · " + row.title : "New " + kind}</legend>
         {draft.answer ? <label>Answer<textarea ref={answer} className={control} required rows={5} name="resolution" /></label> :
           kind === "scope" ? <label>Scope state
-          <select ref={scopeState} className={control} name="scope_state" required defaultValue={value("scope_state")}>
-            <option value="">Choose In or Out</option><option value="in">In</option><option value="out">Out</option>
+          <select ref={scopeState} className={control} name="scope_state" defaultValue={value("scope_state")}>
+            <option value="">To decide</option><option value="proposed">Proposed</option>
+            <option value="in">In</option><option value="out">Out</option>
           </select>
         </label> : <>
           <label>Title<input ref={first} className={control} required name="title" defaultValue={row?.title} /></label>
           {kind === "requirement" && <>
             <label>Priority<select className={control} required name="priority" defaultValue={value("priority") || "must"}>
               <option value="must">Must</option><option value="should">Should</option><option value="could">Could</option>
+            </select></label>
+            <label>Status<select className={control} name="scope_state" defaultValue={value("scope_state")}>
+              <option value="">Not set</option><option value="proposed">Proposed</option>
+              <option value="to_confirm">To confirm</option><option value="confirmed">Confirmed</option>
             </select></label>
             {link("scope", "Scope", "scope")}
             <label>Rollout step<input className={control} name="step" type="number" min="1" max="2147483647" defaultValue={value("step")} /></label>

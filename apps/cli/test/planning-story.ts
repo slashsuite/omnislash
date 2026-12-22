@@ -101,5 +101,17 @@ export async function planningStory(store: Store) {
   expect(scope.scope_state).toBeNull();
   const req = await add("requirement", { scope: scope.key, priority: "could" });
   for (const row of [scope, req]) await planSet(store, row.id, { expect: row.revision, release: "R2" });
+  await expect(add("scope", { scope_state: "confirmed" })).rejects.toThrow("scope status");
+  for (const scope_state of ["in", "out"])
+    await expect(add("requirement", { priority: "must", scope_state })).rejects.toThrow("requirement status");
+  await expect(add("question", { scope_state: "proposed" })).rejects.toThrow("cannot set --scope_state");
+  for (const [row, states] of [[scope, ["proposed", "in", "out"]], [req, ["proposed", "to_confirm", "confirmed"]]] as const) {
+    for (const state of [...states, null]) {
+      const expectRevision = (await read(row.key)).revision;
+      await planSet(store, row.id, { expect: expectRevision, ...(state ? { scope_state: state } : { clear: ["scope_state"] }) });
+      expect((await read(row.key)).scope_state).toBe(state);
+    }
+  }
+  expect((await eventsForItemFor(store, req.id)).some(e => e.type === "scope.changed")).toBe(false);
   expect(await read("F10")).toMatchObject({ release: "R2", scope_key: "S8" });
 }

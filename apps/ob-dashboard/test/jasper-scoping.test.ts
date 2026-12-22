@@ -206,3 +206,25 @@ test("Scoping follows current pack reviews on Postgres", async () => {
     await store.close?.();
   }
 }, spawnBudget(3));
+
+test("requirement status is editable without changing readiness, coverage or scope counts", async () => {
+  const s = sqliteStoreFor(freshDb());
+  const { personId, directory } = await preparePackage(s);
+  await s.q.delete(s.t.packageSnapshot);
+  const session = { person: { personId, staff: true }, smoke: false };
+  const data = { initiative: "PRJ-14", release: "R1", workspace: "live" as const };
+  const load = async () => (await loadScoping(s, data.initiative, data.release))!;
+  const { checks, coverage, scopeCounts } = await load();
+  for (const scope_state of ["proposed", "to_confirm", "confirmed", ""] as const) {
+    const req = await planRead(s, data.initiative + ":F1");
+    expect(await scopingWrite(s, directory, session, {
+      ...data, kind: "requirement", id: req.id, expect: req.revision, fields: { scope_state },
+    })).toEqual({});
+    const current = await load();
+    expect(current.requirements.find(x => x.key === "F1")?.state).toBe(scope_state || undefined);
+    expect((await planRead(s, req.id)).scope_state).toBe(scope_state || null);
+    expect(current.checks).toEqual(checks);
+    expect(current.coverage).toEqual(coverage);
+    expect(current.scopeCounts).toEqual(scopeCounts);
+  }
+});

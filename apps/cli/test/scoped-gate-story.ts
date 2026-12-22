@@ -23,14 +23,17 @@ export async function prepareGate(s: Store, beforeFreeze?: (p: Awaited<ReturnTyp
 
 function passingChecksCase() {
   const plan = (key: string, content: Record<string, unknown>) => ({ source: "planning", key, content });
-  const checks = snapshotChecks([
-    plan("S1", { kind: "scope", scope_state: "in" }),
-    plan("F1", { kind: "requirement", priority: "must", scope_key: "S1", owner: "pm", step: 1 }),
+  const evaluate = (status: string | null = null, scope = "in") => snapshotChecks([
+    plan("S1", { kind: "scope", scope_state: scope }),
+    plan("F1", { kind: "requirement", scope_state: status, priority: "must", scope_key: "S1", owner: "pm", step: 1 }),
     plan("AC1", { kind: "criterion", covers: "F1" }),
     plan("Q1", { kind: "question", status: "open", blocking: 0, owner: "pm", due: "2027-01-01", test_key: "AC1" }),
     plan("K1", { kind: "risk", status: "resolved", blocking: 1 }),
     { source: "popia", key: "POP-1", content: { discovery: 1, decision: "cleared" } },
   ]);
+  const checks = evaluate();
+  for (const status of ["proposed", "to_confirm", "confirmed"]) expect(evaluate(status)).toEqual(checks);
+  expect(evaluate(null, "proposed").find(c => c.id === "check-2")).toMatchObject({ state: "gaps", gaps: ["S1 needs In or Out"] });
   for (const id of ["check-1", "check-2", "check-3", "check-4", "check-6"])
     expect(checks.find(c => c.id === id)).toMatchObject({ state: "pass", gaps: [] });
 }

@@ -367,3 +367,62 @@ it("falls back to Checks when the requested Plans tab is unavailable", () => {
   render(<ScopingPage section="plans" view={view()} />);
   expect(screen.getByRole("tab", { selected: true }).textContent).toContain("Checks");
 });
+
+it("searches requirement statuses and filters by priority independently", () => {
+  render(<ScopingPage register="requirements" view={view({ requirements: [
+    { key: "F1", title: "Send receipt", priority: "must", state: "to_confirm" },
+    { key: "F2", title: "Save draft", priority: "could", state: "confirmed" },
+    { key: "F3", title: "Print receipt", priority: "could", state: "proposed" },
+  ] })} />);
+  const priority = screen.getByRole("combobox", { name: "Priority" });
+  expect(within(priority).getAllByRole("option").map(x => x.textContent)).toEqual(["Any priority", "Must", "Could"]);
+  screen.getByRole("button", { name: /Save draft.*Could.*Confirmed/ });
+  screen.getByRole("button", { name: /Print receipt.*Could.*Proposed/ });
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "to confirm" } });
+  screen.getByText(/Showing 1 of 3/);
+  const result = screen.getByRole("button", { name: /Send receipt.*Must.*To confirm/ });
+  fireEvent.click(result);
+  within(screen.getByRole("dialog")).getByText("To confirm");
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  fireEvent.change(priority, { target: { value: "Could" } });
+  screen.getByText("No matching records.");
+});
+
+it("shows recorded decision outcomes and searches their text", () => {
+  render(<ScopingPage register="decisions" view={view({ decisions: [
+    { key: "D1", title: "Format", open: false, outcome: "Use plain text" },
+    { key: "D2", title: "Delivery", open: true },
+  ] })} />);
+  screen.getByRole("button", { name: "D2 Delivery" });
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "plain text" } });
+  screen.getByText("Outcome · Use plain text");
+  expect(screen.queryByText("Delivery")).toBeNull();
+});
+
+it.each([
+  ["scope", "scope", "S4", "Fourth area", "Scope state", "proposed", ""],
+  ["requirements", "requirement", "F1", "First need", "Status", "to_confirm", "confirmed"],
+] as const)("submits the selected status for %s", async (register, kind, key, title, label, initial, next) => {
+  let saved: unknown;
+  const release = view();
+  release.scope.push({ key: "S4", title: "Fourth area", scopeState: null, proposed: true });
+  release.scopeCounts.total++;
+  release.requirements[0]!.state = "to_confirm";
+  render(<ScopingPage register={register} view={release} editor={{
+    records: [{ id: "1", key, kind, revision: 1, title, fields: { scope_state: initial } }],
+    save: async change => { saved = change.fields; return { error: "Test reply" }; },
+    reload: async () => {},
+  }} />);
+  if (kind === "scope") {
+    screen.getByRole("button", { name: /Third area.*To decide/ });
+    screen.getByRole("button", { name: /Fourth area.*Proposed/ });
+  }
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(title) }));
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  const select = screen.getByLabelText(label);
+  expect((select as HTMLSelectElement).value).toBe(initial);
+  fireEvent.change(select, { target: { value: next } });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await screen.findByRole("alert");
+  expect(saved).toMatchObject({ scope_state: next });
+});

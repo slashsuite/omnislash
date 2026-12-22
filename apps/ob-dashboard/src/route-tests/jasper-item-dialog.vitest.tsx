@@ -175,7 +175,9 @@ it.each(["decisions", "signoffs"] as const)("shows the outcome for %s and filter
   expect(screen.queryByText("+ Add")).toBeNull();
   expect(screen.getByLabelText("Owner")).toBeTruthy();
   const row = open();
-  expect(row.textContent).toBe("Q2When?Dispatch · Due 2027-01-12" + (register === "signoffs" ? "Closed" : ""));
+  expect(row.textContent).toBe(register === "signoffs"
+    ? "Q2When?Dispatch · Due 2027-01-12Closed"
+    : "Q2When?Outcome · VerifiedDispatch · Due 2027-01-12");
   expect(screen.getByRole("heading", { name: "Outcome" })).toBeTruthy();
   expect(within(screen.getByRole("dialog")).getByText("Verified")).toBeTruthy();
   expect(within(screen.getByRole("dialog")).getAllByRole("button")).toEqual([button("Close")]);

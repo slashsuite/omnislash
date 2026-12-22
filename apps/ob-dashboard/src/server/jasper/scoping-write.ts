@@ -39,7 +39,7 @@ export async function scopingWrite(s: Store, directory: StaffDirectory,
 }
 
 const fieldsByKind = {
-  scope: ["scope_state"], requirement: ["priority", "scope", "step"],
+  scope: ["scope_state"], requirement: ["priority", "scope", "step", "scope_state"],
   criterion: ["covers"], question: ["blocking", "test"], risk: ["blocking"],
 };
 const links = { scope: "scope", covers: "requirement", test: "criterion" };
@@ -60,7 +60,7 @@ export async function saveScoping(db: Store, directory: StaffDirectory, personId
   const clear: string[] = [];
   for (const [key, value] of Object.entries(fields)) {
     if (!allowed.includes(key) || typeof value !== (key === "blocking" ? "boolean" : "string")) throw invalid;
-    if (value === "" && ["owner", "due", "step", "test", "scope"].includes(key)) {
+    if (value === "" && ["owner", "due", "step", "test", "scope", "scope_state"].includes(key)) {
       if (id) clear.push(key);
     } else patch[key] = value;
   }
