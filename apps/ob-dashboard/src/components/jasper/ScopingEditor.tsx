@@ -11,7 +11,6 @@ export type Editor = {
 };
 const control = "block w-full min-w-0 rounded border border-current/20 bg-transparent p-2";
 const button = "rounded border border-current/20 px-3 py-2 disabled:opacity-50";
-const kinds = ["requirement", "criterion", "question", "risk"];
 
 export const recordKinds: Partial<Record<Register, string>> = {
   scope: "scope", requirements: "requirement", acceptance: "criterion", questions: "question", risks: "risk",
@@ -28,22 +27,20 @@ export function ScopingEditor({ records, save, reload, register, draft, edit, ca
   cancel?: () => void;
   onPending?: (pending: boolean) => void;
 }) {
-  const [choice, choose] = useState(records[0]?.id ?? "new-requirement");
   const answer = useRef<HTMLTextAreaElement>(null);
   const first = useRef<HTMLInputElement>(null);
   const scopeState = useRef<HTMLSelectElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
   const opened = useRef(false);
   useEffect(() => {
     if (draft) {
       opened.current = true;
       (answer.current ?? first.current ?? scopeState.current)?.focus();
-    } else if (opened.current) (trigger.current ?? addButton?.current)?.focus();
+    } else if (opened.current) addButton?.current?.focus();
   }, [draft, addButton]);
   const [pending, wait] = useState(false);
   const [result, report] = useState<SaveResult>({});
-  const row = draft ? draft.row : records.find(x => x.id === choice);
-  const kind = draft?.kind ?? row?.kind ?? choice.slice(4);
+  if (!draft) return null;
+  const { row, kind } = draft;
   const value = (name: string) => String(row?.fields[name] ?? "");
   const link = (name: string, label: string, target: string) => (
     <label>{label}
@@ -79,18 +76,9 @@ export function ScopingEditor({ records, save, reload, register, draft, edit, ca
   }
   const unavailable = !!draft && !!row && !records.some(x => x.id === row.id && x.kind === kind && x.key === row.key);
   const active = draft?.origin === register;
-  if (!draft && register !== "readiness") return null;
   return <section aria-label="Scoping editor" className="space-y-3 rounded border border-current/20 p-4">
-    {draft && !active && <p>Resume your draft in {labels[draft.origin]} or cancel it there before starting another.</p>}
-    {!draft ? <>
-      <label className="block">Planning record
-        <select className={control} value={choice} onChange={e => choose(e.target.value)}>
-          {kinds.map(k => <option key={k} value={"new-" + k}>New {k}</option>)}
-          {records.map(x => <option key={x.id} value={x.id}>{x.key} · {x.title}</option>)}
-        </select>
-      </label>
-      <button ref={trigger} className={button} onClick={() => edit({ origin: register, kind, row })}>{row ? "Edit record" : "Add " + kind}</button>
-    </> : <form hidden={!active} onSubmit={e => { e.preventDefault(); void submit(e.currentTarget); }}>
+    {!active && <p>Resume your draft in {labels[draft.origin]} or cancel it there before starting another.</p>}
+    <form hidden={!active} onSubmit={e => { e.preventDefault(); void submit(e.currentTarget); }}>
       <fieldset disabled={pending} className="grid min-w-0 grid-cols-1 gap-3">
         <legend className={cancel ? "sr-only" : "mb-3 font-semibold"}>{row ? row.key + " · " + row.title : "New " + kind}</legend>
         {draft.answer ? <label>Answer<textarea ref={answer} className={control} required rows={5} name="resolution" /></label> :
@@ -122,6 +110,6 @@ export function ScopingEditor({ records, save, reload, register, draft, edit, ca
           {result.stale && <button className={button} type="button" onClick={() => void submit()}>Reload Scoping</button>}
         </div>
       </fieldset>
-    </form>}
+    </form>
   </section>;
 }

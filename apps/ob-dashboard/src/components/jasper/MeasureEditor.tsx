@@ -106,15 +106,17 @@ export function MeasureEditor({
   }
   return (
     <div className="space-y-4 break-words">
-      <p className="font-semibold">
-        {r.revision ? "Version " + r.revision : "No version yet"} ·{" "}
-        {nextAction()}
-      </p>
-      <p>
-        PM · {r.pm ? r.pm.name + " · " + r.pm.at : "Unsigned"}
-        <br />
-        Business owner · {r.owner ? r.owner.name + " · " + r.owner.at : "Unsigned"}
-      </p>
+      {r.revision ? <>
+        <p className="font-semibold">Version {r.revision} · {nextAction()}</p>
+        <p>
+          PM · {r.pm ? r.pm.name + " · " + r.pm.at : "Unsigned"}
+          <br />
+          Business owner · {r.owner ? r.owner.name + " · " + r.owner.at : "Unsigned"}
+        </p>
+      </> : <>
+        <p className="font-semibold">No measure definition yet{r.hold && " · Resolve the open hold"}</p>
+        <p>The PM records what to count, the team sample and how to work out savings. The business owner then sets the limits, and both sign.</p>
+      </>}
       {!pm && !owner && <p>Read only</p>}
       <form
         onSubmit={(e) => {
@@ -143,7 +145,7 @@ export function MeasureEditor({
               </p>
             );
           })}
-          {editing !== "define" && missing.length > 0 && <p>Not set: {missing.join(", ")}</p>}
+          {r.revision > 0 && editing !== "define" && missing.length > 0 && <p>Not set: {missing.join(", ")}</p>}
           {editing === "define" ? (
             <>
               <p>Changing a key or unit clears its limits. Saving changes clears both signatures.</p>
@@ -234,7 +236,7 @@ export function MeasureEditor({
                       setEditing("define");
                     }}
                   >
-                    Edit definition
+                    {r.revision ? "Edit" : "Add"} definition
                   </button>
                 )}
                 {owner && measures.length > 0 && (
@@ -242,7 +244,7 @@ export function MeasureEditor({
                     Edit limits
                   </button>
                 )}
-                {pm && !r.pm && (
+                {r.revision > 0 && pm && !r.pm && (
                   <button
                     type="button"
                     className={button}
@@ -252,7 +254,7 @@ export function MeasureEditor({
                     Sign as PM
                   </button>
                 )}
-                {owner && !r.owner && (
+                {r.revision > 0 && owner && !r.owner && (
                   <button
                     type="button"
                     className={button}

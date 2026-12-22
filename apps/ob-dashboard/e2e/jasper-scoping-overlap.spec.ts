@@ -16,7 +16,7 @@ for (const workspace of ["live", "test"]) {
     await signIn(fixture.pm);
     await openPage(page, `/projects/releases/${fixture.id}/scoping`);
     const check = page.getByRole("listitem").filter({ hasText: "PM overlap" });
-    await expect(check).toContainText("Fail");
+    await expect(check).toContainText("Pending");
     await page.getByRole("tab", { name: "PM overlap" }).click();
     const section = page.getByRole("region", { name: "PM overlap" });
     await section.getByRole("checkbox", { name: /manually reviewed/ }).check();

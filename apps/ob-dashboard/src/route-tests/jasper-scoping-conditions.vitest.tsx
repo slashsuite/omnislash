@@ -37,3 +37,10 @@ it("keeps stale PM edits until cancel and blocks invalid or empty plans", async 
   expect(screen.queryByText("Edit")).toBeNull();
   screen.getByText(/Pack links unavailable/);
 });
+
+it("explains who adds the first conditions", () => {
+  render(<ScopingConditions conditions={{ ...conditions, revision: 0 }} save={vi.fn()} />);
+  screen.getByText(/No conditions yet. The PM records/);
+  expect(screen.queryByText("Revision 0")).toBeNull();
+  screen.getByRole("button", { name: "Add" });
+});

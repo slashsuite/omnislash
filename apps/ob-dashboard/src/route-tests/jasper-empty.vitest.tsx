@@ -36,7 +36,7 @@ it("removes readiness and its link when the release pauses or visibility is lost
     screen.getByRole("heading", { name: "1 of 3 checks pass" });
     expect(screen.getByText("Pass").dataset.status).toBe("ok");
     expect(screen.getByText("Not recorded").dataset.status).toBe("todo");
-    expect(screen.getByText("Fail").dataset.status).toBe("hot");
+    expect(screen.getByText("Pending").dataset.status).toBe("wait");
     expect(screen.getByRole("link").getAttribute("href")).toBe("/projects/releases/example/R1/scoping");
     expect(screen.queryByRole("button")).toBeNull();
     loader.mockReturnValue({ ...early, stage: 1, stageName: "Intake", state: "paused", checks: null });

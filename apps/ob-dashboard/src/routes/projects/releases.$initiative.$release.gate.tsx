@@ -40,7 +40,7 @@ function ScopedGate() {
             <span>{check.label}</span>
             {check.pass ? <StatusPill tone="ok">Pass</StatusPill>
               : !check.recorded ? <StatusPill tone="todo">Not recorded</StatusPill>
-              : <StatusPill tone="hot">Fail</StatusPill>}
+              : <StatusPill tone="wait">Pending</StatusPill>}
           </li>)}
         </ul>
       </>}

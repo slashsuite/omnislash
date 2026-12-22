@@ -16,10 +16,10 @@ for (const workspace of ["live", "test"]) {
     await signIn(fixture.architect);
     await openPage(page, `/projects/releases/${fixture.id}/scoping`);
     const check = page.getByRole("listitem").filter({ hasText: "Cost estimate" });
-    await expect(check).toContainText("Fail");
+    await expect(check).toContainText("Pending");
     await page.getByRole("tab", { name: "Cost estimate" }).click();
     const section = page.getByRole("region", { name: "Cost estimate" });
-    await section.getByRole("button", { name: "Edit" }).click();
+    await section.getByRole("button", { name: "Add" }).click();
     await section.getByLabel("Estimated cost including currency and period").fill("ZAR 500 per month");
     await section.getByRole("button", { name: "Save" }).click();
     await expect(section.getByText("Revision 1")).toBeVisible();

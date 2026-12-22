@@ -35,7 +35,7 @@ describe("ScopingPage", () => {
     expect(screen.queryByText(NOT_RECORDED)).toBeNull();
     expect(screen.queryByText("4 gaps") !== null).toBe(count === 4);
     for (const gap of gaps.slice(0, count)) {
-      expect(screen.getByText(gap).closest("details")?.open).toBe(count > 3 ? false : undefined);
+      expect(screen.getByText(gap).closest("details")?.open).toBe(false);
     }
     for (const label of ["Resolve gaps in questions, risks and sources.", "Waiting on: PM"]) {
       expect(screen.getByText(label).closest("details")).toBeNull();
@@ -52,7 +52,7 @@ describe("ScopingPage", () => {
     const { container } = render(<ScopingPage view={view()} />);
     for (let n = 1; n <= 13; n++) {
       const item = container.querySelector(`[data-check="check-${n}"]`) as HTMLElement;
-      expect(within(item).getByText("Fail").dataset.status).toBe("hot");
+      expect(within(item).getByText("Pending").dataset.status).toBe("wait");
       expect(within(item).getByText("Gap " + n)).toBeTruthy();
     }
   });
@@ -97,14 +97,15 @@ describe("ScopingPage", () => {
 it("lets the PM cancel and reload a stale edit", async () => {
   let saves = 0;
   let reloads = 0;
-  render(<ScopingPage view={view()} editor={{ records: [{ id: "1", key: "S1", kind: "scope", revision: 1, title: "First area", fields: { scope_state: "out" } }],
+  render(<ScopingPage register="scope" view={view()} editor={{ records: [{ id: "1", key: "S1", kind: "scope", revision: 1, title: "First area", fields: { scope_state: "out" } }],
     save: async () => { saves++; return { error: "Record changed", stale: true }; },
     reload: async () => { reloads++; } }} />);
-  const edit = () => fireEvent.click(screen.getByRole("button", { name: "Edit record" }));
+  fireEvent.click(screen.getByRole("button", { name: /First area/ }));
+  const edit = () => fireEvent.click(screen.getByRole("button", { name: "Edit" }));
   edit();
   expect(document.activeElement).toBe(screen.getByLabelText("Scope state"));
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Edit record" }));
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Close" }));
   expect(saves).toBe(0);
   edit();
   fireEvent.change(screen.getByLabelText("Scope state"), { target: { value: "in" } });
@@ -118,29 +119,31 @@ it("keeps the draft revision across a background refresh and reports a pending s
   let revision: number | undefined;
   let finish!: () => void;
   const pending = new Promise<void>(resolve => { finish = resolve; });
-  const page = (version: number) => <ScopingPage view={view()} editor={{
+  const page = (version: number) => <ScopingPage register="questions" view={view()} editor={{
     records: [{ id: "1", key: "Q1", kind: "question", revision: version, title: "Which day?", fields: { blocking: true } }],
     save: async change => { revision = change.expect; await pending; return {}; },
     reload: async () => {},
   }} />;
   const { rerender } = render(page(1));
-  fireEvent.click(screen.getByRole("button", { name: "Edit record" }));
+  fireEvent.click(screen.getByRole("button", { name: /Open point/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
   rerender(page(2));
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   expect(revision).toBe(1);
   expect(screen.getByRole("button", { name: "Saving…" })).toBeTruthy();
   finish();
-  expect(await screen.findByRole("button", { name: "Edit record" })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: /Open point/ })).toBeTruthy();
 });
 
 it("does not silently clear an unavailable scope link during a title edit", async () => {
   let scope: unknown;
-  render(<ScopingPage view={view()} editor={{
+  render(<ScopingPage register="requirements" view={view()} editor={{
     records: [{ id: "1", key: "F1", kind: "requirement", revision: 1, title: "First need", fields: { scope: "S9", priority: "must" } }],
     save: async change => { scope = change.fields.scope; return { error: "Choose a linked record from this release." }; },
     reload: async () => {},
   }} />);
-  fireEvent.click(screen.getByRole("button", { name: "Edit record" }));
+  fireEvent.click(screen.getByRole("button", { name: /First need/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
   fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Updated need" } });
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await screen.findByRole("alert");
@@ -177,8 +180,10 @@ it("keeps an unsuccessful measure edit until the PM cancels", async () => {
   );
   expect(screen.getByRole("heading", { name: "Team measures" })).toBeTruthy();
   expect(screen.queryByRole("heading", { name: "Freeze readiness" })).toBeNull();
-  screen.getByText("Not set: Register, Count rule, Team sample, Savings formula, Exclusions, Quality limits");
-  const edit = screen.getByRole("button", { name: "Edit definition" });
+  screen.getByText("No measure definition yet");
+  expect(screen.queryByText(/^Not set:/)).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Sign as/ })).toBeNull();
+  const edit = screen.getByRole("button", { name: "Add definition" });
   fireEvent.click(edit);
   const register = screen.getByLabelText("Register") as HTMLInputElement;
   fireEvent.change(register, { target: { value: "Orders" } });
@@ -186,7 +191,7 @@ it("keeps an unsuccessful measure edit until the PM cancels", async () => {
   await screen.findByText("Stale version");
   expect(register.value).toBe("Orders");
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-  fireEvent.click(screen.getByRole("button", { name: "Edit definition" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add definition" }));
   expect((screen.getByLabelText("Register") as HTMLInputElement).value).toBe("");
 });
 
@@ -271,14 +276,14 @@ it("includes blockers in open and excludes resolved blockers", () => {
   }
 });
 
-it("protects an unfinished general edit across register changes", () => {
+it("protects an unfinished requirement across register changes", () => {
   const editor = { records: [], save: async () => ({}), reload: async () => {} };
-  const page = <ScopingPage view={view()} editor={editor} />;
+  const page = <ScopingPage register="requirements" view={view()} editor={editor} />;
   const { rerender } = render(page);
-  fireEvent.click(screen.getByRole("button", { name: "Add requirement" }));
+  fireEvent.click(screen.getByRole("button", { name: "+ Add" }));
   fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Keep this" } });
   rerender(<ScopingPage register="risks" view={view()} editor={editor} />);
-  expect(screen.getByText(/Resume your draft in Readiness/)).toBeTruthy();
+  expect(screen.getByText(/Resume your draft in Requirements/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "+ Add" })).toBeNull();
   expect(screen.queryByRole("textbox", { name: "Title" })).toBeNull();
   rerender(page);
@@ -299,16 +304,8 @@ it("explains each empty register and removes creation controls when edit access 
   }
 });
 
-it("falls back to Checks for missing plans and counts only open release work", () => {
-  render(<ScopingPage section="plans" view={view({ risks: [
-    { key: "R1", title: "Supply", blocking: false, open: true },
-    { key: "R2", title: "Timing", blocking: true, open: false },
-  ] })} />);
-  expect(screen.getByRole("tab", { name: "Checks", selected: true })).toBeTruthy();
-  expect(screen.getByRole("tab", { name: /Release work.*2/ })).toBeTruthy();
-});
 
-it("hides an undated passed check’s date line for readers and keeps the PM action", () => {
+it("hides an undated passed check’s date line for readers and the PM", () => {
   const check = { id: "check-1", label: "Check 1", pass: true, gaps: [] };
   const deadlines = {
     initiative: "Example", release: "R1", workspace: "live", area: "scoping", editable: false,
@@ -318,5 +315,55 @@ it("hides an undated passed check’s date line for readers and keeps the PM act
   const { rerender } = render(<ScopingPage view={{ ...data, deadlines }} />);
   expect(screen.queryByText("No due date")).toBeNull();
   rerender(<ScopingPage view={{ ...data, deadlines: { ...deadlines, editable: true } }} />);
-  expect(screen.getByText("Set due date")).toBeTruthy();
+  expect(screen.queryByText("Set due date")).toBeNull();
+});
+
+it("links a check only to the place its own gaps point to", () => {
+  const cases = [
+    ["check-1", "Q1 unresolved", "questions"], ["check-1", "R1 unresolved", "risks"],
+    ["check-1", "Q10 unresolved", null], ["check-2", "", "scope"], ["check-3", "", "acceptance"],
+    ["check-4", "", "requirements"], ["check-5", "", "measures"], ["check-9", "", "plans"],
+    ["check-10", "", "conditions"], ["overlap", "", "overlap"], ["cost", "", "cost"],
+    ["check-6", "", null], ["check-7", "", null], ["check-8", "", null], ["recheck", "", null],
+  ] as const;
+  for (const [id, gap, target] of cases) {
+    const visits: string[] = [];
+    const go = (next: string) => visits.push(next);
+    const data = view({
+      checks: [{ id, label: "Example check", pass: false, gaps: [gap || "Missing evidence"] }],
+      risks: [{ key: "R1", title: "Delay", open: true, blocking: true }],
+      measure: { definition: null, revision: 0, pm: null, owner: null, hold: false, frozen: false, gaps: [], complete: false },
+      cost: { revision: 0, estimate: null, canEdit: false },
+      conditions: { revision: 0, current: false, available: true, rows: [], canEdit: false },
+      plans: { fallback: null, incident: null, fallbackRevision: 0, incidentRevision: 0, canEdit: false },
+      overlap: { today: "2026-12-21", expected: 0, fingerprint: "", canEdit: false,
+        scopeChangedOn: "2026-12-21", dueOn: null, checkedOn: null, reason: "Review needed" },
+    });
+    render(<ScopingPage view={data} onRegister={go} onSection={go} />);
+    const link = within(screen.getByRole("listitem")).queryByRole("button");
+    if (target) {
+      fireEvent.click(link!);
+      expect(visits).toEqual([target]);
+    } else expect(link).toBeNull();
+    cleanup();
+  }
+});
+
+it("groups a long gap list by what is missing", () => {
+  const gaps = ["F1 has no owner", "F2 has no owner", "F4 has no owner", "Missing evidence"];
+  for (const count of [3, 4]) {
+    render(<ScopingPage view={view({ checks: [{ id: "check-4", label: "Coverage", pass: false, gaps: gaps.slice(0, count) }] })} />);
+    const summary = screen.getByText(count + " gaps");
+    expect(summary.closest("details")?.open).toBe(false);
+    fireEvent.click(summary);
+    for (const line of count === 3 ? gaps.slice(0, 3) : ["Has no owner (3): F1, F2, F4", "Missing evidence"]) {
+      expect(screen.getByText(line)).toBeTruthy();
+    }
+    cleanup();
+  }
+});
+
+it("falls back to Checks when the requested Plans tab is unavailable", () => {
+  render(<ScopingPage section="plans" view={view()} />);
+  expect(screen.getByRole("tab", { selected: true }).textContent).toContain("Checks");
 });

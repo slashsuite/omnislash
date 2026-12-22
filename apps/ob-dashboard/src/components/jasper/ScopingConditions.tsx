@@ -31,6 +31,7 @@ export function ScopingConditions({ conditions, save }: Props) {
   const [saving, setSaving] = useState(false);
   const editable = conditions.available && conditions.canEdit && save;
   const editing = editable && draft;
+  const shownRevision = editing ? editing.expected : conditions.revision;
   const rows = editing ? editing.rows : conditions.rows;
   function cancel() {
     setDraft(null);
@@ -57,15 +58,15 @@ export function ScopingConditions({ conditions, save }: Props) {
   return <section aria-label="Rollout conditions" className="space-y-3 rounded-lg border border-neutral-200 p-4 text-base [overflow-wrap:anywhere] dark:border-neutral-800">
     <div className="flex flex-wrap items-baseline gap-3">
       <h2 className="text-lg font-semibold">Rollout conditions</h2>
-      <span className="text-sm">Revision {editing ? editing.expected : conditions.revision}</span>
+      {shownRevision > 0 && <span className="text-sm">Revision {shownRevision}</span>}
       {editable && !editing && <button className={button + " ml-auto"} type="button"
-        onClick={() => setDraft({ expected: conditions.revision, rows })}>Edit</button>}
+        onClick={() => setDraft({ expected: conditions.revision, rows })}>{conditions.revision ? "Edit" : "Add"}</button>}
     </div>
     <p>Describe how each rule will be checked. Saving a plan grants no approval or access.</p>
     {!conditions.available ? <p role="alert">Pack links unavailable. Check the pack and reload Scoping.</p> : <>
       {!conditions.current && <p>{conditions.revision
         ? "The latest plan is invalid or pack links changed. Review the current rules and save a new revision."
-        : "No plan recorded yet."}</p>}
+        : "No conditions yet. The PM records an owner, evidence, a pass rule and how long it stays valid for each rule below."}</p>}
       {stages.map((stage, step) => {
         const group = rows.filter(row => row.step === step);
         const complete = group.filter(row => fields.every(([field]) => row[field])).length;

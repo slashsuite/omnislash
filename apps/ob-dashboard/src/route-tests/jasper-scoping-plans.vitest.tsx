@@ -18,8 +18,11 @@ it("shows valid values and distinguishes invalid from missing even without edit 
   fallback().getByText("Switch to paper");
   incident().getByText("Revision 4");
   incident().getByText("The latest plan is invalid.");
-  rerender(<ScopingPlans plans={{ ...plans, incidentRevision: 0 }} />);
-  incident().getByText("No plan recorded yet.");
+  rerender(<ScopingPlans plans={{ ...plans, fallback: null, fallbackRevision: 0, incidentRevision: 0 }} save={vi.fn()} />);
+  incident().getByText(/No incident plan yet. The PM records/);
+  fallback().getByText(/No fallback plan yet. The PM records/);
+  expect(screen.queryByText("Revision 0")).toBeNull();
+  expect(screen.getAllByRole("button", { name: "Add" })).toHaveLength(2);
 });
 
 it("disables submission while saving and retains the draft on failure until cancelled", async () => {

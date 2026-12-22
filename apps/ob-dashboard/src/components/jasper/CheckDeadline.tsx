@@ -7,11 +7,11 @@ import { StatusPill } from "./StatusPill.tsx";
 export type DeadlineView = { deadlines?: Deadlines | null | undefined };
 type Check = { id: string; label: string; pass: boolean };
 
-export function CheckDeadline({ deadlines, check }: DeadlineView & { check: Check }) {
+export function CheckDeadline({ deadlines, check, className = "my-2" }: DeadlineView & { className?: string; check: Check }) {
   const row = deadlines?.rows[check.id];
   if (!deadlines || !row) return <p className="text-sm">Deadline unavailable</p>;
-  if (check.pass && !row.due_on && !deadlines.editable) return null;
-  return <div className="my-2 flex flex-wrap items-center gap-2">
+  if (check.pass && !row.due_on) return null;
+  return <div className={className + " flex min-w-0 flex-wrap items-center gap-2"}>
     {row.due_on ? <span>Due {row.due_on}</span> : !deadlines.editable && <span>No due date</span>}
     {row.overdue && <StatusPill tone="hot">Overdue</StatusPill>}
     {deadlines.editable && <details className="min-w-0">

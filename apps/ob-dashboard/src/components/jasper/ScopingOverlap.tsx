@@ -13,8 +13,9 @@ export function ScopingOverlap({ review, save }: Props) {
   return (
     <section aria-label="PM overlap" className="space-y-3 rounded-lg border border-neutral-200 p-4 text-base dark:border-neutral-800">
       <h2 className="text-lg font-semibold">PM overlap</h2>
-      <p className="text-sm">Last check {review.checkedOn ?? "not recorded"}{review.dueOn && " · Due " + review.dueOn}</p>
+      {review.checkedOn && <p className="text-sm">Last check {review.checkedOn}{review.dueOn && " · Due " + review.dueOn}</p>}
       <p>{review.reason ?? "Review covers the current scope."}</p>
+      {!review.checkedOn && <p>The PM compares this scope with other projects, confirms the result here and sets the next review date.</p>}
       {review.canEdit && save && (
         <form noValidate className="space-y-3" onSubmit={async event => {
           event.preventDefault();

@@ -19,7 +19,7 @@ for (const workspace of ["live", "test"]) {
     await expect(check).toContainText("Not recorded");
     await page.getByRole("tab", { name: "Rollout conditions" }).click();
     const section = page.getByRole("region", { name: "Rollout conditions" });
-    await section.getByRole("button", { name: "Edit" }).click();
+    await section.getByRole("button", { name: "Add" }).click();
     async function expand() {
       for (const step of [0, 1, 2, 3]) await section.getByText(new RegExp("^Step " + step + " ·")).click();
       for (const rule of ["Isolate fake fixtures", "Name the testers", "Obtain IO approval", "Refuse real uploads",

@@ -32,13 +32,14 @@ function PlanSection({ plans, save, kind, title }: Props & { kind: PlanChange["k
   const fields = Object.entries(labels[kind]);
   const button = "rounded border border-current/20 px-4 py-2 font-medium disabled:opacity-60";
   const editable = plans.canEdit && save;
+  const shownRevision = editable && draft ? draft.expected : revision;
   return (
     <section aria-label={title} className="space-y-3 border-t border-neutral-200 pt-6 text-base dark:border-neutral-800">
       <div className="flex flex-wrap items-baseline gap-3">
         <h2 className="text-lg font-semibold">{title}</h2>
-        <span className="text-sm">Revision {editable && draft ? draft.expected : revision}</span>
+        {shownRevision > 0 && <span className="text-sm">Revision {shownRevision}</span>}
         {editable && !draft && <button type="button" className={button + " ml-auto"}
-          onClick={() => setDraft({ kind, expected: revision, plan: { ...current } })}>Edit</button>}
+          onClick={() => setDraft({ kind, expected: revision, plan: { ...current } })}>{revision ? "Edit" : "Add"}</button>}
       </div>
       {editable && draft ? (
         <form className="space-y-4" onSubmit={async event => {
@@ -83,7 +84,9 @@ function PlanSection({ plans, save, kind, title }: Props & { kind: PlanChange["k
             <dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">{current[name]}</dd>
           </div>)}
         </dl>
-      ) : <p>{revision ? "The latest plan is invalid." : "No plan recorded yet."}</p>}
+      ) : <p>{revision ? "The latest plan is invalid." : kind === "fallback"
+        ? "No fallback plan yet. The PM records what staff do when the app is down and who owns that plan."
+        : "No incident plan yet. The PM records who responds, how to contain the incident and who decides on notices."}</p>}
     </section>
   );
 }

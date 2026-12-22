@@ -16,7 +16,7 @@ for (const workspace of ["live", "test"]) {
     await signIn(fixture.pm);
     await openPage(page, `/projects/releases/${fixture.id}/scoping`);
     const check = page.getByRole("listitem").filter({ hasText: "Fallback and incident plans" });
-    await expect(check).toContainText("Fail");
+    await expect(check).toContainText("Pending");
     await page.getByRole("tab", { name: "Plans" }).click();
     const fallback = page.getByRole("region", { name: "Fallback plan" });
     const incident = page.getByRole("region", { name: "Incident response" });
@@ -28,7 +28,7 @@ for (const workspace of ["live", "test"]) {
         "Preserve evidence": "Retain logs", "Route to information officer": "Call duty officer",
         "Notice decision": "Review impact" }],
     ] as const) {
-      await section.getByRole("button", { name: "Edit" }).click();
+      await section.getByRole("button", { name: "Add" }).click();
       for (const [label, value] of Object.entries(values)) await section.getByLabel(label, { exact: true }).fill(value);
       await section.getByRole("button", { name: "Save" }).click();
       await expect(section.getByText("Revision 1")).toBeVisible();
