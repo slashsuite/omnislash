@@ -275,11 +275,8 @@ function exact(v: unknown, keys: string[]): Record<string, unknown> | undefined 
   const own = Reflect.ownKeys(v);
   if (own.length !== keys.length || !keys.every((k) => own.includes(k))) return;
   const out: Record<string, unknown> = {};
-  for (const k of keys) {
-    const d = Object.getOwnPropertyDescriptor(v, k);
-    if (!d || !("value" in d)) return;
-    out[k] = d.value;
-  }
+  // A getter is read as undefined, so it never runs and the field checks refuse it.
+  for (const k of keys) out[k] = Object.getOwnPropertyDescriptor(v, k)?.value;
   return out;
 }
 // Store and key stay separate map levels, so no delimiter can make two pairs collide.
