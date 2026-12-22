@@ -36,7 +36,7 @@ for (const workspace of ["live", "test"]) {
       await editor.getByLabel("Owner").fill("Morgan");
       if (due) await editor.getByLabel("Due").fill(due);
       await editor.getByRole("button", { name: "Save" }).click();
-      await expect(editor.getByRole("button", { name: "Save" })).toBeHidden();
+      await expect(editor.getByLabel("Planning record")).toBeVisible();
       await page.getByRole("tab", { name: /Release work/ }).click();
       await expect(work.getByText(title)).toBeVisible();
     }

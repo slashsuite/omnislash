@@ -29,6 +29,7 @@ for (const workspace of ["live", "test"]) {
     for (const role of ["pm", "viewer"]) {
       if (role === "viewer") await signIn(fixture.viewer);
       await page.reload();
+      await expect(page.locator("html[data-hydrated]")).toBeAttached();
       await page.getByRole("tab", { name: "Checks" }).click();
       await expect(check).toBeVisible();
       await expect(check).toContainText("Pass");
