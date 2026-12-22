@@ -187,4 +187,8 @@ test("readiness tabs preserve both drafts across history, hidden matches and reg
   await expect(register).toHaveValue("Deliveries");
   await page.reload();
   await selected("Team measures", "measures");
+  await openPage(page, path + "?section=cost#action-cost");
+  await expect(tab("Checks")).toHaveAttribute("aria-selected", "true");
+  await expect(page).toHaveURL(path + "#action-cost");
+  await expect(page.locator(":target")).toBeInViewport();
 });

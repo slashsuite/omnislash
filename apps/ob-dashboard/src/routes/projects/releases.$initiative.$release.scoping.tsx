@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { registers, type Register } from "../../components/jasper/ScopingRegisters.tsx";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { ScopingPage, sections, type ReadinessSection } from "../../components/jasper/ScopingPage.tsx";
@@ -16,6 +17,13 @@ export const Route = createFileRoute("/projects/releases/$initiative/$release/sc
 function Scoping() {
   const { register = "readiness", section } = Route.useSearch();
   const navigate = Route.useNavigate();
+  // A fragment on the initial load can arrive before Tabs listens for beforematch.
+  useEffect(() => {
+    const hash = window.location.hash.slice(1);
+    if (hash.startsWith("action-") && document.getElementById(hash)?.closest('[hidden]')) {
+      void navigate({ search: {}, hash, replace: true });
+    }
+  }, [navigate]);
   const result = Route.useLoaderData();
   const router = useRouter();
   const params = Route.useParams();
