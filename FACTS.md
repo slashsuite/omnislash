@@ -1,6 +1,6 @@
 # OmniSlash facts
 
-Checked against main at a13b1695 on 2026-12-22.
+Checked against main at 9e5fda9c on 2026-12-22.
 
 ## What it is
 OmniSlash is a command-line tool for keeping track of tickets, projects and the agents that work on them.
@@ -35,6 +35,7 @@ It is in alpha, so anything may change or break.
 - `jasper-popia`: Jasper stores 14 POPIA checks per release with PM records, session-based IO decisions and revision history. Intake blocks discovery until the PM marks at least one item and the IO clears or exempts every marked item. Real processing requires approval of all 14. These internal checks have no screen or command yet.
 - `jasper-pack-v2`: Assigned PMs record versioned plan claims and purposes per release. Routed IOs check individual revisions against planning or document evidence. Scoping shows check 7 for the current release, including missing claims, purposes, reviews and stale links. Only the readiness result and gaps appear in the summary. This neither signs a frozen pack nor grants access.
 - `release-register`: Jasper initiatives keep a stable key across releases. Each release tracks its own stage and dates. Each initiative belongs to Live or Test. Test initiatives take TEST keys and never use a PRJ number. The register and portfolio counts in `ob release list`, the API and Steering at `/projects/steering` show Live only.
+- `projects-work-views`: Scoping readiness combines one release’s questions and risks in Tasks and Timeline. Tasks show open work first, prioritising blockers within each status. Timeline groups work by due date with undated items last. Search and owner and status filters persist between views.
 - `steering`: A signed-in steering recorder can record the first decision for an active stage 5 release at `/projects/steering`. Only Start, Wait with a review date and CEO with a deadline are available.
 - `jasper-projects`: A signed-in Jasper user can open `/projects` to see active Live releases by stage, with initiative, active, paused and closed counts from the release register. A stage with more than five active releases says how many it shows. Table titles and board cards link to the release overview. Test projects and counts at `/projects/test` and the agenda at `/projects/test/steering` include only Test records.
 - `jasper-nav`: Every signed-in Jasper page has a sidebar with Projects, My work, Steering and New request for the current workspace, a Live/Test switch for staff, the signed-in person, roles and Sign out. On phones it folds behind Menu. Empty Projects lists explain how to start a request. Empty Steering keeps its table and links to up to five active Scoping releases in the workspace with at most one failing freeze check.
