@@ -45,7 +45,7 @@ function Rows({ rows, none }: { rows: [string, string][][]; none?: string | unde
 }
 
 type Field = Evidence["fields"][number];
-const columns = "lg:grid-cols-[3fr_4fr_3fr_3fr_1fr]";
+const columns = "lg:grid-cols-[3fr_4fr_3fr_3fr_minmax(5rem,1fr)]";
 const control = "min-h-11 max-w-full rounded-lg border border-current/25 px-3 py-2 text-left text-base";
 const handlingOf = (field: Field) => field.handling || "Not recorded";
 
