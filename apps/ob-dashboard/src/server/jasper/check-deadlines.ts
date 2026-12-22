@@ -23,7 +23,13 @@ export const writeDeadline = createServerOnlyFn(async (store: Store, session: Se
       case "Stale deadline": return { error: "This deadline changed. Reload before trying again." };
       case "Duplicate deadline": return { error: "This deadline is already saved." };
       case "Invalid deadline": return { error: "Check the date and release details." };
-      default: return { error: "Could not save the deadline. Reload to check your access and the release stage." };
+      case "Deadline edit denied":
+      case "not an active staff member":
+      case "A known release is required.":
+        return { error: "Could not save the deadline. Reload to check your access and the release stage." };
+      default:
+        console.error("Unexpected failure saving a release check deadline");
+        return { error: "Could not confirm the save. Reload before trying again." };
     }
   }
 });

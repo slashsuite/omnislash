@@ -24,6 +24,7 @@ for (const workspace of ["live", "test"]) {
       await save.focus();
       await save.press("Enter");
       await expect(row.getByText("Overdue", { exact: true })).toBeVisible();
+      await expect(input).toBeFocused();
       for (const role of ["pm", "viewer"] as const) {
         await signIn(fixture[role]);
         await openPage(page, base + "/" + area);
@@ -43,6 +44,7 @@ for (const workspace of ["live", "test"]) {
       await openPage(page, base + "/" + area);
       await row.getByRole("button", { name: "Clear", exact: true }).click();
       await expect(row.getByText("No due date")).toBeVisible();
+      await expect(input).toBeFocused();
       await page.reload();
       await expect(input).toHaveValue("");
     }
