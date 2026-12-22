@@ -51,7 +51,7 @@ async function dashboard() {
     roots: await store.q.select().from(initiative).orderBy(initiative.key),
     releases: await store.q.select().from(initiativeRelease).orderBy(initiativeRelease.id),
   });
-  const before = await unrelated();
+  let before = await unrelated();
   let fault = "";
   let posts = 0;
   const server = Bun.serve({ ...host, ...handler, async fetch(req, srv) {
@@ -69,6 +69,17 @@ async function dashboard() {
       return new HTMLRewriter().on("aside strong", { element(el) { el.setAttribute("hidden", ""); } }).transform(res!);
     }
     if (fault === "redirect" && path === "/projects/test/requests/new") return Response.redirect(new URL("/projects", req.url));
+    if (path === "/projects/test/steering" && fault === "wrong") {
+      return new Response("<html data-hydrated=true><aside><strong>TEST</strong></aside><main><h1>Steering</h1></main>", {
+        headers: { "Content-Type": "text/html" },
+      });
+    }
+    if (path === "/projects/test/steering" && fault === "fixture") {
+      const root = (await unrelated()).roots.find(r => r.smoke_run_id);
+      assert(root);
+      const res = await handler.fetch(req, srv);
+      return new HTMLRewriter().on("body", { element(el) { el.append(root.title); } }).transform(res!);
+    }
     if (fault === "cleanup" && path === "/projects/test/steering") {
       await store.q.update(releaseIntake).set({ revision: 2 });
     }
@@ -82,7 +93,13 @@ async function dashboard() {
       ["journey", 0, "pass"], ["healthy", 0, "pass"], ["broken", 2, "fail"], ["missing", 1, "error"],
       ["marker", 2, "fail"], ["redirect", 2, "fail"], ["failed", 2, "fail"], ["lost", 2, "fail"],
       ["timeout", 2, "fail"], ["cleanup", 1, "error"], ["sha", 1, "error"],
+      ["wrong", 2, "fail"], ["fixture", 2, "fail"], ["populated", 0, "pass"],
     ] as const) {
+      if (mode === "populated") {
+        const root = await createInitiative(store, { title: "Another release", business: "Other", workspace: "test" });
+        await openRelease(store, root.key, { stage: 5 });
+        before = await unrelated();
+      }
       fault = mode;
       posts = 0;
       const child = Bun.spawn([process.execPath, "smoke/run.ts", "--origin", server.url.origin, "--test-store", path,
@@ -98,7 +115,8 @@ async function dashboard() {
       assert.equal(report.result, result);
       if (mode === "broken") assert(report.violations.some(({ name }: { name: string }) => name === "jasperHydrates"));
       if (mode === "missing") assert.equal(report.failed_step, "bombadil");
-      assert.equal(posts, ["journey", "failed", "lost", "timeout", "cleanup"].includes(mode) ? 1 : 0);
+      if (mode === "wrong" || mode === "fixture") assert.equal(report.failed_step, "testSteering");
+      assert.equal(posts, ["journey", "failed", "lost", "timeout", "cleanup", "wrong", "fixture", "populated"].includes(mode) ? 1 : 0);
       if (mode === "cleanup") {
         assert.equal(report.failed_step, "cleanup");
         const root = (await unrelated()).roots.find(r => r.smoke_run_id);
