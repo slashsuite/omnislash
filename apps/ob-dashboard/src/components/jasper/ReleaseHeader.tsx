@@ -21,7 +21,7 @@ export function ReleaseHeader({ header, current }: { header: Header; current: st
         { label: "Projects", href: workspace === "test" ? "/projects/test" : "/projects" },
         initiative, release, RELEASE_TABS.find(tab => tab.value === current)?.label,
       ]} />
-      <h1 className="text-[1.75rem] font-semibold">{header.title}</h1>
+      <h1 className="text-3xl font-semibold">{header.title}</h1>
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
         <strong>{`Stage ${stage} of 7: ${stageName}`}</strong>
         <span>{header.business}</span>

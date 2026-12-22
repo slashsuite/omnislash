@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { Evidence } from "../../../../cli/src/current-process.ts";
 
-const card = "space-y-3 rounded-lg border border-slate-700 bg-slate-900 p-4 text-base [overflow-wrap:anywhere]";
+const card = "space-y-3 rounded-lg border border-current/20 p-5 text-base [overflow-wrap:anywhere]";
 
 function Gate({ number, title, rule, children }: {
   number: number;
@@ -12,14 +12,14 @@ function Gate({ number, title, rule, children }: {
   return (
     <section className={card} aria-label={title}>
       <div className="flex items-center gap-3">
-        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-slate-800 font-semibold text-blue-300">{number}</span>
+        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-current/5 font-semibold">{number}</span>
         <div>
           <h2 className="text-xl font-semibold">{title}</h2>
           <p className="text-sm font-medium">Lead · {number === 4 ? "Data owner" : "Process owner"}</p>
         </div>
       </div>
       {children}
-      <p className="border-t border-slate-700 pt-3"><strong>Gate met when</strong> {rule}</p>
+      <p className="border-t border-current/20 pt-3"><strong>Gate met when</strong> {rule}</p>
     </section>
   );
 }
@@ -27,7 +27,7 @@ function Gate({ number, title, rule, children }: {
 function Rows({ rows, none }: { rows: [string, string][][]; none?: string | undefined }) {
   if (!rows.length) return <p>{none ?? "Not recorded"}</p>;
   return (
-    <ol className="divide-y divide-slate-700">
+    <ol className="divide-y divide-current/20">
       {rows.map((row, index) => (
         <li key={index} className="py-3 first:pt-0 last:pb-0">
           <dl className="grid gap-3 sm:grid-cols-3">
@@ -60,7 +60,7 @@ function ProcessWalk({ steps }: { steps: Evidence["steps"] }) {
                 <span className="absolute bottom-0 left-1/2 size-2 -translate-x-1/2 rotate-45 border-b border-r border-blue-400" />
               </span>
             )}
-            <div className="grid min-w-0 flex-1 items-center gap-2 rounded-lg bg-slate-800 px-3 py-2 whitespace-pre-wrap sm:grid-cols-[1fr_1fr_2fr] sm:gap-4">
+            <div className="grid min-w-0 flex-1 items-center gap-2 rounded-lg bg-current/5 px-3 py-2 whitespace-pre-wrap sm:grid-cols-[1fr_1fr_2fr] sm:gap-4">
               <strong className="font-semibold"><span className="sr-only">Role: </span>{lane || "Not recorded"}</strong>
               <span className="max-w-full justify-self-start rounded-md bg-teal-950 px-2 py-1 text-sm text-teal-200">
                 Path: {path || "Not recorded"}

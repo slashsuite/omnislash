@@ -60,7 +60,7 @@ export function ScopingPage({ register = "readiness", onRegister, checkContext, 
         <CheckSummary summary={actions.summary} />
         <ul className="space-y-2">
           {actions.rows.map(({ check: c, action }) => (
-            <li key={c.id} data-check={c.id} className="rounded border border-neutral-200 p-3 dark:border-neutral-800">
+            <li key={c.id} data-check={c.id} className="rounded-lg border border-current/20 p-3">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <span className="font-medium">{c.label}</span>
                 <span className="ml-auto">

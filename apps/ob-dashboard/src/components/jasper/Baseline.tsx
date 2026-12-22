@@ -1,8 +1,9 @@
+import { Button } from "@slashsuite/ui-react";
+import { CheckGaps } from "./CheckActions.tsx";
 import { useState } from "react";
 import type { BaselineAction, baselineView } from "../../../../cli/src/baseline.ts";
 type Totals = Extract<BaselineAction, { type: "totals" }>;
-const button = "rounded-lg bg-blue-300 px-4 py-2 font-semibold text-slate-950 disabled:opacity-50";
-const field = "mt-1 block w-full rounded border border-slate-600 bg-slate-950 p-2";
+const field = "mt-1 block w-full rounded border border-current/20 bg-current/5 p-2";
 export function Baseline({
   baseline: b,
   canEdit,
@@ -29,13 +30,13 @@ export function Baseline({
   const e = b.evidence;
   function command(type: Exclude<BaselineAction["type"], "totals">, label: string) {
     return (
-      <button className={button} disabled={busy} onClick={() => send({ type })}>
+      <Button disabled={busy} onClick={() => send({ type })}>
         {label}
-      </button>
+      </Button>
     );
   }
   return (
-    <section className="space-y-4 rounded-xl border border-slate-700 bg-slate-900 p-5">
+    <section className="space-y-4 rounded-lg border border-current/20 p-5">
       <h2 className="text-xl font-semibold">Baseline · Version {b.version.revision}</h2>
       <strong>{b.next}</strong>
       <h3 className="font-semibold">SR-1 · Restricted timing sample</h3>
@@ -54,7 +55,7 @@ export function Baseline({
       {canApprove && !!b.version.staff && !b.approvedOn && command("approve", "Approve SR-1")}
       {canEdit && b.allowed && !b.firstUse && command("collect", "Start collection today")}
       {e && (
-        <div className="rounded-lg bg-slate-950 p-4">
+        <div className="rounded-lg bg-current/5 p-4">
           <p className="text-2xl font-semibold">{e.median} min per case · team median</p>
           <p>
             {e.cases} cases across {e.people} people · {e.method}
@@ -122,12 +123,12 @@ export function Baseline({
               </label>
             ))}
           </div>
-          <button type="submit" className={button} disabled={busy}>
+          <Button type="submit" disabled={busy}>
             Save team totals
-          </button>
+          </Button>
         </form>
       )}
-      {!b.owner && b.gaps.map((gap) => <p key={gap}>{gap === "Baseline needs measuredBy" ? "Baseline needs measured by" : gap}</p>)}
+      {!b.owner && <CheckGaps list gaps={b.gaps.map(gap => gap === "Baseline needs measuredBy" ? "Baseline needs measured by" : gap)} />}
       {b.pm && (
         <p>
           PM signed version {b.version.revision} at {b.pm}

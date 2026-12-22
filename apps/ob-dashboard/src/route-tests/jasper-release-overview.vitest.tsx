@@ -44,7 +44,7 @@ it("routes stage and next to the supported read page and respects inactive state
 
 it("links counts and every failed check to its own area with verified name or role", () => {
   render(<ReleaseOverview data={release} />);
-  expect(href(/^Stage 1 · Intake · 1 day$/)).toBe(base + "/intake");
+  expect(href(/^Stage 1 · Intake 1 day$/)).toBe(base + "/intake");
   expect(href(/^Sponsor review 4\/5/)).toBe(base + "/intake");
   for (const name of [/^Freeze readiness 12\/13/, /^Open questions 2/, /^Scope 12 in · 4 out/])
     expect(href(name)).toBe(base + "/scoping");
@@ -72,8 +72,11 @@ it("distinguishes passing checks from unavailable facts", () => {
 
 it("labels progress with the exact counts and links dated and undated questions to this release", () => {
   render(<ReleaseOverview data={release} />);
+  const scope = screen.getByRole("img", { name: "Scope decisions: In 12, Out 4, Undecided 4" });
+  expect(scope.parentElement?.textContent).toContain("16/20");
+  for (const label of ["In 12", "Out 4", "Undecided 4"]) screen.getByText(label);
   for (const [name, done, total] of [
-    ["Sponsor review", 4, 5], ["Freeze readiness", 12, 13], ["Scope decisions", 16, 20], ["Question closure", 1, 3],
+    ["Sponsor review", 4, 5], ["Freeze readiness", 12, 13], ["Question closure", 1, 3],
   ] as const) {
     const bar = screen.getByRole("progressbar", { name });
     expect(bar.getAttribute("value")).toBe(String(done));

@@ -1,6 +1,6 @@
 # OmniSlash facts
 
-Checked against main at 6bd85c0e on 2026-12-22.
+Checked against main at 8667c286 on 2026-12-22.
 
 ## What it is
 OmniSlash is a command-line tool for keeping track of tickets, projects and the agents that work on them.
@@ -16,7 +16,7 @@ It is in alpha, so anything may change or break.
 - `projects-my-work`: Staff in Live and Test see active releases they sponsor or own, their open Intake and Scoping checks, and owned or sponsored releases within one failed check of freeze. Incomplete reads hide affected totals.
 - `projects-list`: Live and Test default to ten active releases per page in stage order, with days in stage, a role and a next action where known. Each workspace remembers its table or board view. The board shows up to five cards per stage.
 - `projects-overview`: Staff can open a Live or Test release to see days in stage, sponsor and freeze checks, open questions, scope counts and the next step. Progress shows passed sponsor and freeze checks, decided scope and closed questions against their totals. The first five open questions link to the Questions register, blocking first, then by due date (undated last) and numeric key, with owners and dates where recorded. Each outstanding check links to its action and shows the responsible role and a verified name when available.
-- `projects-activity`: Staff can read release-linked audit records newest first, see who saved, decided or signed and when in UTC, and load earlier activity. Unverified names and smoke activity show Staff member.
+- `projects-activity`: Staff can read release-linked audit records newest first, see who saved, decided or signed and when in Johannesburg time, and load earlier activity. Unverified names and smoke activity show Staff member.
 - `snapshot-signature`: At Scoped, the signing service records separate business owner and IO or deputy IO decisions for the newest frozen package. Only verified signatures count. Refreezing preserves history and requires both decisions again. The secret read API refuses `jasper-signing-key`. No signing screen or stage change yet.
 - `jasper-link`: Incident mail uses opaque `/projects/l/<id>` links. Jasper checks current officer or deputy access on every open and returns signed-out viewers to the link after sign-in.
 - `jasper-intake`: A signed-in staff member can raise a request at `/projects/requests/new` or `/projects/test/requests/new` and read its Intake screen at `/projects/releases/<key>/<release>/intake`. The four long answers have full-width editors that grow from eight to 24 lines, with a Markdown preview below each editor. Intake renders the saved Markdown and editing restores the source. The original active requester can edit during active stage 1. Each save checks the version and advances it once. Shared titles and businesses stay fixed. An open hold on that release’s intake makes the sensitive data check pending. Links between `/projects` and `/projects/test` keep each tab independent. Test pages and releases show a persistent TEST banner. The PM can record dated overlap checks and manual matches. The sponsor can record a discovery budget and sign one decision per request version. Starting discovery requires all checks. Sending back for correction or rejecting requires a reason. Revert the page and writers together and retain the additive tables.

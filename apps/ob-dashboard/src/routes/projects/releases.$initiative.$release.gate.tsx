@@ -137,15 +137,17 @@ function GateBody({ view, snapshot, onRefused }: {
           </div>
         </details>
       </section>
-      <section className="grid gap-4 sm:grid-cols-2">
-        {["Business owner: package", "Information Officer: pack v2"].map(title => (
-          <div key={title} className="space-y-2 rounded border border-current/20 p-4">
-            <h2 className="font-semibold">{title}</h2>
-            <p>Not signed</p>
-            <p>Signing is off until the signing key is set.</p>
-            <button type="button" disabled className="rounded border border-current/20 px-3 py-2 opacity-50">Sign S-{snapshot.n}</button>
-          </div>
-        ))}
+      <section className="space-y-3 rounded-lg border border-current/20 p-5">
+        <h2 className="text-xl font-semibold">Signatures</h2>
+        <dl className="divide-y divide-current/20">
+          {["Business owner: package", "Information Officer: pack v2"].map(title => (
+            <div key={title} className="flex flex-wrap justify-between gap-x-3 py-2">
+              <dt>{title}</dt>
+              <dd>Not signed</dd>
+            </div>
+          ))}
+        </dl>
+        <p>Signing is off until the signing key is set.</p>
       </section>
       <RefuseForm releaseId={view.release.id} snapshotId={snapshot.id} onRefused={onRefused} />
     </>

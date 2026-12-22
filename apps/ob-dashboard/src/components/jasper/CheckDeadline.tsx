@@ -11,10 +11,13 @@ export function CheckDeadline({ deadlines, check }: DeadlineView & { check: Chec
   const row = deadlines?.rows[check.id];
   if (!deadlines || !row) return <p className="text-sm">Deadline unavailable</p>;
   return <div className="my-2 flex flex-wrap items-center gap-2">
-    <span className="text-sm">{row.due_on ? "Due " + row.due_on : "No due date"}</span>
+    {row.due_on ? <span>Due {row.due_on}</span> : !deadlines.editable && <span>No due date</span>}
     {row.overdue && <StatusPill tone="hot">Overdue</StatusPill>}
-    {deadlines.editable && <Editor key={[deadlines.initiative, deadlines.release, deadlines.area].join("/")}
-      target={deadlines} check={check} row={row} />}
+    {deadlines.editable && <details className="min-w-0">
+      <summary className="cursor-pointer">{row.due_on ? "Change due date" : "Set due date"}</summary>
+      <Editor key={[deadlines.initiative, deadlines.release, deadlines.area].join("/")}
+        target={deadlines} check={check} row={row} />
+    </details>}
   </div>;
 }
 

@@ -38,7 +38,7 @@ for (const [workspace, key] of [["Live", "PRJ-14"], ["Test", "TEST-1"]] as const
     await page.screenshot({
       path: join(tmpdir(), "activity-shots", `${workspace.toLowerCase()}-${width}.png`), fullPage: true, scale: "css",
     });
-    await page.getByRole("link", { name: "Back to Overview" }).click();
+    await tabs.getByRole("link", { name: "Overview" }).click();
     await expect(page).toHaveURL(base);
     await expect(page.getByRole("heading", { name: "Waiting on" })).toBeVisible();
   });

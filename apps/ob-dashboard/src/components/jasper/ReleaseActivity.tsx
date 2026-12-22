@@ -1,6 +1,10 @@
 import { useState } from "react";
 import { getReleaseActivity } from "../../server/jasper/release-activity.ts";
 
+const activityDate = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Africa/Johannesburg", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
+});
+
 type Data = Awaited<ReturnType<typeof getReleaseActivity>>;
 
 export function ReleaseActivity({ data, initiative, release }: { data: Data; initiative: string; release: string }) {
@@ -30,7 +34,7 @@ export function ReleaseActivity({ data, initiative, release }: { data: Data; ini
         <strong>{label}</strong>
         <div className="flex flex-wrap gap-x-3 text-sm">
           <span>{actor}</span>
-          <time dateTime={ts}>{new Date(ts).toISOString().slice(0, 19).replace("T", " ")} UTC</time>
+          <time dateTime={ts}>{activityDate.format(new Date(ts))}</time>
         </div>
       </li>)}
     </ol> : <p>{cursor ? "No matching activity in this group." : "No recorded activity for this release."}</p>}
@@ -38,7 +42,6 @@ export function ReleaseActivity({ data, initiative, release }: { data: Data; ini
     <div className="flex flex-wrap items-center gap-3">
       {cursor && <button type="button" disabled={loading} onClick={earlier}
         className="rounded-lg border border-current/30 px-4 py-2 hover:bg-current/5">Earlier activity</button>}
-      <a className="underline underline-offset-4" href={`/projects/releases/${initiative}/${release}`}>Back to Overview</a>
     </div>
   </section>;
 }
