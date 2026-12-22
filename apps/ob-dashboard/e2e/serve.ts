@@ -2,14 +2,11 @@
 // this host's models file) and serves the BUILT app on it, the way serve.ts serves production, on loopback.
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { fileURLToPath } from "node:url";
 import { setConfig } from "../../cli/src/config.ts";
 import { createSigninSession } from "../../cli/src/jasper-signin.ts";
 import { openDb } from "../../cli/src/db.ts";
 import { sqliteStoreFor } from "../../cli/src/db/store.ts";
-import { createSidecar } from "../../cli/src/realtime.ts";
-import { provideStore } from "../provided-store.ts";
-import { createObHandler } from "../serve-handler.ts";
+import { serveStore } from "./serve-store.ts";
 import { seed } from "./seed.ts";
 import { cliEnv, DB_PATH, E2E_DIR, MODELS_FILE, MODELS_FILE_TEXT, PORT } from "./world.ts";
 
@@ -29,22 +26,5 @@ await setConfig(store, "jasper_signin_domain", domain);
 await createSigninSession(store, {
   google_sub: "requester", email: "staff@example.test", name: "Staff", hd: domain,
 }, "intake-token");
-provideStore(async () => store);
-
-const ssr = (await import(fileURLToPath(new URL("../dist/server/server.js", import.meta.url)))).default as {
-  fetch: (req: Request) => Response | Promise<Response>;
-};
-const handler = createObHandler({
-  clientDir: fileURLToPath(new URL("../dist/client", import.meta.url)),
-  ssr,
-  sidecar: createSidecar({ store: async () => store, pollMs: 500 }),
-  swSource: null,
-  jasperAuth: {
-    domain: async () => domain,
-    async load() { throw new Error("Unexpected OAuth"); },
-    async fetch() { throw new Error("Unexpected network request"); },
-  },
-});
-
-Bun.serve({ port: PORT, hostname: "127.0.0.1", idleTimeout: 255, websocket: handler.websocket, fetch: handler.fetch });
-console.log(`ob-dashboard e2e: http://127.0.0.1:${PORT} on ${DB_PATH}`);
+const { url } = await serveStore(store, PORT, domain);
+console.log(`ob-dashboard e2e: ${url} on ${DB_PATH}`);
