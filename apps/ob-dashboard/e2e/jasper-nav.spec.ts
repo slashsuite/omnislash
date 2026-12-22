@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
-import { expectNoSideScroll, openPage, pagesNav } from "./nav.ts";
+import { expectNoSideScroll, openPage } from "./nav.ts";
 import { textUnder } from "./text-size.ts";
 import { BASE_URL, cliEnv, SEED_SCRIPT } from "./world.ts";
 
@@ -113,7 +113,9 @@ test("Projects keeps the header until sign-in and restores it on return", async 
   const checkProjects = async () => {
     await expect(header).toBeVisible();
     await expect(page.getByRole("main")).toHaveCount(1);
-    const nav = await pagesNav(page, info);
+    if (phone) await header.getByText("Menu", { exact: true }).click();
+    const nav = header.getByRole("navigation", { name: "Pages", exact: true });
+    await expect(nav).toBeVisible();
     await expect(nav.getByRole("link", { name: "Projects" })).toHaveAttribute("aria-current", "page");
     await expect(page.getByRole("combobox", { name: "Team", includeHidden: true })).toHaveCount(0);
     if (phone) await page.keyboard.press("Escape");
