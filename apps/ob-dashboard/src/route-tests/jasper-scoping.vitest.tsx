@@ -247,6 +247,16 @@ it("combines metadata, priority and owner, clears filters and resets on switch",
   expect(screen.getByText("Showing 2 of 2")).toBeTruthy();
 });
 
+it("shows all questions when the last owner is removed while filtering", () => {
+  const unowned = view();
+  const owned = view({ questions: [{ ...unowned.questions[0]!, owner: "Dispatch" }] });
+  const { rerender } = render(<ScopingPage register="questions" view={owned} />);
+  fireEvent.change(screen.getByLabelText("Owner"), { target: { value: "+Dispatch" } });
+  rerender(<ScopingPage register="questions" view={unowned} />);
+  expect(screen.queryByLabelText("Owner")).toBeNull();
+  expect(screen.getByText("Showing 1 of 1 · No owners recorded")).toBeTruthy();
+});
+
 it("includes blockers in open and excludes resolved blockers", () => {
   render(<ScopingPage register="questions" view={view({ questions: [
     ...view().questions, { key: "Q2", title: "Resolved", blocking: true, open: false },

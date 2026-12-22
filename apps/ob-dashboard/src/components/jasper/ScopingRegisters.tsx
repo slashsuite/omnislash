@@ -108,7 +108,7 @@ function RegisterList({ view, register, editor, edit, addButton }: Props & {
   const rowNote = (x: Row) => [ownerText(x), hasOwner && x.due && "Due " + x.due].filter(Boolean).join(" · ");
   const visible = all.filter(x =>
     (!status || status === x.status || (status === "Open" && x.status === "Blocking")) &&
-    (!owner || (owner === "-" ? !x.owner : x.owner === owner.slice(1))) &&
+    (!owners.length || !owner || (owner === "-" ? !x.owner : x.owner === owner.slice(1))) &&
     [x.key, x.title, x.status, x.meta, ownerText(x)].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
   function clear() {
     search("");
@@ -214,8 +214,10 @@ function ItemDialog({ row, trigger, register, editor, heading, close }: {
       <button ref={closeButton} className={control + " shrink-0"} aria-disabled={pending} onClick={cancel}>Close</button>
     </div>
     {draft && editor ? <ScopingEditor {...editor} register={register} draft={draft} edit={close} cancel={back} onPending={setPending} /> : <>
-      {row.status && row.tone && <StatusPill tone={row.tone}>{row.status}</StatusPill>}
-      {row.overdue && <StatusPill tone="hot">Overdue</StatusPill>}
+      {row.status && row.tone && <div className="flex flex-wrap gap-2">
+        <StatusPill tone={row.tone}>{row.status}</StatusPill>
+        {row.overdue && <StatusPill tone="hot">Overdue</StatusPill>}
+      </div>}
       {row.owner && <p>Owner · {row.owner}</p>}
       {row.meta && <p>{row.meta}</p>}
       {(row.answer || (register === "questions" && !row.open)) && <div>
