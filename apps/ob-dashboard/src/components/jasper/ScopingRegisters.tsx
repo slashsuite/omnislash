@@ -26,6 +26,7 @@ type Row = {
   answer?: string;
   open?: boolean;
   status?: string;
+  extra?: { text: string; tone: "ok" | "wait" | "todo" };
   tone?: "ok" | "wait" | "hot" | "todo";
   owner?: string;
   due?: string;
@@ -33,11 +34,17 @@ type Row = {
   meta?: string;
 };
 
+const requirementStatus = {
+  proposed: { text: "Proposed", tone: "todo" },
+  to_confirm: { text: "To confirm", tone: "wait" },
+  confirmed: { text: "Confirmed", tone: "ok" },
+} as const;
+
 function rows(view: ScopingView, register: List): Row[] {
   switch (register) {
     case "scope":
       return view.scope.map(x => ({
-        ...x, status: x.scopeState === "in" ? "In" : x.scopeState === "out" ? "Out" : "Undecided",
+        ...x, status: x.scopeState === "in" ? "In" : x.scopeState === "out" ? "Out" : x.proposed ? "Proposed" : "To decide",
         tone: x.scopeState ? "ok" : "wait",
       }));
     case "requirements":
@@ -45,6 +52,7 @@ function rows(view: ScopingView, register: List): Row[] {
         const tests = view.criteria.filter(c => c.covers.includes(x.key)).map(c => c.key);
         return {
           ...x, status: x.priority.charAt(0).toUpperCase() + x.priority.slice(1), tone: "todo",
+          ...(x.state && { extra: requirementStatus[x.state] }),
           meta: [x.scopeKey ?? "No scope", x.step === undefined ? "No step" : "Step " + x.step,
             tests.length ? "Tests " + tests.join(", ") : "No test"].join(" · "),
         };
@@ -109,7 +117,7 @@ function RegisterList({ view, register, editor, edit, addButton }: Props & {
   const visible = all.filter(x =>
     (!status || status === x.status || (status === "Open" && x.status === "Blocking")) &&
     (!owners.length || !owner || (owner === "-" ? !x.owner : x.owner === owner.slice(1))) &&
-    [x.key, x.title, x.status, x.meta, ownerText(x)].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
+    [x.key, x.title, x.status, x.extra?.text, register === "decisions" ? x.answer : undefined, x.meta, ownerText(x)].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
   function clear() {
     search("");
     selectOwner("");
@@ -148,11 +156,16 @@ function RegisterList({ view, register, editor, edit, addButton }: Props & {
             className="flex w-full items-baseline gap-3 px-3 py-2 text-left hover:bg-neutral-100 dark:hover:bg-neutral-800">
             <span className="max-w-1/4 font-mono">{x.key}</span>
             <span className="min-w-0 flex-1 lg:flex lg:items-baseline lg:gap-3">
-              <span className="min-w-0 flex-1 font-medium">{x.title}</span>
+              <span className="min-w-0 flex-1 font-medium">{x.title}
+                {register === "decisions" && x.answer && <span className="line-clamp-2 text-base font-normal wrap-anywhere">Outcome · {x.answer}</span>}
+              </span>
               {rowNote(x) && <span className="block text-sm text-neutral-600 lg:max-w-1/3 dark:text-neutral-400">{rowNote(x)}</span>}
             </span>
             {x.overdue && <StatusPill tone="hot">Overdue</StatusPill>}
-            {x.status && x.tone && <StatusPill tone={x.tone}>{x.status}</StatusPill>}
+            {x.status && x.tone && <span className="flex shrink-0 flex-col items-end gap-1 sm:flex-row">
+              <StatusPill tone={x.tone}>{x.status}</StatusPill>
+              {x.extra && <StatusPill tone={x.extra.tone}>{x.extra.text}</StatusPill>}
+            </span>}
           </button>
         </li>)}
       </ul>}
@@ -216,6 +229,7 @@ function ItemDialog({ row, trigger, register, editor, heading, close }: {
     {draft && editor ? <ScopingEditor {...editor} register={register} draft={draft} edit={close} cancel={back} onPending={setPending} /> : <>
       {row.status && row.tone && <div className="flex flex-wrap gap-2">
         <StatusPill tone={row.tone}>{row.status}</StatusPill>
+        {row.extra && <StatusPill tone={row.extra.tone}>{row.extra.text}</StatusPill>}
         {row.overdue && <StatusPill tone="hot">Overdue</StatusPill>}
       </div>}
       {row.owner && <p>Owner · {row.owner}</p>}

@@ -65,9 +65,9 @@ export async function planList(s: Store, input: Input): Promise<Plan[]> {
 
 const specific: Record<Kind, string[]> = {
   question: ["blocking", "test"], risk: ["blocking"], scope: ["scope_state"],
-  requirement: ["priority", "scope", "step"], criterion: ["covers"], decision: [], signoff: [],
+  requirement: ["priority", "scope", "step", "scope_state"], criterion: ["covers"], decision: [], signoff: [],
 };
-const clearable = { owner: "owner", due: "due", scope: "scope_key", step: "step", test: "test_key" } as const;
+const clearable = { owner: "owner", due: "due", scope: "scope_key", step: "step", test: "test_key", scope_state: "scope_state" } as const;
 
 async function changes(s: Store, initiative: string, kind: Kind, input: Input, adding: boolean) {
   const allowed = ["title", "release", "owner", "due", ...specific[kind],
@@ -96,7 +96,11 @@ async function changes(s: Store, initiative: string, kind: Kind, input: Input, a
     if (typeof input.blocking !== "boolean") throw new UsageError("--blocking must be boolean");
     patch.blocking = Number(input.blocking);
   } else if (adding && (kind === "question" || kind === "risk")) patch.blocking = 1;
-  if (input.scope_state !== undefined) patch.scope_state = required(input.scope_state, "--in or --out", /^(in|out)$/);
+  if (input.scope_state !== undefined) {
+    patch.scope_state = kind === "scope"
+      ? required(input.scope_state, "scope status", /^(in|out|proposed)$/)
+      : required(input.scope_state, "requirement status", /^(proposed|to_confirm|confirmed)$/);
+  }
   if (input.priority !== undefined || (adding && kind === "requirement")) {
     patch.priority = required(input.priority, "--priority", /^(must|should|could)$/);
   }

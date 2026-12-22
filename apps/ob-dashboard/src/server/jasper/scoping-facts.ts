@@ -23,9 +23,9 @@ type Issue = { overdue?: true; key: string; title: string; blocking: boolean; op
 
 export type ScopingView = {
   header: { initiative: string; title: string; business: string; release: string; stage: number; stageName: string; state: string };
-  scope: { key: string; title: string; scopeState: "in" | "out" | null }[];
+  scope: { key: string; title: string; scopeState: "in" | "out" | null; proposed?: true }[];
   scopeCounts: { total: number; in: number; out: number };
-  requirements: { key: string; title: string; priority: "must" | "should" | "could"; scopeKey?: string; owner?: string; step?: number }[];
+  requirements: { key: string; title: string; priority: "must" | "should" | "could"; state?: "proposed" | "to_confirm" | "confirmed"; scopeKey?: string; owner?: string; step?: number }[];
   criteria: { key: string; title: string; covers: string[] }[];
   questions: (Issue & { answer?: string; testKey?: string })[];
   risks: Issue[];
@@ -69,6 +69,7 @@ export async function loadScoping(s: Store, initiative: string, release: string,
   const scope = of("scope").map((x): ScopingView["scope"][number] => ({
     key: x.key,
     title: x.title,
+    ...(x.scope_state === "proposed" && { proposed: true }),
     scopeState: x.scope_state === "in" || x.scope_state === "out" ? x.scope_state : null,
   }));
   const requirements = of("requirement").map((x) =>
@@ -76,6 +77,8 @@ export async function loadScoping(s: Store, initiative: string, release: string,
       key: x.key,
       title: x.title,
       priority: (x.priority ?? "must") as "must" | "should" | "could",
+      ...(x.scope_state === "proposed" || x.scope_state === "to_confirm" || x.scope_state === "confirmed"
+        ? { state: x.scope_state } as const : {}),
       scopeKey: opt(x.scope_key),
       owner: opt(x.owner),
       step: opt(x.step),
@@ -192,7 +195,7 @@ export async function editableRecords(s: Store, initiative: string, release: str
     .map(x => {
       const fields: Record<string, string | boolean> = { owner: x.owner ?? "", due: x.due ?? "" };
       if (x.kind === "scope") fields.scope_state = x.scope_state ?? "";
-      if (x.kind === "requirement") Object.assign(fields, { priority: x.priority ?? "", scope: x.scope_key ?? "", step: String(x.step ?? "") });
+      if (x.kind === "requirement") Object.assign(fields, { scope_state: x.scope_state ?? "", priority: x.priority ?? "", scope: x.scope_key ?? "", step: String(x.step ?? "") });
       if (x.kind === "criterion") fields.covers = x.covers ?? "";
       if (x.kind === "question") fields.test = x.test_key ?? "";
       if (x.kind === "question" || x.kind === "risk") fields.blocking = x.blocking === 1;
