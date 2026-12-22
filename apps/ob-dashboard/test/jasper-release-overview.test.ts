@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { planAdd } from "../../cli/src/commands/plan.ts";
+import { planAdd, planResolve } from "../../cli/src/commands/plan.ts";
 import { setConfig } from "../../cli/src/config.ts";
 import { eq } from "../../cli/src/db/orm.ts";
 import { sqliteStoreFor } from "../../cli/src/db/store.ts";
@@ -48,7 +48,7 @@ test("uses full scope counts, open questions and the same failed checks and veri
     const data = await releaseOverview(store, { ...session, smoke }, "PRJ-14", "R1");
     if (data.kind !== "ok") throw new Error("Missing overview");
     expect(data.workspace).toBe("live");
-    expect(data.overview).toMatchObject({ questions: 1, scope: { in: 4, out: 2 } });
+    expect(data.overview).toMatchObject({ questions: 1, questionTotal: 1, scope: { in: 4, out: 2, total: 13 } });
     const source = smoke ? await loadScoping(store, "PRJ-14", "R1") : scope;
     for (const [area, checks] of [["intake", intake.checks], ["scoping", source!.checks]] as const) {
       const section = data.overview[area]!;
@@ -69,4 +69,26 @@ test("Test release days use completed 24 hour periods, clamp future dates and pr
     const data = await releaseOverview(store, session, key, "R" + seq, Date.parse("2026-01-03T12:00:00Z"));
     expect(data).toMatchObject({ kind: "ok", workspace: "test", overview: { days } });
   }
+});
+
+test("projects only five open questions by blocking, due date and numeric key after access checks", async () => {
+  const { store, session } = await fixture();
+  const input = { project: "intake", initiative: "PRJ-14", release: "R1", kind: "question" };
+  for (const [key, blocking, due] of [
+    ["Q1", false, "2026-01-01"], ["Q2", true, "2026-02-02"], ["Q10", true, "2026-02-02"],
+    ["Q3", true, null], ["Q4", true, "2026-02-01"], ["Q5", false, null],
+  ] as const) {
+    await planAdd(store, { ...input, key, title: "Check " + key, blocking, ...(due && { due, owner: "Sam" }) });
+  }
+  const closed = await planAdd(store, { ...input, title: "Answered", due: "2025-12-01" });
+  await planResolve(store, closed.id, { expect: closed.revision, resolution: "Confirmed" });
+  expect(await releaseOverview(store, null, "PRJ-14", "R1")).toEqual({ kind: "none" });
+  const data = await releaseOverview(store, session, "PRJ-14", "R1");
+  if (data.kind !== "ok") throw new Error("Missing overview");
+  expect(data.overview.questions).toBe(6);
+  expect(data.overview.questionTotal).toBe(7);
+  const rows = data.overview.nextQuestions;
+  expect(rows?.map(row => row.key)).toEqual(["Q4", "Q2", "Q10", "Q3", "Q1"]);
+  expect(rows?.[0]).toEqual({ key: "Q4", blocking: true, title: "Check Q4", owner: "Sam", due: "2026-02-01" });
+  expect(rows?.[3]).toEqual({ key: "Q3", blocking: true, title: "Check Q3", owner: null, due: null });
 });

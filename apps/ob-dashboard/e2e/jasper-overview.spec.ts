@@ -1,9 +1,10 @@
 import { execFileSync } from "node:child_process";
+import { backup, DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { expectNoSideScroll, openPage } from "./nav.ts";
-import { BASE_URL, cliEnv, SEED_SCRIPT } from "./world.ts";
+import { BASE_URL, cliEnv, DB_PATH, SEED_SCRIPT } from "./world.ts";
 
 test.beforeAll(() => {
   execFileSync("bun", [SEED_SCRIPT, "jasper"], { env: cliEnv() });
@@ -51,3 +52,70 @@ for (const [workspace, key] of [["Live", "PRJ-14"], ["Test", "TEST-1"]] as const
     await expect(page).toHaveURL(workspace === "Test" ? "/projects/test" : "/projects");
   });
 }
+
+// Restore the shared store through SQLite while the test server keeps its connection open.
+async function copyFixture(from: string, to: string) {
+  const db = new DatabaseSync(from, { readOnly: true });
+  try {
+    await backup(db, to);
+  } finally {
+    db.close();
+  }
+}
+
+test.describe("Question register", () => {
+  test.beforeEach(async () => copyFixture(DB_PATH, test.info().outputPath("before.sqlite")));
+  test.afterEach(async () => copyFixture(test.info().outputPath("before.sqlite"), DB_PATH));
+
+  for (const workspace of ["live", "test"]) {
+    test(`${workspace} staff follow a blocking question from Overview to its register`, async ({ page, context }, info) => {
+      const phone = info.project.name === "phone";
+      const width = phone ? 390 : 1440;
+      await page.setViewportSize({ width, height: phone ? 844 : 900 });
+      const env = cliEnv();
+      const fixture = JSON.parse(execFileSync("bun", [SEED_SCRIPT, "plans", workspace], {
+        env, encoding: "utf8",
+      })) as { id: string; viewer: string };
+      const [initiative, release] = fixture.id.split("/");
+      const base = "/projects/releases/" + fixture.id;
+      await context.addCookies([{ name: "jasper_session", value: fixture.viewer, url: BASE_URL, httpOnly: true }]);
+      const questions = page.getByRole("region", { name: "Next questions" });
+      const progress = page.getByRole("region", { name: "Progress" });
+      const capture = async (state: string) => {
+        await page.evaluate(async () => { await document.fonts.ready; });
+        await expectNoSideScroll(page, width);
+        for (const region of [questions, progress]) {
+          await expect(region).toBeVisible();
+          expect(await region.evaluate(el => [el, ...el.querySelectorAll("*")].filter(node =>
+            node.clientWidth && (node.scrollWidth > node.clientWidth + 1 || node.scrollHeight > node.clientHeight + 1)
+          ).map(node => node.tagName))).toEqual([]);
+        }
+        const left = (await questions.boundingBox())!;
+        const right = (await progress.boundingBox())!;
+        if (phone) expect(right.y).toBeGreaterThanOrEqual(left.y + left.height);
+        else expect(right.x).toBeGreaterThanOrEqual(left.x + left.width);
+        await page.screenshot({
+          path: join(tmpdir(), "overview-shots", `${workspace}-${state}-${width}.png`), fullPage: true, scale: "css",
+        });
+      };
+      await openPage(page, base);
+      await expect(questions.getByText("No open questions")).toBeVisible();
+      await expect(progress.getByText("No items")).toHaveCount(2);
+      await capture("empty");
+      const add = (...args: string[]) => execFileSync("bun", ["../cli/src/index.ts", "plan", "add", ...args,
+        "--project", "intake", "--initiative", initiative!, "--release", release!], { env });
+      add("scope", "Warehouse", "--in");
+      add("question", "Which shift counts stock?", "--no-blocking");
+      const title = "Who confirms the final stock count before the warehouse reopens?";
+      add("question", title, "--owner", "Sam Lee", "--due", "2026-12-24");
+      await openPage(page, base);
+      const link = questions.getByRole("link", { name: /Blocking Sam Lee Due 2026-12-24/ });
+      await expect(link).toContainText(title);
+      await capture("populated");
+      await link.click();
+      await expect(page).toHaveURL(base + "/scoping?register=questions");
+      await expect(page.getByRole("button", { name: /^Questions 2/ })).toHaveAttribute("aria-pressed", "true");
+      await expect(page.getByText(title, { exact: true })).toBeVisible();
+    });
+  }
+});

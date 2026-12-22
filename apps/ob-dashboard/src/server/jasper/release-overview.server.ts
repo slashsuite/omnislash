@@ -18,6 +18,16 @@ export async function releaseOverview(store: Store, session: Session | null, ini
   const result = await scopingFor(store, person, initiative, release, smoke ? undefined : person.personId);
   const scope = result.signedIn ? result.view : null;
 
+  const open = scope?.questions.filter(question => question.open);
+  const nextQuestions = open?.sort((a, b) =>
+    Number(b.blocking) - Number(a.blocking)
+    || Number(!a.due) - Number(!b.due)
+    || (a.due ?? "").localeCompare(b.due ?? "")
+    || a.key.localeCompare(b.key, "en", { numeric: true })
+  ).slice(0, 5).map(({ key, title, blocking, owner, due }) => ({
+    key, title, blocking, owner: owner ?? null, due: due ?? null,
+  })) ?? null;
+
   const section = async (area: "intake" | "scoping", checks: typeof view.checks | undefined) => {
     if (!checks?.length) return null;
     const context = await checkActors(store, {
@@ -38,8 +48,10 @@ export async function releaseOverview(store: Store, session: Session | null, ini
       days: Number.isFinite(elapsed) ? Math.max(0, Math.floor(elapsed / 86400000)) : null,
       intake: await section("intake", view.checks),
       scoping: await section("scoping", scope?.checks),
-      questions: scope?.questions.filter(question => question.open).length ?? null,
-      scope: scope ? { in: scope.scopeCounts.in, out: scope.scopeCounts.out } : null,
+      questions: open?.length ?? null,
+      questionTotal: scope?.questions.length ?? null,
+      nextQuestions,
+      scope: scope?.scopeCounts ?? null,
     },
   } as const;
 }
