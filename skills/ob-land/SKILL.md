@@ -281,7 +281,7 @@ git merge-base --is-ancestor <squash-sha> refs/remotes/origin/<base>
 
 Verify required post-merge CI for that squash SHA on the actual target. Stop on missing or failing required results.
 
-**Deployment branch rule.** If the target is not the repo’s deployment branch (normally main), record the target, squash SHA and CI result. Do not deploy from it. Close only build tickets explicitly complete on that branch, recording that no deployment occurred. Otherwise leave the ticket open and track promotion through a PR to the deployment branch. Release the holds below. Resume production verification and closure only after the change lands there.
+**Deployment branch rule.** If the target is not the repo’s deployment branch (normally main), record the target, squash SHA and CI result. Do not deploy from it. For work explicitly complete on that branch, record that no deployment occurred and close build tickets only. Otherwise leave the ticket open and track promotion through a PR to the deployment branch. Release the holds below. Resume production verification and closure only after the change lands there.
 
 **Then deploy that SHA on the deployment branch. Deploy is the last step of a land, not a timer.** The thread that gated and merged the PR runs it (the team's sentinel, or the architect for its own chart and `docs(skill)` PRs, and a spike's report PR), along with any repo-specific deploy its `repos/<project>/AGENTS.md` names:
 

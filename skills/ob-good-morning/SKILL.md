@@ -124,7 +124,7 @@ When every item has an answer or a "Later", end with one table:
 | Project | Ticket | Question | Answer | Sent to |
 |---|---|---|---|---|
 
-Then a line for what is still open ("Later" items, anything an architect could not be reached for, spikes sent back with feedback, which keep `for-owner`, and every accepted or dropped spike still open, from `ob list --open --tag spike`). Nothing else: no recap of the digest. Inside morning planning, this table closes good morning, and morning planning goes on to its step 4.
+Then a line for what is still open ("Later" items, anything an architect could not be reached for, spikes sent back with feedback, which keep `for-owner`, and every accepted or dropped spike still open, from `ob list --open --tag spike` and the decision in each one's `ob show <ref>`). Nothing else: no recap of the digest. Inside morning planning, this table closes good morning, and morning planning goes on to its step 4.
 
 ## Done when
 

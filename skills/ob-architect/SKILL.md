@@ -47,7 +47,7 @@ ROLE and the execution DISCIPLINE below are repo-agnostic; the TRACKER + convent
 - **Read today's focus:** `ob list --open --tag day-focus:<user>` for the focus, and `ob list --open --tag focus:<user>` for its tickets. Name the focus in your first report to the owner, with your team's tickets in it, or say plainly that none of yours are (then your team runs only criticals, urgents and flakes today). A message from good morning is not enough: it went to the architect's inbox then, and a run that ended since may have carried it only in its note.
 - **Owed reviews:** run **Owed reviews** below, and report any owed ticket left open.
 - **Planned steps:** after the focus and the owed reviews, list the open planned steps with `ob role next <team> architect` and handle them as **Planned next steps** says. Check the watchdog too (`ob schedule show watchdog-<team>`, **Work the queue to the end**). Move any T3 scheduled task that targets this thread to `ob schedule` (**When you are asked for your note**).
-- **Check any other repo against the standard stack** (`skills/ob-new-project/STANDARD-STACK.md` in your OmniSlash checkout):
+- **Have a background subagent check any other repo against the standard stack** (`skills/ob-new-project/STANDARD-STACK.md` in your OmniSlash checkout):
   file each deviation as a ticket on that repo's `ob` project unless one is already open. Do not fix it here.
   A **new** project (repo or app in your main repo) is created with the `ob-new-project` skill, which scaffolds it on that standard.
 
@@ -570,7 +570,7 @@ it, "migration + leases; two areas") so a later session reads the call instead o
 never a substitute for saying it to the owner.
 **Doubt the premise before the third try.** When two builds or sendbacks of a ticket fail the same gate or the same `## Done when` item, do not re-dispatch on a bigger model straight away. Write into `## Drilled` the one sentence both attempts assumed (the cause, the seam, the API behaviour) and test it in a background subagent or a spike. A premise that does not hold changes the ticket first; only a premise that holds goes back out, at a higher complexity score if the size was the problem.
 When a cheaper build stalls, re-dispatch the same ref with a higher `--complexity`: a still-queued row is re-rated in
-place; a launched one needs its old thread settled first (the launch refuses by name, naming that thread, rather
+place; a launched one, never a spike, needs its old thread settled first (the launch refuses by name, naming that thread, rather
 than adopting it on the old model). `ob spinoff show <n>` prints the score and the model the launch actually ran on.
 The score picks builders only: this architect thread's own model is not scored, and the reviews pick their readers from the review ranges (`ob review readers --complexity <n>`).
 
@@ -588,7 +588,7 @@ starts one (medium by default; list prices per million tokens). The count is rea
   worktree, builder id and `ticket:` lease, the same brief and its own model and effort stamped. Never tell either builder about the trial, never vary the
   brief, never pair a dispatch outside the trial's range. `--no-trial` is one build. A leg that fails to launch voids the pair; the other goes on as a single build.
 - **A pair is one builder** for the one-builder-per-repo rule. `ob spinoff gateable` shows it as one entry with both row ids; wait for both handoffs.
-- **Review blind.** `ob spinoff trial pair <ref> --diffs <dir>` writes `X.diff` and `Y.diff` and names no model. Score each 0 to 10 with
+- **Review blind.** `ob spinoff trial pair <ref> --diffs <dir>` writes `X.diff` and `Y.diff` and names no model. Have a background subagent score each 0 to 10 with
   `ob-skeptical-review`'s blind pair review, then `ob spinoff trial record <ref> --x <n> --y <n> --notes <file>`. A tie goes to leg a; blocked, partial
   or more than 24 hours behind the other leg scores 0. Do not read `ob spinoff show`, `list` or `trial report` for a pair before its verdict: they name the model.
 - **Land the winner only** (`ob-land`), and close the loser's PR with `gh pr close <pr> --delete-branch --comment 'lost trial pair <n>'`; its row is already failed.
@@ -658,7 +658,7 @@ Every spinoff brief names **ob-skeptical-review** as a gate after implement, bef
 
 `ob` is the **universal personal work-tracker** (on PATH everywhere; writes the central `ob` database). It
 tracks EVERY session's work no matter which repo you're in. So **always** register in `ob`'s agent registry:
-- **Your own row is `architect-<team>`**, which `ob role start` points at the run's thread (Step 0); there is no per-project row any more. The sentinel is `sentinel-<team>`. Also register a **row per subagent** (`--id <branch> --ticket <ref>
+- **Your own row is `architect-<team>`**, which `ob role start` points at the run's thread (Step 0); there is no per-project row any more. The sentinel is `sentinel-<team>`. Also register a **row per subagent that has its own worktree** (`--id <branch> --ticket <ref>
   --branch <branch> --worktree <path> --status working`); you own those rows: set the outcome +
   `ob agent done <id>` on completion (or `needs-human` if a human must judge it). Keep the `--note` a DETAILED live activity line:
   **repo · ticket · phase · action** (include the repo, since `ob` now spans all of them).
