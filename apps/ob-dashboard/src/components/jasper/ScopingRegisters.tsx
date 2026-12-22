@@ -154,10 +154,11 @@ function ItemDialog({ row, trigger, register, editor, heading, close }: {
   const record = editor?.records.find(x => x.kind === recordKinds[register] && x.key === row.key);
   useLayoutEffect(() => {
     const node = dialog.current!;
+    const fallback = heading.current;
     node.showModal();
     return () => {
       node.close();
-      (trigger.isConnected ? trigger : heading.current)?.focus();
+      (trigger.isConnected ? trigger : fallback)?.focus();
     };
   }, [trigger, heading]);
   function cancel() {
