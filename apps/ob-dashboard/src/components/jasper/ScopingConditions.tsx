@@ -31,6 +31,7 @@ export function ScopingConditions({ conditions, save }: Props) {
   const [saving, setSaving] = useState(false);
   const editable = conditions.available && conditions.canEdit && save;
   const editing = editable && draft;
+  const shownRevision = editing ? editing.expected : conditions.revision;
   const rows = editing ? editing.rows : conditions.rows;
   function cancel() {
     setDraft(null);
@@ -57,7 +58,7 @@ export function ScopingConditions({ conditions, save }: Props) {
   return <section aria-label="Rollout conditions" className="space-y-3 rounded-lg border border-neutral-200 p-4 text-base [overflow-wrap:anywhere] dark:border-neutral-800">
     <div className="flex flex-wrap items-baseline gap-3">
       <h2 className="text-lg font-semibold">Rollout conditions</h2>
-      {conditions.revision > 0 && <span className="text-sm">Revision {editing ? editing.expected : conditions.revision}</span>}
+      {shownRevision > 0 && <span className="text-sm">Revision {shownRevision}</span>}
       {editable && !editing && <button className={button + " ml-auto"} type="button"
         onClick={() => setDraft({ expected: conditions.revision, rows })}>{conditions.revision ? "Edit" : "Add"}</button>}
     </div>

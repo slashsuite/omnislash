@@ -42,3 +42,11 @@ it("validates locally and keeps the original revision and stale draft until canc
   screen.getByText(cost.estimate);
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+it("keeps revision zero hidden when the first draft outlives a refresh", () => {
+  const save = vi.fn();
+  const { rerender } = render(<ScopingCost cost={{ ...cost, revision: 0, estimate: null }} save={save} />);
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
+  rerender(<ScopingCost cost={cost} save={save} />);
+  expect(screen.queryByText("Revision 0")).toBeNull();
+});

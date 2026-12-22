@@ -10,12 +10,13 @@ export function ScopingCost({ cost, save }: Props) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const editable = cost.canEdit && save;
+  const shownRevision = editable && draft ? draft.expected : cost.revision;
   const button = "rounded-lg border border-current/20 px-4 py-2 font-medium disabled:opacity-60";
   return (
     <section aria-label="Cost estimate" className="space-y-3 rounded-lg border border-neutral-200 p-4 text-base dark:border-neutral-800">
       <div className="flex flex-wrap items-baseline gap-3">
         <h2 className="text-lg font-semibold">Cost estimate</h2>
-        {cost.revision > 0 && <span className="text-sm">Revision {editable && draft ? draft.expected : cost.revision}</span>}
+        {shownRevision > 0 && <span className="text-sm">Revision {shownRevision}</span>}
         {editable && !draft && <button type="button" className={button + " ml-auto"}
           onClick={() => setDraft({ estimate: cost.estimate ?? "", expected: cost.revision })}>{cost.revision ? "Edit" : "Add"}</button>}
       </div>
