@@ -18,16 +18,16 @@ export const recordKinds: Partial<Record<Register, string>> = {
 };
 
 // Keep the revision that populated the form even if the router refreshes its loader.
-export type Draft = { answer?: true; origin: Register; row: Editor["records"][number] | undefined };
+export type Draft = { kind: string; answer?: true; origin: Register; row: Editor["records"][number] | undefined };
 
-export function ScopingEditor({ records, save, reload, register, draft, edit, cancel, onPending }: Editor & {
+export function ScopingEditor({ records, save, reload, register, draft, edit, cancel, addButton, onPending }: Editor & {
   register: Register;
   draft: Draft | undefined;
   edit: (draft: Draft | undefined) => void;
+  addButton?: React.RefObject<HTMLButtonElement | null>;
   cancel?: () => void;
   onPending?: (pending: boolean) => void;
 }) {
-  const addKind = register === "scope" ? undefined : recordKinds[register];
   const [choice, choose] = useState(records[0]?.id ?? "new-requirement");
   const answer = useRef<HTMLTextAreaElement>(null);
   const first = useRef<HTMLInputElement>(null);
@@ -38,15 +38,12 @@ export function ScopingEditor({ records, save, reload, register, draft, edit, ca
     if (draft) {
       opened.current = true;
       (answer.current ?? first.current ?? scopeState.current)?.focus();
-    } else if (opened.current) trigger.current?.focus();
-  }, [draft]);
+    } else if (opened.current) (trigger.current ?? addButton?.current)?.focus();
+  }, [draft, addButton]);
   const [pending, wait] = useState(false);
   const [result, report] = useState<SaveResult>({});
-  const scopeOnly = register === "scope";
-  const options = scopeOnly ? records.filter(x => x.kind === "scope") : records;
-  const selected = options.find(x => x.id === choice) ?? (scopeOnly ? options[0] : undefined);
-  const row = draft ? draft.row : selected;
-  const kind = row?.kind ?? choice.slice(4);
+  const row = draft ? draft.row : records.find(x => x.id === choice);
+  const kind = draft?.kind ?? row?.kind ?? choice.slice(4);
   const value = (name: string) => String(row?.fields[name] ?? "");
   const link = (name: string, label: string, target: string) => (
     <label>{label}
@@ -82,23 +79,17 @@ export function ScopingEditor({ records, save, reload, register, draft, edit, ca
   }
   const unavailable = !!draft && !!row && !records.some(x => x.id === row.id && x.kind === kind && x.key === row.key);
   const active = draft?.origin === register;
-  if (!draft && !addKind && register !== "readiness" && register !== "scope") return null;
-  if (!draft && scopeOnly && !selected) return null;
+  if (!draft && register !== "readiness") return null;
   return <section aria-label="Scoping editor" className="space-y-3 rounded border border-current/20 p-4">
     {draft && !active && <p>Resume your draft in {labels[draft.origin]} or cancel it there before starting another.</p>}
-    {!draft ? addKind ? (
-      <button ref={trigger} className={button} onClick={() => {
-        choose("new-" + addKind);
-        edit({ origin: register, row: undefined });
-      }}>+ Add</button>
-    ) : <>
-      <label className="block">{scopeOnly ? "Scope record" : "Planning record"}
-        <select className={control} value={selected?.id ?? choice} onChange={e => choose(e.target.value)}>
-          {!scopeOnly && kinds.map(k => <option key={k} value={"new-" + k}>New {k}</option>)}
-          {options.map(x => <option key={x.id} value={x.id}>{x.key} · {x.title}</option>)}
+    {!draft ? <>
+      <label className="block">Planning record
+        <select className={control} value={choice} onChange={e => choose(e.target.value)}>
+          {kinds.map(k => <option key={k} value={"new-" + k}>New {k}</option>)}
+          {records.map(x => <option key={x.id} value={x.id}>{x.key} · {x.title}</option>)}
         </select>
       </label>
-      <button ref={trigger} className={button} onClick={() => edit({ origin: register, row })}>{row ? "Edit record" : "Add " + kind}</button>
+      <button ref={trigger} className={button} onClick={() => edit({ origin: register, kind, row })}>{row ? "Edit record" : "Add " + kind}</button>
     </> : <form hidden={!active} onSubmit={e => { e.preventDefault(); void submit(e.currentTarget); }}>
       <fieldset disabled={pending} className="grid min-w-0 grid-cols-1 gap-3">
         <legend className={cancel ? "sr-only" : "mb-3 font-semibold"}>{row ? row.key + " · " + row.title : "New " + kind}</legend>

@@ -5,11 +5,12 @@ import { updateDeadline } from "../../server/jasper/check-deadlines.ts";
 import { StatusPill } from "./StatusPill.tsx";
 
 export type DeadlineView = { deadlines?: Deadlines | null | undefined };
-type Check = { id: string; label: string };
+type Check = { id: string; label: string; pass: boolean };
 
 export function CheckDeadline({ deadlines, check }: DeadlineView & { check: Check }) {
   const row = deadlines?.rows[check.id];
   if (!deadlines || !row) return <p className="text-sm">Deadline unavailable</p>;
+  if (check.pass && !row.due_on && !deadlines.editable) return null;
   return <div className="my-2 flex flex-wrap items-center gap-2">
     {row.due_on ? <span>Due {row.due_on}</span> : !deadlines.editable && <span>No due date</span>}
     {row.overdue && <StatusPill tone="hot">Overdue</StatusPill>}

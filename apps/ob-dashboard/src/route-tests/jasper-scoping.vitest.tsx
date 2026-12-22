@@ -221,6 +221,7 @@ it("marks just the selected register and limits creation to supported PM records
       expect(screen.getByRole("group", { name: "New " + kind })).toBeTruthy();
       expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Title" }));
       fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "+ Add" }));
     }
   }
 });
@@ -237,6 +238,7 @@ it("combines metadata, priority and owner, clears filters and resets on switch",
   expect(screen.getByText("No matching records.")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
   expect(screen.getByText("Showing 2 of 2")).toBeTruthy();
+  expect(screen.getByRole("button", { name: /Other/ }).textContent).toContain("Unassigned");
   change("Priority", "Could");
   expect(screen.queryByText("First need")).toBeNull();
   rerender(<ScopingPage register="risks" view={data} />);
@@ -245,14 +247,26 @@ it("combines metadata, priority and owner, clears filters and resets on switch",
   expect(screen.getByText("Showing 2 of 2")).toBeTruthy();
 });
 
+it("shows all questions when the last owner is removed while filtering", () => {
+  const unowned = view();
+  const owned = view({ questions: [{ ...unowned.questions[0]!, owner: "Dispatch" }] });
+  const { rerender } = render(<ScopingPage register="questions" view={owned} />);
+  fireEvent.change(screen.getByLabelText("Owner"), { target: { value: "+Dispatch" } });
+  rerender(<ScopingPage register="questions" view={unowned} />);
+  expect(screen.queryByLabelText("Owner")).toBeNull();
+  expect(screen.getByText("Showing 1 of 1 · No owners recorded")).toBeTruthy();
+});
+
 it("includes blockers in open and excludes resolved blockers", () => {
   render(<ScopingPage register="questions" view={view({ questions: [
     ...view().questions, { key: "Q2", title: "Resolved", blocking: true, open: false },
     { key: "Q3", title: "Later", blocking: false, open: true },
   ] })} />);
+  expect(screen.queryByLabelText("Owner")).toBeNull();
+  expect(screen.queryByText(/Unassigned/)).toBeNull();
   for (const [value, count] of [["Open", 2], ["Blocking", 1], ["Closed", 1]]) {
     fireEvent.change(screen.getByRole("combobox", { name: "Status" }), { target: { value } });
-    expect(screen.getByText("Showing " + count + " of 3")).toBeTruthy();
+    expect(screen.getByText("Showing " + count + " of 3 · No owners recorded")).toBeTruthy();
     expect(!!screen.queryByText("Resolved")).toBe(value === "Closed");
   }
 });
@@ -292,4 +306,17 @@ it("falls back to Checks for missing plans and counts only open release work", (
   ] })} />);
   expect(screen.getByRole("tab", { name: "Checks", selected: true })).toBeTruthy();
   expect(screen.getByRole("tab", { name: /Release work.*2/ })).toBeTruthy();
+});
+
+it("hides an undated passed check’s date line for readers and keeps the PM action", () => {
+  const check = { id: "check-1", label: "Check 1", pass: true, gaps: [] };
+  const deadlines = {
+    initiative: "Example", release: "R1", workspace: "live", area: "scoping", editable: false,
+    rows: { "check-1": { revision: 0, due_on: null, overdue: false } },
+  } as const;
+  const data = view({ checks: [check] });
+  const { rerender } = render(<ScopingPage view={{ ...data, deadlines }} />);
+  expect(screen.queryByText("No due date")).toBeNull();
+  rerender(<ScopingPage view={{ ...data, deadlines: { ...deadlines, editable: true } }} />);
+  expect(screen.getByText("Set due date")).toBeTruthy();
 });

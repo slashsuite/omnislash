@@ -67,6 +67,9 @@ it("keeps a conflicting draft until discard is confirmed", async () => {
   fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
   expect(screen.getByDisplayValue("Keep me")).toBeTruthy();
   fireEvent.click(button("Cancel"));
+  expect(document.activeElement).toBe(button("Close"));
+  expect(button("Edit")).toBeTruthy();
+  fireEvent.click(button("Close"));
   expect(confirm).toHaveBeenCalledTimes(2);
   expect(document.activeElement).toBe(trigger);
 });
@@ -162,13 +165,25 @@ it("shows a closed question's answer to readers and never offers to answer it ag
   expect(screen.queryByText("Answer and close")).toBeNull();
 });
 
-it.each(["decisions", "signoffs"] as const)("opens %s without status or editing controls", register => {
-  const entry = { key: second.key, title: "When?", owner: "Dispatch", due: "2027-01-12" };
+it.each(["decisions", "signoffs"] as const)("shows the outcome for %s and filters only conditions by status", register => {
+  const entry = { open: false, outcome: "Verified", key: second.key, title: "When?", owner: "Dispatch", due: "2027-01-12" };
   render(<ScopingPage register={register} view={{ ...view, [register]: [entry] }} editor={fixture()} />);
-  expect(screen.queryByLabelText("Status")).toBeNull();
+  if (register === "signoffs") {
+    fireEvent.change(screen.getByLabelText("Status"), { target: { value: "Closed" } });
+    expect(button(/When/).textContent).toContain("Closed");
+  } else expect(screen.queryByLabelText("Status")).toBeNull();
   expect(screen.queryByText("+ Add")).toBeNull();
   expect(screen.getByLabelText("Owner")).toBeTruthy();
   const row = open();
-  expect(row.textContent).toBe("Q2When?Dispatch · Due 2027-01-12");
+  expect(row.textContent).toBe("Q2When?Dispatch · Due 2027-01-12" + (register === "signoffs" ? "Closed" : ""));
+  expect(screen.getByRole("heading", { name: "Outcome" })).toBeTruthy();
+  expect(within(screen.getByRole("dialog")).getByText("Verified")).toBeTruthy();
   expect(within(screen.getByRole("dialog")).getAllByRole("button")).toEqual([button("Close")]);
+});
+
+it("marks an overdue question in the list and details", () => {
+  const late = { ...view.questions[1]!, due: "2001-01-01", overdue: true as const };
+  render(<ScopingPage register="questions" view={{ ...view, questions: [late] }} />);
+  expect(within(open()).getByText("Overdue")).toBeTruthy();
+  expect(within(screen.getByRole("dialog")).getByText("Overdue")).toBeTruthy();
 });

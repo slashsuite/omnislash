@@ -40,6 +40,7 @@ for (const workspace of ["live", "test"]) {
     await expect(title).toBeFocused();
     const need = "Display the synthetic delivery window";
     await title.fill(need);
+    await page.getByRole("textbox", { name: "Owner" }).fill("Dispatch");
     await chip(/^Questions/).click();
     await expect(add).toHaveCount(0);
     await expect(title).toHaveCount(0);
@@ -47,6 +48,18 @@ for (const workspace of ["live", "test"]) {
     await expect(title).toHaveValue(need);
     await page.getByRole("button", { name: "Save", exact: true }).click();
     const trigger = page.getByRole("button", { name: new RegExp(need) });
+    await expect(trigger).toBeVisible();
+    const list = page.getByRole("region", { name: "Requirements" });
+    for (const field of [add, list.getByRole("searchbox"), list.getByLabel("Priority"), list.getByLabel("Owner"), list.getByRole("button", { name: "Clear filters" })]) {
+      await expect(field).toHaveCSS("height", "44px");
+    }
+    if (viewport === "desktop") {
+      const tops = await chip(/./).evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().top));
+      expect(new Set(tops).size).toBe(1);
+      const bounds = await trigger.evaluate(node => ({ top: node.getBoundingClientRect().top + window.scrollY, height: node.getBoundingClientRect().height }));
+      expect(bounds.top).toBeLessThanOrEqual(480);
+      expect(bounds.height).toBeLessThanOrEqual(42);
+    }
     await trigger.focus();
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog", { name: new RegExp(need) });
@@ -86,6 +99,9 @@ for (const workspace of ["live", "test"]) {
     await answer.click();
     const field = page.getByRole("textbox", { name: "Answer" });
     await expect(field).toBeFocused();
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByRole("dialog").getByRole("button", { name: "Close", exact: true })).toBeFocused();
+    await answer.click();
     await field.fill("Use the delivery address.");
     await capture("answer");
     await answer.click();
@@ -115,7 +131,7 @@ for (const workspace of ["live", "test"]) {
     await expect(page.getByText("Use the delivery address.")).toBeVisible();
     await expect(answer).toHaveCount(0);
     await page.keyboard.press("Escape");
-    for (const [name, text] of [[/^Decisions/, "Use local delivery times"], [/^Sign-off conditions/, "Confirm the delivery window"]] as const) {
+    for (const [name, text] of [[/^Decisions/, "Use local delivery times"], [/^Sign-off/, "Confirm the delivery window"]] as const) {
       await chip(name).click();
       const entry = page.getByText(text);
       await entry.scrollIntoViewIfNeeded();

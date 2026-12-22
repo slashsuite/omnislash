@@ -18,8 +18,8 @@ import { RELEASE_STAGES } from "../../../../cli/src/releases.ts";
 
 export { NOT_RECORDED } from "../../../../cli/src/release-facts.ts";
 
-type Entry = { key: string; title: string; owner?: string; due?: string };
-type Issue = { key: string; title: string; blocking: boolean; open: boolean; owner?: string; due?: string };
+type Entry = { open: boolean; outcome?: string; key: string; title: string; owner?: string; due?: string };
+type Issue = { overdue?: true; key: string; title: string; blocking: boolean; open: boolean; owner?: string; due?: string };
 
 export type ScopingView = {
   header: { initiative: string; title: string; business: string; release: string; stage: number; stageName: string; state: string };
@@ -58,8 +58,14 @@ export async function loadScoping(s: Store, initiative: string, release: string,
   if (!head) return null;
   const items = await planList(s, { initiative, release });
   const of = (kind: string) => items.filter((x) => x.kind === kind);
-  const issue = (x: (typeof items)[number]): Issue =>
-    omitEmpty({ key: x.key, title: x.title, blocking: x.blocking === 1, open: x.status !== "closed", owner: opt(x.owner), due: opt(x.due) });
+  const today = new Date().toISOString().slice(0, 10);
+  const issue = (x: (typeof items)[number]): Issue => {
+    const open = x.status !== "closed";
+    return omitEmpty({
+      key: x.key, title: x.title, blocking: x.blocking === 1, open, owner: opt(x.owner), due: opt(x.due),
+      overdue: open && x.due && x.due < today ? true as const : undefined,
+    });
+  };
   const scope = of("scope").map((x): ScopingView["scope"][number] => ({
     key: x.key,
     title: x.title,
@@ -78,7 +84,7 @@ export async function loadScoping(s: Store, initiative: string, release: string,
   const criteria = of("criterion").map((x) => ({ key: x.key, title: x.title, covers: x.covers ? [x.covers] : [] }));
   const questions = of("question").map((x) => omitEmpty({ ...issue(x), answer: opt(x.resolution), testKey: opt(x.test_key) }));
   const entries = (kind: "decision" | "signoff") => of(kind).map(x =>
-    omitEmpty({ key: x.key, title: x.title, owner: opt(x.owner), due: opt(x.due) }));
+    omitEmpty({ key: x.key, title: x.title, open: x.status !== "closed", outcome: opt(x.resolution), owner: opt(x.owner), due: opt(x.due) }));
   const risks = of("risk").map(issue);
   // Only the id, the discovery mark and the decision state: never the evidence or reasons behind them.
   const popiaRows = (await s.q.select().from(p))
