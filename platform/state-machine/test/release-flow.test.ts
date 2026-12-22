@@ -470,7 +470,7 @@ it.each<[string, Record<string, unknown>]>([
   ["a padded evidence key", { evidenceKey: " E1" }],
   ["no inputs", { inputs: [] }],
   ["inputs that are not a list", { inputs: { 0: links[0] } }],
-  ["a sparse input list", { inputs: [links[0], , links[1]] }],
+  ["a sparse input list", { inputs: Object.assign([], { 0: links[0], 2: links[1] }) }],
   ["a null input", { inputs: [null] }],
   ["a duplicate pair", { inputs: [...links, links[0]] }],
   ["a duplicate pair at another revision", { inputs: [...links, { ...links[0]!, revision: 9 }] }],
