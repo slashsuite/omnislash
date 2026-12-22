@@ -33,7 +33,9 @@ for (const workspace of ["live", "test"]) {
     ]);
     for (const row of await steps.all()) {
       await expect(row).toBeVisible();
-      expect(await row.evaluate(node => node.scrollWidth <= node.clientWidth && node.scrollHeight <= node.clientHeight)).toBe(true);
+      expect(await row.evaluate(node => [node, ...node.querySelectorAll("*")].every(element =>
+        element.clientWidth <= 1 || (element.scrollWidth <= element.clientWidth && element.scrollHeight <= element.clientHeight),
+      ))).toBe(true);
     }
     await expect(page.getByText("Damaged packaging")).toBeVisible();
     await expect(page.getByText("Stock register", { exact: true })).toBeVisible();

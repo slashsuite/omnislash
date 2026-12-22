@@ -48,7 +48,7 @@ function ProcessWalk({ steps }: { steps: Evidence["steps"] }) {
   if (!steps.length) return <p>Not recorded</p>;
   return (
     <>
-      <p className="text-sm text-slate-300">Arrows show recorded order only.</p>
+      <p className="text-sm">Arrows show recorded order only.</p>
       <ol aria-label="Recorded steps" role="list">
         {steps.map(({ lane, path, step }, index) => (
           <li key={index} className="relative flex items-start gap-3 pb-4 last:pb-0">
