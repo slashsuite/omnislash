@@ -108,6 +108,9 @@ export const DEFAULTS: Record<string, string> = {
   whatsapp_qr_path: "",
   whatsapp_bridge_url: "http://127.0.0.1:8080",
   whatsapp_bridge_token_path: "~/dev/whatsapp-mcp/whatsapp-bridge/store/.bridge-token",
+  // Where an outbound attachment is staged for the bridge to read. It must be inside the bridge's media
+  // roots; the default is the bridge's own default root. Change it together with WHATSAPP_MEDIA_ROOTS.
+  whatsapp_outbox_dir: "~/.local/share/whatsapp-mcp/outbox",
   // WhatsApp media proxy + voice-note transcription (158/162). The proxy streams a message's image/audio
   // via the bridge's POST /api/download (token stays server-side) and caches the decrypted bytes here,
   // keyed by (chat_jid, id). Empty cache dir = derive `<XDG_DATA_HOME|~/.local/share>/omnislash/wa-media`.
