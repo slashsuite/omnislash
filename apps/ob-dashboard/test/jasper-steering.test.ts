@@ -42,7 +42,8 @@ test("Steering requires sign-in and replaces the decision controls after Wait", 
     const page = async () => (await get("jasper_session=" + token)).text();
     expect(await page()).toContain("No releases are at Steering.");
     const empty = await page();
-    expect(empty).toContain(">Decision</th>");
+    expect(empty).not.toContain("<table");
+    expect(empty).toContain("showing 0 of 0");
     expect(empty).toContain('href="/projects">Back to Projects');
     expect(empty).not.toContain(">Start<");
     const { key, title } = await createInitiative(store, { title: "Scheduling", business: "Operations" });
@@ -51,7 +52,7 @@ test("Steering requires sign-in and replaces the decision controls after Wait", 
     const practice = await openRelease(store, demo.key, { stage: 5 });
     const early = await openRelease(store, key, { stage: 3 });
     const before = await page();
-    for (const label of [release.id, title, "showing 1 of 1", "Not recorded", ">Start<", ">Wait<", ">CEO<"])
+    for (const label of [release.id, title, ">Decision</th>", "showing 1 of 1", "Not recorded", ">Start<", ">Wait<", ">CEO<"])
       expect(before).toContain(label);
     expect(before).not.toContain(early.id);
     expect(before).not.toContain(practice.id);
