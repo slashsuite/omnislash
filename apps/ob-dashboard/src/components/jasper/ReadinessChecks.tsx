@@ -19,6 +19,7 @@ function placeFor({ id, gaps }: Check, view: ScopingView): Place | undefined {
     case "check-3": return { register: "acceptance" };
     case "check-4": return { register: "requirements" };
     case "check-5": return view.measure && { section: "measures" };
+    case "check-7": return view.pack && { section: "pack" };
     case "check-9": return view.plans && { section: "plans" };
     case "check-10": return view.conditions && { section: "conditions" };
     case "overlap": return view.overlap && { section: "overlap" };
@@ -48,7 +49,7 @@ export function ReadinessChecks({ rows, view, names, go }: {
         {action && <>
           {check.id === "check-6" ? <a className="inline-flex min-h-11 items-center underline"
             href={`/projects/releases/${view.header.initiative}/${view.header.release}/popia`}>{action.text}</a>
-            : place ? <button type="button" className="text-left underline underline-offset-4" onClick={() => go(place)}>{action.text}</button>
+            : place ? <button type="button" className="min-h-11 text-left underline underline-offset-4" onClick={() => go(place)}>{action.text}</button>
             : <p>{action.text}</p>}
           <p className="text-sm">Waiting on: {name ? name + " (" + action.role + ")" : action.role}</p>
         </>}

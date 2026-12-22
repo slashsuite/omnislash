@@ -1,3 +1,5 @@
+import { writePack } from "./scoping-pack.ts";
+import type { PackInput } from "../../../../cli/src/scoping-pack.ts";
 import { deadlinesFor } from "./check-deadlines.ts";
 import { checkActors } from "./check-actors.ts";
 import { UsageError, AppError } from "../../../../cli/src/errors.ts";
@@ -117,4 +119,11 @@ export const saveJasperConditions = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const session = await requestSession();
     return writeConditions(await providedStore(), session, data);
+  });
+
+export const saveJasperPack = createServerFn({ method: "POST" })
+  .validator((data: PackInput) => data)
+  .handler(async ({ data }) => {
+    const session = await requestSession();
+    return writePack(await providedStore(), session, data);
   });
