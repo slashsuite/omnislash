@@ -56,6 +56,7 @@ export const WRITE_OWNERS = {
   fallback_rehearsal_evidence: ["fallback_owner"],
   record_reconciliation: ["pm"],
   record_overlap: ["pm"],
+  record_popia: ["pm"],
   edit_process: ["pm"],
   validate_process: ["process_owner"],
   validate_map: ["data_owner"],

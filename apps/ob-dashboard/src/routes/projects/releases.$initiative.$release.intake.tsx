@@ -72,6 +72,8 @@ function Intake() {
                     {check.pass ? <StatusPill tone="ok">Passed</StatusPill> : <StatusPill tone="wait">Pending</StatusPill>}
                   </span>
                 </div>
+                {check.id === "discovery" && <a className="inline-flex min-h-11 items-center underline"
+                  href={`/projects/releases/${params.initiative}/${params.release}/popia`}>Open POPIA items</a>}
                 <CheckDeadline deadlines={view.deadlines} check={check} />
                 <CheckAction row={{ check, action }} names={view.checkContext?.names} />
               </li>
@@ -158,6 +160,8 @@ function Review({ view }: { view: IntakeData }) {
             disabled={type === "start_discovery" ? view.checks.some(c => !c.pass) : !reason.trim()}
             onClick={() => void save({ type, reason })}>{labels[type]}</Button>)}
         </div>
+        {decisions.includes("start_discovery") && view.checks.some(c => !c.pass) &&
+          <p>Start discovery opens when all five checks pass.</p>}
       </div>}
     </fieldset>
     {error && <p role="alert">{error}</p>}

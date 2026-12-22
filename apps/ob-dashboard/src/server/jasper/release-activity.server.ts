@@ -8,6 +8,8 @@ type Cursor = { ts: string; id: number };
 type Entry = { ts: string; label: string; actor: string };
 const none = { kind: "none" } as const;
 const labels = new Map(Object.entries({
+  "popia.mark": "POPIA items marked", "popia.record": "POPIA item recorded",
+  "popia.sign": "POPIA item decided", "popia.reopen": "POPIA item reopened",
   "intake.edit": "Request edited", "intake.start_discovery": "Discovery approved",
   "intake.send_back": "Request sent back", "intake.reject": "Request rejected",
   "intake.budget": "Discovery budget saved", "intake.check": "Overlap check recorded",

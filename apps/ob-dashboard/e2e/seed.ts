@@ -408,11 +408,26 @@ async function seedProcess(store: Store, workspace: "live" | "test") {
   return { recorded, empty, pm, viewer: "owner@example.test" };
 }
 
+async function assignReviewers(store: Store, initiative: string) {
+  const { createSigninSession } = await import("../../cli/src/jasper-signin.ts");
+  const at = new Date().toISOString();
+  for (const role of ["pm", "io", "sponsor"]) {
+    const token = "review-" + role + "-" + initiative.toLowerCase();
+    const email = token + "@example.test";
+    await createSigninSession(store, { google_sub: token, name: role, email, hd: "example.test" }, token);
+    if (role !== "sponsor") await store.q.insert(store.t.staffRole).values({ role, email, set_by: "CEO", set_at: at });
+    if (role !== "io") await store.q.insert(store.t.projectRole).values({
+      initiative_key: initiative, role, email, assigned_by: "CEO", assigned_at: at,
+    });
+  }
+}
+
 if (import.meta.main) {
   const db = openDb(DB_PATH);
   const store = sqliteStoreFor(db);
   const [what, state] = process.argv.slice(2);
   if (what === "jasper") await seedJasper(store);
+  else if (what === "reviewers" && state) await assignReviewers(store, state);
   else if (what === "my-work" && (state === "live" || state === "test")) console.log(JSON.stringify(await seedMyWork(store, state)));
   else if (what === "process" && (state === "live" || state === "test")) console.log(JSON.stringify(await seedProcess(store, state)));
   else if (what === "conditions" && (state === "live" || state === "test")) console.log(JSON.stringify(await seedConditions(store, state)));
