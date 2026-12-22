@@ -63,41 +63,51 @@ export async function sessions(store: Store, email: string) {
 }
 
 // Executed in the page. Look for horizontal spill, including text extending past its parent.
-function measure() {
+function measure(viewportWidth: number) {
   const root = document.documentElement;
   const text = document.body.innerText;
   const small: string[] = [];
   const cut: string[] = [];
   const outside: string[] = [];
   const controls: string[] = [];
+  const visible = (el: Element) => !el.closest(".sr-only") && el.checkVisibility({ visibilityProperty: true });
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   const range = document.createRange();
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+  nodes: for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const el = node.parentElement;
     const value = node.textContent?.trim();
-    if (!el || !value || !el.checkVisibility({ visibilityProperty: true })) continue;
+    if (!el || !value || !visible(el)) continue;
     range.selectNodeContents(node);
     const rect = range.getBoundingClientRect();
     if (!rect.width || !rect.height) continue;
-    const style = getComputedStyle(el);
-    if (parseFloat(style.fontSize) < 14) small.push(value);
-    if (rect.left < -1 || rect.right > innerWidth + 1) outside.push(value);
-    if ((style.overflowX !== "visible" && el.scrollWidth > el.clientWidth + 1) ||
-        (style.overflowY !== "visible" && el.scrollHeight > el.clientHeight + 1)) cut.push(value);
+    let clipped = false;
+    for (let box: HTMLElement | null = el; box; box = box.parentElement) {
+      const style = getComputedStyle(box);
+      const bounds = box.getBoundingClientRect();
+      if (bounds.width <= 1 && style.overflowX === "hidden") continue nodes;
+      if (["hidden", "clip"].includes(style.overflowX) && (rect.left < bounds.left - 1 || rect.right > bounds.right + 1))
+        clipped = true;
+      if (["hidden", "clip"].includes(style.overflowY) && (rect.top < bounds.top - 1 || rect.bottom > bounds.bottom + 1))
+        clipped = true;
+    }
+    if (clipped) cut.push(value);
+    if (parseFloat(getComputedStyle(el).fontSize) < 14) small.push(value);
+    if (rect.left < -1 || rect.right > viewportWidth + 1) outside.push(value);
   }
-  if (innerWidth === 390) {
+  if (viewportWidth === 390) {
     for (const el of document.querySelectorAll<HTMLElement>("a[href],button,input,select,textarea,[role=button],[role=tab]")) {
       const { width, height } = el.getBoundingClientRect();
-      if (width && height && el.checkVisibility() && (width < 44 || height < 44))
+      if (width && height && visible(el) && (width < 44 || height < 44))
         controls.push(el.getAttribute("aria-label") || el.innerText || el.tagName);
     }
   }
-  const header = document.querySelector("header:has(h1)") ?? document.querySelector("h1")?.parentElement;
-  let content = header;
-  while (content && !content.nextElementSibling) content = content.parentElement;
+  const heading = document.querySelector("h1");
+  // The list groups its heading and view toggle in a row above the counts.
+  const header = heading?.closest("header") ??
+    (heading?.parentElement?.nextElementSibling?.matches("[data-counts]") ? heading.parentElement : heading);
   return {
     text, width: root.scrollWidth, height: root.scrollHeight,
-    contentTop: content?.nextElementSibling?.getBoundingClientRect().top ?? null,
+    contentTop: header?.nextElementSibling?.getBoundingClientRect().top ?? null,
     small, cut, outside, controls, raw: text.match(/undefined|NaN|\[object|person:\d+/g) ?? [],
   };
 }
@@ -123,11 +133,15 @@ async function capture(browser: Browser, url: string, out: string, job: Job, tok
     const response = await page.goto(url + path, { waitUntil: "domcontentloaded" });
     status = response?.status() ?? null;
     finalPath = page.url().slice(url.length);
-    await Promise.all([
-      page.locator("html[data-hydrated]").waitFor({ state: "attached", timeout: 8000 }),
-      page.waitForLoadState("networkidle", { timeout: 8000 }),
-    ]);
-    const { text, ...metrics } = await page.evaluate(measure);
+    const deadline = performance.now() + 8000;
+    await page.locator("html[data-hydrated]").waitFor({ state: "attached", timeout: 8000 });
+    try {
+      await page.waitForLoadState("networkidle", { timeout: Math.max(1, deadline - performance.now()) });
+    } catch (error) {
+      if (!(error instanceof Error && error.name === "TimeoutError")) throw error;
+      errors.push("Network still active after 8 seconds");
+    }
+    const { text, ...metrics } = await page.evaluate(measure, width);
     const file = join(out, id);
     await page.screenshot({ path: file + ".png" });
     await page.screenshot({ path: file + "-full.png", fullPage: true });
@@ -161,6 +175,15 @@ async function main() {
   await using cleanup = new AsyncDisposableStack();
   const dir = mkdtempSync(join(tmpdir(), "dashboard-compare-"));
   cleanup.defer(() => rmSync(dir, { recursive: true, force: true }));
+  const interrupt = async () => {
+    try {
+      await cleanup.disposeAsync();
+    } finally {
+      process.exit(1);
+    }
+  };
+  process.once("SIGINT", interrupt);
+  process.once("SIGTERM", interrupt);
   const db = join(dir, "copy.sqlite");
   Object.assign(process.env, cliEnv(), {
     OMNISLASH_DB: db, OB_MODELS_FILE: join(dir, "models.jsonc"), OMNISLASH_API_URL_FILE: join(dir, "no-api-url"),
@@ -181,7 +204,7 @@ async function main() {
   const { url, stop } = await serveStore(store, 0, domain);
   cleanup.defer(stop);
   const { chromium } = await import("@playwright/test");
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ handleSIGINT: false, handleSIGTERM: false });
   cleanup.defer(() => browser.close());
   const jobs = Object.entries(tokens).flatMap(([session, token]) =>
     ([[1440, 900], [390, 844]] as const).flatMap(([width, height]) =>
@@ -192,6 +215,7 @@ async function main() {
     for (let run = jobs.shift(); run; run = jobs.shift()) rows.push(await run());
   }
   await Promise.all(Array.from({ length: 4 }, worker));
+  rows.sort((a, b) => a.id.localeCompare(b.id));
   await Bun.write(join(out, "report.json"), JSON.stringify({ commit, dirty, rows }, null, 2));
   if (rows.some(row => "failure" in row)) process.exitCode = 1;
 }
