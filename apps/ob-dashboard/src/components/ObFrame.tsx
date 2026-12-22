@@ -9,8 +9,8 @@ import { AlertBell } from "./AlertBell.tsx";
 // OB-2207: the OB dashboard's header: the app name (the way home), the page nav, then the team filter, the alert
 // bell and the live badge. OS-24 (OB-2199 step 8): the nav lists only the pages that exist; OS-25 added Queue and
 // OS-27 Timeline, and OS-308 Overview. Below `md` AppShell moves the nav into its Menu, so every page stays reachable
-// on a phone. Projects sits right after Home and always links to bare /projects: its pages have their own sign-in and
-// workspaces, so the team filter does not travel there, and only sign-in omits the frame.
+// on a phone. Projects links to the workspace on screen and to Live from every other page. It has its own sign-in
+// and workspaces, so the team filter does not travel there, and only sign-in omits the frame.
 const PAGES = [
   { label: "Home", href: "/" },
   { label: "Projects", href: "/projects" },
@@ -75,12 +75,12 @@ export function ObFrame({ children, groups = [] }: { children: ReactNode; groups
       bleed="full"
       brand={
         <>
-          {/* On a phone the marker takes the place of the name, so the bell, live badge and Menu still fit. */}
+          {/* On a phone the marker takes the place of the name, so the bell, connection badge and Menu still fit. */}
           <AppShellBrand collapse={test} logo={<img src="/omnislash-logo-light.svg" alt="" />} label="OmniSlash" href={withTeam("/", selectedTeam)} />
           {test && <aside><strong><Pill tone="warn">TEST</Pill></strong></aside>}
         </>
       }
-      nav={<Tabs label="Pages" items={PAGES.map((p) => ({ label: p.label, href: p.href === "/projects" ? p.href : withTeam(p.href, selectedTeam), selected: p.href === "/projects" ? projects : pathname === p.href }))} />}
+      nav={<Tabs label="Pages" items={PAGES.map((p) => ({ label: p.label, href: p.href === "/projects" ? (test ? "/projects/test" : p.href) : withTeam(p.href, selectedTeam), selected: p.href === "/projects" ? projects : pathname === p.href }))} />}
       controls={
         <>
           {!projects && <Select
