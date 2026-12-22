@@ -29,6 +29,7 @@ type Row = {
   tone?: "ok" | "wait" | "hot" | "todo";
   owner?: string;
   due?: string;
+  overdue?: true;
   meta?: string;
 };
 
@@ -60,7 +61,12 @@ function rows(view: ScopingView, register: List): Row[] {
       }));
     case "decisions":
     case "signoffs":
-      return view[register].map(x => x.due ? { ...x, meta: "Due " + x.due } : x);
+      return view[register].map(x => ({
+        ...x,
+        ...(x.outcome && { answer: x.outcome }),
+        ...(x.due && { meta: "Due " + x.due }),
+        ...(register === "signoffs" && { status: x.open ? "Open" : "Closed", tone: x.open ? "wait" : "ok" }),
+      }));
     default:
       return view[register].map(x => ({
         ...x, status: !x.open ? "Closed" : x.blocking ? "Blocking" : "Open",
@@ -75,13 +81,19 @@ type Props = { view: ScopingView; register: Register; editor: Editor | undefined
 
 export function ScopingRegisters({ view, register, editor }: Props) {
   const [draft, edit] = useState<Draft>();
+  const addButton = useRef<HTMLButtonElement>(null);
   return <>
-    {editor && <ScopingEditor {...editor} register={register} draft={draft} edit={edit} />}
-    {register !== "readiness" && <RegisterList key={register} view={view} register={register} editor={draft ? undefined : editor} />}
+    {editor && <ScopingEditor {...editor} register={register} draft={draft} edit={edit} addButton={addButton} />}
+    {register !== "readiness" && <RegisterList edit={edit} addButton={addButton} key={register} view={view} register={register} editor={draft ? undefined : editor} />}
   </>;
 }
 
-function RegisterList({ view, register, editor }: Props & { register: List }) {
+function RegisterList({ view, register, editor, edit, addButton }: Props & {
+  register: List;
+  edit: (draft: Draft) => void;
+  addButton: React.RefObject<HTMLButtonElement | null>;
+}) {
+  const addKind = register === "scope" ? undefined : recordKinds[register];
   const heading = useRef<HTMLHeadingElement>(null);
   const [selected, select] = useState<{ row: Row; trigger: HTMLButtonElement }>();
   const [query, search] = useState("");
@@ -92,7 +104,8 @@ function RegisterList({ view, register, editor }: Props & { register: List }) {
   const owners = [...new Set(all.map(x => x.owner).filter((x): x is string => !!x))].sort();
   const statuses = register === "questions" || register === "risks" ? ["Open", "Blocking", "Closed"] :
     [...new Set(all.flatMap(x => x.status ? [x.status] : []))];
-  const ownerText = (x: Row) => hasOwner ? x.owner ?? "Unassigned" : "";
+  const ownerText = (x: Row) => owners.length ? x.owner ?? "Unassigned" : "";
+  const rowNote = (x: Row) => [ownerText(x), hasOwner && x.due && "Due " + x.due].filter(Boolean).join(" · ");
   const visible = all.filter(x =>
     (!status || status === x.status || (status === "Open" && x.status === "Blocking")) &&
     (!owner || (owner === "-" ? !x.owner : x.owner === owner.slice(1))) &&
@@ -106,41 +119,39 @@ function RegisterList({ view, register, editor }: Props & { register: List }) {
     <div className="flex flex-wrap items-center gap-3">
       <h2 ref={heading} tabIndex={-1} className="text-lg font-semibold">{register === "acceptance" ? "Acceptance criteria" : labels[register]}</h2>
       {register === "requirements" && (view.coverage === "draft" ? <StatusPill tone="wait">Draft</StatusPill> : <StatusPill tone="ok">Complete</StatusPill>)}
+      {all.length > 0 && <p role="status" className="text-sm">
+        {register === "scope" && `${view.scopeCounts.in} In · ${view.scopeCounts.out} Out · `}
+        Showing {visible.length} of {all.length}{hasOwner && !owners.length && " · No owners recorded"}
+      </p>}
+      {editor && addKind && <button ref={addButton} className={control + " ml-auto h-11 px-3"}
+        onClick={() => edit({ origin: register, kind: addKind, row: undefined })}>+ Add</button>}
     </div>
     {register === "signoffs" && <p>A condition listed here is not a signature.</p>}
     {!all.length ? <ProjectEmpty title="No entries yet"><p>{purpose[register]}</p></ProjectEmpty> : <>
-      <div className="flex flex-wrap items-end gap-3">
-        <label className="grid min-w-0 flex-auto">Search<input type="search" className={control} value={query} onChange={e => search(e.target.value)} /></label>
-        {statuses.length > 0 && <label className="grid min-w-0">{register === "requirements" ? "Priority" : "Status"}
-          <select className={control} value={status} onChange={e => selectStatus(e.target.value)}>
-            <option value="">All</option>
-            {statuses.map(s => <option key={s}>{s}</option>)}
-          </select>
-        </label>}
-        {hasOwner && <label className="grid min-w-0">Owner
-          <select className={control} value={owner} onChange={e => selectOwner(e.target.value)}>
-            <option value="">All</option>
-            {all.some(x => !x.owner) && <option value="-">Unassigned</option>}
-            {owners.map(o => <option key={o} value={"+" + o}>{o}</option>)}
-          </select>
-        </label>}
-        <button className={control} onClick={clear}>Clear filters</button>
+      <div className="flex flex-wrap gap-2">
+        <input type="search" aria-label="Search" placeholder="Search" className={control + " h-11 flex-auto max-sm:basis-full"} value={query} onChange={e => search(e.target.value)} />
+        {statuses.length > 0 && <select aria-label={register === "requirements" ? "Priority" : "Status"}
+          className={control + " h-11 max-sm:flex-1"} value={status} onChange={e => selectStatus(e.target.value)}>
+          <option value="">{register === "requirements" ? "Any priority" : "Any status"}</option>
+          {statuses.map(s => <option key={s}>{s}</option>)}
+        </select>}
+        {owners.length > 0 && <select aria-label="Owner" className={control + " h-11 max-sm:flex-1"} value={owner} onChange={e => selectOwner(e.target.value)}>
+          <option value="">Any owner</option>
+          {all.some(x => !x.owner) && <option value="-">Unassigned</option>}
+          {owners.map(o => <option key={o} value={"+" + o}>{o}</option>)}
+        </select>}
+        <button className={control + " h-11"} onClick={clear}>Clear filters</button>
       </div>
-      <p role="status" className="text-sm">
-        {register === "scope" && `${view.scopeCounts.in} In · ${view.scopeCounts.out} Out · `}
-        Showing {visible.length} of {all.length}
-      </p>
       {!visible.length ? <p>No matching records.</p> : <ul className="divide-y divide-neutral-200 rounded-lg border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
         {visible.map(x => <li key={x.key}>
           <button aria-haspopup="dialog" onClick={e => select({ row: x, trigger: e.currentTarget })}
             className="flex w-full items-baseline gap-3 px-3 py-2 text-left hover:bg-neutral-100 dark:hover:bg-neutral-800">
             <span className="max-w-1/4 font-mono">{x.key}</span>
-            <span className="min-w-0 flex-1">
-              <span className="font-medium">{x.title}</span>
-              {hasOwner && <span className="block text-sm text-neutral-600 dark:text-neutral-400">
-                {ownerText(x)}{x.due && " · Due " + x.due}
-              </span>}
+            <span className="min-w-0 flex-1 lg:flex lg:items-baseline lg:gap-3">
+              <span className="min-w-0 flex-1 font-medium">{x.title}</span>
+              {rowNote(x) && <span className="block text-sm text-neutral-600 lg:max-w-1/3 dark:text-neutral-400">{rowNote(x)}</span>}
             </span>
+            {x.overdue && <StatusPill tone="hot">Overdue</StatusPill>}
             {x.status && x.tone && <StatusPill tone={x.tone}>{x.status}</StatusPill>}
           </button>
         </li>)}
@@ -173,6 +184,12 @@ function ItemDialog({ row, trigger, register, editor, heading, close }: {
   function cancel() {
     if (!pending && (!dirty.current || window.confirm("Discard unsaved changes?"))) close();
   }
+  function back() {
+    if (pending || (dirty.current && !window.confirm("Discard unsaved changes?"))) return;
+    dirty.current = false;
+    edit(undefined);
+    closeButton.current?.focus();
+  }
   return <dialog ref={dialog} aria-labelledby="scoping-item" onCancel={e => { e.preventDefault(); cancel(); }}
     onClose={e => { if (!e.currentTarget.open) close(); }}
     onKeyDown={e => {
@@ -196,17 +213,18 @@ function ItemDialog({ row, trigger, register, editor, heading, close }: {
       <h2 id="scoping-item" className="min-w-0 text-lg font-semibold">{row.key} · {row.title || labels[register]}</h2>
       <button ref={closeButton} className={control + " shrink-0"} aria-disabled={pending} onClick={cancel}>Close</button>
     </div>
-    {draft && editor ? <ScopingEditor {...editor} register={register} draft={draft} edit={close} cancel={cancel} onPending={setPending} /> : <>
+    {draft && editor ? <ScopingEditor {...editor} register={register} draft={draft} edit={close} cancel={back} onPending={setPending} /> : <>
       {row.status && row.tone && <StatusPill tone={row.tone}>{row.status}</StatusPill>}
+      {row.overdue && <StatusPill tone="hot">Overdue</StatusPill>}
       {row.owner && <p>Owner · {row.owner}</p>}
       {row.meta && <p>{row.meta}</p>}
-      {register === "questions" && (row.answer || !row.open) && <div>
-        <h3 className="font-semibold">Answer</h3>
+      {(row.answer || (register === "questions" && !row.open)) && <div>
+        <h3 className="font-semibold">{register === "questions" ? "Answer" : "Outcome"}</h3>
         <p className="whitespace-pre-wrap">{row.answer || "No answer recorded."}</p>
       </div>}
       {record && <div className="flex flex-wrap items-center gap-3">
-        <button className={control} onClick={() => edit({ origin: register, row: record })}>Edit</button>
-        {register === "questions" && row.open && <Button onClick={() => edit({ origin: register, row: record, answer: true })}>Answer and close</Button>}
+        <button className={control} onClick={() => edit({ origin: register, kind: record.kind, row: record })}>Edit</button>
+        {register === "questions" && row.open && <Button onClick={() => edit({ origin: register, kind: record.kind, row: record, answer: true })}>Answer and close</Button>}
       </div>}
     </>}
   </dialog>;

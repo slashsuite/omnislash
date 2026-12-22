@@ -2,7 +2,7 @@
 import { scopingWrite } from "../src/server/jasper/scoping-write.ts";
 import { expect, test } from "bun:test";
 import { planAdd, planRead, planSet } from "../../cli/src/commands/plan.ts";
-import { inArray } from "../../cli/src/db/orm.ts";
+import { eq, inArray } from "../../cli/src/db/orm.ts";
 import { scopedGateView } from "../../cli/src/scoped-gate.ts";
 import { packStory } from "../../cli/test/pack-v2-story.ts";
 import { leaseRealPgDb } from "../../cli/test/pg/real-schema.ts";
@@ -118,10 +118,10 @@ test("Scoping screens answers and clears only the answered question's blocking g
   const session = { person: { personId, staff: true }, smoke: false };
   const target = { initiative: "PRJ-14", release: "R1" };
   const plan = { ...target, project: "intake" };
-  const q = await planAdd(s, { ...plan, kind: "question", title: "When?", blocking: true });
+  const q = await planAdd(s, { ...plan, kind: "question", title: "When?", due: "2001-01-01", blocking: true });
   const details = { owner: "Dispatch", due: "2027-01-12" };
   await planAdd(s, { ...plan, kind: "decision", title: "Use local time", ...details });
-  await planAdd(s, { ...plan, kind: "signoff", title: "Verify time", ...details });
+  const condition = await planAdd(s, { ...plan, kind: "signoff", title: "Verify time", ...details });
   const read = async () => (await loadScoping(s, target.initiative, target.release))!;
   const answer = (resolution: string, expect = 1) => scopingWrite(s, directory, session,
     { ...target, workspace: "live", kind: "question", id: q.id, expect, fields: {}, resolution });
@@ -131,15 +131,20 @@ test("Scoping screens answers and clears only the answered question's blocking g
   expect(JSON.stringify(reply)).not.toContain(card);
   expect(await answer(" ")).toEqual({ error: "Write an answer, then try again." });
   const before = await read();
+  expect(before.questions[0]?.overdue).toBe(true);
   expect(before.questions[0]).not.toHaveProperty("answer");
   expect(before.checks[0]!.gaps).toContain(q.key + " is blocking");
   expect(await answer("At noon")).toEqual({});
   expect(await answer("Later", 2)).toEqual({ error: "This record changed. Reload Scoping before editing again.", stale: true });
   const after = await read();
+  expect(after.questions[0]).not.toHaveProperty("overdue");
   expect(after.questions).toMatchObject([{ open: false, answer: "At noon" }]);
   expect(after.checks[0]!.gaps).not.toContain(q.key + " is blocking");
-  expect(after.decisions).toEqual([{ key: "D1", title: "Use local time", ...details }]);
-  expect(after.signoffs).toEqual([{ key: "SO1", title: "Verify time", ...details }]);
+  expect(after.decisions).toEqual([{ key: "D1", open: true, title: "Use local time", ...details }]);
+  expect(after.signoffs).toEqual([{ key: "SO1", open: true, title: "Verify time", ...details }]);
+  await s.q.update(s.t.item).set({ status: "closed" }).where(eq(s.t.item.id, condition.id));
+  await s.q.update(s.t.planningDetail).set({ resolution: "Verified" }).where(eq(s.t.planningDetail.item_id, condition.id));
+  expect((await read()).signoffs).toMatchObject([{ open: false, outcome: "Verified" }]);
 });
 
 async function livePack(s: Store) {
