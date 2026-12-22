@@ -1,8 +1,15 @@
 import type { Work } from "../../server/jasper/my-work.ts";
+import { ProjectEmpty } from "./ProjectEmpty.tsx";
 import { StatusPill } from "./StatusPill.tsx";
 
-export function MyWork({ data }: { data: Work | null }) {
+export function MyWork({ base, data }: { base: string; data: Work | null }) {
   if (!data) return <p>This page is not available to you.</p>;
+  if (data.owned === 0 && data.open === 0) return (
+    <ProjectEmpty title="No open checks assigned to you." link={{ href: base, label: "Open Projects" }}>
+      <p>An Intake or Scoping check shows here when it waits on a role that you hold.</p>
+      <p>Open Projects to see other steps waiting on your role or start a new request.</p>
+    </ProjectEmpty>
+  );
   const releases = new Map<string, typeof data.tasks>();
   for (const task of data.tasks) {
     const tasks = releases.get(task.id);

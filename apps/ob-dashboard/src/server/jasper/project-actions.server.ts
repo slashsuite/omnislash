@@ -1,3 +1,6 @@
+import { baselineView } from "../../../../cli/src/baseline.ts";
+import { processRecord } from "../../../../cli/src/current-process.ts";
+import { processAction, processNext } from "../../lib/process-next.ts";
 import type { Store } from "../../../../cli/src/db/store.ts";
 import { intakeView } from "../../../../cli/src/release-intake.ts";
 import { releaseRegister } from "../../../../cli/src/releases.ts";
@@ -38,9 +41,19 @@ export async function projectActions(store: Store, session: Session | null, quer
   async function worker() {
     for (let row = page.pop(); row; row = page.pop()) {
       const { stage, id } = row;
-      if (stage !== 1 && stage !== 3) continue;
+      if (stage > 3) continue;
       const [initiative, release] = id.split("/") as [string, string];
       try {
+        if (stage === 2) {
+          if (smoke) continue;
+          const view = await intakeView(store, staffDirectoryFor(store), person.personId, initiative, release);
+          if (view.kind !== "ok") continue;
+          const record = await processRecord(store, id);
+          const baseline = await baselineView(store, { initiative, release, workspace });
+          const action = processAction(processNext(record, baseline));
+          if (action) result[id] = action;
+          continue;
+        }
         const area = stage === 1 ? "intake" : "scoping";
         const view = stage === 1
           ? await intakeView(store, staffDirectoryFor(store), person.personId, initiative, release)

@@ -6,14 +6,14 @@ import { MyWork } from "../components/jasper/MyWork.tsx";
 afterEach(cleanup);
 
 it("explains the threshold and shows a confirmed empty queue", () => {
-  render(<MyWork data={{ owned: 3, near: 2, open: 0, tasks: [] }} />);
+  render(<MyWork base="/projects" data={{ owned: 3, near: 2, open: 0, tasks: [] }} />);
   expect(screen.getAllByRole("definition").map(el => el.textContent)).toEqual(["3", "0", "2"]);
   screen.getByText(/zero or one failed freeze check/);
   screen.getByText(/No open checks/);
 });
 
 it("retains successful actions and hides incomplete totals", () => {
-  render(<MyWork data={{ owned: 1, near: null, open: null, tasks: [
+  render(<MyWork base="/projects" data={{ owned: 1, near: null, open: null, tasks: [
     { id: "TEST-1/R1", title: "Orders", role: "PM", text: "Add acceptance criteria.", area: "scoping", check: "check-3" },
   ] }} />);
   screen.getByRole("alert");
@@ -23,14 +23,14 @@ it("retains successful actions and hides incomplete totals", () => {
 });
 
 it("shows no totals on denial", () => {
-  render(<MyWork data={null} />);
+  render(<MyWork base="/projects" data={null} />);
   screen.getByText(/not available/);
   expect(screen.queryByRole("definition")).toBeNull();
 });
 
 it("groups interleaved checks in release order and retains every destination", () => {
   const task = { id: "TEST-1/R1", title: "Orders", role: "PM", text: "Add criteria", area: "scoping", check: "criteria" } as const;
-  render(<MyWork data={{ owned: 2, near: 0, open: 3, tasks: [
+  render(<MyWork base="/projects" data={{ owned: 2, near: 0, open: 3, tasks: [
     task, { ...task, id: "TEST-2/R1", title: "Returns", text: "Review criteria" },
     { ...task, area: "intake", text: "Add sponsor", check: "sponsor" },
   ] }} />);
@@ -41,4 +41,12 @@ it("groups interleaved checks in release order and retains every destination", (
     ["Add sponsor", "/projects/releases/TEST-1/R1/intake"],
     ["Review criteria", "/projects/releases/TEST-2/R1/scoping"],
   ]);
+});
+
+it("directs people without releases or open checks to their workspace", () => {
+  render(<MyWork base="/projects/test" data={{ owned: 0, near: 0, open: 0, tasks: [] }} />);
+  screen.getByRole("heading", { name: "No open checks assigned to you." });
+  screen.getByText(/Intake or Scoping check shows here when it waits on a role that you hold/);
+  expect(screen.getByRole("link", { name: "Open Projects" }).getAttribute("href")).toBe("/projects/test");
+  expect(screen.queryByRole("definition")).toBeNull();
 });

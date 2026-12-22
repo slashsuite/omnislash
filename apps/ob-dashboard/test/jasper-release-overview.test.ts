@@ -82,12 +82,14 @@ test("projects only five open questions by blocking, due date and numeric key af
   }
   const closed = await planAdd(store, { ...input, title: "Answered", due: "2025-12-01" });
   await planResolve(store, closed.id, { expect: closed.revision, resolution: "Confirmed" });
-  const data = await releaseOverview(store, session, "PRJ-14", "R1");
+  const data = await releaseOverview(store, session, "PRJ-14", "R1", Date.parse("2026-02-02T12:00Z"));
   if (data.kind !== "ok") throw new Error("Missing overview");
   expect(data.overview.questions).toBe(6);
   expect(data.overview.questionTotal).toBe(7);
   const rows = data.overview.nextQuestions;
+  expect(data.overview.blocking).toBe(4);
+  expect(rows?.map(row => row.overdue)).toEqual([true, false, false, false, true]);
   expect(rows?.map(row => row.key)).toEqual(["Q4", "Q2", "Q10", "Q3", "Q1"]);
-  expect(rows?.[0]).toEqual({ key: "Q4", blocking: true, title: "Check Q4", owner: "Sam", due: "2026-02-01" });
-  expect(rows?.[3]).toEqual({ key: "Q3", blocking: true, title: "Check Q3", owner: null, due: null });
+  expect(rows?.[0]).toEqual({ key: "Q4", blocking: true, title: "Check Q4", owner: "Sam", due: "2026-02-01", overdue: true });
+  expect(rows?.[3]).toEqual({ key: "Q3", blocking: true, title: "Check Q3", owner: null, due: null, overdue: false });
 });

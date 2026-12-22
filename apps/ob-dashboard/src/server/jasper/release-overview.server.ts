@@ -19,6 +19,7 @@ export async function releaseOverview(store: Store, session: Session | null, ini
   const result = await scopingFor(store, person, initiative, release, smoke ? undefined : person.personId);
   const scope = result.signedIn ? result.view : null;
 
+  const today = new Date(now).toISOString().slice(0, 10);
   const open = scope?.questions.filter(question => question.open);
   const nextQuestions = open?.sort((a, b) =>
     Number(b.blocking) - Number(a.blocking)
@@ -26,7 +27,7 @@ export async function releaseOverview(store: Store, session: Session | null, ini
     || (a.due ?? "").localeCompare(b.due ?? "")
     || a.key.localeCompare(b.key, "en", { numeric: true })
   ).slice(0, 5).map(({ key, title, blocking, owner, due }) => ({
-    key, title, blocking, owner: owner ?? null, due: due ?? null,
+    key, title, blocking, owner: owner ?? null, due: due ?? null, overdue: !!due && due < today,
   })) ?? null;
 
   const section = async (area: "intake" | "scoping", checks: typeof view.checks | undefined) => {
@@ -39,7 +40,6 @@ export async function releaseOverview(store: Store, session: Session | null, ini
     return { passed: checks.length - waiting.length, total: checks.length, waiting };
   };
 
-  const today = new Date(now).toISOString().slice(0, 10);
   const target = { initiative, release, workspace } as const;
   const intakeDates = await deadlinesFor(store, session, { ...target, area: "intake" }, view.checks, today);
   const scopeDates = scope && await deadlinesFor(store, session, { ...target, area: "scoping" }, scope.checks, today);
@@ -60,6 +60,7 @@ export async function releaseOverview(store: Store, session: Session | null, ini
       intake: await section("intake", view.checks),
       scoping: await section("scoping", scope?.checks),
       questions: open?.length ?? null,
+      blocking: open?.filter(question => question.blocking).length ?? null,
       questionTotal: scope?.questions.length ?? null,
       nextQuestions,
       scope: scope?.scopeCounts ?? null,

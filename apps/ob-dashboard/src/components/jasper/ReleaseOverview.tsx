@@ -7,7 +7,7 @@ const unavailable = "Unavailable";
 
 export function ReleaseOverview({ data }: { data: Data }) {
   const { initiative, release, workspace, stage, state, stageName, overview } = data;
-  const { days, intake, scoping, questions, questionTotal, nextQuestions, scope } = overview;
+  const { days, intake, scoping, questions, questionTotal, blocking, nextQuestions, scope } = overview;
   const base = `/projects/releases/${initiative}/${release}/`;
   const register = base + "scoping?register=questions";
   const progress = [
@@ -17,6 +17,18 @@ export function ReleaseOverview({ data }: { data: Data }) {
     ["Question closure", questions !== null && questionTotal !== null
       ? { passed: questionTotal - questions, total: questionTotal } : null],
   ] as const;
+  const split: Record<string, Part[] | null> = {
+    "Scope decisions": scope && [
+      ["In", scope.in, "bg-emerald-500"],
+      ["Out", scope.out, "bg-amber-500"],
+      ["Undecided", scope.total - scope.in - scope.out, "bg-current/15"],
+    ],
+    "Question closure": questions !== null && questionTotal !== null && blocking !== null ? [
+      ["Closed", questionTotal - questions, "bg-emerald-500"],
+      ["Not blocking", questions - blocking, "bg-amber-500"],
+      ["Blocking", blocking, "bg-red-500"],
+    ] : null,
+  };
   const steering = workspace === "test" ? "/projects/test/steering" : "/projects/steering";
   const [href, label] = stage === 1 ? [base + "intake", "Intake"]
     : stage === 2 ? [base + "current-process", "Current process"]
@@ -52,12 +64,13 @@ export function ReleaseOverview({ data }: { data: Data }) {
         </div>
         {!nextQuestions?.length ? <p className="mt-3">{nextQuestions ? "No open questions" : unavailable}</p> :
           <ol className="divide-y divide-current/15">
-            {nextQuestions.map(({ key, title, blocking, owner, due }) => <li key={key}>
+            {nextQuestions.map(({ key, title, blocking, owner, due, overdue }) => <li key={key}>
               <a href={register} className="block py-3 [overflow-wrap:anywhere]">
                 <span className="flex flex-wrap items-center gap-2 text-sm">
                   {key} {blocking && <StatusPill tone="hot">Blocking</StatusPill>}
                   {owner && <span>{owner}</span>}
                   {due && <time dateTime={due}>Due {due}</time>}
+                  {overdue && <StatusPill tone="hot">Overdue</StatusPill>}
                 </span>
                 <span className="underline underline-offset-4">{title}</span>
               </a>
@@ -71,7 +84,7 @@ export function ReleaseOverview({ data }: { data: Data }) {
             <span>{name}</span>
             <span className="text-sm tabular-nums">{!counts ? unavailable : counts.total ? `${counts.passed}/${counts.total}` : "No items"}</span>
           </div>
-          {counts && counts.total > 0 && (name === "Scope decisions" && scope ? <ScopeBar scope={scope} /> : (
+          {counts && counts.total > 0 && (split[name] ? <SplitBar name={name} parts={split[name]} /> : (
             <div role="progressbar" aria-label={name} aria-valuemin={0} aria-valuenow={counts.passed}
               aria-valuemax={counts.total} className="mt-1 h-2 overflow-hidden rounded-full bg-current/15">
               <div className="h-full bg-emerald-500" style={{ width: counts.passed / counts.total * 100 + "%" }} />
@@ -107,14 +120,11 @@ export function ReleaseOverview({ data }: { data: Data }) {
   </>;
 }
 
-function ScopeBar({ scope }: { scope: NonNullable<Data["overview"]["scope"]> }) {
-  const parts = [
-    ["In", scope.in, "bg-emerald-500"],
-    ["Out", scope.out, "bg-amber-500"],
-    ["Undecided", scope.total - scope.in - scope.out, "bg-current/15"],
-  ] as const;
+type Part = [label: string, count: number, color: string];
+
+function SplitBar({ name, parts }: { name: string; parts: Part[] }) {
   return <>
-    <div role="img" aria-label={"Scope decisions: " + parts.map(([label, count]) => label + " " + count).join(", ")}
+    <div role="img" aria-label={name + ": " + parts.map(([label, count]) => label + " " + count).join(", ")}
       className="mt-1 flex h-2 overflow-hidden rounded-full">
       {parts.map(([label, count, color]) => <span key={label} className={color} style={{ flex: count }} />)}
     </div>

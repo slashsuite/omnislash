@@ -90,7 +90,7 @@ describe("Projects home", () => {
 it("keeps the title first and routes each next action to its stage in Test", async () => {
   fetchActions.mockResolvedValueOnce({ "PRJ-1/R1": { role: "CEO", text: "Assign a sponsor." } });
   render(<Projects base="/projects/test" data={DATA} />);
-  expect(screen.getAllByText("Loading…")).toHaveLength(4);
+  expect(screen.getAllByText("Loading…")).toHaveLength(6);
   expect(await screen.findByText("CEO")).toBeTruthy();
   const links = screen.getAllByRole("link");
   expect(links[0]!.textContent).toBe("Project 1");
@@ -104,7 +104,7 @@ it("keeps the title first and routes each next action to its stage in Test", asy
 it("fetches visible actions and keeps stage links after paging back to a failed request", async () => {
   fetchActions.mockResolvedValueOnce({}).mockRejectedValueOnce(new Error("offline"));
   show(DATA);
-  expect(fetchActions).toHaveBeenCalledWith({ data: { workspace: "live", ids: ["PRJ-1/R1", "PRJ-3/R1", "PRJ-8/R1", "PRJ-10/R1"] } });
+  expect(fetchActions).toHaveBeenCalledWith({ data: { workspace: "live", ids: ["PRJ-1/R1", "PRJ-2/R1", "PRJ-3/R1", "PRJ-8/R1", "PRJ-9/R1", "PRJ-10/R1"] } });
   fireEvent.click(screen.getByRole("button", { name: "Next" }));
   expect(screen.getByText("11–14 of 14")).toBeTruthy();
   expect(screen.queryByText("Project 1")).toBeNull();

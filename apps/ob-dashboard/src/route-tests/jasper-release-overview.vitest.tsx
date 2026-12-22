@@ -10,10 +10,10 @@ const release: ComponentProps<typeof ReleaseOverview>["data"] = {
   kind: "ok", workspace: "test", initiative: "TEST-1", release: "R1", stage: 1, state: "active",
   stageName: "Intake", title: "Stock", business: "Sales", requester: null, sponsor: null, version: null,
   overview: {
-    days: 1, questions: 2, scope: { in: 12, out: 4, total: 20 }, questionTotal: 3,
+    days: 1, questions: 2, blocking: 1, scope: { in: 12, out: 4, total: 20 }, questionTotal: 3,
     nextQuestions: [
-      { key: "Q2", title: "Which warehouse?", blocking: true, owner: "Sam", due: "2026-01-02" },
-      { key: "Q3", title: "Which shift?", blocking: false, owner: null, due: null },
+      { key: "Q2", title: "Which warehouse?", blocking: true, owner: "Sam", due: "2026-01-02", overdue: true },
+      { key: "Q3", title: "Which shift?", blocking: false, owner: null, due: null, overdue: false },
     ],
     intake: { passed: 4, total: 5, waiting: [{ id: "sponsor", role: "CEO", name: null, text: "Assign a sponsor." }] },
     scoping: { passed: 12, total: 13, waiting: [{ id: "cost", role: "Architect", name: "Sam Lee", text: "Record the cost estimate." }] },
@@ -61,7 +61,7 @@ it("distinguishes passing checks from unavailable facts", () => {
   rerender(<ReleaseOverview data={{ ...release, stage: 3, overview: all }} />);
   expect(href(/^Next step Open Scoping/)).toBe(base + "/scoping");
   rerender(<ReleaseOverview data={{ ...release, overview: {
-    days: null, scope: null, questions: null, questionTotal: null, nextQuestions: null, intake: null, scoping: null,
+    days: null, scope: null, questions: null, blocking: null, questionTotal: null, nextQuestions: null, intake: null, scoping: null,
   } }} />);
   expect(screen.queryByText("All checks passed.")).toBeNull();
   expect(screen.getAllByText("Unavailable")).toHaveLength(10);
@@ -72,11 +72,13 @@ it("distinguishes passing checks from unavailable facts", () => {
 
 it("labels progress with the exact counts and links dated and undated questions to this release", () => {
   render(<ReleaseOverview data={release} />);
+  screen.getByRole("img", { name: "Question closure: Closed 1, Not blocking 1, Blocking 1" });
+  screen.getByText("Overdue");
   const scope = screen.getByRole("img", { name: "Scope decisions: In 12, Out 4, Undecided 4" });
   expect(scope.parentElement?.textContent).toContain("16/20");
   for (const label of ["In 12", "Out 4", "Undecided 4"]) screen.getByText(label);
   for (const [name, done, total] of [
-    ["Sponsor review", 4, 5], ["Freeze readiness", 12, 13], ["Question closure", 1, 3],
+    ["Sponsor review", 4, 5], ["Freeze readiness", 12, 13],
   ] as const) {
     const bar = screen.getByRole("progressbar", { name });
     expect(bar.getAttribute("aria-valuemin")).toBe("0");
@@ -84,12 +86,12 @@ it("labels progress with the exact counts and links dated and undated questions 
     expect(bar.getAttribute("aria-valuemax")).toBe(String(total));
     expect(bar.parentElement?.textContent).toContain(done + "/" + total);
   }
-  for (const name of [/Q2 Blocking Sam Due 2026-01-02 Which warehouse/, /^Q3 Which shift/, /View all questions/])
+  for (const name of [/Q2 Blocking Sam Due 2026-01-02 Overdue Which warehouse/, /^Q3 Which shift/, /View all questions/])
     expect(href(name)).toBe(base + "/scoping?register=questions");
 });
 
 it("shows completed progress and omits bars for empty registers", () => {
-  const complete = { ...overview, questions: 0, nextQuestions: [], scope: { in: 1, out: 2, total: 3 } };
+  const complete = { ...overview, questions: 0, blocking: 0, nextQuestions: [], scope: { in: 1, out: 2, total: 3 } };
   const { rerender } = render(<ReleaseOverview data={{ ...release, overview: complete }} />);
   expect(screen.getAllByText("3/3")).toHaveLength(2);
   expect(screen.getByText("No open questions")).toBeTruthy();

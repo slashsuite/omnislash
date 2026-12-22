@@ -1,3 +1,4 @@
+import { processNext } from "../../lib/process-next.ts";
 import { Button } from "@slashsuite/ui-react";
 import { CheckGaps } from "./CheckActions.tsx";
 import { ProcessGates } from "./ProcessGates.tsx";
@@ -184,19 +185,7 @@ export function CurrentProcessPage({
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const next = hold
-    ? "Information officer to resolve the hold"
-    : stage !== 2 || state !== "active"
-      ? "Review only"
-      : record.corrections.length
-        ? "PM to complete the evidence"
-        : !record.process && !record.data
-          ? "Process owner and data owner to validate"
-          : !record.process
-            ? "Process owner to validate"
-            : !record.data
-              ? "Data owner to validate"
-              : view.baseline.next;
+  const next = !hold && (stage !== 2 || state !== "active") ? "Review only" : processNext(record, view.baseline);
   return (
     <div className="space-y-5">
       <p>

@@ -24,16 +24,16 @@ function Gate({ number, title, rule, children }: {
   );
 }
 
-function Rows({ rows, none }: { rows: [string, string][][]; none?: string | undefined }) {
+function Rows({ rows, none, table }: { rows: [string, string][][]; none?: string | undefined; table?: boolean }) {
   if (!rows.length) return <p>{none ?? "Not recorded"}</p>;
   return (
     <ol className="divide-y divide-current/20">
       {rows.map((row, index) => (
-        <li key={index} className="py-3 first:pt-0 last:pb-0">
-          <dl className="grid gap-3 sm:grid-cols-3">
+        <li key={index} className={`py-3 first:pt-0 last:pb-0 ${table ? "lg:py-2" : ""}`}>
+          <dl className={`grid gap-3 sm:grid-cols-3 ${table ? "lg:grid-cols-[2fr_2fr_2fr_1fr_3fr]" : ""}`}>
             {row.map(([label, value]) => (
               <div key={label}>
-                <dt className="text-sm font-medium">{label}</dt>
+                <dt className={`text-sm font-medium ${table && index ? "lg:sr-only" : ""}`}>{label}</dt>
                 <dd className="whitespace-pre-wrap">{value || "Not recorded"}</dd>
               </div>
             ))}
@@ -41,6 +41,20 @@ function Rows({ rows, none }: { rows: [string, string][][]; none?: string | unde
         </li>
       ))}
     </ol>
+  );
+}
+
+function DataMap({ fields }: { fields: Evidence["fields"] }) {
+  const map = <Rows table rows={fields.map(row => [
+    ["Field name", row.name], ["Current location", row.location], ["True source", row.source],
+    ["Sensitive", row.sensitive ? "Yes" : "No"], ["Planned handling", row.handling],
+  ])} />;
+  if (fields.length <= 10) return map;
+  return (
+    <details className="open:space-y-3">
+      <summary className="cursor-pointer">Show {fields.length} fields, {fields.filter(row => row.sensitive).length} sensitive</summary>
+      {map}
+    </details>
   );
 }
 
@@ -101,7 +115,7 @@ function ProcessWalk({ steps }: { steps: Evidence["steps"] }) {
             )}
             <div className={`grid min-w-0 flex-1 items-center gap-2 rounded-lg bg-current/5 px-3 py-2 whitespace-pre-wrap sm:grid-cols-[1fr_1fr_2fr] sm:gap-4 ${map ? "lg:grid-cols-1 lg:gap-1 lg:bg-transparent lg:p-0" : ""}`}>
               <strong className="font-semibold"><span className="sr-only">Role: </span>{lane || "Not recorded"}</strong>
-              <span className={`max-w-full justify-self-start rounded-md bg-teal-950 px-2 py-1 text-sm text-teal-200 ${map ? path === "Main" ? "lg:hidden" : "lg:order-last" : ""}`}>
+              <span className={`max-w-full justify-self-start rounded-md bg-teal-950 px-2 py-1 text-sm text-teal-200 ${path === "Main" ? "max-sm:hidden" : ""} ${map ? path === "Main" ? "lg:hidden" : "lg:order-last" : ""}`}>
                 Path: {path || "Not recorded"}
               </span>
               <p><span className="sr-only">Step: </span>{step || "Not recorded"}</p>
@@ -134,10 +148,7 @@ export function ProcessGates({ evidence, drafter }: { evidence: Evidence | null;
           rows={evidence.handoffs.map(row => [["Handoff today", row.today], ["New home", row.destination]])} />
       </Gate>
       <Gate number={4} title="Data map" rule="at least one field is listed and each field has a name, current location, true source, sensitivity and planned handling.">
-        <Rows rows={evidence.fields.map(row => [
-          ["Field name", row.name], ["Current location", row.location], ["True source", row.source],
-          ["Sensitive", row.sensitive ? "Yes" : "No"], ["Planned handling", row.handling],
-        ])} />
+        <DataMap fields={evidence.fields} />
       </Gate>
     </div>
   );

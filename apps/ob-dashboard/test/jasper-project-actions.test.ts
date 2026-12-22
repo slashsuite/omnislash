@@ -1,3 +1,4 @@
+import { processAction, processNext } from "../src/lib/process-next.ts";
 import { expect, test } from "bun:test";
 import { setConfig } from "../../cli/src/config.ts";
 import { sqliteStoreFor } from "../../cli/src/db/store.ts";
@@ -53,4 +54,27 @@ test("passing every check leaves a stage-specific review action", () => {
   const checks = [{ id: "overlap", label: "Overlap", pass: true, gaps: [] }];
   expect(firstAction("intake", checks)).toEqual({ role: "Sponsor", text: "Review intake" });
   expect(firstAction("scoping", checks)).toEqual({ role: "PM", text: "Review readiness" });
+});
+
+test("only staff with access to Current process see its next action", async () => {
+  const { store, person } = await world();
+  const request = { ...query, ids: ["PRJ-19/R1"] };
+  expect(await projectActions(store, { person, smoke: false }, request)).toEqual({
+    "PRJ-19/R1": { role: "PM", text: "Complete the evidence." },
+  });
+  expect(await projectActions(store, { person, smoke: true }, request)).toEqual({});
+  expect(await projectActions(store, { person: { ...person, personId: -1 }, smoke: false }, request)).toEqual({});
+});
+
+test("holds precede corrections, validation and baseline actions", () => {
+  const record = { hold: false, corrections: [] as string[], process: false, data: false };
+  const action = (facts: Partial<typeof record>) =>
+    processAction(processNext({ ...record, ...facts }, { next: "PM and information officer to agree" }));
+  expect(action({ hold: true, corrections: ["Missing"] })?.role).toBe("IO");
+  expect(action({ corrections: ["Missing"] })?.role).toBe("PM");
+  expect(action({})?.role).toBe("Process owner and data owner");
+  expect(action({ data: true })?.role).toBe("Process owner");
+  expect(action({ process: true })?.role).toBe("Data owner");
+  expect(action({ process: true, data: true })).toEqual({ role: "PM and IO", text: "Agree." });
+  expect(processAction("Site calendar confirmation required")).toBeNull();
 });

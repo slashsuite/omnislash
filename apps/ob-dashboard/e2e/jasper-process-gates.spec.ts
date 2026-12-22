@@ -33,6 +33,8 @@ for (const workspace of ["live", "test"]) {
     await expect(steps).toHaveText([
       /^1Role: Stock clerk.*Path: Main.*Count stock/, /^2Role: Supervisor.*Path: Recount.*Check discrepancies/,
     ]);
+    await expect(list.getByText("Path: Main")).toBeHidden();
+    await expect(list.getByText("Path: Recount")).toBeVisible();
     if (phone) {
       await expect(diagram).toHaveCount(0);
     } else {
