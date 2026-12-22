@@ -1,26 +1,37 @@
+import { useEffect } from "react";
 import { registers, type Register } from "../../components/jasper/ScopingRegisters.tsx";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
-import { ScopingPage } from "../../components/jasper/ScopingPage.tsx";
+import { ScopingPage, sections, type ReadinessSection } from "../../components/jasper/ScopingPage.tsx";
 import { getScoping, saveJasperConditions, saveJasperCost, saveJasperOverlap, saveJasperPlan, saveJasperMeasure, saveJasperScoping } from "../../server/jasper/scoping.ts";
 
 export const Route = createFileRoute("/projects/releases/$initiative/$release/scoping")({
-  validateSearch: (search): { register?: Register | undefined } => {
+  validateSearch: (search): { register?: Register | undefined; section?: ReadinessSection | undefined } => {
     const register = registers.find(key => key === search.register);
-    return { register: register === "readiness" ? undefined : register };
+    const section = sections.find(key => key === search.section);
+    return { section: section === "checks" ? undefined : section, register: register === "readiness" ? undefined : register };
   },
   loader: ({ params }) => getScoping({ data: { initiative: params.initiative, release: params.release } }),
   component: Scoping,
 });
 
 function Scoping() {
-  const { register = "readiness" } = Route.useSearch();
+  const { register = "readiness", section } = Route.useSearch();
   const navigate = Route.useNavigate();
+  // A fragment on the initial load can arrive before Tabs listens for beforematch.
+  useEffect(() => {
+    const hash = window.location.hash.slice(1);
+    if (hash.startsWith("action-") && document.getElementById(hash)?.closest('[hidden]')) {
+      void navigate({ search: {}, hash, replace: true });
+    }
+  }, [navigate]);
   const result = Route.useLoaderData();
   const router = useRouter();
   const params = Route.useParams();
   return (
     <ScopingPage
       register={register}
+      section={section}
+      onSection={next => void navigate({ search: next === "checks" ? {} : { section: next }, resetScroll: false })}
       onRegister={next => void navigate({ search: next === "readiness" ? {} : { register: next } })}
       checkContext={"checkContext" in result ? result.checkContext : undefined}
       view={result.signedIn ? result.view : null}

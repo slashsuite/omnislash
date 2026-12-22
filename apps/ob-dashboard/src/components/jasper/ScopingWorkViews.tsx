@@ -54,7 +54,7 @@ export function ScopingWork({ view }: { view: ScopingView }) {
     }
   }
 
-  return <section aria-label="Release work" className="space-y-3 border-t border-neutral-200 pt-6 dark:border-neutral-800">
+  return <section aria-label="Release work" className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="text-lg font-semibold">Release work</h2>
       <div className="flex rounded-lg border border-neutral-300 p-1 dark:border-neutral-700">
