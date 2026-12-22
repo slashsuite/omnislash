@@ -66,20 +66,33 @@ it("submits only team totals and offers recovery after a stale edit", async () =
 
 
 it("keeps the walk in saved order and distinguishes explicit none from missing evidence", () => {
+  const long = "Inventory".repeat(20);
   render(<ProcessGates drafter={null} evidence={{
     steps: [
       { lane: "Clerk", path: "Main", step: "Count" },
       { lane: "Lead", path: "Alternate", step: "Review" },
+      { lane: long, path: "Main", step: long },
+      { lane: "", path: long, step: "" },
+      { lane: "Lead", path: "", step: "Close" },
     ],
     noExceptions: true, exceptions: [], noHandoffs: true, handoffs: [],
     fields: [{ name: "Item", location: "Shelf", source: "List", sensitive: false, handling: "Keep" }],
   }} />);
   expect(screen.getAllByRole("heading").map(node => node.textContent)).toEqual(["Process walk", "Exceptions", "Handoffs", "Data map"]);
   const walk = within(screen.getByRole("region", { name: "Process walk" }));
-  expect(walk.getAllByRole("listitem").map(row => row.textContent)).toEqual(["RoleClerkPathMainStepCount", "RoleLeadPathAlternateStepReview"]);
+  const flow = within(walk.getByRole("list", { name: "Recorded steps" }));
+  expect(flow.getAllByRole("listitem").map(row => row.textContent)).toEqual([
+    "1Role: ClerkPath: MainStep: Count",
+    "2Role: LeadPath: AlternateStep: Review",
+    `3Role: ${long}Path: MainStep: ${long}`,
+    `4Role: Not recordedPath: ${long}Step: Not recorded`,
+    "5Role: LeadPath: Not recordedStep: Close",
+  ]);
   expect(screen.getByText("No exceptions")).toBeTruthy();
   expect(screen.getByText("No handoffs")).toBeTruthy();
-  expect(screen.queryByText("Not recorded")).toBeNull();
+  for (const name of ["Exceptions", "Handoffs"]) {
+    expect(within(screen.getByRole("region", { name })).queryByText("Not recorded")).toBeNull();
+  }
   expect(screen.getByText("No")).toBeTruthy();
   expect(screen.getByText("Keep")).toBeTruthy();
   expect(screen.getAllByText("Lead · Process owner")).toHaveLength(3);
