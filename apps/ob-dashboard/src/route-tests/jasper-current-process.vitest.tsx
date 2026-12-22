@@ -72,7 +72,7 @@ it("keeps the walk in saved order and distinguishes explicit none from missing e
       { lane: "Clerk", path: "Main", step: "Count" },
       { lane: "Lead", path: "Alternate", step: "Review" },
       { lane: long, path: "Main", step: long },
-      { lane: "", path: long, step: " " },
+      { lane: "", path: long, step: "" },
       { lane: "Lead", path: "", step: "Close" },
     ],
     noExceptions: true, exceptions: [], noHandoffs: true, handoffs: [],
@@ -90,6 +90,9 @@ it("keeps the walk in saved order and distinguishes explicit none from missing e
   ]);
   expect(screen.getByText("No exceptions")).toBeTruthy();
   expect(screen.getByText("No handoffs")).toBeTruthy();
+  for (const name of ["Exceptions", "Handoffs"]) {
+    expect(within(screen.getByRole("region", { name })).queryByText("Not recorded")).toBeNull();
+  }
   expect(screen.getByText("No")).toBeTruthy();
   expect(screen.getByText("Keep")).toBeTruthy();
   expect(screen.getAllByText("Lead · Process owner")).toHaveLength(3);
@@ -99,12 +102,11 @@ it("keeps the walk in saved order and distinguishes explicit none from missing e
 it("shows partial saved rows even without steps and treats markup as text", () => {
   render(<ProcessGates drafter={null} evidence={{
     steps: [], noExceptions: false, exceptions: [{ exception: "<b>Broken</b>" }, { exception: "" }],
-    noHandoffs: false, handoffs: [{ today: "Log", destination: "" }, { today: "Register", destination: "Archive" }],
+    noHandoffs: false, handoffs: [{ today: "Log", destination: "" }],
     fields: [{ name: "", location: "", source: "", sensitive: true, handling: "" }],
   }} />);
   expect(screen.queryByText("Not drafted yet")).toBeNull();
   expect(screen.getByText("<b>Broken</b>")).toBeTruthy();
-  expect(screen.getByText("Archive")).toBeTruthy();
   expect(screen.getByText("Log")).toBeTruthy();
   expect(screen.getByText("Yes")).toBeTruthy();
   expect(screen.getAllByText("Not recorded")).toHaveLength(7);

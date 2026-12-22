@@ -48,7 +48,7 @@ function ProcessWalk({ steps }: { steps: Evidence["steps"] }) {
   if (!steps.length) return <p>Not recorded</p>;
   return (
     <>
-      <p className="text-sm">Arrows show recorded order only.</p>
+      {steps.length > 1 && <p className="text-sm">Arrows show recorded order only.</p>}
       <ol aria-label="Recorded steps" role="list">
         {steps.map(({ lane, path, step }, index) => (
           <li key={index} className="relative flex items-start gap-3 pb-4 last:pb-0">
@@ -61,11 +61,11 @@ function ProcessWalk({ steps }: { steps: Evidence["steps"] }) {
               </span>
             )}
             <div className="grid min-w-0 flex-1 items-center gap-2 rounded-lg bg-slate-800 px-3 py-2 whitespace-pre-wrap sm:grid-cols-[1fr_1fr_2fr] sm:gap-4">
-              <strong className="font-semibold"><span className="sr-only">Role: </span>{lane.trim() || "Not recorded"}</strong>
+              <strong className="font-semibold"><span className="sr-only">Role: </span>{lane || "Not recorded"}</strong>
               <span className="max-w-full justify-self-start rounded-md bg-teal-950 px-2 py-1 text-sm text-teal-200">
-                Path: {path.trim() || "Not recorded"}
+                Path: {path || "Not recorded"}
               </span>
-              <p><span className="sr-only">Step: </span>{step.trim() || "Not recorded"}</p>
+              <p><span className="sr-only">Step: </span>{step || "Not recorded"}</p>
             </div>
           </li>
         ))}

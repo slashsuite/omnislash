@@ -29,7 +29,7 @@ for (const workspace of ["live", "test"]) {
     await expect(page.locator("html[data-hydrated]")).toBeAttached();
     const steps = page.getByRole("list", { name: "Recorded steps" }).getByRole("listitem");
     await expect(steps).toContainText([
-      /1.*Stock clerk.*Path: Main.*Count stock/, /2.*Supervisor.*Path: Recount.*Check discrepancies/,
+      /^1Role: Stock clerk.*Path: Main.*Count stock/, /^2Role: Supervisor.*Path: Recount.*Check discrepancies/,
     ]);
     for (const row of await steps.all()) {
       await expect(row).toBeVisible();
