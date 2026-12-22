@@ -18,6 +18,7 @@ import { RELEASE_STAGES } from "../../../../cli/src/releases.ts";
 
 export { NOT_RECORDED } from "../../../../cli/src/release-facts.ts";
 
+type Entry = { key: string; title: string; owner?: string; due?: string };
 type Issue = { key: string; title: string; blocking: boolean; open: boolean; owner?: string; due?: string };
 
 export type ScopingView = {
@@ -26,8 +27,10 @@ export type ScopingView = {
   scopeCounts: { total: number; in: number; out: number };
   requirements: { key: string; title: string; priority: "must" | "should" | "could"; scopeKey?: string; owner?: string; step?: number }[];
   criteria: { key: string; title: string; covers: string[] }[];
-  questions: (Issue & { testKey?: string })[];
+  questions: (Issue & { answer?: string; testKey?: string })[];
   risks: Issue[];
+  decisions: Entry[];
+  signoffs: Entry[];
   popia: { key: string; discovery: boolean; decision: "cleared" | "not_applicable" | "adverse" | "open" }[];
   coverage: "draft" | "complete";
   measure?: Awaited<ReturnType<typeof measureRecord>>;
@@ -73,7 +76,9 @@ export async function loadScoping(s: Store, initiative: string, release: string,
     }),
   );
   const criteria = of("criterion").map((x) => ({ key: x.key, title: x.title, covers: x.covers ? [x.covers] : [] }));
-  const questions = of("question").map((x) => omitEmpty({ ...issue(x), testKey: opt(x.test_key) }));
+  const questions = of("question").map((x) => omitEmpty({ ...issue(x), answer: opt(x.resolution), testKey: opt(x.test_key) }));
+  const entries = (kind: "decision" | "signoff") => of(kind).map(x =>
+    omitEmpty({ key: x.key, title: x.title, owner: opt(x.owner), due: opt(x.due) }));
   const risks = of("risk").map(issue);
   // Only the id, the discovery mark and the decision state: never the evidence or reasons behind them.
   const popiaRows = (await s.q.select().from(p))
@@ -149,6 +154,8 @@ export async function loadScoping(s: Store, initiative: string, release: string,
     criteria,
     questions,
     risks,
+    decisions: entries("decision"),
+    signoffs: entries("signoff"),
     popia,
     coverage: coverageState(facts),
     measure,

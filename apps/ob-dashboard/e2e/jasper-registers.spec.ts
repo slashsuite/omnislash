@@ -31,7 +31,7 @@ for (const workspace of ["live", "test"]) {
     const add = page.getByRole("button", { name: "+ Add", exact: true });
     const capture = async (state: string) => {
       await expectNoSideScroll(page, page.viewportSize()!.width);
-      await page.screenshot({ path: join(tmpdir(), "register-shots", `${workspace}-${viewport}-${state}.png`) });
+      await page.screenshot({ scale: "css", animations: "disabled", path: join(tmpdir(), "register-shots", `${workspace}-${viewport}-${state}.png`) });
     };
     await expect(page.getByText("No entries yet")).toBeVisible();
     await capture("empty");
@@ -73,6 +73,25 @@ for (const workspace of ["live", "test"]) {
     await expect(dialog).toHaveCount(0);
     const saved = page.getByText(updated, { exact: true });
     await expect(saved).toBeVisible();
+    await chip(/^Questions/).click();
+    await add.click();
+    await title.fill("Which time zone?");
+    await expect(page.getByLabel("Blocking", { exact: true })).toBeChecked();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    const question = page.getByRole("button", { name: /Which time zone/ });
+    await question.click();
+    const answer = page.getByRole("button", { name: "Answer and close" });
+    await expect(answer).toBeVisible();
+    await capture("question");
+    await answer.click();
+    const field = page.getByRole("textbox", { name: "Answer" });
+    await expect(field).toBeFocused();
+    await field.fill("Use the delivery address.");
+    await capture("answer");
+    await answer.click();
+    await expect(question).toContainText("Closed");
+    await chip(/^Requirements/).click();
+    await expect(saved).toBeVisible();
     for (const role of ["pm", "viewer"]) {
       if (role === "viewer") await signIn(fixture.viewer);
       await page.reload();
@@ -91,7 +110,20 @@ for (const workspace of ["live", "test"]) {
       await page.evaluate(() => window.scrollTo(0, 0));
       await page.screenshot({ fullPage: true, path: join(tmpdir(), "register-shots", `${workspace}-${viewport}-${role}.png`) });
     }
+    await chip(/^Questions/).click();
+    await question.click();
+    await expect(page.getByText("Use the delivery address.")).toBeVisible();
+    await expect(answer).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    for (const [name, text] of [[/^Decisions/, "Use local delivery times"], [/^Sign-off conditions/, "Confirm the delivery window"]] as const) {
+      await chip(name).click();
+      const entry = page.getByText(text);
+      await entry.scrollIntoViewIfNeeded();
+      await capture(text);
+    }
     await chip(/^Readiness/).click();
+    await page.getByText(/Freezing is not available yet/).scrollIntoViewIfNeeded();
+    await capture("freeze");
     await expect(page).toHaveURL(path);
     await openPage(page, path + "#action-cost");
     await expect(page).toHaveURL(path + "#action-cost");

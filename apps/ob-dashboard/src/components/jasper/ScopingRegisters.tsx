@@ -1,27 +1,32 @@
+import { Button } from "@slashsuite/ui-react";
 import { ProjectEmpty } from "./ProjectEmpty.tsx";
 import { recordKinds, ScopingEditor, type Draft, type Editor } from "./ScopingEditor.tsx";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ScopingView } from "../../server/jasper/scoping-facts.ts";
 import { StatusPill } from "./StatusPill.tsx";
 
-export const registers = ["readiness", "scope", "requirements", "acceptance", "questions", "risks", "popia"] as const;
+export const registers = ["readiness", "scope", "requirements", "acceptance", "questions", "risks", "popia", "decisions", "signoffs"] as const;
 export type Register = typeof registers[number];
 type List = Exclude<Register, "readiness">;
-export const labels = { readiness: "Readiness", scope: "Scope", requirements: "Requirements", acceptance: "Acceptance", questions: "Questions", risks: "Risks", popia: "POPIA" };
+export const labels = { readiness: "Readiness", scope: "Scope", requirements: "Requirements", acceptance: "Acceptance", questions: "Questions", risks: "Risks", popia: "POPIA", decisions: "Decisions", signoffs: "Sign-off conditions" };
 const purpose = {
   scope: "The PM records what this release includes and excludes.",
   requirements: "The PM lists what the release must do and sets priorities.",
   acceptance: "The PM defines how to test each requirement.",
   questions: "The PM tracks unanswered questions and who will resolve them.",
   risks: "The PM records risks and flags those that block the release.",
+  decisions: "The PM records decisions about this release.",
+  signoffs: "The PM records the conditions for signing off this release.",
   popia: "The PM marks which privacy requirements apply. The IO reviews each POPIA item.",
 };
 const decisions = { cleared: "Cleared", not_applicable: "Not applicable", adverse: "Adverse", open: "Open" };
 type Row = {
   key: string;
   title: string;
-  status: string;
-  tone: "ok" | "wait" | "hot" | "todo";
+  answer?: string;
+  open?: boolean;
+  status?: string;
+  tone?: "ok" | "wait" | "hot" | "todo";
   owner?: string;
   due?: string;
   meta?: string;
@@ -53,6 +58,9 @@ function rows(view: ScopingView, register: List): Row[] {
         key: x.key, title: x.discovery ? "Discovery" : "", status: decisions[x.decision],
         tone: x.decision === "adverse" ? "hot" : x.decision === "open" ? "wait" : "ok",
       }));
+    case "decisions":
+    case "signoffs":
+      return view[register].map(x => x.due ? { ...x, meta: "Due " + x.due } : x);
     default:
       return view[register].map(x => ({
         ...x, status: !x.open ? "Closed" : x.blocking ? "Blocking" : "Open",
@@ -80,10 +88,10 @@ function RegisterList({ view, register, editor }: Props & { register: List }) {
   const [status, selectStatus] = useState("");
   const [owner, selectOwner] = useState("");
   const all = rows(view, register);
-  const hasOwner = register === "requirements" || register === "questions" || register === "risks";
+  const hasOwner = ["requirements", "questions", "risks", "decisions", "signoffs"].includes(register);
   const owners = [...new Set(all.map(x => x.owner).filter((x): x is string => !!x))].sort();
   const statuses = register === "questions" || register === "risks" ? ["Open", "Blocking", "Closed"] :
-    [...new Set(all.map(x => x.status))];
+    [...new Set(all.flatMap(x => x.status ? [x.status] : []))];
   const ownerText = (x: Row) => hasOwner ? x.owner ?? "Unassigned" : "";
   const visible = all.filter(x =>
     (!status || status === x.status || (status === "Open" && x.status === "Blocking")) &&
@@ -99,15 +107,16 @@ function RegisterList({ view, register, editor }: Props & { register: List }) {
       <h2 ref={heading} tabIndex={-1} className="text-lg font-semibold">{register === "acceptance" ? "Acceptance criteria" : labels[register]}</h2>
       {register === "requirements" && (view.coverage === "draft" ? <StatusPill tone="wait">Draft</StatusPill> : <StatusPill tone="ok">Complete</StatusPill>)}
     </div>
+    {register === "signoffs" && <p>A condition listed here is not a signature.</p>}
     {!all.length ? <ProjectEmpty title="No entries yet"><p>{purpose[register]}</p></ProjectEmpty> : <>
       <div className="flex flex-wrap items-end gap-3">
         <label className="grid min-w-0 flex-auto">Search<input type="search" className={control} value={query} onChange={e => search(e.target.value)} /></label>
-        <label className="grid min-w-0">{register === "requirements" ? "Priority" : "Status"}
+        {statuses.length > 0 && <label className="grid min-w-0">{register === "requirements" ? "Priority" : "Status"}
           <select className={control} value={status} onChange={e => selectStatus(e.target.value)}>
             <option value="">All</option>
             {statuses.map(s => <option key={s}>{s}</option>)}
           </select>
-        </label>
+        </label>}
         {hasOwner && <label className="grid min-w-0">Owner
           <select className={control} value={owner} onChange={e => selectOwner(e.target.value)}>
             <option value="">All</option>
@@ -132,7 +141,7 @@ function RegisterList({ view, register, editor }: Props & { register: List }) {
                 {ownerText(x)}{x.due && " · Due " + x.due}
               </span>}
             </span>
-            <StatusPill tone={x.tone}>{x.status}</StatusPill>
+            {x.status && x.tone && <StatusPill tone={x.tone}>{x.status}</StatusPill>}
           </button>
         </li>)}
       </ul>}
@@ -188,10 +197,17 @@ function ItemDialog({ row, trigger, register, editor, heading, close }: {
       <button ref={closeButton} className={control + " shrink-0"} aria-disabled={pending} onClick={cancel}>Close</button>
     </div>
     {draft && editor ? <ScopingEditor {...editor} register={register} draft={draft} edit={close} cancel={cancel} onPending={setPending} /> : <>
-      <StatusPill tone={row.tone}>{row.status}</StatusPill>
+      {row.status && row.tone && <StatusPill tone={row.tone}>{row.status}</StatusPill>}
       {row.owner && <p>Owner · {row.owner}</p>}
       {row.meta && <p>{row.meta}</p>}
-      {record && <button className={control + " block"} onClick={() => edit({ origin: register, row: record })}>Edit</button>}
+      {register === "questions" && (row.answer || !row.open) && <div>
+        <h3 className="font-semibold">Answer</h3>
+        <p className="whitespace-pre-wrap">{row.answer || "No answer recorded."}</p>
+      </div>}
+      {record && <div className="flex flex-wrap items-center gap-3">
+        <button className={control} onClick={() => edit({ origin: register, row: record })}>Edit</button>
+        {register === "questions" && row.open && <Button onClick={() => edit({ origin: register, row: record, answer: true })}>Answer and close</Button>}
+      </div>}
     </>}
   </dialog>;
 }

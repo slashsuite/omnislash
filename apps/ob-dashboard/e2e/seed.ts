@@ -332,7 +332,11 @@ async function seedOverlap(store: Store, workspace: "live" | "test") {
 
   const { planAdd } = await import("../../cli/src/commands/plan.ts");
   const [initiative, release] = fixture.id.split("/");
-  await planAdd(store, { initiative: initiative!, release: release!, project: "intake", kind: "scope", title: "Stock" });
+  const plan = { initiative: initiative!, release: release!, project: "intake" };
+  await planAdd(store, { ...plan, kind: "scope", title: "Stock" });
+  const details = { ...plan, owner: "Dispatch team", due: "2027-01-12" };
+  await planAdd(store, { ...details, kind: "decision", title: "Use local delivery times" });
+  await planAdd(store, { ...details, kind: "signoff", title: "Confirm the delivery window" });
   return fixture;
 }
 

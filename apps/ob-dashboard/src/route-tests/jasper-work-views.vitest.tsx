@@ -15,7 +15,7 @@ const view: ScopingView = {
     { key: "Q1", title: "Confirm venue", owner: "Lee", blocking: false, open: true, due: "2027-01-10" },
     { key: "Q3", title: "Confirm date", owner: "Lee", blocking: true, open: false, due: "2027-01-10" },
   ],
-  risks: [
+  decisions: [], signoffs: [], risks: [
     { key: "R2", title: "Supply", blocking: true, open: true },
     { key: "R1", title: "Staffing", owner: "Sam", blocking: true, open: true, due: "2027-01-10" },
   ],

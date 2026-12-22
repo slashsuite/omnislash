@@ -1,4 +1,5 @@
 import { expect } from "bun:test";
+import { decisionsForItem } from "../src/decisions.ts";
 import { eq } from "drizzle-orm";
 import { planAdd, planRead } from "../src/commands/plan.ts";
 import type { Store } from "../src/db/store.ts";
@@ -11,9 +12,18 @@ export async function scopingStory(s: Store) {
   const target = { initiative: "PRJ-14", release: "R1", workspace: "live" } as const;
   const save = (kind: string, fields: Record<string, string | boolean>, extra = {}, who = personId) =>
     saveScoping(s, directory, who, { ...target, kind, fields, ...extra });
+  const question = await planAdd(s, { initiative: target.initiative, release: target.release, project: "intake", kind: "question", title: "When?", blocking: true });
+  const answer = { id: question.id, expect: question.revision, resolution: "After dispatch" };
+  await expect(save("question", {}, answer)).rejects.toThrow("frozen");
   const held = { title: "1234567890" };
   await expect(save("risk", held)).rejects.toThrow("frozen");
   await s.q.delete(s.t.packageSnapshot);
+  await expect(save("question", {}, answer, ownerId)).rejects.toThrow("PM");
+  await expect(save("question", {}, { ...answer, workspace: "test" })).rejects.toThrow();
+  await expect(save("question", {}, { ...answer, expect: 2 })).rejects.toThrow("changed");
+  await expect(save("question", {}, { ...answer, resolution: " " })).rejects.toThrow();
+  await expect(save("question", { title: "Mixed" }, answer)).rejects.toThrow("Invalid Scoping fields");
+  await expect(save("risk", {}, answer)).rejects.toThrow("Invalid Scoping fields");
   await expect(save("risk", held, {}, ownerId)).rejects.toThrow("PM");
   await expect(save("risk", held, { workspace: "test" })).rejects.toThrow();
   await expect(save("scope", { scope_state: "in" })).rejects.toThrow();
@@ -23,6 +33,7 @@ export async function scopingStory(s: Store) {
   await expect(save("risk", held)).rejects.toThrow();
   await s.q.update(s.t.initiative).set({ smoke_run_id: null });
   await s.q.update(s.t.initiativeRelease).set({ stage: 4 });
+  await expect(save("question", {}, answer)).rejects.toThrow("unfrozen");
   await expect(save("risk", held)).rejects.toThrow();
   await s.q.update(s.t.initiativeRelease).set({ stage: 3 });
   await s.q.update(s.t.planningDetail).set({ initiative: "PRJ-15" });
@@ -47,6 +58,14 @@ export async function scopingStory(s: Store) {
   }
   expect(await s.q.select().from(s.t.heldInput)).toHaveLength(0);
   expect(await events()).toHaveLength(0);
+  expect(await planRead(s, question.id)).toEqual(question);
+  await save("question", {}, answer);
+  expect(await planRead(s, question.id)).toMatchObject({ status: "closed", revision: 2, resolution: answer.resolution });
+  expect(await decisionsForItem(s, question.id)).toMatchObject([{ who: actor, to: "closed" }]);
+  expect((await events()).map(e => JSON.parse(e.payload!).write)).toEqual(["plan.resolve"]);
+  expect(await s.q.select().from(s.t.initiativeRelease)).toMatchObject([{ stage: 3 }]);
+  expect(await s.q.select().from(s.t.packageSnapshot)).toHaveLength(0);
+  expect(await s.q.select().from(s.t.snapshotSignature)).toHaveLength(0);
   const scope = await planRead(s, "PRJ-14:S1");
   await save("scope", { scope_state: "in" }, { id: scope.id, expect: 1 });
   expect((await planRead(s, scope.id)).scope_state).toBe("in");
@@ -62,7 +81,7 @@ export async function scopingStory(s: Store) {
     expect(await planRead(s, row.id)).toMatchObject({ revision: 2, owner: null, due: null, title: "Changed" });
     await expect(save(kind, held, edit)).rejects.toThrow("changed");
   }
-  expect((await events()).map(e => e.actor)).toEqual(Array(9).fill(actor));
+  expect((await events()).map(e => e.actor)).toEqual(Array(10).fill(actor));
   await expect(save("risk", held)).rejects.toThrow("held");
   expect(await s.q.select().from(s.t.heldInput)).toHaveLength(1);
   const competing = await Promise.allSettled(["in", "out"].map(scope_state =>

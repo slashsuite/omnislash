@@ -21,7 +21,7 @@ const view = (over: Partial<ScopingView> = {}): ScopingView => ({
   requirements: [{ key: "F1", title: "First need", priority: "must", scopeKey: "S1", owner: "pm", step: 1 }],
   criteria: [{ key: "AC1", title: "First test", covers: ["F1"] }],
   questions: [{ key: "Q1", title: "Open point", blocking: true, open: true }],
-  risks: [],
+  decisions: [], signoffs: [], risks: [],
   popia: [{ key: "POP-1", discovery: true, decision: "cleared" }],
   coverage: "draft",
   checks: Array.from({ length: 13 }, (_, n) => ({ id: "check-" + (n + 1), label: "Check " + (n + 1), pass: false, gaps: ["Gap " + (n + 1)] })),
@@ -45,7 +45,7 @@ describe("ScopingPage", () => {
   it("keeps the freeze button disabled and counts the passing checks", () => {
     render(<ScopingPage view={view()} />);
     expect((screen.getByRole("button", { name: "Freeze the package" }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText(/^0 of 13 checks pass\./)).toBeTruthy();
+    expect(screen.getByText("0 of 13 checks pass. Freezing is not available yet.")).toBeTruthy();
   });
 
   it("shows every gap of each failing check", () => {
