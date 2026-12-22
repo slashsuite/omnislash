@@ -55,7 +55,7 @@ function FieldRows({ fields }: { fields: Field[] }) {
   return (
     <div>
       {/* Sits under the app header while the rows scroll. Each row keeps its own labels for a screen reader. */}
-      <div aria-hidden="true" className={`sticky top-14 z-10 hidden gap-3 border-b border-current/20 bg-white py-2 text-sm font-medium lg:grid ${columns}`}>
+      <div aria-hidden="true" className={`sticky top-(--app-header) z-5 hidden gap-3 border-b border-current/20 bg-white py-2 text-sm font-medium lg:grid ${columns}`}>
         {["Field name", "Planned handling", "Current location", "True source", "Sensitive"].map(label => <span key={label}>{label}</span>)}
       </div>
       <ol className="divide-y divide-current/20">
@@ -95,7 +95,7 @@ function DataMap({ fields }: { fields: Field[] }) {
   const words = query.trim().toLowerCase();
   const shown = (filter === "sensitive" ? sensitive : fields).filter(field =>
     (!filter.startsWith("=") || filter === "=" + handlingOf(field)) &&
-    [field.name, field.location, field.source, handlingOf(field)].join(" ").toLowerCase().includes(words));
+    [field.name, field.location, field.source, field.handling].map(value => value || "Not recorded").join(" ").toLowerCase().includes(words));
   return (
     <details className="open:space-y-3">
       <summary className="cursor-pointer">{fields.length} fields, {sensitive.length} sensitive</summary>

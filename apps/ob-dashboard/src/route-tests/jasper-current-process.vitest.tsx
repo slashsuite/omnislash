@@ -176,7 +176,7 @@ it("finds a field by its text, its handling or its sensitivity", () => {
   render(<ProcessGates drafter={null} evidence={{
     steps: [], noExceptions: true, exceptions: [], noHandoffs: true, handoffs: [],
     fields: Array.from({ length: 12 }, (_, i) => ({
-      name: "Item " + i, location: "Shelf", source: i ? "List" : "Ledger", sensitive: i < 3, handling: i < 9 ? "Keep" : i < 11 ? "Drop" : "",
+      name: "Item " + i, location: i === 2 ? "" : "Shelf", source: i ? "List" : "Ledger", sensitive: i < 3, handling: i < 9 ? "Keep" : i < 11 ? "Drop" : "",
     })),
   }} />);
   fireEvent.click(screen.getByText("12 fields, 3 sensitive"));
@@ -195,6 +195,9 @@ it("finds a field by its text, its handling or its sensitivity", () => {
   screen.getByText("Showing 1 of 12");
   expect(screen.queryByText("Item 2")).toBeNull();
   screen.getByText("Item 0");
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "not recorded" } });
+  screen.getByText("Showing 1 of 12");
+  screen.getByText("Item 2");
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "none of these" } });
   screen.getByText("Showing 0 of 12");
 });
