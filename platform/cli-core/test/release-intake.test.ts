@@ -62,17 +62,17 @@ export async function intakeStory(s: Store) {
   expect(initial.release).toMatchObject({ id: releaseId, stage: 1, state: "active" });
   expect(initial.request).toMatchObject({ revision: 1, requested_by: `person:${personId}`, time_per_item: null });
   expect(initial.checks.map(c => [c.id, c.pass])).toEqual([
-    ["sponsor", false], ["sensitive", true], ["overlap", false], ["budget", false], ["discovery", false],
+    ["sensitive", true], ["overlap", false], ["budget", false], ["discovery", false],
   ]);
   const at = new Date().toISOString();
   await q.insert(t.projectRole).values({ initiative_key: key, email: "lead@example.test", role: "sponsor", assigned_at: at, assigned_by: "CEO" });
   await q.insert(t.popiaItem).values({ initiative: key, release: "R1", pop_id: "purpose", discovery: 1 });
   const passes = async (id: string) => (await read()).checks.find(c => c.id === id)?.pass;
-  expect(await passes("sponsor")).toBe(true);
+  expect((await read()).sponsor).toBe("lead@example.test");
   expect(await passes("discovery")).toBe(false);
   await q.update(t.projectRole).set({ ended_at: at });
   await q.update(t.popiaItem).set({ decision: "cleared" });
-  expect(await passes("sponsor")).toBe(false);
+  expect((await read()).sponsor).toBeNull();
   expect(await passes("discovery")).toBe(true);
   await openRelease(s, key);
   expect(await intakeView(s, directory, personId, key)).toMatchObject({ kind: "ok", request: null });

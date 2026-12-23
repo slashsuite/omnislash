@@ -7,13 +7,14 @@ const facts = jasperFacts({ popia: [], questions: [], risks: [], scope: [], requ
 const check = (id: string, gaps: string[] = []) => ({ id, gaps, pass: false, label: id });
 const scope = (id: string, ...gaps: string[]) => checkActions("scoping", [check(id, gaps)]).rows[0]!.action!;
 test("each intake check contributes once, including a missing request or a hold", () => {
-  const checks = ["sponsor", "sensitive", "overlap", "budget", "discovery"].map(id => check(id));
+  const checks = ["sensitive", "overlap", "budget", "discovery"].map(id => check(id));
   expect(intakeChecks(facts).map(c => c.id)).toEqual(checks.map(c => c.id));
   const result = checkActions("intake", checks);
-  expect(result.open).toEqual(["CEO", "Requester", "PM", "Sponsor", "PM"]);
-  expect(result.summary).toBe("5 checks open: PM 2, Sponsor 1, CEO 1, Requester 1");
-  expect(checkActions("intake", checks, { hold: true }).open[1]).toBe("IO");
-  expect(result.rows[2]!.action!.text).not.toBe(scope("overlap").text);
+  expect(result.open).toEqual(["Requester", "PM", "Sponsor", "PM"]);
+  expect(result.summary).toBe("4 checks open: PM 2, Sponsor 1, Requester 1");
+  expect(checkActions("intake", checks, { hold: true }).open[0]).toBe("IO");
+  expect(checkActions("intake", checks, { noSponsor: true }).summary).toBe("4 checks open: PM 3, Requester 1");
+  expect(result.rows[1]!.action!.text).not.toBe(scope("overlap").text);
 });
 
 test("freeze checks count only open rows in role order", () => {

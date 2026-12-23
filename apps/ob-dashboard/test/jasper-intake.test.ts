@@ -127,15 +127,27 @@ test("built Intake protects the release and reflects sponsor assignment", async 
       expect(list).toMatch(/<dt>Initiatives<\/dt><dd[^>]*>1<\/dd>/);
       expect(list).toMatch(/<dt>Active releases<\/dt><dd[^>]*>1<\/dd>/);
     }
+    const at = new Date().toISOString();
+    const email = "staff@example.test";
+    await store.q.insert(store.t.staffRole).values({ role: "pm", email, set_by: "CEO", set_at: at });
+    await store.q.insert(store.t.projectRole).values({ initiative_key: "PRJ-1", role: "pm", email, assigned_by: "CEO", assigned_at: at });
     const before = await page();
+    expect(before).toContain(">Save budget<");
+    expect(before).toContain(">Start discovery<");
+    expect(before).not.toContain(">Reject<");
+    expect(before).not.toContain(">Send back<");
+    const overview = await page("/projects/releases/PRJ-1/R1");
+    expect(overview).toContain("Record the discovery budget.");
+    expect(overview).not.toContain("Assign a sponsor.");
     for (const text of ["Stock review", "Stage 1 of 7: Intake", "No sponsor yet", "Counts take too long",
-      "CEO must assign a sponsor", "PM must record overlap", "Sponsor must record the discovery budget"]) {
+      "PM must record overlap", "Record the discovery budget."]) {
       expect(before).toContain(text);
     }
     await store.q.insert(store.t.projectRole).values({
       initiative_key: "PRJ-1", role: "sponsor", email: "lead@example.test", assigned_by: "CEO", assigned_at: new Date().toISOString(),
     });
     const after = await page();
+    expect(after).not.toContain(">Save budget<");
     expect(after).toContain("Sponsor lead@example.test");
     expect(after).toContain("Decision history");
     const reviewId = readdirSync(assets).map(file =>

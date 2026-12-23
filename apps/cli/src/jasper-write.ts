@@ -59,8 +59,10 @@ export async function jasperWrite<T>(
     if (!deps.directory) throw new Error("Session writes require a staff directory");
     const actor = await resolveActor(db, deps.directory, caller, deps.now ? { ...spec, at: deps.now().toISOString() } : spec);
     if (!actor) throw new AppError("not an active staff member");
-    if (spec.owner && !ownsWrite(actor, spec.owner)) throw new AppError("Write owner required");
-    if (spec.decision && !mayDecide(actor, spec.decision)) throw new AppError("Decision role required");
+    const pmBudget = actor.discoveryPm && spec.name === "intake.budget" && spec.owner === "discovery_budget";
+    const pmStart = actor.discoveryPm && spec.name === "intake.start_discovery" && spec.decision === "start_discovery";
+    if (spec.owner && !pmBudget && !ownsWrite(actor, spec.owner)) throw new AppError("Write owner required");
+    if (spec.decision && !pmStart && !mayDecide(actor, spec.decision)) throw new AppError("Decision role required");
     stamp = { by: `person:${caller.personId}`, personId: caller.personId, session: true, accountable: actor.accountable };
   }
 

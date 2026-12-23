@@ -2,7 +2,7 @@ import type { Check } from "../../../../platform/state-machine/src/release-check
 
 const roles = ["PM", "Architect", "Sponsor", "Business owner", "CEO", "IO", "Requester", "Evidence owner"] as const;
 type Role = typeof roles[number];
-export type CheckContext = { names?: Partial<Record<Role, string>>; preparationMissing?: boolean; hold?: boolean };
+export type CheckContext = { names?: Partial<Record<Role, string>>; preparationMissing?: boolean; hold?: boolean; noSponsor?: boolean };
 type Area = "intake" | "scoping";
 function action(role: Role, text: string) {
   return { role, text };
@@ -17,10 +17,9 @@ function next(area: Area, { id, gaps }: Check, context: CheckContext) {
   }
   if (area === "intake") {
     switch (id) {
-      case "sponsor": return action("CEO", "Assign a sponsor.");
       case "sensitive": return context.hold ? action("IO", "Review the sensitive data hold.") : action("Requester", "Complete the missing request.");
       case "overlap": return action("PM", "Review and record project overlap.");
-      case "budget": return action("Sponsor", "Record the discovery budget.");
+      case "budget": return action(context.noSponsor ? "PM" : "Sponsor", "Record the discovery budget.");
     }
   } else {
     switch (id) {

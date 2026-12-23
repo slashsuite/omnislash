@@ -19,7 +19,7 @@ const release: ComponentProps<typeof ReleaseOverview>["data"] = {
       { key: "Q2", title: "Which warehouse?", blocking: true, owner: "Sam", due: "2026-01-02", overdue: true },
       { key: "Q3", title: "Which shift?", blocking: false, owner: null, due: null, overdue: false },
     ],
-    intake: { passed: 4, total: 5, waiting: [{ id: "sponsor", role: "CEO", name: null, text: "Assign a sponsor." }] },
+    intake: { passed: 3, total: 4, waiting: [{ id: "budget", role: "PM", name: null, text: "Record the discovery budget." }] },
     scoping: { passed: 12, total: 13, waiting: [{ id: "cost", role: "Architect", name: "Sam Lee", text: "Record the cost estimate." }] },
   },
 };
@@ -29,7 +29,7 @@ const href = (name: RegExp) => screen.getByRole("link", { name }).getAttribute("
 it("routes stage and next to the supported read page and respects inactive states", () => {
   const { rerender } = render(<ReleaseOverview data={release} />);
   for (const [stage, path, next] of [
-    [1, "/intake", "Assign a sponsor."], [2, "/current-process", "Open Current process"],
+    [1, "/intake", "Record the discovery budget."], [2, "/current-process", "Open Current process"],
     [3, "/scoping", "Record the cost estimate."], [4, "/gate", "Open Scoped gate"],
     [5, "/projects/test/steering", "Open Steering"], [6, "/gate", "Open Scoped gate"], [7, "/gate", "Open Scoped gate"],
   ] as const) {
@@ -49,10 +49,10 @@ it("routes stage and next to the supported read page and respects inactive state
 it("links counts and every failed check to its own area with verified name or role", () => {
   render(<ReleaseOverview data={release} />);
   expect(href(/^Stage 1 · Intake 1 day$/)).toBe(base + "/intake");
-  expect(href(/^Sponsor review 4\/5/)).toBe(base + "/intake");
+  expect(href(/^Intake review 3\/4/)).toBe(base + "/intake");
   for (const name of [/^Freeze readiness 12\/13/, /^Open questions 2/, /^Scope 12 in · 4 out/])
     expect(href(name)).toBe(base + "/scoping");
-  expect(href(/^Assign a sponsor\. CEO$/)).toBe(base + "/intake#action-sponsor");
+  expect(href(/^Record the discovery budget\. PM$/)).toBe(base + "/intake#action-budget");
   expect(href(/^Record the cost estimate\. Sam Lee Architect$/)).toBe(base + "/scoping#action-cost");
 });
 
@@ -82,7 +82,7 @@ it("labels progress with the exact counts and links dated and undated questions 
   expect(scope.parentElement?.textContent).toContain("16/20");
   for (const label of ["In 12", "Out 4", "Undecided 4"]) screen.getByText(label);
   for (const [name, done, total] of [
-    ["Sponsor review", 4, 5], ["Freeze readiness", 12, 13],
+    ["Intake review", 3, 4], ["Freeze readiness", 12, 13],
   ] as const) {
     const bar = screen.getByRole("progressbar", { name });
     expect(bar.getAttribute("aria-valuemin")).toBe("0");

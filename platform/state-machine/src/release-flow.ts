@@ -108,9 +108,11 @@ export const releaseFlowMachine = setup({ types: { events: {} as { type: Event }
   states: Object.fromEntries(Object.entries(RELEASE_FLOW_EDGES).map(([state, on]) => [state, { on }])),
 });
 
-function authorized({ actor, type }: FlowMove) {
+function authorized({ actor, type }: FlowMove, facts: ReleaseFacts) {
   const allowed: (Role | "system")[] = FLOW_ACTORS[type];
   if (actor.kind === "system") return allowed.includes("system");
+  if (type === "start_discovery" && !facts.sponsorAssignedByCeo)
+    return facts.sponsorAssignedByCeo === false && !actor.deputy && actor.roles.includes("pm");
   if (actor.deputy && (type === "ceo_start" || type === "ceo_wait")) return false;
   return actor.roles.some(
     (role) => allowed.includes(role) && !(actor.deputy && (role === "io" || role === "deputy_io")),
@@ -165,7 +167,7 @@ export function decideFlow(from: string, move: FlowMove, facts: ReleaseFacts): F
     checks,
     message: checks.map((c) => c.label + " (" + c.id + "): " + c.gaps.join(", ")).join("; "),
   });
-  const gap = authorized(move) ? inputGap(from, move, facts) : "Actor cannot perform " + event;
+  const gap = authorized(move, facts) ? inputGap(from, move, facts) : "Actor cannot perform " + event;
   if (gap) return refuse([{ id: event, label: event, pass: false, gaps: [gap] }]);
   const failed = checksByEvent[event]?.(facts).filter((c) => !c.pass) ?? [];
   return failed.length ? refuse(failed) : edge;

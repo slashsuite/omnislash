@@ -28,6 +28,7 @@ type Authority = Role | Company | Participant | "project_deputy";
 type Actor = {
   email: string;
   session: boolean;
+  discoveryPm?: true;
   companyRoles: Company[];
   roles: Authority[];
   deputy?: { grantId: number; holder: string; role: Project };
@@ -170,6 +171,8 @@ export async function resolveActor(
   const rows = rel ? await projectRoles(s, rel.initiative_key) : [];
   for (const row of rows)
     if (row.email === email && (row.role !== "pm" || companyList.includes("pm"))) roles.add(row.role as Project);
+  // Evaluate direct assignments before grants add any deputy roles.
+  const discoveryPm = "personId" in who && roles.has("pm") && !rows.some(row => row.role === "sponsor");
   let deputy: Actor["deputy"];
   const own = normalize(ctx.madeBy ?? "") === email;
   for (const g of await grants(s, email, at)) {
@@ -195,6 +198,7 @@ export async function resolveActor(
     session: "personId" in who,
     companyRoles: companyList,
     roles: [...roles],
+    ...(discoveryPm && !deputy && { discoveryPm: true as const }),
     ...(deputy ? { deputy } : {}),
     accountable: deputy?.holder ?? email,
   };
@@ -224,6 +228,14 @@ export async function ioRouting(db: Db, d: StaffDirectory, at = nowIso()) {
   return { io, deputyIo };
 }
 
+// Serialize even the absence of a sponsor with assignment inserts.
+export async function lockStaff(s: Store) {
+  if (s.kind === "postgres")
+    await s.q
+      .select({ lock: sql`pg_advisory_xact_lock(hashtext('staff'))` })
+      .from(sql`(values (1)) as singleton(n)`);
+}
+
 function write<T>(
   db: Db,
   d: StaffDirectory,
@@ -233,10 +245,7 @@ function write<T>(
   change: (s: Store, actor: Actor, ts: string) => Promise<T>,
 ) {
   return asStore(db).txn(type, async (s) => {
-    if (s.kind === "postgres")
-      await s.q
-        .select({ lock: sql`pg_advisory_xact_lock(hashtext('staff'))` })
-        .from(sql`(values (1)) as singleton(n)`);
+    await lockStaff(s);
     const ts = timestamp(at ?? nowIso());
     const actor = await resolveActor(s, d, { email: by }, { at: ts });
     check(actor, "The person acting must have active employment.");

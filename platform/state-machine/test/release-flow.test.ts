@@ -86,7 +86,21 @@ it("pins each stage and permits exactly the listed moves, including self moves",
     }
   }
 });
-it("starts discovery only with budget, clearance and sponsor authority", () => {
+it("lets a direct PM start only unsponsored discovery with all evidence", () => {
+  const pm = move("start_discovery", "pm", "2026-12-03");
+  const facts = { ...dec3, sponsorAssignedByCeo: false };
+  expect(decideFlow("intake", pm, facts)).toEqual(to("current_process"));
+  expect(decideFlow("intake", move("start_discovery", "sponsor", pm.on), facts)).toMatchObject(guard);
+  expect(decideFlow("intake", pm, dec3)).toMatchObject(guard);
+  expect(decideFlow("intake", { ...pm, actor: { kind: "person", roles: ["pm"], deputy: "project" } }, facts)).toMatchObject(guard);
+  for (const type of ["reject", "send_back", "cancel"] as const)
+    expect(decideFlow("intake", { ...pm, type, reason: "Duplicate" }, facts)).toMatchObject(guard);
+  expect(decideFlow("intake", pm, { ...facts, discoveryBudgetRecorded: false, sensitiveDataPassed: false })).toMatchObject({
+    ...guard, checks: [{ id: "sensitive" }, { id: "budget" }],
+  });
+});
+
+it("checks budget, clearance and sponsor authority", () => {
   const m = move("start_discovery", "sponsor", "2026-12-03");
   expect(decideFlow("intake", m, dec3)).toEqual(to("current_process"));
   expect(decideFlow("intake", m, { ...dec3, discoveryBudgetRecorded: false })).toMatchObject({

@@ -6,7 +6,7 @@ import { jasperWrite } from "./jasper-write.ts";
 import { jasperChecks, jasperFacts } from "./release-facts.ts";
 import { lockIntakeRows, releaseWorkspace } from "./release-intake.ts";
 import { scopingEdit } from "./scoping-guard.ts";
-import { resolveActor, type StaffDirectory } from "./staff.ts";
+import { lockStaff, resolveActor, type StaffDirectory } from "./staff.ts";
 
 type Target = { initiative: string; release: string; workspace: "live" | "test"; area: "intake" | "scoping" };
 export type DeadlineInput = Target & { check_id: string; expected: number; due_on: string | null };
@@ -21,8 +21,8 @@ async function access(store: Store, directory: StaffDirectory, personId: number,
   const releaseId = initiative + "/" + release;
   const { q, t: { signinPerson: p, initiative: i, initiativeRelease: r } } = store;
   if (lock) {
+    await lockStaff(store);
     if (store.kind === "postgres") await q.select({
-      staff: sql`pg_advisory_xact_lock(hashtext('staff'))`,
       planning: sql`pg_advisory_xact_lock(hashtext('planning'), hashtext(${initiative}))`,
     }).from(p).where(eq(p.id, personId));
     const [person] = await lockIntakeRows(store, q.select().from(p).where(eq(p.id, personId)));

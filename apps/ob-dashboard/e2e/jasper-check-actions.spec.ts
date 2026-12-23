@@ -19,10 +19,10 @@ for (const [workspace, key] of [["live", "PRJ-14"], ["test", "TEST-1"]] as const
       await openPage(page, `/projects/releases/${key}/R1/${area}`);
       await page.reload();
       await expect(page.locator("html[data-hydrated]")).toBeAttached();
-      const heading = page.getByRole("heading", { name: area === "intake" ? "Sponsor review" : "Freeze readiness" });
+      const heading = page.getByRole("heading", { name: area === "intake" ? "Intake review" : "Freeze readiness" });
       const section = page.locator("section").filter({ has: heading });
       const rows = section.getByRole("listitem");
-      await expect(rows).toHaveCount(area === "intake" ? 5 : 13);
+      await expect(rows).toHaveCount(area === "intake" ? 4 : 13);
       const actors: string[] = [];
       for (const row of await rows.all()) {
         const line = row.getByText(/^Waiting on:/);
