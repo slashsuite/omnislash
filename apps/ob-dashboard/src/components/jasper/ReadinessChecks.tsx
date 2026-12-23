@@ -20,6 +20,7 @@ function placeFor({ id, gaps }: Check, view: ScopingView): Place | undefined {
     case "check-4": return { register: "requirements" };
     case "check-5": return view.measure && { section: "measures" };
     case "check-7": return view.pack && { section: "pack" };
+    case "check-8": return view.staffRules && { section: "staff" };
     case "check-9": return view.plans && { section: "plans" };
     case "check-10": return view.conditions && { section: "conditions" };
     case "overlap": return view.overlap && { section: "overlap" };

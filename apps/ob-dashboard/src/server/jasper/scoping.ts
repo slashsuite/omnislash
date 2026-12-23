@@ -1,3 +1,5 @@
+import { writeStaffRule } from "./scoping-staff-rules.ts";
+import type { StaffRuleInput } from "../../../../cli/src/scoping-staff-rules.ts";
 import { writePack } from "./scoping-pack.ts";
 import type { PackInput } from "../../../../cli/src/scoping-pack.ts";
 import { deadlinesFor } from "./check-deadlines.ts";
@@ -126,4 +128,11 @@ export const saveJasperPack = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const session = await requestSession();
     return writePack(await providedStore(), session, data);
+  });
+
+export const saveJasperStaffRule = createServerFn({ method: "POST" })
+  .validator((data: StaffRuleInput) => data)
+  .handler(async ({ data }) => {
+    const session = await requestSession();
+    return writeStaffRule(await providedStore(), session, data);
   });

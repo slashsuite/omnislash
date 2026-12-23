@@ -1,9 +1,10 @@
+import { readScopingStaffRules } from "../../../../cli/src/scoping-staff-rules.ts";
 import { readScopingPack } from "../../../../cli/src/scoping-pack.ts";
 import { readScopingOverlap } from "../../../../cli/src/scoping-overlap.ts";
 import { readScopingCost } from "../../../../cli/src/scoping-cost.ts";
 import { readScopingConditions } from "../../../../cli/src/scoping-conditions.ts";
 import { readScopingPlans } from "../../../../cli/src/scoping-plans.ts";
-import { resolveActor } from "../../../../cli/src/staff.ts";
+import { ioRouting, resolveActor } from "../../../../cli/src/staff.ts";
 import { scopingEdit } from "../../../../cli/src/scoping-guard.ts";
 import { packV2 } from "../../../../cli/src/pack-v2.ts";
 import { measureRecord } from "../../../../cli/src/measure-definition.ts";
@@ -40,6 +41,7 @@ export type ScopingView = {
   cost?: Awaited<ReturnType<typeof readScopingCost>> & { canEdit: boolean };
   conditions?: Awaited<ReturnType<typeof readScopingConditions>> & { canEdit: boolean };
   plans?: Omit<Awaited<ReturnType<typeof readScopingPlans>>, "facts"> & { canEdit: boolean };
+  staffRules?: NonNullable<Awaited<ReturnType<typeof readScopingStaffRules>>> | { available: false };
   pack?: NonNullable<Awaited<ReturnType<typeof readScopingPack>>>;
   checks: Check[];
 };
@@ -117,6 +119,7 @@ export async function loadScoping(s: Store, initiative: string, release: string,
   const sr1 = await staffStatus(s, rel.id, "SR-1");
   const sr4 = await staffStatus(s, rel.id, "SR-4");
   const pack = await packV2(s, { initiative, release }).catch(() => null);
+  let staffRules: ScopingView["staffRules"];
   let documentPack: ScopingView["pack"];
   let conditions: ScopingView["conditions"];
   let overlap: ScopingView["overlap"];
@@ -124,10 +127,22 @@ export async function loadScoping(s: Store, initiative: string, release: string,
   let plans: ScopingView["plans"];
   if (planReaderId !== undefined) {
     const directory = staffDirectoryFor(s);
-    documentPack = await readScopingPack(s, directory, planReaderId, { initiative, release }, pack) ?? undefined;
+
     const { facts: planFacts, ...pair } = await readScopingPlans(s, rel.id, directory);
     Object.assign(facts, planFacts);
     const actor = await resolveActor(s, directory, { personId: planReaderId }, { releaseId: rel.id });
+    let reader = !!actor?.roles.includes("pm");
+    try {
+      const route = await ioRouting(s, directory);
+      reader ||= !!actor && [...route.io, ...route.deputyIo].includes(actor.email);
+    } catch {
+      // Only the assigned PM is known if routing is unavailable.
+    }
+    const unavailable = reader ? { available: false } as const : undefined;
+    documentPack = await readScopingPack(s, directory, planReaderId, { initiative, release }, pack)
+      .catch(() => unavailable) ?? undefined;
+    staffRules = await readScopingStaffRules(s, directory, planReaderId, { initiative, release })
+      .catch(() => unavailable) ?? undefined;
     const canEdit = init.smoke_run_id === null && rel.stage === 3 && rel.state === "active" &&
       (await scopingEdit(s, rel.id)).editable;
     plans = { ...pair, canEdit: canEdit && !!actor?.roles.includes("pm") };
@@ -174,6 +189,7 @@ export async function loadScoping(s: Store, initiative: string, release: string,
     popia,
     coverage: coverageState(facts),
     measure,
+    ...(staffRules && { staffRules }),
     ...(documentPack && { pack: documentPack }),
     ...(conditions && { conditions }),
     ...(overlap && { overlap }),

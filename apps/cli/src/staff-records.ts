@@ -571,3 +571,21 @@ export async function stampBaselineAgreement(tx: Store, id: string, revision: nu
     }),
   });
 }
+
+export async function staffRuleDetail(s: Store, id: string, rule: Rule, person: { personId: number; email: string }, calendar: Calendar = {}) {
+  const { revision, evidence: e } = await read(s, id, rule);
+  const target = targetFor(id, rule);
+  const held = await hasOpenHold(s, target);
+  let own = false;
+  if (e && !e.approvedOn && !e.completedOn) {
+    own = await contributed(s, target, e.declarationRevision, e.applicability === "used" ? "record" : "unused", person.personId, person.email);
+    if (rule === "SR-4" && e.applicability === "used" && e.dates.applicationEnd)
+      own ||= await contributed(s, target, e.endRevision, "dates", person.personId, person.email);
+  }
+  const p = e?.policy;
+  const policy = p && { purpose: p.purpose, reason: p.reason, ground: p.ground, readers: p.readers,
+    notice: p.notice, access: p.access, correction: p.correction, restriction: p.restriction };
+  return { revision, firstUse: e?.firstUse, ...evaluate(e, rule, day(calendar), held), held, own,
+    retained: !!e?.retention, applicationEnd: e?.dates.applicationEnd, policy,
+    copies: (p?.copies ?? []).map(id => ({ id, deleted: e!.deleted.includes(id) })) };
+}
