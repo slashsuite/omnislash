@@ -41,6 +41,7 @@ for model in "${MODELS[@]}"; do
   module="$model"
   case "$model" in
     RoleRunLiveness|RoleRunLivenessFull) module=RoleRun ;;
+    RoleRunLifecycle|RoleRunDelivery|RoleRunRecovery) module=RoleRunSlices ;;
   esac
   meta="$(mktemp -d "$tmp/tlc-$model-XXXXXX")"
   echo "tlc.sh: $model"
