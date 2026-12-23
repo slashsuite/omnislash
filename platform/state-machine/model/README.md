@@ -1,6 +1,6 @@
 # The state machine model
 
-TLC checks two TLA+ models here, each with its own `.cfg`:
+TLC checks two TLA+ models here:
 
 - `Spinoff.tla` is the spinoff row lifecycle. It models one row, the commits its branch has past main, its PR and its recorded verdict. Its `Edges` set is `SPINOFF_EDGES` (`../src/spinoff.ts`) written out as triples.
 - `RoleRun.tla` is one team role's runs. It models two messages, two deliveries, the tick that ends a run, a person's `ob role end` and one crash. Each T3 call and each store write is its own step, so TLC tries a send at every point of an end.
@@ -9,10 +9,30 @@ TLC checks two TLA+ models here, each with its own `.cfg`:
 
 ```sh
 bunx moon run state-machine:tlc
-bash platform/state-machine/model/tlc.sh RoleRun   # one model, run directly
+bash platform/state-machine/model/tlc.sh RoleRun          # safety only
+bash platform/state-machine/model/tlc.sh RoleRunLiveness  # PR liveness only
+GITHUB_EVENT_NAME=schedule bash platform/state-machine/model/tlc.sh  # daily checks
 ```
 
-`tlc.sh` fetches `tla2tools.jar` v1.7.4 into `~/.cache/tla` on its first run and checks the file's sha256. It uses the `java` on PATH, and falls back to mise's `temurin-17` when there is none. To use another copy of the jar, set `TLA2TOOLS_JAR`. `Spinoff` takes a second or two and `RoleRun` about a minute (1,593,547 distinct states).
+`tlc.sh` fetches `tla2tools.jar` v1.7.4 into `~/.cache/tla` on its first run and checks the file's sha256. It uses the `java` on PATH, and falls back to mise's `temurin-17` when there is none. To use another copy of the jar, set `TLA2TOOLS_JAR`.
+
+### Role run coverage
+
+With no arguments, the script checks `Spinoff` and runs two configurations of `RoleRun.tla`. Explicit arguments select configurations by name, even on a schedule.
+
+- `RoleRun.cfg` checks all five invariants with two messages and two deliveries. Renaming either pair or both together preserves every transition and invariant. TLC checks one representative of each group of equivalent states. Some states are unchanged by a swap, so symmetry alone leaves 919,541 distinct states. `SafetyView` also ignores the previous end reason while the tick is idle. No invariant reads it, and `TDue` writes a new reason before `TInbox` or `TEnd` can read it.
+- `RoleRunLiveness.cfg` checks the invariants and `EventuallyRead` with one message and two deliveries. PRs cover competing deliveries, a crash and a hold that lapses, but cannot catch a liveness failure that requires two messages.
+- Daily runs substitute `RoleRunLivenessFull.cfg` for the smaller liveness check to cover both messages and both deliveries. Run it alone with `bash platform/state-machine/model/tlc.sh RoleRunLivenessFull`.
+
+Both liveness checks include fairness and leave symmetry off because merging states can change which cycles TLC sees. `-lncheck final` checks liveness once after the search finishes.
+
+Local runs of `time bash platform/state-machine/model/tlc.sh` with Java 17 and 12 workers gave the following results. Counts cover the role checks. Wall time includes the row lifecycle check (523 generated, 187 distinct) and uses a cached jar.
+
+| Configuration | Generated | Distinct | Total wall time |
+|---|---:|---:|---:|
+| Original 2×2 | 9,294,001 | 2,513,092 | 171.98 s |
+| Only `-lncheck final` | 9,294,001 | 2,513,092 | 168.77 s |
+| PR safety + liveness | 2,953,153 + 579,331 | 778,875 + 170,032 | 16.97 s |
 
 ## What keeps it honest
 
@@ -36,12 +56,16 @@ To check that the model catches real breaks, delete the handoff's PR guard: TLC 
 
 | Rule | Kind | What it says |
 |---|---|---|
+| `TypeOK` | invariant | Run, message and actor state stays within the model's bounds. |
+| `GoneOnSecondMiss` | invariant | A run ended as gone after a refused read already had a recorded miss. |
 | `NeverLost` | invariant | A message marked read was listed in a start brief, was taken by a turn of a run that was open then, or is still queued in an open run's unsettled thread. |
 | `NoSendToEnded` | invariant | No message is sent into a run that has ended or whose thread is settled. |
 | `OneOpenRun` | invariant | A role has at most one run that is launching or open. |
 | `EventuallyRead` | property | A stored message is read in the end. |
 
 Two constants in `RoleRun.cfg` switch off the guards: `Hold` (the lease both sides take) and `Recheck` (the tick's second look before it settles). With both `FALSE` the model is the code as it was before them, and with one message, one delivery, no person and no crash TLC breaks `NeverLost` in 11 steps and `NoSendToEnded` in 10. With only `Hold` off it breaks `NoSendToEnded` in 8 steps, and with only `Recheck` off `NeverLost` in 12.
+
+A change can break multiple rules. With `Hold` off or `DStart` skipping the hold, TLC can report `GoneOnSecondMiss` first. To see the send failure in isolation, temporarily omit that invariant from `RoleRun.cfg`.
 
 Each rule has a one-line change that breaks it. Steps are counted after the initial state, with one worker (`-workers 1`), which makes TLC's trace the shortest:
 

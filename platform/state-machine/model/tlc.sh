@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run TLC on each model here (the spinoff row, Spinoff.tla, and a role's runs, RoleRun.tla), each with its own .cfg.
+# Run TLC on each model here (the spinoff row, Spinoff.tla, and a role's runs, RoleRun.tla), selecting checks by .cfg name.
 # `tlc.sh <Model>...` runs only those. Exits non-zero when an invariant or property breaks, printing TLC's
 # shortest trace. `bunx moon run state-machine:tlc` runs it, and CI's `tla` job runs it on every PR.
 #
@@ -31,13 +31,22 @@ fi
 tmp="${TMPDIR:-$HOME/.cache/tmp}"
 mkdir -p "$tmp"
 MODELS=("$@")
-[ ${#MODELS[@]} -gt 0 ] || MODELS=(Spinoff RoleRun)
+if [ ${#MODELS[@]} -eq 0 ]; then
+  MODELS=(Spinoff RoleRun RoleRunLiveness)
+  if [ "${GITHUB_EVENT_NAME:-}" = schedule ]; then
+    MODELS=(Spinoff RoleRun RoleRunLivenessFull)
+  fi
+fi
 for model in "${MODELS[@]}"; do
+  module="$model"
+  case "$model" in
+    RoleRunLiveness|RoleRunLivenessFull) module=RoleRun ;;
+  esac
   meta="$(mktemp -d "$tmp/tlc-$model-XXXXXX")"
   echo "tlc.sh: $model"
   status=0
   "${JAVA[@]}" -Djava.io.tmpdir="$tmp" -XX:+UseParallelGC -cp "$JAR" tlc2.TLC \
-    -deadlock -workers auto -metadir "$meta" -config "$model.cfg" "$model.tla" || status=$?
+    -deadlock -lncheck final -workers auto -metadir "$meta" -config "$model.cfg" "$module.tla" || status=$?
   rm -rf "$meta"
   [ "$status" -eq 0 ] || exit "$status"
 done
