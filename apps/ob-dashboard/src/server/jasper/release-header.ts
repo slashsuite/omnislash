@@ -26,6 +26,6 @@ export const getReleaseHeader = createServerFn({ method: "GET" })
     return {
       kind: "ok" as const, workspace, initiative: initiative.key, title: initiative.title, business: initiative.business,
       release: `R${release.seq}`, stage: release.stage, stageName: stages[release.stage], state: release.state,
-      requester, sponsor, version: request?.revision ?? null,
+      requester, sponsor, hasStakeholders: view.hasStakeholders, version: request?.revision ?? null,
     };
   });

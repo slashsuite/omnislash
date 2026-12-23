@@ -27,6 +27,7 @@ export function ReleaseHeader({ header, current }: { header: Header; current: st
         <span>{header.business}</span>
         {requester !== null && <span>Requested by {requester}</span>}
         <span>{sponsor ? `Sponsor ${sponsor}` : "No sponsor yet"}</span>
+        {!header.hasStakeholders && <span>No stakeholders yet</span>}
         <span>Release {release}</span>
         {version !== null && <span>Version {version}</span>}
         {state !== "active" && <span>{state === "paused" ? "Paused" : "Closed"}</span>}

@@ -68,7 +68,7 @@ export async function releaseOverview(store: Store, session: Session | null, ini
   return {
     kind: "ok", workspace, initiative, release: `R${view.release.seq}`, stage, state, stageName: view.stages[stage],
     title: view.initiative.title, business: view.initiative.business, requester: view.requester,
-    sponsor: view.sponsor, version: view.request?.revision ?? null,
+    sponsor: view.sponsor, hasStakeholders: view.hasStakeholders, version: view.request?.revision ?? null,
     overview: {
       ...counts,
       days: Number.isFinite(elapsed) ? Math.max(0, Math.floor(elapsed / 86400000)) : null,

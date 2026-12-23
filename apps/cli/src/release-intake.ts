@@ -130,6 +130,10 @@ export async function intakeView(db: Db, directory: StaffDirectory, personId: nu
   if (!release) return { kind: "missingRelease" } as const;
   const [request] = await q.select().from(t.releaseIntake).where(eq(t.releaseIntake.release_id, release.id));
   const review = await intakeEvidence(store, key, `R${release.seq}`, !!request, initiative.smoke_run_id === null);
+  const role = t.projectRole;
+  const [stakeholder] = await q.select({ role: role.role }).from(role)
+    .where(and(eq(role.initiative_key, key), isNull(role.ended_at),
+      inArray(role.role, ["business_owner", "process_owner", "data_owner"]))).limit(1);
   const history = await q.select().from(t.intakeDecision).where(eq(t.intakeDecision.release_id, release.id))
     .orderBy(desc(t.intakeDecision.revision));
   const people = [request?.requested_by, review.overlap?.recorded_by, ...history.map(h => h.signed_by)]
@@ -139,7 +143,7 @@ export async function intakeView(db: Db, directory: StaffDirectory, personId: nu
   const display = (by: string) => names.get(by) || by;
   return {
     kind: "ok" as const, initiative, release, stages: RELEASE_STAGES, request: request ?? null,
-    requester: request ? display(request.requested_by) : null, sponsor: review.sponsor, checks: intakeChecks(review.facts),
+    requester: request ? display(request.requested_by) : null, sponsor: review.sponsor, hasStakeholders: !!stakeholder, checks: intakeChecks(review.facts),
     history: history.map(item => ({ ...item, signer: display(item.signed_by) })),
     checker: review.overlap ? display(review.overlap.recorded_by) : null, budget: review.budget, overlap: review.overlap, hold: review.hold,
   };
