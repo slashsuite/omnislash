@@ -29,9 +29,10 @@ export function ReleaseActivity({ data, initiative, release }: { data: Data; ini
   return <section className="space-y-3 rounded-lg border border-current/20 p-4">
     <h2 className="text-xl font-semibold">Activity</h2>
     {rows.length ? <ol className="divide-y divide-current/20">
-      {rows.map(({ label, actor, ts }, index) => <li key={index} className="flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+      {rows.map(({ label, actor, ts, imported }, index) => <li key={index} className="flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
         <strong>{label}</strong>
         <div className="flex flex-wrap gap-x-3 text-sm">
+          {imported && <span>Imported from the hub</span>}
           <span>{actor}</span>
           <time dateTime={ts}>{activityDate.format(new Date(ts))}</time>
         </div>

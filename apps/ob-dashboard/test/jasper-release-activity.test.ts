@@ -1,3 +1,4 @@
+import { freshPgStore } from "../../cli/test/pg/store.ts";
 import { expect, test } from "bun:test";
 import { setConfig } from "../../cli/src/config.ts";
 import { eq } from "../../cli/src/db/orm.ts";
@@ -14,8 +15,7 @@ import { saveScoping } from "../src/server/jasper/scoping-write.ts";
 
 const ts = "2026-12-20T09:01:00.000Z";
 const session = (personId: number) => ({ person: { personId, staff: true }, smoke: false });
-async function fixture() {
-  const s = sqliteStoreFor(freshDb());
+async function fixture(s = sqliteStoreFor(freshDb())) {
   await setConfig(s, "jasper_signin_domain", "example.test");
   const story = await preparePackage(s);
   const viewer = session(story.personId);
@@ -119,4 +119,54 @@ test("Test and Live are separate and denied or missing releases are unavailable"
   for (const actor of [null, session(-1), { ...viewer, person: { ...viewer.person, staff: false } }])
     expect(await releaseActivity(s, actor, key, "R1")).toEqual({ kind: "none" });
   expect(await releaseActivity(s, viewer, key, "R2")).toEqual({ kind: "none" });
+});
+
+function hub(release: string, seq = 1) {
+  return { source: "hub", type: "history.imported", ts,
+    payload: JSON.stringify({ release, seq, key: "Q" + seq, action: "updated", fields: ["status", "answer"] }) };
+}
+
+for (const engine of ["sqlite", "postgres"]) {
+  test(engine + " mixes anonymous hub history with saves and resumes from a same-time import", async () => {
+    const lease = engine === "postgres" ? await freshPgStore() : null;
+    try {
+      const { s, read, event, releaseId, personId } = await fixture(lease?.store);
+      const earlier = "2026-12-18T13:50:00.000Z";
+      await s.q.update(s.t.signinPerson).set({ name: "Viewer" }).where(eq(s.t.signinPerson.id, personId));
+      const actor = "person:" + personId;
+      await s.q.insert(s.t.event).values([
+        { ...hub(releaseId), actor },
+        { ...event(releaseId), actor, ts: earlier },
+      ]);
+      expect((await read()).rows).toEqual([
+        { ts, label: "Q1 updated: status, answer", actor: "Staff member", imported: true },
+        { ts: earlier, label: "Planning item added", actor: "Viewer" },
+      ]);
+      const more = Array.from({ length: 25 }, (_, i) => hub(releaseId, i + 2));
+      await s.q.insert(s.t.event).values(more);
+      const page = await read();
+      expect(page.rows.map(r => r.label)).toEqual(more.map((_, i) => "Q" + (26 - i) + " updated: status, answer"));
+      const next = await read(page.cursor!);
+      expect(next.rows.map(r => r.label)).toEqual(["Q1 updated: status, answer", "Planning item added"]);
+      expect(next.cursor).toBeNull();
+    } finally {
+      await lease?.release();
+    }
+  }, 30000);
+}
+
+test("hub history requires the exact release, event pair and safe display fields", async () => {
+  const { s, read, event, releaseId } = await fixture();
+  const row = hub(releaseId);
+  const entry = (patch: object) => ({ ...row, payload: JSON.stringify({
+    release: releaseId, seq: 1, key: "Q1", action: "updated", fields: [], ...patch,
+  }) });
+  await s.q.insert(s.t.event).values([
+    hub(releaseId + "0"), hub("OTHER/R1"), { ...row, payload: "{" }, entry({ action: "deleted" }),
+    entry({ fields: ["bad field"] }), entry({ fields: [null] }), entry({ key: "Q01" }),
+    { ...row, payload: event(releaseId).payload }, { ...event(releaseId), payload: row.payload },
+    { ...row, type: "jasper.write" }, { ...event(releaseId), type: "history.imported" },
+    entry({}), entry({ action: "commented", seq: 2 }),
+  ]);
+  expect((await read()).rows.map(r => r.label)).toEqual(["Comment on Q1", "Q1 updated"]);
 });
