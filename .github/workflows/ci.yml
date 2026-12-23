@@ -44,21 +44,33 @@ jobs:
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: bun scripts/check-refs.ts --body
 
-  # OS-211 (OS-112): TLC model-checks the spinoff row lifecycle (platform/state-machine/model/Spinoff.tla).
-  # The gate's state-machine tests keep the model's edges, states and events equal to the machine's; TLC then
-  # checks the rules (no handoff of commits without a PR, no stale verdict, failed stays failed) over those
-  # edges. The guards in code are pinned by cli-coord's tests, not by this job. About a second.
-  # It also checks a team role's runs (RoleRun.tla): no message lost and none sent to a run that is ending. About 10 seconds.
+  # Check the models on PRs that change the state machine or this workflow.
+  # Always run on pushes to main, the daily schedule and manual dispatches.
   tla:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          run=true
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            files=$(git diff --name-only "$BASE_SHA...$HEAD_SHA" -- platform/state-machine .github/workflows/ci.yml)
+            if [[ -z "$files" ]]; then
+              run=false
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@v6
+        if: steps.changes.outputs.run == 'true'
         with:
           distribution: temurin
           java-version: '17'
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: .bun-version
       - run: bash platform/state-machine/model/tlc.sh
+        if: steps.changes.outputs.run == 'true'

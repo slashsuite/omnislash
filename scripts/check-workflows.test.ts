@@ -32,3 +32,35 @@ describe("checkWorkflow", () => {
     expect(checkWorkflow("ci.yml", text)).toEqual([]);
   });
 });
+
+test("only Java and TLC depend on the pull request path check", async () => {
+  const text = await Bun.file(new URL("../.github/workflows/ci.yml", import.meta.url)).text();
+  type Step = { id?: string; uses?: string; run?: string; if?: string };
+  const ci = Bun.YAML.parse(text) as {
+    on: Record<string, unknown>;
+    jobs: { tla: { steps: Step[] } };
+  };
+  for (const trigger of Object.values(ci.on)) {
+    if (!trigger) continue;
+    expect(trigger).not.toHaveProperty("paths");
+    expect(trigger).not.toHaveProperty("paths-ignore");
+  }
+
+  const { steps } = ci.jobs.tla;
+  expect(steps[0]).toMatchObject({ uses: "actions/checkout@v7", with: { "fetch-depth": 0 } });
+  for (const step of steps) {
+    expect(step.uses ?? "").not.toContain("setup-bun");
+    expect(step.run ?? "").not.toMatch(/\$\{\{\s*github\.event/);
+  }
+  expect(steps[1]).toMatchObject({
+    id: "changes",
+    env: {
+      EVENT_NAME: "${{ github.event_name }}",
+      BASE_SHA: "${{ github.event.pull_request.base.sha }}",
+      HEAD_SHA: "${{ github.event.pull_request.head.sha }}",
+    },
+  });
+  const guard = "steps.changes.outputs.run == 'true'";
+  expect(steps.find((step) => step.uses === "actions/setup-java@v6")?.if).toBe(guard);
+  expect(steps.find((step) => step.run === "bash platform/state-machine/model/tlc.sh")?.if).toBe(guard);
+});
