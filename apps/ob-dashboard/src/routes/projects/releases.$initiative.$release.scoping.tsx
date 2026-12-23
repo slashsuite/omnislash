@@ -5,17 +5,18 @@ import { ScopingPage, sections, type ReadinessSection } from "../../components/j
 import { getScoping, saveJasperPack, saveJasperConditions, saveJasperCost, saveJasperOverlap, saveJasperPlan, saveJasperMeasure, saveJasperScoping } from "../../server/jasper/scoping.ts";
 
 export const Route = createFileRoute("/projects/releases/$initiative/$release/scoping")({
-  validateSearch: (search): { register?: Register | undefined; section?: ReadinessSection | undefined } => {
+  validateSearch: (search): { owner?: string | undefined; register?: Register | undefined; section?: ReadinessSection | undefined } => {
     const register = registers.find(key => key === search.register);
     const section = sections.find(key => key === search.section);
-    return { section: section === "checks" ? undefined : section, register: register === "readiness" ? undefined : register };
+    const owner = register === "questions" && typeof search.owner === "string" && search.owner ? search.owner : undefined;
+    return { owner, section: section === "checks" ? undefined : section, register: register === "readiness" ? undefined : register };
   },
   loader: ({ params }) => getScoping({ data: { initiative: params.initiative, release: params.release } }),
   component: Scoping,
 });
 
 function Scoping() {
-  const { register = "readiness", section } = Route.useSearch();
+  const { register = "readiness", section, owner } = Route.useSearch();
   const navigate = Route.useNavigate();
   // A fragment on the initial load can arrive before Tabs listens for beforematch.
   useEffect(() => {
@@ -30,6 +31,7 @@ function Scoping() {
   return (
     <ScopingPage
       register={register}
+      owner={owner}
       section={section}
       onSection={next => void navigate({ search: next === "checks" ? {} : { section: next }, resetScroll: false })}
       onRegister={next => void navigate({ search: next === "readiness" ? {} : { register: next } })}

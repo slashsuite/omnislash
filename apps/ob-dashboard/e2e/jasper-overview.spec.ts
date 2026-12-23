@@ -107,11 +107,23 @@ test.describe("Question register", () => {
       add("scope", "Warehouse", "--in");
       add("question", "Which shift counts stock?", "--no-blocking");
       const title = "Who confirms the final stock count before the warehouse reopens?";
-      add("question", title, "--owner", "Sam Lee", "--due", "2026-12-24");
+      add("question", title, "--owner", "Sam Lee, R&D", "--due", "2026-12-24");
       await openPage(page, base);
-      const link = questions.getByRole("link", { name: /Blocking Sam Lee Due 2026-12-24/ });
+      const link = questions.getByRole("link", { name: /Blocking Sam Lee, R&D Due 2026-12-24/ });
       await expect(link).toContainText(title);
       await capture("populated");
+      const owners = page.getByRole("region", { name: "Open questions by owner" });
+      for (const owner of ["Sam Lee", "R&D", "Unassigned"]) {
+        const row = owners.getByRole("link", { name: new RegExp("^" + owner + " ") });
+        await expect(row).toContainText("1 open");
+        await row.click();
+        const list = page.getByRole("region", { name: "Questions", exact: true });
+        await expect(list.getByRole("combobox", { name: "Status" })).toHaveValue("Open");
+        await expect(list.getByRole("combobox", { name: "Owner" })).toHaveValue(owner === "Unassigned" ? "-" : "+" + owner);
+        await expect(list.getByRole("listitem")).toHaveCount(1);
+        await expect(list.getByRole("listitem")).toContainText(owner === "Unassigned" ? "Which shift counts stock?" : title);
+        await page.goBack();
+      }
       await link.click();
       await expect(page).toHaveURL(base + "/scoping?register=questions");
       await expect(page.getByRole("button", { name: /^Questions 2/ })).toHaveAttribute("aria-pressed", "true");

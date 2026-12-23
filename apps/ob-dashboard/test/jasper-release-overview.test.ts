@@ -88,8 +88,8 @@ test("projects only five open questions by blocking, due date and numeric key af
   expect(data.overview.questions).toBe(7);
   expect(data.overview.questionTotal).toBe(8);
   expect(data.overview.questionOwners).toEqual([
-    { owner: "Sam", open: 4, blocking: 3, overdue: 2 },
-    { owner: "Sam, Ana", open: 1, blocking: 0, overdue: 0 },
+    { owner: "Sam", open: 5, blocking: 3, overdue: 2 },
+    { owner: "Ana", open: 1, blocking: 0, overdue: 0 },
     { owner: null, open: 2, blocking: 1, overdue: 0 },
   ]);
   const rows = data.overview.nextQuestions;

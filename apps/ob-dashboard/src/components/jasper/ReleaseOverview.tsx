@@ -95,15 +95,19 @@ export function ReleaseOverview({ data }: { data: Data }) {
         </section>
         {questionOwners.length > 0 && <section aria-labelledby="question-owners" className="rounded-lg border border-current/20 p-4">
           <h2 id="question-owners" className="text-xl font-semibold">Open questions by owner</h2>
+          {questions !== null && questionOwners.reduce((sum, row) => sum + row.open, 0) > questions &&
+            <p className="mt-1 text-sm">A question with more than one owner counts once for each owner.</p>}
           <ul className="mt-2 divide-y divide-current/15">
-            {questionOwners.map(({ owner, open, blocking, overdue }) => <li key={owner ?? ""}
-              className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 [overflow-wrap:anywhere]">
-              <span className="min-w-0 whitespace-pre-wrap">{owner ?? "Unassigned"}</span>
-              <span className="flex flex-wrap items-center gap-2 text-sm">
-                {open} open
-                {blocking > 0 && <StatusPill tone="hot">{`${blocking} blocking`}</StatusPill>}
-                {overdue > 0 && <StatusPill tone="hot">{`${overdue} overdue`}</StatusPill>}
-              </span>
+            {questionOwners.map(({ owner, open, blocking, overdue }) => <li key={owner ?? ""}>
+              <a href={register + "&owner=" + encodeURIComponent(owner ?? "-")}
+                className="flex min-h-11 flex-wrap text-base items-center justify-between gap-x-3 gap-y-1 py-2 [overflow-wrap:anywhere]">
+                <span className="min-w-0 whitespace-pre-wrap underline underline-offset-4">{owner ?? "Unassigned"}</span>
+                <span className="flex flex-wrap items-center gap-2 text-sm">
+                  {open} open
+                  {blocking > 0 && <StatusPill tone="hot">{`${blocking} blocking`}</StatusPill>}
+                  {overdue > 0 && <StatusPill tone="hot">{`${overdue} overdue`}</StatusPill>}
+                </span>
+              </a>
             </li>)}
           </ul>
         </section>}

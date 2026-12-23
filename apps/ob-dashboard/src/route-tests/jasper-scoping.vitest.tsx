@@ -426,3 +426,29 @@ it.each([
   await screen.findByRole("alert");
   expect(saved).toMatchObject({ scope_state: next });
 });
+
+it("starts with open questions for one owner and clears both filters", () => {
+  const data = view({ questions: [
+    { key: "Q1", title: "Shared", owner: "Sam, Ana", blocking: true, open: true },
+    { key: "Q2", title: "Answered", owner: "Ana", blocking: false, open: false },
+    { key: "Q3", title: "Which branch?", owner: ",", blocking: false, open: true },
+  ] });
+  const page = (owner: string) => <ScopingPage view={data} register="questions" owner={owner} />;
+  const { rerender } = render(page("Ana"));
+  const value = (name: string) => (screen.getByRole("combobox", { name }) as HTMLSelectElement).value;
+  expect(value("Owner")).toBe("+Ana");
+  expect(value("Status")).toBe("Open");
+  expect(screen.getByText("Sam, Ana")).toBeTruthy();
+  expect(screen.queryByText("Answered")).toBeNull();
+  expect(screen.queryByText("Which branch?")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+  expect(value("Owner")).toBe("");
+  expect(value("Status")).toBe("");
+  expect(screen.getByText("Answered")).toBeTruthy();
+  rerender(page("-"));
+  expect(screen.getByText("Which branch?")).toBeTruthy();
+  expect(screen.queryByText("Shared")).toBeNull();
+  rerender(page("Unknown"));
+  expect(value("Owner")).toBe("");
+  expect(screen.getByText("Showing 2 of 3")).toBeTruthy();
+});

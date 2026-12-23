@@ -31,7 +31,7 @@ function Section({ title, aside, children }: { title: string; aside?: ReactNode;
   );
 }
 
-export function ScopingPage({ register = "readiness", onRegister, section, onSection, checkContext, view, editor, measures, notice, savePlan, saveCost, saveOverlap, saveConditions, savePack }: { savePack?: SavePack | undefined; section?: ReadinessSection | undefined; onSection?: (next: ReadinessSection) => void; register?: Register; onRegister?: (next: Register) => void; saveConditions?: SaveConditions | undefined; saveOverlap?: SaveOverlap | undefined; saveCost?: SaveCost | undefined; checkContext?: CheckContext | undefined; savePlan?: SavePlan | undefined; measures?: MeasureActions | undefined; view: (ScopingView & DeadlineView) | null; editor?: Editor | undefined; notice?: string | undefined }) {
+export function ScopingPage({ owner, register = "readiness", onRegister, section, onSection, checkContext, view, editor, measures, notice, savePlan, saveCost, saveOverlap, saveConditions, savePack }: { savePack?: SavePack | undefined; section?: ReadinessSection | undefined; onSection?: (next: ReadinessSection) => void; owner?: string | undefined; register?: Register; onRegister?: (next: Register) => void; saveConditions?: SaveConditions | undefined; saveOverlap?: SaveOverlap | undefined; saveCost?: SaveCost | undefined; checkContext?: CheckContext | undefined; savePlan?: SavePlan | undefined; measures?: MeasureActions | undefined; view: (ScopingView & DeadlineView) | null; editor?: Editor | undefined; notice?: string | undefined }) {
   const page = useRef<HTMLDivElement>(null);
   const jumped = useRef(false);
   useEffect(() => {
@@ -132,7 +132,7 @@ export function ScopingPage({ register = "readiness", onRegister, section, onSec
         <Tabs label="Readiness sections" value={current} onChange={next => onSection?.(next as ReadinessSection)} items={tabs} />
       </div>
       <div hidden={register === "readiness" && current !== "checks"} className="space-y-6">
-        <ScopingRegisters key={h.initiative + "/" + h.release} register={register} view={view} editor={editor} />
+        <ScopingRegisters owner={owner} key={h.initiative + "/" + h.release} register={register} view={view} editor={editor} />
       </div>
     </div>
   );

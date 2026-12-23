@@ -1,3 +1,4 @@
+import { splitOwners } from "../../lib/owners.ts";
 import { deadlinesFor } from "./check-deadlines.ts";
 import type { Store } from "../../../../cli/src/db/store.ts";
 import { intakeView, releaseWorkspace } from "../../../../cli/src/release-intake.ts";
@@ -30,14 +31,16 @@ export async function releaseOverview(store: Store, session: Session | null, ini
     key, title, blocking, owner: owner ?? null, due: due ?? null, overdue: !!due && due < today,
   })) ?? null;
 
-  // Owners are free text. A comma can be part of a single owner.
   const owners = new Map<string | null, { owner: string | null; open: number; blocking: number; overdue: number }>();
-  for (const { owner = null, blocking, due } of open ?? []) {
-    const row = owners.get(owner) ?? { owner, open: 0, blocking: 0, overdue: 0 };
-    row.open++;
-    if (blocking) row.blocking++;
-    if (due && due < today) row.overdue++;
-    owners.set(owner, row);
+  for (const question of open ?? []) {
+    const names = splitOwners(question.owner);
+    for (const owner of names.length ? names : [null]) {
+      const row = owners.get(owner) ?? { owner, open: 0, blocking: 0, overdue: 0 };
+      row.open++;
+      if (question.blocking) row.blocking++;
+      if (question.due && question.due < today) row.overdue++;
+      owners.set(owner, row);
+    }
   }
   const questionOwners = [...owners.values()].sort((a, b) =>
     Number(!a.owner) - Number(!b.owner) || b.open - a.open || (a.owner ?? "").localeCompare(b.owner ?? "", "en"));
