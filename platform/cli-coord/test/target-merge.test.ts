@@ -50,7 +50,16 @@ test("unchanged visual head survives an unrelated lint commit and clean shared d
       return { ok: true, err: "", out: JSON.stringify([evidence()]) };
     },
   }, message => new Error(message));
-  const gate = () => runGate(repo, { log: () => {}, runStep: async () => { requests.push("gate"); return 0; } });
+  // This fixture checks full-gate reuse. An affected run must miss when the base moves.
+  const gate = async () => {
+    const affected = process.env.OB_GATE_AFFECTED;
+    delete process.env.OB_GATE_AFFECTED;
+    try {
+      return await runGate(repo, { log: () => {}, runStep: async () => { requests.push("gate"); return 0; } });
+    } finally {
+      if (affected !== undefined) process.env.OB_GATE_AFFECTED = affected;
+    }
+  };
   expect((await gate()).cached).toBe(false);
   for (const [file, content] of [["lint", "rule"], ["dependency", "first\nsecond\nthird\ntarget\n"]] as const) {
     git("switch", "-q", "main");
