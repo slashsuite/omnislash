@@ -228,3 +228,48 @@ test("requirement status is editable without changing readiness, coverage or sco
     expect(current.scopeCounts).toEqual(scopeCounts);
   }
 });
+
+async function actionStory(s: Store) {
+  const { personId, ownerId, directory, freeze } = await preparePackage(s);
+  await s.q.delete(s.t.packageSnapshot);
+  const session = { person: { personId, staff: true }, smoke: false };
+  const target = { initiative: "PRJ-14", release: "R1", workspace: "live" as const, kind: "action" };
+  const read = async () => (await loadScoping(s, target.initiative, target.release))!;
+  const { checks, coverage, scopeCounts } = await read();
+  const add = { ...target, fields: { title: "Send instructions", owner: "Dispatch", due: "2001-01-01" } };
+  expect((await scopingWrite(s, directory, { ...session, person: { personId: ownerId, staff: true } }, add)).error).toBeTruthy();
+  expect(await scopingWrite(s, directory, session, add)).toEqual({});
+  const current = await read();
+  expect(current.actions).toEqual([{ ...add.fields, key: "A1", open: true, blocking: false, overdue: true }]);
+  expect(current.checks).toEqual(checks);
+  expect(current.coverage).toEqual(coverage);
+  expect(current.scopeCounts).toEqual(scopeCounts);
+  const { id } = await planRead(s, target.initiative + ":A1");
+  const move = { ...target, id, expect: 1, open: false, fields: {} };
+  expect(await scopingWrite(s, directory, session, { ...target, id, expect: 1, fields: { owner: "Support" } })).toEqual({});
+  expect((await scopingWrite(s, directory, session, move)).stale).toBe(true);
+  const close = { ...move, expect: 2 };
+  for (const invalid of [{ ...close, fields: { title: "Replace" } }, { ...close, resolution: "Done" },
+    { ...close, kind: "question" }, { ...add, open: true }])
+    expect((await scopingWrite(s, directory, session, invalid)).error).toContain("Check the title");
+  expect(await scopingWrite(s, directory, session, close)).toEqual({});
+  const closed = (await read()).actions[0];
+  expect(closed).toMatchObject({ owner: "Support", open: false });
+  expect(closed).not.toHaveProperty("overdue");
+  expect((await scopingWrite(s, directory, session, { ...close, expect: 3 })).stale).toBe(true);
+  expect(await scopingWrite(s, directory, session, { ...close, expect: 3, open: true })).toEqual({});
+  expect((await read()).actions[0]?.overdue).toBe(true);
+  await freeze();
+  expect((await scopingWrite(s, directory, session, { ...close, expect: 4 })).error).toContain("unfrozen");
+}
+
+test("the assigned PM tracks actions independently of readiness on SQLite", async () => {
+  const db = freshDb();
+  try { await actionStory(sqliteStoreFor(db)); } finally { db.close(); }
+});
+
+test("the assigned PM tracks actions independently of readiness on Postgres", async () => {
+  const lease = await leaseRealPgDb();
+  const store = await openStore({ kind: "postgres", connection: lease.options as unknown as Record<string, unknown> });
+  try { await actionStory(store); } finally { await store.close?.(); }
+}, spawnBudget(3));

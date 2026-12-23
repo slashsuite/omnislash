@@ -1,6 +1,6 @@
 import { expect, setSystemTime } from "bun:test";
 import { eq } from "drizzle-orm";
-import { planAdd, planRead, planSet } from "../src/commands/plan.ts";
+import { planAdd, planRead, planResolve, planSet } from "../src/commands/plan.ts";
 import type { Store } from "../src/db/store.ts";
 import { createItem, editItem, getItem } from "../src/items.ts";
 import { createSigninSession } from "../src/jasper-signin.ts";
@@ -61,6 +61,7 @@ export async function packageSnapshotStory(s: Store) {
   await expect(freeze({ releaseId: key + "/R2" })).rejects.toThrow("A known release is required.");
   expect(await events()).toHaveLength(0);
   expect(await listSnapshots(s, releaseId)).toHaveLength(8);
+  const action = await add("action", "Send instructions");
   const frozen_at = "2027-01-12T09:00:00.000Z";
   const updated = (await getItem(s, doc))!.updated_at;
   setSystemTime(new Date(frozen_at));
@@ -74,6 +75,10 @@ export async function packageSnapshotStory(s: Store) {
   expect((await listSnapshots(s, releaseId))[0]).toMatchObject({ id, item_count: 43 });
   await expect(listSnapshots(s, key + "/R2")).rejects.toThrow("no release");
   await expect(showSnapshot(s, "unknown")).rejects.toThrow("no snapshot 'unknown'");
+  const before = await compareSnapshot(s, id);
+  expect(before.some(i => i.key === action.key)).toBe(false);
+  await planResolve(s, action.id, { expect: 1 });
+  expect(await compareSnapshot(s, id)).toEqual(before);
   await planSet(s, f3, { expect: 1, title: "Updated" });
   await add("scope", "Additional scope");
   await add("requirement", "Additional requirement");

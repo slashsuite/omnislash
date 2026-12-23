@@ -21,7 +21,7 @@ const view = (over: Partial<ScopingView> = {}): ScopingView => ({
   requirements: [{ key: "F1", title: "First need", priority: "must", scopeKey: "S1", owner: "pm", step: 1 }],
   criteria: [{ key: "AC1", title: "First test", covers: ["F1"] }],
   questions: [{ key: "Q1", title: "Open point", blocking: true, open: true }],
-  decisions: [], signoffs: [], risks: [],
+  decisions: [], signoffs: [], actions: [], risks: [],
   popia: [{ key: "POP-1", discovery: true, decision: "cleared" }],
   coverage: "draft",
   checks: Array.from({ length: 13 }, (_, n) => ({ id: "check-" + (n + 1), label: "Check " + (n + 1), pass: false, gaps: ["Gap " + (n + 1)] })),

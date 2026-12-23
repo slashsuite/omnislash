@@ -120,9 +120,9 @@ export function ScopingPage({ owner, register = "readiness", onRegister, section
   const current = tabs.find(tab => tab.value === section)?.value ?? "checks";
   return (
     <div ref={page} className="space-y-6">
-      <nav aria-label="Scoping registers" className="relative flex gap-1.5 max-sm:-mx-4 max-sm:overflow-x-auto max-sm:px-4 max-sm:py-1 sm:flex-wrap">
+      <nav aria-label="Scoping registers" className="relative flex gap-1 max-sm:-mx-4 max-sm:overflow-x-auto max-sm:px-4 max-sm:py-1 sm:flex-wrap">
         {registers.map(key => <button key={key} aria-pressed={key === register}
-          className="shrink-0 rounded-full border border-current/20 px-2.5 py-2 text-base aria-pressed:bg-neutral-900 aria-pressed:text-white dark:aria-pressed:bg-neutral-100 dark:aria-pressed:text-neutral-900"
+          className="shrink-0 rounded-full border border-current/20 px-1.5 py-2 text-base aria-pressed:bg-neutral-900 aria-pressed:text-white dark:aria-pressed:bg-neutral-100 dark:aria-pressed:text-neutral-900"
           onClick={() => onRegister?.(key)}>
           {key === "signoffs" ? "Sign-off" : labels[key]} {key === "readiness" ? passing + "/" + checks.length : key === "scope" ? view.scopeCounts.total : view[key === "acceptance" ? "criteria" : key].length}
         </button>)}

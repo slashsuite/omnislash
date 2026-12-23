@@ -1,4 +1,4 @@
-import { and, count, desc, eq, getTableColumns, max, sql } from "drizzle-orm";
+import { and, count, desc, eq, getTableColumns, max, ne, sql } from "drizzle-orm";
 import { nowIso } from "./db.ts";
 import type { Store } from "./db/store.ts";
 import { AppError } from "./errors.ts";
@@ -23,7 +23,7 @@ async function currentItems(s: Store, releaseId: string, freeze = false) {
     blocking: d.blocking, owner: d.owner, due: d.due, scope_state: d.scope_state, priority: d.priority,
     scope_key: d.scope_key, step: d.step, covers: d.covers, test_key: d.test_key, resolution: d.resolution,
   }).from(d).innerJoin(i, eq(i.id, d.item_id))
-    .where(and(eq(d.initiative, initiative!), eq(d.release, release!))), lock);
+    .where(and(eq(d.initiative, initiative!), eq(d.release, release!), ne(d.kind, "action"))), lock);
   const checks = await readRows(s.q.select({
     key: p.pop_id, revision: p.revision, discovery: p.discovery, applicable: p.applicable, evidence: p.evidence,
     reason: p.reason, decision: p.decision, exception: p.exception, exception_evidence: p.exception_evidence,

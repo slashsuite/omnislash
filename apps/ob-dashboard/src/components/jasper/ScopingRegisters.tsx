@@ -6,15 +6,16 @@ import { useLayoutEffect, useRef, useState } from "react";
 import type { ScopingView } from "../../server/jasper/scoping-facts.ts";
 import { StatusPill } from "./StatusPill.tsx";
 
-export const registers = ["readiness", "scope", "requirements", "acceptance", "questions", "risks", "popia", "decisions", "signoffs"] as const;
+export const registers = ["readiness", "scope", "requirements", "acceptance", "questions", "actions", "risks", "popia", "decisions", "signoffs"] as const;
 export type Register = typeof registers[number];
 type List = Exclude<Register, "readiness">;
-export const labels = { readiness: "Readiness", scope: "Scope", requirements: "Requirements", acceptance: "Acceptance", questions: "Questions", risks: "Risks", popia: "POPIA", decisions: "Decisions", signoffs: "Sign-off conditions" };
+export const labels = { readiness: "Readiness", scope: "Scope", requirements: "Requirements", acceptance: "Acceptance", questions: "Questions", actions: "Actions", risks: "Risks", popia: "POPIA", decisions: "Decisions", signoffs: "Sign-off conditions" };
 const purpose = {
   scope: "The PM records what this release includes and excludes.",
   requirements: "The PM lists what the release must do and sets priorities.",
   acceptance: "The PM defines how to test each requirement.",
   questions: "The PM tracks unanswered questions and who will resolve them.",
+  actions: "The PM tracks follow-up work and who will do it.",
   risks: "The PM records risks and flags those that block the release.",
   decisions: "The PM records decisions about this release.",
   signoffs: "The PM records the conditions for signing off this release.",
@@ -107,7 +108,7 @@ function RegisterList({ owner: initialOwner, view, register, editor, edit, addBu
   const [selected, select] = useState<{ row: Row; trigger: HTMLButtonElement }>();
   const [query, search] = useState("");
   const all = rows(view, register).map(row => ({ ...row, names: splitOwners(row.owner) }));
-  const hasOwner = ["requirements", "questions", "risks", "decisions", "signoffs"].includes(register);
+  const hasOwner = ["requirements", "questions", "actions", "risks", "decisions", "signoffs"].includes(register);
   const owners = [...new Set(all.flatMap(x => x.names))].sort();
   const unassigned = all.some(x => !x.names.length);
   const [status, selectStatus] = useState(initialOwner ? "Open" : "");
@@ -245,6 +246,9 @@ function ItemDialog({ row, trigger, register, editor, heading, close }: {
       </div>}
       {record && <div className="flex flex-wrap items-center gap-3">
         <button className={control} onClick={() => edit({ origin: register, kind: record.kind, row: record })}>Edit</button>
+        {register === "actions" && <Button onClick={() => edit({ origin: register, kind: record.kind, row: record, open: !row.open })}>
+          {row.open ? "Mark as closed" : "Reopen"}
+        </Button>}
         {register === "questions" && row.open && <Button onClick={() => edit({ origin: register, kind: record.kind, row: record, answer: true })}>Answer and close</Button>}
       </div>}
     </>}

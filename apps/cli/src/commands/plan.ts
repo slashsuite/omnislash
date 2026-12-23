@@ -10,7 +10,7 @@ import { print } from "../output.ts";
 import { getProject, inferProjectSpec } from "../project.ts";
 import { resolveItemId } from "../refs.ts";
 
-const prefixes = { question: "Q", risk: "RK", scope: "S", requirement: "F", criterion: "AC", decision: "D", signoff: "SO" };
+const prefixes = { action: "A", question: "Q", risk: "RK", scope: "S", requirement: "F", criterion: "AC", decision: "D", signoff: "SO" };
 type Kind = keyof typeof prefixes;
 type Detail = typeof planningDetail.$inferSelect;
 type Plan = Detail & { id: string; ref: string | null; title: string; project: string | null; status: string };
@@ -64,7 +64,7 @@ export async function planList(s: Store, input: Input): Promise<Plan[]> {
 }
 
 const specific: Record<Kind, string[]> = {
-  question: ["blocking", "test"], risk: ["blocking"], scope: ["scope_state"],
+  question: ["blocking", "test"], risk: ["blocking"], action: [], scope: ["scope_state"],
   requirement: ["priority", "scope", "step", "scope_state"], criterion: ["covers"], decision: [], signoff: [],
 };
 const clearable = { owner: "owner", due: "due", scope: "scope_key", step: "step", test: "test_key", scope_state: "scope_state" } as const;
@@ -200,9 +200,10 @@ export function planSet(store: Store, id: string, { expect, ...input }: Input) {
 function move(store: Store, id: string, action: "resolve" | "reopen", input: Input, actor?: string) {
   return store.txn("change planning status", async (s) => {
     const row = await writablePlan(s, id, action, input.expect);
-    const resolution = action === "resolve" ? required(input.resolution, "--resolution") : null;
-    if (!["question", "risk"].includes(row.kind)) throw new UsageError("only questions and risks can be resolved or reopened");
-    const to = resolution === null ? "open" : "closed";
+    const resolution = action === "resolve" && (row.kind !== "action" || input.resolution !== undefined)
+      ? required(input.resolution, "--resolution") : null;
+    if (!["question", "risk", "action"].includes(row.kind)) throw new UsageError("only questions, risks and actions can be resolved or reopened");
+    const to = action === "resolve" ? "closed" : "open";
     if (row.status === to) throw new UsageError(`${row.key} is already ${to}`);
     await setStatus(s, row.id, row.status, to);
     const d = s.t.planningDetail;
@@ -216,8 +217,8 @@ export async function planResolve(s: Store, id: string, input: Input, actor?: st
   return move(s, id, "resolve", input, actor);
 }
 
-export function planReopen(s: Store, id: string, input: Input) {
-  return move(s, id, "reopen", input);
+export function planReopen(s: Store, id: string, input: Input, actor?: string) {
+  return move(s, id, "reopen", input, actor);
 }
 
 interface Plans {
