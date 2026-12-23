@@ -38,3 +38,12 @@ it("distinguishes an empty release from denied access without duplicating the Ov
   expect(screen.getByText("Release unavailable.")).toBeTruthy();
   expect(screen.queryByRole("link")).toBeNull();
 });
+
+it("marks only imported activity and shows its original Johannesburg time", () => {
+  const imported = { label: "Comment on Q1", actor: "Staff member", ts: "2026-12-18T13:50:00.000Z", imported: true } as const;
+  render(<ReleaseActivity {...params} data={{ kind: "ok", rows: [first, imported], cursor: null }} />);
+  const [save, history] = screen.getAllByRole("listitem");
+  expect(save?.textContent).not.toContain("Imported from the hub");
+  expect(history?.textContent).toContain("Imported from the hub");
+  expect(history?.textContent).toContain("18 Dec 2026, 15:50");
+});

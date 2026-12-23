@@ -5,7 +5,7 @@ import { staffDirectoryFor } from "../../../../cli/src/staff-admin.ts";
 
 type Session = { person: { staff: unknown; personId: number }; smoke: boolean };
 type Cursor = { ts: string; id: number };
-type Entry = { ts: string; label: string; actor: string };
+type Entry = { ts: string; label: string; actor: string; imported?: true };
 const none = { kind: "none" } as const;
 const labels = new Map(Object.entries({
   "popia.mark": "POPIA items marked", "popia.record": "POPIA item recorded",
@@ -48,6 +48,26 @@ function parse(payload: string | null) {
   }
 }
 
+function activityEvent(e: Pick<Store["t"]["event"], "source" | "type">) {
+  return or(
+    and(eq(e.source, "jasper"), eq(e.type, "jasper.write")),
+    and(eq(e.source, "hub"), eq(e.type, "history.imported")),
+  );
+}
+
+function parseImported(payload: string | null) {
+  if (!payload) return;
+  try {
+    const { release, key, action, fields } = JSON.parse(payload);
+    if (typeof release !== "string" || typeof key !== "string" || !/^[A-Z]{1,3}[1-9]\d*$/.test(key)
+      || !Array.isArray(fields) || !fields.every(f => typeof f === "string" && /^[A-Za-z]{1,20}$/.test(f))) return;
+    if (action === "commented" && !fields.length) return { release, label: "Comment on " + key };
+    if (action === "updated") return { release, label: key + " updated" + (fields.length ? ": " + fields.join(", ") : "") };
+  } catch {
+    // Ignore malformed imports.
+  }
+}
+
 function linked(target: string, id: string, verified: Set<string>) {
   if (verified.has(target) || [id, "intake:" + id, "process:" + id, "release:" + id].includes(target)) return true;
   for (const prefix of [id + "/", "planning:" + id + ":"]) {
@@ -86,35 +106,42 @@ export async function releaseActivity(s: Store, session: Session | null, initiat
 
   const { signinPerson: person } = s.t;
   const showNames = !session.smoke && view.initiative.smoke_run_id === null;
-  const matches: { ts: string; label: string; actor: string | null }[] = [];
+  const matches: { ts: string; label: string; actor: string | null; imported?: true }[] = [];
   // Keep the journal's exact timestamp ordering even for older or malformed timestamp strings.
   let cursor: Cursor | null = null;
   if (older !== undefined) {
     const e = s.t.event;
     const [position] = await s.q.select({ ts: e.ts, id: e.id }).from(e)
-      .where(and(eq(e.id, older), eq(e.source, "jasper"), eq(e.type, "jasper.write")));
+      .where(and(eq(e.id, older), activityEvent(e)));
     if (!position) return none;
     cursor = position;
   }
   for (let batch = 0; batch < 10; batch++) {
     const before: Cursor | null = cursor;
     const events = await s.q.query.event.findMany({
-      columns: { ts: true, id: true, actor: true, payload: true },
-      where: (e, { lt }) => and(eq(e.source, "jasper"), eq(e.type, "jasper.write"),
+      columns: { ts: true, id: true, source: true, actor: true, payload: true },
+      where: (e, { lt }) => and(activityEvent(e),
         before ? or(lt(e.ts, before.ts), and(eq(e.ts, before.ts), lt(e.id, before.id))) : undefined),
       orderBy: e => [desc(e.ts), desc(e.id)], limit: 100,
     });
-    const writes = events.map(e => parse(e.payload));
+    const writes = events.map(e => e.source === "jasper" ? parse(e.payload) : undefined);
     const verified = await verifiedTargets(s, writes.flatMap(w => w ? [w.target] : []), initiative, release, view.release.id);
     let examined = 0;
-    for (const { ts, id, actor } of events) {
+    for (const { ts, id, actor, source, payload } of events) {
       cursor = { ts, id };
       const write = writes[examined++];
-      if (!write || !linked(write.target, view.release.id, verified)) continue;
       // Interpret unzoned journal dates as UTC once, independent of the viewer's time zone.
       const time = Date.parse(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(ts) ? ts : ts.replace(" ", "T") + "Z");
       if (!Number.isFinite(time)) continue;
-      matches.push({ ts: new Date(time).toISOString(), actor, label: labels.get(write.write) ?? "Release updated" });
+      const timestamp = new Date(time).toISOString();
+      if (source === "hub") {
+        const entry = parseImported(payload);
+        if (entry?.release !== view.release.id) continue;
+        matches.push({ ts: timestamp, actor: null, label: entry.label, imported: true });
+      } else {
+        if (!write || !linked(write.target, view.release.id, verified)) continue;
+        matches.push({ ts: timestamp, actor, label: labels.get(write.write) ?? "Release updated" });
+      }
       if (matches.length === 25) break;
     }
     if (examined === events.length && events.length < 100) cursor = null;
@@ -132,6 +159,6 @@ export async function releaseActivity(s: Store, session: Session | null, initiat
       if (/^[\p{L}][\p{L}\p{M} .’'-]*$/u.test(name.trim())) names.set("person:" + id, name.trim());
     }
   }
-  const rows: Entry[] = matches.map(({ ts, label, actor }) => ({ ts, label, actor: names.get(actor ?? "") ?? "Staff member" }));
+  const rows: Entry[] = matches.map(({ actor, ...entry }) => ({ ...entry, actor: names.get(actor ?? "") ?? "Staff member" }));
   return { kind: "ok" as const, rows, cursor: cursor?.id ?? null };
 }
