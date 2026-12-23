@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { registers, type Register } from "../../components/jasper/ScopingRegisters.tsx";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { ScopingPage, sections, type ReadinessSection } from "../../components/jasper/ScopingPage.tsx";
-import { getScoping, saveJasperPack, saveJasperConditions, saveJasperCost, saveJasperOverlap, saveJasperPlan, saveJasperMeasure, saveJasperScoping } from "../../server/jasper/scoping.ts";
+import { getScoping, saveJasperStaffRule, saveJasperPack, saveJasperConditions, saveJasperCost, saveJasperOverlap, saveJasperPlan, saveJasperMeasure, saveJasperScoping } from "../../server/jasper/scoping.ts";
 
 export const Route = createFileRoute("/projects/releases/$initiative/$release/scoping")({
   validateSearch: (search): { owner?: string | undefined; register?: Register | undefined; section?: ReadinessSection | undefined } => {
@@ -50,6 +50,13 @@ function Scoping() {
       } : undefined}
       saveCost={"workspace" in result && result.view?.cost?.canEdit ? async change => {
         const response = await saveJasperCost({ data: { ...change, ...params, workspace: result.workspace } });
+        if (!response.error) await router.invalidate();
+        return response;
+      } : undefined}
+      saveStaffRule={"workspace" in result && result.view?.staffRules?.available &&
+        (result.view.staffRules.sr1.canConfirmDeletion || result.view.staffRules.sr4.canRecord ||
+          result.view.staffRules.sr4.canSetDate || result.view.staffRules.sr4.canApprove) ? async change => {
+        const response = await saveJasperStaffRule({ data: { ...change, ...params, workspace: result.workspace } });
         if (!response.error) await router.invalidate();
         return response;
       } : undefined}

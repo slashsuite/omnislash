@@ -340,6 +340,21 @@ async function seedOverlap(store: Store, workspace: "live" | "test") {
   return fixture;
 }
 
+async function seedStaffRules(store: Store, workspace: "live" | "test", expired: boolean) {
+  const { id, pm, viewer: io } = await seedPlans(store, workspace);
+  const { ceo } = await import("../../cli/test/staff-story.ts");
+  const { setCompanyRole } = await import("../../cli/src/staff.ts");
+  await setCompanyRole(store, { employment: async () => "active" }, ceo, "io", io + "@example.test");
+  const agreed = new Date(Date.now() - (expired ? 95 : 5) * 86400000).toISOString().slice(0, 10);
+  await store.q.insert(store.t.staffRecord).values({ release_id: id, rule: "SR-1", revision: 4,
+    evidence: JSON.stringify({ applicability: "used", dates: { baselineAgreed: agreed }, approvedOn: agreed,
+      firstApproval: agreed, firstUse: agreed, corrected: [], deleted: [],
+      policy: { ground: "s11(1)(f)", purpose: "Time dispatch", reason: "Measure delays", readers: "Owners",
+        notice: "Briefing", access: "Help desk", correction: "Review", restriction: "Pause",
+        copies: [crypto.randomUUID(), crypto.randomUUID()] } }) });
+  return { id, pm, io };
+}
+
 async function seedPack(store: Store, workspace: "live" | "test") {
   const { id, pm, viewer: io } = await seedPlans(store, workspace);
   const { ceo } = await import("../../cli/test/staff-story.ts");
@@ -442,6 +457,8 @@ if (import.meta.main) {
   else if (what === "reviewers" && state) await assignReviewers(store, state);
   else if (what === "my-work" && (state === "live" || state === "test")) console.log(JSON.stringify(await seedMyWork(store, state)));
   else if (what === "process" && (state === "live" || state === "test")) console.log(JSON.stringify(await seedProcess(store, state)));
+  else if ((what === "staff-rules" || what === "expired-sample") && (state === "live" || state === "test"))
+    console.log(JSON.stringify(await seedStaffRules(store, state, what === "expired-sample")));
   else if (what === "pack" && (state === "live" || state === "test")) console.log(JSON.stringify(await seedPack(store, state)));
   else if (what === "conditions" && (state === "live" || state === "test")) console.log(JSON.stringify(await seedConditions(store, state)));
   else if (what === "overlap" && (state === "live" || state === "test")) console.log(JSON.stringify(await seedOverlap(store, state)));
