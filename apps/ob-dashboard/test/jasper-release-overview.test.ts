@@ -99,3 +99,28 @@ test("projects only five open questions by blocking, due date and numeric key af
   expect(rows?.[0]).toEqual({ key: "Q4", blocking: true, title: "Check Q4", owner: "Sam", due: "2026-02-01", overdue: true });
   expect(rows?.[3]).toEqual({ key: "Q3", blocking: true, title: "Check Q3", owner: null, due: null, overdue: false });
 });
+
+test("only active owners on the same project count as stakeholders without exposing their email", async () => {
+  const { store, session } = await fixture();
+  const { key } = await createInitiative(store, { workspace: "test", title: "Stock", business: "Office" });
+  await openRelease(store, key);
+  const roles = store.t.projectRole;
+  const at = "2026-01-01T00:00:00Z";
+  const assignment = { initiative_key: key, assigned_by: "CEO", assigned_at: at };
+  const read = () => releaseOverview(store, session, key, "R1");
+  await store.q.insert(roles).values([
+    { ...assignment, role: "pm", email: "pm@example.test" },
+    { ...assignment, role: "sponsor", email: "lead@example.test" },
+    { ...assignment, initiative_key: "PRJ-14", role: "data_owner", email: "other@example.test" },
+  ]);
+  expect(await read()).toMatchObject({ kind: "ok", hasStakeholders: false });
+  for (const role of ["business_owner", "process_owner", "data_owner"] as const) {
+    const email = role + "@example.test";
+    await store.q.insert(roles).values({ ...assignment, role, email });
+    const data = await read();
+    expect(data).toMatchObject({ kind: "ok", hasStakeholders: true });
+    expect(JSON.stringify(data)).not.toContain(email);
+    await store.q.update(roles).set({ ended_at: at }).where(eq(roles.email, email));
+    expect(await read()).toMatchObject({ kind: "ok", hasStakeholders: false });
+  }
+});

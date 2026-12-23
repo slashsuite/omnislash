@@ -8,7 +8,7 @@ afterEach(cleanup);
 const base = "/projects/releases/TEST-1/R1";
 const release: ComponentProps<typeof ReleaseOverview>["data"] = {
   kind: "ok", workspace: "test", initiative: "TEST-1", release: "R1", stage: 1, state: "active",
-  stageName: "Intake", title: "Stock", business: "Sales", requester: null, sponsor: null, version: null,
+  stageName: "Intake", title: "Stock", business: "Sales", requester: null, sponsor: null, hasStakeholders: false, version: null,
   overview: {
     days: 1, questions: 2, blocking: 1, scope: { in: 12, out: 4, total: 20 }, questionTotal: 3,
     questionOwners: [

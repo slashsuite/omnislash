@@ -13,8 +13,18 @@ for (const workspace of ["live", "test"] as const) {
   const header = {
     kind: "ok", workspace, initiative, title: "Stock review", business: "Warehouse", release: "R1",
     stage: 1, stageName: "Intake", state: live ? "active" : "paused",
+    hasStakeholders: false,
     requester: live ? "Staff" : null, version: live ? 2 : null, sponsor: live ? null : "lead@example.test",
   } as const;
+
+  it(`shows missing sponsors and stakeholders independently in ${workspace}`, () => {
+    const { rerender } = render(<ReleaseHeader header={header} current="" />);
+    for (const hasStakeholders of [false, true]) {
+      rerender(<ReleaseHeader header={{ ...header, hasStakeholders }} current="" />);
+      expect(!!screen.queryByText("No sponsor yet")).toBe(!header.sponsor);
+      expect(!!screen.queryByText("No stakeholders yet")).toBe(!hasStakeholders);
+    }
+  });
 
   it(`follows the current release page in ${workspace}`, () => {
     const { rerender } = render(<ReleaseHeader header={header} current="intake" />);

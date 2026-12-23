@@ -46,6 +46,13 @@ test("navigate Jasper pages, switch workspaces and sign out", async ({ page, con
     const intake = new URL(page.url()).pathname;
     expect(intake).toMatch(workspace === "Live" ? /\/releases\/PRJ-\d+\/R1\/intake$/ : /\/releases\/TEST-\d+\/R1\/intake$/);
 
+    for (const path of [intake, intake.replace(/\/intake$/, "")]) {
+      await openPage(page, path);
+      await expect(page.getByText("No sponsor yet", { exact: true })).toBeVisible();
+      await expect(page.getByText("No stakeholders yet", { exact: true })).toBeVisible();
+      await expectNoSideScroll(page, width);
+    }
+
     const pages = { Projects: base, "My work": base + "/my-work", "New request": base + "/requests/new", Steering: base + "/steering" };
     for (const [name, path] of Object.entries({ Intake: intake, ...pages })) {
       await openPage(page, path);
