@@ -168,6 +168,9 @@ for (const remote of [false, true]) {
         await run("role", "set", "io", io, "--by", ceo);
         await createInitiative(store, { key, title: "Payroll", business: "Finance" });
         await openRelease(store, key);
+        await expect(run("assign", key, "pm", pm, "--by", pm)).rejects.toThrow("sponsor or the ceo");
+        await run("assign", key, "pm", pm, "--by", ceo);
+        await run("unassign", key, "pm", "--by", ceo);
         await run("assign", key, "sponsor", sponsor, "--by", ceo);
         await expect(run("assign", key, "sponsor", sponsor, "--by", pm)).rejects.toThrow("Only the ceo");
         await run("assign", key, "business_owner", owner, "--by", sponsor);

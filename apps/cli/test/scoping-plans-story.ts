@@ -2,7 +2,8 @@ import { readScopingConditions, saveScopingConditions } from "../src/scoping-con
 import { packV2 } from "../src/pack-v2.ts";
 import { addOverlapCheck } from "../src/overlap.ts";
 import { readScopingOverlap, saveScopingOverlap } from "../src/scoping-overlap.ts";
-import { planAdd, planSet } from "../src/commands/plan.ts";
+import { saveScoping } from "../../ob-dashboard/src/server/jasper/scoping-write.ts";
+import { planAdd, planRead, planSet } from "../src/commands/plan.ts";
 import { createItem, editItem } from "../src/items.ts";
 import { registerTestProject } from "./helpers.ts";
 import { expect } from "bun:test";
@@ -292,8 +293,14 @@ export async function scopingPlansStory(s: Store) {
   await initiative(s, testKey, 16);
   await s.q.update(t).set({ workspace: "test" }).where(eq(t.key, testKey));
   await s.q.update(r).set({ stage: 3 }).where(eq(r.id, testKey + "/R1"));
-  await assignProjectRole(s, directory, ceo, testKey, "sponsor", sponsor);
-  await assignProjectRole(s, directory, sponsor, testKey, "pm", pm);
+  await assignProjectRole(s, directory, ceo, testKey, "pm", pm);
+  const question = await planAdd(s, { initiative: testKey, release: "R1", project: "intake",
+    kind: "question", title: "When is the handover?", blocking: true });
+  const answer = { initiative: testKey, release: "R1", workspace: "test", kind: "question", fields: {},
+    id: question.id, expect: question.revision, resolution: "After dispatch" } as const;
+  await expect(saveScoping(s, directory, businessId, answer)).rejects.toThrow("assigned PM");
+  await saveScoping(s, directory, personId, answer);
+  expect(await planRead(s, question.id)).toMatchObject({ status: "closed", resolution: answer.resolution });
   const testInput = { ...initial, initiative: testKey, workspace: "test" };
   await expect(review({ ...testInput, workspace: "live" })).rejects.toThrow("Scoping");
   const testCheck = await review(testInput);

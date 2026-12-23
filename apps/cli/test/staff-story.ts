@@ -10,6 +10,7 @@ import {
   ioRouting,
   IO_DECISIONS,
   ROLE_DECISIONS,
+  mayDecide,
   ownsWrite,
   resolveActor,
   revokeGrant,
@@ -75,7 +76,37 @@ export async function staffStory(s: Store) {
     await setCompanyRole(s, d, ceo, role, email, at);
   await expect(setCompanyRole(s, d, pm, "io", pm, at)).rejects.toThrow("Only the CEO");
   await expect(assign(pm, "sponsor", pm)).rejects.toThrow("Only the ceo");
+  await initiative(s, "PRJ-18", 18);
+  await assignProjectRole(s, d, ceo, "PRJ-18", "sponsor", sponsor, at);
+  const canAssignPm = async (email: string) => mayDecide((await actor(email, "assign_pm"))!, "assign_pm");
+  expect(await canAssignPm(ceo)).toBe(true);
+  await assign(ceo, "pm", pm);
+  for (const by of [sponsor, ops, alt]) {
+    expect(await canAssignPm(by)).toBe(false);
+    await expect(assign(by, "pm", alt)).rejects.toThrow("sponsor or the ceo");
+    await expect(endProjectRole(s, d, by, key, "pm", at)).rejects.toThrow("sponsor or the ceo");
+  }
+  await expect(assign(ceo, "pm", ops)).rejects.toThrow("company PM");
+  suspended.add(alt);
+  await expect(assign(ceo, "pm", alt)).rejects.toThrow("active employment");
+  suspended.delete(alt);
+  expect((await actor(pm))?.roles).toContain("pm");
+  await assign(ceo, "pm", alt);
+  expect((await actor(pm))?.roles).not.toContain("pm");
+  expect((await actor(alt))?.roles).toContain("pm");
+  await endProjectRole(s, d, ceo, key, "pm", at);
+  expect((await actor(alt))?.roles).not.toContain("pm");
+  const roles = s.t.projectRole;
+  expect(await s.q.select().from(roles).where(eq(roles.role, "pm")).orderBy(roles.id)).toMatchObject([
+    { email: pm, assigned_by: ceo, ended_by: ceo },
+    { email: alt, assigned_by: ceo, ended_by: ceo },
+  ]);
+  const events = s.t.event;
+  expect(await s.q.select().from(events).where(eq(events.type, "staff.project_role_ended"))).toMatchObject([
+    { actor: ceo },
+  ]);
   await assign(ceo, "sponsor", sponsor);
+  expect(await canAssignPm(sponsor)).toBe(true);
   await assign(sponsor, "business_owner", owner);
   await expect(assign(owner, "pm", pm)).rejects.toThrow("Only the sponsor");
   await expect(assign(sponsor, "pm", ops)).rejects.toThrow("company PM");
