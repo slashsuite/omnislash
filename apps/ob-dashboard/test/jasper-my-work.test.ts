@@ -36,10 +36,11 @@ test("counts distinct active releases and keeps every matching check in register
   await assign("PRJ-16", "pm");
   await store.q.insert(store.t.staffRole).values(company);
   const work = (await read())!;
+  expect(work.tasks.find(t => t.check === "budget")).toMatchObject({ role: "PM", id: "PRJ-1/R1" });
   expect(work.owned).toBe(2);
   expect(work.near).toBe(0);
   expect(work.open).toBe(work.tasks.length);
-  expect(work.tasks.map(t => t.id).slice(0, 3)).toEqual(["PRJ-1/R1", "PRJ-1/R1", "PRJ-16/R1"]);
+  expect(work.tasks.map(t => t.id).slice(0, 4)).toEqual(["PRJ-1/R1", "PRJ-1/R1", "PRJ-1/R1", "PRJ-16/R1"]);
   expect(new Set(work.tasks.map(t => t.id + t.check)).size).toBe(work.open!);
   expect(JSON.stringify(work)).not.toMatch(/@|Private Staff|gaps/);
   expect(await myWork(store, session, "test")).toEqual({ owned: 1, open: 0, near: 0, tasks: [] });
@@ -52,7 +53,7 @@ test("requires staff, current assignments and company PM authority, and skips am
   await assign("PRJ-1", "sponsor", "2026-02-01");
   await assign("PRJ-16", "pm");
   await store.q.insert(store.t.staffRole).values([{ ...company, ended_at: "2026-02-01" }, { ...company, role: "ceo" }]);
-  expect((await read())!.tasks.map(t => t.role)).toEqual(["CEO", "CEO"]);
+  expect((await read())!.tasks.map(t => t.role)).toEqual([]);
   await store.q.insert(store.t.staffRole).values({ ...company, role: "ceo", email: "other@example.test" });
   expect(await read()).toEqual({ owned: 0, open: 0, near: 0, tasks: [] });
 });

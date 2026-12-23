@@ -61,7 +61,7 @@ function Intake() {
           <p>{warning}</p>
         </section>
         <section className={panel}>
-          <h2 className="text-xl font-semibold">Sponsor review</h2>
+          <h2 className="text-xl font-semibold">Intake review</h2>
           <CheckSummary summary={actions.summary} />
           <ul className="space-y-4">
             {actions.rows.map(({ check, action }) => (
@@ -152,16 +152,16 @@ function Review({ view }: { view: IntakeData }) {
         <Button type="submit">Save budget</Button>
       </form>}
       {decisions.length > 0 && <div className="space-y-3">
-        <label>Reason (required to send back or reject)
+        {decisions.some(type => type !== "start_discovery") && <label>Reason (required to send back or reject)
           <textarea className={field} value={reason} onChange={event => setReason(event.target.value)} />
-        </label>
+        </label>}
         <div className="flex flex-wrap gap-2">
           {decisions.map(type => <Button key={type}
             disabled={type === "start_discovery" ? view.checks.some(c => !c.pass) : !reason.trim()}
             onClick={() => void save({ type, reason })}>{labels[type]}</Button>)}
         </div>
         {decisions.includes("start_discovery") && view.checks.some(c => !c.pass) &&
-          <p>Start discovery opens when all five checks pass.</p>}
+          <p>Start discovery opens when all four checks pass.</p>}
       </div>}
     </fieldset>
     {error && <p role="alert">{error}</p>}

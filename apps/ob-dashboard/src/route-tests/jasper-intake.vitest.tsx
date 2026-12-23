@@ -21,7 +21,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it("marks passed and pending sponsor checks", () => {
+it("marks passed and pending Intake checks", () => {
   vi.spyOn(Route, "useParams").mockReturnValue({ initiative: "Example", release: "R1" });
   vi.spyOn(Route, "useLoaderData").mockReturnValue({
     initiative: { key: "Example", title: "Claims" }, release: { stage: 1, seq: 1 }, stages: { 1: "Intake" },
@@ -53,7 +53,7 @@ const edit = {
     volume: "Daily", timePerItem: "", success: "Faster", safeExample: "Sample" },
 };
 
-it("submits the discovery budget from the sponsor review button", async () => {
+it("submits the discovery budget from the Intake review button", async () => {
   const params = { initiative: edit.initiative, release: edit.release };
   vi.spyOn(Route, "useParams").mockReturnValue(params);
   vi.spyOn(Route, "useLoaderData").mockReturnValue({
@@ -110,5 +110,5 @@ it.each([true, false])("links POPIA when discovery passes = %s", pass => {
   render(<Page />);
   expect(screen.getByRole("link", { name: "Open POPIA items" }).getAttribute("href")).toBe("/projects/releases/TEST-1/R1/popia");
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Start discovery" }).disabled).toBe(!pass);
-  expect(!!screen.queryByText("Start discovery opens when all five checks pass.")).toBe(!pass);
+  expect(!!screen.queryByText("Start discovery opens when all four checks pass.")).toBe(!pass);
 });

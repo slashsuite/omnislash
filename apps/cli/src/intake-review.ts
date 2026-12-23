@@ -8,7 +8,7 @@ import { jasperWrite } from "./jasper-write.ts";
 import { addOverlapCheck, addOverlapMatch } from "./overlap.ts";
 import { intakeEvidence, lockIntakeRows, releaseWorkspace } from "./release-intake.ts";
 import { moveRelease, setReleaseState } from "./releases.ts";
-import { mayDecide, ownsWrite, resolveActor, type StaffDirectory } from "./staff.ts";
+import { lockStaff, mayDecide, ownsWrite, resolveActor, type StaffDirectory } from "./staff.ts";
 
 type Outcome = Store["t"]["intakeDecision"]["$inferSelect"]["outcome"];
 export type ReviewAction =
@@ -33,6 +33,7 @@ export async function reviewIntake(s: Store, directory: StaffDirectory, { person
   async function current(tx: Store) {
     const { q, t } = tx;
     const { initiative: i, initiativeRelease: r, releaseIntake: a, intakeDecision: d, popiaItem: p } = t;
+    await lockStaff(tx);
     const [person] = await lockIntakeRows(tx, q.select().from(t.signinPerson).where(eq(t.signinPerson.id, personId)));
     const [row] = await lockIntakeRows(tx, q.select({ initiative: i, release: r, request: a }).from(i)
       .innerJoin(r, eq(r.initiative_key, i.key)).innerJoin(a, eq(a.release_id, r.id))
@@ -51,7 +52,8 @@ export async function reviewIntake(s: Store, directory: StaffDirectory, { person
       await lockIntakeRows(tx, q.select().from(p).where(and(eq(p.initiative, initiative), eq(p.release, release))));
     }
     const actor = await resolveActor(tx, directory, caller, { releaseId, ...(decision && { decision }) });
-    if (!actor || !(decision ? mayDecide(actor, decision) : ownsWrite(actor, owner)))
+    const pm = actor?.discoveryPm && (action.type === "budget" || decision === "start_discovery");
+    if (!actor || (!pm && !(decision ? mayDecide(actor, decision) : ownsWrite(actor, owner))))
       throw new UsageError("Current assignment required");
     const evidence = await intakeEvidence(tx, initiative, release, true);
     if (evidence.hold) throw new UsageError("Resolve the open hold before reviewing Intake");
@@ -91,7 +93,7 @@ export async function reviewIntake(s: Store, directory: StaffDirectory, { person
     }
     const reason = text.trim();
     const result = decideFlow("intake", {
-      type: action.type, actor: { kind: "person", roles: ["sponsor"], ...(actor.deputy && { deputy: "project" }) },
+      type: action.type, actor: { kind: "person", roles: actor.roles.filter(role => role === "pm" || role === "sponsor"), ...(actor.deputy && { deputy: "project" }) },
       on: at.slice(0, 10), reason,
     }, facts);
     if (!result.ok) throw new UsageError(result.message);

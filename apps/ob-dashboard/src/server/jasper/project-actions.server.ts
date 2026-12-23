@@ -26,7 +26,7 @@ export function validateActions(data: Query) {
 export function firstAction(...args: Parameters<typeof checkActions>) {
   const first = checkActions(...args).rows.find(row => row.action);
   return first?.action ?? (args[0] === "intake"
-    ? { role: "Sponsor", text: "Review intake" }
+    ? { role: args[2]?.noSponsor ? "PM" : "Sponsor", text: "Review intake" }
     : { role: "PM", text: "Review readiness" });
 }
 

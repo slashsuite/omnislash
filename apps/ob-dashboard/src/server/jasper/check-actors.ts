@@ -26,6 +26,13 @@ export async function checkActors(s: Store, view: View, directory = staffDirecto
       .where(and(eq(item.initiative, initiative), eq(item.release, release)));
     context.preparationMissing = items.some(row => (area === "scoping" || row.discovery) && row.applicable === null);
   }
+  if (area === "intake") {
+    const sponsor = await s.q.query.projectRole.findFirst({
+      columns: { id: true },
+      where: (role, { isNull }) => and(eq(role.initiative_key, initiative), eq(role.role, "sponsor"), isNull(role.ended_at)),
+    });
+    context.noSponsor = !sponsor;
+  }
   if (view.smoke) return context;
   const [project] = await s.q.select({ smoke: i.smoke_run_id }).from(i).where(eq(i.key, initiative));
   if (project?.smoke !== null) return context;

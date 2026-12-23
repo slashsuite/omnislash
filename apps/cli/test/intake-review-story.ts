@@ -1,11 +1,12 @@
 import { expect } from "bun:test";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { Store } from "../src/db/store.ts";
 import { createSigninSession } from "../src/jasper-signin.ts";
 import { createRequest, intakeView, saveRequest } from "../src/release-intake.ts";
 import { reviewIntake, type ReviewAction } from "../src/intake-review.ts";
 import { purgeHold } from "../src/held-input.ts";
 import { testId } from "./held-input-story.ts";
+import { appointGrant, assignProjectRole, endProjectRole } from "../src/staff.ts";
 import { stamps } from "./jasper-write-story.ts";
 
 export async function reviewStory(s: Store) {
@@ -111,6 +112,89 @@ export async function reviewStory(s: Store) {
   const release = async (id: string) => (await q.select().from(t.initiativeRelease).where(eq(t.initiativeRelease.id, id)))[0];
   expect(await release(releaseId)).toMatchObject({ stage: 2, state: "active", stage_entered_at: history[1]!.signed_at });
   await q.insert(t.projectRole).values({ initiative_key: second.key, role: "sponsor", email: "lead@example.test", assigned_by: "CEO", assigned_at: at });
+  const third = await createRequest(s, directory, requester, { ...fields, workspace: "test" });
+  const submit = (action: ReviewAction, caller = pm, store = s) =>
+    reviewIntake(store, directory, caller, { ...scope, workspace: "test", initiative: third.key, action });
+  await expect(submit(budget)).rejects.toThrow("Write owner");
+  await expect(submit(start)).rejects.toThrow("Decision role");
+  const ceo = "chief@example.test", manager = "manager@example.test";
+  await q.insert(t.staffRole).values({ role: "ceo", email: ceo, set_by: ceo, set_at: at });
+  await assignProjectRole(s, directory, ceo, third.key, "pm", manager);
+  const grant = { kind: "deputy", releaseId: third.releaseId, role: "pm", grantee: "staff@example.test",
+    endsAt: new Date(Date.now() + 86400000).toISOString() } as const;
+  for (const decision of ["discovery_budget", "start_discovery"] as const)
+    await expect(appointGrant(s, directory, manager, { ...grant, decisions: [decision] })).rejects.toThrow("cannot delegate");
+  await appointGrant(s, directory, manager, { ...grant, decisions: ["record_overlap"] as const });
+  await expect(submit(start, requester)).rejects.toThrow("Decision role");
+  await expect(submit(budget, requester)).rejects.toThrow("Write owner");
+  for (const action of [back, { type: "reject", reason: "Duplicate" }] as const)
+    await expect(submit(action)).rejects.toThrow("Decision role");
+  const race = (change: () => Promise<unknown>): Store => ({
+    ...s, async txn(name, body) {
+      await change();
+      return s.txn(name, body);
+    },
+  });
+  await expect(submit(budget, pm, race(() => endProjectRole(s, directory, ceo, third.key, "pm")))).rejects.toThrow("Current assignment");
+  await assignProjectRole(s, directory, ceo, third.key, "pm", manager);
+  const appoint = (store = s) => assignProjectRole(store, directory, ceo, third.key, "sponsor", "lead@example.test");
+  const remove = () => endProjectRole(s, directory, ceo, third.key, "sponsor");
+  if (s.kind === "postgres") {
+    // The PM sees an empty sponsor set at preflight while the CEO's first
+    // assignment is still uncommitted. Commit it as the PM transaction opens.
+    const opened = Promise.withResolvers<void>();
+    const attempt = await s.txn("competing sponsor", async tx => {
+      await appoint(tx);
+      const concurrent: Store = {
+        ...s, txn: (name, body) => s.txn(name, review => {
+          opened.resolve();
+          return body(review);
+        }),
+      };
+      const result = submit(budget, pm, concurrent);
+      await Promise.race([opened.promise, result]);
+      return { result };
+    });
+    await expect(attempt.result).rejects.toThrow("Current assignment");
+  } else await expect(submit(budget, pm, race(appoint))).rejects.toThrow("Current assignment");
+  await expect(submit(start)).rejects.toThrow("Decision role");
+  await remove();
+  await expect(reviewIntake(s, directory, pm, { ...scope, workspace: "test", initiative: third.key,
+    revision: 2, action: budget })).rejects.toThrow("revision");
+  await expect(submit(start)).rejects.toThrow("budget");
+  // A separate connection must not be able to acquire the assignment lock
+  // while the write revalidates employment, even with no current sponsor row.
+  if (s.kind === "postgres") {
+    let lookups = 0;
+    await reviewIntake(s, { async employment() {
+      if (++lookups === 2) {
+        const [probe] = await q.select({ free: sql<boolean>`pg_try_advisory_xact_lock(hashtext('staff'))` })
+          .from(t.signinPerson).limit(1);
+        expect(probe?.free).toBe(false);
+      }
+      return "active";
+    } }, pm, { ...scope, workspace: "test", initiative: third.key, action: budget });
+    expect(lookups).toBe(2);
+  } else await submit(budget);
+  await expect(submit(start)).rejects.toThrow("overlap");
+  await submit(check);
+  await expect(submit(start)).rejects.toThrow("POPIA");
+  await q.insert(t.popiaItem).values({ initiative: third.key, release: "R1", pop_id: "purpose", discovery: 1, decision: "cleared" });
+  await expect(submit(start, pm, race(appoint))).rejects.toThrow("Current assignment");
+  await remove();
+  await submit(start);
+  await expect(submit(start)).rejects.toThrow("Active Intake");
+  const identity = "person:" + pm.personId;
+  expect(await release(third.releaseId)).toMatchObject({ stage: 2 });
+  expect(await q.select().from(t.intakeBudget).where(eq(t.intakeBudget.release_id, third.releaseId)))
+    .toMatchObject([{ recorded_by: identity }]);
+  expect(await q.select().from(t.intakeDecision).where(eq(t.intakeDecision.release_id, third.releaseId)))
+    .toMatchObject([{ signed_by: identity, outcome: "start_discovery" }]);
+  const events = await q.select().from(t.event).where(eq(t.event.type, "jasper.write")).orderBy(t.event.id);
+  const audited = events.map(e => ({ actor: e.actor, ...JSON.parse(e.payload!) }))
+    .filter(e => e.target === "intake:" + third.releaseId && e.write.startsWith("intake."));
+  expect(audited).toMatchObject(["intake.budget", "intake.start_discovery"].map(write =>
+    ({ write, actor: identity, accountable: manager, person_id: pm.personId })));
   const reject = (reason: string) => reviewIntake(s, directory, sponsor, { ...scope, initiative: second.key, action: { type: "reject", reason } });
   await reject("Duplicate");
   expect(await release(second.releaseId)).toMatchObject({ state: "closed", close_reason: "Duplicate", stage: 1 });

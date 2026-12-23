@@ -389,15 +389,18 @@ async function seedCost(store: Store, workspace: "live" | "test") {
 
 async function seedMyWork(store: Store, workspace: "live" | "test") {
   const { id, pm, viewer } = await seedPlans(store, workspace);
-  const { ceo, sponsor } = await import("../../cli/test/staff-story.ts");
-  const { createInitiative, openRelease } = await import("../../cli/src/releases.ts");
+  const { ceo } = await import("../../cli/test/staff-story.ts");
+  const { createRequest } = await import("../../cli/src/release-intake.ts");
   const { assignProjectRole } = await import("../../cli/src/staff.ts");
   const directory = { employment: async () => "active" as const };
-  const { key } = await createInitiative(store, { title: "Delivery review", business: "Stock control", workspace });
-  await assignProjectRole(store, directory, ceo, key, "sponsor", sponsor);
-  await assignProjectRole(store, directory, sponsor, key, "pm", pm + "@example.test");
-  const intake = await openRelease(store, key, { stage: 1 });
-  return { id, intake: intake.id, pm, viewer };
+  const requester = await store.q.query.signinPerson.findFirst({ where: (p, { eq }) => eq(p.email, viewer + "@example.test") });
+  const { key, releaseId } = await createRequest(store, directory, { personId: requester!.id }, {
+    title: "Delivery review", business: "Stock control", workspace, problem: "Delays",
+    volume: "Daily", whoToday: "Clerks", success: "Faster", safeExample: "Boxes",
+  });
+  await assignProjectRole(store, directory, ceo, key, "pm", pm + "@example.test");
+  await store.q.insert(store.t.popiaItem).values({ initiative: key, release: "R1", pop_id: "purpose", discovery: 1, decision: "cleared" });
+  return { id, intake: releaseId, pm, viewer };
 }
 
 async function seedProcess(store: Store, workspace: "live" | "test") {

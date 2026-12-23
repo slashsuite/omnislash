@@ -43,7 +43,7 @@ test("returns only the first unmet role and action even in smoke, isolating unav
   for (const smoke of [true, false]) {
     const actions = await projectActions(store, { person, smoke }, request);
     expect(actions).toEqual({
-      "PRJ-1/R1": { role: "CEO", text: "Assign a sponsor." },
+      "PRJ-1/R1": { role: "Requester", text: "Complete the missing request." },
       "PRJ-16/R1": { role: "PM", text: "Define the measures and their units." },
     });
     const missing = await projectActions(store, { person: { ...person, personId: -1 }, smoke }, request);
@@ -54,6 +54,7 @@ test("returns only the first unmet role and action even in smoke, isolating unav
 test("passing every check leaves a stage-specific review action", () => {
   const checks = [{ id: "overlap", label: "Overlap", pass: true, gaps: [] }];
   expect(firstAction("intake", checks)).toEqual({ role: "Sponsor", text: "Review intake" });
+  expect(firstAction("intake", checks, { noSponsor: true })).toEqual({ role: "PM", text: "Review intake" });
   expect(firstAction("scoping", checks)).toEqual({ role: "PM", text: "Review readiness" });
 });
 
@@ -84,15 +85,17 @@ test("names one verified holder and keeps only the role for smoke or unsafe name
   const { store, person } = await world();
   const { staffRole, initiative, signinPerson } = store.t;
   const email = "staff@example.test";
-  await store.q.insert(staffRole).values({ role: "ceo", email, set_by: "admin", set_at: new Date().toISOString() });
-  const id = "PRJ-1/R1";
+  await store.q.insert(staffRole).values({ role: "pm", email, set_by: "admin", set_at: new Date().toISOString() });
+  await store.q.insert(store.t.projectRole).values({ initiative_key: "PRJ-16", role: "pm", email,
+    assigned_by: "admin", assigned_at: new Date().toISOString() });
+  const id = "PRJ-16/R1";
   const action = async (smoke = false) => (await projectActions(store, { person, smoke }, { ...query, ids: [id] }))[id];
-  const role = { role: "CEO", text: "Assign a sponsor." };
+  const role = { role: "PM", text: "Define the measures and their units." };
   expect(await action()).toEqual({ ...role, name: "Private Staff" });
   expect(await action(true)).toEqual(role);
   await store.q.update(signinPerson).set({ name: email }).where(eq(signinPerson.id, person.personId));
   expect(await action()).toEqual(role);
   await store.q.update(signinPerson).set({ name: "Private Staff" }).where(eq(signinPerson.id, person.personId));
-  await store.q.update(initiative).set({ smoke_run_id: "practice" }).where(eq(initiative.key, "PRJ-1"));
+  await store.q.update(initiative).set({ smoke_run_id: "practice" }).where(eq(initiative.key, "PRJ-16"));
   expect(await action()).toEqual(role);
 });

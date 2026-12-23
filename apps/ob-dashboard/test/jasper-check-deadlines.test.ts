@@ -37,7 +37,7 @@ for (const engine of ["sqlite", "postgres"]) {
       for (const actor of [null, viewer, smoke, { ...pm, person: { personId, staff: false } }])
         expect((await writeDeadline(store, actor, first)).error).toBeTruthy();
       for (const patch of [{ workspace: "test" }, { release: "R99" }, { initiative: "PRJ-999" },
-        { check_id: "check-1" }, { check_id: "unknown" }, { area: "scoping" }, { area: "other" },
+        { check_id: "check-1" }, { check_id: "unknown" }, { check_id: "sponsor" }, { area: "scoping" }, { area: "other" },
         { person_id: ownerId }, { recorded_at: "yesterday" }, { expected: -1 }, { expected: 0.1 },
         { expected: Number.MAX_SAFE_INTEGER + 1 }, { due_on: null }, { due_on: "2023-02-29" },
         { due_on: "1900-02-29" }, { due_on: "2024-04-31" }, { due_on: "2024-2-9" }, { due_on: "" }])
@@ -49,6 +49,9 @@ for (const engine of ["sqlite", "postgres"]) {
         return "active";
       } }), personId, first)).rejects.toThrow();
       expect(await store.q.select().from(store.t.checkDeadline)).toHaveLength(0);
+      // Historical sponsor dates stay in the audit trail but never contribute to totals.
+      await store.q.insert(store.t.checkDeadline).values({ release_id: id, area: "intake", check_id: "sponsor",
+        revision: 1, due_on: "2000-01-01", person_id: personId, recorded_at: new Date().toISOString() });
       const before = await overview();
       const results = await Promise.all([write({}), write({})]);
       expect(results.filter(result => !result.error)).toHaveLength(1);
@@ -83,7 +86,7 @@ for (const engine of ["sqlite", "postgres"]) {
       for (const area of ["intake", "scoping"] as const)
         expect(await deadlinesFor(store, smoke, { ...target, area }, checks)).toBeNull();
       const history = await store.q.select().from(store.t.checkDeadline);
-      expect(history).toHaveLength(5);
+      expect(history).toHaveLength(6);
       expect(history.every(row => row.person_id === personId && row.recorded_at.endsWith("Z"))).toBe(true);
       const person = store.t.signinPerson;
       await store.q.update(person).set({ google_sub: "jasper-smoke" }).where(eq(person.id, personId));

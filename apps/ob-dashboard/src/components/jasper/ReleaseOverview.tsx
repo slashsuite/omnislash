@@ -11,7 +11,7 @@ export function ReleaseOverview({ data }: { data: Data }) {
   const base = `/projects/releases/${initiative}/${release}/`;
   const register = base + "scoping?register=questions";
   const progress = [
-    ["Sponsor review", intake],
+    ["Intake review", intake],
     ["Freeze readiness", scoping],
     ["Scope decisions", scope && { passed: scope.in + scope.out, total: scope.total }],
     ["Question closure", questions !== null && questionTotal !== null
@@ -40,7 +40,7 @@ export function ReleaseOverview({ data }: { data: Data }) {
   const score = (section: typeof intake) => section ? `${section.passed}/${section.total}` : unavailable;
   const cards = [
     ["Stage", `${stage} · ${stageName}`, href],
-    ["Sponsor review", score(intake), base + "intake"],
+    ["Intake review", score(intake), base + "intake"],
     ["Freeze readiness", score(scoping), base + "scoping"],
     ["Open questions", questions ?? unavailable, base + "scoping"],
     ["Scope", scope ? `${scope.in} in · ${scope.out} out` : unavailable, base + "scoping"],

@@ -32,6 +32,10 @@ export const getIntake = createServerFn()
     const decisions: ("start_discovery" | "send_back" | "reject")[] = [];
     if (actor) {
       for (const decision of ["start_discovery", "send_back", "reject"] as const) {
+        if (decision === "start_discovery" && actor.discoveryPm) {
+          decisions.push(decision);
+          continue;
+        }
         const authorized = mayDecide(actor, decision) ? actor
           : await resolveActor(store, directory, caller, { ...context, decision });
         if (authorized && mayDecide(authorized, decision)) decisions.push(decision);
@@ -44,7 +48,7 @@ export const getIntake = createServerFn()
       initiative: data.initiative, release: data.release, workspace, area: "intake",
     }, view.checks);
     return { ...view, deadlines, workspace, checkContext, canEdit, decisions,
-      canBudget: !!actor && ownsWrite(actor, "discovery_budget"), canCheck: !!actor && ownsWrite(actor, "record_overlap") };
+      canBudget: !!actor && (!!actor.discoveryPm || ownsWrite(actor, "discovery_budget")), canCheck: !!actor && ownsWrite(actor, "record_overlap") };
   });
 
 export const createJasperRequest = createServerFn({ method: "POST" })

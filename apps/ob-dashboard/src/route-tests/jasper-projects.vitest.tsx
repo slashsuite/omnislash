@@ -89,17 +89,17 @@ describe("Projects home", () => {
 
 it("keeps the title first and routes each next action to its stage in Test", async () => {
   fetchActions.mockResolvedValueOnce({
-    "PRJ-1/R1": { role: "CEO", text: "Assign a sponsor." },
+    "PRJ-1/R1": { role: "Requester", text: "Complete the missing request." },
     "PRJ-2/R1": { role: "PM", name: "Sam Lee", text: "Complete the evidence." },
   });
   render(<Projects base="/projects/test" data={DATA} />);
   expect(screen.getAllByText("Loading…")).toHaveLength(6);
-  expect(await screen.findByText("CEO")).toBeTruthy();
-  screen.getByRole("cell", { name: "CEO" });
+  expect(await screen.findByText("Requester")).toBeTruthy();
+  screen.getByRole("cell", { name: "Requester" });
   screen.getByRole("cell", { name: "Sam Lee PM" });
   const links = screen.getAllByRole("link");
   expect(links[0]!.textContent).toBe("Project 1");
-  expect(links[1]!.textContent).toBe("Assign a sponsor.");
+  expect(links[1]!.textContent).toBe("Complete the missing request.");
   expect(links[0]!.getAttribute("href")).toBe("/projects/releases/PRJ-1/R1");
   ["intake", "current-process", "scoping", "gate", "steering", "intake", "intake"].forEach((path, i) => {
     expect(links[i * 2 + 1]!.getAttribute("href")).toBe(i === 4 ? "/projects/test/steering" : `/projects/releases/PRJ-${i+1}/R1/${path}`);
@@ -147,12 +147,12 @@ it("distinguishes an empty Test workspace from inactive requests", () => {
 it("ignores the old request when the same page refreshes", async () => {
   const pending = Promise.withResolvers<object>();
   fetchActions.mockReturnValueOnce(pending.promise).mockResolvedValueOnce({
-    "PRJ-1/R1": { role: "CEO", text: "Assign a sponsor." },
+    "PRJ-1/R1": { role: "Requester", text: "Complete the missing request." },
   });
   const view = render(<Projects base="/projects" data={DATA} />);
   view.rerender(<Projects base="/projects" data={{ ...DATA }} />);
-  expect(await screen.findByText("Assign a sponsor.")).toBeTruthy();
+  expect(await screen.findByText("Complete the missing request.")).toBeTruthy();
   await act(async () => pending.resolve({ "PRJ-1/R1": { role: "PM", text: "Late" } }));
   expect(screen.queryByText("Late")).toBeNull();
-  expect(screen.getByText("Assign a sponsor.")).toBeTruthy();
+  expect(screen.getByText("Complete the missing request.")).toBeTruthy();
 });

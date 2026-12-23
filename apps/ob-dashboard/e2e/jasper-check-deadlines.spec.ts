@@ -6,7 +6,7 @@ import { expectNoSideScroll, openPage } from "./nav.ts";
 import { BASE_URL, SEED_SCRIPT, cliEnv } from "./world.ts";
 
 for (const workspace of ["live", "test"]) {
-  test(`${workspace} PM schedules sponsor and freeze checks and staff see the overdue total`, async ({ page, context }, info) => {
+  test(`${workspace} PM schedules Intake and freeze checks and staff see the overdue total`, async ({ page, context }, info) => {
     const width = info.project.name === "phone" ? 390 : 1440;
     await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
     const fixture = JSON.parse(execFileSync("bun", [SEED_SCRIPT, "my-work", workspace], {
@@ -19,6 +19,10 @@ for (const workspace of ["live", "test"]) {
       const input = row.getByLabel("Due date for PM overlap");
       await signIn(fixture.pm);
       await openPage(page, base + "/" + area);
+      if (area === "intake") {
+        await expect(page.getByText("2 checks open: PM 2")).toBeVisible();
+        await expect(page.getByText("Set due date")).toHaveCount(2);
+      }
       await expect(input).toBeHidden();
       await row.getByText("Set due date").click();
       await input.fill("2000-02-29");

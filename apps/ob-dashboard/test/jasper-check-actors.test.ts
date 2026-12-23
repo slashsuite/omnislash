@@ -32,7 +32,11 @@ test("one employment lookup covers all matching roles and exposes names only", a
   await company("architect");
   await company("ceo");
   await company("io");
+  const intake = { ...view, area: "intake" as const, checks: [check("budget")] };
+  expect(await checkActors(s, intake, active)).toMatchObject({ noSponsor: true, names: { PM: "Sam Lee" } });
+  expect(await checkActors(s, { ...intake, smoke: true }, active)).toEqual({ hold: false, noSponsor: true });
   await assign("sponsor");
+  expect(await checkActors(s, { ...intake, smoke: true }, active)).toEqual({ hold: false, noSponsor: false });
   await assign("business_owner");
   let calls = 0;
   const result = await checkActors(s, view, { async employment() { calls++; return "active"; } });
@@ -40,8 +44,8 @@ test("one employment lookup covers all matching roles and exposes names only", a
   expect(result.names).toEqual({ PM: "Sam Lee", Architect: "Sam Lee" });
   expect(JSON.stringify(result)).not.toContain(email);
   expect((await checkActors(s, { ...view, area: "intake", hold: true,
-    checks: ["sponsor", "sensitive", "budget"].map(check) }, active)).names)
-    .toEqual({ CEO: "Sam Lee", IO: "Sam Lee", Sponsor: "Sam Lee" });
+    checks: ["sensitive", "budget"].map(check) }, active)).names)
+    .toEqual({ IO: "Sam Lee", Sponsor: "Sam Lee" });
   expect((await checkActors(s, { ...view, checks: [{ ...check("check-9"), gaps: ["Missing fallback owner"] }] }, active)).names)
     .toEqual({ "Business owner": "Sam Lee" });
 });
