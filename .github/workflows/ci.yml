@@ -38,6 +38,7 @@ jobs:
       # Run the same gate.json steps as the local gate. Dependency reporting runs in audit.yml.
       - run: bun apps/cli/src/index.ts gate run
         env:
+          BUILD_COMMIT: ${{ github.sha }}
           OB_GATE_AFFECTED: ${{ github.event_name == 'pull_request' && '1' || '' }}
           MOON_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'origin/main' }}
       # The title becomes the squash subject on main, and this repo is public: refuse a tracker ref in it.

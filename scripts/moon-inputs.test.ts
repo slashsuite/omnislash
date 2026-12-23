@@ -92,6 +92,7 @@ function scan(file: string) {
   }
   function visit(node: ts.Node) {
     const spec = ts.isImportDeclaration(node) || ts.isExportDeclaration(node) ? node.moduleSpecifier :
+      ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) ? node.argument.literal :
       ts.isCallExpression(node) && ["import", "require"].includes(node.expression.getText(source)) ? node.arguments[0] : undefined;
     if (spec && ts.isStringLiteralLike(spec) && spec.text.startsWith(".")) {
       const base = join(dirname(file), spec.text).replace(/\.js$/, "");
@@ -150,6 +151,7 @@ test("Moon covers project sources, transitive imports and external reads", () =>
       function check(file: string) {
         if (!covers(file)) missing.add(id + ":" + name + " misses " + file);
       }
+      check(".bun-version");
       for (const file of own) check(file);
       for (const file of name.startsWith("build") ? build : required) check(file);
       if (name !== "test") continue;

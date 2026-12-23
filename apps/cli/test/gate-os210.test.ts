@@ -75,6 +75,7 @@ describe("gate.json", () => {
 
   test("only pull requests select affected tasks and restore only Moon hashes and outputs", () => {
     expect(gate.steps.find(s => s.run === gateCommand)?.env).toEqual({
+      BUILD_COMMIT: "${{ github.sha }}",
       OB_GATE_AFFECTED: "${{ github.event_name == 'pull_request' && '1' || '' }}",
       MOON_BASE: "${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'origin/main' }}",
     });

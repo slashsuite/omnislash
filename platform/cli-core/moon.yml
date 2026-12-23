@@ -19,7 +19,6 @@ tasks:
       - '/apps/ob-dashboard/src/server/jasper/{signing-key.server,scoping-write}.ts'
       - '/ops/{client,credentials,deploy,jobs,services}/**/*'
       - '/platform/dashboard-kit/src/server/groups.ts'
-      - '/.bun-version'
     script: 'bun test ./ ${OB_TEST_REPORT_DIR:+--reporter=junit --reporter-outfile=$OB_TEST_REPORT_DIR/cli-core.xml}'
   lint:
     inputs: *checks
