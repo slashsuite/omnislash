@@ -1,6 +1,6 @@
 // OS-210: `ob gate run` runs the repo's gate.json, caches by HEAD sha plus the file's hash, and CI runs the same file.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, symlinkSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gateEnv, gateLine, parseGateFile, runGate, type GateStep } from "../src/commands/gate.ts";
@@ -100,6 +100,36 @@ describe("gate.json", () => {
         (affected ? " --affected" : ""),
       );
     }
+  });
+
+  test("the actual PR command selects dashboard typecheck for a committed source edit", () => {
+    mkdirSync(join(dir, ".moon"));
+    mkdirSync(join(dir, "dashboard/src"), { recursive: true });
+    mkdirSync(join(dir, "other"));
+    writeFileSync(join(dir, ".gitignore"), ".moon/cache/\nnode_modules/\n");
+    symlinkSync(join(REPO, "node_modules"), join(dir, "node_modules"), "dir");
+    writeFileSync(join(dir, ".moon/workspace.yml"), "projects: {ob-dashboard: dashboard, other: other}\ntelemetry: false\n");
+    writeFileSync(join(dir, "dashboard/moon.yml"), [
+      "tasks:",
+      "  typecheck: {command: 'touch checked'}",
+      "  test: {command: 'true'}",
+      "  lint: {command: 'true'}",
+      "  build-storybook: {command: 'true'}",
+    ].join("\n"));
+    writeFileSync(join(dir, "other/moon.yml"), "tasks:\n  test: {command: 'false'}\n");
+    git("add", "-A");
+    git("commit", "-qm", "base");
+    git("update-ref", "refs/remotes/origin/topic", "HEAD");
+    writeFileSync(join(dir, "dashboard/src/page.ts"), "export const x = 1;");
+    git("add", "-A");
+    git("commit", "-qm", "edit");
+    const step = parseGateFile(local)[0]!;
+    const result = Bun.spawnSync(["bash", "-c", step.run], {
+      cwd: dir,
+      env: { PATH: process.env.PATH, HOME: process.env.HOME, CI: "true", MOON_BASE: "origin/topic", OB_GATE_AFFECTED: "1", ...step.env },
+    });
+    expect(result.exitCode, result.stdout.toString() + result.stderr.toString()).toBe(0);
+    expect(existsSync(join(dir, "dashboard/checked"))).toBe(true);
   });
 
   test("audit reports daily or on manual dispatch on main with read-only access", () => {
