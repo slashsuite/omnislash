@@ -41,7 +41,7 @@ describe("gate.json", () => {
     expect(() => parseGateFile('{"steps":[{"name":"a","run":"x","env":{"A":1}}]}')).toThrow("env");
   });
 
-  type Step = { uses?: string; run?: string; name?: string; if?: string; "continue-on-error"?: boolean };
+  type Step = { env?: Record<string, string>; with?: Record<string, string>; uses?: string; run?: string; name?: string; if?: string; "continue-on-error"?: boolean };
   type Job = { steps: Step[]; if?: string; "continue-on-error"?: boolean };
   function workflow(file: string) {
     return Bun.YAML.parse(readFileSync(join(REPO, ".github/workflows", file), "utf8")) as {
@@ -71,6 +71,35 @@ describe("gate.json", () => {
       "bun scripts/check-refs.ts --body",
     ]);
     expect(gate.steps.find((s) => s.run === gateCommand)?.if).toBeUndefined();
+  });
+
+  test("only pull requests select affected tasks and restore only Moon hashes and outputs", () => {
+    expect(gate.steps.find(s => s.run === gateCommand)?.env).toEqual({
+      OB_GATE_AFFECTED: "${{ github.event_name == 'pull_request' && '1' || '' }}",
+      MOON_BASE: "${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'origin/main' }}",
+    });
+    expect(gate.steps[1]?.uses).toBe("oven-sh/setup-bun@v2");
+    const index = gate.steps.findIndex(s => s.uses === "actions/cache@v4");
+    expect(index).toBeGreaterThan(1);
+    const prefix = "moon-${{ runner.os }}-${{ hashFiles('bun.lock', '.moon/**') }}-";
+    expect(gate.steps[index]?.with).toEqual({
+      path: ".moon/cache/hashes\n.moon/cache/outputs\n",
+      key: prefix + "${{ github.sha }}",
+      "restore-keys": prefix,
+    });
+  });
+
+  test("the gate shell leaves all targets before the optional affected flag", () => {
+    const step = parseGateFile(local)[0]!;
+    for (const affected of ["1", ""]) {
+      const result = Bun.spawnSync(["bash", "-c", 'bunx() { echo "$MOON_BASE $*"; }\n' + step.run], {
+        env: { ...process.env, OB_GATE_AFFECTED: affected, MOON_BASE: affected ? "origin/topic" : "", ...step.env },
+      });
+      expect(result.stdout.toString().trim()).toBe(
+        (affected ? "origin/topic" : "origin/main") + " moon run --concurrency 3 :typecheck :test :lint ob-dashboard:build-storybook" +
+        (affected ? " --affected" : ""),
+      );
+    }
   });
 
   test("audit reports daily or on manual dispatch on main with read-only access", () => {
@@ -117,6 +146,32 @@ describe("gate.json", () => {
 });
 
 describe("runGate", () => {
+  test("affected results are separate per base and never satisfy a full run", async () => {
+    const before = { ...process.env };
+    async function cached(mode: string, base: string) {
+      process.env.OB_GATE_AFFECTED = mode;
+      process.env.MOON_BASE = base;
+      return (await runGate(dir, { ...quiet, runStep: counting().runStep })).cached;
+    }
+    try {
+      git("update-ref", "refs/remotes/origin/main", "HEAD");
+      git("commit", "--allow-empty", "-qm", "second");
+      expect(await cached("1", "")).toBe(false);
+      expect(await cached("1", "origin/main")).toBe(true);
+      git("update-ref", "refs/remotes/origin/main", "HEAD");
+      expect(await cached("1", "origin/main")).toBe(false);
+      git("update-ref", "refs/remotes/origin/topic", "HEAD");
+      expect(await cached("1", "origin/topic")).toBe(false);
+      expect(await cached("", "origin/topic")).toBe(false);
+      expect(await cached("", "origin/main")).toBe(true);
+    } finally {
+      for (const key of ["OB_GATE_AFFECTED", "MOON_BASE"]) {
+        if (before[key] === undefined) delete process.env[key];
+        else process.env[key] = before[key];
+      }
+    }
+  });
+
   test("a second run at the same sha and file hash returns the cached result without running a step", async () => {
     const first = counting();
     const a = await runGate(dir, { ...quiet, runStep: first.runStep });

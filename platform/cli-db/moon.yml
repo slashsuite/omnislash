@@ -1,10 +1,19 @@
 $schema: '../../.moon/cache/schemas/project.json'
 
-tags: ['ob-ts']
+tags: ['ob-ts', 'cli-runtime', 'cli-tests']
 dependsOn: ['cli']
 
 tasks:
   test:
+    inputs: &checks
+      - '**/*'
+      - '/ops/postgres/**/*'
+      - '/platform/cli-core/test/release-intake.test.ts'
+      - '/apps/ob-dashboard/smoke/cleanup.ts'
+      - '/apps/ob-dashboard/src/server/jasper/scoping-write.ts'
     script: 'bun test ${OB_TEST_REPORT_DIR:+--reporter=junit --reporter-outfile=$OB_TEST_REPORT_DIR/cli-db.xml}'
+  lint:
+    inputs: *checks
   typecheck:
+    inputs: *checks
     command: 'bunx tsc --noEmit'

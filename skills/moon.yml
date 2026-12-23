@@ -22,3 +22,8 @@ tasks:
       - 'tsconfig.json'
       - 'package.json'
       - '/apps/cli/src/**/*'
+      - '/platform/cli-coord/src/**/*'
+      - '/platform/cli-sources/src/**/*'
+      - '/platform/cli-whatsapp/src/**/*'
+      - '/platform/state-machine/src/**/*'
+      - 'ob-new-project/tsr.config.json'

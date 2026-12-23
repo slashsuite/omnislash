@@ -1,10 +1,28 @@
 $schema: '../../.moon/cache/schemas/project.json'
 
-tags: ['ob-ts']
+tags: ['ob-ts', 'cli-runtime', 'cli-tests', 'skill-readers']
 dependsOn: ['cli']
 
 tasks:
   test:
+    inputs: &checks
+      - '**/*'
+      - '/apps/cli/README.md'
+      - '/apps/cli/CHANGELOG.md'
+      - '/apps/cli/docs/**/*'
+      - '/apps/cli/command-plugins/**/*'
+      - '/apps/cli/opencode/**/*'
+      - '/platform/cli-sources/test/fake-draft-client.ts'
+      - '/platform/cli-coord/test/sh-no-pr.ts'
+      - '/apps/ob-dashboard/serve.ts'
+      - '/apps/ob-dashboard/src/lib/{machine,timeline}.ts'
+      - '/apps/ob-dashboard/src/server/jasper/{signing-key.server,scoping-write}.ts'
+      - '/ops/{client,credentials,deploy,jobs,services}/**/*'
+      - '/platform/dashboard-kit/src/server/groups.ts'
+      - '/.bun-version'
     script: 'bun test ./ ${OB_TEST_REPORT_DIR:+--reporter=junit --reporter-outfile=$OB_TEST_REPORT_DIR/cli-core.xml}'
+  lint:
+    inputs: *checks
   typecheck:
+    inputs: *checks
     command: 'bunx tsc --noEmit'
