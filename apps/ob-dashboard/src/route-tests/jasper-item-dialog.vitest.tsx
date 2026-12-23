@@ -9,7 +9,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 const view: ScopingView = {
   header: { initiative: "Example", release: "R1", title: "Dispatch", business: "Shop", stage: 3, stageName: "Scoping", state: "active" },
-  scope: [], scopeCounts: { total: 0, in: 0, out: 0 }, requirements: [], criteria: [], decisions: [], signoffs: [], risks: [], checks: [], coverage: "draft",
+  scope: [], scopeCounts: { total: 0, in: 0, out: 0 }, requirements: [], criteria: [], decisions: [], signoffs: [], actions: [], risks: [], checks: [], coverage: "draft",
   popia: [{ key: "Q2", discovery: true, decision: "open" }],
   questions: [
     { key: "Q1", title: "Where?", open: true, blocking: false },
@@ -188,4 +188,27 @@ it("marks an overdue question in the list and details", () => {
   render(<ScopingPage register="questions" view={{ ...view, questions: [late] }} />);
   expect(within(open()).getByText("Overdue")).toBeTruthy();
   expect(within(screen.getByRole("dialog")).getByText("Overdue")).toBeTruthy();
+});
+
+it.each([true, false])("confirms the action status change from open=%s at the displayed revision", async open => {
+  const row = { key: "A1", title: "Send instructions", open, blocking: false };
+  const editor = fixture();
+  editor.records = [{ ...row, kind: "action", id: "followup", revision: 3, fields: {} }];
+  render(<ScopingPage register="actions" view={{ ...view, actions: [row] }} editor={editor} />);
+  fireEvent.click(button(/Send instructions/));
+  const label = open ? "Mark as closed" : "Reopen";
+  fireEvent.click(button(label));
+  expect(document.activeElement).toBe(button(label));
+  expect(editor.save).not.toHaveBeenCalled();
+  fireEvent.click(button(label));
+  await waitFor(() => expect(editor.reload).toHaveBeenCalled());
+  expect(editor.save).toHaveBeenCalledWith({ kind: "action", id: "followup", expect: 3, fields: {}, open: !open });
+});
+
+it("lets readers inspect actions without changing them", () => {
+  const actions = [{ key: "A1", title: "Send instructions", open: true, blocking: false, overdue: true as const }];
+  render(<ScopingPage register="actions" view={{ ...view, actions }} />);
+  fireEvent.click(button(/Send instructions/));
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Edit|Mark as closed|Reopen|Add/ })).toBeNull();
 });

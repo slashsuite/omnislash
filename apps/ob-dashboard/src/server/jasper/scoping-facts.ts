@@ -29,6 +29,7 @@ export type ScopingView = {
   requirements: { key: string; title: string; priority: "must" | "should" | "could"; state?: "proposed" | "to_confirm" | "confirmed"; scopeKey?: string; owner?: string; step?: number }[];
   criteria: { key: string; title: string; covers: string[] }[];
   questions: (Issue & { answer?: string; testKey?: string })[];
+  actions: Issue[];
   risks: Issue[];
   decisions: Entry[];
   signoffs: Entry[];
@@ -166,6 +167,7 @@ export async function loadScoping(s: Store, initiative: string, release: string,
     requirements,
     criteria,
     questions,
+    actions: of("action").map(issue),
     risks,
     decisions: entries("decision"),
     signoffs: entries("signoff"),
@@ -196,7 +198,7 @@ export async function scopingFor(s: Store, person: unknown, initiative: string, 
 
 export async function editableRecords(s: Store, initiative: string, release: string) {
   const rows = await planList(s, { initiative, release });
-  return rows.filter(x => ["scope", "requirement", "criterion", "question", "risk"].includes(x.kind))
+  return rows.filter(x => ["scope", "requirement", "criterion", "question", "action", "risk"].includes(x.kind))
     .map(x => {
       const fields: Record<string, string | boolean> = { owner: x.owner ?? "", due: x.due ?? "" };
       if (x.kind === "scope") fields.scope_state = x.scope_state ?? "";

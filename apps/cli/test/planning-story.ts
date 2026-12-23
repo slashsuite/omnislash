@@ -42,6 +42,15 @@ export async function planningStory(store: Store) {
   expect((await list("criterion")).map(r => r.covers)).toEqual(targets);
   expect(await read("F5")).toMatchObject({ step: 2, scope_key: "S5" });
   const risk = await add("risk");
+  const action = await add("action");
+  expect(action.key).toBe("A1");
+  expect((await read("AC1")).kind).toBe("criterion");
+  await expect(add("action", { blocking: true })).rejects.toThrow("blocking");
+  for (const row of [q5, risk]) await expect(planResolve(store, row.id, { expect: 1 })).rejects.toThrow("resolution");
+  await expect(planResolve(store, action.id, { expect: 1, resolution: "" })).rejects.toThrow("resolution");
+  expect(await planResolve(store, action.id, { expect: 1 })).toMatchObject({ status: "closed", resolution: null });
+  expect(await planReopen(store, action.id, { expect: 2 })).toMatchObject({ status: "open" });
+  expect(await planResolve(store, action.id, { expect: 3, resolution: "Sent" })).toMatchObject({ resolution: "Sent" });
   expect(risk).toMatchObject({ key: "RK1", blocking: 1 });
   expect((await add("decision")).key).toBe("D1");
   expect((await add("signoff")).key).toBe("SO1");

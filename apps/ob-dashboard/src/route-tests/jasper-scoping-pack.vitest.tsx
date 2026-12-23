@@ -45,7 +45,7 @@ it("requires an independent IO and lets that IO check document items", () => {
 it("only opens check 7 for readers and explains missing evidence", () => {
   const view: ScopingView = {
     header: { initiative: "PRJ-14", release: "R1", title: "Delivery", business: "Stock", stage: 3, stageName: "Scoping", state: "active" },
-    scope: [], scopeCounts: { total: 0, in: 0, out: 0 }, requirements: [], criteria: [], questions: [], risks: [],
+    scope: [], scopeCounts: { total: 0, in: 0, out: 0 }, requirements: [], criteria: [], questions: [], actions: [], risks: [],
     decisions: [], signoffs: [], popia: [], coverage: "draft", checks: [{ id: "check-7", pass: false, label: "Pack v2", gaps: ["Missing"] }],
   };
   const onSection = vi.fn();

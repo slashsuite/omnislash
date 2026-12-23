@@ -721,13 +721,13 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
   plan: {
     section: "Projects & Docs",
     summary: "Track planning items outside the work queue",
-    notes: ["Saves record the caller and refuse or hold sensitive input."],
+    notes: ["Saves record the caller and refuse or hold sensitive input.", "Actions can close without --resolution. Questions and risks require it."],
     usage: [
       "plan add <kind> <title> --initiative <ref> --release <Rn> [--project <p>] [--key <key>]",
       "plan list --initiative <ref> [--release <Rn>] [--kind <kind>] [--open]",
       "plan show <id|initiative:key>",
       "plan set <id> --expect <n> [--title <title>] [--release <Rn>] [--clear owner|due|scope|step|test]...",
-      "plan resolve <id> --expect <n> --resolution <text>",
+      "plan resolve <id> --expect <n> [--resolution <text>]",
       "plan reopen <id> --expect <n>",
     ],
     flags: [

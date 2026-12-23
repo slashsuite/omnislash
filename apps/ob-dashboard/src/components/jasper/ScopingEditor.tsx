@@ -6,18 +6,18 @@ import type { ScopingInput } from "../../../../cli/src/scoping-plan.ts";
 
 export type Editor = {
   records: Awaited<ReturnType<typeof editableRecords>>;
-  save: (change: Pick<ScopingInput, "kind" | "id" | "expect" | "fields" | "resolution">) => Promise<SaveResult>;
+  save: (change: Pick<ScopingInput, "kind" | "id" | "expect" | "fields" | "resolution" | "open">) => Promise<SaveResult>;
   reload: () => Promise<void>;
 };
 const control = "block w-full min-w-0 rounded border border-current/20 bg-transparent p-2";
 const button = "rounded border border-current/20 px-3 py-2 disabled:opacity-50";
 
 export const recordKinds: Partial<Record<Register, string>> = {
-  scope: "scope", requirements: "requirement", acceptance: "criterion", questions: "question", risks: "risk",
+  scope: "scope", requirements: "requirement", acceptance: "criterion", questions: "question", actions: "action", risks: "risk",
 };
 
 // Keep the revision that populated the form even if the router refreshes its loader.
-export type Draft = { kind: string; answer?: true; origin: Register; row: Editor["records"][number] | undefined };
+export type Draft = { kind: string; answer?: true; open?: boolean; origin: Register; row: Editor["records"][number] | undefined };
 
 export function ScopingEditor({ records, save, reload, register, draft, edit, cancel, addButton, onPending }: Editor & {
   register: Register;
@@ -30,17 +30,18 @@ export function ScopingEditor({ records, save, reload, register, draft, edit, ca
   const answer = useRef<HTMLTextAreaElement>(null);
   const first = useRef<HTMLInputElement>(null);
   const scopeState = useRef<HTMLSelectElement>(null);
+  const confirm = useRef<HTMLButtonElement>(null);
   const opened = useRef(false);
   useEffect(() => {
     if (draft) {
       opened.current = true;
-      (answer.current ?? first.current ?? scopeState.current)?.focus();
+      (answer.current ?? first.current ?? scopeState.current ?? confirm.current)?.focus();
     } else if (opened.current) addButton?.current?.focus();
   }, [draft, addButton]);
   const [pending, wait] = useState(false);
   const [result, report] = useState<SaveResult>({});
   if (!draft) return null;
-  const { row, kind } = draft;
+  const { row, kind, open } = draft;
   const value = (name: string) => String(row?.fields[name] ?? "");
   const link = (name: string, label: string, target: string) => (
     <label>{label}
@@ -65,7 +66,7 @@ export function ScopingEditor({ records, save, reload, register, draft, edit, ca
           data.forEach((v, k) => { fields[k] = String(v); });
           if (kind === "question" || kind === "risk") fields.blocking = data.has("blocking");
         }
-        const reply = await save({ kind, fields, ...(draft?.answer && { resolution: String(data.get("resolution")) }), ...(row && { id: row.id, expect: row.revision }) });
+        const reply = await save({ kind, fields, ...(open !== undefined && { open }), ...(draft?.answer && { resolution: String(data.get("resolution")) }), ...(row && { id: row.id, expect: row.revision }) });
         if (reply.error) { report(reply); return; }
       }
       await reload();
@@ -81,7 +82,8 @@ export function ScopingEditor({ records, save, reload, register, draft, edit, ca
     <form hidden={!active} onSubmit={e => { e.preventDefault(); void submit(e.currentTarget); }}>
       <fieldset disabled={pending} className="grid min-w-0 grid-cols-1 gap-3">
         <legend className={cancel ? "sr-only" : "mb-3 font-semibold"}>{row ? row.key + " · " + row.title : "New " + kind}</legend>
-        {draft.answer ? <label>Answer<textarea ref={answer} className={control} required rows={5} name="resolution" /></label> :
+        {open !== undefined ? <p>{open ? "Reopen this action?" : "Mark this action as closed?"}</p> :
+          draft.answer ? <label>Answer<textarea ref={answer} className={control} required rows={5} name="resolution" /></label> :
           kind === "scope" ? <label>Scope state
           <select ref={scopeState} className={control} name="scope_state" defaultValue={value("scope_state")}>
             <option value="">To decide</option><option value="proposed">Proposed</option>
@@ -110,7 +112,9 @@ export function ScopingEditor({ records, save, reload, register, draft, edit, ca
         {unavailable && <p role="alert">This record is no longer editable.</p>}
         {result.error && <p role="alert">{result.error}</p>}
         <div className="flex flex-wrap gap-2">
-          <button className={button} disabled={result.stale || unavailable} type="submit">{pending ? "Saving…" : draft.answer ? "Answer and close" : "Save"}</button>
+          <button ref={confirm} className={button} disabled={result.stale || unavailable} type="submit">
+            {pending ? "Saving…" : open !== undefined ? (open ? "Reopen" : "Mark as closed") : draft.answer ? "Answer and close" : "Save"}
+          </button>
           <button className={button} type="button" onClick={cancel ?? (() => { edit(undefined); report({}); })}>Cancel</button>
           {result.stale && <button className={button} type="button" onClick={() => void submit()}>Reload Scoping</button>}
         </div>
