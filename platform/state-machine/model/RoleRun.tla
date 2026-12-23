@@ -6,7 +6,7 @@
 \*
 \* Hold and Recheck are the two halves of the guard in the code: the hold both sides take (apps/cli/src/role-hold.ts)
 \* and the end pass's second look inside it (apps/cli/src/role-end.ts). Both FALSE is the code before the guard.
-EXTENDS Naturals
+EXTENDS Naturals, TLC
 
 CONSTANTS Msgs, Deliveries, MaxRun, MaxCrash, Hold, Recheck
 
@@ -189,7 +189,17 @@ Fair == /\ WF_vars(Rotate("tick")) /\ WF_vars(Rotate("person"))
         /\ \A n \in Runs : WF_vars(Turn(n)) /\ WF_vars(TurnEnds(n))
         /\ WF_vars(TMiss \/ TTake \/ TThread \/ TQueue \/ TInbox \/ TSettle \/ TEnd) /\ WF_vars(PSettle \/ PEnd) /\ WF_vars(Lapse)
         /\ SF_vars(\E n \in Runs : rst[n] = "launching" /\ PStart(n))
-Spec == Init /\ [][Next]_vars /\ Fair
+SafetySpec == Init /\ [][Next]_vars
+Spec == SafetySpec /\ Fair
+
+\* Rename messages and deliveries independently, only for safety checks.
+Symmetry == {[x \in Msgs \cup Deliveries |-> IF x \in Msgs THEN pm[x] ELSE pd[x]] :
+             pm \in Permutations(Msgs), pd \in Permutations(Deliveries)}
+
+\* Only TInbox and TEnd read why. Once the tick is idle, TDue overwrites it
+\* before either can run. No invariant depends on the previous reason.
+SafetyView == <<runs, msgs, pc, cur, todo, sent, hold, rest,
+                IF pc["tick"] = "idle" THEN "idle" ELSE why>>
 
 \* --- the rules ---
 TypeOK == /\ read \subseteq stored /\ rst \in [Runs -> {"none", "launching", "open", "ended"}]
