@@ -757,6 +757,8 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     ],
     acceptsPositional: true,
     notes: ["Admin only. Set jasper_signin_domain before bootstrap. --by names the person acting.",
+      "The CEO or the initiative's sponsor can assign, replace or remove its PM.",
+      "The assignee must be an active employee with the company PM role.",
       "Grant kinds are deputy, deputy_io, tester, pilot_user and fallback_owner. All commands accept --json."],
   },
   capability: {

@@ -15,11 +15,11 @@ export type StaffDirectory = { employment(email: string): Promise<"active" | "su
 const company = ["ceo", "io", "pm", "architect", "steering_chair", "steering_recorder", "on_call"] as const;
 type Company = (typeof company)[number];
 const assigners = {
-  sponsor: "ceo",
-  business_owner: "sponsor",
-  pm: "sponsor",
-  process_owner: "business_owner",
-  data_owner: "business_owner",
+  sponsor: ["ceo"],
+  business_owner: ["sponsor"],
+  pm: ["sponsor", "ceo"],
+  process_owner: ["business_owner"],
+  data_owner: ["business_owner"],
 } as const;
 type Project = keyof typeof assigners;
 const participants = ["tester", "pilot_user", "fallback_owner"] as const;
@@ -73,7 +73,7 @@ export function ownsWrite(actor: Pick<Actor, "roles">, write: keyof typeof WRITE
   return WRITE_OWNERS[write].some((role) => actor.roles.includes(role));
 }
 const assignments = Object.fromEntries(
-  Object.entries(assigners).map(([role, by]) => [`assign_${role}`, [by]]),
+  Object.entries(assigners).map(([role, by]) => [`assign_${role}`, [...by]]),
 ) as Record<`assign_${Project}`, string[]>;
 const staffDecisions = {
   ...assignments,
@@ -303,10 +303,12 @@ function changeProject(
         required = assigners[role],
         t = s.t.projectRole;
       check(
-        required === "ceo"
-          ? a.roles.includes("ceo")
-          : rows.some((r) => r.role === required && r.email === a.email),
-        `Only the ${required} may change the ${role}.`,
+        required.some((authority) =>
+          authority === "ceo"
+            ? a.companyRoles.includes("ceo")
+            : rows.some((r) => r.role === authority && r.email === a.email),
+        ),
+        `Only the ${required.join(" or the ")} may change the ${role}.`,
       );
       const old = rows.find((r) => r.role === role);
       if (old) {
