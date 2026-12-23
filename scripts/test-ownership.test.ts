@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
-const REPO = join(import.meta.dir, "../../..");
+const REPO = join(import.meta.dir, "..");
 const SKIP = new Set(["node_modules", ".git", "dist", ".out", "coverage"]);
 
 function walk(dir: string, pred: (name: string) => boolean, acc: string[] = []): string[] {

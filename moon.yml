@@ -9,6 +9,11 @@ tasks:
     inputs:
       - 'scripts/**/*'
       - 'tsconfig.json'
+      - '/platform/cli-coord/src/**/*'
+      - '/apps/cli/src/**/*'
+      - '/platform/cli-sources/src/**/*'
+      - '/platform/cli-whatsapp/src/**/*'
+      - '/platform/state-machine/src/**/*'
   test:
     command: 'bun test scripts'
     inputs:
@@ -18,6 +23,14 @@ tasks:
       - 'docs/project-facts/**/*'
       - 'apps/cli/README.md'
       - 'apps/ob-dashboard/README.md'
+      - '**/package.json'
+      - '**/bunfig.toml'
+      - '**/moon.yml'
+      - '.moon/tasks/*.yml'
+      - '.moon/workspace.yml'
+      - '**/.gitignore'
+      - 'gate.json'
+      - 'docs/role-state-machine.*'
       - '**/*.ts'
       - '**/*.tsx'
       - '**/tsconfig*.json'

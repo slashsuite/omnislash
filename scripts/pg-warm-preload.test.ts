@@ -10,7 +10,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-const REPO = join(import.meta.dir, "..", "..", "..");
+const REPO = join(import.meta.dir, "..");
 const LEASES_PG = /from "[./]*(?:apps\/cli\/test\/|test\/|\.\/)?pg\/(?:store|real-schema|harness|cluster)\.ts"/;
 
 function testFiles(dir: string): string[] {

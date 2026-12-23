@@ -74,6 +74,7 @@ export const ENV_VARS: readonly EnvVarHelp[] = [
   { name: "OMNISLASH_DEPLOY_TARGET", description: "Target deploy run records under (default omnislash)" },
   { name: "OMNISLASH_DEPLOY_SSH_HOST", description: "ssh destination for deploy run --ssh (user@host)" },
   { name: "OB_SERVERS_FILE", description: "Home and team servers file (default ~/.config/ob/servers.jsonc)" },
+  { name: "OB_GATE_AFFECTED", description: "Run affected Moon tasks against MOON_BASE in this repo" },
   { name: "OB_SERVERS_CACHE_FILE", description: "Project to server map cache (default ~/.cache/ob/servers-projects.json)" },
   { name: "OB_API_TOKEN_FILE", description: "Bearer token file, mode 0600 (default ~/.ob_api_token)" },
   { name: "OB_API_TOKENS_FILE", description: "Scoped API tokens file, mode 0600 (default ~/.ob_api_tokens.json)" },
@@ -2851,6 +2852,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     notes: [
       'gate.json at the repo root: {"steps": [{"name", "run", "env"?}]}; each run is a bash command.',
       "Results are stored in <git common dir>/ob-gate/ by HEAD sha and gate.json hash, red ones too.",
+      "OB_GATE_AFFECTED selects a separate cache per MOON_BASE (default origin/main).",
       "A second run at the same pair prints the stored result and runs nothing.",
       "A dirty worktree is run and never stored. Exit 1 on red. Needs no tracker.",
       "Each step's whole output is kept in ob-gate/logs/<run>/; a red line ends with the failed step's log.",

@@ -13,7 +13,7 @@
 // whichever test file imported the module first.
 //
 // Listed by the bunfig.toml of every project whose tests lease these databases (cli-core, cli-db, cli-sources,
-// cli-whatsapp; `pg-warm-preload-2167.test.ts` keeps that true). Every other project never loads this file and
+// cli-whatsapp; `scripts/pg-warm-preload.test.ts` keeps that true). Every other project never loads this file and
 // never starts a cluster. A single file run in those projects pays the build too, which is the price of the build being setup: at idle it is
 // about a second, and the alternative is a test's 5 s holding a number that belongs to the machine.
 import { leaseRealPgDb } from "./real-schema.ts";

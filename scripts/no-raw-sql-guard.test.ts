@@ -16,7 +16,7 @@ import ts from "typescript";
 // literals and sql.raw() and .unsafe() calls are read), and SQL a dependency builds. It is a tripwire for the
 // common shape, not a proof.
 
-const REPO = join(import.meta.dir, "../../..");
+const REPO = join(import.meta.dir, "..");
 
 const EXEMPT: Record<string, { sites: number; reason: string }> = {
   "apps/cli/src/db.ts": {

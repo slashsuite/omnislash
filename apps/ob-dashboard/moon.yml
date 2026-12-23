@@ -2,7 +2,8 @@ $schema: '../../.moon/cache/schemas/project.json'
 
 # OB-2205 (OB-2199 step 3): the OB dashboard, a second TanStack Start app beside apps/dashboard. Same
 # task shapes as the dashboard's moon.yml.
-tags: ['ob-ts']
+tags: ['ob-ts', 'cli-runtime', 'dashboard']
+dependsOn: ['dashboard-kit']
 
 tasks:
   dev:
@@ -14,7 +15,9 @@ tasks:
     # OB-2261: the build bakes BUILD_COMMIT into every page's <meta name="build-commit">, so it is part of the
     # hash: a commit with an unchanged tree would otherwise replay a dist naming the older SHA. The deploy, CI
     # and the dev push all set it, so a push to main and its deploy still share the hash.
-    inputs: ['$BUILD_COMMIT']
+    inputs:
+      - '**/*'
+      - '$BUILD_COMMIT'
     outputs: ['dist']
   # OS-186: Storybook for the components, on a LAN port from `ob ports next` (OB-2041), bound to 0.0.0.0.
   storybook:
@@ -34,9 +37,17 @@ tasks:
   # OB-2208: `bun test` also runs the Tokens helpers' *.test.ts under src, then vitest runs the happy-dom
   # route tests (src/route-tests/*.vitest.tsx), the same two runners as apps/dashboard/moon.yml.
   test:
+    inputs: &checks
+      - '**/*'
+      - '/apps/cli/test/{helpers,scratch-root,preload,nx-tmp-sweep}.ts'
+      - '/apps/cli/test/*-story.ts'
+      - '/apps/cli/test/pg/**/*'
     script: 'bun test ./test ./src ${OB_TEST_REPORT_DIR:+--reporter=junit --reporter-outfile=$OB_TEST_REPORT_DIR/ob-dashboard.xml} && bun --bun vitest run ${OB_TEST_REPORT_DIR:+--reporter=default --reporter=junit --outputFile.junit=$OB_TEST_REPORT_DIR/ob-dashboard-vitest.xml}'
     deps: ['build']
+  lint:
+    inputs: *checks
   typecheck:
+    inputs: *checks
     command: 'bunx tsc --noEmit'
     deps: ['generate-routes']
   # OS-146: Playwright on the BUILT app (its webServer builds, then e2e/serve.ts) on a fresh temp store, Chromium

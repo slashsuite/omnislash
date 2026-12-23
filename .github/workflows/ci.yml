@@ -27,9 +27,20 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .bun-version
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .moon/cache/hashes
+            .moon/cache/outputs
+          key: moon-${{ runner.os }}-${{ hashFiles('bun.lock', '.moon/**') }}-${{ github.sha }}
+          restore-keys: moon-${{ runner.os }}-${{ hashFiles('bun.lock', '.moon/**') }}-
       - run: bun install --frozen-lockfile
       # Run the same gate.json steps as the local gate. Dependency reporting runs in audit.yml.
       - run: bun apps/cli/src/index.ts gate run
+        env:
+          BUILD_COMMIT: ${{ github.sha }}
+          OB_GATE_AFFECTED: ${{ github.event_name == 'pull_request' && '1' || '' }}
+          MOON_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'origin/main' }}
       # The title becomes the squash subject on main, and this repo is public: refuse a tracker ref in it.
       # It stays in this job because gate is the check a merge requires; pr-title.yml repeats it on an edit.
       # The title and the body come in through the environment and are never written into a shell line.
