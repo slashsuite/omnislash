@@ -12,7 +12,7 @@ const messages = new Map([
   ["Date already set", "The application end date can be set only once."],
   ["Record policy first", "Record the SR-4 policy first."],
   ["Invalid end date", "Choose a date after today in South Africa."],
-  ["Write owner required", denied],
+  ["Decision role required", denied],
   ["not an active staff member", denied],
 ]);
 

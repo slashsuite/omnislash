@@ -18,12 +18,13 @@ export type StaffRuleChange = { revision: number } & (
 );
 export type StaffRuleInput = Target & { workspace: "live" | "test" } & StaffRuleChange;
 
-async function access(s: Store, directory: StaffDirectory, personId: number, initiative: string, releaseId: string) {
+async function access(s: Store, directory: StaffDirectory, personId: number, releaseId: string) {
+  const { initiative: i, initiativeRelease: r } = s.t;
+  const [project] = await s.q.select({ smoke: i.smoke_run_id }).from(r)
+    .innerJoin(i, eq(i.key, r.initiative_key)).where(eq(r.id, releaseId));
+  if (project?.smoke !== null) return null;
   const actor = await resolveActor(s, directory, { personId }, { releaseId });
   if (!actor || await smokeSubject(s, personId)) return null;
-  const i = s.t.initiative;
-  const [project] = await s.q.select({ smoke: i.smoke_run_id }).from(i).where(eq(i.key, initiative));
-  if (project?.smoke !== null) return null;
   const route = await ioRouting(s, directory);
   const io = [...route.io, ...route.deputyIo].includes(actor.email);
   const pm = actor.roles.includes("pm");
@@ -32,7 +33,7 @@ async function access(s: Store, directory: StaffDirectory, personId: number, ini
 
 export async function readScopingStaffRules(s: Store, directory: StaffDirectory, personId: number, target: Target, calendar: Calendar = {}) {
   const id = target.initiative + "/" + target.release;
-  const viewer = await access(s, directory, personId, target.initiative, id);
+  const viewer = await access(s, directory, personId, id);
   if (!viewer) return null;
   const { pm, io, person } = viewer;
   const { editable } = await scopingEdit(s, id);
@@ -92,7 +93,7 @@ export async function saveScopingStaffRule(s: Store, directory: StaffDirectory, 
   validate(input);
   const { initiative, release, workspace, rule, revision } = input;
   const id = initiative + "/" + release;
-  const viewer = await access(s, directory, personId, initiative, id);
+  const viewer = await access(s, directory, personId, id);
   const detail = viewer ? await staffRuleDetail(s, id, rule, viewer.person, calendar) : null;
   if (detail && revision !== detail.revision) throw new Error("Stale staff rule");
   const change: Action = input.action === "record" ? { action: "record", policy: {

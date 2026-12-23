@@ -17,6 +17,10 @@ test("staff policies stay private, copies are numbered and missing audit evidenc
     const target = { initiative: key, release: "R1", workspace: "live", rule: "SR-4", revision: 0 } as const;
     for (const session of [null, { person: { personId, staff: true }, smoke: true }])
       expect((await writeStaffRule(s, session, { ...target, action: "unused" })).error).toContain("Sign in");
+    const viewer = { person: { personId: ownerId, staff: true }, smoke: false };
+    const restricted = await writeStaffRule(s, viewer, { ...target, action: "unused" });
+    expect(restricted.error).toContain("This rule changed");
+    expect(await writeStaffRule(s, viewer, { ...target, release: "R99", action: "unused" })).toEqual(restricted);
     const copies = [crypto.randomUUID(), crypto.randomUUID()];
     await writeStaffRecord(s, directory, { personId }, { ...target, action: "record", policy: {
       purpose: "Private policy", ground: "s11(1)(f)", reason: "Timing", readers: "Owners", notice: "Briefing",
@@ -44,7 +48,7 @@ test("only fixed messages reach the browser", () => {
     ["Stale staff rule", "This rule changed."], ["Invalid staff rule", "Check the staff rule"],
     ["Invalid policy", "500"], ["Restricted Scoping", "unfrozen"], ["Date already set", "only once"],
     ["Record policy first", "policy first"], ["Invalid end date", "after today in South Africa"],
-    ["Write owner required", "Sign in"], ["not an active staff member", "Sign in"],
+    ["Decision role required", "Sign in"], ["not an active staff member", "Sign in"],
     ["held for private review", "Nothing was saved"], ["Looks like private", "Remove sensitive"],
   ] as const) {
     expect(staffRuleMessage(message)).toContain(part);
