@@ -239,16 +239,32 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
 
   release: {
     section: "Tasks",
-    summary: "List releases and inspect frozen packages (admin only)",
-    usage: ["release list [--stage <n>] [--status <state>] [--limit <n>] [--json]", "release snapshots <release-id> [--json]", "release snapshot <snapshot-id> [--json]", "release compare <snapshot-id> [<key>...] [--json]"],
+    summary: "Request projects, list releases and inspect packages (admin only)",
+    usage: ["release request <file.json> --by <email> [--json]", "release list [--stage <n>] [--status <state>] [--limit <n>] [--json]", "release snapshots <release-id> [--json]", "release snapshot <snapshot-id> [--json]", "release compare <snapshot-id> [<key>...] [--json]"],
     flags: [
+      { flag: "--by <email>", description: "Required for request. Use a unique active staff sign-in email" },
       { flag: "--stage <n>", description: "Filter by stage 1 to 7" },
       { flag: "--status <state>", description: "Filter by active, paused or closed" },
       { flag: "--limit <n>", description: "Limit rows while keeping all matching counts" },
-      { flag: "--json", description: "Print rows, total and counts" },
+      { flag: "--json", description: "Print JSON (request returns key, releaseId, workspace and path)" },
     ],
-    notes: ["Freeze requires a PM session during Scoping and has no screen or command yet."],
-    examples: ["release list --status active --limit 6"],
+    notes: [
+      "Required strings: workspace, title, business, problem, whoToday, volume, success, safeExample.",
+      "Optional string: timePerItem. Set workspace to test or live. Choosing live creates a real project.",
+      `Example request.json\n{
+  "workspace": "test",
+  "title": "Stock review",
+  "business": "Warehouse",
+  "problem": "Slow counts",
+  "whoToday": "Clerks",
+  "volume": "Daily",
+  "timePerItem": "One minute",
+  "success": "Faster counts",
+  "safeExample": "Pens"
+}`,
+      "Freeze requires a PM session during Scoping and has no screen or command yet.",
+    ],
+    examples: ["release request request.json --by requester@example.test --json", "release list --status active --limit 6"],
   },
   tags: {
     section: "Tasks",

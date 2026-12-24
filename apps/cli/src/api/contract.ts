@@ -198,6 +198,7 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
   { method: "GET", path: "/releases/:initiative/:release/snapshots", family: "releases", what: "list frozen packages" },
   { method: "GET", path: "/releases/:initiative/:release/snapshots/:n", family: "releases", what: "show a frozen package" },
   { method: "GET", path: "/releases/:initiative/:release/snapshots/:n/compare", family: "releases", what: "compare current revisions (?key= repeated)" },
+  { method: "POST", path: "/releases/request", family: "releases", what: "create an Intake request for active staff" },
   { method: "GET", path: "/releases", family: "releases", what: "portfolio release register (?stage=&status=&limit=)" },
   { method: "GET", path: "/tags", family: "items", what: "every tag in use with its count, most used first (?project=) (OS-216)", scoped: "read" },
   { method: "POST", path: "/items/:id/links", family: "items", what: "add an item-to-item link (rel + other id)", scoped: "write" },
@@ -927,6 +928,7 @@ export interface NoteResponse {
 export type PackageSnapshotsResponse = Awaited<ReturnType<typeof import("../package-snapshot.ts").listSnapshots>>;
 export type PackageSnapshotResponse = Awaited<ReturnType<typeof import("../package-snapshot.ts").showSnapshot>>;
 export type PackageComparisonResponse = Awaited<ReturnType<typeof import("../package-snapshot.ts").compareSnapshot>>;
+export type RequestReleaseResponse = Awaited<ReturnType<typeof import("../release-intake.ts").requestRelease>>;
 export type ReleaseRegisterResponse = Awaited<ReturnType<typeof import("../releases.ts").releaseRegister>>;
 export type { RegisterFilter } from "../releases.ts";
 

@@ -1,12 +1,14 @@
-import type { PackageSnapshotsResponse, PackageSnapshotResponse, PackageComparisonResponse, RegisterFilter, ReleaseRegisterResponse } from "../api/contract.ts";
+import type { PackageSnapshotsResponse, PackageSnapshotResponse, PackageComparisonResponse, RegisterFilter, RequestReleaseResponse, ReleaseRegisterResponse } from "../api/contract.ts";
 import { listSnapshots, showSnapshot, compareSnapshot } from "../package-snapshot.ts";
 import type { Ctx } from "../ctx.ts";
 import { asStore } from "../db/store.ts";
 import { UsageError } from "../errors.ts";
 import { print } from "../output.ts";
+import { requestRelease } from "../release-intake.ts";
 import { RELEASE_STAGES, releaseRegister, showingLine } from "../releases.ts";
 
 export async function runRelease(ctx: Pick<Ctx, "flags" | "args" | "mode">, load: {
+  requestRelease(by: string, file: unknown): Promise<RequestReleaseResponse>;
   releases(query: RegisterFilter): Promise<ReleaseRegisterResponse>;
   listSnapshots(id: string): Promise<PackageSnapshotsResponse>;
   showSnapshot(id: string): Promise<PackageSnapshotResponse>;
@@ -14,6 +16,18 @@ export async function runRelease(ctx: Pick<Ctx, "flags" | "args" | "mode">, load
 }) {
   const [action, id, ...keys] = ctx.args;
   const render = (data: unknown, lines: string[]) => print(ctx.mode === "json" ? JSON.stringify(data, null, 2) : lines.join("\n"));
+  if (action === "request") {
+    const by = ctx.flags.by?.trim();
+    if (!id || keys.length || !by) throw new UsageError("usage: ob release request <file.json> --by <email> [--json]");
+    let file: unknown;
+    try {
+      file = await Bun.file(id).json();
+    } catch (error) {
+      throw new UsageError(`Cannot read ${id} as JSON: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    const result = await load.requestRelease(by, file);
+    return render(result, [ctx.mode === "quiet" ? result.key : `${result.key}  ${result.releaseId}  ${result.path}`]);
+  }
   if (action === "snapshots" && id && !keys.length) {
     const rows = await load.listSnapshots(id);
     return render(rows, rows.map(r => ctx.mode === "quiet" ? r.id :
@@ -28,7 +42,7 @@ export async function runRelease(ctx: Pick<Ctx, "flags" | "args" | "mode">, load
     const rows = await load.compareSnapshot(id, keys);
     return render(rows, rows.map(r => `${r.key}  ${r.status}  ${r.frozen_revision ?? "-"} -> ${r.current_revision ?? "-"}`));
   }
-  if (ctx.args.length !== 1 || ctx.args[0] !== "list") throw new UsageError("usage: ob release list | snapshots <release-id> | snapshot <snapshot-id> | compare <snapshot-id> [<key>...]");
+  if (ctx.args.length !== 1 || ctx.args[0] !== "list") throw new UsageError("usage: ob release request <file.json> --by <email> | list | snapshots <release-id> | snapshot <snapshot-id> | compare <snapshot-id> [<key>...]");
   const { stage, status, limit } = ctx.flags;
   if (status === "") throw new UsageError("--status must be active, paused or closed");
   const result = await load.releases({
@@ -49,6 +63,7 @@ export async function runRelease(ctx: Pick<Ctx, "flags" | "args" | "mode">, load
 export async function cmdRelease(ctx: Ctx) {
   const s = asStore(ctx.store ?? ctx.db);
   await runRelease(ctx, {
+    requestRelease: (by, file) => requestRelease(s, by, file),
     releases: query => releaseRegister(s, query),
     listSnapshots: id => listSnapshots(s, id),
     showSnapshot: id => showSnapshot(s, id),

@@ -8,6 +8,7 @@ import { smokeSubject } from "./jasper-signin.ts";
 import { UsageError } from "./errors.ts";
 import { jasperWrite } from "./jasper-write.ts";
 import { createInitiative, openRelease, RELEASE_STAGES } from "./releases.ts";
+import { staffDirectoryFor } from "./staff-admin.ts";
 import { resolveActor, type StaffDirectory } from "./staff.ts";
 
 type Db = Parameters<typeof asStore>[0];
@@ -18,14 +19,38 @@ function validate(input: Input) {
   for (const field of required) {
     if (typeof input?.[field] !== "string" || !input[field].trim()) throw new UsageError(`${field} is required`);
   }
-  if (input.timePerItem !== undefined && typeof input.timePerItem !== "string") throw new UsageError("Invalid time per item");
+  if (input.timePerItem !== undefined && typeof input.timePerItem !== "string") throw new UsageError("timePerItem must be a string");
 }
 
-export async function createRequest(db: Db, directory: StaffDirectory, caller: { personId: number }, input: Input, at?: string) {
+export async function requestRelease(s: Store, by: string, file: unknown) {
+  if (!file || typeof file !== "object" || Array.isArray(file)) throw new UsageError("Expected a JSON object");
+  const extra = Object.keys(file).find(k => ![...required, "workspace", "timePerItem"].includes(k));
+  if (extra !== undefined) throw new UsageError(`Unexpected request field: ${extra}`);
+  const input = file as Input;
+  const { workspace } = input;
+  if (workspace !== "test" && workspace !== "live") throw new UsageError("workspace must be test or live");
+  const p = s.t.signinPerson;
+  const people = await s.q.select({ id: p.id }).from(p).where(eq(p.email, by.trim().toLowerCase())).limit(2);
+  if (!people.length) throw new UsageError("No sign-in matches --by email");
+  if (people.length > 1) throw new UsageError("Multiple sign-ins match --by email");
+  if (await smokeSubject(s, people[0]!.id)) throw new UsageError("The smoke account cannot request projects");
+  const caller = { personId: people[0]!.id, session: false } as const;
+  const result = await createRequest(s, staffDirectoryFor(s), caller, input);
+  return { ...result, workspace, path: `/projects/releases/${result.releaseId}/intake` };
+}
+
+export async function createRequest(db: Db, directory: StaffDirectory, caller: { personId: number; session?: false }, input: Input, at?: string) {
   validate(input);
-  return jasperWrite(db, { directory }, { personId: caller.personId }, {
+  return jasperWrite(db, { directory }, { personId: caller.personId, session: caller.session }, {
     name: "intake.request", target: "intake:new", texts: input,
   }, async (s, stamp) => {
+    if (caller.session === false) {
+      const i = s.t.initiative;
+      const rows = await s.q.select({ key: i.key, title: i.title }).from(i).where(eq(i.workspace, input.workspace!));
+      const title = input.title.trim().toLowerCase();
+      const existing = rows.find(row => row.title.trim().toLowerCase() === title);
+      if (existing) throw new UsageError(`Title already exists in ${input.workspace}: ${existing.key}`);
+    }
     const { key, created_at } = await createInitiative(s, { title: input.title, business: input.business, workspace: input.workspace === undefined ? "live" : input.workspace });
     at ??= created_at;
     const { id: releaseId } = await openRelease(s, key, { at });

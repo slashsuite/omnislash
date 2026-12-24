@@ -5,7 +5,7 @@ import { screenInput } from "./held-input.ts";
 import { checkContent, refusalMessage } from "./sensitive-check.ts";
 import { mayDecide, ownsWrite, resolveActor, type StaffDecision, type StaffDirectory, type WRITE_OWNERS } from "./staff.ts";
 
-export type WriteCaller = { personId: number } | { by: string };
+export type WriteCaller = { personId: number; session?: false | undefined } | { by: string };
 export type WriteStamp = { by: string; session: boolean; personId?: number; accountable?: string };
 export type WriteSpec = {
   name: string;
@@ -63,7 +63,7 @@ export async function jasperWrite<T>(
     const pmStart = actor.discoveryPm && spec.name === "intake.start_discovery" && spec.decision === "start_discovery";
     if (spec.owner && !pmBudget && !ownsWrite(actor, spec.owner)) throw new AppError("Write owner required");
     if (spec.decision && !pmStart && !mayDecide(actor, spec.decision)) throw new AppError("Decision role required");
-    stamp = { by: `person:${caller.personId}`, personId: caller.personId, session: true, accountable: actor.accountable };
+    stamp = { by: `person:${caller.personId}`, personId: caller.personId, session: caller.session ?? true, accountable: actor.accountable };
   }
 
   const findings = inspect(spec);
