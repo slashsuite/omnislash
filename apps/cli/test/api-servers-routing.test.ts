@@ -388,3 +388,13 @@ describe("this machine's own config", () => {
 		expect(s.team.seen).toHaveLength(0);
 	});
 });
+
+test("Projects keys and request files use the default server without a repo lookup", async () => {
+	s.configure();
+	s.team.stop();
+	const servers = new Servers(resolveApiModeConfig());
+	for (const args of [["show", "PRJ-1"], ["create", "request.json"]]) {
+		expect(await chooseServer(servers, { command: "project", args, flags: {} as Flags, cwd: s.dir })).toEqual({ label: "home" });
+	}
+	expect(hit(s.home, "GET", "/projects")).toBe(false);
+});
