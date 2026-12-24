@@ -293,7 +293,7 @@ export const POSTGRES_SERVABLE_COMMANDS: ReadonlySet<string> = new Set([
 	// is what unblocked `sync`).
 	"person",
 	"whois",
-	// release list and show read the register and stage facts through the shared Store.
+	// release list and project show read the register and stage facts through the shared Store.
 	"release",
 	// OB-2097: the overnight log. Every path is overnight.ts (items.ts + doc.ts) through the store seam.
 	"overnight",

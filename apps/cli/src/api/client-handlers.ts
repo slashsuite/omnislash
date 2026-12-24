@@ -131,6 +131,7 @@ import { runFlake, type FlakeBackend } from "../commands/flake.ts";
 import { nightLine, nightLockForLine, type NightRead } from "../night.ts";
 import type { Servers } from "./servers.ts";
 import { mergedInflight, mergedNext, mergedStatus } from "./merged-reads.ts";
+import { runProjectIntake } from "../commands/project-intake.ts";
 import { runRelease } from "../commands/release.ts";
 import { runTags } from "../commands/tags.ts";
 
@@ -1715,6 +1716,7 @@ async function apiTriage(ctx: ApiCtx): Promise<void> {
 // --- 416: already-servable commands -------------------------------------------------------------------
 
 async function apiProject(ctx: ApiCtx): Promise<void> {
+	if (ctx.args[0] === "show" || ctx.args[0] === "create") return runProjectIntake(ctx, ctx.client);
 	const sub = ctx.args[0];
 	if (sub === "add") {
 		const name = ctx.args[1];
@@ -1794,7 +1796,7 @@ async function apiProject(ctx: ApiCtx): Promise<void> {
 		else print(renderProjectList(projects));
 		return;
 	}
-	throw new UsageError(`unknown project subcommand '${sub}' (add|edit|pause|resume|archive|rename|rm|list|rules|wire)`);
+	throw new UsageError(`unknown project subcommand '${sub}' (add|create|show|edit|pause|resume|archive|rename|rm|list|rules|wire)`);
 }
 
 /** The `repo_checkouts` setting over the API, parsed: what `ob wiki` reads. */

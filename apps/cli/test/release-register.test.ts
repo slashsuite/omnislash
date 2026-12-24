@@ -46,7 +46,7 @@ test("release list reads the admin register through the API and refuses scoped t
   });
   try {
     await seedRegister(store);
-    const show = (bearer: string) => runCli(freshDbPath(), ["release", "show", "PRJ-1/R1", "--json"], {
+    const show = (bearer: string) => runCli(freshDbPath(), ["project", "show", "PRJ-1", "--json"], {
       api: { base: "http://api-host.local", token: bearer, transport },
     });
     expect(JSON.parse((await show(token)).out)).toMatchObject({ id: "PRJ-1/R1", stage: 1 });

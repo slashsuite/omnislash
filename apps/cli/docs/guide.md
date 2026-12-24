@@ -1921,10 +1921,10 @@ the pg-core port lands, `apply` becomes the real migration chain and nothing els
 
 ## Jasper release register
 
-An admin can [create a project request](commands.md#create-a-project-request) from JSON with `ob release request`. Update both the installed client and the API server before using it. The requester can continue Intake in the dashboard.
+An admin can [create a project request](commands.md#create-a-project-request) from JSON with `ob project create`. Update both the installed client and the API server before using it. The requester can continue Intake in the dashboard.
 
 An initiative such as PRJ-14 keeps its key while PRJ-14/R1 and PRJ-14/R2 move through stages independently.
-Run `ob release show PRJ-14/R1` as an admin to see stage checks, role holders and next actions. Test keys work too. Add `--json` for scripts. Scoping uses the assigned PM’s view and explains which checks it could not evaluate. Actions without a screen or command are marked.
+Run `ob project show PRJ-14/R1` as an admin to see stage checks, role holders and next actions. Test keys work too. Omit the release suffix when exactly one release is active or paused. If several qualify, the command lists them so you can choose. Use `ob project add` to register a repository. Repo slugs matching PRJ-n are reserved. Add `--json` for scripts. Scoping uses the assigned PM’s view and explains which checks it could not evaluate. Actions without a screen or command are marked.
 
 Admins can run `ob release list --status active --stage 3 --limit 6` to see releases in scoping.
 The register supplies all portfolio counts from the same filtered rows. Stage counts include active releases only.

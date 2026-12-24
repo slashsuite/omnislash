@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { intakeChecks, signatureCheck, staffingChecks, type Check } from "../../../platform/state-machine/src/release-checks.ts";
 import { FLOW_ACTORS, RELEASE_FLOW_EDGES, type FlowState, type FlowMove } from "../../../platform/state-machine/src/release-flow.ts";
 import { baselineSnapshot } from "./baseline.ts";
@@ -67,6 +67,13 @@ async function scoping(s: Store, initiative: string, release: string, pm?: strin
 
 export async function showRelease(s: Store, id: string) {
   const { initiativeRelease: r, initiative: i, releaseIntake: intake, intakeDecision: decision, signinPerson: p } = s.t;
+  if (!id.includes("/")) {
+    const candidates = await s.q.select({ id: r.id }).from(r)
+      .where(and(eq(r.initiative_key, id), ne(r.state, "closed"))).orderBy(r.seq);
+    if (!candidates.length) throw new AppError("No non-closed release for " + id);
+    if (candidates.length > 1) throw new AppError("Choose a release: " + candidates.map(c => c.id).join(", "));
+    id = candidates[0]!.id;
+  }
   const [row] = await s.q.select({ initiative: i.key, workspace: i.workspace, smoke: i.smoke_run_id,
     stage: r.stage, state: r.state, seq: r.seq, requester: intake.requested_by, outcome: decision.outcome })
     .from(r).innerJoin(i, eq(i.key, r.initiative_key)).leftJoin(intake, eq(intake.release_id, r.id))

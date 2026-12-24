@@ -19,6 +19,7 @@ import {
   updateProject,
   type Project,
 } from "../project.ts";
+import { cmdProjectIntake } from "./project-intake.ts";
 import { asStore, getStore, resetStore, type Store } from "../db/store.ts";
 import { resolveStoreKind } from "../db/store-kind.ts";
 import { configuredRemoteHost } from "../remote.ts";
@@ -214,6 +215,7 @@ async function localProjectStage(dbPath: string, name: string): Promise<string |
 }
 
 export async function cmdProject(ctx: Ctx): Promise<void> {
+  if (ctx.args[0] === "show" || ctx.args[0] === "create") return cmdProjectIntake(ctx);
   const sub = ctx.args[0];
   if (sub === "add") {
     const name = ctx.args[1];
@@ -311,7 +313,7 @@ export async function cmdProject(ctx: Ctx): Promise<void> {
     print(renderProjectList(projects));
     return;
   }
-  throw new UsageError(`unknown project subcommand '${sub}' (add|edit|pause|resume|archive|rename|rm|list|rules|wire)`);
+  throw new UsageError(`unknown project subcommand '${sub}' (add|create|show|edit|pause|resume|archive|rename|rm|list|rules|wire)`);
 }
 
 export async function getSkillCursorFor(

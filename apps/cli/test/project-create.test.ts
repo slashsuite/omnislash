@@ -40,7 +40,7 @@ async function fixture() {
   let status = 0;
   async function run(data: unknown, by = email, bearer = token, json = false) {
     await Bun.write(path, JSON.stringify(data));
-    return runCli(freshDbPath(), ["release", "request", path, ...by ? ["--by", by] : [], ...json ? ["--json"] : []], {
+    return runCli(freshDbPath(), ["project", "create", path, ...by ? ["--by", by] : [], ...json ? ["--json"] : []], {
       api: { base: "http://api-host.local", token: bearer, transport: async req => {
         const res = await serve(new Request(req.url, { method: req.method, headers: req.headers, body: req.body }));
         status = res.status;
@@ -51,7 +51,7 @@ async function fixture() {
   return { s, personId, run, status: () => status, async close() { await s.close(); await unlink(path); } };
 }
 
-test("release request creates editable Intake for the named staff member and distinguishes session edits", async () => {
+test("project create creates editable Intake for the named staff member and distinguishes session edits", async () => {
   const { s, personId, run, close } = await fixture();
   try {
     const result = await run(file);
@@ -94,7 +94,7 @@ for (const [cause, patch, message, by, bearer] of [
   ["refused content", { problem: "4111111111111111" }, "payment card"],
   ["scoped token", {}, "releases", email, scoped],
 ] as const) {
-  test(`release request refuses ${cause} without creating project rows`, async () => {
+  test(`project create refuses ${cause} without creating project rows`, async () => {
     const { s, run, status, close } = await fixture();
     try {
       const result = await run({ ...file, ...patch }, by, bearer);
@@ -106,3 +106,10 @@ for (const [cause, patch, message, by, bearer] of [
     } finally { await close(); }
   });
 }
+
+test("release help only advertises the register and frozen packages", async () => {
+  const help = await runCli(freshDbPath(), ["release", "--help"]);
+  expect(help.code).toBe(0);
+  expect(help.out).not.toContain("request");
+  for (const name of ["list", "snapshots", "snapshot", "compare"]) expect(help.out).toContain("release " + name);
+});

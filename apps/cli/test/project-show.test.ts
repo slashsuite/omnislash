@@ -7,7 +7,7 @@ import { asStore } from "../src/db/store.ts";
 import { createSigninSession } from "../src/jasper-signin.ts";
 import { createRequest, intakeView } from "../src/release-intake.ts";
 import { showRelease } from "../src/release-show.ts";
-import { createInitiative, openRelease } from "../src/releases.ts";
+import { createInitiative, openRelease, setReleaseState } from "../src/releases.ts";
 import { scopedGateView } from "../src/scoped-gate.ts";
 import { loadScoping } from "../src/scoping-facts.ts";
 import { staffDirectoryFor } from "../src/staff-admin.ts";
@@ -41,7 +41,7 @@ test("Test release CLI matches PM Intake and Scoping checks without changing the
   const view = (await loadScoping(s, key, "R2", personId))!;
   const before = db.serialize();
   for (const [id, page] of [[releaseId, intake], [scope.id, view]] as const) {
-    const cli = await runCli(path, ["release", "show", id, "--json"]);
+    const cli = await runCli(path, ["project", "show", id, "--json"]);
     expect(cli.err).toBe("");
     expect(cli.out).not.toContain("Private estimate");
     const row = JSON.parse(cli.out);
@@ -53,7 +53,7 @@ test("Test release CLI matches PM Intake and Scoping checks without changing the
       io: ["io@example.test"], architect: ["architect@example.test"],
     });
   }
-  const text = (await runCli(path, ["release", "show", scope.id])).out;
+  const text = (await runCli(path, ["project", "show", scope.id])).out;
   expect(text).toContain("Freeze (pm) — no screen or command yet");
   expect(text).toContain("deputy_io  no holder");
   expect(text).toContain("Cost estimate  pass");
@@ -127,5 +127,37 @@ test("unknown directory leaves measure signatures unverified", async () => {
   await measureStory(s, async signed => {
     if (signed) expect((await showRelease(s, "PRJ-1/R1")).checks.find(c => c.id === "check-5")?.status).toBe("not evaluated");
   });
+  await s.close();
+});
+
+test("bare keys select the only non-closed release and list ambiguous choices", async () => {
+  const path = freshDbPath();
+  const s = asStore(openDb(path));
+  const { key } = await createInitiative(s, { title: "Stock", business: "Shipping" });
+  const show = () => runCli(path, ["project", "show", key, "--json"]);
+  const first = await openRelease(s, key);
+  await setReleaseState(s, first.id, { from: "active", to: "closed", reason: "Done" });
+  expect((await show()).err).toContain("No non-closed release");
+  const second = await openRelease(s, key);
+  await setReleaseState(s, second.id, { from: "active", to: "paused", reason: "Wait" });
+  expect(JSON.parse((await show()).out)).toMatchObject({ id: second.id, state: "paused" });
+  const third = await openRelease(s, key);
+  const many = await show();
+  expect(many.code).not.toBe(0);
+  expect(many.err).toContain(second.id + ", " + third.id);
+  expect(many.err).not.toContain(first.id);
+  await s.close();
+});
+
+test("repo commands reserve project keys on add and rename and still edit ordinary repos", async () => {
+  const path = freshDbPath();
+  const s = asStore(openDb(path));
+  await s.q.insert(s.t.team).values({ name: "core", created_at: new Date().toISOString() });
+  const repo = (...args: string[]) => runCli(path, ["project", ...args]);
+  const add = (name: string) => repo("add", name, "--team", "core", "--kind", "side");
+  expect((await add("PRJ-42")).err).toContain("reserved");
+  expect((await add("stock")).code).toBe(0);
+  expect((await repo("rename", "stock", "Prj 42")).err).toContain("reserved");
+  expect((await repo("edit", "stock", "--stage", "beta")).code).toBe(0);
   await s.close();
 });
