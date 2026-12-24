@@ -1244,3 +1244,12 @@ millisecond apart return the same sequence on either engine.
 The same reasoning put the ticket-lease claim a register performs into `apps/cli/src/agent-register.ts`:
 registering an agent is not "write a row", it is "claim the ticket, and refuse if another live session
 holds it", and that judgement must not move onto the client.
+
+## Signed-in Projects commands
+
+Use the admin API connection and the same server selection for each command.
+
+- `ob signin` prints a ten-minute code. Enter it on your Projects dashboard at `/projects/cli-sign-in` and approve it.
+- `ob whoami [--json]` shows the account.
+- `ob review-intake '<review-json>'` submits one review. For example, `ob review-intake '{"initiative":"TEST-1","release":"R1","workspace":"test","revision":1,"action":{"type":"send_back","reason":"Clarify volume"}}'`. Use the current request revision. Actions follow the dashboard's budget, check, match, send_back, reject and start_discovery rules.
+- `ob signout` revokes this session. The approval page lists active sessions and lets you revoke one from another device.

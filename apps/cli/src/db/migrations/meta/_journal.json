@@ -358,6 +358,13 @@
       "when": 1797896071720,
       "tag": "0050_check_deadline",
       "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "6",
+      "when": 1798119169690,
+      "tag": "0051_cli_approval",
+      "breakpoints": true
     }
   ]
 }

@@ -179,6 +179,11 @@ export interface ObApiRoute {
  * not here is not reachable over HTTP, and asks for it are refused BY NAME rather than half-answered.
  */
 export const OB_API_ROUTES: readonly ObApiRoute[] = [
+  { method: "POST", path: "/person/start", family: "person", what: "request browser approval" },
+  { method: "POST", path: "/person/poll", family: "person", what: "redeem an approved device code" },
+  { method: "POST", path: "/person/whoami", family: "person", what: "show the signed-in person" },
+  { method: "POST", path: "/person/signout", family: "person", what: "revoke the command line session" },
+  { method: "POST", path: "/person/review-intake", family: "person", what: "review Intake as the signed-in person" },
   { method: "GET", path: "/health", family: "health", what: "liveness plus which store the server is on" },
   { method: "GET", path: "/next", family: "next", what: "the worklist", scoped: "read" },
   { method: "GET", path: "/items", family: "items", what: "query items (state, project, type, tag, kind, priority, limit)", scoped: "read" },
@@ -480,6 +485,7 @@ export const OB_API_PERSONAL_FAMILIES: readonly string[] = ["secrets", "creds", 
 
 /** OS-178: the families only the admin token reaches. Named, so a new family must be classified. */
 export const OB_API_ADMIN_FAMILIES: readonly string[] = [
+  "person",
   "staff",
   "alerts", "brief", "cal", "capabilities", "ci", "config", "creds", "cursors", "db", "deploys", "docs", "plans",
   "focus", "github", "gmail", "google", "health", "host-jobs", "issues", "jobs", "learnings", "log", "machine",

@@ -1,3 +1,4 @@
+import { cliSignIn } from "./cli-sign-in.ts";
 // OB-2205: the OB dashboard's request handling, kept apart from serve.ts so a test can drive it with its
 // own sidecar and a temp store. serve.ts opens the store, starts Sentry and calls Bun.serve; this file
 // opens nothing.
@@ -55,6 +56,7 @@ export function createObHandler({ clientDir, ssr, sidecar, swSource, jasperAuth 
     // `undefined` is an upgraded socket, which has no Response (Bun's contract for an upgrade).
     async fetch(req: Request, srv: Server<undefined>): Promise<Response | undefined> {
       const url = new URL(req.url);
+      if (url.pathname === "/projects/cli-sign-in") return cliSignIn(req);
       if ((req.method === "GET" || req.method === "HEAD") &&
           /^\/jasper(?:\/|$)/.test(url.pathname) && url.pathname !== "/jasper/auth/callback") {
         const path = url.pathname.replace(/^\/jasper/, "/projects")

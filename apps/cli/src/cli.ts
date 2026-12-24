@@ -513,6 +513,10 @@ export const FLAGS = {
   runs: { type: "string" },
 } as const;
 
+function requireApi(): never {
+  throw new AppError("Signed-in commands require API mode");
+}
+
 export const HANDLERS: Record<string, (ctx: Ctx) => void | Promise<void>> = {
   add: cmdAdd,
   edit: cmdEdit,
@@ -520,6 +524,10 @@ export const HANDLERS: Record<string, (ctx: Ctx) => void | Promise<void>> = {
   note: cmdNote,
   tag: cmdTag,
   untag: cmdUntag,
+  "signin": requireApi,
+  "whoami": requireApi,
+  "signout": requireApi,
+  "review-intake": requireApi,
   release: cmdRelease,
   tags: cmdTags,
   link: cmdLink,
@@ -774,6 +782,10 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
     });
   }
 
+  if (handler === requireApi) {
+    process.stderr.write("error: Signed-in commands require API mode\n");
+    return 1;
+  }
   if (flags.server !== undefined) {
     process.stderr.write("error: --server needs a servers file naming a home and a team server (see 'ob help environment', OB_SERVERS_FILE)\n");
     return 2;

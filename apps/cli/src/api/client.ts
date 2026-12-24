@@ -456,6 +456,7 @@ function fetchTransport(): ApiTransport {
 	return async (req) => {
 		const res = await fetch(req.url, {
 			method: req.method,
+			redirect: req.headers["x-ob-session"] || req.url.endsWith("/person/poll") ? "error" : "follow",
 			headers: req.headers,
 			body: req.body ?? null,
 			signal: req.signal ?? null,
@@ -633,7 +634,7 @@ export const path = {
 };
 
 export class ApiClient {
-	private readonly base: string;
+	readonly base: string;
 	private readonly token: string;
 	private readonly access: { id: string; secret: string } | null | undefined;
 	private readonly transport: ApiTransport;
@@ -689,12 +690,13 @@ export class ApiClient {
 	 * @param redact credential values carried in THIS request's body (357), scrubbed out of every message
 	 * this method can produce. The bearer token is always in the list; a `secret set` adds its value.
 	 */
-	private async call<T>(method: string, route: string, body?: unknown, redact: readonly string[] = []): Promise<T> {
+	private async call<T>(method: string, route: string, body?: unknown, redact: readonly string[] = [], session?: string): Promise<T> {
 		const secrets = [this.token, ...redact];
 		const scrub = (text: string): string => redactSecrets(text, secrets);
 		const base = this.base;
 		const url = `${base}${OB_API_PREFIX}${route}`;
 		const headers: Record<string, string> = { ...this.authHeaders(), Accept: "application/json" };
+		if (session) headers["x-ob-session"] = session;
 		if (body !== undefined) headers["Content-Type"] = "application/json";
 		let res: ApiRawResponse;
 		try {
@@ -761,6 +763,10 @@ export class ApiClient {
 				res.status,
 			);
 		}
+	}
+
+	person<T>(action: "whoami" | "signout" | "review-intake", session: string, body?: unknown) {
+		return this.call<T>("POST", "/person/" + action, body, [session], session);
 	}
 
 	private authHeaders(): Record<string, string> {

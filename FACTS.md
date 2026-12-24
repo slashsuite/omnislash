@@ -1,6 +1,6 @@
 # OmniSlash facts
 
-Checked against main at 6f444be9 on 2026-12-24.
+Checked against main at ac8c6767 on 2026-12-24.
 
 ## What it is
 OmniSlash is a command-line tool for keeping track of tickets, projects and the agents that work on them.
@@ -13,6 +13,7 @@ It is in alpha, so anything may change or break.
 - `scoping-cost`: Architects can record and revise a plain-text cost estimate during active, unfrozen Scoping. Staff see the latest valid revision in Scoping and Steering. A missing or malformed latest revision leaves the live cost check incomplete. Smoke sessions cannot read or edit the estimate in Scoping.
 - `scoping-overlap`: Staff can see whether the latest Scoping overlap review covers the current scope revisions. The assigned PM can confirm a manual review with no outstanding matches and set the next due date during active, unfrozen Scoping. Earlier reviews without server proof require a new review.
 - `scoping-plans`: Staff can read the latest fallback and incident response plans in Scoping. The assigned PM can edit each plan during active, unfrozen Scoping. Live readiness check 9 needs both valid plans and a currently appointed fallback owner. Frozen Scoped checks stay unchanged. Smoke sessions cannot read or edit these plans.
+- `cli-sign-in`: In admin API mode, a person can approve `ob signin` at `/projects/cli-sign-in`, check `ob whoami`, review Intake with their current roles and revoke the 12-hour session there or with `ob signout`. Intake writes record the person and CLI channel (apps/cli/src/cli-approval.ts, platform/cli-db/test/cli-signin.test.ts).
 - `projects-routes`: Projects lives at `/projects` and `/projects/test`, with personal pages at `/projects/my-work` and `/projects/test/my-work`. Old bookmarks redirect to the matching workspace. Jasper is the CLI name.
 - `projects-my-work`: Staff in Live and Test see active releases they sponsor or own, their open Intake and Scoping checks, and owned or sponsored releases within one failed check of freeze. Incomplete reads hide affected totals.
 - `projects-list`: Live and Test default to ten active releases per page in stage order, with days in stage, a role and a next action where known. Each workspace remembers its table or board view. The board shows up to five cards per stage.

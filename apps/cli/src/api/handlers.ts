@@ -1625,11 +1625,17 @@ export async function secrets(store: Store): Promise<SecretsResponse> {
   return { secrets: await listSecrets(store) };
 }
 
+function refuseSigninSecret(name: string) {
+  if (["jasper-google-client-id", "jasper-google-client-secret", "jasper-session-secret"].includes(name))
+    throw new ApiFault("forbidden", 403, "Manage sign-in secrets on the host");
+}
+
 export async function readSecret(
   store: Store,
   req: ReadSecretRequest,
   deps?: SecretDeps,
 ): Promise<ReadSecretResponse> {
+  refuseSigninSecret(req.name);
   if (req.name === "jasper-signing-key") throw new ApiFault("forbidden", 403, "Server-only signing key");
   let value: string | null;
   try {
@@ -1650,6 +1656,7 @@ export async function setSecretValue(
   req: SetSecretRequest,
   deps?: SecretDeps,
 ): Promise<SetSecretResponse> {
+  refuseSigninSecret(req.name);
   try {
     await setSecret(store, req.name, req.value, (await writeKeyOf(deps, store)).get());
   } catch (e) {
@@ -1667,6 +1674,7 @@ export async function removeSecretByName(
   store: Store,
   req: RemoveSecretRequest,
 ): Promise<RemoveSecretResponse> {
+  refuseSigninSecret(req.name);
   const removed = await removeSecret(store, req.name);
   if (!removed) throw new ApiFault("not_found", 404, `no secret \`${req.name}\` in the store`);
   await clearCredentialCheck(store, req.name);
@@ -3032,6 +3040,7 @@ export async function testUserCreate(
   req: TestUserCreateRequest,
   deps?: SecretDeps,
 ): Promise<TestUserCreateResponse> {
+  refuseSigninSecret(req.secret_ref ?? "");
   if (!req.label.trim()) throw new ApiFault("invalid_request", 400, "'label' is required");
   if (!req.value.trim()) throw new ApiFault("invalid_request", 400, "'value' is required");
   try {

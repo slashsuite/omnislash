@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { randomBytes } from "node:crypto";
 import { and, eq, lte, or, sql } from "drizzle-orm";
+import { writeChannel } from "./write-channel.ts";
 import { nowIso } from "./db.ts";
 import { asStore, type Store } from "./db/store.ts";
 import { AppError } from "./errors.ts";
@@ -28,7 +29,7 @@ function audit(s: Store, ts: string, actor: string, action: string, { id, target
     source: "held_input",
     type: `held_input.${action}`,
     actor,
-    payload: { id, target, kind },
+    payload: { id, target, kind, via: action === "held" ? writeChannel.getStore() : undefined },
   });
 }
 
@@ -67,7 +68,7 @@ export function screenInput(db: Db, { text, target, by }: { text: string; target
         source: "held_input",
         type: "content.refused",
         actor: by,
-        payload: { target, kind },
+        payload: { target, kind, via: writeChannel.getStore() },
       });
       return finding;
     }

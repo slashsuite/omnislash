@@ -63,6 +63,7 @@ export const GLOBAL_FLAGS: readonly FlagHelp[] = [
 export const ENV_VARS: readonly EnvVarHelp[] = [
   { name: "OB_DB_CLONE_FILE", description: "db clone profile (default ~/.config/ob/db-clone.json)" },
   { name: "OB_PLUGINS_FILE", description: "Command plugin list (default ~/.config/ob/plugins.json)" },
+  { name: "OMNISLASH_PROJECTS_URL", description: "Projects dashboard origin for browser approval with ob signin" },
   { name: "OMNISLASH_API", description: "Base URL of the ob API server (enables HTTPS client mode)" },
   { name: "OMNISLASH_API_URL_FILE", description: "File holding API base URL (default ~/.omnislash_api_url)" },
   { name: "OMNISLASH_API_TOKEN", description: "API bearer token for one call (overrides token file)" },
@@ -2102,6 +2103,10 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       "On a client, reads and writes go to the API server; OB_MODELS_FILE moves the local file.",
     ],
   },
+  "signin": { section: "System", summary: "Approve a command line session in Projects", usage: ["signin"] },
+  "whoami": { section: "System", summary: "Show your signed-in identity", usage: ["whoami"] },
+  "signout": { section: "System", summary: "Revoke this command line session", usage: ["signout"] },
+  "review-intake": { section: "System", summary: "Review an Intake revision as the signed-in person", usage: ["review-intake <review-json>"] },
   "api-token": {
     section: "System",
     summary: "Issue, list and revoke read-only API tokens scoped to named projects",
