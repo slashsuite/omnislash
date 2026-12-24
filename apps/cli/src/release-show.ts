@@ -65,8 +65,8 @@ async function scoping(s: Store, initiative: string, release: string, pm?: strin
     ["check-9", "check-10", "overlap", "cost"].includes(c.id) ? reason : undefined));
 }
 
-export async function showRelease(s: Store, id: string) {
-  const { initiativeRelease: r, initiative: i, releaseIntake: intake, intakeDecision: decision, signinPerson: p } = s.t;
+export async function resolveReleaseId(s: Store, id: string) {
+  const r = s.t.initiativeRelease;
   if (!id.includes("/")) {
     const candidates = await s.q.select({ id: r.id }).from(r)
       .where(and(eq(r.initiative_key, id), ne(r.state, "closed"))).orderBy(r.seq);
@@ -74,6 +74,12 @@ export async function showRelease(s: Store, id: string) {
     if (candidates.length > 1) throw new AppError("Choose a release: " + candidates.map(c => c.id).join(", "));
     id = candidates[0]!.id;
   }
+  return id;
+}
+
+export async function showRelease(s: Store, id: string) {
+  const { initiativeRelease: r, initiative: i, releaseIntake: intake, intakeDecision: decision, signinPerson: p } = s.t;
+  id = await resolveReleaseId(s, id);
   const [row] = await s.q.select({ initiative: i.key, workspace: i.workspace, smoke: i.smoke_run_id,
     stage: r.stage, state: r.state, seq: r.seq, requester: intake.requested_by, outcome: decision.outcome })
     .from(r).innerJoin(i, eq(i.key, r.initiative_key)).leftJoin(intake, eq(intake.release_id, r.id))

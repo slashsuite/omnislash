@@ -130,6 +130,10 @@ export interface Flags {
   why?: string;
   role?: string;
   email?: string;
+  checked?: string;
+  due?: string;
+  revision?: string;
+  "item-revision"?: string;
   workspace?: string;
   env?: string;
   "secret-ref"?: string;

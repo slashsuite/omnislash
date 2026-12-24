@@ -10,7 +10,7 @@
 // There is one fallback and only one: a ref whose key names one server and which that server does not know (a 404)
 // is asked of the other, because a moved item keeps its old ref as an alias. That lookup is a read, made before any
 // write. An unreachable server is an error, never a reason to ask the other one.
-import { isRequestRef } from "../request-ref.ts";
+import { isIntakeCommand, isRequestRef } from "../request-ref.ts";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
@@ -672,7 +672,7 @@ export async function chooseServer(servers: Servers, input: RouteInput): Promise
 			let inferred: string | undefined;
 			if (command === "add" && !server && !flags.project && !flags.repo) inferred = inferProjectSpec(input.cwd)?.name;
 			if (command === "project" && !server && args[0] !== undefined && !["add", "list", "create", "show"].includes(args[0]) && args[1]
-				&& !(args[0] === "edit" && isRequestRef(args[1]))) inferred = args[1];
+				&& !isIntakeCommand(args[0]) && !(args[0] === "edit" && isRequestRef(args[1]))) inferred = args[1];
 			return { label: await byFlags(servers, flags, server, inferred) };
 		}
 		case "flag":

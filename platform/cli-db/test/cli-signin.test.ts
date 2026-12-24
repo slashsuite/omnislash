@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { chmodSync, rmSync, statSync } from "node:fs";
+import { chmodSync, mkdirSync, writeFileSync, rmSync, statSync } from "node:fs";
 import { eq } from "drizzle-orm";
 import { createObApi } from "../../../apps/cli/src/api/server.ts";
 import { openStore, asStore, type Store } from "../../../apps/cli/src/db/store.ts";
@@ -61,7 +61,7 @@ async function story(s: Store) {
       expect((await api("secrets", { name, value: "other" })).status).toBe(403);
     }
     const refused = async (session: string) => {
-      for (const action of ["edit-intake", "review-intake", "whoami", "signout"])
+      for (const action of ["intake", "edit-intake", "review-intake", "whoami", "signout"])
         expect((await api("person/" + action, { email }, session)).status).toBe(403);
     };
     await refused("");
@@ -129,6 +129,7 @@ async function story(s: Store) {
       expect((await run("project", "edit", key + "/R1", file)).out).toContain("revision 3  Changed timePerItem");
       expect((await s.q.select().from(s.t.releaseIntake))[0]?.time_per_item).toBeNull();
     } finally { rmSync(file, { force: true }); }
+    await intakeCommands(s, base, run, api);
     expect((await browser("revoke=" + digest(session))).status).toBe(200);
     await refused(session);
     const issue = async () => {
@@ -159,3 +160,90 @@ test("Postgres browser approval and Intake", async () => {
   const s = await openStore({ kind: "postgres", connection: lease.options as unknown as Record<string, unknown> });
   try { await story(s); } finally { await s.close(); await lease.release(); }
 }, spawnBudget(5));
+
+async function intakeCommands(s: Store, base: string, run: (...args: string[]) => ReturnType<typeof runCli>,
+  api: (route: string, body: object, session: string) => Promise<Response>) {
+  const { q, t } = s;
+  const root = freshDbPath();
+  const home = process.env.HOME;
+  const at = new Date().toISOString();
+  const domain = "example.test";
+  const file = root + "/input.json";
+  const login = async (name: string) => {
+    const email = name + "@" + domain;
+    const token = digest(crypto.randomUUID());
+    const personId = await createSigninSession(s, { google_sub: name, email, name, hd: domain }, token);
+    await q.update(t.signinSession).set({ kind: "cli" }).where(eq(t.signinSession.token_sha256, digest(token)));
+    const dir = root + "/" + name;
+    mkdirSync(dir, { recursive: true });
+    process.env.HOME = dir;
+    writeFileSync(sessionPath(base), token, { mode: 0o600 });
+    return { personId, email, dir, token };
+  };
+  try {
+    const pm = await login("manager"), io = await login("officer"), sponsor = await login("sponsor");
+    const requester = await login("requester");
+    const fields = { workspace: "test", title: "Labels", business: "Shipping", problem: "Slow", volume: "Daily",
+      whoToday: "Packers", success: "Faster", safeExample: "Box" } as const;
+    const { key, releaseId } = await createRequest(s, staffDirectoryFor(s), requester, fields);
+    const other = await createRequest(s, staffDirectoryFor(s), requester, fields);
+    for (const [role, actor] of [["pm", pm], ["io", io]] as const)
+      await q.insert(t.staffRole).values({ role, email: actor.email, set_by: "CEO", set_at: at });
+    for (const [role, actor] of [["pm", pm], ["sponsor", sponsor]] as const)
+      await q.insert(t.projectRole).values({ initiative_key: key, role, email: actor.email, assigned_by: "CEO", assigned_at: at });
+    const call = (actor: typeof pm, verb: string, ...args: string[]) => {
+      process.env.HOME = actor.dir;
+      return run("project", verb, key, ...args);
+    };
+    const writes = async () => (await q.select().from(t.event).where(eq(t.event.type, "jasper.write")))
+      .filter(e => JSON.parse(e.payload!).via === "cli" && JSON.parse(e.payload!).target.includes(key + "/"));
+    const save = async (actor: typeof pm, verb: string, ...args: string[]) => {
+      const before = await writes();
+      const result = await call(actor, verb, ...args, "--revision", "1", "--json");
+      expect(result.err).toBe("");
+      expect(JSON.parse(result.out)).toEqual({ ok: true });
+      const added = (await writes()).filter(e => !before.some(b => b.id === e.id));
+      expect(added.map(e => e.actor)).toEqual(["person:" + actor.personId]);
+    };
+    process.env.HOME = root;
+    expect((await run("project", "advance", key, "--revision", "1")).err).toContain("Run ob signin first");
+    expect((await runCli(freshDbPath(), ["project", "intake", key])).err).toContain("ob signin");
+    for (const flag of ["--by", "--email"]) expect((await call(pm, "intake", flag, sponsor.email)).code).not.toBe(0);
+    const action = { type: "budget", text: "Two days", revision: 1 };
+    for (const body of [{ ref: key, action, workspace: "live" }, { ref: key, action: { ...action, email: pm.email } }])
+      expect((await api("person/intake", body, sponsor.token)).status).toBe(400);
+    expect((await call(pm, "advance", "--revision", "1")).err).toContain("Decision role required");
+    expect((await call(sponsor, "budget", "One day", "--revision", "2")).err).toContain("Stale request revision");
+    expect(await writes()).toHaveLength(0);
+    expect(await q.select().from(t.intakeBudget).where(eq(t.intakeBudget.release_id, releaseId))).toHaveLength(0);
+    await save(pm, "overlap-check", "--checked", "2026-12-01", "--due", "2026-12-15");
+    const view = JSON.parse((await call(pm, "intake", "--json")).out);
+    expect(view.request.revision).toBe(1);
+    await Bun.write(file, JSON.stringify({ checkId: view.overlap.id, kind: "project", target: other.key, note: "Shared labels", recordedOn: "2026-12-02" }));
+    await save(pm, "overlap-match", file);
+    await save(sponsor, "budget", "Two days");
+    expect((await run("project", "intake", releaseId)).out).toContain("Shared labels");
+    const id = "POP-1";
+    await save(pm, "popia-mark", id);
+    expect((await call(pm, "popia")).out).toContain(id + "  revision 2");
+    await Bun.write(file, JSON.stringify({ applicable: true, keep: [], title: "Log", note: "Labels reviewed", reason: "" }));
+    await save(pm, "popia-record", id, file, "--item-revision", "2");
+    expect(JSON.parse((await call(io, "popia", "--json")).out).rows[0].revision).toBe(3);
+    expect((await call(io, "popia-sign", id, "cleared", "--revision", "1", "--item-revision", "2")).err).toContain("Stale POPIA revision");
+    await save(io, "popia-sign", id, "cleared", "--item-revision", "3");
+    await save(io, "popia-reopen", id, "Update log", "--item-revision", "4");
+    await save(pm, "popia-record", id, file, "--item-revision", "5");
+    await save(io, "popia-sign", id, "cleared", "--item-revision", "6");
+    await save(sponsor, "advance");
+    const before = await writes();
+    expect((await call(sponsor, "advance", "--revision", "1")).err).toContain("No command yet to advance stage 2");
+    for (const verb of ["send-back", "reject"])
+      expect((await call(sponsor, verb, "Missing details", "--revision", "1")).err).toContain("Active Intake required");
+    expect(await writes()).toHaveLength(before.length);
+    expect((await q.select().from(t.initiativeRelease).where(eq(t.initiativeRelease.id, releaseId)))[0]?.stage).toBe(2);
+  } finally {
+    if (home === undefined) delete process.env.HOME;
+    else process.env.HOME = home;
+    rmSync(root, { recursive: true, force: true });
+  }
+}

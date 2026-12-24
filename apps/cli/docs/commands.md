@@ -58,6 +58,18 @@ for repair and conflict handling.
 | `untag <id> <tag>...` | Remove tags. |
 | `project create <file.json> --by <email> [--json]` | Admins can [create a project request](#create-a-project-request) at stage 1 Intake. |
 | `project edit PRJ-n[/Rm] <file.json> [--json]` | After `ob signin`, edit your own active Intake request (also TEST-n, defaults to R1). Supply only changed fields. Empty `timePerItem` clears it. A change opens review for the new revision. JSON includes stored fields. |
+| `project intake REF [--json]` | Show Intake checks, hold, overlap and budget. |
+| `project overlap-check REF --revision N --checked YYYY-MM-DD --due YYYY-MM-DD [--json]` | Record the PM overlap check. |
+| `project overlap-match REF <file.json> --revision N [--json]` | Add a match to the latest check. |
+| `project budget REF <text> --revision N [--json]` | Record the discovery budget. |
+| `project popia REF [--json]` | Show POPIA items and revisions. |
+| `project popia-mark REF <item-id>... --revision N [--json]` | Set the discovery items. |
+| `project popia-record REF <item-id> <file.json> --revision N --item-revision M [--json]` | Record evidence or an exemption reason. |
+| `project popia-sign REF <item-id> cleared\|not_applicable\|adverse --revision N --item-revision M [--json]` | Decide a POPIA item. |
+| `project popia-reopen REF <item-id> <reason> --revision N --item-revision M [--json]` | Reopen a decided item. |
+| `project advance REF --revision N [--json]` | Start discovery from Intake. |
+| `project send-back REF <reason> --revision N [--json]` | Return Intake for correction. |
+| `project reject REF <reason> --revision N [--json]` | Reject the request. |
 | `project show <PRJ-n[/Rn]> [--json]` | Show stage, checks, role holders and next actions for a Live or Test release (admin only). A bare key selects the only active or paused release. |
 | `release list [--stage <n>] [--status active\|paused\|closed] [--limit <n>] [--json]` | Admin-only release register across all businesses. Counts cover all matches before the limit. |
 | `release snapshots <release-id>`, `release snapshot <snapshot-id>`, `release compare <snapshot-id> [<key>...]` (each accepts `--json`) | Admins can list frozen packages newest first, inspect frozen content and compare revisions (same, changed, new or gone). Only a signed-in PM can freeze during Scoping. There is no freeze screen or command yet. |
