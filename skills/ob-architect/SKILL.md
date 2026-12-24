@@ -412,9 +412,9 @@ A person must understand the ticket without reading `## Drilled`. Put `## Summar
 - At most 5 short sentences or bullets, in plain words.
 - Say what is wrong or wanted, what will change for the person who uses it, and anything the owner still has to decide.
 - No file paths, function names, commit ids or workflow jargon (drill, gate, spinoff, `go`). Where the ticket is about one of these, say what it does in plain words.
-- When the drill or a later edit changes the plan, update the summary in the same edit.
+- When the drill or a later edit changes the plan, or the owner answers a decision the summary lists, update the summary in that same edit of the body. Never record either as an appended `ob note` alone: the summary would stay wrong.
 
-Write the summary before `ob spinoff check`, because a later body edit voids the `go`. For an older drilled ticket with no summary, add one only at an edit that needs a new check anyway. When the owner asks what such a ticket is about, give the summary in your reply and leave the body unchanged.
+Write the summary before `ob spinoff check`, because a later body edit voids the `go`. For an older drilled ticket with no summary, add one only when you next change its plan, in that same edit; a note that leaves the plan unchanged does not add one. When the owner asks what such a ticket is about, write a summary to these rules in your reply only, and leave the body unchanged.
 
 ## Every dispatched ticket has `## Done when`
 
