@@ -2,6 +2,16 @@ export function isRequestRef(value: string | undefined): value is string {
   return typeof value === "string" && /^(PRJ|TEST)-\d+(?:\/R[1-9]\d*)?$/.test(value);
 }
 
+export const processCommands = {
+  process: ["", "Show process evidence, revision and baseline version"],
+  "process-save": ["<evidence.json> --revision N", "Save process and data map evidence (first revision 0)"],
+  "process-validate": ["process|data --revision N", "Validate the process or data map"],
+  sr1: ["record|approve --version V", "Record or approve the staff record rule"],
+  "baseline-collect": ["--version V", "Start baseline collection"],
+  "baseline-totals": ["<file.json> --version V", "Record team totals"],
+  "baseline-sign": ["--version V", "Sign the baseline as PM"],
+} as const;
+
 export const intakeCommands = {
   intake: ["", "Show Intake checks, hold, overlap and budget"],
   "overlap-check": ["--revision N --checked YYYY-MM-DD --due YYYY-MM-DD", "Record the PM overlap check"],
@@ -12,7 +22,8 @@ export const intakeCommands = {
   "popia-record": ["<item-id> <file.json> --revision N --item-revision M", "Record evidence or an exemption reason"],
   "popia-sign": ["<item-id> cleared|not_applicable|adverse --revision N --item-revision M", "Decide a POPIA item"],
   "popia-reopen": ["<item-id> <reason> --revision N --item-revision M", "Reopen a decided item"],
-  advance: ["--revision N", "Start discovery from Intake"],
+  advance: ["--revision N | --version V", "Start discovery or agree the baseline and enter Scoping"],
+  ...processCommands,
   "send-back": ["<reason> --revision N", "Return Intake for correction"],
   reject: ["<reason> --revision N", "Reject the request"],
 } as const;

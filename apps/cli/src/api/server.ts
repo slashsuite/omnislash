@@ -33,6 +33,7 @@ import { findSigninSession, deleteSigninSession } from "../jasper-signin.ts";
 import { editIntake } from "../release-intake.ts";
 import { reviewIntake } from "../intake-review.ts";
 import { personIntake } from "../person-intake.ts";
+import { personProcess } from "../person-process.ts";
 import { writeChannel } from "../write-channel.ts";
 import { staffDirectoryFor } from "../staff-admin.ts";
 import { settingFor } from "../settings.ts";
@@ -736,6 +737,10 @@ export function createObApi(deps: ObApiDeps): (req: Request) => Promise<Response
           if (action === "signout") {
             await deleteSigninSession(store, token, "cli");
             return json({ ok: true });
+          }
+          if (action === "process") {
+            const body = await readJson(req);
+            return json(await writeChannel.run("cli", () => personProcess(store, person, body)));
           }
           if (action === "intake") {
             const body = await readJson(req);

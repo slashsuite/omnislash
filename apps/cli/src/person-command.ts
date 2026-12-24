@@ -91,9 +91,40 @@ export async function editIntakeCommand({ client, args, flags, mode }: ApiCtx) {
   print(mode === "json" ? JSON.stringify(result) : `${result.ref}  revision ${result.revision}  ${detail}`);
 }
 
+async function file(path: string): Promise<unknown> {
+  try { return await Bun.file(path).json(); }
+  catch { throw new UsageError(`Cannot read ${path} as JSON`); }
+}
 export async function intakeCommand({ client, args, flags, mode }: ApiCtx, type: keyof typeof intakeCommands) {
   const [, ref, ...values] = args;
   const [first, second] = values;
+  if (type === "process" || type === "process-save" || type === "process-validate" || type === "sr1"
+    || type === "baseline-collect" || type === "baseline-totals" || type === "baseline-sign"
+    || (type === "advance" && flags.version !== undefined)) {
+    const revision = type === "process-save" || type === "process-validate";
+    const version = !revision && type !== "process";
+    const count = revision || type === "sr1" || type === "baseline-totals" ? 1 : 0;
+    if (!isRequestRef(ref) || flags.by !== undefined || flags.email !== undefined || values.length !== count
+      || (revision ? !/^(0|[1-9]\d*)$/.test(flags.revision ?? "") : flags.revision !== undefined)
+      || (version ? !flags.version : flags.version !== undefined)
+      || (type === "process-validate" && first !== "process" && first !== "data")
+      || (type === "sr1" && first !== "record" && first !== "approve"))
+      throw new UsageError(`usage: ob project ${type} REF ${intakeCommands[type][0]} as the signed-in person`);
+    const token = readSession(sessionPath(client.base));
+    const action = {
+      type: { process: "show", "process-save": "save", "process-validate": first, sr1: first,
+        "baseline-collect": "collect", "baseline-totals": "totals", "baseline-sign": "sign", advance: "agree" }[type],
+      ...(revision && { revision: Number(flags.revision) }),
+      ...(version && { version: flags.version }),
+      ...(type === "process-save" && { evidence: await file(first!) }),
+      ...(type === "baseline-totals" && { totals: await file(first!) }),
+    };
+    type Result = Awaited<ReturnType<typeof import("./person-process.ts").personProcess>>;
+    const result = await client.person<Result>("process", token, { ref, action });
+    if (mode === "json") return print(JSON.stringify(result));
+    if ("ok" in result) return print(`${ref}  ${type} saved`);
+    return print(JSON.stringify(result, null, 2));
+  }
   const read = type === "intake" || type === "popia";
   const single = type === "popia-record" || type === "popia-sign" || type === "popia-reopen";
   const count = read || type === "advance" || type === "overlap-check" ? 0 : single ? 2 : 1;
@@ -106,10 +137,6 @@ export async function intakeCommand({ client, args, flags, mode }: ApiCtx, type:
     if (typeof n !== "string" || !/^[1-9]\d*$/.test(n) || !Number.isSafeInteger(Number(n)))
       throw new UsageError(`--${key} requires a positive integer`);
     return Number(n);
-  }
-  async function file(path: string): Promise<unknown> {
-    try { return await Bun.file(path).json(); }
-    catch { throw new UsageError(`Cannot read ${path} as JSON`); }
   }
   if (type === "overlap-check" && (!flags.checked || !flags.due))
     throw new UsageError("overlap-check requires --checked and --due (YYYY-MM-DD)");

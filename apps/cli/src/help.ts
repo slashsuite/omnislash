@@ -1,4 +1,4 @@
-import { intakeCommands } from "./request-ref.ts";
+import { intakeCommands, processCommands } from "./request-ref.ts";
 
 type HelpSection =
   | "Tasks"
@@ -609,7 +609,12 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     subcommands: {
       ...Object.fromEntries(Object.entries(intakeCommands).map(([verb, [args, summary]]) => [verb, {
         summary, usage: [`project ${verb} REF ${args ? args + " " : ""}[--json]`],
-        notes: ["Run ob signin first. REF is PRJ-n or TEST-n with optional /Rm. Read intake and popia for revisions."],
+        notes: [
+          "Run ob signin first. REF is PRJ-n or TEST-n with optional /Rm.",
+          ...(!Object.hasOwn(processCommands, verb) ? ["Read intake and popia for Intake revisions."] : []),
+          ...(Object.hasOwn(processCommands, verb) || verb === "advance"
+            ? ["Read process for record.revision and the latest version."] : []),
+        ],
       }])),
       create: {
         summary: "Request a Projects project for an active staff member (admin only)",
