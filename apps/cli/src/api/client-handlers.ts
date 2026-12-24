@@ -531,10 +531,10 @@ export async function apiCloseWithNote(
 	ctx: ApiCtx,
 	id: string,
 	note: typeof ctx.flags.note,
-	opts: { github?: false | undefined; out?: ((text: string) => void) | undefined } = {},
+	opts: { ownerYes?: boolean; github?: false | undefined; out?: ((text: string) => void) | undefined } = {},
 ): Promise<void> {
 	const landById = await closeLandById(ctx, id);
-	const res = await ctx.client.close(id, { owner_yes: ctx.flags["owner-yes"] === true, github: opts.github, note, actor: ctx.flags.holder, landById });
+	const res = await ctx.client.close(id, { owner_yes: opts.ownerYes ?? (ctx.flags["owner-yes"] === true), github: opts.github, note, actor: ctx.flags.holder, landById });
 	emitMove(ctx, id, "closed", res, opts.out);
 	// 1120: landing also retires the ticket's T3 threads, and T3 is on THIS machine, so the settle runs
 	// here rather than on the host that performed the close. Best effort and loud: the close has already

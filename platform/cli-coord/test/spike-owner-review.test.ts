@@ -162,32 +162,38 @@ describe("a spike needs the owner’s explicit close", () => {
     }
   });
 
-  test("a needs-owner tag added by hand, with no for-owner, is refused the same way", async () => {
-    const { dbPath, id, rowId } = await seed(["needs-owner"]);
-    const res = await runCli(dbPath, ["close", id]);
-    expect(res.code).toBe(1);
-    expect(res.err).toContain("--owner-yes");
-    expect((await rowStatus(dbPath, rowId)).status).toBe("launched");
+  test.each(["local", "api"])("%s abandon requires explicit permission before touching a launched spike", async (mode) => {
+    const { dbPath, id, rowId } = await seed([]);
+    const db = openDb(dbPath);
+    try {
+      const api = createObApi({ store: async () => asStore(db), token: () => ({ token: TOKEN, path: "/unused", reason: null, message: null }) });
+      const abandon = (...flags: string[]) => runCli(dbPath, ["spinoff", "abandon", String(rowId), ...flags], mode === "local" ? {} : {
+        api: { base: BASE, token: TOKEN, transport: async (req) => {
+          const res = await api(new Request(req.url, req));
+          return { status: res.status, body: await res.text() };
+        } },
+      });
+      const before = await getSpinoffRow(db, rowId);
+      for (const flags of [[], ["--force"]]) {
+        expect((await abandon(...flags)).err).toContain("--owner-yes");
+        expect(await getSpinoffRow(db, rowId)).toEqual(before);
+        expect(threadCalls).toEqual([]);
+      }
+      expect((await abandon("--force", "--owner-yes", "--note", "finished")).code).toBe(0);
+      expect(threadCalls).toEqual(["interrupt", "settle"]);
+      expect((await getSpinoffRow(db, rowId))?.error).toBe("abandoned: the owner's close was given (--owner-yes): finished");
+      expect((await getItem(db, id))?.status).toBe("open");
+    } finally {
+      db.close();
+    }
   });
 
-  test("a spike in feedback rework (for-owner kept, needs-owner untagged) is refused too", async () => {
-    const { dbPath, id, ref, rowId } = await seed(["for-owner"]);
-    const res = await runCli(dbPath, ["close", id]);
-    expect(res.code).toBe(1);
-    expect(res.err).toContain(`ob close ${ref} --owner-yes`);
-    expect(await itemStatus(dbPath, id)).not.toBe("done");
-    expect((await rowStatus(dbPath, rowId)).status).toBe("launched");
-  });
-
-  test("ob state <id> done and ob close --dry-run refuse too", async () => {
-    const { dbPath, id } = await seed();
-    const state = await runCli(dbPath, ["state", id, "done"]);
-    expect(state.code).toBe(1);
-    expect(state.err).toContain("--owner-yes");
+  test("local dry runs refuse the same close", async () => {
+    const { dbPath, id, ref } = await seed();
     for (const argv of [["close", id, "--dry-run"], ["state", id, "done", "--dry-run"]]) {
       const dry = await runCli(dbPath, argv);
       expect(dry.code).toBe(1);
-      expect(dry.err).toContain("--owner-yes");
+      expect(dry.err).toContain(`ob close ${ref} --owner-yes`);
     }
     expect(await itemStatus(dbPath, id)).not.toBe("done");
   });

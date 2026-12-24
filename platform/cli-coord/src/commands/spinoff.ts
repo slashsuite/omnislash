@@ -4247,9 +4247,10 @@ export async function reconcileSpinoffs(
     // OB-1826: a closed spike's ticket reads `done`, which is a landing for any other row. A spike has nothing
     // to land, so a reconcile that runs between the close and its stamp retires it as the spike end the close
     // would have, never as `merged`.
-    const tags = await spinoffTicketTagsFor(db, row.ticket_ref, row.item_id);
-    if (isSpikeTagged(tags)) {
-      if (!spikeHeldForOwner(tags) && (await getItem(db, row.item_id ?? row.ticket_ref))?.status === "done") {
+    const itemId = row.item_id ?? (await ticketItemIdFor(db, row.ticket_ref));
+    const tags = itemId ? await getTags(db, itemId) : [];
+    if (itemId && isSpikeTagged(tags)) {
+      if (!spikeHeldForOwner(tags) && (await getItem(db, itemId))?.status === "done") {
         try {
           await stampSpinoff(db, { id: row.id, outcome: "failed", error: spikeEndError("closed") });
           await finishRowAgent(db, row);

@@ -44,7 +44,7 @@ import { previewOverlap, warnDispatchOverlap, type DispatchOverlapDeps } from ".
 import { findBranchConflicts, renderConflictCheck, type ConflictDeps, type ConflictSource } from "../../../../platform/cli-coord/src/spinoff-conflicts.ts";
 import { IN_FLIGHT } from "../../../../platform/cli-coord/src/spinoff-vocab.ts";
 import { WORK_TAGS } from "../work-tags.ts";
-import { formatSpikeReport, isSpikeTagged, spikeEndError, spikeHeldForOwner } from "../../../../platform/cli-coord/src/spinoff-spike.ts";
+import { formatSpikeReport, isSpikeTagged, isSpikeEnd, spikeEndError, spikeHeldForOwner } from "../../../../platform/cli-coord/src/spinoff-spike.ts";
 import { parseSince, reportMix } from "../../../../platform/cli-coord/src/spinoff-mix.ts";
 import { parseStyleSince, reportStyle } from "../../../../platform/cli-coord/src/spinoff-style.ts";
 import { abandonSpinoff, renderAbandon, type AbandonDeps } from "../../../../platform/cli-coord/src/spinoff-abandon.ts";
@@ -683,6 +683,9 @@ async function apiReconcile(
       if (item.status !== "done" || spikeHeldForOwner(item.tags)) continue;
       const error = await steps.stamp({ id: row.id, outcome: "failed", error: spikeEndError("closed") });
       if (error) {
+        // A concurrent close can stamp the row between the list and the failed write.
+        const current = await ctx.client.spinoffs({ status: "failed" }).catch(() => null);
+        if (current?.spinoffs.some((r) => r.id === row.id && isSpikeEnd(r))) continue;
         dbFailures.push({ ticket: row.ticket_ref, detail: error });
         continue;
       }
@@ -1970,7 +1973,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
         },
         releaseLeases: (holders) => releaseDemoLeases(apiDemoPortsIo(ctx.client), holders),
         closed: async () => (await apiItemOrNull(ctx.client, row.item_id ?? row.ticket_ref))?.status === "done",
-        close: (note) => apiCloseWithNote({ ...ctx, flags: { ...ctx.flags, "owner-yes": true } }, row.item_id ?? item?.id ?? row.ticket_ref, note, { out: ctx.mode === "json" ? (s) => (closeJson = s) : undefined }),
+        close: (note) => apiCloseWithNote(ctx, row.item_id ?? item?.id ?? row.ticket_ref, note, { ownerYes: true, out: ctx.mode === "json" ? (s) => (closeJson = s) : undefined }),
       },
       { note: flag(ctx, "note") },
     );

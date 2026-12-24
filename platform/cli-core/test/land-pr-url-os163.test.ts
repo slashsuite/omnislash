@@ -243,6 +243,34 @@ test.each(["local", "api"])("%s reconcile ignores a spike landing commit and end
   }
 });
 
+test("local reconcile checks the legacy ticket path even when the numeric id belongs to a done item", async () => {
+  stubGh([]);
+  const { db, store, id, rowId } = await seed({ status: "launched" });
+  orm(db).update(item).set({ status: "done" }).where(eq(item.id, id)).run();
+  const spike = await createItem(db, { type: "task", title: "open investigation", body: `wayfinder/tickets/${id}-sample.md` });
+  await addTags(db, spike, ["spike"]);
+  orm(db).update(spinoff).set({ ticket_ref: id, item_id: null }).where(eq(spinoff.id, rowId)).run();
+  await reconcileSpinoffs(store, () => true, undefined, () => 1, "", undefined, () => []);
+  expect((await getSpinoffRow(store, rowId))?.status).toBe("launched");
+  db.close();
+});
+
+test("API reconcile accepts a concurrent spike close without replacing its note", async () => {
+  stubGh([]);
+  const { db, store, id, rowId, path } = await seed({ spike: true, status: "launched" });
+  orm(db).update(item).set({ status: "done" }).where(eq(item.id, id)).run();
+  const { transport } = serverTransport(store);
+  const result = await runCli(path, ["spinoff", "reconcile"], apiDeps(async (req) => {
+    if (req.url.endsWith("/spinoffs/stamp")) {
+      orm(db).update(spinoff).set({ status: "failed", error: "spike: answered" }).where(eq(spinoff.id, rowId)).run();
+    }
+    return transport(req);
+  }));
+  expect(result.code).toBe(0);
+  expect((await getSpinoffRow(store, rowId))?.error).toBe("spike: answered");
+  db.close();
+});
+
 describe("the API land paths carry the PR the client read (OS-163)", () => {
   test("ob close over the API sends pr_url inside the row's landById entry, and the host records it", async () => {
     stubGh([{ url: PR }]);
