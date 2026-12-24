@@ -1,6 +1,6 @@
 ---
 name: ob-new-project
-description: Scaffold a new project on the OmniSlash standard stack (Bun, TanStack Start, Cloudflare, Drizzle, Tailwind, Oxlint, Vitest, Playwright), create its private GitHub repo once the human confirms, register it with `ob project add`, and hand off to wire-ob-architect-into-a-repo. Use when asked to start a new project, new repo or new app through the architect.
+description: Scaffold a new project on the OmniSlash standard stack (Bun, TanStack Start, Cloudflare, Drizzle, Tailwind, Oxlint, Vitest, Playwright), create its private GitHub repo once the human confirms, register it with `ob project add`, and hand off to wire-ob-architect-into-a-repo. Use when asked to start a new project, new repo or new app through the architect. Not for a Projects PRJ request (ob-project-create); ask when the request could mean either.
 ---
 
 **Ticket links.** In user-facing text, link every ticket mention, including repeats, table entries and both ends of a range. Show only the full ticket key. For ob, replace both REF tokens in `[REF](https://omnislash.madangryscientist.com:5070/tickets/REF)`. For other trackers use the ticket’s own URL. Preserve literal commands and code.
