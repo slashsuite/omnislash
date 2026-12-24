@@ -98,15 +98,15 @@ export function ProjectsList({ base, data }: Props) {
     catch { /* Storage is optional. */ }
   }
   return (
-    <div className="w-full max-w-[1132px] space-y-4 text-base">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className={`w-full space-y-4 text-base ${board && list.length ? "" : "max-w-[1132px]"}`}>
+      <div className="flex max-w-[1132px] flex-wrap items-center justify-between gap-3">
         <h1 className="text-3xl font-semibold">Projects</h1>
         {!!list.length && <div className="flex gap-2">
           <button className={button} aria-pressed={!board} onClick={() => choose(false)}>Table view</button>
           <button className={button} aria-pressed={!!board} onClick={() => choose(true)}>Board view</button>
         </div>}
       </div>
-      <dl data-counts className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <dl data-counts className="grid max-w-[1132px] grid-cols-2 gap-3 md:grid-cols-4">
         {Object.entries({ Initiatives: counts.initiatives, "Active releases": counts.active, Paused: counts.paused, Closed: counts.closed })
           .map(([label, value]) => <div key={label} className="rounded-lg border border-current/20 p-4">
             <dt>{label}</dt>
@@ -120,7 +120,8 @@ export function ProjectsList({ base, data }: Props) {
           <p>Staff can start a request by describing the problem, who does the work today and what success looks like.</p>
         </ProjectEmpty>
       ) : board ? (
-        <section aria-label="Releases by stage" className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        <section aria-label="Releases by stage" tabIndex={0}
+          className="grid grid-cols-1 gap-3 md:grid-flow-col md:auto-cols-[minmax(230px,1fr)] md:grid-cols-none md:overflow-x-auto">
           {stages.map(s => (
             <div key={s.stage} className="flex min-w-0 flex-col gap-2 [overflow-wrap:anywhere] [&>section]:w-full [&>section]:rounded-lg [&>section]:p-4">
               <BoardColumn title={`${s.stage}. ${s.name}`} count={s.count} empty="No releases">

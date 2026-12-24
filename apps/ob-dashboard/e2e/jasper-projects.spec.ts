@@ -47,3 +47,46 @@ test("switch project views and open the frozen gate in each workspace", async ({
     await expect(page.getByRole("heading", { name: "Frozen items" })).toBeVisible();
   }
 });
+
+test("browse stages across the Projects board", async ({ page, context }, info) => {
+  const phone = info.project.name === "phone";
+  await context.addCookies([{ name: "jasper_session", value: "intake-token", url: BASE_URL, httpOnly: true }]);
+  await openPage(page, "/projects");
+  const button = page.getByRole("button", { name: "Board view" });
+  await button.click();
+  const board = page.getByRole("region", { name: "Releases by stage" });
+  await expect(board).toBeVisible();
+  for (const width of phone ? [390] : [1440, 1920, 2560]) {
+    await page.setViewportSize({ width, height: phone ? 844 : 1000 });
+    await page.evaluate(() => document.fonts.ready);
+    await expectNoSideScroll(page, width);
+    const { lanes, overflow } = await board.evaluate(el => ({
+      lanes: Array.from(el.children, lane => {
+        const { left, top, bottom } = lane.getBoundingClientRect();
+        return { left, top, bottom };
+      }),
+      overflow: el.scrollWidth - el.clientWidth,
+    }));
+    expect(lanes).toHaveLength(7);
+    if (phone) {
+      expect(overflow).toBe(0);
+      for (const [i, lane] of lanes.entries()) {
+        expect(lane.left).toBe(lanes[0]!.left);
+        if (i) expect(lane.top).toBeGreaterThanOrEqual(lanes[i - 1]!.bottom);
+      }
+      continue;
+    }
+    for (const lane of lanes) expect(lane.top).toBe(lanes[0]!.top);
+    if (width === 2560) {
+      expect(overflow).toBe(0);
+      continue;
+    }
+    expect(overflow).toBeGreaterThan(0);
+    await button.focus();
+    await page.keyboard.press("Tab");
+    await expect(board).toBeFocused();
+    const start = await board.evaluate(el => el.scrollLeft);
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(() => board.evaluate(el => el.scrollLeft)).toBeGreaterThan(start);
+  }
+});
