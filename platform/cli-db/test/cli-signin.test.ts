@@ -107,7 +107,7 @@ async function story(s: Store) {
       await Bun.write(file, JSON.stringify({ timePerItem: "" }));
       expect((await edit()).out).toContain("No change");
       expect((await run("review-intake", review)).err).toContain("Already signed");
-      await Bun.write(file, JSON.stringify({ volume: "Weekly", timePerItem: " Five minutes " }));
+      await Bun.write(file, JSON.stringify({ volume: " Weekly ", timePerItem: " Five minutes " }));
       for (const flag of ["--by", "--email"]) expect((await edit(flag, email)).code).not.toBe(0);
       const result = await edit("--json");
       expect(result.err).toBe("");

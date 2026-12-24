@@ -156,8 +156,9 @@ test("partial Intake edits enforce access before returning unchanged fields", as
     await expect(patch({ workspace: "live" })).rejects.toThrow("Unexpected");
     await expect(patch({ problem: " " })).rejects.toThrow("required");
     await expect(editIntake(s, { employment: async () => "suspended" }, person, releaseId, {})).rejects.toThrow("active staff");
-    expect(await patch({ timePerItem: " One minute " })).toMatchObject({ changed: [], revision: 1 });
+    expect(await patch({ timePerItem: " One minute ", volume: "Daily\n" })).toMatchObject({ changed: [], revision: 1 });
     await openRelease(s, edit.initiative);
+    expect(await patch({ title: "Stock review " })).toMatchObject({ changed: [], revision: 1 });
     await expect(patch({ title: "Other" })).rejects.toThrow("shared");
     await s.q.update(s.t.initiative).set({ smoke_run_id: crypto.randomUUID() });
     await expect(patch({})).rejects.toThrow("cannot edit");

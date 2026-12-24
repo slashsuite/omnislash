@@ -90,6 +90,7 @@ export async function editIntake(s: Store, directory: StaffDirectory, person: { 
   if (!isRequestRef(ref)) throw new UsageError("Invalid request ref");
   if (!patch || typeof patch !== "object" || Array.isArray(patch)) throw new UsageError("Expected a JSON object");
   if (Object.keys(patch).some(k => ![...required, "timePerItem"].includes(k))) throw new UsageError("Unexpected request field");
+  if (!await resolveActor(s, directory, { personId: person.personId })) throw new AppError("not an active staff member");
   const [key, release = "R1"] = ref.split("/");
   const initiative = key!;
   const { initiative: i, request: a } = await editableRequest(s, person.personId, initiative, release, false);
@@ -99,17 +100,19 @@ export async function editIntake(s: Store, directory: StaffDirectory, person: { 
   };
   const fields = { ...current, ...patch };
   validate(fields);
-  fields.timePerItem = fields.timePerItem.trim();
-  const changed = ([...required, "timePerItem"] as const).filter(k => fields[k] !== current[k]);
-  const edit = { initiative, release, fields, revision: a.revision };
-  if (!changed.length) {
-    if (!await resolveActor(s, directory, { personId: person.personId })) throw new AppError("not an active staff member");
-    const row = await editableRequest(s, person.personId, initiative, release, false);
-    if (row.request.revision !== a.revision) throw new UsageError("This request changed. Reload before editing again.");
-  } else {
-    edit.revision = (await saveRequest(s, directory, person, edit)).revision;
+  // Match the dashboard form without rewriting whitespace in untouched answers.
+  const changed: string[] = [];
+  for (const k of [...required, "timePerItem"] as const) {
+    const value = fields[k].trim();
+    if (value === current[k].trim()) fields[k] = current[k];
+    else {
+      fields[k] = value;
+      changed.push(k);
+    }
   }
-  return { ref: a.release_id, revision: edit.revision, fields, changed, reviewReopened: changed.length > 0 };
+  const edit = { initiative, release, fields, revision: a.revision };
+  const { revision } = changed.length ? await saveRequest(s, directory, person, edit) : edit;
+  return { ref: a.release_id, revision, fields, changed, reviewReopened: changed.length > 0 };
 }
 
 export async function saveRequest(db: Db, directory: StaffDirectory, { personId }: { personId: number }, edit: Edit) {
