@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { createObApi } from "../../../apps/cli/src/api/server.ts";
+import { asStore } from "../../../apps/cli/src/db/store.ts";
 import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
 import { renderSubcommandHelp } from "../../../apps/cli/src/cli.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
@@ -13,13 +13,9 @@ import type { ApiRequest, ApiTransport } from "../../../apps/cli/src/api/client.
 import { cliDocs } from "../../../apps/cli/test/support/cli-docs.ts";
 import { enqueueSpinoff, renderSpinoffShow, type EnqueueInput, type SpinoffRow } from "../src/commands/spinoff.ts";
 import {
-  OUTPUT_STYLE_MARKER,
   buildStyleReport,
-  nextOutputStyle,
-  parseOutputStyleSetting,
   parseStyleSince,
   renderStyleReport,
-  withOutputStyleBrief,
   type StyleSource,
 } from "../src/spinoff-style.ts";
 
@@ -54,53 +50,6 @@ function makeEnqueueInput(over: Partial<EnqueueInput> = {}): EnqueueInput {
 }
 
 describe("spinoff-style pure helpers", () => {
-  test("DEFAULTS sets spinoff_output_style to off", () => {
-    expect(DEFAULTS.spinoff_output_style).toBe("off");
-  });
-
-  test("parseOutputStyleSetting accepts valid values, treats empty as off, and rejects invalid", () => {
-    expect(parseOutputStyleSetting("off")).toBe("off");
-    expect(parseOutputStyleSetting("")).toBe("off");
-    expect(parseOutputStyleSetting("   ")).toBe("off");
-    expect(parseOutputStyleSetting(null)).toBe("off");
-    expect(parseOutputStyleSetting(undefined)).toBe("off");
-    expect(parseOutputStyleSetting("caveman-50")).toBe("caveman-50");
-    expect(parseOutputStyleSetting("caveman-ultra")).toBe("caveman-ultra");
-    expect(() => parseOutputStyleSetting("ultra")).toThrow(UsageError);
-    expect(() => parseOutputStyleSetting("on")).toThrow(UsageError);
-    expect(() => parseOutputStyleSetting("caveman-100")).toThrow(UsageError);
-  });
-
-  test("nextOutputStyle returns null for off, caveman-ultra for caveman-ultra, and alternates for caveman-50", () => {
-    expect(nextOutputStyle("off", null)).toBeNull();
-    expect(nextOutputStyle("off", "normal")).toBeNull();
-    expect(nextOutputStyle("caveman-ultra", null)).toBe("caveman-ultra");
-    expect(nextOutputStyle("caveman-ultra", "caveman-ultra")).toBe("caveman-ultra");
-    expect(nextOutputStyle("caveman-50", null)).toBe("caveman-ultra");
-    expect(nextOutputStyle("caveman-50", "normal")).toBe("caveman-ultra");
-    expect(nextOutputStyle("caveman-50", "caveman-ultra")).toBe("normal");
-  });
-
-  test("withOutputStyleBrief appends directive + exemptions only for caveman-ultra and is idempotent", () => {
-    const base = "Build widget";
-    expect(withOutputStyleBrief(base, null)).toBe(base);
-    expect(withOutputStyleBrief(base, "normal")).toBe(base);
-
-    const styled = withOutputStyleBrief(base, "caveman-ultra");
-    expect(styled.startsWith(base)).toBe(true);
-    expect(styled).toContain(OUTPUT_STYLE_MARKER);
-    expect(styled).toContain("ob-caveman");
-    expect(styled).toContain("commit messages");
-    expect(styled).toContain("PR titles/bodies");
-    expect(styled).toContain("`State:` lines");
-    expect(styled).toContain("`ob agent register` notes");
-    expect(styled).toContain("`needs-human` questions");
-    expect(styled).toContain("safety warnings");
-
-    // Idempotent on second application
-    expect(withOutputStyleBrief(styled, "caveman-ultra")).toBe(styled);
-  });
-
   test("parseStyleSince parses ISO dates and rejects invalid dates", () => {
     expect(parseStyleSince(undefined)).toBeNull();
     expect(parseStyleSince("2026-12-10")).toBe("2026-12-10T00:00:00.000Z");
@@ -109,146 +58,69 @@ describe("spinoff-style pure helpers", () => {
   });
 });
 
-describe("enqueueSpinoff output_style assignment", () => {
-  test("spinoff_output_style='off' leaves output_style null and brief unchanged", async () => {
+describe("retired output style", () => {
+  const key = "spinoff_output_style";
+
+  test.each(["caveman-50", "caveman-ultra", "corrupt"])("ignores stale %s for builds, demos and trials", async (value) => {
     const db = openDb(freshDbPath());
     try {
-      const res = await enqueueSpinoff(db, makeEnqueueInput({ ticketRef: "APP-10", branch: "app-10", worktree: "/wt/10" }));
-      expect(res.row.output_style).toBeNull();
-      expect(res.row.brief).toBe("Implement feature");
+      await setConfig(db, key, value);
+      const demo = await createItem(db, { type: "task", title: "Demo item", tags: ["demo"] });
+      for (const input of [
+        makeEnqueueInput(),
+        makeEnqueueInput({ ticketRef: demo, branch: "demo", worktree: "/wt/demo", baseSha: SHA_A, brief: "Demo brief" }),
+        makeEnqueueInput({ ticketRef: "APP-13", branch: "app-13-a", worktree: "/wt/13-a", trialLeg: "a", trialModel: "claudeAgent:claude-sonnet-5-6", brief: "Trial only" }),
+      ]) {
+        const { row } = await enqueueSpinoff(db, input);
+        expect(row.output_style).toBeNull();
+        expect(row.brief).toBe(input.brief);
+      }
     } finally {
       db.close();
     }
   });
 
-  test("spinoff_output_style='caveman-50' alternates arms, skips demo/trial, preserves dedupe, and appends directive only to caveman-ultra", async () => {
+  test("dedupe preserves a historical brief and style", async () => {
     const db = openDb(freshDbPath());
     try {
-      await setConfig(db, "spinoff_output_style", "caveman-50");
-
-      const r1 = await enqueueSpinoff(db, makeEnqueueInput({ ticketRef: "APP-1", branch: "app-1", worktree: "/wt/1" }));
-      expect(r1.row.output_style).toBe("caveman-ultra");
-      expect(r1.row.brief).toContain(OUTPUT_STYLE_MARKER);
-      expect(r1.row.brief).toContain("commit messages");
-
-      // Demo row: stays null, brief untouched, does not disrupt alternation
-      const demoId = await createItem(db, { type: "task", title: "Demo item", tags: ["demo"] });
-      const demoRow = await enqueueSpinoff(
-        db,
-        makeEnqueueInput({
-          ticketRef: demoId,
-          branch: `demo/${demoId}`,
-          worktree: "/wt/demo",
-          baseSha: SHA_A,
-          brief: "Demo brief",
-        }),
-      );
-      expect(demoRow.row.output_style).toBeNull();
-      expect(demoRow.row.brief).toBe("Demo brief");
-
-      // Trial legs: stay null, brief untouched, do not disrupt alternation
-      const trialA = await enqueueSpinoff(
-        db,
-        makeEnqueueInput({
-          ticketRef: "APP-TRIAL",
-          branch: "app-trial-a",
-          worktree: "/wt/trial-a",
-          trialLeg: "a",
-          trialModel: "claudeAgent:claude-sonnet-5-5",
-          brief: "Trial brief",
-        }),
-      );
-      // Partial unique index idx_spinoff_active allows one pending/launching row per ticket_ref;
-      // in a trial pair, leg a is launched before leg b is enqueued.
-      db.query("UPDATE spinoff SET status = 'launched' WHERE id = ?").run(trialA.row.id);
-      const trialB = await enqueueSpinoff(
-        db,
-        makeEnqueueInput({
-          ticketRef: "APP-TRIAL",
-          branch: "app-trial-b",
-          worktree: "/wt/trial-b",
-          trialLeg: "b",
-          trialModel: "claudeAgent:claude-opus-5-5",
-          brief: "Trial brief",
-        }),
-      );
-      expect(trialA.row.output_style).toBeNull();
-      expect(trialA.row.brief).toBe("Trial brief");
-      expect(trialB.row.output_style).toBeNull();
-      expect(trialB.row.brief).toBe("Trial brief");
-
-      // Next regular row alternates from r1 ("caveman-ultra") -> "normal"
-      const r2 = await enqueueSpinoff(db, makeEnqueueInput({ ticketRef: "APP-2", branch: "app-2", worktree: "/wt/2" }));
-      expect(r2.row.output_style).toBe("normal");
-      expect(r2.row.brief).toBe("Implement feature");
-
-      // Deduped dispatch for APP-2 keeps existing output_style and brief untouched even if config changes
-      await setConfig(db, "spinoff_output_style", "caveman-ultra");
-      const deduped = await enqueueSpinoff(
-        db,
-        makeEnqueueInput({ ticketRef: "APP-2", branch: "app-2", worktree: "/wt/2", brief: "Different brief" }),
-      );
-      expect(deduped.deduped).toBe(true);
-      expect(deduped.row.id).toBe(r2.row.id);
-      expect(deduped.row.output_style).toBe("normal");
-      expect(deduped.row.brief).toBe("Implement feature");
-
-      // Back to caveman-50 -> alternates from r2 ("normal") -> "caveman-ultra"
-      await setConfig(db, "spinoff_output_style", "caveman-50");
-      const r3 = await enqueueSpinoff(db, makeEnqueueInput({ ticketRef: "APP-3", branch: "app-3", worktree: "/wt/3" }));
-      expect(r3.row.output_style).toBe("caveman-ultra");
-      expect(r3.row.brief).toContain(OUTPUT_STYLE_MARKER);
-
-      const r4 = await enqueueSpinoff(db, makeEnqueueInput({ ticketRef: "APP-4", branch: "app-4", worktree: "/wt/4" }));
-      expect(r4.row.output_style).toBe("normal");
-      expect(r4.row.brief).toBe("Implement feature");
+      await setConfig(db, key, "caveman-ultra");
+      const brief = "Original\n\n<!-- ob-output-style: caveman-ultra -->\nOld directive";
+      const { row } = await enqueueSpinoff(db, makeEnqueueInput({ brief }));
+      db.query("UPDATE spinoff SET output_style = 'caveman-ultra' WHERE id = ?").run(row.id);
+      const result = await enqueueSpinoff(db, makeEnqueueInput());
+      expect(result.deduped).toBe(true);
+      expect(result.row.id).toBe(row.id);
+      expect(result.row.brief).toBe(brief);
+      expect(result.row.output_style).toBe("caveman-ultra");
     } finally {
       db.close();
     }
   });
 
-  test("spinoff_output_style='caveman-ultra' assigns caveman-ultra to every non-demo, non-trial row", async () => {
-    const db = openDb(freshDbPath());
+  test("CLI and API allow only off and empty writes", async () => {
+    expect(DEFAULTS).not.toHaveProperty(key);
+    const path = freshDbPath();
+    const db = openDb(path);
     try {
-      await setConfig(db, "spinoff_output_style", "caveman-ultra");
-      const r1 = await enqueueSpinoff(db, makeEnqueueInput({ ticketRef: "APP-11", branch: "app-11", worktree: "/wt/11" }));
-      const r2 = await enqueueSpinoff(db, makeEnqueueInput({ ticketRef: "APP-12", branch: "app-12", worktree: "/wt/12" }));
-      expect(r1.row.output_style).toBe("caveman-ultra");
-      expect(r2.row.output_style).toBe("caveman-ultra");
-      expect(r1.row.brief).toContain(OUTPUT_STYLE_MARKER);
-      expect(r2.row.brief).toContain(OUTPUT_STYLE_MARKER);
-
-      const trial = await enqueueSpinoff(
-        db,
-        makeEnqueueInput({
-          ticketRef: "APP-13",
-          branch: "app-13-a",
-          worktree: "/wt/13-a",
-          trialLeg: "a",
-          trialModel: "claudeAgent:claude-sonnet-5-5",
-          brief: "Trial only",
-        }),
-      );
-      expect(trial.row.output_style).toBeNull();
-      expect(trial.row.brief).toBe("Trial only");
-    } finally {
-      db.close();
-    }
-  });
-
-  test("invalid spinoff_output_style throws UsageError on config set and enqueue", async () => {
-    const dbPath = freshDbPath();
-    const bad = await runCli(dbPath, ["config", "set", "spinoff_output_style", "bogus"]);
-    expect(bad.code).toBe(2);
-    expect(bad.err).toContain("spinoff_output_style must be one of");
-
-    const good = await runCli(dbPath, ["config", "set", "spinoff_output_style", "caveman-50"]);
-    expect(good.code).toBe(0);
-
-    const db = openDb(dbPath);
-    try {
-      await setConfig(db, "spinoff_output_style", "corrupt");
-      await expect(enqueueSpinoff(db, makeEnqueueInput({ ticketRef: "APP-99", branch: "app-99", worktree: "/wt/99" }))).rejects.toThrow(UsageError);
+      const api = createObApi({
+        store: async () => asStore(db),
+        token: () => ({ token: "test-token", path: "/nowhere", reason: null, message: null }),
+      });
+      const write = (value: string) => api(new Request(`https://example.test${OB_API_PREFIX}/config`, {
+        method: "POST",
+        headers: { Authorization: "Bearer test-token", "Content-Type": "application/json" },
+        body: JSON.stringify({ key, value }),
+      }));
+      for (const value of ["caveman-50", "caveman-ultra", "bogus", " ", " off "]) {
+        const result = await runCli(path, ["config", "set", key, value]);
+        expect(result.code).toBe(2);
+        expect(result.err).toContain("retired");
+        expect((await write(value)).status).toBe(400);
+      }
+      for (const value of ["off", ""]) {
+        expect((await runCli(path, ["config", "set", key, value])).code).toBe(0);
+        expect(await (await write(value)).json()).toEqual({ key, value });
+      }
     } finally {
       db.close();
     }
@@ -259,14 +131,13 @@ describe("ob spinoff show renders style line", () => {
   test("prints style: when output_style is set and omits it when null", async () => {
     const dbPath = freshDbPath();
     const db = openDb(dbPath);
-    await setConfig(db, "spinoff_output_style", "off");
     const rNull = await enqueueSpinoff(db, makeEnqueueInput({ ticketRef: "APP-20", branch: "app-20", worktree: "/wt/20" }));
-    await setConfig(db, "spinoff_output_style", "caveman-ultra");
     const rStyled = await enqueueSpinoff(db, makeEnqueueInput({ ticketRef: "APP-21", branch: "app-21", worktree: "/wt/21" }));
+    db.query("UPDATE spinoff SET output_style = 'caveman-ultra' WHERE id = ?").run(rStyled.row.id);
     db.close();
 
     expect(renderSpinoffShow(rNull.row, false)).not.toContain("style:");
-    expect(renderSpinoffShow(rStyled.row, false)).toContain("  style:     caveman-ultra");
+    expect(renderSpinoffShow({ ...rStyled.row, output_style: "caveman-ultra" }, false)).toContain("  style:     caveman-ultra");
 
     const showNull = await runCli(dbPath, ["spinoff", "show", String(rNull.row.id)]);
     expect(showNull.code).toBe(0);
@@ -428,18 +299,17 @@ describe("ob spinoff style-report CLI and API client routing", () => {
   async function seededDb(): Promise<string> {
     const dbPath = freshDbPath();
     const db = openDb(dbPath);
-    await setConfig(db, "spinoff_output_style", "caveman-50");
     const a = await enqueueSpinoff(db, makeEnqueueInput({ ticketRef: "APP-31", branch: "app-31", worktree: "/wt/31", complexity: 2 }));
     const b = await enqueueSpinoff(db, makeEnqueueInput({ ticketRef: "APP-32", branch: "app-32", worktree: "/wt/32", complexity: 2 }));
     const c = await enqueueSpinoff(db, makeEnqueueInput({ ticketRef: "APP-33", branch: "app-33", worktree: "/wt/33", complexity: 8 }));
     db.query(
-      "UPDATE spinoff SET status = 'merged', launched_at = '2026-12-16T08:00:00.000Z', input_tokens = 1000, output_tokens = 200, cache_read_tokens = 2000, total_tokens = 3200, verdict = 'landable' WHERE id = ?",
+      "UPDATE spinoff SET status = 'merged', output_style = 'caveman-ultra', launched_at = '2026-12-16T08:00:00.000Z', input_tokens = 1000, output_tokens = 200, cache_read_tokens = 2000, total_tokens = 3200, verdict = 'landable' WHERE id = ?",
     ).run(a.row.id);
     db.query(
-      "UPDATE spinoff SET status = 'merged', launched_at = '2026-12-16T09:00:00.000Z', input_tokens = 1000, output_tokens = 400, cache_read_tokens = 2000, total_tokens = 3400, verdict = 'landable' WHERE id = ?",
+      "UPDATE spinoff SET status = 'merged', output_style = 'normal', launched_at = '2026-12-16T09:00:00.000Z', input_tokens = 1000, output_tokens = 400, cache_read_tokens = 2000, total_tokens = 3400, verdict = 'landable' WHERE id = ?",
     ).run(b.row.id);
     db.query(
-      "UPDATE spinoff SET status = 'merged', launched_at = '2026-12-01T09:00:00.000Z', input_tokens = 5000, output_tokens = 1000, cache_read_tokens = 10000, total_tokens = 16000, verdict = 'needs-human' WHERE id = ?",
+      "UPDATE spinoff SET status = 'merged', output_style = 'caveman-ultra', launched_at = '2026-12-01T09:00:00.000Z', input_tokens = 5000, output_tokens = 1000, cache_read_tokens = 10000, total_tokens = 16000, verdict = 'needs-human' WHERE id = ?",
     ).run(c.row.id);
     db.close();
     return dbPath;
@@ -571,7 +441,7 @@ describe("ob spinoff style-report CLI and API client routing", () => {
   });
 });
 
-describe("help, docs, and ob-caveman skill", () => {
+describe("help and docs", () => {
   test("help and CLI docs document spinoff style-report", () => {
     const help = renderSubcommandHelp("spinoff", "style-report");
     expect(help).toContain("spinoff style-report");
@@ -580,16 +450,4 @@ describe("help, docs, and ob-caveman skill", () => {
     expect(docs).toContain("spinoff style-report");
   });
 
-  test("skills/ob-caveman/SKILL.md defines ultra-caveman rules and structured-output exemptions", () => {
-    const skill = readFileSync(join(import.meta.dir, "../../../skills/ob-caveman/SKILL.md"), "utf8");
-    expect(skill).toContain("name: ob-caveman");
-    expect(skill).toContain("ultra");
-    expect(skill).toContain("→");
-    expect(skill).toContain("Commit messages");
-    expect(skill).toContain("PR titles and PR bodies");
-    expect(skill).toContain("`State:` lines");
-    expect(skill).toContain("`ob agent register` notes");
-    expect(skill).toContain("`needs-human` questions");
-    expect(skill).toContain("safety warnings");
-  });
 });

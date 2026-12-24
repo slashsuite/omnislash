@@ -791,7 +791,11 @@ async function route(
       if (key === "team_server" && (await isTeamServer(store))) {
         return fail("forbidden", 403, TEAM_SERVER_SWITCH_REFUSAL);
       }
-      return json(await h.configSet(store, { key, value: body.value === null ? null : reqString(body, "value") }));
+      // The retired key accepts the exact empty string and "off". reqString trims and rejects empty strings.
+      const value = key === "spinoff_output_style" && typeof body.value === "string"
+        ? body.value
+        : body.value === null ? null : reqString(body, "value");
+      return json(await h.configSet(store, { key, value }));
     }
     return null;
   }

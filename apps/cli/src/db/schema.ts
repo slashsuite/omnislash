@@ -808,7 +808,7 @@ export const spinoff = sqliteTable("spinoff", {
 	// a demo's BEFORE commit (full sha): a second worktree at <worktree>-before is made from it. base_sha holds the after.
 	// NULL = one copy only.
 	demo_before_sha: text("demo_before_sha"),
-	// assigned output style arm for token-usage experiments ("caveman-ultra" | "normal"); NULL = off / demo / trial.
+	// Historical experiment arm. New rows have no style.
 	output_style: text("output_style"),
 },
 (table) => [
