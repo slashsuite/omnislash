@@ -1,4 +1,3 @@
-import { personProcess } from "../person-process.ts";
 // ob 352 -- the router. Auth, validation, dispatch, and the error shape.
 //
 // A plain `(Request) => Promise<Response>`, deliberately: it is mounted inside the dashboard's Bun.serve
@@ -34,6 +33,7 @@ import { findSigninSession, deleteSigninSession } from "../jasper-signin.ts";
 import { editIntake } from "../release-intake.ts";
 import { reviewIntake } from "../intake-review.ts";
 import { personIntake } from "../person-intake.ts";
+import { personProcess } from "../person-process.ts";
 import { writeChannel } from "../write-channel.ts";
 import { staffDirectoryFor } from "../staff-admin.ts";
 import { settingFor } from "../settings.ts";
