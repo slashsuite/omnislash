@@ -239,32 +239,18 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
 
   release: {
     section: "Tasks",
-    summary: "Request projects, list releases and inspect packages (admin only)",
-    usage: ["release request <file.json> --by <email> [--json]", "release list [--stage <n>] [--status <state>] [--limit <n>] [--json]", "release snapshots <release-id> [--json]", "release snapshot <snapshot-id> [--json]", "release compare <snapshot-id> [<key>...] [--json]"],
+    summary: "List releases and inspect packages (admin only)",
+    usage: ["release list [--stage <n>] [--status <state>] [--limit <n>] [--json]", "release snapshots <release-id> [--json]", "release snapshot <snapshot-id> [--json]", "release compare <snapshot-id> [<key>...] [--json]"],
     flags: [
-      { flag: "--by <email>", description: "Required for request. Use a unique active staff sign-in email" },
       { flag: "--stage <n>", description: "Filter by stage 1 to 7" },
       { flag: "--status <state>", description: "Filter by active, paused or closed" },
       { flag: "--limit <n>", description: "Limit rows while keeping all matching counts" },
-      { flag: "--json", description: "Print JSON (request returns key, releaseId, workspace and path)" },
+      { flag: "--json", description: "Print JSON" },
     ],
     notes: [
-      "Required strings: workspace, title, business, problem, whoToday, volume, success, safeExample.",
-      "Optional string: timePerItem. Set workspace to test or live. Choosing live creates a real project.",
-      `Example request.json\n{
-  "workspace": "test",
-  "title": "Stock review",
-  "business": "Warehouse",
-  "problem": "Slow counts",
-  "whoToday": "Clerks",
-  "volume": "Daily",
-  "timePerItem": "One minute",
-  "success": "Faster counts",
-  "safeExample": "Pens"
-}`,
       "Freeze requires a PM session during Scoping and has no screen or command yet.",
     ],
-    examples: ["release request request.json --by requester@example.test --json", "release list --status active --limit 6"],
+    examples: ["release list --status active --limit 6"],
   },
   tags: {
     section: "Tasks",
@@ -615,9 +601,39 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
   // --- Projects & Docs ---
   project: {
     section: "Projects & Docs",
-    summary: "Manage projects, ref keys, release stages, and repo rules",
+    summary: "Register repos, request Projects projects and show release checks",
     usage: ["project [list]", "project <subcommand> [args]"],
     subcommands: {
+      create: {
+        summary: "Request a Projects project for an active staff member (admin only)",
+        usage: ["project create <file.json> --by <email> [--json]"],
+        flags: [
+          { flag: "--by <email>", description: "Use a unique active staff sign-in email" },
+          { flag: "--json", description: "Print key, releaseId, workspace and path" },
+        ],
+        notes: [
+          "Required strings: workspace, title, business, problem, whoToday, volume, success, safeExample.",
+          "Optional string: timePerItem. Set workspace to test or live. Choosing live creates a real project.",
+          `Example request.json\n{
+  "workspace": "test",
+  "title": "Stock review",
+  "business": "Warehouse",
+  "problem": "Slow counts",
+  "whoToday": "Clerks",
+  "volume": "Daily",
+  "timePerItem": "One minute",
+  "success": "Faster counts",
+  "safeExample": "Pens"
+}`,
+        ],
+        examples: ["project create request.json --by requester@example.test --json"],
+      },
+      show: {
+        summary: "Show release checks, roles and next actions (admin only)",
+        usage: ["project show <PRJ-n[/Rn]> [--json]"],
+        notes: ["Use a Live or Test key. Omit /Rn only when one release is active or paused."],
+        examples: ["project show PRJ-14", "project show TEST-1/R2 --json"],
+      },
       list: {
         summary: "List projects with kind, remote, ref key, labels, stage, and status",
         usage: ["project [list] [--all] [--json]"],
@@ -625,7 +641,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         examples: ["project list", "project list --all --json"],
       },
       add: {
-        summary: "Register a new project in a team",
+        summary: "Register a repo in a team (PRJ-n slugs are reserved)",
         usage: ["project add <name> --kind <k> --team <t> [--remote <url>] [--key <KEY>] [--icon <e>] [--display-name <t>]"],
         flags: [
           { flag: "--kind <kind>", description: "Project kind (required)" },

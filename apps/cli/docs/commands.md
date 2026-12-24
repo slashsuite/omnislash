@@ -56,7 +56,8 @@ for repair and conflict handling.
 | `log list [--since <when>] [--type <t>]` | Read back journal entries (default: since last standup). |
 | `tag <id> <tag>... [--repo <r>]` | Add tags. `--repo` also sets the item's repo/project (alias of `--project`), so a classification + its repo are recorded together. See [Work-classification tags](#work-classification-tags). |
 | `untag <id> <tag>...` | Remove tags. |
-| `release request <file.json> --by <email> [--json]` | Admins can [create a project request](#create-a-project-request) at stage 1 Intake. |
+| `project create <file.json> --by <email> [--json]` | Admins can [create a project request](#create-a-project-request) at stage 1 Intake. |
+| `project show <PRJ-n[/Rn]> [--json]` | Show stage, checks, role holders and next actions for a Live or Test release (admin only). A bare key selects the only active or paused release. |
 | `release list [--stage <n>] [--status active\|paused\|closed] [--limit <n>] [--json]` | Admin-only release register across all businesses. Counts cover all matches before the limit. |
 | `release snapshots <release-id>`, `release snapshot <snapshot-id>`, `release compare <snapshot-id> [<key>...]` (each accepts `--json`) | Admins can list frozen packages newest first, inspect frozen content and compare revisions (same, changed, new or gone). Only a signed-in PM can freeze during Scoping. There is no freeze screen or command yet. |
 | `tags [--project\|--repo <p>] [--json\|-q]` | **Every tag in use (OS-216)**, one `<count>  <tag>` line each, most used first (ties by name). Read from the items themselves, open and closed, so there is no fixed list to keep up: a tag shows the moment an item carries it. `--project` counts only that project's items; an unknown project exits 1. `--json` prints `[{"tag", "count"}]`, `-q` the names only. API: `GET /tags?project=` (a scoped token counts only its own projects). |
@@ -82,7 +83,7 @@ Save this example as `request.json`. Required strings are workspace (test or liv
 }
 ```
 
-Run `ob release request request.json --by requester@example.test --json` with the unique sign-in email of an active staff member. The admin asserts who requested the project. That person can edit it in the dashboard. The audit records their identity and no session.
+Run `ob project create request.json --by requester@example.test --json` with the unique sign-in email of an active staff member. The admin asserts who requested the project. That person can edit it in the dashboard. The audit records their identity and no session.
 
 The result includes `key`, `releaseId`, `workspace` and the dashboard `path`. Repeating a title in the same workspace returns the existing key in an error, ignoring case and surrounding whitespace. The release list shows live projects only.
 

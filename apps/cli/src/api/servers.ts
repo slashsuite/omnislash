@@ -666,7 +666,7 @@ export async function chooseServer(servers: Servers, input: RouteInput): Promise
 		case "project": {
 			let inferred: string | undefined;
 			if (command === "add" && !server && !flags.project && !flags.repo) inferred = inferProjectSpec(input.cwd)?.name;
-			if (command === "project" && !server && args[0] !== undefined && args[0] !== "add" && args[0] !== "list" && args[1]) inferred = args[1];
+			if (command === "project" && !server && args[0] !== undefined && !["add", "list", "create", "show"].includes(args[0]) && args[1]) inferred = args[1];
 			return { label: await byFlags(servers, flags, server, inferred) };
 		}
 		case "flag":

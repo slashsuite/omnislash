@@ -53,6 +53,12 @@ export function slugify(name: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
+function repoSlug(name: string) {
+  const id = slugify(name);
+  if (/^prj-\d+$/.test(id)) throw new UsageError("PRJ-n is reserved for Projects. Choose another repo name.");
+  return id;
+}
+
 export async function getProject(db: Database | Store, idOrName: string): Promise<Project | null> {
   const store = asStore(db);
   const rows = await store.q
@@ -84,7 +90,7 @@ export async function registerProject(
     displayName?: string | null;
   },
 ): Promise<Project> {
-  const id = slugify(opts.name);
+  const id = repoSlug(opts.name);
   const team = opts.team?.trim();
   if (!team) throw new UsageError("project add requires --team <team> (see `ob t3 team list`)");
   // One transaction, so a refused --key or an unknown team leaves no project behind.
@@ -208,7 +214,7 @@ export async function renameProject(
   return asStore(db).txn("rename the project", async (s) => {
     const project = await getProject(s, oldIdOrName);
     if (!project) return { renamed: false, reason: "unknown" } as const;
-    const newId = slugify(newName);
+    const newId = repoSlug(newName);
     const clashes = (await s.q
       .select()
       .from(s.t.project)
