@@ -1,7 +1,16 @@
 // @vitest-environment happy-dom
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
-import { JasperSidebar } from "../components/jasper/JasperSidebar.tsx";
+import { Tabs } from "@slashsuite/ui-react";
+import { ProjectAccount, projectLinks, WorkspaceSwitch, type Props } from "../components/jasper/JasperSidebar.tsx";
+
+function JasperSidebar(props: Props) {
+  return <>
+    <Tabs label="Projects" items={projectLinks(props)} />
+    <WorkspaceSwitch {...props} />
+    <ProjectAccount person={props.person} />
+  </>;
+}
 
 afterEach(cleanup);
 const person = { name: "Pat", email: "pat@example.test", staff: { roles: [], companyRoles: ["pm"] } };

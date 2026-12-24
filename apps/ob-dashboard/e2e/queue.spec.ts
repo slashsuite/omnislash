@@ -104,8 +104,8 @@ test("Queue keeps alerts and status visible when a long team is selected from Me
   }
 });
 
-// The page opens on All teams by default; the header's Team select scopes to one team, and Project drills into one project.
-test("the bare /queue opens on All teams with all projects merged, and the header Team select scopes to one team", async ({ page }) => {
+// The page opens on All teams by default; the sidebar Team select scopes to one team, and Project drills into one project.
+test("the bare /queue opens on All teams with all projects merged, and the sidebar Team select scopes to one team", async ({ page }) => {
   await openPage(page, "/queue");
   const teamSelect = teamPicker(page);
   await expect(teamSelect).toHaveValue("");

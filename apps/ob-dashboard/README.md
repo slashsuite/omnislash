@@ -17,8 +17,12 @@ says otherwise). It has its own Home Screen app (manifest `id` `/ob`). See
 - Pages: `/` (To review and the ranked focus), `/queue`, `/alerts` (with ack and snooze), `/tokens` (the
   credential inventory with Check now and paste, and the WhatsApp pairing panel), `/models` (model routes and
   review readers), `/timeline`, `/machine` (the role state machine as a graph) and `/overview` (the same machine
-  as persona swimlanes). `components/ObFrame.tsx` is the header: the nav, the alert bell
-  (live count from the realtime snapshot) and the live badge.
+  as persona swimlanes), plus `/schedules` and `/projects`.
+- `components/ObFrame.tsx` groups pages under Work, Operations and Projects in one sidebar
+  that opens through Menu on phones. Team selection follows `?team=` outside Projects.
+  Signed-in Projects pages show Live, Test for staff, the account and Sign out. The header
+  keeps the brand, alert bell with its live count, connection badge and TEST marker in Test.
+  Projects sign-in has no frame.
 
 Commands (moon): `bunx moon run ob-dashboard:build`, `ob-dashboard:test` (builds first; `bun test` over `test/`
 and `src/`, then vitest for the happy-dom route tests in `src/route-tests/*.vitest.tsx`), `ob-dashboard:typecheck`.

@@ -3,7 +3,7 @@ import { backup, DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { expectNoSideScroll, openPage } from "./nav.ts";
+import { expectNoSideScroll, openPage, pagesNav } from "./nav.ts";
 import { BASE_URL, cliEnv, DB_PATH, SEED_SCRIPT } from "./world.ts";
 
 test.beforeAll(() => {
@@ -43,8 +43,7 @@ for (const [workspace, key] of [["Live", "PRJ-14"], ["Test", "TEST-1"]] as const
       await expect(page).toHaveURL(base);
       await expect(page.getByRole("heading", { name: "Waiting on" })).toBeVisible();
     }
-    const menu = page.getByRole("complementary", { name: "Menu" });
-    if (phone) await menu.getByText("Menu: Projects").click();
+    const menu = await pagesNav(page, info);
     await expect(menu.getByRole("link", { name: workspace, exact: true })).toHaveAttribute("aria-current", "true");
     const projects = menu.getByRole("link", { name: "Projects", exact: true });
     await expect(projects).toHaveAttribute("aria-current", "page");

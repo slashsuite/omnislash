@@ -1,5 +1,3 @@
-// OS-24: the OB header nav lists the pages that exist (Home, Projects, Queue, Alerts, Tokens, Models, Timeline, Machine, Overview, Schedules), in that order, and marks
-// the current one with aria-current. The e2e (e2e/home.spec.ts) checks the same at desktop and phone width.
 import { describe, expect, mock, test } from "bun:test";
 import { renderToString } from "react-dom/server";
 
@@ -29,7 +27,8 @@ async function header(path: string, groups: ProjectGroup[] = []): Promise<string
 
 /** The Pages nav's links, in order, with whether each is marked current. */
 function navLinks(html: string): { href: string; label: string; current: boolean }[] {
-  const nav = /<nav[^>]*aria-label="Pages"[^>]*>(.*?)<\/nav>/s.exec(html)?.[1] ?? "";
+  const rail = /<aside[^>]*aria-label="Pages"[^>]*>(.*?)<\/aside>/s.exec(html)?.[1] ?? "";
+  const nav = [...rail.matchAll(/<nav[^>]*>(.*?)<\/nav>/gs)].map(match => match[1]).join("");
   return [...nav.matchAll(/<a([^>]*)>(.*?)<\/a>/gs)].map(([, attrs, inner]) => ({
     href: /href="([^"]*)"/.exec(attrs!)?.[1] ?? "",
     label: inner!.replace(/<[^>]+>/g, ""),
@@ -55,15 +54,15 @@ describe("ObFrame nav (OS-24)", () => {
       const links = navLinks(await header(page));
       expect(links.map((l) => [l.href, l.label])).toEqual([
         ["/", "Home"],
-        ["/projects", "Projects"],
         ["/queue", "Queue"],
+        ["/timeline", "Timeline"],
         ["/alerts", "Alerts"],
+        ["/overview", "Overview"],
         ["/tokens", "Tokens"],
         ["/models", "Models"],
-        ["/timeline", "Timeline"],
         ["/machine", "Machine"],
-        ["/overview", "Overview"],
         ["/schedules", "Schedules"],
+        ["/projects", "Projects"],
       ]);
       expect(links.filter((l) => l.current).map((l) => l.href)).toEqual([page]);
     });
@@ -90,15 +89,15 @@ describe("ObFrame nav (OS-24)", () => {
     const links = navLinks(html);
     expect(links.map((l) => l.href)).toEqual([
       "/?team=slash",
-      "/projects",
       "/queue?team=slash",
+      "/timeline?team=slash",
       "/alerts?team=slash",
+      "/overview?team=slash",
       "/tokens?team=slash",
       "/models?team=slash",
-      "/timeline?team=slash",
       "/machine?team=slash",
-      "/overview?team=slash",
       "/schedules?team=slash",
+      "/projects",
     ]);
     expect(links.filter((l) => l.current).map((l) => l.label)).toEqual(["Queue"]);
     // Brand link and AlertBell link preserve ?team= as well.

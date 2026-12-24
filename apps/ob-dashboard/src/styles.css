@@ -12,7 +12,6 @@
 
 .models {
   max-width: 60rem;
-  margin: auto;
   font-size: 14px;
   overflow-wrap: anywhere;
   --line: color-mix(in srgb, currentColor 19%, transparent);

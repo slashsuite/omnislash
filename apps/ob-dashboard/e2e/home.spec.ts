@@ -1,8 +1,7 @@
-// OS-24: the OB dashboard's home and header nav, each test from a reseeded store, against the built app
-// (e2e/serve.ts). The world (e2e/world.ts): builder os-1 parked on a human for OS-1, and two items ranked into Today.
 import { expect, test, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { textUnder } from "./text-size.ts";
 import { selectTeam, teamPicker, openPage, pagesNav } from "./nav.ts";
 import { cliEnv, FOCUS_TITLES, GROUP_TEAM, REVIEW_NOTE, REVIEW_REF, REVIEW_TITLE, SEED_SCRIPT } from "./world.ts";
 
@@ -18,17 +17,18 @@ const drawer = (page: Page) => page.getByRole("dialog");
 test.beforeEach(() => reseed());
 
 // The ob-frame test checks every page's marking; this checks the nav a person sees, phone Menu included.
-const PAGES = ["Home", "Projects", "Queue", "Alerts", "Tokens", "Models", "Timeline", "Machine", "Overview", "Schedules"];
+const PAGES = ["Home", "Queue", "Timeline", "Alerts", "Overview", "Tokens", "Models", "Machine", "Schedules", "Projects"];
 
-test("the header nav lists every page and marks the current one", async ({ page }, info) => {
+test("the sidebar lists every page and marks the current one", async ({ page }, info) => {
   await openPage(page, "/alerts");
   const nav = await pagesNav(page, info);
   await expect(nav.getByRole("link")).toHaveText(PAGES);
+  expect(await textUnder(nav.or(page.getByRole("banner")), 14)).toEqual([]);
   await expect(nav.getByRole("link", { name: "Alerts", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(nav.locator("[aria-current]")).toHaveCount(1);
 });
 
-test("selecting a team in the top menu carries ?team= across page navigation", async ({ page }, info) => {
+test("selecting a team in the sidebar carries ?team= across page navigation", async ({ page }, info) => {
   await openPage(page, "/");
   await selectTeam(page, GROUP_TEAM.name);
   await expect(page).toHaveURL(new RegExp(`team=${GROUP_TEAM.name}`));
