@@ -107,9 +107,11 @@ for (const [cause, patch, message, by, bearer] of [
   });
 }
 
-test("release help only advertises the register and frozen packages", async () => {
+test("release refuses the removed request form and lists the remaining commands", async () => {
   const help = await runCli(freshDbPath(), ["release", "--help"]);
   expect(help.code).toBe(0);
-  expect(help.out).not.toContain("request");
+  const removed = await runCli(freshDbPath(), ["release", "request", "request.json", "--by", email]);
+  expect(removed.code).toBe(2);
+  expect(removed.err).toContain("usage: ob release list");
   for (const name of ["list", "snapshots", "snapshot", "compare"]) expect(help.out).toContain("release " + name);
 });
