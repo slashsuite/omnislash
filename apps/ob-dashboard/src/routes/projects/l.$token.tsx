@@ -12,7 +12,7 @@ function JasperLink() {
   if (!link) return <div className="mx-auto max-w-lg px-6 py-16">This link is not available to you.</div>;
   const { ref, received_at, source, detail_state, body } = link.incident;
   return (
-    <div className="mx-auto max-w-lg space-y-6 px-6 py-16">
+    <div className="max-w-[29rem] space-y-6 py-16">
       <h1 className="text-2xl font-semibold">Incident {ref}</h1>
       <p>Received <time dateTime={received_at}>{received_at}</time></p>
       <p>{source === "staff" ? "Raised by staff" : "Raised from an operator alert"}</p>

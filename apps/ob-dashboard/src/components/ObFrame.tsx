@@ -1,28 +1,14 @@
-import { useNavigate, useRouterState } from "@tanstack/react-router";
-import { AppShell, AppShellBrand, Container, Pill, Select, Tabs } from "@slashsuite/ui-react";
+import { useMatches, useNavigate, useRouterState } from "@tanstack/react-router";
+import { AppShell, AppShellBrand, Icon, Pill, Select } from "@slashsuite/ui-react";
 import { type ChangeEvent, type ReactNode, useEffect } from "react";
 import { LiveBadge } from "../../../../platform/dashboard-kit/src/components/LiveBadge.tsx";
 import type { ProjectGroup } from "../../../../platform/dashboard-kit/src/server/groups.ts";
 import { useTestWorkspace } from "../lib/use-test-workspace.ts";
 import { AlertBell } from "./AlertBell.tsx";
+import { ProjectAccount, projectLinks, WorkspaceSwitch } from "./jasper/JasperSidebar.tsx";
 
-// OB-2207: the OB dashboard's header: the app name (the way home), the page nav, then the team filter, the alert
-// bell and the live badge. OS-24 (OB-2199 step 8): the nav lists only the pages that exist; OS-25 added Queue and
-// OS-27 Timeline, and OS-308 Overview. Below `md` AppShell moves the nav into its Menu, so every page stays reachable
-// on a phone. Projects links to the workspace on screen and to Live from every other page. It has its own sign-in
-// and workspaces, so the team filter does not travel there, and only sign-in omits the frame.
-const PAGES = [
-  { label: "Home", href: "/" },
-  { label: "Projects", href: "/projects" },
-  { label: "Queue", href: "/queue" },
-  { label: "Alerts", href: "/alerts" },
-  { label: "Tokens", href: "/tokens" },
-  { label: "Models", href: "/models" },
-  { label: "Timeline", href: "/timeline" },
-  { label: "Machine", href: "/machine" },
-  { label: "Overview", href: "/overview" },
-  { label: "Schedules", href: "/schedules" },
-] as const;
+const WORK = ["Home", "Queue", "Timeline", "Alerts", "Overview"];
+const OPERATIONS = ["Tokens", "Models", "Machine", "Schedules"];
 
 const ALL_TEAMS = "";
 
@@ -69,10 +55,18 @@ export function ObFrame({ children, groups = [] }: { children: ReactNode; groups
       })) as never,
     });
   };
+  const person = useMatches({
+    select: matches => matches.find(match => match.routeId === "/projects")?.context.person,
+  });
+  const workspace = projects && person ? { path: pathname, test, person } : undefined;
+  function page(label: string) {
+    const path = label === "Home" ? "/" : "/" + label.toLowerCase();
+    return { label, href: withTeam(path, selectedTeam), selected: pathname === path };
+  }
+  const work = WORK.map(page);
+  const operations = OPERATIONS.map(page);
   return (
-    // Projects and Machine supply their own page width and padding.
     <AppShell
-      density={projects ? undefined : "compact"}
       bleed="full"
       brand={
         <>
@@ -81,8 +75,17 @@ export function ObFrame({ children, groups = [] }: { children: ReactNode; groups
           {test && <aside><strong><Pill tone="warn">TEST</Pill></strong></aside>}
         </>
       }
-      nav={<Tabs label="Pages" items={PAGES.map((p) => ({ label: p.label, href: p.href === "/projects" ? (test ? "/projects/test" : p.href) : withTeam(p.href, selectedTeam), selected: p.href === "/projects" ? projects : pathname === p.href }))} />}
-      menuControls={!projects && (
+      sidenav={[
+        { label: "Work", mark: <Icon name="briefcase" />, current: work.some(item => item.selected), items: work },
+        { label: "Operations", mark: <Icon name="settings" />, current: operations.some(item => item.selected), items: operations },
+        { label: "Projects", mark: <Icon name="grid" />, current: projects,
+          items: workspace ? projectLinks(workspace) : [{ label: "Projects", href: "/projects", selected: projects }] },
+      ]}
+      sidenavLabel="Pages"
+      sidenavOpen="all"
+      sidenavDivider
+      sidenavFooter={workspace && <ProjectAccount person={workspace.person} />}
+      sidenavHeader={workspace ? <WorkspaceSwitch {...workspace} /> : !projects && (
         <Select
           aria-label="Team"
           width="full"
@@ -100,17 +103,10 @@ export function ObFrame({ children, groups = [] }: { children: ReactNode; groups
       }
     >
       {!projects && (
-        <Container>
-          <p className="pt-4 text-[14px] wrap-anywhere md:hidden">{group?.label ?? "All teams"}</p>
-        </Container>
+        <p className="pb-4 text-[14px] wrap-anywhere lg:hidden">{group?.label ?? "All teams"}</p>
       )}
-      {projects || pathname === "/machine" ? (
-        children
-      ) : (
-        <div className="py-8">
-          <Container>{children}</Container>
-        </div>
-      )}
+      {/* AppShell owns the gutters. Keep the old 72rem column minus its two 1.5rem insets. */}
+      {projects || pathname === "/machine" ? children : <div className="max-w-[69rem]">{children}</div>}
     </AppShell>
   );
 }

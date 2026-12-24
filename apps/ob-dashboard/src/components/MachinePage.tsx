@@ -1,6 +1,6 @@
 import { useRouter } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { Caption, Cluster, Container, PageHeader, Pill, Stack } from "@slashsuite/ui-react";
+import { Caption, Cluster, PageHeader, Pill, Stack } from "@slashsuite/ui-react";
 import { useRealtime } from "../../../../platform/dashboard-kit/src/lib/useRealtime.ts";
 import { ItemDrawer } from "../../../../platform/dashboard-kit/src/components/ItemDrawer.tsx";
 import { StateTickets, stateListId } from "./StateTickets.tsx";
@@ -35,7 +35,7 @@ export function MachinePage({
   description: string;
   /** The machine with the tickets on it. */
   drawing: (actions: MachineActions) => ReactNode;
-  /** The shell's main has no Container (AppShell `bleed`): the drawing spans the whole width, the rest keeps the page's column. */
+  /** The drawing fills the space beside the sidebar. Keep the other sections at reading width. */
   bleed?: boolean;
 }) {
   const router = useRouter();
@@ -78,7 +78,7 @@ export function MachinePage({
   const flying = view.rows.filter((r) => r.id !== null).length;
   const planning = view.rows.length - flying;
   const waiting = view.rows.filter((r) => NEEDS_PERSON.has(r.state)).length;
-  const column = (node: ReactNode) => (bleed ? <Container>{node}</Container> : node);
+  const column = (node: ReactNode) => (bleed ? <div className="max-w-[69rem]">{node}</div> : node);
   const body = (
     <>
       {column(<PageHeader title={title} description={description} />)}
@@ -102,8 +102,7 @@ export function MachinePage({
   );
   return (
     <>
-      {/* With no Container in main, its top and bottom padding is gone too: this puts it back. */}
-      {bleed ? <div className="py-8">{body}</div> : body}
+      {body}
       <ItemDrawer
         itemId={openId}
         onClose={() => {

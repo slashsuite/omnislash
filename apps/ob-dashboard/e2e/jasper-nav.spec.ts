@@ -1,12 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { mkdir } from "node:fs/promises";
-import { expect, type Page, test } from "@playwright/test";
-import { expectNoSideScroll, openPage } from "./nav.ts";
+import { expect, test } from "@playwright/test";
+import { expectNoSideScroll, openPage, pageMenu, pagesNav } from "./nav.ts";
 import { textUnder } from "./text-size.ts";
 import { BASE_URL, cliEnv, SEED_SCRIPT } from "./world.ts";
-
-const headerProjects = (page: Page) => page.getByRole("navigation", { name: "Pages", exact: true, includeHidden: true })
-  .getByRole("link", { name: "Projects", exact: true, includeHidden: true });
 
 test.beforeAll(() => {
   // Reserve the shared gate releases before navigation creates any intake requests.
@@ -20,12 +17,12 @@ test("navigate Jasper pages, switch workspaces and sign out", async ({ page, con
   await context.addCookies([{ name: "jasper_session", value: "intake-token", url: BASE_URL, httpOnly: true }]);
   const shots = process.env.JASPER_NAV_SHOTS;
   if (shots) await mkdir(shots, { recursive: true });
-  const menu = page.getByRole("complementary", { name: "Menu" });
+  const menu = pageMenu(page);
   const link = (name: string) => menu.getByRole("link", { name, exact: true });
   const unfold = async () => {
     if (phone) {
       await expect(link("Projects")).toBeHidden();
-      await menu.getByText(/^Menu:/).click();
+      await pagesNav(page, info);
     }
     await expect(link("Projects")).toBeVisible();
   };
@@ -56,10 +53,10 @@ test("navigate Jasper pages, switch workspaces and sign out", async ({ page, con
     const pages = { Projects: base, "My work": base + "/my-work", "New request": base + "/requests/new", Steering: base + "/steering" };
     for (const [name, path] of Object.entries({ Intake: intake, ...pages })) {
       await openPage(page, path);
-      await expect(menu).toBeVisible();
+
       const banner = page.getByRole("banner");
       await expect(banner).toHaveCSS("height", "57px");
-      await expect(headerProjects(page)).toHaveAttribute("href", base);
+
       if (workspace === "Test") {
         await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
         await expect(banner.getByText("TEST", { exact: true })).toBeInViewport({ ratio: 1 });
@@ -67,7 +64,7 @@ test("navigate Jasper pages, switch workspaces and sign out", async ({ page, con
       } else {
         await expect(page.getByText("TEST", { exact: true })).toHaveCount(0);
       }
-      if (name === "My work") await expect(page.getByRole("main").getByText(/^Signed in as Staff/).and(page.locator(":not(aside *)"))).toHaveCount(0);
+      if (name === "My work") await expect(page.getByRole("main").getByText(/^Signed in as Staff/)).toHaveCount(0);
       const current = name === "Intake" ? "Projects" : name;
       const capture = async (suffix = "") => {
         await expectNoSideScroll(page, width);
@@ -76,7 +73,7 @@ test("navigate Jasper pages, switch workspaces and sign out", async ({ page, con
           await page.screenshot({ scale: "css", path: `${shots}/${workspace.toLowerCase()}-${name === "My work" ? "home" : name.toLowerCase()}-${width}${suffix}.png` });
         }
       };
-      if (phone) await expect(menu.getByText(`Menu: ${current}`, { exact: true })).toBeVisible();
+
       if (phone && name === "Intake") {
         await expect(link("Projects")).toBeHidden();
         const tabs = page.getByRole("navigation", { name: "Release pages" });
@@ -101,6 +98,7 @@ test("navigate Jasper pages, switch workspaces and sign out", async ({ page, con
       await unfold();
       if (name === "My work") await expect(menu.getByText(/^Signed in as Staff/)).toBeVisible();
       for (const [label, href] of Object.entries(pages)) await expect(link(label)).toHaveAttribute("href", href);
+      await expect(menu.locator('a[aria-current="page"]')).toHaveCount(1);
       await expect(link(current)).toHaveAttribute("aria-current", "page");
       await expect(link(workspace)).toHaveAttribute("aria-current", "true");
       if (phone) await capture("-open");
@@ -133,10 +131,9 @@ test("Projects keeps the header until sign-in and restores it on return", async 
   const checkProjects = async () => {
     await expect(header).toBeVisible();
     await expect(page.getByRole("main")).toHaveCount(1);
-    if (phone) await header.getByText("Menu", { exact: true }).click();
-    const nav = header.getByRole("navigation", { name: "Pages", exact: true });
+    const nav = await pagesNav(page, info);
     await expect(nav).toBeVisible();
-    await expect(nav.getByRole("link", { name: "Projects" })).toHaveAttribute("aria-current", "page");
+    await expect(nav.locator('a[aria-current="page"]')).toHaveCount(1);
     await expect(page.getByRole("combobox", { name: "Team", includeHidden: true })).toHaveCount(0);
     if (phone) await page.keyboard.press("Escape");
   };
@@ -162,23 +159,23 @@ test("missing releases keep their workspace until leaving Projects", async ({ pa
   await context.addCookies([{ name: "jasper_session", value: "intake-token", url: BASE_URL, httpOnly: true }]);
   const banner = page.getByRole("banner");
   const pill = banner.getByText("TEST", { exact: true });
-  const menu = page.getByRole("complementary", { name: "Menu" });
+  const menu = pageMenu(page);
   for (const release of ["PRJ-99999/R1", "TEST-99999/R1/intake", "TEST-99999/R1"]) {
     const isTest = release.startsWith("TEST-");
     await openPage(page, `/projects/releases/${release}`);
     if (isTest) await expect(pill).toBeVisible();
     else await expect(pill).toHaveCount(0);
-    await expect(headerProjects(page)).toHaveAttribute("href", isTest ? "/projects/test" : "/projects");
+    await pagesNav(page, info);
+    await expect(menu.getByRole("link", { name: "Projects", exact: true })).toHaveAttribute("href", isTest ? "/projects/test" : "/projects");
     await expect(banner.getByText(/^online/)).toBeInViewport({ ratio: 1 });
-    if (phone) await menu.getByText(/^Menu:/).click();
+
     await expect(menu.getByRole("link", { name: isTest ? "Test" : "Live", exact: true })).toHaveAttribute("aria-current", "true");
   }
-  if (phone) await banner.getByText("Menu", { exact: true }).click();
-  await headerProjects(page).click();
+  await menu.getByRole("link", { name: "Projects", exact: true }).click();
   await expect(page).toHaveURL("/projects/test");
   await expect(page.getByRole("heading", { name: "Projects", exact: true })).toBeVisible();
   await expect(pill).toBeVisible();
   await expect(banner.getByText(/^online/)).toBeInViewport({ ratio: 1 });
   await openPage(page, "/queue");
-  await expect(headerProjects(page)).toHaveAttribute("href", "/projects");
+  await expect((await pagesNav(page, info)).getByRole("link", { name: "Projects", exact: true })).toHaveAttribute("href", "/projects");
 });
