@@ -407,14 +407,14 @@ Scale it to the ticket: a one-line copy fix may take a few lines, a cross-cuttin
 
 ## Every drilled ticket starts with `## Summary`
 
-A person must understand the ticket without reading `## Drilled`. Put `## Summary` first in the body, above every other section. Write it for someone who does not know the code.
+A person must understand the ticket without reading `## Drilled`. Put `## Summary` first in the body, above every other section. Keep the original ask; when it has no heading, put it under `## Ask` below the summary. Write the summary for someone who does not know the code.
 
 - At most 5 short sentences or bullets, in plain words.
 - Say what is wrong or wanted, what will change for the person who uses it, and anything the owner still has to decide.
-- No file paths, function names, commit ids or process words.
+- No file paths, function names, commit ids or workflow jargon (drill, gate, spinoff, `go`). Where the ticket is about one of these, say what it does in plain words.
 - When the drill or a later edit changes the plan, update the summary in the same edit.
 
-Write the summary before `ob spinoff check`, because a later body edit voids the `go`. For an older drilled ticket with no summary, add one only when the ticket needs a new check anyway, or when the owner asks to read it.
+Write the summary before `ob spinoff check`, because a later body edit voids the `go`. For an older drilled ticket with no summary, add one only at an edit that needs a new check anyway. When the owner asks what such a ticket is about, give the summary in your reply and leave the body unchanged.
 
 ## Every dispatched ticket has `## Done when`
 
