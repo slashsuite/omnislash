@@ -105,8 +105,8 @@ export function ObFrame({ children, groups = [] }: { children: ReactNode; groups
       {!projects && (
         <p className="pb-4 text-[14px] wrap-anywhere lg:hidden">{group?.label ?? "All teams"}</p>
       )}
-      {/* AppShell owns the gutters. Keep the old 72rem column minus its two 1.5rem insets. */}
-      {projects || pathname === "/machine" ? children : <div className="max-w-[69rem]">{children}</div>}
+      {/* AppShell owns the gutters. The 1120px column of a list page. */}
+      {projects || pathname === "/machine" ? children : <div className="max-w-[70rem]">{children}</div>}
     </AppShell>
   );
 }

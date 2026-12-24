@@ -98,15 +98,15 @@ export function ProjectsList({ base, data }: Props) {
     catch { /* Storage is optional. */ }
   }
   return (
-    <div className={`w-full space-y-4 text-base ${board && list.length ? "" : "max-w-[1132px]"}`}>
-      <div className="flex max-w-[1132px] flex-wrap items-center justify-between gap-3">
+    <div className={`w-full space-y-4 text-base ${board && list.length ? "" : "max-w-[70rem]"}`}>
+      <div className="flex max-w-[70rem] flex-wrap items-center justify-between gap-3">
         <h1 className="text-3xl font-semibold">Projects</h1>
         {!!list.length && <div className="flex gap-2">
           <button className={button} aria-pressed={!board} onClick={() => choose(false)}>Table view</button>
           <button className={button} aria-pressed={!!board} onClick={() => choose(true)}>Board view</button>
         </div>}
       </div>
-      <dl data-counts className="grid max-w-[1132px] grid-cols-2 gap-3 md:grid-cols-4">
+      <dl data-counts className="grid max-w-[70rem] grid-cols-2 gap-3 md:grid-cols-4">
         {Object.entries({ Initiatives: counts.initiatives, "Active releases": counts.active, Paused: counts.paused, Closed: counts.closed })
           .map(([label, value]) => <div key={label} className="rounded-lg border border-current/20 p-4">
             <dt>{label}</dt>

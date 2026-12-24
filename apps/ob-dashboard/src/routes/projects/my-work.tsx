@@ -16,7 +16,7 @@ export async function load(workspace: "live" | "test") {
 
 export function Jasper({ base, data, home }: { base: string } & Awaited<ReturnType<typeof load>>) {
   return (
-    <div className="w-full max-w-[1148px] space-y-3 text-base [overflow-wrap:anywhere]">
+    <div className="w-full max-w-[70rem] space-y-3 text-base [overflow-wrap:anywhere]">
       <h1 className="text-3xl font-semibold">My work</h1>
       <MyWork base={base} data={data} home={home} />
     </div>

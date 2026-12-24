@@ -58,7 +58,7 @@ function Decisions({ row }: { row: Row }) {
 export function Steering({ data }: { data: Awaited<ReturnType<typeof getSteering>> }) {
   if (!data) return <p>Steering unavailable.</p>;
   return (
-    <div className="w-full min-w-0 max-w-[1148px] space-y-3 text-base">
+    <div className="w-full min-w-0 max-w-[70rem] space-y-3 text-base">
       <h1 className="text-3xl font-semibold">Steering</h1>
       {data.rows.length > 0 && <p className="text-sm">{data.showing}</p>}
       {data.rows.length > 0 && (
