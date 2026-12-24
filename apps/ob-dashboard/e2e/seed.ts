@@ -457,6 +457,15 @@ if (import.meta.main) {
   const store = sqliteStoreFor(db);
   const [what, state] = process.argv.slice(2);
   if (what === "jasper") await seedJasper(store);
+  else if (what === "cli-start") {
+    const { startApproval } = await import("../../cli/src/cli-approval.ts");
+    console.log(JSON.stringify(await startApproval(store)));
+  } else if (what === "cli-poll" && state) {
+    const { redeem } = await import("../../cli/src/cli-approval.ts");
+    const { findSigninSession } = await import("../../cli/src/jasper-signin.ts");
+    const token = await redeem(store, state);
+    console.log(token ? (await findSigninSession(store, token, "example.test", Date.now(), "cli"))?.email : "pending");
+  }
   else if (what === "reviewers" && state) await assignReviewers(store, state);
   else if (what === "my-work" && (state === "live" || state === "test")) console.log(JSON.stringify(await seedMyWork(store, state)));
   else if (what === "process" && (state === "live" || state === "test")) console.log(JSON.stringify(await seedProcess(store, state)));
