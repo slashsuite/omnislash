@@ -11,7 +11,7 @@ import { fields, personTarget } from "./person-intake.ts";
 export async function currentProcessView(s: Store, personId: number, data: { initiative: string; release: string }) {
   if (await smokeSubject(s, personId)) return { kind: "denied" } as const;
   const directory = staffDirectoryFor(s);
-  const workspace = await releaseWorkspace(s, data.initiative, data.release);
+  const workspace: "live" | "test" | null = await releaseWorkspace(s, data.initiative, data.release);
   if (!workspace) return { kind: "missing" } as const;
   const view = await intakeView(s, directory, personId, data.initiative, data.release);
   if (view.kind !== "ok") return view;
