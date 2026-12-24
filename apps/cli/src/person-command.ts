@@ -100,12 +100,13 @@ export async function intakeCommand({ client, args, flags, mode }: ApiCtx, type:
   const [first, second] = values;
   if (Object.hasOwn(scopingCommands, type)) {
     const read = type === "scoping";
-    const subcommand = type === "measure" || type === "plan" || type === "pack" || type === "staff-rule";
+    const subcommand = type === "measure" || type === "plan" || type === "item" || type === "pack" || type === "staff-rule";
     const sign = type === "measure" && first === "sign";
     if (!isRequestRef(ref) || flags.by !== undefined || flags.email !== undefined || flags.revision !== undefined ||
       (read ? flags.version !== undefined : !flags.version) ||
       values.length !== (read ? 0 : subcommand && !sign ? 2 : 1) ||
       (type === "measure" && !sign && first !== "define" && first !== "limits") ||
+      (type === "item" && first !== "add" && first !== "set") ||
       (type === "pack" && first !== "record" && first !== "check") ||
       (type === "staff-rule" && !["record", "date", "approve", "unused", "delete"].includes(first!)) ||
       (type === "plan" && first !== "fallback" && first !== "incident"))
@@ -113,7 +114,8 @@ export async function intakeCommand({ client, args, flags, mode }: ApiCtx, type:
     const token = readSession(sessionPath(client.base));
     const action = { type, ...(subcommand && { kind: first }), ...(!read && { version: flags.version }),
       ...(!read && !sign && { data: await file(values.at(-1)!) }) };
-    const result = await client.person<{ signedAs?: string }>("scoping", token, { ref, action });
+    const result = await client.person<{ signedAs?: string; key?: string }>("scoping", token, { ref, action });
+    if (mode !== "json" && result.key) return print(result.key);
     if (mode !== "json" && result.signedAs)
       return print(`${ref}  measure signed as ${result.signedAs === "pm" ? "PM" : "business owner"}`);
     return print(mode === "json" ? JSON.stringify(result) : read ? JSON.stringify(result, null, 2) : `${ref}  ${type} saved`);
