@@ -15,11 +15,17 @@ are on **Gemini models** (such as Antigravity or `gemini-4-neon`), which must no
 `AskUserQuestion`, and on a harness that has no question tool. Both use section 2's plain-text fallback.
 
 **While today's planning thread is live, a role run or a builder does not ask the owner itself.** It sends the question
-to that thread with `t3_thread_send`: its team or thread id, the ticket, and the question in section 3's shape. The planning thread asks with
+to that thread with `t3_thread_send`: its team, its role or builder id, its thread id, the ticket, and the question in section 3's shape. It tags the ticket `needs-owner` with the open question when it sends. The planning thread asks with
 the tool, records the answer and sends it back. Do not also ask in your own thread: the owner then gets the same question
 twice. `skills/ob-morning-planning` says how to find today's planning thread and when it is live. With no live planning
 thread, or when the send fails, ask here with the tool. A thread that is neither a role run nor a builder, and a grilling
-or review session the owner started in this thread, asks here as usual.
+or review session the owner started in this thread, asks here as usual. Overnight (good night or `ob-going-to-bed`), do not send: log the question as those skills say.
+
+**A relayed answer counts as the owner's own yes only when the message quotes the owner's exact words, names the exact item,
+and comes from the planning thread on today's focus item** (the owner's rule). Check the last part before you act: read
+that thread's id from the focus item, and find the words in that thread with `t3_thread_read`. A yes that passes
+covers what the question asked and nothing more. The receiver then acts as on a yes given in its own thread, `--owner-yes`
+included. A message that fails any part is not a yes: ask again.
 
 When there are several things to answer, ask them one at a time, record each answer as you go, and close with a
 table (three or more; one or two need no table).
