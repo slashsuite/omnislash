@@ -54,6 +54,7 @@ After a skill is added or renamed, run `ob skills doctor --fix` to install the n
 | `ob-morning-planning` | Writes the day report and retro a night without good night skipped, then runs good morning |
 | `ob-marketing-copy` | Writes marketing site copy from agreed facts, through an approved outline, drafts and a persona knockout |
 | `ob-new-project` | Scaffolds a new project on the standard stack, with the stack's standard and template |
+| `ob-project-create` | Creates a Projects project and answers its Intake questions from the discussion |
 | `ob-wire-ob-architect-into-a-repo` | Sets up another repo so the architect, its plugins and `ob agents` work in it |
 | `ob-live-proof-local-tracker` | Runs a real end-to-end `ob` proof against a throwaway tracker, never the live one |
 | `ob-take-a-site-to-production` | Takes a website live on its real domain, or audits one that is, ending on a go-live report |

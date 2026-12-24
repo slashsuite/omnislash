@@ -23,6 +23,8 @@ Never pin this thread or start a muse role run with `ob role start <team> muse` 
 
 Ask all questions through the question tool, one at a time (`ob-ask-one-by-one`).
 
+**A Projects project.** When the owner wants a new project in Projects, or asks about its form or checks, load the `ob-project-create` skill. It answers those from what the owner already said.
+
 Explore while the owner thinks aloud. Ask what they mean. Interpret odd words in dictation by sound. Offer options and explain the trade-offs. Check the repositories, `ob` and the web for existing work. Show what the idea affects.
 
 Before you ask whether the thought is complete, show all applicable diagrams and mock-ups. Get a passing review when the idea requires one. Then show the design in a few lines and ask whether it is complete.
