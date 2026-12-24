@@ -7,7 +7,7 @@ import { freshDb } from "../../cli/test/helpers.ts";
 import { preparePackage } from "../../cli/test/package-snapshot-story.ts";
 import { at, ceo, key } from "../../cli/test/staff-story.ts";
 import { sessionPerson } from "../src/server/jasper/person.ts";
-import { writeCost } from "../src/server/jasper/scoping-cost.ts";
+import { writeCost } from "../../cli/src/scoping-save-cost.ts";
 import { loadScoping } from "../src/server/jasper/scoping-facts.ts";
 
 test("only an architect can record or repair cost and only cost readiness changes", async () => {

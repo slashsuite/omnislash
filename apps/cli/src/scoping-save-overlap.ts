@@ -1,6 +1,6 @@
-import type { Store } from "../../../../cli/src/db/store.ts";
-import { saveScopingOverlap } from "../../../../cli/src/scoping-overlap.ts";
-import { staffDirectoryFor } from "../../../../cli/src/staff-admin.ts";
+import type { Store } from "./db/store.ts";
+import { saveScopingOverlap } from "./scoping-overlap.ts";
+import { staffDirectoryFor } from "./staff-admin.ts";
 
 export type OverlapChange = { expected: number | null; fingerprint: string; confirmed: boolean; dueOn: string };
 export type OverlapInput = OverlapChange & { initiative: string; release: string; workspace: "live" | "test" };

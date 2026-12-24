@@ -4,8 +4,8 @@ import { writePack } from "./scoping-pack.ts";
 import type { PackInput } from "../../../../cli/src/scoping-pack.ts";
 import { deadlinesFor } from "./check-deadlines.ts";
 import { checkActors } from "./check-actors.ts";
-import { UsageError, AppError } from "../../../../cli/src/errors.ts";
-import { measureAccess, writeMeasure, type MeasureInput } from "../../../../cli/src/measure-definition.ts";
+import { saveMeasure } from "../../../../cli/src/scoping-save-measure.ts";
+import { measureAccess, type MeasureInput } from "../../../../cli/src/measure-definition.ts";
 import { scopingAccess, type ScopingInput } from "../../../../cli/src/scoping-plan.ts";
 import { staffDirectoryFor } from "../../../../cli/src/staff-admin.ts";
 import { scopingWrite } from "./scoping-write.ts";
@@ -13,10 +13,10 @@ import { releaseWorkspace } from "../../../../cli/src/release-intake.ts";
 import { createServerFn } from "@tanstack/react-start";
 import { providedStore } from "../../../provided-store.ts";
 import { editableRecords, scopingFor } from "./scoping-facts.ts";
-import { writeOverlap, type OverlapInput } from "./scoping-overlap.ts";
-import { writeCost, type CostInput } from "./scoping-cost.ts";
-import { writeConditions, type ConditionsInput } from "./scoping-conditions.ts";
-import { writePlan, type PlanInput } from "./scoping-plans.ts";
+import { writeOverlap, type OverlapInput } from "../../../../cli/src/scoping-save-overlap.ts";
+import { writeCost, type CostInput } from "../../../../cli/src/scoping-save-cost.ts";
+import { writeConditions, type ConditionsInput } from "../../../../cli/src/scoping-save-conditions.ts";
+import { writePlan, type PlanInput } from "../../../../cli/src/scoping-save-plans.ts";
 import { requestSession } from "./session.ts";
 
 const input = (d: { initiative: string; release: string }) => {
@@ -76,25 +76,7 @@ export const saveJasperMeasure = createServerFn({ method: "POST" })
   .validator((data: MeasureInput) => data)
   .handler(async ({ data }) => {
     const session = await requestSession();
-    if (!session?.person.staff || session.smoke) return { error: "Sign in with an assigned staff account." };
-    const store = await providedStore();
-    try {
-      await writeMeasure(store, staffDirectoryFor(store), session.person, data);
-      return { error: null };
-    } catch (error) {
-      if (error instanceof UsageError || error instanceof AppError) {
-        if (error.message === "Release frozen.") return { error: "This package is frozen. Reload Scoping." };
-        if (error.message.startsWith("held for") || error.message === "Release on hold.")
-          return { error: "Input held for review. Nothing was saved." };
-        if (error.message.startsWith("Looks like"))
-          return { error: "Remove sensitive information and save again." };
-        if (error.message.startsWith("Check measure fields"))
-          return { error: "Check the fields, unique measure keys and numeric limits." };
-        return { error: "Check your assignment and reload the latest version before trying again." };
-      }
-      console.error("Unexpected failure saving Jasper measures");
-      return { error: "Could not confirm the save. Reload Scoping before trying again." };
-    }
+    return saveMeasure(await providedStore(), session, data);
   });
 
 export const saveJasperPlan = createServerFn({ method: "POST" })

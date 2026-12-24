@@ -1,6 +1,6 @@
-import type { Store } from "../../../../cli/src/db/store.ts";
-import { saveScopingPlan } from "../../../../cli/src/scoping-plans.ts";
-import { staffDirectoryFor } from "../../../../cli/src/staff-admin.ts";
+import type { Store } from "./db/store.ts";
+import { saveScopingPlan } from "./scoping-plans.ts";
+import { staffDirectoryFor } from "./staff-admin.ts";
 
 export type PlanChange = { kind: "fallback" | "incident"; expected: number; plan: Record<string, string> };
 export type PlanInput = PlanChange & { initiative: string; release: string; workspace: "live" | "test" };

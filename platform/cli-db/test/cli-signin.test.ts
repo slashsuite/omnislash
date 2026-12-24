@@ -1,3 +1,6 @@
+import { appointGrant } from "../../../apps/cli/src/staff.ts";
+import { scopingFor } from "../../../apps/ob-dashboard/src/server/jasper/scoping-facts.ts";
+import type { ConditionRow } from "../../../apps/cli/src/scoping-conditions.ts";
 import { expect, test } from "bun:test";
 import { chmodSync, mkdirSync, writeFileSync, rmSync, statSync } from "node:fs";
 import { eq } from "drizzle-orm";
@@ -61,7 +64,7 @@ async function story(s: Store) {
       expect((await api("secrets", { name, value: "other" })).status).toBe(403);
     }
     const refused = async (session: string) => {
-      for (const action of ["solo", "process", "intake", "edit-intake", "review-intake", "whoami", "signout"])
+      for (const action of ["scoping", "solo", "process", "intake", "edit-intake", "review-intake", "whoami", "signout"])
         expect((await api("person/" + action, { email }, session)).status).toBe(403);
     };
     await refused("");
@@ -280,6 +283,44 @@ async function intakeCommands(s: Store, base: string, run: (...args: string[]) =
     await Bun.write(file, JSON.stringify({ cases: 60, people: 4, median: 6.1, source: "Work register", method: "Timed cases", measuredBy: "PM with team" }));
     await baseline(pm, "baseline-totals", file);
     await baseline(pm, "baseline-sign");
+    const architect = await login("architect");
+    await q.insert(t.staffRole).values({ role: "architect", email: architect.email, set_by: "CEO", set_at: at });
+    const scoping = async (actor = pm) => {
+      const response = await call(actor, "scoping", "--json");
+      expect(response.err).toBe("");
+      return JSON.parse(response.out);
+    };
+    const day = { success: { op: "<", value: 5 }, failure: { op: ">=", value: 9 } };
+    const firstScope = await scoping();
+    const ownerScope = await scoping(owner);
+    const rows = firstScope.conditions.rows.map((row: ConditionRow) => ({
+      ...row, owner: "Manager", evidence: "Log", passRule: "Reviewed", validity: "One month",
+    }));
+    const measureError = "Check your assignment and reload";
+    const stageError = "Editing requires active, unfrozen Scoping";
+    const edits = [
+      [pm, "measure", "define", { register: "Orders", countRule: "Once", exclusions: [], qualityLimits: ["Unique"],
+        sample: "All", savingsFormula: "Hours saved", measures: [{ key: "Time", unit: "min" }] }, measureError, measureError, measureError],
+      [owner, "measure", "limits", [{ key: "Time", day30: day, day90: day }], measureError, measureError, measureError],
+      [pm, "measure", "sign", null, measureError, measureError, measureError],
+      [owner, "measure", "sign", null, measureError, measureError, measureError],
+      [pm, "plan", "fallback", { action: "Use paper", level: "Branch", afterStepThree: "Reconcile", owner: requester.email },
+        "assigned PM", "This plan changed", stageError],
+      [pm, "plan", "incident", { responsibleParty: "Branch", io: "Officer", deputyIo: "Deputy", operator: "Clerk",
+        contain: "Disconnect", preserveEvidence: "Keep logs", routeToIo: "Call officer", noticeDecision: "Assess impact" },
+        "assigned PM", "This plan changed", stageError],
+      [pm, "conditions", "", { rows }, "assigned PM", "This plan changed", stageError],
+      [pm, "pm-overlap", "", { confirmed: true, dueOn: at.slice(0, 10) }, "assigned PM", "Scope or review changed", "Could not confirm the save"],
+      [architect, "cost", "", { estimate: "Two days" }, "Sign in as an architect", "This estimate changed", stageError],
+    ] as const;
+    const submit = async (edit: typeof edits[number], actor: typeof pm, versions: Record<string, string>) => {
+      const [, verb, kind, data] = edit;
+      if (data) await Bun.write(file, JSON.stringify(data));
+      return call(actor, verb, ...(kind ? [kind] : []), ...(data ? [file] : []),
+        "--version", versions[verb === "plan" ? kind : verb]!, "--json");
+    };
+    for (const edit of edits)
+      expect((await submit(edit, edit[0], firstScope.versions)).err).toContain(edit[6]);
     await baseline(owner, "advance");
     const final = await read();
     expect(final.stage).toBe(3);
@@ -287,11 +328,44 @@ async function intakeCommands(s: Store, base: string, run: (...args: string[]) =
     expect((await call(pm, "baseline-sign", "--version", final.version)).err).toContain("Active stage 2 required");
     expect(await read()).toEqual(final);
     expect(await writes()).toHaveLength(events.length);
+    await appointGrant(s, staffDirectoryFor(s), owner.email, { kind: "fallback_owner", releaseId, grantee: requester.email });
+    const checks = ["check-5", "check-9", "check-10", "overlap", "cost"];
+    let current = await scoping();
+    for (const id of checks) expect(current.checks.find((c: { id: string }) => c.id === id).gaps.length).toBeGreaterThan(0);
+    for (const edit of edits) {
+      const { versions } = edit[0] === owner ? await scoping(owner) : current;
+      if (edit[2] === "sign") {
+        const stale = edit[0] === owner ? ownerScope : firstScope;
+        expect((await submit(edit, edit[0], stale.versions)).err).toContain(measureError);
+      }
+      expect((await submit(edit, io, versions)).err).toContain(edit[4]);
+      expect((await submit(edit, edit[0], versions)).err).toBe("");
+      expect((await submit(edit, edit[0], versions)).err).toContain(edit[5]);
+      current = await scoping();
+    }
+    const dashboard = await scopingFor(s, pm, key, "R1", pm.personId);
+    if (!dashboard.signedIn || !dashboard.view) throw new Error("Missing dashboard Scoping view");
+    expect(current).toMatchObject(JSON.parse(JSON.stringify(dashboard.view)));
+    for (const id of checks) expect(dashboard.view.checks.find(c => c.id === id)).toMatchObject({ pass: true, gaps: [] });
+    expect((await run("project", "scoping", releaseId)).out).toContain("Two days");
+    const outsider = await login("external");
+    await q.update(t.signinPerson).set({ email: "external@outside.test" }).where(eq(t.signinPerson.id, outsider.personId));
+    expect((await call(outsider, "scoping")).err).toContain("Active staff required");
     await q.insert(t.staffRole).values({ role: "ceo", email: pm.email, set_by: "CEO", set_at: at });
     await q.update(t.projectRole).set({ email: pm.email }).where(eq(t.projectRole.initiative_key, key));
     expect((await call(io, "solo", "on", pm.email, "Coverage")).err).toContain("CEO");
     expect((await call(pm, "solo", "on", pm.email, "Coverage")).out).toContain("Solo mode on");
     expect((await call(pm, "show")).out).toContain("Solo mode is on");
+    await Bun.write(file, JSON.stringify({ ...edits[0][3], sample: "All new orders" }));
+    expect((await call(pm, "measure", "define", file, "--version", current.versions.measure)).err).toBe("");
+    const solo = await scoping();
+    expect(solo.signAs).toBe("pm");
+    expect(JSON.parse((await submit(edits[2], pm, solo.versions)).out).signedAs).toBe("pm");
+    expect((await submit(edits[2], pm, solo.versions)).err).toContain(measureError);
+    const next = await scoping();
+    expect(next.measure.owner).toBeNull();
+    expect(next.signAs).toBe("business_owner");
+    expect((await call(pm, "measure", "sign", "--version", next.versions.measure)).out).toContain("signed as business owner");
     expect((await call(pm, "solo", "off", "Team joined")).out).toContain("Solo mode off");
   } finally {
     if (home === undefined) delete process.env.HOME;

@@ -10,7 +10,7 @@ import { preparePackage } from "../../cli/test/package-snapshot-story.ts";
 import { at, key } from "../../cli/test/staff-story.ts";
 import { sessionPerson } from "../src/server/jasper/person.ts";
 import { loadScoping } from "../src/server/jasper/scoping-facts.ts";
-import { writePlan, type PlanInput } from "../src/server/jasper/scoping-plans.ts";
+import { writePlan, type PlanInput } from "../../cli/src/scoping-save-plans.ts";
 
 test("only the assigned PM can revise live plans and only check nine changes", async () => {
   const store = sqliteStoreFor(freshDb());

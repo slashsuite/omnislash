@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { ScopingView } from "../../server/jasper/scoping-facts.ts";
-import type { PlanChange } from "../../server/jasper/scoping-plans.ts";
+import type { PlanChange } from "../../../../cli/src/scoping-save-plans.ts";
 
 type Plans = NonNullable<ScopingView["plans"]>;
 export type SavePlan = (change: PlanChange) => Promise<{ error: string | null }>;

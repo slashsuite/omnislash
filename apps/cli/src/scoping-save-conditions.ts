@@ -1,7 +1,7 @@
-import type { ConditionRow } from "../../../../cli/src/scoping-conditions.ts";
-import type { Store } from "../../../../cli/src/db/store.ts";
-import { saveScopingConditions } from "../../../../cli/src/scoping-conditions.ts";
-import { staffDirectoryFor } from "../../../../cli/src/staff-admin.ts";
+import type { ConditionRow } from "./scoping-conditions.ts";
+import type { Store } from "./db/store.ts";
+import { saveScopingConditions } from "./scoping-conditions.ts";
+import { staffDirectoryFor } from "./staff-admin.ts";
 
 export type ConditionsChange = { expected: number; rows: ConditionRow[] };
 export type ConditionsInput = ConditionsChange & { initiative: string; release: string; workspace: "live" | "test" };

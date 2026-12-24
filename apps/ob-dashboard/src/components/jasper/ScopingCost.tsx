@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { CostChange } from "../../server/jasper/scoping-cost.ts";
+import type { CostChange } from "../../../../cli/src/scoping-save-cost.ts";
 import type { ScopingView } from "../../server/jasper/scoping-facts.ts";
 
 export type SaveCost = (change: CostChange) => Promise<{ error: string | null }>;

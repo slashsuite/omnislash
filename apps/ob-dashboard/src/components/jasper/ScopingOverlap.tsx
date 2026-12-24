@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { OverlapChange } from "../../server/jasper/scoping-overlap.ts";
+import type { OverlapChange } from "../../../../cli/src/scoping-save-overlap.ts";
 import type { ScopingView } from "../../server/jasper/scoping-facts.ts";
 
 export type SaveOverlap = (change: OverlapChange) => Promise<{ error: string | null }>;

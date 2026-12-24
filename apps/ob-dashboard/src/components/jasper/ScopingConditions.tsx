@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { ConditionsChange } from "../../server/jasper/scoping-conditions.ts";
+import type { ConditionsChange } from "../../../../cli/src/scoping-save-conditions.ts";
 import type { ScopingView } from "../../server/jasper/scoping-facts.ts";
 
 export type SaveConditions = (change: ConditionsChange) => Promise<{ error: string | null }>;

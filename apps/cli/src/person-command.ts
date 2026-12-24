@@ -1,4 +1,4 @@
-import { intakeCommands, isRequestRef } from "./request-ref.ts";
+import { intakeCommands, scopingCommands, isRequestRef } from "./request-ref.ts";
 import { constants, closeSync, fstatSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -98,6 +98,24 @@ async function file(path: string): Promise<unknown> {
 export async function intakeCommand({ client, args, flags, mode }: ApiCtx, type: keyof typeof intakeCommands) {
   const [, ref, ...values] = args;
   const [first, second] = values;
+  if (Object.hasOwn(scopingCommands, type)) {
+    const read = type === "scoping";
+    const subcommand = type === "measure" || type === "plan";
+    const sign = type === "measure" && first === "sign";
+    if (!isRequestRef(ref) || flags.by !== undefined || flags.email !== undefined || flags.revision !== undefined ||
+      (read ? flags.version !== undefined : !flags.version) ||
+      values.length !== (read ? 0 : subcommand && !sign ? 2 : 1) ||
+      (type === "measure" && !sign && first !== "define" && first !== "limits") ||
+      (type === "plan" && first !== "fallback" && first !== "incident"))
+      throw new UsageError(`usage: ob project ${type} REF ${intakeCommands[type][0]}`);
+    const token = readSession(sessionPath(client.base));
+    const action = { type, ...(subcommand && { kind: first }), ...(!read && { version: flags.version }),
+      ...(!read && !sign && { data: await file(values.at(-1)!) }) };
+    const result = await client.person<{ signedAs?: string }>("scoping", token, { ref, action });
+    if (mode !== "json" && result.signedAs)
+      return print(`${ref}  measure signed as ${result.signedAs === "pm" ? "PM" : "business owner"}`);
+    return print(mode === "json" ? JSON.stringify(result) : read ? JSON.stringify(result, null, 2) : `${ref}  ${type} saved`);
+  }
   if (type === "solo") {
     if (!isRequestRef(ref) || ref.includes("/") || flags.by !== undefined || flags.email !== undefined ||
         (first !== "on" && first !== "off") || values.length !== (first === "on" ? 3 : 2))
