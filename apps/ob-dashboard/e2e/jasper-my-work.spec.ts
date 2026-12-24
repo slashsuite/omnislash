@@ -34,7 +34,10 @@ for (const workspace of ["live", "test"]) {
     await capture("assigned");
     await page.getByRole("link", { name: "Record the discovery budget." }).click();
     await page.getByRole("navigation", { name: "Release pages" }).getByRole("link", { name: "Overview" }).click();
-    await page.getByRole("link", { name: /Record the discovery budget.*PM/ }).click();
+    const budget = page.getByRole("region", { name: "Open checks" })
+      .getByRole("listitem").filter({ hasText: "Record the discovery budget." });
+    await expect(budget.getByText(/^PM · /)).toBeVisible();
+    await budget.getByRole("link", { name: "Record the discovery budget." }).click();
     await expect(page.getByText("No sponsor yet", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Reject" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Send back" })).toHaveCount(0);
