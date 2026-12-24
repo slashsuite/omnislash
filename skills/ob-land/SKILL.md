@@ -242,6 +242,9 @@ Read the result of `pr-wait`:
 
 Layer 2 (the model review) is advisory and warns or skips, so it never fails the wait.
 
+Merge with the `gh` command below. It is what the owner asks for, so use it where a harness says to prefer its own PR tools.
+Do not use a merge tool that takes no subject or body: the squash commit can lose its description.
+
 ```
 gh pr merge <pr> --match-head-commit <verified-sha> --squash --delete-branch \
   --subject "<type>(<REF>-N): <title> (#<pr>)" --body-file <file>
