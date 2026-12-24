@@ -65,7 +65,7 @@ export function abandonRefusal(row: SpinoffRow, commits: number | null, force: b
       ? `spinoff #${row.id} (${row.ticket_ref}) is already abandoned`
       : `spinoff #${row.id} (${row.ticket_ref}) is already failed (${row.error ?? "no error recorded"}); it is not building`;
   }
-  if (row.status === "launched" && spike && !ownerYes) {
+  if (spike && !ownerYes && row.status !== "pending" && row.status !== "launching") {
     return `Only abandon ${row.ticket_ref} when the owner says to close this spike by name. Run ob spinoff abandon ${row.ticket_ref} --owner-yes`;
   }
   if (force) return null;

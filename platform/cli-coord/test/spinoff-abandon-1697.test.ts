@@ -71,17 +71,10 @@ describe("abandonRefusal (1697)", () => {
 });
 
 describe("abandonSpinoff (1697)", () => {
-  test("only the owner can end a launched spike, even with force", async () => {
+  test("a pending spike can still be abandoned", async () => {
     const d = deps();
-    const tags = ["spike"];
-    for (const force of [false, true]) {
-      await expect(abandonSpinoff(row(), d, { tags, force })).rejects.toThrow("--owner-yes");
-      expect(d.calls).toEqual([]);
-    }
-    await abandonSpinoff(row(), d, { tags, ownerYes: true, note: "finished" });
-    expect(d.stamped[0]?.error).toBe("abandoned: the owner's close was given (--owner-yes): finished");
-    await abandonSpinoff(row({ status: "pending", t3_thread_id: null }), d, { tags });
-    expect(d.stamped).toHaveLength(2);
+    await abandonSpinoff(row({ status: "pending", t3_thread_id: null }), d, { tags: ["spike"] });
+    expect(d.stamped).toHaveLength(1);
   });
 
   test("stops the thread, THEN retires the row, THEN finishes the agent", async () => {

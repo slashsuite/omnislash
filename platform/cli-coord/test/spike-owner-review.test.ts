@@ -162,31 +162,34 @@ describe("a spike needs the owner’s explicit close", () => {
     }
   });
 
-  test.each(["local", "api"])("%s abandon requires explicit permission before touching a launched spike", async (mode) => {
-    const { dbPath, id, rowId } = await seed([]);
-    const db = openDb(dbPath);
-    try {
-      const api = createObApi({ store: async () => asStore(db), token: () => ({ token: TOKEN, path: "/unused", reason: null, message: null }) });
-      const abandon = (...flags: string[]) => runCli(dbPath, ["spinoff", "abandon", String(rowId), ...flags], mode === "local" ? {} : {
-        api: { base: BASE, token: TOKEN, transport: async (req) => {
-          const res = await api(new Request(req.url, req));
-          return { status: res.status, body: await res.text() };
-        } },
-      });
-      const before = await getSpinoffRow(db, rowId);
-      for (const flags of [[], ["--force"]]) {
-        expect((await abandon(...flags)).err).toContain("--owner-yes");
-        expect(await getSpinoffRow(db, rowId)).toEqual(before);
-        expect(threadCalls).toEqual([]);
+  test.each(["local", "api"].flatMap((mode) => ["launched", "ready-for-gate"].map((status) => ({ mode, status }))))(
+    "$mode abandon requires explicit permission before touching a $status spike", async ({ mode, status }) => {
+      const { dbPath, id, rowId } = await seed([]);
+      const db = openDb(dbPath);
+      try {
+        const api = createObApi({ store: async () => asStore(db), token: () => ({ token: TOKEN, path: "/unused", reason: null, message: null }) });
+        db.query("UPDATE spinoff SET status = ? WHERE id = ?").run(status, rowId);
+        const abandon = (...flags: string[]) => runCli(dbPath, ["spinoff", "abandon", String(rowId), ...flags], mode === "local" ? {} : {
+          api: { base: BASE, token: TOKEN, transport: async (req) => {
+            const res = await api(new Request(req.url, req));
+            return { status: res.status, body: await res.text() };
+          } },
+        });
+        const before = await getSpinoffRow(db, rowId);
+        for (const flags of [[], ["--force"]]) {
+          expect((await abandon(...flags)).err).toContain("--owner-yes");
+          expect(await getSpinoffRow(db, rowId)).toEqual(before);
+          expect(threadCalls).toEqual([]);
+        }
+        expect((await abandon("--force", "--owner-yes", "--note", "finished")).code).toBe(0);
+        expect(threadCalls).toEqual(["interrupt", "settle"]);
+        expect((await getSpinoffRow(db, rowId))?.error).toBe("abandoned: the owner's close was given (--owner-yes): finished");
+        expect((await getItem(db, id))?.status).toBe("open");
+      } finally {
+        db.close();
       }
-      expect((await abandon("--force", "--owner-yes", "--note", "finished")).code).toBe(0);
-      expect(threadCalls).toEqual(["interrupt", "settle"]);
-      expect((await getSpinoffRow(db, rowId))?.error).toBe("abandoned: the owner's close was given (--owner-yes): finished");
-      expect((await getItem(db, id))?.status).toBe("open");
-    } finally {
-      db.close();
-    }
-  });
+    },
+  );
 
   test("local dry runs refuse the same close", async () => {
     const { dbPath, id, ref } = await seed();

@@ -125,7 +125,7 @@ import { isSpikeTagged } from "../../../../platform/cli-coord/src/spinoff-spike.
 import { runTrialOp } from "../../../../platform/cli-coord/src/spinoff-trial.ts";
 import { tierFitOf, type SpinoffEffort, type SpinoffTier } from "../t3/dispatch.ts";
 import { spinoffLive as readSpinoffLive, type SpinoffLive } from "../../../../platform/cli-coord/src/spinoff-live.ts";
-import { spinoffRowsServingItem } from "../../../../platform/cli-coord/src/spinoff-item.ts";
+import { spinoffRowsServingItem, ticketItemIdFor } from "../../../../platform/cli-coord/src/spinoff-item.ts";
 import { toStoredSpinoffStatus } from "../../../../platform/cli-coord/src/spinoff-vocab.ts";
 import { claimTicketLease, finishAgent, legTicketFor } from "../../../../platform/cli-coord/src/agent-register.ts";
 import { getProject, UnknownTeamError, unknownProjectRefusal } from "../project.ts";
@@ -1827,7 +1827,14 @@ export async function spinoffs(store: Store, query: SpinoffsQuery): Promise<Spin
   // 1513: either spelling filters (a newer client may send `building`); an unknown value passes through
   // unchanged and so matches no row, exactly as before.
   const status = query.status === undefined ? undefined : (toStoredSpinoffStatus(query.status) ?? query.status);
-  return { spinoffs: await listSpinoffs(store, status) };
+  const spinoffs = await listSpinoffs(store, status);
+  // Only the host can disambiguate a legacy dispatch number from a different item's id.
+  for (const row of spinoffs) {
+    if (!row.item_id && (row.status === "launched" || row.status === "ready-for-gate")) {
+      row.item_id = await ticketItemIdFor(store, row.ticket_ref);
+    }
+  }
+  return { spinoffs };
 }
 
 /**
