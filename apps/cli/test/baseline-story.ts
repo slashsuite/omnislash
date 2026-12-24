@@ -104,6 +104,9 @@ export async function baselineStory(s: Store, workspace: "live" | "test" = "test
     for (const role of ["business_owner", "process_owner", "data_owner"] as const)
       await assignProjectRole(s, directory, email, key, role, email);
     await expect(mode(true, "  ")).rejects.toThrow("reason");
+    await expect(mode(true, "Covers ID 8001015009087")).rejects.toThrow("ID number");
+    await expect(mode(true, "Call 0821234567", io)).rejects.toThrow("CEO");
+    expect(await q.select().from(t.heldInput)).toHaveLength(0);
     await expect(mode(true, "on", io)).rejects.toThrow("CEO");
     await endCompanyRole(s, directory, email, "pm", email);
     await expect(mode(true)).rejects.toThrow("five");
@@ -154,6 +157,9 @@ export async function baselineStory(s: Store, workspace: "live" | "test" = "test
     await act({ ...one, method: "Estimate", source: "Owner estimate" });
     await expect(mode(false, "off", io)).rejects.toThrow("CEO");
     await expect(mode(false, " ")).rejects.toThrow("reason");
+    await expect(mode(false, "Covers ID 8001015009087")).rejects.toThrow("ID number");
+    await expect(mode(false, "Call 0821234567")).rejects.toThrow("held");
+    expect(await soloPerson(s, key)).toBe(email);
     await mode(false);
     await expect(act({ ...one, cases: 2 })).rejects.toThrow();
     expect(await read()).toMatchObject({ sr1Solo: true, evidence: { solo: true, people: 1, cases: 1 } });

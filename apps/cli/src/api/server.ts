@@ -739,7 +739,10 @@ export function createObApi(deps: ObApiDeps): (req: Request) => Promise<Response
             await deleteSigninSession(store, token, "cli");
             return json({ ok: true });
           }
-          if (action === "solo") return json(await personSolo(store, person, await readJson(req)));
+          if (action === "solo") {
+            const body = await readJson(req);
+            return json(await writeChannel.run("cli", () => personSolo(store, person, body)));
+          }
           if (action === "process") {
             const body = await readJson(req);
             return json(await writeChannel.run("cli", () => personProcess(store, person, body)));

@@ -8,6 +8,8 @@ import { FLOW_ACTORS, type Role } from "../../../platform/state-machine/src/rele
 import { nowIso } from "./db.ts";
 import { asStore, type Store } from "./db/store.ts";
 import { UsageError } from "./errors.ts";
+import { screenInput } from "./held-input.ts";
+import { checkContent, refusalMessage } from "./sensitive-check.ts";
 import { recordEventFor } from "./events.ts";
 
 type Db = Database | Store;
@@ -305,13 +307,24 @@ async function endSolo(s: Store, key: string, actor: string, ts: string, reason:
   return row;
 }
 
-export function setProjectSolo(db: Store, d: StaffDirectory, who: { personId: number }, key: string,
+export async function setProjectSolo(db: Store, d: StaffDirectory, who: { personId: number }, key: string,
   email: string | undefined, reason: string) {
-  return db.txn("project solo", async s => {
+  async function requireCeo(s: Store) {
     await lockStaff(s);
     const actor = await resolveActor(s, d, who);
     check(actor && actor.companyRoles.includes("ceo"), "Only an active CEO can change solo mode.");
-    check(reason.trim(), "Give a reason for changing solo mode.");
+    return actor;
+  }
+  check(reason.trim(), "Give a reason for changing solo mode.");
+  if (checkContent(reason).verdict !== "pass") {
+    const finding = await screenInput(db, {
+      text: reason, target: "project-solo:" + key + ":reason", by: "person:" + who.personId,
+    }, async s => { await requireCeo(s); });
+    if (finding.verdict === "refuse") throw new UsageError(refusalMessage(finding.kind));
+    if (finding.verdict === "hold") throw new UsageError("Reason held for IO review. Solo mode has not changed.");
+  }
+  return db.txn("project solo", async s => {
+    const actor = await requireCeo(s);
     const ts = nowIso();
     if (email === undefined) {
       check(await endSolo(s, key, actor.email, ts, reason.trim()), "Solo mode is already off.");
