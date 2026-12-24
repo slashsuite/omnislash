@@ -393,7 +393,7 @@ test("Projects keys and request files use the default server without a repo look
 	s.configure();
 	s.team.stop();
 	const servers = new Servers(resolveApiModeConfig());
-	for (const args of [["show", "PRJ-1"], ["create", "request.json"]]) {
+	for (const args of [["edit", "PRJ-1", "patch.json"], ["edit", "TEST-1/R2", "patch.json"], ["show", "PRJ-1"], ["create", "request.json"]]) {
 		expect(await chooseServer(servers, { command: "project", args, flags: {} as Flags, cwd: s.dir })).toEqual({ label: "home" });
 	}
 	expect(hit(s.home, "GET", "/projects")).toBe(false);

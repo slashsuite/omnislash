@@ -30,6 +30,7 @@ import { SPINOFF_EFFORTS, SPINOFF_TIERS, splitTierModel, type SpinoffEffort, typ
 import type { TokenUsage } from "../../../../platform/cli-coord/src/spinoff-tokens.ts";
 import { minuteLimit, startApproval, redeem } from "../cli-approval.ts";
 import { findSigninSession, deleteSigninSession } from "../jasper-signin.ts";
+import { editIntake } from "../release-intake.ts";
 import { reviewIntake } from "../intake-review.ts";
 import { writeChannel } from "../write-channel.ts";
 import { staffDirectoryFor } from "../staff-admin.ts";
@@ -734,6 +735,13 @@ export function createObApi(deps: ObApiDeps): (req: Request) => Promise<Response
           if (action === "signout") {
             await deleteSigninSession(store, token, "cli");
             return json({ ok: true });
+          }
+          if (action === "edit-intake") {
+            const body = await readJson(req);
+            if (Object.keys(body).some(k => !["ref", "fields"].includes(k)))
+              return fail("invalid_request", 400, "Unexpected edit field");
+            const ref = reqString(body, "ref");
+            return json(await writeChannel.run("cli", () => editIntake(store, staffDirectoryFor(store), person, ref, body.fields)));
           }
           if (action === "review-intake") {
             const body = await readJson(req);

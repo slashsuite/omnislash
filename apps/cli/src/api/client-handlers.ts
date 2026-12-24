@@ -1,4 +1,5 @@
-import { personCommand } from "../person-command.ts";
+import { isRequestRef } from "../request-ref.ts";
+import { editIntakeCommand, personCommand } from "../person-command.ts";
 // ob 353: the working loop, run against ob 352's API instead of against a database.
 //
 // Each handler here is the CLIENT half of a command whose data half is an endpoint. It parses the argv it
@@ -1717,6 +1718,7 @@ async function apiTriage(ctx: ApiCtx): Promise<void> {
 // --- 416: already-servable commands -------------------------------------------------------------------
 
 async function apiProject(ctx: ApiCtx): Promise<void> {
+	if (ctx.args[0] === "edit" && isRequestRef(ctx.args[1])) return editIntakeCommand(ctx);
 	if (ctx.args[0] === "show" || ctx.args[0] === "create") return runProjectIntake(ctx, ctx.client);
 	const sub = ctx.args[0];
 	if (sub === "add") {

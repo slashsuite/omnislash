@@ -1,3 +1,4 @@
+import { isRequestRef } from "./request-ref.ts";
 import { and, desc, eq, inArray, isNull, ne } from "drizzle-orm";
 import { intakeChecks, type ReleaseFacts } from "../../../platform/state-machine/src/release-checks.ts";
 import { asStore, type Store } from "./db/store.ts";
@@ -5,7 +6,7 @@ import { nowIso } from "./db.ts";
 import { overlapRecord } from "./overlap.ts";
 import { hasOpenHold } from "./held-input.ts";
 import { smokeSubject } from "./jasper-signin.ts";
-import { UsageError } from "./errors.ts";
+import { AppError, UsageError } from "./errors.ts";
 import { jasperWrite } from "./jasper-write.ts";
 import { createInitiative, openRelease, RELEASE_STAGES } from "./releases.ts";
 import { staffDirectoryFor } from "./staff-admin.ts";
@@ -71,6 +72,46 @@ export async function lockIntakeRows<T>(s: Store, query: PromiseLike<T>, mode: "
 
 type Edit = { initiative: string; release: string; revision: number; fields: Omit<Input, "workspace"> };
 
+async function editableRequest(s: Store, personId: number, key: string, release: string, lock: boolean) {
+  const id = `${key}/${release}`;
+  const { initiative: i, initiativeRelease: r, releaseIntake: a } = s.t;
+  const query = s.q.select({ initiative: i, release: r, request: a }).from(i)
+    .innerJoin(r, eq(r.initiative_key, i.key)).innerJoin(a, eq(a.release_id, r.id))
+    .where(and(eq(i.key, key), eq(r.id, id)));
+  const [row] = lock ? await lockIntakeRows(s, query) : await query;
+  if (!row || row.initiative.smoke_run_id !== null || row.request.requested_by !== `person:${personId}`
+    || !await releaseWorkspace(s, key, release) || await smokeSubject(s, personId))
+    throw new UsageError("You cannot edit this request");
+  if (row.release.state !== "active" || row.release.stage !== 1) throw new UsageError("This release is no longer in active Intake");
+  return row;
+}
+
+export async function editIntake(s: Store, directory: StaffDirectory, person: { personId: number }, ref: string, patch: unknown) {
+  if (!isRequestRef(ref)) throw new UsageError("Invalid request ref");
+  if (!patch || typeof patch !== "object" || Array.isArray(patch)) throw new UsageError("Expected a JSON object");
+  if (Object.keys(patch).some(k => ![...required, "timePerItem"].includes(k))) throw new UsageError("Unexpected request field");
+  const [key, release = "R1"] = ref.split("/");
+  const initiative = key!;
+  const { initiative: i, request: a } = await editableRequest(s, person.personId, initiative, release, false);
+  const current = {
+    title: i.title, business: i.business, problem: a.problem, whoToday: a.who_today,
+    volume: a.volume, success: a.success, safeExample: a.safe_example, timePerItem: a.time_per_item ?? "",
+  };
+  const fields = { ...current, ...patch };
+  validate(fields);
+  fields.timePerItem = fields.timePerItem.trim();
+  const changed = ([...required, "timePerItem"] as const).filter(k => fields[k] !== current[k]);
+  const edit = { initiative, release, fields, revision: a.revision };
+  if (!changed.length) {
+    if (!await resolveActor(s, directory, { personId: person.personId })) throw new AppError("not an active staff member");
+    const row = await editableRequest(s, person.personId, initiative, release, false);
+    if (row.request.revision !== a.revision) throw new UsageError("This request changed. Reload before editing again.");
+  } else {
+    edit.revision = (await saveRequest(s, directory, person, edit)).revision;
+  }
+  return { ref: a.release_id, revision: edit.revision, fields, changed, reviewReopened: changed.length > 0 };
+}
+
 export async function saveRequest(db: Db, directory: StaffDirectory, { personId }: { personId: number }, edit: Edit) {
   const { initiative: key, release, revision, fields } = edit;
   if (typeof key !== "string" || typeof release !== "string" || !Number.isSafeInteger(revision) || revision < 1)
@@ -81,18 +122,11 @@ export async function saveRequest(db: Db, directory: StaffDirectory, { personId 
   const id = `${key}/${release}`;
   const stale = "This request changed. Reload before editing again.";
   async function check(s: Store, lock: boolean) {
-    const { initiative: i, initiativeRelease: r, releaseIntake: a } = s.t;
-    const query = s.q.select({ initiative: i, release: r, request: a }).from(i)
-      .innerJoin(r, eq(r.initiative_key, i.key)).innerJoin(a, eq(a.release_id, r.id))
-      .where(and(eq(i.key, key), eq(r.id, id)));
-    const [row] = lock ? await lockIntakeRows(s, query) : await query;
-    if (!row || row.initiative.smoke_run_id !== null || row.request.requested_by !== `person:${personId}`
-      || !await releaseWorkspace(s, key, release) || await smokeSubject(s, personId))
-      throw new UsageError("You cannot edit this request");
-    if (row.release.state !== "active" || row.release.stage !== 1) throw new UsageError("This release is no longer in active Intake");
+    const row = await editableRequest(s, personId, key, release, lock);
     if (row.request.revision !== revision) throw new UsageError(stale);
     const changed = fields.title !== row.initiative.title || fields.business !== row.initiative.business;
     if (changed) {
+      const r = s.t.initiativeRelease;
       const [other] = await s.q.select({ id: r.id }).from(r).where(and(eq(r.initiative_key, key), ne(r.id, id))).limit(1);
       if (other) throw new UsageError("Title and business are shared with another release and cannot be changed");
     }

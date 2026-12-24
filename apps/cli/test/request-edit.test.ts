@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { sqliteStoreFor } from "../src/db/store.ts";
 import { createSigninSession } from "../src/jasper-signin.ts";
-import { createRequest, intakeView, saveRequest } from "../src/release-intake.ts";
+import { createRequest, editIntake, intakeView, saveRequest } from "../src/release-intake.ts";
 import { openRelease } from "../src/releases.ts";
 import { freshDb } from "./helpers.ts";
 
@@ -142,5 +142,30 @@ test("screening cannot hold a draft after the stage or revision changes during a
       const e = s.t.event;
       expect(await s.q.select().from(e).where(eq(e.type, "held_input.held"))).toEqual([]);
     }
+  } finally { db.close(); }
+});
+
+test("partial Intake edits enforce access before returning unchanged fields", async () => {
+  const { db, s, person, edit, signIn, releaseId } = await fixture();
+  try {
+    const patch = (fields: unknown, caller = person) => editIntake(s, directory, caller, releaseId, fields);
+    const before = await s.q.select().from(s.t.releaseIntake);
+    const other = await signIn("other");
+    for (const volume of ["Daily", "Weekly"])
+      await expect(patch({ volume }, other)).rejects.toThrow("cannot edit");
+    await expect(patch({ workspace: "live" })).rejects.toThrow("Unexpected");
+    await expect(patch({ problem: " " })).rejects.toThrow("required");
+    await expect(editIntake(s, { employment: async () => "suspended" }, person, releaseId, {})).rejects.toThrow("active staff");
+    expect(await patch({ timePerItem: " One minute " })).toMatchObject({ changed: [], revision: 1 });
+    await openRelease(s, edit.initiative);
+    await expect(patch({ title: "Other" })).rejects.toThrow("shared");
+    await s.q.update(s.t.initiative).set({ smoke_run_id: crypto.randomUUID() });
+    await expect(patch({})).rejects.toThrow("cannot edit");
+    await s.q.update(s.t.initiative).set({ smoke_run_id: null });
+    await s.q.update(s.t.initiativeRelease).set({ stage: 2 });
+    for (const volume of ["Daily", "Weekly"])
+      await expect(patch({ volume })).rejects.toThrow("active Intake");
+    expect(await s.q.select().from(s.t.releaseIntake)).toEqual(before);
+    expect(await s.q.select().from(s.t.event).where(eq(s.t.event.type, "jasper.write"))).toHaveLength(1);
   } finally { db.close(); }
 });

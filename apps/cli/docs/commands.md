@@ -57,6 +57,7 @@ for repair and conflict handling.
 | `tag <id> <tag>... [--repo <r>]` | Add tags. `--repo` also sets the item's repo/project (alias of `--project`), so a classification + its repo are recorded together. See [Work-classification tags](#work-classification-tags). |
 | `untag <id> <tag>...` | Remove tags. |
 | `project create <file.json> --by <email> [--json]` | Admins can [create a project request](#create-a-project-request) at stage 1 Intake. |
+| `project edit PRJ-n[/Rm] <file.json> [--json]` | After `ob signin`, edit your own active Intake request (also TEST-n, defaults to R1). Supply only changed fields. Empty `timePerItem` clears it. A change opens review for the new revision. JSON includes stored fields. |
 | `project show <PRJ-n[/Rn]> [--json]` | Show stage, checks, role holders and next actions for a Live or Test release (admin only). A bare key selects the only active or paused release. |
 | `release list [--stage <n>] [--status active\|paused\|closed] [--limit <n>] [--json]` | Admin-only release register across all businesses. Counts cover all matches before the limit. |
 | `release snapshots <release-id>`, `release snapshot <snapshot-id>`, `release compare <snapshot-id> [<key>...]` (each accepts `--json`) | Admins can list frozen packages newest first, inspect frozen content and compare revisions (same, changed, new or gone). Only a signed-in PM can freeze during Scoping. There is no freeze screen or command yet. |

@@ -1,3 +1,4 @@
+import { isRequestRef } from "../request-ref.ts";
 import type { ReleaseShowResponse, RequestReleaseResponse } from "../api/contract.ts";
 import type { Ctx } from "../ctx.ts";
 import { asStore } from "../db/store.ts";
@@ -25,7 +26,7 @@ export async function runProjectIntake(ctx: Pick<Ctx, "flags" | "args" | "mode">
     return render(result, [ctx.mode === "quiet" ? result.key : `${result.key}  ${result.releaseId}  ${result.path}`]);
   }
   if (action === "show") {
-    if (!id || keys.length || !/^(PRJ|TEST)-\d+(?:\/R[1-9]\d*)?$/.test(id))
+    if (!isRequestRef(id) || keys.length)
       throw new UsageError("usage: ob project show <PRJ-n[/Rn]> [--json]");
     const row = await load.showRelease(id);
     return render(row, [

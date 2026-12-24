@@ -159,5 +159,7 @@ test("repo commands reserve project keys on add and rename and still edit ordina
   expect((await add("stock")).code).toBe(0);
   expect((await repo("rename", "stock", "Prj 42")).err).toContain("reserved");
   expect((await repo("edit", "stock", "--stage", "beta")).code).toBe(0);
+  expect((await repo("edit", "stock", "--kind", "home")).code).toBe(0);
+  expect((await s.q.select().from(s.t.project))[0]?.kind).toBe("home");
   await s.close();
 });
