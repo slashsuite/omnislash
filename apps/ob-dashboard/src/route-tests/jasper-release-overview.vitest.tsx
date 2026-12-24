@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import type { ComponentProps } from "react";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 import { ReleaseOverview } from "../components/jasper/ReleaseOverview.tsx";
 
@@ -29,7 +29,7 @@ const href = (name: RegExp) => screen.getByRole("link", { name }).getAttribute("
 it("routes stage and next to the supported read page and respects inactive states", () => {
   const { rerender } = render(<ReleaseOverview data={release} />);
   for (const [stage, path, next] of [
-    [1, "/intake", "Record the discovery budget."], [2, "/current-process", "Open Current process"],
+    [2, "/current-process", "Open Current process"],
     [3, "/scoping", "Record the cost estimate."], [4, "/gate", "Open Scoped gate"],
     [5, "/projects/test/steering", "Open Steering"], [6, "/gate", "Open Scoped gate"], [7, "/gate", "Open Scoped gate"],
   ] as const) {
@@ -46,36 +46,52 @@ it("routes stage and next to the supported read page and respects inactive state
   }
 });
 
-it("links counts and every failed check to its own area with verified name or role", () => {
-  render(<ReleaseOverview data={release} />);
-  expect(href(/^Stage 1 · Intake 1 day$/)).toBe(base + "/intake");
-  expect(href(/^Intake review 3\/4/)).toBe(base + "/intake");
+it("keeps actions, owners, questions and overdue checks ahead of collapsed figures", () => {
+  const intake: typeof overview.intake = { passed: 2, total: 4, waiting: [
+    ...overview.intake!.waiting, { id: "overlap", role: "PM", text: "Review overlap.", name: "Jo" },
+  ] };
+  render(<ReleaseOverview data={{ ...release, overview: { ...overview, intake, overdue: 1 } }} />);
+  screen.getByText("Intake · 2 checks open");
+  screen.getByText("2 of 4 passed · 1 day in stage");
+  const fold = screen.getByRole("button", { name: "Scoping and questions", expanded: false });
+  const checks = within(screen.getByRole("region", { name: "Open checks" }));
+  const [budget, overlap] = checks.getAllByRole("listitem");
+  within(budget!).getByText("PM · No verified name");
+  within(overlap!).getByText("PM · Jo");
+  expect(href(/^Record the discovery budget/)).toBe(base + "/intake#action-budget");
+  expect(href(/^Review overlap/)).toBe(base + "/intake#action-overlap");
+  expect(href(/^Record the cost estimate/)).toBe(base + "/scoping#action-cost");
+  screen.getByText("Architect · Sam Lee");
+  screen.getByText("Overdue checks 1");
+  screen.getByRole("region", { name: "Next questions" });
+  screen.getByRole("region", { name: "Open questions by owner" });
+  fireEvent.click(fold);
   for (const name of [/^Freeze readiness 12\/13/, /^Open questions 2/, /^Scope 12 in · 4 out/])
     expect(href(name)).toBe(base + "/scoping");
-  expect(href(/^Record the discovery budget\. PM$/)).toBe(base + "/intake#action-budget");
-  expect(href(/^Record the cost estimate\. Sam Lee Architect$/)).toBe(base + "/scoping#action-cost");
 });
 
 it("distinguishes passing checks from unavailable facts", () => {
   const passed = { passed: 1, total: 1, waiting: [] };
   const all = { ...overview, intake: passed, scoping: passed };
   const { rerender } = render(<ReleaseOverview data={{ ...release, overview: all }} />);
-  expect(href(/^Next step Open Intake/)).toBe(base + "/intake");
-  expect(screen.getByText("All checks passed.")).toBeTruthy();
+  screen.getByText("All Intake checks passed.");
   rerender(<ReleaseOverview data={{ ...release, stage: 3, overview: all }} />);
+  screen.getByText("All checks passed.");
   expect(href(/^Next step Open Scoping/)).toBe(base + "/scoping");
   rerender(<ReleaseOverview data={{ ...release, overview: {
     days: null, scope: null, questions: null, blocking: null, questionTotal: null, nextQuestions: null, questionOwners: [], intake: null, scoping: null,
   } }} />);
   expect(screen.queryByText("All checks passed.")).toBeNull();
-  expect(screen.getAllByText("Unavailable")).toHaveLength(10);
+  screen.getByText("Intake checks unavailable");
+  screen.getByText("Overdue checks unavailable");
+  screen.getByRole("button", { name: "Scoping and questions", expanded: false });
   expect(screen.queryByRole("progressbar")).toBeNull();
   expect(screen.queryByText("No open questions")).toBeNull();
   expect(screen.getByText(/Days unknown/)).toBeTruthy();
 });
 
 it("labels progress with the exact counts and links dated and undated questions to this release", () => {
-  render(<ReleaseOverview data={release} />);
+  render(<ReleaseOverview data={{ ...release, stage: 3 }} />);
   screen.getByRole("img", { name: "Question closure: Closed 1, Not blocking 1, Blocking 1" });
   screen.getByText("Overdue");
   const scope = screen.getByRole("img", { name: "Scope decisions: In 12, Out 4, Undecided 4" });
@@ -96,10 +112,10 @@ it("labels progress with the exact counts and links dated and undated questions 
 
 it("shows completed progress and omits bars for empty registers", () => {
   const complete = { ...overview, questions: 0, blocking: 0, nextQuestions: [], questionOwners: [], scope: { in: 1, out: 2, total: 3 } };
-  const { rerender } = render(<ReleaseOverview data={{ ...release, overview: complete }} />);
+  const { rerender } = render(<ReleaseOverview data={{ ...release, stage: 3, overview: complete }} />);
   expect(screen.getAllByText("3/3")).toHaveLength(2);
   expect(screen.getByText("No open questions")).toBeTruthy();
-  rerender(<ReleaseOverview data={{ ...release, overview: {
+  rerender(<ReleaseOverview data={{ ...release, stage: 3, overview: {
     ...complete, questionTotal: 0, scope: { in: 0, out: 0, total: 0 },
   } }} />);
   expect(screen.getAllByText("No items")).toHaveLength(2);
