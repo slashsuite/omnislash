@@ -291,6 +291,44 @@ export function endCompanyRole(db: Db, d: StaffDirectory, by: string, role: Comp
     return (await s.q.update(t).set({ ended_at: ts, ended_by: a.email }).where(eq(t.id, row.id)).returning())[0]!;
   });
 }
+export async function soloPerson(s: Store, key: string) {
+  const t = s.t.projectSolo;
+  const [row] = await s.q.select().from(t).where(and(eq(t.initiative_key, key), isNull(t.ended_at)));
+  return row?.person;
+}
+
+async function endSolo(s: Store, key: string, actor: string, ts: string, reason: string) {
+  const t = s.t.projectSolo;
+  const [row] = await s.q.update(t).set({ ended_at: ts, ended_by: actor, end_reason: reason })
+    .where(and(eq(t.initiative_key, key), isNull(t.ended_at))).returning();
+  if (row) await recordEventFor(s, { ts, source: "staff", type: "staff.solo_ended", actor, payload: row });
+  return row;
+}
+
+export function setProjectSolo(db: Store, d: StaffDirectory, who: { personId: number }, key: string,
+  email: string | undefined, reason: string) {
+  return db.txn("project solo", async s => {
+    await lockStaff(s);
+    const actor = await resolveActor(s, d, who);
+    check(actor && actor.companyRoles.includes("ceo"), "Only an active CEO can change solo mode.");
+    check(reason.trim(), "Give a reason for changing solo mode.");
+    const ts = nowIso();
+    if (email === undefined) {
+      check(await endSolo(s, key, actor.email, ts, reason.trim()), "Solo mode is already off.");
+      return;
+    }
+    const person = await employed(d, email);
+    const roles = await projectRoles(s, key);
+    check(Object.keys(assigners).every(role => roles.some(r => r.role === role && r.email === person)),
+      "The named person must hold all five project roles.");
+    check(!await soloPerson(s, key), "Solo mode is already on.");
+    const payload = { id: crypto.randomUUID(), initiative_key: key, person, enabled_by: actor.email,
+      enabled_at: ts, reason: reason.trim() };
+    await s.q.insert(s.t.projectSolo).values(payload);
+    await recordEventFor(s, { ts, source: "staff", type: "staff.solo_enabled", actor: actor.email, payload });
+  });
+}
+
 function changeProject(
   db: Db,
   d: StaffDirectory,
@@ -321,6 +359,7 @@ function changeProject(
       );
       const old = rows.find((r) => r.role === role);
       if (old) {
+        await endSolo(s, key, a.email, ts, "Project role changed: " + role);
         const [ended] = await s.q
           .update(t)
           .set({ ended_by: a.email, ended_at: ts })

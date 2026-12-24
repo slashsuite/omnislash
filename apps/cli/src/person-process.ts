@@ -2,7 +2,7 @@ import { processRecord, writeProcess } from "./current-process.ts";
 import { intakeView, releaseWorkspace } from "./release-intake.ts";
 import { staffDirectoryFor } from "./staff-admin.ts";
 import { baselineView, writeBaseline } from "./baseline.ts";
-import { ioRouting, mayDecide, ownsWrite, resolveActor } from "./staff.ts";
+import { soloPerson, ioRouting, mayDecide, ownsWrite, resolveActor } from "./staff.ts";
 import type { Store } from "./db/store.ts";
 import { UsageError } from "./errors.ts";
 import { smokeSubject } from "./jasper-signin.ts";
@@ -40,7 +40,7 @@ export async function currentProcessView(s: Store, personId: number, data: { ini
     state: release.state,
     hold,
     record,
-    baseline,
+    baseline: { ...baseline, soloMode: await soloPerson(s, data.initiative) === actor.email },
     canAgree: open && !baseline.hold && !!signer && mayDecide(signer, "agree_baseline"),
     canApprove:
       open && !baseline.hold && mayDecide(actor, "approve_staff_record_rule") && [...route.io, ...route.deputyIo].includes(actor.email),
@@ -75,7 +75,11 @@ export async function personProcess(s: Store, person: { personId: number }, body
     if (view.kind === "early") throw new UsageError("Active stage 2 required");
     if (view.kind !== "ok") throw new UsageError(view.kind === "denied" ? "Active staff required" : "Release not found");
     const { version, ...baseline } = view.baseline;
-    return { ...view, baseline, version: Buffer.from(JSON.stringify(version)).toString("base64url") };
+    return { ...view, baseline: {
+      ...baseline,
+      ...(baseline.sr1Solo && { sr1Label: "Solo sign-off" }),
+      ...(baseline.evidence?.solo && { label: "Solo sign-off" }),
+    }, version: Buffer.from(JSON.stringify(version)).toString("base64url") };
   }
   if (type === "save" || type === "data" || type === "process") {
     fields(a, type === "save" ? ["type", "revision", "evidence"] : ["type", "revision"]);

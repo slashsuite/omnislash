@@ -68,6 +68,8 @@ for repair and conflict handling.
 | `project popia-sign REF <item-id> cleared\|not_applicable\|adverse --revision N --item-revision M [--json]` | Decide a POPIA item. |
 | `project popia-reopen REF <item-id> <reason> --revision N --item-revision M [--json]` | Reopen a decided item. |
 | `project advance REF --revision N [--json]` | Start discovery from Intake. |
+| `project solo PRJ-n on <email> <reason>` | Signed-in CEO enables solo mode for the holder of all five project roles. |
+| `project solo PRJ-n off <reason>` | Signed-in CEO ends solo mode. Past sign-offs keep their labels. |
 | `project process REF [--json]` | Read evidence, record.revision, permissions and the opaque version V. |
 | `project process-save REF <evidence.json> --revision N` | PM saves the process and data map. Start at 0. |
 | `project process-validate REF process\|data --revision N` | The respective owner validates the reviewed revision. |

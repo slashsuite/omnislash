@@ -765,7 +765,7 @@ export class ApiClient {
 		}
 	}
 
-	person<T>(action: "whoami" | "signout" | "review-intake" | "edit-intake" | "intake" | "process", session: string, body?: unknown) {
+	person<T>(action: "whoami" | "signout" | "review-intake" | "edit-intake" | "intake" | "process" | "solo", session: string, body?: unknown) {
 		return this.call<T>("POST", "/person/" + action, body, [session], session);
 	}
 

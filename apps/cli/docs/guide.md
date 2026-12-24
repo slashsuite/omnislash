@@ -1935,6 +1935,10 @@ For Intake review, run `ob signin` with your own account. Use `ob project intake
 
 Live baseline collection uses South African public holidays for 2026 and 2027. Add the next year to `apps/cli/src/sa-holidays.ts` before 1 January SAST. Weekends and holidays affect day counts only. Test uses a synthetic calendar.
 
+Solo mode starts off. A signed-in CEO can run `ob project solo PRJ-n on <email> "One operator"` when that person is sponsor, PM, business owner, process owner and data owner. Use the project key without a release suffix. Test projects use TEST-n. Check the setting with `ob project show`. Run `ob project solo PRJ-n off "Team joined"` to end it. Changing a project assignment ends it permanently for that activation.
+
+The named PM can sample one person. Only Estimate allows one case. To check their own pack item or approve their own SR-1 or SR-4, the named person must also be the IO. Deputies cannot self-approve. Changes and exceptions are audited. The dashboard keeps the “Solo sign-off” label after mode ends. The process JSON labels SR-1 and the baseline.
+
 For Current process, each person runs `ob signin` and reviews `ob project process REF --json` before acting. Use `record.revision` for N and copy the top-level `version` unchanged for V. Read again after each change. If a write is stale, review the new evidence before retrying.
 
 1. The PM runs `ob project process-save REF evidence.json --revision N` (initially 0). Use field names and locations only. For example, `{"steps":[{"path":"Main","step":"Print","lane":"Packing"}],"exceptions":[],"noExceptions":true,"handoffs":[],"noHandoffs":true,"fields":[{"name":"Label","location":"Desk","source":"Register","sensitive":false,"handling":"Retain"}]}`.

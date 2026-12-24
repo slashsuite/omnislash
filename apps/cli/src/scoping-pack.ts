@@ -4,7 +4,7 @@ import type { Store } from "./db/store.ts";
 import { smokeSubject } from "./jasper-signin.ts";
 import { type PackRecord, type packV2, writePackV2 } from "./pack-v2.ts";
 import { scopingEdit } from "./scoping-guard.ts";
-import { ioRouting, resolveActor, type StaffDirectory } from "./staff.ts";
+import { soloPerson, ioRouting, resolveActor, type StaffDirectory } from "./staff.ts";
 
 type Target = { initiative: string; release: string };
 type Link = { key: string; revision: number };
@@ -35,17 +35,18 @@ export async function readScopingPack(s: Store, directory: StaffDirectory, perso
     .map(({ key, title, revision, covers }) => ({ key, title, revision, covers }));
   const facts = [...pack.facts.claims, ...pack.facts.purposes];
   const link = ({ key, revision }: Link) => ({ key, revision });
-  const items = pack.items.map(({ key, id, author, record, revision }) => {
+  const solo = route.io.includes(actor.email) && await soloPerson(s, initiative) === actor.email;
+  const items = pack.items.map(({ key, id, author, record, revision, review }) => {
     const { evidence, text, reviewer, fields, recipients, lawfulGround, staffRule } = record;
     const fact = facts.find(f => f.key === key)!;
     const reason = !io ? "Only a routed IO or deputy IO can check this item."
       : !editable ? "Checking requires active, unfrozen Scoping."
       : !fact.linksComplete ? "The linked requirement or test changed."
       : fact.ioChecked ? "Already checked."
-      : author === "person:" + personId ? "You wrote this version, so another person must check it." : null;
+      : !solo && author === "person:" + personId ? "You wrote this version, so another person must check it." : null;
     return { key, expected: id, revision, text, reviewer, fields, recipients, lawfulGround, staffRule,
       links: evidence.kind === "plan" ? { requirement: link(evidence.requirement), criterion: link(evidence.criterion) } : null,
-      checked: fact.ioChecked, complete: fact.linksComplete, canCheck: !reason, reason };
+      ...(review?.solo && { solo: true as const }), checked: fact.ioChecked, complete: fact.linksComplete, canCheck: !reason, reason };
   }).sort((a,b) => a.key.localeCompare(b.key, undefined, { numeric: true }));
   return { available: true as const, items, io, editable, canRecord: editable && pm,
     nextClaim: "C-" + (pack.facts.claims.length + 1), nextPurpose: "P-" + (pack.facts.purposes.length + 1),

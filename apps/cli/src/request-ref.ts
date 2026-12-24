@@ -13,6 +13,7 @@ export const processCommands = {
 } as const;
 
 export const intakeCommands = {
+  solo: ["on <email> <reason> | off <reason>", "CEO enables or ends solo mode for a project"],
   intake: ["", "Show Intake checks, hold, overlap and budget"],
   "overlap-check": ["--revision N --checked YYYY-MM-DD --due YYYY-MM-DD", "Record the PM overlap check"],
   "overlap-match": ["<file.json> --revision N", "Add a match to the latest check"],

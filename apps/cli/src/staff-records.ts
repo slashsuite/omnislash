@@ -7,7 +7,7 @@ import { smokeSubject } from "./jasper-signin.ts";
 import { jasperWrite, type WriteStamp } from "./jasper-write.ts";
 import { popiaAllows } from "./popia.ts";
 import { lockIntakeRows, releaseWorkspace } from "./release-intake.ts";
-import { ioRouting, mayDecide, resolveActor, type StaffDirectory } from "./staff.ts";
+import { lockStaff, soloPerson, ioRouting, mayDecide, resolveActor, type StaffDirectory } from "./staff.ts";
 
 type Rule = "SR-1" | "SR-4";
 type Calendar = { now?: () => Date; holidays?: ReadonlySet<string>; confirmed?: boolean };
@@ -43,6 +43,7 @@ export type Action =
   | { action: "retain"; reason: string; until: string };
 type Scope = { initiative: string; release: string; workspace: "live" | "test"; rule: Rule; revision: number };
 type Evidence = {
+  solo?: boolean;
   applicability: "used" | "unused";
   policy?: Policy;
   declarationRevision?: number;
@@ -168,7 +169,7 @@ function evaluate(e: Evidence | undefined, rule: Rule, today: string, held: bool
 const targetFor = (id: string, rule: Rule) => "staff-record:" + id + ":" + rule;
 export async function staffStatus(s: Store, id: string, rule: Rule, calendar: Calendar = {}) {
   const { revision, evidence } = await read(s, id, rule);
-  return { revision, firstUse: evidence?.firstUse, ...evaluate(evidence, rule, day(calendar), await hasOpenHold(s, targetFor(id, rule))) };
+  return { revision, solo: evidence?.solo, firstUse: evidence?.firstUse, ...evaluate(evidence, rule, day(calendar), await hasOpenHold(s, targetFor(id, rule))) };
 }
 async function canCollect(s: Store, scope: Scope, stage: number, calendar: Calendar) {
   if (!calendar.confirmed || !calendar.holidays) return false;
@@ -198,6 +199,7 @@ function transition(old: Evidence | undefined, input: Scope & Action, today: str
     requireRule(!state.expired && !old?.contested && !old?.objection && !old?.retention && !old?.deleted.length);
     const e: Evidence = old ?? { applicability: "unused", dates: {}, corrected: [], deleted: [] };
     delete e.approvedOn;
+    delete e.solo;
     delete e.approvedApplicationEnd;
     e.declarationRevision = input.revision;
     if (input.action === "unused") {
@@ -240,6 +242,7 @@ function transition(old: Evidence | undefined, input: Scope & Action, today: str
           e.endRevision = input.revision;
           if (e.applicability === "used") {
             delete e.approvedOn;
+            delete e.solo;
             delete e.approvedApplicationEnd;
           }
         }
@@ -379,6 +382,7 @@ export async function writeStaffRecord(
   const decision = action === "approve" ? "approve_staff_record_rule" : "staff_record_expiry";
   let bound: string | undefined;
   async function current(tx: Store) {
+    if (action === "approve") await lockStaff(tx);
     const { q, t } = tx;
     const [person] = await lockIntakeRows(
       tx,
@@ -430,7 +434,7 @@ export async function writeStaffRecord(
     bound = actor.email;
     if (pm) requireRule(actor.roles.includes("pm"));
     else {
-      if (action === "approve") requireRule(!own);
+      if (action === "approve" && own) requireRule(actor.roles.includes("io") && await soloPerson(tx, initiative) === email);
       const route = await ioRouting(tx, directory, at);
       requireRule(mayDecide(actor, decision) && [...route.io, ...route.deputyIo].includes(actor.email));
     }
@@ -454,7 +458,9 @@ export async function writeStaffRecord(
     }
 
     await guard?.(tx);
-    return transition(evidence, input, local.format(now));
+    const next = transition(evidence, input, local.format(now));
+    if (action === "approve" && own) next.solo = true;
+    return next;
   }
   await s.txn("check staff record", current);
   const texts =
@@ -477,8 +483,10 @@ export async function writeStaffRecord(
         await current(tx);
       },
     },
-    async (tx) => {
-      const evidence = JSON.stringify(await current(tx));
+    async (tx, stamp) => {
+      const next = await current(tx);
+      if (action === "approve" && next.solo) stamp.solo = true;
+      const evidence = JSON.stringify(next);
       const t = tx.t.staffRecord;
       const values = { revision: revision + 1, evidence };
       if (!revision) await tx.q.insert(t).values({ ...values, release_id: releaseId, rule });
@@ -585,7 +593,7 @@ export async function staffRuleDetail(s: Store, id: string, rule: Rule, person: 
   const p = e?.policy;
   const policy = p && { purpose: p.purpose, reason: p.reason, ground: p.ground, readers: p.readers,
     notice: p.notice, access: p.access, correction: p.correction, restriction: p.restriction };
-  return { revision, firstUse: e?.firstUse, ...evaluate(e, rule, day(calendar), held), held, own,
+  return { revision, solo: e?.solo, firstUse: e?.firstUse, ...evaluate(e, rule, day(calendar), held), held, own,
     retained: !!e?.retention, applicationEnd: e?.dates.applicationEnd, policy,
     copies: (p?.copies ?? []).map(id => ({ id, deleted: e!.deleted.includes(id) })) };
 }

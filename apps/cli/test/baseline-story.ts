@@ -1,3 +1,5 @@
+import { assignProjectRole, bootstrapCeo, setCompanyRole, setProjectSolo, soloPerson } from "../src/staff.ts";
+import { readScopingStaffRules, saveScopingStaffRule } from "../src/scoping-staff-rules.ts";
 import { eq } from "drizzle-orm";
 import { writeBaseline, baselineView } from "../src/baseline.ts";
 import { staffStatus } from "../src/staff-records.ts";
@@ -8,7 +10,7 @@ import { createSigninSession } from "../src/jasper-signin.ts";
 import { createRequest } from "../src/release-intake.ts";
 import { writeProcess, type Evidence } from "../src/current-process.ts";
 
-export async function baselineStory(s: Store, workspace: "live" | "test" = "test") {
+export async function baselineStory(s: Store, workspace: "live" | "test" = "test", solo = false) {
   const { q, t } = s;
   const directory = { employment: async () => "active" as const };
   const login = async (name: string, subject = name) => ({
@@ -91,7 +93,25 @@ export async function baselineStory(s: Store, workspace: "live" | "test" = "test
   await expect(act({ type: "record" }, await login("pm", "jasper-smoke"))).rejects.toThrow();
   await act({ type: "record" });
   await expect(act({ type: "approve" })).rejects.toThrow();
-  await act({ type: "approve" }, io);
+  const email = "pm@example.test";
+  const mode = (on: boolean, reason = "One operator", actor = pm) =>
+    setProjectSolo(s, directory, actor, key, on ? email : undefined, reason);
+  if (solo) {
+    expect(await soloPerson(s, key)).toBeUndefined();
+    await bootstrapCeo(s, directory, email);
+    await expect(mode(true)).rejects.toThrow("five");
+    await assignProjectRole(s, directory, email, key, "sponsor", email);
+    for (const role of ["business_owner", "process_owner", "data_owner"] as const)
+      await assignProjectRole(s, directory, email, key, role, email);
+    await expect(mode(true, "  ")).rejects.toThrow("reason");
+    await expect(mode(true, "on", io)).rejects.toThrow("CEO");
+    await mode(true);
+    await expect(act({ type: "approve" })).rejects.toThrow();
+    await setCompanyRole(s, directory, email, "io", email);
+    await expect(writeBaseline(s, { employment: async () => "suspended" }, pm,
+      { ...scope, version: (await read()).version, action: { type: "approve" } })).rejects.toThrow();
+    await act({ type: "approve" });
+  } else await act({ type: "approve" }, io);
   await expect(act({ type: "collect" })).rejects.toThrow();
   const manager = { email: "pm@example.test", roles: ["pm" as const], session: true };
   await openChecklist(s, scope, manager);
@@ -121,6 +141,32 @@ export async function baselineStory(s: Store, workspace: "live" | "test" = "test
     return;
   }
   await act({ type: "collect" });
+  if (solo) {
+    const one = { ...totals, people: 1, cases: 1 };
+    await expect(act(one)).rejects.toThrow();
+    await act({ ...one, cases: 2 });
+    await act({ ...one, method: "Estimate", source: "Owner estimate" });
+    await expect(mode(false, "off", io)).rejects.toThrow("CEO");
+    await expect(mode(false, " ")).rejects.toThrow("reason");
+    await mode(false);
+    await expect(act({ ...one, cases: 2 })).rejects.toThrow();
+    expect(await read()).toMatchObject({ sr1Solo: true, evidence: { solo: true, people: 1, cases: 1 } });
+    await mode(true);
+    await q.update(t.initiativeRelease).set({ stage: 3 });
+    for (const [revision, action] of [[0, "unused"], [1, "approve"]] as const)
+      await saveScopingStaffRule(s, directory, pm.personId, { ...scope, rule: "SR-4", revision, action });
+    await assignProjectRole(s, directory, email, key, "data_owner", "io@example.test");
+    await assignProjectRole(s, directory, email, key, "data_owner", email);
+    expect(await soloPerson(s, key)).toBeUndefined();
+    expect(await readScopingStaffRules(s, directory, pm.personId, scope)).toMatchObject({
+      sr1: { solo: true }, sr4: { solo: true },
+    });
+    const events = await q.select().from(t.event);
+    expect(events.filter(e => e.type === "staff.solo_enabled")).toHaveLength(2);
+    expect(events.filter(e => e.type === "staff.solo_ended").map(e => e.actor)).toEqual([email, email]);
+    expect(events.filter(e => e.type === "jasper.write" && JSON.parse(e.payload!).solo)).toHaveLength(4);
+    return;
+  }
   const [collected] = await q.select().from(t.staffRecord);
   const rule = JSON.parse(collected!.evidence);
   const yesterday = new Date(Date.parse(rule.approvedOn) - 86400000).toISOString().slice(0, 10);

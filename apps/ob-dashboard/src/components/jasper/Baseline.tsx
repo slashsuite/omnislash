@@ -11,7 +11,7 @@ export function Baseline({
   canAgree,
   save,
 }: {
-  baseline: Awaited<ReturnType<typeof baselineView>>;
+  baseline: Awaited<ReturnType<typeof baselineView>> & { soloMode?: boolean };
   canEdit: boolean;
   canApprove: boolean;
   canAgree: boolean;
@@ -56,7 +56,7 @@ export function Baseline({
           tracks deletion of both copies.
         </p>
       </details>
-      {b.approvedOn && <p>Approved {b.approvedOn}</p>}
+      {b.approvedOn && <p>Approved {b.approvedOn}{b.sr1Solo && " · Solo sign-off"}</p>}
       {b.firstUse && <p>First collection {b.firstUse}</p>}
       {record && command("record", "Record SR-1")}
       {approve && command("approve", "Approve SR-1")}
@@ -65,7 +65,8 @@ export function Baseline({
         <div className="rounded-lg bg-current/5 p-4">
           <p className="text-2xl font-semibold">{e.median} min per case · {estimated ? "Estimated median" : "team median"}</p>
           <p>
-            {e.cases} cases across {e.people} people · {e.method}
+            {e.cases} {e.cases === 1 ? "case" : "cases"} across {e.people} {e.people === 1 ? "person" : "people"} · {e.method}
+            {e.solo && " · Solo sign-off"}
           </p>
           <p>
             Source · {e.source} · {estimated ? "Estimated by" : "Measured by"} {e.measuredBy}
@@ -106,7 +107,7 @@ export function Baseline({
                   required
                   type="number"
                   name={key}
-                  min={key === "median" ? 0.01 : 2}
+                  min={key === "median" ? 0.01 : b.soloMode && (key === "people" || estimating) ? 1 : 2}
                   step={key === "median" ? 0.01 : 1}
                   max={key === "median" ? 1440 : 1000000}
                   defaultValue={e?.[key]}

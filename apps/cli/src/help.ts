@@ -616,6 +616,11 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
             ? ["Read process for record.revision and the latest version."] : []),
         ],
       }])),
+      solo: {
+        summary: "Change solo mode as the signed-in CEO",
+        usage: ["project solo PRJ-n on <email> <reason>", "project solo PRJ-n off <reason>"],
+        notes: ["The named person must hold all five project roles. Any reassignment ends solo mode."],
+      },
       create: {
         summary: "Request a Projects project for an active staff member (admin only)",
         usage: ["project create <file.json> --by <email> [--json]"],

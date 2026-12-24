@@ -93,7 +93,7 @@ export function ScopingPack({ pack, save }: { pack: Pack; save?: SavePack | unde
         {items.filter(i => i.key.startsWith(next[0]!)).map(item => <article key={item.key} aria-label={item.key}
           className="space-y-2 rounded-lg border border-current/20 p-3">
           <h4 className="font-semibold">{item.key} · Version {item.revision}</h4>
-          <p>{!item.complete ? "Links changed" : item.checked ? "Checked" : "Waiting for IO"}</p>
+          <p>{!item.complete ? "Links changed" : item.checked ? (item.solo ? "Checked · Solo sign-off" : "Checked") : "Waiting for IO"}</p>
           <p className="whitespace-pre-wrap">{item.text}</p>
           <p>Lawful ground: {item.lawfulGround}</p>
           <p>Fields: {item.fields.join(", ")}</p>
