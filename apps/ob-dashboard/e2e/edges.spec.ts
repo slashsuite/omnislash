@@ -15,7 +15,12 @@ test("Home, Queue, Projects and a release share the same left edge", async ({ pa
     for (const path of ["/", "/queue", "/projects", "/projects/releases/PRJ-14/R1"]) {
       await openPage(page, path);
       await expect(heading).toBeVisible();
+      await expect(page.getByRole("main")).toHaveCSS("font-size", "16px");
       await expectNoSideScroll(page, width);
+      if (process.env.SIDEBAR_SHOTS) {
+        const name = path.split("/")[2] === "releases" ? "release" : path.slice(1) || "home";
+        await page.screenshot({ path: `${process.env.SIDEBAR_SHOTS}/${name}-${width}.png`, scale: "css" });
+      }
       if (phone) {
         await expect(rail).toBeHidden();
         await expect(page.getByText("Menu", { exact: true })).toHaveCount(1);

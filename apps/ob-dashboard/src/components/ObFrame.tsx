@@ -67,7 +67,6 @@ export function ObFrame({ children, groups = [] }: { children: ReactNode; groups
   const operations = OPERATIONS.map(page);
   return (
     <AppShell
-      density={projects ? undefined : "compact"}
       bleed="full"
       brand={
         <>
