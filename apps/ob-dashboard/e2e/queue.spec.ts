@@ -81,7 +81,7 @@ test("the queue lists the project's open items in ob next order, banded by prior
 });
 
 test("Queue keeps alerts and status visible when a long team is selected from Menu", async ({ page }) => {
-  const name = "Slash product development and operations";
+  const name = "COMMERCIAL AND INFRASTRUCTURE MANAGEMENT";
   ob("t3", "team", "edit", GROUP_TEAM.name, "--display-name", name);
   try {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -89,7 +89,10 @@ test("Queue keeps alerts and status visible when a long team is selected from Me
     const main = page.getByRole("main");
     await expect(main.getByText("All teams", { exact: true })).toBeVisible();
     await expect(teamPicker(page)).toBeHidden();
-    await selectTeam(page, GROUP_TEAM.name);
+    await page.getByText("Menu", { exact: true }).click();
+    await expect(teamPicker(page)).toBeInViewport({ ratio: 1 });
+    await teamPicker(page).selectOption(GROUP_TEAM.name);
+    await page.keyboard.press("Escape");
     await expect(page).toHaveURL(`/queue?team=${GROUP_TEAM.name}`);
     await expect(main.getByText(`${GROUP_TEAM.icon} ${name}`, { exact: true })).toBeVisible();
     const header = page.getByRole("banner");

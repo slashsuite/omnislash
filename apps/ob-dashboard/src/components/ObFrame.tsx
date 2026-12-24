@@ -85,6 +85,7 @@ export function ObFrame({ children, groups = [] }: { children: ReactNode; groups
       menuControls={!projects && (
         <Select
           aria-label="Team"
+          width="full"
           size="sm"
           value={selectedTeam}
           onChange={onTeamChange}
