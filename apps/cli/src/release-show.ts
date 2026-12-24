@@ -11,7 +11,7 @@ import { RELEASE_STAGES } from "./releases.ts";
 import { scopedGateView } from "./scoped-gate.ts";
 import { loadScoping } from "./scoping-facts.ts";
 import { staffDirectoryFor } from "./staff-admin.ts";
-import { releaseRoles } from "./staff.ts";
+import { releaseRoles, soloPerson } from "./staff.ts";
 
 type Result = Pick<Check, "id" | "label"> & { status: "pass" | "open" | "not evaluated"; reason?: string };
 function result({ id, label, pass }: Check, reason?: string): Result {
@@ -92,6 +92,7 @@ export async function showRelease(s: Store, id: string) {
   const roles = await releaseRoles(s, initiative, person?.email ?? requester);
   let checks: Result[] = [];
   const notes: string[] = [];
+  if (await soloPerson(s, initiative)) notes.push("Solo mode is on");
   const empty = () => jasperFacts({ popia: [], questions: [], risks: [], scope: [], requirements: [], criteria: [] });
   let actions = state === "active" ? await nextActions(s, id, stage, !!roles.sponsor.length) : [];
   if (stage === 1) {

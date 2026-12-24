@@ -86,7 +86,7 @@ export function ScopingStaffRules({ header, rules, save }: {
       <h4 className="font-semibold">{card.rule} · {card === sr1 ? "Timing sample" : "Checker records"}</h4>
       <StatusPill tone={card.completedOn || (card.approvedOn && !card.expired) ? "ok" : "wait"}>{card.state}</StatusPill>
       {card.applicability !== "unknown" && <p>{card.applicability === "unused" ? "Not used" : "Used"}</p>}
-      {card.approvedOn && <p>Approved on {card.approvedOn}</p>}
+      {card.approvedOn && <p>Approved on {card.approvedOn}{card.solo && " · Solo sign-off"}</p>}
       {card.endsOn && <p>{card === sr1 ? "Use ends" : "Application end date"}: {card.endsOn}</p>}
       {card.completedOn && <p>Deletion confirmed on {card.completedOn}</p>}
       <p>Next: {card.next}</p>

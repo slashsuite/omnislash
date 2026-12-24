@@ -20,3 +20,12 @@ test("Live collection requires the current SAST year and can start on election d
     db.close();
   }
 });
+
+test("solo evidence survives off and reassignment", async () => {
+  const db = freshDb();
+  try {
+    await baselineStory(sqliteStoreFor(db), "test", true);
+  } finally {
+    db.close();
+  }
+});

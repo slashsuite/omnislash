@@ -11,7 +11,7 @@ import { jasperFacts } from "./release-facts.ts";
 import { lockIntakeRows, releaseWorkspace } from "./release-intake.ts";
 import { moveRelease } from "./releases.ts";
 import { staffStatus, staffCollectionAllowed, stampBaselineAgreement, writeStaffRecord } from "./staff-records.ts";
-import { resolveActor, ownsWrite, mayDecide, type StaffDirectory } from "./staff.ts";
+import { lockStaff, soloPerson, resolveActor, ownsWrite, mayDecide, type StaffDirectory } from "./staff.ts";
 
 type Scope = { initiative: string; release: string; workspace: "test" | "live" };
 type Totals = {
@@ -34,7 +34,8 @@ function totals(value: Totals): Totals {
     Number.isSafeInteger(cases) &&
       cases <= 1000000 &&
       Number.isSafeInteger(people) &&
-      people >= 2 &&
+      people >= 1 &&
+      (method === "Estimate" || cases >= 2) &&
       people <= cases &&
       Number.isFinite(median) &&
       median > 0 &&
@@ -88,7 +89,7 @@ export async function baselineSnapshot(s: Store, scope: Scope, now = clock) {
   const raw = row ? JSON.parse(row.evidence) : null;
   const evidence =
     raw && validDate(raw.firstCollectionOn)
-      ? { ...totals(raw), firstCollectionOn: String(raw.firstCollectionOn) }
+      ? { ...totals(raw), ...(raw.solo === true && { solo: true as const }), firstCollectionOn: String(raw.firstCollectionOn) }
       : null;
   const current = !!evidence && raw.staffRevision === version.staff && staff.firstUse === evidence.firstCollectionOn;
   const mixed =
@@ -134,6 +135,7 @@ export async function baselineSnapshot(s: Store, scope: Scope, now = clock) {
       allowed,
       ready,
       next,
+      ...(staff.solo && { sr1Solo: true as const }),
       approvedOn: staff.approvedOn ?? null,
       firstUse: staff.firstUse ?? null,
       evidence,
@@ -246,6 +248,7 @@ export async function writeBaseline(
       ...(decision ? { decision: "agree_baseline" as const } : { owner: "edit_process" as const }),
     },
     async (tx, stamp) => {
+      if (data?.people === 1) await lockStaff(tx);
       const { view, facts, person } = await current(tx);
       const actor = await resolveActor(tx, directory, caller, {
         releaseId,
@@ -264,12 +267,16 @@ export async function writeBaseline(
         "Check SR-1 and discovery before collection.",
       );
       if (data) {
+        if (data.people === 1) {
+          requireBaseline(await soloPerson(tx, initiative) === actor.email);
+          stamp.solo = true;
+        }
         await tx.q
           .insert(tx.t.baselineRevision)
           .values({
             release_id: releaseId,
             revision: version.revision + 1,
-            evidence: JSON.stringify({ ...data, firstCollectionOn: view.firstUse, staffRevision: version.staff }),
+            evidence: JSON.stringify({ ...data, solo: stamp.solo, firstCollectionOn: view.firstUse, staffRevision: version.staff }),
             recorded_by: stamp.by,
             recorded_at: at,
           });

@@ -7,7 +7,7 @@ import { checkContent, refusalMessage } from "./sensitive-check.ts";
 import { mayDecide, ownsWrite, resolveActor, type StaffDecision, type StaffDirectory, type WRITE_OWNERS } from "./staff.ts";
 
 export type WriteCaller = { personId: number; session?: false | undefined } | { by: string };
-export type WriteStamp = { by: string; session: boolean; personId?: number; accountable?: string };
+export type WriteStamp = { solo?: boolean; by: string; session: boolean; personId?: number; accountable?: string };
 export type WriteSpec = {
   name: string;
   target: string | (() => Promise<string>);
@@ -87,7 +87,7 @@ export async function jasperWrite<T>(
     // Identical writes in one millisecond each need a stamp. recordEventFor deduplicates them.
     await s.q.insert(s.t.event).values({
       ts: deps.now?.().toISOString() ?? nowIso(), source: "jasper", type: "jasper.write", actor: stamp.by,
-      payload: JSON.stringify({ write: spec.name, target, via: writeChannel.getStore(), session: stamp.session, person_id: stamp.personId, accountable: stamp.accountable }),
+      payload: JSON.stringify({ write: spec.name, target, solo: stamp.solo, via: writeChannel.getStore(), session: stamp.session, person_id: stamp.personId, accountable: stamp.accountable }),
     });
     return result;
   });

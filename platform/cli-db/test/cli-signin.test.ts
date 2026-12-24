@@ -61,7 +61,7 @@ async function story(s: Store) {
       expect((await api("secrets", { name, value: "other" })).status).toBe(403);
     }
     const refused = async (session: string) => {
-      for (const action of ["process", "intake", "edit-intake", "review-intake", "whoami", "signout"])
+      for (const action of ["solo", "process", "intake", "edit-intake", "review-intake", "whoami", "signout"])
         expect((await api("person/" + action, { email }, session)).status).toBe(403);
     };
     await refused("");
@@ -287,6 +287,12 @@ async function intakeCommands(s: Store, base: string, run: (...args: string[]) =
     expect((await call(pm, "baseline-sign", "--version", final.version)).err).toContain("Active stage 2 required");
     expect(await read()).toEqual(final);
     expect(await writes()).toHaveLength(events.length);
+    await q.insert(t.staffRole).values({ role: "ceo", email: pm.email, set_by: "CEO", set_at: at });
+    await q.update(t.projectRole).set({ email: pm.email }).where(eq(t.projectRole.initiative_key, key));
+    expect((await call(io, "solo", "on", pm.email, "Coverage")).err).toContain("CEO");
+    expect((await call(pm, "solo", "on", pm.email, "Coverage")).out).toContain("Solo mode on");
+    expect((await call(pm, "show")).out).toContain("Solo mode is on");
+    expect((await call(pm, "solo", "off", "Team joined")).out).toContain("Solo mode off");
   } finally {
     if (home === undefined) delete process.env.HOME;
     else process.env.HOME = home;

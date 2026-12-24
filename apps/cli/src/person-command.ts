@@ -98,6 +98,15 @@ async function file(path: string): Promise<unknown> {
 export async function intakeCommand({ client, args, flags, mode }: ApiCtx, type: keyof typeof intakeCommands) {
   const [, ref, ...values] = args;
   const [first, second] = values;
+  if (type === "solo") {
+    if (!isRequestRef(ref) || ref.includes("/") || flags.by !== undefined || flags.email !== undefined ||
+        (first !== "on" && first !== "off") || values.length !== (first === "on" ? 3 : 2))
+      throw new UsageError("usage: ob project solo PRJ-n on <email> <reason> | off <reason>");
+    const result = await client.person("solo", readSession(sessionPath(client.base)), {
+      ref, mode: first, ...(first === "on" && { email: second }), reason: values.at(-1),
+    });
+    return print(mode === "json" ? JSON.stringify(result) : `${ref}  Solo mode ${first}`);
+  }
   if (type === "process" || type === "process-save" || type === "process-validate" || type === "sr1"
     || type === "baseline-collect" || type === "baseline-totals" || type === "baseline-sign"
     || (type === "advance" && flags.version !== undefined)) {

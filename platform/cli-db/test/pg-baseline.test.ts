@@ -19,3 +19,20 @@ test(
   },
   spawnBudget(3),
 );
+
+test(
+  "Postgres retains solo evidence",
+  async () => {
+    const lease = await leaseRealPgDb();
+    const store = await openStore({
+      kind: "postgres",
+      connection: lease.options as unknown as Record<string, unknown>,
+    });
+    try {
+      await baselineStory(store, "test", true);
+    } finally {
+      await store.close?.();
+    }
+  },
+  spawnBudget(3),
+);

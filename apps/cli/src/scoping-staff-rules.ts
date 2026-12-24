@@ -4,7 +4,7 @@ import type { Store } from "./db/store.ts";
 import { hasOpenHold } from "./held-input.ts";
 import { smokeSubject } from "./jasper-signin.ts";
 import { scopingEdit } from "./scoping-guard.ts";
-import { ioRouting, resolveActor, type StaffDirectory } from "./staff.ts";
+import { soloPerson, ioRouting, resolveActor, type StaffDirectory } from "./staff.ts";
 import { staffRuleDetail, writeStaffRecord, type Action } from "./staff-records.ts";
 
 type Target = { initiative: string; release: string };
@@ -28,7 +28,7 @@ async function access(s: Store, directory: StaffDirectory, personId: number, rel
   const route = await ioRouting(s, directory);
   const io = [...route.io, ...route.deputyIo].includes(actor.email);
   const pm = actor.roles.includes("pm");
-  return pm || io ? { pm, io, person: { personId, email: actor.email } } : null;
+  return pm || io ? { pm, io, direct: route.io.includes(actor.email), person: { personId, email: actor.email } } : null;
 }
 
 export async function readScopingStaffRules(s: Store, directory: StaffDirectory, personId: number, target: Target, calendar: Calendar = {}) {
@@ -37,6 +37,7 @@ export async function readScopingStaffRules(s: Store, directory: StaffDirectory,
   if (!viewer) return null;
   const { pm, io, person } = viewer;
   const { editable } = await scopingEdit(s, id);
+  const solo = viewer.direct && await soloPerson(s, target.initiative) === person.email;
   async function card(rule: "SR-1" | "SR-4") {
     const d = await staffRuleDetail(s, id, rule, person, calendar);
     const sample = rule === "SR-1";
@@ -50,7 +51,7 @@ export async function readScopingStaffRules(s: Store, directory: StaffDirectory,
     const ioReason = blocked ?? (!io ? "Only the IO or deputy IO can do this." : null);
     const approveReason = ioReason ?? (sample ? "Use Current process." : !d.revision ? "The PM must record the rule first."
       : d.expired ? "This rule has expired." : d.approvedOn ? "Already approved."
-      : d.own ? "You recorded this rule or set its date, so another person must approve it."
+      : d.own && !solo ? "You recorded this rule or set its date, so another person must approve it."
       : missingDate ? "The PM must set the application end date first." : null);
     const deletionReason = ioReason ?? (!sample || !d.expired || !d.copies.some(c => !c.deleted)
       ? "Only expired timing sample copies need confirmation." : null);
@@ -61,7 +62,7 @@ export async function readScopingStaffRules(s: Store, directory: StaffDirectory,
       : d.expired ? sample ? "the IO confirms deletion of both copies." : "the PM cannot renew this rule here."
       : missingDate ? "the PM sets the application end date."
       : d.approvedOn ? "no further action for the PM or IO." : "the IO approves " + rule + ".");
-    return { rule, revision: d.revision, state, next, applicability: d.applicability, policy: d.policy,
+    return { rule, ...(d.solo && { solo: true as const }), revision: d.revision, state, next, applicability: d.applicability, policy: d.policy,
       endsOn: d.endsOn, approvedOn: d.approvedOn, completedOn: d.completedOn, expired: d.expired,
       copies: d.copies.map(({ deleted }, index) => ({ number: index + 1, deleted })),
       canRecord: !recordReason, recordReason, canSetDate: !dateReason, dateReason,

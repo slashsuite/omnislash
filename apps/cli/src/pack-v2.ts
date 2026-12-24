@@ -8,7 +8,7 @@ import { smokeSubject } from "./jasper-signin.ts";
 import { jasperWrite } from "./jasper-write.ts";
 import { jasperFacts } from "./release-facts.ts";
 import { lockIntakeRows, releaseWorkspace } from "./release-intake.ts";
-import { ioRouting, resolveActor, type StaffDirectory } from "./staff.ts";
+import { soloPerson, ioRouting, resolveActor, type StaffDirectory } from "./staff.ts";
 
 type Release = { initiative: string; release: string };
 type PlanLink = { key: string; id: string; revision: number };
@@ -117,8 +117,10 @@ export async function writePackV2(s: Store, directory: StaffDirectory, personId:
     const items = await current(tx, releaseId);
     const old = items.find(item => item.key === key);
     valid((old?.id ?? null) === expected, "Stale pack revision");
+    let solo = false;
     if (change.action === "check") {
-      valid(old && !old.review && old.author !== "person:" + personId, "Requires independent unchecked revision");
+      solo = old?.author === "person:" + personId;
+      valid(old && !old.review && (!solo || (actor.roles.includes("io") && await soloPerson(tx, initiative) === actor.email)), "Requires independent unchecked revision");
       const route = await ioRouting(tx, directory);
       valid([...route.io, ...route.deputyIo].includes(actor.email), "Routed IO required");
     } else {
@@ -137,17 +139,18 @@ export async function writePackV2(s: Store, directory: StaffDirectory, personId:
         !Bun.deepEquals(other.condition, e.condition))
         valid(!await linked(tx, change, project, other, false), "Conflicting step condition");
     }
-    return (old?.revision ?? 0) + 1;
+    return { revision: (old?.revision ?? 0) + 1, solo };
   }
   return jasperWrite(s, { directory }, { personId }, {
     name: "pack." + action, releaseId, target: releaseId + "/" + key, texts: change.action === "record" ? change.record : {},
     ...(action === "record" ? { owner: "record_pack_v2" } : { decision: "check_pack_v2_item" }),
     checkScreening: async tx => { await validate(tx); },
   }, async (tx, stamp) => {
-    const revision = await validate(tx);
+    const { revision, solo } = await validate(tx);
+    if (solo) stamp.solo = true;
     const at = new Date().toISOString();
     if (change.action === "check") {
-      await tx.q.insert(tx.t.packReview).values({ revision_id: change.expected, checked_by: stamp.by, at });
+      await tx.q.insert(tx.t.packReview).values({ revision_id: change.expected, checked_by: stamp.by, solo: Number(solo), at });
       return change.expected;
     }
     const id = crypto.randomUUID();
