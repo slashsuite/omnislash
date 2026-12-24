@@ -22,10 +22,10 @@
 
 import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { canonicalLeg, retiredReviewMessage, splitTierModel } from "../../apps/cli/src/models-file.ts";
 import { creditErrorOf, parseAntigravityJson, recordCreditHit } from "../../apps/cli/src/models-credit.ts";
-import { LEG_PROVIDERS, parseReviewReaders, type ReviewReaders } from "../../apps/cli/src/review-readers.ts";
+import { isOpencodeModel, LEG_PROVIDERS, parseReviewReaders, type ReviewReaders } from "../../apps/cli/src/review-readers.ts";
 import {
   antigravityUsageTokens,
   appendLegRecord,
@@ -105,16 +105,6 @@ function legTimeoutS(env: Record<string, string | undefined> = process.env): num
 type ResolvedLeg = { kind: LegKind; model: string };
 
 export type LegCommand = { argv: string[]; env: Record<string, string> };
-
-/**
- * An OpenCode id (`opencode:<model>`, `opencode/<model>` or `opencode-go/<model>`, also behind another provider
- * prefix such as `claudeAgent:opencode-go/x`): a removed review runner. Pure.
- */
-function isOpencodeModel(model: string): boolean {
-  const m = model.trim();
-  const opencode = (s: string) => s.startsWith("opencode:") || s.startsWith("opencode/") || s.startsWith("opencode-go/");
-  return opencode(m) || opencode(m.slice(m.indexOf(":") + 1));
-}
 
 /** The refusal for an OpenCode model id, or null for any other value. Pure. */
 function removedRunnerMessage(model: string): string | null {
@@ -335,11 +325,11 @@ export function legCommand(leg: string, readers: ReviewReaders | null = null): L
   if (resolved.kind === "codex") {
     const effort = variantOf(resolved.model);
     const model = effort ? resolved.model.slice(0, -effort.length - 1) : resolved.model;
-    const disabled = ["apps", "plugins", "hooks", "browser_use", "computer_use", "image_generation", "multi_agent", "multi_agent_v2"];
+    const disabled = ["hooks", "browser_use", "computer_use", "image_generation", "multi_agent", "multi_agent_v2"];
     return {
       argv: ["codex", "exec", "-s", "read-only", "-m", model, "--json", "--ephemeral", "--ignore-rules",
         "--web-search", "disabled", "--no-subagents", "-c", 'approval_policy="never"',
-        ...disabled.flatMap((feature) => ["--disable", feature]), ...(effort ? ["--effort", effort] : []), "-"],
+        ...codexConfig(), ...disabled.flatMap((feature) => ["--disable", feature]), ...(effort ? ["--effort", effort] : []), "-"],
       env: {},
     };
   }
@@ -715,13 +705,23 @@ async function spawnLeg(
   }
 }
 
-// Query in the same cwd as exec so even a trusted checkout's project servers are covered.
+// Trust may be recorded on the repository root even when the leg starts in a subdirectory.
+// Override it for this invocation only, before loading either the server list or the review.
+function codexConfig(): string[] {
+  const projects = [];
+  for (let dir = process.cwd(); ; dir = dirname(dir)) {
+    projects.push(`${JSON.stringify(dir)}={trust_level="untrusted"}`);
+    if (dir === dirname(dir)) break;
+  }
+  return ["-c", `projects={${projects.join(",")}}`, "--disable", "apps", "--disable", "plugins"];
+}
+
 export function codexMcpOverrides(list = (args: string[]) => {
-  const result = Bun.spawnSync(["codex", "mcp", "list", "--json", ...args], { timeout: 15_000 });
+  const result = Bun.spawnSync(["codex", "mcp", "list", "--json", ...codexConfig(), ...args], { timeout: 15_000 });
   if (result.exitCode !== 0) throw new Error(`codex mcp list failed: ${result.stderr.toString().trim()}`);
   return JSON.parse(result.stdout.toString()) as { name: string; enabled: boolean }[];
 }): string[] {
-  const servers = list([]);
+  const servers = list([]).filter(server => server.enabled !== false);
   const args = servers.flatMap(({ name }) => {
     if (!/^[a-zA-Z0-9_-]+$/.test(name)) throw new Error(`cannot disable MCP server '${name}'`);
     return ["-c", `mcp_servers.${name}.enabled=false`];
@@ -765,8 +765,8 @@ export function finishCodexRun(run: LegRun, stdout: { write: (s: string) => unkn
   }
   const result = { ...run, tokens, out: "" };
   if (run.code !== 0 || run.timedOut || failure || !completed || !answer) {
-    const reason = failure || run.err.trim() || (completed ? "codex returned an empty response" : "codex turn did not complete");
-    return { ...result, code: run.code || 1, err: failure ? [failure, run.err].join("\n") : reason };
+    const reason = failure || (run.code !== 0 ? "" : completed ? "codex returned an empty response" : "codex turn did not complete");
+    return { ...result, code: run.code || 1, err: [reason, run.err].filter(Boolean).join("\n") };
   }
   result.out = answer + "\n";
   stdout.write(result.out);

@@ -638,6 +638,7 @@ test("MCP overrides must disable every effective server", () => {
   const enabled = [{ name: "fixture", enabled: true }];
   expect(codexMcpOverrides(args => args.length ? [{ name: "fixture", enabled: false }] : enabled))
     .toEqual(["-c", "mcp_servers.fixture.enabled=false"]);
+  expect(codexMcpOverrides(() => [{ name: "a.b", enabled: false }])).toEqual([]);
   expect(() => codexMcpOverrides(() => enabled)).toThrow("fixture");
   expect(() => codexMcpOverrides(() => [{ name: "a.b", enabled: true }])).toThrow("a.b");
 });
@@ -648,6 +649,7 @@ test("Codex prints only the last answer and counts cached input once", () => {
   const printed: string[] = [];
   const run = (events: unknown[], code = 0) => finishCodexRun({ code, err: "", out: events.map(e => JSON.stringify(e)).join("\n") }, { write: s => printed.push(s) });
   expect(run([message("first"), message("last"), done]).tokens).toEqual({ input: 18769, output: 657, reasoning: 0 });
+  expect(finishCodexRun({ code: 0, out: JSON.stringify(done), err: "warning" }).err).toStartWith("codex returned an empty response");
   expect(run([message(" "), done]).code).toBe(1);
   expect(run([message("partial")]).code).toBe(1);
   expect(run([message("last"), done], 2).code).toBe(2);
@@ -661,5 +663,6 @@ test("only new or changed reader providers must be runnable", () => {
   const old = parseReviewReaders(JSON.stringify({ ...defaultReviewReaders(), readers: { opus: { model: "other:old" } } }));
   expect(withReader(old, "opus", "other:old")).toEqual(old);
   expect(withReader(old, "extra", "bare").readers.extra?.model).toBe("bare");
+  expect(() => withReader(old, "extra", "opencode-go/kimi")).toThrow("opencode");
   for (const name of ["opus", "new"]) expect(() => withReader(old, name, "other:new")).toThrow("claude, claudeAgent, antigravity, codex");
 });
