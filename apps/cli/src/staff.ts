@@ -319,7 +319,8 @@ export function setProjectSolo(db: Store, d: StaffDirectory, who: { personId: nu
     }
     const person = await employed(d, email);
     const roles = await projectRoles(s, key);
-    check(Object.keys(assigners).every(role => roles.some(r => r.role === role && r.email === person)),
+    check((await companyRoles(s, person)).includes("pm") &&
+      Object.keys(assigners).every(role => roles.some(r => r.role === role && r.email === person)),
       "The named person must hold all five project roles.");
     check(!await soloPerson(s, key), "Solo mode is already on.");
     const payload = { id: crypto.randomUUID(), initiative_key: key, person, enabled_by: actor.email,

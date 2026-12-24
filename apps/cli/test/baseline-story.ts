@@ -1,4 +1,4 @@
-import { assignProjectRole, bootstrapCeo, setCompanyRole, setProjectSolo, soloPerson } from "../src/staff.ts";
+import { assignProjectRole, bootstrapCeo, endCompanyRole, setCompanyRole, setProjectSolo, soloPerson } from "../src/staff.ts";
 import { readScopingStaffRules, saveScopingStaffRule } from "../src/scoping-staff-rules.ts";
 import { eq } from "drizzle-orm";
 import { writeBaseline, baselineView } from "../src/baseline.ts";
@@ -105,7 +105,13 @@ export async function baselineStory(s: Store, workspace: "live" | "test" = "test
       await assignProjectRole(s, directory, email, key, role, email);
     await expect(mode(true, "  ")).rejects.toThrow("reason");
     await expect(mode(true, "on", io)).rejects.toThrow("CEO");
+    await endCompanyRole(s, directory, email, "pm", email);
+    await expect(mode(true)).rejects.toThrow("five");
+    await setCompanyRole(s, directory, email, "pm", email);
     await mode(true);
+    await endCompanyRole(s, directory, email, "pm", email);
+    expect(await soloPerson(s, key)).toBe(email);
+    await setCompanyRole(s, directory, email, "pm", email);
     await expect(act({ type: "approve" })).rejects.toThrow();
     await setCompanyRole(s, directory, email, "io", email);
     await expect(writeBaseline(s, { employment: async () => "suspended" }, pm,
