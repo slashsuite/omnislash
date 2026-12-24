@@ -292,6 +292,8 @@ The sentinel takes landing off the architect, and `/ob-muse` takes deep brainsto
 
 **A thought is not work until the owner says it is complete** (an architect must not go and implement things while the owner is still rambling or getting their thoughts together). Before a design reaches the architect as a plan, or is ticketed for building, `/ob-muse` (or the architect, if the owner thinks aloud in the architect thread) asks the owner with the question tool whether the thought is complete. Capturing a raw idea as a ticket stays fine; dispatching it does not.
 
+**The muse defines a project, not the architect.** When a project in Projects needs definition (who it is for, what it must do, what the first release holds), the architect does not ask the owner those questions. It sends the muse the project's key and link, the design path and the answers so far, with `ob send <team> muse`. It still asks its own build, queue and merge questions, and it cuts no tickets until the muse reports the definition complete and the owner asks.
+
 ## Dependabot pull requests are the sentinel thread's
 
 The gating thread is responsible for Dependabot merges in every repo of its team. It follows handoff routing, so it moves with teams.
