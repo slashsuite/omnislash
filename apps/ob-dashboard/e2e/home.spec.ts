@@ -3,7 +3,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { openPage, pagesNav } from "./nav.ts";
+import { selectTeam, teamPicker, openPage, pagesNav } from "./nav.ts";
 import { cliEnv, FOCUS_TITLES, GROUP_TEAM, REVIEW_NOTE, REVIEW_REF, REVIEW_TITLE, SEED_SCRIPT } from "./world.ts";
 
 const APP = fileURLToPath(new URL("..", import.meta.url));
@@ -30,18 +30,18 @@ test("the header nav lists every page and marks the current one", async ({ page 
 
 test("selecting a team in the top menu carries ?team= across page navigation", async ({ page }, info) => {
   await openPage(page, "/");
-  await page.getByRole("combobox", { name: "Team" }).selectOption(GROUP_TEAM.name);
+  await selectTeam(page, GROUP_TEAM.name);
   await expect(page).toHaveURL(new RegExp(`team=${GROUP_TEAM.name}`));
 
   const nav = await pagesNav(page, info);
   await nav.getByRole("link", { name: "Tokens", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/tokens\\?team=${GROUP_TEAM.name}`));
-  await expect(page.getByRole("combobox", { name: "Team" })).toHaveValue(GROUP_TEAM.name);
+  await expect(teamPicker(page)).toHaveValue(GROUP_TEAM.name);
 
   const nav2 = await pagesNav(page, info);
   await nav2.getByRole("link", { name: "Models", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/models\\?team=${GROUP_TEAM.name}`));
-  await expect(page.getByRole("combobox", { name: "Team" })).toHaveValue(GROUP_TEAM.name);
+  await expect(teamPicker(page)).toHaveValue(GROUP_TEAM.name);
 });
 
 test("home lists the builders waiting on you and today's ranked focus", async ({ page }) => {
