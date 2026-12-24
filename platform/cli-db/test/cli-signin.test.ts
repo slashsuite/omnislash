@@ -1,12 +1,13 @@
+import { planAdd } from "../../../apps/cli/src/commands/plan.ts";
 import { appointGrant } from "../../../apps/cli/src/staff.ts";
 import { scopingFor } from "../../../apps/ob-dashboard/src/server/jasper/scoping-facts.ts";
 import type { ConditionRow } from "../../../apps/cli/src/scoping-conditions.ts";
 import { expect, test } from "bun:test";
 import { chmodSync, mkdirSync, writeFileSync, rmSync, statSync } from "node:fs";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { createObApi } from "../../../apps/cli/src/api/server.ts";
 import { openStore, asStore, type Store } from "../../../apps/cli/src/db/store.ts";
-import { freshDb, freshDbPath, runCli, spawnBudget } from "../../../apps/cli/test/helpers.ts";
+import { freshDb, registerTestProject, freshDbPath, runCli, spawnBudget } from "../../../apps/cli/test/helpers.ts";
 import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
 import { createSigninSession, findSigninSession, digest } from "../../../apps/cli/src/jasper-signin.ts";
 import { sessionPath, readSession } from "../../../apps/cli/src/person-command.ts";
@@ -321,6 +322,16 @@ async function intakeCommands(s: Store, base: string, run: (...args: string[]) =
     };
     for (const edit of edits)
       expect((await submit(edit, edit[0], firstScope.versions)).err).toContain(edit[6]);
+    const change = async (actor: typeof pm, verb: "pack" | "staff-rule", kind: string, data: object, version: string) => {
+      await Bun.write(file, JSON.stringify(data));
+      return (await call(actor, verb, kind, file, "--version", version)).err;
+    };
+    const rule = { rule: "SR-4" };
+    const item = { key: "C-1", text: "Notify applicants", reviewer: "Dispatch lead", fields: ["Address"],
+      recipients: ["Dispatch"], lawfulGround: "Consent", staffRule: "not_applicable",
+      requirement: { key: "F1", revision: 1 }, criterion: { key: "AC1", revision: 1 } };
+    expect(await change(pm, "pack", "record", item, firstScope.versions.pack.new)).toContain(stageError);
+    expect(await change(pm, "staff-rule", "unused", rule, firstScope.versions["staff-rule"]["SR-4"])).toContain("unfrozen");
     await baseline(owner, "advance");
     const final = await read();
     expect(final.stage).toBe(3);
@@ -343,11 +354,51 @@ async function intakeCommands(s: Store, base: string, run: (...args: string[]) =
       expect((await submit(edit, edit[0], versions)).err).toContain(edit[5]);
       current = await scoping();
     }
+    await registerTestProject(s, { name: "intake", kind: "home" });
+    const plan = { initiative: key, release: "R1", project: "intake" };
+    await planAdd(s, { ...plan, kind: "requirement", title: "Send notice", priority: "must" });
+    await planAdd(s, { ...plan, kind: "criterion", title: "Notice sent", covers: "F1" });
+    expect(ownerScope.versions.pack).toBeUndefined();
+    expect(ownerScope.versions["staff-rule"]).toBeUndefined();
+    const fresh = current.versions.pack.new;
+    expect(await change(io, "pack", "record", item, fresh)).toContain("assigned PM");
+    for (const key of ["C-1", "P-1"]) {
+      expect(await change(pm, "pack", "record", { ...item, key }, fresh)).toBe("");
+      expect(await change(pm, "pack", "record", { ...item, key }, fresh)).toContain("This item changed");
+      const version = (await scoping(io)).versions.pack[key];
+      expect(await change(pm, "pack", "check", { key }, version)).toContain("routed IO");
+      expect(await change(io, "pack", "check", { key }, version)).toBe("");
+    }
+    const staffVersion = async (actor = pm, name = "SR-4") => (await scoping(actor)).versions["staff-rule"][name];
+    const initialRule = await staffVersion();
+    expect(await change(io, "staff-rule", "unused", rule, initialRule)).toContain("This rule changed, or you cannot do this step");
+    expect(await change(pm, "staff-rule", "unused", rule, initialRule)).toBe("");
+    expect(await change(pm, "staff-rule", "unused", rule, initialRule)).toContain("This rule changed");
+    const policy = { purpose: "Training", reason: "Review", readers: "Managers", notice: "Email",
+      access: "Ask HR", correction: "Tell HR", restriction: "Pause use" };
+    expect(await change(pm, "staff-rule", "record", { ...rule, policy }, await staffVersion())).toBe("");
+    expect(await change(pm, "staff-rule", "date", { ...rule, applicationEnd: "2099-01-01" }, await staffVersion())).toBe("");
+    expect(await change(io, "staff-rule", "approve", rule, await staffVersion(io))).toBe("");
+    current = await scoping();
+    checks.push("check-7", "check-8");
     const dashboard = await scopingFor(s, pm, key, "R1", pm.personId);
     if (!dashboard.signedIn || !dashboard.view) throw new Error("Missing dashboard Scoping view");
     expect(current).toMatchObject(JSON.parse(JSON.stringify(dashboard.view)));
     for (const id of checks) expect(dashboard.view.checks.find(c => c.id === id)).toMatchObject({ pass: true, gaps: [] });
     expect((await run("project", "scoping", releaseId)).out).toContain("Two days");
+    // Age the baseline to exercise confirmation of both expired copies.
+    const sr = t.staffRecord;
+    const sample = (await q.select().from(sr).where(eq(sr.release_id, releaseId))).find(row => row.rule === "SR-1")!;
+    const evidence = JSON.parse(sample.evidence);
+    evidence.dates.baselineAgreed = "2020-01-01";
+    await q.update(sr).set({ evidence: JSON.stringify(evidence) }).where(and(eq(sr.release_id, releaseId), eq(sr.rule, "SR-1")));
+    for (const copy of [1, 2])
+      expect(await change(io, "staff-rule", "delete", { rule: "SR-1", copy }, await staffVersion(io, "SR-1"))).toBe("");
+    expect((await scoping()).staffRules.sr1.state).toBe("Deletion confirmed");
+    const smoke = await login("jasper-smoke");
+    const denied = "Sign in as the assigned PM, IO or deputy IO.";
+    expect(await change(smoke, "pack", "record", item, fresh)).toContain(denied);
+    expect(await change(smoke, "staff-rule", "unused", rule, initialRule)).toContain(denied);
     const outsider = await login("external");
     await q.update(t.signinPerson).set({ email: "external@outside.test" }).where(eq(t.signinPerson.id, outsider.personId));
     expect((await call(outsider, "scoping")).err).toContain("Active staff required");
@@ -367,6 +418,11 @@ async function intakeCommands(s: Store, base: string, run: (...args: string[]) =
     expect(next.signAs).toBe("business_owner");
     expect((await call(pm, "measure", "sign", "--version", next.versions.measure)).out).toContain("signed as business owner");
     expect((await call(pm, "solo", "off", "Team joined")).out).toContain("Solo mode off");
+    const latest = await scoping();
+    await q.insert(t.packageSnapshot).values({ id: crypto.randomUUID(), release_id: releaseId, n: 1,
+      doc_item_id: "notice", doc_version: 1, frozen_by: pm.email, person_id: pm.personId, frozen_at: new Date().toISOString() });
+    expect(await change(pm, "pack", "record", { ...item, key: "C-2" }, latest.versions.pack.new)).toContain(stageError);
+    expect(await change(pm, "staff-rule", "unused", rule, latest.versions["staff-rule"]["SR-4"])).toContain("unfrozen");
   } finally {
     if (home === undefined) delete process.env.HOME;
     else process.env.HOME = home;

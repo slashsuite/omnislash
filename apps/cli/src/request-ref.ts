@@ -17,6 +17,8 @@ export const scopingCommands = {
   measure: ["define|limits <file.json> --version T | sign --version T", "Define measures, set limits or sign the current revision"],
   plan: ["fallback|incident <file.json> --version T", "Save the fallback or incident plan"],
   conditions: ["<file.json> --version T", "Save rollout conditions for each step"],
+  pack: ["record|check <file.json> --version T", "Record or check a Scoping claim or purpose"],
+  "staff-rule": ["record|date|approve|unused|delete <file.json> --version T", "Manage SR-4 or confirm SR-1 copy deletion"],
   "pm-overlap": ["<file.json> --version T", "Confirm Scoping overlap with confirmed and dueOn (YYYY-MM-DD)"],
   cost: ["<file.json> --version T", "Save the cost estimate in the estimate field"],
 } as const;
