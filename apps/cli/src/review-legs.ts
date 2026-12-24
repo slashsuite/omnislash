@@ -1,7 +1,7 @@
 // OB-2133: one record per skeptical-review leg attempt, and the trend read `ob models legs` prints.
 //
-// A leg runs `claude -p` or `agy` from skills/ob-skeptical-review/review-leg.ts, and
-// neither tool's own store showed how long a leg took or how big the diff was. Each attempt now appends one
+// A leg runs `claude -p`, `codex exec` or `agy` from skills/ob-skeptical-review/review-leg.ts, and
+// no tool's own store showed how long a leg took or how big the diff was. Each attempt now appends one
 // JSON line to `review-legs.jsonl` beside `models-state.json` (machine-local, like the models file).
 //
 // Like models-file.ts and models-credit.ts it imports nothing from the rest of ob, so review-leg.ts loads it
@@ -29,7 +29,7 @@ export interface LegTokens {
 
 // "opencode" is legacy: OpenCode is no longer a review runner, and the kind stays only so older
 // review-legs.jsonl records stay readable.
-export type LegKind = "claude" | "opencode" | "antigravity";
+export type LegKind = "claude" | "opencode" | "antigravity" | "codex";
 
 export interface LegRecord {
   v: 1;

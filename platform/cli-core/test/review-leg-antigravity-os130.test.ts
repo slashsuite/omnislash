@@ -4,8 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { creditErrorOf, recentCreditHits } from "../../../apps/cli/src/models-credit.ts";
 import { antigravityUsageTokens, readLegRecords } from "../../../apps/cli/src/review-legs.ts";
-import { defaultReviewReaders, loadReviewReaders, parseReviewReaders, type ConfigIO } from "../../../apps/cli/src/review-readers.ts";
+import { withReader, defaultReviewReaders, loadReviewReaders, parseReviewReaders, type ConfigIO } from "../../../apps/cli/src/review-readers.ts";
 import {
+  codexMcpOverrides,
+  finishCodexRun,
   agyCommandPattern,
   antigravitySettings,
   DENIED_COMMANDS,
@@ -220,10 +222,10 @@ describe("OS-130: antigravity (agy) skeptical-review leg", () => {
   });
 
   test("OS-295: a model id on a provider no leg runs is refused by name, never sent to claude", () => {
-    expect(resolveLeg("codex:gpt-6")).toBeUndefined();
-    expect(() => legCommand("codex:gpt-6")).toThrow(/^model 'codex:gpt-6' is on provider 'codex'\. No review leg runs that provider\. /);
-    const codex = parseReviewReaders(JSON.stringify({ readers: { opus: { model: "codex:gpt-6" } }, tiers: [{ from: 1, to: 10, legs: ["opus"] }] }));
-    expect(() => legCommand("opus", codex)).toThrow(/reader 'opus' in `ob review readers` has model 'codex:gpt-6'\. That model is on provider 'codex'\. No review leg runs that provider\. /);
+    expect(resolveLeg("other:gpt-6")).toBeUndefined();
+    expect(() => legCommand("other:gpt-6")).toThrow(/^model 'other:gpt-6' is on provider 'other'\. No review leg runs that provider\. /);
+    const other = parseReviewReaders(JSON.stringify({ readers: { opus: { model: "other:gpt-6" } }, tiers: [{ from: 1, to: 10, legs: ["opus"] }] }));
+    expect(() => legCommand("opus", other)).toThrow(/reader 'opus' in `ob review readers` has model 'other:gpt-6'\. That model is on provider 'other'\. No review leg runs that provider\. /);
     expect(resolveLeg("claude:claude-opus-5-5")).toEqual({ kind: "claude", model: "claude-opus-5-5" });
   });
 
@@ -618,4 +620,46 @@ bun -e '
     expect(lines.some((l) => l.includes("could not record the credit hit on profile work: disk full"))).toBe(true);
   });
 
+});
+
+test("Codex uses read-only exec and reads the brief from stdin", () => {
+  const readers = withReader(defaultReviewReaders(), "astra", "codex:gpt-6.3-astra#high");
+  const { argv } = legCommand("astra", readers);
+  expect(argv.slice(0, 6)).toEqual(["codex", "exec", "-s", "read-only", "-m", "gpt-6.3-astra"]);
+  expect(argv.slice(-3)).toEqual(["--effort", "high", "-"]);
+  expect(argv.join(" ")).toContain("--json --ephemeral --ignore-rules --web-search disabled");
+  for (const feature of ["apps", "plugins", "hooks", "browser_use", "computer_use", "image_generation", "multi_agent"])
+    expect(argv.join(" ")).toContain("--disable " + feature);
+  expect(argv.join(" ")).not.toMatch(/--(approve-for-me|add-dir|trust|dangerously-|ignore-user-config)/);
+  expect(legSpawn(argv, "brief")).toEqual({ cmd: argv, stdin: "brief" });
+});
+
+test("MCP overrides must disable every effective server", () => {
+  const enabled = [{ name: "fixture", enabled: true }];
+  expect(codexMcpOverrides(args => args.length ? [{ name: "fixture", enabled: false }] : enabled))
+    .toEqual(["-c", "mcp_servers.fixture.enabled=false"]);
+  expect(() => codexMcpOverrides(() => enabled)).toThrow("fixture");
+  expect(() => codexMcpOverrides(() => [{ name: "a.b", enabled: true }])).toThrow("a.b");
+});
+
+test("Codex prints only the last answer and counts cached input once", () => {
+  const message = (text: string) => ({ type: "item.completed", item: { type: "agent_message", text } });
+  const done = { type: "turn.completed", usage: { input_tokens: 18769, cached_input_tokens: 12244, output_tokens: 657, reasoning_output_tokens: 0 } };
+  const printed: string[] = [];
+  const run = (events: unknown[], code = 0) => finishCodexRun({ code, err: "", out: events.map(e => JSON.stringify(e)).join("\n") }, { write: s => printed.push(s) });
+  expect(run([message("first"), message("last"), done]).tokens).toEqual({ input: 18769, output: 657, reasoning: 0 });
+  expect(run([message(" "), done]).code).toBe(1);
+  expect(run([message("partial")]).code).toBe(1);
+  expect(run([message("last"), done], 2).code).toBe(2);
+  const failed = run([message("partial"), { type: "turn.failed", error: { message: "quota exceeded" } }]);
+  expect(failed.code).toBe(1);
+  expect(creditErrorOf({ message: failed.err })).toBeTruthy();
+  expect(printed).toEqual(["last\n"]);
+});
+
+test("only new or changed reader providers must be runnable", () => {
+  const old = parseReviewReaders(JSON.stringify({ ...defaultReviewReaders(), readers: { opus: { model: "other:old" } } }));
+  expect(withReader(old, "opus", "other:old")).toEqual(old);
+  expect(withReader(old, "extra", "bare").readers.extra?.model).toBe("bare");
+  for (const name of ["opus", "new"]) expect(() => withReader(old, name, "other:new")).toThrow("claude, claudeAgent, antigravity, codex");
 });

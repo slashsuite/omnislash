@@ -182,3 +182,17 @@ test("a retired reader is refused instead of silently dropping the edit", async 
   expect(result).toEqual({ ok: false, error: expect.stringContaining("deepseek") });
   expect(await w.stored()).toBe(SEED);
 });
+
+test("review saves refuse an unsupported provider before writing", async () => {
+  const w = await seeded();
+  const ctx = { request: post("https://d.test/"), store: async () => w.store };
+  const review = {
+    readers: { opus: { model: "other:model" } },
+    tiers: [{ from: 1, to: 10, legs: ["opus"] }],
+  };
+  const result = await editModels(ctx, { active: "claude", section: "reviews", review }, null, "");
+  expect(result).toEqual({ ok: false, error: expect.stringContaining("claude, claudeAgent, antigravity, codex") });
+  expect(await w.stored()).toBe(SEED);
+  review.readers.opus.model = "codex:gpt-6.3-astra";
+  expect((await editModels(ctx, { active: "claude", section: "reviews", review }, null, "")).ok).toBe(true);
+});
