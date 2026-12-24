@@ -1,3 +1,4 @@
+import { saCalendar } from "../src/sa-holidays.ts";
 import { eq } from "drizzle-orm";
 import { expect } from "bun:test";
 import type { Store } from "../src/db/store.ts";
@@ -295,10 +296,17 @@ export async function staffStory(s: Store, scenario: (typeof cases)[number]) {
   expect((await status()).fact).toEqual({ used: true });
   expect(await work()).toEqual(await work());
   await expect(staffWorkList(s, directory, pm, calendar)).rejects.toThrow();
+  const saWork = () => staffWorkList(s, directory, io, saCalendar(calendar.now));
   date = "2027-03-29";
   expect((await work())[0]?.expiry?.overdue).toBe(false);
   date = "2027-03-30";
   expect((await work())[0]?.expiry?.overdue).toBe(true);
+  // Observed Human Rights Day, Good Friday and Family Day leave only five working days.
+  date = "2027-03-31";
+  expect((await saWork())[0]?.expiry?.overdue).toBe(false);
+  date = "2027-04-01";
+  expect((await saWork())[0]?.expiry?.overdue).toBe(true);
+  date = "2027-03-30";
   await write(9, { action: "delete", copy: a });
   await expect(write(10, record, pm)).rejects.toThrow();
   await write(10, { action: "retain", reason: "Legal duty", until: "2027-03-31" });

@@ -3,7 +3,7 @@ import { baselineChecks, validDate } from "../../../platform/state-machine/src/r
 import { decideFlow } from "../../../platform/state-machine/src/release-flow.ts";
 import { lockProcess, processRecord } from "./current-process.ts";
 import type { Store } from "./db/store.ts";
-import { nowIso } from "./db.ts";
+import { saCalendar } from "./sa-holidays.ts";
 import { UsageError } from "./errors.ts";
 import { hasOpenHold } from "./held-input.ts";
 import { jasperWrite } from "./jasper-write.ts";
@@ -45,21 +45,26 @@ function totals(value: Totals): Totals {
   );
   return { cases, people, median, method, source, measuredBy };
 }
-async function calendar(s: Store, scope: Scope) {
-  return scope.workspace === "test" && (await releaseWorkspace(s, scope.initiative, scope.release)) === "test"
-    ? { confirmed: true, holidays: new Set<string>() }
-    : {};
+function clock() {
+  return new Date();
 }
-export async function baselineSnapshot(s: Store, scope: Scope) {
+
+async function calendar(s: Store, scope: Scope, now: () => Date) {
+  if (scope.workspace === "live") return saCalendar(now);
+  const confirmed = (await releaseWorkspace(s, scope.initiative, scope.release)) === "test";
+  return { now, confirmed, holidays: new Set<string>(), error: null };
+}
+export async function baselineSnapshot(s: Store, scope: Scope, now = clock) {
+  const days = await calendar(s, scope, now);
   const { q, t } = s,
     id = scope.initiative + "/" + scope.release;
   const process = await processRecord(s, id);
-  const staff = await staffStatus(s, id, "SR-1");
+  const staff = await staffStatus(s, id, "SR-1", days);
   const hold =
     process.hold || (await hasOpenHold(s, "baseline:" + id)) || (await hasOpenHold(s, "staff-record:" + id + ":SR-1"));
   const allowed =
     !hold &&
-    (await staffCollectionAllowed(s, { ...scope, rule: "SR-1", revision: staff.revision }, await calendar(s, scope)));
+    (await staffCollectionAllowed(s, { ...scope, rule: "SR-1", revision: staff.revision }, days));
   const r = t.baselineRevision,
     v = t.baselineSignature;
   const [row] = await q.select().from(r).where(eq(r.release_id, id)).orderBy(desc(r.revision)).limit(1);
@@ -105,8 +110,8 @@ export async function baselineSnapshot(s: Store, scope: Scope) {
           ? "Information officer to approve SR-1"
           : !staff.usable
             ? "Information officer to review restricted use"
-            : scope.workspace === "live"
-              ? "Site calendar confirmation required"
+            : days.error
+              ? days.error
               : !allowed
                 ? "PM and information officer to complete the marked discovery checklist"
                 : !staff.firstUse
@@ -136,8 +141,8 @@ export async function baselineSnapshot(s: Store, scope: Scope) {
     },
   };
 }
-export async function baselineView(s: Store, scope: Scope) {
-  return (await baselineSnapshot(s, scope)).view;
+export async function baselineView(s: Store, scope: Scope, now = clock) {
+  return (await baselineSnapshot(s, scope, now)).view;
 }
 
 export async function writeBaseline(
@@ -145,6 +150,7 @@ export async function writeBaseline(
   directory: StaffDirectory,
   { personId }: { personId: number },
   input: Scope & { version: Version; action: BaselineAction },
+  clockNow = clock,
 ) {
   const { initiative, release, workspace, version, action } = structuredClone(input);
 
@@ -160,8 +166,12 @@ export async function writeBaseline(
       Object.keys(action).length === (action.type === "totals" ? 7 : 1),
     "Invalid baseline request",
   );
+  const instant = clockNow();
+  const now = () => instant;
   const scope = { initiative, release, workspace },
     releaseId = initiative + "/" + release;
+  const days = await calendar(s, scope, now);
+  if (days.error && action.type !== "record" && action.type !== "approve") throw new UsageError(days.error);
   const caller = { personId },
     decision = action.type === "agree";
   const data = action.type === "totals" ? totals(action) : null;
@@ -176,7 +186,7 @@ export async function writeBaseline(
         .where(and(eq(p.initiative, initiative), eq(p.release, release)))
         .orderBy(p.pop_id),
     );
-    const state = await baselineSnapshot(tx, scope);
+    const state = await baselineSnapshot(tx, scope, now);
     requireBaseline(!state.view.hold, "Resolve the hold first.");
     requireBaseline(
       Object.entries(state.view.version).every(([k, value]) => version[k as keyof Version] === value),
@@ -207,7 +217,7 @@ export async function writeBaseline(
       directory,
       caller,
       { ...scope, rule: "SR-1", revision: version.staff, ...command },
-      await calendar(s, scope),
+      days,
       async (tx) => {
         const { view } = await current(tx);
         requireBaseline(
@@ -224,7 +234,7 @@ export async function writeBaseline(
   }
   await jasperWrite(
     s,
-    { directory },
+    { directory, now },
     caller,
     {
       name: "baseline." + action.type,
@@ -246,7 +256,7 @@ export async function writeBaseline(
           (decision ? mayDecide(actor, "agree_baseline") : ownsWrite(actor, "edit_process")),
         "Current assignment required",
       );
-      const at = nowIso();
+      const at = instant.toISOString();
       requireBaseline(
         view.allowed && view.firstUse && view.approvedOn && view.approvedOn <= view.firstUse,
         "Check SR-1 and discovery before collection.",
