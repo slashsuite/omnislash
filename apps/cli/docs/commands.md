@@ -73,7 +73,7 @@ for repair and conflict handling.
 | `project process-validate REF process\|data --revision N` | The respective owner validates the reviewed revision. |
 | `project sr1 REF record\|approve --version V` | PM records SR-1. IO or deputy approves it. |
 | `project baseline-collect REF --version V` | PM starts collection. Live requires a South African holiday table for the current year (SAST). |
-| `project baseline-totals REF <file.json> --version V` | PM records aggregate timings. |
+| `project baseline-totals REF <file.json> --version V` | PM records measured team totals or an `Estimate`. Only `Estimate` uses and requires source `Owner estimate`. |
 | `project baseline-sign REF --version V` | PM signs the reviewed baseline. |
 | `project advance REF --version V` | Business owner agrees the baseline and enters Scoping. |
 | `project send-back REF <reason> --revision N [--json]` | Return Intake for correction. |

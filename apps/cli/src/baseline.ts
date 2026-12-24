@@ -18,8 +18,8 @@ type Totals = {
   cases: number;
   people: number;
   median: number;
-  method: "Timed cases" | "Register timestamps";
-  source: "Work register" | "Team timing log";
+  method: "Timed cases" | "Register timestamps" | "Estimate";
+  source: "Work register" | "Team timing log" | "Owner estimate";
   measuredBy: "PM with team" | "Process team";
 };
 export type BaselineAction =
@@ -39,8 +39,10 @@ function totals(value: Totals): Totals {
       Number.isFinite(median) &&
       median > 0 &&
       median <= 1440 &&
-      (method === "Timed cases" || method === "Register timestamps") &&
-      (source === "Work register" || source === "Team timing log") &&
+      (method === "Estimate"
+        ? source === "Owner estimate"
+        : (method === "Timed cases" || method === "Register timestamps") &&
+          (source === "Work register" || source === "Team timing log")) &&
       (measuredBy === "PM with team" || measuredBy === "Process team"),
   );
   return { cases, people, median, method, source, measuredBy };

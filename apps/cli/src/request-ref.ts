@@ -8,7 +8,7 @@ export const processCommands = {
   "process-validate": ["process|data --revision N", "Validate the process or data map"],
   sr1: ["record|approve --version V", "Record or approve the staff record rule"],
   "baseline-collect": ["--version V", "Start baseline collection (Live requires a South African calendar for this year)"],
-  "baseline-totals": ["<file.json> --version V", "Record team totals"],
+  "baseline-totals": ["<file.json> --version V", "Record measured team totals or an Estimate from Owner estimate"],
   "baseline-sign": ["--version V", "Sign the baseline as PM"],
 } as const;
 
