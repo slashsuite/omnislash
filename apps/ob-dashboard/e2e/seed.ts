@@ -466,6 +466,12 @@ if (import.meta.main) {
     const token = await redeem(store, state);
     console.log(token ? (await findSigninSession(store, token, "example.test", Date.now(), "cli"))?.email : "pending");
   }
+  else if (what === "overview-intake") {
+    const { createInitiative, openRelease } = await import("../../cli/src/releases.ts");
+    const { key } = await createInitiative(store, { title: "Warehouse returns", business: "Operations", workspace: "test" });
+    await openRelease(store, key, { stage: 1 });
+    console.log(key);
+  }
   else if (what === "reviewers" && state) await assignReviewers(store, state);
   else if (what === "my-work" && (state === "live" || state === "test")) console.log(JSON.stringify(await seedMyWork(store, state)));
   else if (what === "process" && (state === "live" || state === "test")) console.log(JSON.stringify(await seedProcess(store, state)));

@@ -63,7 +63,7 @@ async function copyFixture(from: string, to: string) {
   }
 }
 
-test.describe("Question register", () => {
+test.describe("Release overview fixtures", () => {
   test.beforeEach(async () => copyFixture(DB_PATH, test.info().outputPath("before.sqlite")));
   test.afterEach(async () => copyFixture(test.info().outputPath("before.sqlite"), DB_PATH));
 
@@ -130,4 +130,20 @@ test.describe("Question register", () => {
       await expect(page.getByText(title, { exact: true })).toBeVisible();
     });
   }
+
+  test("active Intake shows the first three actions before scrolling and expands progress", async ({ page, context }, info) => {
+    const key = execFileSync("bun", [SEED_SCRIPT, "overview-intake"], { env: cliEnv(), encoding: "utf8" }).trim();
+    const width = info.project.name === "phone" ? 390 : 1440;
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    await context.addCookies([{ name: "jasper_session", value: "manager@example.test", url: BASE_URL, httpOnly: true }]);
+    await openPage(page, `/projects/releases/${key}/R1`);
+    const checks = page.getByRole("region", { name: "Open checks" });
+    await page.evaluate(async () => { await document.fonts.ready; });
+    for (const action of ["Complete the missing request.", "Review and record project overlap.", "Record the discovery budget."]) {
+      await expect(checks.getByRole("listitem").filter({ hasText: action })).toBeInViewport({ ratio: 1 });
+    }
+    await expectNoSideScroll(page, width);
+    await page.getByRole("button", { name: "Scoping and questions", expanded: false }).click();
+    await expect(page.getByRole("heading", { name: "Progress" })).toBeVisible();
+  });
 });
