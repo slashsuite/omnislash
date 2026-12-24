@@ -35,7 +35,7 @@ export function ReleaseOverview({ data }: { data: Data }) {
     : stage === 2 ? [base + "current-process", "Current process"]
     : stage === 3 ? [base + "scoping", "Scoping"]
     : stage === 5 ? [steering, "Steering"] : [base + "gate", "Scoped gate"];
-  const current = stage === 1 ? intake : stage === 3 ? scoping : undefined;
+  const current = stage === 3 ? scoping : undefined;
   const next = state === "paused" ? "Paused" : state === "closed" ? "Closed"
     : current === null ? unavailable : current?.waiting[0]?.text ?? "Open " + label;
   const score = (section: typeof intake) => section ? `${section.passed}/${section.total}` : unavailable;

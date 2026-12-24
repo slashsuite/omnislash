@@ -62,7 +62,7 @@ it("keeps actions, owners, questions and overdue checks ahead of collapsed figur
   expect(href(/^Review overlap/)).toBe(base + "/intake#action-overlap");
   expect(href(/^Record the cost estimate/)).toBe(base + "/scoping#action-cost");
   screen.getByText("Architect · Sam Lee");
-  screen.getByText("Overdue checks 1");
+  expect(screen.getAllByRole("paragraph")).toContain(screen.getByText("Overdue checks 1"));
   screen.getByRole("region", { name: "Next questions" });
   screen.getByRole("region", { name: "Open questions by owner" });
   fireEvent.click(fold);
@@ -78,15 +78,19 @@ it("distinguishes passing checks from unavailable facts", () => {
   rerender(<ReleaseOverview data={{ ...release, stage: 3, overview: all }} />);
   screen.getByText("All checks passed.");
   expect(href(/^Next step Open Scoping/)).toBe(base + "/scoping");
-  rerender(<ReleaseOverview data={{ ...release, overview: {
+  const missing = {
     days: null, scope: null, questions: null, blocking: null, questionTotal: null, nextQuestions: null, questionOwners: [], intake: null, scoping: null,
-  } }} />);
+  };
+  rerender(<ReleaseOverview data={{ ...release, stage: 3, overview: missing }} />);
   expect(screen.queryByText("All checks passed.")).toBeNull();
-  screen.getByText("Intake checks unavailable");
-  screen.getByText("Overdue checks unavailable");
-  screen.getByRole("button", { name: "Scoping and questions", expanded: false });
+  expect(screen.getAllByText("Unavailable")).toHaveLength(10);
   expect(screen.queryByRole("progressbar")).toBeNull();
   expect(screen.queryByText("No open questions")).toBeNull();
+  rerender(<ReleaseOverview data={{ ...release, overview: missing }} />);
+  expect(screen.queryByText("All Intake checks passed.")).toBeNull();
+  screen.getByText("Intake checks unavailable");
+  expect(screen.getAllByRole("paragraph")).toContain(screen.getByText("Overdue checks unavailable"));
+  screen.getByRole("button", { name: "Scoping and questions", expanded: false });
   expect(screen.getByText(/Days unknown/)).toBeTruthy();
 });
 
