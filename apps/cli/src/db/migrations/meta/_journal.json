@@ -365,6 +365,13 @@
       "when": 1798119169690,
       "tag": "0051_cli_approval",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "6",
+      "when": 1798133872207,
+      "tag": "0052_project_solo",
+      "breakpoints": true
     }
   ]
 }

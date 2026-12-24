@@ -1381,6 +1381,18 @@ export const projectRole = sqliteTable("project_role", {
   ended_by: text(),
 }, (t) => [uniqueIndex("project_role_active").on(t.initiative_key, t.role).where(sql`${t.ended_at} is null`)]);
 
+export const projectSolo = sqliteTable("project_solo", {
+  id: text().primaryKey(),
+  initiative_key: text().notNull().references(() => initiative.key),
+  person: text().notNull(),
+  enabled_by: text().notNull(),
+  enabled_at: text().notNull(),
+  reason: text().notNull(),
+  ended_at: text(),
+  ended_by: text(),
+  end_reason: text(),
+}, (t) => [uniqueIndex("project_solo_active").on(t.initiative_key).where(sql`${t.ended_at} is null`)]);
+
 export const staffGrant = sqliteTable("staff_grant", {
   id: integer().primaryKey({ autoIncrement: true }),
   kind: text().notNull(),
@@ -1433,6 +1445,7 @@ export const packReview = sqliteTable("pack_review", {
 	revision_id: text().primaryKey().references(() => packRevision.id),
 	checked_by: text().notNull(),
 	at: text().notNull(),
+	solo: integer().notNull().default(0),
 });
 
 export const scopingRecord = sqliteTable("scoping_record", {
