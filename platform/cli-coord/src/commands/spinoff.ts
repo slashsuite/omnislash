@@ -99,7 +99,6 @@ import {
   spikeEndError,
   FOR_OWNER_TAG,
   spikeHeldForOwner,
-  spikeOwnerReviewRefusal,
 } from "../spinoff-spike.ts";
 import { renderSendBack, sendBackSpinoff, type SendBackDeps } from "../spinoff-sendback.ts";
 import { renderReopen, reopenSpinoff, type ReopenDeps } from "../spinoff-reopen.ts";
@@ -2861,8 +2860,8 @@ export async function landSpinoff(
   const row = rows[0];
   if (!row) throw new AppError(`no spinoff #${id}`);
   const itemId = row.item_id ?? (await ticketItemIdFor(s, row.ticket_ref));
-  if (itemId && spikeHeldForOwner(await getTags(s, itemId))) {
-    throw new AppError(spikeOwnerReviewRefusal((await getItem(s, itemId))?.ref ?? itemId));
+  if (itemId && isSpikeTagged(await getTags(s, itemId))) {
+    throw new AppError(`${row.ticket_ref} is a spike and cannot land`);
   }
   // OB-1920: only a building or handed-off row lands; a queued or launching one has nothing to land.
   // OB-1993: a zero read (a machine with no transcripts) never overwrites a count the row already has.
@@ -3004,10 +3003,14 @@ export function renderBackfill(entries: BackfillEntry[], json: boolean): string 
  * A row finishes only its own agent: a builder id that matches another agent's (a branch the dispatcher chose on an
  * ob repo can name `architect-<team>`) must not remove that agent, whose row is what keeps its thread refused.
  */
+export function rowOwnsAgent(row: SpinoffRow, agent: { launcher?: string | null; session_id?: string | null } | null): boolean {
+  return agent?.launcher !== "t3" || !agent.session_id || agent.session_id === row.t3_thread_id || agent.session_id === row.session_id;
+}
+
 async function finishRowAgent(db: Database | Store, row: SpinoffRow): Promise<void> {
   const id = builderIdOf(row);
   const agent = await getAgent(db, id);
-  if (agent?.launcher === "t3" && agent.session_id && agent.session_id !== row.t3_thread_id && agent.session_id !== row.session_id) return;
+  if (!rowOwnsAgent(row, agent)) return;
   await finishAgent(db, id);
 }
 
@@ -4244,9 +4247,10 @@ export async function reconcileSpinoffs(
     // OB-1826: a closed spike's ticket reads `done`, which is a landing for any other row. A spike has nothing
     // to land, so a reconcile that runs between the close and its stamp retires it as the spike end the close
     // would have, never as `merged`.
-    const tags = await spinoffTicketTagsFor(db, row.ticket_ref, row.item_id);
-    if (isSpikeTagged(tags)) {
-      if (originDone && !spikeHeldForOwner(tags)) {
+    const itemId = row.item_id ?? (await ticketItemIdFor(db, row.ticket_ref));
+    const tags = itemId ? await getTags(db, itemId) : [];
+    if (itemId && isSpikeTagged(tags)) {
+      if (!spikeHeldForOwner(tags) && (await getItem(db, itemId))?.status === "done") {
         try {
           await stampSpinoff(db, { id: row.id, outcome: "failed", error: spikeEndError("closed") });
           await finishRowAgent(db, row);
@@ -7917,7 +7921,7 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
         releaseLeases: (holders) => releaseDemoLeases(storeDemoPortsIo(store), holders),
         closed: async () => (await getItem(store, row.item_id ?? itemId ?? row.ticket_ref))?.status === "done",
         close: async (text) => {
-          const closeCtx = { ...ctx, flags: { ...ctx.flags, note: text } } as unknown as Parameters<typeof closeLocally>[0];
+          const closeCtx = { ...ctx, flags: { ...ctx.flags, "owner-yes": true, note: text } } as unknown as Parameters<typeof closeLocally>[0];
           await closeLocally(closeCtx, row.item_id ?? itemId ?? row.ticket_ref, ctx.mode === "json" ? (s) => (closeJson = s) : undefined);
           if (closeCtx.exit) ctx.exit = closeCtx.exit; // a GitHub mirror drift exits 1, as ob close does
         },
@@ -7943,7 +7947,13 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
         return { done: fin.done, released: fin.released, error: null };
       },
     };
-    const res = await abandonSpinoff(row, deps, { note: flag(ctx, "note"), force: ctx.flags.force === true });
+    const itemId = row.item_id ?? (await ticketItemIdFor(store, row.ticket_ref));
+    const res = await abandonSpinoff(row, deps, {
+      tags: itemId ? await getTags(store, itemId) : [],
+      ownerYes: ctx.flags["owner-yes"] === true,
+      note: flag(ctx, "note"),
+      force: ctx.flags.force === true,
+    });
     print(renderAbandon(res, ctx.mode === "json"));
     if (res.warnings.length > 0) ctx.exit = 1;
     return;

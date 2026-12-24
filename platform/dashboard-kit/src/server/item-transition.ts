@@ -8,7 +8,7 @@ export type TransitionAction = (typeof TRANSITIONS)[number];
 export type ItemTransition = { id: string; action: TransitionAction; reason?: string | undefined; owner?: string | undefined; to?: string | undefined };
 
 async function close(store: Store, id: string): Promise<void> {
-  const landed = await closeAndLand(store, id);
+  const landed = await closeAndLand(store, id, { ownerYes: "dashboard" });
   if (landed.error) console.error(`[dashboard] close ${id}: spinoff land failed: ${landed.error}`);
 }
 

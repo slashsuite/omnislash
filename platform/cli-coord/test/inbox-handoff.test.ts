@@ -222,7 +222,7 @@ describe("ob spinoff handoff over the API", () => {
     db.close();
     const reopened = openDb(dbPath);
     try {
-      expect((await runCli(dbPath, ["close", ref])).err).toContain("for-owner");
+      expect((await runCli(dbPath, ["close", ref])).err).toContain("--owner-yes");
       const revision = [...args.slice(0, -1), `Revised findings; ${claims}`];
       expect((await runCli(dbPath, revision)).code).toBe(0);
       expect((await runCli(dbPath, revision)).code).toBe(0);

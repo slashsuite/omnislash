@@ -1,3 +1,4 @@
+import { isSpikeTagged } from "./spinoff-spike.ts";
 import { builderIdOf } from "./clean-repo.ts";
 import { AppError } from "../../../apps/cli/src/errors.ts";
 import type { SpinoffRow, StampInput } from "./commands/spinoff.ts";
@@ -56,13 +57,16 @@ export interface AbandonDeps {
  * retired. Work on the branch is a land or a needs-human, not an abandon, and so is "git cannot say":
  * both stand until `--force` says the caller has looked.
  */
-export function abandonRefusal(row: SpinoffRow, commits: number | null, force: boolean): string | null {
+export function abandonRefusal(row: SpinoffRow, commits: number | null, force: boolean, spike = false, ownerYes = false): string | null {
   if (row.status === "merged") return `spinoff #${row.id} (${row.ticket_ref}) is already landed; there is nothing to abandon`;
   if (isDemoRow(row) && row.status !== "failed") return `a demo is not abandoned; end it with ob spinoff demo-done ${row.ticket_ref}`;
   if (row.status === "failed") {
     return isAbandoned(row)
       ? `spinoff #${row.id} (${row.ticket_ref}) is already abandoned`
       : `spinoff #${row.id} (${row.ticket_ref}) is already failed (${row.error ?? "no error recorded"}); it is not building`;
+  }
+  if (spike && !ownerYes && row.status !== "pending" && row.status !== "launching") {
+    return `Only abandon ${row.ticket_ref} when the owner says to close this spike by name. Run ob spinoff abandon ${row.ticket_ref} --owner-yes`;
   }
   if (force) return null;
   if (commits !== null && commits > 0) {
@@ -83,11 +87,12 @@ export function abandonRefusal(row: SpinoffRow, commits: number | null, force: b
 export async function abandonSpinoff(
   row: SpinoffRow,
   deps: AbandonDeps,
-  opts: { note?: string | null | undefined; force?: boolean } = {},
+  opts: { note?: string | null | undefined; force?: boolean; tags?: string[]; ownerYes?: boolean } = {},
 ): Promise<AbandonResult> {
   const force = opts.force === true;
   const commits = row.status === "pending" ? null : deps.commitsAhead(row);
-  const refusal = abandonRefusal(row, commits, force);
+  const spike = isSpikeTagged(opts.tags ?? []);
+  const refusal = abandonRefusal(row, commits, force, spike, opts.ownerYes);
   if (refusal) throw new AppError(refusal);
 
   const warnings: string[] = [];
@@ -102,7 +107,9 @@ export async function abandonSpinoff(
     }
   }
 
-  const error = abandonedError(opts.note);
+  const error = abandonedError(spike && opts.ownerYes
+    ? ["the owner's close was given (--owner-yes)", opts.note?.trim()].filter(Boolean).join(": ")
+    : opts.note);
   const verified = row.status !== "launching" || (force && opts.note?.trim());
   const failed = await deps.stamp({ id: row.id, outcome: "failed", error,
     ...(row.launch_attempts && verified && !warnings.length ? { cancel_attempt: row.launch_attempts } : {}),

@@ -71,6 +71,12 @@ describe("abandonRefusal (1697)", () => {
 });
 
 describe("abandonSpinoff (1697)", () => {
+  test("a pending spike can still be abandoned", async () => {
+    const d = deps();
+    await abandonSpinoff(row({ status: "pending", t3_thread_id: null }), d, { tags: ["spike"] });
+    expect(d.stamped).toHaveLength(1);
+  });
+
   test("stops the thread, THEN retires the row, THEN finishes the agent", async () => {
     const d = deps();
     const res = await abandonSpinoff(row(), d, { note: "started by mistake" });

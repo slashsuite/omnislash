@@ -835,7 +835,10 @@ export interface ItemResponse {
 // the generic verb would have a second, undocumented door to the half-close #77 exists to shut, so the
 // generic verb REFUSES `done` by name and points here.
 
+export type TriageRejectRequest = Pick<TrackerMoveRequest, "owner_yes" | "note" | "actor">;
+
 export interface TrackerMoveRequest {
+  owner_yes?: boolean | undefined;
   /**
    * Mirror the move onto the linked GitHub issue. Default TRUE -- moving both trackers is what `ob close`
    * / `ob reopen` MEAN (#77), and the client passes `false` for `--no-github`.
@@ -961,6 +964,7 @@ export const OB_API_TRANSITION_ACTIONS = ["start", "ready", "block", "unblock", 
 export type ObApiTransitionAction = (typeof OB_API_TRANSITION_ACTIONS)[number];
 
 export interface TransitionRequest {
+  owner_yes?: boolean | undefined;
   action: ObApiTransitionAction;
   /** Required for `block` (a `note` may stand in). */
   reason?: string | undefined;

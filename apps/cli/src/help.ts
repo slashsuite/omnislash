@@ -208,8 +208,9 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       },
       reject: {
         summary: "Close a triaged item without working it",
-        usage: ["triage reject <id> [--note <why>] [--no-github]"],
+        usage: ["triage reject <id> [--owner-yes] [--note <why>] [--no-github]"],
         flags: [
+          { flag: "--owner-yes", description: "State that the owner asked to close this spike by name. This does not verify identity." },
           { flag: "-m, --note <why>", description: "Record why the item was rejected" },
           { flag: "--no-github", description: "Skip closing any linked GitHub issue" },
         ],
@@ -381,8 +382,9 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
   close: {
     section: "Tasks",
     summary: "Close an item, mirror linked GitHub issue, and land spinoffs",
-    usage: ["close <id> [--note <why>] [--no-github] [--dry-run]"],
+    usage: ["close <id> [--owner-yes] [--note <why>] [--no-github] [--dry-run]"],
     flags: [
+      { flag: "--owner-yes", description: "State that the owner asked to close this spike by name. This does not verify identity." },
       { flag: "-m, --note <why>", description: "Record closing summary on the Decisions trail" },
       { flag: "--no-github", description: "Skip closing the linked GitHub issue" },
       { flag: "--dry-run", description: "Validate and preview the close without writing" },
@@ -390,7 +392,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     examples: ['close APP-12 --note "Merged in PR #88"', "close APP-12 --dry-run"],
     notes: [
       "Marks active spinoff rows landed, settles builder T3 threads, and withdraws queued handoff notes.",
-      "Every reviewed spike waits for owner acceptance or drop. Feedback clears needs-owner only.",
+      "Accepting or dropping a spike answer clears review tags only. Closing requires --owner-yes.",
       "Closing a spike retires its spinoff row as failed without marking it landed.",
       "A ticket with a live demo row is not closed; end the demo with spinoff demo-done <ticket>.",
     ],
@@ -412,10 +414,11 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     section: "Tasks",
     summary: "Transition an item to an explicit validated state",
     usage: [
-      "state <id> <state> [--note <why>] [--reason <r>] [--no-github] [--dry-run]",
+      "state <id> <state> [--owner-yes] [--note <why>] [--reason <r>] [--no-github] [--dry-run]",
       "state <id> <state> --repair <why>",
     ],
     flags: [
+      { flag: "--owner-yes", description: "State that the owner asked to close this spike by name. This does not verify identity." },
       { flag: "-m, --note <why>", description: "Record a note on the Decisions trail" },
       { flag: "--reason <text>", description: "Reason when moving to blocked" },
       { flag: "--no-github", description: "Skip GitHub issue mirroring when closing or reopening" },
@@ -1170,8 +1173,9 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       },
       abandon: {
         summary: "Retire a launched-but-unbuilt spinoff without marking it landed",
-        usage: ["spinoff abandon <row-id|ticket> [--note <why>] [--force]"],
+        usage: ["spinoff abandon <row-id|ticket> [--owner-yes] [--note <why>] [--force]"],
         flags: [
+          { flag: "--owner-yes", description: "State that the owner asked to close this spike by name. This does not verify identity." },
           { flag: "-m, --note <why>", description: "Reason stored on the abandoned row" },
           { flag: "--force", description: "Abandon even if commits exist past base_sha or thread will not settle" },
         ],

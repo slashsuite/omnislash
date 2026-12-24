@@ -2134,7 +2134,7 @@ export function spikeAnsweredNote(facts: {
     "",
     "It waits on the owner's review (tagged needs-owner): do not close it. Read the notes on the parent (`ob show <parent>`).",
     "For feedback, remove only needs-owner and send the feedback to the spike's thread for rework.",
-    `Only after the owner accepts or drops it: \`ob untag ${facts.ownerReview ?? facts.ticket} needs-owner for-owner\`, by the owner or a role on the owner's word.`,
+    `Only after the owner accepts or drops it: \`ob untag ${facts.ownerReview ?? facts.ticket} needs-owner for-owner\`, to clear the review tags. Close only when the owner says to close this spike by name.`,
   ].join("\n");
 }
 
@@ -2619,7 +2619,7 @@ export const LAND_REPLY_WAIT_MS = 30_000;
  */
 export function spikeClosedNote(input: { ticket: string }): string {
   return [
-    `closed: ${input.ticket} was a spike, and the sentinel has closed it. Nothing was merged.`,
+    `closed: ${input.ticket} was a spike, and the owner closed it. Nothing was merged.`,
     "  INFORMATIONAL — nothing further is needed from this thread.",
     "  Do not start or continue any work, do not reply, end your turn now.",
   ].join("\n");

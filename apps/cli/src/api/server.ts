@@ -845,7 +845,14 @@ async function route(
     // itself a credential, and `/items/:id/close` set the same precedent.
     if (second !== undefined && segments.length === 3 && method === "POST") {
       if (third === "clear") return json(await h.triageClear(store, second));
-      if (third === "reject") return json(await h.triageReject(store, second));
+      if (third === "reject") {
+        const body = await readJson(req);
+        return json(await h.triageReject(store, second, {
+          owner_yes: optBool(body, "owner_yes"),
+          note: optString(body, "note"),
+          actor: optString(body, "actor"),
+        }));
+      }
       return null;
     }
     return null;
@@ -907,6 +914,7 @@ async function route(
         const body = await readJson(req);
         return json(
           await h.close(store, second, {
+            owner_yes: optBool(body, "owner_yes"),
             github: optBool(body, "github"),
             note: optString(body, "note"),
             actor: optString(body, "actor"),
@@ -936,6 +944,7 @@ async function route(
         const body = await readJson(req);
         return json(
           await h.transition(store, second, {
+            owner_yes: optBool(body, "owner_yes"),
             action: oneOf<ObApiTransitionAction>(reqString(body, "action"), OB_API_TRANSITION_ACTIONS, "action"),
             reason: optString(body, "reason"),
             owner: optString(body, "owner"),

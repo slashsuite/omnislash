@@ -11,6 +11,7 @@ import { openDb } from "../../../apps/cli/src/db.ts";
 import { parseLsof, parseSs } from "../../../apps/cli/src/ports.ts";
 import { asStore } from "../../../apps/cli/src/db/store.ts";
 import { addTags, createItem } from "../../../apps/cli/src/items.ts";
+import { createObApi } from "../../../apps/cli/src/api/server.ts";
 import { spinoffReady } from "../../../apps/cli/src/api/handlers.ts";
 import { settleSweep } from "../../../apps/cli/src/t3/settle-sweep.ts";
 import type { T3Thread } from "../../../apps/cli/src/t3/client.ts";
@@ -583,10 +584,10 @@ describe("ob spinoff demo-done", () => {
     expect(storedStatus(dbPath, row.id)).toBe("launched");
   });
 
-  test("a queued row that never launched ends with no worktree here", async () => {
+  test.each([false, true])("a queued demo ends without a worktree (spike tag %s)", async (spike) => {
     restores.push(__setSh(() => ({ ok: true, err: "", out: "" })));
     const dbPath = freshDbPath();
-    const id = await ticket(dbPath, { tags: ["demo"] });
+    const id = await ticket(dbPath, { tags: spike ? ["demo", "spike"] : ["demo"] });
     const row = await seedDemoRow(dbPath, id, join(tmpdir(), "ob-demo-never", "acme.demo"));
     const db = openDb(dbPath);
     try {
@@ -599,6 +600,31 @@ describe("ob spinoff demo-done", () => {
     expect(r.code).toBe(0);
     expect(storedStatus(dbPath, row.id)).toBe("failed");
     expect(await itemStatus(dbPath, id)).toBe("done");
+  });
+
+  test("API demo-done closes a dual-tagged demo and propagates a mirror failure", async () => {
+    const dbPath = freshDbPath();
+    const id = await ticket(dbPath, { tags: ["demo", "spike"] });
+    const row = await seedDemoRow(dbPath, id, join(tmpdir(), "ob-demo-never", "acme.demo"));
+    const db = openDb(dbPath);
+    try {
+      db.query("UPDATE spinoff SET status = 'pending', t3_thread_id = NULL WHERE id = ?").run(row.id);
+      const token = "synthetic-demo-token";
+      const api = createObApi({ store: async () => asStore(db), token: () => ({ token, path: "/unused", reason: null, message: null }) });
+      const result = await runCli(dbPath, ["spinoff", "demo-done", row.ticket_ref], {
+        api: { base: "https://demo.example.test", token, transport: async (req) => {
+          const res = await api(new Request(req.url, req));
+          let body = await res.text();
+          if (req.url.endsWith("/close")) body = JSON.stringify({ ...JSON.parse(body), issue_error: "mirror unavailable" });
+          return { status: res.status, body };
+        } },
+      });
+      expect(await itemStatus(dbPath, id)).toBe("done");
+      expect(result.err).toContain("mirror unavailable");
+      expect(result.code).toBe(1);
+    } finally {
+      db.close();
+    }
   });
 
   test("a run stopped after the stamp is finished by the next run: worktree removed, ticket closed", async () => {

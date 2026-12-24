@@ -289,6 +289,7 @@ type SpinoffsQuery,
 	type ReleaseRegisterResponse,
 	type TagCountsResponse,
 	type TrackerMoveRequest,
+	type TriageRejectRequest,
 	type TrackerMoveResponse,
 	ROLE_CLIENT_LEVEL,
 } from "./contract.ts";
@@ -1113,8 +1114,8 @@ export class ApiClient {
     return this.call("POST", path.triageClear(id));
   }
 
-  triageReject(id: string): Promise<TrackerMoveResponse> {
-    return this.call("POST", path.triageReject(id));
+  triageReject(id: string, body?: TriageRejectRequest): Promise<TrackerMoveResponse> {
+    return this.call("POST", path.triageReject(id), body);
   }
 
   // --- ingested WhatsApp (366) -----------------------------------------------------------------------

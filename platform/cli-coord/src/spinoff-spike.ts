@@ -20,7 +20,7 @@ export const SPIKE_LINK = "spun_off_from";
 const SPIKE_SECTIONS = ["Questions", "Box", "Done when"] as const;
 
 export const FOR_OWNER_TAG = "for-owner";
-/** The tag that says an item waits on the owner; on a spike it holds the close until the owner accepts the output. */
+/** The tag that says an item waits on the owner for review. */
 export const NEEDS_OWNER_TAG = "needs-owner";
 
 const hasTag = (tags: readonly string[], want: string): boolean => tags.some((t) => t.trim().toLowerCase() === want);
@@ -41,13 +41,9 @@ function ownerReviewClearCommand(ref: string): string {
   return `ob untag ${ref} ${NEEDS_OWNER_TAG} ${FOR_OWNER_TAG}`;
 }
 
-/** Why a spike that waits on the owner's review cannot be closed, naming the command that clears it. Pure. */
+/** Review and permission to close are separate decisions. */
 export function spikeOwnerReviewRefusal(ref: string): string {
-  return (
-    `${ref} is a spike waiting on the owner's review (tagged ${FOR_OWNER_TAG} or ${NEEDS_OWNER_TAG}), so it is not closed. ` +
-    `Once the owner accepts or drops it, the owner (or a role on the owner's word) runs '${ownerReviewClearCommand(ref)}', then close it. ` +
-    "Nothing was closed"
-  );
+  return `${ref} is a spike. Nothing was closed. Only when the owner says to close this spike by name, run 'ob close ${ref} --owner-yes'.`;
 }
 
 /** The note a spike gets when its handoff puts it on the owner's review: the owner's item block (Architect, Question,
@@ -58,7 +54,7 @@ export function ownerReviewItemNote(ref: string, where: { team: string | null; t
   return [
     `Architect: ${architect}`,
     "Question: does the owner accept this spike's output? The spike stays open for owner review (needs-owner).",
-    `Options: A accept, B give feedback, or C drop. For A or C, run ${ownerReviewClearCommand(ref)}. For B, untag needs-owner only (for-owner stays) and send feedback to the spike's thread (${thread}). The next handoff adds needs-owner again.`,
+    `Options: A accept, B give feedback, or C drop. For A or C, run ${ownerReviewClearCommand(ref)}. Neither closes the spike. Close only when the owner names this spike and asks to close it. For B, untag needs-owner only (for-owner stays) and send feedback to the spike's thread (${thread}). The next handoff adds needs-owner again.`,
   ].join("\n");
 }
 
@@ -179,7 +175,7 @@ export function formatSpikeReport(
     `  branch:    ${row.branch}`,
     `  worktree:  ${row.worktree}`,
     ...(doc.prUrl ? [`  pr:        ${doc.prUrl}`] : []),
-    `  next:      waits on the owner's review (needs-owner). After the owner accepts or drops it, run ${ownerReviewClearCommand(ref)} before closing.`,
+    `  next:      waits on the owner's review (needs-owner). After the owner accepts or drops it, run ${ownerReviewClearCommand(ref)} to clear review tags. Close only when the owner says to close this spike by name.`,
   ].join("\n");
 }
 

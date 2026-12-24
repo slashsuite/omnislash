@@ -125,7 +125,7 @@ import { isSpikeTagged } from "../../../../platform/cli-coord/src/spinoff-spike.
 import { runTrialOp } from "../../../../platform/cli-coord/src/spinoff-trial.ts";
 import { tierFitOf, type SpinoffEffort, type SpinoffTier } from "../t3/dispatch.ts";
 import { spinoffLive as readSpinoffLive, type SpinoffLive } from "../../../../platform/cli-coord/src/spinoff-live.ts";
-import { spinoffRowsServingItem } from "../../../../platform/cli-coord/src/spinoff-item.ts";
+import { spinoffRowsServingItem, ticketItemIdFor } from "../../../../platform/cli-coord/src/spinoff-item.ts";
 import { toStoredSpinoffStatus } from "../../../../platform/cli-coord/src/spinoff-vocab.ts";
 import { claimTicketLease, finishAgent, legTicketFor } from "../../../../platform/cli-coord/src/agent-register.ts";
 import { getProject, UnknownTeamError, unknownProjectRefusal } from "../project.ts";
@@ -275,6 +275,7 @@ import type {
   TagsRequest,
   TagsResponse,
   TrackerMoveRequest,
+  TriageRejectRequest,
   TrackerMoveResponse,
   ConfigResponse,
   ConfigSetRequest,
@@ -729,11 +730,11 @@ export async function triageClear(store: Store, id: string): Promise<TriageActio
  * a second door to the same move, and a half-close (flag cleared, item still open) is exactly the state the
  * local command never leaves.
  */
-export async function triageReject(store: Store, id: string): Promise<TrackerMoveResponse> {
+export async function triageReject(store: Store, id: string, req: TriageRejectRequest = {}): Promise<TrackerMoveResponse> {
   id = (await requireItem(store, id)).id;
   // OB-1928: the same close door as `/close`: validated, on the trail, clears the flag, lands the spinoff
   // rows, then mirrors onto the linked issue (a GitHub failure is `issue_error`, never a 500).
-  const marked = await closeAndLand(store, id);
+  const marked = await closeAndLand(store, id, { note: req.note, actor: req.actor, ownerYes: req.owner_yes });
   if (marked.error) console.error(`spinoff: ${id} closed, but its spinoff rows were not marked landed: ${marked.error}`);
   return trackerMove(store, id, "closed", { github: true });
 }
@@ -1231,7 +1232,7 @@ export async function close(store: Store, id: string, req: TrackerMoveRequest): 
   // effort: a failure is logged, never a 500 over a close that happened (OB-1928: closeAndLand).
   // OB-1993: the tokens are the client's reading (this host has no builder transcripts); a row it did not send reads here.
   // OS-163: a row's merged PR comes from the client (it has gh and the checkout); the server never reads one
-  const marked = await closeAndLand(store, id, { note: req.note, actor: req.actor }, req.landById ?? {});
+  const marked = await closeAndLand(store, id, { note: req.note, actor: req.actor, ownerYes: req.owner_yes }, req.landById ?? {});
   if (marked.error) console.error(`spinoff: ${id} closed, but its spinoff rows were not marked landed: ${marked.error}`);
   return trackerMove(store, id, "closed", req);
 }
@@ -1327,7 +1328,7 @@ export async function state(store: Store, id: string, req: StateRequest): Promis
 export async function transition(store: Store, id: string, req: TransitionRequest): Promise<ItemDetailResponse> {
   const move = { note: req.note, actor: req.actor };
   let tracker: TrackerMoveResponse | undefined;
-  if (req.action === "close") tracker = await close(store, id, { github: req.github, ...move });
+  if (req.action === "close") tracker = await close(store, id, { github: req.github, owner_yes: req.owner_yes, ...move });
   else if (req.action === "reopen") tracker = await reopen(store, id, { github: req.github, ...move });
   else await state(store, id, { action: req.action, reason: req.reason, owner: req.owner, ...move });
   const row = await requireItem(store, id, { trusted: true });
@@ -1826,7 +1827,14 @@ export async function spinoffs(store: Store, query: SpinoffsQuery): Promise<Spin
   // 1513: either spelling filters (a newer client may send `building`); an unknown value passes through
   // unchanged and so matches no row, exactly as before.
   const status = query.status === undefined ? undefined : (toStoredSpinoffStatus(query.status) ?? query.status);
-  return { spinoffs: await listSpinoffs(store, status) };
+  const spinoffs = await listSpinoffs(store, status);
+  // Only the host can disambiguate a legacy dispatch number from a different item's id.
+  for (const row of spinoffs) {
+    if (!row.item_id && (row.status === "launched" || row.status === "ready-for-gate")) {
+      row.item_id = await ticketItemIdFor(store, row.ticket_ref);
+    }
+  }
+  return { spinoffs };
 }
 
 /**

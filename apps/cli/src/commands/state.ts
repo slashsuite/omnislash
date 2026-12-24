@@ -303,7 +303,7 @@ export async function cmdClose(ctx: Ctx): Promise<void> {
   if (!id) throw new UsageError("close requires an <id>");
   if (ctx.flags["dry-run"]) {
     await assertTransition(ctx.store ?? ctx.db, id, "done");
-    await assertCloseAllowed(ctx.store ?? ctx.db, id);
+    await assertCloseAllowed(ctx.store ?? ctx.db, id, ctx.flags["owner-yes"] === true);
     await previewBoth(ctx, id, "closed");
     return;
   }
@@ -317,7 +317,7 @@ export async function cmdClose(ctx: Ctx): Promise<void> {
 /** `out` takes the close's stdout line (default: printed), for a command that folds it into its own output. */
 export async function closeLocally(ctx: Ctx, id: string, out: (text: string) => void = print): Promise<void> {
   const store = ctx.store ?? ctx.db;
-  const r = await closeAndLand(store, id, decisionOptsOf(ctx), {}, localMergedPrUrl(store));
+  const r = await closeAndLand(store, id, { ...decisionOptsOf(ctx), ownerYes: ctx.flags["owner-yes"] === true }, {}, localMergedPrUrl(store));
   await emitWithIssue(ctx, id, "closed", out);
   reportSpinoffsLanded(ctx, id, r);
 }
@@ -381,7 +381,7 @@ export async function cmdState(ctx: Ctx): Promise<void> {
   if (to === "done") {
     if (ctx.flags["dry-run"]) {
       await assertTransition(ctx.store ?? ctx.db, id, "done");
-      await assertCloseAllowed(ctx.store ?? ctx.db, id);
+      await assertCloseAllowed(ctx.store ?? ctx.db, id, ctx.flags["owner-yes"] === true);
       await previewBoth(ctx, id, "closed");
       return;
     }

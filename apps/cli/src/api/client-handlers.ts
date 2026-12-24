@@ -531,10 +531,10 @@ export async function apiCloseWithNote(
 	ctx: ApiCtx,
 	id: string,
 	note: typeof ctx.flags.note,
-	opts: { github?: false | undefined; out?: ((text: string) => void) | undefined } = {},
+	opts: { ownerYes?: boolean; github?: false | undefined; out?: ((text: string) => void) | undefined } = {},
 ): Promise<void> {
 	const landById = await closeLandById(ctx, id);
-	const res = await ctx.client.close(id, { github: opts.github, note, actor: ctx.flags.holder, landById });
+	const res = await ctx.client.close(id, { owner_yes: opts.ownerYes ?? (ctx.flags["owner-yes"] === true), github: opts.github, note, actor: ctx.flags.holder, landById });
 	emitMove(ctx, id, "closed", res, opts.out);
 	// 1120: landing also retires the ticket's T3 threads, and T3 is on THIS machine, so the settle runs
 	// here rather than on the host that performed the close. Best effort and loud: the close has already
@@ -939,7 +939,7 @@ async function apiState(ctx: ApiCtx): Promise<void> {
 	if (to === "done") {
 		refuseDryRun(ctx, "state");
 		const landById = await closeLandById(ctx, id);
-		const res = await ctx.client.close(id, { github: ctx.flags["no-github"] ? false : undefined, note: ctx.flags.note, actor: ctx.flags.holder, landById });
+		const res = await ctx.client.close(id, { owner_yes: ctx.flags["owner-yes"] === true, github: ctx.flags["no-github"] ? false : undefined, note: ctx.flags.note, actor: ctx.flags.holder, landById });
 		emitMove(ctx, id, "closed", res);
 		return;
 	}
@@ -1677,7 +1677,7 @@ async function apiTriage(ctx: ApiCtx): Promise<void> {
 		// OB-1928: reject is a close on the server, mirror included, so it prints and settles T3 threads as
 		// `ob close` does (apiClose).
 		if (sub === "reject") {
-			emitMove(ctx, id, "closed", await ctx.client.triageReject(id));
+			emitMove(ctx, id, "closed", await ctx.client.triageReject(id, { owner_yes: ctx.flags["owner-yes"] === true, note: ctx.flags.note, actor: ctx.flags.holder }));
 			await settleClosedTicketThreads(ctx, id);
 			return;
 		}
