@@ -3,7 +3,7 @@ import type { Database } from "bun:sqlite";
 import { homedir } from "node:os";
 import { join, dirname, basename, isAbsolute, resolve } from "node:path";
 import { existsSync, readFileSync, statSync, realpathSync, watch, type FSWatcher } from "node:fs";
-import { and, asc, desc, eq, inArray, isNotNull, isNull, or, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, or, type SQL } from "drizzle-orm";
 import type { Ctx } from "../../../../apps/cli/src/ctx.ts";
 import { UsageError, AppError, TransitionRefused } from "../../../../apps/cli/src/errors.ts";
 import { SPINOFF_TRANSITIONS, spinoffMachine, type SpinoffEvent } from "../../../state-machine/src/spinoff.ts";
@@ -86,7 +86,7 @@ import {
 import { launchAcrossProfiles, relaunchOnCreditFailure, routeInputsOrRefuse, routeTierModels, withRouteEffort, type RouteMoveRecorder } from "../spinoff-credit.ts";
 import { readRowTokens, tokensForRow, type TokenReader, formatTokens, rootOpencodeSessionId, type TokenUsage } from "../spinoff-tokens.ts";
 import { parseSince, reportMix } from "../spinoff-mix.ts";
-import { nextOutputStyle, parseOutputStyleSetting, parseStyleSince, reportStyle, withOutputStyleBrief, type OutputStyleArm } from "../spinoff-style.ts";
+import { parseStyleSince, reportStyle } from "../spinoff-style.ts";
 import { abandonSpinoff, renderAbandon, type AbandonDeps } from "../spinoff-abandon.ts";
 import {
   assertSpikeDocsOnly,
@@ -740,7 +740,7 @@ export interface SpinoffRow {
   base_sha: string | null;
   /** A demo's before commit: a second worktree at `<worktree>-before` is made from it (NULL = one copy). */
   demo_before_sha?: string | null;
-  /** Assigned output style arm for token-usage experiments ("caveman-ultra" | "normal"); null when off/demo/trial. */
+  /** Historical experiment arm. New rows have no style. */
   output_style?: string | null;
   reported_at: string | null;
   launcher: string | null; // t3, stamped at launch (#125); null = pre-0020 row; may read a legacy value on an old row (#79)
@@ -1173,23 +1173,6 @@ export async function enqueueSpinoff(
   // NULL, which is exactly what a row that is not about a tracker item should say.
   const itemId = typedItem;
   const queuedC = urgent ? Math.max(named ?? DEFAULT_COMPLEXITY, URGENT_COMPLEXITY) : (named ?? DEFAULT_COMPLEXITY);
-  const styleEligible = !demo && !input.trialLeg;
-  let outputStyle: OutputStyleArm | null = null;
-  if (styleEligible) {
-    const styleSetting = parseOutputStyleSetting(await settingFor(s, "spinoff_output_style"));
-    let lastStyle: string | null = null;
-    if (styleSetting === "caveman-50") {
-      const latestStyled = (await s.q
-        .select({ output_style: s.t.spinoff.output_style })
-        .from(s.t.spinoff)
-        .where(isNotNull(s.t.spinoff.output_style))
-        .orderBy(desc(s.t.spinoff.id))
-        .limit(1)) as Array<{ output_style: string | null }>;
-      lastStyle = latestStyled[0]?.output_style ?? null;
-    }
-    outputStyle = nextOutputStyle(styleSetting, lastStyle);
-  }
-  const storedBrief = withOutputStyleBrief(input.brief, outputStyle);
   const inserted = (await s.q
     .insert(s.t.spinoff)
     .values({
@@ -1199,7 +1182,7 @@ export async function enqueueSpinoff(
       branch: input.branch,
       worktree: input.worktree ?? worktreePath(input.repo, worktreeKeyOf({ repo: input.repo, branch: input.branch, ticket_ref: input.ticketRef, trial_leg: input.trialLeg })),
       mode: input.mode,
-      brief: storedBrief,
+      brief: input.brief,
       // An explicit --launcher is recorded HERE, not at launch (#135): the drain resolves the launcher
       // from live config, so a caller that flipped a setting, queued, and flipped it back got the
       // launcher it was trying to avoid, silently. A row that names its own launcher cannot be re-routed
@@ -1221,7 +1204,6 @@ export async function enqueueSpinoff(
       dispatcher_thread_id: input.dispatcherThreadId?.trim() || null,
       base_sha: input.baseSha ?? null, // a demo's pinned commit; every other row records its base at launch
       demo_before_sha: input.demoBeforeSha ?? null,
-      output_style: outputStyle,
       status: "pending",
       request_at: nowIso(),
     })

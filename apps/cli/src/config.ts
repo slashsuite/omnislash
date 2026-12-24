@@ -17,6 +17,12 @@ import { UsageError } from "./errors.ts";
 import { asc, eq, sql } from "drizzle-orm";
 import { asStore, type Store } from "./db/store.ts";
 
+export function validateOutputStyleWrite(key: string, value: string): void {
+  if (key === "spinoff_output_style" && value !== "off" && value !== "") {
+    throw new UsageError("spinoff_output_style is retired. Only 'off' or an empty value is allowed.");
+  }
+}
+
 export async function getConfig(db: Database | Store, key: string): Promise<string | null> {
   const store = asStore(db);
   const rows = await store.q

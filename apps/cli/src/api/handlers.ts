@@ -12,7 +12,6 @@ import { builderIdOf, refKey } from "../../../../platform/cli-coord/src/clean-re
 import { recordNoFlakeSlot, refuseHeldFlakeSlot } from "../../../../platform/cli-coord/src/spinoff-flake.ts";
 import { recordParallel, refuseHeldRepoSlot } from "../../../../platform/cli-coord/src/spinoff-repo-slot.ts";
 import { pausedRowReason, recordAllowPaused, refusePausedProject } from "../../../../platform/cli-coord/src/spinoff-paused.ts";
-import { parseOutputStyleSetting } from "../../../../platform/cli-coord/src/spinoff-style.ts";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Store } from "../db/store.ts";
@@ -40,7 +39,7 @@ import { itemDetail } from "../detail.ts";
 import { snapshotFrom, WHATSAPP_STATUS_CAP, WHATSAPP_STATUS_DEFAULT, WHATSAPP_THREAD_CAP, WHATSAPP_THREAD_DEFAULT } from "../realtime.ts";
 import { listWorklist, nextWorklist, type ItemQuery } from "../worklist.ts";
 import { searchItemIds } from "../search.ts";
-import { getFocusProject, getConfig, setConfig, deleteConfig, allConfig } from "../config.ts";
+import { getFocusProject, getConfig, setConfig, deleteConfig, allConfig, validateOutputStyleWrite } from "../config.ts";
 import { buildStatus } from "../commands/status.ts";
 import {
   candidatePairs,
@@ -516,7 +515,7 @@ export async function configRead(store: Store, key: string | null): Promise<Conf
 export async function configSet(store: Store, req: ConfigSetRequest): Promise<ConfigSetResponse> {
   if (req.value === null) await deleteConfig(store, req.key);
   else {
-    if (req.key === "spinoff_output_style") parseOutputStyleSetting(req.value);
+    validateOutputStyleWrite(req.key, req.value);
     await setConfig(store, req.key, req.value);
   }
   return { key: req.key, value: req.value };

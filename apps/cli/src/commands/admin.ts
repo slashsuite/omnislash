@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { and, eq, sql } from "drizzle-orm";
 import type { Ctx } from "../ctx.ts";
 import { AppError, UsageError } from "../errors.ts";
-import { allConfig, getConfig, setConfig } from "../config.ts";
+import { allConfig, getConfig, setConfig, validateOutputStyleWrite } from "../config.ts";
 import {
   addConflict,
   getProject,
@@ -50,7 +50,6 @@ import { emitId, print } from "../output.ts";
 import { nowIso, openDb } from "../db.ts";
 import { isLauncherName, launcherRejection } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
 import { parseDemoEnvSetting } from "../../../../platform/cli-coord/src/spinoff-demo-copies.ts";
-import { parseOutputStyleSetting } from "../../../../platform/cli-coord/src/spinoff-style.ts";
 
 export const VALID_PROJECT_KINDS: Kind[] = ["side", "home", "admin", "learning"];
 const VALID_KINDS = VALID_PROJECT_KINDS;
@@ -387,7 +386,7 @@ export async function cmdConfig(ctx: Ctx): Promise<void> {
     if (!key) throw new UsageError("config set requires <key> <value>");
     refuseUnroutableLauncher(key, value);
     if (key === "demo_env_by_repo") parseDemoEnvSetting(value); // a bad shape or template name is a named UsageError
-    if (key === "spinoff_output_style") parseOutputStyleSetting(value);
+    validateOutputStyleWrite(key, value);
     await setConfig(ctx.store ?? ctx.db, key, value);
     print(value);
     return;

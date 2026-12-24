@@ -4,53 +4,13 @@ import { complexityOf } from "../../../apps/cli/src/models-file.ts";
 import type { SpinoffRow } from "./commands/spinoff.ts";
 import { formatTokens } from "./spinoff-tokens.ts";
 
-const OUTPUT_STYLE_SETTINGS = ["off", "caveman-50", "caveman-ultra"] as const;
-type OutputStyleSetting = (typeof OUTPUT_STYLE_SETTINGS)[number];
-
 const OUTPUT_STYLE_ARMS = ["caveman-ultra", "normal"] as const;
-export type OutputStyleArm = (typeof OUTPUT_STYLE_ARMS)[number];
+type OutputStyleArm = (typeof OUTPUT_STYLE_ARMS)[number];
 
 const COMPLEXITY_BANDS = ["1-3", "4-6", "7-10"] as const;
 type ComplexityBand = (typeof COMPLEXITY_BANDS)[number];
 
 type VerdictKey = "landable" | "needs-human" | "blocked" | "partial" | "unknown";
-
-export const OUTPUT_STYLE_MARKER = "<!-- ob-output-style: caveman-ultra -->";
-
-const CAVEMAN_ULTRA_DIRECTIVE = [
-  OUTPUT_STYLE_MARKER,
-  "Output style: `ob-caveman` (`ultra`). Apply to working chatter, progress updates, tool explanations, and final status recaps:",
-  "- Strip filler, pleasantries, articles (`a`, `an`, `the`), and hedging. Use telegraphic fragments, technical shorthand, and `→` for causality.",
-  "- Keep code blocks, shell commands, file paths, identifiers, and exact error strings verbatim.",
-  "- Exemptions (always normal clear prose/format, NEVER caveman): commit messages, PR titles/bodies, `State:` lines, `ob agent register` notes, `needs-human` questions, and destructive/safety warnings.",
-].join("\n");
-
-/** Parse and validate `spinoff_output_style` ("off" | "caveman-50" | "caveman-ultra"; empty reads as "off"). Pure. */
-export function parseOutputStyleSetting(raw: string | null | undefined): OutputStyleSetting {
-  const trimmed = (raw ?? "").trim();
-  if (trimmed === "" || trimmed === "off") return "off";
-  if (trimmed === "caveman-50" || trimmed === "caveman-ultra") return trimmed;
-  throw new UsageError(
-    `spinoff_output_style must be one of ${OUTPUT_STYLE_SETTINGS.join(", ")} (got '${raw ?? ""}')`,
-  );
-}
-
-/** Pick the next output_style arm given the active setting and the most recent styled row's arm. Pure. */
-export function nextOutputStyle(
-  setting: OutputStyleSetting,
-  lastStyle: string | null | undefined,
-): OutputStyleArm | null {
-  if (setting === "off") return null;
-  if (setting === "caveman-ultra") return "caveman-ultra";
-  return lastStyle === "caveman-ultra" ? "normal" : "caveman-ultra";
-}
-
-/** Append the compact inline ultra-caveman directive to a brief when `style === "caveman-ultra"`. Idempotent, pure. */
-export function withOutputStyleBrief(brief: string, style: string | null | undefined): string {
-  if (style !== "caveman-ultra") return brief;
-  if (brief.includes(OUTPUT_STYLE_MARKER)) return brief;
-  return brief.length > 0 ? `${brief}\n\n${CAVEMAN_ULTRA_DIRECTIVE}` : CAVEMAN_ULTRA_DIRECTIVE;
-}
 
 /** `--since` for `spinoff style-report`: ISO date or timestamp → normalized ISO string, or null when omitted. Pure. */
 export function parseStyleSince(raw: string | undefined): string | null {
