@@ -1933,6 +1933,15 @@ For Intake review, run `ob signin` with your own account. Use `ob project intake
 - The IO or deputy IO reads the recorded item before running `ob project popia-sign REF <item-id> cleared --revision N --item-revision M`. Other decisions are `not_applicable` and `adverse`. Record, sign and reopen all need the item revision M. After reopening, the PM must record again.
 - The sponsor runs `ob project budget REF "Two days" --revision N` and, when the checks pass, `ob project advance REF --revision N`. With no sponsor the eligible assigned PM can do both. Advance stops at Current process. Use `send-back` or `reject` with a reason to return or decline the request.
 
+For Current process, each person runs `ob signin` and reviews `ob project process REF --json` before acting. Use `record.revision` for N and copy the top-level `version` unchanged for V. Read again after each change. If a write is stale, review the new evidence before retrying.
+
+1. The PM runs `ob project process-save REF evidence.json --revision N` (initially 0). Use field names and locations only. For example, `{"steps":[{"path":"Main","step":"Print","lane":"Packing"}],"exceptions":[],"noExceptions":true,"handoffs":[],"noHandoffs":true,"fields":[{"name":"Label","location":"Desk","source":"Register","sensitive":false,"handling":"Retain"}]}`.
+2. The process owner runs `ob project process-validate REF process --revision N`. The data owner uses `data` in place of `process`.
+3. The PM runs `ob project sr1 REF record --version V`. The IO or deputy uses `approve` in place of `record`.
+4. The PM runs `ob project baseline-collect REF --version V`, then `ob project baseline-totals REF totals.json --version V` with team totals such as `{"cases":60,"people":4,"median":6.1,"method":"Timed cases","source":"Work register","measuredBy":"PM with team"}`.
+5. The PM runs `ob project baseline-sign REF --version V`. The business owner agrees with `ob project advance REF --version V` to enter Scoping.
+
+
 Run `ob project show PRJ-14/R1` as an admin to see stage checks, role holders and next actions. Test keys work too. Omit the release suffix when exactly one release is active or paused. If several qualify, the command lists them so you can choose. Use `ob project add` to register a repository. Repo slugs matching PRJ-n are reserved. Add `--json` for scripts. Scoping uses the assigned PM’s view and explains which checks it could not evaluate. Actions without a screen or command are marked.
 
 Admins can run `ob release list --status active --stage 3 --limit 6` to see releases in scoping.

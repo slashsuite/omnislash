@@ -61,7 +61,7 @@ async function story(s: Store) {
       expect((await api("secrets", { name, value: "other" })).status).toBe(403);
     }
     const refused = async (session: string) => {
-      for (const action of ["intake", "edit-intake", "review-intake", "whoami", "signout"])
+      for (const action of ["process", "intake", "edit-intake", "review-intake", "whoami", "signout"])
         expect((await api("person/" + action, { email }, session)).status).toBe(403);
     };
     await refused("");
@@ -151,11 +151,11 @@ async function story(s: Store) {
   } finally { rmSync(path, { force: true }); }
 }
 
-test("SQLite browser approval and Intake", async () => {
+test("SQLite browser approval and signed-in commands from Intake to Scoping", async () => {
   const s = asStore(freshDb());
   try { await story(s); } finally { await s.close(); }
 }, 20000);
-test("Postgres browser approval and Intake", async () => {
+test("Postgres browser approval and signed-in commands from Intake to Scoping", async () => {
   const lease = await leaseRealPgDb();
   const s = await openStore({ kind: "postgres", connection: lease.options as unknown as Record<string, unknown> });
   try { await story(s); } finally { await s.close(); await lease.release(); }
@@ -237,11 +237,56 @@ async function intakeCommands(s: Store, base: string, run: (...args: string[]) =
     await save(io, "popia-sign", id, "cleared", "--item-revision", "6");
     await save(sponsor, "advance");
     const before = await writes();
-    expect((await call(sponsor, "advance", "--revision", "1")).err).toContain("No command yet to advance stage 2");
+    expect((await call(sponsor, "advance", "--revision", "1")).err).toContain("Use advance --version");
     for (const verb of ["send-back", "reject"])
       expect((await call(sponsor, verb, "Missing details", "--revision", "1")).err).toContain("Active Intake required");
     expect(await writes()).toHaveLength(before.length);
     expect((await q.select().from(t.initiativeRelease).where(eq(t.initiativeRelease.id, releaseId)))[0]?.stage).toBe(2);
+
+    const processOwner = await login("process_owner"), dataOwner = await login("data_owner"), owner = await login("business_owner");
+    for (const actor of [processOwner, dataOwner, owner])
+      await q.insert(t.projectRole).values({ initiative_key: key, role: actor.email.split("@")[0]!, email: actor.email, assigned_by: "CEO", assigned_at: at });
+    const read = async (actor = pm) => {
+      const result = await call(actor, "process", "--json");
+      expect(result.err).toBe("");
+      return JSON.parse(result.out);
+    };
+    const initial = await read();
+    expect(initial.record.revision).toBe(0);
+    expect(initial.canEdit).toBe(true);
+    await Bun.write(file, JSON.stringify({
+      steps: [{ path: "Main", step: "Print", lane: "Packing" }], exceptions: [], noExceptions: true,
+      handoffs: [], noHandoffs: true, fields: [{ name: "Label", location: "Desk", source: "Register", sensitive: false, handling: "Retain" }],
+    }));
+    process.env.HOME = root;
+    expect((await run("project", "process-save", key, file, "--revision", "0")).err).toContain("Run ob signin first");
+    expect((await call(io, "process-save", file, "--revision", "0")).err).toContain("Write owner required");
+    expect((await call(pm, "process-save", file, "--revision", "0")).err).toBe("");
+    expect((await call(pm, "process-save", file, "--revision", "0")).err).toContain("Stale revision");
+    await save(processOwner, "process-validate", "process");
+    await save(dataOwner, "process-validate", "data");
+    const baseline = async (actor: typeof pm, verb: string, ...args: string[]) => {
+      const { version } = await read(actor);
+      expect((await call(actor, verb, ...args, "--version", version)).err).toBe("");
+    };
+    const validated = await read();
+    expect((await call(pm, "sr1", "record", "--version", initial.version)).err).toContain("Stale evidence");
+    expect((await call(pm, "sr1", "record")).code).not.toBe(0);
+    expect(await read()).toEqual(validated);
+    expect(await writes()).toHaveLength(before.length + 3);
+    await baseline(pm, "sr1", "record");
+    await baseline(io, "sr1", "approve");
+    await baseline(pm, "baseline-collect");
+    await Bun.write(file, JSON.stringify({ cases: 60, people: 4, median: 6.1, source: "Work register", method: "Timed cases", measuredBy: "PM with team" }));
+    await baseline(pm, "baseline-totals", file);
+    await baseline(pm, "baseline-sign");
+    await baseline(owner, "advance");
+    const final = await read();
+    expect(final.stage).toBe(3);
+    const events = await writes();
+    expect((await call(pm, "baseline-sign", "--version", final.version)).err).toContain("Active stage 2 required");
+    expect(await read()).toEqual(final);
+    expect(await writes()).toHaveLength(events.length);
   } finally {
     if (home === undefined) delete process.env.HOME;
     else process.env.HOME = home;

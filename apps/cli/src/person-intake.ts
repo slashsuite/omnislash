@@ -8,10 +8,10 @@ import { resolveReleaseId } from "./release-show.ts";
 import { isRequestRef } from "./request-ref.ts";
 import { staffDirectoryFor } from "./staff-admin.ts";
 
-function fields(value: unknown, keys: string[]): asserts value is Record<string, unknown> {
+export function fields(value: unknown, keys: string[]): asserts value is Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)
     || Object.keys(value).some(k => !keys.includes(k)) || keys.some(k => !Object.hasOwn(value, k)))
-    throw new UsageError("Unexpected or missing Intake field");
+    throw new UsageError("Unexpected or missing action field");
 }
 
 function revision(n: unknown): number {
@@ -19,16 +19,22 @@ function revision(n: unknown): number {
   return n;
 }
 
-export async function personIntake(s: Store, person: { personId: number }, body: Record<string, unknown>) {
-  fields(body, ["ref", "action"]);
-  const { ref, action: a } = body;
+export async function personTarget(s: Store, ref: unknown) {
   if (typeof ref !== "string" || !isRequestRef(ref)) throw new UsageError("Expected PRJ-n[/Rm] or TEST-n[/Rm]");
   const id = await resolveReleaseId(s, ref);
   const [initiative, release] = id.split("/") as [string, string];
   const workspace: "live" | "test" | null = await releaseWorkspace(s, initiative, release);
   if (!workspace) throw new UsageError("Unknown release " + id);
+  return { initiative, release, workspace } as const;
+}
+
+export async function personIntake(s: Store, person: { personId: number }, body: Record<string, unknown>) {
+  fields(body, ["ref", "action"]);
+  const { ref, action: a } = body;
+  const target = await personTarget(s, ref);
+  const { initiative, release } = target;
+  const id = initiative + "/" + release;
   const directory = staffDirectoryFor(s);
-  const target = { initiative, release, workspace } as const;
   const type = (a as { type?: unknown } | null)?.type;
   if (type === "intake" || type === "popia") {
     fields(a, ["type"]);
@@ -46,7 +52,8 @@ export async function personIntake(s: Store, person: { personId: number }, body:
       fields(a, base);
       const r = s.t.initiativeRelease;
       const [row] = await s.q.select({ stage: r.stage }).from(r).where(eq(r.id, id));
-      if (row && row.stage >= 2) throw new UsageError(`No command yet to advance stage ${row.stage}`);
+      if (row?.stage === 2) throw new UsageError("Use advance --version from Current process");
+      if (row && row.stage > 2) throw new UsageError(`No command yet to advance stage ${row.stage}`);
       await review({ type: "start_discovery" });
       break;
     }

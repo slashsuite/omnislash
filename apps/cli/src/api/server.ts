@@ -1,3 +1,4 @@
+import { personProcess } from "../person-process.ts";
 // ob 352 -- the router. Auth, validation, dispatch, and the error shape.
 //
 // A plain `(Request) => Promise<Response>`, deliberately: it is mounted inside the dashboard's Bun.serve
@@ -736,6 +737,10 @@ export function createObApi(deps: ObApiDeps): (req: Request) => Promise<Response
           if (action === "signout") {
             await deleteSigninSession(store, token, "cli");
             return json({ ok: true });
+          }
+          if (action === "process") {
+            const body = await readJson(req);
+            return json(await writeChannel.run("cli", () => personProcess(store, person, body)));
           }
           if (action === "intake") {
             const body = await readJson(req);

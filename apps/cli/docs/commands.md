@@ -68,6 +68,14 @@ for repair and conflict handling.
 | `project popia-sign REF <item-id> cleared\|not_applicable\|adverse --revision N --item-revision M [--json]` | Decide a POPIA item. |
 | `project popia-reopen REF <item-id> <reason> --revision N --item-revision M [--json]` | Reopen a decided item. |
 | `project advance REF --revision N [--json]` | Start discovery from Intake. |
+| `project process REF [--json]` | Read evidence, record.revision, permissions and the opaque version V. |
+| `project process-save REF <evidence.json> --revision N` | PM saves the process and data map. Start at 0. |
+| `project process-validate REF process\|data --revision N` | The respective owner validates the reviewed revision. |
+| `project sr1 REF record\|approve --version V` | PM records SR-1. IO or deputy approves it. |
+| `project baseline-collect REF --version V` | PM starts collection. |
+| `project baseline-totals REF <file.json> --version V` | PM records aggregate timings. |
+| `project baseline-sign REF --version V` | PM signs the reviewed baseline. |
+| `project advance REF --version V` | Business owner agrees the baseline and enters Scoping. |
 | `project send-back REF <reason> --revision N [--json]` | Return Intake for correction. |
 | `project reject REF <reason> --revision N [--json]` | Reject the request. |
 | `project show <PRJ-n[/Rn]> [--json]` | Show stage, checks, role holders and next actions for a Live or Test release (admin only). A bare key selects the only active or paused release. |
