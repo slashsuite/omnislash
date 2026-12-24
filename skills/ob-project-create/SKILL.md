@@ -17,7 +17,7 @@ A Projects project is a `PRJ-<n>` request that moves through stages. `ob-new-pro
 - Answer what only the owner knows, such as budget or roles, from what the owner already said. Ask only what you cannot settle, one question at a time (`ob-ask-one-by-one`).
 - Label an owner's estimate as an estimate. Write `unknown` for a value nobody has given. Never invent one. `safeExample` is the exception: make one up, with no real data.
 - Answer overlap from `ob` and the checkouts, not from the owner's silence.
-- For privacy (POPIA), list the data the design stores, reads or sends. Say that no POPIA requirement applies only when none of that data relates to an identifiable living or juristic person. If the owner says none applies but the data shows otherwise, show the conflict and ask. When none applies, do not ask the owner to pick checklist items. If a check still needs an entry, propose "not applicable" with the reason.
+- For privacy (POPIA), assess whether it applies from the design before you ask the owner anything. List the data the design stores, reads or sends. Say that no POPIA requirement applies only when none of that data relates to an identifiable living or juristic person. If the owner says none applies but the data shows otherwise, show the conflict and ask. When none applies, do not ask the owner to pick checklist items. If a check still needs an entry, propose "not applicable" with the reason.
 - Show each answer with the words or data it rests on, and record it under **Design** in the record.
 
 ## Create it
