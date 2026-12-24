@@ -659,7 +659,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       },
       edit: {
         summary: "Edit your active Intake request or update a repo project",
-        notes: ["After ob signin, supply only changed fields for PRJ-n or TEST-n (default /R1). Empty timePerItem clears it. Only a real change reopens review. --json includes stored fields."],
+        notes: ["After ob signin, supply only changed fields for PRJ-n or TEST-n (default /R1).", "Empty timePerItem clears it. Only a real change reopens review. --json includes stored fields."],
         usage: ["project edit PRJ-n[/Rm] <file.json> [--json]", "project edit <name> [--remote <url>] [--kind <k>] [--key <KEY>] [--stage <s>] [--status <s>]"],
         flags: [
           { flag: "--remote <url>", description: "Update git remote URL" },
