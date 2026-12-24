@@ -34,6 +34,7 @@ import { editIntake } from "../release-intake.ts";
 import { reviewIntake } from "../intake-review.ts";
 import { personIntake } from "../person-intake.ts";
 import { personSolo } from "../person-solo.ts";
+import { personScoping } from "../person-scoping.ts";
 import { personProcess } from "../person-process.ts";
 import { writeChannel } from "../write-channel.ts";
 import { staffDirectoryFor } from "../staff-admin.ts";
@@ -742,6 +743,10 @@ export function createObApi(deps: ObApiDeps): (req: Request) => Promise<Response
           if (action === "solo") {
             const body = await readJson(req);
             return json(await writeChannel.run("cli", () => personSolo(store, person, body)));
+          }
+          if (action === "scoping") {
+            const body = await readJson(req);
+            return json(await writeChannel.run("cli", () => personScoping(store, person, body)));
           }
           if (action === "process") {
             const body = await readJson(req);

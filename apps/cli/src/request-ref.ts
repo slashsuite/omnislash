@@ -12,7 +12,17 @@ export const processCommands = {
   "baseline-sign": ["--version V", "Sign the baseline as PM"],
 } as const;
 
+export const scopingCommands = {
+  scoping: ["", "Show Scoping checks, gaps, records and write versions"],
+  measure: ["define|limits <file.json> --version T | sign --version T", "Define measures, set limits or sign the current revision"],
+  plan: ["fallback|incident <file.json> --version T", "Save the fallback or incident plan"],
+  conditions: ["<file.json> --version T", "Save rollout conditions for each step"],
+  "pm-overlap": ["<file.json> --version T", "Confirm Scoping overlap with confirmed and dueOn (YYYY-MM-DD)"],
+  cost: ["<file.json> --version T", "Save the cost estimate in the estimate field"],
+} as const;
+
 export const intakeCommands = {
+  ...scopingCommands,
   solo: ["on <email> <reason> | off <reason>", "CEO enables or ends solo mode for a project"],
   intake: ["", "Show Intake checks, hold, overlap and budget"],
   "overlap-check": ["--revision N --checked YYYY-MM-DD --due YYYY-MM-DD", "Record the PM overlap check"],

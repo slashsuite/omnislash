@@ -77,6 +77,13 @@ for repair and conflict handling.
 | `project baseline-collect REF --version V` | PM starts collection. Live requires a South African holiday table for the current year (SAST). |
 | `project baseline-totals REF <file.json> --version V` | PM records measured team totals or an `Estimate`. Only `Estimate` uses and requires source `Owner estimate`. |
 | `project baseline-sign REF --version V` | PM signs the reviewed baseline. |
+| `project scoping REF [--json]` | Show Scoping checks, gaps, current records and per-item tokens in `versions`. |
+| `project measure REF define\|limits <file.json> --version T` | PM defines measures. Business owner sets limits. |
+| `project measure REF sign --version T` | PM and business owner each sign the current definition. |
+| `project plan REF fallback\|incident <file.json> --version T` | PM saves a plan using that plan’s version. |
+| `project conditions REF <file.json> --version T` | PM saves the rollout rows. |
+| `project pm-overlap REF <file.json> --version T` | PM confirms overlap for the reviewed scope. |
+| `project cost REF <file.json> --version T` | Architect saves the cost estimate. |
 | `project advance REF --version V` | Business owner agrees the baseline and enters Scoping. |
 | `project send-back REF <reason> --revision N [--json]` | Return Intake for correction. |
 | `project reject REF <reason> --revision N [--json]` | Reject the request. |

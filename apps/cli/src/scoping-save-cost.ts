@@ -1,6 +1,6 @@
-import type { Store } from "../../../../cli/src/db/store.ts";
-import { saveScopingCost } from "../../../../cli/src/scoping-cost.ts";
-import { staffDirectoryFor } from "../../../../cli/src/staff-admin.ts";
+import type { Store } from "./db/store.ts";
+import { saveScopingCost } from "./scoping-cost.ts";
+import { staffDirectoryFor } from "./staff-admin.ts";
 
 export type CostChange = { expected: number; estimate: string };
 export type CostInput = CostChange & { initiative: string; release: string; workspace: "live" | "test" };

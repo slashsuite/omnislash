@@ -10,7 +10,7 @@ import { preparePackage } from "../../cli/test/package-snapshot-story.ts";
 import { linkNotice } from "../../cli/test/scoping-plans-story.ts";
 import { at, ceo, key } from "../../cli/test/staff-story.ts";
 import { sessionPerson } from "../src/server/jasper/person.ts";
-import { writeConditions } from "../src/server/jasper/scoping-conditions.ts";
+import { writeConditions } from "../../cli/src/scoping-save-conditions.ts";
 import { loadScoping, NOT_RECORDED } from "../src/server/jasper/scoping-facts.ts";
 
 test("only a complete current rollout plan passes check 10 and other checks stay unchanged", async () => {

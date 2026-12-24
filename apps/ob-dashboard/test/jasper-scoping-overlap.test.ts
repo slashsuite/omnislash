@@ -7,7 +7,7 @@ import { freshDb } from "../../cli/test/helpers.ts";
 import { preparePackage } from "../../cli/test/package-snapshot-story.ts";
 import { key } from "../../cli/test/staff-story.ts";
 import { sessionPerson } from "../src/server/jasper/person.ts";
-import { writeOverlap } from "../src/server/jasper/scoping-overlap.ts";
+import { writeOverlap } from "../../cli/src/scoping-save-overlap.ts";
 import { loadScoping } from "../src/server/jasper/scoping-facts.ts";
 
 test("only an assigned PM can verify current scope and a same-day correction clears readiness", async () => {

@@ -184,6 +184,7 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
   { method: "POST", path: "/person/whoami", family: "person", what: "show the signed-in person" },
   { method: "POST", path: "/person/signout", family: "person", what: "revoke the command line session" },
   { method: "POST", path: "/person/solo", family: "person", what: "Change project solo mode as CEO" },
+  { method: "POST", path: "/person/scoping", family: "person", what: "Read or update Scoping as the signed-in person" },
   { method: "POST", path: "/person/process", family: "person", what: "Read or update Current process as the signed-in person" },
   { method: "POST", path: "/person/intake", family: "person", what: "Read or review Intake and POPIA as the signed-in person" },
   { method: "POST", path: "/person/edit-intake", family: "person", what: "edit Intake as the signed-in requester" },

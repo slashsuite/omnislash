@@ -1,4 +1,4 @@
-import { intakeCommands, processCommands } from "./request-ref.ts";
+import { intakeCommands, scopingCommands, processCommands } from "./request-ref.ts";
 
 type HelpSection =
   | "Tasks"
@@ -611,7 +611,21 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         summary, usage: [`project ${verb} REF ${args ? args + " " : ""}[--json]`],
         notes: [
           "Run ob signin first. REF is PRJ-n or TEST-n with optional /Rm.",
-          ...(!Object.hasOwn(processCommands, verb) ? ["Read intake and popia for Intake revisions."] : []),
+          ...(verb === "measure" ? [
+            "Define with register, countRule, sample, savingsFormula, exclusions[], qualityLimits[],",
+            "and measures[{key, unit}]. Limits are an array of {key, day30, day90}.",
+            "Each day has success and failure objects with op and value.",
+          ] : []),
+          ...(verb === "plan" ? [
+            "Fallback fields are action, level, afterStepThree and owner (email).",
+            "Incident fields are responsibleParty, io, deputyIo, operator, contain, preserveEvidence,",
+            "routeToIo and noticeDecision.",
+          ] : []),
+          ...(verb === "conditions" ? [
+            "Provide rows with key, step, binding (if present), owner, evidence, passRule and validity.",
+          ] : []),
+          ...(Object.hasOwn(scopingCommands, verb) ? ["Read project scoping for the latest item version."] :
+            !Object.hasOwn(processCommands, verb) ? ["Read intake and popia for Intake revisions."] : []),
           ...(Object.hasOwn(processCommands, verb) || verb === "advance"
             ? ["Read process for record.revision and the latest version."] : []),
         ],
