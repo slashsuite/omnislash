@@ -7,7 +7,7 @@ description: "The owner's one planning thread for the day, across every team. It
 
 # ob-morning-planning
 
-Morning planning is the owner's one planning thread for the day. It plans across every team at once, so no team plans alone, and no question goes out about work that already shipped. Every planning decision of the day goes through this thread: the focus, the tickets in it, the order across teams, and every change to these.
+Morning planning is the owner's one planning thread for the day. It plans across every team at once, so no team plans alone, and no question goes out about work that already shipped. Every planning decision of the day goes through this thread: the focus, the tickets in it, the order across teams, and every change to these. While it is live, it is also the only thread that asks the owner a question for a role run or a builder: they send their questions here (step 6).
 
 This thread reads, asks, records, drafts replies (and sends one only on the owner's Send) and routes. It does not dispatch, land, deploy, lock, stop, snooze or settle anything: each team's architect acts on the plan. Good night locks and stops; the day is about to start.
 
@@ -96,15 +96,20 @@ Done when every team has a block that matches the owner's answers.
 ## 5. Record and send the plan
 
 1. Record the blocks: `ob note <focus ref> "Day plan <YYYY-MM-DD HH:MM>: <every block>"` for the first plan of the day; `ob note <focus ref> "Day plan <YYYY-MM-DD HH:MM>, update: <the changed blocks only>"` for a change in step 6.
-2. For each team the note covers, `ob send <team> architect --body-file <file>`, one message: `Today's focus (<date>, <focus ref>): <focus>. Your plan: <the team's block, with its close lines>. Work only tickets in a user's focus (this one: ob list --open --tag focus:<user>), plus any critical, urgent or flake. <user>'s planning thread today is <threadId>: to add a ticket to the focus, send it there with t3_thread_send, naming your team, the ticket and why.` A send that exits 1 leaves the message stored and unread; tell the owner which team.
+2. For each team the note covers, `ob send <team> architect --body-file <file>`, one message: `Today's focus (<date>, <focus ref>): <focus>. Your plan: <the team's block, with its close lines>. Work only tickets in a user's focus (this one: ob list --open --tag focus:<user>), plus any critical, urgent or flake. <user>'s planning thread today is <threadId>: to add a ticket to the focus, send it there with t3_thread_send, naming your team, the ticket and why. While that thread is live, ask the owner nothing in your own thread: send each question there the same way, with the ticket, the facts, the options with your recommendation first, and the risk.` A send that exits 1 leaves the message stored and unread; tell the owner which team.
 
 ## 6. During the day
 
-Leave this thread open for the day: do not settle it. Planning changes come here three ways.
+Leave this thread open for the day: do not settle it. Planning changes come here in the first three ways below, and questions in the fourth.
 
 - **The owner changes a ticket** (into or out of the focus, a new order, a new priority): the owner has decided, so do not ask again. Run good morning step 1b on each ticket the owner adds; tell the owner about a shipped one and do not tag it. Apply the change with the commands in step 4. Then run step 4 for the teams it touches, and step 5 for those teams. Ask only when the change leaves a real choice open (two tickets for one slot, a child the owner did not name).
 - **The owner changes the focus itself:** edit today's focus item (`ob edit <ref> --title "Focus for <YYYY-MM-DD>: <new focus>"`, and `ob note` the owner's words). Never close it: its planning thread line must stay. Ask the owner which focus tickets stay (good morning step 0.2), tag the obvious open tickets for the new focus (good morning step 0.3), then run steps 4 and 5 for every team.
 - **An architect asks to add tickets** (one ticket, or up to three when its team ran dry; the message names its team): run good morning step 1b on each, and drop each shipped one with a close line. With none left, ask nothing: `ob send <team> architect` the close lines. Otherwise ask the owner through `AskUserQuestion` with the architect's reason: Yes, No and Later for one ticket; `multiSelect` with "None of these" and "Later" for more. For each yes, tag it, then run step 4 and step 5 for that team, with the close lines in the message. On a no or "None of these", write no plan note: `ob send <team> architect` the owner's answer and the close lines, so the team keeps its plan or idles. A "Later" is tagged `needs-owner` with the open question noted on the ticket, and the architect is told it waits on the owner.
+- **A role run or a builder sends a question for the owner** (an approval, a pick, a blocker): it asks here and nowhere else.
+  1. **Check that it is still open.** Read the ticket's notes, the newest messages of the sender's thread (`t3_thread_read`) and its pending questions (`t3_pending_request`, action `list`). When the owner has answered it, ask nothing and send that answer back. When the same question is already pending in the sender's thread, ask nothing: the owner answers it there.
+  2. **Ask it** through `AskUserQuestion`, one question at a time (`skills/ob-ask-one-by-one`), naming the team and the ticket, with "Later" as an option.
+  3. **Record the answer** with `ob note` on the ticket, in the owner's words, before the next question. A "Later" is tagged `needs-owner` with the open question noted.
+  4. **Send the answer back**, a "Later" included: `ob send <team> <role>` to a role, `t3_thread_send` to a builder's thread. When the answer changes the plan, run step 5 for that team.
 
 ## Done when
 
@@ -112,4 +117,4 @@ Leave this thread open for the day: do not settle it. Planning changes come here
 - Every mail and WhatsApp message that needs something has an answer, a ticket or a "Later", and the token review's levers are adopted or skipped.
 - Good morning's own done-when holds, the retro findings of the new reports included; its closing table is followed by steps 3b, 3c and 4.
 - Today's focus item names this thread and holds the day plan, and every team's architect has its focus and block in its inbox (or the owner was told why not).
-- No question asked today offered work that had already shipped.
+- No question asked today offered work that had already shipped, or repeated one the owner had answered in another thread.

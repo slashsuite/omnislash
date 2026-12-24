@@ -89,7 +89,7 @@ back for one. With no way back, ask the owner. Everything else merges on steps 1
 
 Send a PR back with `ob spinoff sendback <ref> --note '<what to fix>'`. When the question is the owner's (a risk, a taste
 call, a known flake), run `ob spinoff phase <ref> owner_merge_call`, so the dashboard shows the row waiting on the
-owner, ask them with the question tool and wait. A small gap beside a change that is right is a follow-up ticket, not a
+owner, ask them with the question tool, or through today's planning thread while it is live (`skills/ob-ask-one-by-one`), and wait. A small gap beside a change that is right is a follow-up ticket, not a
 send-back.
 
 Do not dispatch builders, write tickets' plans or chart maps. When you find work that needs doing, ticket it and

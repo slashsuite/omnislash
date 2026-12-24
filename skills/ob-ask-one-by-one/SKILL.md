@@ -14,6 +14,13 @@ ends "Decision for you: ...?" or "Want me to ...?" in plain text breaks this rul
 are on **Gemini models** (such as Antigravity or `gemini-4-neon`), which must not call `ask_question` or
 `AskUserQuestion`, and on a harness that has no question tool. Both use section 2's plain-text fallback.
 
+**While today's planning thread is live, a role run or a builder does not ask the owner itself.** It sends the question
+to that thread with `t3_thread_send`: its team or thread id, the ticket, and the question in section 3's shape. The planning thread asks with
+the tool, records the answer and sends it back. Do not also ask in your own thread: the owner then gets the same question
+twice. `skills/ob-morning-planning` says how to find today's planning thread and when it is live. With no live planning
+thread, or when the send fails, ask here with the tool. A thread that is neither a role run nor a builder, and a grilling
+or review session the owner started in this thread, asks here as usual.
+
 When there are several things to answer, ask them one at a time, record each answer as you go, and close with a
 table (three or more; one or two need no table).
 
@@ -81,7 +88,7 @@ Items the owner did not answer (skipped or stopped) appear in the table with `no
 
 ## Rules
 
-- **Never ask in plain text where a question tool exists, except on a Gemini model.** Not a closing "shall I...?", not a "decision for you" line, not a builder's "needs you" in its final message. A builder that needs the owner's call asks with the tool in its own thread (and still marks `--status needs-human`); an architect relaying a builder's "needs you" asks with the tool.
+- **Never ask in plain text where a question tool exists, except on a Gemini model.** Not a closing "shall I...?", not a "decision for you" line, not a builder's "needs you" in its final message. A builder that needs the owner's call sends the question to today's live planning thread, or with none asks with the tool in its own thread (and marks `--status needs-human` either way); an architect relaying a builder's "needs you" does the same.
 - **On a Gemini model, never call the question tool** (`ask_question` or `AskUserQuestion`). Use section 2's plain-text forms.
 - **Overnight, the one-by-one walk waits for the morning.** When the owner is asleep, nobody answers: log the items and do
   not ask (see `ob-going-to-bed`). The walk happens when they are back.
