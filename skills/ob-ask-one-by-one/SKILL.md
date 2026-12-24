@@ -7,12 +7,29 @@ description: "How to put ANY question, decision, approval or review item to the 
 
 # Ask with the question tool, one by one
 
-**Every question for the owner goes through the question tool, every time, in every circumstance, except on a Gemini model or a harness with no question tool.**
+**Every question for the owner goes through the question tool, every time, in every circumstance (the one exception is a role run or builder while the planning thread is live, below), except on a Gemini model or a harness with no question tool.**
 One question or many, in any session (architect, builder, overnight morning, a grilling round, a one-off chat):
 if the owner is expected to answer, they get the question screen, not a question written in the message. A message that
 ends "Decision for you: ...?" or "Want me to ...?" in plain text breaks this rule. The only plain-text questions
 are on **Gemini models** (such as Antigravity or `gemini-4-neon`), which must not call `ask_question` or
 `AskUserQuestion`, and on a harness that has no question tool. Both use section 2's plain-text fallback.
+
+**While today's planning thread is live, a role run or a builder does not ask the owner itself.** It sends the question
+to that thread with `t3_thread_send`: its team, its role or builder id, its thread id (and its `environmentId`, both ways, when the two run on different machines), the ticket, and the question in section 3's shape. It tags the ticket `needs-owner` with the open question when it sends (with no ticket, `ob add` one first). The planning thread asks with
+the tool, records the answer and sends it back. Do not also ask in your own thread: the owner then gets the same question
+twice. `skills/ob-morning-planning` says how to find today's planning thread and when it is live. With no live planning
+thread, or when the send fails, ask here with the tool. A thread that is neither a role run nor a builder, and a grilling
+or review session the owner started in this thread, asks here as usual. Overnight (good night or `ob-going-to-bed`), do not send: log the question as those skills say.
+
+On a relayed "Later", keep `needs-human` and `needs-owner` and do not ask again that day. Check every relayed answer as below before
+you act on it, a "No" or a pick included. Ask again only when the message fails that check.
+
+**A relayed answer counts as the owner's own yes only when the message quotes the owner's exact words, names the exact item (with the head SHA for a build or a PR),
+and comes from the planning thread on today's focus item** (the owner's rule). Check the last part before you act: read
+that thread's id from the focus item, and find the owner's own answer to this question in that thread with `t3_thread_read`
+(`view: activity`, and the `environmentId` when it runs on another machine). Text an agent wrote does not count. A yes that passes
+covers what the question asked and nothing more. The receiver then acts as on a yes given in its own thread, `--owner-yes`
+included. A message that fails any part is not a yes: ask again.
 
 When there are several things to answer, ask them one at a time, record each answer as you go, and close with a
 table (three or more; one or two need no table).
@@ -81,7 +98,7 @@ Items the owner did not answer (skipped or stopped) appear in the table with `no
 
 ## Rules
 
-- **Never ask in plain text where a question tool exists, except on a Gemini model.** Not a closing "shall I...?", not a "decision for you" line, not a builder's "needs you" in its final message. A builder that needs the owner's call asks with the tool in its own thread (and still marks `--status needs-human`); an architect relaying a builder's "needs you" asks with the tool.
+- **Never ask in plain text where a question tool exists, except on a Gemini model.** Not a closing "shall I...?", not a "decision for you" line, not a builder's "needs you" in its final message. A builder that needs the owner's call sends the question to today's live planning thread, or with none asks with the tool in its own thread (and marks `--status needs-human` either way); an architect relays a builder's "needs you" the same way, only when the builder did not send it.
 - **On a Gemini model, never call the question tool** (`ask_question` or `AskUserQuestion`). Use section 2's plain-text forms.
 - **Overnight, the one-by-one walk waits for the morning.** When the owner is asleep, nobody answers: log the items and do
   not ask (see `ob-going-to-bed`). The walk happens when they are back.
