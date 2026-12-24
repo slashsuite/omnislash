@@ -68,6 +68,7 @@ on `opencode:`, `opencode/` or `opencode-go/` is refused by name and never runs.
 How the readers run:
 
 - **A Claude reader** (run by `claude -p` through `review-leg.ts`) passes no `--effort`. **No Claude reader runs a review on `high` or above unless the owner explicitly asks for it.**
+- **A Codex reader** (`codex:<model>`) runs ephemeral `codex exec` in the read-only sandbox. The leg disables web search, apps, plugins, hooks, browser, computer use, image generation, subagents and all effective MCP servers. It prints the last answer and records usage from JSON events.
 - **An Antigravity reader** (`antigravity:<model>`) runs through `agy --sandbox`.
 
 `deepseek` and `luna` are retired (OS-206): they are no longer part of the review setup. A models profile, `review_readers`, or a leg named on the command line that names either (or a model id that does) is refused with a clear message, and no leg runs them.
@@ -80,8 +81,8 @@ Every leg run is recorded: `review-leg.ts` writes one line per attempt (wall tim
   A reader name runs on the model `ob review readers --json` gives it (the active profile's `review` in `model_routes`
   with the local models file laid over it, else ob's defaults) and prints `review-leg: <leg> runs <model> (review readers)`
   on stderr; a name the readers do not hold fails, naming `ob review readers`. A model id any route prints
-  (`ob models get <route>`: `claude-*`, `claudeAgent:<model>`, `antigravity:<model>`) runs on that
-  model. An `antigravity:` model runs through `agy`, a `claude-*`, `claudeAgent:` or `claude:` model through claude, and
+  (`ob models get <route>`: `claude-*`, `claudeAgent:<model>`, `antigravity:<model>`, `codex:<model>`) runs on that
+  model. A `codex:` model runs through Codex, an `antigravity:` model runs through `agy`, a `claude-*`, `claudeAgent:` or `claude:` model through claude, and
   any other provider is refused by name (an OpenCode one as a removed runner), never sent to claude. If the readers cannot be read (API down) the leg fails by name; report it as failed.
 - **Skip (independence).** If the builder itself ran a reader's model, that leg is skipped and reported as
   `+ <leg>: skipped (builder)`; do not add a fallback reader in its place. The **required leg** is the first leg `ob review readers --complexity <n> -q` prints, the round-1 reader `ob review run` starts; any other leg is secondary. The required leg is never skipped on this rule, and a secondary leg is skipped only when the builder ran that leg's own model (on a range with two legs, a builder on one still gets the other independent reader; with the other down, the unavailable rule below applies).

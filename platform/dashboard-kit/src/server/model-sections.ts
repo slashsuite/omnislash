@@ -4,6 +4,7 @@ import {
   parseChain,
   routeNames,
   setReaderRanges,
+  serverReview,
   withBuilderRanges,
   withoutRoute,
   withProfileReview,
@@ -11,7 +12,7 @@ import {
   writeProfile,
   type RouteInputs,
 } from "../../../../apps/cli/src/model-routes.ts";
-import type { ReviewReaders } from "../../../../apps/cli/src/review-readers.ts";
+import { checkReaderChanges, type ReviewReaders } from "../../../../apps/cli/src/review-readers.ts";
 
 export type Chain = { chain: string[]; efforts: (string | null)[] };
 export type SectionEdit = { active: string | null } & (
@@ -43,6 +44,7 @@ export function applySection(inputs: RouteInputs, edit: SectionEdit) {
     const review = setReaderRanges(edit.review, edit.review.tiers);
     const dropped = Object.keys(edit.review.readers).find((leg) => !Object.hasOwn(review.readers, leg));
     if (dropped) throw new ModelRoutesError(`Unsupported reader or model for ${dropped}`);
+    checkReaderChanges(serverReview(server, profile).value, review);
     return withProfileReview(next, profile, review);
   }
   if (edit.section === "builders") {

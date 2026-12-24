@@ -4,7 +4,7 @@
 //   bun review-leg.ts <a reader from `ob review readers`|a model id `ob models get` prints> < brief.md
 //
 // A reader name runs on the model `ob review readers --json` gives it, and on its fallback reader (the route's
-// chain) after a credit or quota error. A model id (claude-*, claudeAgent:<model>, antigravity:<model>) runs on
+// chain) after a credit or quota error. A model id (claude-*, claudeAgent:<model>, antigravity:<model>, codex:<model>) runs on
 // that model, once. This script names no model of its own (OS-295). OpenCode is no longer a review runner: an
 // `opencode:`, `opencode/` or `opencode-go/` id is refused by name, never run.
 //
@@ -16,6 +16,7 @@
 //     with `--settings` allowing only read-only tools/commands and denying writes, reading the brief
 //     from a temp file under `$TMPDIR` via a short `-p` prompt, printing `response` as
 //     plain text and recording `usage` tokens.
+//   - Codex runs ephemeral read-only exec with MCP servers disabled, reading findings and usage from JSONL.
 //   - Claude legs run `claude -p --restricted` (no user/project settings, no MCP) in `dontAsk`
 //     mode with only Read/Grep/Glob/Bash, Bash narrowed to the same allowlist.
 
@@ -24,7 +25,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { canonicalLeg, retiredReviewMessage, splitTierModel } from "../../apps/cli/src/models-file.ts";
 import { creditErrorOf, parseAntigravityJson, recordCreditHit } from "../../apps/cli/src/models-credit.ts";
-import { parseReviewReaders, type ReviewReaders } from "../../apps/cli/src/review-readers.ts";
+import { LEG_PROVIDERS, parseReviewReaders, type ReviewReaders } from "../../apps/cli/src/review-readers.ts";
 import {
   antigravityUsageTokens,
   appendLegRecord,
@@ -118,11 +119,8 @@ function isOpencodeModel(model: string): boolean {
 /** The refusal for an OpenCode model id, or null for any other value. Pure. */
 function removedRunnerMessage(model: string): string | null {
   if (!isOpencodeModel(model)) return null;
-  return `model '${model.trim()}' runs on OpenCode, which is no longer a review runner; use a claude-* or antigravity:<model> reader`;
+  return `model '${model.trim()}' runs on OpenCode, which is no longer a review runner; use a claude-* or antigravity:<model> or codex:<model> reader`;
 }
-
-/** The `<provider>:` prefixes a leg runs on: agy for antigravity, claude for the two Claude spellings. */
-const LEG_PROVIDERS: Readonly<Record<string, LegKind>> = { antigravity: "antigravity", claudeAgent: "claude", claude: "claude" };
 
 /**
  * Whether `value` is a model id rather than a reader name: a bare `claude-*` id, or any `<provider>:<model>` (the form builder routes print; a provider this script
@@ -133,7 +131,7 @@ function isModelId(value: string): boolean {
   return value.startsWith("claude-") || value.includes(":");
 }
 
-/** The provider of a `<provider>:<model>` id this script cannot run (`codex` in `codex:gpt-6`). Pure. */
+/** The provider of a `<provider>:<model>` id this script cannot run (`other` in `other:gpt-6`). Pure. */
 function unrunnableProvider(value: string): string | undefined {
   const provider = splitTierModel(value.trim())?.providerInstanceId ?? null;
   return provider !== null && !Object.hasOwn(LEG_PROVIDERS, provider) ? provider : undefined;
@@ -141,13 +139,13 @@ function unrunnableProvider(value: string): string | undefined {
 
 /**
  * The runner for a model id: `antigravity:<model>` through agy (the prefix stripped), a bare id or
- * `claudeAgent:` / `claude:` through claude. Undefined for an id with an empty half or on a provider this script cannot run (`codex:gpt-6`). Pure.
+ * `claudeAgent:` / `claude:` through claude. Undefined for an id with an empty half or on a provider this script cannot run (`other:gpt-6`). Pure.
  */
 function classifyModel(value: string): ResolvedLeg | undefined {
   const split = splitTierModel(value.trim());
   if (!split?.model) return undefined;
   if (split.providerInstanceId !== null) {
-    const kind = Object.hasOwn(LEG_PROVIDERS, split.providerInstanceId) ? LEG_PROVIDERS[split.providerInstanceId] : undefined;
+    const kind = Object.hasOwn(LEG_PROVIDERS, split.providerInstanceId) ? LEG_PROVIDERS[split.providerInstanceId as keyof typeof LEG_PROVIDERS] : undefined;
     return kind ? { kind, model: split.model } : undefined;
   }
   return { kind: "claude", model: split.model };
@@ -244,7 +242,7 @@ export function resolveLeg(leg: string, readers: ReviewReaders | null = null): R
 export function unknownLegMessage(leg: string, readers: ReviewReaders | null): string {
   const model = readerModel(readers, leg);
   const provider = unrunnableProvider(model ?? leg);
-  const runs = "review-leg.ts runs claude-*, claudeAgent:<model> and antigravity:<model>.";
+  const runs = "review-leg.ts runs claude-*, claudeAgent:<model>, claude:<model>, antigravity:<model> and codex:<model>.";
   const has = `reader '${leg}' in \`ob review readers\` has model '${model}'.`;
   if (provider !== undefined) {
     const what = model !== undefined ? `${has} That model` : `model '${leg}'`;
@@ -255,7 +253,7 @@ export function unknownLegMessage(leg: string, readers: ReviewReaders | null): s
   const route = names.length
     ? `\`ob review readers\` has no reader '${leg}' (its readers: ${names.join(", ")})`
     : `\`ob review readers\` names no readers, so there is no reader '${leg}'`;
-  return `${route}: set one with \`ob review readers set ${leg} --model <id>\`, or pass a model id \`ob models get\` prints (claude-*, claudeAgent:<model>, antigravity:<model>)`;
+  return `${route}: set one with \`ob review readers set ${leg} --model <id>\`, or pass a model id \`ob models get\` prints (claude-*, claudeAgent:<model>, antigravity:<model>, codex:<model>)`;
 }
 
 /**
@@ -330,10 +328,21 @@ export function antigravitySettings(): { agentMode: string; permissions: { allow
   };
 }
 
-/** The command that runs `leg` read-only: `agy` for an antigravity leg, `claude -p` for a claude leg. */
+/** The read-only command for a leg. Codex also needs the cwd-specific MCP overrides before spawn. */
 export function legCommand(leg: string, readers: ReviewReaders | null = null): LegCommand {
   const resolved = resolveLeg(leg, readers);
   if (resolved === undefined) throw new Error(unknownLegMessage(leg, readers));
+  if (resolved.kind === "codex") {
+    const effort = variantOf(resolved.model);
+    const model = effort ? resolved.model.slice(0, -effort.length - 1) : resolved.model;
+    const disabled = ["apps", "plugins", "hooks", "browser_use", "computer_use", "image_generation", "multi_agent", "multi_agent_v2"];
+    return {
+      argv: ["codex", "exec", "-s", "read-only", "-m", model, "--json", "--ephemeral", "--ignore-rules",
+        "--web-search", "disabled", "--no-subagents", "-c", 'approval_policy="never"',
+        ...disabled.flatMap((feature) => ["--disable", feature]), ...(effort ? ["--effort", effort] : []), "-"],
+      env: {},
+    };
+  }
   if (resolved.kind === "antigravity") {
     return {
       argv: [
@@ -388,7 +397,7 @@ export interface LegSpawn {
 
 /**
  * What to spawn for `brief`:
- * - Claude takes the brief on stdin, leaving argv untouched.
+ * - Claude and Codex take the brief on stdin, leaving argv untouched.
  * - Antigravity (`agy`) does not read a prompt from stdin in print mode, so the brief is written to a temp
  *   file under `$TMPDIR` and `agy` gets a short `-p` prompt pointing at that file (its `read_file(*)` allow reads it).
  * In every case the brief never goes in argv, where Linux caps one string at 128 KiB (E2BIG).
@@ -567,7 +576,7 @@ export async function runAcrossFallbacks(
       );
       inFlight = null;
       // agy prints its JSON only when it finishes, so a killed agy attempt has no partial text to point at.
-      const partial = base.kind === "antigravity" ? "no partial output (agy prints only when it finishes)" : "partial output above";
+      const partial = base.kind === "codex" ? "no partial output" : base.kind === "antigravity" ? "no partial output (agy prints only when it finishes)" : "partial output above";
       log(`review-leg: ${leg} timed out after ${legTimeoutS(env)}s; ${partial}`);
       return { code: TIMEOUT_EXIT, attempt };
     }
@@ -706,6 +715,65 @@ async function spawnLeg(
   }
 }
 
+// Query in the same cwd as exec so even a trusted checkout's project servers are covered.
+export function codexMcpOverrides(list = (args: string[]) => {
+  const result = Bun.spawnSync(["codex", "mcp", "list", "--json", ...args], { timeout: 15_000 });
+  if (result.exitCode !== 0) throw new Error(`codex mcp list failed: ${result.stderr.toString().trim()}`);
+  return JSON.parse(result.stdout.toString()) as { name: string; enabled: boolean }[];
+}): string[] {
+  const servers = list([]);
+  const args = servers.flatMap(({ name }) => {
+    if (!/^[a-zA-Z0-9_-]+$/.test(name)) throw new Error(`cannot disable MCP server '${name}'`);
+    return ["-c", `mcp_servers.${name}.enabled=false`];
+  });
+  if (args.length) {
+    let verified;
+    try {
+      verified = list(args);
+    } catch (error) {
+      throw new Error(`cannot verify disabled MCP servers ${servers.map(s => s.name).join(", ")}: ${error}`);
+    }
+    const remaining = verified.find((server) => server.enabled !== false);
+    if (remaining) throw new Error(`cannot disable MCP server '${remaining.name}'`);
+  }
+  return args;
+}
+
+export function finishCodexRun(run: LegRun, stdout: { write: (s: string) => unknown } = process.stdout): LegRun {
+  let answer = "";
+  let failure = "";
+  let completed = false;
+  let tokens: LegTokens | null = null;
+  for (const line of run.out.split("\n")) {
+    if (!line.trim()) continue;
+    try {
+      const event = JSON.parse(line);
+      if (event.type === "item.completed" && event.item?.type === "agent_message" && event.item.phase !== "commentary")
+        answer = typeof event.item.text === "string" ? event.item.text.trim() : "";
+      if (event.type === "turn.failed") failure = event.error?.message || "codex turn failed";
+      if (event.type === "error" && run.code !== 0) failure = event.message || "codex error";
+      if (event.type === "turn.completed") {
+        completed = true;
+        const usage = event.usage;
+        // Responses input_tokens includes cached_input_tokens.
+        if (Number.isSafeInteger(usage?.input_tokens) && Number.isSafeInteger(usage?.output_tokens))
+          tokens = { input: usage.input_tokens, output: usage.output_tokens, reasoning: usage.reasoning_output_tokens ?? 0 };
+      }
+    } catch {
+      failure = "invalid codex JSON event";
+    }
+  }
+  const result = { ...run, tokens, out: "" };
+  if (run.code !== 0 || run.timedOut || failure || !completed || !answer) {
+    const reason = failure || run.err.trim() || (completed ? "codex returned an empty response" : "codex turn did not complete");
+    return { ...result, code: run.code || 1, err: failure ? [failure, run.err].join("\n") : reason };
+  }
+  result.out = answer + "\n";
+  stdout.write(result.out);
+  countOutput("out", Buffer.byteLength(result.out));
+  return result;
+}
+
 /**
  * Post-process an `agy --output-format json` attempt: parse the JSON payload, extract `usage` tokens,
  * promote a non-`SUCCESS` status to a non-zero exit so credit checks and callers see the failure, and write
@@ -833,6 +901,8 @@ if (import.meta.main) {
       legAttempts(leg, readers, process.env.OB_REVIEW_NO_FALLBACK === "1"),
       async (attempt) => {
         const { argv, env } = legCommand(attempt, readers);
+        const isCodex = argv[0] === "codex";
+        if (isCodex) argv.splice(-1, 0, ...codexMcpOverrides());
         const isAgy = argv[0] === "agy";
         // A fixed session id lets the Claude leg's token use be read from its transcript afterwards,
         // without changing what it prints. Antigravity returns usage in its JSON payload.
@@ -845,9 +915,9 @@ if (import.meta.main) {
             env: { ...process.env, ...env },
             timeoutS: legTimeoutS(),
             onChild: (c) => (child = c),
-            passThroughStdout: !isAgy,
+            passThroughStdout: !isAgy && !isCodex,
           });
-          last = isAgy ? finishAntigravityRun(run) : { ...run, tokens: sessionId ? claudeSessionTokens(sessionId) : null };
+          last = isCodex ? finishCodexRun(run) : isAgy ? finishAntigravityRun(run) : { ...run, tokens: sessionId ? claudeSessionTokens(sessionId) : null };
           return last;
         } finally {
           if (spawn.briefDir) {

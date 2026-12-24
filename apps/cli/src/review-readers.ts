@@ -26,6 +26,7 @@ import {
   rangeCoverError,
   rangeText,
   retiredReviewMessage,
+  splitTierModel,
   warnRetiredReview,
   type ComplexityRange,
   type SpinoffTier,
@@ -202,11 +203,25 @@ export function readersForComplexity(v: ReviewReaders, c: number): Array<{ leg: 
   return reviewRangeAt(v, c).legs.map((leg) => ({ leg, model: v.readers[leg]!.model, fallback: fallbackOf(v, leg) }));
 }
 
+export const LEG_PROVIDERS = { claude: "claude", claudeAgent: "claude", antigravity: "antigravity", codex: "codex" } as const;
+
+/** Only edits must be runnable. Older profiles can still be read and edited. */
+export function checkReaderChanges(previous: ReviewReaders, next: ReviewReaders): void {
+  for (const [leg, { model }] of Object.entries(next.readers)) {
+    if (previous.readers[leg]?.model === model) continue;
+    const provider = splitTierModel(model)?.providerInstanceId;
+    if (provider != null && !Object.hasOwn(LEG_PROVIDERS, provider))
+      throw new ReviewReadersError(`reader '${leg}': no review leg runs provider '${provider}'. Choose ${Object.keys(LEG_PROVIDERS).join(", ")}`);
+  }
+}
+
 /** Add a reader or change its model (its fallback stays). A new reader joins no range. */
 export function withReader(v: ReviewReaders, leg: string, model: string): ReviewReaders {
   if (!LEG_NAME.test(leg)) throw new ReviewReadersError(`reader name '${leg}' must be lowercase letters, digits and dashes`);
   const fallback = v.readers[leg]?.fallback;
-  return validateReviewReaders({ ...v, readers: { ...v.readers, [leg]: { model: checkModel(leg, model), ...(fallback ? { fallback } : {}) } } });
+  const next = validateReviewReaders({ ...v, readers: { ...v.readers, [leg]: { model: checkModel(leg, model), ...(fallback ? { fallback } : {}) } } });
+  checkReaderChanges(v, next);
+  return next;
 }
 
 /** Set or clear (null) the reader that stands in for `leg` when it is unavailable. Throws ReviewReadersError. */
