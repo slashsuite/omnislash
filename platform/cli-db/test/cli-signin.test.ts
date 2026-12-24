@@ -322,10 +322,13 @@ async function intakeCommands(s: Store, base: string, run: (...args: string[]) =
     };
     for (const edit of edits)
       expect((await submit(edit, edit[0], firstScope.versions)).err).toContain(edit[6]);
-    const change = async (actor: typeof pm, verb: "pack" | "staff-rule", kind: string, data: object, version: string) => {
+    const change = async (actor: typeof pm, verb: "item" | "pack" | "staff-rule", kind: string, data: object, version: string) => {
       await Bun.write(file, JSON.stringify(data));
       return (await call(actor, verb, kind, file, "--version", version)).err;
     };
+    expect(firstScope.versions.item).toBeUndefined();
+    expect(await change(pm, "item", "add", { kind: "risk", fields: { title: "Delay" } },
+      Buffer.from(JSON.stringify({ id: null })).toString("base64url"))).toContain("unfrozen");
     const rule = { rule: "SR-4" };
     const item = { key: "C-1", text: "Notify applicants", reviewer: "Dispatch lead", fields: ["Address"],
       recipients: ["Dispatch"], lawfulGround: "Consent", staffRule: "not_applicable",
@@ -340,6 +343,9 @@ async function intakeCommands(s: Store, base: string, run: (...args: string[]) =
     expect(await read()).toEqual(final);
     expect(await writes()).toHaveLength(events.length);
     await appointGrant(s, staffDirectoryFor(s), owner.email, { kind: "fallback_owner", releaseId, grantee: requester.email });
+    await registerTestProject(s, { name: "intake", kind: "home" });
+    const plan = { initiative: key, release: "R1", project: "intake" };
+    const scope = await planAdd(s, { ...plan, kind: "scope", title: "Notifications" });
     const checks = ["check-5", "check-9", "check-10", "overlap", "cost"];
     let current = await scoping();
     for (const id of checks) expect(current.checks.find((c: { id: string }) => c.id === id).gaps.length).toBeGreaterThan(0);
@@ -354,10 +360,24 @@ async function intakeCommands(s: Store, base: string, run: (...args: string[]) =
       expect((await submit(edit, edit[0], versions)).err).toContain(edit[5]);
       current = await scoping();
     }
-    await registerTestProject(s, { name: "intake", kind: "home" });
-    const plan = { initiative: key, release: "R1", project: "intake" };
-    await planAdd(s, { ...plan, kind: "requirement", title: "Send notice", priority: "must" });
-    await planAdd(s, { ...plan, kind: "criterion", title: "Notice sent", covers: "F1" });
+    const freshItem = (await scoping()).versions.item.new;
+    const requirement = { kind: "requirement", fields: { title: "Send notice", priority: "must" } };
+    const add = async (data: object) => {
+      await Bun.write(file, JSON.stringify(data));
+      const result = await call(pm, "item", "add", file, "--version", freshItem);
+      expect(result.err).toBe("");
+      return result.out.trim();
+    };
+    const ownerRead = await scoping(owner);
+    expect(ownerRead.records).toBeUndefined();
+    expect(ownerRead.versions.item).toBeUndefined();
+    expect(await change(owner, "item", "add", requirement, freshItem)).toContain("assigned PM");
+    expect(await add(requirement)).toBe("F1");
+    expect(await add({ kind: "criterion", fields: { title: "Notice sent", covers: "F1" } })).toBe("AC1");
+    expect((await scoping()).records).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: "F1", fields: expect.objectContaining(requirement.fields) }),
+      expect.objectContaining({ key: "AC1", fields: expect.objectContaining({ covers: "F1" }) }),
+    ]));
     expect(ownerScope.versions.pack).toBeUndefined();
     expect(ownerScope.versions["staff-rule"]).toBeUndefined();
     const fresh = current.versions.pack.new;
@@ -396,6 +416,23 @@ async function intakeCommands(s: Store, base: string, run: (...args: string[]) =
       expect(await change(io, "staff-rule", "delete", { rule: "SR-1", copy }, await staffVersion(io, "SR-1"))).toBe("");
     expect((await scoping()).staffRules.sr1.state).toBe("Deletion confirmed");
     const smoke = await login("jasper-smoke");
+    expect(await change(smoke, "item", "add", requirement, freshItem)).toContain("Sign in as the assigned PM.");
+    const question = await add({ kind: "question", fields: { title: "Which channel?" } });
+    const actionKey = await add({ kind: "action", fields: { title: "Prepare template" } });
+    const versions = (await scoping()).versions.item;
+    const set = (key: string, data: object) => change(pm, "item", "set", data, versions[key]);
+    expect(await set(scope.key, { fields: { title: "Changed" } })).toContain("Check the title");
+    expect(await set(scope.key, { fields: { scope_state: "in" } })).toBe("");
+    expect(await set(scope.key, { fields: { scope_state: "out" } })).toContain("This record changed");
+    expect(await set(question, { resolution: "Email", fields: {} })).toContain("Unexpected");
+    expect(await set(question, { resolution: "Email" })).toBe("");
+    expect(await set(actionKey, { open: false })).toBe("");
+    const closed = await scoping();
+    expect(closed.records).toContainEqual({ key: scope.key, kind: "scope", fields: { scope_state: "in" } });
+    expect(closed.questions).toContainEqual(expect.objectContaining({ key: question, answer: "Email" }));
+    expect(closed.actions).toContainEqual(expect.objectContaining({ key: actionKey, open: false }));
+    expect(await change(pm, "item", "set", { open: true }, closed.versions.item[actionKey])).toBe("");
+    expect((await scoping()).actions).toContainEqual(expect.objectContaining({ key: actionKey, open: true }));
     const denied = "Sign in as the assigned PM, IO or deputy IO.";
     expect(await change(smoke, "pack", "record", item, fresh)).toContain(denied);
     expect(await change(smoke, "staff-rule", "unused", rule, initialRule)).toContain(denied);
@@ -421,6 +458,8 @@ async function intakeCommands(s: Store, base: string, run: (...args: string[]) =
     const latest = await scoping();
     await q.insert(t.packageSnapshot).values({ id: crypto.randomUUID(), release_id: releaseId, n: 1,
       doc_item_id: "notice", doc_version: 1, frozen_by: pm.email, person_id: pm.personId, frozen_at: new Date().toISOString() });
+    expect(await change(pm, "item", "add", requirement, freshItem)).toContain("unfrozen");
+    expect((await scoping()).versions.item).toBeUndefined();
     expect(await change(pm, "pack", "record", { ...item, key: "C-2" }, latest.versions.pack.new)).toContain(stageError);
     expect(await change(pm, "staff-rule", "unused", rule, latest.versions["staff-rule"]["SR-4"])).toContain("unfrozen");
   } finally {

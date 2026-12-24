@@ -8,6 +8,8 @@ import { writeConditions, type ConditionsChange } from "./scoping-save-condition
 import { writeCost } from "./scoping-save-cost.ts";
 import { saveMeasure } from "./scoping-save-measure.ts";
 import { writeOverlap } from "./scoping-save-overlap.ts";
+import { scopingAccess, type ScopingInput } from "./scoping-plan.ts";
+import { editableRecords, scopingWrite } from "./scoping-save-planning.ts";
 import { writePack } from "./scoping-save-pack.ts";
 import { writeStaffRule } from "./scoping-save-staff-rules.ts";
 import type { PackInput } from "./scoping-pack.ts";
@@ -49,7 +51,15 @@ export async function personScoping(s: Store, person: { personId: number }, body
     const roles = await measureAccess(s, directory, initiative + "/" + release, person.personId);
     // Bind the intended signature at read time. Retrying a PM save must never sign as owner.
     const signAs = roles.owner && (!roles.pm || measure!.pm) ? "business_owner" : roles.pm ? "pm" : null;
-    return { ...view, signAs, versions: {
+    const access = await scopingAccess(s, directory, person.personId, target);
+    const records = access.error ? undefined : await editableRecords(s, initiative, release);
+    return { ...view, signAs, ...(records && { records: records.map(({ key, kind, title, fields }) => ({
+      key, kind, fields: kind === "scope" ? { scope_state: fields.scope_state } : { title, ...fields },
+    })) }), versions: {
+      ...(records && { item: {
+        new: encode({ id: null }),
+        ...Object.fromEntries(records.map(({ key, kind, id, revision }) => [key, encode({ kind, id, expect: revision })])),
+      } }),
       ...(pack?.available && { pack: {
         new: encode({ key: null, expected: null }),
         ...Object.fromEntries(pack.items.map(({ key, expected }) => [key, encode({ key, expected })])),
@@ -66,10 +76,29 @@ export async function personScoping(s: Store, person: { personId: number }, body
     } };
   }
   const sign = type === "measure" && (a as { kind?: unknown }).kind === "sign";
-  fields(a, ["type", "version", ...(type === "measure" || type === "plan" || type === "pack" || type === "staff-rule" ? ["kind"] : []), ...(sign ? [] : ["data"])]);
+  fields(a, ["type", "version", ...(type === "measure" || type === "plan" || type === "item" || type === "pack" || type === "staff-rule" ? ["kind"] : []), ...(sign ? [] : ["data"])]);
   const expected = decode(a.version);
   const data = a.data;
   let result;
+  if (type === "item") {
+    let input: ScopingInput;
+    if (a.kind === "add") {
+      fields(expected, ["id"]);
+      if (expected.id !== null) throw new UsageError("Use the version from ob project scoping");
+      fields(data, ["kind", "fields"]);
+      input = { ...target, ...data } as ScopingInput;
+    } else if (a.kind === "set") {
+      fields(expected, ["kind", "id", "expect"]);
+      const key = Object.keys(data ?? {})[0];
+      if (key !== "fields" && key !== "resolution" && key !== "open") throw new UsageError("Invalid item change");
+      fields(data, [key]);
+      input = { ...target, ...expected, fields: {}, ...data } as ScopingInput;
+    } else throw new UsageError("Expected add or set");
+    let key: string | undefined;
+    result = await scopingWrite(s, directory, session, input, value => { key = value; });
+    if (result.error) throw new UsageError(result.error);
+    return { ok: true, key };
+  }
   if (type === "pack") {
     fields(expected, ["key", "expected"]);
     if (a.kind !== "record" && a.kind !== "check") throw new UsageError("Expected record or check");
