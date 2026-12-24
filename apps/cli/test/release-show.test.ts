@@ -1,3 +1,5 @@
+import { measureStory } from "./measure-definition-story.ts";
+import { steeringStory } from "./steering-story.ts";
 import { expect, test } from "bun:test";
 import { setConfig } from "../src/config.ts";
 import { openDb } from "../src/db.ts";
@@ -56,6 +58,11 @@ test("Test release CLI matches PM Intake and Scoping checks without changing the
   expect(text).toContain("deputy_io  no holder");
   expect(text).toContain("Cost estimate  pass");
   expect(db.serialize().equals(before)).toBe(true);
+  await s.q.insert(s.t.intakeDecision).values({ release_id: releaseId, revision: 1, outcome: "send_back",
+    reason: "Correct volume", signed_by: "person:" + personId, signed_at: at });
+  expect((await showRelease(s, releaseId)).actions).toEqual([{ label: "Correct the request", roles: ["requester"] }]);
+  await s.q.update(s.t.staffRole).set({ ended_at: at });
+  expect((await showRelease(s, scope.id)).checks.find(c => c.id === "cost")?.status).toBe("pass");
   await setConfig(s, "jasper_signin_domain", "other.test");
   expect((await showRelease(s, scope.id)).checks.find(c => c.id === "cost")).toMatchObject({
     status: "not evaluated", reason: "Directory returned unknown for PM",
@@ -83,6 +90,7 @@ test("baseline, missing snapshot, staffing and later stages", async () => {
   expect((await stage(2)).checks).toContainEqual({ id: "process", label: "Current process", status: "open" });
   expect((await stage(4)).notes).toContain("No frozen snapshot");
   const steering = await stage(5);
+  expect(steering.actions.filter(a => !a.availability).map(a => a.label)).toEqual(["Record start", "Record wait", "Refer to CEO"]);
   expect(steering.checks.map(c => c.id)).toEqual(["people", "provider", "dates", "cycle"]);
   expect(steering.checks.every(c => c.status === "not evaluated" && c.reason?.includes("not gathered"))).toBe(true);
   for (const n of [6, 7]) expect((await stage(n)).checks).toEqual([]);
@@ -95,8 +103,29 @@ test("Scoped gate reports the frozen checks and outstanding signatures", async (
   const gate = await scopedGateView(s, releaseId);
   const row = await showRelease(s, releaseId);
   expect(row.notes).toContain("Frozen snapshot " + gate.snapshot!.id);
-  expect(row.checks).toEqual([...gate.checks.map(({ id, label, state }) => ({
-    id, label, status: state === "pass" ? "pass" as const : "open" as const,
-  })), { id: "signatures", label: "Frozen snapshot", status: "open" }]);
+  expect(row.checks.map(c => c.id)).toEqual([...gate.checks.map(c => c.id), "signatures"]);
+  expect(row.checks.find(c => c.id === "check-7")).toMatchObject({ status: "not evaluated", reason: "Not recorded in Jasper yet" });
+  expect(row.checks.at(-1)).toMatchObject({ id: "signatures", status: "open" });
+  await s.close();
+});
+
+test("recorded Steering decisions change the next actions", async () => {
+  const s = asStore(freshDb());
+  await steeringStory(s);
+  for (const d of await s.q.select().from(s.t.steeringDecision)) {
+    const row = await showRelease(s, d.release_id);
+    expect(row.actions.some(a => a.label === "Record start")).toBe(false);
+    const next = d.move === "start" ? "Confirm staffing" : d.move === "wait" ? "Review due" : "CEO start";
+    expect(row.actions.find(a => a.label === next)?.availability).toBe("no screen or command yet");
+  }
+  await s.close();
+});
+
+test("unknown directory leaves measure signatures unverified", async () => {
+  const s = asStore(freshDb());
+  await setConfig(s, "jasper_signin_domain", "other.test");
+  await measureStory(s, async signed => {
+    if (signed) expect((await showRelease(s, "PRJ-1/R1")).checks.find(c => c.id === "check-5")?.status).toBe("not evaluated");
+  });
   await s.close();
 });

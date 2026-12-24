@@ -10,7 +10,7 @@ import { readScopingCost } from "./scoping-cost.ts";
 import { releaseRegister } from "./releases.ts";
 import type { StaffDirectory } from "./staff.ts";
 
-async function latest(s: Store, releaseId: string) {
+export async function latestSteering(s: Store, releaseId: string) {
   const d = s.t.steeringDecision;
   const [last] = await s.q.select().from(d).where(eq(d.release_id, releaseId)).orderBy(desc(d.n)).limit(1);
   return {
@@ -31,7 +31,7 @@ export async function steeringList(db: Database | Store, workspace: "live" | "te
     const { allowed, blocking } = await popiaAllows(s, rel, "real");
     const popia = allowed ? "Cleared" : blocking.length === 1 && blocking[0]?.why === "no_checklist"
       ? "No checklist" : blocking.length + " open";
-    rows.push({ ...row, ...await latest(s, row.id), needs: needs!.n, popia, valueAMonth: null, cost: (await readScopingCost(s, row.id)).estimate });
+    rows.push({ ...row, ...await latestSteering(s, row.id), needs: needs!.n, popia, valueAMonth: null, cost: (await readScopingCost(s, row.id)).estimate });
   }
   return { rows, total: register.total, showing: `showing ${rows.length} of ${register.total}` };
 }
@@ -55,7 +55,7 @@ export function recordSteering(db: Database | Store, deps: { directory: StaffDir
     const [active] = await s.q.update(r).set({ stage: sql`${r.stage}` })
       .where(and(eq(r.id, releaseId), eq(r.stage, 5), eq(r.state, "active"))).returning({ id: r.id });
     if (!active) throw new UsageError("Release is not active at Steering");
-    const current = await latest(s, releaseId);
+    const current = await latestSteering(s, releaseId);
     if (current.expectedN !== expectedN) throw new UsageError("The decision changed; reload");
     const decision = decideFlow(current.subState, {
       type: move, actor: { kind: "person", roles: ["steering_recorder"] }, on,

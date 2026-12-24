@@ -4,7 +4,7 @@ import { readScopingOverlap } from "./scoping-overlap.ts";
 import { readScopingCost } from "./scoping-cost.ts";
 import { readScopingConditions } from "./scoping-conditions.ts";
 import { readScopingPlans } from "./scoping-plans.ts";
-import { ioRouting, resolveActor } from "./staff.ts";
+import { ioRouting, resolveActor, type StaffDirectory } from "./staff.ts";
 import { scopingEdit } from "./scoping-guard.ts";
 import { packV2 } from "./pack-v2.ts";
 import { measureRecord } from "./measure-definition.ts";
@@ -52,7 +52,8 @@ type Defined<T> = { [K in keyof T as undefined extends T[K] ? never : K]: T[K] }
 const omitEmpty = <T extends object>(o: T) =>
   Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Defined<T>;
 
-export async function loadScoping(s: Store, initiative: string, release: string, planReaderId?: number): Promise<ScopingView | null> {
+export async function loadScoping(s: Store, initiative: string, release: string, planReaderId?: number,
+  checkDirectory: (check: string) => StaffDirectory = () => staffDirectoryFor(s)): Promise<ScopingView | null> {
   const { initiative: i, initiativeRelease: r, popiaItem: p } = s.t;
   // The dashboard has no query builder of its own, so it reads these small tables whole and filters here.
   const rel = (await s.q.select().from(r)).find((x) => x.initiative_key === initiative && x.id === initiative + "/" + release);
@@ -112,7 +113,7 @@ export async function loadScoping(s: Store, initiative: string, release: string,
     requirements,
     criteria,
   });
-  const measure = await measureRecord(s, rel.id, staffDirectoryFor(s));
+  const measure = await measureRecord(s, rel.id, checkDirectory("check-5"));
   if (measure.definition) facts.measure = measure.definition;
   const sr1 = await staffStatus(s, rel.id, "SR-1");
   const sr4 = await staffStatus(s, rel.id, "SR-4");
@@ -126,7 +127,7 @@ export async function loadScoping(s: Store, initiative: string, release: string,
   if (planReaderId !== undefined) {
     const directory = staffDirectoryFor(s);
 
-    const { facts: planFacts, ...pair } = await readScopingPlans(s, rel.id, directory);
+    const { facts: planFacts, ...pair } = await readScopingPlans(s, rel.id, checkDirectory("check-9"));
     Object.assign(facts, planFacts);
     const actor = await resolveActor(s, directory, { personId: planReaderId }, { releaseId: rel.id });
     let reader = !!actor?.roles.includes("pm");
