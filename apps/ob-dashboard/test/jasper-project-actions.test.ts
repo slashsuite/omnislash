@@ -78,7 +78,7 @@ test("holds precede corrections, validation and baseline actions", () => {
   expect(action({ data: true })?.role).toBe("Process owner");
   expect(action({ process: true })?.role).toBe("Data owner");
   expect(action({ process: true, data: true })).toEqual({ role: "PM and IO", text: "Agree." });
-  expect(processAction("Site calendar confirmation required")).toBeNull();
+  expect(processAction("No public holiday calendar for 2028")).toBeNull();
 });
 
 test("names one verified holder and keeps only the role for smoke or unsafe names", async () => {

@@ -1933,6 +1933,8 @@ For Intake review, run `ob signin` with your own account. Use `ob project intake
 - The IO or deputy IO reads the recorded item before running `ob project popia-sign REF <item-id> cleared --revision N --item-revision M`. Other decisions are `not_applicable` and `adverse`. Record, sign and reopen all need the item revision M. After reopening, the PM must record again.
 - The sponsor runs `ob project budget REF "Two days" --revision N` and, when the checks pass, `ob project advance REF --revision N`. With no sponsor the eligible assigned PM can do both. Advance stops at Current process. Use `send-back` or `reject` with a reason to return or decline the request.
 
+Live baseline collection uses South African public holidays for 2026 and 2027. Add the next year to `apps/cli/src/sa-holidays.ts` before 1 January SAST. Weekends and holidays affect day counts only. Test uses a synthetic calendar.
+
 For Current process, each person runs `ob signin` and reviews `ob project process REF --json` before acting. Use `record.revision` for N and copy the top-level `version` unchanged for V. Read again after each change. If a write is stale, review the new evidence before retrying.
 
 1. The PM runs `ob project process-save REF evidence.json --revision N` (initially 0). Use field names and locations only. For example, `{"steps":[{"path":"Main","step":"Print","lane":"Packing"}],"exceptions":[],"noExceptions":true,"handoffs":[],"noHandoffs":true,"fields":[{"name":"Label","location":"Desk","source":"Register","sensitive":false,"handling":"Retain"}]}`.

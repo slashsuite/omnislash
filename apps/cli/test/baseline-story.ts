@@ -8,7 +8,7 @@ import { createSigninSession } from "../src/jasper-signin.ts";
 import { createRequest } from "../src/release-intake.ts";
 import { writeProcess, type Evidence } from "../src/current-process.ts";
 
-export async function baselineStory(s: Store) {
+export async function baselineStory(s: Store, workspace: "live" | "test" = "test") {
   const { q, t } = s;
   const directory = { employment: async () => "active" as const };
   const login = async (name: string, subject = name) => ({
@@ -27,7 +27,7 @@ export async function baselineStory(s: Store) {
     process = await login("process_owner"),
     data = await login("data_owner");
   const { key, releaseId } = await createRequest(s, directory, pm, {
-    workspace: "test",
+    workspace,
     title: "Labels",
     business: "Shipping",
     problem: "Slow",
@@ -42,7 +42,7 @@ export async function baselineStory(s: Store) {
     await q
       .insert(t.projectRole)
       .values({ initiative_key: key, role, email: role + "@example.test", assigned_by: "CEO", assigned_at: at });
-  const scope = { initiative: key, release: "R1", workspace: "test" } as const;
+  const scope = { initiative: key, release: "R1", workspace } as const;
 
   let revision = 0;
   const save = (evidence: Evidence, caller = pm, workspace: "live" | "test" = "test") =>
@@ -63,13 +63,14 @@ export async function baselineStory(s: Store) {
     owner = await login("business_owner");
   await q.insert(t.staffRole).values({ role: "io", email: "io@example.test", set_by: "CEO", set_at: at });
   await q.update(t.initiativeRelease).set({ stage: 2 });
-  const read = () => baselineView(s, scope);
+  const now = workspace === "live" ? () => new Date("2026-11-04T09:00Z") : undefined;
+  const read = () => baselineView(s, scope, now);
   const act = async (
     action: Parameters<typeof writeBaseline>[3]["action"],
     who = pm,
     version?: Awaited<ReturnType<typeof read>>["version"],
     db = s,
-  ) => writeBaseline(db, directory, who, { ...scope, version: version ?? (await read()).version, action });
+  ) => writeBaseline(db, directory, who, { ...scope, version: version ?? (await read()).version, action }, now);
   const totals = {
     type: "totals",
     cases: 60,
@@ -84,7 +85,7 @@ export async function baselineStory(s: Store) {
   await expect(act(totals)).rejects.toThrow();
   const initial = (await read()).version;
   await expect(
-    writeBaseline(s, directory, pm, { ...scope, workspace: "live", version: initial, action: { type: "record" } }),
+    writeBaseline(s, directory, pm, { ...scope, workspace: workspace === "live" ? "test" : "live", version: initial, action: { type: "record" } }),
   ).rejects.toThrow();
   await expect(act({ type: "record" }, pm, { ...initial, id: key + "/R2" })).rejects.toThrow();
   await expect(act({ type: "record" }, await login("pm", "jasper-smoke"))).rejects.toThrow();
@@ -105,6 +106,20 @@ export async function baselineStory(s: Store) {
     3,
   );
 
+  if (workspace === "live") {
+    const missing = () => new Date("2027-12-31T22:00Z");
+    const reason = "No public holiday calendar for 2028";
+    const view = await baselineView(s, scope, missing);
+    expect(view).toMatchObject({ allowed: false, next: reason });
+    for (const action of [{ type: "collect" }, totals, signPM, agree] as const) {
+      await expect(writeBaseline(s, directory, pm, { ...scope, version: view.version, action }, missing))
+        .rejects.toThrow(reason);
+    }
+    expect(await read()).toMatchObject({ allowed: true, next: "PM to start collection" });
+    await act({ type: "collect" });
+    expect((await read()).firstUse).toBe("2026-11-04");
+    return;
+  }
   await act({ type: "collect" });
   const [collected] = await q.select().from(t.staffRecord);
   const rule = JSON.parse(collected!.evidence);

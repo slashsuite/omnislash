@@ -11,3 +11,12 @@ test("owners agree a versioned baseline", async () => {
     db.close();
   }
 });
+
+test("Live collection requires the current SAST year and can start on election day", async () => {
+  const db = freshDb();
+  try {
+    await baselineStory(sqliteStoreFor(db), "live");
+  } finally {
+    db.close();
+  }
+});
