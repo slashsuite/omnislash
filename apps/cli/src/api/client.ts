@@ -285,7 +285,7 @@ type SpinoffsQuery,
 	type TagsRequest,
 	type TagsResponse,
 	type RegisterFilter,
-	type PackageSnapshotsResponse, type PackageSnapshotResponse, type PackageComparisonResponse,
+	type ReleaseShowResponse, type PackageSnapshotsResponse, type PackageSnapshotResponse, type PackageComparisonResponse,
 	type RequestReleaseResponse,
 	type ReleaseRegisterResponse,
 	type TagCountsResponse,
@@ -919,6 +919,10 @@ export class ApiClient {
 
 	tags(id: string, body: TagsRequest): Promise<TagsResponse> {
 		return this.call("POST", path.tags(id), body);
+	}
+
+	showRelease(id: string): Promise<ReleaseShowResponse> {
+		return this.call("GET", path.releases + "/" + id.split("/").map(encodeURIComponent).join("/"));
 	}
 
 	listSnapshots(id: string): Promise<PackageSnapshotsResponse> {

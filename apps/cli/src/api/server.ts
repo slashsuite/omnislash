@@ -1291,6 +1291,9 @@ async function route(
     return json(await h.requestRelease(store, reqString(body, "by"), body.file));
   }
 
+  if (head === "releases" && method === "GET" && segments.length === 3)
+    return json(await h.showRelease(store, segments[1] + "/" + segments[2]));
+
   if (head === "releases" && method === "GET" && segments[3] === "snapshots") {
     const release = segments[1] + "/" + segments[2];
     if (segments.length === 4) return json(await h.listSnapshots(store, release));

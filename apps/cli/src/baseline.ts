@@ -50,7 +50,7 @@ async function calendar(s: Store, scope: Scope) {
     ? { confirmed: true, holidays: new Set<string>() }
     : {};
 }
-async function snapshot(s: Store, scope: Scope) {
+export async function baselineSnapshot(s: Store, scope: Scope) {
   const { q, t } = s,
     id = scope.initiative + "/" + scope.release;
   const process = await processRecord(s, id);
@@ -120,6 +120,7 @@ async function snapshot(s: Store, scope: Scope) {
                         : "Business owner to agree";
   return {
     facts,
+    checks,
     view: {
       version,
       hold,
@@ -136,7 +137,7 @@ async function snapshot(s: Store, scope: Scope) {
   };
 }
 export async function baselineView(s: Store, scope: Scope) {
-  return (await snapshot(s, scope)).view;
+  return (await baselineSnapshot(s, scope)).view;
 }
 
 export async function writeBaseline(
@@ -175,7 +176,7 @@ export async function writeBaseline(
         .where(and(eq(p.initiative, initiative), eq(p.release, release)))
         .orderBy(p.pop_id),
     );
-    const state = await snapshot(tx, scope);
+    const state = await baselineSnapshot(tx, scope);
     requireBaseline(!state.view.hold, "Resolve the hold first.");
     requireBaseline(
       Object.entries(state.view.version).every(([k, value]) => version[k as keyof Version] === value),

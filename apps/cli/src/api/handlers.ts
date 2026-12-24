@@ -1384,6 +1384,7 @@ export async function note(store: Store, id: string, req: NoteRequest, opts: { b
   return { id, ref: after.ref ?? null, body: after.body };
 }
 
+export { showRelease } from "../release-show.ts";
 export { listSnapshots, showSnapshot, compareSnapshot } from "../package-snapshot.ts";
 
 export { requestRelease } from "../release-intake.ts";

@@ -195,6 +195,7 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
   { method: "GET", path: "/snapshot", family: "snapshot", what: "the dashboard's full snapshot (status rollup incl. the Today list, standup, spinoffs, agents, WhatsApp feed + Status tray, alert count; OB-1762)" },
   { method: "POST", path: "/items/:id/notes", family: "items", what: "append a note to the body; ?by=id writes to an internal id ob already resolved, skipping the bare-number refusal (OS-334)", scoped: "write" },
   { method: "POST", path: "/items/:id/tags", family: "items", what: "add and/or remove tags", scoped: "write" },
+  { method: "GET", path: "/releases/:initiative/:release", family: "releases", what: "show release checks, roles and actions" },
   { method: "GET", path: "/releases/:initiative/:release/snapshots", family: "releases", what: "list frozen packages" },
   { method: "GET", path: "/releases/:initiative/:release/snapshots/:n", family: "releases", what: "show a frozen package" },
   { method: "GET", path: "/releases/:initiative/:release/snapshots/:n/compare", family: "releases", what: "compare current revisions (?key= repeated)" },
@@ -925,6 +926,7 @@ export interface NoteResponse {
 
 // --- GET /tags (OS-216) -------------------------------------------------------------------------------
 
+export type ReleaseShowResponse = Awaited<ReturnType<typeof import("../release-show.ts").showRelease>>;
 export type PackageSnapshotsResponse = Awaited<ReturnType<typeof import("../package-snapshot.ts").listSnapshots>>;
 export type PackageSnapshotResponse = Awaited<ReturnType<typeof import("../package-snapshot.ts").showSnapshot>>;
 export type PackageComparisonResponse = Awaited<ReturnType<typeof import("../package-snapshot.ts").compareSnapshot>>;

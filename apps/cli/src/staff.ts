@@ -466,3 +466,22 @@ export function revokeGrant(db: Db, d: StaffDirectory, by: string, grantId: numb
     )[0]!;
   });
 }
+
+// Report assignments even if the directory cannot currently verify employment.
+export async function releaseRoles(s: Store, key: string, requester: string | null) {
+  const roles: Record<Role, string[]> = {
+    requester: requester ? [requester] : [], sponsor: [], pm: [], business_owner: [], process_owner: [],
+    data_owner: [], architect: [], io: [], deputy_io: [], steering_chair: [], steering_recorder: [],
+  };
+  const { staffRole: staff, staffGrant: grant } = s.t;
+  for (const row of await projectRoles(s, key)) roles[row.role as Project].push(row.email);
+  for (const { role, email } of await s.q.select().from(staff).where(isNull(staff.ended_at))) {
+    if (role === "io" || role === "architect" || role === "steering_chair" || role === "steering_recorder")
+      roles[role].push(email);
+  }
+  const at = nowIso();
+  for (const row of await s.q.select().from(grant).where(eq(grant.kind, "deputy_io")))
+    if (current(row, at)) roles.deputy_io.push(row.grantee);
+  for (const holders of Object.values(roles)) holders.sort();
+  return roles;
+}

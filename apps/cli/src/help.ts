@@ -240,7 +240,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
   release: {
     section: "Tasks",
     summary: "Request projects, list releases and inspect packages (admin only)",
-    usage: ["release request <file.json> --by <email> [--json]", "release list [--stage <n>] [--status <state>] [--limit <n>] [--json]", "release snapshots <release-id> [--json]", "release snapshot <snapshot-id> [--json]", "release compare <snapshot-id> [<key>...] [--json]"],
+    usage: ["release request <file.json> --by <email> [--json]", "release list [--stage <n>] [--status <state>] [--limit <n>] [--json]", "release show <PRJ-n/Rn> [--json]", "release snapshots <release-id> [--json]", "release snapshot <snapshot-id> [--json]", "release compare <snapshot-id> [<key>...] [--json]"],
     flags: [
       { flag: "--by <email>", description: "Required for request. Use a unique active staff sign-in email" },
       { flag: "--stage <n>", description: "Filter by stage 1 to 7" },
@@ -262,6 +262,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
   "success": "Faster counts",
   "safeExample": "Pens"
 }`,
+      "Show lists checks, roles and next actions for a Live or Test release.",
       "Freeze requires a PM session during Scoping and has no screen or command yet.",
     ],
     examples: ["release request request.json --by requester@example.test --json", "release list --status active --limit 6"],
