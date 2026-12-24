@@ -91,7 +91,7 @@ This is the full list of what OmniSlash does today, read from the source. The sh
 - `ob-overnight`: Keep an overnight decision log: start a night, record decisions and summary lines, show a night and list past runs. How to reach it: `ob overnight start|decide|summary|show|list`. Source: `apps/cli/src/commands/overnight.ts`.
 
 ## Admin
-- `ob-project`: Register a project in its team, list, edit, rename and remove projects, print a project's agent rules, and install its architect wiring. How to reach it: `ob project add|list|edit|rename|rm|rules|wire`. Source: `apps/cli/src/commands/admin.ts`.
+- `ob-project`: Signed-in requesters can edit active Intake with `ob project edit PRJ-n[/Rm] <file.json>` (also TEST-n). Register a project in its team, list, edit, rename and remove projects, print a project's agent rules, and install its architect wiring. How to reach it: `ob project add|list|edit|rename|rm|rules|wire`. Source: `apps/cli/src/commands/admin.ts`.
 - `ob-wiki`: Read and refresh the project wiki, check it for stale pages, and read and add to the incident log. How to reach it: `ob wiki [list | <name> | refresh | check | incidents | log]`. Source: `apps/cli/src/commands/wiki.ts`.
 - `ob-cursor`: Read and set a skill's saved cursor value. How to reach it: `ob cursor get|set`. Source: `apps/cli/src/commands/admin.ts`.
 - `ob-config`: Read and set config values. How to reach it: `ob config [get <k> | set <k> <v>]`. Source: `apps/cli/src/commands/admin.ts`.

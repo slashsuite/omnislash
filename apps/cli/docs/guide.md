@@ -1924,6 +1924,8 @@ the pg-core port lands, `apply` becomes the real migration chain and nothing els
 An admin can [create a project request](commands.md#create-a-project-request) from JSON with `ob project create`. Update both the installed client and the API server before using it. The requester can continue Intake in the dashboard.
 
 An initiative such as PRJ-14 keeps its key while PRJ-14/R1 and PRJ-14/R2 move through stages independently.
+After `ob signin`, the requester can run `ob project edit PRJ-14 changes.json --json` during active Intake. A bare ref edits R1. Use a suffix to select another release, for example `TEST-1/R2`. Put only the fields to change in the file, for example `{"volume":"Weekly","timePerItem":""}`. An empty string clears the optional time. The other fields (`title`, `business`, `problem`, `whoToday`, `volume`, `success`, `safeExample`) must stay nonblank. Title and business are fixed once another release exists. A change opens Intake review for the new revision. Unchanged values preserve the existing review. JSON output includes the stored fields.
+
 Run `ob project show PRJ-14/R1` as an admin to see stage checks, role holders and next actions. Test keys work too. Omit the release suffix when exactly one release is active or paused. If several qualify, the command lists them so you can choose. Use `ob project add` to register a repository. Repo slugs matching PRJ-n are reserved. Add `--json` for scripts. Scoping uses the assigned PM’s view and explains which checks it could not evaluate. Actions without a screen or command are marked.
 
 Admins can run `ob release list --status active --stage 3 --limit 6` to see releases in scoping.

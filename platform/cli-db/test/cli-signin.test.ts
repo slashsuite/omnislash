@@ -61,11 +61,12 @@ async function story(s: Store) {
       expect((await api("secrets", { name, value: "other" })).status).toBe(403);
     }
     const refused = async (session: string) => {
-      for (const action of ["review-intake", "whoami", "signout"])
+      for (const action of ["edit-intake", "review-intake", "whoami", "signout"])
         expect((await api("person/" + action, { email }, session)).status).toBe(403);
     };
     await refused("");
     await refused("web");
+    expect((await run("project", "edit", "PRJ-1", "patch.json")).err).toContain("ob signin");
     const login = await run("signin");
     expect(login.err).toBe("");
     expect(statSync(path).mode & 0o777).toBe(0o600);
@@ -83,10 +84,10 @@ async function story(s: Store) {
     expect((await run("whoami")).err).toContain("0600");
     chmodSync(path, 0o600);
     const { key } = await createRequest(s, staffDirectoryFor(s), { personId }, {
-      workspace: "test", title: "Labels", business: "Shipping", problem: "Slow", volume: "Daily",
+      workspace: "live", title: "Labels", business: "Shipping", problem: "Slow", volume: "Daily",
       whoToday: "Packers", success: "Faster", safeExample: "Box",
     });
-    const review = JSON.stringify({ initiative: key, release: "R1", workspace: "test", revision: 1,
+    const review = JSON.stringify({ initiative: key, release: "R1", workspace: "live", revision: 1,
       action: { type: "send_back", reason: "Clarify volume" } });
     expect((await run("review-intake", review)).err).toContain("Decision role required");
     await s.q.insert(s.t.projectRole).values({ initiative_key: key, role: "sponsor", email, assigned_by: "CEO", assigned_at: new Date().toISOString() });
@@ -100,6 +101,34 @@ async function story(s: Store) {
     expect(events.every(e => e.actor === "person:" + personId)).toBe(true);
     expect(events.map(e => JSON.parse(e.payload!).via).filter(Boolean)).toEqual(["cli"]);
     expect(events.length).toBe(2);
+    const file = freshDbPath() + ".json";
+    const edit = (...flags: string[]) => run("project", "edit", key, file, ...flags);
+    try {
+      await Bun.write(file, JSON.stringify({ timePerItem: "" }));
+      expect((await edit()).out).toContain("No change");
+      expect((await run("review-intake", review)).err).toContain("Already signed");
+      await Bun.write(file, JSON.stringify({ volume: " Weekly ", timePerItem: " Five minutes " }));
+      for (const flag of ["--by", "--email"]) expect((await edit(flag, email)).code).not.toBe(0);
+      const result = await edit("--json");
+      expect(result.err).toBe("");
+      expect(JSON.parse(result.out)).toEqual({
+        ref: key + "/R1", revision: 2, changed: ["volume", "timePerItem"], reviewReopened: true,
+        fields: { title: "Labels", business: "Shipping", problem: "Slow", volume: "Weekly",
+          whoToday: "Packers", success: "Faster", safeExample: "Box", timePerItem: "Five minutes" },
+      });
+      expect((await edit()).out).toContain("revision 2  No change");
+      const [row] = await s.q.select().from(s.t.releaseIntake);
+      expect(row).toMatchObject({ revision: 2, volume: "Weekly", time_per_item: "Five minutes" });
+      const writes = await s.q.select().from(s.t.event).where(eq(s.t.event.type, "jasper.write"));
+      const edits = writes.filter(e => JSON.parse(e.payload!).write === "intake.edit");
+      expect(edits).toHaveLength(1);
+      expect(edits[0]!.actor).toBe("person:" + personId);
+      expect(JSON.parse(edits[0]!.payload!)).toMatchObject({ via: "cli", person_id: personId });
+      expect((await run("review-intake", review.replace('"revision":1', '"revision":2'))).err).toBe("");
+      await Bun.write(file, JSON.stringify({ timePerItem: "" }));
+      expect((await run("project", "edit", key + "/R1", file)).out).toContain("revision 3  Changed timePerItem");
+      expect((await s.q.select().from(s.t.releaseIntake))[0]?.time_per_item).toBeNull();
+    } finally { rmSync(file, { force: true }); }
     expect((await browser("revoke=" + digest(session))).status).toBe(200);
     await refused(session);
     const issue = async () => {

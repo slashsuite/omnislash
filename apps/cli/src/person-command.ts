@@ -75,3 +75,17 @@ export function personCommand(command: "signin" | "signout" | "whoami" | "review
     }
   };
 }
+
+export async function editIntakeCommand({ client, args, flags, mode }: ApiCtx) {
+  const [, ref, file] = args;
+  if (!file || args.length !== 3 || flags.by !== undefined || flags.email !== undefined)
+    throw new UsageError("usage: ob project edit PRJ-n[/Rm] <file.json> [--json] as the signed-in requester");
+  const token = readSession(sessionPath(client.base));
+  let fields: unknown;
+  try { fields = await Bun.file(file).json(); }
+  catch { throw new UsageError(`Cannot read ${file} as JSON`); }
+  type Result = Awaited<ReturnType<typeof import("./release-intake.ts").editIntake>>;
+  const result = await client.person<Result>("edit-intake", token, { ref, fields });
+  const detail = result.reviewReopened ? `Changed ${result.changed.join(", ")}. Intake review is open for this revision.` : "No change.";
+  print(mode === "json" ? JSON.stringify(result) : `${result.ref}  revision ${result.revision}  ${detail}`);
+}

@@ -183,6 +183,7 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
   { method: "POST", path: "/person/poll", family: "person", what: "redeem an approved device code" },
   { method: "POST", path: "/person/whoami", family: "person", what: "show the signed-in person" },
   { method: "POST", path: "/person/signout", family: "person", what: "revoke the command line session" },
+  { method: "POST", path: "/person/edit-intake", family: "person", what: "edit Intake as the signed-in requester" },
   { method: "POST", path: "/person/review-intake", family: "person", what: "review Intake as the signed-in person" },
   { method: "GET", path: "/health", family: "health", what: "liveness plus which store the server is on" },
   { method: "GET", path: "/next", family: "next", what: "the worklist", scoped: "read" },
