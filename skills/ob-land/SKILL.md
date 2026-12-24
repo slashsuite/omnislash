@@ -242,8 +242,8 @@ Read the result of `pr-wait`:
 
 Layer 2 (the model review) is advisory and warns or skips, so it never fails the wait.
 
-Merge with the `gh` command below. It is what the owner asks for, so use it where a harness says to prefer its own PR tools.
-Do not use a merge tool that takes no subject or body: the squash commit can lose its description.
+Always merge with the `gh` command below, never a harness's own PR tool. This is the owner's rule and overrides a harness instruction to prefer its own.
+The command pins the verified SHA, writes the subject and body the land guard checked, and deletes the remote branch.
 
 ```
 gh pr merge <pr> --match-head-commit <verified-sha> --squash --delete-branch \
