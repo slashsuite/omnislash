@@ -405,6 +405,17 @@ Before `ob spinoff`, have a read-only background subagent gather the evidence be
 
 Scale it to the ticket: a one-line copy fix may take a few lines, a cross-cutting change takes real reading. Effort goes on the investigation, not the length of the section. A drill-down that shows the ticket is wrong, already done or several tickets changes the ticket before anything is dispatched. **`ob spinoff` enforces this:** a new dispatch of a ticket with no non-empty `## Drilled` section is refused, leaving no row, in the same refusal that names a missing `## Done when`. The gate checks only that the section exists and has content; the blind reviewer judges its quality. A spike and `--no-check '<why>'` are exempt. **Delegate every investigation** (Standing lines): brief it with the question and what is already ruled out. Its finding is evidence. Decide from the `file:line` and output it quotes, and send a gap back to it only before the 2-minute mark; after that the gap goes under **What is still unknown**.
 
+## Every drilled ticket starts with `## Summary`
+
+A person must understand the ticket without reading `## Drilled`. Put `## Summary` first in the body, above every other section. Keep the original ask; when it has no heading, put it under `## Ask` below the summary. Write the summary for someone who does not know the code.
+
+- At most 5 short sentences or bullets, in plain words.
+- Say what is wrong or wanted, what will change for the person who uses it, and anything the owner still has to decide.
+- No file paths, function names, commit ids or workflow jargon (drill, gate, spinoff, `go`). Where the ticket is about one of these, say what it does in plain words.
+- When the plan changes, or the owner answers a decision the summary lists, rewrite the summary and the affected sections in one body edit. An appended `ob note` alone is not enough.
+
+Write the summary before `ob spinoff check`. A later update still happens: it voids the `go`, so run Measure twice again before any new dispatch. A ticket that already has `## Drilled` but no summary gets one only when you next change its plan, in that same edit. When the owner asks about a drilled ticket that has no summary, put one in your reply only and leave the body unchanged.
+
 ## Every dispatched ticket has `## Done when`
 
 Write each acceptance item as a Markdown task, `- [ ] <criterion and proof>`. Leave the boxes empty. The sentinel checks them against evidence at the gate.
