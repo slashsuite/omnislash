@@ -28,6 +28,8 @@ export function Baseline({
     }
   }
   const e = b.evidence;
+  const estimated = e?.method === "Estimate";
+  const [estimating, setEstimating] = useState(estimated);
   function command(type: Exclude<BaselineAction["type"], "totals">, label: string) {
     return (
       <Button disabled={busy} onClick={() => send({ type })}>
@@ -61,12 +63,12 @@ export function Baseline({
       {collect && command("collect", "Start collection today")}
       {e && (
         <div className="rounded-lg bg-current/5 p-4">
-          <p className="text-2xl font-semibold">{e.median} min per case · team median</p>
+          <p className="text-2xl font-semibold">{e.median} min per case · {estimated ? "Estimated median" : "team median"}</p>
           <p>
             {e.cases} cases across {e.people} people · {e.method}
           </p>
           <p>
-            Source · {e.source} · Measured by {e.measuredBy}
+            Source · {e.source} · {estimated ? "Estimated by" : "Measured by"} {e.measuredBy}
           </p>
         </div>
       )}
@@ -113,14 +115,19 @@ export function Baseline({
             ))}
             {(
               [
-                ["method", "Method", ["Timed cases", "Register timestamps"]],
-                ["source", "Source", ["Work register", "Team timing log"]],
-                ["measuredBy", "Measured by", ["PM with team", "Process team"]],
+                ["method", "Method", ["Timed cases", "Register timestamps", "Estimate"]],
+                ["source", "Source", estimating ? ["Owner estimate"] : ["Work register", "Team timing log"]],
+                ["measuredBy", estimating ? "Estimated by" : "Measured by", ["PM with team", "Process team"]],
               ] as const
             ).map(([key, label, options]) => (
               <label key={key}>
                 {label}
-                <select className={field} name={key} defaultValue={e?.[key]}>
+                <select
+                  className={field}
+                  name={key}
+                  defaultValue={e?.[key]}
+                  onChange={key === "method" ? event => setEstimating(event.target.value === "Estimate") : undefined}
+                >
                   {options.map((x) => (
                     <option key={x}>{x}</option>
                   ))}

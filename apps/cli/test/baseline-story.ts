@@ -150,7 +150,9 @@ export async function baselineStory(s: Store, workspace: "live" | "test" = "test
   revision++;
   await sign("data");
   await expect(act(agree, owner)).rejects.toThrow();
-  await act(totals);
+  await expect(act({ ...totals, method: "Estimate" })).rejects.toThrow("Invalid team totals");
+  await expect(act({ ...totals, source: "Owner estimate" })).rejects.toThrow("Invalid team totals");
+  await act({ ...totals, method: "Estimate", source: "Owner estimate" });
   await act(signPM);
   await expect(act(agree)).rejects.toThrow();
   const [staff] = await q.select().from(t.staffRecord);
@@ -190,6 +192,7 @@ export async function baselineStory(s: Store, workspace: "live" | "test" = "test
   expect((await staffStatus(s, releaseId, "SR-1")).endsOn).toBeUndefined();
   const current = (await read()).version;
   const results = await Promise.allSettled([act(agree, owner, current), act(agree, owner, current)]);
+  expect((await read()).evidence?.method).toBe("Estimate");
   expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
   expect((await q.select().from(t.initiativeRelease))[0]?.stage).toBe(3);
   expect(await q.select().from(t.baselineSignature)).toHaveLength(4);

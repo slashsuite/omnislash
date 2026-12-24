@@ -77,6 +77,35 @@ it("submits only team totals and offers recovery after a stale edit", async () =
 });
 
 
+it("labels saved estimates and switches the source and attribution with the method", async () => {
+  const evidence = {
+    cases: 60, people: 4, median: 6, method: "Estimate", source: "Owner estimate", measuredBy: "Process team",
+  };
+  const view = {
+    stage: 2, state: "active", canEdit: true,
+    record: { revision: 1, corrections: [], evidence: { steps: [], exceptions: [], handoffs: [], fields: [] } },
+    baseline: { version: { revision: 1 }, allowed: true, firstUse: "2026-12-08", evidence, gaps: [] },
+  } as unknown as Parameters<typeof CurrentProcessPage>[0]["view"];
+  const save = vi.fn(async () => "");
+  render(<CurrentProcessPage view={view} params={{ initiative: "sample", release: "first" }} submit={vi.fn()} saveBaseline={save} />);
+  screen.getByText("6 min per case · Estimated median");
+  screen.getByText("60 cases across 4 people · Estimate");
+  screen.getByText("Source · Owner estimate · Estimated by Process team");
+  const form = screen.getByRole("form", { name: "Team totals" });
+  const method = within(form).getByRole("combobox", { name: "Method" });
+  const sources = () => within(within(form).getByRole("combobox", { name: "Source" }))
+    .getAllByRole("option").map(option => option.textContent);
+  expect(sources()).toEqual(["Owner estimate"]);
+  fireEvent.change(method, { target: { value: "Register timestamps" } });
+  expect(sources()).toEqual(["Work register", "Team timing log"]);
+  within(form).getByRole("combobox", { name: "Measured by" });
+  fireEvent.change(method, { target: { value: "Estimate" } });
+  expect(sources()).toEqual(["Owner estimate"]);
+  within(form).getByRole("combobox", { name: "Estimated by" });
+  fireEvent.submit(form);
+  await waitFor(() => expect(save).toHaveBeenCalledWith({ type: "totals", ...evidence }));
+});
+
 it("keeps the walk in saved order and distinguishes explicit none from missing evidence", () => {
   const long = "Inventory".repeat(20);
   render(<ProcessGates drafter={null} evidence={{

@@ -1940,7 +1940,7 @@ For Current process, each person runs `ob signin` and reviews `ob project proces
 1. The PM runs `ob project process-save REF evidence.json --revision N` (initially 0). Use field names and locations only. For example, `{"steps":[{"path":"Main","step":"Print","lane":"Packing"}],"exceptions":[],"noExceptions":true,"handoffs":[],"noHandoffs":true,"fields":[{"name":"Label","location":"Desk","source":"Register","sensitive":false,"handling":"Retain"}]}`.
 2. The process owner runs `ob project process-validate REF process --revision N`. The data owner uses `data` in place of `process`.
 3. The PM runs `ob project sr1 REF record --version V`. The IO or deputy uses `approve` in place of `record`.
-4. The PM runs `ob project baseline-collect REF --version V`, then `ob project baseline-totals REF totals.json --version V` with team totals such as `{"cases":60,"people":4,"median":6.1,"method":"Timed cases","source":"Work register","measuredBy":"PM with team"}`.
+4. The PM runs `ob project baseline-collect REF --version V`, then `ob project baseline-totals REF totals.json --version V` with team totals such as `{"cases":60,"people":4,"median":6.1,"method":"Timed cases","source":"Work register","measuredBy":"PM with team"}`. For an estimate, use `"method":"Estimate"` and `"source":"Owner estimate"` together. Keep `measuredBy` as `PM with team` or `Process team`. Jasper labels it “Estimated by”. SR-1 approval and collection still apply.
 5. The PM runs `ob project baseline-sign REF --version V`. The business owner agrees with `ob project advance REF --version V` to enter Scoping.
 
 
