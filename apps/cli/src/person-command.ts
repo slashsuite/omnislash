@@ -111,6 +111,8 @@ export async function intakeCommand({ client, args, flags, mode }: ApiCtx, type:
     try { return await Bun.file(path).json(); }
     catch { throw new UsageError(`Cannot read ${path} as JSON`); }
   }
+  if (type === "overlap-check" && (!flags.checked || !flags.due))
+    throw new UsageError("overlap-check requires --checked and --due (YYYY-MM-DD)");
   const action = { type, ...(!read && { revision: revision("revision") }),
     ...(type === "overlap-check" && { checkedOn: flags.checked, dueOn: flags.due }),
     ...(type === "overlap-match" && { match: await file(first!) }),

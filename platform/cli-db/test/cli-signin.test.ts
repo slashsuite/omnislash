@@ -216,6 +216,7 @@ async function intakeCommands(s: Store, base: string, run: (...args: string[]) =
     expect((await call(sponsor, "budget", "One day", "--revision", "2")).err).toContain("Stale request revision");
     expect(await writes()).toHaveLength(0);
     expect(await q.select().from(t.intakeBudget).where(eq(t.intakeBudget.release_id, releaseId))).toHaveLength(0);
+    expect((await call(pm, "overlap-check", "--revision", "1")).err).toContain("--checked and --due");
     await save(pm, "overlap-check", "--checked", "2026-12-01", "--due", "2026-12-15");
     const view = JSON.parse((await call(pm, "intake", "--json")).out);
     expect(view.request.revision).toBe(1);
