@@ -5,7 +5,7 @@ const pages = [
   ["Projects", ""], ["My work", "/my-work"], ["Steering", "/steering"], ["New request", "/requests/new"],
 ] as const;
 
-export type Props = {
+type Props = {
   path: string;
   test: boolean;
   person: { name: string; email: string; staff: Parameters<typeof roleLine>[0] };

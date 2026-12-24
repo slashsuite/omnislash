@@ -50,6 +50,7 @@ test("home lists the builders waiting on you and today's ranked focus", async ({
   await expect(review.getByRole("button")).toHaveCount(1);
   await expect(review.getByText(REVIEW_REF, { exact: true })).toBeVisible();
   await expect(review.getByText(REVIEW_NOTE, { exact: true })).toBeVisible();
+  await expect(review.getByText(REVIEW_NOTE, { exact: true })).toHaveCSS("font-size", "16px");
   // Ranked: rank 1 first.
   const focus = card(page, "Focus").getByRole("button");
   await expect(focus).toHaveCount(FOCUS_TITLES.length);

@@ -14,7 +14,5 @@ export const Route = createFileRoute("/projects")({
 function ProjectsLayout() {
   const { person } = Route.useRouteContext();
   const test = useTestWorkspace();
-  return <div className="w-full max-w-[1400px]">
-    {test && !person.staff ? <div>This page is not available to you.</div> : <Outlet />}
-  </div>;
+  return test && !person.staff ? <div>This page is not available to you.</div> : <Outlet />;
 }

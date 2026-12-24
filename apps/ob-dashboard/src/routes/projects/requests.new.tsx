@@ -85,7 +85,7 @@ export function RequestForm({ workspace, edit, onClose }: {
   }
   const Container = edit ? "section" : "div";
   return (
-    <Container className={edit ? "space-y-5" : "max-w-4xl space-y-5 text-base"}>
+    <Container className={edit ? "space-y-5" : "max-w-[53.5rem] space-y-5 text-base"}>
       {edit ? <h2 className="text-2xl font-semibold">Edit request</h2> : <>
         <a className="underline" href={workspace === "test" ? "/projects/test" : "/projects"}>Projects</a>
         <h1 className="text-3xl font-semibold">New request</h1>

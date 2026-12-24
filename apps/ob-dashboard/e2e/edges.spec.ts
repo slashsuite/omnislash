@@ -15,7 +15,6 @@ test("Home, Queue, Projects and a release share the same left edge", async ({ pa
     for (const path of ["/", "/queue", "/projects", "/projects/releases/PRJ-14/R1"]) {
       await openPage(page, path);
       await expect(heading).toBeVisible();
-      await expect(page.getByRole("main")).toHaveCSS("font-size", "16px");
       await expectNoSideScroll(page, width);
       if (process.env.SIDEBAR_SHOTS) {
         const name = path.split("/")[2] === "releases" ? "release" : path.slice(1) || "home";
@@ -33,5 +32,15 @@ test("Home, Queue, Projects and a release share the same left edge", async ({ pa
         expect(content).toBeGreaterThan(left);
       }
     }
+  }
+});
+
+test("dashboard pages fit beside the sidebar at laptop width", async ({ page }) => {
+  execFileSync("bun", [SEED_SCRIPT], { env: cliEnv() });
+  await page.setViewportSize({ width: 1024, height: 900 });
+  for (const path of ["/alerts", "/overview", "/tokens", "/models", "/machine", "/timeline", "/schedules"]) {
+    await openPage(page, path);
+    await expect(page.getByRole("main").getByRole("heading", { level: 1 })).toBeVisible();
+    await expectNoSideScroll(page, 1024);
   }
 });

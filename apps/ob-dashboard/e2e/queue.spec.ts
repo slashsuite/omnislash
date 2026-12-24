@@ -95,6 +95,9 @@ test("Queue keeps alerts and status visible when a long team is selected from Me
     await page.keyboard.press("Escape");
     await expect(page).toHaveURL(`/queue?team=${GROUP_TEAM.name}`);
     await expect(main.getByText(`${GROUP_TEAM.icon} ${name}`, { exact: true })).toBeVisible();
+    await page.setViewportSize({ width: 900, height: 844 });
+    await expect(main.getByText(`${GROUP_TEAM.icon} ${name}`, { exact: true })).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
     const header = page.getByRole("banner");
     await expect(header.getByRole("link", { name: /No alerts|alerts? need attention/ })).toBeInViewport({ ratio: 1 });
     await expect(header.getByText(/^online/)).toBeInViewport({ ratio: 1 });

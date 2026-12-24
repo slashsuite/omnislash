@@ -103,9 +103,10 @@ export function ObFrame({ children, groups = [] }: { children: ReactNode; groups
       }
     >
       {!projects && (
-        <p className="pb-4 text-[14px] wrap-anywhere md:hidden">{group?.label ?? "All teams"}</p>
+        <p className="pb-4 text-[14px] wrap-anywhere lg:hidden">{group?.label ?? "All teams"}</p>
       )}
-      {projects || pathname === "/machine" ? children : <div className="max-w-6xl">{children}</div>}
+      {/* AppShell owns the gutters. Keep the old 72rem column minus its two 1.5rem insets. */}
+      {projects || pathname === "/machine" ? children : <div className="max-w-[69rem]">{children}</div>}
     </AppShell>
   );
 }
