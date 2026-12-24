@@ -23,6 +23,8 @@ Never pin this thread or start a muse role run with `ob role start <team> muse` 
 
 Ask all questions through the question tool, one at a time (`ob-ask-one-by-one`).
 
+**Answer from the discussion first.** When a form or a check needs a fact about the idea, such as privacy items, overlap, budget or roles, read `design.md` and answer it from what the owner already said. Show the answer with the words it rests on. Ask only what the record does not settle. For privacy (POPIA), judge it from the data the design uses. When the discussion shows that no POPIA requirement applies, say so and do not ask the owner to pick checklist items. If a check still needs an entry, propose it as not applicable with that reason. A decision or signature that belongs to a person stays with that person.
+
 Explore while the owner thinks aloud. Ask what they mean. Interpret odd words in dictation by sound. Offer options and explain the trade-offs. Check the repositories, `ob` and the web for existing work. Show what the idea affects.
 
 Before you ask whether the thought is complete, show all applicable diagrams and mock-ups. Get a passing review when the idea requires one. Then show the design in a few lines and ask whether it is complete.
