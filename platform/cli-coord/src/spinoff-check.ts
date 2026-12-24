@@ -379,6 +379,10 @@ export async function refuseUncheckedDispatch(
   const itemId = await ticketItemIdFor(store, ref);
   const item = itemId ? await getItem(store, itemId) : null;
 
+  if (item && /^spike:/i.test(item.title) && !isSpikeTagged(await getTags(store, item.id)) && !(await hasSpinoffRow(store, item))) {
+    throw new AppError(`not dispatched: the title starts with "Spike:". Run 'ob tag ${ref} spike' first. Nothing was queued.`);
+  }
+
   if (opts.noCheck) {
     if (!item) return `--no-check reason not on a trail: '${ref}' has no ob item to hold it`;
     await recordDecision(store, item.id, CHECK_FROM, NO_CHECK_TO, { actor: opts.actor, note: opts.noCheck });

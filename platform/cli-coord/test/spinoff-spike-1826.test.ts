@@ -186,12 +186,14 @@ describe("the dispatch gate (OB-1826)", () => {
     expect(await rowCount(s.dbPath)).toBe(1);
   });
 
-  test("a ticket tagged `spike-mechanism` is gated as an ordinary ticket, not as a spike", async () => {
-    const s = await seedTickets({ tag: "spike-mechanism", body: "Need stated.\n\n## Drilled\n- read the code\n\n## Done when\n- a test shows it", link: false });
-    const launch = await dispatch(s.dbPath, s.spike, s.repo);
-    expect(launch.code).not.toBe(0);
-    expect(launch.err).toContain("no measure-twice check");
-    expect(launch.err).not.toContain("tagged spike");
+  test("a Spike: title needs the exact tag even with --no-check", async () => {
+    const s = await seedTickets({ tag: "spike-mechanism" });
+    for (const extra of [[], ["--no-check", "override"]]) {
+      const launch = await dispatch(s.dbPath, s.spike, s.repo, ...extra);
+      expect(launch.code).not.toBe(0);
+      expect(launch.err).toMatch(/ob tag \S+ spike/);
+      expect(await rowCount(s.dbPath)).toBe(0);
+    }
   });
 });
 
@@ -536,7 +538,7 @@ describe("ob close on a spike (OB-1826)", () => {
     const fake = fakeSeam();
     restores.push(__setT3Seam(fake.seam));
 
-    const res = await runCli(s.dbPath, ["close", s.spike, "--note", "cache key is per repo; see the notes on the parent"]);
+    const res = await runCli(s.dbPath, ["close", s.spike, "--owner-yes", "--note", "cache key is per repo; see the notes on the parent"]);
     expect(res.code).toBe(0);
     const row = rowOf(s.dbPath, rowId);
     expect(row.status).toBe("failed");
@@ -546,7 +548,7 @@ describe("ob close on a spike (OB-1826)", () => {
 
     // The builder's thread is told the spike closed (never that it landed) and is settled.
     expect(fake.sends.map((m) => m.threadId)).toEqual(["builder-thread-1"]);
-    expect(fake.sends[0]!.message).toContain("spike");
+    expect(fake.sends[0]!.message).toContain("the owner closed it");
     expect(fake.sends[0]!.message).not.toContain("landed");
     expect(fake.settled).toEqual(["builder-thread-1"]);
   });
@@ -571,7 +573,7 @@ describe("ob close on a spike (OB-1826)", () => {
     const { rowId } = await seedSpikeRow(s);
     fakeGit();
     restores.push(__setT3Seam(fakeSeam().seam));
-    await runCli(s.dbPath, ["close", s.spike, "--note", "answered"]);
+    await runCli(s.dbPath, ["close", s.spike, "--owner-yes", "--note", "answered"]);
     expect(rowOf(s.dbPath, rowId).status).toBe("failed");
 
     const mix = JSON.parse((await runCli(s.dbPath, ["spinoff", "mix", "--json"])).out);
@@ -672,7 +674,8 @@ describe("a spike whose output is for the owner waits on the owner's review", ()
     expect(res.code).toBe(0);
     expect(await tagsOf(s.dbPath, s.spike)).toEqual(expect.arrayContaining(["for-owner", "needs-owner"]));
     expect(fake.sends[0]!.message).toContain("do not close it");
-    expect(res.out).not.toContain("then closes");
+    expect(res.out).toContain("Close only when the owner says to close this spike by name.");
+    expect(fake.sends[0]!.message).toContain("Close only when the owner says to close this spike by name.");
   });
 
   test("a repeat handoff puts needs-owner back after it was removed", async () => {

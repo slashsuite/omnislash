@@ -39,7 +39,7 @@ import { SPINOFF_EDGES, type SpinoffEvent, type SpinoffState } from "./spinoff.t
  * stays off the planning states until it is dispatched again or that row is reopened. `ob spinoff reopen` moves a
  * merged row back to building when its PR did not merge after all, and `ob spinoff resume` moves a handed-off row
  * back to building, with no phase, for more work in the same thread. The row machine underneath has the last two.
- * Closing a spike is a move here (`spike -> closed`): the architect closes the spike ticket only after owner acceptance or drop.
+ * Closing a spike is a move here (`spike -> closed`): the architect closes the spike ticket only on the owner’s explicit instruction.
  * Then the spike's row ends `failed` with a `spike:` error, which the Machine page reads as history.
  *
  * Every waiting state sits in the lane of whoever acts next, not of whoever handed it on: `backlog` and `checking`
@@ -174,7 +174,7 @@ export const ROLE_TRANSITIONS: readonly RoleTransition[] = [
   { from: "backlog", to: "queued", label: "dispatch without check", event: "--no-check is exempt from ## Drilled: ob spinoff <ref> --no-check '<why>'", actor: "architect", source: DISPATCH_CHECK },
   { from: "drilling", to: "spike", label: "run a spike", event: "unknown only by trying; spike ticket dispatched (no score, needs Questions, Box, Done when)", actor: "architect", source: DISPATCH_CHECK },
   { from: "spike", to: "drilling", label: "report findings for owner review", event: "builder records findings on the parent with ob note; reviewed answer goes directly to the architect for owner review", actor: "builder", source: "skills/ob-architect/SKILL.md#spikes" },
-  { from: "spike", to: "closed", label: "close after owner acceptance or drop", event: "owner explicitly accepts or drops the answer; after both review tags are cleared the architect runs ob close", actor: "architect", source: taskMove("done") },
+  { from: "spike", to: "closed", label: "close on the owner’s explicit instruction", event: "owner names the spike and asks to close it, then the architect runs ob close <ref> --owner-yes", actor: "architect", source: taskMove("done") },
   { from: "drilling", to: "queued", label: "dispatch without check", event: "still under 70 after two tries: ob spinoff <ref> --no-check '<why>'", actor: "architect", source: DISPATCH_CHECK },
   { from: "queued", to: "launching", label: "pick up from queue", event: "launch claims the row", actor: "system", source: rowEvent("claim") },
   { from: "launching", to: "building", label: "builder ready", event: "T3 thread opened; row stamped launched", actor: "system", source: rowEvent("stamp") },

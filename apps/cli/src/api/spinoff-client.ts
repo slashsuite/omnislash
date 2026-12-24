@@ -44,7 +44,7 @@ import { previewOverlap, warnDispatchOverlap, type DispatchOverlapDeps } from ".
 import { findBranchConflicts, renderConflictCheck, type ConflictDeps, type ConflictSource } from "../../../../platform/cli-coord/src/spinoff-conflicts.ts";
 import { IN_FLIGHT } from "../../../../platform/cli-coord/src/spinoff-vocab.ts";
 import { WORK_TAGS } from "../work-tags.ts";
-import { formatSpikeReport, isSpikeTagged, spikeHeldForOwner } from "../../../../platform/cli-coord/src/spinoff-spike.ts";
+import { formatSpikeReport, isSpikeTagged, spikeEndError, spikeHeldForOwner } from "../../../../platform/cli-coord/src/spinoff-spike.ts";
 import { parseSince, reportMix } from "../../../../platform/cli-coord/src/spinoff-mix.ts";
 import { parseStyleSince, reportStyle } from "../../../../platform/cli-coord/src/spinoff-style.ts";
 import { abandonSpinoff, renderAbandon, type AbandonDeps } from "../../../../platform/cli-coord/src/spinoff-abandon.ts";
@@ -102,6 +102,7 @@ import {
   confirmLaunch,
   withClaimHeartbeat,
   landArgv,
+  rowOwnsAgent,
   pickSpinoffForReady,
   assertHandoffWorktree,
   assertOwnerYesForRow,
@@ -624,6 +625,7 @@ async function apiReconcile(
 
   // OS-203: queued and stuck-launching rows whose ticket closed, settled before the landing pass. A stuck row
   // stamped `launched` here joins `rows`, so the pass below lands it in this same reconcile when its work landed.
+  const steps = apiSpinoffSteps(ctx.client);
   const doneIds = await doneTicketIds(ctx);
   let retired: Array<{ ticket: string; error: string }> = [];
   try {
@@ -650,7 +652,7 @@ async function apiReconcile(
         committed: async (row) => branchVerdictBase(row, rowRepoPathIn(cfg, row.repo)),
         thread: async (row) => threadForRow(await t3Seam(), rowRepoPathIn(cfg, row.repo), row),
       },
-      apiSpinoffSteps(ctx.client).stamp,
+      steps.stamp,
     );
     retired = stuck.retired;
     dbFailures.push(...stuck.db_failures);
@@ -670,6 +672,32 @@ async function apiReconcile(
     const signalled = row.status === READY_FOR_GATE ? doneIds.has(row.ticket_ref) : originDone.has(row.id);
     if (!branchDone && !signalled) continue;
     landing.add(row.id);
+    let item;
+    try {
+      item = await apiItemOrNull(ctx.client, row);
+    } catch (e) {
+      dbFailures.push({ ticket: row.ticket_ref, detail: (e as Error).message });
+      continue;
+    }
+    if (item && isSpikeTagged(item.tags)) {
+      if (item.status !== "done" || spikeHeldForOwner(item.tags)) continue;
+      const error = await steps.stamp({ id: row.id, outcome: "failed", error: spikeEndError("closed") });
+      if (error) {
+        dbFailures.push({ ticket: row.ticket_ref, detail: error });
+        continue;
+      }
+      try {
+        const id = builderIdOf(row);
+        const agent = await apiAgentRegistry(ctx.client).read(id);
+        if (rowOwnsAgent(row, agent)) {
+          const done = await steps.agentDone(id);
+          if (done.error) warn(`  ⚠ ${row.ticket_ref}: agent was not marked done: ${done.error}`);
+        }
+      } catch (e) {
+        warn(`  ⚠ ${row.ticket_ref}: agent lookup failed: ${(e as Error).message}`);
+      }
+      continue;
+    }
     // This machine's transcript, and only this machine's; OB-1991: the reader the row's model names.
     const usage = readRowTokens(row);
     const prUrl = mergedPrUrlFor(repo, row.branch); // OS-163: read HERE, where gh and the checkout are
@@ -677,7 +705,6 @@ async function apiReconcile(
     // under a THIRD party's hold, and `blocked` comes back rather than a failure, exactly as locally.
     let landed: { landed: boolean; blocked: { resource: string; holder: string } | null };
     try {
-      if (spikeHeldForOwner(await apiItemTags(ctx.client, row))) continue;
       landed = await ctx.client.landSpinoff({ id: row.id, tokens: usage, pr_url: prUrl, holder, caller });
     } catch (e) {
       dbFailures.push({
@@ -701,7 +728,6 @@ async function apiReconcile(
   }
   // OS-226: a building row whose builder thread ended without a handoff is abandoned; the thread is read on this
   // machine's T3, the stamp and the agent finish go over the API.
-  const steps = apiSpinoffSteps(ctx.client);
   const ended = await settleEndedBuilders(
     rows.filter((r) => !landing.has(r.id)),
     endedBuilderReads(
@@ -1944,7 +1970,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
         },
         releaseLeases: (holders) => releaseDemoLeases(apiDemoPortsIo(ctx.client), holders),
         closed: async () => (await apiItemOrNull(ctx.client, row.item_id ?? row.ticket_ref))?.status === "done",
-        close: (note) => apiCloseWithNote(ctx, row.item_id ?? item?.id ?? row.ticket_ref, note, { out: ctx.mode === "json" ? (s) => (closeJson = s) : undefined }),
+        close: (note) => apiCloseWithNote({ ...ctx, flags: { ...ctx.flags, "owner-yes": true } }, row.item_id ?? item?.id ?? row.ticket_ref, note, { out: ctx.mode === "json" ? (s) => (closeJson = s) : undefined }),
       },
       { note: flag(ctx, "note") },
     );
@@ -1971,7 +1997,12 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
         }
       },
     };
-    const res = await abandonSpinoff(row, deps, { note: flag(ctx, "note"), force: ctx.flags.force === true });
+    const res = await abandonSpinoff(row, deps, {
+      tags: await apiItemTags(ctx.client, row),
+      ownerYes: ctx.flags["owner-yes"] === true,
+      note: flag(ctx, "note"),
+      force: ctx.flags.force === true,
+    });
     print(renderAbandon(res, ctx.mode === "json"));
     if (res.warnings.length > 0) ctx.exit = 1;
     return;

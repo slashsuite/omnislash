@@ -1,13 +1,11 @@
-// A spike whose output waits on the owner's review (tagged needs-owner) is not closed through any door: the CLI
-// close, `ob state <id> done`, `ob close --dry-run`, the API close (409) and the dashboard close all refuse it and
-// change nothing. Once the owner's untag clears it, the close goes through and retires the row as a spike end.
+import { decisionsForItem } from "../../../apps/cli/src/decisions.ts";
 // In-process only: a fresh SQLite file, a fake T3 seam, no network.
 import { afterEach, describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { freshDbPath, omnislashTeamFor, runCli } from "../../../apps/cli/test/helpers.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
-import { asStore, openStore, type Store } from "../../../apps/cli/src/db/store.ts";
-import { addTags, createItem, getItem, getTags } from "../../../apps/cli/src/items.ts";
+import { asStore, openStore } from "../../../apps/cli/src/db/store.ts";
+import { addTags, removeTags, createItem, getItem, getTags } from "../../../apps/cli/src/items.ts";
 import { __setT3Seam, spikeAnsweredNote, type T3Seam } from "../../../apps/cli/src/t3/dispatch.ts";
 import { createObApi } from "../../../apps/cli/src/api/server.ts";
 import { OB_API_PREFIX } from "../../../apps/cli/src/api/contract.ts";
@@ -24,21 +22,23 @@ afterEach(() => {
   for (const p of paths.splice(0)) for (const f of [p, `${p}-wal`, `${p}-shm`]) rmSync(f, { force: true });
 });
 
+const threadCalls: string[] = [];
 function fakeT3(): void {
+  threadCalls.length = 0;
   const unused = (name: string) => async () => {
     throw new Error(`${name} is not used on the close path`);
   };
   restores.push(
     __setT3Seam({
       projects: unused("projects") as T3Seam["projects"],
-      interrupt: async () => {},
+      interrupt: async () => { threadCalls.push("interrupt"); },
       capabilities: unused("capabilities") as T3Seam["capabilities"],
       list: unused("list") as T3Seam["list"],
       read: unused("read") as T3Seam["read"],
       launch: unused("launch") as T3Seam["launch"],
       rename: unused("rename") as T3Seam["rename"],
-      settle: async () => {},
-      send: async () => {},
+      settle: async () => { threadCalls.push("settle"); },
+      send: async () => { threadCalls.push("send"); },
       wait: async () => ({ runId: null, status: "idle", timedOut: false }) as never,
       queue: async () => ({ items: [], complete: true }),
       pin: async () => {},
@@ -50,19 +50,23 @@ function fakeT3(): void {
 }
 
 /** A launched spike row on a ticket tagged `spike` plus `tags`. */
-async function seed(tags: string[] = ["needs-owner", "for-owner"]): Promise<{ dbPath: string; id: string; ref: string; rowId: number }> {
+async function seed(tags: string[] = ["needs-owner", "for-owner"], dispatched = true): Promise<{ dbPath: string; id: string; ref: string; rowId: number }> {
   const dbPath = freshDbPath();
   paths.push(dbPath);
   const db = openDb(dbPath, { create: true });
   const id = await createItem(db, { type: "task", title: "spike: a report for the owner" });
   await addTags(db, id, ["spike", ...tags]);
-  const { row } = await enqueueSpinoff(db, { ticketRef: id, repo: "/r/omnislash", branch: `spike-${id}`, mode: "interactive", brief: "b" });
-  db.query("UPDATE spinoff SET status = 'launched', agent_id = ?, item_id = ? WHERE id = ?").run(id, id, row.id);
+  let rowId = 0;
+  if (dispatched) {
+    const { row } = await enqueueSpinoff(db, { ticketRef: id, repo: "/r/omnislash", branch: `spike-${id}`, mode: "interactive", brief: "b" });
+    db.query("UPDATE spinoff SET status = 'launched', launcher = 't3', t3_thread_id = 'test-thread', agent_id = ?, item_id = ? WHERE id = ?").run(id, id, row.id);
+    rowId = row.id;
+  }
   omnislashTeamFor(db);
   const ref = (await getItem(db, id))!.ref ?? id;
   db.close();
   fakeT3();
-  return { dbPath, id, ref, rowId: row.id };
+  return { dbPath, id, ref, rowId };
 }
 
 const rowStatus = async (dbPath: string, rowId: number) => {
@@ -82,21 +86,87 @@ const itemStatus = async (dbPath: string, id: string) => {
   }
 };
 
-describe("a spike waiting on the owner's review is not closed", () => {
-  test("ob close exits 1, names the untag command, and changes nothing", async () => {
-    const { dbPath, id, ref, rowId } = await seed();
-    const res = await runCli(dbPath, ["close", id]);
-    expect(res.code).toBe(1);
-    expect(res.err).toContain(`ob untag ${ref} needs-owner for-owner`);
-    expect(await itemStatus(dbPath, id)).not.toBe("done");
-    expect((await rowStatus(dbPath, rowId)).status).toBe("launched");
+describe("a spike needs the owner’s explicit close", () => {
+  for (const path of ["close", "state", "triage", "api-close", "api-state", "api-triage", "transition", "dashboard-close", "dashboard-move"]) {
+    test.each(["undispatched", "building", "review", "cleared", "ordinary"])(path + " with %s", async (phase) => {
+      const { dbPath, id, rowId } = await seed(phase === "building" ? [] : undefined, phase !== "undispatched");
+      const db = openDb(dbPath);
+      try {
+        if (phase === "cleared") await removeTags(db, id, ["needs-owner", "for-owner"]);
+        const ordinary = phase === "ordinary";
+        if (ordinary) await removeTags(db, id, ["spike"]);
+        const store = asStore(db);
+        const api = createObApi({ store: async () => store, token: () => ({ token: TOKEN, path: "/unused", reason: null, message: null }) });
+        const dashboard = path.startsWith("dashboard");
+        const run = async (yes: boolean) => {
+          if (dashboard) {
+            await applyItemTransition(store, { id, action: path === "dashboard-close" ? "close" : "move", to: "done" });
+            return;
+          }
+          if (path === "transition") {
+            const res = await api(new Request(`${BASE}${OB_API_PREFIX}/items/${id}/transition`, {
+              method: "POST", headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" },
+              body: JSON.stringify({ action: "close", note: "answer", owner_yes: yes || undefined }),
+            }));
+            expect(res.status).toBe(yes || ordinary ? 200 : 409);
+            if (!yes && !ordinary) expect(await res.text()).toContain("--owner-yes");
+            return;
+          }
+          const args = path.endsWith("state") ? ["state", id, "done"] : path.endsWith("triage") ? ["triage", "reject", id] : ["close", id];
+          const result = await runCli(dbPath, [...args, "--note", "answer", ...(yes ? ["--owner-yes"] : [])], path.startsWith("api") ? {
+            api: { base: BASE, token: TOKEN, transport: async (req) => {
+              const res = await api(new Request(req.url, req));
+              return { status: res.status, body: await res.text() };
+            } },
+          } : {});
+          expect(result.code).toBe(yes || ordinary ? 0 : 1);
+          if (!yes && !ordinary) expect(result.err).toContain("--owner-yes");
+        };
+        const snapshot = async () => [await getItem(db, id), await getTags(db, id), await getSpinoffRow(db, rowId), await decisionsForItem(db, id)];
+        if (!ordinary && !dashboard) {
+          const before = await snapshot();
+          await run(false);
+          expect(await snapshot()).toEqual(before);
+          expect(threadCalls).toEqual([]);
+        }
+        await run(!ordinary);
+        expect((await getItem(db, id))?.status).toBe("done");
+        const notes = (await decisionsForItem(db, id)).map((d) => d.note);
+        if (ordinary) {
+          expect(notes.some((n) => n?.includes("owner's close"))).toBe(false);
+          expect((await getSpinoffRow(db, rowId))?.status).toBe("merged");
+          return;
+        }
+        expect(await getTags(db, id)).toEqual(["spike"]);
+        expect(notes).toContain(`the owner's close was given (${dashboard ? "dashboard" : "--owner-yes"})`);
+        if (!dashboard) expect(notes).toContain("answer");
+        if (rowId) expect(await getSpinoffRow(db, rowId)).toMatchObject({ status: "failed", error: dashboard ? "spike: closed with no note" : "spike: answer" });
+      } finally {
+        db.close();
+      }
+    });
+  }
+
+  test("repeat close adds nothing, reopening requires a fresh instruction", async () => {
+    const { dbPath, id } = await seed();
+    const db = openDb(dbPath);
+    try {
+      expect((await runCli(dbPath, ["close", id, "--owner-yes"])).code).toBe(0);
+      const before = await decisionsForItem(db, id);
+      expect((await runCli(dbPath, ["close", id])).code).toBe(0);
+      expect(await decisionsForItem(db, id)).toEqual(before);
+      expect((await runCli(dbPath, ["reopen", id])).code).toBe(0);
+      expect((await runCli(dbPath, ["close", id])).err).toContain("--owner-yes");
+    } finally {
+      db.close();
+    }
   });
 
   test("a needs-owner tag added by hand, with no for-owner, is refused the same way", async () => {
     const { dbPath, id, rowId } = await seed(["needs-owner"]);
     const res = await runCli(dbPath, ["close", id]);
     expect(res.code).toBe(1);
-    expect(res.err).toContain("waiting on the owner's review");
+    expect(res.err).toContain("--owner-yes");
     expect((await rowStatus(dbPath, rowId)).status).toBe("launched");
   });
 
@@ -104,7 +174,7 @@ describe("a spike waiting on the owner's review is not closed", () => {
     const { dbPath, id, ref, rowId } = await seed(["for-owner"]);
     const res = await runCli(dbPath, ["close", id]);
     expect(res.code).toBe(1);
-    expect(res.err).toContain(`ob untag ${ref} needs-owner for-owner`);
+    expect(res.err).toContain(`ob close ${ref} --owner-yes`);
     expect(await itemStatus(dbPath, id)).not.toBe("done");
     expect((await rowStatus(dbPath, rowId)).status).toBe("launched");
   });
@@ -113,11 +183,11 @@ describe("a spike waiting on the owner's review is not closed", () => {
     const { dbPath, id } = await seed();
     const state = await runCli(dbPath, ["state", id, "done"]);
     expect(state.code).toBe(1);
-    expect(state.err).toContain("needs-owner for-owner");
+    expect(state.err).toContain("--owner-yes");
     for (const argv of [["close", id, "--dry-run"], ["state", id, "done", "--dry-run"]]) {
       const dry = await runCli(dbPath, argv);
       expect(dry.code).toBe(1);
-      expect(dry.err).toContain("needs-owner for-owner");
+      expect(dry.err).toContain("--owner-yes");
     }
     expect(await itemStatus(dbPath, id)).not.toBe("done");
   });
@@ -135,42 +205,14 @@ describe("a spike waiting on the owner's review is not closed", () => {
     expect(unread.map((m) => m.ref)).toContain(id);
   });
 
-  test("the API close answers 409 refused with the untag command", async () => {
-    const { dbPath, id, ref, rowId } = await seed();
-    const store: Store = await openStore({ kind: "sqlite", path: dbPath });
-    const api = createObApi({ store: async () => store, token: () => ({ token: TOKEN, path: "/nowhere/.ob_api_token", reason: null, message: null }) });
-    const res = await api(
-      new Request(`${BASE}${OB_API_PREFIX}/items/${id}/close`, {
-        method: "POST",
-        headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" },
-        body: JSON.stringify({ github: false }),
-      }),
-    );
-    expect(res.status).toBe(409);
-    expect(await res.text()).toContain(`ob untag ${ref} needs-owner for-owner`);
-    expect((await getItem(store, id))!.status).not.toBe("done");
-    expect((await getSpinoffRow(store, rowId))!.status).toBe("launched");
-  });
-
-  test("the dashboard close and move to done refuse", async () => {
-    const { dbPath, id } = await seed();
+  test.each(["open", "done"])("a direct land refuses a %s spike", async (status) => {
+    const { dbPath, rowId, id } = await seed([]);
     const db = openDb(dbPath);
     try {
-      await expect(applyItemTransition(asStore(db), { id, action: "close" })).rejects.toThrow("needs-owner for-owner");
-      await expect(applyItemTransition(asStore(db), { id, action: "move", to: "done" })).rejects.toThrow("needs-owner for-owner");
-      expect((await getItem(db, id))!.status).not.toBe("done");
-    } finally {
-      db.close();
-    }
-  });
-
-  test("a direct land cannot bypass owner review", async () => {
-    const { dbPath, rowId, ref } = await seed();
-    const db = openDb(dbPath);
-    try {
+      db.query("UPDATE item SET status = ? WHERE id = ?").run(status, id);
       db.query("UPDATE spinoff SET ticket_ref = '12345' WHERE id = ?").run(rowId);
       const usage = { inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0, totalTokens: 0 };
-      await expect(landSpinoff(db, rowId, usage)).rejects.toThrow(`ob untag ${ref} needs-owner for-owner`);
+      await expect(landSpinoff(db, rowId, usage)).rejects.toThrow("cannot land");
       expect((await getSpinoffRow(db, rowId))?.status).toBe("launched");
     } finally {
       db.close();
@@ -201,17 +243,4 @@ describe("a spike waiting on the owner's review is not closed", () => {
     },
   );
 
-  test.each(["accepted", "dropped"])("owner %s the spike and cleared the hold before close", async (outcome) => {
-    const { dbPath, id, rowId } = await seed();
-    const untag = await runCli(dbPath, ["untag", id, "needs-owner", "for-owner"]);
-    expect(untag.code).toBe(0);
-    const db = openDb(dbPath);
-    expect(await getTags(db, id)).toEqual(["spike"]);
-    db.close();
-    const res = await runCli(dbPath, ["close", id, "--note", outcome]);
-    expect(res.code).toBe(0);
-    const row = await rowStatus(dbPath, rowId);
-    expect(row.status).toBe("failed");
-    expect(row.error).toBe(`spike: ${outcome}`);
-  });
 });

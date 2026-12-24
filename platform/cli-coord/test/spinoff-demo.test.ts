@@ -583,10 +583,10 @@ describe("ob spinoff demo-done", () => {
     expect(storedStatus(dbPath, row.id)).toBe("launched");
   });
 
-  test("a queued row that never launched ends with no worktree here", async () => {
+  test.each([false, true])("a queued demo ends without a worktree (spike tag %s)", async (spike) => {
     restores.push(__setSh(() => ({ ok: true, err: "", out: "" })));
     const dbPath = freshDbPath();
-    const id = await ticket(dbPath, { tags: ["demo"] });
+    const id = await ticket(dbPath, { tags: spike ? ["demo", "spike"] : ["demo"] });
     const row = await seedDemoRow(dbPath, id, join(tmpdir(), "ob-demo-never", "acme.demo"));
     const db = openDb(dbPath);
     try {
