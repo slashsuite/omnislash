@@ -1,4 +1,4 @@
-import { isRequestRef } from "../request-ref.ts";
+import { isIntakeCommand, isRequestRef } from "../request-ref.ts";
 import type { Database } from "bun:sqlite";
 import { existsSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -216,6 +216,7 @@ async function localProjectStage(dbPath: string, name: string): Promise<string |
 }
 
 export async function cmdProject(ctx: Ctx): Promise<void> {
+  if (isIntakeCommand(ctx.args[0])) throw new UsageError("Use the API and ob signin for Intake");
   if (ctx.args[0] === "edit" && isRequestRef(ctx.args[1])) throw new UsageError("Use the API and ob signin to edit Intake");
   if (ctx.args[0] === "show" || ctx.args[0] === "create") return cmdProjectIntake(ctx);
   const sub = ctx.args[0];

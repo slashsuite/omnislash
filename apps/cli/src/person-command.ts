@@ -1,3 +1,4 @@
+import { intakeCommands, isRequestRef } from "./request-ref.ts";
 import { constants, closeSync, fstatSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -7,7 +8,7 @@ import { AppError, UsageError } from "./errors.ts";
 import { print } from "./output.ts";
 
 export function sessionPath(base: string) {
-  return join(homedir(), ".ob-session-" + createHash("sha256").update(base).digest("hex"));
+  return join(process.env.HOME || homedir(), ".ob-session-" + createHash("sha256").update(base).digest("hex"));
 }
 
 export function readSession(path: string) {
@@ -88,4 +89,52 @@ export async function editIntakeCommand({ client, args, flags, mode }: ApiCtx) {
   const result = await client.person<Result>("edit-intake", token, { ref, fields });
   const detail = result.reviewReopened ? `Changed ${result.changed.join(", ")}. Intake review is open for this revision.` : "No change.";
   print(mode === "json" ? JSON.stringify(result) : `${result.ref}  revision ${result.revision}  ${detail}`);
+}
+
+export async function intakeCommand({ client, args, flags, mode }: ApiCtx, type: keyof typeof intakeCommands) {
+  const [, ref, ...values] = args;
+  const [first, second] = values;
+  const read = type === "intake" || type === "popia";
+  const single = type === "popia-record" || type === "popia-sign" || type === "popia-reopen";
+  const count = read || type === "advance" || type === "overlap-check" ? 0 : single ? 2 : 1;
+  if (!isRequestRef(ref) || flags.by !== undefined || flags.email !== undefined
+    || (type === "popia-mark" ? !values.length : values.length !== count))
+    throw new UsageError(`usage: ob project ${type} REF ${intakeCommands[type][0]} as the signed-in person`);
+  const token = readSession(sessionPath(client.base));
+  function revision(key: "revision" | "item-revision") {
+    const n = flags[key];
+    if (typeof n !== "string" || !/^[1-9]\d*$/.test(n) || !Number.isSafeInteger(Number(n)))
+      throw new UsageError(`--${key} requires a positive integer`);
+    return Number(n);
+  }
+  async function file(path: string): Promise<unknown> {
+    try { return await Bun.file(path).json(); }
+    catch { throw new UsageError(`Cannot read ${path} as JSON`); }
+  }
+  if (type === "overlap-check" && (!flags.checked || !flags.due))
+    throw new UsageError("overlap-check requires --checked and --due (YYYY-MM-DD)");
+  const action = { type, ...(!read && { revision: revision("revision") }),
+    ...(type === "overlap-check" && { checkedOn: flags.checked, dueOn: flags.due }),
+    ...(type === "overlap-match" && { match: await file(first!) }),
+    ...(type === "popia-mark" && { ids: values }),
+    ...(single && { id: first, itemRevision: revision("item-revision"), value: type === "popia-record" ? await file(second!) : second }),
+    ...((type === "budget" || type === "reject" || type === "send-back") && { text: first }),
+  };
+  type Result = Awaited<ReturnType<typeof import("./person-intake.ts").personIntake>>;
+  const result = await client.person<Result>("intake", token, { ref, action });
+  if (mode === "json") return print(JSON.stringify(result));
+  if ("ok" in result) return print(`${ref}  ${type} saved`);
+  if ("rows" in result) {
+    print([`${result.initiative}/${result.release}  revision ${result.revision}`, result.readOnly,
+      ...result.rows.map(row => `${row.id}  revision ${row.revision}  ${row.name}  ${row.status}${row.discovery ? "  discovery" : ""}`),
+    ].filter(Boolean).join("\n"));
+    return;
+  }
+  const { overlap } = result;
+  print([`${result.release.id}  revision ${result.request?.revision ?? "none"}`,
+    ...result.checks.map(c => `${c.pass ? "pass" : "open"}  ${c.label}`),
+    `Hold: ${result.hold ? "open" : "none"}`, `Budget: ${result.budget?.value ?? "none"}`,
+    overlap ? `Overlap check ${overlap.id}  ${overlap.checked_on}  due ${overlap.due_on}` : "Overlap check: none",
+    ...(overlap?.matches ?? []).map(m => `${m.kind}  ${m.target}  ${m.note}  ${m.recorded_on}`),
+  ].join("\n"));
 }

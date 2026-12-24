@@ -1,3 +1,4 @@
+import { intakeCommands } from "../src/request-ref.ts";
 // How ob routes each command between a home and a team server named in servers.jsonc. Offline: both servers are
 // real Bun servers bound to 127.0.0.1 (test/support/two-servers.ts).
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
@@ -393,7 +394,8 @@ test("Projects keys and request files use the default server without a repo look
 	s.configure();
 	s.team.stop();
 	const servers = new Servers(resolveApiModeConfig());
-	for (const args of [["edit", "PRJ-1", "patch.json"], ["edit", "TEST-1/R2", "patch.json"], ["show", "PRJ-1"], ["create", "request.json"]]) {
+	for (const args of [["edit", "PRJ-1", "patch.json"], ["edit", "TEST-1/R2", "patch.json"], ["show", "PRJ-1"], ["create", "request.json"],
+		...Object.keys(intakeCommands).map(verb => [verb, "PRJ-1"])]) {
 		expect(await chooseServer(servers, { command: "project", args, flags: {} as Flags, cwd: s.dir })).toEqual({ label: "home" });
 	}
 	expect(hit(s.home, "GET", "/projects")).toBe(false);

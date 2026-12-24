@@ -1,3 +1,5 @@
+import { intakeCommands } from "./request-ref.ts";
+
 type HelpSection =
   | "Tasks"
   | "Queue & Focus"
@@ -605,6 +607,10 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     summary: "Register repos, request Projects projects and show release checks",
     usage: ["project [list]", "project <subcommand> [args]"],
     subcommands: {
+      ...Object.fromEntries(Object.entries(intakeCommands).map(([verb, [args, summary]]) => [verb, {
+        summary, usage: [`project ${verb} REF ${args ? args + " " : ""}[--json]`],
+        notes: ["Run ob signin first. REF is PRJ-n or TEST-n with optional /Rm. Read intake and popia for revisions."],
+      }])),
       create: {
         summary: "Request a Projects project for an active staff member (admin only)",
         usage: ["project create <file.json> --by <email> [--json]"],
