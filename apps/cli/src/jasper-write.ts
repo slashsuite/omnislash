@@ -1,3 +1,4 @@
+import { writeChannel } from "./write-channel.ts";
 import { nowIso } from "./db.ts";
 import { asStore, type Store } from "./db/store.ts";
 import { AppError, UsageError } from "./errors.ts";
@@ -86,7 +87,7 @@ export async function jasperWrite<T>(
     // Identical writes in one millisecond each need a stamp. recordEventFor deduplicates them.
     await s.q.insert(s.t.event).values({
       ts: deps.now?.().toISOString() ?? nowIso(), source: "jasper", type: "jasper.write", actor: stamp.by,
-      payload: JSON.stringify({ write: spec.name, target, session: stamp.session, person_id: stamp.personId, accountable: stamp.accountable }),
+      payload: JSON.stringify({ write: spec.name, target, via: writeChannel.getStore(), session: stamp.session, person_id: stamp.personId, accountable: stamp.accountable }),
     });
     return result;
   });

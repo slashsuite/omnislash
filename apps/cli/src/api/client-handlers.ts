@@ -1,3 +1,4 @@
+import { personCommand } from "../person-command.ts";
 // ob 353: the working loop, run against ob 352's API instead of against a database.
 //
 // Each handler here is the CLIENT half of a command whose data half is an endpoint. It parses the argv it
@@ -2516,6 +2517,10 @@ export const API_HANDLERS: Record<string, (ctx: ApiCtx) => Promise<void>> = {
 	note: apiNote,
 	tag: apiTag,
 	untag: apiUntag,
+	"signin": personCommand("signin"),
+	"whoami": personCommand("whoami"),
+	"signout": personCommand("signout"),
+	"review-intake": personCommand("review-intake"),
 	release: (ctx) => runRelease(ctx, ctx.client),
 	tags: apiTags,
 	close: apiClose,

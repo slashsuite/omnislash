@@ -28,6 +28,12 @@ import {
 } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
 import { SPINOFF_EFFORTS, SPINOFF_TIERS, splitTierModel, type SpinoffEffort, type SpinoffTier } from "../t3/dispatch.ts";
 import type { TokenUsage } from "../../../../platform/cli-coord/src/spinoff-tokens.ts";
+import { minuteLimit, startApproval, redeem } from "../cli-approval.ts";
+import { findSigninSession, deleteSigninSession } from "../jasper-signin.ts";
+import { reviewIntake } from "../intake-review.ts";
+import { writeChannel } from "../write-channel.ts";
+import { staffDirectoryFor } from "../staff-admin.ts";
+import { settingFor } from "../settings.ts";
 import { VALID_TYPES, isValidStatus, statusVocab } from "../status.ts";
 import {
   describeRoutes,
@@ -622,6 +628,7 @@ async function githubWebhook(store: Store, req: Request, deps: ObApiDeps): Promi
  * server rather than from a silent empty result.
  */
 export function createObApi(deps: ObApiDeps): (req: Request) => Promise<Response> {
+  const mayStart = minuteLimit(20), mayPoll = minuteLimit(600);
   // 1305: the mint routes and the callback must share one state store or every callback would read as "not
   // minted by this server". In production it is the state file under a flock, shared across processes (OB-1935).
   const googleStates = deps.googleHosted?.states ?? createGoogleStateStore(STATE_TTL_MS, GOOGLE_OAUTH_STATE_FILE);
@@ -712,6 +719,31 @@ export function createObApi(deps: ObApiDeps): (req: Request) => Promise<Response
       // does. The 504 names the call and the budget instead of the connection sitting open for 43 minutes.
       const response = await withDeadline(`${method} ${url.pathname}`, apiTimeoutFor(rest, deps.requestTimeoutMs ?? API_REQUEST_TIMEOUT_MS), async () => {
         const store = await deps.store();
+        if (head === "person" && method === "POST" && segments.length === 2) {
+          const action = segments[1];
+          if (action === "start" || action === "poll") {
+            if (!(action === "start" ? mayStart : mayPoll)()) return fail("refused", 429, "Too many sign-in requests");
+            if (action === "start") return json(await startApproval(store));
+            return json({ token: await redeem(store, reqString(await readJson(req), "device")) });
+          }
+          const token = req.headers.get("x-ob-session") ?? "";
+          const domain = (await settingFor(store, "jasper_signin_domain")).trim();
+          const person = await findSigninSession(store, token, domain, Date.now(), "cli");
+          if (!person) return fail("forbidden", 403, "Run ob signin first");
+          if (action === "whoami") return json(person);
+          if (action === "signout") {
+            await deleteSigninSession(store, token, "cli");
+            return json({ ok: true });
+          }
+          if (action === "review-intake") {
+            const body = await readJson(req);
+            if (Object.keys(body).some(k => !["initiative","release","workspace","revision","action"].includes(k)))
+              return fail("invalid_request", 400, "Unexpected review field");
+            await writeChannel.run("cli", () => reviewIntake(store, staffDirectoryFor(store), person,
+              body as Parameters<typeof reviewIntake>[3]));
+            return json({ ok: true });
+          }
+        }
         // Inside the deadline: resolving the scope is a store call like any other.
         const scope = scopedProjects ? await projectScopeFor(store, scopedProjects) : undefined;
         return route(store, req, url, method, segments, deps, googleStates, scope);
@@ -787,6 +819,8 @@ async function route(
     if (method === "POST") {
       const body = await readJson(req);
       const key = reqString(body, "key");
+      if (key === "jasper_oidc_issuer" || key === "jasper_signin_domain")
+        return fail("forbidden", 403, "Change sign-in settings on the host");
       // A team server is switched off on the host, never over the API: otherwise one admin call reopens the personal routes.
       if (key === "team_server" && (await isTeamServer(store))) {
         return fail("forbidden", 403, TEAM_SERVER_SWITCH_REFUSAL);

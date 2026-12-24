@@ -1,0 +1,77 @@
+import { constants, closeSync, fstatSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { createHash, randomUUID } from "node:crypto";
+import type { ApiCtx } from "./api/client-handlers.ts";
+import { AppError, UsageError } from "./errors.ts";
+import { print } from "./output.ts";
+
+export function sessionPath(base: string) {
+  return join(homedir(), ".ob-session-" + createHash("sha256").update(base).digest("hex"));
+}
+
+export function readSession(path: string) {
+  let fd;
+  try {
+    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const stat = fstatSync(fd);
+    if (!stat.isFile() || stat.uid !== process.getuid?.() || (stat.mode & 0o777) !== 0o600)
+      throw new AppError("Session file must be owned by you and have mode 0600");
+    const token = readFileSync(fd, "utf8");
+    if (/^[a-f0-9]{64}$/.test(token)) return token;
+  } catch (error) {
+    if (error instanceof AppError) throw error;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+  throw new AppError("Run ob signin first");
+}
+
+function saveSession(path: string, token: string) {
+  const tmp = path + "." + randomUUID();
+  writeFileSync(tmp, token, { flag: "wx", mode: 0o600 });
+  renameSync(tmp, path);
+}
+
+export function personCommand(command: "signin" | "signout" | "whoami" | "review-intake") {
+  return async ({ client, args, flags, mode }: ApiCtx) => {
+    if (flags.email !== undefined || flags.by !== undefined || args.length !== (command === "review-intake" ? 1 : 0))
+      throw new UsageError("Use the signed-in identity and only the documented arguments");
+    const done = (message: string) => print(mode === "json" ? JSON.stringify({ ok: true }) : message);
+    const path = sessionPath(client.base);
+    if (command === "signin") {
+      const dashboard = process.env.OMNISLASH_PROJECTS_URL;
+      const url = dashboard ? new URL("/projects/cli-sign-in", dashboard).href : "/projects/cli-sign-in on your Projects dashboard";
+      const { device, code } = await client.request<{ device: string; code: string }>("POST", "/person/start");
+      const prompt = `Open ${url} and approve code ${code} within 10 minutes.`;
+      if (mode === "json") process.stderr.write(prompt + "\n");
+      else print(prompt);
+      const end = Date.now() + 600000;
+      while (Date.now() < end) {
+        await Bun.sleep(3000);
+        const { token } = await client.request<{ token: string | null }>("POST", "/person/poll", { device }, [device]);
+        if (token) {
+          saveSession(path, token);
+          done("Signed in. Run ob whoami to check the account.");
+          return;
+        }
+      }
+      throw new AppError("Approval expired. Run ob signin again.");
+    }
+    const token = readSession(path);
+    if (command === "whoami") {
+      const person = await client.person<{ name: string; email: string }>(command, token);
+      print(mode === "json" ? JSON.stringify(person) : `${person.name} <${person.email}>`);
+    } else if (command === "signout") {
+      await client.person(command, token);
+      unlinkSync(path);
+      done("Signed out");
+    } else {
+      let body;
+      try { body = JSON.parse(args[0]!); }
+      catch { throw new UsageError("Expected an Intake review JSON object"); }
+      await client.person(command, token, body);
+      done("Intake review saved");
+    }
+  };
+}

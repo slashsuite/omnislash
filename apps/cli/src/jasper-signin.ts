@@ -8,7 +8,7 @@ import { asStore, type Store } from "./db/store.ts";
 type Db = Parameters<typeof asStore>[0];
 type Identity = { google_sub: string; email: string; name: string; hd: string };
 
-const digest = (token: string) => createHash("sha256").update(token).digest("hex");
+export const digest = (token: string) => createHash("sha256").update(token).digest("hex");
 export const SESSION_SECONDS = 12 * 3600;
 
 export async function createSigninSession(db: Db, person: Identity, token: string, now = Date.now()) {
@@ -40,19 +40,19 @@ export async function createSigninSession(db: Db, person: Identity, token: strin
   });
 }
 
-export async function findSigninSession(db: Db, token: string, domain: string, now = Date.now()) {
+export async function findSigninSession(db: Db, token: string, domain: string, now = Date.now(), kind: "web" | "cli" = "web") {
   if (!domain || !token) return null;
   const s = asStore(db);
   const { signinPerson: p, signinSession: sessions } = s.t;
   const rows = await s.q.select({ personId: p.id, email: p.email, name: p.name }).from(sessions)
     .innerJoin(p, eq(p.id, sessions.person_id))
-    .where(and(eq(sessions.token_sha256, digest(token)), gt(sessions.expires_at, new Date(now).toISOString()), eq(p.hd, domain)));
+    .where(and(eq(sessions.kind, kind), eq(sessions.token_sha256, digest(token)), gt(sessions.expires_at, new Date(now).toISOString()), eq(p.hd, domain)));
   return (rows[0] ?? null) as { personId: number; email: string; name: string } | null;
 }
 
-export async function deleteSigninSession(db: Db, token: string) {
+export async function deleteSigninSession(db: Db, token: string, kind: "web" | "cli" = "web") {
   const s = asStore(db);
-  await s.q.delete(s.t.signinSession).where(eq(s.t.signinSession.token_sha256, digest(token)));
+  await s.q.delete(s.t.signinSession).where(and(eq(s.t.signinSession.kind, kind), eq(s.t.signinSession.token_sha256, digest(token))));
 }
 
 // A separate SQLite handle can still own BEGIN IMMEDIATE after the browser

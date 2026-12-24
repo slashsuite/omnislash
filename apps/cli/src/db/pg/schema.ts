@@ -1163,7 +1163,15 @@ export const signinPerson = pgTable("signin_person", {
 	last_signin_at: text().notNull(),
 }, (t) => [index("signin_person_email").on(t.email)]);
 
+export const cliApproval = pgTable("cli_approval", {
+ device_hash: text().primaryKey(),
+ code_hash: text().notNull().unique(),
+ expires_at: text().notNull(),
+ person_id: integer().references(() => signinPerson.id, { onDelete: "cascade" }),
+});
+
 export const signinSession = pgTable("signin_session", {
+ kind: text().notNull().default("web"),
 	token_sha256: text().primaryKey(),
 	person_id: integer().notNull().references(() => signinPerson.id, { onDelete: "cascade" }),
 	created_at: text().notNull(),

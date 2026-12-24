@@ -161,7 +161,9 @@ for (const remote of [false, true]) {
       try {
         expect(await run("resolve", ceo, "--json")).toBe("null");
         await expect(run("bootstrap-ceo", ceo)).rejects.toThrow("active employment");
-        expect((await cli("config", "set", "jasper_signin_domain", "example.com")).code).toBe(0);
+        const configure = ["config", "set", "jasper_signin_domain", "example.com"];
+        if (remote) expect((await cli(...configure)).err).toContain("on the host");
+        expect((await runCli(path, configure)).code).toBe(0);
         expect(await run("bootstrap-ceo", ceo)).toBe("ceo " + ceo);
         await expect(run("bootstrap-ceo", ceo)).rejects.toThrow("only once");
         await run("role", "set", "pm", pm, "--by", ceo);

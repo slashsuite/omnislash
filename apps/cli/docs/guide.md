@@ -1949,3 +1949,9 @@ With the [deploy job](../../../ops/deploy/README.md) installed, every successful
 ## Scoping overlap
 
 After adding or revising scope with `ob plan`, the assigned PM reviews the current release for overlap in Scoping. With no outstanding matches, confirm the manual review and choose a due date of today (UTC) or later. Changes on the same day also require a fresh review.
+
+## Sign in to Projects
+
+The API host and Projects dashboard must share a database. Set `OMNISLASH_PROJECTS_URL` to the dashboard origin to print a full approval link. Configure Google credentials, issuer and sign-in domain directly on the host. Use the usual API token and Access settings. Local database mode cannot approve or use these commands.
+
+Run `ob signin`, then enter the code in your signed-in browser. Only approve a code you requested. The session lasts 12 hours. Anyone who can read the file can act as you, including decisions and signatures. Each API base has its own owner-only file at `~/.ob-session-<SHA-256 of API base>`. Use `ob whoami` before reviewing Intake and `ob signout` when finished.
