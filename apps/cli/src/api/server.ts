@@ -1286,6 +1286,11 @@ async function route(
     return null;
   }
 
+  if (head === "releases" && second === "request" && segments.length === 2 && method === "POST") {
+    const body = await readJson(req);
+    return json(await h.requestRelease(store, reqString(body, "by"), body.file));
+  }
+
   if (head === "releases" && method === "GET" && segments[3] === "snapshots") {
     const release = segments[1] + "/" + segments[2];
     if (segments.length === 4) return json(await h.listSnapshots(store, release));

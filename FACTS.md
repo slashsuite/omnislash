@@ -1,12 +1,13 @@
 # OmniSlash facts
 
-Checked against main at 97b6cf0d on 2026-12-24.
+Checked against main at edacd5c1 on 2026-12-24.
 
 ## What it is
 OmniSlash is a command-line tool for keeping track of tickets, projects and the agents that work on them.
 It is in alpha, so anything may change or break.
 
 ## Today
+- `release-request`: Admins can use `ob release request <file.json> --by <email>` to create a stage 1 Intake request for an active staff member. The file must select test or live. The API records the person and that no session was used.
 - `check-deadlines`: Assigned PMs can set, replace or clear a due date per Intake check during active Intake and per freeze check during active, unfrozen Scoping. Staff see dates and an Overdue label on failing checks past their UTC due date. Overview totals both sections. Smoke sessions and projects have no deadline access. Dates retain revision history and do not affect gates.
 - `scoping-conditions`: Assigned project managers can revise rollout plans during active, unfrozen Scoping. Staff can read them. Check 10 requires complete plans for all four steps and current pack document versions. Plans grant no approval or access.
 - `scoping-cost`: Architects can record and revise a plain-text cost estimate during active, unfrozen Scoping. Staff see the latest valid revision in Scoping and Steering. A missing or malformed latest revision leaves the live cost check incomplete. Smoke sessions cannot read or edit the estimate in Scoping.

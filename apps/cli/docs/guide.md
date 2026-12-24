@@ -1921,6 +1921,8 @@ the pg-core port lands, `apply` becomes the real migration chain and nothing els
 
 ## Jasper release register
 
+An admin can [create a project request](commands.md#create-a-project-request) from JSON with `ob release request`. Update both the installed client and the API server before using it. The requester can continue Intake in the dashboard.
+
 An initiative such as PRJ-14 keeps its key while PRJ-14/R1 and PRJ-14/R2 move through stages independently.
 Admins can run `ob release list --status active --stage 3 --limit 6` to see releases in scoping.
 The register supplies all portfolio counts from the same filtered rows. Stage counts include active releases only.

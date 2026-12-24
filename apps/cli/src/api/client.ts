@@ -286,6 +286,7 @@ type SpinoffsQuery,
 	type TagsResponse,
 	type RegisterFilter,
 	type PackageSnapshotsResponse, type PackageSnapshotResponse, type PackageComparisonResponse,
+	type RequestReleaseResponse,
 	type ReleaseRegisterResponse,
 	type TagCountsResponse,
 	type TrackerMoveRequest,
@@ -932,6 +933,10 @@ export class ApiClient {
 		const query = new URLSearchParams();
 		for (const key of keys) query.append("key", key);
 		return this.call("GET", packagePath(id, true) + "/compare" + (keys.length ? "?" + query : ""));
+	}
+
+	requestRelease(by: string, file: unknown): Promise<RequestReleaseResponse> {
+		return this.call("POST", `${path.releases}/request`, { by, file });
 	}
 
 	releases({ stage, state, limit }: RegisterFilter): Promise<ReleaseRegisterResponse> {

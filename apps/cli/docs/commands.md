@@ -56,12 +56,35 @@ for repair and conflict handling.
 | `log list [--since <when>] [--type <t>]` | Read back journal entries (default: since last standup). |
 | `tag <id> <tag>... [--repo <r>]` | Add tags. `--repo` also sets the item's repo/project (alias of `--project`), so a classification + its repo are recorded together. See [Work-classification tags](#work-classification-tags). |
 | `untag <id> <tag>...` | Remove tags. |
+| `release request <file.json> --by <email> [--json]` | Admins can [create a project request](#create-a-project-request) at stage 1 Intake. |
 | `release list [--stage <n>] [--status active\|paused\|closed] [--limit <n>] [--json]` | Admin-only release register across all businesses. Counts cover all matches before the limit. |
 | `release snapshots <release-id>`, `release snapshot <snapshot-id>`, `release compare <snapshot-id> [<key>...]` (each accepts `--json`) | Admins can list frozen packages newest first, inspect frozen content and compare revisions (same, changed, new or gone). Only a signed-in PM can freeze during Scoping. There is no freeze screen or command yet. |
 | `tags [--project\|--repo <p>] [--json\|-q]` | **Every tag in use (OS-216)**, one `<count>  <tag>` line each, most used first (ties by name). Read from the items themselves, open and closed, so there is no fixed list to keep up: a tag shows the moment an item carries it. `--project` counts only that project's items; an unknown project exits 1. `--json` prints `[{"tag", "count"}]`, `-q` the names only. API: `GET /tags?project=` (a scoped token counts only its own projects). |
 | `link <id> <rel> <other-id>` | Relate two items. `rel`: `roadmap_member` \| `spun_off_from` \| `references` \| `blocks` \| `supersedes`. **`A blocks B` passes priority down (OS-216):** while B is open, A's *effective* priority is at least B's, and so on down a chain of any length (a cycle settles). A's stored priority is not written. `ob next`, `ob list` (sort and `--priority`), `ob search`, the queue bands, alerts and role briefs all use the raised priority, and `ob show A` (and the dashboard drawer) prints `priority:  high (raised from low: blocks B)` (`raised_by` in `--json`). Closing B drops the raise. Over the API a scoped token takes no raise from, and sees no ref of, an item outside its projects. |
 | `linear <id> --url <url>` | Attach a Linear reference to an item. **Refused** when the item is paired with a GitHub issue (one reference row per item; see [One reference per item](#one-reference-per-item)). |
 | `rm <id>` | Delete an item. |
+
+### Create a project request
+
+Save this example as `request.json`. Required strings are workspace (test or live), title, business, problem, whoToday, volume, success and safeExample. Only timePerItem is optional. Use synthetic data. Choosing live creates a real project.
+
+```json
+{
+  "workspace": "test",
+  "title": "Stock review",
+  "business": "Warehouse",
+  "problem": "Slow counts",
+  "whoToday": "Clerks",
+  "volume": "Daily",
+  "timePerItem": "One minute",
+  "success": "Faster counts",
+  "safeExample": "Pens"
+}
+```
+
+Run `ob release request request.json --by requester@example.test --json` with the unique sign-in email of an active staff member. The admin asserts who requested the project. That person can edit it in the dashboard. The audit records their identity and no session.
+
+The result includes `key`, `releaseId`, `workspace` and the dashboard `path`. Repeating a title in the same workspace returns the existing key in an error, ignoring case and surrounding whitespace. The release list shows live projects only.
 
 ### Two trackers, one truth (`issue`, 77)
 
