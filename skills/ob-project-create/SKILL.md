@@ -1,0 +1,45 @@
+---
+name: ob-project-create
+description: Create a project in Projects (a PRJ request at Intake) and answer its form and Intake questions from what the owner already said. Use when a muse or the owner wants a new Projects project, or asks about a PRJ request's fields, privacy (POPIA), overlap, budget or roles. Not for scaffolding a repository (ob-new-project).
+---
+
+A Projects project is a `PRJ-<n>` request that moves through stages. `ob-new-project` is different: it makes a repository.
+
+## Before you create
+
+1. Look for the same project with `ob release list`. Do not create it twice.
+2. Read the discussion record (`design.md` in a muse session, else the conversation).
+3. Check `ob project --help`. Use only the commands it lists. If the installed `ob` has no `project create`, run `bun apps/cli/src/index.ts` from an up-to-date OmniSlash checkout.
+
+## Answer from the discussion first
+
+- Answer what only the owner knows, such as budget or roles, from what the owner already said. Ask only what you cannot settle, one question at a time (`ob-ask-one-by-one`).
+- Label an owner's estimate as an estimate. Write `unknown` for a value nobody has given. Never invent one.
+- Answer overlap from `ob` and the checkouts, not from the owner's silence.
+- For privacy (POPIA), list the data the design stores, reads or sends. Say that no POPIA requirement applies only when none of that data identifies a living person or a juristic person, or when the owner said so. Then do not ask the owner to pick checklist items. If a check still needs an entry, propose "not applicable" with the reason.
+- Show each answer with the words or data it rests on, and record it under **Design** in the record.
+
+## Create it
+
+Write a JSON file under `$TMPDIR` with these fields. All are text.
+
+| Field | Meaning |
+|---|---|
+| `title` | Short name of the project |
+| `business` | The business or team it is for |
+| `problem` | What is wrong today |
+| `whoToday` | Who does the work today |
+| `volume` | How often the work happens |
+| `timePerItem` | Optional. Time for one item |
+| `success` | How the owner knows it worked |
+| `safeExample` | An invented example, with no client or personal data |
+| `workspace` | `live` for a real project, `test` for a trial |
+
+Show the fields to the owner and wait for an explicit yes. Then run `ob project create <file.json> --by <requester's sign-in email>`. It needs admin access. Confirm the result with `ob project show PRJ-<n>`; that command does not show the field text, so open the returned page link to check it. Give the owner the link: the returned `path` on `https://omnislash.madangryscientist.com:5070`.
+
+## After it exists
+
+- `ob project show` lists the open checks. Answer each as above.
+- Save an answer with a command only when `ob project --help` lists one. Until then, keep it in the record and say that the release does not show it yet.
+- You may propose an answer. Never sign, approve or move a stage for a person without that person's yes for that exact action.
+- Send the team architect the `PRJ-<n>`, the link and the recorded answers with `ob send <team> architect --body-file <file> --from <your id>`.
