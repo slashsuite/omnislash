@@ -44,3 +44,34 @@ test("dashboard pages fit beside the sidebar at laptop width", async ({ page }) 
     await expectNoSideScroll(page, 1024);
   }
 });
+
+test("lists, releases and forms keep their width on a wide screen", async ({ page, context }, info) => {
+  execFileSync("bun", [SEED_SCRIPT, "jasper"], { env: cliEnv() });
+  await context.addCookies([{ name: "jasper_session", value: "intake-token", url: BASE_URL, httpOnly: true }]);
+  const phone = info.project.name === "phone";
+  const heading = page.getByRole("main").getByRole("heading", { level: 1 });
+  const pages = [
+    ["/queue", 1120],
+    ["/projects", 1120],
+    ["/projects/my-work", 1120],
+    ["/projects/steering", 1120],
+    ["/projects/releases/PRJ-14/R1", 1200],
+    ["/projects/requests/new", 800],
+  ] as const;
+  for (const width of phone ? [390] : [1024, 2560]) {
+    await page.setViewportSize({ width, height: phone ? 844 : 960 });
+    for (const [path, column] of pages) {
+      await openPage(page, path);
+      await expect(heading).toBeVisible();
+      await expectNoSideScroll(page, width);
+      if (width !== 2560) continue;
+      // The column is the nearest box around the title that carries a width cap.
+      const measured = await heading.evaluate(el => {
+        let box = el.parentElement;
+        while (box && getComputedStyle(box).maxWidth === "none") box = box.parentElement;
+        return box?.getBoundingClientRect().width;
+      });
+      expect(measured, path).toBe(column);
+    }
+  }
+});

@@ -78,7 +78,7 @@ export function MachinePage({
   const flying = view.rows.filter((r) => r.id !== null).length;
   const planning = view.rows.length - flying;
   const waiting = view.rows.filter((r) => NEEDS_PERSON.has(r.state)).length;
-  const column = (node: ReactNode) => (bleed ? <div className="max-w-[69rem]">{node}</div> : node);
+  const column = (node: ReactNode) => (bleed ? <div className="max-w-[70rem]">{node}</div> : node);
   const body = (
     <>
       {column(<PageHeader title={title} description={description} />)}
