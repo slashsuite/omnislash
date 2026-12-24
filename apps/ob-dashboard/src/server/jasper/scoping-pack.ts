@@ -10,7 +10,7 @@ const messages = new Map([
   ["Stale pack revision", "This item changed. Reload Scoping before trying again."],
   ["Invalid sequence", "The next item changed. Reload Scoping before trying again."],
   ["Duplicate revision", "Change a field before saving a new version."],
-  ["Requires independent unchecked revision", "Check that this version is unchecked. Only the named IO in solo mode may check their own work."],
+  ["Requires independent unchecked revision", "Ask another person to check an unchecked version. Only the direct IO named in solo mode can check their own work."],
   ["Routed IO required", "Only a routed IO or deputy IO can check this item."],
   ["Decision role required", "Only a routed IO or deputy IO can check this item."],
   ["Assigned PM required", "Only the assigned PM can record this item."],
