@@ -609,7 +609,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     subcommands: {
       ...Object.fromEntries(Object.entries(intakeCommands).map(([verb, [args, summary]]) => [verb, {
         summary, usage: [`project ${verb} REF ${args ? args + " " : ""}[--json]`],
-        notes: ["Run ob signin first. REF is PRJ-n or TEST-n with optional /Rm. Read intake and popia for revisions. Read process for record.revision and the latest version."],
+        notes: ["Run ob signin first. REF is PRJ-n or TEST-n with optional /Rm. Read intake and popia for revisions.", "Read process for record.revision and the latest version."],
       }])),
       create: {
         summary: "Request a Projects project for an active staff member (admin only)",
