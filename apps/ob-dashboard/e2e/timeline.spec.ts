@@ -3,7 +3,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { openPage } from "./nav.ts";
+import { selectTeam, teamPicker, openPage } from "./nav.ts";
 import { BUSY_MOVES, cliEnv, GROUP_TEAM, SIBLING_PROJECT, SIBLING_TITLE, TIMELINE_FROM, TIMELINE_PR, TIMELINE_PROJECT, TIMELINE_TITLES, TIMELINE_TO, SEED_SCRIPT } from "./world.ts";
 
 const APP = fileURLToPath(new URL("..", import.meta.url));
@@ -72,7 +72,7 @@ test("Load older pages the feed by 200 and the pages join up", async ({ page }) 
 // OS-185: the group's projects together, each line naming its project; the Project select narrows to one.
 test("the group view counts every project in the group and names each line's project; a project narrows it", async ({ page }) => {
   await openPage(page, `/timeline?team=${GROUP_TEAM.name}&from=${TIMELINE_FROM}&to=${TIMELINE_TO}`);
-  await expect(page.getByRole("combobox", { name: "Team" })).toHaveValue(GROUP_TEAM.name);
+  await expect(teamPicker(page)).toHaveValue(GROUP_TEAM.name);
   // TIMELINE_PROJECT's four, plus the sibling project's item opened on the 14th.
   await expect(tile(page, "Opened")).toContainText("5");
   await expect(tile(page, "Net")).toContainText("+3");
@@ -89,7 +89,7 @@ test("the group view counts every project in the group and names each line's pro
   await expect(tile(page, "Opened")).toContainText("4");
 
   // Switching Team back to All teams clears ?project= while keeping the date range.
-  await page.getByRole("combobox", { name: "Team" }).selectOption("");
+  await selectTeam(page, "");
   await expect(page).not.toHaveURL(/project=/);
   await expect(page).not.toHaveURL(/team=/);
   await expect(page).toHaveURL(new RegExp(`from=${TIMELINE_FROM}`));

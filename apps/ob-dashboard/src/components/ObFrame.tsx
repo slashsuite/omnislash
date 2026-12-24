@@ -45,7 +45,8 @@ export function ObFrame({ children, groups = [] }: { children: ReactNode; groups
   const team = projects ? ALL_TEAMS : queryTeam;
   const test = useTestWorkspace();
   const navigate = useNavigate();
-  const selectedTeam = groups.some((g) => g.id === team) ? team : ALL_TEAMS;
+  const group = groups.find((g) => g.id === team);
+  const selectedTeam = group?.id ?? ALL_TEAMS;
   // A team that matches no group (a typo, or a team with no projects left) means All teams: drop it from the URL so
   // every page and the header agree.
   const unknownTeam = groups.length > 0 && team !== ALL_TEAMS && selectedTeam === ALL_TEAMS;
@@ -81,20 +82,27 @@ export function ObFrame({ children, groups = [] }: { children: ReactNode; groups
         </>
       }
       nav={<Tabs label="Pages" items={PAGES.map((p) => ({ label: p.label, href: p.href === "/projects" ? (test ? "/projects/test" : p.href) : withTeam(p.href, selectedTeam), selected: p.href === "/projects" ? projects : pathname === p.href }))} />}
+      menuControls={!projects && (
+        <Select
+          aria-label="Team"
+          size="sm"
+          value={selectedTeam}
+          onChange={onTeamChange}
+          items={[{ value: ALL_TEAMS, label: "All teams" }, ...groups.map((g) => ({ value: g.id, label: g.label }))]}
+        />
+      )}
       controls={
         <>
-          {!projects && <Select
-            aria-label="Team"
-            size="sm"
-            value={selectedTeam}
-            onChange={onTeamChange}
-            items={[{ value: ALL_TEAMS, label: "All teams" }, ...groups.map((g) => ({ value: g.id, label: g.label }))]}
-          />}
           <AlertBell team={selectedTeam || undefined} />
           <LiveBadge />
         </>
       }
     >
+      {!projects && (
+        <Container>
+          <p className="pt-4 text-[14px] wrap-anywhere md:hidden">{group?.label ?? "All teams"}</p>
+        </Container>
+      )}
       {projects || pathname === "/machine" ? (
         children
       ) : (

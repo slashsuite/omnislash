@@ -22,3 +22,15 @@ export async function expectNoSideScroll(page: Page, width: number): Promise<voi
   expect(doc.scroll).toBeLessThanOrEqual(width);
   expect(doc.scroll).toBeLessThanOrEqual(doc.client);
 }
+
+export function teamPicker(page: Page) {
+  return page.getByRole("combobox", { name: "Team", includeHidden: true });
+}
+
+export async function selectTeam(page: Page, value: string) {
+  const picker = teamPicker(page);
+  const folded = !(await picker.isVisible());
+  if (folded) await page.getByText("Menu", { exact: true }).click();
+  await picker.selectOption(value);
+  if (folded) await page.keyboard.press("Escape");
+}
