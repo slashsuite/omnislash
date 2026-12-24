@@ -82,6 +82,8 @@ for repair and conflict handling.
 | `project measure REF sign --version T` | PM and business owner each sign the current definition. |
 | `project plan REF fallback\|incident <file.json> --version T` | PM saves a plan using that plan’s version. |
 | `project conditions REF <file.json> --version T` | PM saves the rollout rows. |
+| `project pack REF record\|check <file.json> --version T` | PM records a claim or purpose. Routed IO or deputy checks it. |
+| `project staff-rule REF record\|date\|approve\|unused\|delete <file.json> --version T` | Manage SR-4 or confirm deletion of an expired SR-1 copy. |
 | `project pm-overlap REF <file.json> --version T` | PM confirms overlap for the reviewed scope. |
 | `project cost REF <file.json> --version T` | Architect saves the cost estimate. |
 | `project advance REF --version V` | Business owner agrees the baseline and enters Scoping. |

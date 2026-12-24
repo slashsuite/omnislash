@@ -8,6 +8,10 @@ import { writeConditions, type ConditionsChange } from "./scoping-save-condition
 import { writeCost } from "./scoping-save-cost.ts";
 import { saveMeasure } from "./scoping-save-measure.ts";
 import { writeOverlap } from "./scoping-save-overlap.ts";
+import { writePack } from "./scoping-save-pack.ts";
+import { writeStaffRule } from "./scoping-save-staff-rules.ts";
+import type { PackInput } from "./scoping-pack.ts";
+import type { StaffRuleInput } from "./scoping-staff-rules.ts";
 import { writePlan } from "./scoping-save-plans.ts";
 import { staffDirectoryFor } from "./staff-admin.ts";
 import { resolveActor } from "./staff.ts";
@@ -41,11 +45,18 @@ export async function personScoping(s: Store, person: { personId: number }, body
     fields(a, ["type"]);
     const view = await loadScoping(s, initiative, release, person.personId);
     if (!view) throw new UsageError("Release not found");
-    const { measure, plans, conditions, cost, overlap } = view;
+    const { measure, plans, conditions, cost, overlap, pack, staffRules } = view;
     const roles = await measureAccess(s, directory, initiative + "/" + release, person.personId);
     // Bind the intended signature at read time. Retrying a PM save must never sign as owner.
     const signAs = roles.owner && (!roles.pm || measure!.pm) ? "business_owner" : roles.pm ? "pm" : null;
     return { ...view, signAs, versions: {
+      ...(pack?.available && { pack: {
+        new: encode({ key: null, expected: null }),
+        ...Object.fromEntries(pack.items.map(({ key, expected }) => [key, encode({ key, expected })])),
+      } }),
+      ...(staffRules?.available && { "staff-rule": Object.fromEntries(
+        [staffRules.sr1, staffRules.sr4].map(({ rule, revision }) => [rule, encode({ rule, revision })]),
+      ) }),
       measure: encode({ revision: measure!.revision, signAs }),
       fallback: encode(plans!.fallbackRevision),
       incident: encode(plans!.incidentRevision),
@@ -55,11 +66,27 @@ export async function personScoping(s: Store, person: { personId: number }, body
     } };
   }
   const sign = type === "measure" && (a as { kind?: unknown }).kind === "sign";
-  fields(a, ["type", "version", ...(type === "measure" || type === "plan" ? ["kind"] : []), ...(sign ? [] : ["data"])]);
+  fields(a, ["type", "version", ...(type === "measure" || type === "plan" || type === "pack" || type === "staff-rule" ? ["kind"] : []), ...(sign ? [] : ["data"])]);
   const expected = decode(a.version);
   const data = a.data;
   let result;
-  if (type === "pm-overlap") {
+  if (type === "pack") {
+    fields(expected, ["key", "expected"]);
+    if (a.kind !== "record" && a.kind !== "check") throw new UsageError("Expected record or check");
+    fields(data, ["key", ...(a.kind === "record" ?
+      ["text", "fields", "recipients", "staffRule", "lawfulGround", "reviewer", "requirement", "criterion"] : [])]);
+    if (expected.expected === null ? expected.key !== null || a.kind !== "record"
+      : typeof expected.expected !== "string" || expected.key !== data.key)
+      throw new UsageError("Use the version from ob project scoping");
+    result = await writePack(s, session, { ...target, ...data, action: a.kind, expected: expected.expected } as PackInput);
+  } else if (type === "staff-rule") {
+    fields(expected, ["rule", "revision"]);
+    const extra = { record: ["policy"], date: ["applicationEnd"], approve: [], unused: [], delete: ["copy"] };
+    if (typeof a.kind !== "string" || !Object.hasOwn(extra, a.kind)) throw new UsageError("Unknown staff rule action");
+    fields(data, ["rule", ...extra[a.kind as keyof typeof extra]]);
+    if (expected.rule !== data.rule) throw new UsageError("Use the version from ob project scoping");
+    result = await writeStaffRule(s, session, { ...target, ...data, action: a.kind, revision: expected.revision } as StaffRuleInput);
+  } else if (type === "pm-overlap") {
     fields(expected, ["expected", "fingerprint"]);
     fields(data, ["confirmed", "dueOn"]);
     result = await writeOverlap(s, session, { ...target, expected: expected.expected as number | null,

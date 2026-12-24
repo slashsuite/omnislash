@@ -100,12 +100,14 @@ export async function intakeCommand({ client, args, flags, mode }: ApiCtx, type:
   const [first, second] = values;
   if (Object.hasOwn(scopingCommands, type)) {
     const read = type === "scoping";
-    const subcommand = type === "measure" || type === "plan";
+    const subcommand = type === "measure" || type === "plan" || type === "pack" || type === "staff-rule";
     const sign = type === "measure" && first === "sign";
     if (!isRequestRef(ref) || flags.by !== undefined || flags.email !== undefined || flags.revision !== undefined ||
       (read ? flags.version !== undefined : !flags.version) ||
       values.length !== (read ? 0 : subcommand && !sign ? 2 : 1) ||
       (type === "measure" && !sign && first !== "define" && first !== "limits") ||
+      (type === "pack" && first !== "record" && first !== "check") ||
+      (type === "staff-rule" && !["record", "date", "approve", "unused", "delete"].includes(first!)) ||
       (type === "plan" && first !== "fallback" && first !== "incident"))
       throw new UsageError(`usage: ob project ${type} REF ${intakeCommands[type][0]}`);
     const token = readSession(sessionPath(client.base));
