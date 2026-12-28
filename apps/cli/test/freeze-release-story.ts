@@ -267,7 +267,7 @@ export async function freezeStory(s: Store) {
 }
 
 export async function freezeRaces(s: Store) {
-  const { id, target, pm, confirm, architect, io } = await freezeFixture(s, "live");
+  const { id, target, pm, confirm, architect, io, viewer } = await freezeFixture(s, "live");
   await confirm();
   const freeze = () => freezeRelease(s, directory, pm.personId, { ...target, latest: 0 });
   const p = s.t.popiaItem;
@@ -287,6 +287,27 @@ export async function freezeRaces(s: Store) {
     expect(await listSnapshots(s, id)).toHaveLength(0);
   }
   const latest = attempt.status === "fulfilled" ? 1 : 0;
+  // The fallback-owner lookup runs after planList, while freeze is evaluating checks.
+  // A second connection must not be able to update the question at this point.
+  let locked = false;
+  const probing = { employment: async (email: string) => {
+    if (email === viewer.email) {
+      const d = s.t.planningDetail;
+      const row = s.q.select().from(d).where(eq(d.key, "Q1"));
+      try {
+        await (row as unknown as { for(mode: "update", options: { noWait: true }): Promise<unknown> })
+          .for("update", { noWait: true });
+      } catch (error) {
+        const pg = error instanceof Error ? error.cause ?? error : error;
+        if ((pg as { errno?: string }).errno !== "55P03") throw error;
+        locked = true;
+      }
+      return "suspended" as const;
+    }
+    return "active" as const;
+  } };
+  await expect(freezeRelease(s, probing, pm.personId, { ...target, latest })).rejects.toThrow("Fallback");
+  expect(locked).toBe(true);
   const send = () => freezeRelease(s, directory, pm.personId, { ...target, latest });
   const [cost, ...results] = await Promise.allSettled([
     saveScopingCost(s, directory, architect.personId, { ...target, expected: 1, estimate: "Three days" }),

@@ -136,7 +136,8 @@ export class FreezeRefusal extends Error {}
 async function tracker(s: Store, initiative: string, workspace: FreezeInput["workspace"]) {
   const { planningDetail: d, item, project } = s.t;
   const rows = await lockIntakeRows(s, s.q.select({ project: item.project_id }).from(d)
-    .innerJoin(item, eq(item.id, d.item_id)).where(eq(d.initiative, initiative)));
+    .innerJoin(item, eq(item.id, d.item_id)).where(eq(d.initiative, initiative)).orderBy(item.id));
+  if (!rows.length) return null;
   const id = rows[0]?.project;
   if (!id || rows.some(row => row.project !== id)) throw new FreezeRefusal(stale);
   const reserved = Object.hasOwn(trackerNames, id);
@@ -176,6 +177,9 @@ export async function freezeRelease(store: Store, directory: StaffDirectory, per
     const [last] = await q.select({ n: f.n }).from(f).where(eq(f.release_id, releaseId)).orderBy(desc(f.n)).limit(1);
     if ((last?.n ?? 0) !== latest) throw new FreezeRefusal(stale);
 
+    // Generic non-scope plan edits only take row locks. Hold both sides of the
+    // planning join before checking coverage and confirmed input revisions.
+    const projectId = await tracker(tx, initiative, workspace);
     const records: Record<string, unknown> = {};
     const documents = new Map<string, number>();
     const view = await loadScoping(tx, initiative, release, personId, () => directory, directory, ({ pack, sr1, sr4 }) => {
@@ -188,7 +192,7 @@ export async function freezeRelease(store: Store, directory: StaffDirectory, per
     if (open.length) throw new FreezeRefusal("Open checks: " + open.map(check => check.label).join(", ") + ".");
     const missing = missingPackageParts(view);
     if (missing.length) throw new FreezeRefusal(missing.join(" "));
-    const projectId = await tracker(tx, initiative, workspace);
+    if (!projectId) throw new FreezeRefusal(stale);
     for (const [id, version] of documents) {
       if ((await checkReferenceVersion(tx, id, version)).project_id !== projectId) throw new FreezeRefusal(stale);
     }
