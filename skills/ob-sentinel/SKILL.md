@@ -70,6 +70,7 @@ current head SHA after the last push. Red, missing, pending or on an older SHA i
   - If evidence is unverifiable, a declared quote is missing or differs, or a path falls outside scope, do not merge. Keep the row handed-off in phase `gating`. Use `ob send <team> architect --body-file <file> --from sentinel-<team>` with ref, head SHA, offending paths and missing evidence. Keep gating on a hold. Only on architect direction run `ob spinoff sendback <ref> --note '<what to fix>'`.
     - An outside path always prevents merge. Await removal via directed send-back or a separate ticket and launch for wider work. Opening that ticket never clears the original diff.
     - For evidence gaps recover proof. For a missing or differing quote require a corrected matching quote. In either case repeat the comparison and require architect clearance by `ob send` for that exact SHA before proceeding.
+- **Slash team PRs.** The owner explicitly requests GitHub CLI for merges across runs. Once every gate passes and no hold applies, use the `gh pr merge` command in `ob-land` step 4b. Pin the verified head with `--match-head-commit` and pass the exact guarded squash message with `--subject` and `--body-file`. Do not ask again for CLI permission on each PR. If the head changes, re-gate it before merging.
 - Verify the squash and CI on the actual target. Follow `ob-land` step 5 for closure and deploy only from the deployment branch.
 
 **3. High-risk changes are blocked until they are safe.** Read the diff for these:
