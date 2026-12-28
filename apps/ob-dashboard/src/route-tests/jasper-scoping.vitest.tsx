@@ -2,9 +2,10 @@
 // @vitest-environment happy-dom
 // The Scoping page: freeze requires confirmation, each failing check shows its gaps, the coverage draft label
 // follows the coverage state, and scope shows its counts.
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { ScopingPage } from "../components/jasper/ScopingPage.tsx";
+import { MeasureEditor } from "../components/jasper/MeasureEditor.tsx";
 import { NOT_RECORDED } from "../../../cli/src/release-facts.ts";
 import type { ScopingView } from "../server/jasper/scoping-facts.ts";
 
@@ -222,6 +223,85 @@ it("keeps an unsuccessful measure edit until the PM cancels", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   fireEvent.click(screen.getByRole("button", { name: "Add definition" }));
   expect((screen.getByLabelText("Register") as HTMLInputElement).value).toBe("");
+});
+
+const signReason = "Complete every measure and limit before you sign.";
+const holdMessage = "Text on this release is held for review. No page can release this hold yet. Ask an administrator.";
+const definition = {
+  register: "Orders", countRule: "Count shipments", sample: "Dispatch team", savingsFormula: "Minutes saved",
+  exclusions: [], qualityLimits: [], measures: [{ key: "Shipments", unit: "orders" }],
+  pmSigned: false, ownerSigned: false,
+};
+const incompleteMeasure: NonNullable<ScopingView["measure"]> = {
+  definition, revision: 2, pm: null, owner: null, hold: false, frozen: false,
+  gaps: ["Shipments needs a numeric limit"], complete: false,
+};
+
+it.each([
+  { role: "PM", pm: true, owner: false, names: ["Sign as PM"] },
+  { role: "owner", pm: false, owner: true, names: ["Sign as business owner"] },
+  { role: "Solo", pm: true, owner: true, names: ["Sign as PM", "Sign as business owner"] },
+])("explains each incomplete signature control for $role", ({ pm, owner, names }) => {
+  const measures = { pm, owner, save: async () => {} };
+  render(<ScopingPage section="measures" view={view({ measure: incompleteMeasure })} measures={measures} />);
+  expect(screen.getAllByRole("button", { name: /^Sign as/ })).toHaveLength(names.length);
+  const ids = names.map(name => {
+    const sign = screen.getByRole<HTMLButtonElement>("button", { name, description: signReason });
+    expect(sign.disabled).toBe(true);
+    return sign.getAttribute("aria-describedby");
+  });
+  expect(new Set(ids).size).toBe(names.length);
+  expect(screen.getAllByText(signReason)).toHaveLength(names.length);
+});
+
+it("keeps signature descriptions unique across editors", () => {
+  const actions = { pm: true, owner: true, save: async () => {} };
+  render(<>
+    <MeasureEditor record={incompleteMeasure} actions={actions} active />
+    <MeasureEditor record={incompleteMeasure} actions={actions} active />
+  </>);
+  const signatures = screen.getAllByRole("button", { name: /^Sign as/, description: signReason });
+  expect(signatures).toHaveLength(4);
+  expect(new Set(signatures.map(sign => sign.getAttribute("aria-describedby"))).size).toBe(4);
+});
+
+it("keeps complete, pending and signed controls distinct", async () => {
+  const limit = { op: ">=" as const, value: 10 };
+  const day = { success: limit, failure: { op: "<" as const, value: 10 } };
+  const complete = { ...incompleteMeasure, complete: true, gaps: ["PM and owner must sign"],
+    definition: { ...definition, measures: [{ ...definition.measures[0]!, day30: day, day90: day }] } };
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  const measures = { pm: true, owner: true, save: () => pending };
+  const page = (measure: typeof incompleteMeasure) =>
+    <ScopingPage section="measures" view={view({ measure })} measures={measures} />;
+  const { rerender } = render(page(complete));
+  const pm = screen.getByRole<HTMLButtonElement>("button", { name: "Sign as PM" });
+  const owner = screen.getByRole<HTMLButtonElement>("button", { name: "Sign as business owner" });
+  expect(pm.disabled).toBe(false);
+  expect(owner.disabled).toBe(false);
+  fireEvent.click(pm);
+  expect(pm.closest("fieldset")?.disabled).toBe(true);
+  expect(owner.closest("fieldset")?.disabled).toBe(true);
+  expect(screen.queryByText(signReason)).toBeNull();
+  finish();
+  await waitFor(() => expect(owner.closest("fieldset")?.disabled).toBe(false));
+  rerender(page({ ...complete, definition: { ...complete.definition, pmSigned: true },
+    pm: { name: "PM", at: "2026-12-20" } }));
+  expect(screen.queryByRole("button", { name: "Sign as PM" })).toBeNull();
+  expect(owner.getAttribute("aria-describedby")).toBeNull();
+  expect(screen.queryByText(signReason)).toBeNull();
+});
+
+it.each([
+  { label: "with a definition", record: incompleteMeasure },
+  { label: "without a definition", record: { ...incompleteMeasure, revision: 0, definition: null } },
+])("explains a held measure record $label", ({ record }) => {
+  const measures = { pm: true, owner: true, save: async () => {} };
+  render(<ScopingPage section="measures" view={view({ measure: { ...record, hold: true } })} measures={measures} />);
+  expect(screen.getByText(holdMessage)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /^(Sign as|Add definition|Edit definition|Edit limits)/ })).toBeNull();
+  expect(screen.queryByText(signReason)).toBeNull();
 });
 
 it("clears the named action and summary count when the last check passes", () => {
