@@ -16,9 +16,9 @@ const GROUPS: ProjectGroup[] = [
   { id: "_other", label: "Other", projects: [{ id: "misc", label: "Misc" }] },
 ];
 
-async function header(path: string, groups: ProjectGroup[] = []): Promise<string> {
+async function header(path: string, groups: ProjectGroup[] | null = []): Promise<string> {
   const router = createRouter({
-    routeTree: createRootRoute({ component: () => <ObFrame groups={groups}>page</ObFrame> }),
+    routeTree: createRootRoute({ component: () => <ObFrame groups={groups} session={null}>page</ObFrame> }),
     history: createMemoryHistory({ initialEntries: [path] }),
   });
   await router.load();
@@ -58,11 +58,14 @@ describe("ObFrame nav (OS-24)", () => {
         ["/timeline", "Timeline"],
         ["/alerts", "Alerts"],
         ["/overview", "Overview"],
+        ["/projects", "All projects"],
+        ["/projects/my-work", "My work"],
+        ["/projects/steering", "Steering"],
+        ["/projects/requests/new", "New request"],
         ["/tokens", "Tokens"],
         ["/models", "Models"],
         ["/machine", "Machine"],
         ["/schedules", "Schedules"],
-        ["/projects", "Projects"],
       ]);
       expect(links.filter((l) => l.current).map((l) => l.href)).toEqual([page]);
     });
@@ -71,8 +74,8 @@ describe("ObFrame nav (OS-24)", () => {
   for (const path of ["/projects", "/projects/my-work"]) {
     test(`${path} marks Projects current and ignores the team filter`, async () => {
       const html = await header(`${path}?team=slash`, GROUPS);
-      expect(navLinks(html).filter(link => link.current).map(link => link.href)).toEqual(["/projects"]);
-      expect(html).not.toContain('aria-label="Team"');
+      expect(navLinks(html).filter(link => link.current).map(link => link.href)).toEqual([path]);
+      expect(teamSelect(html).options.find(o => o.selected)?.value).toBe("");
       expect(html).not.toContain("team=slash");
       expect(html).toContain('aria-label="No alerts"');
     });
@@ -93,11 +96,11 @@ describe("ObFrame nav (OS-24)", () => {
       "/timeline?team=slash",
       "/alerts?team=slash",
       "/overview?team=slash",
+      "/projects", "/projects/my-work", "/projects/steering", "/projects/requests/new",
       "/tokens?team=slash",
       "/models?team=slash",
       "/machine?team=slash",
       "/schedules?team=slash",
-      "/projects",
     ]);
     expect(links.filter((l) => l.current).map((l) => l.label)).toEqual(["Queue"]);
     // Brand link and AlertBell link preserve ?team= as well.
@@ -114,4 +117,10 @@ describe("ObFrame nav (OS-24)", () => {
     expect(navLinks(unknownHtml).every((l) => !l.href.includes("team="))).toBe(true);
     expect(unknownHtml).not.toContain("team=nonexistent");
   });
+});
+
+test("an unavailable team list keeps the filter, label and alert link consistent", async () => {
+  const html = await header("/?team=slash", null);
+  expect(teamSelect(html).options.find(option => option.selected)).toEqual({ value: "slash", label: "slash", selected: true });
+  expect(html).toContain('href="/alerts?team=slash"');
 });

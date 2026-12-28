@@ -26,10 +26,10 @@ for (const workspace of ["live", "test"]) {
     await signIn(pm);
     await openPage(page, path);
     const menu = await pagesNav(page, info);
-    await expect(menu.getByText(`Signed in as manager (${pm}@example.test)`)).toBeVisible();
+    await expect(menu.getByText(`${pm}@example.test`)).toBeVisible();
     await expect(menu.getByText("Role: Project Manager")).toBeVisible();
     if (phone) await page.keyboard.press("Escape");
-    await expect(page.getByRole("main").getByText(`Signed in as manager (${pm}@example.test)`)).toHaveCount(0);
+    await expect(page.getByRole("main").getByText(`${pm}@example.test`)).toHaveCount(0);
     await expect(page.getByRole("main").getByText("Role: Project Manager")).toHaveCount(0);
     await expect(page.getByRole("link", { name: "Review and record project overlap." })).toHaveAttribute("href", `/projects/releases/${intake}/intake`);
     await expect(page.getByRole("link", { name: "Define the measures and their units." })).toHaveAttribute("href", `/projects/releases/${id}/scoping`);
@@ -61,9 +61,9 @@ for (const workspace of ["live", "test"]) {
     await signIn(viewer);
     await page.reload();
     await pagesNav(page, info);
-    await expect(menu.getByText(`Signed in as viewer (${viewer}@example.test)`)).toBeVisible();
+    await expect(menu.getByText(`${viewer}@example.test`)).toBeVisible();
     if (phone) await page.keyboard.press("Escape");
-    await expect(page.getByRole("main").getByText(`Signed in as viewer (${viewer}@example.test)`)).toHaveCount(0);
+    await expect(page.getByRole("main").getByText(`${viewer}@example.test`)).toHaveCount(0);
     await expect(page.getByRole("main").getByText("No open checks assigned to you.")).toBeVisible();
     await expect(page.getByRole("heading", { name: "Active projects" })).toBeVisible();
     await expect(page.getByRole("table", { name: "Active releases" }).getByRole("row").nth(1)).toBeVisible();

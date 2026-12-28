@@ -11,13 +11,10 @@ export function pageMenu(page: Page) {
 }
 
 export async function pagesNav(page: Page, info: TestInfo) {
+  await expect(page.locator("html[data-hydrated]")).toBeAttached();
   const nav = pageMenu(page);
   if (info.project.name === "phone") {
     await page.getByText("Menu", { exact: true }).click();
-    for (const name of ["Work", "Operations", "Projects"]) {
-      const summary = nav.locator("details:not([open]) > summary").getByText(name, { exact: true });
-      if (await summary.isVisible()) await summary.click();
-    }
   }
   await expect(nav).toBeVisible();
   return nav;
@@ -32,14 +29,25 @@ export async function expectNoSideScroll(page: Page, width: number): Promise<voi
 }
 
 export function teamPicker(page: Page) {
-  const area = page.viewportSize()!.width < 1024 ? page.getByRole("banner") : page.getByRole("complementary", { name: "Pages" });
-  return area.getByRole("combobox", { name: "Team", includeHidden: true });
+  return pageMenu(page).getByRole("combobox", { name: "Team", exact: true });
+}
+
+async function withPicker(page: Page, use: (picker: ReturnType<typeof teamPicker>) => Promise<void>) {
+  await expect(page.locator("html[data-hydrated]")).toBeAttached();
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  const folded = await menu.isVisible();
+  if (folded) await menu.click();
+  await use(teamPicker(page));
+  if (folded) {
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveAttribute("aria-expanded", "false");
+  }
+}
+
+export async function expectTeam(page: Page, value: string) {
+  await withPicker(page, picker => expect(picker).toHaveValue(value));
 }
 
 export async function selectTeam(page: Page, value: string) {
-  const picker = teamPicker(page);
-  const folded = !(await picker.isVisible());
-  if (folded) await page.getByText("Menu", { exact: true }).click();
-  await picker.selectOption(value);
-  if (folded) await page.keyboard.press("Escape");
+  await withPicker(page, async picker => { await picker.selectOption(value); });
 }

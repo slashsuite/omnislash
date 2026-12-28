@@ -5,7 +5,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { selectTeam, teamPicker, expectNoSideScroll, openPage } from "./nav.ts";
+import { selectTeam, expectTeam, teamPicker, expectNoSideScroll, openPage } from "./nav.ts";
 import { cliEnv, GROUP_LABEL, GROUP_TEAM, MACHINE_PLANNING, MACHINE_PROJECT, QUEUE_PROJECT, QUEUE_SEED, SIBLING_PROJECT, SIBLING_TITLE, SEED_SCRIPT } from "./world.ts";
 
 const APP = fileURLToPath(new URL("..", import.meta.url));
@@ -110,8 +110,7 @@ test("Queue keeps alerts and status visible when a long team is selected from Me
 // The page opens on All teams by default; the sidebar Team select scopes to one team, and Project drills into one project.
 test("the bare /queue opens on All teams with all projects merged, and the sidebar Team select scopes to one team", async ({ page }) => {
   await openPage(page, "/queue");
-  const teamSelect = teamPicker(page);
-  await expect(teamSelect).toHaveValue("");
+  await expectTeam(page, "");
   await expect(page.getByRole("combobox", { name: "Project" })).toHaveValue("");
   const allGrid = page.getByRole("grid", { name: "All teams queue" });
   await expect(allGrid.getByRole("row", { name: SIBLING_TITLE, exact: true })).toBeVisible();
@@ -145,7 +144,7 @@ test("the Project select drills into one project of the team, reload keeps it, a
   await expect(page.getByRole("grid", { name: `${QUEUE_PROJECT} queue` }).getByText(QUEUE_PROJECT, { exact: true })).toHaveCount(0);
   await page.reload();
   await expect(page.locator("html[data-hydrated]")).toBeAttached();
-  await expect(teamPicker(page)).toHaveValue(GROUP_TEAM.name);
+  await expectTeam(page, GROUP_TEAM.name);
   await expect(page.getByRole("combobox", { name: "Project" })).toHaveValue(QUEUE_PROJECT);
   await expectOrder(page, seeded());
   // Switching Team in the header drops ?project= so the new team never keeps a foreign project.
