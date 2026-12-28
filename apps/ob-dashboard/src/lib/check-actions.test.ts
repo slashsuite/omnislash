@@ -12,7 +12,10 @@ test("each intake check contributes once, including a missing request or a hold"
   const result = checkActions("intake", checks);
   expect(result.open).toEqual(["Requester", "PM", "Sponsor", "PM"]);
   expect(result.summary).toBe("4 checks open: PM 2, Sponsor 1, Requester 1");
-  expect(checkActions("intake", checks, { hold: true }).open[0]).toBe("IO");
+  expect(checkActions("intake", checks, { hold: true }).rows[0]!.action).toEqual({
+    role: "IO", text: "Ask an administrator about the held text. No page can release this hold yet.",
+  });
+  expect(result.rows[0]!.action).toEqual({ role: "Requester", text: "Complete the missing request." });
   expect(checkActions("intake", checks, { noSponsor: true }).summary).toBe("4 checks open: PM 3, Requester 1");
   expect(result.rows[1]!.action!.text).not.toBe(scope("overlap").text);
 });
@@ -60,6 +63,14 @@ test("complete evidence and plans before requesting review or appointment", () =
   }
   expect(scope("check-8", "Staff needs IO approval").role).toBe("IO");
   expect(scope("check-8", "Staff needs IO approval", NOT_RECORDED).role).toBe("PM");
-  expect(scope("check-9", "Missing fallback owner").role).toBe("Business owner");
+  expect(scope("check-9", "Missing fallback owner")).toEqual({
+    role: "Business owner", text: "Choose a fallback owner and ask an administrator to record the appointment.",
+  });
   expect(scope("check-9", "Missing fallback owner", "Missing incident plan").role).toBe("PM");
+});
+
+test("the PM adds missing records before deciding scope or documenting coverage", () => {
+  expect(scope("check-2", "No scope items", NOT_RECORDED)).toEqual({ role: "PM", text: "Add a scope item, then choose In or Out." });
+  for (const id of ["check-3", "check-4"])
+    expect(scope(id, "No requirements", NOT_RECORDED)).toEqual({ role: "PM", text: "Add the first requirement." });
 });

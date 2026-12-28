@@ -21,7 +21,11 @@ export async function projectPreview(store: Store, session: Session, initiative:
     return { ...header, checks: null };
   const scope = await scopingFor(store, person, initiative, release, person.personId);
   if (!scope.signedIn || !scope.view?.checks.length) return null;
-  return { ...header, checks: scope.view.checks.map(({ label, pass, gaps }) => ({ label, pass, recorded: !gaps.includes(NOT_RECORDED) })) };
+  const { questions, risks, checks } = scope.view;
+  return { ...header, checks: checks.map(({ id, label, pass, gaps }) => ({
+    label, pass, recorded: !gaps.includes(NOT_RECORDED),
+    empty: id === "check-1" && pass && !questions.length && !risks.length,
+  })) };
 }
 
 type Link = { id: string; title: string };

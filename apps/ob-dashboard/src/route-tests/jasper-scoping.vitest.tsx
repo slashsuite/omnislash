@@ -357,6 +357,7 @@ it("links a check only to the place its own gaps point to", () => {
   const cases = [
     ["check-1", "Q1 unresolved", "questions"], ["check-1", "R1 unresolved", "risks"],
     ["check-1", "Q10 unresolved", null], ["check-2", "", "scope"], ["check-3", "", "acceptance"],
+    ["check-3", "No requirements", "requirements"], ["check-9", "Missing fallback owner", null],
     ["check-4", "", "requirements"], ["check-5", "", "measures"], ["check-9", "", "plans"],
     ["check-10", "", "conditions"], ["overlap", "", "overlap"], ["cost", "", "cost"],
     ["check-6", "", null], ["check-7", "", null], ["check-8", "", null], ["recheck", "", null],
@@ -494,4 +495,11 @@ it("shows the dated refusal as plain text until the next freeze", () => {
   expect(screen.getByText(/Returned from the Scoped gate/).textContent).toBe("Returned from the Scoped gate on 2026-12-28: Review <dates>");
   page.rerender(<ScopingPage view={view()} />);
   expect(screen.queryByText(/Returned from the Scoped gate/)).toBeNull();
+});
+
+it("counts an empty question and risk register as passed without asking for action", () => {
+  render(<ScopingPage view={view({ questions: [], risks: [], checks: [{ id: "check-1", label: "Questions", pass: true, gaps: [] }] })} />);
+  expect(screen.getByText("None recorded").dataset.status).toBe("ok");
+  screen.getByText("No questions or risks are recorded.");
+  screen.getByText("0 checks open");
 });

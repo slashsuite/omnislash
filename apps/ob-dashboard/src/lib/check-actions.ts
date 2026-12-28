@@ -17,16 +17,16 @@ function next(area: Area, { id, gaps }: Check, context: CheckContext) {
   }
   if (area === "intake") {
     switch (id) {
-      case "sensitive": return context.hold ? action("IO", "Review the sensitive data hold.") : action("Requester", "Complete the missing request.");
+      case "sensitive": return context.hold ? action("IO", "Ask an administrator about the held text. No page can release this hold yet.") : action("Requester", "Complete the missing request.");
       case "overlap": return action("PM", "Review and record project overlap.");
       case "budget": return action(context.noSponsor ? "PM" : "Sponsor", "Record the discovery budget.");
     }
   } else {
     switch (id) {
       case "check-1": return action("PM", "Resolve gaps in questions, risks and sources.");
-      case "check-2": return action("PM", "Decide which items are in or out of scope.");
-      case "check-3": return action("PM", "Add acceptance criteria.");
-      case "check-4": return action("PM", "Complete coverage for each requirement.");
+      case "check-2": return action("PM", gaps.includes("No scope items") ? "Add a scope item, then choose In or Out." : "Decide which items are in or out of scope.");
+      case "check-3": return action("PM", gaps.includes("No requirements") ? "Add the first requirement." : "Add acceptance criteria.");
+      case "check-4": return action("PM", gaps.includes("No requirements") ? "Add the first requirement." : "Complete coverage for each requirement.");
       case "check-5": {
         const limit = (g: string) => g.endsWith(" needs a numeric limit");
         const pm = "Missing PM signature", owner = "Missing business owner signature";
@@ -41,7 +41,7 @@ function next(area: Area, { id, gaps }: Check, context: CheckContext) {
       case "check-8": return only(" needs IO approval")
         ? action("IO", "Approve the staff rules.") : action("PM", "Record the staff rule evidence.");
       case "check-9": return only("Missing fallback owner")
-        ? action("Business owner", "Appoint a fallback owner.") : action("PM", "Record the fallback and incident plans.");
+        ? action("Business owner", "Choose a fallback owner and ask an administrator to record the appointment.") : action("PM", "Record the fallback and incident plans.");
       case "check-10": return action("PM", "Record the conditions for each rollout step.");
       case "overlap": return action("PM", "Refresh the overlap review after the latest scope change.");
       case "recheck": return action("Evidence owner", "Reconfirm the evidence.");

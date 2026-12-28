@@ -1,4 +1,6 @@
 /// <reference lib="dom.asynciterable" />
+import { POPIA } from "../../cli/src/popia.ts";
+import { jasperChecks, jasperFacts } from "../../cli/src/release-facts.ts";
 import { emptyScoping } from "../../cli/test/scoping-plan-story.ts";
 import { saveScoping } from "../../cli/src/scoping-save-planning.ts";
 import { scopingWrite } from "../src/server/jasper/scoping-write.ts";
@@ -301,4 +303,29 @@ test("reading a new release creates nothing and reopened blocking records restor
     expect(reopened.checks[0]!.gaps).toContain(gap);
     expect(reopened[register][0]).not.toHaveProperty("answer");
   }
+});
+
+test("empty inputs keep only the optional questions and risks check passing among the register checks", () => {
+  const facts = jasperFacts({ questions: [], risks: [], scope: [], requirements: [], criteria: [], popia: [] });
+  const checks = jasperChecks(facts);
+  expect(checks[0]).toMatchObject({ pass: true, gaps: [] });
+  for (const [id, gap] of [["check-2", "No scope items"], ["check-3", "No requirements"],
+    ["check-4", "No requirements"], ["check-6", "0 of 14 POPIA items recorded"]])
+    expect(checks.find(c => c.id === id)).toMatchObject({ pass: false, gaps: [gap, NOT_RECORDED] });
+
+  facts.scope.push({ key: "S1", scopeState: "out" });
+  facts.requirements.push({ key: "F1", priority: "could" });
+  expect(jasperChecks(facts).slice(1, 4).map(c => c.pass)).toEqual([true, true, true]);
+  const items = Object.keys(POPIA).map(key => ({ key, discovery: false, ioDecision: "cleared" as const }));
+  const popiaCheck = (popia: typeof facts.popia) => jasperChecks({ ...facts, popia })[5];
+  expect(popiaCheck(items)).toMatchObject({ pass: true, gaps: [] });
+  const partial = items.slice(0, 13);
+  const unknown = { ...items[0]!, key: "unknown" };
+  for (const rows of [partial, [...partial, items[0]!], [...partial, unknown]])
+    expect(popiaCheck(rows)).toMatchObject({ pass: false, gaps: ["13 of 14 POPIA items recorded", NOT_RECORDED] });
+  for (const extra of [items[0]!, unknown])
+    expect(popiaCheck([...items, extra])).toMatchObject({ pass: false, gaps: ["Remove duplicate or unknown POPIA items.", NOT_RECORDED] });
+  expect(popiaCheck([{ key: "POP-1", discovery: false }])?.gaps).toEqual([
+    "POP-1 needs IO clearance or a signed exemption", "1 of 14 POPIA items recorded", NOT_RECORDED,
+  ]);
 });

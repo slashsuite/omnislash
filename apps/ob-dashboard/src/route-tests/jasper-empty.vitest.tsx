@@ -28,12 +28,15 @@ it("removes readiness and its link when the release pauses or visibility is lost
   const Page = Route.options.component as (() => React.ReactElement) & { preload?: () => Promise<void> };
   await Page.preload?.();
   const early = { kind: "early", id: "example/R1", workspace: "live", stage: 3, state: "active", stageName: "Scoping",
-    checks: [{ label: "Scope", pass: true, recorded: true }, { label: "Evidence", pass: false, recorded: false },
-      { label: "Cost", pass: false, recorded: true }] } as const;
+    checks: [{ label: "Questions", pass: true, recorded: true, empty: true },
+      { label: "Scope", pass: true, recorded: true, empty: false }, { label: "Evidence", empty: false, pass: false, recorded: false },
+      { label: "Cost", empty: false, pass: false, recorded: true }] } as const;
   const loader = vi.spyOn(Route, "useLoaderData").mockReturnValue({ ...early, checks: [...early.checks] });
   try {
     const { rerender } = render(<Page />);
-    screen.getByRole("heading", { name: "1 of 3 checks pass" });
+    screen.getByRole("heading", { name: "2 of 4 checks pass" });
+    expect(screen.getByText("None recorded").dataset.status).toBe("ok");
+    screen.getByText("No questions or risks are recorded.");
     expect(screen.getByText("Pass").dataset.status).toBe("ok");
     expect(screen.getByText("Not recorded").dataset.status).toBe("todo");
     expect(screen.getByText("Pending").dataset.status).toBe("wait");

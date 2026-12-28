@@ -106,7 +106,7 @@ export async function baselineSnapshot(s: Store, scope: Scope, now = clock) {
   const next = owner
     ? "Continue to Scoping"
     : hold
-      ? "Information officer to resolve the hold"
+      ? "Information officer to ask an administrator about the hold"
       : !staff.revision
         ? "PM to record SR-1"
         : !staff.approvedOn

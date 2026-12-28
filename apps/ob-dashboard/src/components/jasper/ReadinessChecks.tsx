@@ -16,7 +16,7 @@ function placeFor({ id, gaps }: Check, view: ScopingView): Place | undefined {
   switch (id) {
     case "check-1": return names(view.questions) ? { register: "questions" } : names(view.risks) ? { register: "risks" } : undefined;
     case "check-2": return { register: "scope" };
-    case "check-3": return { register: "acceptance" };
+    case "check-3": return { register: gaps.includes("No requirements") ? "requirements" : "acceptance" };
     case "check-4": return { register: "requirements" };
     case "check-5": return view.measure && { section: "measures" };
     case "check-7": return view.pack && { section: "pack" };
@@ -37,16 +37,18 @@ export function ReadinessChecks({ rows, view, names, go }: {
 }) {
   return <ul className="grid gap-2 has-[details[open]]:items-start xl:grid-cols-3">
     {rows.map(({ check, action }) => {
-      const place = action && placeFor(check, view);
+      const empty = check.id === "check-1" && check.pass && !view.questions.length && !view.risks.length;
+      const place = action && !(check.id === "check-9" && action.role === "Business owner") && placeFor(check, view);
       const name = action && names?.[action.role];
       return <li key={check.id} data-check={check.id} id={action ? "action-" + check.id : undefined}
         className="min-w-0 scroll-mt-16 space-y-1 rounded-lg border border-current/20 px-3 py-2 text-base wrap-anywhere">
         <div className="flex items-start justify-between gap-2">
           <span className="font-medium">{check.label}</span>
-          {check.pass ? <StatusPill tone="ok">Pass</StatusPill>
+          {check.pass ? <StatusPill tone="ok">{empty ? "None recorded" : "Pass"}</StatusPill>
             : check.gaps.includes(NOT_RECORDED) ? <StatusPill tone="todo">Not recorded</StatusPill>
             : <StatusPill tone="wait">Pending</StatusPill>}
         </div>
+        {empty && <p>No questions or risks are recorded.</p>}
         {action && <>
           {check.id === "check-6" ? <a className="inline-flex min-h-11 items-center underline"
             href={`/projects/releases/${view.header.initiative}/${view.header.release}/popia`}>{action.text}</a>

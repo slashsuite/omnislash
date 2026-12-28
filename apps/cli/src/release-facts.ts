@@ -2,6 +2,8 @@
 // so both pages give a release the same check results.
 import { freezeChecks, type Check, type ReleaseFacts } from "../../../platform/state-machine/src/release-checks.ts";
 
+import { POPIA } from "./popia.ts";
+
 export const NOT_RECORDED = "Not recorded in Jasper yet";
 // These checks pass on empty input, but Jasper has no store for their records yet, so they fail closed.
 export const UNRECORDED = new Set(["check-7", "check-8", "check-10", "recheck"]);
@@ -21,7 +23,30 @@ export function jasperFacts(r: Recorded): ReleaseFacts {
   };
 }
 
+const popiaKeys = Object.keys(POPIA);
+
+export function noDataGaps({ scope, requirements, popia }: ReleaseFacts) {
+  const gaps = new Map<string, string>();
+  if (!scope.length) gaps.set("check-2", "No scope items");
+  if (!requirements.length) {
+    gaps.set("check-3", "No requirements");
+    gaps.set("check-4", "No requirements");
+  }
+  const keys = new Set(popia.map(item => item.key));
+  const count = popiaKeys.filter(key => keys.has(key)).length;
+  if (count < popiaKeys.length) gaps.set("check-6", `${count} of ${popiaKeys.length} POPIA items recorded`);
+  else if (popia.length !== count) gaps.set("check-6", "Remove duplicate or unknown POPIA items.");
+  return gaps;
+}
+
 // Frozen snapshots still use UNRECORDED until they carry immutable staff evidence.
 export function jasperChecks(facts: ReleaseFacts, staff?: Pick<ReleaseFacts,"sr1"|"sr4">): Check[] {
-  return freezeChecks({...facts,...staff}).map((c) => (UNRECORDED.has(c.id) && !(staff && c.id === "check-8") ? { ...c, pass: false, gaps: [...c.gaps, NOT_RECORDED] } : c));
+  const missing = noDataGaps(facts);
+  return freezeChecks({ ...facts, ...staff }).map(c => {
+    const gap = missing.get(c.id);
+    if (gap) return { ...c, pass: false, gaps: [...c.gaps, gap, NOT_RECORDED] };
+    if (UNRECORDED.has(c.id) && !(staff && c.id === "check-8"))
+      return { ...c, pass: false, gaps: [...c.gaps, NOT_RECORDED] };
+    return c;
+  });
 }

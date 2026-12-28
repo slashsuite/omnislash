@@ -27,7 +27,7 @@ export function CheckGaps({ gaps, list = false, inline = 3 }: { gaps: string[]; 
     : lines.map((gap, index) => <p key={index}>{gap}</p>);
   if (recorded.length <= inline) return <>{content}</>;
   return <details>
-    <summary className="cursor-pointer">{recorded.length} {recorded.length === 1 ? "gap" : "gaps"}</summary>
+    <summary className="min-h-11 cursor-pointer">{recorded.length} {recorded.length === 1 ? "gap" : "gaps"}</summary>
     {content}
   </details>;
 }
