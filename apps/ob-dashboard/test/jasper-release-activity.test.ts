@@ -175,11 +175,13 @@ test("hub history requires the exact release, event pair and safe display fields
 for (const order of ["owner", "officer", "independent"]) test("signature history after " + order + " first", async () => {
   const s = sqliteStoreFor(freshDb());
   await setConfig(s, "jasper_signin_domain", "example.test");
-  const { f, owner, pack } = await signingFixture(s);
+  const { f, owner, pack, readNotice } = await signingFixture(s);
   const toggle = order === "independent" ? null : await soloFixture(s, f);
   if (order === "officer") await pack(f.owner);
-  await owner();
-  if (order !== "officer") await pack(toggle ? f.owner : f.io);
+  else await owner();
+  if (toggle) await readNotice();
+  if (order === "officer") await owner();
+  else await pack(toggle ? f.owner : f.io);
   await toggle?.(false);
   const page = await releaseActivity(s, session(f.pm.personId), f.target.initiative, "R1");
   if (page.kind !== "ok") throw new Error("Missing release");

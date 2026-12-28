@@ -94,7 +94,8 @@ export async function saveSignature(s: Store, stamp: WriteStamp, deps: { directo
   return { ...saved, actor };
 }
 
-type Proof = { state: "none" } | { state: "signed" | "unverified"; person_id: number; signed_at: string };
+type Proof = { state: "none" } | ({ person_id: number; signed_at: string } &
+  ({ state: "signed"; confirmation: string } | { state: "unverified" }));
 
 export async function verifySignatures(s: Store, releaseId: string, keyring: SigningKeys | null) {
   const current = await newest(s, releaseId);
@@ -107,7 +108,11 @@ export async function verifySignatures(s: Store, releaseId: string, keyring: Sig
     if (!key?.trim()) missingKey = true;
     const valid = key?.trim() && row.record_version === current.version && /^[a-f0-9]{64}$/.test(row.hmac) &&
       timingSafeEqual(mac(row, key), Buffer.from(row.hmac, "hex"));
-    rows[row.decision] = { state: valid ? "signed" : "unverified", person_id: row.person_id, signed_at: row.signed_at };
+    const signer = { person_id: row.person_id, signed_at: row.signed_at };
+    // Bind the Solo notice to this exact verified signature without exposing its stored MAC.
+    rows[row.decision] = valid
+      ? { ...signer, state: "signed", confirmation: createHash("sha256").update("solo-confirmation:" + row.hmac).digest("hex") }
+      : { ...signer, state: "unverified" };
   }
   return { ...current, rows, missingKey };
 }

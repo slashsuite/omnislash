@@ -12,18 +12,18 @@ const button = "min-h-11 rounded border border-current/30 px-4 py-2 disabled:opa
 
 export function GateSignatures({ view }: { view: View }) {
   const router = useRouter();
-  const [confirm, setConfirm] = useState<Decision | null>(null);
+  const [confirm, setConfirm] = useState<{ decision: Decision; soloConfirmation: string | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const { snapshot, signing } = view;
   if (!snapshot || !signing) return null;
 
   async function submit(decision: Decision) {
-    if (!snapshot || !signing?.[decision].canSign || busy) return;
+    if (!snapshot || !signing?.[decision].canSign || busy || confirm?.decision !== decision) return;
     setBusy(true);
     try {
       const result = await signScopedGate({ data: { releaseId: view.release.id, workspace: view.workspace,
-        snapshotId: snapshot.id, expectedVersion: signing.version, decision } });
+        snapshotId: snapshot.id, expectedVersion: signing.version, decision, soloConfirmation: confirm.soloConfirmation } });
       if (result.error) setError(result.error);
       else await router.invalidate();
     } catch {
@@ -47,7 +47,7 @@ export function GateSignatures({ view }: { view: View }) {
             : <p>{part.state === "none" ? "Not signed" : "Cannot verify"}</p>}
           {view.atGate && signing.key === "ready" && part.role && part.state === "none" && <>
             {part.solo && <p>Solo sign-off</p>}
-            {confirm === decision && part.canSign ? <>
+            {confirm?.decision === decision && part.canSign ? <>
               <p>Sign snapshot S-{snapshot.n}? You cannot undo a signature.</p>
               <div className="flex flex-wrap gap-2">
                 <button className={button} disabled={busy} onClick={() => submit(decision)}>{busy ? "Signing…" : "Sign"}</button>
@@ -55,7 +55,7 @@ export function GateSignatures({ view }: { view: View }) {
               </div>
             </> : <>
               <button className={button} disabled={!part.canSign || !!confirm || !!error}
-                aria-describedby={part.disabledReason ? decision : undefined} onClick={() => setConfirm(decision)}>{label}</button>
+                aria-describedby={part.disabledReason ? decision : undefined} onClick={() => setConfirm({ decision, soloConfirmation: part.soloConfirmation })}>{label}</button>
               {part.disabledReason && <p className="text-sm" id={decision}>{part.disabledReason}</p>}
             </>}
           </>}

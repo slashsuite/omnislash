@@ -4,8 +4,8 @@ import { and, eq } from "drizzle-orm";
 import type { Store } from "../src/db/store.ts";
 import { freezeRelease } from "../src/package-snapshot.ts";
 import { lastRefusal, refusePlan } from "../src/scoped-gate.ts";
-import { signAtGate } from "../src/sign-gate.ts";
-import { verifySignatures, type SignatureRequest } from "../src/snapshot-signature.ts";
+import { signAtGate, type GateRequest } from "../src/sign-gate.ts";
+import { verifySignatures } from "../src/snapshot-signature.ts";
 import { appointGrant, assignProjectRole, endCompanyRole, setCompanyRole, setProjectSolo } from "../src/staff.ts";
 import { freezeFixture } from "./freeze-release-story.ts";
 import { ceo } from "./staff-story.ts";
@@ -34,15 +34,21 @@ export async function signingFixture(s: Store, workspace: "live" | "test" = "tes
   const freeze = (latest: number) => freezeRelease(s, directory, f.pm.personId, { ...f.target, latest });
   const snapshot = await freeze(0);
   const proof = async () => (await verifySignatures(s, f.id, keyring))!;
-  const request: SignatureRequest = { releaseId: f.id, workspace, snapshotId: snapshot.id,
+  const request: GateRequest = { releaseId: f.id, workspace, snapshotId: snapshot.id,
     expectedVersion: (await proof()).version, decision: "plan_signed" };
+  async function readNotice() {
+    const { rows } = await proof();
+    const first = rows.plan_signed.state === "signed" ? rows.plan_signed : rows.sign_pack_v2;
+    if (first.state !== "signed") throw new Error("No verified first signature");
+    request.soloConfirmation = first.confirmation;
+  }
   const owner = (db = s) => signAtGate(db, deps, f.owner, request);
   const pack = (who = f.io, db = s) => signAtGate(db, deps, who, { ...request, decision: "sign_pack_v2" });
   const refuse = (reason: string, db = s) => refusePlan(db, deps, f.io, { ...request, reason });
   const stage = async () => (await s.q.query.initiativeRelease.findFirst({ where: (r, { eq }) => eq(r.id, f.id) }))!.stage;
   const audit = async () => (await s.q.select().from(s.t.event).where(eq(s.t.event.type, "jasper.write")).orderBy(s.t.event.id))
     .map(e => JSON.parse(e.payload!)).filter(e => e.target === "snapshot:" + request.snapshotId && e.write !== "snapshot.freeze");
-  return { f, request, proof, owner, pack, refuse, stage, audit, freeze, deps };
+  return { f, request, proof, readNotice, owner, pack, refuse, stage, audit, freeze, deps };
 }
 
 export async function signGateStory(s: Store, rival?: Store) {
@@ -142,6 +148,14 @@ export async function signGateStory(s: Store, rival?: Store) {
     const packageSign = () => gate.owner(), ioSign = () => gate.pack(actor);
     const finish = reverse ? packageSign : ioSign;
     await (reverse ? ioSign : packageSign)();
+    // Both tabs loaded the unsigned snapshot. The second has never seen the Solo notice.
+    await expect(finish()).rejects.toThrow("Reload the gate");
+    expect(await gate.stage()).toBe(4);
+    expect(await gate.audit()).toHaveLength(1);
+    expect((await gate.proof()).rows[reverse ? "plan_signed" : "sign_pack_v2"].state).toBe("none");
+    gate.request.soloConfirmation = "fabricated";
+    await expect(finish()).rejects.toThrow("Reload the gate");
+    await gate.readNotice();
     await toggle(false);
     await expect(finish()).rejects.toThrow("different person");
     await toggle(true);
@@ -167,6 +181,7 @@ export async function signGateStory(s: Store, rival?: Store) {
   const revoke = await signingFixture(s, "test", true);
   const disable = await soloFixture(s, revoke.f);
   await revoke.owner();
+  await revoke.readNotice();
   const [completion, removal] = await Promise.allSettled([revoke.pack(revoke.f.owner), disable(false, rival)]);
   expect(removal.status).toBe("fulfilled");
   expect(await revoke.stage()).toBe(completion.status === "fulfilled" ? 5 : 4);

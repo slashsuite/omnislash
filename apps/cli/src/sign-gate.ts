@@ -8,6 +8,8 @@ import { snapshotChecks } from "./scoped-gate.ts";
 import { saveSignature, signingKey, verifySignatures, type SignatureRequest, type SigningKeys } from "./snapshot-signature.ts";
 import { mayDecide, type resolveActor, soloPerson, type StaffDirectory } from "./staff.ts";
 
+export type GateRequest = SignatureRequest & { soloConfirmation?: string | null };
+export const staleGate = "This package changed. Reload the gate before you sign.";
 export const openChecks = "This package has open checks. Return it to Scoping and freeze it again.";
 export const unverifiable = "Cannot verify a signature. Return the package to Scoping and freeze it again.";
 export const separate = "A different person must sign this part.";
@@ -43,11 +45,11 @@ export async function eligibility(s: Store, proof: Proof, actor: Actor, personId
   if (other.state === "none" || other.person_id !== personId) return { role, solo: false, reason: null };
   const solo = actor.roles.includes("business_owner") && actor.companyRoles.includes("io") &&
     await soloPerson(s, proof.snapshot.split("/")[0]!) === actor.email;
-  return { role, solo, reason: solo ? null : separate };
+  return { role, solo, reason: solo ? null : separate, confirmation: solo ? other.confirmation : null };
 }
 
 export async function signAtGate(db: Store, deps: { directory: StaffDirectory; keyring: SigningKeys | null },
-  caller: { personId: number }, request: SignatureRequest) {
+  caller: { personId: number }, request: GateRequest) {
   const { decision, snapshotId, releaseId } = request;
   signingKey(deps, decision);
   return jasperWrite(db, deps, caller, {
@@ -59,6 +61,7 @@ export async function signAtGate(db: Store, deps: { directory: StaffDirectory; k
     if (!proof || proof.snapshot !== snapshotId || proof.rows[decision].state !== "signed") throw new AppError(unverifiable);
     const access = await eligibility(s, proof, actor, caller.personId, decision);
     if (access.reason) throw new AppError(access.reason);
+    if (access.solo && request.soloConfirmation !== access.confirmation) throw new AppError(staleGate);
     const checks = signatureCheck({
       snapshot: snapshotId,
       ...(proof.rows.plan_signed.state === "signed" && { packageSignedFor: snapshotId }),

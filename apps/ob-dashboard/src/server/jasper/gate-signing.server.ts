@@ -1,5 +1,5 @@
 import type { Store } from "../../../../cli/src/db/store.ts";
-import { eligibility, openChecks, passingPackage, separate, signAtGate, unverifiable } from "../../../../cli/src/sign-gate.ts";
+import { type GateRequest, staleGate as stale, eligibility, openChecks, passingPackage, separate, signAtGate, unverifiable } from "../../../../cli/src/sign-gate.ts";
 import { verifySignatures, type SignatureRequest } from "../../../../cli/src/snapshot-signature.ts";
 import type { scopedGateView } from "../../../../cli/src/scoped-gate.ts";
 import { mayDecide, resolveActor } from "../../../../cli/src/staff.ts";
@@ -25,7 +25,6 @@ export async function frozenBy(store: Store, key: string, actor: string, smoke: 
 type Session = { person: { personId: number; staff: unknown }; smoke: boolean };
 const missing = "Signing is off until the signing key is set.";
 const failed = "Signing is not available because the signing key could not be read. Ask an administrator to check it.";
-const stale = "This package changed. Reload the gate before you sign.";
 const denied = "You cannot sign this part.";
 const unknown = "Could not confirm the signature. Reload the gate before trying again.";
 
@@ -75,6 +74,7 @@ export async function gateSigning(store: Store, session: Session, view: Awaited<
     const reason = error ?? (!passing ? openChecks : row.state === "unverified" ? unverifiable :
       row.state === "signed" ? "Already signed." : access.reason);
     return { state: row.state, role: access.role, canSign: !reason, disabledReason: reason, solo: access.solo && !reason,
+      soloConfirmation: reason ? null : access.confirmation ?? null,
       name: row.state === "signed" ? await frozenBy(store, initiative, "person:" + row.person_id, session.smoke) : null,
       date: row.state === "signed" ? row.signed_at : null };
   };
@@ -82,10 +82,11 @@ export async function gateSigning(store: Store, session: Session, view: Awaited<
     plan_signed: await card("plan_signed"), sign_pack_v2: await card("sign_pack_v2"), solo: await soloHistory(store, proof) };
 }
 
-export async function writeSignature(store: Store, session: Session | null, data: SignatureRequest, loadKey = loadSigningKey) {
+export async function writeSignature(store: Store, session: Session | null, data: GateRequest, loadKey = loadSigningKey) {
   if (!session?.person.staff || session.smoke) return { error: denied };
   if (!data || typeof data.releaseId !== "string" || typeof data.snapshotId !== "string" ||
     typeof data.expectedVersion !== "string" || !["live", "test"].includes(data.workspace) ||
+    (data.soloConfirmation != null && typeof data.soloConfirmation !== "string") ||
     !["plan_signed", "sign_pack_v2"].includes(data.decision)) return { error: stale };
   const { keyring, error } = await readKey(store, loadKey);
   if (!keyring) return { error };
@@ -94,7 +95,7 @@ export async function writeSignature(store: Store, session: Session | null, data
     return { error: null };
   } catch (cause) {
     const message = cause instanceof Error ? cause.message : "";
-    if ([openChecks, separate, unverifiable].includes(message)) return { error: message };
+    if ([openChecks, separate, unverifiable, stale].includes(message)) return { error: message };
     if (["Expected the newest snapshot and version", "Decision already signed", "Expected an active Scoped release in this workspace"].includes(message))
       return { error: stale };
     if (["Decision role required", "Signature authority required", "not an active staff member"].includes(message)) return { error: denied };

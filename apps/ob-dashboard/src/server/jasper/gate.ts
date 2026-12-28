@@ -1,5 +1,5 @@
 import { frozenBy, gateSigning, writeSignature } from "./gate-signing.server.ts";
-import type { SignatureRequest } from "../../../../cli/src/snapshot-signature.ts";
+import type { GateRequest } from "../../../../cli/src/sign-gate.ts";
 import { projectPreview } from "./project-previews.server.ts";
 import { createServerFn } from "@tanstack/react-start";
 import { AppError, UsageError } from "../../../../cli/src/errors.ts";
@@ -52,7 +52,7 @@ export const refuseScopedGate = createServerFn({ method: "POST" })
   });
 
 export const signScopedGate = createServerFn({ method: "POST" })
-  .validator((data: SignatureRequest) => data)
+  .validator((data: GateRequest) => data)
   .handler(async ({ data }) => {
     const person = await getJasperSession();
     if (!person) return { error: "Your session has ended. Sign in again." };
