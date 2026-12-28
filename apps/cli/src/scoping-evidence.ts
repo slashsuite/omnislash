@@ -38,36 +38,41 @@ const validStamp = (by: string, at: string) => /^person:[1-9]\d*$/.test(by) &&
 export const displayName = (name: string, personId: number) =>
   name.trim() && !name.includes("@") ? name.trim() : "Staff member " + personId;
 
-async function dependencies(s: Store, releaseId: string) {
+async function dependencies(s: Store, releaseId: string, links?: Link[]) {
+  const needs = (store: string, key?: string) => !links || links.some(link =>
+    link.store === store && (key === undefined || key === link.key));
   const [initiative, release] = releaseId.split("/");
-  const questions = await planList(s, { initiative: initiative!, release: release! });
-  const result = questions.filter(q => q.kind === "question" && positive(q.revision))
+  const questions = needs("question") ? await planList(s, { initiative: initiative!, release: release!, kind: "question" }) : [];
+  const result = questions.filter(q => needs("question", q.key) && positive(q.revision))
     .map(q => ({ store: "question", key: q.key, title: q.title, revision: q.revision }));
   const r = s.t.staffRecord;
-  for (const row of await s.q.select().from(r).where(eq(r.release_id, releaseId))) {
+  const rules = needs("staff-rule") ? await s.q.select().from(r).where(eq(r.release_id, releaseId)) : [];
+  for (const row of rules) {
+    if (!needs("staff-rule", row.rule)) continue;
     const record = parse(row.evidence);
     if (["SR-1","SR-4"].includes(row.rule) && positive(row.revision) &&
       ["used", "unused"].includes(record?.applicability) && record.dates && typeof record.dates === "object" &&
       Array.isArray(record.corrected) && Array.isArray(record.deleted))
       result.push({ store: "staff-rule", key: row.rule, title: "Staff rule", revision: row.revision });
   }
-  const process = await processRecord(s, releaseId).catch(() => null);
+  const process = needs("process") ? await processRecord(s, releaseId).catch(() => null) : null;
   if (process && positive(process.revision))
     result.push({ store: "process", key: "current", title: "Current process", revision: process.revision });
   return result;
 }
 
 export async function readScopingEvidence(s: Store, directory: StaffDirectory, releaseId: string,
-  pack: Pack, viewer: number, editable: boolean) {
+  pack: Pack, viewer: number, editable: boolean, save?: AssignInput | ConfirmInput) {
   const { scopingRecord: a, evidenceConfirmation: c, signinPerson: p } = s.t;
-  const assignments = await s.q.select().from(a).where(and(eq(a.release_id, releaseId), eq(a.kind, "evidence")))
+  const assignments = await s.q.select().from(a).where(and(eq(a.release_id, releaseId), eq(a.kind, "evidence"), save && eq(a.key, save.key)))
     .orderBy(desc(a.revision));
-  const confirmations = await s.q.select().from(c).where(eq(c.release_id, releaseId)).orderBy(desc(c.seq));
-  const choices = await dependencies(s, releaseId);
+  const confirmations = await s.q.select().from(c).where(and(eq(c.release_id, releaseId), save && eq(c.evidence, save.key))).orderBy(desc(c.seq));
+  const choices = await dependencies(s, releaseId, save?.inputs);
   const owners = new Map<number, { name: string; active: boolean }>();
   const facts = [...pack.facts.claims, ...pack.facts.purposes];
   const rows = [];
   for (const { key, record } of pack.items) {
+    if (save && key !== save.key) continue;
     const latest = assignments.find(row => row.key === key);
     const last = confirmations.find(row => row.evidence === key);
     const raw = latest && parse(latest.record);
@@ -75,7 +80,7 @@ export async function readScopingEvidence(s: Store, directory: StaffDirectory, r
       validStamp(latest.recorded_by, latest.recorded_at) && raw && Object.keys(raw).length === 2 &&
       positive(raw.ownerPersonId) && validLinks(raw.inputs) ? raw : null;
     const ownerPersonId = assignment?.ownerPersonId ?? 0;
-    if (ownerPersonId && !owners.has(ownerPersonId)) {
+    if (!save && ownerPersonId && !owners.has(ownerPersonId)) {
       const [person] = await s.q.select({ name: p.name, subject: p.google_sub }).from(p).where(eq(p.id, ownerPersonId));
       const active = !!person && person.subject !== "jasper-smoke" &&
         !!await resolveActor(s, directory, { personId: ownerPersonId }, { releaseId }).catch(() => null);
@@ -88,7 +93,9 @@ export async function readScopingEvidence(s: Store, directory: StaffDirectory, r
       return choice ? [{ ...link, revision: choice.revision }] : [];
     });
     const complete = !!facts.find(item => item.key === key)?.linksComplete;
-    const available = complete && !!owner?.active && inputs.length === links.length;
+    // A save already locked and resolved the signed-in actor. Only that same person may confirm.
+    const active = save ? viewer === ownerPersonId : !!owner?.active;
+    const available = complete && active && inputs.length === links.length;
     const expected = latest?.revision ?? 0;
     const snapshot = { releaseId, evidenceKey: key, ownerPersonId, assignmentRevision: expected, inputs };
     const against = last && parse(last.against);
@@ -137,7 +144,7 @@ async function write(store: Store, directory: StaffDirectory, personId: number, 
     const actor = await resolveActor(tx, directory, { personId }, { releaseId });
     if (!actor || (assign && !actor.roles.includes("pm"))) throw new Error("Invalid actor");
     const pack = await packV2(tx, { initiative, release });
-    const evidence = await readScopingEvidence(tx, directory, releaseId, pack, personId, true);
+    const evidence = await readScopingEvidence(tx, directory, releaseId, pack, personId, true, data);
     const item = evidence.rows.find(row => row.key === key);
     if (!item || item.expected !== expected) throw new Error("Stale evidence");
     if ("ownerPersonId" in data) {

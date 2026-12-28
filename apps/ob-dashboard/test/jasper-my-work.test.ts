@@ -81,7 +81,6 @@ test("near gate counts only sponsored or owned Scoping releases with zero or one
   await assign("PRJ-9", "sponsor");
   await assign("PRJ-16", "business_owner");
   await assign("PRJ-22", "sponsor");
-  // These fixtures lack rollout conditions and pack evidence.
   const original = scoping.scopingFor;
   const reader = spyOn(scoping, "scopingFor").mockImplementation(async (...args) => {
     const result = await original(...args);

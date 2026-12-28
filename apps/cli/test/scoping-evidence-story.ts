@@ -77,6 +77,8 @@ export async function evidenceStory(s: Store) {
   await refuse(() => assign({ ownerPersonId: personId }));
   await refuse(() => assign({ expected: 1 }));
   const first = await shown();
+  await refuse(() => confirmEvidence(s, inactive, ownerId, first));
+  await refuse(() => confirmEvidence(s, directory, smoke, first));
   await refuse(() => confirmEvidence(s, directory, personId, first));
   await refuse(() => confirmEvidence(s, directory, ownerId, { ...first, seq: 1 }));
   await refuse(() => confirmEvidence(s, directory, ownerId, { ...first, expected: 2 }));
@@ -107,7 +109,9 @@ export async function evidenceStory(s: Store) {
   await reconfirm();
   await assign({ expected: 3, ownerPersonId: personId });
   await reconfirm(personId);
+  const previousOwner = await shown();
   await assign({ expected: 4 });
+  await refuse(() => confirmEvidence(s, directory, personId, previousOwner));
   await reconfirm();
   const latest = await read();
   await s.q.insert(c).values({ release_id: releaseId, evidence: target.key, seq: latest.seq + 1,
@@ -120,7 +124,11 @@ export async function evidenceStory(s: Store) {
   await reconfirm();
   await linkNotice(s, releaseId, doc, 8, "old", "P-1");
   await assign({ key: "P-1" });
-  await refuse(() => confirmEvidence(s, directory, ownerId, { ...first, key: "P-1" }));
+  const incomplete = (await readScopingEvidence(s, directory, releaseId,
+    await packV2(s, { initiative: key, release: "R1" }), ownerId, true)).rows.find(row => row.key === "P-1")!;
+  expect(incomplete).toMatchObject({ complete: false, inputs: [{ revision: 2 }], expected: 1, seq: 0 });
+  await refuse(() => confirmEvidence(s, directory, ownerId, { ...target, key: incomplete.key,
+    inputs: incomplete.inputs, expected: incomplete.expected, seq: incomplete.seq }));
   expect(await s.q.select().from(a).where(eq(a.release_id, key + "/R2"))).toHaveLength(0);
   expect(await s.q.select().from(c).where(eq(c.release_id, key + "/R2"))).toHaveLength(0);
 }

@@ -12,7 +12,7 @@ import { scopingAccess, type ScopingInput } from "../../../../cli/src/scoping-pl
 import { staffDirectoryFor } from "../../../../cli/src/staff-admin.ts";
 import { scopingWrite } from "./scoping-write.ts";
 import { releaseWorkspace } from "../../../../cli/src/release-intake.ts";
-import { createServerFn } from "@tanstack/react-start";
+import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { providedStore } from "../../../provided-store.ts";
 import { editableRecords, scopingFor } from "./scoping-facts.ts";
 import { writeOverlap, type OverlapInput } from "../../../../cli/src/scoping-save-overlap.ts";
@@ -27,14 +27,13 @@ const input = (d: { initiative: string; release: string }) => {
   return { initiative: d.initiative, release: d.release };
 };
 
-/** The Scoping page's data. A server function is also an HTTP endpoint, so it checks the session itself. */
-export const getScoping = createServerFn({ method: "GET" })
-  .validator(input)
-  .handler(async ({ data }) => {
-    const session = await requestSession();
+export const scopingResponse = createServerOnlyFn(async (
+    store: Awaited<ReturnType<typeof providedStore>>,
+    session: { person: { personId: number; staff: unknown }; smoke: boolean } | null,
+    data: ReturnType<typeof input>,
+  ) => {
     const person = session?.person;
     if (!session || !person?.staff) return { signedIn: false } as const;
-    const store = await providedStore();
     const workspace = await releaseWorkspace(store, data.initiative, data.release);
     if (!workspace) return { signedIn: true, view: null } as const;
     const scoped = await scopingFor(store, person, data.initiative, data.release, session.smoke ? undefined : person.personId);
@@ -45,7 +44,7 @@ export const getScoping = createServerFn({ method: "GET" })
       ...scoped, checkContext, view: { ...scoped.view,
         deadlines: await deadlinesFor(store, session, { ...data, workspace, area: "scoping" }, scoped.view.checks) },
     } : { ...scoped, checkContext };
-    if (session.smoke) return { ...result, workspace };
+    if (session.smoke) return { ...result, workspace } as const;
     const measureRoles = await measureAccess(
       store,
       staffDirectoryFor(store),
@@ -62,8 +61,16 @@ export const getScoping = createServerFn({ method: "GET" })
           measureRoles.owner && !measureRoles.pm
             ? "Planning records are read only for the business owner."
             : access.error,
-      };
-    return { ...result, workspace, measureRoles, owners: await evidenceOwners(store), records: await editableRecords(store, data.initiative, data.release) };
+      } as const;
+    return { ...result, workspace, measureRoles, owners: await evidenceOwners(store), records: await editableRecords(store, data.initiative, data.release) } as const;
+  });
+
+/** The Scoping page's data. A server function is also an HTTP endpoint, so it checks the session itself. */
+export const getScoping = createServerFn({ method: "GET" })
+  .validator(input)
+  .handler(async ({ data }) => {
+    const session = await requestSession();
+    return scopingResponse(await providedStore(), session, data);
   });
 
 export const saveJasperScoping = createServerFn({ method: "POST" })
