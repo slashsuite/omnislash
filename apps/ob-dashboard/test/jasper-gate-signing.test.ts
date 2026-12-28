@@ -1,4 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
+import { eq } from "../../cli/src/db/orm.ts";
 import { setConfig } from "../../cli/src/config.ts";
 import { sqliteStoreFor } from "../../cli/src/db/store.ts";
 import { scopedGateView } from "../../cli/src/scoped-gate.ts";
@@ -67,4 +68,13 @@ test("signing hides proof data and rechecks stale Solo authority", async () => {
   for (const value of ["person_id", "personId", "person:", row!.hmac, row!.key_id, ...gate.deps.keyring.keys.values()])
     expect(JSON.stringify(page)).not.toContain(value);
   expect((await read(async () => null)).solo).toBeFalse();
+  const e = s.t.event;
+  const marked = (await s.q.select().from(e).where(eq(e.type, "jasper.write"))).find(event => JSON.parse(event.payload!).solo)!;
+  const payload = JSON.parse(marked.payload!);
+  for (const patch of [{ target: payload.target + "0" }, { person_id: f.io.personId }, { write: "snapshot.freeze" }]) {
+    await s.q.update(e).set({ payload: JSON.stringify({ ...payload, ...patch }) }).where(eq(e.id, marked.id));
+    expect((await read()).solo).toBeFalse();
+  }
+  await s.q.update(e).set({ actor: "person:" + f.io.personId, payload: marked.payload }).where(eq(e.id, marked.id));
+  expect((await read()).solo).toBeFalse();
 });

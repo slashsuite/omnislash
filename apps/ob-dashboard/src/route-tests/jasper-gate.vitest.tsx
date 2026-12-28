@@ -114,3 +114,20 @@ it("shows both verified decisions without controls after approval", () => {
   expect(screen.getAllByText(/Signed by Owner on/)).toHaveLength(2);
   expect(screen.queryByRole("button")).toBeNull();
 });
+
+it("explains an unavailable second decision and keeps refusal available", () => {
+  show({ plan_signed: { state: "unverified" }, canRefuse: true,
+    sign_pack_v2: { ...empty, role: true, disabledReason: "Return the package to Scoping." } });
+  expect(button("Sign pack v2").disabled).toBe(true);
+  screen.getByText("Return the package to Scoping.");
+  screen.getByLabelText("Reason for refusal");
+});
+
+it("requires a reload after losing the signature response", async () => {
+  show({ plan_signed: { ...empty, role: true, canSign: true } });
+  sign.mockRejectedValueOnce(new Error("transport detail"));
+  fireEvent.click(button("Sign package"));
+  fireEvent.click(button("Sign"));
+  expect((await screen.findByRole("alert")).textContent).toContain("Could not confirm the signature. Reload the gate before trying again.");
+  expect(button("Sign package").disabled).toBe(true);
+});

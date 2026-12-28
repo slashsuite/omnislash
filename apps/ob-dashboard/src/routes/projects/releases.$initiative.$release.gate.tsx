@@ -21,10 +21,11 @@ const DECISIONS: Record<string, string> = { cleared: "Cleared", not_applicable: 
 
 function ScopedGate() {
   const view = Route.useLoaderData();
-  const [returned, setReturned] = useState(false);
+  const [returnedId, setReturnedId] = useState("");
   const shell = "space-y-8";
   if (!view) return <div className={shell}>This page is not available to you.</div>;
   const base = "/projects/releases/" + (view.kind === "early" ? view.id : view.release.id);
+  const returned = returnedId === base;
   const overview = { href: base, label: "Open Overview" };
   if (view.kind === "early") {
     const { checks, stage, stageName, state } = view;
@@ -64,7 +65,7 @@ function ScopedGate() {
           <h2 className="text-xl font-semibold">Scope approved</h2>
           <p>Snapshot S-{snapshot.n} has both signatures. No more action is needed here. The next stage is Steering, which decides when work starts.</p>
         </> : <p>This release passed the gate. Its signatures cannot be verified now.</p>}
-        {snapshot && <GateBody view={view} snapshot={snapshot} onRefused={() => {}} />}
+        {snapshot && <GateBody view={view} snapshot={snapshot} />}
       </> : !view.atGate ? (
         <ProjectEmpty title="This release is not at the Scoped gate." link={overview}>
           <p>It is at stage {release.stage}: {release.stage_name}.</p>
@@ -75,18 +76,18 @@ function ScopedGate() {
           <p>Review requires a frozen copy of the plan. No package is available for this release.</p>
         </ProjectEmpty>
       ) : (
-        <GateBody view={view} snapshot={snapshot} onRefused={() => setReturned(true)} />
+        <GateBody view={view} snapshot={snapshot} onRefused={() => setReturnedId(base)} />
       )}
     </div>
   );
 }
 
 function GateBody({ view, snapshot, onRefused }: {
-  view: View; snapshot: NonNullable<View["snapshot"]>; onRefused: () => void;
+  view: View; snapshot: NonNullable<View["snapshot"]>; onRefused?: () => void;
 }) {
   return (
     <>
-      <GateSignatures key={snapshot.id} view={view} />
+      <GateSignatures key={view.signing?.version} view={view} />
       <section className="space-y-3">
         <h2 className="text-xl font-semibold">Checks</h2>
         <ul className="divide-y divide-current/20 rounded border border-current/20">
@@ -150,7 +151,7 @@ function GateBody({ view, snapshot, onRefused }: {
           </div>
         </details>
       </section>
-      {view.atGate && (view.signing?.canRefuse
+      {view.atGate && onRefused && (view.signing?.canRefuse
         ? <RefuseForm key={snapshot.id} releaseId={view.release.id} snapshotId={snapshot.id} onRefused={onRefused} />
         : <p>Only the business owner or the information officer can sign or refuse.</p>)}
     </>

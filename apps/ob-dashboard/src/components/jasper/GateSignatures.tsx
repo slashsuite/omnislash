@@ -19,7 +19,7 @@ export function GateSignatures({ view }: { view: View }) {
   if (!snapshot || !signing) return null;
 
   async function submit(decision: Decision) {
-    if (!snapshot || !signing || busy) return;
+    if (!snapshot || !signing?.[decision].canSign || busy) return;
     setBusy(true);
     try {
       const result = await signScopedGate({ data: { releaseId: view.release.id, workspace: view.workspace,
@@ -47,7 +47,7 @@ export function GateSignatures({ view }: { view: View }) {
             : <p>{part.state === "none" ? "Not signed" : "Cannot verify"}</p>}
           {view.atGate && signing.key === "ready" && part.role && part.state === "none" && <>
             {part.solo && <p>Solo sign-off</p>}
-            {confirm === decision ? <>
+            {confirm === decision && part.canSign ? <>
               <p>Sign snapshot S-{snapshot.n}? You cannot undo a signature.</p>
               <div className="flex flex-wrap gap-2">
                 <button className={button} disabled={busy} onClick={() => submit(decision)}>{busy ? "Signing…" : "Sign"}</button>
