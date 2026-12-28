@@ -103,12 +103,12 @@ it("lets the PM cancel and reload a stale edit", async () => {
   fireEvent.click(screen.getByRole("button", { name: /First area/ }));
   const edit = () => fireEvent.click(screen.getByRole("button", { name: "Edit" }));
   edit();
-  expect(document.activeElement).toBe(screen.getByLabelText("Scope state"));
+  expect(document.activeElement).toBe(screen.getByLabelText("Title"));
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "Close" }));
   expect(saves).toBe(0);
   edit();
-  fireEvent.change(screen.getByLabelText("Scope state"), { target: { value: "in" } });
+  fireEvent.change(within(screen.getByRole("dialog")).getByLabelText("Status"), { target: { value: "in" } });
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   expect((await screen.findByRole("alert")).textContent).toContain("Record changed");
   fireEvent.click(screen.getByRole("button", { name: "Reload Scoping" }));
@@ -211,8 +211,9 @@ it("marks just the selected register and limits creation to supported PM records
   const editor = { records: [], save: async () => ({}), reload: async () => {} };
   const { rerender } = render(<ScopingPage view={view()} />);
   for (const [register, name, kind] of [
-    ["readiness", "Readiness 0/13", ""], ["scope", "Scope 3", ""], ["requirements", "Requirements 1", "requirement"],
-    ["acceptance", "Acceptance 1", "criterion"], ["questions", "Questions 1", "question"],
+    ["readiness", "Readiness 0/13", ""], ["scope", "Scope 3", "scope item"], ["requirements", "Requirements 1", "requirement"],
+    ["acceptance", "Acceptance 1", "acceptance criterion"], ["questions", "Questions 1", "question"],
+    ["decisions", "Decisions 0", "decision"], ["signoffs", "Sign-off 0", "sign-off condition"],
     ["risks", "Risks 0", "risk"], ["popia", "POPIA 1", ""],
   ] as const) {
     rerender(<ScopingPage register={register} view={view()} />);
@@ -225,6 +226,11 @@ it("marks just the selected register and limits creation to supported PM records
       fireEvent.click(add!);
       expect(screen.getByRole("group", { name: "New " + kind })).toBeTruthy();
       expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Title" }));
+      if (register === "scope") {
+        expect(within(screen.getByRole("group", { name: "New scope item" })).getByLabelText("Status")).toBeTruthy();
+        expect(screen.queryByLabelText("Owner")).toBeNull();
+        expect(screen.queryByLabelText("Due")).toBeNull();
+      }
       fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
       expect(document.activeElement).toBe(screen.getByRole("button", { name: "+ Add" }));
     }
@@ -400,7 +406,7 @@ it("shows recorded decision outcomes and searches their text", () => {
 });
 
 it.each([
-  ["scope", "scope", "S4", "Fourth area", "Scope state", "proposed", ""],
+  ["scope", "scope", "S4", "Fourth area", "Status", "proposed", ""],
   ["requirements", "requirement", "F1", "First need", "Status", "to_confirm", "confirmed"],
 ] as const)("submits the selected status for %s", async (register, kind, key, title, label, initial, next) => {
   let saved: unknown;
@@ -419,7 +425,7 @@ it.each([
   }
   fireEvent.click(screen.getByRole("button", { name: new RegExp(title) }));
   fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-  const select = screen.getByLabelText(label);
+  const select = within(screen.getByRole("dialog")).getByLabelText(label);
   expect((select as HTMLSelectElement).value).toBe(initial);
   fireEvent.change(select, { target: { value: next } });
   fireEvent.click(screen.getByRole("button", { name: "Save" }));

@@ -1,4 +1,6 @@
 /// <reference lib="dom.asynciterable" />
+import { emptyScoping } from "../../cli/test/scoping-plan-story.ts";
+import { saveScoping } from "../../cli/src/scoping-save-planning.ts";
 import { scopingWrite } from "../src/server/jasper/scoping-write.ts";
 import { expect, test } from "bun:test";
 import { planAdd, planRead, planSet } from "../../cli/src/commands/plan.ts";
@@ -273,3 +275,30 @@ test("the assigned PM tracks actions independently of readiness on Postgres", as
   const store = await openStore({ kind: "postgres", connection: lease.options as unknown as Record<string, unknown> });
   try { await actionStory(store); } finally { await store.close?.(); }
 }, spawnBudget(3));
+
+test("reading a new release creates nothing and reopened blocking records restore their gaps", async () => {
+  const s = sqliteStoreFor(freshDb());
+  const { directory, personId } = await preparePackage(s);
+  const target = await emptyScoping(s, directory, "test");
+  const read = async () => (await loadScoping(s, target.initiative, target.release, personId))!;
+  const save = (kind: string, fields: Record<string, string | boolean>, change = {}) =>
+    saveScoping(s, directory, personId, { ...target, kind, fields, ...change });
+  const { checks, coverage, scopeCounts } = await read();
+  expect(await s.q.select().from(s.t.project).where(eq(s.t.project.id, "jasper-test"))).toHaveLength(0);
+  for (const kind of ["decision", "signoff"]) await save(kind, { title: kind });
+  expect(await read()).toMatchObject({ checks, coverage, scopeCounts });
+  for (const kind of ["risk", "question"]) {
+    const { id, key } = await save(kind, { title: kind, blocking: true });
+    const gap = key + " is blocking";
+    expect((await read()).checks[0]!.gaps).toContain(gap);
+    await save(kind, {}, { id, expect: 1, resolution: "Verified" });
+    const closed = await read();
+    expect(closed.checks[0]!.gaps).not.toContain(gap);
+    const register = kind === "risk" ? "risks" : "questions";
+    expect(closed[register][0]?.answer).toBe("Verified");
+    await save(kind, {}, { id, expect: 2, open: true });
+    const reopened = await read();
+    expect(reopened.checks[0]!.gaps).toContain(gap);
+    expect(reopened[register][0]).not.toHaveProperty("answer");
+  }
+});

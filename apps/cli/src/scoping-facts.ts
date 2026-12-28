@@ -30,7 +30,7 @@ export type ScopingView = {
   criteria: { key: string; title: string; covers: string[] }[];
   questions: (Issue & { answer?: string; testKey?: string })[];
   actions: Issue[];
-  risks: Issue[];
+  risks: (Issue & { answer?: string })[];
   decisions: Entry[];
   signoffs: Entry[];
   popia: { key: string; discovery: boolean; decision: "cleared" | "not_applicable" | "adverse" | "open" }[];
@@ -94,7 +94,7 @@ export async function loadScoping(s: Store, initiative: string, release: string,
   const questions = of("question").map((x) => omitEmpty({ ...issue(x), answer: opt(x.resolution), testKey: opt(x.test_key) }));
   const entries = (kind: "decision" | "signoff") => of(kind).map(x =>
     omitEmpty({ key: x.key, title: x.title, open: x.status !== "closed", outcome: opt(x.resolution), owner: opt(x.owner), due: opt(x.due) }));
-  const risks = of("risk").map(issue);
+  const risks = of("risk").map(x => omitEmpty({ ...issue(x), answer: opt(x.resolution) }));
   // Only the id, the discovery mark and the decision state: never the evidence or reasons behind them.
   const popiaRows = (await s.q.select().from(p))
     .filter((x) => x.initiative === initiative && x.release === release)
