@@ -8,6 +8,8 @@ import { freshDb } from "../../../apps/cli/test/helpers.ts";
 import { preparePackage } from "../../../apps/cli/test/package-snapshot-story.ts";
 import { emptyScoping } from "../../../apps/cli/test/scoping-plan-story.ts";
 
+const trackerSetupError = "The planning items of this initiative are not in one tracker project. Ask an administrator to correct this.";
+
 test("reserved tracker collisions refuse reads and saves even after insert conflict", async () => {
   const db = freshDb();
   try {
@@ -31,7 +33,7 @@ test("reserved tracker collisions refuse reads and saves even after insert confl
     expect(await planList(s, { initiative: target.initiative })).toHaveLength(0);
     await ensureTracker(s, "test");
     await planAdd(s, { initiative: target.initiative, release: target.release, kind: "risk", title: "Stock", project: "jasper-test" });
-    await expect(add()).rejects.toThrow("single tracker");
+    await expect(add()).rejects.toHaveProperty("message", trackerSetupError);
     expect(await planList(s, { initiative: target.initiative })).toHaveLength(1);
     expect(await events()).toHaveLength(0);
   } finally { db.close(); }
@@ -51,7 +53,7 @@ test("a misdirected first add rolls back the tracker, item, planning details and
     const before = counts();
     expect(await scopingWrite(s, directory, { person: { personId, staff: true }, smoke: false },
       { ...target, kind: "scope", fields: { title: "Shipping" } }))
-      .toEqual({ error: expect.stringContaining("single tracker"), stale: true });
+      .toEqual({ error: trackerSetupError, stale: true });
     expect(counts()).toEqual(before);
   } finally { db.close(); }
 });

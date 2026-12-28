@@ -13,7 +13,7 @@ export type ScopingInput = Target & {
 };
 export class ScopingAccessError extends UsageError {}
 
-export const trackerSetup = "Set up a single tracker project for this initiative before editing Scoping.";
+export const trackerSetup = "The planning items of this initiative are not in one tracker project. Ask an administrator to correct this.";
 
 function read<T>(query: PromiseLike<T[]>, lock: boolean) {
   return lock ? (query as unknown as { for(mode: "update"): Promise<T[]> }).for("update") : query;
