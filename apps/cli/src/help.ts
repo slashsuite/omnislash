@@ -1823,7 +1823,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         usage: ["role end <team> <role> [--reason idle|context|gone|manual|superseded]"],
         flags: [{ flag: "--reason <r>", description: "End reason: idle, context, gone, manual (default), superseded" }],
         examples: ["role end core architect --reason manual", "role end core architect --reason context"],
-        notes: ["Context starts the next eligible architect immediately. Use manual to stop. Launch failure exits 1."],
+        notes: ["Context ends the run. New work or an explicit start wakes the architect with the saved note."],
       },
       brief: {
         summary: "Print the computed start brief for a team role",

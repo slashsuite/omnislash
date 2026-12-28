@@ -217,9 +217,8 @@ async function endHeld(
     }
     if (run.role === "architect" && await pendingHandoff(backend, team)) return kept("handoff acknowledgment pending");
     const ended = async (reason: RoleRunEndReason, why: string, unpin: T3Seam | null): Promise<void> => {
-      const { finishEnd } = await import("./commands/role.ts");
-      const ended = await finishEnd(backend, team, run, reason, unpin, hold, nightLocked, now);
-      if (ended.handoff) r.handoff = ended.handoff;
+      const { recordRoleEnd } = await import("./commands/role.ts");
+      await recordRoleEnd(backend, team, run, reason, unpin);
       r.result = "ended";
       r.end_reason = reason;
       r.reason = why;

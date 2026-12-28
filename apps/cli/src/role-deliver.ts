@@ -85,7 +85,7 @@ async function deliverHeld(
   const { startRoleRun } = await import("./commands/role.ts");
   if (role === "architect") {
     const { pendingHandoff } = await import("./role-handoff.ts");
-    if (await pendingHandoff(backend, team)) return { kind: "held" };
+    if (await pendingHandoff(backend, team, hold)) return { kind: "held" };
   }
   const host = roleHost(backend);
   const [open] = await backend.open(team, role);

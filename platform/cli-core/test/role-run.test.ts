@@ -174,7 +174,7 @@ async function bindSeat(store: Store, f: FakeT3Install, role = "architect", thre
 
 const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
   [
-    "context end immediately opens one successor with note and steps, manual start reuses it",
+    "context end saves note and steps for concurrent manual starts",
     async h => {
       const f = t3();
       expect((await addProject(h.run, "rotation", "--kind", "side", "--team", "t")).code).toBe(0);
@@ -182,14 +182,13 @@ const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
       expect((await h.run(start)).code).toBe(0);
       expect((await h.run(["role", "note", "t", "architect", "--body", "handover text"])).code).toBe(0);
       expect((await h.run(["role", "next", "t", "architect", "add", "finish this"])).code).toBe(0);
-      f.seam.pin = async () => { throw new Error("private upstream detail"); };
       const result = await h.run(["role", "end", "t", "architect", "--reason", "context", "--json"]);
       expect(result.code).toBe(0);
-      expect(JSON.parse(result.out)).toMatchObject({ run: { id: 1, end_reason: "context" }, handoff: { successorRunId: 2, pinWarning: "successor could not be pinned" } });
-      expect(result.out).not.toContain("private upstream detail");
+      expect(JSON.parse(result.out)).toMatchObject({ run: { id: 1, end_reason: "context" } });
+      expect(f.launches).toHaveLength(1);
+      expect((await h.runTwo(start, start)).codes).toEqual([0, 0]);
       expect(f.launches[1]!.message).toContain("handover text");
       expect(f.launches[1]!.message).toContain("finish this");
-      expect((await h.runTwo(start, start)).codes).toEqual([0, 0]);
       expect(f.launches).toHaveLength(2);
       expect((await openRoleRuns(h.store, "t"))[0]!.id).toBe(2);
       expect((await h.run(["role", "end", "t", "architect"])).code).toBe(0);
@@ -202,7 +201,7 @@ const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
       const f = t3();
       await h.run(["role", "start", "t", "architect"]);
       const result = await h.run(["role", "end", "t", "architect", "--reason", "context"]);
-      expect(result.out).toContain("skipReason=empty team");
+      expect(result.code).toBe(0);
       expect(f.launches).toHaveLength(1);
     },
   ],
