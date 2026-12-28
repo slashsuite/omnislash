@@ -1,6 +1,7 @@
 // Every project belongs to a team: project add needs --team, an existing name keeps its team, ob add never
 // registers a project, team move/leave/rm keep every project in a team, and `ob t3 doctor` names a project in no team.
 // The local half runs on a throwaway SQLite store; the API half sends the CLI's requests through the real server.
+import { ensureTracker } from "../../../apps/cli/src/scoping-plan.ts";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
@@ -197,5 +198,20 @@ describe("teams over the API", () => {
       expect(added.err).toContain("ob project add ghost --kind <k> --team <team>");
       expect(await teamOf(run, "ghost")).toBeUndefined();
     });
+  });
+});
+
+test("store and API doctors exempt only exact internal Scoping trackers", async () => {
+  await withApi(async (deps, store) => {
+    const run = (args: string[]) => runCli(freshDbPath(), args, deps);
+    const p = store.t.project;
+    await ensureTracker(store, "live");
+    await ensureTracker(store, "test");
+    expect(await projectsInNoTeam(store)).toEqual([]);
+    expect((await teamsStage(run)).ok).toBe(true);
+    await store.q.update(p).set({ display_name: "Other" }).where(eq(p.id, "jasper-live"));
+    await store.q.update(p).set({ status: "paused" }).where(eq(p.id, "jasper-test"));
+    expect(await projectsInNoTeam(store)).toEqual(["jasper-live", "jasper-test"]);
+    expect((await teamsStage(run)).detail).toBe("in no team: jasper-live, jasper-test");
   });
 });

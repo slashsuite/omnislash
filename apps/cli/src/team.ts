@@ -301,15 +301,26 @@ export async function leaveTeam(db: Database | Store, projects: string[]): Promi
   );
 }
 
+export const trackerNames = { "jasper-live": "Projects (Live)", "jasper-test": "Projects (Test)" };
+
+export function isScopingTracker(p: {
+  id: string; name: string; display_name: string | null; kind: string; status: string;
+  team_name: string | null; key: string | null; git_remote: string | null;
+}) {
+  return (p.id === "jasper-live" || p.id === "jasper-test") && p.name === p.id &&
+    p.display_name === trackerNames[p.id] && p.kind === "side" && p.status === "active" &&
+    p.team_name === null && p.key === null && p.git_remote === null;
+}
+
 /** The active projects (not archived; paused and moving count) that are in no team, by id. */
 export async function projectsInNoTeam(db: Database | Store): Promise<string[]> {
   const s = asStore(db);
-  const rows = (await s.q
-    .select({ id: s.t.project.id })
+  const rows = await s.q
+    .select()
     .from(s.t.project)
     .where(and(isNull(s.t.project.team_name), ne(s.t.project.status, "archived")))
-    .orderBy(asc(s.t.project.id))) as Array<{ id: string }>;
-  return rows.map((r) => r.id);
+    .orderBy(asc(s.t.project.id));
+  return rows.filter(r => !isScopingTracker(r)).map(r => r.id);
 }
 
 export type RemoveTeamResult =

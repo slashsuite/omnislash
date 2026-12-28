@@ -796,9 +796,10 @@ async function apiT3(ctx: ApiCtx): Promise<void> {
 	// the API -- so the join is answered from the endpoint while the THREADS are read here, where T3 is.
 	const restore = __setT3RowSource(apiT3RowSource(ctx.client));
 	// The doctor's "teams" stage reads the projects over the API, since the local store is unreachable here.
+	const { isScopingTracker } = await import("../team.ts");
 	const restoreTeams = __setNoTeamSource(async () =>
 		(await ctx.client.projects()).projects
-			.filter((p) => !p.team_name && p.status !== "archived")
+			.filter((p) => !p.team_name && p.status !== "archived" && !isScopingTracker(p))
 			.map((p) => p.id)
 			.sort(),
 	);

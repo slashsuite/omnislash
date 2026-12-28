@@ -103,7 +103,7 @@ function RegisterList({ owner: initialOwner, view, register, editor, edit, addBu
   edit: (draft: Draft) => void;
   addButton: React.RefObject<HTMLButtonElement | null>;
 }) {
-  const addKind = register === "scope" ? undefined : recordKinds[register];
+  const addKind = recordKinds[register];
   const heading = useRef<HTMLHeadingElement>(null);
   const [selected, select] = useState<{ row: Row; trigger: HTMLButtonElement }>();
   const [query, search] = useState("");
@@ -240,16 +240,20 @@ function ItemDialog({ row, trigger, register, editor, heading, close }: {
       </div>}
       {row.owner && <p>Owner · {row.owner}</p>}
       {row.meta && <p>{row.meta}</p>}
-      {(row.answer || (register === "questions" && !row.open)) && <div>
-        <h3 className="font-semibold">{register === "questions" ? "Answer" : "Outcome"}</h3>
-        <p className="whitespace-pre-wrap">{row.answer || "No answer recorded."}</p>
+      {(row.answer || ((register === "questions" || register === "risks") && !row.open)) && <div>
+        <h3 className="font-semibold">{register === "questions" ? "Answer" : register === "risks" ? "Resolution" : "Outcome"}</h3>
+        <p className="whitespace-pre-wrap">{row.answer || (register === "risks" ? "No resolution recorded." : "No answer recorded.")}</p>
       </div>}
       {record && <div className="flex flex-wrap items-center gap-3">
-        <button className={control} onClick={() => edit({ origin: register, kind: record.kind, row: record })}>Edit</button>
+        <button className={control + " min-h-11"} onClick={() => edit({ origin: register, kind: record.kind, row: record })}>Edit</button>
         {register === "actions" && <Button onClick={() => edit({ origin: register, kind: record.kind, row: record, open: !row.open })}>
           {row.open ? "Mark as closed" : "Reopen"}
         </Button>}
-        {register === "questions" && row.open && <Button onClick={() => edit({ origin: register, kind: record.kind, row: record, answer: true })}>Answer and close</Button>}
+        {(register === "questions" || register === "risks") && !row.open &&
+          <Button className="min-h-11" onClick={() => edit({ origin: register, kind: record.kind, row: record, open: true })}>
+            {register === "risks" ? "Reopen risk" : "Reopen question"}
+          </Button>}
+        {(register === "questions" || register === "risks") && row.open && <Button className="min-h-11" onClick={() => edit({ origin: register, kind: record.kind, row: record, answer: true })}>{register === "risks" ? "Resolve risk" : "Answer and close"}</Button>}
       </div>}
     </>}
   </dialog>;

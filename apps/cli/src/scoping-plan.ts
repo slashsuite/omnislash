@@ -1,3 +1,5 @@
+import { isScopingTracker, trackerNames } from "./team.ts";
+import { UsageError } from "./errors.ts";
 import { scopingEdit } from "./scoping-guard.ts";
 import { and, eq, sql } from "drizzle-orm";
 import type { Store } from "./db/store.ts";
@@ -13,6 +15,20 @@ const setup = "Set up a single tracker project for this initiative before editin
 
 function read<T>(query: PromiseLike<T[]>, lock: boolean) {
   return lock ? (query as unknown as { for(mode: "update"): Promise<T[]> }).for("update") : query;
+}
+
+export function trackerId(workspace: Target["workspace"]) {
+  return workspace === "live" ? "jasper-live" : "jasper-test";
+}
+
+export async function ensureTracker(s: Store, workspace: Target["workspace"]) {
+  const id = trackerId(workspace);
+  const { project } = s.t;
+  await s.q.insert(project).values({
+    id, name: id, display_name: trackerNames[id], kind: "side", created_at: new Date().toISOString(),
+  }).onConflictDoNothing();
+  const [row] = await read(s.q.select().from(project).where(eq(project.id, id)), s.kind === "postgres");
+  if (!row || !isScopingTracker(row)) throw new UsageError(setup);
 }
 
 export async function scopingAccess(s: Store, directory: StaffDirectory, personId: number, target: Target, writing = false) {
@@ -37,10 +53,12 @@ export async function scopingAccess(s: Store, directory: StaffDirectory, personI
     return { error: "Editing requires an active, unfrozen release in Scoping." } as const;
   const owners = await read(s.q.select({ project: item.project_id }).from(d)
     .innerJoin(item, eq(item.id, d.item_id)).where(eq(d.initiative, initiative)), lock);
-  const id = owners[0]?.project;
+  const id = owners.length ? owners[0]!.project : trackerId(workspace);
   if (!id || owners.some(x => x.project !== id)) return { error: setup } as const;
   const [owner] = await read(s.q.select().from(project).where(eq(project.id, id)), lock);
-  if (!owner) return { error: setup } as const;
-  if (owner.status === "moving") return { error: "The tracker project is moving. Editing is paused." } as const;
+  if (!owner && owners.length) return { error: setup } as const;
+  if (owner?.status === "moving") return { error: "The tracker project is moving. Editing is paused." } as const;
+  if (Object.hasOwn(trackerNames, id) && (id !== trackerId(workspace) || (owner && !isScopingTracker(owner))))
+    return { error: setup } as const;
   return { project: id } as const;
 }

@@ -1,0 +1,38 @@
+import { expect, test } from "bun:test";
+import { eq } from "drizzle-orm";
+import { planAdd, planList } from "../../../apps/cli/src/commands/plan.ts";
+import { sqliteStoreFor } from "../../../apps/cli/src/db/store.ts";
+import { ensureTracker, scopingAccess } from "../../../apps/cli/src/scoping-plan.ts";
+import { saveScoping } from "../../../apps/cli/src/scoping-save-planning.ts";
+import { freshDb } from "../../../apps/cli/test/helpers.ts";
+import { preparePackage } from "../../../apps/cli/test/package-snapshot-story.ts";
+import { emptyScoping } from "../../../apps/cli/test/scoping-plan-story.ts";
+
+test("reserved tracker collisions refuse reads and saves even after insert conflict", async () => {
+  const db = freshDb();
+  try {
+    const s = sqliteStoreFor(db);
+    const { directory, personId, events } = await preparePackage(s);
+    const target = await emptyScoping(s, directory, "live");
+    const add = () => saveScoping(s, directory, personId, { ...target, kind: "scope", fields: { title: "Shipping" } });
+    const p = s.t.project;
+    await ensureTracker(s, "live");
+    const match = eq(p.id, "jasper-live");
+    const [original] = await s.q.select().from(p).where(match);
+    if (!original) throw new Error("Missing Live tracker");
+    for (const patch of [{ name: "different" }, { display_name: null }, { kind: "home" }, { team_name: "other" },
+      { key: "ZZ" }, { git_remote: "remote" }, { status: "paused" }, { status: "moving" }, { status: "archived" }]) {
+      await s.q.update(p).set({ ...original, ...patch }).where(match);
+      expect((await scopingAccess(s, directory, personId, target)).error).toMatch(/tracker/);
+      await expect(add()).rejects.toThrow("tracker");
+      await expect(ensureTracker(s, "live")).rejects.toThrow("single tracker");
+      expect(await s.q.select().from(p).where(match)).toEqual([{ ...original, ...patch }]);
+    }
+    expect(await planList(s, { initiative: target.initiative })).toHaveLength(0);
+    await ensureTracker(s, "test");
+    await planAdd(s, { initiative: target.initiative, release: target.release, kind: "risk", title: "Stock", project: "jasper-test" });
+    await expect(add()).rejects.toThrow("single tracker");
+    expect(await planList(s, { initiative: target.initiative })).toHaveLength(1);
+    expect(await events()).toHaveLength(0);
+  } finally { db.close(); }
+});

@@ -167,7 +167,7 @@ it("shows a closed question's answer to readers and never offers to answer it ag
 
 it.each(["decisions", "signoffs"] as const)("shows the outcome for %s and filters only conditions by status", register => {
   const entry = { open: false, outcome: "Verified", key: second.key, title: "When?", owner: "Dispatch", due: "2027-01-12" };
-  render(<ScopingPage register={register} view={{ ...view, [register]: [entry] }} editor={fixture()} />);
+  render(<ScopingPage register={register} view={{ ...view, [register]: [entry] }} />);
   if (register === "signoffs") {
     fireEvent.change(screen.getByLabelText("Status"), { target: { value: "Closed" } });
     expect(button(/When/).textContent).toContain("Closed");
@@ -211,4 +211,34 @@ it("lets readers inspect actions without changing them", () => {
   fireEvent.click(button(/Send instructions/));
   expect(screen.getByRole("dialog")).toBeTruthy();
   expect(screen.queryByRole("button", { name: /Edit|Mark as closed|Reopen|Add/ })).toBeNull();
+});
+
+it.each(["risks", "questions"] as const)("reopens closed %s without resubmitting blocking or resolution", async register => {
+  const editor = fixture();
+  const risk = register === "risks";
+  const kind = risk ? "risk" : "question";
+  const data = { ...view, [register]: [{ ...view.questions[1]!, open: false }] };
+  const { rerender } = render(<ScopingPage register={register} view={data} />);
+  open();
+  screen.getByText(risk ? "No resolution recorded." : "No answer recorded.");
+  expect(screen.queryByRole("button", { name: /Edit|Reopen|Resolve risk|Answer and close/ })).toBeNull();
+  fireEvent.click(button("Close"));
+  rerender(<ScopingPage register={register} view={data} editor={editor} />);
+  open();
+  expect(screen.queryByRole("button", { name: /Resolve risk|Answer and close/ })).toBeNull();
+  fireEvent.click(button("Reopen " + kind));
+  screen.getByText(/is removed from this page/);
+  fireEvent.click(button("Reopen"));
+  await waitFor(() => expect(editor.save).toHaveBeenCalledWith({ kind, id: risk ? "other" : "second", expect: 7, fields: {}, open: true }));
+});
+
+it("resolves an open risk with text at its original revision", async () => {
+  const editor = fixture();
+  render(<ScopingPage register="risks" view={{ ...view, risks: view.questions }} editor={editor} />);
+  open();
+  expect(screen.queryByText("Reopen risk")).toBeNull();
+  fireEvent.click(button("Resolve risk"));
+  fireEvent.change(screen.getByLabelText("How was this risk resolved?"), { target: { value: "Checked" } });
+  fireEvent.click(button("Resolve risk"));
+  await waitFor(() => expect(editor.save).toHaveBeenCalledWith({ kind: "risk", id: "other", expect: 7, fields: {}, resolution: "Checked" }));
 });

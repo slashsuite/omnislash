@@ -9,12 +9,14 @@ export type Editor = {
   save: (change: Pick<ScopingInput, "kind" | "id" | "expect" | "fields" | "resolution" | "open">) => Promise<SaveResult>;
   reload: () => Promise<void>;
 };
-const control = "block w-full min-w-0 rounded border border-current/20 bg-transparent p-2";
-const button = "rounded border border-current/20 px-3 py-2 disabled:opacity-50";
+const control = "min-h-11 block w-full min-w-0 rounded border border-current/20 bg-transparent p-2";
+const button = "min-h-11 rounded border border-current/20 px-3 py-2 disabled:opacity-50";
 
 export const recordKinds: Partial<Record<Register, string>> = {
-  scope: "scope", requirements: "requirement", acceptance: "criterion", questions: "question", actions: "action", risks: "risk",
+  decisions: "decision", signoffs: "signoff", scope: "scope", requirements: "requirement", acceptance: "criterion", questions: "question", actions: "action", risks: "risk",
 };
+
+const names: Record<string, string> = { scope: "scope item", criterion: "acceptance criterion", signoff: "sign-off condition" };
 
 // Keep the revision that populated the form even if the router refreshes its loader.
 export type Draft = { kind: string; answer?: true; open?: boolean; origin: Register; row: Editor["records"][number] | undefined };
@@ -29,19 +31,21 @@ export function ScopingEditor({ records, save, reload, register, draft, edit, ca
 }) {
   const answer = useRef<HTMLTextAreaElement>(null);
   const first = useRef<HTMLInputElement>(null);
-  const scopeState = useRef<HTMLSelectElement>(null);
   const confirm = useRef<HTMLButtonElement>(null);
   const opened = useRef(false);
   useEffect(() => {
     if (draft) {
       opened.current = true;
-      (answer.current ?? first.current ?? scopeState.current ?? confirm.current)?.focus();
+      (answer.current ?? first.current ?? confirm.current)?.focus();
     } else if (opened.current) addButton?.current?.focus();
   }, [draft, addButton]);
   const [pending, wait] = useState(false);
   const [result, report] = useState<SaveResult>({});
   if (!draft) return null;
   const { row, kind, open } = draft;
+  const confirmation = kind === "question" ? "Reopen this question? Its current answer is removed from this page." :
+    kind === "risk" ? "Reopen this risk? Its current resolution is removed from this page." :
+    open ? "Reopen this action?" : "Mark this action as closed?";
   const value = (name: string) => String(row?.fields[name] ?? "");
   const link = (name: string, label: string, target: string) => (
     <label>{label}
@@ -62,7 +66,7 @@ export function ScopingEditor({ records, save, reload, register, draft, edit, ca
       if (form) {
         const data = new FormData(form);
         const fields: ScopingInput["fields"] = {};
-        if (!draft?.answer) {
+        if (!draft?.answer && open === undefined) {
           data.forEach((v, k) => { fields[k] = String(v); });
           if (kind === "question" || kind === "risk") fields.blocking = data.has("blocking");
         }
@@ -81,16 +85,17 @@ export function ScopingEditor({ records, save, reload, register, draft, edit, ca
     {!active && <p>Resume your draft in {labels[draft.origin]} or cancel it there before starting another.</p>}
     <form hidden={!active} onSubmit={e => { e.preventDefault(); void submit(e.currentTarget); }}>
       <fieldset disabled={pending} className="grid min-w-0 grid-cols-1 gap-3">
-        <legend className={cancel ? "sr-only" : "mb-3 font-semibold"}>{row ? row.key + " · " + row.title : "New " + kind}</legend>
-        {open !== undefined ? <p>{open ? "Reopen this action?" : "Mark this action as closed?"}</p> :
-          draft.answer ? <label>Answer<textarea ref={answer} className={control} required rows={5} name="resolution" /></label> :
-          kind === "scope" ? <label>Scope state
-          <select ref={scopeState} className={control} name="scope_state" defaultValue={value("scope_state")}>
-            <option value="">To decide</option><option value="proposed">Proposed</option>
-            <option value="in">In</option><option value="out">Out</option>
-          </select>
-        </label> : <>
+        <legend className={cancel ? "sr-only" : "mb-3 font-semibold"}>{row ? row.key + " · " + row.title : "New " + (names[kind] ?? kind)}</legend>
+        {open !== undefined ? <p>{confirmation}</p> :
+          draft.answer ? <label>{kind === "risk" ? "How was this risk resolved?" : "Answer"}<textarea ref={answer} className={control} required rows={5} name="resolution" /></label> :
+        <>
           <label>Title<input ref={first} className={control} required name="title" defaultValue={row?.title} /></label>
+          {kind === "scope" && <label>Status
+            <select className={control} name="scope_state" defaultValue={value("scope_state")}>
+              <option value="">To decide</option><option value="proposed">Proposed</option>
+              <option value="in">In</option><option value="out">Out</option>
+            </select>
+          </label>}
           {kind === "requirement" && <>
             <label>Priority<select className={control} required name="priority" defaultValue={value("priority") || "must"}>
               <option value="must">Must</option><option value="should">Should</option><option value="could">Could</option>
@@ -105,15 +110,17 @@ export function ScopingEditor({ records, save, reload, register, draft, edit, ca
           {kind === "criterion" && link("covers", "Covers", "requirement")}
           {kind === "question" && link("test", "Test", "criterion")}
           {(kind === "question" || kind === "risk") &&
-            <label><input type="checkbox" name="blocking" defaultChecked={!row || !!row.fields.blocking} /> Blocking</label>}
-          <label>Owner<input className={control} name="owner" defaultValue={value("owner")} /></label>
-          <label>Due<input className={control} name="due" type="date" defaultValue={value("due")} /></label>
+            <label className="flex min-h-11 items-center gap-2"><input type="checkbox" name="blocking" defaultChecked={!row || !!row.fields.blocking} /> Blocking</label>}
+          {kind !== "scope" && <>
+            <label>Owner<input className={control} name="owner" defaultValue={value("owner")} /></label>
+            <label>Due<input className={control} name="due" type="date" defaultValue={value("due")} /></label>
+          </>}
         </>}
         {unavailable && <p role="alert">This record is no longer editable.</p>}
         {result.error && <p role="alert">{result.error}</p>}
         <div className="flex flex-wrap gap-2">
           <button ref={confirm} className={button} disabled={result.stale || unavailable} type="submit">
-            {pending ? "Saving…" : open !== undefined ? (open ? "Reopen" : "Mark as closed") : draft.answer ? "Answer and close" : "Save"}
+            {pending ? "Saving…" : open !== undefined ? (open ? "Reopen" : "Mark as closed") : draft.answer ? (kind === "risk" ? "Resolve risk" : "Answer and close") : "Save"}
           </button>
           <button className={button} type="button" onClick={cancel ?? (() => { edit(undefined); report({}); })}>Cancel</button>
           {result.stale && <button className={button} type="button" onClick={() => void submit()}>Reload Scoping</button>}
