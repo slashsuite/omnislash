@@ -431,9 +431,8 @@ describe("the end pass", () => {
     const res = await endPass(storeRoleBackend(h.store), storeInboxBackend(h.store), () => t3Seam(), "t", deps(c, { contextTokens: () => 200_000 }));
     expect(res).toMatchObject([{ result: "ended", end_reason: "context" }]);
     expect(fake!.sends[0]!.message).toContain("passed 200k tokens");
-    expect(res[0]!.handoff).toMatchObject({ successorRunId: 2, readyAt: new Date(c.now()).toISOString() });
-    expect(fake!.launches).toHaveLength(1);
-    expect((await allRuns(h.store))[0]!.note_shown_at).not.toBeNull();
+    expect(fake!.launches).toHaveLength(0);
+    expect((await allRuns(h.store))[0]!.note_shown_at).toBeNull();
   });
 });
 
@@ -532,57 +531,43 @@ describe("a send that meets the tick's end", () => {
         await send(h, "stored only");
       });
       expect(await end(h, c, patch)).toMatchObject([want]);
-      expect((await messages(h.store))[0]!.read_at === null).toBe(want.result === "kept");
-      if (want.result === "ended") expect(fake!.launches[0]!.message).toContain("stored only");
+      expect((await messages(h.store))[0]!.read_at).toBeNull();
+      expect(fake!.launches).toHaveLength(0);
     }
   });
 
-  for (const mode of ["night", "paused", "mixed", "unknown", "threadless"] as const) {
-    test(`explicit context end checks eligibility after settlement: ${mode}`, async () => {
+  for (const mode of ["night", "threadless"] as const) {
+    test(`explicit context end stays idle after settlement: ${mode}`, async () => {
       const h = await local();
       const b = storeRoleBackend(h.store);
+      fake = installFakeT3([REPO]);
       if (mode === "threadless") await b.mark("t", "architect", t3BaseUrl(), hostname());
       else await openRun(h, "architect");
       if (mode === "night") {
         const { startNight } = await import("../../../apps/cli/src/night.ts");
         await startNight(h.store, { until: new Date(Date.now() + 3600000).toISOString(), host: hostname() });
       }
-      if (mode === "paused" || mode === "mixed") expect((await h.run(["project", "pause", "endp"])).code).toBe(0);
-      if (mode === "mixed") expect((await addProject(h.run, "other", "--kind", "side", "--team", "t")).code).toBe(0);
-      if (mode === "unknown") b.team.projects = async () => [];
       const result = await endOpenRoleRun(b, "t", "architect", "context", async () => fake!.seam);
       expect(result.ended_at).not.toBeNull();
-      expect(result.handoff?.failure).toBeUndefined();
-      if (mode === "mixed") expect(result.handoff?.successorRunId).toBe(2);
-      else expect(result.handoff?.skipReason).toBeTruthy();
-      expect((await b.open("t")).length).toBe(mode === "mixed" ? 1 : 0);
+      expect(fake!.launches).toHaveLength(0);
+      expect(await b.open("t")).toHaveLength(0);
     });
   }
 
-  test("a manual start waiting on context settlement reuses the successor", async () => {
+  test("a manual start waiting on context settlement opens the next run", async () => {
     const h = await local();
     await openRun(h, "architect");
     const b = storeRoleBackend(h.store);
     const s = fake!.seam;
-    const launch = s.launch;
+    const settle = s.settle;
     let concurrent: ReturnType<typeof startRoleRun> | undefined;
-    s.launch = async input => {
+    s.settle = async id => {
       concurrent = startRoleRun(b, "t", "architect", s);
-      return launch(input);
+      return settle(id);
     };
-    const ended = await endOpenRoleRun(b, "t", "architect", "context", async () => s);
-    expect((await concurrent)?.run.id).toBe(ended.handoff?.successorRunId);
+    await endOpenRoleRun(b, "t", "architect", "context", async () => s);
+    expect((await concurrent)?.run.id).toBe(2);
     expect(fake!.launches).toHaveLength(1);
-  });
-
-  test("an expired night lock uses the handoff clock", async () => {
-    const h = await local();
-    await openRun(h, "architect");
-    const { startNight } = await import("../../../apps/cli/src/night.ts");
-    const until = Date.now() + 3600000;
-    await startNight(h.store, { until: new Date(until).toISOString(), host: hostname() });
-    const result = await endOpenRoleRun(storeRoleBackend(h.store), "t", "architect", "context", async () => fake!.seam, { now: () => until + 1000 });
-    expect(result.handoff?.successorRunId).toBe(2);
   });
 
   test("a confirmed missing predecessor ends without launching, a busy refusal keeps ownership", async () => {
@@ -595,25 +580,33 @@ describe("a send that meets the tick's end", () => {
     await expect(end()).rejects.toThrow("busy");
     expect(await b.open("t")).toHaveLength(1);
     s.settle = async () => { throw new T3Error("refused", "gone", undefined, "thread_not_found"); };
-    expect((await end()).handoff?.skipReason).toBe("threadless predecessor");
+    expect((await end()).end_reason).toBe("context");
     expect(await b.open("t")).toHaveLength(0);
     expect(fake!.launches).toHaveLength(0);
   });
 
-  test("a confirmed absent launch recovers once after the grace period, never from an incomplete listing", async () => {
+  async function legacyLaunch(h: Harness, inboxIds: number[] = []) {
+    const b = storeRoleBackend(h.store);
+    const ended = await endOpenRoleRun(b, "t", "architect", "context", async () => fake!.seam);
+    const { run } = await b.mark("t", "architect", t3BaseUrl(), hostname());
+    await setConfig(h.store, "role_handoff_t", JSON.stringify({
+      predecessor: 1, predecessorThread: ended.thread_id, endedAt: ended.ended_at, attempts: 1,
+      launch: { machine: hostname(), t3_host: t3BaseUrl(), startedAt: run.started_at, runId: run.id,
+        projectId: "proj-0", clientRequestId: "legacy-request", title: "architect", noteRun: null, inboxIds, steps: [] },
+    }));
+  }
+
+  test("a confirmed absent launch clears after the grace period, never from an incomplete listing", async () => {
     const h = await local();
     await openRun(h, "architect");
     const b = storeRoleBackend(h.store);
     const s = fake!.seam;
-    const launch = s.launch;
-    s.launch = async () => { throw new T3Error("unreachable", "timeout"); };
     const c = clock();
-    await endOpenRoleRun(b, "t", "architect", "context", async () => s, c);
-    const { recoverHandoff } = await import("../../../apps/cli/src/role-handoff.ts");
-    const remote = await recoverHandoff({ ...b, host: () => "other-machine" }, "t", async () => { throw new Error("wrong T3"); }, c.now);
+    await legacyLaunch(h);
+    const { reconcileHandoff } = await import("../../../apps/cli/src/role-handoff.ts");
+    const remote = await reconcileHandoff({ ...b, host: () => "other-machine" }, "t", async () => { throw new Error("wrong T3"); }, c.now);
     expect(remote?.handoff.skipReason).toBe("launch belongs to another machine");
-    const recover = () => recoverHandoff(b, "t", async () => s, c.now);
-    s.launch = launch;
+    const recover = () => reconcileHandoff(b, "t", async () => s, c.now);
     expect((await recover())?.handoff.failure).toBeTruthy();
     await c.sleep(600000);
     const list = s.list;
@@ -628,8 +621,9 @@ describe("a send that meets the tick's end", () => {
     s.list = async opts => ({ ...page, threads: page.threads.slice(opts.cursor ?? 0, (opts.cursor ?? 0) + 1), nextCursor: (opts.cursor ?? 0) < 2 ? (opts.cursor ?? 0) + 1 : null });
     expect((await recover())?.handoff.failure).toBeTruthy();
     old.createdAt = "2020-01-01T00:00:00.000Z";
-    expect((await recover())?.handoff.successorRunId).toBe(4);
-    expect(fake!.launches).toHaveLength(2);
+    expect((await recover())?.handoff.skipReason).toBe("launch absent");
+    expect(await b.open("t", "architect")).toHaveLength(0);
+    expect(fake!.launches).toHaveLength(1);
     expect(await recover()).toBeNull();
   });
 
@@ -648,8 +642,8 @@ describe("a send that meets the tick's end", () => {
     const h = await local();
     await openRun(h, "architect");
     await writeRoleNote(h.store, "t", "architect", "pending");
-    fake!.seam.launch = async () => { throw new T3Error("refused", "unavailable"); };
-    expect((await h.run(["role", "end", "t", "architect", "--reason", "context"])).code).toBe(1);
+    expect((await h.run(["role", "end", "t", "architect", "--reason", "context"])).code).toBe(0);
+    await setConfig(h.store, "role_handoff_t", JSON.stringify({ attempts: 1, predecessor: 1, endedAt: ago(1) }));
     const cancelled = await h.run(["role", "end", "t", "architect", "--json"]);
     expect(JSON.parse(cancelled.out)).toMatchObject({ recoveryCancelled: true });
     expect((await h.run(["role", "tick", "--team", "t"])).code).toBe(0);
@@ -680,26 +674,31 @@ describe("a send that meets the tick's end", () => {
     await openRun(h, "architect");
     const b = storeRoleBackend(h.store);
     const s = fake!.seam;
-    const launch = s.launch;
-    s.launch = async input => { await launch(input); throw new T3Error("unreachable", "timeout"); };
-    await endOpenRoleRun(b, "t", "architect", "context", async () => s);
+    await legacyLaunch(h);
+    fake!.threads.push({ ...fake!.threads[0]!, threadId: "legacy", title: "legacy-request", settled: false, latestRunId: "turn" });
     await b.update("t", 2, { end_reason: "manual" });
-    const { recoverHandoff } = await import("../../../apps/cli/src/role-handoff.ts");
-    expect((await recoverHandoff(b, "t", async () => s))?.handoff.skipReason).toBe("successor already ended");
+    const { reconcileHandoff } = await import("../../../apps/cli/src/role-handoff.ts");
+    expect((await reconcileHandoff(b, "t", async () => s))?.handoff.skipReason).toBe("successor already ended");
     expect(fake!.threads[1]!.settled).toBe(true);
-    expect(fake!.launches).toHaveLength(1);
-    expect(await recoverHandoff(b, "t", async () => s)).toBeNull();
+    expect(fake!.launches).toHaveLength(0);
+    expect(await reconcileHandoff(b, "t", async () => s)).toBeNull();
   });
 
-  test("a large handoff queues overflow instead of acknowledging bodies absent from the seed", async () => {
-    const h = await local();
-    await openRun(h, "architect");
-    for (let i = 0; i < 12; i++) await send(h, String(i).padEnd(1000, "x"));
-    const result = await endOpenRoleRun(storeRoleBackend(h.store), "t", "architect", "context", async () => fake!.seam);
-    expect(result.handoff?.successorRunId).toBe(2);
-    expect(fake!.sends).toHaveLength(8);
-    expect((await messages(h.store)).every(m => m.read_at)).toBe(true);
-  });
+  for (const mode of ["delivery", "manual start"]) {
+    test(`the first ${mode} after retirement queues overflow outside the brief`, async () => {
+      const h = await local();
+      await openRun(h, "architect");
+      if (mode === "manual start") await writeRoleNote(h.store, "t", "architect", "saved");
+      for (let i = 0; i < 12; i++) await send(h, String(i).padEnd(1000, "x"));
+      await endOpenRoleRun(storeRoleBackend(h.store), "t", "architect", "context", async () => fake!.seam);
+      expect((await messages(h.store)).every(m => !m.read_at)).toBe(true);
+      if (mode === "delivery") expect((await deliver(h)).kind).toBe("started");
+      else await startRoleRun(storeRoleBackend(h.store), "t", "architect", fake!.seam);
+      expect(fake!.launches).toHaveLength(1);
+      expect(fake!.sends).toHaveLength(8);
+      expect((await messages(h.store)).every(m => m.read_at)).toBe(true);
+    });
+  }
 
   test("a note turn longer than T3's wait cap is polled before settlement", async () => {
     const h = await local();
@@ -710,7 +709,7 @@ describe("a send that meets the tick's end", () => {
       expect(ms).toBe(45000);
       return { runId: null, status: "idle", timedOut: ++calls === 1 };
     };
-    expect((await end(h, c, CONTEXT))[0]!.handoff?.successorRunId).toBe(2);
+    expect((await end(h, c, CONTEXT))[0]!.result).toBe("ended");
     expect(calls).toBe(2);
   });
 
@@ -721,19 +720,19 @@ describe("a send that meets the tick's end", () => {
     const b = storeRoleBackend(h.store);
     b.readMessages = async () => { throw new Error("store unavailable"); };
     const s = fake!.seam;
-    const ended = await endOpenRoleRun(b, "t", "architect", "context", async () => s);
-    expect(ended.handoff?.failure).toContain("verify run 2");
+    await legacyLaunch(h, [(await messages(h.store))[0]!.id]);
+    fake!.threads.push({ ...fake!.threads[0]!, threadId: "legacy", title: "legacy-request", settled: false, latestRunId: "turn" });
+    const { reconcileHandoff } = await import("../../../apps/cli/src/role-handoff.ts");
+    expect((await reconcileHandoff(b, "t", async () => s))?.handoff.failure).toContain("verify run 2");
     expect((await messages(h.store))[0]!.read_at).toBeNull();
-    const { recoverHandoff } = await import("../../../apps/cli/src/role-handoff.ts");
-    const recovered = await recoverHandoff(storeRoleBackend(h.store), "t", async () => s);
+    const recovered = await reconcileHandoff(storeRoleBackend(h.store), "t", async () => s);
     expect(recovered?.handoff.successorRunId).toBe(2);
-    expect(fake!.launches).toHaveLength(1);
-    expect(fake!.launches[0]!.message).toContain("first line\nsecond line");
+    expect(fake!.launches).toHaveLength(0);
     expect(fake!.sends).toHaveLength(0);
     expect((await messages(h.store))[0]!.read_at).not.toBeNull();
   });
 
-  test("context rotation drains late messages under the same hold and excludes competing delivery", async () => {
+  test("delivery after context retirement drains late messages under the same hold and excludes competing delivery", async () => {
     const h = await local();
     await openRun(h, "architect");
     const b = storeRoleBackend(h.store);
@@ -750,8 +749,10 @@ describe("a send that meets the tick's end", () => {
       if (input.message.startsWith("during launch")) await send(h, "during drain");
       return queue(input);
     };
-    const ended = await endOpenRoleRun(b, "t", "architect", "context", async () => s);
-    expect(ended.handoff?.successorRunId).toBe(2);
+    await endOpenRoleRun(b, "t", "architect", "context", async () => s);
+    await send(h, "wake");
+    expect((await deliver(h)).kind).toBe("started");
+    expect(fake!.launches).toHaveLength(1);
     expect(fake!.sends.map(x => x.message.split("\n")[0])).toEqual(["during launch", "during drain"]);
     expect((await messages(h.store)).every(m => m.read_at)).toBe(true);
     expect(await deliverToRole(b, inbox, async () => s, "t", "architect")).toEqual({ kind: "idle" });
@@ -939,6 +940,24 @@ describe("a send that meets the tick's end", () => {
 });
 
 describe("ob role tick runs the end pass", () => {
+  test("automatic and explicit context ends stay quiet across teams and later ticks", async () => {
+    const h = await local();
+    await openRun(h, "architect");
+    expect((await addProject(h.run, "second", "--kind", "side", "--team", "u")).code).toBe(0);
+    await setConfig(h.store, "repo_checkouts", JSON.stringify({ endp: REPO, second: REPO }));
+    expect((await h.run(["role", "start", "u", "architect"])).code).toBe(0);
+    expect((await h.run(["role", "end", "u", "architect", "--reason", "context"])).code).toBe(0);
+    await setConfig(h.store, "role_handoff_u", JSON.stringify({ attempts: 2, predecessor: 2, endedAt: ago(1) }));
+    const c = clock(async () => { await writeRoleNote(h.store, "t", "architect", "saved"); });
+    const ctx = { mode: "quiet" as const, flags: {}, exit: 0 };
+    for (let i = 0; i < 3; i++) {
+      await runRoleTick(ctx, storeTickBackend(h.store), () => t3Seam(), { now: c.now, sleep: c.sleep, contextTokens: () => 200_000 });
+      expect(ctx.exit).toBe(0);
+      expect(fake!.launches).toHaveLength(1); // Only the explicit start on u.
+      for (const team of ["t", "u"]) expect(await openRoleRuns(h.store, team)).toHaveLength(0);
+    }
+  });
+
   test("a team with zero unread rows (the early exit before delivery) still ends an idle run", async () => {
     const h = await local();
     const { thread } = await openRun(h, "architect");

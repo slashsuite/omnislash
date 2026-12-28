@@ -19,7 +19,7 @@ import { UsageError } from "../errors.ts";
 import { print, warn, type Mode } from "../output.ts";
 import { deliverToRole, nightLockedUntil, renderDelivery, type DeliverOutcome } from "../role-deliver.ts";
 import { tickNightUntil, type NightRead } from "../night.ts";
-import { pendingHandoff, recoverHandoff } from "../role-handoff.ts";
+import { pendingHandoff, reconcileHandoff } from "../role-handoff.ts";
 import { contextTokens, endPass, newestCompletedAt, queuedCount, readThread, renderEndResult, ROLE_CONTEXT_END_TOKENS, type EndPassDeps, type EndPassResult } from "../role-end.ts";
 import { busyReason } from "../role-busy.ts";
 import { roleHost, runPlace } from "../role-run.ts";
@@ -586,7 +586,7 @@ export async function runRoleTick(
       else {
         const role = { ...backend.role, team: { ...backend.role.team, cwdRepo: async () => checkout } };
         try {
-          const recovery = !nightUntil && await recoverHandoff(role, name, seam, endDeps.now);
+          const recovery = !nightUntil && await reconcileHandoff(role, name, seam, endDeps.now);
           if (recovery) r.ended.push({ role: "architect", run_id: recovery.id, thread_id: null, result: "recovery", reason: "recovery", end_reason: "context", note_lines: null, context_tokens: null, context_unknown: false, handoff: recovery.handoff });
           await tickTeam(backend, r, checkout, seam, endDeps.contextTokens ?? ((id) => contextTokens(id)), nightUntil, endDeps.now);
         } catch (err) {
