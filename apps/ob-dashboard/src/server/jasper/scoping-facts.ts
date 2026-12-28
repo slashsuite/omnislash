@@ -14,7 +14,7 @@ export type ScopingResult = { signedIn: false } | { signedIn: true; view: Scopin
 export async function scopingFor(s: Store, person: unknown, initiative: string, release: string, planReaderId?: number): Promise<ScopingResult> {
   if (!person) return { signedIn: false };
   const view = await loadScoping(s, initiative, release, planReaderId);
-  if (view && planReaderId !== undefined && !await smokeSubject(s, planReaderId)) {
+  if (view && planReaderId !== undefined && !await smokeSubject(s, planReaderId).catch(() => true)) {
     const returned = await lastRefusal(s, initiative + "/" + release);
     if (returned) return { signedIn: true, view: { ...view, returned } };
   }
