@@ -1,23 +1,49 @@
 import { nearGate } from "./project-previews.server.ts";
 import { validateWorkspace } from "./workspace.ts";
-import { createServerFn } from "@tanstack/react-start";
+import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { today } from "../../../../cli/src/commands/standup.ts";
 import { AppError, UsageError } from "../../../../cli/src/errors.ts";
+import { mayDecide, resolveActor } from "../../../../cli/src/staff.ts";
 import { staffDirectoryFor } from "../../../../cli/src/staff-admin.ts";
 import { recordSteering, steeringList, type SteeringInput } from "../../../../cli/src/steering.ts";
 import { providedStore } from "../../../provided-store.ts";
 import { getJasperSession, requestSession } from "./session.ts";
 
-export const getSteering = createServerFn({ method: "GET" }).validator(validateWorkspace).handler(async ({ data }) => {
+export const getSteering = createServerFn({ method: "GET" }).validator(validateWorkspace).handler(
+  ({ data }) => readSteering(data),
+);
+
+export const readSteering = createServerOnlyFn(async (
+  data: "live" | "test",
+  currentSession: typeof requestSession = requestSession,
+  resolve: typeof resolveActor = resolveActor,
+) => {
   try {
-    const session = await requestSession();
+    const session = await currentSession();
     if (!session?.person.staff) return null;
     const store = await providedStore();
     const list = await steeringList(store, data);
-    return { ...list, workspace: data, preview: list.rows.length ? null : await nearGate(store, session, data) };
+    const directory = staffDirectoryFor(store);
+    const { smoke } = session;
+    const caller = { personId: session.person.personId };
+    const rows = [];
+    for (const row of list.rows) {
+      async function allowed(decision: SteeringInput["move"]) {
+        if (smoke || row.subState !== "steering") return false;
+        try {
+          const actor = await resolve(store, directory, caller, { releaseId: row.id, decision });
+          return !!actor && mayDecide(actor, decision);
+        } catch {
+          return false;
+        }
+      }
+      const [start, wait, ceo] = await Promise.all([allowed("start"), allowed("wait"), allowed("ceo")]);
+      rows.push({ ...row, can: { start, wait, ceo } });
+    }
+    return { ...list, rows, today: today(), workspace: data, preview: list.rows.length ? null : await nearGate(store, session, data) };
   } catch {
     console.error("Jasper Steering read failed");
-    return null;
+    return { kind: "failed" } as const;
   }
 });
 
