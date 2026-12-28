@@ -4,9 +4,7 @@ import { planAdd, planList, planReopen, planResolve, planSet } from "./commands/
 import { AppError, UsageError } from "./errors.ts";
 import { refusalMessage } from "./sensitive-check.ts";
 import { jasperWrite } from "./jasper-write.ts";
-import { ensureTracker, trackerId, scopingAccess, type ScopingInput } from "./scoping-plan.ts";
-
-class AccessError extends UsageError {}
+import { ensureTracker, trackerId, scopingAccess, ScopingAccessError, type ScopingInput } from "./scoping-plan.ts";
 
 export type SaveResult = { error?: string; stale?: boolean };
 
@@ -24,7 +22,7 @@ export async function scopingWrite(s: Store, directory: StaffDirectory,
       console.error("Unexpected failure saving Jasper Scoping");
       return { error: "Could not confirm the save. Reload Scoping before trying again.", stale: true };
     }
-    if (error instanceof AccessError) return { error: error.message, stale: true };
+    if (error instanceof ScopingAccessError) return { error: error.message, stale: true };
     const message = error.message;
     for (const kind of ["ID number", "payment card", "IBAN", "bank account"] as const) {
       if (message === refusalMessage(kind)) return { error: message };
@@ -74,7 +72,7 @@ export async function saveScoping(db: Store, directory: StaffDirectory, personId
   if (clear.length) patch.clear = clear;
   async function check(s: Store, lock: boolean) {
     const access = await scopingAccess(s, directory, personId, data, lock);
-    if (access.error) throw new AccessError(access.error);
+    if (access.error) throw new ScopingAccessError(access.error);
     const rows = await planList(s, { initiative, release });
     const row = rows.find(x => x.id === id);
     if (id && (!row || row.kind !== kind || row.revision !== expect)) throw new UsageError(stale);

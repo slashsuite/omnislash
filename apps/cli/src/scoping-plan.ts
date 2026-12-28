@@ -11,6 +11,8 @@ type Target = { initiative: string; release: string; workspace: "live" | "test" 
 export type ScopingInput = Target & {
   kind: string; id?: string; expect?: number; resolution?: string; open?: boolean; fields: Record<string, string | boolean>;
 };
+export class ScopingAccessError extends UsageError {}
+
 const setup = "Set up a single tracker project for this initiative before editing Scoping.";
 
 function read<T>(query: PromiseLike<T[]>, lock: boolean) {
@@ -28,7 +30,7 @@ export async function ensureTracker(s: Store, workspace: Target["workspace"]) {
     id, name: id, display_name: trackerNames[id], kind: "side", created_at: new Date().toISOString(),
   }).onConflictDoNothing();
   const [row] = await read(s.q.select().from(project).where(eq(project.id, id)), s.kind === "postgres");
-  if (!row || !isScopingTracker(row)) throw new UsageError(setup);
+  if (!row || !isScopingTracker(row)) throw new ScopingAccessError(setup);
 }
 
 export async function scopingAccess(s: Store, directory: StaffDirectory, personId: number, target: Target, writing = false) {

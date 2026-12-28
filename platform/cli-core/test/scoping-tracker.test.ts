@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { planAdd, planList } from "../../../apps/cli/src/commands/plan.ts";
 import { sqliteStoreFor } from "../../../apps/cli/src/db/store.ts";
-import { ensureTracker, scopingAccess } from "../../../apps/cli/src/scoping-plan.ts";
+import { ScopingAccessError, ensureTracker, scopingAccess } from "../../../apps/cli/src/scoping-plan.ts";
 import { saveScoping } from "../../../apps/cli/src/scoping-save-planning.ts";
 import { freshDb } from "../../../apps/cli/test/helpers.ts";
 import { preparePackage } from "../../../apps/cli/test/package-snapshot-story.ts";
@@ -25,7 +25,7 @@ test("reserved tracker collisions refuse reads and saves even after insert confl
       await s.q.update(p).set({ ...original, ...patch }).where(match);
       expect((await scopingAccess(s, directory, personId, target)).error).toMatch(/tracker/);
       await expect(add()).rejects.toThrow("tracker");
-      await expect(ensureTracker(s, "live")).rejects.toThrow("single tracker");
+      await expect(ensureTracker(s, "live")).rejects.toThrow(ScopingAccessError);
       expect(await s.q.select().from(p).where(match)).toEqual([{ ...original, ...patch }]);
     }
     expect(await planList(s, { initiative: target.initiative })).toHaveLength(0);
