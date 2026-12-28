@@ -477,6 +477,17 @@ if (import.meta.main) {
   else if (what === "process" && (state === "live" || state === "test")) console.log(JSON.stringify(await seedProcess(store, state)));
   else if ((what === "staff-rules" || what === "expired-sample") && (state === "live" || state === "test"))
     console.log(JSON.stringify(await seedStaffRules(store, state, what === "expired-sample")));
+  else if (what === "signing" && (state === "live" || state === "test")) {
+    await seedJasper(store);
+    const { signingFixture, soloFixture } = await import("../../cli/test/sign-gate-story.ts");
+    const { setSecret, getSecret, defaultMasterKey } = await import("../../cli/src/secrets.ts");
+    const key = defaultMasterKey().get();
+    if (!await getSecret(store, "jasper-signing-key", key))
+      await setSecret(store, "jasper-signing-key", crypto.randomUUID(), key);
+    const { f } = await signingFixture(store, state, true);
+    if (process.argv[4] === "solo") await soloFixture(store, f);
+    console.log(JSON.stringify({ id: f.id, owner: f.owner.token, io: f.io.token, pm: f.pm.token }));
+  }
   else if (what === "freeze" && (state === "live" || state === "test")) {
     await seedJasper(store);
     const { freezeFixture } = await import("../../cli/test/freeze-release-story.ts");

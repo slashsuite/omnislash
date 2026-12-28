@@ -1,3 +1,7 @@
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { setSecret } from "../../cli/src/secrets.ts";
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { eq } from "../../cli/src/db/orm.ts";
@@ -33,6 +37,11 @@ test("built Jasper shows the scoped gate from the frozen snapshot without eviden
   await store.q.insert(store.t.snapshotItem).values({ snapshot_id: id, source: "record", key: "evidence",
     revision: 1, item_id: null, content: JSON.stringify({ owner: "Private marker QZX", inputs: [] }) });
   await setConfig(store, "jasper_signin_domain", "example.test");
+  const dir = mkdtempSync(join(tmpdir(), "gate-test-"));
+  const previous = process.env.OMNISLASH_MASTER_KEY_FILE;
+  const master = randomBytes(32);
+  process.env.OMNISLASH_MASTER_KEY_FILE = join(dir, "key");
+  writeFileSync(process.env.OMNISLASH_MASTER_KEY_FILE, master.toString("base64"), { mode: 0o600 });
   const dist = join(import.meta.dir, "../dist");
   const ssr = (await import(join(dist, "server/server.js"))).default;
   const handler = createObHandler({ ssr, sidecar, clientDir: join(dist, "client"), swSource: null,
@@ -56,6 +65,13 @@ test("built Jasper shows the scoped gate from the frozen snapshot without eviden
     // The id is a short number, so look for it in the escaped forms a leaked evidence list takes.
     for (const form of [`[\\"${evidence}\\"]`, `[&quot;${evidence}&quot;]`]) expect(page).not.toContain(form);
     expect(page).not.toMatch(/evidence:|exception_evidence|decided_by|reason:/);
+    const viewer = await (await get("jasper_session=manager@example.test")).text();
+    expect(viewer).toContain("Only the business owner or the information officer can sign or refuse.");
+    expect(viewer).not.toContain("Reason for refusal");
+    await setSecret(store, "jasper-signing-key", crypto.randomUUID(), master);
+    const ready = await (await get("jasper_session=owner@example.test")).text();
+    expect(ready).toContain("This package has open checks.");
+    expect(ready).not.toContain("Signing is off");
     const { signinPerson, packageSnapshot } = store.t;
     await store.q.update(signinPerson).set({ name: "Manager" }).where(eq(signinPerson.id, personId));
     for (const [actor, label] of [
@@ -68,6 +84,9 @@ test("built Jasper shows the scoped gate from the frozen snapshot without eviden
     }
     expect((await get()).headers.get("location")).toContain("/projects/sign-in");
   } finally {
+    if (previous === undefined) delete process.env.OMNISLASH_MASTER_KEY_FILE;
+    else process.env.OMNISLASH_MASTER_KEY_FILE = previous;
+    rmSync(dir, { recursive: true });
     sidecar.stop();
     await server.stop(true);
     db.close();

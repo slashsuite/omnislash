@@ -1,3 +1,4 @@
+import { signingFixture, soloFixture } from "../../cli/test/sign-gate-story.ts";
 import { freshPgStore } from "../../cli/test/pg/store.ts";
 import { expect, test } from "bun:test";
 import { setConfig } from "../../cli/src/config.ts";
@@ -169,4 +170,21 @@ test("hub history requires the exact release, event pair and safe display fields
     entry({}), entry({ action: "commented", seq: 2 }),
   ]);
   expect((await read()).rows.map(r => r.label)).toEqual(["Comment on Q1", "Q1 updated"]);
+});
+
+for (const order of ["owner", "officer", "independent"]) test("signature history after " + order + " first", async () => {
+  const s = sqliteStoreFor(freshDb());
+  await setConfig(s, "jasper_signin_domain", "example.test");
+  const { f, owner, pack, readNotice } = await signingFixture(s);
+  const toggle = order === "independent" ? null : await soloFixture(s, f);
+  if (order === "officer") await pack(f.owner);
+  else await owner();
+  if (toggle) await readNotice();
+  if (order === "officer") await owner();
+  else await pack(toggle ? f.owner : f.io);
+  await toggle?.(false);
+  const page = await releaseActivity(s, session(f.pm.personId), f.target.initiative, "R1");
+  if (page.kind !== "ok") throw new Error("Missing release");
+  expect(page.rows.slice(0, 2).map(row => row.label)).toEqual(order === "independent" ? ["Package signed", "Plan signed"]
+    : order === "owner" ? ["Package signed (Solo sign-off)", "Plan signed"] : ["Plan signed (Solo sign-off)", "Package signed"]);
 });

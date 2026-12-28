@@ -1,4 +1,5 @@
-import { desc, eq } from "drizzle-orm";
+import { scopingEdit } from "./scoping-guard.ts";
+import { and, desc, eq, gte } from "drizzle-orm";
 import { nowIso } from "./db.ts";
 import type { Store } from "./db/store.ts";
 import { AppError, UsageError } from "./errors.ts";
@@ -85,7 +86,7 @@ export async function scopedGateView(s: Store, releaseId: string) {
   const release = { ...row!, stage_name: RELEASE_STAGES[row!.stage] ?? "" };
   const atGate = release.stage === 4 && release.state === "active";
   const newest = snapshots[0];
-  if (!newest) return { release: release, atGate, snapshot: null, groups: [], popia: [], checks: [], signing: { on: false } };
+  if (!newest) return { release: release, atGate, snapshot: null, groups: [], popia: [], checks: [] };
   const { items } = await showSnapshot(s, newest.id);
   const groups = GROUPS.map(kind => ({
     kind,
@@ -106,7 +107,7 @@ export async function scopedGateView(s: Store, releaseId: string) {
   return {
     release: release, atGate,
     snapshot: { id, n, frozen_at, frozen_by, doc_ref, doc_version, item_count: Number(item_count) },
-    groups, popia, checks: snapshotChecks(items), signing: { on: false },
+    groups, popia, checks: snapshotChecks(items),
   };
 }
 
@@ -129,4 +130,23 @@ export async function refusePlan(db: Store, deps: { directory?: StaffDirectory }
     });
     return moved;
   });
+}
+
+export async function lastRefusal(s: Store, releaseId: string) {
+  if (!(await scopingEdit(s, releaseId)).editable) return;
+  const { packageSnapshot: p, initiativeRelease: r, event: e } = s.t;
+  const [latest] = await s.q.select({ id: p.id, frozen: p.frozen_at, entered: r.stage_entered_at })
+    .from(p).innerJoin(r, eq(p.release_id, r.id)).where(eq(r.id, releaseId)).orderBy(desc(p.n)).limit(1);
+  if (!latest) return;
+  const rows = await s.q.select({ actor: e.actor, payload: e.payload, date: e.ts }).from(e)
+    .where(and(eq(e.source, "jasper"), eq(e.type, "release.refused"), gte(e.ts, latest.frozen), gte(e.ts, latest.entered)))
+    .orderBy(desc(e.ts), desc(e.id));
+  for (const { actor, payload, date } of rows) {
+    if (!actor || !/^person:[1-9]\d*$/.test(actor) || !payload) continue;
+    try {
+      const event = JSON.parse(payload);
+      if (event?.release === releaseId && event.snapshot === latest.id && typeof event.reason === "string" && event.reason.trim())
+        return { reason: event.reason.trim(), date };
+    } catch { /* Ignore malformed journal entries. */ }
+  }
 }

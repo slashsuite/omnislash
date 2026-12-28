@@ -59,7 +59,6 @@ export async function scopedGateStory(s: Store) {
   const view = await scopedGateView(s, releaseId);
   expect(view.atGate).toBeTrue();
   expect(view.snapshot).toMatchObject({ id, n: 9, item_count: 43 });
-  expect(view.signing.on).toBeFalse();
   expect(view.popia).toHaveLength(14);
   for (const row of view.popia)
     for (const field of ["evidence", "exception_evidence", "reason", "decided_by"]) expect(row).not.toHaveProperty(field);

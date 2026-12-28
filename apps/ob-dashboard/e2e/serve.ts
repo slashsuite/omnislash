@@ -1,5 +1,6 @@
 // OS-146: Playwright's webServer. Builds a fresh world (a migrated temp SQLite store seeded with SEED_ROUTES, and
 // this host's models file) and serves the BUILT app on it, the way serve.ts serves production, on loopback.
+import { randomBytes } from "node:crypto";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { setConfig } from "../../cli/src/config.ts";
@@ -17,6 +18,7 @@ delete process.env.OMNISLASH_API;
 
 rmSync(E2E_DIR, { recursive: true, force: true });
 mkdirSync(dirname(MODELS_FILE), { recursive: true });
+writeFileSync(process.env.OMNISLASH_MASTER_KEY_FILE!, randomBytes(32).toString("base64"), { mode: 0o600 });
 writeFileSync(MODELS_FILE, MODELS_FILE_TEXT);
 
 const store = sqliteStoreFor(openDb(DB_PATH, { create: true })); // a fresh path: openDb creates and migrates it
