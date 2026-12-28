@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { smokeSubject } from "./jasper-signin.ts";
 import { jasperWrite } from "./jasper-write.ts";
 import { lockIntakeRows, releaseWorkspace } from "./release-intake.ts";
@@ -51,7 +51,7 @@ async function dependencies(s: Store, releaseId: string, links?: Link[]) {
     if (!needs("staff-rule", row.rule)) continue;
     const record = parse(row.evidence);
     if (["SR-1","SR-4"].includes(row.rule) && positive(row.revision) &&
-      ["used", "unused"].includes(record?.applicability) && record.dates && typeof record.dates === "object" &&
+      ["used", "unused"].includes(record?.applicability) && record.dates && typeof record.dates === "object" && !Array.isArray(record.dates) &&
       Array.isArray(record.corrected) && Array.isArray(record.deleted))
       result.push({ store: "staff-rule", key: row.rule, title: "Staff rule", revision: row.revision });
   }
@@ -134,7 +134,10 @@ async function write(store: Store, directory: StaffDirectory, personId: number, 
       staff: sql`pg_advisory_xact_lock(hashtext('staff'))`,
       planning: sql`pg_advisory_xact_lock(hashtext('planning'), hashtext(${initiative}))`,
     }).from(p).where(eq(p.id, personId));
-    const [person] = await lockIntakeRows(tx, q.select().from(p).where(eq(p.id, personId)));
+    // Staff-rule writers lock their person before the release. Keep that order for both people.
+    const ids = "ownerPersonId" in data ? [personId, data.ownerPersonId] : [personId];
+    const people = await lockIntakeRows(tx, q.select({ id: p.id }).from(p).where(inArray(p.id, ids)).orderBy(p.id));
+    const person = people.find(p => p.id === personId);
     const [row] = await lockIntakeRows(tx, q.select({ smoke: i.smoke_run_id, stage: r.stage, state: r.state })
       .from(i).innerJoin(r, eq(i.key, r.initiative_key)).where(and(eq(i.key, initiative), eq(r.id, releaseId))));
     if (!person || !row || row.smoke !== null || await smokeSubject(tx, personId) ||
@@ -148,7 +151,7 @@ async function write(store: Store, directory: StaffDirectory, personId: number, 
     if (!item || item.expected !== expected) throw new Error("Stale evidence");
     if ("ownerPersonId" in data) {
       const { ownerPersonId, inputs } = data;
-      const [owner] = await lockIntakeRows(tx, q.select().from(p).where(eq(p.id, ownerPersonId)));
+      const owner = people.find(p => p.id === ownerPersonId);
       if (!owner || await smokeSubject(tx, ownerPersonId) ||
         !await resolveActor(tx, directory, { personId: ownerPersonId }, { releaseId })) throw new Error("Inactive owner");
       if (inputs.some(link => !evidence.choices.some(choice => id(choice) === id(link))) ||

@@ -60,7 +60,7 @@ function EvidenceItem({ row, choices, actions }: {
         </label>;
       })}
       <div className="flex flex-wrap gap-2">
-        <button className={button} disabled={!draft.ownerPersonId || !draft.inputs.length || missing.length > 0}
+        <button className={button} disabled={!actions.owners?.some(person => person.id === draft.ownerPersonId) || !draft.inputs.length || missing.length > 0}
           onClick={() => submit(() => actions.assign!(draft))}>Save owner and links</button>
         <button className={button} onClick={() => { edit(null); report(null); }}>Cancel</button>
       </div>
@@ -72,7 +72,8 @@ function EvidenceItem({ row, choices, actions }: {
       <div className="flex flex-wrap gap-2">
         {actions?.assign && <button disabled={busy} className={button} onClick={() => {
           report(null);
-          edit({ key, expected, ownerPersonId, inputs: row.links });
+          edit({ key, expected, inputs: row.links,
+            ownerPersonId: actions.owners?.some(person => person.id === ownerPersonId) ? ownerPersonId : 0 });
         }}>{row.owner ? "Change owner or links" : "Assign owner"}</button>}
         {actions && row.canConfirm && <button disabled={busy} className={button}
           onClick={() => submit(() => actions.confirm({ key, expected, seq, inputs }))}>Confirm</button>}

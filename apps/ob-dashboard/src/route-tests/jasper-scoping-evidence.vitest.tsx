@@ -46,3 +46,15 @@ it("requires explicit removal of an unavailable link before saving a replacement
   fireEvent.click(save);
   expect(assign).toHaveBeenCalledWith({ key: "C-1", expected: 1, ownerPersonId: 5, inputs: [{ store: "question", key: "Q1" }] });
 });
+
+it("requires a listed replacement when the recorded owner has left", () => {
+  const item = { ...row, owner: "Former owner", ownerPersonId: 4, expected: 1, links: [{ store: "question", key: "Q1" }] };
+  render(<ScopingEvidence evidence={{ ...evidence, rows: [item] }}
+    actions={{ assign: vi.fn(), confirm: vi.fn(), owners: [{ id: 5, name: "Alex" }] }} />);
+  fireEvent.click(screen.getByRole("button", { name: "Change owner or links" }));
+  screen.getByDisplayValue("Choose an owner");
+  const save = screen.getByRole("button", { name: "Save owner and links" }) as HTMLButtonElement;
+  expect(save.disabled).toBe(true);
+  fireEvent.change(screen.getByRole("combobox"), { target: { value: "5" } });
+  expect(save.disabled).toBe(false);
+});

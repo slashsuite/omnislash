@@ -101,7 +101,10 @@ export async function evidenceStory(s: Store) {
   const inputs = [...assignment.inputs, rule, process];
   await race(() => assign({ expected: 1, inputs }));
   await reconfirm();
-  await s.q.update(r).set({ revision: 2 });
+  const [savedRule] = await s.q.select().from(r);
+  await s.q.update(r).set({ evidence: JSON.stringify({ ...JSON.parse(savedRule!.evidence), dates: [] }) });
+  expect(await read()).toMatchObject({ changedSinceValidation: true, canConfirm: false });
+  await s.q.update(r).set({ revision: 2, evidence: savedRule!.evidence });
   await reconfirm();
   await append(2);
   await reconfirm();
