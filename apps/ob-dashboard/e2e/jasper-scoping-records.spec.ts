@@ -24,12 +24,17 @@ for (const workspace of ["live", "test"]) {
       await target(button(name));
       await button(name).click();
     }
+    async function select(list: string, count: number) {
+      const chip = button(new RegExp("^" + list + " " + count + "$"));
+      await chip.click();
+      await expect(chip).toHaveAttribute("aria-pressed", "true");
+    }
     const records = [
       ["Scope", "Dispatch area"], ["Decisions", "Use local time"], ["Sign-off", "Verify labels"],
       ["Risks", "Late delivery"], ["Questions", "When to start"],
     ] as const;
     for (const [list, title] of records) {
-      await button(new RegExp("^" + list + " 0$")).click();
+      await select(list, 0);
       await press("+ Add");
       const form = page.getByRole("region", { name: "Scoping editor" });
       const input = form.getByLabel("Title");
@@ -69,7 +74,7 @@ for (const workspace of ["live", "test"]) {
     await page.reload();
     await expect(page.locator("html[data-hydrated]")).toBeAttached();
     for (const [list, title] of records) {
-      await button(new RegExp("^" + list + " 1$")).click();
+      await select(list, 1);
       await expect(button("+ Add")).toHaveCount(0);
       const row = button(new RegExp(title));
       if (list === "Risks" || list === "Questions") await expect(row).toContainText("Blocking");
