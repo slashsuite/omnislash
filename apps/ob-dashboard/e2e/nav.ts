@@ -14,10 +14,6 @@ export async function pagesNav(page: Page, info: TestInfo) {
   const nav = pageMenu(page);
   if (info.project.name === "phone") {
     await page.getByText("Menu", { exact: true }).click();
-    for (const name of ["Work", "Operations", "Projects"]) {
-      const summary = nav.locator("details:not([open]) > summary").getByText(name, { exact: true });
-      if (await summary.isVisible()) await summary.click();
-    }
   }
   await expect(nav).toBeVisible();
   return nav;
@@ -32,8 +28,8 @@ export async function expectNoSideScroll(page: Page, width: number): Promise<voi
 }
 
 export function teamPicker(page: Page) {
-  const area = page.viewportSize()!.width < 1024 ? page.getByRole("banner") : page.getByRole("complementary", { name: "Pages" });
-  return area.getByRole("combobox", { name: "Team", includeHidden: true });
+  // The dialog mounts before the desktop rail and unmounts on Close.
+  return page.getByRole("combobox", { name: "Team", exact: true, includeHidden: true }).first();
 }
 
 export async function selectTeam(page: Page, value: string) {

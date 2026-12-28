@@ -17,11 +17,12 @@ const drawer = (page: Page) => page.getByRole("dialog");
 test.beforeEach(() => reseed());
 
 // The ob-frame test checks every page's marking; this checks the nav a person sees, phone Menu included.
-const PAGES = ["Home", "Queue", "Timeline", "Alerts", "Overview", "Tokens", "Models", "Machine", "Schedules", "Projects"];
+const PAGES = ["Home", "Queue", "Timeline", "Alerts", "Overview", "All projects", "My work", "Steering", "New request", "Tokens", "Models", "Machine", "Schedules"];
 
 test("the sidebar lists every page and marks the current one", async ({ page }, info) => {
   await openPage(page, "/alerts");
   const nav = await pagesNav(page, info);
+  await expect(nav.locator("details")).toHaveCount(0);
   await expect(nav.getByRole("link")).toHaveText(PAGES);
   expect(await textUnder(nav.or(page.getByRole("banner")), 14)).toEqual([]);
   await expect(nav.getByRole("link", { name: "Alerts", exact: true })).toHaveAttribute("aria-current", "page");
@@ -93,4 +94,45 @@ test("a status change from the drawer saves", async ({ page }) => {
   await expect(page.locator("html[data-hydrated]")).toBeAttached();
   await card(page, "Focus").getByRole("button", { name: FOCUS_TITLES[0], exact: true }).click();
   await expect(drawer(page).getByText("in_progress", { exact: true })).toBeVisible();
+});
+
+test("an omitted team restores the tab choice and explicit empty or invalid teams clear it", async ({ page }) => {
+  for (const value of ["", "unknown"]) {
+    await openPage(page, "/queue?team=slash");
+    await openPage(page, "/alerts?keep=yes");
+    await expect(page).toHaveURL(/keep=yes&team=slash/);
+    await openPage(page, "/queue?keep=yes&team=" + value);
+    await expect(page).toHaveURL("/queue?keep=yes");
+    await page.reload();
+    await expect(teamPicker(page)).toHaveValue("");
+    await page.goBack();
+    await expect(teamPicker(page)).toHaveValue("slash");
+    await page.goForward();
+    await expect(page).toHaveURL(/team=slash/);
+  }
+});
+
+test("tickets keep canonical URLs and restore the team on return to Queue", async ({ page }) => {
+  await openPage(page, "/queue?team=slash");
+  await openPage(page, "/tickets/" + REVIEW_REF);
+  await expect(page).toHaveURL("/tickets/" + REVIEW_REF);
+  await page.getByRole("main").getByRole("link", { name: "Queue", exact: true }).click();
+  await expect(page).toHaveURL("/queue?team=slash");
+  await page.getByRole("banner").getByRole("link", { name: "OmniSlash" }).click();
+  await expect(page).toHaveURL("/?team=slash");
+  await page.getByRole("banner").getByRole("link", { name: /No alerts|alerts? need attention/ }).click();
+  await expect(page).toHaveURL("/alerts?team=slash");
+  await selectTeam(page, "");
+  await expect(page).toHaveURL("/alerts");
+  await page.reload();
+  await expect(teamPicker(page)).toHaveValue("");
+});
+
+test("Home renders when optional account details are unavailable", async ({ page }, info) => {
+  await page.route("**/_serverFn/**", route => route.abort());
+  await openPage(page, "/");
+  await expect(card(page, "Focus")).toBeVisible();
+  const nav = await pagesNav(page, info);
+  await expect(nav.getByRole("link", { name: "All projects" })).toHaveAttribute("href", "/projects");
+  await expect(nav.getByRole("radio", { name: "Test" })).toHaveCount(0);
 });

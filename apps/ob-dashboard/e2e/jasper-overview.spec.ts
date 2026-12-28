@@ -44,8 +44,8 @@ for (const [workspace, key] of [["Live", "PRJ-14"], ["Test", "TEST-1"]] as const
       await expect(page.getByRole("heading", { name: "Waiting on" })).toBeVisible();
     }
     const menu = await pagesNav(page, info);
-    await expect(menu.getByRole("link", { name: workspace, exact: true })).toHaveAttribute("aria-current", "true");
-    const projects = menu.getByRole("link", { name: "Projects", exact: true });
+    await expect(menu.getByRole("radio", { name: workspace, exact: true })).toBeChecked();
+    const projects = menu.getByRole("link", { name: "All projects", exact: true });
     await expect(projects).toHaveAttribute("aria-current", "page");
     await projects.click();
     await expect(page).toHaveURL(workspace === "Test" ? "/projects/test" : "/projects");

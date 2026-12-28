@@ -110,7 +110,8 @@ test("built Jasper signs in through discovery, rejects personal accounts and rev
     expect(JSON.stringify(rows)).not.toContain(token);
     missing = true;
     const home = await (await get("/projects/my-work", cookie)).text();
-    expect(home).toContain("Signed in as Sam (sam@example.com)");
+    expect(home).toContain(">Sam<");
+    expect(home).toContain(">sam@example.com<");
     expect(home).toContain("No staff roles.");
     const logout = (origin: string) => fetch(base + "/projects/auth/sign-out", {
       method: "POST", redirect: "manual", headers: { origin, cookie },

@@ -1,6 +1,7 @@
+import { ProjectsHref } from "../components/ObFrame.tsx";
 import { ticketHref } from "../lib/ticketHref.ts";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { Caption, Card, Cluster, ListRow, PageHeader, Pill, Stack, Text } from "@slashsuite/ui-react";
 import { ItemDrawer } from "../../../../platform/dashboard-kit/src/components/ItemDrawer.tsx";
 import { useRealtime } from "../../../../platform/dashboard-kit/src/lib/useRealtime.ts";
@@ -33,6 +34,7 @@ function ReviewRow({ a, onOpen }: { a: AgentRow; onOpen: (id: string) => void })
 }
 
 function Home() {
+  const projectsHref = useContext(ProjectsHref);
   const { team } = Route.useSearch();
   const initial = Route.useLoaderData();
   const { snap } = useRealtime();
@@ -47,12 +49,12 @@ function Home() {
     <>
       <PageHeader title="OmniSlash" description="What is waiting on you: builders parked on your answer, and today's ranked focus." />
       <p className="mb-4 text-base">
-        <a className="underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2" href="/projects">
+        <a className="underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2" href={projectsHref}>
           Projects
         </a>
       </p>
       <Stack>
-        <Card title="To review" count={needsReview.length} flush={needsReview.length > 0}>
+        <Card title="To review" count={needsReview.length}>
           {needsReview.length === 0 ? (
             <Text tone="muted">Nothing to review: no builder is waiting on you.</Text>
           ) : (
@@ -64,7 +66,7 @@ function Home() {
           )}
         </Card>
 
-        <Card title="Focus" count={focus.length} flush={focus.length > 0}>
+        <Card title="Focus" count={focus.length}>
           {focus.length === 0 ? (
             <Text tone="muted">No ranked focus: add an item to Today from its drawer.</Text>
           ) : (

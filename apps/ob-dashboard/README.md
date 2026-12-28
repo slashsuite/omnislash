@@ -18,9 +18,13 @@ says otherwise). It has its own Home Screen app (manifest `id` `/ob`). See
   credential inventory with Check now and paste, and the WhatsApp pairing panel), `/models` (model routes and
   review readers), `/timeline`, `/machine` (the role state machine as a graph) and `/overview` (the same machine
   as persona swimlanes), plus `/schedules` and `/projects`.
-- `components/ObFrame.tsx` groups pages under Work, Operations and Projects in one sidebar
-  that opens through Menu on phones. Team selection follows `?team=` outside Projects.
-  Signed-in Projects pages show Live, Test for staff, the account and Sign out. The header
+- `components/ObFrame.tsx` groups pages under Work, Projects and Settings in one sidebar
+  with fixed sections on desktop and one Menu on phones. All projects, My work, Steering
+  and New request stay visible throughout the dashboard. Team selection follows `?team=`
+  outside Projects. The picker stays available in Projects without filtering it. An absent team
+  restores the tab choice. Empty and confirmed unknown teams clear it. The tab restores the last
+  Projects workspace for the same staff member. Signed-in users see Live, Test for staff,
+  the account and Sign out. Settings sits above the account at the bottom of the sidebar. The header
   keeps the brand, alert bell with its live count, connection badge and TEST marker in Test.
   Projects sign-in has no frame.
 

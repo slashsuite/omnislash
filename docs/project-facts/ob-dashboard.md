@@ -1,2 +1,2 @@
-<!-- apps/ob-dashboard/README.md sha256:2ba58904838e18e688e84157b66abf470ccdf6ef74f123c0f9bbc61f1aa3d190 -->
-- `ob-dashboard-documentation`: The dashboard README points to the dashboard architecture section and describes how to test request handling and run the read-only Jasper smoke check or opt into a Test request with automatic cleanup.
+<!-- apps/ob-dashboard/README.md sha256:04f696677c698fe7c660b96faaa89ff28df9eeb32ffc8fed40e617d53e1abb20 -->
+- `ob-dashboard-documentation`: The dashboard README describes the shared navigation and per-tab team and workspace choices. It points to the dashboard architecture section and describes how to test request handling and run the read-only Jasper smoke check or opt into a Test request with automatic cleanup.

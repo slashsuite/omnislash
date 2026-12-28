@@ -8,6 +8,7 @@ import { PwaRegister } from "../../../../platform/dashboard-kit/src/components/P
 import { BUILD_COMMIT_META } from "../../../../platform/dashboard-kit/src/lib/buildCommitMeta.ts";
 import { ObFrame } from "../components/ObFrame.tsx";
 import { PWA_LINKS, PWA_META, VIEWPORT } from "../lib/pwa.ts";
+import { useOptionalAccount } from "../lib/use-optional-account.ts";
 import { getProjectGroups } from "../server/items.ts";
 
 const isSignIn = (path: string) => /^\/projects\/sign-in\/?$/.test(path);
@@ -24,7 +25,10 @@ export const Route = createRootRoute({
       ...PWA_LINKS,
     ],
   }),
-  loader: ({ location }) => isSignIn(location.pathname) ? null : getProjectGroups(),
+  loader: async ({ location }) => {
+    if (isSignIn(location.pathname)) return null;
+    return getProjectGroups().catch(() => null);
+  },
   shellComponent: RootDocument,
   component: RootLayout,
 });
@@ -50,11 +54,12 @@ function RootDocument({ children }: { children: React.ReactNode }) {
 }
 
 function RootLayout() {
-  const groups = Route.useLoaderData();
-  const signIn = useLocation({ select: location => isSignIn(location.pathname) });
-  if (signIn) return <Outlet />;
+  const data = Route.useLoaderData();
+  const pathname = useLocation({ select: location => location.pathname });
+  const session = useOptionalAccount(pathname);
+  if (isSignIn(pathname)) return <Outlet />;
   return (
-    <ObFrame groups={groups ?? []}>
+    <ObFrame groups={data ?? null} session={session}>
       <Outlet />
     </ObFrame>
   );
