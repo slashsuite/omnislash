@@ -1,12 +1,19 @@
-import { and, count, inArray, desc, eq, getTableColumns, max, ne, sql } from "drizzle-orm";
+import { smokeSubject } from "./jasper-signin.ts";
+import { checklist, POPIA } from "./popia.ts";
+import { moveRelease } from "./releases.ts";
+import { loadScoping, missingPackageParts } from "./scoping-facts.ts";
+import { scopingEdit } from "./scoping-guard.ts";
+import { trackerId } from "./scoping-plan.ts";
+import { isScopingTracker, trackerNames } from "./team.ts";
+import { and, count, inArray, desc, eq, getTableColumns, max, ne, or, sql } from "drizzle-orm";
 import { nowIso } from "./db.ts";
 import type { Store } from "./db/store.ts";
 import { AppError } from "./errors.ts";
-import { checkReferenceVersion, getItem } from "./items.ts";
+import { checkReferenceVersion, createItem, getItem } from "./items.ts";
 import { jasperWrite, type WriteStamp, type WriteCaller } from "./jasper-write.ts";
-import { lockIntakeRows } from "./release-intake.ts";
+import { lockIntakeRows, releaseWorkspace } from "./release-intake.ts";
 import { resolveItemId } from "./refs.ts";
-import type { StaffDirectory } from "./staff.ts";
+import { mayDecide, resolveActor, type StaffDirectory } from "./staff.ts";
 
 // Postgres holds both sides of the planning join through commit. SQLite already
 // serializes writes with BEGIN IMMEDIATE. Comparisons don't need locks.
@@ -14,7 +21,7 @@ function readRows<T>(query: PromiseLike<T[]>, lock: boolean) {
   return lock ? (query as unknown as { for(mode: "share"): Promise<T[]> }).for("share") : query;
 }
 
-export async function currentItems(s: Store, releaseId: string, freeze = false) {
+async function currentItems(s: Store, releaseId: string, freeze = false) {
   const [initiative, release] = releaseId.split("/");
   const { planningDetail: d, item: i, popiaItem: p } = s.t;
   const lock = freeze && s.kind === "postgres";
@@ -118,4 +125,85 @@ export async function compareSnapshot(s: Store, id: string, keys: string[] = [])
     const status = !before ? "new" : !after ? "gone" : before.revision === after.revision ? "same" : "changed";
     return { key, source: item.source, status, frozen_revision: before?.revision ?? null, current_revision: after?.revision ?? null };
   }).sort(order);
+}
+
+export type FreezeInput = { initiative: string; release: string; workspace: "live" | "test"; latest: number };
+export const freezeDenied = "Only the assigned PM can freeze this package.";
+const stale = "The package changed. Reload Scoping before trying again.";
+export class FreezeRefusal extends Error {}
+
+// Deputies can have freeze authority without planning edit access.
+async function tracker(s: Store, initiative: string, workspace: FreezeInput["workspace"]) {
+  const { planningDetail: d, item, project } = s.t;
+  const rows = await lockIntakeRows(s, s.q.select({ project: item.project_id }).from(d)
+    .innerJoin(item, eq(item.id, d.item_id)).where(eq(d.initiative, initiative)));
+  const id = rows[0]?.project;
+  if (!id || rows.some(row => row.project !== id)) throw new FreezeRefusal(stale);
+  const reserved = Object.hasOwn(trackerNames, id);
+  const [owner, other] = await lockIntakeRows(s, s.q.select().from(project)
+    .where(reserved ? or(eq(project.id, id), eq(project.name, id)) : eq(project.id, id)));
+  if (other || owner?.id !== id || owner.status === "moving" ||
+    (reserved && (id !== trackerId(workspace) || !isScopingTracker(owner)))) throw new FreezeRefusal(stale);
+  return id;
+}
+
+export async function freezeRelease(store: Store, directory: StaffDirectory, personId: number, input: FreezeInput) {
+  if (!input || typeof input !== "object" || Object.keys(input).length !== 4 ||
+    !Number.isSafeInteger(personId) || personId <= 0) throw new FreezeRefusal(stale);
+  const { initiative, release, workspace, latest } = input;
+  if (typeof initiative !== "string" || !/^(PRJ|TEST)-\d+$/.test(initiative) ||
+    typeof release !== "string" || !/^R\d+$/.test(release) || (workspace !== "live" && workspace !== "test") ||
+    !Number.isSafeInteger(latest) || latest < 0 || latest >= 2147483647) throw new FreezeRefusal(stale);
+  const releaseId = initiative + "/" + release;
+  return jasperWrite(store, { directory }, { personId }, {
+    name: "snapshot.freeze", target: "release:" + releaseId, texts: {}, decision: "freeze", releaseId,
+  }, async (tx, stamp) => {
+    const { q, t } = tx;
+    const { signinPerson: p, initiative: i, initiativeRelease: r, packageSnapshot: f } = t;
+    if (tx.kind === "postgres") await q.select({
+      staff: sql`pg_advisory_xact_lock(hashtext('staff'))`,
+      planning: sql`pg_advisory_xact_lock(hashtext('planning'), hashtext(${initiative}))`,
+    }).from(p).where(eq(p.id, personId));
+    const [person] = await lockIntakeRows(tx, q.select().from(p).where(eq(p.id, personId)));
+    const [row] = await lockIntakeRows(tx, q.select({ smoke: i.smoke_run_id, stage: r.stage, state: r.state })
+      .from(i).innerJoin(r, eq(i.key, r.initiative_key)).where(and(eq(i.key, initiative), eq(r.id, releaseId))));
+    if (tx.kind === "postgres") await checklist(tx, { initiative, release }, true);
+    if (!person || !row || row.smoke !== null || await smokeSubject(tx, personId) ||
+      await releaseWorkspace(tx, initiative, release) !== workspace || row.stage !== 3 || row.state !== "active" ||
+      !(await scopingEdit(tx, releaseId)).editable) throw new FreezeRefusal(stale);
+    const actor = await resolveActor(tx, directory, { personId }, { releaseId, decision: "freeze" });
+    if (!actor || !mayDecide(actor, "freeze") || actor.accountable !== stamp.accountable) throw new FreezeRefusal(freezeDenied);
+    const [last] = await q.select({ n: f.n }).from(f).where(eq(f.release_id, releaseId)).orderBy(desc(f.n)).limit(1);
+    if ((last?.n ?? 0) !== latest) throw new FreezeRefusal(stale);
+
+    const records: Record<string, unknown> = {};
+    const documents = new Map<string, number>();
+    const view = await loadScoping(tx, initiative, release, personId, () => directory, directory, ({ pack, sr1, sr4 }) => {
+      Object.assign(records, { pack: pack.items, "SR-1": sr1, "SR-4": sr4 });
+      for (const { record: { evidence } } of pack.items)
+        if (evidence?.kind === "document") documents.set(evidence.document, evidence.version);
+    });
+    if (!view || view.checks.length !== 13) throw new FreezeRefusal(stale);
+    const open = view.checks.filter(check => !check.pass);
+    if (open.length) throw new FreezeRefusal("Open checks: " + open.map(check => check.label).join(", ") + ".");
+    const missing = missingPackageParts(view);
+    if (missing.length) throw new FreezeRefusal(missing.join(" "));
+    const projectId = await tracker(tx, initiative, workspace);
+    for (const [id, version] of documents) {
+      if ((await checkReferenceVersion(tx, id, version)).project_id !== projectId) throw new FreezeRefusal(stale);
+    }
+    const items = await currentItems(tx, releaseId, true);
+    const body = items.map(item => item.key + " v" + item.revision + " " +
+      (item.source === "planning" ? item.content.title : POPIA[item.key as keyof typeof POPIA])).join("\n");
+    const doc = await createItem(tx, { projectId, type: "reference", title: "Package " + releaseId + " S-" + (latest + 1), body });
+    const { measure, plans, cost, conditions, overlap, evidence } = view;
+    if (!evidence?.rows.length) throw new FreezeRefusal(stale);
+    Object.assign(records, { measure, plans, cost, conditions, overlap, evidence: { rows: evidence.rows } });
+    const snapshot = await writeSnapshot(tx, stamp, { releaseId, doc, docVersion: 1, extra: [
+      ...view.checks.map(content => ({ source: "check" as const, key: content.id, content })),
+      ...Object.entries(records).map(([key, content]) => ({ source: "record" as const, key, content })),
+    ] });
+    await moveRelease(tx, releaseId, { fromStage: 3, toStage: 4 });
+    return snapshot;
+  });
 }

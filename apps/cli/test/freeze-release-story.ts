@@ -1,10 +1,9 @@
-import { compareSnapshot, listSnapshots, showSnapshot } from "../src/package-snapshot.ts";
+import { compareSnapshot, freezeRelease, listSnapshots, showSnapshot } from "../src/package-snapshot.ts";
 import { reviewPopia } from "../src/popia-review.ts";
 import { refusePlan, scopedGateView, snapshotChecks } from "../src/scoped-gate.ts";
 import { sign, signedFor } from "../src/snapshot-signature.ts";
 import { expect } from "bun:test";
 import { eq } from "drizzle-orm";
-import { freezeRelease } from "../../ob-dashboard/src/server/jasper/freeze.ts";
 import { planAdd, planSet } from "../src/commands/plan.ts";
 import type { Store } from "../src/db/store.ts";
 import { createSigninSession } from "../src/jasper-signin.ts";
