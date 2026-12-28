@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { MeasureChange } from "../../../../cli/src/measure-definition.ts";
 import type { ScopingView } from "../../server/jasper/scoping-facts.ts";
 
@@ -16,6 +16,7 @@ const days = ["day30", "day90"] as const;
 const outcomes = ["success", "failure"] as const;
 const button = "min-h-11 rounded border border-current/20 px-3 py-2 font-medium disabled:opacity-50";
 const control = "block w-full min-w-0 rounded border border-current/20 p-2 bg-transparent";
+const incompleteReason = "Complete every measure and limit before you sign.";
 export function MeasureEditor({
   record: r,
   actions,
@@ -32,6 +33,8 @@ export function MeasureEditor({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [rows, setRows] = useState<number[]>([]);
+  const signatureId = useId();
+  const explainSignature = !r.complete && !busy;
   const can = active && !r.frozen && !r.hold && actions;
   const pm = can && actions.pm,
     owner = can && actions.owner;
@@ -94,7 +97,6 @@ export function MeasureEditor({
   }
   if (r.frozen) return <p>Frozen package. Measure evidence is unavailable here.</p>;
   function nextAction() {
-    if (r.hold) return "Resolve the open hold";
     if (!r.gaps.length) return "Both signatures recorded";
     if (r.complete) {
       if (!r.pm && !r.owner) return "The PM and business owner can sign in either order";
@@ -107,16 +109,17 @@ export function MeasureEditor({
   return (
     <div className="space-y-4 break-words">
       {r.revision ? <>
-        <p className="font-semibold">Version {r.revision} · {nextAction()}</p>
+        <p className="font-semibold">Version {r.revision}{!r.hold && ` · ${nextAction()}`}</p>
         <p>
           PM · {r.pm ? r.pm.name + " · " + r.pm.at : "Unsigned"}
           <br />
           Business owner · {r.owner ? r.owner.name + " · " + r.owner.at : "Unsigned"}
         </p>
       </> : <>
-        <p className="font-semibold">No measure definition yet{r.hold && " · Resolve the open hold"}</p>
+        <p className="font-semibold">No measure definition yet</p>
         <p>The PM records what to count, the team sample and how to work out savings. The business owner then sets the limits, and both sign.</p>
       </>}
+      {r.hold && <p>Text on this release is held for review. No page can release this hold yet. Ask an administrator.</p>}
       {!pm && !owner && <p>Read only</p>}
       <form
         onSubmit={(e) => {
@@ -215,7 +218,7 @@ export function MeasureEditor({
               </fieldset>
             ))
           )}
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-start gap-2">
             {editing ? (
               <>
                 <button className={button} type="submit">
@@ -245,24 +248,32 @@ export function MeasureEditor({
                   </button>
                 )}
                 {r.revision > 0 && pm && !r.pm && (
-                  <button
-                    type="button"
-                    className={button}
-                    disabled={!r.complete}
-                    onClick={() => void submit({ action: "sign_pm" })}
-                  >
-                    Sign as PM
-                  </button>
+                  <div className="space-y-1">
+                    <button
+                      type="button"
+                      className={button}
+                      disabled={!r.complete}
+                      aria-describedby={explainSignature ? signatureId + "-pm" : undefined}
+                      onClick={() => void submit({ action: "sign_pm" })}
+                    >
+                      Sign as PM
+                    </button>
+                    {explainSignature && <p id={signatureId + "-pm"}>{incompleteReason}</p>}
+                  </div>
                 )}
                 {r.revision > 0 && owner && !r.owner && (
-                  <button
-                    type="button"
-                    className={button}
-                    disabled={!r.complete}
-                    onClick={() => void submit({ action: "sign_owner" })}
-                  >
-                    Sign as business owner
-                  </button>
+                  <div className="space-y-1">
+                    <button
+                      type="button"
+                      className={button}
+                      disabled={!r.complete}
+                      aria-describedby={explainSignature ? signatureId + "-owner" : undefined}
+                      onClick={() => void submit({ action: "sign_owner" })}
+                    >
+                      Sign as business owner
+                    </button>
+                    {explainSignature && <p id={signatureId + "-owner"}>{incompleteReason}</p>}
+                  </div>
                 )}
               </>
             )}

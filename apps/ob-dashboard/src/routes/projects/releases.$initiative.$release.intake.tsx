@@ -114,11 +114,15 @@ function Review({ view }: { view: IntakeData }) {
     }
   }
   return <>
-    {view.hold && <p role="alert">An open hold needs information officer review before you can continue.</p>}
+    {view.hold && <p role="alert">Text on this release is held for review. No page can release this hold yet. Ask an administrator.</p>}
     <fieldset disabled={busy} className="min-w-0 space-y-5 border-t border-current/20 pt-4">
       {overlap && <div>
         <p>Checked by {view.checker} on {overlap.checked_on} · Due {overlap.due_on}</p>
-        {overlap.matches.map(m => <p key={m.id}>{m.kind} {m.target} · {m.note} ({m.decision ?? "Open"})</p>)}
+        {overlap.matches.map(m => <p key={m.id}>
+          {m.kind} {m.target} · {m.note}{m.decision != null
+            ? ` (${m.decision})`
+            : " · Not decided. No page can record this decision yet. It does not stop Start discovery."}
+        </p>)}
       </div>}
       {view.canCheck && <form className="grid gap-3" onSubmit={event => {
         event.preventDefault();
@@ -156,7 +160,7 @@ function Review({ view }: { view: IntakeData }) {
           <textarea className={field} value={reason} onChange={event => setReason(event.target.value)} />
         </label>}
         <div className="flex flex-wrap gap-2">
-          {decisions.map(type => <Button key={type}
+          {decisions.map(type => <Button key={type} size="lg"
             disabled={type === "start_discovery" ? view.checks.some(c => !c.pass) : !reason.trim()}
             onClick={() => void save({ type, reason })}>{labels[type]}</Button>)}
         </div>

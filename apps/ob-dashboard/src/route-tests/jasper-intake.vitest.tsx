@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { Route } from "../routes/projects/releases.$initiative.$release.intake.tsx";
 import { RequestForm } from "../routes/projects/requests.new.tsx";
@@ -36,15 +36,49 @@ it("marks passed and pending Intake checks", () => {
   expect(screen.queryByText("Record the discovery budget.")).toBeNull();
 });
 
-it("keeps held requests with the IO even without name lookup data", () => {
+const requestReview = {
+  initiative: { key: "Example", title: "Claims" },
+  release: { id: "Example/R1", stage: 1, seq: 1, state: "active" },
+  workspace: "test",
+  request: { revision: 2, problem: "Delays", who_today: "Clerks", volume: "Daily", success: "Faster", safe_example: "Sample" },
+  history: [{ revision: 1, outcome: "send_back", signer: "Reviewer", signed_at: "2026-12-20", reason: "Add an example." }],
+};
+
+it("keeps held requests with the IO and explains where to ask about the hold", () => {
   vi.spyOn(Route, "useParams").mockReturnValue({ initiative: "Example", release: "R1" });
   vi.spyOn(Route, "useLoaderData").mockReturnValue({
-    initiative: { key: "Example", title: "Claims" }, release: { stage: 1, seq: 1 }, stages: { 1: "Intake" },
+    ...requestReview, decisions: [],
     hold: true, checks: [{ id: "sensitive", label: "Sensitive data", pass: false, gaps: [] }],
   } as never);
   render(<Page />);
+  expect(screen.getByRole("alert").textContent).toBe("Text on this release is held for review. No page can release this hold yet. Ask an administrator.");
   expect(screen.getByText("1 check open: IO 1")).toBeTruthy();
   expect(screen.getByText("Waiting on: IO")).toBeTruthy();
+  expect(screen.getByText("Version 1 · Send back")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Start discovery" })).toBeNull();
+});
+
+it("explains undecided overlap matches without blocking discovery or relabelling decided matches", async () => {
+  const params = { initiative: "Example", release: "R1" };
+  vi.spyOn(Route, "useParams").mockReturnValue(params);
+  vi.spyOn(Route, "useLoaderData").mockReturnValue({
+    ...requestReview, hold: false, decisions: ["start_discovery"],
+    checks: ["sensitive", "overlap", "budget", "discovery"].map(id => ({ id, label: id, pass: true, gaps: [] })),
+    checker: "Reviewer",
+    overlap: { id: 1, checked_on: "2026-12-21", due_on: "2026-12-28", matches: [
+      { id: 1, kind: "project", target: "Example Two", note: "Related request", decision: null },
+      { id: 2, kind: "capability", target: "Inventory", note: "Reviewed", decision: "different" },
+    ] },
+  } as never);
+  review.mockResolvedValueOnce({ saved: true });
+  render(<Page />);
+  expect(screen.getByText("project Example Two · Related request · Not decided. No page can record this decision yet. It does not stop Start discovery.")).toBeTruthy();
+  expect(screen.getByText("capability Inventory · Reviewed (different)")).toBeTruthy();
+  const start = screen.getByRole<HTMLButtonElement>("button", { name: "Start discovery" });
+  expect(start.disabled).toBe(false);
+  await act(async () => { fireEvent.click(start); });
+  expect(review).toHaveBeenCalledWith({ data: { ...params, workspace: "test", revision: 2,
+    action: { type: "start_discovery", reason: "" } } });
 });
 
 const edit = {
@@ -72,7 +106,8 @@ it("submits the discovery budget from the Intake review button", async () => {
 
 it("keeps the untrimmed draft through previews and save errors until Cancel", async () => {
   const onClose = vi.fn();
-  save.mockResolvedValueOnce({ error: "Stale version" }).mockRejectedValueOnce(new Error());
+  save.mockResolvedValueOnce({ error: "Stale version" })
+    .mockImplementationOnce(async ({ data }) => { throw new Error(data.fields.problem); });
   render(<RequestForm workspace="test" edit={edit} onClose={onClose} />);
   const answer = screen.getByRole<HTMLTextAreaElement>("textbox", { name: /What goes wrong/ });
   const toggle = screen.getByRole("button", { name: /Preview problem/ });
@@ -92,7 +127,7 @@ it("keeps the untrimmed draft through previews and save errors until Cancel", as
   expect((await screen.findByRole("alert")).textContent).toBe("Stale version");
   expect(save).toHaveBeenCalledWith({ data: { ...edit, fields: { ...edit.fields, problem: draft.trim() } } });
   fireEvent.click(submit);
-  expect(await screen.findByText(/Could not confirm/)).toBeTruthy();
+  expect((await screen.findByRole("alert")).textContent).toBe("Could not confirm the save. Check your connection.");
   expect(answer.value).toBe(draft);
   expect(onClose).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
