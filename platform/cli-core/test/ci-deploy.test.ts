@@ -15,18 +15,19 @@ function fixture() {
     workflow_id: 422445647, path: ".github/workflows/ci.yml", event: "push",
     head_branch: "main", repository: repo, head_repository: repo };
   const jobs = ["gate", "tla"].map(name => ({ ...success, name, run_id: 12, head_sha: sha, run_attempt: 1 }));
-  const f = { crash: false,
+  const f = { crash: false, origin: "https://api.test:5050", resolve: "api.test:5050:127.0.0.1",
     run, jobs, runs: [run], tip: sha, tips: [] as string[], posts: [] as string[],
     requests: [] as string[], response: { code: 0, out: '{"kicked":true}\n200' },
     now: 10000000, status: 200,
     tick(dry = false) {
-      return tick({ dir, served: dir + "/served", token: dir + "/token", origin: "https://api.test:5050",
-        resolve: "api.test:5050:127.0.0.1", dry, now: f.now }, (args, input) => {
+      return tick({ dir, served: dir + "/served", token: dir + "/token", origin: f.origin,
+        resolve: f.resolve, dry, now: f.now }, (args, input) => {
         expect(args.join(" ")).not.toContain("private-canary");
         if (args.includes("ls-remote")) return { code: 0, out: (f.tips.shift() ?? f.tip) + "\trefs/heads/main\n" };
         const url = args.at(-1)!;
         expect(args[1]).toBe("-q");
         expect(args).not.toContain("-L");
+        expect(args).not.toContain("--location");
         if (url === "https://api.test:5050/api/ob/deploys/run") {
           expect(args).toContain("api.test:5050:127.0.0.1");
           expect(input).toBe("Authorization: Bearer private-canary\n");
@@ -83,6 +84,7 @@ for (const patch of [
 
 test("newest pending push blocks older success and polls after two minutes", () => {
   using f = fixture();
+  for (const job of f.jobs) job.run_id = 13;
   f.runs.push({ ...f.run, run_number: 5, id: 13, status: "queued" });
   f.tick();
   f.now += 60000;
@@ -91,6 +93,7 @@ test("newest pending push blocks older success and polls after two minutes", () 
   f.now += 60000;
   f.tick();
   expect(f.requests).toHaveLength(2);
+  expect(f.requests.every(url => !url.includes("/jobs"))).toBe(true);
   expect(f.posts).toEqual([]);
 });
 
@@ -164,4 +167,12 @@ test("interruption with persisted intent never repeats the POST", () => {
   expect(() => f.tick()).toThrow("interrupted");
   expect(f.tick()).toContain("ambiguous intent");
   expect(f.posts).toHaveLength(1);
+});
+
+test("GitHub aliases never receive a deployment header", () => {
+  using f = fixture();
+  f.origin = "https://api.github.com.";
+  f.resolve = "";
+  expect(() => f.tick()).toThrow("invalid local origin");
+  expect(f.requests).toHaveLength(2);
 });

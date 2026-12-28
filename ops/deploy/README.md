@@ -60,3 +60,22 @@ The next tick catches missed pushes by checking only current main. An unchanged 
 Inspect `journalctl -u omnislash-ci-deploy.service -u omnislash-deploy.service` and `ob deploy status --json`. Confirm target omnislash, exact SHA, result ok, dashboard build-commit and fresh verified smoke. Report missing evidence or the failed step separately. A served SHA suppresses further requests even after smoke failure. Investigate and use the existing manual recovery procedure for a fresh check.
 
 To stop or roll back, run `systemctl disable --now omnislash-ci-deploy.timer`, wait for both oneshots to finish and check status. Restore saved listener files and config or remove only these listener files, then reload systemd. Leave durable state in place. This does not undo a deployment or database change.
+
+### Manual fallback with the listener stopped
+
+Before a manual start, check status and the journal and rule out pending requests. Preserve existing intent. For an unserved consumed attempt require a new successful full rerun. For a served revision needing fresh smoke, keep the existing record. Before either manual path, reserve the current qualifying attempt as omnislash in the private state directory (create it mode 0700 even before installation). Set SHA, RUN_ID and ATTEMPT from the validated GitHub evidence. Stop on any error.
+
+```sh
+set -eu
+cd /var/lib/omnislash-ci-deploy
+key="$SHA-$RUN_ID-$ATTEMPT"
+if [ ! -s "$key" ]; then
+  umask 077
+  printf '%s\n' intent > "$key.tmp"
+  sync "$key.tmp"
+  mv "$key.tmp" "$key"
+  sync -f .
+fi
+```
+
+Keep the reservation on acceptance, uncertainty and rollback. Restore the timer only after checking the request and service state. The automatic listener never retries this reservation.

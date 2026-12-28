@@ -1,4 +1,3 @@
-// Installed separately from the checkout. Only the deploy job writes serving and smoke evidence.
 import { closeSync, fsyncSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { isIP } from "node:net";
 
@@ -92,8 +91,8 @@ export function tick(c: Config, exec: Command): string {
 
   const api = new URL(c.origin);
   const prefix = api.hostname + ":" + (api.port || "443") + ":";
-  if (api.protocol !== "https:" || api.origin !== c.origin || api.hostname === "api.github.com" ||
-    (c.resolve && (!c.resolve.startsWith(prefix) || !isIP(c.resolve.slice(prefix.length))))) throw Error();
+  if (api.protocol !== "https:" || api.origin !== c.origin || /(^|\.)github\.com\.*$/.test(api.hostname) ||
+    (c.resolve && (!c.resolve.startsWith(prefix) || !isIP(c.resolve.slice(prefix.length))))) throw Error("invalid local origin");
   const token = read(c.token);
   if (!/^[!-~]+$/.test(token)) throw Error();
   if (tip() !== sha || read(c.served) === sha) return "superseded or served";
