@@ -1,3 +1,4 @@
+import { nextStep } from "./messages.ts";
 import { createServerFn } from "@tanstack/react-start";
 import { AppError, UsageError } from "../../../../cli/src/errors.ts";
 import { popiaView, reviewPopia } from "../../../../cli/src/popia-review.ts";
@@ -29,7 +30,7 @@ export const saveJasperPopia = createServerFn({ method: "POST" })
       await reviewPopia(store, staffDirectoryFor(store), session.person, data);
       return { saved: true } as const;
     } catch (error) {
-      if (error instanceof AppError || error instanceof UsageError) return { error: error.message };
+      if (error instanceof AppError || error instanceof UsageError) return { error: nextStep(error.message) };
       throw error;
     }
   });

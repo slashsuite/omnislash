@@ -1,3 +1,4 @@
+import { nextStep } from "../src/server/jasper/messages.ts";
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { fromCrossJSON, toJSON } from "seroval";
@@ -11,6 +12,25 @@ import { createObHandler } from "../serve-handler.ts";
 import { createSigninSession } from "../../cli/src/jasper-signin.ts";
 import { validateWorkspace } from "../src/server/jasper/workspace.ts";
 import { createRequest } from "../../cli/src/release-intake.ts";
+
+const denied = "You do not have the role for this action on this release. Reload the page. If the role is yours, ask an administrator to check it.";
+const inactive = "This release is no longer in active Intake. Open Overview to see its stage.";
+
+test("only exact dashboard errors with an optional period get a next step", () => {
+  for (const [message, expected] of [
+    ["Current assignment required", denied],
+    ["Decision role required", denied],
+    ["Active Intake required", inactive],
+    ["Invalid, restricted or stale staff record", "The staff rule was not saved. It changed, it is restricted, or a value is missing. Reload the page and try again."],
+  ] as const) {
+    expect(nextStep(message)).toBe(expected);
+    expect(nextStep(message + ".")).toBe(expected);
+    for (const other of [message + "..", message.toLowerCase(), message + " ", message + ". Reload."])
+      expect(nextStep(other)).toBe(other);
+  }
+  for (const message of ["Write owner required", "not an active staff member", "A reason is required.",
+    "Only the assigned PM, IO or deputy IO can edit these items."]) expect(nextStep(message)).toBe(message);
+});
 
 test("built Intake protects the release and reflects sponsor assignment", async () => {
   const db = freshDb();
@@ -164,7 +184,7 @@ test("built Intake protects the release and reflects sponsor assignment", async 
     expect(await leadPage()).toMatch(/<button[^>]*disabled[^>]*>Start discovery/);
     expect(after).not.toContain(">Start discovery<");
     for (const token of ["", "jasper-smoke"]) expect(await review(token, back)).toEqual({ result: null });
-    expect(await review("intake-token", back)).toEqual({ result: { error: "Decision role required" } });
+    expect(await review("intake-token", back)).toEqual({ result: { error: denied } });
     await review("lead-token", back, 1, "test");
 
     expect(await store.q.select().from(store.t.intakeDecision)).toEqual([]);
@@ -174,6 +194,7 @@ test("built Intake protects the release and reflects sponsor assignment", async 
     await post("intake-token", id, { ...data, initiative: "PRJ-1", fields: { ...data.fields, volume: "Weekly" } });
     expect(await leadPage()).toContain("Weekly");
     await review("lead-token", { type: "reject", reason: "Already covered" }, 2);
+    expect(await review("lead-token", back, 2)).toEqual({ result: { error: inactive } });
     expect(await page()).toContain("Release closed");
     expect(await page()).toContain("Already covered");
     expect(await page()).toContain("Clarify counts");

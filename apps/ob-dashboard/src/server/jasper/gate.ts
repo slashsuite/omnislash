@@ -1,3 +1,4 @@
+import { nextStep } from "./messages.ts";
 import { frozenBy, gateSigning, writeSignature } from "./gate-signing.server.ts";
 import type { GateRequest } from "../../../../cli/src/sign-gate.ts";
 import { projectPreview } from "./project-previews.server.ts";
@@ -30,7 +31,7 @@ export const getScopedGate = createServerFn()
       return { kind: "gate", ...view, signing, workspace: preview.workspace as "test" | "live" } as const;
     } catch {
       console.error("Jasper Scoped gate read failed");
-      return null;
+      return { kind: "failed" } as const;
     }
   });
 
@@ -46,7 +47,10 @@ export const refuseScopedGate = createServerFn({ method: "POST" })
       await refusePlan(store, { directory: staffDirectoryFor(store) }, { personId: person.personId }, data);
       return { ok: true as const };
     } catch (error) {
-      if (error instanceof AppError || error instanceof UsageError) return { error: error.message };
+      if (error instanceof AppError && error.message === `${data.snapshotId} is not the newest snapshot of ${data.releaseId}`) {
+        return { error: "This package changed. Reload the gate before trying again." };
+      }
+      if (error instanceof AppError || error instanceof UsageError) return { error: nextStep(error.message) };
       throw error;
     }
   });

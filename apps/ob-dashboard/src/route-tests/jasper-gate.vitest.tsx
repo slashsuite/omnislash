@@ -31,6 +31,25 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it.each([
+  [null, "This page is not available to you."],
+  [{ kind: "failed" } as const, "The gate could not be loaded. Reload the page. If it fails again, ask an administrator."],
+])("explains why the gate is unavailable for %j", (view, message) => {
+  vi.spyOn(Route, "useLoaderData").mockReturnValue(view);
+  render(<Page />);
+  screen.getByText(message);
+  expect(screen.queryByRole("button")).toBeNull();
+});
+
+it("offers Overview when the gate loads without a snapshot", () => {
+  vi.spyOn(Route, "useLoaderData").mockReturnValue({
+    kind: "gate", atGate: true, release: { id: "Example/R1", stage: 4 }, snapshot: null, signing: null,
+  } as never);
+  render(<Page />);
+  screen.getByRole("heading", { name: "No frozen snapshot yet." });
+  expect(screen.getByRole("link", { name: "Open Overview" }).getAttribute("href")).toBe("/projects/releases/Example/R1");
+});
+
 it("distinguishes passing gate checks, gaps and missing records", () => {
   vi.spyOn(Route, "useLoaderData").mockReturnValue({
     signing: missing, atGate: true, release: { id: "Example/R1" }, groups: [], popia: [],
