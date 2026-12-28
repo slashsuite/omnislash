@@ -80,7 +80,7 @@ describe("gate.json", () => {
       MOON_BASE: "${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'origin/main' }}",
     });
     expect(gate.steps[1]?.uses).toBe("oven-sh/setup-bun@v2");
-    const index = gate.steps.findIndex(s => s.uses === "actions/cache@v4");
+    const index = gate.steps.findIndex(s => s.uses === "actions/cache@v6");
     expect(index).toBeGreaterThan(1);
     const prefix = "moon-${{ runner.os }}-${{ hashFiles('bun.lock', '.moon/**') }}-";
     expect(gate.steps[index]?.with).toEqual({
