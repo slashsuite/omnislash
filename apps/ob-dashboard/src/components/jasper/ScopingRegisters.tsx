@@ -250,10 +250,10 @@ function ItemDialog({ row, trigger, register, editor, heading, close }: {
           {row.open ? "Mark as closed" : "Reopen"}
         </Button>}
         {(register === "questions" || register === "risks") && !row.open &&
-          <Button className="min-h-11" onClick={() => edit({ origin: register, kind: record.kind, row: record, open: true })}>
+          <button className={control + " min-h-11"} onClick={() => edit({ origin: register, kind: record.kind, row: record, open: true })}>
             {register === "risks" ? "Reopen risk" : "Reopen question"}
-          </Button>}
-        {(register === "questions" || register === "risks") && row.open && <Button className="min-h-11" onClick={() => edit({ origin: register, kind: record.kind, row: record, answer: true })}>{register === "risks" ? "Resolve risk" : "Answer and close"}</Button>}
+          </button>}
+        {(register === "questions" || register === "risks") && row.open && <button className={control + " min-h-11"} onClick={() => edit({ origin: register, kind: record.kind, row: record, answer: true })}>{register === "risks" ? "Resolve risk" : "Answer and close"}</button>}
       </div>}
     </>}
   </dialog>;
