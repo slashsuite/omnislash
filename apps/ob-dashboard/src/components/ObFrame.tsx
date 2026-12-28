@@ -1,6 +1,6 @@
 import { useMatches, useNavigate, useRouterState } from "@tanstack/react-router";
-import { AppShell, AppShellBrand, Pill, Select } from "@slashsuite/ui-react";
-import { createContext, type ChangeEvent, type ReactNode, useEffect, useSyncExternalStore } from "react";
+import { AppShell, AppShellBrand, LinkProvider, type LinkAdapterProps, Pill, Select } from "@slashsuite/ui-react";
+import { createContext, useContext, type ChangeEvent, type ReactNode, useEffect, useSyncExternalStore } from "react";
 import { LiveBadge } from "../../../../platform/dashboard-kit/src/components/LiveBadge.tsx";
 import type { ProjectGroup } from "../../../../platform/dashboard-kit/src/server/groups.ts";
 import { useTestWorkspace } from "../lib/use-test-workspace.ts";
@@ -17,10 +17,18 @@ function withTeam(href: string, team: string): string {
   return `${href}?${new URLSearchParams({ team }).toString()}`;
 }
 
-export const ProjectsHref = createContext("/projects");
+export const ProjectsHref = createContext<string | undefined>("/projects");
 
-// Full page loads and client-side navigation share the same per-tab preferences.
-// A direct URL always takes precedence in the section it controls.
+function DashboardLink({ href, ...props }: LinkAdapterProps) {
+  const projectsHref = useContext(ProjectsHref);
+  if (!projectsHref && /^\/projects(?:\/|$)/.test(href)) {
+    return <a {...props} aria-disabled="true" role="link" />;
+  }
+  return <a {...props} href={href} />;
+}
+
+const memory = new Map<string, string>();
+
 function subscribe(refresh: () => void) {
   window.addEventListener("dashboard-preference", refresh);
   return () => window.removeEventListener("dashboard-preference", refresh);
@@ -29,14 +37,16 @@ function subscribe(refresh: () => void) {
 function remember(key: string, value: string) {
   try {
     sessionStorage.setItem(key, value);
-    window.dispatchEvent(new Event("dashboard-preference"));
+    memory.delete(key);
   } catch {
-    // The URL still works without storage.
+    memory.set(key, value);
   }
+  window.dispatchEvent(new Event("dashboard-preference"));
 }
 
 function usePreference(key: string) {
   return useSyncExternalStore(subscribe, () => {
+    if (memory.has(key)) return memory.get(key);
     try {
       return sessionStorage.getItem(key) ?? "";
     } catch {
@@ -50,7 +60,7 @@ type Session = Parameters<typeof ProjectAccount>[0]["person"] & { personId: numb
 export function ObFrame({ children, groups, session }: {
   children: ReactNode;
   groups?: ProjectGroup[] | null;
-  session?: Session | null;
+  session?: Session | null | undefined;
 }) {
   const { pathname, searchStr } = useRouterState({ select: s => s.location });
   const projects = /^\/projects(?:\/|$)/.test(pathname);
@@ -60,6 +70,9 @@ export function ObFrame({ children, groups, session }: {
   const team = queryTeam ?? saved ?? ALL_TEAMS;
   const group = groups?.find(g => g.id === team);
   const selectedTeam = groups && !group ? ALL_TEAMS : team;
+  const teamLabel = group?.label ?? (selectedTeam || "All teams");
+  const teams = groups?.map(g => ({ value: g.id, label: g.label }))
+    ?? (selectedTeam ? [{ value: selectedTeam, label: selectedTeam }] : []);
   const test = useTestWorkspace();
   const navigate = useNavigate();
 
@@ -98,33 +111,36 @@ export function ObFrame({ children, groups, session }: {
     const path = label === "Home" ? "/" : "/" + label.toLowerCase();
     return { label, href: withTeam(path, selectedTeam), selected: pathname === path };
   }
+  const projectsHref = !projects && session === undefined ? undefined : projectTest ? "/projects/test" : "/projects";
   return (
-    <AppShell
-      bleed="full"
-      sidenavMode="fixed"
-      sidenavLabel="Pages"
-      brand={<AppShellBrand collapse={projectTest} logo={<img src="/omnislash-logo-light.svg" alt="" />} label="OmniSlash" href={withTeam("/", selectedTeam)} />}
-      controls={<>
-        {projectTest && <Pill tone="accent">TEST</Pill>}
-        <AlertBell team={selectedTeam || undefined} />
-        <LiveBadge />
-      </>}
-      sidenavHeader={
-        <Select aria-label="Team" width="full" size="md" value={selectedTeam} onChange={onTeamChange}
-          items={[{ value: ALL_TEAMS, label: "All teams" }, ...(groups ?? []).map(g => ({ value: g.id, label: g.label }))]} />
-      }
-      sidenav={[
-        { label: "Work", items: WORK.map(page) },
-        { label: "Projects", control: workspace && <WorkspaceSwitch {...workspace} />,
-          items: projectLinks(workspace ?? { path: pathname, test: false }) },
-        { label: "Settings", placement: "end", items: SETTINGS.map(page) },
-      ]}
-      sidenavFooter={person && <ProjectAccount person={person} />}
-    >
-      {filtered && <p className="pb-4 text-sm wrap-anywhere lg:hidden">{group?.label ?? "All teams"}</p>}
-      <ProjectsHref.Provider value={projectTest ? "/projects/test" : "/projects"}>
-        {projects || pathname === "/machine" ? children : <div className="max-w-[70rem]">{children}</div>}
-      </ProjectsHref.Provider>
-    </AppShell>
+    <ProjectsHref.Provider value={projectsHref}>
+      <LinkProvider link={DashboardLink}>
+        <AppShell
+          bleed="full"
+          sidenavMode="fixed"
+          sidenavLabel="Pages"
+          brand={<AppShellBrand collapse={projectTest} logo={<img src="/omnislash-logo-light.svg" alt="" />} label="OmniSlash" href={withTeam("/", selectedTeam)} />}
+          controls={<>
+            {projectTest && <Pill tone="accent">TEST</Pill>}
+            <AlertBell team={selectedTeam || undefined} />
+            <LiveBadge />
+          </>}
+          sidenavHeader={
+            <Select aria-label="Team" width="full" size="md" value={selectedTeam} onChange={onTeamChange}
+              items={[{ value: ALL_TEAMS, label: "All teams" }, ...teams]} />
+          }
+          sidenav={[
+            { label: "Work", items: WORK.map(page) },
+            { label: "Projects", control: workspace && <WorkspaceSwitch {...workspace} />,
+              items: projectLinks(workspace ?? { path: pathname, test: false }) },
+            { label: "Settings", placement: "end", items: SETTINGS.map(page) },
+          ]}
+          sidenavFooter={person && <ProjectAccount person={person} />}
+        >
+          {filtered && <p className="pb-4 text-sm wrap-anywhere lg:hidden">{teamLabel}</p>}
+          {projects || pathname === "/machine" ? children : <div className="max-w-[70rem]">{children}</div>}
+        </AppShell>
+      </LinkProvider>
+    </ProjectsHref.Provider>
   );
 }

@@ -17,5 +17,6 @@ export function useOptionalAccount(pathname: string) {
       setAccount(undefined);
     };
   }, [projects, pathname]);
-  return account?.pathname === pathname ? account.person : null;
+  if (projects) return null;
+  return account?.pathname === pathname ? account.person : undefined;
 }

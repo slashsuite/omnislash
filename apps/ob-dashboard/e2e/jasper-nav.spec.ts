@@ -259,3 +259,27 @@ test("keyboard users can skip navigation and reopen Menu on the active setting",
     await expect(menu).toBeFocused();
   }
 });
+
+test("a pending account never offers Live before restoring Test", async ({ page, context }, info) => {
+  await context.addCookies([{ name: "jasper_session", value: "intake-token", url: BASE_URL, httpOnly: true }]);
+  await openPage(page, "/projects/test");
+  const pending = Promise.withResolvers<void>();
+  await page.route("**/_serverFn/**", async route => {
+    await pending.promise;
+    await route.continue();
+  });
+  await openPage(page, "/");
+  const home = page.getByRole("main").getByRole("link", { name: "Projects", exact: true });
+  const nav = await pagesNav(page, info);
+  const work = nav.getByRole("link", { name: "My work", exact: true });
+  try {
+    await expect(home).toHaveCount(0);
+    await expect(work).toBeDisabled();
+    await expect(work).not.toHaveAttribute("href", /.+/);
+  } finally {
+    pending.resolve();
+  }
+  await expect(work).toHaveAttribute("href", "/projects/test/my-work");
+  if (info.project.name === "phone") await page.keyboard.press("Escape");
+  await expect(home).toHaveAttribute("href", "/projects/test");
+});

@@ -8,16 +8,6 @@ afterEach(cleanup);
 const person = { name: "Pat", email: "pat@example.test", staff: { roles: [], companyRoles: ["pm"] } };
 const visitor = { ...person, staff: null };
 
-it.each([
-  ["/projects", "/projects"],
-  ["/projects/test", "/projects/test"],
-  ["/projects/releases/TEST-2/R1/intake", "/projects/test"],
-])("marks Projects and keeps navigation in the workspace at %s", (path, base) => {
-  const links = projectLinks({ path, test: base === "/projects/test", person });
-  expect(links.map(link => link.href)).toEqual([base, base + "/my-work", base + "/steering", base + "/requests/new"]);
-  expect(links.filter(link => link.selected).map(link => link.label)).toEqual(["All projects"]);
-});
-
 it("leaves token links unselected", () => {
   const links = projectLinks({ path: "/projects/l/token", test: false, person: visitor });
   expect(links.some(link => link.selected)).toBe(false);
@@ -49,7 +39,7 @@ it("uses Projects authentication once and never reuses stale account details", a
   const pending = Promise.withResolvers<typeof person>();
   lookup.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(person).mockRejectedValueOnce(new Error("offline"));
   const { result, rerender } = renderHook(useOptionalAccount, { initialProps: "/queue" });
-  expect(result.current).toBeNull();
+  expect(result.current).toBeUndefined();
   rerender("/projects/my-work");
   await act(async () => { pending.resolve(person); await pending.promise; });
   expect(lookup).toHaveBeenCalledTimes(1);

@@ -16,9 +16,9 @@ const GROUPS: ProjectGroup[] = [
   { id: "_other", label: "Other", projects: [{ id: "misc", label: "Misc" }] },
 ];
 
-async function header(path: string, groups: ProjectGroup[] = []): Promise<string> {
+async function header(path: string, groups: ProjectGroup[] | null = []): Promise<string> {
   const router = createRouter({
-    routeTree: createRootRoute({ component: () => <ObFrame groups={groups}>page</ObFrame> }),
+    routeTree: createRootRoute({ component: () => <ObFrame groups={groups} session={null}>page</ObFrame> }),
     history: createMemoryHistory({ initialEntries: [path] }),
   });
   await router.load();
@@ -117,4 +117,10 @@ describe("ObFrame nav (OS-24)", () => {
     expect(navLinks(unknownHtml).every((l) => !l.href.includes("team="))).toBe(true);
     expect(unknownHtml).not.toContain("team=nonexistent");
   });
+});
+
+test("an unavailable team list keeps the filter, label and alert link consistent", async () => {
+  const html = await header("/?team=slash", null);
+  expect(teamSelect(html).options.find(option => option.selected)).toEqual({ value: "slash", label: "slash", selected: true });
+  expect(html).toContain('href="/alerts?team=slash"');
 });
