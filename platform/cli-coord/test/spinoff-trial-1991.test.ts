@@ -157,7 +157,7 @@ describe("Done when 1: a paired dispatch makes two rows (OB-1991)", () => {
     expect(a.model).toBe(A);
     expect(b.model).toBe("opencode:opencode-go/deepseek-v4.1-flash");
     expect(b.effort).toBe("high");
-    expect(d.launches[1]!.modelSelection).toEqual({ instanceId: "opencode", model: "opencode-go/deepseek-v4.1-flash", options: [{ id: "variant", value: "high" }] });
+    expect(d.launches[1]!.modelSelection).toEqual({ instanceId: "opencode", model: "opencode-go/deepseek-v4.1-flash", options: { variant: "high" } });
     // distinct ticket: leases
     const leases = (await runCli(dbPath, ["lease", "status"])).out;
     const ref = a.ticket_ref;

@@ -1386,7 +1386,7 @@ describe("spinoff --effort (OB-1815)", () => {
         expect(queued.code).toBe(0);
         expect(fake.launches[0]!.modelSelection).toEqual({
           instanceId: "codex", model: astra,
-          ...(explicit ? { options: [{ id: "reasoningEffort", value: "medium" }] } : {}),
+          ...(explicit ? { options: { reasoningEffort: "medium" } } : {}),
         });
         expect(row!.effort).toBe(explicit ? "medium" : "default (low)");
       } finally {
@@ -1400,7 +1400,7 @@ describe("spinoff --effort (OB-1815)", () => {
     expect(queued.code).toBe(0);
     expect(queued.out).toContain("effort: high");
     expect(drained!.failed).toEqual([]);
-    expect(fake.launches[0]!.modelSelection).toEqual({ instanceId: "claudeAgent", model: SONNET, options: [{ id: "effort", value: "high" }] });
+    expect(fake.launches[0]!.modelSelection).toEqual({ instanceId: "claudeAgent", model: SONNET, options: { effort: "high" } });
     expect(row!.effort).toBe("high");
     expect((await runCli(dbPath, ["spinoff", "show", String(row!.id)])).out).toContain("effort:    high");
     db.close();
@@ -1428,7 +1428,7 @@ describe("spinoff --effort (OB-1815)", () => {
       tierModels: `{"simple":"opencode:${DEEPSEEK_ID}"}`,
       options: { [DEEPSEEK_ID]: [{ id: "variant", values: ["low", "medium", "high"], default: "low" }] },
     });
-    expect(fake.launches[0]!.modelSelection).toEqual({ instanceId: "opencode", model: DEEPSEEK_ID, options: [{ id: "variant", value: "medium" }] });
+    expect(fake.launches[0]!.modelSelection).toEqual({ instanceId: "opencode", model: DEEPSEEK_ID, options: { variant: "medium" } });
     expect(row!.effort).toBe("medium");
     db.close();
   });
@@ -1471,7 +1471,7 @@ describe("spinoff --effort (OB-1815)", () => {
     expect(queued.code).toBe(0);
     expect(fake.searches).toContain(HAIKU);
     expect(drained!.failed).toEqual([]);
-    expect(fake.launches[0]!.modelSelection).toEqual({ instanceId: "claudeAgent", model: HAIKU, options: [{ id: "effort", value: "low" }] });
+    expect(fake.launches[0]!.modelSelection).toEqual({ instanceId: "claudeAgent", model: HAIKU, options: { effort: "low" } });
     expect(row!.effort).toBe("low");
     db.close();
   });
@@ -1575,7 +1575,7 @@ describe("spinoff --effort high on Opus needs --opus-high (OB-2107)", () => {
     expect(r.err).not.toContain("--opus-high");
     expect(r.code).toBe(0);
     expect(row!.effort).toBe("high");
-    expect(fake.launches[0]!.modelSelection).toEqual({ instanceId: "claudeAgent", model: OPUS, options: [{ id: "effort", value: "high" }] });
+    expect(fake.launches[0]!.modelSelection).toEqual({ instanceId: "claudeAgent", model: OPUS, options: { effort: "high" } });
     expect(trail.find((d) => d.to === "queued")?.note).toBe(`opus-high on the owner's ask: "run this one on high"; tier medium: a rename`);
     db.close();
   });
@@ -1966,7 +1966,7 @@ describe("credit error → next models profile (OB-1970)", () => {
     restoreStderr = null;
     expect(drained.failed).toEqual([]);
     expect(sent.map((x) => x.model)).toEqual(["claude-sonnet-5-5", "claude-haiku-5-5"]);
-    expect(sent[0]!.options).toEqual([{ id: "effort", value: "low" }]);
+    expect(sent[0]!.options).toEqual({ effort: "low" });
     expect(sent[1]!.options ?? []).toEqual([]);
     expect(stderr).toContain("does not take the route's effort low; it runs at its default");
     expect((await listSpinoffs(db))[0]!.status).toBe("launched");
@@ -1988,7 +1988,7 @@ describe("credit error → next models profile (OB-1970)", () => {
       const result = await runCli(dbPath, ["spinoff", "--no-check", "a test fixture", "999", "--repo", repo, "--launcher", "t3", "--brief", "do it", "--complexity", "8"]);
       expect(result.code).toBe(0);
       expect(fake.launches[0]!.modelSelection).toEqual({
-        instanceId: "codex", model: astra, options: [{ id: "reasoningEffort", value: "medium" }],
+        instanceId: "codex", model: astra, options: { reasoningEffort: "medium" },
       });
       expect((await listSpinoffs(db))[0]!.effort).toBe("route (medium)");
     } finally {
@@ -2495,7 +2495,7 @@ describe("spinoff --model for one dispatch (OS-132)", () => {
   test("--model with --effort high launches with high effort, and show prints both", async () => {
     const { db, dbPath, fake, r, row } = await dispatchItem(["--model", HAIKU, "--effort", "high"]);
     expect(r.code).toBe(0);
-    expect(fake.launches[0]!.modelSelection).toEqual({ instanceId: "claudeAgent", model: HAIKU, options: [{ id: "effort", value: "high" }] });
+    expect(fake.launches[0]!.modelSelection).toEqual({ instanceId: "claudeAgent", model: HAIKU, options: { effort: "high" } });
     const show = (await runCli(dbPath, ["spinoff", "show", String(row!.id)])).out;
     expect(show).toContain("effort:    high");
     expect(show).toContain(`${HAIKU} (--model)`);

@@ -570,7 +570,7 @@ function rowEffort(raw: string | null | undefined): SpinoffEffort | undefined {
 
 /** What a launch does about effort: the `options` it sends (none when no level was named) and the text the row stores. */
 interface EffortResolution {
-  options?: Array<{ id: string; value: string }>;
+  options?: Record<string, string>;
   /** `high` when named; else `default (<the model's default>)`, or `default (none listed)`. */
   stamp: string;
 }
@@ -596,7 +596,7 @@ function effortFor(model: T3ProviderModel | undefined, modelId: string, requeste
     const usable = option.values.filter(isSpinoffEffort);
     return { resolution: null, error: `model '${modelId}' does not list ${option.id} '${requested}' — it lists ${usable.length > 0 ? usable.join(", ") : "none --effort takes"}` };
   }
-  return { resolution: { options: [{ id: option.id, value: requested }], stamp: requested }, error: null };
+  return { resolution: { options: { [option.id]: requested }, stamp: requested }, error: null };
 }
 
 
@@ -1060,8 +1060,8 @@ export function spinoffLaunchPlan(input: {
   row: T3DispatchRow;
   projectId: string;
   model: T3ModelSelection;
-  /** The `options` a named effort sends (OB-1815): `[{id:"effort",value:"high"}]`. Absent sends none. */
-  options?: Array<{ id: string; value: string }> | undefined;
+  /** The `options` a named effort sends (OB-1815): `{reasoningEffort:"medium"}`. Absent sends none. */
+  options?: Record<string, string> | undefined;
   runtimeMode: string;
   /** The ticket's own ob title, read once at launch (1143). Absent/null falls back inside the title builder. */
   ticketTitle?: string | null | undefined;
@@ -1074,7 +1074,7 @@ export function spinoffLaunchPlan(input: {
     modelSelection: {
       instanceId: input.model.instanceId,
       model: input.model.model,
-      ...(input.options && input.options.length > 0 ? { options: input.options } : {}),
+      ...(input.options ? { options: input.options } : {}),
     },
     runtimeMode: input.runtimeMode,
     // T3 binds the worktree ob made; ob never asks T3 to create one (map decision #4).

@@ -595,7 +595,7 @@ describe("`ob spinoff <ref>` over the API launches in the same invocation (1589)
     try {
       const r = await runCli(freshDbPath(), ["spinoff", "1589", "--repo", "omnislash", "--worktree", h.worktree, "--effort", "xhigh"], api(h.s));
       expect(r.code).toBe(0);
-      expect(h.t3.launches[0]!.modelSelection).toEqual({ instanceId: "claudeAgent", model: "claude-sonnet-5-5", options: [{ id: "effort", value: "xhigh" }] });
+      expect(h.t3.launches[0]!.modelSelection).toEqual({ instanceId: "claudeAgent", model: "claude-sonnet-5-5", options: { effort: "xhigh" } });
       const bodyOf = (suffix: string) => h.s.bodies[h.s.calls.findIndex((c) => c.method === "POST" && c.url.endsWith(suffix))]!;
       expect(bodyOf("/spinoffs").effort).toBe("xhigh");
       expect(bodyOf("/spinoffs/stamp").effort).toBe("xhigh");
@@ -668,7 +668,7 @@ describe("`ob spinoff <ref>` over the API launches in the same invocation (1589)
       const argv = ["spinoff", "1589", "--repo", "omnislash", "--worktree", h.worktree, "--tier", "complex", "--effort", "high", "--opus-high", "high for this one"];
       const r = await runCli(freshDbPath(), argv, api(h.s));
       expect(r.code).toBe(0);
-      expect(h.t3.launches[0]!.modelSelection).toEqual({ instanceId: "claudeAgent", model: "claude-opus-5-5", options: [{ id: "effort", value: "high" }] });
+      expect(h.t3.launches[0]!.modelSelection).toEqual({ instanceId: "claudeAgent", model: "claude-opus-5-5", options: { effort: "high" } });
       const enqueue = h.s.bodies[h.s.calls.findIndex((c) => c.method === "POST" && c.url.endsWith("/spinoffs"))]!;
       expect(enqueue.note).toBe(`opus-high on the owner's ask: "high for this one"`);
     } finally {
