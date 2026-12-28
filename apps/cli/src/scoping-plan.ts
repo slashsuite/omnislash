@@ -29,14 +29,16 @@ function trackerMatches(s: Store, id: string, lock: boolean) {
   return read(s.q.select().from(p).where(or(eq(p.id, id), eq(p.name, id))), lock);
 }
 
-export async function ensureTracker(s: Store, workspace: Target["workspace"]) {
-  const id = trackerId(workspace);
-  const { project } = s.t;
-  await s.q.insert(project).values({
-    id, name: id, display_name: trackerNames[id], kind: "side", created_at: new Date().toISOString(),
-  }).onConflictDoNothing();
-  const [row, other] = await trackerMatches(s, id, s.kind === "postgres");
-  if (!row || other || row.id !== id || !isScopingTracker(row)) throw new ScopingAccessError(trackerSetup);
+export function ensureTracker(store: Store, workspace: Target["workspace"]) {
+  return store.txn("ensure Scoping tracker", async s => {
+    const id = trackerId(workspace);
+    const { project } = s.t;
+    await s.q.insert(project).values({
+      id, name: id, display_name: trackerNames[id], kind: "side", created_at: new Date().toISOString(),
+    }).onConflictDoNothing();
+    const [row, other] = await trackerMatches(s, id, s.kind === "postgres");
+    if (!row || other || row.id !== id || !isScopingTracker(row)) throw new ScopingAccessError(trackerSetup);
+  });
 }
 
 export async function scopingAccess(s: Store, directory: StaffDirectory, personId: number, target: Target, writing = false) {

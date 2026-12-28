@@ -121,7 +121,7 @@ export async function scopingStory(s: Store) {
       if (existing) await ensureTracker(s, workspace);
       await s.q.insert(p).values({ id: alias, name: tracker, kind: "side", created_at: new Date().toISOString() });
       const before = await events();
-      await expect(s.txn("validate reserved name", tx => ensureTracker(tx, workspace))).rejects.toThrow("single tracker");
+      await expect(ensureTracker(s, workspace)).rejects.toThrow("single tracker");
       expect(await scopingWrite(s, directory, session, { ...fresh, kind: "scope", fields: { title: "Area" } }))
         .toEqual({ error: expect.stringContaining("single tracker"), stale: true });
       expect((await scopingAccess(s, directory, personId, fresh)).error).toContain("single tracker");
