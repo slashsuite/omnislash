@@ -477,6 +477,13 @@ if (import.meta.main) {
   else if (what === "process" && (state === "live" || state === "test")) console.log(JSON.stringify(await seedProcess(store, state)));
   else if ((what === "staff-rules" || what === "expired-sample") && (state === "live" || state === "test"))
     console.log(JSON.stringify(await seedStaffRules(store, state, what === "expired-sample")));
+  else if (what === "evidence" && (state === "live" || state === "test")) {
+    const fixture = await seedConditions(store, state);
+    const { planAdd } = await import("../../cli/src/commands/plan.ts");
+    await planAdd(store, { initiative: fixture.id.split("/")[0]!, release: "R1", project: "intake", kind: "question", title: "Which delivery window?" });
+    const person = await store.q.query.signinPerson.findFirst({ where: (p, { eq }) => eq(p.email, fixture.pm + "@example.test") });
+    console.log(JSON.stringify({ ...fixture, owner: person!.id }));
+  }
   else if (what === "pack" && (state === "live" || state === "test")) console.log(JSON.stringify(await seedPack(store, state)));
   else if (what === "conditions" && (state === "live" || state === "test")) console.log(JSON.stringify(await seedConditions(store, state)));
   else if (what === "overlap" && (state === "live" || state === "test")) console.log(JSON.stringify(await seedOverlap(store, state)));

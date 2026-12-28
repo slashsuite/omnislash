@@ -1,3 +1,5 @@
+import { evidenceOwners, writeAssignment, writeConfirmation } from "./scoping-evidence.ts";
+import type { AssignInput, ConfirmInput } from "../../../../cli/src/scoping-evidence.ts";
 import { writeStaffRule } from "./scoping-staff-rules.ts";
 import type { StaffRuleInput } from "../../../../cli/src/scoping-staff-rules.ts";
 import { writePack } from "./scoping-pack.ts";
@@ -61,7 +63,7 @@ export const getScoping = createServerFn({ method: "GET" })
             ? "Planning records are read only for the business owner."
             : access.error,
       };
-    return { ...result, workspace, measureRoles, records: await editableRecords(store, data.initiative, data.release) };
+    return { ...result, workspace, measureRoles, owners: await evidenceOwners(store), records: await editableRecords(store, data.initiative, data.release) };
   });
 
 export const saveJasperScoping = createServerFn({ method: "POST" })
@@ -118,3 +120,11 @@ export const saveJasperStaffRule = createServerFn({ method: "POST" })
     const session = await requestSession();
     return writeStaffRule(await providedStore(), session, data);
   });
+
+export const assignJasperEvidence = createServerFn({ method: "POST" })
+  .validator((data: AssignInput) => data)
+  .handler(async ({ data }) => writeAssignment(await providedStore(), await requestSession(), data));
+
+export const confirmJasperEvidence = createServerFn({ method: "POST" })
+  .validator((data: ConfirmInput) => data)
+  .handler(async ({ data }) => writeConfirmation(await providedStore(), await requestSession(), data));

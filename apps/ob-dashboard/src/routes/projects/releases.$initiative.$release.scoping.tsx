@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { registers, type Register } from "../../components/jasper/ScopingRegisters.tsx";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { ScopingPage, sections, type ReadinessSection } from "../../components/jasper/ScopingPage.tsx";
-import { getScoping, saveJasperStaffRule, saveJasperPack, saveJasperConditions, saveJasperCost, saveJasperOverlap, saveJasperPlan, saveJasperMeasure, saveJasperScoping } from "../../server/jasper/scoping.ts";
+import { assignJasperEvidence, confirmJasperEvidence, getScoping, saveJasperStaffRule, saveJasperPack, saveJasperConditions, saveJasperCost, saveJasperOverlap, saveJasperPlan, saveJasperMeasure, saveJasperScoping } from "../../server/jasper/scoping.ts";
 
 export const Route = createFileRoute("/projects/releases/$initiative/$release/scoping")({
   validateSearch: (search): { owner?: string | undefined; register?: Register | undefined; section?: ReadinessSection | undefined } => {
@@ -65,6 +65,21 @@ function Scoping() {
         const response = await saveJasperPack({ data: { ...change, ...params, workspace: result.workspace } });
         if (!response.error) await router.invalidate();
         return response;
+      } : undefined}
+      evidenceActions={"workspace" in result && result.view?.evidence ? {
+        ...("owners" in result && result.view.plans?.canEdit && {
+          owners: result.owners,
+          assign: async change => {
+            const response = await assignJasperEvidence({ data: { ...change, ...params, workspace: result.workspace } });
+            if (!response.error) await router.invalidate();
+            return response;
+          },
+        }),
+        confirm: async change => {
+          const response = await confirmJasperEvidence({ data: { ...change, ...params, workspace: result.workspace } });
+          if (!response.error) await router.invalidate();
+          return response;
+        },
       } : undefined}
       saveConditions={"workspace" in result && result.view?.conditions?.canEdit ? async change => {
         const response = await saveJasperConditions({ data: { ...change, ...params, workspace: result.workspace } });

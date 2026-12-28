@@ -1,3 +1,4 @@
+import { readScopingEvidence } from "./scoping-evidence.ts";
 import { readScopingStaffRules } from "./scoping-staff-rules.ts";
 import { readScopingPack } from "./scoping-pack.ts";
 import { readScopingOverlap } from "./scoping-overlap.ts";
@@ -41,6 +42,7 @@ export type ScopingView = {
   plans?: Omit<Awaited<ReturnType<typeof readScopingPlans>>, "facts"> & { canEdit: boolean };
   staffRules?: NonNullable<Awaited<ReturnType<typeof readScopingStaffRules>>> | { available: false };
   pack?: NonNullable<Awaited<ReturnType<typeof readScopingPack>>>;
+  evidence?: Awaited<ReturnType<typeof readScopingEvidence>>;
   checks: Check[];
 };
 
@@ -123,6 +125,7 @@ export async function loadScoping(s: Store, initiative: string, release: string,
   let conditions: ScopingView["conditions"];
   let overlap: ScopingView["overlap"];
   let cost: ScopingView["cost"];
+  let evidence: ScopingView["evidence"];
   let plans: ScopingView["plans"];
   if (planReaderId !== undefined) {
     const directory = staffDirectoryFor(s);
@@ -144,6 +147,11 @@ export async function loadScoping(s: Store, initiative: string, release: string,
       .catch(() => unavailable) ?? undefined;
     const canEdit = init.smoke_run_id === null && rel.stage === 3 && rel.state === "active" &&
       (await scopingEdit(s, rel.id)).editable;
+    if (pack?.items.length) {
+      evidence = await readScopingEvidence(s, checkDirectory("recheck"), rel.id, pack, planReaderId, canEdit);
+      facts.evidence = evidence.rows.map(({ key, changedSinceValidation, dependents }) =>
+        ({ key, changedSinceValidation, dependents }));
+    }
     plans = { ...pair, canEdit: canEdit && !!actor?.roles.includes("pm") };
     if (init.smoke_run_id === null) {
       const { overlapOn, blocked, ...review } = await readScopingOverlap(s, initiative, release, rel.stage_entered_at);
@@ -193,9 +201,11 @@ export async function loadScoping(s: Store, initiative: string, release: string,
     ...(conditions && { conditions }),
     ...(overlap && { overlap }),
     ...(cost && { cost }),
+    ...(evidence && { evidence }),
     ...(plans && { plans }),
     // Pack condition bindings alone cannot establish rollout readiness.
     checks: checks.map(check => {
+      if (check.id === "recheck" && evidence) return freezeChecks(facts).find(c => c.id === check.id)!;
       if (check.id === "check-10" && conditions?.current) return freezeChecks(facts).find(c => c.id === check.id)!;
       if (check.id !== "check-7" || !pack) return check;
       return pack.items.length ? pack.check : { ...check, gaps: [...check.gaps, ...pack.check.gaps] };

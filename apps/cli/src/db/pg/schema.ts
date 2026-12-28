@@ -1312,7 +1312,7 @@ export const packReview = pgTable("pack_review", {
 
 export const scopingRecord = pgTable("scoping_record", {
 	release_id: text().notNull().references(() => initiativeRelease.id),
-	kind: text().$type<"fallback" | "incident" | "condition" | "cost">().notNull(),
+	kind: text().$type<"fallback" | "incident" | "condition" | "cost" | "evidence">().notNull(),
 	key: text().notNull(),
 	revision: integer().notNull(),
 	record: text().notNull(),
