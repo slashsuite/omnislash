@@ -1,5 +1,6 @@
+import { fromCrossJSON, toJSON } from "seroval";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { setSecret } from "../../cli/src/secrets.ts";
 import { expect, test } from "bun:test";
@@ -26,7 +27,7 @@ test("built Jasper shows the scoped gate from the frozen snapshot without eviden
   provideStore(async () => store);
   const sidecar = createSidecar({ store });
   let evidence = "";
-  const { personId, id } = await prepareGate(store, async () => {
+  const { personId, id, releaseId } = await prepareGate(store, async () => {
     const rel = { initiative: key, release: "R1" };
     const pm = { email: "manager@example.test", roles: ["pm" as const], session: true };
     const rows = await store.q.select().from(store.t.popiaItem).orderBy(store.t.popiaItem.pop_id);
@@ -83,6 +84,36 @@ test("built Jasper shows the scoped gate from the frozen snapshot without eviden
       expect(html.replaceAll("<!-- -->", "")).toContain("frozen by " + label);
     }
     expect((await get()).headers.get("location")).toContain("/projects/sign-in");
+
+    const cookie = "jasper_session=owner@example.test";
+    const missing = await fetch(new URL(path.replace("/R1/", "/R99/"), server.url), { headers: { cookie } });
+    expect(await missing.text()).toContain("This page is not available to you.");
+    const assets = join(dist, "server/assets");
+    const fn = readdirSync(assets).map(file =>
+      /id: "([0-9a-f]+)",\s*name: "refuseScopedGate"/.exec(readFileSync(join(assets, file), "utf8"))?.[1]).find(Boolean);
+    expect(fn).toBeTruthy();
+    const data = { releaseId, snapshotId: "stale-marker", reason: "Private refusal reason" };
+    const { initiativeRelease, event, snapshotItem } = store.t;
+    const releases = await store.q.select().from(initiativeRelease);
+    const events = await store.q.select().from(event);
+    const response = await fetch(new URL("/_serverFn/" + fn, server.url), {
+      method: "POST", headers: { cookie, "content-type": "application/json", "x-tsr-serverFn": "true", "sec-fetch-site": "same-origin" },
+      body: JSON.stringify(toJSON({ data })),
+    });
+    expect(response.ok).toBe(true);
+    const body = await response.text();
+    for (const marker of Object.values(data)) expect(body).not.toContain(marker);
+    expect(fromCrossJSON(JSON.parse(body), { refs: new Map() })).toEqual({ result: {
+      error: "This package changed. Reload the gate before trying again.",
+    } });
+    expect(await store.q.select().from(initiativeRelease)).toEqual(releases);
+    expect(await store.q.select().from(event)).toEqual(events);
+
+    await store.q.update(snapshotItem).set({ content: "{private-marker" }).where(eq(snapshotItem.key, "evidence"));
+    const failed = await (await get(cookie)).text();
+    expect(failed).toContain("The gate could not be loaded. Reload the page. If it fails again, ask an administrator.");
+    expect(failed).not.toContain("This page is not available to you.");
+    expect(failed).not.toContain("private-marker");
   } finally {
     if (previous === undefined) delete process.env.OMNISLASH_MASTER_KEY_FILE;
     else process.env.OMNISLASH_MASTER_KEY_FILE = previous;

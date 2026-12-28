@@ -1,3 +1,4 @@
+import { nextStep } from "./messages.ts";
 import { primaryPmName } from "./check-actors.ts";
 import { createServerFn } from "@tanstack/react-start";
 import { AppError, UsageError } from "../../../../cli/src/errors.ts";
@@ -37,7 +38,7 @@ export const saveCurrentProcess = createServerFn({ method: "POST" })
       else await writeProcess(s, staffDirectoryFor(s), session.person, data);
       return { saved: true } as const;
     } catch (error) {
-      if (error instanceof AppError || error instanceof UsageError) return { error: error.message };
+      if (error instanceof AppError || error instanceof UsageError) return { error: nextStep(error.message) };
       throw error;
     }
   });

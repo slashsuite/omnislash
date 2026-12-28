@@ -84,7 +84,10 @@ test("Steering requires sign-in and replaces the decision controls after Wait", 
         body: JSON.stringify(toJSON({ data: { releaseId: release.id, expectedN: 0, move: "start" } })),
       });
       expect(response.ok).toBe(true);
-      expect(fromCrossJSON(await response.json(), { refs: new Map() })).toMatchObject({ result: { ok: false } });
+      expect(fromCrossJSON(await response.json(), { refs: new Map() })).toEqual({ result: {
+        ok: false, message: subject === "jasper-smoke" ? "Sign in to record a decision"
+          : "You do not have the role for this action on this release. Reload the page. If the role is yours, ask an administrator to check it.",
+      } });
       expect(await store.q.select().from(store.t.steeringDecision)).toHaveLength(0);
     }
     await recordSteering(store, { directory }, { personId }, {

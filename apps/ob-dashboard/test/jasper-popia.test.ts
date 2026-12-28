@@ -1,3 +1,5 @@
+import { reviewPopia } from "../../cli/src/popia-review.ts";
+import { staffDirectoryFor } from "../../cli/src/staff-admin.ts";
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { fromCrossJSON, toJSON } from "seroval";
@@ -60,12 +62,26 @@ test("signed-out POPIA calls cannot write and viewer hydration excludes private 
     const fn = readdirSync(assets).map(file =>
       /id: "([0-9a-f]+)",\s*name: "saveJasperPopia"/.exec(readFileSync(join(assets, file), "utf8"))?.[1]).find(Boolean);
     expect(fn).toBeTruthy();
-    const response = await fetch(new URL(`/_serverFn/${fn}`, server.url), {
-      method: "POST", headers: { "content-type": "application/json", "x-tsr-serverFn": "true", "sec-fetch-site": "same-origin" },
-      body: JSON.stringify(toJSON({ data: {} })),
-    });
-    expect(response.ok).toBe(true);
-    expect(fromCrossJSON(await response.json(), { refs: new Map() })).toMatchObject({ result: null });
+    const post = async (cookie: string, data: object) => {
+      const response = await fetch(new URL(`/_serverFn/${fn}`, server.url), {
+        method: "POST", headers: { cookie, "content-type": "application/json", "x-tsr-serverFn": "true", "sec-fetch-site": "same-origin" },
+        body: JSON.stringify(toJSON({ data })),
+      });
+      expect(response.ok).toBe(true);
+      return fromCrossJSON(await response.json(), { refs: new Map() });
+    };
+    expect(await post("", {})).toMatchObject({ result: null });
+    await store.q.update(popiaItem).set({ decision: null, decided_by: null, reopened_reason: null });
+    const before = await store.q.select().from(popiaItem);
+    const input = {
+      initiative: "PRJ-1", release: "R1", workspace: "live", revision: 1,
+      action: { type: "sign", id: "POP-1", revision: before[0]!.revision, decision: "cleared" },
+    } as const;
+    await expect(reviewPopia(store, staffDirectoryFor(store), { personId }, input)).rejects.toThrow("Decision role required");
+    expect(await post("jasper_session=intake-token", input)).toEqual({ result: {
+      error: "You do not have the role for this action on this release. Reload the page. If the role is yours, ask an administrator to check it.",
+    } });
+    expect(await store.q.select().from(popiaItem)).toEqual(before);
   } finally {
     sidecar.stop();
     await server.stop(true);

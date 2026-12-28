@@ -1,3 +1,4 @@
+import { nextStep } from "./messages.ts";
 import { nearGate } from "./project-previews.server.ts";
 import { validateWorkspace } from "./workspace.ts";
 import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
@@ -64,7 +65,7 @@ export const decideSteering = createServerFn({ method: "POST" })
         { ...data, on: today() });
       return { ok: true } as const;
     } catch (error) {
-      if (error instanceof AppError || error instanceof UsageError) return { ok: false, message: error.message } as const;
+      if (error instanceof AppError || error instanceof UsageError) return { ok: false, message: nextStep(error.message) } as const;
       throw error;
     }
   });

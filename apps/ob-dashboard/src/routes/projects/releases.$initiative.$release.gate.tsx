@@ -24,6 +24,7 @@ function ScopedGate() {
   const [returnedId, setReturnedId] = useState("");
   const shell = "space-y-8";
   if (!view) return <div className={shell}>This page is not available to you.</div>;
+  if (view.kind === "failed") return <p role="alert">The gate could not be loaded. Reload the page. If it fails again, ask an administrator.</p>;
   const base = "/projects/releases/" + (view.kind === "early" ? view.id : view.release.id);
   const returned = returnedId === base;
   const overview = { href: base, label: "Open Overview" };

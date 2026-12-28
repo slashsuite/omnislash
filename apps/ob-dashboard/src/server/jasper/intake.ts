@@ -1,3 +1,4 @@
+import { nextStep } from "./messages.ts";
 import { deadlinesFor } from "./check-deadlines.ts";
 import { checkActors } from "./check-actors.ts";
 import { createServerFn } from "@tanstack/react-start";
@@ -64,7 +65,7 @@ export const createJasperRequest = createServerFn({ method: "POST" })
       }
       return await createRequest(store, staffDirectoryFor(store), session.person, data);
     } catch (error) {
-      if (error instanceof AppError || error instanceof UsageError) return { error: error.message };
+      if (error instanceof AppError || error instanceof UsageError) return { error: nextStep(error.message) };
       throw error;
     }
   });
@@ -78,7 +79,7 @@ export const saveJasperRequest = createServerFn({ method: "POST" })
     try {
       return await saveRequest(store, staffDirectoryFor(store), session.person, data);
     } catch (error) {
-      if (error instanceof AppError || error instanceof UsageError) return { error: error.message };
+      if (error instanceof AppError || error instanceof UsageError) return { error: nextStep(error.message) };
       throw error;
     }
   });
@@ -93,7 +94,7 @@ export const reviewJasperIntake = createServerFn({ method: "POST" })
       await reviewIntake(store, staffDirectoryFor(store), session.person, data);
       return { saved: true } as const;
     } catch (error) {
-      if (error instanceof AppError || error instanceof UsageError) return { error: error.message };
+      if (error instanceof AppError || error instanceof UsageError) return { error: nextStep(error.message) };
       throw error;
     }
   });
