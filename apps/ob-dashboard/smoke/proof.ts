@@ -76,7 +76,7 @@ async function dashboard() {
     if (fault === "marker" && path === "/projects/test/requests/new") {
       const res = await handler.fetch(req, srv);
       return new HTMLRewriter().on("header [data-test-workspace]", {
-        element(el) { el.setAttribute("style", "visibility:hidden"); },
+        element(el) { el.setAttribute("style", "opacity:0"); },
       }).transform(res!);
     }
     if (fault === "redirect" && path === "/projects/test/requests/new") return Response.redirect(new URL("/projects", req.url));
