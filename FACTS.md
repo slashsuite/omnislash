@@ -1,6 +1,6 @@
 # OmniSlash facts
 
-Checked against main at 037b52c9 on 2026-12-28.
+Checked against main at 68cb2cbb on 2026-12-28.
 
 ## What it is
 OmniSlash is a command-line tool for keeping track of tickets, projects and the agents that work on them.
@@ -9,6 +9,7 @@ It is in alpha, so anything may change or break.
 ## Today
 - `release-request`: Admins can use `ob project create <file.json> --by <email>` to create a stage 1 Intake request for an active staff member. The file must select test or live. The API records the person and that no session was used.
 - `check-deadlines`: Assigned PMs can set, replace or clear a due date per Intake check during active Intake and per freeze check during active, unfrozen Scoping. Staff see dates and an Overdue label on failing checks past their UTC due date. Overview totals both sections. Smoke sessions and projects have no deadline access. Dates retain revision history and do not affect gates.
+- `scoping-evidence`: During active, unfrozen Scoping the assigned PM chooses a staff owner and links questions, staff rules or the current process to each pack item. Only that active owner can confirm the current revisions. Live readiness requires fresh confirmation after assignment or linked revision changes. Frozen checks stay unchanged.
 - `scoping-conditions`: Assigned project managers can revise rollout plans during active, unfrozen Scoping. Staff can read them. Check 10 requires complete plans for all four steps and current pack document versions. Plans grant no approval or access.
 - `scoping-cost`: Architects can record and revise a plain-text cost estimate during active, unfrozen Scoping. Staff see the latest valid revision in Scoping and Steering. A missing or malformed latest revision leaves the live cost check incomplete. Smoke sessions cannot read or edit the estimate in Scoping.
 - `scoping-overlap`: Staff can see whether the latest Scoping overlap review covers the current scope revisions. The assigned PM can confirm a manual review with no outstanding matches and set the next due date during active, unfrozen Scoping. Earlier reviews without server proof require a new review.

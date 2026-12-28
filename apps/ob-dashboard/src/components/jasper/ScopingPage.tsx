@@ -1,3 +1,4 @@
+import { ScopingEvidence, type EvidenceActions } from "./ScopingEvidence.tsx";
 import { ScopingStaffRules, type SaveStaffRule } from "./ScopingStaffRules.tsx";
 import { useEffect, useRef } from "react";
 import { ReadinessChecks, type Place } from "./ReadinessChecks.tsx";
@@ -16,7 +17,7 @@ import type { ScopingView } from "../../server/jasper/scoping-facts.ts";
 
 import { ScopingRegisters, registers, labels, type Register } from "./ScopingRegisters.tsx";
 
-export const sections = ["checks", "measures", "overlap", "cost", "conditions", "pack", "staff", "plans"] as const;
+export const sections = ["checks", "measures", "overlap", "cost", "conditions", "evidence", "pack", "staff", "plans"] as const;
 export type ReadinessSection = typeof sections[number];
 
 function Section({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
@@ -32,7 +33,7 @@ function Section({ title, aside, children }: { title: string; aside?: ReactNode;
   );
 }
 
-export function ScopingPage({ owner, register = "readiness", onRegister, section, onSection, checkContext, view, editor, measures, notice, savePlan, saveCost, saveOverlap, saveConditions, savePack, saveStaffRule }: { saveStaffRule?: SaveStaffRule | undefined; savePack?: SavePack | undefined; section?: ReadinessSection | undefined; onSection?: (next: ReadinessSection) => void; owner?: string | undefined; register?: Register; onRegister?: (next: Register) => void; saveConditions?: SaveConditions | undefined; saveOverlap?: SaveOverlap | undefined; saveCost?: SaveCost | undefined; checkContext?: CheckContext | undefined; savePlan?: SavePlan | undefined; measures?: MeasureActions | undefined; view: (ScopingView & DeadlineView) | null; editor?: Editor | undefined; notice?: string | undefined }) {
+export function ScopingPage({ evidenceActions, owner, register = "readiness", onRegister, section, onSection, checkContext, view, editor, measures, notice, savePlan, saveCost, saveOverlap, saveConditions, savePack, saveStaffRule }: { evidenceActions?: EvidenceActions | undefined; saveStaffRule?: SaveStaffRule | undefined; savePack?: SavePack | undefined; section?: ReadinessSection | undefined; onSection?: (next: ReadinessSection) => void; owner?: string | undefined; register?: Register; onRegister?: (next: Register) => void; saveConditions?: SaveConditions | undefined; saveOverlap?: SaveOverlap | undefined; saveCost?: SaveCost | undefined; checkContext?: CheckContext | undefined; savePlan?: SavePlan | undefined; measures?: MeasureActions | undefined; view: (ScopingView & DeadlineView) | null; editor?: Editor | undefined; notice?: string | undefined }) {
   const page = useRef<HTMLDivElement>(null);
   const jumped = useRef(false);
   useEffect(() => {
@@ -103,6 +104,10 @@ export function ScopingPage({ owner, register = "readiness", onRegister, section
     value: "conditions",
     label: "Rollout conditions",
     panel: <ScopingConditions key={"conditions/" + h.initiative + "/" + h.release} conditions={view.conditions} save={saveConditions} />,
+  });
+  if (view.evidence) tabs.push({
+    value: "evidence", label: "Evidence owners",
+    panel: <ScopingEvidence key={h.initiative + "/" + h.release} evidence={view.evidence} actions={evidenceActions} />,
   });
   if (view.pack) tabs.push({
     value: "pack",

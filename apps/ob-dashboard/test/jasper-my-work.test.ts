@@ -81,7 +81,6 @@ test("near gate counts only sponsored or owned Scoping releases with zero or one
   await assign("PRJ-9", "sponsor");
   await assign("PRJ-16", "business_owner");
   await assign("PRJ-22", "sponsor");
-  // The current facts reader marks check-10 and recheck unrecorded on every release.
   const original = scoping.scopingFor;
   const reader = spyOn(scoping, "scopingFor").mockImplementation(async (...args) => {
     const result = await original(...args);
