@@ -61,19 +61,24 @@ export function tick(c: Config, exec: Command): string {
     if (status !== 200 || !body || typeof body !== "object") return defer("GitHub unavailable", 2);
     return body;
   }
-  const list = github(`workflows/${workflow}/runs?branch=main&event=push&head_sha=${sha}&per_page=100`);
-  if (typeof list === "string") return list;
-  const runs = list.workflow_runs;
-  if (Array.isArray(runs) && !runs.length && list.total_count === 0) return defer("awaiting CI", 2);
-  if (!Array.isArray(runs) || !runs.length || runs.length !== list.total_count ||
-    !runs.every(r => positive(r?.id) && positive(r.run_attempt) && positive(r.run_number) &&
-      r.head_sha === sha && r.head_branch === "main" && r.event === "push" &&
-      r.workflow_id === workflow && r.path === ".github/workflows/ci.yml" &&
-      r.repository?.full_name === repo && r.head_repository?.full_name === repo) ||
-    new Set(runs.map(r => r.run_number)).size !== runs.length) return defer("missing or invalid CI evidence");
-  const run = runs.sort((a, b) => b.run_number - a.run_number)[0];
-  if (run.status !== "completed") return defer("CI pending", 2);
-  if (!green(run)) return defer("CI unsuccessful");
+  function latest() {
+    const list = github(`workflows/${workflow}/runs?branch=main&event=push&head_sha=${sha}&per_page=100`);
+    if (typeof list === "string") return list;
+    const runs = list.workflow_runs;
+    if (Array.isArray(runs) && !runs.length && list.total_count === 0) return defer("awaiting CI", 2);
+    if (!Array.isArray(runs) || !runs.length || runs.length !== list.total_count ||
+      !runs.every(r => positive(r?.id) && positive(r.run_attempt) && positive(r.run_number) &&
+        r.head_sha === sha && r.head_branch === "main" && r.event === "push" &&
+        r.workflow_id === workflow && r.path === ".github/workflows/ci.yml" &&
+        r.repository?.full_name === repo && r.head_repository?.full_name === repo) ||
+      new Set(runs.map(r => r.run_number)).size !== runs.length) return defer("missing or invalid CI evidence");
+    const run = runs.sort((a, b) => b.run_number - a.run_number)[0];
+    if (run.status !== "completed") return defer("CI pending", 2);
+    if (!green(run)) return defer("CI unsuccessful");
+    return run;
+  }
+  const run = latest();
+  if (typeof run === "string") return run;
   const key = sha + "-" + run.id + "-" + run.run_attempt;
   const path = c.dir + "/" + key;
   const previous = read(path);
@@ -95,6 +100,9 @@ export function tick(c: Config, exec: Command): string {
     (c.resolve && (!c.resolve.startsWith(prefix) || !isIP(c.resolve.slice(prefix.length))))) throw Error("invalid local origin");
   const token = read(c.token);
   if (!/^[!-~]+$/.test(token)) throw Error();
+  const current = latest();
+  if (typeof current === "string") return current;
+  if (current.id !== run.id || current.run_attempt !== run.run_attempt) return defer("CI changed", 2);
   if (tip() !== sha || read(c.served) === sha) return "superseded or served";
   if (c.dry) return "would deploy " + key;
 

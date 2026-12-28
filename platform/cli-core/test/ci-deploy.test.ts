@@ -15,7 +15,7 @@ function fixture() {
     workflow_id: 422445647, path: ".github/workflows/ci.yml", event: "push",
     head_branch: "main", repository: repo, head_repository: repo };
   const jobs = ["gate", "tla"].map(name => ({ ...success, name, run_id: 12, head_sha: sha, run_attempt: 1 }));
-  const f = { crash: false, origin: "https://api.test:5050", resolve: "api.test:5050:127.0.0.1",
+  const f = { rerun: false, crash: false, origin: "https://api.test:5050", resolve: "api.test:5050:127.0.0.1",
     run, jobs, runs: [run], tip: sha, tips: [] as string[], posts: [] as string[],
     requests: [] as string[], response: { code: 0, out: '{"kicked":true}\n200' },
     now: 10000000, status: 200,
@@ -38,6 +38,7 @@ function fixture() {
         expect(input).toBeUndefined();
         expect(url).toStartWith("https://api.github.com/repos/slashsuite/omnislash/actions/");
         f.requests.push(url);
+        if (f.rerun && url.includes("/jobs")) f.run.run_attempt++;
         const body = url.includes("/jobs") ? { total_count: 2, jobs } : { total_count: f.runs.length, workflow_runs: f.runs };
         return { code: 0, out: JSON.stringify(body) + "\n" + f.status };
       });
@@ -186,4 +187,11 @@ test("GitHub aliases never receive a deployment header", () => {
   f.resolve = "";
   expect(() => f.tick()).toThrow("invalid local origin");
   expect(f.requests).toHaveLength(2);
+});
+
+test("a newer successful attempt during job lookup invalidates the old evidence", () => {
+  using f = fixture();
+  f.rerun = true;
+  expect(f.tick()).toContain("CI changed");
+  expect(f.posts).toEqual([]);
 });
