@@ -172,7 +172,6 @@ function briefSeams(backend: RoleBackend) {
 async function seedBrief(backend: RoleBackend, team: string, role: TeamRole): Promise<{ text: string; noteRun: number | null; inboxIds: number[] }> {
   try {
     const facts = await gatherRoleBrief(briefSeams(backend), team, role, new Date());
-    // A successor brief carries complete messages. Delivery queues overflow under the same hold.
     const fullInbox = role === "architect";
     if (fullInbox) {
       let remaining = 4096;
@@ -306,7 +305,6 @@ export async function startRoleRun(backend: RoleBackend, teamName: string, role:
   requireTeamMachine(backend, team);
   if (!hold) return requireRoleHold(backend, team.name, role, {}, async (h) => {
     const started = await startRoleRun(backend, team.name, role, seam, h);
-    // Delivery drains its own queue. A manual start owns the hold only here.
     if (role === "architect" && started.created && backend.inbox) {
       const { drainRoleInbox } = await import("../role-deliver.ts");
       await drainRoleInbox(backend.inbox, team.name, role, h, seam, started);

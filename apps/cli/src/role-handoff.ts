@@ -1,6 +1,6 @@
 // A single checkpoint per team, read and changed only under the role hold. Store delivery
 // receipts, never brief contents. A timeout is not evidence that T3 refused the launch.
-import type { RoleBackend, RoleStartOutcome } from "./commands/role.ts";
+import type { RoleBackend } from "./commands/role.ts";
 import { warn } from "./output.ts";
 import { AppError } from "./errors.ts";
 import { isProjectHeld } from "./project-status.ts";
@@ -118,7 +118,7 @@ export async function cancelRecovery(b: RoleBackend, team: string, hold: RoleHol
 }
 
 async function reconcileHeld(b: RoleBackend, team: string, seam: () => Promise<T3Seam>, hold: RoleHold,
-  state: Checkpoint, report: Handoff, now: () => number): Promise<RoleStartOutcome | null> {
+  state: Checkpoint, report: Handoff, now: () => number): Promise<void> {
   const save = (value: Checkpoint | null) => b.configIo!.set(key(team), JSON.stringify(value));
   const { finishHandoff, acknowledgeHandoff } = await import("./commands/role.ts");
   const runs = await b.open(team);
@@ -127,17 +127,17 @@ async function reconcileHeld(b: RoleBackend, team: string, seam: () => Promise<T
   if (!launch) {
     await cancelRecovery(b, team, hold);
     report.skipReason = "obsolete retry cleared";
-    return null;
+    return;
   }
   const skip = await eligible(b, team, now).catch(() => "eligibility unknown");
   if (skip) {
     report.skipReason = skip;
-    return null;
+    return;
   }
   await keepRoleHold(hold, team, role, "handoff stopped");
   if (runPlace(launch, roleHost(b), t3BaseUrl()) !== "here") {
     report.skipReason = "launch belongs to another machine";
-    return null;
+    return;
   }
   const s = await seam();
   const orphan = open?.id !== launch.runId;
@@ -155,7 +155,7 @@ async function reconcileHeld(b: RoleBackend, team: string, seam: () => Promise<T
       if (!orphan) await b.update(team, launch.runId, { end_reason: "gone" });
       await cancelRecovery(b, team, hold);
       report.skipReason = "launch absent";
-      return null;
+      return;
     } else if (orphan || thread.settled || thread.archived) {
       // An older client already ended the marker. Respect that stop and
       // retire only the thread positively identified by the request.
@@ -168,7 +168,7 @@ async function reconcileHeld(b: RoleBackend, team: string, seam: () => Promise<T
     if (orphan || thread.settled || thread.archived) {
       await cancelRecovery(b, team, hold);
       report.skipReason = "successor already ended";
-      return null;
+      return;
     }
   }
   if (!open?.thread_id) throw new AppError("unverified launch");
@@ -181,7 +181,6 @@ async function reconcileHeld(b: RoleBackend, team: string, seam: () => Promise<T
   await save(null);
   await s.rename(started.thread_id, launch.title).catch(() => warn("role: successor keeps its launch title"));
   await drainRoleInbox(b.inbox!, team, role, hold, s, started);
-  return started;
 }
 
 async function runAttempt(b: RoleBackend, team: string, state: Checkpoint, seam: () => Promise<T3Seam>, hold: RoleHold, now: () => number): Promise<Handoff> {
