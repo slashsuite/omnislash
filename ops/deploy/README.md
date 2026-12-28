@@ -63,12 +63,17 @@ To stop or roll back, run `systemctl disable --now omnislash-ci-deploy.timer`, w
 
 ### Manual fallback with the listener stopped
 
-Before a manual start, check status and the journal and rule out pending requests. Preserve existing intent. For an unserved consumed attempt require a new successful full rerun. For a served revision needing fresh smoke, keep the existing record. Before either manual path, reserve the current qualifying attempt as omnislash in the private state directory (create it mode 0700 even before installation). Set SHA, RUN_ID and ATTEMPT from the validated GitHub evidence. Stop on any error.
+Before a manual start, check status and the journal and rule out pending requests. Preserve existing intent. For an unserved consumed attempt require a new successful full rerun. For a served revision needing fresh smoke, keep the existing record. Before either manual path, reserve the current qualifying attempt as omnislash in the private state directory (create it mode 0700 even before installation). Set SHA, RUN_ID and ATTEMPT together from the validated GitHub evidence. Hold the lock in the same shell through dispatch. Stop on any error.
 
 ```sh
 set -eu
 cd /var/lib/omnislash-ci-deploy
+exec 9>lock
+flock -n 9
 key="$SHA-$RUN_ID-$ATTEMPT"
+# Under the lock, recheck status, intent and pending requests before continuing.
+# Refuse an existing reservation for an unserved tip unless a manual start
+# demonstrably never reached acceptance. Never clear an uncertain intent.
 if [ ! -s "$key" ]; then
   umask 077
   printf '%s\n' intent > "$key.tmp"
@@ -78,4 +83,4 @@ if [ ! -s "$key" ]; then
 fi
 ```
 
-Keep the reservation on acceptance, uncertainty and rollback. Restore the timer only after checking the request and service state. The automatic listener never retries this reservation.
+Recheck main and use only the reserved SHA for dispatch. Release the lock with `exec 9>&-` after dispatch or on abort. Keep the reservation on acceptance, uncertainty and rollback. Restore the timer only after checking the request and service state. The automatic listener never retries this reservation.
