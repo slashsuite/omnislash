@@ -14,8 +14,12 @@ const hydrated = extract(({ document, window }) =>
     ? window.$_TSR.hydrated === true
     : document.documentElement.dataset.hydrated === "true");
 export const jasperHydrates = always(eventually(() => hydrated.current).within(3, "seconds"));
-const homeDone = extract(({ document }) =>
-  document.location.pathname === "/projects/my-work" && document.body.innerText.includes("Signed in as Jasper smoke test"));
+// Bombadil serializes each browser callback separately. Keep DOM checks local.
+const homeDone = extract(({ document }) => {
+  const account = document.querySelector<HTMLElement>("[data-account-name]");
+  return document.location.pathname === "/projects/my-work" && account?.innerText === "Jasper smoke test" &&
+    account.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+});
 const steeringDone = extract(({ document }) =>
   document.location.pathname === "/projects/steering" && document.querySelector("h1")?.textContent === "Steering");
 
@@ -47,10 +51,12 @@ const testPage = extract(({ document, window }) => {
   const navigation = window.performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
   const text = document.body.innerText;
   const h = document.querySelector("h1")?.textContent;
-  const marker = document.querySelector<HTMLElement>("aside strong");
+  const marker = document.querySelector<HTMLElement>("header [data-test-workspace]");
+  const account = document.querySelector<HTMLElement>("[data-account-name]");
   let done = "";
   if (title && marker?.innerText === "TEST" && marker.checkVisibility({ visibilityProperty: true, opacityProperty: true })) {
-    if (path === "/projects/test/my-work" && text.includes("Signed in as Jasper smoke test") && window.sessionStorage.getItem("fixture")) done = "testHome";
+    if (path === "/projects/test/my-work" && account?.innerText === "Jasper smoke test" &&
+      account.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && window.sessionStorage.getItem("fixture")) done = "testHome";
     if (path === "/projects/test/requests/new" && h === "New request" && document.querySelector("main form:not(aside *) button[type=submit]")?.textContent === "Save") done = "form";
     if (key && path === base + "intake" && h === title && text.includes("Stage 1 of 7: Intake") && text.includes("Release R1"))
       done = navigation?.type === "reload" ? "intake" : "save";
@@ -75,8 +81,10 @@ const testHome = registerCustomAction("journey:testHome", async (d, w) => {
 });
 const form = registerCustomAction("journey:form", async d => d.location.assign("/projects/test/requests/new"));
 const save = registerCustomAction("journey:save", async (d, w) => {
-  const marker = d.querySelector<HTMLElement>("aside strong");
-  if (d.location.pathname !== "/projects/test/requests/new" || marker?.innerText !== "TEST" ||
+  const marker = d.querySelector<HTMLElement>("header [data-test-workspace]");
+  const account = d.querySelector<HTMLElement>("[data-account-name]");
+  if (account?.innerText !== "Jasper smoke test" || !account.checkVisibility({ visibilityProperty: true, opacityProperty: true }) ||
+    d.location.pathname !== "/projects/test/requests/new" || marker?.innerText !== "TEST" ||
     !marker.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || w.sessionStorage.getItem("submitted")) return;
   const fields = JSON.parse(w.sessionStorage.getItem("fixture")!);
   const form = d.querySelector("main form:not(aside *)")!;
