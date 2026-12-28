@@ -169,6 +169,7 @@ export function ScopingPage({ freeze, evidenceActions, owner, register = "readin
   const current = tabs.find(tab => tab.value === section)?.value ?? "checks";
   return (
     <div ref={page} className="space-y-6">
+      {view.returned && <p className="break-words">Returned from the Scoped gate on <time dateTime={view.returned.date}>{view.returned.date.slice(0, 10)}</time>: {view.returned.reason}</p>}
       <nav aria-label="Scoping registers" className="relative flex gap-1 max-sm:-mx-4 max-sm:overflow-x-auto max-sm:px-4 max-sm:py-1 sm:flex-wrap">
         {registers.map(key => <button key={key} aria-pressed={key === register}
           className="shrink-0 rounded-full border border-current/20 px-1.5 py-2 text-base aria-pressed:bg-neutral-900 aria-pressed:text-white dark:aria-pressed:bg-neutral-100 dark:aria-pressed:text-neutral-900"

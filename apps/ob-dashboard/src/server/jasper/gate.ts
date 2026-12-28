@@ -1,4 +1,5 @@
-import type { Store } from "../../../../cli/src/db/store.ts";
+import { frozenBy, gateSigning, writeSignature } from "./gate-signing.server.ts";
+import type { SignatureRequest } from "../../../../cli/src/snapshot-signature.ts";
 import { projectPreview } from "./project-previews.server.ts";
 import { createServerFn } from "@tanstack/react-start";
 import { AppError, UsageError } from "../../../../cli/src/errors.ts";
@@ -8,22 +9,6 @@ import { providedStore } from "../../../provided-store.ts";
 import { getJasperSession, requestSession } from "./session.ts";
 
 const text = (value: unknown) => typeof value === "string" ? value : "";
-
-async function frozenBy(store: Store, key: string, actor: string, smoke: boolean) {
-  if (actor.includes("@")) return "Staff member";
-  if (!actor.startsWith("person:")) return actor;
-  const id = Number(actor.slice(7));
-  if (smoke || actor !== "person:" + id || !Number.isSafeInteger(id) || id <= 0) return "Staff member";
-  const initiative = await store.q.query.initiative.findFirst({
-    columns: { smoke_run_id: true }, where: (i, { eq }) => eq(i.key, key),
-  });
-  if (initiative?.smoke_run_id !== null) return "Staff member";
-  const row = await store.q.query.signinPerson.findFirst({
-    columns: { name: true }, where: (person, { eq }) => eq(person.id, id),
-  });
-  const name = row?.name.trim();
-  return name && /^[\p{L}][\p{L}\p{M} .’'-]*$/u.test(name) ? name : "Staff member";
-}
 
 export const getScopedGate = createServerFn()
   .validator((data: { initiative: string; release: string }) => ({
@@ -41,7 +26,8 @@ export const getScopedGate = createServerFn()
       if (view.snapshot) {
         view.snapshot.frozen_by = await frozenBy(store, data.initiative, view.snapshot.frozen_by, session.smoke);
       }
-      return { kind: "gate", ...view, workspace: preview.workspace } as const;
+      const signing = view.snapshot ? await gateSigning(store, session, view) : null;
+      return { kind: "gate", ...view, signing, workspace: preview.workspace as "test" | "live" } as const;
     } catch {
       console.error("Jasper Scoped gate read failed");
       return null;
@@ -63,4 +49,12 @@ export const refuseScopedGate = createServerFn({ method: "POST" })
       if (error instanceof AppError || error instanceof UsageError) return { error: error.message };
       throw error;
     }
+  });
+
+export const signScopedGate = createServerFn({ method: "POST" })
+  .validator((data: SignatureRequest) => data)
+  .handler(async ({ data }) => {
+    const person = await getJasperSession();
+    if (!person) return { error: "Your session has ended. Sign in again." };
+    return writeSignature(await providedStore(), { person, smoke: false }, data);
   });

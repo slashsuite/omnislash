@@ -41,8 +41,8 @@ const labels = new Map(Object.entries({
 function parse(payload: string | null) {
   if (!payload) return;
   try {
-    const { write, target } = JSON.parse(payload);
-    if (typeof write === "string" && write.trim() && typeof target === "string") return { write, target };
+    const { write, target, solo, person_id } = JSON.parse(payload);
+    if (typeof write === "string" && write.trim() && typeof target === "string") return { write, target, solo, person_id };
   } catch {
     // A malformed journal entry cannot establish a link.
   }
@@ -140,7 +140,11 @@ export async function releaseActivity(s: Store, session: Session | null, initiat
         matches.push({ ts: timestamp, actor: null, label: entry.label, imported: true });
       } else {
         if (!write || !linked(write.target, view.release.id, verified)) continue;
-        matches.push({ ts: timestamp, actor, label: labels.get(write.write) ?? "Release updated" });
+        const solo = write.solo === true && verified.has(write.target) && write.target.startsWith("snapshot:") &&
+          Number.isSafeInteger(write.person_id) && actor === "person:" + write.person_id &&
+          ["snapshot.plan_signed", "snapshot.sign_pack_v2"].includes(write.write);
+        const label = labels.get(write.write) ?? "Release updated";
+        matches.push({ ts: timestamp, actor, label: solo ? label + " (Solo sign-off)" : label });
       }
       if (matches.length === 25) break;
     }

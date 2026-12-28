@@ -143,6 +143,7 @@ export function cliEnv(): Record<string, string> {
     ...env,
     OMNISLASH_STORE: "sqlite",
     OMNISLASH_DB: DB_PATH,
+    OMNISLASH_MASTER_KEY_FILE: join(E2E_DIR, "master-key"),
     OB_MODELS_FILE: MODELS_FILE,
     // No API base file, so the CLI uses its own store, as a client machine would not.
     OMNISLASH_API_URL_FILE: join(E2E_DIR, "no-api-url"),

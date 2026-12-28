@@ -487,3 +487,11 @@ it("starts with open questions for one owner and clears both filters", () => {
   expect(value("Owner")).toBe("");
   expect(screen.getByText("Showing 2 of 3")).toBeTruthy();
 });
+
+it("shows the dated refusal as plain text until the next freeze", () => {
+  const returned = { date: "2026-12-28T12:00:00Z", reason: "Review <dates>" };
+  const page = render(<ScopingPage view={view({ returned })} />);
+  expect(screen.getByText(/Returned from the Scoped gate/).textContent).toBe("Returned from the Scoped gate on 2026-12-28: Review <dates>");
+  page.rerender(<ScopingPage view={view()} />);
+  expect(screen.queryByText(/Returned from the Scoped gate/)).toBeNull();
+});

@@ -1,3 +1,4 @@
+import { GateSignatures } from "../../components/jasper/GateSignatures.tsx";
 import { CheckGaps } from "../../components/jasper/CheckActions.tsx";
 import { ProjectEmpty } from "../../components/jasper/ProjectEmpty.tsx";
 import { StatusPill } from "../../components/jasper/StatusPill.tsx";
@@ -27,7 +28,9 @@ function ScopedGate() {
   const overview = { href: base, label: "Open Overview" };
   if (view.kind === "early") {
     const { checks, stage, stageName, state } = view;
-    return <ProjectEmpty title="This release is not at the Scoped gate."
+    return <>
+    {returned && <p role="status">Returned to Scoping.</p>}
+    <ProjectEmpty title="This release is not at the Scoped gate."
       link={checks ? { href: base + "/scoping", label: "Open Scoping" } : state !== "active" ? overview : undefined}>
       <p>It is at stage {stage}: {stageName}.</p>
       {state !== "active" && <p>This release is {state}. Only active releases can reach the gate.</p>}
@@ -44,7 +47,7 @@ function ScopedGate() {
           </li>)}
         </ul>
       </>}
-    </ProjectEmpty>;
+    </ProjectEmpty></>;
   }
   const { release, snapshot } = view;
   return (
@@ -56,7 +59,13 @@ function ScopedGate() {
         </p>
       )}
       {returned && <p role="status" className="font-semibold">Returned to Scoping.</p>}
-      {!view.atGate ? (
+      {release.stage >= 5 ? <>
+        {snapshot && view.signing?.plan_signed.state === "signed" && view.signing.sign_pack_v2.state === "signed" ? <>
+          <h2 className="text-xl font-semibold">Scope approved</h2>
+          <p>Snapshot S-{snapshot.n} has both signatures. No more action is needed here. The next stage is Steering, which decides when work starts.</p>
+        </> : <p>This release passed the gate. Its signatures cannot be verified now.</p>}
+        {snapshot && <GateBody view={view} snapshot={snapshot} onRefused={() => {}} />}
+      </> : !view.atGate ? (
         <ProjectEmpty title="This release is not at the Scoped gate." link={overview}>
           <p>It is at stage {release.stage}: {release.stage_name}.</p>
           <p>Review is only available at stage 4 while the release is active.</p>
@@ -77,6 +86,7 @@ function GateBody({ view, snapshot, onRefused }: {
 }) {
   return (
     <>
+      <GateSignatures key={snapshot.id} view={view} />
       <section className="space-y-3">
         <h2 className="text-xl font-semibold">Checks</h2>
         <ul className="divide-y divide-current/20 rounded border border-current/20">
@@ -99,7 +109,7 @@ function GateBody({ view, snapshot, onRefused }: {
       <section className="space-y-4">
         <h2 className="text-xl font-semibold">Frozen items</h2>
         <details className="space-y-3">
-          <summary className="cursor-pointer">Show {view.groups.reduce((sum, group) => sum + group.items.length, 0)} items</summary>
+          <summary className="min-h-11 cursor-pointer">Show {view.groups.reduce((sum, group) => sum + group.items.length, 0)} items</summary>
           {view.groups.filter(group => group.items.length > 0).map(group => (
             <div key={group.kind} className="space-y-1">
               <h3 className="font-semibold">{GROUP_TITLES[group.kind]}</h3>
@@ -118,7 +128,7 @@ function GateBody({ view, snapshot, onRefused }: {
       <section className="space-y-3">
         <h2 className="text-xl font-semibold">POPIA checked summary</h2>
         <details className="space-y-3">
-          <summary className="cursor-pointer">Show {view.popia.length} checks</summary>
+          <summary className="min-h-11 cursor-pointer">Show {view.popia.length} checks</summary>
           <div className="overflow-x-auto">
             <table className="w-full text-left">
               <thead>
@@ -140,19 +150,9 @@ function GateBody({ view, snapshot, onRefused }: {
           </div>
         </details>
       </section>
-      <section className="space-y-3 rounded-lg border border-current/20 p-5">
-        <h2 className="text-xl font-semibold">Signatures</h2>
-        <dl className="divide-y divide-current/20">
-          {["Business owner: package", "Information Officer: pack v2"].map(title => (
-            <div key={title} className="flex flex-wrap justify-between gap-x-3 py-2">
-              <dt>{title}</dt>
-              <dd>Not signed</dd>
-            </div>
-          ))}
-        </dl>
-        <p>Signing is off until the signing key is set.</p>
-      </section>
-      <RefuseForm releaseId={view.release.id} snapshotId={snapshot.id} onRefused={onRefused} />
+      {view.atGate && (view.signing?.canRefuse
+        ? <RefuseForm key={snapshot.id} releaseId={view.release.id} snapshotId={snapshot.id} onRefused={onRefused} />
+        : <p>Only the business owner or the information officer can sign or refuse.</p>)}
     </>
   );
 }
@@ -186,7 +186,8 @@ function RefuseForm({ releaseId, snapshotId, onRefused }: { releaseId: string; s
         <span>Reason for refusal</span>
         <textarea value={reason} onChange={e => setReason(e.target.value)} rows={3} className="w-full rounded border border-current/20 p-2" />
       </label>
-      <button type="submit" disabled={busy} className="cursor-pointer rounded border border-current/20 px-3 py-2">Refuse and return to Scoping</button>
+      <button type="submit" disabled={busy || !reason.trim()} className="min-h-11 cursor-pointer rounded border border-current/20 px-3 py-2">Refuse and return to Scoping</button>
+      {!reason.trim() && <p className="text-sm">Enter a reason.</p>}
     </form>
   );
 }
