@@ -626,7 +626,7 @@ export interface T3Project {
   deletedAt?: string | null;
 }
 
-/** One option a model lists (OB-1815): Claude models carry `effort`, OpenCode models `variant`. */
+/** One option a model lists (OB-1815): Claude models carry `effort`, OpenCode models `variant`, Codex models `reasoningEffort`. */
 interface T3ModelOption {
   id: string;
   values: string[];

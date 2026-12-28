@@ -570,32 +570,33 @@ function rowEffort(raw: string | null | undefined): SpinoffEffort | undefined {
 
 /** What a launch does about effort: the `options` it sends (none when no level was named) and the text the row stores. */
 interface EffortResolution {
-  options?: Array<{ id: string; value: string }>;
+  options?: Record<string, string>;
   /** `high` when named; else `default (<the model's default>)`, or `default (none listed)`. */
   stamp: string;
 }
 
 /**
  * The effort a launch sends for `model`, read from the options the model lists. Claude models list
- * `effort`, OpenCode models `variant`: whichever the model has is the option id. With no level named,
+ * `effort`, OpenCode models `variant`, Codex models `reasoningEffort`: whichever the model has is the option id. With no level named,
  * nothing is sent and the stamp says what T3 will run at. A named level on a model that lists no such
  * option, or not that level, is an `error` naming the model and the levels it does list. Pure.
  */
 function effortFor(model: T3ProviderModel | undefined, modelId: string, requested: SpinoffEffort | undefined): { resolution: EffortResolution; error: null } | { resolution: null; error: string } {
   const options = model?.options ?? [];
-  const option = options.find((o) => o.id === "effort") ?? options.find((o) => o.id === "variant");
+  const option = options.find((o) => o.id === "effort") ?? options.find((o) => o.id === "variant")
+    ?? options.find((o) => o.id === "reasoningEffort");
   if (requested === undefined) {
     return { resolution: { stamp: option?.default ? `default (${option.default})` : "default (none listed)" }, error: null };
   }
   if (!option) {
-    return { resolution: null, error: `model '${modelId}' lists no effort or variant option, so --effort ${requested} cannot be applied` };
+    return { resolution: null, error: `model '${modelId}' lists no effort, variant or reasoningEffort option, so --effort ${requested} cannot be applied` };
   }
   if (!option.values.includes(requested)) {
     // Only the levels --effort accepts: T3 also lists `ultrathink` (a prompt word) and `ultracode`, which the flag refuses.
     const usable = option.values.filter(isSpinoffEffort);
     return { resolution: null, error: `model '${modelId}' does not list ${option.id} '${requested}' — it lists ${usable.length > 0 ? usable.join(", ") : "none --effort takes"}` };
   }
-  return { resolution: { options: [{ id: option.id, value: requested }], stamp: requested }, error: null };
+  return { resolution: { options: { [option.id]: requested }, stamp: requested }, error: null };
 }
 
 
@@ -1059,8 +1060,8 @@ export function spinoffLaunchPlan(input: {
   row: T3DispatchRow;
   projectId: string;
   model: T3ModelSelection;
-  /** The `options` a named effort sends (OB-1815): `[{id:"effort",value:"high"}]`. Absent sends none. */
-  options?: Array<{ id: string; value: string }> | undefined;
+  /** The `options` a named effort sends (OB-1815): `{reasoningEffort:"medium"}`. Absent sends none. */
+  options?: Record<string, string> | undefined;
   runtimeMode: string;
   /** The ticket's own ob title, read once at launch (1143). Absent/null falls back inside the title builder. */
   ticketTitle?: string | null | undefined;
@@ -1073,7 +1074,7 @@ export function spinoffLaunchPlan(input: {
     modelSelection: {
       instanceId: input.model.instanceId,
       model: input.model.model,
-      ...(input.options && input.options.length > 0 ? { options: input.options } : {}),
+      ...(input.options ? { options: input.options } : {}),
     },
     runtimeMode: input.runtimeMode,
     // T3 binds the worktree ob made; ob never asks T3 to create one (map decision #4).
