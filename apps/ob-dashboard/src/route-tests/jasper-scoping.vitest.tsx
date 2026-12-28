@@ -1,6 +1,6 @@
 // Route component tests (happy-dom). Named *.vitest.tsx so the repo-root `bun test` never matches them.
 // @vitest-environment happy-dom
-// The Scoping page: the freeze button stays closed, each failing check shows its gaps, the coverage draft label
+// The Scoping page: freeze requires confirmation, each failing check shows its gaps, the coverage draft label
 // follows the coverage state, and scope shows its counts.
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
@@ -42,10 +42,39 @@ describe("ScopingPage", () => {
     }
   });
 
-  it("keeps the freeze button disabled and counts the passing checks", () => {
-    render(<ScopingPage view={view()} />);
-    expect((screen.getByRole("button", { name: "Freeze the package" }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText("0 of 13 checks pass. Freezing is not available yet.")).toBeTruthy();
+  const ready = { canFreeze: true, latest: 2, missing: [], frozen: false };
+  const checks = view().checks.map(c => ({ ...c, pass: true, gaps: [] }));
+  it.each([
+    [ready, view().checks, "0 of 13 checks pass."],
+    [{ ...ready, missing: ["Add a requirement."] }, checks, "Add a requirement."],
+    [{ ...ready, canFreeze: false }, checks, "Only the assigned PM can freeze this package."],
+    [{ ...ready, canFreeze: false, frozen: true }, checks, "This package is frozen."],
+  ] satisfies [NonNullable<ScopingView["freeze"]>, ScopingView["checks"], string][])("explains disabled freeze for %o", (state, results, reason) => {
+    render(<ScopingPage freeze={async () => ({ error: null })} view={view({ freeze: state, checks: results })} />);
+    const button = screen.getByRole("button", { name: "Freeze the package", description: reason });
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("cancels or sends the latest number once and offers reload on failure", async () => {
+    const requests: number[] = [];
+    let finish!: (response: { error: string }) => void;
+    render(<ScopingPage view={view({ checks, freeze: ready })} freeze={latest => {
+      requests.push(latest);
+      return new Promise(resolve => { finish = resolve; });
+    }} />);
+    const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+    click("Freeze the package");
+    expect(screen.getByText(/Editing stops/)).toBeTruthy();
+    click("Cancel");
+    expect(requests).toEqual([]);
+    click("Freeze the package");
+    click("Freeze and send to gate");
+    expect((screen.getByRole("button", { name: "Freezing…" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(requests).toEqual([2]);
+    finish({ error: "Open checks: Evidence." });
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Open checks: Evidence.");
+    expect(within(alert).getByRole("button", { name: "Reload Scoping" })).toBeTruthy();
   });
 
   it("shows every gap of each failing check", () => {

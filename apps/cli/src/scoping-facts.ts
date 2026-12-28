@@ -5,8 +5,10 @@ import { readScopingOverlap } from "./scoping-overlap.ts";
 import { readScopingCost } from "./scoping-cost.ts";
 import { readScopingConditions } from "./scoping-conditions.ts";
 import { readScopingPlans } from "./scoping-plans.ts";
-import { ioRouting, resolveActor, type StaffDirectory } from "./staff.ts";
+import { eq, desc } from "drizzle-orm";
+import { ioRouting, mayDecide, resolveActor, type StaffDirectory } from "./staff.ts";
 import { scopingEdit } from "./scoping-guard.ts";
+import { POPIA } from "./popia.ts";
 import { packV2 } from "./pack-v2.ts";
 import { measureRecord } from "./measure-definition.ts";
 import { staffDirectoryFor } from "./staff-admin.ts";
@@ -43,6 +45,7 @@ export type ScopingView = {
   staffRules?: NonNullable<Awaited<ReturnType<typeof readScopingStaffRules>>> | { available: false };
   pack?: NonNullable<Awaited<ReturnType<typeof readScopingPack>>>;
   evidence?: Awaited<ReturnType<typeof readScopingEvidence>>;
+  freeze?: { canFreeze: boolean; latest: number; missing: string[]; frozen: boolean };
   checks: Check[];
 };
 
@@ -54,8 +57,19 @@ type Defined<T> = { [K in keyof T as undefined extends T[K] ? never : K]: T[K] }
 const omitEmpty = <T extends object>(o: T) =>
   Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Defined<T>;
 
+export function missingPackageParts({ popia, scope, requirements }: Pick<ScopingView, "popia" | "scope" | "requirements">) {
+  const missing: string[] = [];
+  if (popia.length !== 14 || !Object.keys(POPIA).every(key => popia.some(item => item.key === key))) missing.push("Record all 14 POPIA items.");
+  if (!scope.some(item => item.scopeState === "in")) missing.push("Mark at least one scope item In.");
+  if (!requirements.length) missing.push("Add at least one requirement.");
+  return missing;
+}
+
 export async function loadScoping(s: Store, initiative: string, release: string, planReaderId?: number,
-  checkDirectory: (check: string) => StaffDirectory = () => staffDirectoryFor(s)): Promise<ScopingView | null> {
+  checkDirectory: (check: string) => StaffDirectory = () => staffDirectoryFor(s),
+  directory = staffDirectoryFor(s),
+  capture?: (records: { pack: Awaited<ReturnType<typeof packV2>>; sr1: Awaited<ReturnType<typeof staffStatus>>;
+    sr4: Awaited<ReturnType<typeof staffStatus>> }) => void): Promise<ScopingView | null> {
   const { initiative: i, initiativeRelease: r, popiaItem: p } = s.t;
   // The dashboard has no query builder of its own, so it reads these small tables whole and filters here.
   const rel = (await s.q.select().from(r)).find((x) => x.initiative_key === initiative && x.id === initiative + "/" + release);
@@ -120,6 +134,9 @@ export async function loadScoping(s: Store, initiative: string, release: string,
   const sr1 = await staffStatus(s, rel.id, "SR-1");
   const sr4 = await staffStatus(s, rel.id, "SR-4");
   const pack = await packV2(s, { initiative, release }).catch(() => null);
+  // Capture the exact check inputs on the server without attaching private records to the page.
+  if (pack) capture?.({ pack, sr1, sr4 });
+  let freeze: ScopingView["freeze"];
   let staffRules: ScopingView["staffRules"];
   let documentPack: ScopingView["pack"];
   let conditions: ScopingView["conditions"];
@@ -128,8 +145,6 @@ export async function loadScoping(s: Store, initiative: string, release: string,
   let evidence: ScopingView["evidence"];
   let plans: ScopingView["plans"];
   if (planReaderId !== undefined) {
-    const directory = staffDirectoryFor(s);
-
     const { facts: planFacts, ...pair } = await readScopingPlans(s, rel.id, checkDirectory("check-9"));
     Object.assign(facts, planFacts);
     const actor = await resolveActor(s, directory, { personId: planReaderId }, { releaseId: rel.id });
@@ -145,8 +160,14 @@ export async function loadScoping(s: Store, initiative: string, release: string,
       .catch(() => unavailable) ?? undefined;
     staffRules = await readScopingStaffRules(s, directory, planReaderId, { initiative, release })
       .catch(() => unavailable) ?? undefined;
-    const canEdit = init.smoke_run_id === null && rel.stage === 3 && rel.state === "active" &&
-      (await scopingEdit(s, rel.id)).editable;
+    const guard = await scopingEdit(s, rel.id);
+    const canEdit = init.smoke_run_id === null && guard.editable;
+    const decider = await resolveActor(s, directory, { personId: planReaderId }, { releaseId: rel.id, decision: "freeze" });
+    const snapshots = s.t.packageSnapshot;
+    const [last] = await s.q.select({ n: snapshots.n }).from(snapshots)
+      .where(eq(snapshots.release_id, rel.id)).orderBy(desc(snapshots.n)).limit(1);
+    freeze = { canFreeze: canEdit && !!decider && mayDecide(decider, "freeze"), latest: last?.n ?? 0,
+      frozen: guard.frozen, missing: missingPackageParts({ popia, scope, requirements }) };
     if (pack?.items.length) {
       evidence = await readScopingEvidence(s, checkDirectory("recheck"), rel.id, pack, planReaderId, canEdit);
       facts.evidence = evidence.rows.map(({ key, changedSinceValidation, dependents }) =>
@@ -196,6 +217,7 @@ export async function loadScoping(s: Store, initiative: string, release: string,
     popia,
     coverage: coverageState(facts),
     measure,
+    ...(freeze && { freeze }),
     ...(staffRules && { staffRules }),
     ...(documentPack && { pack: documentPack }),
     ...(conditions && { conditions }),

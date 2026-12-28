@@ -1,3 +1,4 @@
+import { writeFreeze, type FreezeInput } from "./freeze.ts";
 import { evidenceOwners, writeAssignment, writeConfirmation } from "./scoping-evidence.ts";
 import type { AssignInput, ConfirmInput } from "../../../../cli/src/scoping-evidence.ts";
 import { writeStaffRule } from "./scoping-staff-rules.ts";
@@ -135,3 +136,7 @@ export const assignJasperEvidence = createServerFn({ method: "POST" })
 export const confirmJasperEvidence = createServerFn({ method: "POST" })
   .validator((data: ConfirmInput) => data)
   .handler(async ({ data }) => writeConfirmation(await providedStore(), await requestSession(), data));
+
+export const freezeJasperPackage = createServerFn({ method: "POST" })
+  .validator((data: FreezeInput) => data)
+  .handler(async ({ data }) => writeFreeze(await providedStore(), await requestSession(), data));

@@ -477,6 +477,12 @@ if (import.meta.main) {
   else if (what === "process" && (state === "live" || state === "test")) console.log(JSON.stringify(await seedProcess(store, state)));
   else if ((what === "staff-rules" || what === "expired-sample") && (state === "live" || state === "test"))
     console.log(JSON.stringify(await seedStaffRules(store, state, what === "expired-sample")));
+  else if (what === "freeze" && (state === "live" || state === "test")) {
+    await seedJasper(store);
+    const { freezeFixture } = await import("../../cli/test/freeze-release-story.ts");
+    const { id, pm, owner, viewer } = await freezeFixture(store, state, true);
+    console.log(JSON.stringify({ id, pm: pm.token, owner: owner.token, viewer: viewer.token }));
+  }
   else if (what === "evidence" && (state === "live" || state === "test")) {
     const fixture = await seedConditions(store, state);
     const { planAdd } = await import("../../cli/src/commands/plan.ts");

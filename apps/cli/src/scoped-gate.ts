@@ -6,7 +6,7 @@ import { jasperWrite, type WriteCaller } from "./jasper-write.ts";
 import { listSnapshots, showSnapshot } from "./package-snapshot.ts";
 import { moveRelease, RELEASE_STAGES } from "./releases.ts";
 import type { StaffDirectory } from "./staff.ts";
-import { freezeChecks } from "../../../platform/state-machine/src/release-checks.ts";
+import { freezeChecks, validDate } from "../../../platform/state-machine/src/release-checks.ts";
 import { jasperFacts, UNRECORDED } from "./release-facts.ts";
 
 type SnapshotItem = { source: string; key: string; content: Record<string, unknown> };
@@ -14,6 +14,18 @@ export type GateCheck = { id: string; label: string; state: "pass" | "gaps" | "n
 
 const text = (v: unknown) => typeof v === "string" && v ? v : undefined;
 const num = (v: unknown) => typeof v === "number" ? v : undefined;
+
+function staffFact(items: SnapshotItem[], key: string) {
+  const record = items.find(item => item.source === "record" && item.key === key)?.content;
+  const fact = record?.fact;
+  if (!Number.isSafeInteger(record?.revision) || Number(record?.revision) < 1 ||
+    !fact || typeof fact !== "object" || !("used" in fact) || typeof fact.used !== "boolean") return;
+  if ("approvedOn" in fact) {
+    if (!fact.used || typeof fact.approvedOn !== "string" || !validDate(fact.approvedOn)) return;
+    return { used: true, approvedOn: fact.approvedOn };
+  }
+  return { used: fact.used };
+}
 
 export function snapshotChecks(items: SnapshotItem[]): GateCheck[] {
   const plan = (kind: string) => items.filter(i => i.source === "planning" && i.content.kind === kind);
@@ -45,9 +57,19 @@ export function snapshotChecks(items: SnapshotItem[]): GateCheck[] {
     requirements,
     criteria: plan("criterion").map(i => ({ key: i.key, covers: text(i.content.covers) ? [text(i.content.covers)!] : [] })),
   });
+  const saved = new Map(items.filter(item => item.source === "check").map(item => [item.key, item.content]));
+  const sr1 = staffFact(items, "SR-1"), sr4 = staffFact(items, "SR-4");
+  const checks = freezeChecks(sr1 && sr4 ? { ...facts, sr1, sr4 } : facts);
+  const complete = saved.size === checks.length && checks.every(c => saved.has(c.id));
   // Same results as the Scoping page; a check with no record in Jasper shows as not recorded, never as a gap.
-  return freezeChecks(facts).map(({ id, label, pass, gaps }) => {
-    if (UNRECORDED.has(id)) return { id, label, state: "not_recorded", gaps: [] };
+  return checks.map(({ id, label, pass, gaps }) => {
+    if (complete && id !== "check-8") {
+      const result = saved.get(id);
+      if (typeof result?.pass !== "boolean" || !Array.isArray(result.gaps) ||
+        !result.gaps.every(gap => typeof gap === "string")) return { id, label, state: "not_recorded", gaps: [] };
+      pass = result.pass;
+      gaps = result.gaps;
+    } else if (complete ? !sr1 || !sr4 : UNRECORDED.has(id)) return { id, label, state: "not_recorded", gaps: [] };
     const row: GateCheck = { id, label, state: pass ? "pass" : "gaps", gaps };
     if (id === "check-1") row.note = "Sources are not recorded yet.";
     return row;
