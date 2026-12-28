@@ -102,6 +102,38 @@ test("Scoping saves refresh counts and coverage and keep sensitive input out of 
   expect(refreshed?.coverage).toBe("complete");
 });
 
+const otherFieldsError = "Check the title, owner and due date, then save again.";
+
+const invalidPlanningCases: { kind: string; fields: Record<string, string>; error: string }[] = [
+  { kind: "scope", fields: { scope_state: "SYNTHETIC_SCOPE_STATUS" }, error: "Check the title and status, then save again." },
+  { kind: "requirement", fields: { priority: "SYNTHETIC_REQUIREMENT_PRIORITY" }, error: "Check the title, owner, due date, priority, scope item and step, then save again." },
+  { kind: "criterion", fields: { covers: "F1", due: "SYNTHETIC_CRITERION_DUE" }, error: "Check the title, owner, due date and requirement, then save again." },
+  { kind: "question", fields: { due: "SYNTHETIC_QUESTION_DUE" }, error: "Check the title, owner, due date and linked test, then save again." },
+  { kind: "risk", fields: { due: "SYNTHETIC_RISK_DUE" }, error: otherFieldsError },
+  { kind: "action", fields: { due: "SYNTHETIC_ACTION_DUE" }, error: otherFieldsError },
+  { kind: "decision", fields: { due: "SYNTHETIC_DECISION_DUE" }, error: otherFieldsError },
+  { kind: "signoff", fields: { due: "SYNTHETIC_SIGNOFF_DUE" }, error: otherFieldsError },
+  { kind: "SYNTHETIC_UNKNOWN_KIND", fields: {}, error: otherFieldsError },
+];
+
+test.each(invalidPlanningCases)("Scoping gives safe field guidance when saving $kind fails validation", async ({ kind, fields, error }) => {
+  const db = freshDb();
+  try {
+    const s = sqliteStoreFor(db);
+    const { personId, directory } = await preparePackage(s);
+    await s.q.delete(s.t.packageSnapshot);
+    const session = { person: { personId, staff: true }, smoke: false };
+    const reply = await scopingWrite(s, directory, session, {
+      initiative: "PRJ-14", release: "R1", workspace: "live", kind,
+      fields: { title: "SYNTHETIC_TITLE", ...fields },
+    });
+    expect(reply).toEqual({ error });
+    expect(JSON.stringify(reply)).not.toContain("SYNTHETIC_");
+  } finally {
+    db.close();
+  }
+});
+
 test("Scoping needs independent IO approval for both non-use declarations", async () => {
   const s = await fixture();
   const check = async () => (await loadScoping(s, "PRJ-14", "R1"))!.checks.find(c => c.id === "check-8")!;

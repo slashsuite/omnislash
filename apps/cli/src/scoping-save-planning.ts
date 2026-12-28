@@ -35,7 +35,18 @@ export async function scopingWrite(s: Store, directory: StaffDirectory,
     if (message.startsWith("Choose a linked")) return { error: "Choose a linked record from this release." };
     if (data.kind === "risk" && data.resolution !== undefined) return { error: "Write how the risk was resolved, then try again." };
     if (data.kind === "question" && data.resolution !== undefined) return { error: "Write an answer, then try again." };
-    return { error: "Check the title, owner, date and planning fields, then save again." };
+    switch (data.kind) {
+      case "scope":
+        return { error: "Check the title and status, then save again." };
+      case "requirement":
+        return { error: "Check the title, owner, due date, priority, scope item and step, then save again." };
+      case "criterion":
+        return { error: "Check the title, owner, due date and requirement, then save again." };
+      case "question":
+        return { error: "Check the title, owner, due date and linked test, then save again." };
+      default:
+        return { error: "Check the title, owner and due date, then save again." };
+    }
   }
 }
 

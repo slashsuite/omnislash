@@ -13,7 +13,11 @@ for (const workspace of ["live", "test"]) {
     const signIn = (value: string) => context.addCookies([{ name: "jasper_session", value, url: BASE_URL, httpOnly: true }]);
     await signIn(fixture.pm);
     await openPage(page, `/projects/releases/${fixture.id}/scoping`);
-    await expect(page.getByText(/single tracker project/)).toHaveCount(0);
+    const trackerWarning = page.getByText(
+      "The planning items of this initiative are not in one tracker project. Ask an administrator to correct this.",
+      { exact: true },
+    );
+    await expect(trackerWarning).toHaveCount(0);
     const button = (name: string | RegExp) => page.getByRole("button", { name, exact: true });
     async function target(control: Locator) {
       await expect(control).toBeVisible();
@@ -50,6 +54,7 @@ for (const workspace of ["live", "test"]) {
       await press("Save");
       const row = button(new RegExp(title));
       await expect(row).toBeVisible();
+      await expect(trackerWarning).toHaveCount(0);
       await row.click();
       await target(button("Edit"));
       if (list !== "Risks" && list !== "Questions") {

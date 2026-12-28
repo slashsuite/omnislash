@@ -76,7 +76,8 @@ test("a competing project registration cannot capture the first Scoping save", a
           id: "jasper-live", name: "jasper-live", kind: "side", created_at: new Date().toISOString(),
         });
         return "active";
-      } }, personId, { ...target, kind: "scope", fields: { title: "Shipping" } })).rejects.toThrow("single tracker");
+      } }, personId, { ...target, kind: "scope", fields: { title: "Shipping" } })).rejects.toHaveProperty("message",
+        "The planning items of this initiative are not in one tracker project. Ask an administrator to correct this.");
       expect(await planList(s, { initiative: target.initiative })).toHaveLength(0);
       expect(await events()).toHaveLength(0);
     } finally { await competitor.close?.(); }

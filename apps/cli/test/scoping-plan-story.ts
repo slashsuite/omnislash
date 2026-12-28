@@ -11,6 +11,8 @@ import { saveScoping, scopingWrite } from "../../ob-dashboard/src/server/jasper/
 import { registerTestProject } from "./helpers.ts";
 import { preparePackage } from "./package-snapshot-story.ts";
 
+const trackerSetupError = "The planning items of this initiative are not in one tracker project. Ask an administrator to correct this.";
+
 export async function emptyScoping(s: Store, directory: StaffDirectory, workspace: "live" | "test") {
   const { key } = await createInitiative(s, { workspace, title: "Shipping", business: "Store" });
   await assignProjectRole(s, directory, ceo, key, "sponsor", sponsor);
@@ -54,7 +56,7 @@ export async function scopingStory(s: Store) {
   await registerTestProject(s, { name: "elsewhere", kind: "home" });
   const item = s.t.item;
   await s.q.update(item).set({ project_id: "elsewhere" }).where(eq(item.id, other.id));
-  await expect(save("risk", held)).rejects.toThrow("single tracker");
+  await expect(save("risk", held)).rejects.toHaveProperty("message", trackerSetupError);
   await s.q.update(item).set({ project_id: "intake" }).where(eq(item.id, other.id));
   // Move after preflight, when jasperWrite resolves its stamp. Neither transaction may proceed.
   for (const fields of [held, { title: "Ordinary risk" }]) {
@@ -121,10 +123,10 @@ export async function scopingStory(s: Store) {
       if (existing) await ensureTracker(s, workspace);
       await s.q.insert(p).values({ id: alias, name: tracker, kind: "side", created_at: new Date().toISOString() });
       const before = await events();
-      await expect(ensureTracker(s, workspace)).rejects.toThrow("single tracker");
+      await expect(ensureTracker(s, workspace)).rejects.toHaveProperty("message", trackerSetupError);
       expect(await scopingWrite(s, directory, session, { ...fresh, kind: "scope", fields: { title: "Area" } }))
-        .toEqual({ error: expect.stringContaining("single tracker"), stale: true });
-      expect((await scopingAccess(s, directory, personId, fresh)).error).toContain("single tracker");
+        .toEqual({ error: trackerSetupError, stale: true });
+      expect((await scopingAccess(s, directory, personId, fresh)).error).toBe(trackerSetupError);
       expect(await s.q.select().from(p).where(eq(p.id, tracker))).toHaveLength(existing ? 1 : 0);
       expect(await s.q.select().from(s.t.planningDetail).where(eq(s.t.planningDetail.initiative, fresh.initiative))).toHaveLength(0);
       expect(await events()).toEqual(before);
