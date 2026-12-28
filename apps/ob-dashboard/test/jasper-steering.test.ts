@@ -1,4 +1,9 @@
 import { expect, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import { fromCrossJSON, toJSON } from "seroval";
+import { readSteering } from "../src/server/jasper/steering.ts";
+import { sessionPerson } from "../src/server/jasper/person.ts";
+import { today } from "../../cli/src/commands/standup.ts";
 import { join } from "node:path";
 import { setConfig } from "../../cli/src/config.ts";
 import { sqliteStoreFor } from "../../cli/src/db/store.ts";
@@ -6,7 +11,7 @@ import { createSigninSession } from "../../cli/src/jasper-signin.ts";
 import { createSidecar } from "../../cli/src/realtime.ts";
 import { createInitiative, openRelease } from "../../cli/src/releases.ts";
 import { settingFor } from "../../cli/src/settings.ts";
-import { bootstrapCeo, setCompanyRole } from "../../cli/src/staff.ts";
+import { bootstrapCeo, resolveActor, setCompanyRole } from "../../cli/src/staff.ts";
 import { staffDirectoryFor } from "../../cli/src/staff-admin.ts";
 import { recordSteering } from "../../cli/src/steering.ts";
 import { freshDb } from "../../cli/test/helpers.ts";
@@ -62,15 +67,80 @@ test("Steering requires sign-in and replaces the decision controls after Wait", 
     expect(testPage).toContain(practice.id);
     expect(testPage).toContain("showing 1 of 1");
     expect(testPage).not.toContain(release.id);
+    const assets = join(dist, "server/assets");
+    const fn = readdirSync(assets).map(file =>
+      /id: "([0-9a-f]+)",\s*name: "decideSteering"/.exec(readFileSync(join(assets, file), "utf8"))?.[1]).find(Boolean);
+    expect(fn).toBeTruthy();
+    for (const subject of ["staff", "jasper-smoke"]) {
+      const cookie = "jasper_session=" + subject;
+      const address = subject + "@example.com";
+      await createSigninSession(store, { google_sub: subject, email: address, name: "Viewer", hd: "example.com" }, subject);
+      if (subject === "jasper-smoke") await setCompanyRole(store, directory, ceo, "steering_recorder", address);
+      const denied = await (await get(cookie)).text();
+      expect(denied).toContain("Only the steering recorder can record this decision.");
+      for (const control of [">Start<", ">Wait<", ">CEO<", 'type="date"']) expect(denied).not.toContain(control);
+      const response = await fetch(new URL("/_serverFn/" + fn, server.url), {
+        method: "POST", headers: { cookie, "content-type": "application/json", "x-tsr-serverFn": "true", "sec-fetch-site": "same-origin" },
+        body: JSON.stringify(toJSON({ data: { releaseId: release.id, expectedN: 0, move: "start" } })),
+      });
+      expect(response.ok).toBe(true);
+      expect(fromCrossJSON(await response.json(), { refs: new Map() })).toMatchObject({ result: { ok: false } });
+      expect(await store.q.select().from(store.t.steeringDecision)).toHaveLength(0);
+    }
     await recordSteering(store, { directory }, { personId }, {
       releaseId: release.id, move: "wait", on: "2026-12-03", nextReviewOn: "2026-12-15", expectedN: 0,
     });
     const after = await page();
     expect(after).toContain("Waiting until 2026-12-15");
+    expect(after).toContain("Decision recorded. No page can record the next decision yet.");
     expect(after).not.toContain(">Start<");
   } finally {
     sidecar.stop();
     await server.stop(true);
+    db.close();
+  }
+});
+
+test("Steering denies missing staff, isolates one failed decision lookup and sanitizes read failures", async () => {
+  const db = freshDb();
+  const store = sqliteStoreFor(db);
+  provideStore(async () => store);
+  try {
+    const domain = "example.test", email = "recorder@example.test", token = crypto.randomUUID();
+    await setConfig(store, "jasper_signin_domain", domain);
+    const personId = await createSigninSession(store, { google_sub: email, email, name: "Recorder", hd: domain }, token);
+    const directory = staffDirectoryFor(store);
+    await bootstrapCeo(store, directory, "chief@example.test");
+    await setCompanyRole(store, directory, "chief@example.test", "steering_recorder", email);
+    const { key } = await createInitiative(store, { title: "Restricted release", business: "Operations" });
+    const { id } = await openRelease(store, key, { stage: 5 });
+    const missing = await sessionPerson(store, { employment: async () => "unknown" }, token, domain);
+    expect(missing?.staff).toBeNull();
+    const session = { token, domain, smoke: false, person: missing! };
+    expect(await readSteering("live", async () => session)).toBeNull();
+
+    const person = await sessionPerson(store, directory, token, domain);
+    expect(person?.staff).toBeTruthy();
+    const current = async () => ({ ...session, person: person! });
+    const calls: unknown[] = [];
+    const result = await readSteering("live", current, (db, directory, who, context) => {
+      calls.push({ who, context });
+      return resolveActor(db, context?.decision === "wait" ? {
+        async employment() { throw new Error("Restricted directory detail"); },
+      } : directory, who, context);
+    });
+    expect(calls).toEqual(["start", "wait", "ceo"].map(decision => ({
+      who: { personId }, context: { releaseId: id, decision },
+    })));
+    expect(result).toMatchObject({ today: today(), rows: [{ can: { start: true, wait: false, ceo: true } }] });
+    expect(JSON.stringify(result)).not.toContain(email);
+    expect(JSON.stringify(result)).not.toContain("steering_recorder");
+    expect(await readSteering("live", current, async () => null)).toMatchObject({
+      rows: [{ can: { start: false, wait: false, ceo: false } }],
+    });
+    provideStore(async () => { throw new Error("Restricted release"); });
+    expect(await readSteering("live", current)).toEqual({ kind: "failed" });
+  } finally {
     db.close();
   }
 });
