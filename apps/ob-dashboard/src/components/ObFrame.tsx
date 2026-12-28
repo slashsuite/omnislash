@@ -78,8 +78,8 @@ export function ObFrame({ children, groups, session }: {
 
   useEffect(() => {
     // Wait for the tab snapshot before removing an explicit clear from the URL.
-    if (saved === undefined || (!groups && queryTeam !== "")) return;
-    if (selectedTeam !== saved) remember("dashboard.team", selectedTeam);
+    if (saved === undefined) return;
+    if ((groups || queryTeam === "") && selectedTeam !== saved) remember("dashboard.team", selectedTeam);
     if (!filtered || queryTeam === (selectedTeam || undefined)) return;
     void navigate({
       to: pathname as never,

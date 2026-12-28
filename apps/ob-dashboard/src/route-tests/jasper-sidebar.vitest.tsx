@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
-import { act, cleanup, render, renderHook, screen } from "@testing-library/react";
+import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from "@tanstack/react-router";
+import { ObFrame } from "../components/ObFrame.tsx";
+import { act, cleanup, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { ProjectAccount, projectLinks, WorkspaceSwitch } from "../components/jasper/JasperSidebar.tsx";
 import { useOptionalAccount } from "../lib/use-optional-account.ts";
@@ -51,4 +53,24 @@ it("uses Projects authentication once and never reuses stale account details", a
   await act(async () => { rerender("/"); });
   expect(lookup).toHaveBeenCalledTimes(3);
   expect(result.current).toBeNull();
+});
+
+vi.mock("../../../../platform/dashboard-kit/src/lib/useRealtime.ts", () => ({
+  useRealtime: () => ({ snap: null, connected: false }),
+}));
+
+it("restores a saved team in the URL even when the team list is unavailable", async () => {
+  sessionStorage.setItem("dashboard.team", "slash");
+  try {
+    const router = createRouter({
+      routeTree: createRootRoute({ component: () => <ObFrame groups={null} session={null}>Home</ObFrame> }),
+      history: createMemoryHistory({ initialEntries: ["/?keep=yes"] }),
+    });
+    await router.load();
+    render(<RouterProvider router={router} />);
+    await waitFor(() => expect(router.state.location.href).toBe("/?keep=yes&team=slash"));
+    expect(sessionStorage.getItem("dashboard.team")).toBe("slash");
+  } finally {
+    sessionStorage.removeItem("dashboard.team");
+  }
 });
