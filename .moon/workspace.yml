@@ -27,9 +27,7 @@ pipeline:
 
 telemetry: false
 
-# Gitignored files are never hashed. The ob-ts tasks take the workspace-level input '/**/*'
-# (.moon/tasks/ob-ts.yml), and moon walks a workspace-level glob on the file system, not through
-# git, so it does not read .gitignore. Each rule of every tracked .gitignore is mirrored here.
+# Mirror tracked .gitignore rules for filesystem globs.
 hasher:
   ignorePatterns:
     # .gitignore (root): a name without a slash matches at any depth.
@@ -39,6 +37,8 @@ hasher:
     - '.moon/{cache,docker}/**/*'
     - 'apps/*/.output/**/*'
     # apps/ob-dashboard/.gitignore
+    - 'apps/ob-dashboard/**/{test-results,playwright-report}/**/*'
     - 'apps/ob-dashboard/**/{routeTree.gen.ts,.output,.nitro,.tanstack,dist,*.log}'
     - 'apps/ob-dashboard/**/{routeTree.gen.ts,.output,.nitro,.tanstack,dist,*.log}/**/*'
     - 'skills/ob-new-project/routeTree.gen.ts'
+    - 'skills/ob-new-project/routeTree.gen.ts/**/*'

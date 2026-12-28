@@ -26,7 +26,8 @@
         "builder.7-10": { "chain": ["claudeAgent:claude-opus-5-5"] }
         // ,"role.architect": { "chain": ["claudeAgent:claude-opus-5-5"], "effort": "high" }
       },
-      // The skeptical-review legs. An antigravity: id runs through agy, a claude-* or
+      // The skeptical-review legs. A codex: id runs through read-only codex exec,
+      // an antigravity: id runs through agy, a claude-* or
       // claudeAgent: id through claude, and an OpenCode id is refused, so a profile may move a leg between
       // providers. The default when review_readers is unset is `opus` alone, with no
       // fallback (OS-256, OS-299); a reader named here only changes the model of a reader the profile already has; `deepseek` and `luna` are retired (OS-206) and a profile naming either is refused. `opus` runs at its default effort; an older file's `sonnet`

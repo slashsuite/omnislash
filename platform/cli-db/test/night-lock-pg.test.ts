@@ -2,11 +2,11 @@
 // Real local cluster over a unix socket (the ob 325 harness), no network, no live DB.
 import { expect, test } from "bun:test";
 import { openStore } from "../../../apps/cli/src/db/store.ts";
-import { registerProject } from "../../../apps/cli/src/project.ts";
 import { queryItems } from "../../../apps/cli/src/items.ts";
 import { endNight, readNightLock, startNight } from "../../../apps/cli/src/night.ts";
 import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
 import { AppError } from "../../../apps/cli/src/errors.ts";
+import { registerTestProject } from "../../../apps/cli/test/helpers.ts";
 
 test("night_lock start, read, move later, refuse earlier and end with a decision on postgres", async () => {
   const lease = await leaseRealPgDb();
@@ -26,7 +26,7 @@ test("night_lock start, read, move later, refuse earlier and end with a decision
     expect((await readNightLock(store, now)).lock?.until).toBe(at(8));
 
     await expect(endNight(store, { why: null, project: "pgp", now })).rejects.toBeInstanceOf(AppError);
-    await registerProject(store, { name: "pgp", kind: "side" });
+    await registerTestProject(store, { name: "pgp", kind: "side" });
     expect(await endNight(store, { why: "prod is down", project: "pgp", now })).toMatchObject({ ended: true, lock_was: { until: at(8) } });
     expect(await readNightLock(store, now)).toEqual({ lock: null, recorded: true });
     expect(await queryItems(store, { type: "decision" })).toHaveLength(1);

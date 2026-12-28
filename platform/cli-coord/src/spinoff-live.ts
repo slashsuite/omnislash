@@ -9,6 +9,7 @@ import { parsePayload, type EventRow } from "../../../apps/cli/src/events.ts";
 import { settingFor } from "../../../apps/cli/src/settings.ts";
 import { teamRoleOf } from "../../../apps/cli/src/team.ts";
 import { leaseStatus } from "./lease.ts";
+import { ciHeadOf } from "./commands/handoff-ci.ts";
 import { IN_FLIGHT } from "./spinoff-vocab.ts";
 
 export interface LiveRow {
@@ -78,8 +79,8 @@ async function checkCheckouts(s: Store): Promise<void> {
 }
 
 /** When each handed-off row was last handed off, from the decision trail. A row whose newest move is not a handoff has no entry. */
-async function handoffTimes(s: Store, rows: Array<{ id: number; item_id: string | null; status: string }>): Promise<Map<number, string>> {
-  const times = new Map<number, string>();
+export async function latestHandoffs(s: Store, rows: Array<{ id: number; item_id: string | null; status: string }>): Promise<Map<number, { at: string; head: string | null }>> {
+  const times = new Map<number, { at: string; head: string | null }>();
   const items = [...new Set(rows.flatMap((r) => (r.status === "ready-for-gate" && r.item_id ? [r.item_id] : [])))];
   if (items.length === 0) return times;
   const ev = s.t.event;
@@ -89,10 +90,11 @@ async function handoffTimes(s: Store, rows: Array<{ id: number; item_id: string 
     .where(and(eq(ev.source, DECISION_SOURCE), eq(ev.type, DECISION_TYPE), inArray(ev.item_id, items)))
     .orderBy(asc(ev.ts), asc(ev.id))) as EventRow[];
   for (const e of trail) {
-    const move = parsePayload<{ spinoff_row?: number; event?: string }>(e);
+    const move = parsePayload<{ spinoff_row?: number; event?: string; note?: string }>(e);
     if (move.spinoff_row === undefined || !move.event) continue;
-    if (move.event === "handoff") times.set(move.spinoff_row, e.ts);
-    else times.delete(move.spinoff_row);
+    if (move.event === "handoff") {
+      times.set(move.spinoff_row, { at: e.ts, head: ciHeadOf(move.note) });
+    } else times.delete(move.spinoff_row);
   }
   return times;
 }
@@ -107,13 +109,13 @@ export async function spinoffLive(db: Database | Store): Promise<SpinoffLive> {
     .select({ id: sp.id, ticket_ref: sp.ticket_ref, status: sp.status, repo: sp.repo, branch: sp.branch, worktree: sp.worktree, trial_leg: sp.trial_leg, item_id: sp.item_id })
     .from(sp)
     .where(inArray(sp.status, [...IN_FLIGHT]))) as Array<Omit<LiveRow, "handed_off_at"> & { item_id: string | null }>;
-  const handedOff = await handoffTimes(s, rows);
+  const handedOff = await latestHandoffs(s, rows);
   const agents = (await s.q.select({ id: ag.id, worktree: ag.worktree, session_id: ag.session_id }).from(ag)) as Array<{ id: string; worktree: string | null; session_id: string | null }>;
   const runs = (await s.q.select({ thread_id: rr.thread_id }).from(rr).where(isNull(rr.ended_at))) as Array<{ thread_id: string | null }>;
   const leases = await leaseStatus(s);
   const roleThreads = [...agents.filter((a) => teamRoleOf(a.id)).map((a) => a.session_id), ...runs.map((r) => r.thread_id)];
   return {
-    spinoffs: rows.map(({ item_id: _, ...r }) => ({ ...r, handed_off_at: r.status === "ready-for-gate" ? (handedOff.get(r.id) ?? null) : null })),
+    spinoffs: rows.map(({ item_id: _, ...r }) => ({ ...r, handed_off_at: r.status === "ready-for-gate" ? (handedOff.get(r.id)?.at ?? null) : null })),
     leases: leases.filter((l) => l.resource.startsWith("worktree:")).map((l) => ({ resource: l.resource, holder: l.holder, expired: l.expired })),
     role_threads: [...new Set(roleThreads.filter((t): t is string => !!t))],
     agents: agents.flatMap((a) => (a.worktree && !teamRoleOf(a.id) ? [{ id: a.id, worktree: a.worktree }] : [])),

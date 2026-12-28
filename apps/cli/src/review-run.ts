@@ -330,9 +330,10 @@ export async function reviewRun(ticket: string, flags: Flags, d: ReviewRunDeps):
   const c = complexity ?? DEFAULT_COMPLEXITY;
 
   // The shared part of every brief: the stance, the scope line, the ticket and the diff.
-  const base = gitOk(d, ["merge-base", "origin/main", "HEAD"]).trim();
+  const target = d.env.OB_REVIEW_DIFF_BASE?.trim() || "origin/main";
+  const base = gitOk(d, ["merge-base", "--", target, "HEAD"]).trim();
   const diff = gitOk(d, ["diff", base]);
-  if (diff.trim() === "") throw new AppError(`no diff against origin/main to review`);
+  if (diff.trim() === "") throw new AppError(`no diff against ${target} to review`);
   const untracked = gitOk(d, ["ls-files", "--others", "--exclude-standard"]).trim();
   if (untracked) d.log(`review: untracked files are not in the diff the readers get: ${untracked.split("\n").join(", ")}`);
   const ticketText = d.ob(["show", ticket]);

@@ -5,9 +5,8 @@
 // Rows queued before 1949 keep their bare `1925` and must still be found by either spelling.
 // In-process against a fresh SQLite database: no network, no server, no T3.
 import { describe, expect, test } from "bun:test";
-import { freshDb } from "../../../apps/cli/test/helpers.ts";
+import { freshDb, registerTestProject } from "../../../apps/cli/test/helpers.ts";
 import { createItem, editItem } from "../../../apps/cli/src/items.ts";
-import { registerProject } from "../../../apps/cli/src/project.ts";
 import { enqueueSpinoff, findSpinoffForReady, listSpinoffs, pickSpinoffForShow, ticketRefIs } from "../src/commands/spinoff.ts";
 import { asStore } from "../../../apps/cli/src/db/store.ts";
 import { eq } from "drizzle-orm";
@@ -15,9 +14,9 @@ import { dispatchRefFor } from "../src/spinoff-item.ts";
 
 async function tracker() {
   const db = freshDb();
-  await registerProject(db, { name: "pixelslash", kind: "side" });
-  await registerProject(db, { name: "hackcove", kind: "side" });
-  await registerProject(db, { name: "scratch", kind: "home" }); // no agreed key
+  await registerTestProject(db, { name: "pixelslash", kind: "side" });
+  await registerTestProject(db, { name: "hackcove", kind: "side" });
+  await registerTestProject(db, { name: "scratch", kind: "home" }); // no agreed key
   const ps = await createItem(db, { type: "task", title: "keyed", projectId: "pixelslash" });
   const loose = await createItem(db, { type: "task", title: "unkeyed", projectId: "scratch" });
   return { db, ps, loose };

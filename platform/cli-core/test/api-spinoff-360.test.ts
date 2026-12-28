@@ -14,6 +14,7 @@
 // The client half runs against a STUBBED transport (no network, no token file, no database). The server
 // half runs against a REAL Postgres store through the ob 325 harness, because ob 308's claim is the one
 // property that only a real database can demonstrate: two drains asking for one row get one row.
+import { eventsForItemFor, parsePayload } from "../../../apps/cli/src/events.ts";
 import { describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -26,6 +27,8 @@ import { createObApi } from "../../../apps/cli/src/api/server.ts";
 import { OB_API_LOCAL_ONLY, OB_API_PREFIX, OB_API_ROUTES } from "../../../apps/cli/src/api/contract.ts";
 import { API_ROUTED_COMMANDS, LOCAL_ONLY_COMMANDS, localOnlyRefusal } from "../../../apps/cli/src/api/routing.ts";
 import { API_HANDLERS } from "../../../apps/cli/src/api/client-handlers.ts";
+import { addTags, createItem } from "../../../apps/cli/src/items.ts";
+import { demoBranchFor } from "../../cli-coord/src/spinoff-demo.ts";
 import { SPINOFF_WATCH_REFUSAL } from "../../../apps/cli/src/api/spinoff-client.ts";
 import type { ApiRequest, ApiTransport } from "../../../apps/cli/src/api/client.ts";
 import { __setSh as rawSetSh, listSpinoffs, type Sh } from "../../cli-coord/src/commands/spinoff.ts";
@@ -362,10 +365,10 @@ describe("the queue half reaches the API (360)", () => {
       expect(brief).not.toContain(`Read 738's brief`);
       // ONE read, for this ref and no other
       expect(s.calls.filter((c) => c.method === "GET" && c.url.includes("/items/"))).toHaveLength(1);
-      // and the client's dry run prints exactly what it would post
+      // An older server has no scope endpoint. The preview must say so.
       const dry = await runCli(freshDbPath(), ["spinoff", "brief", "738", "--repo", "omnislash"], api(s));
       expect(dry.code).toBe(0);
-      expect(dry.out.trimEnd()).toBe(brief);
+      expect(dry.out.trimEnd()).toBe(brief + "\n\n## Build scope — conservative (scope unavailable)");
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }
@@ -420,7 +423,7 @@ describe("the queue half reaches the API (360)", () => {
     }
   });
 
-  test("a ticket file wins over the item, and costs no item read (1190)", async () => {
+  test("a ticket file wins over the item's body (1190)", async () => {
     const repo = mkdtempSync(join(tmpdir(), "ob-1190-file-"));
     mkdirSync(join(repo, ".git"));
     mkdirSync(join(repo, "wayfinder", "tickets"), { recursive: true });
@@ -441,7 +444,8 @@ describe("the queue half reaches the API (360)", () => {
       expect(brief.split("\n\n")[0]).toBe("738 · The file wins");
       expect(brief).toContain("Read this, not the item.");
       expect(brief).not.toContain("Not this.");
-      expect(s.calls.some((c) => c.method === "GET" && c.url.includes("/items/"))).toBe(false);
+      // The item is read once, for its tags (a ticket tagged demo is another kind); the brief does not use it.
+      expect(s.calls.filter((c) => c.method === "GET" && c.url.includes("/items/"))).toHaveLength(1);
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }
@@ -515,10 +519,10 @@ describe("the queue half reaches the API (360)", () => {
     expect(brief).toContain("## Acceptance\n\n- the first message IS the brief");
     expect(brief).not.toContain("## Work log");
     expect(brief).toContain("Run the `ob-spinoff` skill now");
-    // and the client's dry run prints exactly what it posted
+    // An older server has no scope endpoint. The preview must say so.
     const dry = await runCli(freshDbPath(), ["spinoff", "brief", "1162", "--repo", "omnislash"], api(s));
     expect(dry.code).toBe(0);
-    expect(dry.out.trimEnd()).toBe(brief);
+    expect(dry.out.trimEnd()).toBe(brief + "\n\n## Build scope — conservative (scope unavailable)");
   });
 
   test("a `#<issue>` ref refuses by name rather than queueing a guessed branch", async () => {
@@ -572,6 +576,7 @@ describe("`ob spinoff <ref>` over the API launches in the same invocation (1589)
       expect(r.code).toBe(0);
       expect(r.out).toContain("T3 thread t3-1");
       expect(h.t3.launches).toHaveLength(1);
+      expect(h.t3.launches[0]!.message).toContain("Build scope — conservative (scope unavailable)");
       const order = h.s.calls.filter((c) => c.method === "POST").map((c) => c.url.slice((BASE + OB_API_PREFIX).length));
       // OS-47: the overlap read sits between the enqueue and the launch; it warns, never refuses.
       expect(order).toEqual(["/spinoffs/trial", "/spinoffs", "/spinoffs/overlap", "/spinoffs/launchable", "/spinoffs/claim", "/spinoffs/stamp"]);
@@ -1534,6 +1539,63 @@ describe("the served queue, against a real store (360)", () => {
   );
 
   test(
+    "POST /spinoffs carries base_sha to the row, so a demo dispatched over the API is queued at its pinned commit",
+    async () => {
+      await withApi(async ({ store, call }) => {
+        const id = await createItem(store, {
+          type: "task",
+          title: "Show the board",
+          body: "Why: the owner shows the board.\n\n## Demo\n- bun run demo, then open the board\n",
+        });
+        await addTags(store, id, ["demo"]);
+        const pin = "fc4963e".padEnd(40, "0");
+        const created = await call("/spinoffs", {
+          body: { no_check: "a test fixture", ticket_ref: id, repo: "omnislash", branch: id, mode: "interactive", brief: "show it", base_sha: pin },
+        });
+        expect(created.status).toBe(201);
+        const rows = await listSpinoffs(store, "pending");
+        expect(rows).toHaveLength(1);
+        expect(rows[0]!.base_sha).toBe(pin);
+        expect(rows[0]!.branch).toBe(demoBranchFor(rows[0]!.ticket_ref));
+      });
+    },
+    BUDGET,
+  );
+
+  test(
+    "POST /spinoffs carries demo_before_sha to the row, so a demo dispatched over the API keeps its before commit",
+    async () => {
+      await withApi(async ({ store, call }) => {
+        const id = await createItem(store, {
+          type: "task",
+          title: "Show the board",
+          body: "Why: the owner shows the board.\n\n## Demo\n- bun run demo, then open the board\n",
+        });
+        await addTags(store, id, ["demo"]);
+        const pin = "fc4963e".padEnd(40, "0");
+        const before = "ab12cd3".padEnd(40, "0");
+        const created = await call("/spinoffs", {
+          body: {
+            no_check: "a test fixture",
+            ticket_ref: id,
+            repo: "omnislash",
+            branch: id,
+            mode: "interactive",
+            brief: "show it",
+            base_sha: pin,
+            demo_before_sha: before,
+          },
+        });
+        expect(created.status).toBe(201);
+        const rows = await listSpinoffs(store, "pending");
+        expect(rows).toHaveLength(1);
+        expect(rows[0]!.demo_before_sha).toBe(before);
+      });
+    },
+    BUDGET,
+  );
+
+  test(
     "POST /spinoffs/serving answers the rows that SERVE an item, the ref's ticket path beating the bare id (1226)",
     async () => {
       await withApi(async ({ store, call }) => {
@@ -1664,6 +1726,33 @@ describe("the served queue, against a real store (360)", () => {
   );
 
   test(
+    "ready validates links before stamping and keeps them only on the transition",
+    async () => {
+      await withApi(async ({ store, call }) => {
+        const item = await createItem(store, { type: "task", title: "Record checked links" });
+        const created = await call("/spinoffs", {
+          body: { no_check: "fixture", ticket_ref: item, repo: "omnislash", branch: "topic", mode: "interactive", brief: "links" },
+        });
+        const id = created.body.row.id as number;
+        await call("/spinoffs/claim", { body: { id } });
+        await call("/spinoffs/stamp", { body: { id, outcome: "launched", worktree: "/tmp/topic" } });
+        const url = "https://github.com/o/r/pull/1";
+        for (const pr_urls of [null, url, [1], [url, "bad"], [url + "?x"], [url.replace("https", "http")], [url.replace("github.com", "github.com.example")], [url.replace("/1", "/0")]]) {
+          expect((await call("/spinoffs/ready", { body: { id, pr_urls } })).status).toBe(400);
+        }
+        const ready = await call("/spinoffs/ready", { body: { id, pr_urls: [url, url, url + "2"], note: "checked", tier_fit: "right", tier_fit_why: "as expected" } });
+        expect(ready.body.already).toBe(false);
+        expect((await call("/spinoffs/ready", { body: { id, pr_urls: [] } })).body.already).toBe(true);
+        const payloads = (await eventsForItemFor(store, item)).map((event) => parsePayload(event));
+        expect(payloads.filter((p) => p.pr_urls || p.event === "handoff")).toEqual([
+          expect.objectContaining({ event: "handoff", note: "checked", pr_urls: [url, url + "2"] }),
+        ]);
+      });
+    },
+    BUDGET,
+  );
+
+  test(
     "POST /spinoffs/ready with a branch hands a handed-off row off afresh on that branch",
     async () => {
       await withApi(async ({ store, call }) => {
@@ -1787,8 +1876,8 @@ describe("ob spinoff ready over the API client (391)", () => {
     // A REAL directory since 1188: `spinoff ready` (here over the API) refuses a row whose worktree is gone,
     // which is the guard that stops a woken builder announcing landed work.
     const wt = mkdtempSync(join(tmpdir(), "ob-wt-391-api-"));
-    // omnibus: the State line in git is the verdict there (OB-1992), which is what this stub's git answers.
-    const launched = row({ status: "launched", ticket_ref: "391", branch: "391", worktree: wt, launcher: "t3", repo: "/tmp/fake/omnibus" });
+    // The private fixture reads its verdict from the stubbed git log.
+    const launched = row({ status: "launched", ticket_ref: "391", branch: "391", worktree: wt, launcher: "t3", repo: "/tmp/fake/personal" });
     const s = stub({
       "GET /spinoffs": { spinoffs: [launched] },
       "POST /spinoffs/ready": {
@@ -1871,7 +1960,7 @@ describe("ob spinoff ready over the API client (391)", () => {
     // pins the strongest form of "no note": the announce machinery is never even reached, so nothing
     // resolves the architect's grouping, reads its registry row, or opens a T3 seam.
     const wt = mkdtempSync(join(tmpdir(), "ob-wt-1205-api-"));
-    const launched = row({ status: "launched", ticket_ref: "1205", branch: "1205", worktree: wt, launcher: "t3", repo: "/tmp/fake/omnibus" });
+    const launched = row({ status: "launched", ticket_ref: "1205", branch: "1205", worktree: wt, launcher: "t3", repo: "/tmp/fake/personal" });
     const s = stub({
       "GET /spinoffs": { spinoffs: [launched] },
       "POST /spinoffs/ready": {
@@ -1906,13 +1995,13 @@ describe("ob spinoff ready over the API client (391)", () => {
 
 describe("ob spinoff handoff reads the PR's CI over the API client (OB-2044)", () => {
   const HEAD = "a".repeat(40);
-  const prList = (checks: unknown[], headRefOid = HEAD) => JSON.stringify([{ number: 431, url: "https://github.com/o/r/pull/431", headRefOid, statusCheckRollup: checks }]);
+  const prList = (checks: unknown[], headRefOid = HEAD) => JSON.stringify([{ number: 431, url: "https://github.com/o/r/pull/431", baseRefName: "main", mergeable: "MERGEABLE", headRefOid, statusCheckRollup: checks }]);
   const check = (name: string, status: string, conclusion: string) => ({ __typename: "CheckRun", name, status, conclusion, detailsUrl: `https://github.com/o/r/actions/runs/${name}` });
 
-  /** A launched omnibus row in a real worktree, the stubbed transport, and a git/gh seam answering the given `gh pr list`. */
+  /** A launched personal row in a real worktree, the stubbed transport, and a git/gh seam answering the given `gh pr list`. */
   function setup(ghOut: string | { err: string }) {
     const wt = mkdtempSync(join(tmpdir(), "ob-wt-2044-api-"));
-    const launched = row({ status: "launched", ticket_ref: "2044", branch: "2044", worktree: wt, launcher: "t3", repo: "/tmp/fake/omnibus" });
+    const launched = row({ status: "launched", ticket_ref: "2044", branch: "2044", worktree: wt, launcher: "t3", repo: "/tmp/fake/personal" });
     const s = stub({
       "GET /spinoffs": { spinoffs: [launched] },
       "POST /spinoffs/ready": { row: { ...launched, status: "ready-for-gate" }, already: false, leasesReleased: true, builder_note: "moon clean; skeptical-review: 0 cut, 0 open" },
@@ -1984,6 +2073,7 @@ describe("ob spinoff handoff reads the PR's CI over the API client (OB-2044)", (
       const through = await runCli(freshDbPath(), ["spinoff", "handoff", "2044", "--ci-unchecked", "gh is not installed here"], api(a.s));
       expect(through.code).toBe(0);
       const body = a.s.bodies[a.s.calls.findIndex((c) => c.url.endsWith("/spinoffs/ready"))]!;
+      expect(body.pr_urls).toBeUndefined();
       expect(String(body.note)).toContain("ci: UNCHECKED (--ci-unchecked: gh is not installed here)");
     } finally {
       a.restore();
@@ -1997,6 +2087,7 @@ describe("ob spinoff handoff reads the PR's CI over the API client (OB-2044)", (
       const r = await runCli(freshDbPath(), ["spinoff", "handoff", "2044", "--note", "guard landed"], api(s));
       expect(r.code).toBe(0);
       const body = s.bodies[s.calls.findIndex((c) => c.url.endsWith("/spinoffs/ready"))]!;
+      expect(body.pr_urls).toEqual(["https://github.com/o/r/pull/431"]);
       expect(String(body.note)).toContain("guard landed");
       expect(String(body.note)).toContain("ci: gate pass, ui-review pass on aaaaaaa");
     } finally {
@@ -2010,7 +2101,7 @@ describe("the API readying note carries the ci line (OB-2044)", () => {
   test("the note sent to the dispatcher's thread has the ci line on its gate line", async () => {
     const HEAD = "a".repeat(40);
     const wt = mkdtempSync(join(tmpdir(), "ob-wt-2044-api-note-"));
-    const launched = row({ status: "launched", ticket_ref: "2044", branch: "2044", worktree: wt, launcher: "t3", repo: "/tmp/fake/omnibus", dispatched_by: "alice", dispatcher_thread_id: "thread-a" });
+    const launched = row({ status: "launched", ticket_ref: "2044", branch: "2044", worktree: wt, launcher: "t3", repo: "/tmp/fake/personal", dispatched_by: "alice", dispatcher_thread_id: "thread-a" });
     const s = stub({
       "GET /spinoffs": { spinoffs: [launched] },
       "POST /spinoffs/ready": { row: { ...launched, status: "ready-for-gate" }, already: false, leasesReleased: true, builder_note: "moon clean; skeptical-review: 0 cut, 0 open" },
@@ -2020,7 +2111,7 @@ describe("the API readying note carries the ci line (OB-2044)", () => {
       "POST /spinoffs/note-error": { recorded: true },
     });
     const gh = JSON.stringify([
-      { number: 431, url: "https://github.com/o/r/pull/431", headRefOid: HEAD, statusCheckRollup: [{ __typename: "CheckRun", name: "gate", status: "COMPLETED", conclusion: "SUCCESS", detailsUrl: "u" }] },
+      { number: 431, url: "https://github.com/o/r/pull/431", baseRefName: "main", mergeable: "MERGEABLE", headRefOid: HEAD, statusCheckRollup: [{ __typename: "CheckRun", name: "gate", status: "COMPLETED", conclusion: "SUCCESS", detailsUrl: "u" }] },
     ]);
     const restoreSh = __setSh((cmd) => {
       if (cmd[0] === "gh") return { ok: true, err: "", out: gh };
@@ -2127,4 +2218,39 @@ describe("OS-177: the served queue carries the complexity score", () => {
     },
     60_000,
   );
+});
+
+test("HTTP scope preview reads both scopes without queue writes and tolerates older servers", async () => {
+  const repo = mkdtempSync(join(tmpdir(), "scope-preview-"));
+  try {
+    mkdirSync(join(repo, ".git"));
+    mkdirSync(join(repo, ".moon"));
+    mkdirSync(join(repo, "lib"));
+    mkdirSync(join(repo, "app"));
+    writeFileSync(join(repo, ".moon/workspace.yml"), "projects: {lib: lib, app: app}");
+    writeFileSync(join(repo, "lib/moon.yml"), "{}");
+    writeFileSync(join(repo, "app/moon.yml"), "dependsOn: [lib]");
+    for (const legacy of [false, true]) {
+      const client = stub({
+        "GET /spinoffs/config": configAnswer({ repo_checkouts: { fixture: repo } }),
+        "GET /spinoffs": { spinoffs: [row({ ticket_ref: "peer", item_id: "42", repo: "fixture", status: "launched" })] },
+        "POST /spinoffs/overlap": ({ op, ticket_ref }: Record<string, unknown>) => {
+          if (op === "declared" || legacy) return { op: "declared", declared: [{ files: [] }] };
+          const producer = ticket_ref === "incoming";
+          const side = { version: 1, writes: [producer ? "lib/api" : "app/ui"], reads: [], moves: [], deletes: [],
+            changes: [], consumes: [], resources: [], generators: [], compatibility: producer ? "breaking" : "additive" };
+          return { op, scope: { reason: null, planner: side, checker: side } };
+        },
+      });
+      const r = await runCli(freshDbPath(), ["spinoff", "overlap", "incoming", "--repo", "fixture", "--explain-scope", "--json"], api(client));
+      expect(r.code).toBe(0);
+      const { explanation } = JSON.parse(r.out);
+      expect(explanation.verdict).toBe(legacy ? "needs_refinement" : "wait");
+      if (!legacy) expect(explanation.reasons).toEqual(["row #7: breaking change in lib/api affects project:app"]);
+      expect(client.bodies).toContainEqual({ op: "scope", ticket_ref: "peer", item_id: "42" });
+      expect(client.calls.flatMap((c, i) => c.method === "GET" ? [] : [client.bodies[i]?.op])).toEqual(["declared", "scope", "scope"]);
+    }
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
 });

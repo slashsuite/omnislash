@@ -17,6 +17,7 @@ import { readFileSync, writeFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { acquireFileLock, type AcquireOptions } from "../../../apps/cli/src/file-lock.ts";
+import { PERSONAL_ACCOUNT } from "./google-accounts.ts";
 
 /** The path the browser is sent back to. Also the string that must be registered in the Google console. */
 export const GOOGLE_CALLBACK_PATH = "/api/ob/google/callback";
@@ -50,12 +51,12 @@ export class GoogleStateBusyError extends Error {
 }
 
 type BurnState =
-  | { ok: true; redirectUri: string; issuedAt: number }
+  | { ok: true; redirectUri: string; issuedAt: number; account: string }
   | { ok: false; reason: StateRefusal };
 
 export interface GoogleStateStore {
-  /** Mint a fresh single-use state bound to `redirectUri`. */
-  mint(redirectUri: string, now?: number): string;
+  /** Mint a fresh single-use state bound to `redirectUri` and to the Google account it stores for. */
+  mint(redirectUri: string, now?: number, account?: string): string;
   /**
    * Look at a state WITHOUT burning it: the browser auth route needs the bound redirect_uri to build the
    * consent URL, and the callback is the only place that burns. Same named reasons either way.
@@ -69,6 +70,8 @@ interface StateRecord {
   issuedAt: number;
   redirectUri: string;
   burned: boolean;
+  /** The account the callback stores into. Absent (a record from before accounts) reads as personal. */
+  account?: string;
 }
 
 /**
@@ -104,10 +107,21 @@ export function createGoogleStateStore(
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
       for (const [key, rec] of Object.entries(parsed as Record<string, StateRecord>)) {
         // One malformed record makes the whole file unreadable: skipping it would drop it on the next save.
-        if (!rec || typeof rec.issuedAt !== "number" || typeof rec.redirectUri !== "string" || typeof rec.burned !== "boolean") {
+        if (
+          !rec ||
+          typeof rec.issuedAt !== "number" ||
+          typeof rec.redirectUri !== "string" ||
+          typeof rec.burned !== "boolean" ||
+          (rec.account !== undefined && typeof rec.account !== "string")
+        ) {
           return null;
         }
-        map.set(key, { issuedAt: rec.issuedAt, redirectUri: rec.redirectUri, burned: rec.burned });
+        map.set(key, {
+          issuedAt: rec.issuedAt,
+          redirectUri: rec.redirectUri,
+          burned: rec.burned,
+          ...(rec.account !== undefined ? { account: rec.account } : {}),
+        });
       }
       return map;
     } catch {
@@ -169,15 +183,15 @@ export function createGoogleStateStore(
     // Expired is refused WITHOUT burning, so a retry still reads as expired. Time only moves forward, so
     // an expired state never becomes usable again.
     if (now - rec.issuedAt > ttlMs) return { ok: false, reason: "expired" };
-    return { ok: true, redirectUri: rec.redirectUri, issuedAt: rec.issuedAt };
+    return { ok: true, redirectUri: rec.redirectUri, issuedAt: rec.issuedAt, account: rec.account ?? PERSONAL_ACCOUNT };
   }
 
   return {
-    mint(redirectUri, now = Date.now()) {
+    mint(redirectUri, now = Date.now(), account = PERSONAL_ACCOUNT) {
       const state = randomBytes(16).toString("hex");
       const done = withStates((states) => {
         prune(states, now);
-        states.set(state, { issuedAt: now, redirectUri, burned: false });
+        states.set(state, { issuedAt: now, redirectUri, burned: false, ...(account !== PERSONAL_ACCOUNT ? { account } : {}) });
         return { value: state, dirty: true };
       });
       if (!done) throw new GoogleStateBusyError();
@@ -259,7 +273,8 @@ function escapeHtml(value: string): string {
   });
 }
 
-/** The one-line page the callback renders. Static text only — no code, no state, no token ever enters it. */export function hostedCallbackPage(outcome: { refreshToken: boolean } | { reason: string }): string {
+/** The one-line page the callback renders. Static text only — no code, no state, no token ever enters it. */
+export function hostedCallbackPage(outcome: { refreshToken: boolean; secret?: string } | { reason: string }): string {
   const head =
     "<!doctype html><meta charset=utf-8><title>ob google auth</title>" +
     '<body style="font-family:system-ui;padding:3rem;text-align:center;max-width:40rem;margin:0 auto">';
@@ -271,6 +286,6 @@ function escapeHtml(value: string): string {
     : "No refresh token was issued — Google did not re-issue one; run it again to retry.";
   return (
     `${head}<h1>done — you can close this</h1><p>${detail}</p>` +
-    "<p>Token stored as the encrypted secret <code>google</code>.</p>"
+    `<p>Token stored as the encrypted secret <code>${escapeHtml(outcome.secret ?? "google")}</code>.</p>`
   );
 }

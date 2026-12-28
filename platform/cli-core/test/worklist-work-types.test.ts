@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { createItem } from "../../../apps/cli/src/items.ts";
-import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
+import { freshDbPath, runCli, addProject } from "../../../apps/cli/test/helpers.ts";
 
 async function ok(db: string, args: string[]): Promise<string> {
   const r = await runCli(db, args);
@@ -14,7 +14,7 @@ async function ok(db: string, args: string[]): Promise<string> {
 describe("ob next keeps work items only", () => {
   test("a task and a linear_ref are listed; a learning, a job application, a roadmap and a draft decision are not", async () => {
     const path = freshDbPath();
-    await ok(path, ["project", "add", "alpha", "--kind", "side"]);
+    await addProject((a) => ok(path, a), "alpha", "--kind", "side");
     const db = openDb(path);
     for (const [type, title] of [
       ["task", "a task"],

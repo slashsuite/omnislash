@@ -42,6 +42,11 @@ export interface HandoffCiResult {
   line: string | null;
   /** OB-2544: one `PixelSlash review owed: ...` line per pending PixelSlash status; also folded into `line`. */
   owed?: string[];
+  pr_urls?: string[];
+}
+
+export function isHandoffPrUrl(value: unknown): value is string {
+  return typeof value === "string" && /^https:\/\/github\.com\/[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*\/(?!\.{1,2}\/)[A-Za-z0-9_.-]+\/pull\/[1-9][0-9]*$/.test(value);
 }
 
 /**
@@ -118,6 +123,11 @@ export function ciLine(checks: readonly CiCheck[], headSha: string): string {
   return `ci: ${checks.map((c) => `${c.name.replace(/\s*:\s*/g, " ")} ${c.detail === "success" ? "pass" : c.detail}`).join(", ")} on ${short(headSha)}`;
 }
 
+/** The PR head in the appended CI summary can veto a mismatch, never prove the upstream head. */
+export function ciHeadOf(note?: string): string | null {
+  return note?.trimEnd().match(/(?:^|\n)ci: [^\n]* on ([a-f0-9]{7})(?:; [^\n]*)?$/)?.[1] ?? null;
+}
+
 /** Thrown-by-the-caller messages. Kept here so the wording is one place. */
 export const COULD_NOT_READ_CI = "COULD NOT READ CI";
 
@@ -154,7 +164,7 @@ export function assertHandoffCi(input: HandoffCiInput, fail: (message: string) =
       ].join("\n"),
     );
   const r = input.sh(
-    ["gh", "pr", "list", "--head", input.branch, "--state", "open", "--json", "number,url,headRefOid,statusCheckRollup"],
+    ["gh", "pr", "list", "--head", input.branch, "--state", "open", "--json", "number,url,headRefOid,baseRefName,mergeable,statusCheckRollup"],
     input.worktree,
     30_000,
   );
@@ -162,7 +172,7 @@ export function assertHandoffCi(input: HandoffCiInput, fail: (message: string) =
     // Only a successful, empty list proves there is no open PR; any gh failure is a failed read.
     throw cannot(`gh pr list failed (${(r.err ?? "").trim().split("\n")[0] || "no output"})`);
   }
-  let prs: Array<{ number?: number; url?: string; headRefOid?: string; statusCheckRollup?: unknown }>;
+  let prs: Array<{ number?: number; url?: string; headRefOid?: string; baseRefName?: string; mergeable?: string; statusCheckRollup?: unknown }>;
   try {
     const parsed = JSON.parse(r.out ?? "");
     if (!Array.isArray(parsed)) throw new Error("not a list");
@@ -175,9 +185,11 @@ export function assertHandoffCi(input: HandoffCiInput, fail: (message: string) =
   // `gh pr list --head` matches by branch name, so more than one open PR can come back: every one must pass.
   const results = prs.map((pr) => checkPr(pr, input, fail, cannot));
   // One PR reports its own line; several report each, so the trail never names just the first.
-  if (results.length === 1) return results[0]!;
+  const urls = [...new Set(prs.map((pr) => pr.url).filter(isHandoffPrUrl))];
+  const links = urls.length ? { pr_urls: urls } : {};
+  if (results.length === 1) return { ...results[0]!, ...links };
   const owed = results.flatMap((r) => r.owed ?? []);
-  return { kind: results[0]!.kind, line: results.map((r) => r.line).filter(Boolean).join("; ") || null, ...(owed.length > 0 ? { owed } : {}) };
+  return { ...links, kind: results[0]!.kind, line: results.map((r) => r.line).filter(Boolean).join("; ") || null, ...(owed.length > 0 ? { owed } : {}) };
 }
 
 /** The text a branch with no open PR and no commit past main hands off with (OS-211). */
@@ -200,7 +212,7 @@ function noPr(input: HandoffCiInput, fail: (message: string) => Error, cannot: (
 
 /** One open PR against the worktree HEAD. Throws the refusal; returns the pass. */
 function checkPr(
-  pr: { number?: number; url?: string; headRefOid?: string; statusCheckRollup?: unknown },
+  pr: { number?: number; url?: string; headRefOid?: string; baseRefName?: string; mergeable?: string; statusCheckRollup?: unknown },
   input: HandoffCiInput,
   fail: (message: string) => Error,
   cannot: (reason: string) => Error,
@@ -211,6 +223,13 @@ function checkPr(
   if (!input.headSha) throw cannot(`git could not read the HEAD of ${input.branch}, so it cannot be compared with PR #${n}`);
   if (prHead !== input.headSha) {
     throw fail(`PR #${n} head is ${short(prHead)}, your HEAD is ${short(input.headSha)}: the two differ: push (or pull, if the PR is ahead) so they match, wait for CI, then hand off again (a PR from a fork with the same branch name also lands here: \`--ci-unchecked '<why>'\` hands off anyway). Nothing was handed off.`);
+  }
+  if (typeof pr.baseRefName !== "string" || !pr.baseRefName.trim()) throw cannot(`PR #${n} came back with no baseRefName`);
+  if (pr.mergeable !== "MERGEABLE" && pr.mergeable !== "CONFLICTING") {
+    throw fail(`PR #${n} mergeability unknown. Check the target and retry once GitHub has computed the merge.`);
+  }
+  if (pr.mergeable === "CONFLICTING") {
+    throw fail(`PR #${n} conflicts with ${pr.baseRefName}. Verify the conflict against the fetched target and resolve it before handoff.`);
   }
   // `gh` prints `[]` for a PR with no checks; a missing or non-list field is an unreadable answer, never "no CI".
   if (!Array.isArray(pr.statusCheckRollup)) throw cannot(`PR #${n} came back with no statusCheckRollup list`);

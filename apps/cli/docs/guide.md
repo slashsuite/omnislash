@@ -188,6 +188,10 @@ external sources ──(read-only poll)──▶ connectors ──▶ [ Postgres
 
 ### The daemon jobs (`daemonJobs`)
 
+When an architect reaches the context limit or you run `ob role end <team> architect --reason context`, the same client settles the old thread and starts its successor under one delivery hold. No scheduled job or inbox message is needed. The start brief carries the note, open steps and unread inbox. The seed includes up to ten complete messages within 4,096 characters of body text. Overflow and late messages are queued before the hold is released. Ready means the thread was recorded and pinning finished, including a possible warning.
+
+Use the default manual end to stop. Idle ends, threadless runs, empty or fully paused teams, unknown eligibility and the good-night lock skip automatic launch. After a refusal the next eligible tick tries once, even for a note alone. A manual end cancels that pending retry. Messages sent while recovery is pending stay unread. If that fails, use `ob role start <team> architect`. If T3 lost the response, check the pending run with `ob role tick --team <team>`. The client looks for the original request ID in the temporary thread title and keeps the marker until it verifies the thread or confirms absence. Absence requires two misses at least ten minutes apart and a complete project listing that rules out a renamed thread. Never clear an uncertain launch to force a retry.
+
 `ob daemon install` writes **GUI-local jobs only** (457/664). Since OS-288 that is two jobs:
 `role-tick` (`ob role tick` every 900s), which runs on the client because a pass may open a role
 run and runs open on the caller's own T3, and `settle-sweep` (`ob t3 settle-sweep` every 1800s),
@@ -209,16 +213,15 @@ plists as a build step; the owner unloads those when he wants.
 | `role-tick` | `ob role tick` | every 900s (15 min): writes what needs each team's architect into its inbox and delivers it; nothing new is one line, delivers nothing and starts no run. It also test-merges the team's running branches and posts each conflicting pair to the sentinel. It also ends idle (60 minutes) and over-cap (200k context) role runs after asking each for its note. The server's `ob jobs` never sees its runs, so it is never reported stale or never-ran there | **client** (`omnislash-role-tick.timer` on Linux, `com.omnislash.role-tick` on macOS) |
 | `settle-sweep` | `ob t3 settle-sweep` | every 1800s (30 min, OS-288): settles every unsettled T3 thread no keep rule names (role threads, live builder rows and leases, a run or question in flight, queued messages, a thread you wrote in within 30 minutes, a subagent of a kept or running parent; archived threads are skipped). Exit 1 when a thread could not be read or settled. Its log is `~/.local/share/omnislash/logs/settle-sweep.log` (launchd) or the user journal (`journalctl --user -u omnislash-settle-sweep`) | **client** (`omnislash-settle-sweep.timer` on Linux, `com.omnislash.settle-sweep` on macOS) |
 | ~~`spinoff-drain`~~ | `ob spinoff drain` | **retired (1589)** | No longer installed anywhere; install/uninstall remove a leftover unit. `ob spinoff drain` is still a manual one-shot. |
-| `sync` | `ob sync` | every 3600s (hourly) | server (the API host) |
 | `gmail-sync` | `ob gmail sync` | every 300s (5 min) | server (the API host) |
 | `cal-sync` | `ob cal sync` | every 900s (15 min) | server (the API host) |
 | `alerts` | `ob alerts --digest --notify` | daily 08:00; prints the digest and (1655, narrowed by 1687) pushes it as ONE Home Assistant message when at least one *action* alert exists (job, credential or blocked; never aging) | server (the API host) |
 | `creds-check` | `ob creds check --all` | daily 07:45, ahead of the 08:00 digest (1655). **Declared here and installed only on the server** as `omnislash-creds-check.timer`, enabled by hand after one manual run. Exits 1 and names the credentials when any verdict is FAILED | server (the API host); never a Mac plist |
-| `ci-main` | `ob ci main --notify` | hourly (OB-2276): the catch-up behind the GitHub webhook receiver, telling a red run on main the receiver missed and its recovery. **Declared here and installed only on the server** as `omnislash-ci-main.timer`, enabled by hand after one manual `ob ci main`. Exits 1 when a repo could not be read or a note not sent | server (the API host); never a Mac plist |
+| `ci-main` | `ob ci main --notify` | hourly (OB-2276): the catch-up behind the GitHub webhook receiver, telling a red run on main the receiver missed and its recovery. **Declared here and installed only on the server** as `omnislash-ci-main.timer`, enabled by hand after one manual `ob ci main`. Stores the note in the team's sentinel inbox (no T3). Exits 1 when a repo could not be read; a note not stored prints a warning, exits 0 and is retried the next hour | server (the API host); never a Mac plist |
 | `web` | `ob web` | persistent (KeepAlive + RunAtLoad) | server (the API host) |
 | `whatsapp-bridge` | `ob whatsapp bridge run` | persistent (KeepAlive + RunAtLoad): `run` blocks (like `web`), so KeepAlive supervises the real bridge: crash → immediate restart. Moved to the server (ob 193/202) as `omnislash-whatsapp-bridge.service` with `Restart=always`. | server (the API host); plist removed from the Mac |
 | `whatsapp-sync` | `ob whatsapp sync` | every 60s: poll the bridge → ob so the dashboard feed live-updates (184) | server (the API host); plist removed from the Mac |
-| `cert-renew` | `ob cert renew` | daily 03:40, renews the LAN certificate the dashboard serves (220). **Declared here and installed only on the server** as `omnislash-cert-renew.timer`, like `ha-health`: the certificate belongs to the box that serves the dashboard. Daily is deliberate for a 90-day certificate, because lego only acts inside the last 30 days: that leaves a month of daily attempts between the first failure and an expiry, each one counting toward the `JOB FAILING` alert. On a machine with no `tls_domain` it prints "nothing to renew" and exits 0, so it is inert rather than noisy on a laptop | server (the API host); never a Mac plist |
+| `cert-renew` | `ob cert renew` | daily 03:40, renews the LAN certificate the dashboard serves (220). **Declared here and installed only on the server** as `omnislash-cert-renew.timer`, like `ha-health`: the certificate belongs to the box that serves the dashboard. Daily is deliberate for a 90-day certificate, because lego only acts inside the last 30 days: that leaves a month of daily attempts between the first failure and an expiry, each one counting toward the `JOB FAILING` alert. On a machine with no `tls_domain` it prints "nothing to renew" and exits 0, so it is inert rather than noisy on a laptop. On the API host, Debian's certbot.timer renews the API certificate instead, and a certbot.service drop-in reports each run through `ob jobs record cert-renew` (`--started`, then `--ok` or `--failed`) | server (the API host); never a Mac plist |
 | `backup` | `ob backup` | monthly, 1st at 03:15 | server (the API host) |
 
 **Client vs server after cutover (448/457/664).** Client = GUI-local only: `role-tick` since OS-67 and
@@ -460,12 +463,13 @@ this checkout. They do **not** print "run it on the API host" — that host has 
 
 | command | endpoint |
 |---|---|
-| `ob project` / `ob project add` | `GET/POST /api/ob/projects` |
+| `ob project` / `ob project add` | `GET/POST /api/ob/projects` (`POST` needs `team`; a missing or unknown team is 400) |
 | `ob project edit` / `ob project rename` / `ob project rm [--force]` | `POST /api/ob/projects/:name/edit`, `POST /api/ob/projects/:name/rename` (`{name}`), `DELETE /api/ob/projects/:name[?force=true]` |
-| `ob t3 team` / `team add` / `team show` / `team edit` / `team join` / `team leave` / `team rm [--force]` / `team handoff` / `team restart` / `team forward` | `GET/POST /api/ob/teams`, `GET /api/ob/teams/:name`, `POST /api/ob/teams/:name/edit` (`{icon?, display_name?, machines?: string[]}`, `[]` clears the machines), `POST /api/ob/teams/:name/join`, `POST /api/ob/teams/leave`, `DELETE /api/ob/teams/:name[?force=true]` (OB-2255); `POST /api/ob/teams/:name/handoffs`, `GET /api/ob/teams/:name/handoffs/latest?role=<r>`, `POST /api/ob/teams/:name/handoffs/:id/consume` (OB-2257). `ob t3 architect\|sentinel\|muse` reads, launches, titles, pins and turns auto-settle off on the client (T3 is there) and writes the row through `/agents`; `--remove` and `team rm --force` unpin on the client too. `ob t3 team home` reads the team and `repo_checkouts` over the API and makes the repo on the client. |
+| `ob t3 team` / `team add` / `team show` / `team edit` / `team join` / `team move` / `team leave` / `team rm [--force]` / `team handoff` / `team restart` / `team forward` | `GET/POST /api/ob/teams`, `GET /api/ob/teams/:name`, `POST /api/ob/teams/:name/edit` (`{icon?, display_name?, machines?: string[]}`, `[]` clears the machines), `POST /api/ob/teams/:name/join`, `POST /api/ob/teams/:name/move` (`{project}`), `POST /api/ob/teams/leave` (always refused), `DELETE /api/ob/teams/:name[?force=true]` (OB-2255); `POST /api/ob/teams/:name/handoffs`, `GET /api/ob/teams/:name/handoffs/latest?role=<r>`, `POST /api/ob/teams/:name/handoffs/:id/consume` (OB-2257). `ob t3 architect\|sentinel\|muse` reads, launches, titles, pins and turns auto-settle off on the client (T3 is there) and writes the row through `/agents`; `--remove` and `team rm --force` unpin on the client too. `ob t3 doctor` reads `GET /api/ob/projects` for its `teams` stage. `ob t3 team home` reads the team and `repo_checkouts` over the API and makes the repo on the client. |
 | `ob role start` / `role status` / `role end` | `GET /api/ob/teams/:name/runs[?role=<r>]`, `POST /api/ob/teams/:name/runs` (the marker and its lease; `created` false answers the open run), `POST /api/ob/teams/:name/runs/:id` (`thread_id`, `item_count`, `context_tokens`, `last_activity_at`, or `end_reason`, which ends the run and releases its lease). The thread is read, launched, pinned and settled on the client, where T3 is. `start`, `end` and every delivery first take the lease `role-delivery:<team>:<role>` (`POST /api/ob/leases`, released with `DELETE`); a scoped token takes it for a team in its projects only, and the server records the holder as `<user>:<holder sent>`, so two calls of one user exclude each other. |
 | `ob role tick` | `GET /api/ob/teams/:name/tick` (the findings, computed on the server where the store is: `kind`, `ref`, `stamp`, `body`), then `POST /api/ob/teams/:name/inbox` per finding with its `client_key`, and delivery as `ob send`. Branch conflicts read the rows from `GET /api/ob/spinoffs`, test-merge in the client's checkout, post to the sentinel through the same inbox route and note each ticket with `POST /api/ob/items/:id/notes`. The team checkout and T3 are the client's. |
 | `ob role brief` / `role note` | `GET /api/ob/teams/:name/brief?role=<r>` (the store facts: team, projects, rows, inbox, asks, the next three, the waiting note; a read, so a retried GET never loses the note), `POST /api/ob/teams/:name/notes` (`role`, `body`), `POST /api/ob/teams/:name/runs/:id/note-shown` (sent once the brief is printed, unless `--peek`). Pacing and each handed-off row's `State:` line are read on the client, where the T3 cache and the worktrees are. |
+| `ob role next` | `POST /api/ob/teams/:name/steps` (`role`, `body`, `ticket`), `GET /api/ob/teams/:name/steps?role=<r>` (the open steps, oldest first), `POST /api/ob/teams/:name/steps/:id` (`role` with `reason` `done` or `dropped` and `note` to close it, or with `sent_run` to record the run the tick sent it to). The tick reads each run's thread on the client's own T3. |
 | `ob send` / `ob inbox` / `ob inbox --read` | `POST /api/ob/teams/:name/inbox` (`role`, `from`, `body`, optional `kind`, `ref`, `client_key`; a `client_key` already stored answers that message with `created` false), `GET /api/ob/teams/:name/inbox?role=<r>[&unread=false]`, `POST /api/ob/teams/:name/inbox/read` (`role`, `ids`, `by`). |
 | `ob brief` / `ob brief --in-flight` | `GET /api/ob/brief?q=` or `?in_flight=true` |
 | `ob log list` / `ob log <type>` | `GET/POST /api/ob/log` |
@@ -476,6 +480,11 @@ this checkout. They do **not** print "run it on the API host" — that host has 
 | `ob db fetch <snapshot>` | `GET /api/ob/db/snapshots/:name` |
 | `ob alerts` / `ob alerts snooze` | `GET /api/ob/alerts`, `POST /api/ob/alerts/snooze` |
 | `ob decision` | `GET /api/ob/decisions`, `GET /api/ob/decisions/:id`, `POST /api/ob/decisions/supersede` |
+| `ob staff list`, `resolve` | Admin only. `GET /api/ob/staff` includes `directory` with the employment reader, state and detail. For authority, use `GET /api/ob/staff/resolve?email=...&release=...&decision=...&made_by=...`. Only email is required. |
+| `ob staff bootstrap-ceo`, `role set`, `role end` | Admin only. `POST /api/ob/staff/bootstrap-ceo`, `POST /api/ob/staff/roles`, `POST /api/ob/staff/roles/end`. Set `jasper_signin_domain` before bootstrap. The admin supplies the acting email for subsequent writes. |
+| `ob staff assign`, `unassign` | Admin only. `POST /api/ob/staff/projects/:key/roles`, `POST /api/ob/staff/projects/:key/roles/end`. Without a current sponsor, the assigned active company PM can approve the budget by recording it and start discovery after all four Intake checks pass. These powers cannot be delegated by the PM. |
+| `ob staff grant`, `revoke` | Admin only. `POST /api/ob/staff/grants` takes `by`, `kind`, `grantee` and applicable `releaseId`, `role`, `decisions`, `endsAt`, `absenceReason`. `POST /api/ob/staff/grants/:id/revoke` takes `by` and `reason`. |
+| `ob capability` | Admin only. `GET` and `POST /api/ob/capabilities`, `GET /api/ob/capabilities/:key`, `POST /api/ob/capabilities/:key/{set,needs,confirm,propose}` |
 | `ob doc` | `GET /api/ob/docs[?project=]`, `POST /api/ob/docs`, `GET /api/ob/docs/:id`, `POST /api/ob/docs/:id/set` |
 | `ob learning` | `GET /api/ob/learnings`, `GET /api/ob/learnings/:id` |
 | `ob roadmap` | `GET /api/ob/roadmaps`, `GET /api/ob/roadmaps/:id`, `POST /api/ob/roadmaps/:id/members` |
@@ -852,6 +861,39 @@ dead. 191 separated the sweep, which is what let drain join the class. (That job
 the protocol it proved is what `ob spinoff <ref>` itself runs now.) The mechanism stays for the next
 command whose halves will not separate, as `ports` did.
 
+#### Build scope
+
+Each JSON sheet for `spinoff check` can declare the work it expects. For example,
+
+```json
+{
+  "version": 1,
+  "reads": ["schema.json"],
+  "writes": ["src/client.ts"],
+  "deletes": ["old.ts"],
+  "moves": [{"from": "src/v1.ts", "to": "src/v2.ts"}],
+  "consumes": ["package:core"],
+  "changes": ["api:accounts"],
+  "resources": ["database:accounts"],
+  "generators": [{"id": "types", "outputs": ["src/types.ts"]}],
+  "compatibility": "additive"
+}
+```
+
+Put this object under `scope` alongside `files` and `scores`. Use literal repository-relative
+paths without globs or `..`. Both slash styles and dot components normalize to the same path.
+Use nonempty IDs and choose `additive`, `breaking` or `unknown` for compatibility.
+An empty list declares none. Omitted fields leave scope incomplete.
+
+`spinoff brief` and the launch message show both declarations and combined writes, including
+deletes, both ends of moves and generated outputs. The launcher reads scope when it claims
+the queued build. Only the latest check for the current ticket body can supply a passing
+declaration. Missing, stale, refused, incomplete or conflicting information and unknown
+compatibility keep scope conservative. File overlap warnings remain advisory.
+Projects with scoped admission enabled decide by scope. `--parallel` cannot bypass admission.
+
+Run `ob spinoff overlap <ticket> --explain-scope` to compare current declarations alongside the file warnings. Shared reads and independent features can start. Conflicting writes, reads of changed files, exclusive resources, migrations in the same project, root workspace changes (including lockfiles) and breaking changes affecting consumers yield `wait`. Uncertain ownership, dependencies or declarations yield `needs_refinement` unless a known conflict already requires waiting. Add `--json` for sorted reasons and blocking row IDs. This preview never changes the queue.
+
 #### `spinoff <ref>` and `spinoff drain`: the claim/stamp protocol (191, 1589)
 
 Since 1589 `ob spinoff <ref>` runs this protocol for its own row in the same invocation (enqueue →
@@ -1008,11 +1050,12 @@ ob spinoff drain                                  # MANUAL one-shot, this repo o
 ob agents                                         # who's live now
 ob spinoff list --status building                 # inspect the queue
 ob spinoff show 283                               # one row's detail (does NOT launch a builder)
-ob spinoff gateable                               # handed-off rows + State + landable + rebuild advice
+ob spinoff gateable                               # stored verdict, local checkout verification and rebuild advice
 ob spinoff sendback 134 --note 'gate fails: fix x.ts'  # architect: handed-off -> building, note into the builder's thread (OB-1805)
 ob spinoff resume PS-722 --note 'design doc merged; building the rest'  # handed-off -> building, out of the sentinel inbox (OS-235)
 ob spinoff reopen 2022 --note 'landed before PR #514 merged'  # landed -> building, refused if reconcile would land it again (OB-2180)
 ob spinoff mix --since 2026-10-01                 # band share vs 50/30/20 + outcome per model and work tag
+ob spinoff style-report --since 2026-12-16        # compare historical token usage and verdicts for landed builds
 ```
 A manual drain launches every pending row that is not lease-blocked (#97). Agent count is not a reason to leave a row pending (ob 767): expired/stale
 builders do not occupy a launch slot, and `ob agent done` is not required to free the next tab.
@@ -1053,6 +1096,11 @@ line is printed, never before (74), so the one failure mode left is a repeat rep
 stamped but never announced (which nothing would ever emit again). The most-recently-done spinoffs also
 surface in **`ob status`** (a "Recently completed spinoffs" section; `completed_spinoffs` in `--json`), so
 the architect sees results at a glance.
+
+For spikes, a reviewed handoff adds `for-owner` and `needs-owner` even if the investigation began without them.
+For feedback, remove only `needs-owner` and hand off the revised findings after another claims review.
+When the owner accepts or drops the answer, clear the review tags with `ob untag <ref> needs-owner for-owner`.
+Keep the spike open until the owner asks to close it by name. Then run `ob close <ref> --owner-yes`.
 
 **Clean up after merged work.** The fleet leaves a worktree + local branch per ticket; once a ticket's PR
 merges they linger. `ob spinoff cleanup` sweeps them using **git state as the source of truth** — a
@@ -1095,7 +1143,7 @@ ob spinoff sweep                  # every project
 
 ### A PR outside OmniSlash carries nothing of ob (OB-1992)
 
-ob is private, so a PR in any other repo (a *clean* repo; `isObRepo` is true for OmniSlash and omnibus, ob's own two) reads like an ordinary
+ob is private, so a PR in any other repo (a *clean* repo; `isObRepo` is true for OmniSlash and personal, ob's own two) reads like an ordinary
 open-source PR. OmniSlash keeps its ref branch and builder id, but records its verdict on the row (below).
 
 - **Branch:** a slug of the ticket title, at most 40 characters, with refs and ob's own words dropped; `-2`, `-3` when the
@@ -1103,14 +1151,14 @@ open-source PR. OmniSlash keeps its ref branch and builder id, but records its v
 - **Subjects:** `<type>(<area>): <subject>`, the area being the code it touches. No ref, no `State:`/`Gate:`/`Visual:` line.
 - **Verdict:** recorded on the spinoff row with `ob spinoff state <ref> <verdict> [--reason] [--gate]`, read by every place
   that shows a verdict. A row with nothing recorded falls back to the last commit's `State:` line. OmniSlash records its
-  verdict the same way, since it is public; only omnibus keeps the verdict as a `State:` line in its commits, and
-  `ob spinoff state` refuses an omnibus row.
+  verdict the same way, since it is public; only personal keeps the verdict as a `State:` line in its commits, and
+  `ob spinoff state` refuses such a row.
 - **Done check and review:** `ob spinoff handoff <ref> --report <file>` puts them on the ticket's Decisions trail, not in the PR.
 - **Leak check:** the handoff reads the branch, each commit message and the PR title and body, and refuses on any hit.
   `land-guard.ts` runs the same check on the squash subject and body (`--body`/`--body-file`; default the head commit's
   body; `--keys PS,HC` narrows what counts as a ref; `--clean` forces the check when the origin url does not tell). The diff is
   never scanned. In OmniSlash both look only for a `State:`/`Gate:`/`Visual:` line (refs and `ob` commands are fine there, and the
-  branch name is not read); omnibus is not checked.
+  branch name is not read); personal is not checked.
 - **Landed:** `ob issue landed` answers from the row and the merged branch it recorded.
 
 ### Hold the ticket while you gate it (#97)
@@ -1334,29 +1382,63 @@ ob db fetch omnislash-snap-20261105-100000.dump --out ~/restore   # written 0600
 
 ### Skill links: `ob skills doctor` (OS-182)
 
-The skills an agent loads are symlinks in `~/.claude/skills`, and they drift. Every `ob-*` link pointed at the
-omnibus checkout after the skills moved on in omnislash, so the skeptical review ran omnibus's old
-`review-leg.ts`, which has no Antigravity runner, and the `neon` leg failed on every run (OS-182).
+A skill linked from the personal checkout can fall behind its copy in omnislash.
 
-`ob skills doctor` lists each link into an omnibus or omnislash checkout, one line each:
+`ob skills doctor` lists each link into a personal or omnislash checkout, one line each:
 
 ```
-<name> <link target> same|differs|omnibus-only
+<name> <link target> same|differs|personal-only
 ```
 
-- `same`: the link points into omnislash, or the omnibus copy is byte for byte the omnislash one.
+- `same`: the link points into omnislash, or the personal copy is byte for byte the omnislash one.
 - `differs`: the copies differ. The line ends with which side's last git commit on that skill directory is newer:
-  `(omnislash newer)`, `(omnibus newer)` or `(newer side unknown)`.
-- `omnibus-only`: omnislash has no copy at that path.
-- A dangling link into omnibus (the skill left omnibus) whose omnislash copy exists reads `differs (omnislash newer)`, since
-  omnibus has no copy to be newer.
+  `(omnislash newer)`, `(personal newer)` or `(newer side unknown)`.
+- `personal-only`: omnislash has no copy at that path.
+- A dangling link into personal (the skill left personal) whose omnislash copy exists reads `differs (omnislash newer)`, since
+  personal has no copy to be newer.
 
-Links that point anywhere else, and plain directories, are not listed. `--fix` repoints a `differs` link at the
-omnislash copy only when omnislash is newer, and says `repointed to <path>`; a link omnibus is newer on says
-`left as is`, and an `omnibus-only` link is left alone. Nothing else is deleted or written. `--json` prints the rows.
+This comparison skips links outside both checkouts and plain directories. The Claude summary handles stale same-name links and conflicts separately. `--fix` repoints a `differs` link at the
+omnislash copy only when omnislash is newer, and says `repointed to <path>`; a link marked `(personal newer)` says
+`left as is`, and a `personal-only` link is left alone. `--json` prints the rows.
 
-The checkouts come from the `repo_checkouts` setting (what `ob spinoff` resolves a repo with), else `omnibus`
+The checkouts come from the `repo_checkouts` setting (what `ob spinoff` resolves a repo with), else `personal`
 and `omnislash` in a team folder (`$HOME/dev/<team>`), else in `$HOME/dev`. `HOME` is honoured, so a test runs it against a temp home.
+
+**T3 skill menus.** Start each provider once. After adding or removing skills in the
+omnislash checkout, run `ob skills doctor --fix`. It links every skill directory containing a `SKILL.md`,
+regardless of prefix, directly under `~/.claude/skills`, `$CODEX_HOME/skills` (default `~/.codex/skills`)
+and `~/.gemini/config/skills`. Open a new T3 thread and type `/ob-morning`.
+
+Run without `--fix` to see pending changes as `drift`. Claude omits the summary when already linked.
+The repair prunes same-name links to this checkout when their `SKILL.md` is gone and retires the old Codex
+`omnislash` link after migration. It reports conflicting paths and leaves them alone. Claude links into the private checkout follow the comparison rules above. For
+`missing-policy`, update the checkout. Codex role skills require
+`allow_implicit_invocation: false` in `agents/openai.yaml`.
+
+For `no-codex` or `no-agy`, start that provider once. For `no-checkout` or
+`no-skills`, check that the checkout contains a skills folder with ob skills.
+An `error` includes the underlying file or policy error.
+
+**Antigravity.** Antigravity (`agy`) loads no skill from `~/.claude/skills`. Its global customization root is
+`~/.gemini/config/`, and a `~/.gemini/config/skills.json` whose `entries` name a folder makes it scan that folder
+one level deep for `<name>/SKILL.md`. So one entry naming the omnislash `skills` folder gives agy every ob skill,
+with no copies. The doctor ends with one line for it:
+
+```
+antigravity <path to skills.json> linked|missing|unlinked|unreadable|no-agy|no-checkout
+```
+
+- `linked`: an entry's `path` (absolute or `~/`) is the omnislash `skills` folder.
+- `missing`: there is no `skills.json`. `unlinked`: there is one, with no such entry.
+- `unreadable`: the file is not a JSON object with an `entries` array; `no-agy`: there is no `~/.gemini`.
+- `no-checkout`: the omnislash `skills` folder is not there, so there is nothing to point at.
+
+`--fix` writes the entry for `missing` and `unlinked`, keeping every other key and entry, and leaves `unreadable`
+`no-agy` and `no-checkout` as they are. `--json` prints `{ links, antigravity, codex, agyLinks }`.
+
+In agy a skill starts by name as `/<name>` (`/ob-muse`). agy honours `disable-model-invocation: true`, as its own
+built-in skills use it, so the model never sees `ob-muse`, `ob-architect`, `ob-sentinel` and the other role
+skills and cannot start one by itself; only the slash command does.
 
 ### Launch the dashboard
 
@@ -1417,6 +1499,7 @@ its first line; the Access file is JSON. Each should be mode 600.
 | API token | `OMNISLASH_API_TOKEN`, then the file `OB_API_TOKEN_FILE` names, else `~/.ob_api_token`. |
 | Cloudflare Access pair | `OMNISLASH_API_ACCESS_CLIENT_ID` and `OMNISLASH_API_ACCESS_CLIENT_SECRET` (both), then the JSON file `OMNISLASH_API_ACCESS_FILE` names, else `~/.ob_access_service_token.json` (`{"client_id": "…", "client_secret": "…"}`). None: no Access headers, which is right on the LAN. |
 | Private repos directory | `OB_REPOS_DIR`, then the first line of the file `OMNISLASH_REPOS_DIR_FILE` names, else `~/.omnislash_repos_dir`, else `repos/` beside the checkout. A relative path or a directory that does not exist in the file is refused, naming the file. |
+| Default wiki | `OB_WIKI_DIR`, then the `wiki/` of the checkout you stand in (an OmniSlash checkout for reads and `wiki refresh`, any checkout with a `wiki/` for `wiki log`), then the first line of the file `OMNISLASH_WIKI_DIR_FILE` names, else `~/.omnislash_wiki_dir`, else the wiki beside the source (`wiki log` refuses instead). A relative path or a directory that does not exist in the file is refused, naming the file. |
 | Home and team servers | `OMNISLASH_API` set, or no servers file: one API base as above. Else the file `OB_SERVERS_FILE` names, else `$XDG_CONFIG_HOME/ob/servers.jsonc` (`~/.config/ob/servers.jsonc`). See "Home and team servers" below. |
 | Project to server map cache | The file `OB_SERVERS_CACHE_FILE` names, else `$XDG_CACHE_HOME/ob/servers-projects.json` (`~/.cache/ob/servers-projects.json`). |
 
@@ -1473,6 +1556,7 @@ are not read. A machine that has only those writes them into `~/.ob_access_servi
 
 | Key | Default | Meaning |
 |---|---|---|
+| `scoped_admission_by_repo` | `{}` | Set `ob config set scoped_admission_by_repo '{"sample":true}'` on a disposable tracker with project ID `sample`. Other entries are preserved. Configure its clean host checkout under that ID in `repo_checkouts`. Only versioned claims with complete current declarations and a verified checkout at origin/main may share. To roll back, set `ob config set scoped_admission_by_repo '{"sample":false}'`. Existing claims still protect work through handoff until land or cancellation. |
 | `remote_host` | *(unset)* | The server holding the authoritative DB, e.g. `ob@<server>` (183). **Unset means nothing changes**: `ob` opens the local DB and behaves exactly as it always has, which is both the pre-cutover behaviour and what must happen on the server itself. Set, this machine becomes a **client**: an allowlist of read commands answers from the local read-only replica and everything else runs on the server over ssh. It is read from **this machine's** DB rather than the replica (it is the client's own pointer), and set or cleared in inert mode: `OB_REMOTE=0 ob config set remote_host <host>`. See [The client/server split](#the-clientserver-split-183). |
 | `github_login` | *(empty)* | Your GitHub login (PR search scope). |
 | `google_token_path` | `~/.google_token` | Legacy Gmail + Calendar OAuth token file — the transition fallback for the `google` secret. |
@@ -1485,6 +1569,7 @@ are not read. A machine that has only those writes them into `~/.ob_access_servi
 | `whatsapp_qr_path` | *(empty → derive)* | The file the bridge writes the **current pairing QR payload** to whenever whatsmeow emits one (274), so re-linking is a panel on the dashboard's Tokens page instead of a terminal on the box tailing a log. `ob` only ever **reads** it; the bridge writes it (a patch the bridge build script applies). Empty = derive the `qr.json` sibling of `whatsapp_db_path`. |
 | `whatsapp_bridge_url` | `http://127.0.0.1:8080` | The WhatsApp Go bridge's loopback REST API base. `whatsapp send` POSTs `{base}/api/send` — **localhost only**; the bridge is the one that talks to WhatsApp. |
 | `whatsapp_bridge_token_path` | `~/dev/whatsapp-mcp/whatsapp-bridge/store/.bridge-token` | Bearer-token file for the bridge REST API (`chmod 600`). Read at send time (never cached; the bridge may rotate it). |
+| `whatsapp_outbox_dir` | `~/.local/share/whatsapp-mcp/outbox` | Where the API stages a `whatsapp send --file` attachment for the bridge to read; removed after the send. It must be inside the bridge's media roots. The default is the bridge's own default root, so change it together with `WHATSAPP_MEDIA_ROOTS`. |
 | `whatsapp_bridge_bin` | `~/dev/whatsapp-mcp/whatsapp-bridge/whatsapp-bridge` | The Go bridge binary that `ob whatsapp bridge start` spawns (161). Launched **detached** with cwd = its own directory (it needs `store/` beside it) and env `WHATSAPP_BRIDGE_PORT` parsed from `whatsapp_bridge_url`. |
 | `self_bio` | *(empty)* | Global self-bio (#28) — a short first-person "about me" woven into **every** Claude-suggested WhatsApp reply as a trusted block near the top of the prompt, so drafts sound like you without re-declaring it per chat. Set via `ob whatsapp bio` or the dashboard edit box; empty → omitted from the prompt (the prior suggest shape). |
 | `whatsapp_media_cache_dir` | *(empty → derive)* | Where the media proxy (158/162) caches decrypted image/voice-note bytes, keyed by `(chat_jid, id)`, so re-viewing/transcribing doesn't refetch. Empty = derive `<XDG_DATA_HOME\|~/.local/share>/omnislash/wa-media`. |
@@ -1493,7 +1578,7 @@ are not read. A machine that has only those writes them into `~/.ob_access_servi
 | `whisper_bin_path` | `whisper-cli` | Local speech-to-text binary for on-demand voice-note transcription (158/201). Detected on PATH (or an absolute path); if absent, transcription degrades gracefully to a "transcription unavailable" hint (never a failure). `whisper-cli` is whisper.cpp; use `whisper` for openai-whisper. |
 | `whisper_model` | *(empty → engine default)* | The model for the STT binary — **engine-specific**: for **whisper.cpp** it's a PATH to a `ggml-*.bin` file (empty → `<XDG_DATA_HOME\|~/.local/share>/omnislash/whisper-models/ggml-base.bin`); for **openai-whisper** it's a model NAME (empty → `base`). |
 | `ffmpeg_bin_path` | `ffmpeg` | ffmpeg binary — whisper needs it to decode ogg/opus voice notes into 16kHz-mono WAV (required by whisper.cpp, which cannot read ogg/opus). Detected on PATH; if absent, transcription degrades gracefully. |
-| `vision_engine` | *(empty → mlx-vlm)* | Which local vision engine describes WhatsApp images (198b/378): `mlx-vlm` (the **default** — fully local, decision #31) or an explicit opt-in `claude` (the old runner — the one engine where image bytes leave the machine, to Anthropic). Empty/auto/unknown → mlx-vlm. |
+| `vision_engine` | *(empty → mlx-vlm)* | Which local vision engine describes WhatsApp images (198b/378): `mlx-vlm` (the **default** — fully local, decision #31) or an explicit opt-in `claude` (Claude Haiku through `claude -p` with only the Read tool, on the `headless_model` row — the one engine where image bytes leave the machine, to Anthropic). Empty/auto/unknown → mlx-vlm. |
 | `vision_model` | `mlx-community/Qwen2.5-VL-7B-Instruct-4bit` | The HF repo the mlx-vlm engine runs (378). Qwen2.5-VL 4-bit: strong open model for casual photos AND UI screenshots. The **first run downloads it from HuggingFace (GBs)** — see `vision_timeout`. |
 | `vision_bin_path` | `mlx_vlm.generate` | The local vision binary (378) — the console script `pip install -U mlx-vlm` installs (`mlx_lm.generate` is the mlx-*LM* CLI and has no `--image` flag). Detected on PATH (or an absolute path); if absent, an image degrades gracefully to a `[image]` placeholder (never a failure). |
 | `vision_timeout` | `300000` | Cap (ms) on one mlx-vlm vision run. Normal generations take seconds, but the FIRST run downloads the model (GBs from HuggingFace), so a run killed by this cap is reported naming the model + that a bigger `vision_timeout` (or a one-off manual download) is the remedy. |
@@ -1512,8 +1597,8 @@ are not read. A machine that has only those writes them into `~/.ob_access_servi
 | `spinoff_launcher_by_repo` | `{}` | A JSON object mapping a repo's basename (its last path segment, same key as `repo_checkouts`) to a launcher value (only `t3` since 1589), e.g. `{"some-repo": "t3"}`. `ob config set` refuses an entry naming anything else. Precedence (#83): a repo present here with a known launcher value wins over `spinoff_launcher`; a repo absent from the map, or mapped to an unknown value (warns rather than failing), falls back to the global `spinoff_launcher`. A `warp` or `headless` entry already stored is one of those unknown values (#79, 1589), so it warns and falls back rather than resurrecting a removed launcher. Also read **only at launch** (#125): flipping an entry does not retro-relocate existing rows, which is exactly why the resolved launcher is stored rather than re-derived. |
 | `spinoff_tier_models` | `` (empty) | The **tier → model** map for `ob spinoff --tier` (1480): a JSON object naming the model a `t3` build runs on for any of `complex`/`medium`/`simple`, e.g. `{"simple":"claude-haiku-5-5"}`. Empty (or a tier left out) keeps the defaults: `complex` `claude-opus-5-5`, `medium` `claude-sonnet-5-5`, `simple` `claude-haiku-5-5`. A bare model id runs on the T3 project's own provider instance; a **provider-qualified** value `<provider>:<model>` (1549), e.g. `{"simple":"opencode:opencode-go/deepseek-v4.1-flash"}`, runs on that provider instance, looked up in T3's capabilities (split on the **first** colon, so a model id that itself contains a colon cannot be given bare — the text before the first colon is always the provider). The qualified id is what `spinoff.model` is stamped with. An unknown provider, a provider T3 reports unusable, an empty half (`opencode:`), a malformed value,  an unknown tier, a non-string model, or a model T3's catalog does not list on that instance is a **named refusal** at launch (the row fails with the reason), never a fallback. Read at launch, and the model actually used is stamped on the row, so changing this never rewrites what already-launched builds ran on. |
 | `spinoff_engine` | `claude` | Which harness a launched agent session runs under: `claude` (Claude Code) or `opencode` (OpenCode). The engine decides every engine-shaped thing about a launch (the command builders (`spinoff_agent_cmd` → `opencode_spinoff_agent_cmd`, `architect_cmd` → `opencode_architect_cmd`), the session-id scheme (**claude** pre-mints a UUID the tab can resume; **opencode** mints its own `ses_` ids at session start, which cannot be named in advance) after the TUI exists the unique root is captured and the tab resumes via `--session`, never `--continue`) and the token reader (Claude's `~/.claude/projects` jsonl vs opencode's own SQLite `session` table: neither engine can read the other's transcript source, so reconcile reads from the row's stamped engine, never from today's setting). Resolved **once at launch**, the same way the launcher is, and **stamped on the row** (`spinoff.engine`); a NULL/older row reads as `claude`, which is truthful because everything pre-dating opencode launches was claude. `claude` stays the default: existing rows and machines change nothing until they opt in. |
-| `opencode_spinoff_agent_cmd` | `.opencode/spinoff-tui.sh` | opencode's builder command, the counterpart of `spinoff_agent_cmd` under `spinoff_engine=opencode`. V2 TUI `--prompt` only fills the composer; `--auto` is auto-approve, not auto-run. The wrapper creates a session, `POST /api/session/{id}/model` pins the session to `opencode-go/deepseek-v4.1-flash` and refuses to continue unless the stamp took, `POST /api/session/{id}/prompt` `{text}` starts the turn, then execs the full TUI with `--session`. The pin is a session API call, not a `--model` flag on the command. Resume is `--session` with no brief. A stored `opencode --auto` is upgraded the same way the architect cmd is. Headless still spawns `opencode run --auto` (the wrapper is not a headless verb). Without the pin an unset machine default falls through to the free `mimo-v2.6-flash-free`, which emits hundreds of empty shell calls (ob 846/848/871). Server headless jobs pin via `opencode_headless_model` instead. |
-| `opencode_headless_model` | `opencode-go/deepseek-v4-flash` | Model pin for server headless `opencode run` jobs: whatsapp describe / suggest / converse. Not the builder command — do **not** put `--model` on `opencode_spinoff_agent_cmd`. describe (images) uses `opencode-go/deepseek-v4-flash-vision-exp`, not this row. |
+| `opencode_spinoff_agent_cmd` | `.opencode/spinoff-tui.sh` | opencode's builder command, the counterpart of `spinoff_agent_cmd` under `spinoff_engine=opencode`. V2 TUI `--prompt` only fills the composer; `--auto` is auto-approve, not auto-run. The wrapper creates a session, `POST /api/session/{id}/model` pins the session to `opencode-go/deepseek-v4.1-flash` and refuses to continue unless the stamp took, `POST /api/session/{id}/prompt` `{text}` starts the turn, then execs the full TUI with `--session`. The pin is a session API call, not a `--model` flag on the command. Resume is `--session` with no brief. A stored `opencode --auto` is upgraded the same way the architect cmd is. Without the pin an unset machine default falls through to the free `mimo-v2.6-flash-free`, which emits hundreds of empty shell calls (ob 846/848/871). |
+| `headless_model` | `claude-haiku-5-5` | Model for the server headless `claude -p` jobs: whatsapp suggest, converse, and describe under `vision_engine=claude`. |
 | `opencode_architect_cmd` | `.opencode/architect-tui.sh` | opencode's architect command. V2 TUI has no `--agent` (`run`/`mini` only). Mini is the wrong UI. The wrapper creates a session, `POST /api/session/{id}/agent` `{agent:architect}`, `POST /api/session/{id}/model` pins the session to `opencode-go/deepseek-v4.1-flash` and refuses to continue unless the stamp took, then execs the full TUI with `--session`. A `--prompt` kickoff stays on the build agent. Without the pin a fresh `--auto` architect fell back to the free `mimo-v2.6-flash-free`, which never registered (ob 846/848). |
 | `repo_checkouts` | `{}` | A JSON object mapping a `--repo` slug (or its last path segment) to an absolute local checkout, e.g. `{"owner/app": "/Users/j/dev/app"}`. Consulted when `--repo` isn't itself an existing git-repo directory, before the fallbacks: `~/dev/<team>/<name>` in each team folder (a `~/dev/<team>` whose `home` is that team's home repo, `ob t3 team home`), then `~/dev/<name>` (#61). An entry whose path is not a git repo is skipped. |
 | `backup_repo` | *(empty)* | Private repo for backups (public is refused). |
@@ -1755,7 +1840,7 @@ Land gate is **`bunx moon run --concurrency 3 :typecheck :test`** (ob 567/568/57
 - **`moon run cli-sources:test`**: Gmail / Calendar / Google / HA (`platform/cli-sources`).
 - **`moon run cli-db:test`**: db / pg suites (`platform/cli-db`: 097 fingerprint, migration atomicity, pg harness). Schema + migrations stay in `apps/cli/src/db` (#26). Run **twice** when the change touches `apps/cli/src/db/**`, the store, the pg harness, or `platform/cli-db`, the second time with `--force` (otherwise it is a cache hit).
 - **`moon run cli-core:test`**: leftover hub tests (`platform/cli-core`: API handlers, tracker, secrets, and so on). Hubs stay in the app; the tests moved out of it.
-- **`moon run cli:test`**: surface backstops in `apps/cli` (docs-completeness, flag-drift, cli-exit-codes, test-ownership, lint-no-floating-promises). Not the old 5-minute umbrella. `test-ownership-573.test.ts` fails if a CLI `*.test.ts` sits in no moon project with a `test` task.
+- **`moon run cli:test`**: surface backstops in `apps/cli` (docs-completeness, flag-drift, cli-exit-codes, test-ownership, lint-no-floating-promises). Not the old 5-minute umbrella. `scripts/test-ownership.test.ts` fails if a CLI `*.test.ts` sits in no moon project with a `test` task.
 
 Raw `bun test` from `apps/cli` runs only those surface backstops. Hub leftover files live under `platform/cli-core/test`.
 
@@ -1833,3 +1918,76 @@ live; unset, `/dev/shm` when it is a tmpfs with room, else `/tmp`, OB-2029).
 schema is. Its `pgSchema()` returns the current `{ id, apply }` source (`FIXTURE_SCHEMA` today), where `apply(sql)` runs against an empty database
 and `id` names the cached template. Today it is a fixture of the same shape as the real schema; when
 the pg-core port lands, `apply` becomes the real migration chain and nothing else in the harness moves.
+
+## Jasper release register
+
+An admin can [create a project request](commands.md#create-a-project-request) from JSON with `ob project create`. Update both the installed client and the API server before using it. The requester can continue Intake in the dashboard.
+
+An initiative such as PRJ-14 keeps its key while PRJ-14/R1 and PRJ-14/R2 move through stages independently.
+After `ob signin`, the requester can run `ob project edit PRJ-14 changes.json --json` during active Intake. A bare ref edits R1. Use a suffix to select another release, for example `TEST-1/R2`. Put only the fields to change in the file, for example `{"volume":"Weekly","timePerItem":""}`. An empty string clears the optional time. The other fields (`title`, `business`, `problem`, `whoToday`, `volume`, `success`, `safeExample`) must stay nonblank. Title and business are fixed once another release exists. A change opens Intake review for the new revision. Unchanged values preserve the existing review. JSON output includes the stored fields.
+
+For Intake review, run `ob signin` with your own account. Use `ob project intake REF --json` to read the request, checks, hold, latest overlap check and budget. REF is PRJ-n or TEST-n, optionally followed by /Rm. A bare ref selects the only non-closed release. Every review command accepts `--json`. Supply the request revision you read with `--revision N`. Reload after a stale revision refusal.
+
+- The PM runs `ob project overlap-check REF --checked YYYY-MM-DD --due YYYY-MM-DD --revision N`. For each match, run `ob project overlap-match REF match.json --revision N`. Include the latest check ID in the file, for example `{"checkId":3,"kind":"capability","target":"shipping","note":"Shared labels","recordedOn":"2026-12-02"}`. The kind can also be `project`.
+- The PM runs `ob project popia REF` and `ob project popia-mark REF <item-id>... --revision N` with the full discovery selection. Read `popia --json` with the ref to see the updated item revisions and available evidence. For `popia-record`, supply a file such as `{"applicable":true,"keep":[],"title":"Review","note":"Retention agreed","reason":""}`. List existing evidence IDs to retain in `keep`. For an exemption set `applicable` to false and give a reason.
+- The IO or deputy IO reads the recorded item before running `ob project popia-sign REF <item-id> cleared --revision N --item-revision M`. Other decisions are `not_applicable` and `adverse`. Record, sign and reopen all need the item revision M. After reopening, the PM must record again.
+- The sponsor runs `ob project budget REF "Two days" --revision N` and, when the checks pass, `ob project advance REF --revision N`. With no sponsor the eligible assigned PM can do both. Advance stops at Current process. Use `send-back` or `reject` with a reason to return or decline the request.
+
+Live baseline collection uses South African public holidays for 2026 and 2027. Add the next year to `apps/cli/src/sa-holidays.ts` before 1 January SAST. Weekends and holidays affect day counts only. Test uses a synthetic calendar.
+
+Solo mode starts off. A signed-in CEO can run `ob project solo PRJ-n on <email> "One operator"` when that person is sponsor, PM, business owner, process owner and data owner, with an active company PM role. Losing the company PM role later blocks PM actions but leaves solo mode on. Use the project key without a release suffix. Test projects use TEST-n. Check the setting with `ob project show`. Run `ob project solo PRJ-n off "Team joined"` to end it. Changing a project assignment ends it permanently for that activation.
+
+The named PM can sample one person. Only Estimate allows one case. To check their own pack item or approve their own SR-1 or SR-4, the named person must also be the IO. Deputies cannot self-approve. Changes and exceptions are audited. The dashboard keeps the “Solo sign-off” label after mode ends. The process JSON labels SR-1 and the baseline.
+
+For Current process, each person runs `ob signin` and reviews `ob project process REF --json` before acting. Use `record.revision` for N and copy the top-level `version` unchanged for V. Read again after each change. If a write is stale, review the new evidence before retrying.
+
+1. The PM runs `ob project process-save REF evidence.json --revision N` (initially 0). Use field names and locations only. For example, `{"steps":[{"path":"Main","step":"Print","lane":"Packing"}],"exceptions":[],"noExceptions":true,"handoffs":[],"noHandoffs":true,"fields":[{"name":"Label","location":"Desk","source":"Register","sensitive":false,"handling":"Retain"}]}`.
+2. The process owner runs `ob project process-validate REF process --revision N`. The data owner uses `data` in place of `process`.
+3. The PM runs `ob project sr1 REF record --version V`. The IO or deputy uses `approve` in place of `record`.
+4. The PM runs `ob project baseline-collect REF --version V`, then `ob project baseline-totals REF totals.json --version V` with team totals such as `{"cases":60,"people":4,"median":6.1,"method":"Timed cases","source":"Work register","measuredBy":"PM with team"}`. For an estimate, use `"method":"Estimate"` and `"source":"Owner estimate"` together. Keep `measuredBy` as `PM with team` or `Process team`. Jasper labels it “Estimated by”. SR-1 approval and collection still apply.
+5. The PM runs `ob project baseline-sign REF --version V`. The business owner agrees with `ob project advance REF --version V` to enter Scoping.
+
+During Scoping, run `ob project scoping REF --json` with a PRJ-n or TEST-n key and optional /Rm. Review the gaps and copy the matching token from `versions` unchanged. Read again after each edit or stale response. Each file contains only the fields described by `ob project <verb> --help`.
+
+- The PM runs `ob project measure REF define definition.json --version T` with an object such as `{"register":"Orders","countRule":"Once per order","sample":"All orders","savingsFormula":"Hours saved times rate","exclusions":[],"qualityLimits":["No duplicates"],"measures":[{"key":"Time","unit":"min"}]}`. The business owner runs `ob project measure REF limits limits.json --version T` with an array of measures keyed by name. Each needs day30 and day90 limits such as `{"success":{"op":"<","value":5},"failure":{"op":">=","value":9}}`. Each signer reads Scoping under their own account, checks `signAs` and runs `ob project measure REF sign --version T` with their measure version. A person holding both roles signs as PM first, then reads again for the business owner token.
+- The PM uses `ob project plan REF fallback fallback.json --version T` with the appointed owner’s email and the fallback version. Use `incident` and its own version for the incident plan.
+- For `ob project conditions REF conditions.json --version T`, copy `conditions.rows` into `{"rows":[...]}`. Keep each key, step and binding and fill in owner, evidence, passRule and validity.
+- As the assigned PM on an active, unfrozen stage 3 release, read `records` and `versions.item` with `ob project scoping REF --json`. Generic `ob plan` does not apply these Scoping rules.
+- Run `ob project item REF add item.json --version T` with `versions.item.new` and `{"kind":"requirement","fields":{"title":"Send notice","priority":"must"}}`. Use the printed key in a criterion, for example `{"kind":"criterion","fields":{"title":"Notice sent","covers":"F1"}}`. You can also add questions, risks and actions.
+- Run `ob project item REF set item.json --version T` with the latest token under the item key. Supply only `{"fields":{...}}` with changed fields (only `scope_state` for existing scope rows), `{"resolution":"Answer"}` for a question, or `{"open":false}` to close an action (`true` to reopen). Read again after saving.
+- Run `ob project pack REF record item.json --version T` as the assigned PM. Use `versions.pack.new` with `pack.nextClaim` or `pack.nextPurpose`, or the token under the existing key in `versions.pack` for a revision. For example, `{"key":"C-1","text":"Notify applicants","reviewer":"Dispatch lead","fields":["Address"],"recipients":["Dispatch"],"lawfulGround":"Consent","staffRule":"not_applicable","requirement":{"key":"F1","revision":1},"criterion":{"key":"AC1","revision":1}}`. Copy the linked keys and revisions from `pack.requirements` and `pack.tests`. A routed IO or deputy reads the latest version and runs `ob project pack REF check key.json --version T` with `{"key":"C-1"}`.
+- For `ob project staff-rule REF KIND rule.json --version T`, read the matching rule token from `versions["staff-rule"]` before each step. The assigned PM uses `unused` with `{"rule":"SR-4"}` or `record` with the same rule and a `policy` object containing purpose, reason, readers, notice, access, correction and restriction as text. Then use `date` with `{"rule":"SR-4","applicationEnd":"2028-01-31"}` and a future date. The routed IO or deputy uses `approve` with `{"rule":"SR-4"}`. For expired timing samples, use `delete` with `{"rule":"SR-1","copy":1}` and repeat for copy 2 after rereading.
+- After reviewing scope the PM uses `ob project pm-overlap REF review.json --version T` with `{"confirmed":true,"dueOn":"2027-01-31"}`. Choose today or later in UTC. This uses the pm-overlap version, separate from Intake overlap-check.
+- The architect runs `ob project cost REF cost.json --version T` with `{"estimate":"Two days"}`.
+
+Run `ob project show PRJ-14/R1` as an admin to see stage checks, role holders and next actions. Test keys work too. Omit the release suffix when exactly one release is active or paused. If several qualify, the command lists them so you can choose. Use `ob project add` to register a repository. Repo slugs matching PRJ-n are reserved. Add `--json` for scripts. Scoping uses the assigned PM’s view and explains which checks it could not evaluate. Actions without a screen or command are marked.
+
+Admins can run `ob release list --status active --stage 3 --limit 6` to see releases in scoping.
+The register supplies all portfolio counts from the same filtered rows. Stage counts include active releases only.
+A limit shortens the list and prints `showing N of M` when rows were omitted. Use `--json` for rows, total and counts.
+
+### Updating a package document
+
+Once a package snapshot names a reference, read its current version with `ob doc show <id>`.
+For version 3, save with `ob doc set <id> --body-file package.md --expect-version 3`.
+Use `--title` to rename it. API clients send `expect_version` to `POST /api/ob/docs/:id/set`.
+If another save wins, read the document again and reconcile your changes before retrying.
+
+If the snapshot names the current version, read it with `ob doc show <id>`.
+For an earlier version, use `ob doc show <id> --version <n>` with the version number from the snapshot.
+Later snapshots leave earlier documents protected. You can still change metadata such as priority.
+Generic title or body edits, notes and deletion are refused. References outside snapshots still allow unversioned saves.
+
+### Verifying a deployment
+
+With the [deploy job](../../../ops/deploy/README.md) installed, every successful deploy runs the Jasper Test journey, including manual starts and unchanged revisions. Check `ob deploy status` or `ob deploy status --json`. Only a pass for that target and SHA dated at or after the latest deploy decision verifies it. A refusal or rollback also advances this cutoff because only the latest attempt is stored. Earlier evidence appears as `not verified` (`smoke: null`), including while the new run is pending or if recording fails. Smoke failure leaves the deploy successful.
+
+## Scoping overlap
+
+After adding or revising scope with `ob plan`, the assigned PM reviews the current release for overlap in Scoping. With no outstanding matches, confirm the manual review and choose a due date of today (UTC) or later. Changes on the same day also require a fresh review.
+
+## Sign in to Projects
+
+The API host and Projects dashboard must share a database. Set `OMNISLASH_PROJECTS_URL` to the dashboard origin to print a full approval link. Configure Google credentials, issuer and sign-in domain directly on the host. Use the usual API token and Access settings. Local database mode cannot approve or use these commands.
+
+Run `ob signin`, then enter the code in your signed-in browser. Only approve a code you requested. The session lasts 12 hours. Anyone who can read the file can act as you, including decisions and signatures. Each API base has its own owner-only file at `~/.ob-session-<SHA-256 of API base>`. Use `ob whoami` before reviewing Intake and `ob signout` when finished.

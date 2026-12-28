@@ -39,13 +39,14 @@ import { UsageError } from "../errors.ts";
 import { DEFAULT_COMPLEXITY, DEFAULT_TIER_MODELS, TIER_COMPLEXITY, complexityOf, parseComplexity, emptyHalfOf, isSpinoffTier, modelForComplexity, bandFor, rangeRoute, SPINOFF_TIERS, splitTierModel, withModelAt, type BuilderModels, type SpinoffTier } from "../models-file.ts";
 import { getItem, getTags } from "../items.ts";
 import { getAgent, listAgents, registerAgent, setAgentRun } from "../../../../platform/cli-coord/src/agent.ts";
-import { isTeamRoleAgent, teamRoleOf, teamThreadIdOf, type HandoffDispatch, type HandoffRoute, type TeamRole } from "../team.ts";
-import { storeHandoffQuietly, type HandoffMessage } from "../inbox.ts";
+import { isTeamRoleAgent, teamRoleAgentId, teamRoleOf, teamThreadIdOf, type HandoffDispatch, type HandoffRoute, type TeamRole } from "../team.ts";
+import { SPIKE_ANSWER_PREFIX, storeHandoffQuietly, type HandoffMessage } from "../inbox.ts";
 import { renderDelivery, type DeliverOutcome } from "../role-deliver.ts";
 import { itemDispatchRefs, spinoffRowsServingItem, type ServingRows } from "../../../../platform/cli-coord/src/spinoff-item.ts";
 import { NEEDS_YOU_MARKER, stateDisplayLines } from "../../../../platform/cli-coord/src/spinoff-state-reason.ts";
 import { spinoffStatusWord } from "../../../../platform/cli-coord/src/spinoff-vocab.ts";
 import { isSpikeEnd, isSpikeTagged } from "../../../../platform/cli-coord/src/spinoff-spike.ts";
+import { isDemoEnd } from "../../../../platform/cli-coord/src/spinoff-demo.ts";
 import {
   PAST_THE_END,
   T3Client,
@@ -2104,7 +2105,7 @@ export function readyingNote(facts: ReadyNoteFacts): string {
 
 /**
  * The note `ob spinoff handoff` sends the architect for a SPIKE (OB-1826). Nothing to gate: the answers are on
- * the parent ticket, and the architect's next steps are to read them and close the spike. Pure.
+ * the parent ticket, and the architect's next steps are to request owner review. Pure.
  */
 export function spikeAnsweredNote(facts: {
   ticket: string;
@@ -2116,11 +2117,13 @@ export function spikeAnsweredNote(facts: {
   committed?: boolean;
   /** OB-2227: the open PR for that commit, when one was found. */
   prUrl?: string | null;
+  /** The spike waits on the owner's review (tagged needs-owner): its item's own ref, which the untag names. */
+  ownerReview?: string | null;
 }): string {
   const opening = !facts.committed
     ? "has no commit and no PR."
     : facts.prUrl
-      ? `committed documentation only, in PR ${facts.prUrl}: merge it like a chart before the close.`
+      ? `committed documentation only, in PR ${facts.prUrl}. Wait for owner acceptance before merging.`
       : "committed documentation only, and no open PR was found for its branch.";
   return [
     `${spikeNoteOpening(facts.ticket)}${opening} Its answers are on the ticket it serves, as ob notes.`,
@@ -2129,9 +2132,9 @@ export function spikeAnsweredNote(facts: {
     `  branch:    ${facts.branch}`,
     `  worktree:  ${facts.worktree}`,
     "",
-    "Read the notes on the parent (`ob show <parent>`), edit the parent with the findings, and score it again with a",
-    `fresh blind check. Then close the spike: \`ob close ${facts.ticket}\` (it retires the row as a spike end, not a`,
-    `landing), and remove its worktree: \`git worktree remove --force ${facts.worktree}\` and \`git branch -D ${facts.branch}\`.`,
+    "It waits on the owner's review (tagged needs-owner): do not close it. Read the notes on the parent (`ob show <parent>`).",
+    "For feedback, remove only needs-owner and send the feedback to the spike's thread for rework.",
+    `Only after the owner accepts or drops it: \`ob untag ${facts.ownerReview ?? facts.ticket} needs-owner for-owner\`, to clear the review tags. Close only when the owner says to close this spike by name.`,
   ].join("\n");
 }
 
@@ -2183,11 +2186,17 @@ export interface ReadyNoteOutcome {
   recordedOn?: number;
   /** OB-2172: the row's `note_error` could not be written (or cleared), and why; printed as its own warning. */
   recordError?: string;
+  spikeAnswer?: boolean;
   /** What the delivery into the role's run did, printed as the note's line. */
   via?: string;
 }
 
+export function spikeAnswerRoute(team: string): HandoffRoute {
+  return { kind: "team", target: { team, agentId: teamRoleAgentId(team, "architect"), label: `${team} architect` } };
+}
+
 export interface ReadyNoteInput {
+  answerId?: number | undefined;
   row: { id: number; ticket_ref: string; branch: string; worktree: string; status: string; repo?: string };
   /**
    * Where the note goes (OB-2255, OS-181): the ticket's team's sentinel, started on delivery if it has none, or the
@@ -2213,6 +2222,8 @@ export interface ReadyNoteInput {
   spikeCommitted?: boolean;
   /** OB-2227: a spike's open documentation PR, named in its note. */
   prUrl?: string | null;
+  /** The spike waits on the owner's review, so its note says not to close it. */
+  spikeOwnerReview?: string | null;
   seam?: T3Seam;
   /** OB-2172: the sleep before the one retry; a test passes a fake to see the wait. */
   sleep?: (ms: number) => Promise<void>;
@@ -2254,7 +2265,7 @@ export async function announceReadyNote(input: ReadyNoteInput): Promise<ReadyNot
   const skipped = (reason: string): ReadyNoteOutcome => ({ ticket: row.ticket_ref, threadId: null, outcome: "skipped", reason });
 
   // A headless row has no thread anywhere: nothing to send, and no credential read to find that out.
-  if (input.launcher !== T3_LAUNCHER) {
+  if (input.answerId === undefined && input.launcher !== T3_LAUNCHER) {
     return skipped(`${row.ticket_ref} ran under the ${input.launcher ?? "unknown"} launcher, so there is no sentinel thread to tell`);
   }
 
@@ -2273,6 +2284,7 @@ export async function announceReadyNote(input: ReadyNoteInput): Promise<ReadyNot
         composedAt,
         committed: input.spikeCommitted === true,
         prUrl: input.prUrl ?? null,
+        ownerReview: input.spikeOwnerReview ?? null,
       })
     : readyingNote({
         ticket: row.ticket_ref,
@@ -2288,7 +2300,9 @@ export async function announceReadyNote(input: ReadyNoteInput): Promise<ReadyNot
         tierFit: input.tierFit ?? null,
         ...(row.repo !== undefined ? { repo: row.repo } : {}),
       });
-  const clientRequestId = readyNoteRequestId(row.id, input.headSha ?? null, input.state);
+  const clientRequestId = input.answerId === undefined
+    ? readyNoteRequestId(row.id, input.headSha ?? null, input.state)
+    : `${SPIKE_ANSWER_PREFIX}${row.id}-${input.answerId}`;
 
   // One queued send to a known thread, with one retry: the team sentinel's bound thread and a dispatcher's thread alike.
   const sendTo = async (threadId: string, who: string): Promise<ReadyNoteOutcome> => {
@@ -2354,7 +2368,7 @@ export async function announceReadyNote(input: ReadyNoteInput): Promise<ReadyNot
         await (input.sleep ?? defaultSleep)(readyNoteRetryMs);
         d = await once();
       }
-      if (d.kind === "other-host" || d.kind === "other-machine" || d.kind === "held") return skipped(`${label}: ${renderDelivery(d)}`);
+      if (d.kind === "other-host" || d.kind === "other-machine" || d.kind === "held" || d.kind === "missing") return skipped(`${label}: ${renderDelivery(d)}`);
       if (d.kind === "started" && d.auto_settle_warning) warn(d.auto_settle_warning);
       // `idle` is a handoff already read by a run (stored on an earlier handoff, delivered then or by a later send): it
       // reached the role, so it counts as sent and clears any note failure the row still records.
@@ -2371,13 +2385,13 @@ export async function announceReadyNote(input: ReadyNoteInput): Promise<ReadyNot
         via: `${label}: ${renderDelivery(d)}`,
       };
     } catch (err) {
-      return { ticket: row.ticket_ref, threadId: null, outcome: "failed", reason: t3Reason(`the ${label} could not start or take the note (the handoff is stored, unread)`, err) };
+      return { ...(input.answerId !== undefined ? { spikeAnswer: true } : {}), ticket: row.ticket_ref, threadId: null, outcome: "failed", reason: t3Reason(`the ${label} could not start or take the note (the handoff is stored, unread)`, err) };
     }
   }
 
   // The note reaches a role only through its inbox and its open run: a note that could not be stored is not delivered.
   const why = !role ? `${target.agentId} is not a team role` : !stored ? `the ${target.label} inbox did not take it` : "nothing here can start the role's run";
-  return { ticket: row.ticket_ref, threadId: null, outcome: "failed", reason: `the readying note for ${row.ticket_ref} was not delivered: ${why}` };
+  return { ...(input.answerId !== undefined ? { spikeAnswer: true } : {}), ticket: row.ticket_ref, threadId: null, outcome: "failed", reason: `the readying note for ${row.ticket_ref} was not delivered: ${why}` };
 }
 
 /**
@@ -2605,8 +2619,17 @@ export const LAND_REPLY_WAIT_MS = 30_000;
  */
 export function spikeClosedNote(input: { ticket: string }): string {
   return [
-    `closed: ${input.ticket} was a spike, and the sentinel has closed it. Nothing was merged.`,
+    `closed: ${input.ticket} was a spike, and the owner closed it. Nothing was merged.`,
     "  INFORMATIONAL — nothing further is needed from this thread.",
+    "  Do not start or continue any work, do not reply, end your turn now.",
+  ].join("\n");
+}
+
+/** What a demo's thread is told when `ob spinoff demo-done` closes its ticket: it ended, nothing landed. Pure. */
+function demoClosedNote(input: { ticket: string }): string {
+  return [
+    `closed: ${input.ticket} was a demo, and ob spinoff demo-done has ended it. Its server is stopped and its copy removed. Nothing was merged.`,
+    "  INFORMATIONAL: nothing further is needed from this thread.",
     "  Do not start or continue any work, do not reply, end your turn now.",
   ].join("\n");
 }
@@ -2749,9 +2772,11 @@ export async function replyLandedToBuilders(
       }
     }
     // OB-1826: a closed spike merged nothing, so it is told it is closed, never that it landed.
-    const spike = row.spike === true || isSpikeEnd({ status: row.status ?? "", error: row.error ?? null });
+    // A demo ended by demo-done merged nothing either: it is told it ended, like a spike.
+    const demo = isDemoEnd({ status: row.status ?? "", error: row.error ?? null });
+    const spike = row.spike === true || isSpikeEnd({ status: row.status ?? "", error: row.error ?? null }) || demo;
     const sha = spike ? null : (opts.landShaFor?.(row) ?? null);
-    const message = spike ? spikeClosedNote({ ticket: ticketRef }) : landedNote({ ticket: ticketRef, sha });
+    const message = demo ? demoClosedNote({ ticket: ticketRef }) : spike ? spikeClosedNote({ ticket: ticketRef }) : landedNote({ ticket: ticketRef, sha });
     try {
       await seam.send({ threadId, message, mode: "queue", clientRequestId: spike ? `ob-spike-closed-${row.id}` : landedNoteRequestId(row.id, sha) });
     } catch (err) {
@@ -2807,6 +2832,7 @@ function renderReadyNoteLine(outcome: ReadyNoteOutcome): { line: string; warning
   const recorded = outcome.recordedOn !== undefined
     ? `; recorded on row ${outcome.recordedOn}, so \`ob spinoff gateable\` and \`ob spinoff show\` show it`
     : "";
+  if (outcome.spikeAnswer) return { line: `warning: retry the spike handoff to deliver the answer: ${outcome.reason}${recorded}`, warning: true };
   return { line: `warning: the readying note did not reach the sentinel and is held (never sent to the architect): ${outcome.reason}${recorded}`, warning: true };
 }
 
@@ -2833,9 +2859,12 @@ export function checkoutRootOf(cwd: string = process.cwd()): string | null {
  * so it is left out of both and named once (`ownCloseLine`). The architect closes from `main`, never a builder worktree, so its close is
  * unchanged. A `failed` row (an abandoned spinoff, OB-1685) goes to `retired`: not told, not settled. Pure.
  */
-export function splitOwnRows<R extends { worktree: string; status?: string | null; error?: string | null }>(
+export function splitOwnRows<R extends { worktree: string; status?: string | null; error?: string | null; t3_thread_id?: string | null }>(
   rows: R[],
   here: string | null,
+  // The thread this shell runs in is the close's own too, wherever its cwd is: demo-done leaves the worktree
+  // it removes, and a land reply queued to the thread that waits on it only times out.
+  thread: string | null = process.env.T3CODE_THREAD_ID?.trim() || null,
 ): { own: R[]; others: R[]; retired: R[] } {
   const own: R[] = [];
   const others: R[] = [];
@@ -2846,8 +2875,10 @@ export function splitOwnRows<R extends { worktree: string; status?: string | nul
     // re-activates it) or settle it a second time: the close marks only landable rows `landed`, and the
     // notify follows the same line. Its readying note is still withdrawn, which reads `rows`, not `others`.
     // OB-1826: a closed spike is `failed` too, but its thread is still running and is the close's to settle.
-    if (row.status === "failed" && !isSpikeEnd({ status: row.status, error: row.error ?? null })) retired.push(row);
-    else if (here && canonicalPath(row.worktree) === here) own.push(row);
+    // A demo ended by demo-done is the same: its thread is still open and is the close's to settle.
+    const ended = { status: row.status ?? "", error: row.error ?? null };
+    if (row.status === "failed" && !isSpikeEnd(ended) && !isDemoEnd(ended)) retired.push(row);
+    else if ((here && canonicalPath(row.worktree) === here) || (thread !== null && row.t3_thread_id === thread)) own.push(row);
     else others.push(row);
   }
   return { own, others, retired };

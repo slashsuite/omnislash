@@ -1,10 +1,9 @@
 // `ob inflight`: every live builder and every live `ticket:` and `repo:` lease, with its project, the user who
 // dispatched it, the thread it came from and its age. Locally against fresh SQLite databases; no network.
 import { describe, expect, test } from "bun:test";
-import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
+import { freshDbPath, runCli, registerTestProject } from "../../../apps/cli/test/helpers.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { createItem, getItem } from "../../../apps/cli/src/items.ts";
-import { registerProject } from "../../../apps/cli/src/project.ts";
 import { acquireLease } from "../src/lease.ts";
 import { enqueueSpinoff, type SpinoffRow } from "../src/commands/spinoff.ts";
 import { builderIdOf } from "../src/clean-repo.ts";
@@ -21,8 +20,8 @@ async function ticket(db: Db, project: string): Promise<string> {
 async function seed(): Promise<{ path: string; al: string; be: string; owner: string }> {
   const path = freshDbPath();
   const db = openDb(path);
-  await registerProject(db, { name: "alpha", kind: "side", key: "AL" });
-  await registerProject(db, { name: "beta", kind: "side", key: "BE" });
+  await registerTestProject(db, { name: "alpha", kind: "side", key: "AL" });
+  await registerTestProject(db, { name: "beta", kind: "side", key: "BE" });
   const al = await ticket(db, "alpha");
   const be = await ticket(db, "beta");
   const owner = await ticket(db, "alpha");

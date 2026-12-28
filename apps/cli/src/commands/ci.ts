@@ -22,7 +22,6 @@ import {
 } from "../ci-main.ts";
 import { readGithubToken } from "../net.ts";
 import { defaultMasterKey } from "../secrets.ts";
-import { storeAgentRegistry, t3Seam } from "../t3/dispatch.ts";
 import type { Store } from "../db/store.ts";
 import { refuseUnreadFlags } from "./capture.ts";
 
@@ -36,7 +35,7 @@ export interface CiCtx {
   args: string[];
   flags: Record<string, unknown>;
   mode: Mode;
-  /** Set to 1 when a read or a send failed, so the `ci-main` job's failure is a JOB FAILING alert. */
+  /** Set to 1 when a repo read failed, so the `ci-main` job's failure is a JOB FAILING alert. A failed note only warns. */
   exit?: number;
 }
 
@@ -50,7 +49,9 @@ export async function runCi(ctx: CiCtx, be: CiBackend): Promise<void> {
     const res = await be.notify(project);
     if (ctx.mode === "json") print(JSON.stringify(res, null, 2));
     else print(`${renderCiMain(res.reports)}\n${renderCiOutcomes(res.outcomes)}`);
-    if (res.reports.some((r) => r.error) || res.outcomes.some((o) => o.action === "failed")) ctx.exit = 1;
+    const unsent = res.outcomes.filter((o) => o.action === "failed").length;
+    if (unsent > 0) process.stderr.write(`warning: ${unsent} note(s) not stored; the next run retries\n`);
+    if (res.reports.some((r) => r.error)) ctx.exit = 1;
     return;
   }
   const reports = await be.list(project);
@@ -71,33 +72,15 @@ export async function runGithub(ctx: CiCtx, be: CiBackend): Promise<void> {
   if (rows.some((r) => r.action === "error" || r.action === "failed")) ctx.exit = 1;
 }
 
-/** The backend over a store this process opened: the REST client from this host's `github` secret, T3 here. */
+/** The backend over a store this process opened: the REST client from this host's `github` secret, notes to the store's inbox. */
 function storeCiBackend(store: Store): CiBackend {
   const rest = (): Promise<GithubRest> => githubRestFor(async () => httpGithubRest(await readGithubToken(store)));
   return {
     list: async (project) => ciMainList(store, await rest(), project ? { project } : {}),
     notify: async (project) =>
-      ciMainNotify(store, { rest: await rest(), registry: storeAgentRegistry(store), start: startSentinelIn(store) }, project ? { project } : {}),
+      ciMainNotify(store, { rest: await rest() }, project ? { project } : {}),
     hooks: async (apply) =>
       apply ? hooksApply(store, await rest(), await requireWebhookSecret(store, defaultMasterKey())) : hooksPlan(store, await rest()),
-  };
-}
-
-/**
- * OS-181: the catch-up starts a team's sentinel (`ob role start <team> sentinel`) on this machine's T3 when it has no
- * thread, so a red `main` is never told to the architect. With no team home, the run opens in the team's checkout, as
- * `ob role tick`'s does, not the job's cwd (a timer runs from $HOME). Imported here: role.ts reaches back into dispatch.
- */
-function startSentinelIn(store: Store): (team: string) => Promise<string> {
-  return async (team) => {
-    const { startRoleRun, storeTickBackend } = await import("./role.ts");
-    const { teamCheckout } = await import("./role-tick.ts");
-    const tick = storeTickBackend(store);
-    const view = (await tick.teams()).find((v) => v.name === team);
-    const checkout = view ? teamCheckout(view, await tick.checkouts()) : null;
-    if (!checkout) throw new Error(`no checkout of team ${team} on this machine`);
-    const role = { ...tick.role, team: { ...tick.role.team, cwdRepo: async () => checkout } };
-    return (await startRoleRun(role, team, "sentinel", await t3Seam())).thread_id;
   };
 }
 

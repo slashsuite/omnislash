@@ -3,6 +3,8 @@ name: ob-verify-a-project
 description: "Write, or keep honest, a project's verify section: how an agent launches the app, checks it is healthy, drives it the way a user does, captures proof and cleans up, plus a map of its user features. Use when a project has no scripted way to prove its behaviour, when asked to document a project so an agent can run it, for a verify or feature-map audit, or on the regular docs-match-code pass."
 ---
 
+**Ticket links.** In user-facing text, link every ticket mention, including repeats, table entries and both ends of a range. Show only the full ticket key. For ob, replace both REF tokens in `[REF](https://omnislash.madangryscientist.com:5070/tickets/REF)`. For other trackers use the ticket’s own URL. Preserve literal commands and code.
+
 # ob-verify-a-project
 
 A project is documented correctly when an agent that has never seen it can launch it, drive one feature and prove the result from its docs alone. `repos/<project>/AGENTS.md` says how to gate a repo; this skill adds how to run it.

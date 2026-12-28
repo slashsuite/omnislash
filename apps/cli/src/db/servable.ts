@@ -211,9 +211,12 @@ export const POSTGRES_SERVABLE_COMMANDS: ReadonlySet<string> = new Set([
 	//               handles the split explicitly: it leads with `position is null` so an unpositioned
 	//               member cannot jump to the top of the roadmap on Postgres.
 	"decision",
+	"staff",
+	"capability",
 	// OB-2004: `doc` reads and writes items.ts and events.ts only (createItem, editItem, queryItems, referenceVersions),
 	// all store-aware, so it serves on Postgres.
 	"doc",
+	"plan", // Planning records use the store for both item and detail writes.
 	"learning",
 	// 739: `ob memory`. show is this machine's MEMORY.md (no store). add appends that file and
 	// dual-writes `createItem({type:"learning"})`, which is items.ts, ported. The file half is
@@ -290,6 +293,8 @@ export const POSTGRES_SERVABLE_COMMANDS: ReadonlySet<string> = new Set([
 	// is what unblocked `sync`).
 	"person",
 	"whois",
+	// release list and project show read the register and stage facts through the shared Store.
+	"release",
 	// OB-2097: the overnight log. Every path is overnight.ts (items.ts + doc.ts) through the store seam.
 	"overnight",
 	"review-miss",
@@ -299,6 +304,8 @@ export const POSTGRES_SERVABLE_COMMANDS: ReadonlySet<string> = new Set([
 	"schedule",
 	// `ob night` reads and writes the night_lock row through the store seam only.
 	"night",
+	// `ob flake` reads and writes flake_hold rows through the store seam only.
+	"flake",
 	"review",
 	"audit",
 	"cursor",

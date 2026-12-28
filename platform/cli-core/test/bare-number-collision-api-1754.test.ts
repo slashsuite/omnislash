@@ -1,11 +1,10 @@
 // OB-1754: OB-1751's bare-number refusal also fires in API mode (how every machine runs ob). The real CLI client
 // talks to the real API server (createObApi) over a SQLite store, through an in-process transport: no network.
 import { describe, expect, test } from "bun:test";
-import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
+import { freshDbPath, runCli, registerTestProject } from "../../../apps/cli/test/helpers.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { sqliteStoreFor } from "../../../apps/cli/src/db/store.ts";
 import { createItem, getItem } from "../../../apps/cli/src/items.ts";
-import { registerProject } from "../../../apps/cli/src/project.ts";
 import { createObApi } from "../../../apps/cli/src/api/server.ts";
 import type { ApiTransport } from "../../../apps/cli/src/api/client.ts";
 
@@ -16,7 +15,7 @@ const TOKEN = "a-test-bearer-token-that-is-long-enough";
 async function drifted() {
   const dbPath = freshDbPath();
   const db = openDb(dbPath);
-  await registerProject(db, { name: "pixelslash", kind: "side" });
+  await registerTestProject(db, { name: "pixelslash", kind: "side" });
   const ps = await createItem(db, { type: "task", title: "ps one", projectId: "pixelslash" });
   const a = await createItem(db, { type: "task", title: "ob one" });
   const b = await createItem(db, { type: "task", title: "ob two" });

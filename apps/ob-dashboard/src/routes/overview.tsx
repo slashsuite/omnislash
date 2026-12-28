@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { MachinePage } from "../components/MachinePage.tsx";
 import { RoleSwimlanes } from "../components/RoleSwimlanes.tsx";
+import { teamSearch, type TeamSearch } from "../components/GroupPicker.tsx";
 import { getMachine } from "../server/machine.ts";
 
 // OS-261, OS-308: the role state machine drawn as persona swimlanes (RoleSwimlanes), the same tickets as /machine on
@@ -8,7 +9,9 @@ import { getMachine } from "../server/machine.ts";
 // or a row in that list, opens it in the item drawer.
 
 export const Route = createFileRoute("/overview")({
-  loader: async () => await getMachine(),
+  validateSearch: (s: Record<string, unknown>): TeamSearch => teamSearch(s),
+  loaderDeps: ({ search }) => ({ team: search.team }),
+  loader: async ({ deps }) => await getMachine({ data: { team: deps.team } }),
   component: Overview,
 });
 

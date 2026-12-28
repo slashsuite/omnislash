@@ -8,6 +8,8 @@ This package imports nothing else from the repo.
 
 ## Main modules
 
+- `src/release-flow.ts` decides release moves from intake through staffing and entry into build.
+- `src/release-checks.ts` lists the facts and gaps behind each release decision.
 - `src/item.ts`: the item lifecycle. `apps/cli/src/workflow.ts` checks item moves against it.
 - `src/spinoff.ts`: `SPINOFF_EDGES` and `spinoffMachine`, the spinoff row lifecycle.
   `platform/cli-coord` moves spinoff rows through it.

@@ -4,9 +4,9 @@
 import { randomBytes } from "node:crypto";
 import { expect, test } from "bun:test";
 import { openStore } from "../../../apps/cli/src/db/store.ts";
-import { registerProject } from "../../../apps/cli/src/project.ts";
 import { readProjectSecret, removeProjectSecret, rotateProjectSecret, setProjectSecret } from "../../../apps/cli/src/project-secrets.ts";
 import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
+import { registerTestProject } from "../../../apps/cli/test/helpers.ts";
 
 test("a rotate racing a remove of the same project secret leaves no version behind on postgres", async () => {
   const lease = await leaseRealPgDb();
@@ -14,7 +14,7 @@ test("a rotate racing a remove of the same project secret leaves no version behi
   try {
     const key = randomBytes(32);
     const now = () => Date.now();
-    const project = await registerProject(store, { name: "pgsecrets", kind: "side" });
+    const project = await registerTestProject(store, { name: "pgsecrets", kind: "side" });
     const t = store.t.projectSecret;
     for (let i = 0; i < 25; i++) {
       const name = `TOKEN_${i}`;

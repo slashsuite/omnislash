@@ -6,7 +6,7 @@ import {
   inferProject,
   inferProjectSpec,
   originRepo,
-  registerProject,
+  unknownProjectRefusal,
   type Project,
 } from "../project.ts";
 import { VALID_TYPES, type Kind } from "../status.ts";
@@ -15,6 +15,8 @@ import {
   addLink,
   addTags,
   appendNote,
+  assertGenericCreate,
+  assertGenericEdit,
   createItem,
   deleteItem,
   editItem,
@@ -171,33 +173,23 @@ function repoOrProject(ctx: Ctx): string | undefined {
 
 async function resolveProject(ctx: Ctx): Promise<Project | null> {
   const { flags, db } = ctx;
+  // An invalid --kind is still refused by name, though `ob add` no longer registers a project with it.
+  if (flags.kind) resolveKind(flags.kind);
   const name = repoOrProject(ctx);
   if (name) {
     const existing = await getProject(ctx.store ?? db, name);
-    if (existing) {
-      if (flags.kind && flags.kind !== existing.kind) {
-        return registerProject(ctx.store ?? db, { name, kind: resolveKind(flags.kind) });
-      }
-      return existing;
-    }
-    // A new repo/project needs a kind, but a bare `--repo <name>` can't carry one —
-    // default to `side` (the ob-native kind) so the headline `ob tag ... --repo`
-    // command works; pass --kind, or fix later via `ob project`, to correct it.
-    const kind = flags.kind ? resolveKind(flags.kind) : "side";
-    return registerProject(ctx.store ?? db, { name, kind });
+    if (existing) return existing;
+    // A project always belongs to a team, so `ob add` never makes one: it names `ob project add`.
+    throw new UsageError(unknownProjectRefusal(name));
   }
   const inferred = await inferProject(ctx.store ?? db, process.cwd());
-  if (inferred) {
-    if (flags.kind && flags.kind !== inferred.kind) {
-      return registerProject(ctx.store ?? db, { name: inferred.name, kind: resolveKind(flags.kind) });
-    }
-    return inferred;
-  }
+  if (inferred) return inferred;
   throw new UsageError(INFER_PROJECT_ERROR);
 }
 
 export async function cmdAdd(ctx: Ctx): Promise<void> {
   const type = ctx.flags.type ?? "task";
+  assertGenericCreate(type);
   refuseUnreadFlags("ob add", ctx.flags, addReads(ctx.flags, type, "store"));
   const title = ctx.args[0];
   if (!title) throw new UsageError("add requires a <title>");
@@ -329,10 +321,13 @@ export async function cmdTag(ctx: Ctx): Promise<void> {
   let id = ctx.args[0];
   const tags = ctx.args.slice(1);
   if (!id || tags.length === 0) throw new UsageError("tag requires <id> <tag>...");
-  id = (await requireItem(ctx, id)).id;
+  const row = await requireItem(ctx, id);
+  id = row.id;
+  const assignProject = ctx.flags.repo !== undefined || ctx.flags.project !== undefined;
+  if (assignProject) assertGenericEdit(row);
   await addTags(ctx.store ?? ctx.db, id, tags);
   // `--repo`/`--project` records the repo alongside the classification, in one command.
-  if (ctx.flags.repo !== undefined || ctx.flags.project !== undefined) {
+  if (assignProject) {
     const project = await resolveProject(ctx);
     await editItem(ctx.store ?? ctx.db, id, { projectId: project ? project.id : null });
   }

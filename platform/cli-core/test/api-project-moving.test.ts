@@ -57,9 +57,8 @@ test("deleting its item, superseding its decision, or renaming or rekeying it is
 
 test("roadmap members, journal entries, docs, today ranks, team schedules, overnight runs, the good-night decision and a GitHub sync are refused for a moving project; its team's jobs wait", async () => {
   await withScopedApi([], async ({ store, call }) => {
-    await store.q.insert(store.t.team).values({ name: "crew", created_at: "2026-12-01T10:00:00Z" });
+    // the harness registers alpha in team crew already
     const p = store.t.project;
-    await store.q.update(p).set({ team_name: "crew" }).where(eq(p.id, "alpha"));
     const item = await call("/items", { token: ADMIN_TOKEN, method: "POST", body: { type: "task", title: "moves", project: "alpha" } });
     const roadmap = await call("/items", { token: ADMIN_TOKEN, method: "POST", body: { type: "roadmap", title: "beta plan", project: "beta" } });
     const job = await call("/schedules", {

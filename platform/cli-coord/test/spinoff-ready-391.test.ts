@@ -25,7 +25,7 @@ import { acquireLeases, liveHold, ticketLeaseKey, worktreeLeaseKey } from "../sr
 
 const input = (over: Partial<EnqueueInput> = {}): EnqueueInput => ({
   ticketRef: "391",
-  repo: "/r/omnibus",
+  repo: "/r/personal",
   branch: "391",
   mode: "interactive",
   brief: "declare done",

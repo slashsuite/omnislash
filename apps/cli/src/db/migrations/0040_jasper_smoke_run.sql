@@ -1,0 +1,1 @@
+ALTER TABLE `initiative` ADD `smoke_run_id` text;

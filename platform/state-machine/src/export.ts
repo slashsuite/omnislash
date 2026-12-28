@@ -55,7 +55,7 @@ function renderJson(): string {
     `    "omnibus_skills": ${JSON.stringify(SKILLS_READ_AT)}`,
     "  },",
     `  "source_prefixes": {`,
-    `    "skills/": "omnibus repo, skills/<name>/SKILL.md:<line>",`,
+    `    "skills/": "omnibus repo at omnibus_skills for SKILL.md:<line>, local repo for SKILL.md#<heading>",`,
     `    "platform/": "omnislash repo, <path>#<event or function> that applies the move",`,
     `    "apps/cli/": "omnislash repo, <path>#<function> that applies the move"`,
     "  },",

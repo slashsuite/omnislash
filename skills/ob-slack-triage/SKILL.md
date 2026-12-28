@@ -3,6 +3,8 @@ name: ob-slack-triage
 description: Pull my unanswered Slack messages that are addressed to me, prioritize them, and draft replies grounded in my `ob` work-state that I edit before anything is sent. Use when I want to catch up on Slack or respond to people asking about my work.
 ---
 
+**Ticket links.** In user-facing text, link every ticket mention, including repeats, table entries and both ends of a range. Show only the full ticket key. For ob, replace both REF tokens in `[REF](https://omnislash.madangryscientist.com:5070/tickets/REF)`. For other trackers use the ticket’s own URL. Preserve literal commands and code.
+
 # Slack triage & reply-assist
 
 Catch what's addressed to me on Slack that I haven't answered, prioritize it, and (since a lot of it is people asking about my work) draft a reply that answers *their specific question* using my real work-state from `ob`, which I **edit before anything sends**.

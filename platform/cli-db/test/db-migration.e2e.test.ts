@@ -1,5 +1,8 @@
 import { sqliteStoreFor } from "../../../apps/cli/src/db/store.ts";
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
 import { Database } from "bun:sqlite";
 import { openDb } from "../../../apps/cli/src/db.ts";
 // The fingerprint moved to src (183) so the replica's schema-skew guard and this safety-net share ONE
@@ -34,6 +37,9 @@ async function seed(db: Database): Promise<void> {
   (await saveGenerated(sqliteStoreFor(db), "2026-07-18", "## What I did\n- shipped"));
   (await setEdited(sqliteStoreFor(db), "2026-07-18", "## What I did\n- shipped (edited)"));
 }
+
+const SQLITE_MIGRATIONS = join(import.meta.dir, "../../../apps/cli/src/db/migrations");
+const PG_MIGRATIONS = join(import.meta.dir, "../../../apps/cli/src/db/pg/migrations");
 
 describe("DB migration safety-net (097)", () => {
   test("schema fingerprint is stable (golden the Drizzle migration must reproduce)", () => {
@@ -450,6 +456,45 @@ describe("DB migration safety-net (097)", () => {
     db.query("UPDATE spinoff SET launch_attempts=2 WHERE ticket_ref='#151'").run();
     expect((db.query("SELECT launch_attempts FROM spinoff WHERE ticket_ref='#151'").get() as { launch_attempts: number }).launch_attempts).toBe(2);
     db.close();
+  });
+
+
+  test("0019 - email_message.account on sqlite: a row from before the column reads as personal", () => {
+    const db = freshDb();
+    const cols = (db.query("PRAGMA table_info(email_message)").all() as { name: string; notnull: number }[]);
+    expect(cols.find((c) => c.name === "account")?.notnull).toBe(1);
+    // Put the table back to its shape before 0019, store a row, then run the 0019 statement on it.
+    db.query("ALTER TABLE email_message DROP COLUMN account").run();
+    db.query("INSERT INTO email_message(id, subject) VALUES('old-1', 'before accounts')").run();
+    db.query(readFileSync(join(SQLITE_MIGRATIONS, "0019_email_account.sql"), "utf8").trim()).run();
+    expect((db.query("SELECT account FROM email_message WHERE id='old-1'").get() as { account: string }).account).toBe("personal");
+    db.query("INSERT INTO email_message(id, account) VALUES('new-1', 'work')").run();
+    expect((db.query("SELECT account FROM email_message WHERE id='new-1'").get() as { account: string }).account).toBe("work");
+    db.close();
+  });
+
+  test("0019 - email_message.account on postgres: a row from before the column reads as personal", async () => {
+    const lease = await leaseRealPgDb();
+    const ROLLBACK = new Error("roll back the schema change");
+    try {
+      await lease.sql
+        .begin(async (tx) => {
+          const [col] = await tx`SELECT is_nullable, column_default FROM information_schema.columns WHERE table_name = 'email_message' AND column_name = 'account'`;
+          expect(col.is_nullable).toBe("NO");
+          expect(String(col.column_default)).toContain("personal");
+          await tx.unsafe('ALTER TABLE "email_message" DROP COLUMN "account"');
+          await tx`INSERT INTO email_message(id, subject) VALUES('old-1', 'before accounts')`;
+          await tx.unsafe(readFileSync(join(PG_MIGRATIONS, "0019_email_account.sql"), "utf8").trim());
+          const [row] = await tx`SELECT account FROM email_message WHERE id = 'old-1'`;
+          expect(row.account).toBe("personal");
+          throw ROLLBACK;
+        })
+        .catch((e) => {
+          if (e !== ROLLBACK) throw e;
+        });
+    } finally {
+      await lease.release();
+    }
   });
 
 });

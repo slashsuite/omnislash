@@ -7,7 +7,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { Database } from "bun:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fakeRepoDir, freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
+import { fakeRepoDir, freshDbPath, runCli, addProject } from "../../../apps/cli/test/helpers.ts";
 import { installFakeT3 } from "../../../apps/cli/test/fake-t3.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { createItem, setStatus } from "../../../apps/cli/src/items.ts";
@@ -26,7 +26,7 @@ afterEach(() => {
 /** A fresh store with project `pp` and one ticket in it; returns the db path and the item id. */
 async function setup(): Promise<{ dbPath: string; id: string }> {
   const dbPath = freshDbPath();
-  expect((await runCli(dbPath, ["project", "add", "pp", "--kind", "side"])).code).toBe(0);
+  expect((await addProject((a) => runCli(dbPath, a), "pp", "--kind", "side")).code).toBe(0);
   const db = openDb(dbPath);
   try {
     const id = await createItem(db, { type: "task", title: "paused work", projectId: "pp", body: "## Drilled\n- read\n\n## Done when\n- a test" });
@@ -104,8 +104,8 @@ describe("project status (OS-134)", () => {
 
   test("list: archived is hidden unless --all; paused shows its status; --json carries status on every row", async () => {
     const { dbPath } = await setup();
-    expect((await runCli(dbPath, ["project", "add", "arch", "--kind", "side"])).code).toBe(0);
-    expect((await runCli(dbPath, ["project", "add", "live", "--kind", "side"])).code).toBe(0);
+    expect((await addProject((a) => runCli(dbPath, a), "arch", "--kind", "side")).code).toBe(0);
+    expect((await addProject((a) => runCli(dbPath, a), "live", "--kind", "side")).code).toBe(0);
     expect((await runCli(dbPath, ["project", "archive", "arch"])).code).toBe(0);
     expect((await runCli(dbPath, ["project", "pause", "pp"])).code).toBe(0);
 

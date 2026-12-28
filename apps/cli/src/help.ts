@@ -1,3 +1,5 @@
+import { intakeCommands, scopingCommands, processCommands } from "./request-ref.ts";
+
 type HelpSection =
   | "Tasks"
   | "Queue & Focus"
@@ -63,6 +65,7 @@ export const GLOBAL_FLAGS: readonly FlagHelp[] = [
 export const ENV_VARS: readonly EnvVarHelp[] = [
   { name: "OB_DB_CLONE_FILE", description: "db clone profile (default ~/.config/ob/db-clone.json)" },
   { name: "OB_PLUGINS_FILE", description: "Command plugin list (default ~/.config/ob/plugins.json)" },
+  { name: "OMNISLASH_PROJECTS_URL", description: "Projects dashboard origin for browser approval with ob signin" },
   { name: "OMNISLASH_API", description: "Base URL of the ob API server (enables HTTPS client mode)" },
   { name: "OMNISLASH_API_URL_FILE", description: "File holding API base URL (default ~/.omnislash_api_url)" },
   { name: "OMNISLASH_API_TOKEN", description: "API bearer token for one call (overrides token file)" },
@@ -74,6 +77,7 @@ export const ENV_VARS: readonly EnvVarHelp[] = [
   { name: "OMNISLASH_DEPLOY_TARGET", description: "Target deploy run records under (default omnislash)" },
   { name: "OMNISLASH_DEPLOY_SSH_HOST", description: "ssh destination for deploy run --ssh (user@host)" },
   { name: "OB_SERVERS_FILE", description: "Home and team servers file (default ~/.config/ob/servers.jsonc)" },
+  { name: "OB_GATE_AFFECTED", description: "Run affected Moon tasks against MOON_BASE in this repo" },
   { name: "OB_SERVERS_CACHE_FILE", description: "Project to server map cache (default ~/.cache/ob/servers-projects.json)" },
   { name: "OB_API_TOKEN_FILE", description: "Bearer token file, mode 0600 (default ~/.ob_api_token)" },
   { name: "OB_API_TOKENS_FILE", description: "Scoped API tokens file, mode 0600 (default ~/.ob_api_tokens.json)" },
@@ -105,13 +109,14 @@ export const ENV_VARS: readonly EnvVarHelp[] = [
   { name: "OB_T3_SETTINGS", description: "settings.json models sync-favorites reads (~/.t3/userdata/settings.json)" },
   { name: "OB_REPOS_DIR", description: "Override private repo rules directory" },
   { name: "OMNISLASH_REPOS_DIR_FILE", description: "File holding the private repos dir (~/.omnislash_repos_dir)" },
+  { name: "OMNISLASH_WIKI_DIR_FILE", description: "File holding the default wiki dir (~/.omnislash_wiki_dir)" },
   { name: "OB_GITHUB_OWNER", description: "Default GitHub owner for project remote inference" },
   { name: "OB_GITHUB_PR_READ", description: "Set to 'off' to skip live GitHub PR checks in spinoff" },
-  { name: "OB_REVIEW_DIFF_BASE", description: "Override diff base ref for review telemetry (origin/main)" },
+  { name: "OB_REVIEW_DIFF_BASE", description: "Override diff base ref for review and telemetry (origin/main)" },
   { name: "OB_USAGE_TRANSCRIPTS", description: "Override Claude transcript directory for usage day" },
   { name: "OB_USAGE_T3_CACHE", description: "Override T3 usage cache JSON file for weekly pacing" },
   { name: "OB_TEAM_HOMES_DIR", description: "Override ~/dev, the parent of <team>/home, for team home repos" },
-  { name: "OB_WIKI_DIR", description: "Override checkout wiki/ directory for wiki commands" },
+  { name: "OB_WIKI_DIR", description: "Override the wiki dir (wins over ~/.omnislash_wiki_dir)" },
   { name: "OB_LEASE_RUN_TASKSLASH", description: "Set to 0 to bypass TaskSlash in lease run" },
   { name: "OB_LEASE_RUN_ESCAPE", description: "Control systemd-run escape in lease run (0 off, 1 always)" },
   { name: "OB_LEASE_RUN_GRACE_MS", description: "Ms lease run waits after SIGTERM before SIGKILL (default 10000)" },
@@ -206,8 +211,9 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       },
       reject: {
         summary: "Close a triaged item without working it",
-        usage: ["triage reject <id> [--note <why>] [--no-github]"],
+        usage: ["triage reject <id> [--owner-yes] [--note <why>] [--no-github]"],
         flags: [
+          { flag: "--owner-yes", description: "State that the owner asked to close this spike by name. This does not verify identity." },
           { flag: "-m, --note <why>", description: "Record why the item was rejected" },
           { flag: "--no-github", description: "Skip closing any linked GitHub issue" },
         ],
@@ -234,6 +240,21 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     notes: ["See the tags already in use, most used first, with 'ob tags'."],
   },
 
+  release: {
+    section: "Tasks",
+    summary: "List releases and inspect packages (admin only)",
+    usage: ["release list [--stage <n>] [--status <state>] [--limit <n>] [--json]", "release snapshots <release-id> [--json]", "release snapshot <snapshot-id> [--json]", "release compare <snapshot-id> [<key>...] [--json]"],
+    flags: [
+      { flag: "--stage <n>", description: "Filter by stage 1 to 7" },
+      { flag: "--status <state>", description: "Filter by active, paused or closed" },
+      { flag: "--limit <n>", description: "Limit rows while keeping all matching counts" },
+      { flag: "--json", description: "Print JSON" },
+    ],
+    notes: [
+      "Freeze requires a PM session during Scoping and has no screen or command yet.",
+    ],
+    examples: ["release list --status active --limit 6"],
+  },
   tags: {
     section: "Tasks",
     summary: "List every tag in use with how many items carry it, most used first",
@@ -366,8 +387,9 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
   close: {
     section: "Tasks",
     summary: "Close an item, mirror linked GitHub issue, and land spinoffs",
-    usage: ["close <id> [--note <why>] [--no-github] [--dry-run]"],
+    usage: ["close <id> [--owner-yes] [--note <why>] [--no-github] [--dry-run]"],
     flags: [
+      { flag: "--owner-yes", description: "State that the owner asked to close this spike by name. This does not verify identity." },
       { flag: "-m, --note <why>", description: "Record closing summary on the Decisions trail" },
       { flag: "--no-github", description: "Skip closing the linked GitHub issue" },
       { flag: "--dry-run", description: "Validate and preview the close without writing" },
@@ -375,7 +397,9 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     examples: ['close APP-12 --note "Merged in PR #88"', "close APP-12 --dry-run"],
     notes: [
       "Marks active spinoff rows landed, settles builder T3 threads, and withdraws queued handoff notes.",
+      "Accepting or dropping a spike answer clears review tags only. Closing requires --owner-yes.",
       "Closing a spike retires its spinoff row as failed without marking it landed.",
+      "A ticket with a live demo row is not closed; end the demo with spinoff demo-done <ticket>.",
     ],
   },
 
@@ -395,10 +419,11 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     section: "Tasks",
     summary: "Transition an item to an explicit validated state",
     usage: [
-      "state <id> <state> [--note <why>] [--reason <r>] [--no-github] [--dry-run]",
+      "state <id> <state> [--owner-yes] [--note <why>] [--reason <r>] [--no-github] [--dry-run]",
       "state <id> <state> --repair <why>",
     ],
     flags: [
+      { flag: "--owner-yes", description: "State that the owner asked to close this spike by name. This does not verify identity." },
       { flag: "-m, --note <why>", description: "Record a note on the Decisions trail" },
       { flag: "--reason <text>", description: "Reason when moving to blocked" },
       { flag: "--no-github", description: "Skip GitHub issue mirroring when closing or reopening" },
@@ -579,9 +604,67 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
   // --- Projects & Docs ---
   project: {
     section: "Projects & Docs",
-    summary: "Manage projects, ref keys, release stages, and repo rules",
+    summary: "Register repos, request Projects projects and show release checks",
     usage: ["project [list]", "project <subcommand> [args]"],
     subcommands: {
+      ...Object.fromEntries(Object.entries(intakeCommands).map(([verb, [args, summary]]) => [verb, {
+        summary, usage: [`project ${verb} REF ${args ? args + " " : ""}[--json]`],
+        notes: [
+          "Run ob signin first. REF is PRJ-n or TEST-n with optional /Rm.",
+          ...(verb === "measure" ? [
+            "Define with register, countRule, sample, savingsFormula, exclusions[], qualityLimits[],",
+            "and measures[{key, unit}]. Limits are an array of {key, day30, day90}.",
+            "Each day has success and failure objects with op and value.",
+          ] : []),
+          ...(verb === "plan" ? [
+            "Fallback fields are action, level, afterStepThree and owner (email).",
+            "Incident fields are responsibleParty, io, deputyIo, operator, contain, preserveEvidence,",
+            "routeToIo and noticeDecision.",
+          ] : []),
+          ...(verb === "conditions" ? [
+            "Provide rows with key, step, binding (if present), owner, evidence, passRule and validity.",
+          ] : []),
+          ...(Object.hasOwn(scopingCommands, verb) ? ["Read project scoping for the latest item version."] :
+            !Object.hasOwn(processCommands, verb) ? ["Read intake and popia for Intake revisions."] : []),
+          ...(Object.hasOwn(processCommands, verb) || verb === "advance"
+            ? ["Read process for record.revision and the latest version."] : []),
+        ],
+      }])),
+      solo: {
+        summary: "Change solo mode as the signed-in CEO",
+        usage: ["project solo PRJ-n on <email> <reason>", "project solo PRJ-n off <reason>"],
+        notes: ["The named person must hold all five project roles. Any reassignment ends solo mode."],
+      },
+      create: {
+        summary: "Request a Projects project for an active staff member (admin only)",
+        usage: ["project create <file.json> --by <email> [--json]"],
+        flags: [
+          { flag: "--by <email>", description: "Use a unique active staff sign-in email" },
+          { flag: "--json", description: "Print key, releaseId, workspace and path" },
+        ],
+        notes: [
+          "Required strings: workspace, title, business, problem, whoToday, volume, success, safeExample.",
+          "Optional string: timePerItem. Set workspace to test or live. Choosing live creates a real project.",
+          `Example request.json\n{
+  "workspace": "test",
+  "title": "Stock review",
+  "business": "Warehouse",
+  "problem": "Slow counts",
+  "whoToday": "Clerks",
+  "volume": "Daily",
+  "timePerItem": "One minute",
+  "success": "Faster counts",
+  "safeExample": "Pens"
+}`,
+        ],
+        examples: ["project create request.json --by requester@example.test --json"],
+      },
+      show: {
+        summary: "Show release checks, roles and next actions (admin only)",
+        usage: ["project show <PRJ-n[/Rn]> [--json]"],
+        notes: ["Use a Live or Test key. Omit /Rn only when one release is active or paused."],
+        examples: ["project show PRJ-14", "project show TEST-1/R2 --json"],
+      },
       list: {
         summary: "List projects with kind, remote, ref key, labels, stage, and status",
         usage: ["project [list] [--all] [--json]"],
@@ -589,20 +672,25 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         examples: ["project list", "project list --all --json"],
       },
       add: {
-        summary: "Register a new project",
-        usage: ["project add <name> --kind <k> [--remote <url>] [--key <KEY>] [--icon <e>] [--display-name <t>]"],
+        summary: "Register a repo in a team (PRJ-n slugs are reserved)",
+        usage: ["project add <name> --kind <k> --team <t> [--remote <url>] [--key <KEY>] [--icon <e>] [--display-name <t>]"],
         flags: [
           { flag: "--kind <kind>", description: "Project kind (required)" },
+          { flag: "--team <team>", description: "Team the project belongs to (required; it must exist, see `t3 team list`)" },
           { flag: "--remote <url>", description: "Git remote URL" },
           { flag: "--key <KEY>", description: "Unique 2-4 uppercase letter ref key" },
           { flag: "--icon <emoji>", description: "Short icon label for dashboards and threads" },
           { flag: "--display-name <t>", description: "Human display name (up to 40 chars)" },
         ],
-        examples: ["project add web --kind product --key WEB --remote https://github.com/org/web"],
+        examples: ["project add web --kind product --team core --key WEB --remote https://github.com/org/web"],
+        notes: [
+          "A project always belongs to one team; to change it, use `t3 team move`",
+        ],
       },
       edit: {
-        summary: "Update a project's remote, kind, ref key, labels, stage, or status",
-        usage: ["project edit <name> [--remote <url>] [--kind <k>] [--key <KEY>] [--stage <s>] [--status <s>]"],
+        summary: "Edit your active Intake request or update a repo project",
+        notes: ["After ob signin, supply only changed fields for PRJ-n or TEST-n (default /R1).", "Empty timePerItem clears it. Only a real change reopens review. --json includes stored fields."],
+        usage: ["project edit PRJ-n[/Rm] <file.json> [--json]", "project edit <name> [--remote <url>] [--kind <k>] [--key <KEY>] [--stage <s>] [--status <s>]"],
         flags: [
           { flag: "--remote <url>", description: "Update git remote URL" },
           { flag: "--kind <kind>", description: "Update project kind" },
@@ -698,6 +786,64 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     examples: ["wiki list", "wiki web", "wiki incidents deploy"],
   },
 
+  plan: {
+    section: "Projects & Docs",
+    summary: "Track planning items outside the work queue",
+    notes: ["Saves record the caller and refuse or hold sensitive input.", "Actions can close without --resolution. Questions and risks require it."],
+    usage: [
+      "plan add <kind> <title> --initiative <ref> --release <Rn> [--project <p>] [--key <key>]",
+      "plan list --initiative <ref> [--release <Rn>] [--kind <kind>] [--open]",
+      "plan show <id|initiative:key>",
+      "plan set <id> --expect <n> [--title <title>] [--release <Rn>] [--clear owner|due|scope|step|test]...",
+      "plan resolve <id> --expect <n> [--resolution <text>]",
+      "plan reopen <id> --expect <n>",
+    ],
+    flags: [
+      { flag: "--expect <revision>", description: "From ob plan show. No generic edits or notes." },
+      { flag: "--blocking / --no-blocking", description: "Questions and risks block by default" },
+      { flag: "--owner <name> --due YYYY-MM-DD", description: "Assign responsibility and due date" },
+      { flag: "--test <key>", description: "Link a question to a criterion" },
+      { flag: "--in / --out", description: "Set membership. Scope edits void PM review." },
+      { flag: "--priority must|should|could [--scope <key>] [--step <n>]", description: "Classify a requirement" },
+      { flag: "--covers <key>", description: "Name the requirement tested by a criterion" },
+    ],
+  },
+  staff: {
+    section: "Projects & Docs",
+    summary: "Manage staff roles and grants and check decision authority",
+    usage: [
+      "staff list [--json]",
+      "staff resolve <email> [--release <id>] [--decision <d>] [--made-by <email>] [--json]",
+      "staff bootstrap-ceo <email>",
+      "staff role set <role> <email> --by <email>",
+      "staff role end <role> <email> --by <email>",
+      "staff assign <initiative> <role> <email> --by <email>",
+      "staff unassign <initiative> <role> --by <email>",
+      "staff grant KIND EMAIL --by X [--release R] [--role ROLE] [--decision D]... [--until ISO] [--reason X]",
+      "staff revoke <grant-id> --reason <text> --by <email>",
+    ],
+    acceptsPositional: true,
+    notes: ["Admin only. Set jasper_signin_domain before bootstrap. --by names the person acting.",
+      "The CEO or the initiative's sponsor can assign, replace or remove its PM.",
+      "Without a sponsor, the assigned PM can approve the discovery budget and start discovery in Intake.",
+      "The assignee must be an active employee with the company PM role.",
+      "Grant kinds are deputy, deputy_io, tester, pilot_user and fallback_owner. All commands accept --json."],
+  },
+  capability: {
+    section: "Projects & Docs",
+    summary: "Track shared capabilities, Scoping confirmations and provider proposals",
+    usage: [
+      "capability list [--json]", "capability show <key> [--json]",
+      "capability add <key> <name> [--provider-kind K --provider P] [--state S] --by X [--on D]",
+      "capability set <key> [--name N] [--provider-kind K --provider P] [--state S] --by X [--on D]",
+      "capability need <key> --initiative I --release R --by X [--on D]",
+      "capability confirm <key> --initiative I --release R --stage scoping --by X [--on D]",
+      "capability propose <key> --initiative I --by X [--on D]",
+    ],
+    acceptsPositional: true,
+    notes: ["Saves refuse or hold sensitive input and record the caller separately from --by.", "Kinds are none, release, provider_project and vendor.", "States are proposed, planned and live. Days use YYYY-MM-DD."],
+  },
+
   doc: {
     section: "Projects & Docs",
     summary: "Manage versioned reference documents under a project",
@@ -720,7 +866,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         examples: ['doc add "Runbook" --project ops --body-file runbook.md'],
       },
       show: {
-        summary: "Print a document or a historical version",
+        summary: "Print a document with its current version number or show an earlier version",
         usage: ["doc show <id|ref> [--version <n>]"],
         flags: [{ flag: "--version <n>", description: "Print version n (1 is oldest)" }],
         examples: ["doc show OPS-4", "doc show OPS-4 --version 1"],
@@ -732,13 +878,14 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       },
       set: {
         summary: "Update a document's body and/or title, preserving prior version",
-        usage: ["doc set <id|ref> (--body <text> | --body-file <file>) [--title <t>]"],
+        usage: ["doc set <id|ref> [--body <text> | --body-file <file>] [--title <t>] [--expect-version <n>]"],
         flags: [
           { flag: "--body <text>", description: "Replacement body text" },
           { flag: "--body-file <file>", description: "Read replacement body from a local file" },
           { flag: "--title <text>", description: "Optional new document title" },
+          { flag: "--expect-version <n>", description: "Save only if the current version is n. Required for documents in any package snapshot." },
         ],
-        examples: ["doc set OPS-4 --body-file runbook.md"],
+        examples: ["doc set OPS-4 --body-file runbook.md --expect-version 3"],
       },
     },
     examples: ["doc list", "doc show OPS-4 --version 1"],
@@ -890,6 +1037,39 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     examples: ["overnight start", "overnight show", "overnight list --check"],
   },
 
+  flake: {
+    section: "Queue & Focus",
+    summary: "Hold a machine for flake work, so flake builds refuse to run there",
+    usage: ["flake <subcommand> [args]"],
+    subcommands: {
+      hold: {
+        summary: "Hold a machine for flake work, on the owner's word only",
+        usage: ["flake hold <machine> --reason '<rule>' [--alias <name-or-address>]..."],
+        flags: [
+          { flag: "--reason <rule>", description: "The owner's rule, named in every refusal and launch prompt (required)" },
+          { flag: "--alias <name-or-address>", description: "Another name or address of the machine; repeat for more" },
+        ],
+        examples: ["flake hold build-box --reason 'No flake work on the build box this week' --alias build-box.lan"],
+        notes: [
+          "A host matches a hold by its machine name or any alias, as team --machines matches.",
+          "On a held machine, flake dispatches, claims and flake:slot takes refuse, --no-flake-slot too.",
+          "Every flake launch prompt names each live hold.",
+        ],
+      },
+      lift: {
+        summary: "Lift the flake hold on a machine",
+        usage: ["flake lift <machine>"],
+        examples: ["flake lift build-box"],
+      },
+      holds: {
+        summary: "List the machines held for flake work",
+        usage: ["flake holds"],
+        examples: ["flake holds", "flake holds --json"],
+      },
+    },
+    examples: ["flake holds", "flake lift build-box"],
+  },
+
   night: {
     section: "Queue & Focus",
     summary: "Lock starting and landing work until morning, on every machine",
@@ -955,7 +1135,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
           { flag: "--holder <id>", description: "Dispatch under an existing ticket/worktree lease" },
           { flag: "--no-check <why>", description: "Override the drilled-ticket dispatch gate" },
           { flag: "--no-flake-slot <w>", description: "Bypass the machine-wide flake:slot lease" },
-          { flag: "--parallel <why>", description: "Dispatch beside the builder holding the project's repo slot" },
+          { flag: "--parallel <why>", description: "Skip repo slot by default. Reason goes on the trail. Scoped admission still applies" },
           { flag: "--over-usage <why>", description: "Override the >=98% weekly usage gate" },
           { flag: "--no-pace <why>", description: "Dispatch below high while usage runs ahead of the week" },
           { flag: "--allow-paused <w>", description: "Queue a paused or archived project's ticket" },
@@ -995,7 +1175,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         notes: ["SQLite-only; under Postgres use 'ob spinoff list --status landed'."],
       },
       handoff: {
-        summary: "Hand a finished builder row to the sentinel or architect for gating",
+        summary: "Hand off a verified PR or send a reviewed spike answer to the team architect",
         usage: ["spinoff handoff [<ticket|id>] [--note <summary>] [--report <file>] [--tier-fit <r>]"],
         flags: [
           { flag: "-m, --note <text>", description: "One-line summary recorded on the Decisions trail" },
@@ -1021,7 +1201,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         ],
       },
       state: {
-        summary: "Record a spinoff's verdict on its row (every repo but omnibus)",
+        summary: "Record a spinoff's verdict on its row (every repo but personal)",
         usage: ["spinoff state <ticket|id> <landable|needs-human|blocked|partial> [--reason <r>] [--gate <g>]"],
         flags: [
           { flag: "--reason <line>", description: "Short reason for needs-human, blocked, or partial" },
@@ -1049,15 +1229,33 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         flags: [{ flag: "--since <date>", description: "Include rows requested on/after YYYY-MM-DD" }],
         examples: ["spinoff mix --since 2026-11-01"],
       },
+      "style-report": {
+        summary: "Compare historical token usage and verdicts for caveman-ultra and normal builds",
+        usage: ["spinoff style-report [--since <date>] [--json]"],
+        flags: [{ flag: "--since <date>", description: "Include landed rows launched on/after YYYY-MM-DD" }],
+        examples: ["spinoff style-report --since 2026-12-16", "spinoff style-report --json"],
+      },
       abandon: {
         summary: "Retire a launched-but-unbuilt spinoff without marking it landed",
-        usage: ["spinoff abandon <row-id|ticket> [--note <why>] [--force]"],
+        usage: ["spinoff abandon <row-id|ticket> [--owner-yes] [--note <why>] [--force]"],
         flags: [
+          { flag: "--owner-yes", description: "State that the owner asked to close this spike by name. This does not verify identity." },
           { flag: "-m, --note <why>", description: "Reason stored on the abandoned row" },
           { flag: "--force", description: "Abandon even if commits exist past base_sha or thread will not settle" },
         ],
         examples: ['spinoff abandon APP-12 --note "Wrong repo"'],
         notes: ["Interrupts the T3 thread, releases builder leases, and refuses rows with commits past base_sha."],
+      },
+      "demo-done": {
+        summary: "End a demo: stop its processes, remove its worktree and branch, close the ticket",
+        usage: ["spinoff demo-done <ticket> [--note <why>]"],
+        flags: [{ flag: "--note <why>", description: "Stored on the row as demo: <why> (default done)" }],
+        examples: ['spinoff demo-done APP-12 --note "shown to the owner"'],
+        notes: [
+          "Runs on the machine that holds the demo's worktree; elsewhere it exits 1 and names the path.",
+          "Each process whose cwd or binary is inside the worktree gets SIGTERM, then SIGKILL after 10 s.",
+          "Every step can run again: a second run reports what is already done.",
+        ],
       },
       sendback: {
         summary: "Return a handed-off spinoff to its builder with feedback",
@@ -1086,7 +1284,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         usage: ["spinoff gateable [--team <name>]"],
         flags: [{ flag: "--team <name>", description: "Filter to projects belonging to a team" }],
         examples: ["spinoff gateable", "spinoff gateable --team core --json"],
-        notes: ["Computes rebuild targets from the locked path table and local git diffs."],
+        notes: ["Computes rebuild targets from the locked path table and local git diffs.", "Keeps the stored verdict visible and verifies replacement worktrees against the upstream branch."],
       },
       trial: {
         summary: "Run and score blind A/B model trials across paired spinoff builds",
@@ -1143,13 +1341,14 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
           { flag: "--resolutions <j>", description: "JSON list of resolutions for reviewer questions" },
         ],
         examples: ["spinoff check APP-12 --architect arch.json --reviewer review.json"],
-        notes: ["Exit 0 on go, exit 1 on no-go; --questions-resolved is retired in favor of --resolutions."],
+        notes: ["Both sheets accept optional scope version 1. Run spinoff brief to see writes and fallback reasons.", "Exit 0 on go, exit 1 on no-go; --questions-resolved is retired in favor of --resolutions."],
       },
       overlap: {
         summary: "Preview the files a ticket shares with live spinoff rows in its repo, without launching",
-        usage: ["spinoff overlap <ticket> [--repo <p|slug>] [--json]"],
+        usage: ["spinoff overlap <ticket> [--repo <p|slug>] [--explain-scope] [--json]"],
         flags: [
           { flag: "--repo <p>", description: "The repo to compare in (default: the ticket's live row, else its project)" },
+          { flag: "--explain-scope", description: "Explain whether declared scopes can run together without changing the queue" },
           { flag: "--json", description: "Script output: rows, paths and declared_only" },
         ],
         examples: ["spinoff overlap APP-12", "spinoff overlap APP-12 --json"],
@@ -1167,9 +1366,9 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         ],
         examples: ["spinoff conflicts", "spinoff conflicts --repo omnislash --json"],
         notes: [
-          "Runs git merge-tree on each pair of fetched origin/<branch> heads in this machine's checkout.",
+          "Checks fetched heads with git merge-tree and reuses unchanged results until hourly reconciliation.",
           "Skips lockfile-only conflicts, unpushed branches and branches already on origin/main; git failures warn.",
-          "Records nothing and exits 0; role tick posts each pair once to the team's sentinel and pauses its loser.",
+          "Exits 0. Role tick posts each pair once to the team's sentinel and pauses its loser.",
         ],
       },
       brief: {
@@ -1213,10 +1412,11 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       },
       claim: {
         summary: "Server-side atomic claim moving one queued row to launching",
-        usage: ["spinoff claim --id <n> [--holder <id>]"],
+        usage: ["spinoff claim --id <n> [--holder <id>] [--claim-version 1]"],
         flags: [
           { flag: "--id <n>", description: "Spinoff row id (required)" },
           { flag: "--holder <id>", description: "Lease holder id" },
+          { flag: "--claim-version 1", description: "Support scoped admission and echo claim_token on stamp" },
         ],
         examples: ["spinoff claim --id 42 --json"],
       },
@@ -1226,6 +1426,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         flags: [
           { flag: "--id <n>", description: "Spinoff row id (required)" },
           { flag: "--outcome <o>", description: "launched or failed (required)" },
+          { flag: "--claim-token <token>", description: "Generation returned by a versioned claim" },
           { flag: "--worktree <dir>", description: "Worktree path" },
           { flag: "--base-sha <sha>", description: "Base commit SHA" },
           { flag: "--launcher <l>", description: "Launcher name" },
@@ -1287,11 +1488,13 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       { flag: "--holder <id>", description: "Dispatch under an existing lease holder" },
       { flag: "--no-check <why>", description: "Override the drilled-ticket dispatch gate" },
       { flag: "--no-flake-slot <w>", description: "Launch a flake ticket without taking the flake:slot lease" },
-      { flag: "--parallel <why>", description: "Run beside the project's builder without its repo: slot; the reason goes on the trail" },
+      { flag: "--parallel <why>", description: "Skip repo slot by default. Reason goes on the trail. Scoped admission still applies" },
       { flag: "--over-usage <why>", description: "Override the >=98% weekly usage gate (terminal only)" },
       { flag: "--no-pace <why>", description: "Dispatch below high while usage runs ahead of the week; on the trail" },
       { flag: "--allow-paused <w>", description: "Dispatch a paused or archived project's ticket; the reason goes on the trail" },
       { flag: "--no-trial", description: "Run a single build while a model trial is active" },
+      { flag: "--sha <sha>", description: "Pin a demo ticket's worktree at this commit (default origin/main)" },
+      { flag: "--before <sha>", description: "Add a demo's before copy at this commit (ports: demo_env_by_repo)" },
     ],
     examples: [
       "spinoff APP-12 --complexity 5",
@@ -1302,7 +1505,8 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     notes: [
       "Enqueues, claims, opens/adopts a T3 thread, and stamps in one command.",
       "Flake tickets take the machine-wide flake:slot lease unless --no-flake-slot is passed.",
-      "Other tickets take their project's repo:<project id> lease; a held project needs --parallel.",
+      "By default, other tickets take repo:<project id>. A held project needs --parallel.",
+      "Enabled projects decide by scope. --parallel cannot bypass admission.",
       "--model is for that row only and skips a trial; a model T3 can't serve is refused before any row.",
     ],
   },
@@ -1500,7 +1704,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         usage: [
           "t3 team add <name> [--projects <a,b>] [--icon <e>] [--display-name <t>]",
           "t3 team edit <name> [--icon <e>] [--display-name <t>] [--machines <a,b>]",
-          "t3 team join <name> <project>... | t3 team leave <project>...",
+          "t3 team join <name> <project>... | t3 team move <project> <team>",
           "t3 team list | t3 team show <name> | t3 team rm <name> [--force]",
           "t3 team home <team>",
         ],
@@ -1509,17 +1713,17 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
           { flag: "--icon <emoji>", description: "Team icon label" },
           { flag: "--display-name <t>", description: "Team display name" },
           { flag: "--machines <a,b>", description: "Machines (hostnames) the team's role runs may open on; '' for any" },
-          { flag: "--force", description: "Remove a team that still has threads bound" },
+          { flag: "--force", description: "Remove a memberless team that has threads bound (clears threads, role rows)" },
         ],
         examples: [
           "t3 team list",
-          "t3 team join core web api",
+          "t3 team move web core",
           "t3 team edit core --machines omarchy,macbook-air",
           "t3 team home core",
         ],
         notes: [
           "home makes or updates the team's home repo, ~/dev/<team>/home, and adds it to T3 as a project",
-          "Run home again after a member joins or leaves",
+          "Run home again after a member joins or moves; leave is refused, and rm refuses while the team has members",
           "New role runs open in the team's home; with no home, in the cwd's checkout",
           "From inside a team home, a team with no usable home gets a member project's checkout",
         ],
@@ -1601,7 +1805,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
 
   role: {
     section: "T3 & Teams",
-    summary: "Manage team role runs, start briefs, successor notes, and ticks",
+    summary: "Manage team role runs, briefs, successor notes, planned steps, and ticks",
     usage: ["role <subcommand> [args]"],
     subcommands: {
       start: {
@@ -1618,7 +1822,8 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         summary: "Settle and unpin a role run's thread and release its lease",
         usage: ["role end <team> <role> [--reason idle|context|gone|manual|superseded]"],
         flags: [{ flag: "--reason <r>", description: "End reason: idle, context, gone, manual (default), superseded" }],
-        examples: ["role end core architect --reason manual"],
+        examples: ["role end core architect --reason manual", "role end core architect --reason context"],
+        notes: ["Context starts the next eligible architect immediately. Use manual to stop. Launch failure exits 1."],
       },
       brief: {
         summary: "Print the computed start brief for a team role",
@@ -1635,14 +1840,37 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         ],
         examples: ["role note core architect --body-file note.md"],
       },
+      next: {
+        summary: "Store, list or close a role's planned next steps",
+        usage: [
+          "role next <team> <role>",
+          'role next <team> <role> add "<step>" [--ticket <ref>]',
+          'role next <team> <role> done <id> [--note "<text>"]',
+          'role next <team> <role> drop <id> --note "<why>"',
+        ],
+        flags: [
+          { flag: "--ticket <ref>", description: "The ticket the step is about (add)" },
+          { flag: "--note <text>", description: "Why the step closed (done; required for drop)" },
+        ],
+        examples: ['role next core architect add "check the open branches for conflicts" --ticket APP-12', "role next core architect", "role next core architect done 3"],
+        notes: [
+          "A step is one line, at most 300 characters. -q on add prints its id.",
+          "The start brief lists every open step under Planned next steps until it is closed.",
+          "role tick sends due steps as one inbox message: to a role with no open run (it starts one),",
+          "or to a quiet run 15 minutes after its last turn. A step goes to at most 2 runs.",
+          "Nothing is sent under the good-night lock.",
+          "Closing another role's or team's step, or a closed one, exits 1.",
+        ],
+      },
       tick: {
         summary: "Run one pass: due scheduled jobs, stale builders, flakes, idle repos, conflicts, quiet runs",
         usage: ["role tick [--team <t>[,<t>...]]"],
         flags: [{ flag: "--team <csv>", description: "Limit tick pass to named team(s)" }],
         examples: ["role tick", "role tick --team core"],
         notes: [
+          "Context rotation starts the next architect immediately. Next eligible tick retries a refusal once.",
           "A conflicting pair's loser (lower priority; at equal priority the later row) is stopped and told to wait.",
-          "Once every ticket it yields to has landed or stopped, it is told to rebase onto origin/main and go on.",
+          "On resume, check the refreshed target and rebase only for a proven conflict.",
           "A resumed pair that conflicts again on new commits is posted and paused again; an unchanged pair is not.",
           "First it claims due `ob schedule` jobs; a role job's prompt goes to that role's inbox, delivered now.",
           "A command job for this host (or any) runs here: sh -c in its cwd, 5 minutes at most, last 4000 chars kept.",
@@ -1650,7 +1878,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         ],
       },
     },
-    examples: ["role status core", "role brief core architect --peek", "role tick"],
+    examples: ["role status core", "role brief core architect --peek", "role next core architect", "role tick"],
   },
 
   send: {
@@ -1715,7 +1943,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         flags: [
           { flag: "--complexity <n>", description: "The readers a row scored n runs (the range covering n)" },
           { flag: "--tier <tier>", description: "Old spelling: simple, medium, complex read as scores 2, 5, 8" },
-          { flag: "--model <id>", description: "Model id for 'review readers set'" },
+          { flag: "--model <id>", description: "Bare model id or a model prefixed with claude:, claudeAgent:, antigravity: or codex:" },
         ],
         examples: [
           "review readers --complexity 7 -q",
@@ -1848,7 +2076,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         examples: ["models get sweep.first", "models get builder.4-6"],
       },
       set: {
-        summary: "Set a route's fallback chain (and effort) in a server profile",
+        summary: "Set a fallback chain and shared effort. An unchanged chain keeps its per-model efforts",
         usage: ["models set <route> <model>[,<model>...] [--effort <level>] [--profile <p>]"],
         flags: [
           { flag: "--effort <level>", description: "low, medium, high, xhigh or max" },
@@ -1901,10 +2129,15 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       "Routes: builder.*, reviewer, role.<role>, sweep.first|escalate, subagent.explore|fixup, job.<name>.",
       "Precedence: the local models file, then the server's model_routes, then the default.",
       "builder.* and role.* routes need <provider>:<model>: set refuses a bare id, show flags one stored.",
-      "A launch moves along a route's chain only on a credit or quota error.",
+      "Builder routes advance on quota errors or explicit provider outages or timeouts before work starts.",
+      "A T3 transport timeout never advances the route. --model stays single-shot.",
       "On a client, reads and writes go to the API server; OB_MODELS_FILE moves the local file.",
     ],
   },
+  "signin": { section: "System", summary: "Approve a command line session in Projects", usage: ["signin"] },
+  "whoami": { section: "System", summary: "Show your signed-in identity", usage: ["whoami"] },
+  "signout": { section: "System", summary: "Revoke this command line session", usage: ["signout"] },
+  "review-intake": { section: "System", summary: "Review an Intake revision as the signed-in person", usage: ["review-intake <review-json>"] },
   "api-token": {
     section: "System",
     summary: "Issue, list and revoke read-only API tokens scoped to named projects",
@@ -2054,11 +2287,11 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
   // --- Deploy & Ops ---
   deploy: {
     section: "Deploy & Ops",
-    summary: "Check deploy status, record deploys, and trigger live deploys",
-    usage: ["deploy status", "deploy run [--sha <sha>] [--ssh]", "deploy record [flags]"],
+    summary: "Show deploy status, record deploys and smoke runs, trigger live deploys",
+    usage: ["deploy status", "deploy run [--sha <sha>] [--ssh]", "deploy record [flags]", "deploy smoke record [flags]"],
     subcommands: {
       status: {
-        summary: "Show deployed SHA, host, unit, and last result per target",
+        summary: "Show deploys. Only a pass at or after the latest attempt verifies the SHA",
         usage: ["deploy status"],
         examples: ["deploy status", "deploy status --json"],
       },
@@ -2083,6 +2316,19 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
           { flag: "--at <iso>", description: "Explicit ISO timestamp" },
         ],
         examples: ["deploy record --target omnislash --host srv --unit omnislash-api.service --sha 82ecccc --result ok"],
+      },
+      smoke: {
+        summary: "Record the smoke result of one deployed revision",
+        usage: ["deploy smoke record --target <t> --sha <s> --result <r> [--step <s>] [--report-file <f>] [--at <iso>]"],
+        flags: [
+          { flag: "--target <name>", description: "Deploy target name (required)" },
+          { flag: "--sha <sha>", description: "The revision the smoke run checked (required)" },
+          { flag: "--result <res>", description: "pass, fail, error, or skipped (required)" },
+          { flag: "--step <name>", description: "The step that failed, or why it was skipped (required for skipped)" },
+          { flag: "--report-file <path>", description: "The smoke runner's JSON report; at most 16 KB" },
+          { flag: "--at <iso>", description: "Explicit ISO timestamp; an older one than the stored row changes nothing" },
+        ],
+        examples: ["deploy smoke record --target omnislash --sha 82ecccc --result skipped --step no-chrome"],
       },
     },
     examples: ["deploy status", "deploy run --sha 82ecccc"],
@@ -2154,14 +2400,25 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
 
   db: {
     section: "Deploy & Ops",
-    summary: "Postgres snapshots, backups, and refreshing a personal test copy",
+    summary: "Postgres migration checks, snapshots, backups and test copies",
     usage: [
+      "db inspect <NNNN> [--json]",
       "db snapshot [flags]",
       "db fetch <snapshot> [--out <dir>] [--force]",
       "db backup [--dry-run]",
       "db clone [--target <db>] [--grant-role <role> | --no-grant] [--dry-run]",
     ],
     subcommands: {
+      inspect: {
+        summary: "Check a Postgres migration hash and its tables and indexes over SSH",
+        usage: ["db inspect <NNNN> [--json]"],
+        notes: [
+          "Set host (SSH alias), urlFile (absolute remote path) and database in db-inspect.json.",
+          "Use $XDG_CONFIG_HOME/ob/db-inspect.json or, when unset, ~/.config/ob/db-inspect.json.",
+          "Requires Bun on the host. Checks current object presence in a read-only transaction.",
+        ],
+        examples: ["db inspect 0030"],
+      },
       clone: {
         summary: "Refresh a personal test copy of live Postgres from a fresh dump, grants included",
         usage: ["db clone [--target <db>] [--grant-role <role> | --no-grant] [--dry-run]"],
@@ -2230,13 +2487,29 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
   jobs: {
     section: "Deploy & Ops",
     summary: "Show scheduled job health and API host background jobs",
-    usage: ["jobs", "jobs host [<id> | fetch <id> [--out <dir>]]"],
+    usage: [
+      "jobs",
+      "jobs host [<id> | fetch <id> [--out <dir>]]",
+      "jobs record <job> --started | --ok | --failed [--error <text>]",
+    ],
     subcommands: {
       host: {
         summary: "List, inspect, or fetch files from API host jobs (db/backup/cert/sync)",
         usage: ["jobs host", "jobs host <id>", "jobs host fetch <id> [--out <dir>]"],
         examples: ["jobs host", "jobs host hj-20261105101500-a1b2c3", "jobs host fetch hj-20261105101500-a1b2c3 --out ."],
         notes: ["fetch unpacks a succeeded job's files into --out, or into ./<id> unless it already holds files."],
+      },
+      record: {
+        summary: "Record a run of a declared job that a host process other than ob made",
+        usage: ["jobs record <job> --started", "jobs record <job> --ok", "jobs record <job> --failed [--error <text>]"],
+        flags: [
+          { flag: "--started", description: "The run started" },
+          { flag: "--ok", description: "The run succeeded" },
+          { flag: "--failed", description: "The run failed" },
+          { flag: "--error <text>", description: "With --failed: what failed" },
+        ],
+        examples: ["jobs record cert-renew --started", "jobs record cert-renew --failed --error exit-code/1"],
+        notes: ["Runs on the API host against its store; an API client refuses it."],
       },
     },
     examples: ["jobs", "jobs host"],
@@ -2274,7 +2547,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
           { flag: "--cwd <path>", description: "Working directory for a command job" },
           { flag: "--host <name>", description: "Client hostname filter for a command job" },
           { flag: "--ignore-good-night", description: "Run even while the good-night lock is active" },
-          { flag: "--while-building", description: "Role job: fire only while its team has a build in flight" },
+          { flag: "--while-building", description: "Role job: fire only while its team has a build not waiting on the owner" },
         ],
         examples: [
           'schedule add sweep --cron "0 3 * * *" --team core --role architect --prompt "Sweep"',
@@ -2325,7 +2598,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       "Admin-only over the API (/schedules): scoped API tokens are refused with 403.",
       "`ob role tick` (every 15 min) runs due jobs; the server only claims, a command runs where it was claimed.",
       "Under good night an interval/cron job is skipped to its next time; a --once job waits for the lock to end.",
-      "A --while-building job is skipped while no build is launching, building or handed off (`run` too).",
+      "A --while-building job is skipped while no build is in flight, one waiting on the owner aside (`run` too).",
       "The names tick and runs are reserved.",
     ],
   },
@@ -2406,7 +2679,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         usage: ["ci main [--project <slug>] [--notify]"],
         flags: [
           { flag: "--project <slug>", description: "Check a single project" },
-          { flag: "--notify", description: "Notify the team's sentinel/architect on red runs and recovery" },
+          { flag: "--notify", description: "Store a note in the team's sentinel inbox on a red run and its recovery" },
         ],
         examples: ["ci main", "ci main --project app --notify"],
       },
@@ -2509,7 +2782,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       set: {
         summary: "Set a configuration value",
         usage: ["config set <key> <value>"],
-        examples: ["config set spinoff_engine claude"],
+        examples: ["config set spinoff_engine claude", `config set demo_env_by_repo '{"acme":{"ports":["PORT"]}}'`],
       },
     },
     examples: ["config", "config get spinoff_engine", "config set wayfinder_repo org/repo"],
@@ -2654,6 +2927,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     notes: [
       'gate.json at the repo root: {"steps": [{"name", "run", "env"?}]}; each run is a bash command.',
       "Results are stored in <git common dir>/ob-gate/ by HEAD sha and gate.json hash, red ones too.",
+      "OB_GATE_AFFECTED selects a separate cache per MOON_BASE (default origin/main).",
       "A second run at the same pair prints the stored result and runs nothing.",
       "A dirty worktree is run and never stored. Exit 1 on red. Needs no tracker.",
       "Each step's whole output is kept in ob-gate/logs/<run>/; a red line ends with the failed step's log.",
@@ -2664,19 +2938,25 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
 
   skills: {
     section: "System",
-    summary: "Check the skill links in ~/.claude/skills against the omnislash copies",
+    summary: "Check Claude, Codex and Antigravity skills",
     usage: ["skills doctor [--fix] [--json]"],
     subcommands: {
       doctor: {
-        summary: "One line per link into omnibus or omnislash: <name> <target> same|differs|omnibus-only",
+        summary: "Check Claude links, Codex and Antigravity links and the Antigravity entry",
         usage: ["skills doctor", "skills doctor --fix"],
-        flags: [{ flag: "--fix", description: "Repoint a differing link at omnislash, only when omnislash's last commit is newer" }],
+        flags: [{ flag: "--fix", description: "Update older Claude links, install missing skills and retire stale checkout links" }],
         examples: ["skills doctor", "skills doctor --fix"],
       },
     },
     notes: [
       "Checkouts: the repo_checkouts setting, else ~/dev/<team>/<name>, else ~/dev/<name>. Honours HOME.",
-      "A link omnibus is newer on is listed, not changed; omnibus-only links are left alone.",
+      "Leaves personal-only links and links marked (personal newer) unchanged.",
+      "--fix installs each folder with a SKILL.md for Claude, Codex and Antigravity.",
+      "It prunes stale links to this checkout and removes the old nested Codex link after migration.",
+      "--fix skips Codex if its home or role policies are missing and preserves conflicting paths.",
+      "Antigravity (agy) reads ~/.gemini/config/skills.json; --fix adds an entry for omnislash's skills folder.",
+      "--fix keeps the other keys and entries of skills.json.",
+      "An unreadable skills.json, no ~/.gemini or no omnislash skills folder is reported and left as is.",
       "Nothing else is written.",
     ],
     examples: ["skills doctor"],

@@ -22,6 +22,7 @@ import {
   resolveAllRoutes,
   resolveReview,
   resolveRoute,
+  resolveRouteIn,
   serverReview,
   setReaderRange,
   setReaderTier,
@@ -282,7 +283,8 @@ async function set(ctx: Ctx): Promise<void> {
       profile = writeProfile(inputs, named);
       return withRoute(inputs.server, profile, route, chain, effort, inputs.tierModels);
     });
-    print(`${route} = ${chain.join(", ")}${effort ? ` (effort ${effort})` : ""} [server, profile ${profile}]`);
+    const saved = resolveRouteIn({ ...inputs, file: null }, route, profile);
+    print(`${route} = ${chainText(saved)} [server, profile ${profile}]`);
     localHidesWarning(inputs, profile, route);
   });
 }

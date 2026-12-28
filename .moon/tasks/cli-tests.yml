@@ -1,0 +1,7 @@
+$schema: '../cache/schemas/tasks.json'
+
+inheritedBy:
+  tags: ['cli-tests']
+
+implicitInputs:
+  - '/apps/cli/test/**/*'

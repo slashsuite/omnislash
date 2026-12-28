@@ -8,6 +8,7 @@
 // API leaks: AUTH FIRST, before the path is looked at, before a body is read, before the store is
 // touched. An unauthenticated request must not be able to tell a real route from a typo, and must not be
 // able to make the server do work.
+import { parseExpectVersion } from "../commands/doc.ts";
 import { join } from "node:path";
 import type { Store } from "../db/store.ts";
 import { AppError, UsageError } from "../errors.ts";
@@ -15,6 +16,7 @@ import { reportError } from "../sentry/report.ts";
 import { CallTimeoutError, timeoutFromEnv, withDeadline } from "../deadline.ts";
 import { parsePriority, PRIORITY_OPTIONS } from "../priority.ts";
 import { isTeamServer } from "../web-bind.ts";
+import { isHandoffPrUrl } from "../../../../platform/cli-coord/src/commands/handoff-ci.ts";
 import { DEFAULT_LEASE_TTL_S, leaseKeyClass, normalizeLeaseResource } from "../../../../platform/cli-coord/src/lease.ts";
 import { AGENT_STATUSES, parseAgentStatus } from "../../../../platform/cli-coord/src/agent.ts";
 import {
@@ -26,6 +28,17 @@ import {
 } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
 import { SPINOFF_EFFORTS, SPINOFF_TIERS, splitTierModel, type SpinoffEffort, type SpinoffTier } from "../t3/dispatch.ts";
 import type { TokenUsage } from "../../../../platform/cli-coord/src/spinoff-tokens.ts";
+import { minuteLimit, startApproval, redeem } from "../cli-approval.ts";
+import { findSigninSession, deleteSigninSession } from "../jasper-signin.ts";
+import { editIntake } from "../release-intake.ts";
+import { reviewIntake } from "../intake-review.ts";
+import { personIntake } from "../person-intake.ts";
+import { personSolo } from "../person-solo.ts";
+import { personScoping } from "../person-scoping.ts";
+import { personProcess } from "../person-process.ts";
+import { writeChannel } from "../write-channel.ts";
+import { staffDirectoryFor } from "../staff-admin.ts";
+import { settingFor } from "../settings.ts";
 import { VALID_TYPES, isValidStatus, statusVocab } from "../status.ts";
 import {
   describeRoutes,
@@ -40,6 +53,7 @@ import {
   OB_API_STATE_ACTIONS,
   OB_API_TRANSITION_ACTIONS,
   WHATSAPP_PREF_ACTIONS,
+  ROLE_CLIENT_LEVEL,
   type AcquireLeaseRequest,
   type AgentRequest,
   type ObApiAgentAction,
@@ -87,6 +101,21 @@ import {
 } from "./host-jobs.ts";
 import { parseSnapshotName, snapshotDirFor } from "../commands/db.ts";
 import { GITHUB_WEBHOOK_PATH, handleRun, receiveWebhook } from "../ci-main.ts";
+
+/**
+ * Refuse a role-run write from a client older than this server's role rules (ROLE_CLIENT_LEVEL), before anything is
+ * written: an old `ob` judges and ends role runs by old rules, so it must update before it writes one.
+ */
+function refuseOldRoleClient(body: Record<string, unknown>): void {
+  const sent = body.role_client;
+  if (typeof sent === "number" && Number.isInteger(sent) && sent >= ROLE_CLIENT_LEVEL) return;
+  const level = typeof sent === "number" && Number.isInteger(sent) ? String(sent) : "none";
+  throw new ApiFault(
+    "client_too_old",
+    426,
+    `this machine's ob is too old to start, end or update role runs (role client level ${level}, the server needs ${ROLE_CLIENT_LEVEL}). Update its OmniSlash checkout to origin/main (git -C <checkout> pull --ff-only) and run the command again. Nothing was changed.`,
+  );
+}
 
 /** How long one request may run before the server answers 504 (1616). `OB_API_REQUEST_TIMEOUT_MS` overrides it. */
 const API_REQUEST_TIMEOUT_MS = timeoutFromEnv("OB_API_REQUEST_TIMEOUT_MS", 120_000);
@@ -585,7 +614,7 @@ async function githubWebhook(store: Store, req: Request, deps: ObApiDeps): Promi
   const run = result.run;
   if (run) {
     const work = async () => {
-      const outcome = await handleRun(store, run, h.ciDeps(store, deps.secrets, deps.ci));
+      const outcome = await handleRun(store, run, h.ciDeps(store, deps.secrets));
       if (outcome.action === "failed") reportError(new Error(`ci main notice failed for ${run.repo} run ${run.runId}: ${outcome.reason}`), { daemon: "omnislash-web", route: "github-webhook" });
     };
     const defer = deps.ci?.defer ?? ((w: () => Promise<void>) => void w().catch((e) => reportError(e, { daemon: "omnislash-web", route: "github-webhook" })));
@@ -604,6 +633,7 @@ async function githubWebhook(store: Store, req: Request, deps: ObApiDeps): Promi
  * server rather than from a silent empty result.
  */
 export function createObApi(deps: ObApiDeps): (req: Request) => Promise<Response> {
+  const mayStart = minuteLimit(20), mayPoll = minuteLimit(600);
   // 1305: the mint routes and the callback must share one state store or every callback would read as "not
   // minted by this server". In production it is the state file under a flock, shared across processes (OB-1935).
   const googleStates = deps.googleHosted?.states ?? createGoogleStateStore(STATE_TTL_MS, GOOGLE_OAUTH_STATE_FILE);
@@ -694,6 +724,54 @@ export function createObApi(deps: ObApiDeps): (req: Request) => Promise<Response
       // does. The 504 names the call and the budget instead of the connection sitting open for 43 minutes.
       const response = await withDeadline(`${method} ${url.pathname}`, apiTimeoutFor(rest, deps.requestTimeoutMs ?? API_REQUEST_TIMEOUT_MS), async () => {
         const store = await deps.store();
+        if (head === "person" && method === "POST" && segments.length === 2) {
+          const action = segments[1];
+          if (action === "start" || action === "poll") {
+            if (!(action === "start" ? mayStart : mayPoll)()) return fail("refused", 429, "Too many sign-in requests");
+            if (action === "start") return json(await startApproval(store));
+            return json({ token: await redeem(store, reqString(await readJson(req), "device")) });
+          }
+          const token = req.headers.get("x-ob-session") ?? "";
+          const domain = (await settingFor(store, "jasper_signin_domain")).trim();
+          const person = await findSigninSession(store, token, domain, Date.now(), "cli");
+          if (!person) return fail("forbidden", 403, "Run ob signin first");
+          if (action === "whoami") return json(person);
+          if (action === "signout") {
+            await deleteSigninSession(store, token, "cli");
+            return json({ ok: true });
+          }
+          if (action === "solo") {
+            const body = await readJson(req);
+            return json(await writeChannel.run("cli", () => personSolo(store, person, body)));
+          }
+          if (action === "scoping") {
+            const body = await readJson(req);
+            return json(await writeChannel.run("cli", () => personScoping(store, person, body)));
+          }
+          if (action === "process") {
+            const body = await readJson(req);
+            return json(await writeChannel.run("cli", () => personProcess(store, person, body)));
+          }
+          if (action === "intake") {
+            const body = await readJson(req);
+            return json(await writeChannel.run("cli", () => personIntake(store, person, body)));
+          }
+          if (action === "edit-intake") {
+            const body = await readJson(req);
+            if (Object.keys(body).some(k => !["ref", "fields"].includes(k)))
+              return fail("invalid_request", 400, "Unexpected edit field");
+            const ref = reqString(body, "ref");
+            return json(await writeChannel.run("cli", () => editIntake(store, staffDirectoryFor(store), person, ref, body.fields)));
+          }
+          if (action === "review-intake") {
+            const body = await readJson(req);
+            if (Object.keys(body).some(k => !["initiative","release","workspace","revision","action"].includes(k)))
+              return fail("invalid_request", 400, "Unexpected review field");
+            await writeChannel.run("cli", () => reviewIntake(store, staffDirectoryFor(store), person,
+              body as Parameters<typeof reviewIntake>[3]));
+            return json({ ok: true });
+          }
+        }
         // Inside the deadline: resolving the scope is a store call like any other.
         const scope = scopedProjects ? await projectScopeFor(store, scopedProjects) : undefined;
         return route(store, req, url, method, segments, deps, googleStates, scope);
@@ -769,11 +847,17 @@ async function route(
     if (method === "POST") {
       const body = await readJson(req);
       const key = reqString(body, "key");
+      if (key === "jasper_oidc_issuer" || key === "jasper_signin_domain")
+        return fail("forbidden", 403, "Change sign-in settings on the host");
       // A team server is switched off on the host, never over the API: otherwise one admin call reopens the personal routes.
       if (key === "team_server" && (await isTeamServer(store))) {
         return fail("forbidden", 403, TEAM_SERVER_SWITCH_REFUSAL);
       }
-      return json(await h.configSet(store, { key, value: body.value === null ? null : reqString(body, "value") }));
+      // The retired key accepts the exact empty string and "off". reqString trims and rejects empty strings.
+      const value = key === "spinoff_output_style" && typeof body.value === "string"
+        ? body.value
+        : body.value === null ? null : reqString(body, "value");
+      return json(await h.configSet(store, { key, value }));
     }
     return null;
   }
@@ -823,7 +907,14 @@ async function route(
     // itself a credential, and `/items/:id/close` set the same precedent.
     if (second !== undefined && segments.length === 3 && method === "POST") {
       if (third === "clear") return json(await h.triageClear(store, second));
-      if (third === "reject") return json(await h.triageReject(store, second));
+      if (third === "reject") {
+        const body = await readJson(req);
+        return json(await h.triageReject(store, second, {
+          owner_yes: optBool(body, "owner_yes"),
+          note: optString(body, "note"),
+          actor: optString(body, "actor"),
+        }));
+      }
       return null;
     }
     return null;
@@ -885,6 +976,7 @@ async function route(
         const body = await readJson(req);
         return json(
           await h.close(store, second, {
+            owner_yes: optBool(body, "owner_yes"),
             github: optBool(body, "github"),
             note: optString(body, "note"),
             actor: optString(body, "actor"),
@@ -914,6 +1006,7 @@ async function route(
         const body = await readJson(req);
         return json(
           await h.transition(store, second, {
+            owner_yes: optBool(body, "owner_yes"),
             action: oneOf<ObApiTransitionAction>(reqString(body, "action"), OB_API_TRANSITION_ACTIONS, "action"),
             reason: optString(body, "reason"),
             owner: optString(body, "owner"),
@@ -1099,12 +1192,12 @@ async function route(
       const q = url.searchParams.get("q")?.trim() ?? "";
       if (!q) bad("'q' is required");
       const limit = queryPositiveInt(url.searchParams, "limit");
-      return json(await h.gmailSearch(store, { q, limit }));
+      return json(await h.gmailSearch(store, { q, limit, account: url.searchParams.get("account")?.trim() || undefined }));
     }
     if (second === "list" && segments.length === 2 && method === "GET") {
       const limit = queryPositiveInt(url.searchParams, "limit");
       const since = url.searchParams.get("since")?.trim() || undefined;
-      return json(await h.gmailList(store, { limit, since }));
+      return json(await h.gmailList(store, { limit, since, account: url.searchParams.get("account")?.trim() || undefined }));
     }
     if (second === "sync" && segments.length === 2 && method === "POST") {
       const body = await readJson(req);
@@ -1117,18 +1210,20 @@ async function route(
             days: optPositiveInt(body, "days"),
             since: optString(body, "since"),
             max: optPositiveInt(body, "max"),
+            account: optString(body, "account"),
           },
           deps.google,
         ),
       );
     }
     // 1757: drafts. Create never sends; send needs `confirm: true` in the body and an EXISTING draft id.
+    const account = url.searchParams.get("account")?.trim() || undefined;
     if (second === "messages" && segments.length === 3 && method === "GET") {
-      return json(await h.gmailMessageRead(store, segments[2]!, deps.gmailDrafts));
+      return json(await h.gmailMessageRead(store, segments[2]!, deps.gmailDrafts, account));
     }
     if (second === "messages" && segments.length === 4 && segments[3] === "attachments" && method === "GET") {
       const name = url.searchParams.get("name") ?? undefined;
-      return json(await h.gmailMessageAttachments(store, segments[2]!, name, deps.gmailDrafts));
+      return json(await h.gmailMessageAttachments(store, segments[2]!, name, deps.gmailDrafts, account));
     }
     if (second === "drafts" && segments.length === 2 && method === "POST") {
       const body = await readJson(req, MAX_DRAFT_BODY_BYTES);
@@ -1145,12 +1240,13 @@ async function route(
             attachments: optAttachments(body),
           },
           deps.gmailDrafts,
+          account,
         ),
       );
     }
     // OB-1750: list, edit in place, delete (needs ?confirm=true). None of them sends.
     if (second === "drafts" && segments.length === 2 && method === "GET") {
-      return json(await h.gmailDraftList(store, queryPositiveInt(url.searchParams, "limit"), deps.gmailDrafts));
+      return json(await h.gmailDraftList(store, queryPositiveInt(url.searchParams, "limit"), deps.gmailDrafts, account));
     }
     if (second === "drafts" && segments.length === 4 && segments[3] === "edit" && method === "POST") {
       const body = await readJson(req, MAX_DRAFT_BODY_BYTES);
@@ -1173,20 +1269,21 @@ async function route(
             ...(attachments !== undefined && { attachments }),
           },
           deps.gmailDrafts,
+          account,
         ),
       );
     }
     if (second === "drafts" && segments.length === 3 && method === "DELETE") {
-      return json(await h.gmailDraftDelete(store, segments[2]!, url.searchParams.get("confirm") === "true", deps.gmailDrafts));
+      return json(await h.gmailDraftDelete(store, segments[2]!, url.searchParams.get("confirm") === "true", deps.gmailDrafts, account));
     }
     if (second === "drafts" && segments.length === 3 && method === "GET") {
-      return json(await h.gmailDraftShow(store, segments[2]!, deps.gmailDrafts));
+      return json(await h.gmailDraftShow(store, segments[2]!, deps.gmailDrafts, account));
     }
     if (second === "drafts" && segments.length === 4 && segments[3] === "send" && method === "POST") {
       const body = await readJson(req);
       // OB-1910: a send names the hash of the draft the human read; missing or not a string is a 400 before Gmail.
       const hash = reqString(body, "hash");
-      return json(await h.gmailSendDraft(store, segments[2]!, optBool(body, "confirm") === true, hash, deps.gmailDrafts));
+      return json(await h.gmailSendDraft(store, segments[2]!, optBool(body, "confirm") === true, hash, deps.gmailDrafts, account));
     }
     return null;
   }
@@ -1239,14 +1336,41 @@ async function route(
         },
         hostedDeps,
       );
-      if (outcome.ok) return html(hostedCallbackPage({ refreshToken: outcome.refreshToken }));
+      if (outcome.ok) return html(hostedCallbackPage({ refreshToken: outcome.refreshToken, secret: outcome.secret }));
       return html(hostedCallbackPage({ reason: outcome.reason }), 400);
     }
     // POST /google/auth-url: authenticated (bearer), the mint `ob google auth-url` calls.
     if (second === "auth-url" && method === "POST") {
-      return json(await h.googleAuthStart(store, await h.googleRedirectUri(store, req, url), hostedDeps));
+      const body = await readJson(req);
+      const account = optString(body, "account");
+      return json(await h.googleAuthStart(store, await h.googleRedirectUri(store, req, url), hostedDeps, account));
     }
     return null;
+  }
+
+  if (head === "releases" && second === "request" && segments.length === 2 && method === "POST") {
+    const body = await readJson(req);
+    return json(await h.requestRelease(store, reqString(body, "by"), body.file));
+  }
+
+  if (head === "releases" && method === "GET" && (segments.length === 2 || segments.length === 3))
+    return json(await h.showRelease(store, segments.slice(1).join("/")));
+
+  if (head === "releases" && method === "GET" && segments[3] === "snapshots") {
+    const release = segments[1] + "/" + segments[2];
+    if (segments.length === 4) return json(await h.listSnapshots(store, release));
+    const id = release + "/S-" + segments[4];
+    if (segments.length === 5) return json(await h.showSnapshot(store, id));
+    if (segments.length === 6 && segments[5] === "compare")
+      return json(await h.compareSnapshot(store, id, url.searchParams.getAll("key")));
+  }
+
+  if (head === "releases" && segments.length === 1 && method === "GET") {
+    return json(await h.releases(store, {
+      stage: queryPositiveInt(url.searchParams, "stage"),
+      state: url.searchParams.get("status") ?? undefined,
+      limit: queryPositiveInt(url.searchParams, "limit"),
+    }));
   }
 
   if (head === "tags" && segments.length === 1 && method === "GET") {
@@ -1445,7 +1569,8 @@ async function route(
     // OS-47: the overlap warning's declared files and its decision, both on the trail.
     if (second === "overlap" && segments.length === 2 && method === "POST") {
       const body = await readJson(req);
-      const op = oneOf<"declared" | "record">(reqString(body, "op"), ["declared", "record"], "op");
+      const op = oneOf<"scope" | "declared" | "record">(reqString(body, "op"), ["scope", "declared", "record"], "op");
+      if (op === "scope") return json(await h.spinoffOverlap(store, { op, ticket_ref: reqString(body, "ticket_ref"), item_id: optString(body, "item_id") ?? null }));
       if (op === "record") {
         const rows = Array.isArray(body.rows) ? (body.rows as Array<{ ref: unknown; row: unknown; paths: unknown }>) : [];
         const clean = rows
@@ -1504,11 +1629,15 @@ async function route(
           no_pace: optString(body, "no_pace") ?? null,
           allow_paused: optString(body, "allow_paused") ?? null,
           flake_box: typeof body.flake_box === "boolean" ? body.flake_box : null,
+          host: optString(body, "host")?.trim() || null,
           actor: optString(body, "actor") ?? null,
           trial_leg: trialLegOf(optString(body, "trial_leg")),
           trial_model: optString(body, "trial_model")?.trim() || null,
           model,
           dispatcher_thread_id: dispatcherThreadId,
+          // A demo's commits: the client resolved both in its checkout. Dropping base_sha here refused every demo sent over the API.
+          base_sha: optString(body, "base_sha")?.trim() || null,
+          demo_before_sha: optString(body, "demo_before_sha")?.trim() || null,
         },
         // Who dispatched comes from the token only: a body field of that name is ignored.
         { dispatchedBy }),
@@ -1544,7 +1673,7 @@ async function route(
       return json(
         await h.spinoffClaim(
           store,
-          { id: reqPositiveInt(body, "id"), holder: optString(body, "holder") ?? null },
+          { base_sha: optString(body, "base_sha"), claim_token: optString(body, "claim_token") ?? undefined, claim_version: body.claim_version === 1 ? 1 : undefined, id: reqPositiveInt(body, "id"), holder: optString(body, "holder") ?? null, host: optString(body, "host")?.trim() || null },
           // OS-179: the scope is checked inside the claim's one conditional UPDATE, not before it.
           scope ? [...scope.ids] : undefined,
         ),
@@ -1565,6 +1694,8 @@ async function route(
       }
       return json(
         await h.spinoffStamp(store, {
+          cancel_attempt: body.cancel_attempt === undefined ? undefined : reqPositiveInt(body, "cancel_attempt"),
+          claim_token: optString(body, "claim_token") ?? undefined,
           id: reqPositiveInt(body, "id"),
           outcome,
           worktree: optString(body, "worktree") ?? null,
@@ -1606,8 +1737,13 @@ async function route(
     }
     if (second === "ready" && segments.length === 2 && method === "POST") {
       const body = await readJson(req);
+      const urls = body.pr_urls;
+      if (urls !== undefined && (!Array.isArray(urls) || !urls.every(isHandoffPrUrl))) {
+        bad("pr_urls must be an array of GitHub pull request URLs");
+      }
       return json(
         await h.spinoffReady(store, {
+          pr_urls: urls?.length ? [...new Set(urls)] : undefined,
           id: body.id === undefined ? undefined : reqPositiveInt(body, "id"),
           ticket_ref: optString(body, "ticket_ref"),
           tier_fit: optString(body, "tier_fit") ?? null,
@@ -1621,11 +1757,11 @@ async function route(
     }
     if (second === "resume" && segments.length === 2 && method === "POST") {
       const body = await readJson(req);
-      return json(await h.spinoffResume(store, { id: reqPositiveInt(body, "id"), note: optString(body, "note") ?? "", actor: optString(body, "actor") ?? null }));
+      return json(await h.spinoffResume(store, { id: reqPositiveInt(body, "id"), note: optString(body, "note") ?? "", actor: optString(body, "actor") ?? null, host: optString(body, "host")?.trim() || null }));
     }
     if (second === "reopen" && segments.length === 2 && method === "POST") {
       const body = await readJson(req);
-      return json(await h.spinoffReopen(store, { id: reqPositiveInt(body, "id"), note: optString(body, "note") ?? "" }));
+      return json(await h.spinoffReopen(store, { id: reqPositiveInt(body, "id"), note: optString(body, "note") ?? "", host: optString(body, "host")?.trim() || null }));
     }
     if (second === "sendback" && segments.length === 2 && method === "POST") {
       const body = await readJson(req);
@@ -1637,6 +1773,7 @@ async function route(
           over_usage: optString(body, "over_usage") ?? null,
           verdict: sendBackVerdict(body.verdict),
           actor: optString(body, "actor") ?? null,
+          host: optString(body, "host")?.trim() || null,
         }),
       );
     }
@@ -1711,7 +1848,7 @@ async function route(
     if (method === "GET") return json(await h.projects(store, scope));
     if (method === "POST") {
       const body = await readJson(req);
-      return json(await h.projectCreate(store, { name: reqString(body, "name"), kind: reqString(body, "kind"), remote: optString(body, "remote") ?? null, key: optString(body, "key") ?? null, icon: optString(body, "icon") ?? null, display_name: optString(body, "display_name") ?? null }), 201);
+      return json(await h.projectCreate(store, { name: reqString(body, "name"), kind: reqString(body, "kind"), remote: optString(body, "remote") ?? null, key: optString(body, "key") ?? null, icon: optString(body, "icon") ?? null, display_name: optString(body, "display_name") ?? null, team: optString(body, "team") ?? null }), 201);
     }
     return null;
   }
@@ -1797,6 +1934,10 @@ async function route(
       const body = await readJson(req);
       return json(await h.teamJoin(store, second, { projects: optStringArray(body, "projects") ?? [] }));
     }
+    if (segments.length === 3 && third === "move" && method === "POST") {
+      const body = await readJson(req);
+      return json(await h.teamMove(store, second, { project: reqString(body, "project") }));
+    }
     if (segments.length === 2 && method === "DELETE") {
       return json(await h.teamRemove(store, second, queryBool(url.searchParams, "force") === true));
     }
@@ -1838,6 +1979,29 @@ async function route(
       const body = await readJson(req);
       return json(await h.roleNoteWrite(store, second, { role: reqString(body, "role"), body: reqString(body, "body") }));
     }
+    // A role's planned next steps (`ob role next`).
+    if (third === "steps" && segments.length === 3 && method === "GET") {
+      return json(await h.roleStepsOpen(store, second, url.searchParams.get("role")));
+    }
+    if (third === "steps" && segments.length === 3 && method === "POST") {
+      const body = await readJson(req);
+      return json(await h.roleStepAdd(store, second, { role: reqString(body, "role"), body: reqString(body, "body"), ticket: optNullableString(body, "ticket") }), 201);
+    }
+    if (third === "steps" && segments.length === 4 && method === "POST") {
+      const id = Number(segments[3]);
+      if (!Number.isInteger(id) || id <= 0) throw new ApiFault("invalid_request", 400, `step id '${segments[3]}' is not a positive integer`);
+      const body = await readJson(req);
+      const reason = optString(body, "reason");
+      if (reason !== undefined && reason !== "done" && reason !== "dropped") bad("'reason' must be done or dropped");
+      return json(
+        await h.roleStepUpdate(store, second, id, {
+          role: reqString(body, "role"),
+          reason: reason as "done" | "dropped" | undefined,
+          note: optNullableString(body, "note"),
+          sent_run: optPositiveInt(body, "sent_run"),
+        }),
+      );
+    }
     if (third === "runs" && segments.length === 5 && segments[4] === "note-shown" && method === "POST") {
       const id = Number(segments[3]);
       if (!Number.isInteger(id) || id <= 0) throw new ApiFault("invalid_request", 400, `run id '${segments[3]}' is not a positive integer`);
@@ -1851,6 +2015,7 @@ async function route(
         // scoped start is refused here, before anything is launched, and not after T3 has made a thread.
         if (actingAs.has(req)) throw new ApiFault("forbidden", 403, "a role run is opened by the server's own token, not a scoped one");
         const body = await readJson(req);
+        refuseOldRoleClient(body);
         const res = await h.roleRunMark(store, second, { role: reqString(body, "role"), t3_host: reqString(body, "t3_host"), machine: optMachine(body, "machine") });
         return json(res, res.created ? 201 : 200);
       }
@@ -1863,12 +2028,15 @@ async function route(
         if (actingAs.has(req) && "thread_id" in body) {
           throw new ApiFault("forbidden", 403, "a role run's thread_id is set by the server's own token, not a scoped one");
         }
+        refuseOldRoleClient(body);
         const threadId = optString(body, "thread_id");
         const itemCount = optNullableInt(body, "item_count");
         const contextTokens = optNullableInt(body, "context_tokens");
         const lastActivity = optString(body, "last_activity_at");
         const endReason = optString(body, "end_reason");
         const machine = optMachine(body, "machine");
+        const missingSince = optNullableString(body, "missing_since");
+        if (typeof missingSince === "string" && Number.isNaN(Date.parse(missingSince))) bad("'missing_since' must be an ISO time or null");
         return json(
           await h.roleRunUpdate(store, second, id, {
             ...(threadId === undefined ? {} : { thread_id: threadId }),
@@ -1877,6 +2045,7 @@ async function route(
             ...(lastActivity === undefined ? {} : { last_activity_at: lastActivity }),
             ...(endReason === undefined ? {} : { end_reason: endReason }),
             ...(machine === undefined ? {} : { machine }),
+            ...(missingSince === undefined ? {} : { missing_since: missingSince }),
           }),
         );
       }
@@ -1960,6 +2129,20 @@ async function route(
 
   if (head === "deploys") {
     if (segments.length === 1 && method === "GET") return json(await h.deploysRead(store));
+    if (second === "smoke" && segments.length === 2 && method === "POST") {
+      const body = await readJson(req);
+      return json(
+        await h.deploySmokeRecord(store, {
+          target: reqString(body, "target"),
+          sha: reqString(body, "sha"),
+          result: reqString(body, "result"),
+          step: optString(body, "step") ?? undefined,
+          report: optString(body, "report") ?? undefined,
+          at: optString(body, "at") ?? undefined,
+        }),
+        201,
+      );
+    }
     if (second === "run" && segments.length === 2 && method === "POST") {
       const body = await readJson(req);
       return json(await kickLiveDeploy(store, { sha: body.sha === undefined ? undefined : reqString(body, "sha") }, deps.deployKick));
@@ -2002,7 +2185,7 @@ async function route(
     }
     if (third === "notify" && segments.length === 3 && method === "POST") {
       const body = await readJson(req);
-      return json(await h.ciMainNotifyRun(store, optString(body, "project")?.trim() || undefined, deps.secrets, deps.ci));
+      return json(await h.ciMainNotifyRun(store, optString(body, "project")?.trim() || undefined, deps.secrets));
     }
     return null;
   }
@@ -2018,6 +2201,62 @@ async function route(
       return json(await h.alertsSnooze(store, { key: reqString(body, "key") }));
     }
     return null;
+  }
+
+  if (head === "plans") {
+    const plans = h.plans(store, { by: actingAs.get(req) ?? ADMIN_PRINCIPAL.user });
+    if (segments.length === 1 && method === "GET") {
+      const query = Object.fromEntries(url.searchParams);
+      return json(await plans.list({ ...query, open: query.open === "true" }));
+    }
+    if (segments.length === 1 && method === "POST") return json(await plans.add(await readJson(req)), 201);
+    if (second && segments.length === 2 && method === "GET") return json(await plans.show(second));
+    if (second && segments.length === 3 && method === "POST") {
+      if (segments[2] === "set") return json(await plans.set(second, await readJson(req)));
+      if (segments[2] === "resolve") return json(await plans.resolve(second, await readJson(req)));
+      if (segments[2] === "reopen") return json(await plans.reopen(second, await readJson(req)));
+    }
+  }
+  if (head === "staff") {
+    const staff = h.staffAdmin(store);
+    const q = url.searchParams;
+    if (method === "GET" && segments.length === 1) return json(await staff.list());
+    if (method === "GET" && second === "resolve" && segments.length === 2)
+      return json(await staff.resolve({
+        email: q.get("email") ?? undefined, releaseId: q.get("release") ?? undefined,
+        decision: q.get("decision") ?? undefined, madeBy: q.get("made_by") ?? undefined,
+      }));
+    if (method !== "POST") return null;
+    const [, , key, action, end] = segments;
+    if (second === "bootstrap-ceo" && segments.length === 2) return json(await staff.bootstrapCeo(await readJson(req)), 201);
+    if (second === "roles" && segments.length === 2) return json(await staff.setRole(await readJson(req)), 201);
+    if (second === "roles" && key === "end" && segments.length === 3) return json(await staff.endRole(await readJson(req)));
+    if (second === "projects" && key && action === "roles") {
+      if (segments.length === 4) return json(await staff.assign(key, await readJson(req)), 201);
+      if (segments.length === 5 && end === "end") return json(await staff.unassign(key, await readJson(req)));
+    }
+    if (second === "grants" && segments.length === 2) return json(await staff.grant(await readJson(req)), 201);
+    if (second === "grants" && key && action === "revoke" && segments.length === 4) {
+      return json(await staff.revoke(key, await readJson(req)));
+    }
+  }
+  if (head === "capabilities") {
+    if (method === "GET" && segments.length === 1) return json(await h.listCapabilities(store));
+    if (method === "GET" && second && segments.length === 2) return json(await h.showCapability(store, second));
+    if (method !== "POST") return null;
+    const action = segments.length === 1 ? "add" : segments[2];
+    if (action === "add" && segments.length !== 1) return null;
+    if (action !== "add" && action !== "set" && action !== "needs" && action !== "confirm" && action !== "propose") return null;
+    if (action !== "add" && segments.length !== 3) return null;
+    const body = await readJson(req);
+    const key = second ?? reqString(body, "key");
+    const input = {
+      by: reqString(body, "by"), on: optString(body, "on"), name: optString(body, "name"),
+      provider_kind: optString(body, "provider_kind"), provider: optString(body, "provider"),
+      state: optString(body, "state"), initiative: optString(body, "initiative"),
+      release: optString(body, "release"), stage: optString(body, "stage"),
+    };
+    return json(await h.writeCapability(store, { by: actingAs.get(req) ?? ADMIN_PRINCIPAL.user }, action, key, input), action === "add" ? 201 : 200);
   }
 
   if (head === "docs") {
@@ -2038,7 +2277,7 @@ async function route(
     }
     if (second !== undefined && segments.length === 3 && segments[2] === "set" && method === "POST") {
       const body = await readJson(req);
-      return json(await h.docSetHandler(store, second, { title: optString(body, "title"), body: optString(body, "body") }));
+      return json(await h.docSetHandler(store, second, { expect_version: parseExpectVersion(body.expect_version), title: optString(body, "title"), body: optString(body, "body") }));
     }
     if (second !== undefined && segments.length === 2 && method === "GET") {
       return json(await h.docShow(store, second));
@@ -2195,6 +2434,21 @@ async function route(
     if (segments.length === 2 && second === "end" && method === "POST") {
       const body = await readJson(req);
       return json(await h.nightEnd(store, { why: optString(body, "why") ?? null, project: optString(body, "project") ?? null }));
+    }
+    return null;
+  }
+
+  // Machine holds for flake work. The machine and its aliases are kept as the client gave them.
+  if (head === "flake" && segments.length === 2) {
+    if (second === "holds" && method === "GET") return json(await h.flakeHolds(store));
+    if (second === "hold" && method === "POST") {
+      const body = await readJson(req);
+      const aliases = Array.isArray(body.aliases) ? body.aliases.filter((a): a is string => typeof a === "string") : [];
+      return json(await h.flakeHold(store, { machine: reqString(body, "machine"), aliases, reason: optString(body, "reason") ?? "", by: optString(body, "by") ?? "api" }));
+    }
+    if (second === "lift" && method === "POST") {
+      const body = await readJson(req);
+      return json(await h.flakeLift(store, { machine: reqString(body, "machine") }));
     }
     return null;
   }

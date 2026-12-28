@@ -1,12 +1,25 @@
 $schema: '../../.moon/cache/schemas/project.json'
 
-tags: ['ob-ts']
+tags: ['ob-ts', 'cli-runtime', 'skill-readers']
 dependsOn: ['state-machine']
 
 tasks:
   test:
+    inputs: &checks
+      - '**/*'
+      - '/.github/workflows/*.yml'
+      - '/gate.json'
+      - '/scripts/route-sweep.ts'
+      - '/.moon/workspace.yml'
+      - '/platform/cli-core/src/**/*'
+      - '/platform/cli-db/src/**/*'
+      - '/apps/ob-dashboard/smoke/cleanup.ts'
+      - '/apps/ob-dashboard/src/server/jasper/scoping-write.ts'
     script: 'bun test ${OB_TEST_REPORT_DIR:+--reporter=junit --reporter-outfile=$OB_TEST_REPORT_DIR/cli.xml}'
+  lint:
+    inputs: *checks
   typecheck:
+    inputs: *checks
     command: 'bunx tsc --noEmit'
   ob:
     command: 'bun run src/index.ts'

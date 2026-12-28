@@ -1,7 +1,7 @@
 // OB-2276: GitHub webhooks into ob, and a red run on `main` tells the team's sentinel.
 // The receiver is driven through `createObApi` with real signed Requests on a throwaway SQLite store, the
-// catch-up and the hooks plan through `runCli` with a fake GitHub REST reader and a fake T3 seam, and the claim
-// (insert, conflict does nothing, returning) once more on a real Postgres store. Repos and threads are invented.
+// catch-up and the hooks plan through `runCli` with a fake GitHub REST reader and the real sentinel inbox, and the claim
+// (insert, conflict does nothing, returning) once more on a real Postgres store. Repos are invented.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { openDb } from "../../../apps/cli/src/db.ts";
@@ -12,7 +12,7 @@ import { setSecret } from "../../../apps/cli/src/secrets.ts";
 import { setConfig } from "../../../apps/cli/src/config.ts";
 import { computeAlerts } from "../../../apps/cli/src/commands/alerts.ts";
 import {
-  __setCiRetryMs,
+  __setCiSend,
   __setGithubRest,
   GITHUB_WEBHOOK_PATH,
   HOOK_EVENTS,
@@ -23,7 +23,6 @@ import {
   type CiRun,
   type GithubRest,
 } from "../../../apps/cli/src/ci-main.ts";
-import { storeAgentRegistry, __setT3Seam, type T3Seam } from "../../../apps/cli/src/t3/dispatch.ts";
 import { migratedDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
 import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
 
@@ -36,34 +35,34 @@ const AT = "2026-11-17T00:00:00Z";
 
 // --- fixtures ---------------------------------------------------------------------------------------------
 
-/** acme/app is in team `acme` (sentinel thread thr-s, architect thread thr-a, never told); lone/site is in no team. */
+/** acme/app is in team `acme` (no role threads: the note goes to the sentinel's inbox); lone/site is in no team. */
 function seed(db: ReturnType<typeof openDb>): void {
   db.query("INSERT INTO project_group (name, created_at) VALUES ('acme', ?)").run(AT);
   db.query("INSERT INTO project (id, name, kind, git_remote, created_at, group_name) VALUES ('app', 'app', 'side', 'git@github.com:acme/app.git', ?, 'acme')").run(AT);
   db.query("INSERT INTO project (id, name, kind, git_remote, created_at) VALUES ('site', 'site', 'side', 'https://github.com/lone/site.git', ?)").run(AT);
   db.query("INSERT INTO project (id, name, kind, created_at) VALUES ('notes', 'notes', 'home', ?)").run(AT);
-  const agent = db.query(
-    "INSERT INTO agent (id, worktree, started_at, heartbeat_at, ttl_s, launcher, session_id) VALUES (?, '/x', ?, ?, 86400, 't3', ?)",
-  );
-  agent.run("architect-acme", AT, AT, "thr-a");
-  agent.run("sentinel-acme", AT, AT, "thr-s");
 }
 
+/** One stored inbox message, as the tests read it back. */
 interface Sent {
-  threadId: string;
-  message: string;
-  clientRequestId?: string;
+  team: string;
+  role: string;
+  from: string;
+  body: string;
+  clientKey: string | null;
 }
 
-/** A T3 seam that records each send; `fail` makes every send throw. */
-function fakeSeam(state: { sent: Sent[]; fail: boolean }): T3Seam {
-  return {
-    send: async (input: Sent) => {
-      if (state.fail) throw new Error("connection refused");
-      state.sent.push({ threadId: input.threadId, message: input.message, ...(input.clientRequestId !== undefined ? { clientRequestId: input.clientRequestId } : {}) });
-    },
-  } as unknown as T3Seam;
+/** Every stored inbox message, oldest first. */
+async function inbox(store: Store): Promise<Sent[]> {
+  const t = store.t.roleMessage;
+  const rows = (await store.q.select().from(t)) as Array<{ id: number; team: string; role: string; from_actor: string; body: string; client_key: string | null }>;
+  return rows.sort((a, b) => a.id - b.id).map((m) => ({ team: m.team, role: m.role, from: m.from_actor, body: m.body, clientKey: m.client_key }));
 }
+
+/** An inbox that refuses every note. */
+const refusing = async (): Promise<void> => {
+  throw new Error("connection refused");
+};
 
 function rawRun(over: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -108,7 +107,8 @@ interface Rig {
   dbPath: string;
   store: Store;
   sent: Sent[];
-  t3: { sent: Sent[]; fail: boolean };
+  /** Make the inbox refuse (true) or take (false) every note. */
+  failSend(on: boolean): void;
   rest: { runs: Record<string, unknown[]>; hooks: Record<string, unknown[]>; writes: string[]; failRepo?: string };
   pending: Promise<void>[];
   post(event: string, delivery: string, payload: unknown, signature?: string | null): Promise<{ status: number; body: any }>;
@@ -128,25 +128,30 @@ async function rig(opts: { secret?: boolean } = {}): Promise<Rig> {
   const store = asStore(db);
   if (opts.secret !== false) await setSecret(store, WEBHOOK_SECRET_NAME, SECRET, KEY);
   await setConfig(db, "github_webhook_url", HOOK_URL);
-  const t3 = { sent: [] as Sent[], fail: false };
   const rest = { runs: {} as Record<string, unknown[]>, hooks: {} as Record<string, unknown[]>, writes: [] as string[] };
   const pending: Promise<void>[] = [];
-  const seam = fakeSeam(t3);
-  restores.push(__setCiRetryMs(0), __setT3Seam(seam), __setGithubRest(fakeRest(rest)));
+  let unrefuse: (() => void) | null = null;
+  restores.push(__setGithubRest(fakeRest(rest)), () => unrefuse?.());
   const api = createObApi({
     store: async () => store,
     token: () => ({ token: TOKEN, path: "/nowhere", reason: null, message: null }),
     secrets: { masterKey: { get: () => KEY } },
-    ci: { sleep: async () => {}, defer: (w) => void pending.push(w()) },
+    ci: { defer: (w) => void pending.push(w()) },
   });
   const r: Rig = {
     db,
     dbPath,
     store,
     get sent() {
-      return t3.sent;
+      return db
+        .query("SELECT team, role, from_actor, body, client_key FROM role_message ORDER BY id")
+        .all()
+        .map((m: any) => ({ team: m.team, role: m.role, from: m.from_actor, body: m.body, clientKey: m.client_key }));
     },
-    t3,
+    failSend(on) {
+      unrefuse?.();
+      unrefuse = on ? __setCiSend(refusing) : null;
+    },
     rest,
     pending,
     async post(event, delivery, payload, signature) {
@@ -235,57 +240,17 @@ describe("a red run on main (Done when 2)", () => {
     await r.settle();
     expect(r.sent).toHaveLength(1);
     const note = r.sent[0]!;
-    expect(note.threadId).toBe("thr-s");
-    expect(note.clientRequestId).toBe("ob-ci-red-100");
+    // No agent row is seeded, so the sentinel has no thread: the note is still stored, and the run is claimed.
+    expect(note).toMatchObject({ team: "acme", role: "sentinel", from: "ci-main", clientKey: "ob-ci-red-100" });
+    expect(count(r.db, "ci_main_notice")).toBe(1);
     for (const want of ["acme/app", "CI", "abcdef1", "feat(AC-1): add the thing", "gate, e2e", "https://github.com/acme/app/actions/runs/100", "failure"]) {
-      expect(note.message).toContain(want);
+      expect(note.body).toContain(want);
     }
-    expect(note.message).not.toContain("lint");
+    expect(note.body).not.toContain("lint");
     // A second delivery of the same run (a new delivery id) tells nobody.
     await r.post("workflow_run", "d-2", runEvent());
     await r.settle();
     expect(r.sent).toHaveLength(1);
-  });
-
-  test("with no sentinel thread the architect is never told, though its thread is bound (OS-181)", async () => {
-    const r = await rig();
-    r.db.query("DELETE FROM agent WHERE id = 'sentinel-acme'").run();
-    await r.post("workflow_run", "d-1", runEvent({ conclusion: "timed_out" }));
-    await r.settle();
-    expect(r.sent).toHaveLength(0);
-    expect(count(r.db, "ci_main_notice")).toBe(0);
-  });
-
-  test("a green whose sentinel has ended recovers the red, tells nobody and starts nothing (OS-181)", async () => {
-    const r = await rig();
-    await r.post("workflow_run", "d-1", runEvent());
-    await r.settle();
-    r.db.query("DELETE FROM agent WHERE id = 'sentinel-acme'").run();
-    await r.post("workflow_run", "d-2", runEvent({ id: 101, conclusion: "success" }));
-    await r.settle();
-    expect(r.sent.map((s) => s.threadId)).toEqual(["thr-s"]);
-    expect((await computeAlerts(r.store, { focusProject: null })).filter((a) => a.rule === 12)).toHaveLength(0);
-  });
-
-  test("the catch-up's start seam: no sentinel thread starts one and tells it; a failed start tells nobody (OS-181)", async () => {
-    const r = await rig();
-    r.db.query("DELETE FROM agent WHERE id = 'sentinel-acme'").run();
-    const run: CiRun = { runId: "100", repo: "acme/app", workflowId: "7", workflow: "CI", branch: "main", event: "push", conclusion: "failure", sha: "abc", subject: "s", url: "u" };
-    const base = { rest: fakeRest({ writes: [] }), registry: storeAgentRegistry(r.store), seam: fakeSeam(r.t3), sleep: async () => {} };
-    const refused = await handleRun(r.store, run, { ...base, start: async () => { throw new Error("T3 down"); } });
-    expect(refused.action).toBe("failed");
-    expect(refused.reason).toContain("the acme sentinel could not start (T3 down)");
-    expect(refused.reason).toContain("ob role start acme sentinel");
-    expect(r.sent).toHaveLength(0);
-    expect(count(r.db, "ci_main_notice")).toBe(0);
-    const started: string[] = [];
-    const told = await handleRun(r.store, run, { ...base, start: async (team) => { started.push(team); return "thr-new"; } });
-    expect(told).toMatchObject({ action: "told", target: "sentinel-acme" });
-    expect(started).toEqual(["acme"]);
-    expect(r.sent.map((s) => s.threadId)).toEqual(["thr-new"]);
-    // The hourly catch-up re-reads a red run already told: that starts nothing, even with the sentinel ended again.
-    expect((await handleRun(r.store, run, { ...base, start: async (team) => { started.push(team); return "thr-2"; } })).action).toBe("already");
-    expect(started).toEqual(["acme"]);
   });
 
   test("startup_failure is red; cancelled, another branch and a PR run tell nobody", async () => {
@@ -310,8 +275,8 @@ describe("recovery (Done when 3)", () => {
     await r.post("workflow_run", "d-2", runEvent({ id: 101, conclusion: "success", head_sha: "1234567aaaa" }));
     await r.settle();
     expect(r.sent).toHaveLength(2);
-    expect(r.sent[1]!.message).toContain("main is green again: acme/app · CI at 1234567");
-    expect(r.sent[1]!.clientRequestId).toBe("ob-ci-green-101");
+    expect(r.sent[1]!.body).toContain("main is green again: acme/app · CI at 1234567");
+    expect(r.sent[1]!).toMatchObject({ role: "sentinel", from: "ci-main", clientKey: "ob-ci-green-101" });
     await r.post("workflow_run", "d-3", runEvent({ id: 102, conclusion: "success" }));
     await r.settle();
     expect(r.sent).toHaveLength(2);
@@ -322,20 +287,8 @@ describe("recovery (Done when 3)", () => {
     await r.post("workflow_run", "d-1", runEvent({ id: 100, run_attempt: 1 }));
     await r.post("workflow_run", "d-2", runEvent({ id: 100, run_attempt: 2, conclusion: "success" }));
     await r.settle();
-    expect(r.sent.map((s) => s.clientRequestId)).toEqual(["ob-ci-red-100", "ob-ci-green-100"]);
+    expect(r.sent.map((s) => s.clientKey)).toEqual(["ob-ci-red-100", "ob-ci-green-100"]);
     expect((await computeAlerts(r.store, { focusProject: null })).filter((a) => a.rule === 12)).toHaveLength(0);
-  });
-
-  test("a team with no thread yet is a failed route: no row, and the catch-up tells it once the thread is up", async () => {
-    const r = await rig();
-    r.db.query("UPDATE agent SET session_id = NULL WHERE id = 'sentinel-acme'").run();
-    await r.post("workflow_run", "d-1", runEvent());
-    await r.settle();
-    expect(count(r.db, "ci_main_notice")).toBe(0);
-    r.db.query("UPDATE agent SET session_id = 'thr-s' WHERE id = 'sentinel-acme'").run();
-    r.rest.runs["acme/app"] = [rawRun()];
-    expect((await runCli(r.dbPath, ["ci", "main", "--notify"])).code).toBe(0);
-    expect(r.sent.map((s) => s.threadId)).toEqual(["thr-s"]);
   });
 
   test("an oversized webhook body is refused unread past the cap, with or without a content-length", async () => {
@@ -367,13 +320,13 @@ describe("recovery (Done when 3)", () => {
 describe("a failed send and the catch-up (Done when 4)", () => {
   test("a failed send records nothing; ob ci main --notify then sends that run once", async () => {
     const r = await rig();
-    r.t3.fail = true;
+    r.failSend(true);
     await r.post("workflow_run", "d-1", runEvent());
     await r.settle();
     expect(count(r.db, "ci_main_notice")).toBe(0);
     expect(r.sent).toHaveLength(0);
 
-    r.t3.fail = false;
+    r.failSend(false);
     r.rest.runs["acme/app"] = [rawRun(), rawRun({ id: 98, conclusion: "success" }), rawRun({ id: 97, workflow_id: 8, name: "Docs", conclusion: "success" })];
     const first = await runCli(r.dbPath, ["ci", "main", "--notify"], {});
     expect(first.code).toBe(0);
@@ -385,30 +338,59 @@ describe("a failed send and the catch-up (Done when 4)", () => {
     expect(r.sent).toHaveLength(1);
   });
 
-  test("a send that still fails exits 1 so the job is a JOB FAILING alert", async () => {
+  test("a note the inbox refuses prints its line and a warning, exits 0, and the next run stores it", async () => {
     const r = await rig();
-    r.t3.fail = true;
+    r.failSend(true);
     r.rest.runs["acme/app"] = [rawRun()];
     const res = await runCli(r.dbPath, ["ci", "main", "--notify"]);
-    expect(res.code).toBe(1);
-    expect(res.out).toContain("notify: failed acme/app · CI run 100");
+    expect(res.code).toBe(0);
+    expect(res.out).toContain("notify: failed acme/app · CI run 100 -> sentinel-acme: the acme sentinel inbox did not take the note: connection refused");
+    expect(res.err).toContain("warning: 1 note(s) not stored; the next run retries");
     expect(count(r.db, "ci_main_notice")).toBe(0);
+    expect(r.sent).toHaveLength(0);
+    r.failSend(false);
+    expect((await runCli(r.dbPath, ["ci", "main", "--notify"])).code).toBe(0);
+    expect(r.sent).toHaveLength(1);
+    expect(count(r.db, "ci_main_notice")).toBe(1);
   });
 
-  test("ob ci main lists the latest push run per workflow; a repo with none, or no remote, is a named line", async () => {
+  test("a repo read error still exits 1 with --notify", async () => {
+    const r = await rig();
+    r.rest.runs["acme/app"] = [rawRun()];
+    r.rest.failRepo = "lone/site";
+    const res = await runCli(r.dbPath, ["ci", "main", "--notify"]);
+    expect(res.code).toBe(1);
+    expect(res.out).toContain("site: could not read");
+    expect(r.sent).toHaveLength(1);
+  });
+
+  test("a run whose notice row is lost is stored again under the same key, so the inbox keeps one message", async () => {
+    const r = await rig();
+    r.rest.runs["acme/app"] = [rawRun()];
+    expect((await runCli(r.dbPath, ["ci", "main", "--notify"])).code).toBe(0);
+    r.db.query("DELETE FROM ci_main_notice").run();
+    const again = await runCli(r.dbPath, ["ci", "main", "--notify"]);
+    expect(again.code).toBe(0);
+    expect(again.out).toContain("notify: told acme/app · CI run 100");
+    expect(r.sent).toHaveLength(1);
+  });
+
+  test("ob ci main lists the latest gate run per workflow; a repo with none, or no remote, is a named line", async () => {
     const r = await rig();
     r.rest.runs["acme/app"] = [
       rawRun({ id: 100, conclusion: "success" }),
       rawRun({ id: 99, conclusion: "failure" }),
       rawRun({ id: 98, workflow_id: 8, name: "Docs", conclusion: "success" }),
       rawRun({ id: 97, head_branch: "main", event: "workflow_dispatch", workflow_id: 9, name: "Manual" }),
+      rawRun({ id: 96, head_branch: "main", event: "pull_request", workflow_id: 10, name: "PR only" }),
     ];
     const res = await runCli(r.dbPath, ["ci", "main"]);
     expect(res.code).toBe(0);
     expect(res.out).toContain("app (acme/app)");
     expect(res.out).toMatch(/CI\s+success\s+abcdef1/);
     expect(res.out).toMatch(/Docs\s+success/);
-    expect(res.out).not.toContain("Manual");
+    expect(res.out).toMatch(/Manual\s+failure/); // a dispatch run is main's gate too
+    expect(res.out).not.toContain("PR only");
     expect(res.out).not.toMatch(/CI\s+failure/);
     expect(res.out).toContain("site: no runs on main");
     expect(res.out).toContain("notes: no GitHub remote recorded");
@@ -416,7 +398,7 @@ describe("a failed send and the catch-up (Done when 4)", () => {
 
     const json = JSON.parse((await runCli(r.dbPath, ["ci", "main", "--json", "--project", "app"])).out);
     expect(json).toHaveLength(1);
-    expect(json[0].runs.map((x: CiRun) => x.workflow)).toEqual(["CI", "Docs"]);
+    expect(json[0].runs.map((x: CiRun) => x.workflow)).toEqual(["CI", "Docs", "Manual"]);
 
     r.rest.failRepo = "lone/site";
     const failed = await runCli(r.dbPath, ["ci", "main"]);
@@ -514,23 +496,22 @@ describe("on Postgres", () => {
     store = await openStore({ kind: "postgres", connection: lease.options as unknown as Record<string, unknown> });
   });
 
-  test("a run is claimed once and a failed send removes the claim", async () => {
-    const t3 = { sent: [] as Sent[], fail: true };
-    const seam = fakeSeam(t3);
+  test("a run is claimed once, stored once in the sentinel inbox, and a refused note removes the claim", async () => {
     await store.q.insert(store.t.team).values({ name: "acme", created_at: AT });
     await store.q.insert(store.t.project).values({ id: "app", name: "app", kind: "side", git_remote: "git@github.com:acme/app.git", created_at: AT, team_name: "acme" });
-    await store.q.insert(store.t.agent).values({ id: "sentinel-acme", worktree: "/x", started_at: AT, heartbeat_at: AT, ttl_s: 86400, launcher: "t3", session_id: "thr-s" } as never);
-    const deps = { rest: fakeRest({ writes: [] }), registry: storeAgentRegistry(store), seam, sleep: async () => {} };
+    const rest = fakeRest({ writes: [] });
     const run: CiRun = { runId: "100", repo: "acme/app", workflowId: "7", workflow: "CI", branch: "main", event: "push", conclusion: "failure", sha: "abc", subject: "s", url: "u" };
-    expect((await handleRun(store, run, deps)).action).toBe("failed");
+    expect((await handleRun(store, run, { rest, send: refusing })).action).toBe("failed");
     expect(await store.q.select().from(store.t.ciMainNotice)).toHaveLength(0);
-    t3.fail = false;
-    const [a, b] = await Promise.all([handleRun(store, run, deps), handleRun(store, run, deps)]);
+    expect(await inbox(store)).toHaveLength(0);
+    const [a, b] = await Promise.all([handleRun(store, run, { rest }), handleRun(store, run, { rest })]);
     expect([a.action, b.action].sort()).toEqual(["already", "told"]);
-    expect(t3.sent).toHaveLength(1);
+    const sent = await inbox(store);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ team: "acme", role: "sentinel", from: "ci-main", clientKey: "ob-ci-red-100" });
     const green = { ...run, runId: "101", conclusion: "success" };
-    expect((await handleRun(store, green, deps)).action).toBe("recovered");
-    expect((await handleRun(store, { ...green, runId: "102" }, deps)).action).toBe("ignored");
-    expect(t3.sent).toHaveLength(2);
+    expect((await handleRun(store, green, { rest })).action).toBe("recovered");
+    expect((await handleRun(store, { ...green, runId: "102" }, { rest })).action).toBe("ignored");
+    expect(await inbox(store)).toHaveLength(2);
   });
 });

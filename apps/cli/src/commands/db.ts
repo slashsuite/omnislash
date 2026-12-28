@@ -11,6 +11,7 @@ import {
   statfsSync,
 } from "node:fs";
 import type { Ctx } from "../ctx.ts";
+import { dbInspect } from "./db-inspect.ts";
 import { dbClone } from "./db-clone.ts";
 import { UsageError, AppError } from "../errors.ts";
 import { print } from "../output.ts";
@@ -419,12 +420,13 @@ export async function cmdDb(ctx: Ctx): Promise<void> {
     snapshot(ctx);
     return;
   }
-  // OS-222: machine-local, opens no database (planExecution makes it `nodb`).
+  // planExecution routes inspect and clone through nodb so neither needs a tracker.
+  if (sub === "inspect") return dbInspect(ctx);
   if (sub === "clone") {
     await dbClone(ctx);
     return;
   }
-  throw new UsageError(`unknown db subcommand '${sub ?? ""}' (backup, snapshot, clone)`);
+  throw new UsageError(`unknown db subcommand '${sub ?? ""}' (backup, snapshot, clone, inspect)`);
 }
 
 /**

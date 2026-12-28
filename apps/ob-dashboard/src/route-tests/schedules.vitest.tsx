@@ -90,8 +90,9 @@ function jobs(): ScheduledJobWithRuns[] {
   ];
 }
 
-function show(list: ScheduledJobWithRuns[]) {
+function show(list: ScheduledJobWithRuns[], team?: string) {
   vi.spyOn(Route, "useLoaderData").mockReturnValue(list as never);
+  vi.spyOn(Route, "useSearch").mockReturnValue((team ? { team } : {}) as never);
   return render(<Schedules />);
 }
 
@@ -254,5 +255,13 @@ describe("the Schedules page (OS-312)", () => {
 
   it("colours the last status: succeeded positive, failed danger, running accent, skipped neutral", () => {
     expect([statusTone("succeeded"), statusTone("failed"), statusTone("running"), statusTone("skipped"), statusTone(null)]).toEqual(["positive", "danger", "accent", "neutral", "neutral"]);
+  });
+
+  it("passes the active team to schedule write calls when ?team= is set", async () => {
+    show([jobs()[0]!], "slash");
+    await act(async () => {
+      fireEvent.click(card("morning-brief").getByRole("button", { name: "Pause" }));
+    });
+    expect(writes.pauseSchedule).toHaveBeenCalledWith({ data: { name: "morning-brief", team: "slash" } });
   });
 });

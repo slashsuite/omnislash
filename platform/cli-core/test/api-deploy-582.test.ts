@@ -98,7 +98,7 @@ describe("API client: deploy (582)", () => {
     const s = stub({ "GET /deploys": { deploys: [ROW_LIVE] } });
     const r = await runCli(freshDbPath(), ["deploy", "status", "--json"], api(s));
     expect(r.code).toBe(0);
-    expect(JSON.parse(r.out)).toEqual([ROW_LIVE]);
+    expect(JSON.parse(r.out)).toEqual([{ ...ROW_LIVE, smoke: null }]);
   });
 
   test("`ob deploy record` POSTs the row and prints the outcome", async () => {
@@ -144,7 +144,7 @@ describe("API client: deploy (582)", () => {
     const r = await runCli(freshDbPath(), ["deploy", "frobnicate"], api(s));
     expect(r.code).toBe(2);
     expect(r.err).toContain("unknown deploy subcommand");
-    expect(r.err).toContain("status|record|run");
+    expect(r.err).toContain("status|record|run|smoke");
   });
 
   describe("`ob deploy run --ssh`", () => {

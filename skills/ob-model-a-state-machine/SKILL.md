@@ -3,6 +3,8 @@ name: ob-model-a-state-machine
 description: "Model a state machine in TLA+ and let TLC (the TLA+ model checker) find the shortest event path that breaks each rule, before or while changing it. Use when a ticket changes a lifecycle (a status column and its allowed moves, a lease, a handoff or close sequence, a queue claim), when a bug looks like two actors interleaving, or when asked to check a state machine, find race paths or model check something."
 ---
 
+**Ticket links.** In user-facing text, link every ticket mention, including repeats, table entries and both ends of a range. Show only the full ticket key. For ob, replace both REF tokens in `[REF](https://omnislash.madangryscientist.com:5070/tickets/REF)`. For other trackers use the ticket’s own URL. Preserve literal commands and code.
+
 # ob-model-a-state-machine
 
 It earns its place by finding something real. A 96 line model of the spinoff row and its ticket lease found three real breaks in 4 to 5 steps each (a second live row, a builder acting on a lease already taken, a handoff with no PR), every TLC run under 2 seconds. Tests had not reached any of them, because each needs two actors interleaving in an order nobody wrote a test for.

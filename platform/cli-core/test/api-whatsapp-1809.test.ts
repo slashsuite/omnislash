@@ -284,6 +284,7 @@ describe("the server half", () => {
 		await setConfig(store, "whatsapp_bridge_token_path", join(dir, ".bridge-token"));
 		await setConfig(store, "whatsapp_bridge_url", "http://bridge.test:8080");
 		await setConfig(store, "whatsapp_db_path", join(dir, "no-messages.db"));
+		await setConfig(store, "whatsapp_outbox_dir", join(dir, "outbox"));
 		try {
 			await fn({ store, sent, call });
 		} finally {
@@ -311,12 +312,13 @@ describe("the server half", () => {
 		});
 	});
 
-	test("send: a file reaches the bridge as a private temp path, is checked, and is gone afterwards", async () => {
+	test("send: a file reaches the bridge inside its outbox, is checked, and is gone afterwards", async () => {
 		await withApi(async ({ sent, call }) => {
 			const data_base64 = Buffer.from("pdf bytes").toString("base64");
 			const ok = await call("/whatsapp/send", { to: JID, body: "", confirm: true, file: { name: "invoice.pdf", data_base64 } });
 			expect(ok.status).toBe(200);
 			expect(sent[0]!.media).toBe("pdf bytes");
+			expect(sent[0]!.body.media_path!.startsWith(join(dir, "outbox") + "/")).toBe(true);
 			expect(sent[0]!.body.media_path!.endsWith("/invoice.pdf")).toBe(true);
 			expect(existsSync(sent[0]!.body.media_path!)).toBe(false);
 

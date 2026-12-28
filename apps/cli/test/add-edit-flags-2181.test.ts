@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { freshDbPath, runCli } from "./helpers.ts";
+import { freshDbPath, runCli, addProject } from "./helpers.ts";
 
 // OB-2181 — `ob add 'x' --body-file <file>` was accepted and silently dropped: the global parser knows
 // every command's flags, and `add` read only `--body`. The store path pinned here: --body-file is read
@@ -13,7 +13,16 @@ function scratch(): string {
 	return mkdtempSync(join(tmpdir(), "ob-2181-"));
 }
 
+// Every project belongs to a team, and `ob add` no longer registers one: register omnislash once per db.
+const registered = new Set<string>();
+async function ensureProject(db: string): Promise<void> {
+	if (registered.has(db)) return;
+	registered.add(db);
+	expect((await addProject((a) => runCli(db, a), "omnislash", "--kind", "side")).code).toBe(0);
+}
+
 async function addItem(db: string, args: string[]): Promise<string> {
+	await ensureProject(db);
 	const r = await runCli(db, ["add", ...args, "--project", "omnislash", "--json"]);
 	expect(r.code).toBe(0);
 	return JSON.parse(r.out).id as string;
@@ -60,6 +69,7 @@ describe("ob add and ob edit read --body-file on the store path (OB-2181)", () =
 			const file = join(dir, "body.md");
 			writeFileSync(file, "from file");
 			const db = freshDbPath();
+			await ensureProject(db);
 			const add = await runCli(db, ["add", "x", "--project", "omnislash", "--body", "a", "--body-file", file]);
 			expect(add.code).not.toBe(0);
 			expect(add.err).toContain("not both");
@@ -81,6 +91,7 @@ describe("ob add and ob edit read --body-file on the store path (OB-2181)", () =
 		try {
 			const missing = join(dir, "does-not-exist.md");
 			const db = freshDbPath();
+			await ensureProject(db);
 			const r = await runCli(db, ["add", "x", "--project", "omnislash", "--body-file", missing]);
 			expect(r.code).not.toBe(0);
 			expect(r.err).toContain(missing);
@@ -93,6 +104,7 @@ describe("ob add and ob edit read --body-file on the store path (OB-2181)", () =
 
 	test("a flag add does not take is refused by name, and nothing is created", async () => {
 		const db = freshDbPath();
+		await ensureProject(db);
 		const r = await runCli(db, ["add", "x", "--project", "omnislash", "--subject", "y"]);
 		expect(r.code).not.toBe(0);
 		expect(r.err).toContain("ob add does not take --subject");
@@ -124,6 +136,7 @@ describe("ob add and ob edit read --body-file on the store path (OB-2181)", () =
 describe("modifier and type-gated flags are refused unless their parent is present (OB-2181 review)", () => {
 	test("a detail flag on a task add is refused by name, and nothing is created", async () => {
 		const db = freshDbPath();
+		await ensureProject(db);
 		const r = await runCli(db, ["add", "x", "--project", "omnislash", "--choice", "c"]);
 		expect(r.code).not.toBe(0);
 		expect(r.err).toContain("ob add does not take --choice");
@@ -132,6 +145,7 @@ describe("modifier and type-gated flags are refused unless their parent is prese
 
 	test("--from without --triage is refused by name, and nothing is created", async () => {
 		const db = freshDbPath();
+		await ensureProject(db);
 		const r = await runCli(db, ["add", "x", "--project", "omnislash", "--from", "other"]);
 		expect(r.code).not.toBe(0);
 		expect(r.err).toContain("ob add does not take --from");
@@ -151,6 +165,7 @@ describe("modifier and type-gated flags are refused unless their parent is prese
 describe("per-type and per-parent gating, round 2 (OB-2181 review)", () => {
 	test("a decision-only flag on a roadmap is refused by name, and nothing is created", async () => {
 		const db = freshDbPath();
+		await ensureProject(db);
 		const r = await runCli(db, ["add", "--type", "roadmap", "r", "--project", "omnislash", "--choice", "c"]);
 		expect(r.code).not.toBe(0);
 		expect(r.err).toContain("ob add does not take --choice");
@@ -159,6 +174,7 @@ describe("per-type and per-parent gating, round 2 (OB-2181 review)", () => {
 
 	test("--link with --issue is refused by name before any GitHub call, and nothing is created", async () => {
 		const db = freshDbPath();
+		await ensureProject(db);
 		const r = await runCli(db, ["add", "x", "--project", "omnislash", "--issue", "--link", "https://github.com/a/b/issues/1"]);
 		expect(r.code).not.toBe(0);
 		expect(r.err).toContain("ob add does not take --link");

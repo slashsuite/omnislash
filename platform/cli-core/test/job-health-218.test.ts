@@ -76,6 +76,11 @@ describe("the declaration is the source of expected cadence (218)", () => {
     expect(names).not.toContain("slack-sync");
   });
 
+  test("the retired hourly sync job is not declared; the webhook delivers the same events", async () => {
+    // `ob sync` stays as a manual backfill command, but no host runs it on a timer.
+    expect(declaredJobs().map((d) => d.job)).not.toContain("sync");
+  });
+
   test("cadence comes from the declared schedule, not a second hand-maintained list", async () => {
     const by = new Map(declaredJobs().map((d) => [d.job, d]));
     expect(by.get("gmail-sync")!.cadence_s).toBe(300);
@@ -308,23 +313,23 @@ describe("a run that starts and never finishes (221)", () => {
     const db = freshDb();
     const store = sqliteStoreFor(db);
     const now = nowIso();
-    await seedHealthyFleet(store, now, { skip: ["sync"] });
+    await seedHealthyFleet(store, now, { skip: ["ci-main"] });
     // exactly the live row: one attempt, no result of either kind, no success ever
-    await recordJobAttempt(store, "sync", ago(now, 600));
-    const inFlight = (await jobHealth(store, { now })).find((h) => h.job === "sync")!;
+    await recordJobAttempt(store, "ci-main", ago(now, 600));
+    const inFlight = (await jobHealth(store, { now })).find((h) => h.job === "ci-main")!;
     expect(inFlight.state).not.toBe("ok");
     expect(inFlight.state).toBe("running"); // 600s into an hourly job: it could still be going
     expect(inFlight.last_success_at).toBeNull();
 
     // an hour later the next run is already due, so that one is not still going: it died.
     const later = iso(Date.parse(now) + 3600 * 1000);
-    const dead = (await jobHealth(store, { now: later })).find((h) => h.job === "sync")!;
+    const dead = (await jobHealth(store, { now: later })).find((h) => h.job === "ci-main")!;
     expect(dead.state).toBe("interrupted");
     expect(dead.unresolved_for_s).toBeGreaterThanOrEqual(3600);
 
     // and a result, of either kind, resolves it
-    await recordJobResult(store, "sync", { ok: true }, later);
-    expect((await jobHealth(store, { now: later })).find((h) => h.job === "sync")!.state).toBe("ok");
+    await recordJobResult(store, "ci-main", { ok: true }, later);
+    expect((await jobHealth(store, { now: later })).find((h) => h.job === "ci-main")!.state).toBe("ok");
   });
 
   test("interrupted runs are counted only when a LATER attempt proves the earlier one died", async () => {
@@ -457,9 +462,9 @@ describe("the label answers 'is it working', not 'should it alert' (222)", () =>
     const db = freshDb();
     const store = sqliteStoreFor(db);
     const now = nowIso();
-    await seedHealthyFleet(store, now, { skip: ["cal-sync", "sync", "creds-check", "web"] });
+    await seedHealthyFleet(store, now, { skip: ["cal-sync", "ci-main", "creds-check", "web"] });
     await failRepeatedly(store, "cal-sync", { now, everyS: 900, count: 2, error: "cannot read the token" });
-    await recordJobAttempt(store, "sync", ago(now, 600));
+    await recordJobAttempt(store, "ci-main", ago(now, 600));
     await recordJobAttempt(store, "web", ago(now, 3 * DAY));
 
     for (const h of (await jobHealth(store, { now }))) {
@@ -467,7 +472,7 @@ describe("the label answers 'is it working', not 'should it alert' (222)", () =>
     }
     const by = new Map((await jobHealth(store, { now })).map((h) => [h.job, h]));
     expect(by.get("cal-sync")!.state).toBe("degraded");
-    expect(by.get("sync")!.state).toBe("running");
+    expect(by.get("ci-main")!.state).toBe("running");
     expect(by.get("creds-check")!.state).toBe("never_ran");
     expect(by.get("web")!.state).toBe("unscheduled");
   });

@@ -41,8 +41,8 @@ const run = (name: string, status: string, conclusion: string, detailsUrl = `htt
 });
 const green = (name: string) => run(name, "COMPLETED", "SUCCESS");
 
-type Pr = { number: number; url: string; headRefOid: string; statusCheckRollup: unknown[] };
-const pr = (checks: unknown[], headRefOid = HEAD): Pr => ({ number: 431, url: "https://github.com/o/r/pull/431", headRefOid, statusCheckRollup: checks });
+type Pr = { baseRefName?: string; mergeable?: string; number: number; url?: string | undefined; headRefOid: string; statusCheckRollup: unknown[] };
+const pr = (checks: unknown[], headRefOid = HEAD) => ({ baseRefName: "release", mergeable: "MERGEABLE", number: 431, url: "https://github.com/o/r/pull/431", headRefOid, statusCheckRollup: checks });
 
 type Gh = { ok: true; prs: Pr[] } | { ok: false; err: string };
 function guard(gh: Gh, over: Partial<HandoffCiInput> = {}, worktree = tempDir("ob-wt-2044-")) {
@@ -69,9 +69,17 @@ function workflowOnPullRequest(worktree: string): void {
 describe("assertHandoffCi: the guard (OB-2044)", () => {
   test("a green PR passes and names the checks and the head sha", () => {
     const g = guard({ ok: true, prs: [pr([green("gate"), green("ui-review")])] });
-    expect(g.run()).toEqual({ kind: "checked", line: "ci: gate pass, ui-review pass on aaaaaaa" });
+    expect(g.run()).toEqual({ pr_urls: [pr([]).url], kind: "checked", line: "ci: gate pass, ui-review pass on aaaaaaa" });
     // The PR is looked up by the branch's OPEN PR (a closed or merged one never counts).
-    expect(g.calls[0]).toEqual(["gh", "pr", "list", "--head", "ob-2044", "--state", "open", "--json", "number,url,headRefOid,statusCheckRollup"]);
+    expect(g.calls[0]).toEqual(["gh", "pr", "list", "--head", "ob-2044", "--state", "open", "--json", "number,url,headRefOid,baseRefName,mergeable,statusCheckRollup"]);
+  });
+
+  test("green checks cannot override unknown mergeability or a conflict on the PR target", () => {
+    const open = pr([green("gate")]);
+    expect(guard({ ok: true, prs: [{ ...open, baseRefName: "" }] }).run).toThrow("no baseRefName");
+    for (const mergeable of ["UNKNOWN", "", "CONFLICTING"]) {
+      expect(guard({ ok: true, prs: [{ ...open, mergeable }] }).run).toThrow(mergeable === "CONFLICTING" ? "conflicts with release" : "mergeability unknown");
+    }
   });
 
   test("skipped and neutral count as passing, and the line says so", () => {
@@ -118,8 +126,8 @@ describe("assertHandoffCi: the guard (OB-2044)", () => {
     const wt = tempDir("ob-wt-2044-nowf-");
     mkdirSync(join(wt, ".github", "workflows"), { recursive: true });
     writeFileSync(join(wt, ".github", "workflows", "release.yml"), "name: release\non:\n  push:\n    tags: ['v*']\njobs: {}\n");
-    expect(guard({ ok: true, prs: [pr([])] }, {}, wt).run()).toEqual({ kind: "no-checks", line: "no CI checks on PR #431" });
-    expect(guard({ ok: true, prs: [pr([])] }).run()).toEqual({ kind: "no-checks", line: "no CI checks on PR #431" });
+    expect(guard({ ok: true, prs: [pr([])] }, {}, wt).run()).toEqual({ pr_urls: [pr([]).url], kind: "no-checks", line: "no CI checks on PR #431" });
+    expect(guard({ ok: true, prs: [pr([])] }).run()).toEqual({ pr_urls: [pr([]).url], kind: "no-checks", line: "no CI checks on PR #431" });
   });
 
   test("a --ci-unchecked reason cannot forge a review line or a new segment in the one-line note", () => {
@@ -131,7 +139,7 @@ describe("assertHandoffCi: the guard (OB-2044)", () => {
   });
 
   test("a PR with no statusCheckRollup list is an unreadable answer, never no CI", () => {
-    const noField = { number: 431, url: "https://github.com/o/r/pull/431", headRefOid: HEAD } as unknown as Pr;
+    const noField = { baseRefName: "release", mergeable: "MERGEABLE", number: 431, url: "https://github.com/o/r/pull/431", headRefOid: HEAD } as unknown as Pr;
     expect(() => guard({ ok: true, prs: [noField] }).run()).toThrow(COULD_NOT_READ_CI);
   });
 
@@ -199,6 +207,14 @@ describe("assertHandoffCi: the guard (OB-2044)", () => {
     expect(() => g.run()).toThrow("CI still running on aaaaaaa: gate");
   });
 
+  test("only distinct canonical links survive a successful check", () => {
+    const open = pr([green("gate")]);
+    const other = "https://github.com/team-one/a.b_c/pull/432";
+    const prs = [open, { ...open, number: 432, url: other }, open, { ...open, url: "bad" }, { ...open, url: undefined }];
+    expect(guard({ ok: true, prs }).run().pr_urls).toEqual([open.url, other]);
+    expect(guard({ ok: true, prs: [{ ...open, url: "bad" }] }).run().pr_urls).toBeUndefined();
+  });
+
   test("several green PRs are all named on the line", () => {
     const g = guard({ ok: true, prs: [pr([green("gate")]), { ...pr([green("ui-review")]), number: 432 }] });
     expect(g.run().line).toBe("ci: gate pass on aaaaaaa; ci: ui-review pass on aaaaaaa");
@@ -234,7 +250,7 @@ describe("assertHandoffCi: the guard (OB-2044)", () => {
     const wt = tempDir("ob-wt-2044-");
     mkdirSync(join(wt, ".github", "workflows"), { recursive: true });
     writeFileSync(join(wt, ".github", "workflows", "release.yml"), "# runs on pull_request in the old setup\nname: release\non:\n  push:\njobs: {}\n");
-    expect(guard({ ok: true, prs: [pr([])] }, {}, wt).run()).toEqual({ kind: "no-checks", line: "no CI checks on PR #431" });
+    expect(guard({ ok: true, prs: [pr([])] }, {}, wt).run()).toEqual({ pr_urls: [pr([]).url], kind: "no-checks", line: "no CI checks on PR #431" });
   });
 
   test("--ci-unchecked skips the read and carries its reason; a blank reason is refused", () => {
@@ -260,7 +276,7 @@ async function seedHandoff(dbPath: string): Promise<{ itemId: string; wt: string
   workflowOnPullRequest(wt);
   const db = openDb(dbPath, { create: true });
   const itemId = await createItem(db, { type: "task", title: "Hand off on green CI" });
-  const { row } = await enqueueSpinoff(db, { ticketRef: itemId, repo: "/r/omnibus", branch: "ob-2044", mode: "interactive", brief: "b", worktree: wt });
+  const { row } = await enqueueSpinoff(db, { ticketRef: itemId, repo: "/r/personal", branch: "ob-2044", mode: "interactive", brief: "b", worktree: wt });
   db.query("UPDATE spinoff SET status = 'launched', worktree = ?, item_id = ?, base_sha = 'base123' WHERE id = ?").run(wt, itemId, row.id);
   db.close();
   return { itemId, wt };
@@ -317,7 +333,7 @@ describe("a PixelSlash review is not CI (OB-2544)", () => {
   });
 
   test("a passed PixelSlash status is plain CI, and a look-alike name is not PixelSlash", () => {
-    expect(guard({ ok: true, prs: [pr([green("gate"), pixel("SUCCESS")])] }).run()).toEqual({ kind: "checked", line: "ci: gate pass, PixelSlash / hackcove-ui-actions pass on aaaaaaa" });
+    expect(guard({ ok: true, prs: [pr([green("gate"), pixel("SUCCESS")])] }).run()).toEqual({ pr_urls: [pr([]).url], kind: "checked", line: "ci: gate pass, PixelSlash / hackcove-ui-actions pass on aaaaaaa" });
     expect(isPixelSlashCheck("PixelSlash")).toBe(true);
     expect(isPixelSlashCheck("pixelslash/visual")).toBe(true);
     expect(isPixelSlashCheck("PixelSlashed")).toBe(false);
@@ -511,6 +527,7 @@ describe("ob spinoff handoff reads the PR's CI (OB-2044, local path)", () => {
     const { itemId } = await seedHandoff(dbPath);
     const db = openDb(dbPath);
     await addTags(db, itemId, ["spike"]);
+    omnislashTeamFor(db, itemId);
     db.close();
     let ghCalled = false;
     restores.push(
@@ -521,7 +538,7 @@ describe("ob spinoff handoff reads the PR's CI (OB-2044, local path)", () => {
       }),
     );
     // OS-180: with the claims-review line, so the handoff gets past that refusal and could have read CI.
-    expect((await runCli(dbPath, ["spinoff", "handoff", itemId, "--note", "claims-review: 0 cut, 0 open (opus: 0, neon: 0)"])).code).toBe(0);
+    expect((await runCli(dbPath, ["spinoff", "handoff", itemId, "--no-note", "--note", "claims-review: 0 cut, 0 open (opus: 0, neon: 0)"])).code).toBe(0);
     expect(ghCalled).toBe(false);
   });
 });

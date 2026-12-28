@@ -4,13 +4,30 @@ $schema: '../../.moon/cache/schemas/project.json'
 # (docs/spikes/state-machine-library.md). OS-169: cli and cli-coord call them (the shadow check), so they
 # depend on this project, not the other way round. OS-173: cli-coord's moveSpinoff moves by the spinoff
 # machine's events through src/apply.ts. The parity test still reads apps/cli/src/status.ts and
-# platform/cli-coord; every ob-ts task hashes the whole workspace, so a change there still re-runs it.
+# platform/cli-coord.
 tags: ['ob-ts']
 
 tasks:
+  lint:
+    inputs: &sources
+      - '**/*'
+      - '/apps/cli/src/**/*'
+      - '/platform/cli-coord/src/**/*'
+      - '/platform/cli-sources/src/**/*'
+      - '/platform/cli-whatsapp/src/**/*'
   test:
+    inputs:
+      - '**/*'
+      - '/apps/cli/src/**/*'
+      - '/platform/cli-coord/src/**/*'
+      - '/platform/cli-sources/src/**/*'
+      - '/platform/cli-whatsapp/src/**/*'
+      - '/skills/**/*'
+      - '/docs/role-state-machine.json'
+      - '/docs/role-state-machine.mmd'
     script: 'bun --bun vitest run ${OB_TEST_REPORT_DIR:+--reporter=default --reporter=junit --outputFile.junit=$OB_TEST_REPORT_DIR/state-machine.xml}'
   typecheck:
+    inputs: *sources
     command: 'bunx tsc --noEmit'
   # OS-174: writes docs/role-state-machine.json and .mmd from src/role.ts. `-- --check` writes nothing and
   # fails when the committed copies drift (ci.yml runs it). Never cached: it reads and writes files outside
@@ -25,5 +42,6 @@ tasks:
     script: 'bash model/tlc.sh'
     inputs:
       - 'model/**/*'
+      - 'moon.yml'
     options:
       cache: false

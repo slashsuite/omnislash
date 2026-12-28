@@ -3,6 +3,8 @@ name: ob-marketing-copy
 description: Write or change the copy on any marketing site of an ob project (slashslash.build, the Hack Cove site, future ones). Facts first, then an outline the owner approves in a copy file in the repo, several independent drafts, a persona knockout, the owner's pick, and a builder who transcribes it word for word. Use for a new page, a rewrite, a headline, a pitch, a product claim or a share card on a marketing site, or when a ticket asks a builder to write site copy.
 ---
 
+**Ticket links.** In user-facing text, link every ticket mention, including repeats, table entries and both ends of a range. Show only the full ticket key. For ob, replace both REF tokens in `[REF](https://omnislash.madangryscientist.com:5070/tickets/REF)`. For other trackers use the ticket’s own URL. Preserve literal commands and code.
+
 # ob-marketing-copy
 
 Copy written by a model alone came out poor, with four faults: facts and clarity, voice, structure, and pitch and audience. The causes, seen across the copy PRs of the Slash sites: builders wrote copy straight into code as part of feature work with no brief, there were no agreed facts per product (facts drifted: a developers page still called PixelSlash "open source (MIT)" a week after it moved to Elastic 2.0), tests policed wording and not meaning, and model personas were the only review. This process is the answer: copy that is reviewed and that makes sense.

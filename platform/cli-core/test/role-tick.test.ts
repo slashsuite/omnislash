@@ -9,11 +9,12 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { freshDbPath, runCli, type CliResult } from "../../../apps/cli/test/helpers.ts";
+import { freshDbPath, runCli, type CliResult, addProject } from "../../../apps/cli/test/helpers.ts";
 import { installFakeT3, type FakeT3Install } from "../../../apps/cli/test/fake-t3.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { __setT3Seam, storeAgentRegistry, worktreeRepoOf, type T3Seam } from "../../../apps/cli/src/t3/dispatch.ts";
 import { checkoutOf } from "../../../apps/cli/src/commands/t3-team.ts";
+import { T3Error } from "../../../apps/cli/src/t3/client.ts";
 import type { RoleMessage } from "../../../apps/cli/src/inbox.ts";
 import type { RoleRun } from "../../../apps/cli/src/role-run.ts";
 import { openStore, sqliteStoreFor, type Store } from "../../../apps/cli/src/db/store.ts";
@@ -32,6 +33,7 @@ import { nightLockedUntil } from "../../../apps/cli/src/role-deliver.ts";
 import { endNight, startNight } from "../../../apps/cli/src/night.ts";
 import { recordSpinoffCheck } from "../../cli-coord/src/spinoff-check.ts";
 import { eq } from "drizzle-orm";
+import { t3BaseUrl } from "../../../apps/cli/src/t3/client.ts";
 
 /** The checkout a role run opens in: this repo, which the fake T3 lists as a project. */
 const REPO = worktreeRepoOf(checkoutOf(process.cwd())) ?? checkoutOf(process.cwd());
@@ -85,8 +87,7 @@ interface Harness {
 
 /** Team `t` with project `tickp`, whose checkout is this repo. */
 async function setup(h: Harness): Promise<void> {
-  expect((await h.run(["project", "add", "tickp", "--kind", "side"])).code).toBe(0);
-  expect((await h.run(["t3", "team", "add", "t", "--projects", "tickp"])).code).toBe(0);
+  expect((await addProject(h.run, "tickp", "--kind", "side", "--team", "t")).code).toBe(0);
   await setConfig(h.store, "repo_checkouts", JSON.stringify({ tickp: REPO }));
 }
 
@@ -280,8 +281,7 @@ describe("ob role tick, locally", () => {
   test("idle projects: a blocked top item or one with no go check gives nothing; a dispatch-ready one gives a finding", async () => {
     const h = await local();
     t3();
-    for (const p of ["tickq", "tickr"]) expect((await h.run(["project", "add", p, "--kind", "side"])).code).toBe(0);
-    expect((await h.run(["t3", "team", "join", "t", "tickq", "tickr"])).code).toBe(0);
+    for (const p of ["tickq", "tickr"]) expect((await addProject(h.run, p, "--kind", "side", "--team", "t")).code).toBe(0);
     // tickp: its only item is blocked. tickq: Drilled and Done when, but no check. tickr: dispatch-ready.
     const blocked = await dispatchReady(h.store, "tickp", "blocked work");
     expect((await h.run(["block", blocked, "--reason", "waiting"])).code).toBe(0);
@@ -370,9 +370,8 @@ describe("ob role tick, locally", () => {
   test("a team whose checkout is not on this machine prints its skip line and the next team still runs", async () => {
     const h = await local();
     t3();
-    expect((await h.run(["project", "add", "nowhere-os67", "--kind", "side"])).code).toBe(0);
     // `a` sorts before `t`, so the skipped team comes first and `t` still runs after it.
-    expect((await h.run(["t3", "team", "add", "a", "--projects", "nowhere-os67"])).code).toBe(0);
+    expect((await addProject(h.run, "nowhere-os67", "--kind", "side", "--team", "a")).code).toBe(0);
     await building(h.store, "TP-1", ago(61));
     const res = await h.run(["role", "tick"]);
     expect(res.code).toBe(0);
@@ -412,8 +411,241 @@ describe("ob role tick with a live bound thread", () => {
   });
 });
 
+describe("ob role tick with a run open on another machine", () => {
+  test("role tick on a machine sharing a loopback T3 with another machine's open architect run writes the idle-repo message, leaves it unread and opens no second run", async () => {
+    const h = await local();
+    const f = t3();
+    expect((await h.run(["role", "start", "t", "architect"])).code).toBe(0);
+    // The run belongs to another machine whose T3 has the same loopback URL as this one.
+    const [opened] = await runs(h.store);
+    expect(opened!.t3_host).toBe(t3BaseUrl());
+    await h.store.q.update(h.store.t.roleRun).set({ machine: "other-box" }).where(eq(h.store.t.roleRun.id, opened!.id));
+    // Its thread lives on the other box, so this T3 refuses to read it, as on the day of the incident.
+    f.threads.splice(f.threads.findIndex((th) => th.threadId === opened!.thread_id), 1);
+    await dispatchReady(h.store, "tickp", "ready work");
+    const res = await h.run(["role", "tick"]);
+    expect(res.err).toBe("");
+    expect(res.code).toBe(0);
+    expect(res.out).toContain("run 1 is open on other-box; message stored");
+    const rows = await messages(h.store);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.client_key).toStartWith("tick:t:idle-repo:tickp:");
+    expect(rows[0]!.read_by).toBeNull();
+    const open = await runs(h.store);
+    expect(open.map((r) => [r.id, r.ended_at])).toEqual([[1, null]]);
+    expect(f.launches).toHaveLength(1);
+    expect(f.sends).toHaveLength(0);
+  });
+});
+
 describe("ob role tick, over the API", () => {
   test("a builder with a 61 minute old heartbeat: one tick row and one run; a second tick writes and starts nothing", () => withApi(staleBuilder), 60_000);
+});
+
+/** Run 1, the architect's, opened by `ob role start`, its thread quiet and its last turn `mins` minutes ago. */
+async function quietRun(h: Harness, f: FakeT3Install, mins: number): Promise<RoleRun> {
+  expect((await h.run(["role", "start", "t", "architect"])).code).toBe(0);
+  const [run] = await runs(h.store);
+  const thread = f.threads.find((th) => th.threadId === run!.thread_id)!;
+  thread.status = "idle";
+  thread.activeRunId = null;
+  await h.store.q.update(h.store.t.roleRun).set({ started_at: ago(mins) }).where(eq(h.store.t.roleRun.id, run!.id));
+  return run!;
+}
+
+async function addStep(h: Harness, body: string, role = "architect"): Promise<number> {
+  const res = await h.run(["role", "next", "t", role, "add", body, "--ticket", "APP-12", "-q"]);
+  expect(res.err).toBe("");
+  expect(res.code).toBe(0);
+  return Number(res.out.trim());
+}
+
+async function stepRows(store: Store): Promise<Array<{ id: number; sent_runs: string; closed_at: string | null }>> {
+  const t = store.t.roleStep;
+  return (await store.q.select().from(t).orderBy(t.id)) as Array<{ id: number; sent_runs: string; closed_at: string | null }>;
+}
+
+const stepStart = async (h: Harness) => {
+  const f = t3();
+  const id = await addStep(h, "rebase the open branches");
+  const res = await h.run(["role", "tick"]);
+  expect(res.err).toBe("");
+  expect(res.code).toBe(0);
+  expect(res.out).toContain(`role tick t: wrote #1 architect next steps #${id}`);
+  expect(res.out).toContain("role tick t architect: run 1 opened");
+  expect(f.launches).toHaveLength(1);
+  expect(f.launches[0]!.message).toContain(`#${id} rebase the open branches [APP-12]`);
+  const [msg] = await messages(h.store);
+  expect(msg).toMatchObject({ from_actor: "ob role tick", client_key: `role-step:t:architect:${id}:none@0`, read_by: "role-run-1" });
+  expect((await stepRows(h.store)).map((s) => s.sent_runs)).toEqual(["[1]"]);
+};
+
+describe("ob role tick sends a role its planned next steps", () => {
+  test("a quiet run 15 minutes after its last turn gets the step once; a second tick sends nothing more", async () => {
+    const h = await local();
+    const f = t3();
+    const run = await quietRun(h, f, 15);
+    const id = await addStep(h, "check the deploy");
+    const first = await h.run(["role", "tick"]);
+    expect(first.err).toBe("");
+    expect(first.code).toBe(0);
+    expect(first.out).toContain(`role tick t: wrote #1 architect next steps #${id}`);
+    expect(f.sends).toHaveLength(1);
+    expect(f.sends[0]!.threadId).toBe(run.thread_id!);
+    expect(f.sends[0]!.message).toContain(`#${id} check the deploy [APP-12]`);
+    expect(f.sends[0]!.message).toContain("ob role next t architect done <id>");
+    expect(await messages(h.store)).toMatchObject([{ client_key: `role-step:t:architect:${id}:${run.id}`, read_by: `role-run-${run.id}` }]);
+    expect((await stepRows(h.store)).map((s) => s.sent_runs)).toEqual([`[${run.id}]`]);
+
+    const second = await h.run(["role", "tick"]);
+    expect(second.code).toBe(0);
+    expect(second.out).toContain("role tick t: nothing new");
+    expect(f.sends).toHaveLength(1);
+    expect(await messages(h.store)).toHaveLength(1);
+    expect(f.launches).toHaveLength(1);
+  });
+
+  test("a quiet run 10 minutes after its last turn gets nothing", async () => {
+    const h = await local();
+    const f = t3();
+    await quietRun(h, f, 10);
+    await addStep(h, "check the deploy");
+    const res = await h.run(["role", "tick"]);
+    expect(res.code).toBe(0);
+    expect(res.out).toContain("role tick t: nothing new");
+    expect(f.sends).toHaveLength(0);
+    expect(await messages(h.store)).toEqual([]);
+    expect((await stepRows(h.store)).map((s) => s.sent_runs)).toEqual(["[]"]);
+  });
+
+  test("a run with a turn in flight gets nothing, however old its start", async () => {
+    const h = await local();
+    const f = t3();
+    const run = await quietRun(h, f, 30);
+    f.threads.find((th) => th.threadId === run.thread_id)!.status = "running";
+    await addStep(h, "check the deploy");
+    const res = await h.run(["role", "tick"]);
+    expect(res.code).toBe(0);
+    expect(f.sends).toHaveLength(0);
+    expect(await messages(h.store)).toEqual([]);
+  });
+
+  test("a role with no open run and an open step gets a started run, and the step records it", async () => {
+    await stepStart(await local());
+  });
+
+  test("a step outlives an idle end: the next tick starts a second run, and after two runs it is not sent again", async () => {
+    const h = await local();
+    const f = t3();
+    const id = await addStep(h, "rebase the open branches");
+    const endRun = (runId: number) =>
+      h.store.q.update(h.store.t.roleRun).set({ ended_at: new Date().toISOString(), end_reason: "idle" }).where(eq(h.store.t.roleRun.id, runId));
+    expect((await h.run(["role", "tick"])).code).toBe(0);
+    await endRun(1);
+
+    const second = await h.run(["role", "tick"]);
+    expect(second.err).toBe("");
+    expect(second.code).toBe(0);
+    expect(second.out).toContain(`role tick t: wrote #2 architect next steps #${id}`);
+    expect(f.launches).toHaveLength(2);
+    expect((await messages(h.store)).map((m) => m.client_key)).toEqual([`role-step:t:architect:${id}:none@0`, `role-step:t:architect:${id}:none@1`]);
+    expect((await stepRows(h.store)).map((s) => s.sent_runs)).toEqual(["[1,2]"]);
+    await endRun(2);
+
+    const third = await h.run(["role", "tick"]);
+    expect(third.code).toBe(0);
+    expect(f.launches).toHaveLength(2);
+    expect(await messages(h.store)).toHaveLength(2);
+    expect((await h.run(["role", "next", "t", "architect"])).out).toContain("sent twice, not done");
+  });
+
+  test("a T3 read that fails is a warning for that role, and the rest of the tick still runs", async () => {
+    const h = await local();
+    const f = t3();
+    await quietRun(h, f, 30);
+    await addStep(h, "check the deploy");
+    const read = f.seam.read;
+    f.seam.read = async () => {
+      throw new Error("T3 is out of reach");
+    };
+    try {
+      const res = await h.run(["role", "tick"]);
+      expect(res.err).toContain("role tick t: steps: architect: T3 is out of reach");
+      // The findings pass still ran; the exit 1 is the end pass, which could not check the run either.
+      expect(res.out).toContain("role tick t: nothing new");
+      expect(res.out).toContain("role tick t architect: run 1 not checked (T3 is out of reach)");
+      expect(res.code).toBe(1);
+      expect(await messages(h.store)).toEqual([]);
+    } finally {
+      f.seam.read = read;
+    }
+  });
+
+  test("a step already sent to two runs is not sent again, and no T3 call is made", async () => {
+    const h = await local();
+    const id = await addStep(h, "check the deploy");
+    await h.store.q.update(h.store.t.roleStep).set({ sent_runs: "[1,2]" }).where(eq(h.store.t.roleStep.id, id));
+    const seam = countingSeam();
+    let res: CliResult;
+    try {
+      res = await h.run(["role", "tick"]);
+    } finally {
+      seam.restore();
+    }
+    expect(res.code).toBe(0);
+    expect(res.out.trim()).toBe("role tick t: nothing new");
+    expect(seam.calls).toEqual([]);
+    expect(await messages(h.store)).toEqual([]);
+    // The brief still lists it, marked, until it is closed.
+    expect((await h.run(["role", "next", "t", "architect"])).out).toContain("sent twice, not done");
+  });
+
+  test("under the night lock an open step writes, starts and sends nothing", async () => {
+    const h = await local();
+    await addStep(h, "check the deploy");
+    lock(`${new Date(Date.now() + 6 * 60 * MIN).toISOString()}\n`);
+    const seam = countingSeam();
+    let res: CliResult;
+    try {
+      res = await h.run(["role", "tick"]);
+    } finally {
+      seam.restore();
+    }
+    expect(res.code).toBe(0);
+    expect(res.out.trim()).toBe("role tick t: nothing new");
+    expect(seam.calls).toEqual([]);
+    expect(await messages(h.store)).toEqual([]);
+    expect(await runs(h.store)).toEqual([]);
+  });
+
+  test("a closed step is not sent", async () => {
+    const h = await local();
+    const id = await addStep(h, "check the deploy");
+    expect((await h.run(["role", "next", "t", "architect", "done", String(id)])).code).toBe(0);
+    const seam = countingSeam();
+    let res: CliResult;
+    try {
+      res = await h.run(["role", "tick"]);
+    } finally {
+      seam.restore();
+    }
+    expect(res.out.trim()).toBe("role tick t: nothing new");
+    expect(seam.calls).toEqual([]);
+    expect(await messages(h.store)).toEqual([]);
+  });
+
+  test("a sentinel step starts the sentinel, not the architect", async () => {
+    const h = await local();
+    const f = t3();
+    const id = await addStep(h, "watch the merge order", "sentinel");
+    const res = await h.run(["role", "tick"]);
+    expect(res.code).toBe(0);
+    expect(res.out).toContain(`role tick t: wrote #1 sentinel next steps #${id}`);
+    expect((await runs(h.store)).map((r) => r.role)).toEqual(["sentinel"]);
+    expect(f.launches).toHaveLength(1);
+  });
+
+  test("over the API: a role with no open run and an open step gets a started run", () => withApi(stepStart), 60_000);
 });
 
 describe("tickFindings on a fixed clock", () => {
@@ -648,8 +880,7 @@ describe("role tick conflicts when the send to the loser's thread fails", () => 
     const dbPath = freshDbPath();
     const store = sqliteStoreFor(openDb(dbPath, { create: true }));
     const run = (args: string[]) => runCli(dbPath, args);
-    expect((await run(["project", "add", "cfp", "--kind", "side"])).code).toBe(0);
-    expect((await run(["t3", "team", "add", "t", "--projects", "cfp"])).code).toBe(0);
+    expect((await addProject(run, "cfp", "--kind", "side", "--team", "t")).code).toBe(0);
     await setConfig(store, "repo_checkouts", JSON.stringify({ cfp: clone }));
     for (const [i, [ref, name, priority]] of ([["APP-1", "a", PRIORITY_HIGH], ["APP-2", "b", PRIORITY_CRITICAL]] as const).entries()) {
       const id = await createItem(store, { type: "task", title: ref, body: "b", projectId: "cfp", priority });
@@ -737,4 +968,59 @@ describe("role tick conflicts when the send to the loser's thread fails", () => 
     expect(fake!.sends.filter((s) => s.threadId === "bt-1")).toHaveLength(1);
     expect((await sentinel(w.store)).filter((m) => m.client_key?.startsWith("resume:"))).toHaveLength(1);
   }, 60_000);
+});
+
+for (const api of [false, true]) {
+  test(`context refusal recovers once on a note alone and then requires manual start (api=${api})`, async () => {
+    const check = async (h: Harness) => {
+      const f = t3();
+      const start = ["role", "start", "t", "architect"];
+      expect((await h.run(start)).code).toBe(0);
+      expect((await h.run(["role", "note", "t", "architect", "--body", "pending note"])).code).toBe(0);
+      const launch = f.seam.launch;
+      let calls = 0;
+      f.seam.launch = async () => { calls++; throw new T3Error("refused", "private upstream text"); };
+      const ended = await h.run(["role", "end", "t", "architect", "--reason", "context", "--json"]);
+      expect(ended.code).toBe(1);
+      expect(ended.out).not.toContain("private upstream text");
+      expect(JSON.parse(ended.out).run.end_reason).toBe("context");
+      expect(calls).toBe(1);
+      const tick = ["role", "tick", "--team", "t", "--json"];
+      expect((await h.run(tick)).code).toBe(1);
+      const exhausted = await h.run(tick);
+      expect(exhausted.code).toBe(0);
+      expect(exhausted.out).toContain("recovery exhausted");
+      expect(calls).toBe(2);
+      expect((await runs(h.store))[0]!.note_shown_at).toBeNull();
+      const sent = await h.run(["send", "t", "architect", "queued during recovery", "--json"]);
+      expect(sent.code).toBe(0);
+      expect(JSON.parse(sent.out).delivery.kind).toBe("held");
+      expect((await messages(h.store))[0]!.read_at).toBeNull();
+      f.seam.launch = launch;
+      expect((await h.run(start)).code).toBe(0);
+      expect(f.launches.at(-1)!.message).toContain("pending note");
+    };
+    if (api) await withApi(check);
+    else await check(await local());
+  });
+}
+
+test("ambiguous response keeps the marker until the exact launch is found", async () => {
+  const h = await local();
+  const f = t3();
+  await h.run(["role", "start", "t", "architect"]);
+  const launch = f.seam.launch;
+  f.seam.launch = async input => {
+    await launch(input);
+    throw new T3Error("unreachable", "timeout");
+  };
+  expect((await h.run(["role", "end", "t", "architect", "--reason", "context"])).code).toBe(1);
+  const thread = f.threads.pop()!;
+  const tick = ["role", "tick", "--team", "t"];
+  expect((await h.run(tick)).code).toBe(1);
+  expect((await runs(h.store))[1]!.thread_id).toBeNull();
+  f.threads.push(thread);
+  expect((await h.run(tick)).code).toBe(0);
+  expect((await runs(h.store))[1]!.thread_id).toBe(thread.threadId);
+  expect(f.launches).toHaveLength(2);
 });

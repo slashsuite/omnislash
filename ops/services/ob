@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /usr/local/bin/bun --no-env-file /opt/omnislash/apps/cli/src/index.ts "$@"

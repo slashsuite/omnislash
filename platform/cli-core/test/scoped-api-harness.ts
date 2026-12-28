@@ -7,7 +7,7 @@ import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
 import { createObApi, type ObApiDeps } from "../../../apps/cli/src/api/server.ts";
 import { OB_API_PREFIX, OB_API_SCOPABLE_FAMILIES } from "../../../apps/cli/src/api/contract.ts";
 import { loadScopedTokens, sha256Hex, type ScopedTokenEntry } from "../../../apps/cli/src/api/scoped-tokens.ts";
-import { registerProject } from "../../../apps/cli/src/project.ts";
+import { registerTestProject } from "../../../apps/cli/test/helpers.ts";
 
 export const ADMIN_TOKEN = "an-admin-bearer-token-that-is-long-enough";
 
@@ -66,8 +66,8 @@ export async function withScopedApi(
     return { status: res.status, body, text };
   };
   try {
-    await registerProject(store, { name: "alpha", kind: "side" });
-    await registerProject(store, { name: "beta", kind: "side" });
+    await registerTestProject(store, { name: "alpha", kind: "side" });
+    await registerTestProject(store, { name: "beta", kind: "side" });
     await fn({ store, call, api });
   } finally {
     await store.close();

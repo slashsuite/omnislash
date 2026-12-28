@@ -2,10 +2,9 @@
 // instead of silently resolving to the internal id (`ob note 149` wrote to OB-142; `ob spinoff 1750` launched
 // a builder for HC-32). In-process against a fresh SQLite database.
 import { describe, expect, test } from "bun:test";
-import { freshDb, freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
+import { freshDb, freshDbPath, runCli, registerTestProject } from "../../../apps/cli/test/helpers.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { createItem, getItem } from "../../../apps/cli/src/items.ts";
-import { registerProject } from "../../../apps/cli/src/project.ts";
 import { bareNumberCollision } from "../../../apps/cli/src/refs.ts";
 import { refuseAmbiguousDispatchRef } from "../../cli-coord/src/spinoff-item.ts";
 
@@ -13,7 +12,7 @@ import { refuseAmbiguousDispatchRef } from "../../cli-coord/src/spinoff-item.ts"
 async function drifted() {
   const dbPath = freshDbPath();
   const db = openDb(dbPath);
-  await registerProject(db, { name: "pixelslash", kind: "side" });
+  await registerTestProject(db, { name: "pixelslash", kind: "side" });
   const ps = await createItem(db, { type: "task", title: "ps one", projectId: "pixelslash" });
   const a = await createItem(db, { type: "task", title: "ob one" });
   const b = await createItem(db, { type: "task", title: "ob two" });

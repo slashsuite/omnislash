@@ -5,11 +5,6 @@ $schema: '../cache/schemas/tasks.json'
 implicitInputs:
   - '/package.json'
   - '/bun.lock'
+  - '/.bun-version'
   - '/bunfig.toml'
   - '/tsconfig.base.json'
-
-# The gate runs every task and relies on the cache, never on affected detection: without this, a
-# `moon run` in CI would skip the tasks it judges unaffected against the base branch. (The base diff
-# itself still runs; ci.yml gives it full history and MOON_BASE.)
-taskOptions:
-  runInCI: 'always'

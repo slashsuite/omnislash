@@ -181,3 +181,27 @@ describe("start, close and rank go through the passed functions", () => {
     expect(await screen.findByText("rank 3")).toBeTruthy();
   });
 });
+
+describe("ticket pull requests", () => {
+  it("links short numbers beside their repositories above the body", async () => {
+    const url = "https://github.com/acme/web/pull/43";
+    byId.A = detail({ body: "Release notes", detail: { pr_url: url }, prs: [
+      { pr: "acme/web#43", url, latest_type: "land", ts: null },
+      { pr: "acme/api#43", url: null, latest_type: "review", ts: null },
+    ] });
+    await open("A");
+    const link = screen.getByRole("link", { name: "#43" });
+    expect(link.getAttribute("href")).toBe(url);
+    expect(link.closest("li")?.textContent).toContain("acme/web");
+    expect(screen.getByText("acme/api").closest("li")?.textContent).toContain("#43");
+    expect(screen.queryByText(url)).toBeNull();
+    expect(link.compareDocumentPosition(screen.getByText("Release notes")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("keeps an explicit empty list", async () => {
+    byId.A = detail({});
+    await open("A");
+    expect(screen.getByRole("heading", { name: "Pull requests" })).toBeTruthy();
+    expect(screen.getByText("No pull requests")).toBeTruthy();
+  });
+});

@@ -23,6 +23,7 @@ for s in skills/*/; do ln -sfn "$PWD/${s%/}" ~/.claude/skills/; done
 ```
 
 Run either from the root of your OmniSlash checkout. A linked skill follows the checkout, so a `git pull` updates it.
+After a skill is added or renamed, run `ob skills doctor --fix` to install the new name.
 
 ## What is here
 
@@ -53,11 +54,13 @@ Run either from the root of your OmniSlash checkout. A linked skill follows the 
 | `ob-morning-planning` | Writes the day report and retro a night without good night skipped, then runs good morning |
 | `ob-marketing-copy` | Writes marketing site copy from agreed facts, through an approved outline, drafts and a persona knockout |
 | `ob-new-project` | Scaffolds a new project on the standard stack, with the stack's standard and template |
+| `ob-project-create` | Creates a Projects project and answers its Intake questions from the discussion |
 | `ob-wire-ob-architect-into-a-repo` | Sets up another repo so the architect, its plugins and `ob agents` work in it |
 | `ob-live-proof-local-tracker` | Runs a real end-to-end `ob` proof against a throwaway tracker, never the live one |
 | `ob-take-a-site-to-production` | Takes a website live on its real domain, or audits one that is, ending on a go-live report |
 | `ob-architect` | Primes a thread as a team's architect: plans, drills and dispatches every build, then gates and merges |
-| `ob-add-a-second-theme-to-a-tailwind-v4-app` | Adds a dark or other second theme to a Tailwind v4 app through role-named tokens |
+| `add-tailwind-theme` | Adds a dark or other second theme to a Tailwind v4 app through role-named tokens |
+| `ob-add-a-second-theme-to-a-tailwind-v4-app` | Deprecated alias; forwards to `add-tailwind-theme` |
 | `ob-deploy-a-worker-on-a-subdomain-of-a-live-zone` | Deploys a Cloudflare Worker to a subdomain of a live zone, with credentials from `ob secret` |
 | `ob-model-a-state-machine` | Models a lifecycle in TLA+ so TLC finds the shortest path that breaks each rule |
 | `ob-unattended-job-exit-codes` | The exit-code contract for a cron job, timer or watcher |

@@ -5,7 +5,7 @@ import { Database } from "bun:sqlite";
 import { hostname } from "node:os";
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, test } from "bun:test";
-import { freshDbPath, runCli, type CliResult } from "../../../apps/cli/test/helpers.ts";
+import { addProject, freshDbPath, runCli, type CliResult } from "../../../apps/cli/test/helpers.ts";
 import { installFakeT3, type FakeT3Install } from "../../../apps/cli/test/fake-t3.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { run as runOb } from "../../../apps/cli/src/cli.ts";
@@ -14,7 +14,7 @@ import { t3BaseUrl, T3Error, T3_BASE_URL_ENV } from "../../../apps/cli/src/t3/cl
 import { checkoutOf } from "../../../apps/cli/src/commands/t3-team.ts";
 import { teamHandoffTarget } from "../../../apps/cli/src/team.ts";
 import { roleRunRequestId } from "../../../apps/cli/src/commands/role.ts";
-import { openRoleRuns, updateRoleRun, type RoleRun } from "../../../apps/cli/src/role-run.ts";
+import { openRoleRuns, runPlace, updateRoleRun, type RoleRun } from "../../../apps/cli/src/role-run.ts";
 import { openStore, sqliteStoreFor, type Store } from "../../../apps/cli/src/db/store.ts";
 import { leaseStatus } from "../../cli-coord/src/lease.ts";
 import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
@@ -174,6 +174,39 @@ async function bindSeat(store: Store, f: FakeT3Install, role = "architect", thre
 
 const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
   [
+    "context end immediately opens one successor with note and steps, manual start reuses it",
+    async h => {
+      const f = t3();
+      expect((await addProject(h.run, "rotation", "--kind", "side", "--team", "t")).code).toBe(0);
+      const start = ["role", "start", "t", "architect"];
+      expect((await h.run(start)).code).toBe(0);
+      expect((await h.run(["role", "note", "t", "architect", "--body", "handover text"])).code).toBe(0);
+      expect((await h.run(["role", "next", "t", "architect", "add", "finish this"])).code).toBe(0);
+      f.seam.pin = async () => { throw new Error("private upstream detail"); };
+      const result = await h.run(["role", "end", "t", "architect", "--reason", "context", "--json"]);
+      expect(result.code).toBe(0);
+      expect(JSON.parse(result.out)).toMatchObject({ run: { id: 1, end_reason: "context" }, handoff: { successorRunId: 2, pinWarning: "successor could not be pinned" } });
+      expect(result.out).not.toContain("private upstream detail");
+      expect(f.launches[1]!.message).toContain("handover text");
+      expect(f.launches[1]!.message).toContain("finish this");
+      expect((await h.runTwo(start, start)).codes).toEqual([0, 0]);
+      expect(f.launches).toHaveLength(2);
+      expect((await openRoleRuns(h.store, "t"))[0]!.id).toBe(2);
+      expect((await h.run(["role", "end", "t", "architect"])).code).toBe(0);
+      expect(f.launches).toHaveLength(2);
+    },
+  ],
+  [
+    "an empty team ends without launching a context successor",
+    async h => {
+      const f = t3();
+      await h.run(["role", "start", "t", "architect"]);
+      const result = await h.run(["role", "end", "t", "architect", "--reason", "context"]);
+      expect(result.out).toContain("skipReason=empty team");
+      expect(f.launches).toHaveLength(1);
+    },
+  ],
+  [
     "with no open run, start opens a run even when the bound agent row's thread is live, and points the row at the run",
     async (h) => {
       const f = t3();
@@ -231,6 +264,70 @@ const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
       // The other start either read the run after its thread was recorded (reused) or while it was launching (refused).
       const reported = both.out.includes(`run ${id} is open, thread t3-1`) || both.err.includes(`run ${id} for t architect has no thread yet`);
       expect(reported).toBe(true);
+    },
+  ],
+  [
+    "a thread missing on a first read keeps the run: role start refuses with the role end hint and launches nothing",
+    async (h) => {
+      const f = t3();
+      expect((await h.run(["role", "start", "t", "architect"])).code).toBe(0);
+      f.threads.splice(0);
+      const again = await h.run(["role", "start", "t", "architect"]);
+      expect(again.code).toBe(1);
+      expect(again.err).toContain("run 1 for t architect has a missing thread t3-1 (first seen ");
+      expect(again.err).toContain("`ob role end t architect`");
+      expect(f.launches).toHaveLength(1);
+      const [run] = await runs(h.store);
+      expect(run).toMatchObject({ id: 1, ended_at: null });
+      expect(run!.missing_since).not.toBeNull();
+      const status = await h.run(["role", "status", "t"]);
+      expect(status.out).toContain(`thread t3-1 gone, missing since ${run!.missing_since}`);
+    },
+  ],
+  [
+    "ob t3 <role> <team> refuses the same way on a first miss and opens no second run",
+    async (h) => {
+      const f = t3();
+      expect((await h.run(["role", "start", "t", "architect"])).code).toBe(0);
+      f.threads.splice(0);
+      const again = await h.run(["t3", "architect", "t"]);
+      expect(again.code).toBe(1);
+      expect(again.err).toContain("has a missing thread t3-1");
+      expect(again.err).toContain("`ob role end t architect`");
+      expect(f.launches).toHaveLength(1);
+      expect((await runs(h.store)).map((r) => [r.id, r.ended_at])).toEqual([[1, null]]);
+    },
+  ],
+  [
+    "a thread that is live again clears missing_since and the run is reused",
+    async (h) => {
+      const f = t3();
+      expect((await h.run(["role", "start", "t", "architect"])).code).toBe(0);
+      const t = h.store.t.roleRun;
+      await h.store.q.update(t).set({ missing_since: new Date().toISOString() }).where(eq(t.id, 1));
+      expect((await h.run(["role", "status", "t"])).code).toBe(0);
+      expect((await runs(h.store))[0]).toMatchObject({ missing_since: null });
+      await h.store.q.update(t).set({ missing_since: new Date().toISOString() }).where(eq(t.id, 1));
+      const again = await h.run(["role", "start", "t", "architect"]);
+      expect(again.code, again.err).toBe(0);
+      expect(again.out).toContain("run 1 is open, thread t3-1");
+      expect(f.launches).toHaveLength(1);
+      expect((await runs(h.store))[0]).toMatchObject({ id: 1, ended_at: null, missing_since: null });
+    },
+  ],
+  [
+    "a thread missing 10 minutes after its first miss ends the run as gone and role start launches a new one",
+    async (h) => {
+      const f = t3();
+      expect((await h.run(["role", "start", "t", "architect"])).code).toBe(0);
+      f.threads.splice(0);
+      const t = h.store.t.roleRun;
+      await h.store.q.update(t).set({ missing_since: new Date(Date.now() - 10 * 60_000).toISOString() }).where(eq(t.id, 1));
+      const again = await h.run(["role", "start", "t", "architect"]);
+      expect(again.code, again.err).toBe(0);
+      expect(again.out).toContain("run 1 ended (gone)");
+      expect(again.out).toContain("run 2 opened");
+      expect(f.launches).toHaveLength(2);
     },
   ],
   [
@@ -584,5 +681,25 @@ describe("OS-129: role start follows the active models profile", () => {
       else process.env.OB_MODELS_FILE = saved;
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("runPlace", () => {
+  const LOOP = "http://127.0.0.1:3773";
+  test("a loopback t3_host with no machine recorded is unknown, never here", () => {
+    expect(runPlace({ machine: null, t3_host: LOOP }, "air", LOOP)).toBe("unknown");
+  });
+  test("another machine on the same loopback T3 is elsewhere", () => {
+    expect(runPlace({ machine: "other-box", t3_host: LOOP }, "air", LOOP)).toBe("elsewhere");
+  });
+  test("a machine name that only starts with this one is elsewhere", () => {
+    expect(runPlace({ machine: "air2", t3_host: LOOP }, "air", LOOP)).toBe("elsewhere");
+  });
+  test("the same machine across case and a .local suffix on the same T3 is here", () => {
+    expect(runPlace({ machine: "Air.local", t3_host: LOOP }, "air", LOOP)).toBe("here");
+  });
+  test("a different T3 URL is elsewhere, with or without a machine recorded", () => {
+    expect(runPlace({ machine: null, t3_host: "http://localhost:3773" }, "air", LOOP)).toBe("elsewhere");
+    expect(runPlace({ machine: "air", t3_host: "http://localhost:3773" }, "air", LOOP)).toBe("elsewhere");
   });
 });

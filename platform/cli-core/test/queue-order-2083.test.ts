@@ -4,10 +4,9 @@
 import { describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { existsSync, rmSync } from "node:fs";
-import { freshDb, freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
+import { freshDb, freshDbPath, runCli, addProject, registerTestProject } from "../../../apps/cli/test/helpers.ts";
 import { sqliteStoreFor } from "../../../apps/cli/src/db/store.ts";
 import { createItem, getItem } from "../../../apps/cli/src/items.ts";
-import { registerProject } from "../../../apps/cli/src/project.ts";
 import { setConfig } from "../../../apps/cli/src/config.ts";
 import { nextWorklist, sortWorklist } from "../../../apps/cli/src/worklist.ts";
 import { NO_RAISES } from "../../../apps/cli/src/dep-priority.ts";
@@ -24,8 +23,8 @@ const MEDIUM = 3;
 async function world() {
   const db = freshDb();
   const store = sqliteStoreFor(db);
-  await registerProject(store, { name: "alpha", kind: "side" });
-  await registerProject(store, { name: "beta", kind: "side" });
+  await registerTestProject(store, { name: "alpha", kind: "side" });
+  await registerTestProject(store, { name: "beta", kind: "side" });
   // Items are made inside one millisecond, so their updated_at would tie and the "newest first" order would
   // fall to the id. Stamp each a distinct, increasing time so the unranked order is the same on every run.
   let n = 0;
@@ -304,7 +303,7 @@ describe("ob order, end to end (OB-2083)", () => {
   test("the command orders, ob next --project shows it first, ob show prints the rank", async () => {
     const path = freshDbPath();
     try {
-      await runCli(path, ["project", "add", "alpha", "--kind", "side"]);
+      await addProject((a) => runCli(path, a), "alpha", "--kind", "side");
       const add = async (title: string, prio: string) => {
         const r = await runCli(path, ["add", title, "--project", "alpha", "--priority", prio, "-q"]);
         return r.out.trim();

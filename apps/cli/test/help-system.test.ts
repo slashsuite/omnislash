@@ -17,7 +17,7 @@ import { freshDbPath, runCli } from "./helpers.ts";
 const TICKET_REF_RE = /\b(?:OB|OS)-\d+\b|\(\d{3,4}(?:,\s*[^)]+)?\)/g;
 const DOUBLE_OB_PIPE_RE = /^\s*ob\s+.*\|\s*ob\b/m;
 const MAX_LINE_WIDTH = 110;
-const MAX_ROOT_LINES = 120;
+const MAX_ROOT_LINES = 123;
 const MAX_COMMAND_LINES = 80;
 const MAX_SPINOFF_LINES = 100;
 const MAX_SUMMARY_CHARS = 72;

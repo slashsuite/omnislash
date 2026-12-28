@@ -443,13 +443,16 @@ export async function sendGmailDraft(
   return { ...preview, sent_message_id: sent.id };
 }
 
-/** The production client: secret `google` on THIS host (or the legacy token file). */
+/** The production client: the account's secret on THIS host (personal: `google`, or the legacy token file). */
 export async function gmailDraftClientFor(
   store: Store,
-  opts: { fetch?: GoogleFetch; masterKey?: MasterKey } = {},
+  opts: { fetch?: GoogleFetch; masterKey?: MasterKey; account?: string } = {},
 ): Promise<GmailDraftClient> {
-  const { token, persist } = await getGoogleToken(store, opts.masterKey);
-  return new HttpGoogleClient(token, persist, { fetch: opts.fetch, onInvalidGrant: googleInvalidGrantRecorder(store) });
+  const { token, persist } = await getGoogleToken(store, opts.masterKey, opts.account);
+  return new HttpGoogleClient(token, persist, {
+    fetch: opts.fetch,
+    onInvalidGrant: googleInvalidGrantRecorder(store, opts.account),
+  });
 }
 
 /** OB-1961: what the from line says when the draft has no From header, so an alias is never mistaken for the default. */

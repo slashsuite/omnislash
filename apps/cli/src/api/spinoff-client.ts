@@ -1,3 +1,5 @@
+import { digest } from "../../../../platform/cli-coord/src/scope-claim.ts";
+import { withBuildScope } from "../../../../platform/cli-coord/src/build-scope.ts";
 // ob 360: `ob spinoff` from anywhere the laptop is.
 //
 // THE CLASSIFICATION WAS THE BUG. ob 353 marked the whole command local-only because it touches the
@@ -38,12 +40,13 @@ import { gitLegDiff, liveFileIO, liveMeasureDeps, runTrialCli } from "../../../.
 import { AppError, UsageError } from "../errors.ts";
 import { existsSync } from "node:fs";
 import { print, warn } from "../output.ts";
-import { overlapFor, printOverlap, warnDispatchOverlap, type DispatchOverlapDeps } from "../../../../platform/cli-coord/src/spinoff-overlap.ts";
+import { previewOverlap, warnDispatchOverlap, type DispatchOverlapDeps } from "../../../../platform/cli-coord/src/spinoff-overlap.ts";
 import { findBranchConflicts, renderConflictCheck, type ConflictDeps, type ConflictSource } from "../../../../platform/cli-coord/src/spinoff-conflicts.ts";
 import { IN_FLIGHT } from "../../../../platform/cli-coord/src/spinoff-vocab.ts";
 import { WORK_TAGS } from "../work-tags.ts";
-import { formatSpikeReport, isSpikeTagged } from "../../../../platform/cli-coord/src/spinoff-spike.ts";
+import { formatSpikeReport, isSpikeTagged, isSpikeEnd, spikeEndError, spikeHeldForOwner } from "../../../../platform/cli-coord/src/spinoff-spike.ts";
 import { parseSince, reportMix } from "../../../../platform/cli-coord/src/spinoff-mix.ts";
+import { parseStyleSince, reportStyle } from "../../../../platform/cli-coord/src/spinoff-style.ts";
 import { abandonSpinoff, renderAbandon, type AbandonDeps } from "../../../../platform/cli-coord/src/spinoff-abandon.ts";
 import { formatHold, leaseHolderId, ticketLeaseKey, worktreeLeaseKey, type LeaseHold } from "../../../../platform/cli-coord/src/lease.ts";
 import {
@@ -96,12 +99,15 @@ import {
   TIER_FIT_HINT,
   CLAIM_TTL_S,
   spinoffClaimKey,
+  confirmLaunch,
   withClaimHeartbeat,
   landArgv,
+  rowOwnsAgent,
   pickSpinoffForReady,
   assertHandoffWorktree,
   assertOwnerYesForRow,
   spikeDocFactsFor,
+  type SpikeHandoff,
   assertHandoffCiForRow,
   handoffBranchFor,
   noteWithCi,
@@ -132,7 +138,7 @@ import {
   headShaFor,
   overlapSh,
   rowsInTeam,
-  gateableFactsFor,
+  gateableReader,
   READY_FOR_GATE,
   spinoffStatusFilter,
   findLiveRow,
@@ -153,6 +159,9 @@ import {
   renderResume,
 } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
 import { spinoffStatusWord } from "../../../../platform/cli-coord/src/spinoff-vocab.ts";
+import { demoCopies, demoEnvFor, demoShowLines, releaseDemoLeases, pinDemoBefore, prepareDemoCopies, refuseLongDemoPaths, type DemoPortsIo } from "../../../../platform/cli-coord/src/spinoff-demo-copies.ts";
+import { machineIo } from "../ports.ts";
+import { demoBranchFor, demoDone, demoHandoffRefusal, isDemoRow, isDemoTagged, pickDemoRow, pidAlive, pidKill, pinDemoDispatch } from "../../../../platform/cli-coord/src/spinoff-demo.ts";
 import { refuseDispatchOverUsage, refuseNoPaceOnSendBack, refuseOverUsage } from "../usage-gate.ts";
 import { readRowTokens, type TokenUsage } from "../../../../platform/cli-coord/src/spinoff-tokens.ts";
 import { parseIssueRef } from "../github-issues.ts";
@@ -166,10 +175,11 @@ import { ApiError, usageOn400, type ApiClient } from "./client.ts";
 import { t3BaseUrl } from "../t3/client.ts";
 import type { ServerLabel } from "./servers.ts";
 import { flakeBoxPresent, noFlakeBoxWarning } from "../../../../platform/cli-coord/src/spinoff-flake.ts";
+import { thisHost } from "../flake-hold.ts";
 import type { ApiCtx } from "./client-handlers.ts";
 import type { EnqueueSpinoffRequest, ItemResponse, SpinoffConfig } from "./contract.ts";
 import { DEFAULT_COMPLEXITY, URGENT_COMPLEXITY, tierOfComplexity, withModelAt } from "../models-file.ts";
-import { dispatchComplexityFlags, refuseUnregisteredT3Project, refuseUnusableEffort, refuseOpusHigh, refuseOpusHighTrial, withOpusHighNote, T3_LAUNCHER, t3Seam, announceReadyNote, canonicalPath, clearTeamNeedsHuman, threadForRow, mirrorT3Runs, stopThreadOverT3, renderReadyNoteOutcome, t3ThreadHold, tierFitOf, worktreeRepoOf, type AgentRegistry, type ReadyNoteOutcome } from "../t3/dispatch.ts";
+import { dispatchComplexityFlags, refuseUnregisteredT3Project, refuseUnusableEffort, refuseOpusHigh, refuseOpusHighTrial, withOpusHighNote, T3_LAUNCHER, t3Seam, announceReadyNote, spikeAnswerRoute, canonicalPath, clearTeamNeedsHuman, threadForRow, mirrorT3Runs, stopThreadOverT3, renderReadyNoteOutcome, t3ThreadHold, tierFitOf, worktreeRepoOf, type AgentRegistry, type ReadyNoteOutcome } from "../t3/dispatch.ts";
 
 // --- the refusals: they name THIS machine, never the API host ----------------
 //
@@ -245,10 +255,10 @@ async function readStdin(): Promise<string> {
 async function apiItemBriefSource(
   client: ApiClient,
   ticketRef: string,
-): Promise<{ title: string | null; body: string | null } | null> {
+): Promise<{ title: string | null; body: string | null; tags?: string[]; ref?: string | null } | null> {
   try {
     const { item } = await client.item(ticketRef);
-    return { title: item.title, body: item.body };
+    return { title: item.title, body: item.body, tags: item.tags ?? [], ref: item.ref ?? null };
   } catch (e) {
     if (e instanceof ApiError && e.status === 404) return null;
     throw e;
@@ -310,24 +320,28 @@ function readItem(client: ApiClient, idOrRow: string | RowItemRef): Promise<Item
 }
 
 /** OB-2180: an item over the API, or null when the ref names no item here (a 404 is a miss, anything else throws). */
-async function apiItemOrNull(client: ApiClient, idOrRef: string | RowItemRef): Promise<{ id: string; status: string } | null> {
+async function apiItemOrNull(client: ApiClient, idOrRef: string | RowItemRef): Promise<ItemResponse["item"] | null> {
   try {
-    const { item } = await readItem(client, idOrRef);
-    return { id: item.id, status: item.status };
+    return (await readItem(client, idOrRef)).item;
   } catch (e) {
     if (e instanceof ApiError && e.status === 404) return null;
     throw e;
   }
 }
 
-/** An item's tags over the API; none when the ticket is not an item here (OB-1826). */
-async function apiItemTags(client: ApiClient, idOrRef: string | RowItemRef): Promise<string[]> {
+/** Prefer the current item ref. A dispatch number can name a different item, so keep the pre-handoff identity on read failure. */
+async function ownerReviewAfterStamp(client: ApiClient, row: RowItemRef, before: ItemResponse["item"] | null): Promise<string> {
   try {
-    return (await readItem(client, idOrRef)).item.tags ?? [];
-  } catch (e) {
-    if (e instanceof ApiError && e.status === 404) return [];
-    throw e;
+    const { item } = await readItem(client, row);
+    return item.ref ?? item.id;
+  } catch {
+    warn("could not refresh the spike's ref after handoff; using the recorded item identity");
+    return before?.ref ?? before?.id ?? row.item_id ?? row.ticket_ref;
   }
+}
+
+async function apiItemTags(client: ApiClient, row: RowItemRef): Promise<string[]> {
+  return (await apiItemOrNull(client, row))?.tags ?? [];
 }
 
 /** OB-2230: an item's priority name over the API, or null when the ref names no item here. */
@@ -369,6 +383,22 @@ export function launchConfig(wire: SpinoffConfig): SpinoffLaunchConfig {
     launcherByRepo: wire.launcher_by_repo ?? {},
     engine: wire.engine === "opencode" ? "opencode" : "claude", // missing/wrong engine on the wire predates 0023: those launches all were claude
     tierModels: wire.tier_models ?? "", // a host older than 1480 sends none: the defaults
+    demoEnvByRepo: wire.demo_env_by_repo ?? "{}",
+  };
+}
+
+/** A demo's port seam over the API: this machine's listeners (ss or lsof), LAN address and tailscale, and the server's lease table. */
+export function apiDemoPortsIo(client: ApiClient): DemoPortsIo {
+  return {
+    ...machineIo,
+    leases: async () => (await client.leases()).leases,
+    acquire: async (resource, holder, ttlS) => {
+      const r = await client.acquireLease({ resource, holder, ttl_s: ttlS });
+      return { ok: r.ok, holder: r.holder };
+    },
+    release: async (resource, holder) => {
+      await client.releaseLease(resource, { holder });
+    },
   };
 }
 
@@ -445,7 +475,7 @@ export function apiSpinoffSteps(client: ApiClient): SpinoffSteps {
     },
     claim: async (row) => {
       try {
-        const res = await client.claimSpinoff({ id: row.id });
+        const res = await client.claimSpinoff({ claim_version: 1, claim_token: row.claim_token, base_sha: row.claim_token ? row.base_sha : undefined, id: row.id, host: thisHost() });
         return { claimed: res.claimed, error: res.error, remoteError: null };
       } catch (e) {
         return { claimed: null, error: null, remoteError: (e as Error).message };
@@ -469,10 +499,10 @@ export function apiSpinoffSteps(client: ApiClient): SpinoffSteps {
     },
     heartbeatClaim: async (row) => {
       try {
-        const claim = { resource: spinoffClaimKey(row.id), holder: row.branch, ttl_s: CLAIM_TTL_S };
+        const claim = { resource: spinoffClaimKey(row.id), holder: row.claim_token ? digest(row.claim_token) : row.branch, ttl_s: CLAIM_TTL_S };
         const beat = await client.acquireLease({ ...claim, heartbeat: true });
         // OB-1922: a lapsed claim is not revived by a beat; take it again with a fresh acquire
-        if (!beat.ok && beat.error === "LeaseExpiredError") await client.acquireLease(claim);
+        if (!row.claim_token && !beat.ok && beat.error === "LeaseExpiredError") await client.acquireLease(claim);
       } catch {
         // a missed beat is retried by the next one; a claim that lapses is what reclaim is for (OB-1921)
       }
@@ -490,6 +520,8 @@ export function apiSpinoffSteps(client: ApiClient): SpinoffSteps {
 
 function stampBody(input: StampInput) {
   return {
+    claim_token: input.claim_token,
+    cancel_attempt: input.cancel_attempt,
     id: input.id,
     outcome: input.outcome,
     worktree: input.worktree ?? null,
@@ -593,6 +625,7 @@ async function apiReconcile(
 
   // OS-203: queued and stuck-launching rows whose ticket closed, settled before the landing pass. A stuck row
   // stamped `launched` here joins `rows`, so the pass below lands it in this same reconcile when its work landed.
+  const steps = apiSpinoffSteps(ctx.client);
   const doneIds = await doneTicketIds(ctx);
   let retired: Array<{ ticket: string; error: string }> = [];
   try {
@@ -609,7 +642,7 @@ async function apiReconcile(
       waiting,
       {
         status: async (row) => (doneIds.has(row.ticket_ref) || (row.item_id !== null && doneIds.has(row.item_id)) ? "done" : null),
-        isSpike: async (row) => isSpikeTagged(await apiItemTags(ctx.client, row)),
+        tags: (row) => apiItemTags(ctx.client, row),
         landed: (stuckRows) => apiLandedRefs(ctx, cfg, stuckRows, doneIds),
         claimLive: async (row) => {
           leases ??= (await ctx.client.leases()).leases;
@@ -619,7 +652,7 @@ async function apiReconcile(
         committed: async (row) => branchVerdictBase(row, rowRepoPathIn(cfg, row.repo)),
         thread: async (row) => threadForRow(await t3Seam(), rowRepoPathIn(cfg, row.repo), row),
       },
-      apiSpinoffSteps(ctx.client).stamp,
+      steps.stamp,
     );
     retired = stuck.retired;
     dbFailures.push(...stuck.db_failures);
@@ -633,11 +666,41 @@ async function apiReconcile(
   const originDone = await apiLandedRefs(ctx, cfg, rows, doneIds);
   const landing = new Set<number>(); // OS-226: rows the land pass acted on are not judged for an ended builder
   for (const row of rows) {
+    if (isDemoRow(row)) continue; // a demo has nothing to land; only demo-done ends it
     const repo = rowRepoPathIn(cfg, row.repo); // a slug row (217) names its checkout on THIS machine
     const branchDone = isMerged(repo, row.branch) && countUnique(repo, row.base_sha, row.branch) > 0;
     const signalled = row.status === READY_FOR_GATE ? doneIds.has(row.ticket_ref) : originDone.has(row.id);
     if (!branchDone && !signalled) continue;
     landing.add(row.id);
+    let item;
+    try {
+      item = await apiItemOrNull(ctx.client, row);
+    } catch (e) {
+      dbFailures.push({ ticket: row.ticket_ref, detail: (e as Error).message });
+      continue;
+    }
+    if (item && isSpikeTagged(item.tags)) {
+      if (item.status !== "done" || spikeHeldForOwner(item.tags)) continue;
+      const error = await steps.stamp({ id: row.id, outcome: "failed", error: spikeEndError("closed") });
+      if (error) {
+        // A concurrent close can stamp the row between the list and the failed write.
+        const current = await ctx.client.spinoffs({ status: "failed" }).catch(() => null);
+        if (current?.spinoffs.some((r) => r.id === row.id && isSpikeEnd(r))) continue;
+        dbFailures.push({ ticket: row.ticket_ref, detail: error });
+        continue;
+      }
+      try {
+        const id = builderIdOf(row);
+        const agent = await apiAgentRegistry(ctx.client).read(id);
+        if (rowOwnsAgent(row, agent)) {
+          const done = await steps.agentDone(id);
+          if (done.error) warn(`  ⚠ ${row.ticket_ref}: agent was not marked done: ${done.error}`);
+        }
+      } catch (e) {
+        warn(`  ⚠ ${row.ticket_ref}: agent lookup failed: ${(e as Error).message}`);
+      }
+      continue;
+    }
     // This machine's transcript, and only this machine's; OB-1991: the reader the row's model names.
     const usage = readRowTokens(row);
     const prUrl = mergedPrUrlFor(repo, row.branch); // OS-163: read HERE, where gh and the checkout are
@@ -668,7 +731,6 @@ async function apiReconcile(
   }
   // OS-226: a building row whose builder thread ended without a handoff is abandoned; the thread is read on this
   // machine's T3, the stamp and the agent finish go over the API.
-  const steps = apiSpinoffSteps(ctx.client);
   const ended = await settleEndedBuilders(
     rows.filter((r) => !landing.has(r.id)),
     endedBuilderReads(
@@ -735,7 +797,7 @@ async function announceReadyOverApi(
   tierFit: string | null,
   repeat = false,
   spike = false,
-  spikeDoc: { committed: boolean; prUrl: string | null } | null = null,
+  spikeDoc: SpikeHandoff | null = null,
 ): Promise<ReadyNoteOutcome> {
   const outcome = await composeReadyOverApi(ctx, row, state, builderNote, tierFit, repeat, spike, spikeDoc);
   if (outcome.outcome === "skipped") return outcome;
@@ -755,12 +817,12 @@ async function composeReadyOverApi(
   tierFit: string | null,
   repeat = false,
   spike = false,
-  spikeDoc: { committed: boolean; prUrl: string | null } | null = null,
+  spikeDoc: SpikeHandoff | null = null,
 ): Promise<ReadyNoteOutcome> {
   // OB-2255, OS-181: the note goes to the ticket's team's sentinel, started if it has none; a project in no team gets none.
   return announceReadyNote({
     row,
-    route: await apiHandoffTarget(ctx.client, row),
+    route: spikeDoc?.answer ? spikeAnswerRoute(spikeDoc.answer.team) : await apiHandoffTarget(ctx.client, row),
     launcher: row.launcher,
     state,
     builderNote,
@@ -770,8 +832,10 @@ async function composeReadyOverApi(
     headSha: headShaFor(row.worktree, row.branch),
     repeat,
     spike,
+    answerId: spikeDoc?.answer?.id,
     spikeCommitted: spikeDoc?.committed ?? false,
     prUrl: spikeDoc?.prUrl ?? null,
+    spikeOwnerReview: spikeDoc?.ownerReview ?? null,
     inbox: (msg) =>
       ctx.client.roleMessageSend(msg.team, { role: msg.role, from: builderIdOf(row), kind: "handoff", ref: msg.ref, body: msg.body, client_key: msg.clientKey }),
     // OS-56: the runs and the inbox cross the wire; the delivery into T3 runs here, where T3 is.
@@ -976,6 +1040,7 @@ async function drainOverApi(
       remoteError = r.error;
       break; // the API is unreachable: every remaining row would fail the same way
     }
+    if (r.status === "raced" && r.error) notReady.push({ ticket: pending.ticket_ref, reason: r.error });
     if (r.status === "launched") {
       launched.push(r.row.ticket_ref);
       tallyDrain(byRepo, pending.repo, "launched");
@@ -1028,7 +1093,7 @@ async function launchEntryOverApi(
   const pending = entry.row;
   let claim: Awaited<ReturnType<ApiClient["claimSpinoff"]>>;
   try {
-    claim = await ctx.client.claimSpinoff({ id: pending.id, holder: holder || null });
+    claim = await ctx.client.claimSpinoff({ claim_version: 1, id: pending.id, holder: holder || null, host: thisHost() });
   } catch (e) {
     return { status: "unreachable", row: pending, threadId: null, model: null, error: (e as Error).message };
   }
@@ -1044,7 +1109,12 @@ async function launchEntryOverApi(
   const routeMoves: Array<{ from: string; to: string; note: string }> = []; // OS-145: written on the trail by the host
   try {
     prep = prepareLaunchIn(cfg, row);
+    if (isDemoRow(row)) await prepareDemoCopies(row, demoEnvFor(cfg.demoEnvByRepo ?? "{}", row.repo), apiDemoPortsIo(ctx.client), overlapSh);
     const launcher = prep.launcher;
+    if (row.claim_token) {
+      const reason = await confirmLaunch(apiSpinoffSteps(ctx.client), { ...row, base_sha: prep.base_sha });
+      if (reason) return { status: "raced", row, threadId: null, model: null, error: reason };
+    }
     const beat = apiSpinoffSteps(ctx.client).heartbeatClaim;
     // OB-2075: the claim hands back the stored row; an urgent one launches on the tier the host listed.
     const launchRow = entry.urgent ? { ...row, tier: entry.row.tier, complexity: entry.row.complexity ?? null } : row;
@@ -1053,6 +1123,7 @@ async function launchEntryOverApi(
     const stamp: StampInput = {
       id: row.id,
       outcome: "launched",
+      claim_token: row.claim_token,
       ...prep,
       session_id: effect.sessionId ?? null,
       t3_thread_id: effect.t3ThreadId ?? null,
@@ -1068,7 +1139,7 @@ async function launchEntryOverApi(
     return { status: "launched", row: effect.adopted ? row : launchRow, threadId: effect.t3ThreadId ?? null, model: effect.model ?? null, effort: effect.effort ?? null, adopted: effect.adopted, error: null };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
-    const stampError = await stampOverApi(ctx, { id: row.id, outcome: "failed", error: msg, ...prep, route_moves: routeMoves });
+    const stampError = await stampOverApi(ctx, { id: row.id, claim_token: row.claim_token, outcome: "failed", error: msg, ...prep, route_moves: routeMoves });
     if (stampError) dbFailures.push({ ticket: row.ticket_ref, detail: claimNotStamped(row, msg, stampError, serverArg(ctx)) });
     return { status: "failed", row, threadId: null, model: null, error: msg };
   }
@@ -1166,7 +1237,37 @@ async function apiEnqueue(ctx: ApiCtx, sub: string, queueOnly: boolean): Promise
   const { slug: repo, fromProject } = await repoSlug(ctx, cfg, "spinoff", ticketRef);
   // OB-2130: a checkout T3 has no project for would fail at launch, after the row and the worktree exist.
   if (!queueOnly) await refuseUnregisteredT3Project(await t3Seam(), fromProject?.repo ?? rowRepoPathIn(cfg, repo));
-  const branch = flag(ctx, "branch") ?? (await apiDefaultBranch(ctx, cfg, repo, ticketRef));
+  // A demo (a ticket tagged demo) runs on demo/<ref> at a pinned commit, resolved here where the checkout is.
+  // One item read serves the kind check here and the brief below; a failed read is reported by the brief and
+  // falls through as an ordinary build, as a brief never fails a dispatch.
+  let itemRead: ReturnType<typeof apiItemBriefSource> | undefined;
+  const itemOnce = () => (itemRead ??= apiItemBriefSource(ctx.client, ticketRef));
+  const shaFlag = flag(ctx, "sha");
+  const kindRead = await itemOnce().then(
+    (i) => ({ tags: i?.tags ?? [], ref: i?.ref ?? null, error: null as string | null }),
+    (e: unknown) => ({ tags: [] as string[], ref: null, error: (e as Error).message }),
+  );
+  const demo = isDemoTagged(kindRead.tags);
+  // The server keys a demo's branch, worktree and row by the item's ref, not by the ref as typed (a bare id).
+  const demoRef = kindRead.ref ?? ticketRef;
+  if (shaFlag !== undefined && kindRead.error !== null) throw new AppError(`could not read ob item ${ticketRef} to confirm it is a demo: ${kindRead.error}`);
+  if (shaFlag !== undefined && !demo) throw new UsageError(`--sha pins a demo; ${ticketRef} is not tagged demo`);
+  if (demo && flag(ctx, "branch") !== undefined) throw new UsageError(`a demo runs on ${demoBranchFor(ticketRef)}; drop --branch`);
+  const branch = demo ? demoBranchFor(demoRef) : (flag(ctx, "branch") ?? (await apiDefaultBranch(ctx, cfg, repo, ticketRef)));
+  const beforeFlag = flag(ctx, "before");
+  if (beforeFlag !== undefined && !demo) throw new UsageError(`--before adds a demo's before copy; ${ticketRef} is not tagged demo`);
+  let baseSha: string | null = null;
+  let demoBeforeSha: string | null = null;
+  if (demo) {
+    const live = (await ctx.client.spinoffs({})).spinoffs
+      .filter((r) => r.ticket_ref === demoRef && isDemoRow(r) && IN_FLIGHT.has(r.status))
+      .sort((a, b) => b.id - a.id)[0];
+    const repoPath = rowRepoPathIn(cfg, repo);
+    const path = flag(ctx, "worktree") ?? `${repoPath}.${worktreeKeyOf({ repo, branch, ticket_ref: demoRef })}`;
+    baseSha = pinDemoDispatch(overlapSh, { ref: demoRef, repoPath, branch, worktree: path, sha: shaFlag, live });
+    demoBeforeSha = pinDemoBefore(overlapSh, { ref: demoRef, repoPath, branch, worktree: path, before: beforeFlag, after: baseSha, live });
+    refuseLongDemoPaths(demoCopies({ ticket_ref: demoRef, worktree: path, demo_before_sha: demoBeforeSha }).map((c) => c.path), demoEnvFor(cfg.demoEnvByRepo ?? "{}", repo).maxPathBytes);
+  }
   // OS-177: `--complexity` is the routing key; `--tier` is its alias, with one stderr note. Both: exit 2.
   const complexity = dispatchComplexityFlags(flag(ctx, "complexity"), flag(ctx, "tier"));
   const effort = effortFlag(flag(ctx, "effort")); // OB-1815
@@ -1207,7 +1308,7 @@ async function apiEnqueue(ctx: ApiCtx, sub: string, queueOnly: boolean): Promise
   // wins, and a failed read still falls through to the pointer.
   const brief = await spinoffAskFor(null, rowRepoPathIn(cfg, repo), ticketRef, {
     brief: custom,
-    readItem: () => apiItemBriefSource(ctx.client, ticketRef),
+    readItem: itemOnce,
     readStage: (slug) => apiProjectStage(ctx.client, slug),
     project: repo,
   });
@@ -1215,6 +1316,8 @@ async function apiEnqueue(ctx: ApiCtx, sub: string, queueOnly: boolean): Promise
     ticket_ref: ticketRef,
     repo,
     branch,
+    base_sha: baseSha,
+    demo_before_sha: demoBeforeSha,
     worktree: flag(ctx, "worktree") ?? null,
     mode,
     brief,
@@ -1234,13 +1337,14 @@ async function apiEnqueue(ctx: ApiCtx, sub: string, queueOnly: boolean): Promise
     // OB-2230: the box is on the machine that launches the builder, which is this one. The server reads the
     // priority, refuses a held flake:slot and adds the flake-box paragraph, saying so with `flake: true`.
     flake_box: flakeBoxPresent(),
+    host: thisHost(),
     actor: flag(ctx, "holder") ?? null,
     dispatcher_thread_id: process.env.T3CODE_THREAD_ID?.trim() || null,
   };
   // OB-1991: while a model trial is active, a dispatch at its tier runs twice, same brief, one row per leg.
   // The pair's store work is the server's (POST /spinoffs/trial); each leg launches HERE, like any dispatch.
   // OS-132: a --model dispatch runs no trial: the model was named, so there is nothing to trial.
-  if (!queueOnly && ctx.flags["no-trial"] !== true && model === undefined) {
+  if (!queueOnly && ctx.flags["no-trial"] !== true && model === undefined && !demo) {
     const paired = await dispatchTrialPair({
       plan: async () => {
         // an older server without the trial route has no trial: a single build
@@ -1311,6 +1415,14 @@ async function apiEnqueue(ctx: ApiCtx, sub: string, queueOnly: boolean): Promise
     return;
   }
   await launchOverApi(ctx, cfg, row, deduped, complexity !== undefined, under, urgentNote);
+}
+
+async function apiBuildScope(ctx: ApiCtx, ref: string, itemId?: string | null) {
+  const result = await ctx.client.spinoffOverlap({ op: "scope", ticket_ref: ref, ...(itemId ? { item_id: itemId } : {}) }).catch((error: unknown) => {
+    warn(`could not read build scope: ${(error as Error).message}`);
+    return null;
+  });
+  return result?.op === "scope" && result.scope ? result.scope : { reason: "scope unavailable" };
 }
 
 /**
@@ -1493,9 +1605,9 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
   // partial-failure messages name, so a human can retype one straight off the error.
   if (sub === "claim") {
     const id = numberFlag(ctx, "id");
-    const res = await ctx.client.claimSpinoff({ id, holder: flag(ctx, "holder") ?? null });
-    if (ctx.mode === "json") print(JSON.stringify({ claimed: res.claimed, error: res.error }, null, 2));
-    else if (!res.claimed) print(`#${id} was not queued: nothing claimed`);
+    const res = await ctx.client.claimSpinoff({ base_sha: flag(ctx, "base-sha"), claim_token: flag(ctx, "claim-token"), claim_version: Number(flag(ctx, "claim-version")) || undefined, id, holder: flag(ctx, "holder") ?? null, host: thisHost() });
+    if (ctx.mode === "json") print(JSON.stringify(res, null, 2));
+    else if (!res.claimed) print(res.error ? `#${id} left queued: ${res.error}` : `#${id} was not queued: nothing claimed`);
     else if (res.error) print(`#${id} claimed, but not launchable: ${res.error}`);
     else print(`claimed #${id} (${res.claimed.ticket_ref}) for ${CLAIM_TTL_S}s`);
     return;
@@ -1512,6 +1624,8 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
         id,
         outcome,
         worktree: flag(ctx, "worktree") ?? null,
+        cancel_attempt: flag(ctx, "cancel-attempt") ? numberFlag(ctx, "cancel-attempt") : undefined,
+        claim_token: flag(ctx, "claim-token"),
         base_sha: flag(ctx, "base-sha") ?? null,
         launcher: flag(ctx, "launcher") ?? null,
         session_id: flag(ctx, "session") ?? null,
@@ -1542,13 +1656,15 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
       cwd: process.cwd(),
       landedShaFor: (row) => landCommitFor(worktreeRepoOf(row.worktree) ?? row.worktree, row.ticket_ref),
     });
+    if (isDemoRow(found)) throw new AppError(demoHandoffRefusal(found.ticket_ref));
     const repeat = found.status === READY_FOR_GATE;
     const gone = !existsSync(found.worktree);
     if (gone && !repeat) throw new AppError(missingWorktreeRefusal(found.worktree));
     // OB-1826: a spike's worktree is dirty by design, so the dirty rule does not apply; the rule that does is
     // that it commits documentation only (OB-2227). The client has no store, so it reads the item's own tags over the API, by the
     // item id or else the ticket ref (the host's fallback); the host decides again when it stamps (`markSpinoffReady`).
-    const spikeTagged = isSpikeTagged(await apiItemTags(ctx.client, found));
+    const preItem = await apiItemOrNull(ctx.client, found);
+    const spikeTagged = isSpikeTagged(preItem?.tags ?? []);
     // A ticket shipped as several PRs: the branch this handoff gates, checked here, where the checkout is.
     const branch = spikeTagged ? null : handoffBranchFor(found, flag(ctx, "branch"));
     const target = branch ? { ...found, branch } : found;
@@ -1583,12 +1699,13 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
       tier_fit: tierFit?.fit ?? null,
       tier_fit_why: tierFit?.why ?? null,
       note: report,
+      ...(ci.pr_urls ? { pr_urls: ci.pr_urls } : {}),
       ...(branch ? { branch } : {}),
       ...(ownerYes ? { owner_yes: true } : {}),
     });
     const tierFitRecorded = res.tierFit ?? null;
     // OB-2227: a spike may carry a documentation commit and its PR; read here, where the checkout is.
-    const spikeDoc = res.spike ? spikeDocFactsFor(res.row) : null;
+    const spikeDoc = res.spike ? { ...spikeDocFactsFor(res.row), answer: res.answer, ownerReview: await ownerReviewAfterStamp(ctx.client, res.row, preItem) } : null;
     const state = rowVerdictState(res.row);
     // 1133: the builder's readying note comes back WITH the stamp (the host read it before overwriting it),
     // so the client never has to read the registry before the stamp and cannot get that order wrong.
@@ -1623,7 +1740,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
     const row = pickSpinoffForShow(all, ref, /^\d+$/.test(ref.trim()) ? null : (await apiItemOrNull(ctx.client, ref))?.id);
     const repo = rowRepoPathIn(await config(ctx), row.repo);
     const deps: ReopenDeps = {
-      flip: async (note) => warnRepoSlot(await ctx.client.reopenSpinoff({ id: row.id, note })).row,
+      flip: async (note) => warnRepoSlot(await ctx.client.reopenSpinoff({ id: row.id, note, host: thisHost() })).row,
       ticketDone: async (r) => (await apiItemOrNull(ctx.client, r))?.status === "done",
       relandReason: (r) => rowRelandReason(repo, r),
     };
@@ -1636,7 +1753,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
     const ref = ctx.args[1];
     if (!ref) throw new UsageError("spinoff resume requires a <row|ticket>");
     const row = pickSpinoffForShow((await ctx.client.spinoffs({})).spinoffs, ref);
-    print(renderResume(warnRepoSlot(await ctx.client.resumeSpinoff({ id: row.id, note: flag(ctx, "note") ?? "" })).row, ctx.mode === "json"));
+    print(renderResume(warnRepoSlot(await ctx.client.resumeSpinoff({ id: row.id, note: flag(ctx, "note") ?? "", host: thisHost() })).row, ctx.mode === "json"));
     return;
   }
 
@@ -1651,7 +1768,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
     const overUsage = await refuseOverUsage({ ref: row.ticket_ref, critical: async () => (await apiItemPriority(ctx.client, row)) === "critical", overUsage: flag(ctx, "over-usage"), verb: "sent back" });
     const deps: SendBackDeps = {
       flip: async () => {
-        warnRepoSlot(await ctx.client.sendBackSpinoff({ id: row.id, note: flag(ctx, "note") ?? "", over_usage: overUsage }));
+        warnRepoSlot(await ctx.client.sendBackSpinoff({ id: row.id, note: flag(ctx, "note") ?? "", over_usage: overUsage, host: thisHost() }));
       },
       restore: async () => {
         // OS-211: the flip cleared the verdict; the undo puts back the one the row carried before it.
@@ -1714,12 +1831,13 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
     const branch = flag(ctx, "branch") ?? (await apiDefaultBranch(ctx, cfg, repo, rawRef));
     let custom = flag(ctx, "brief");
     if (custom === "-") custom = await readStdin();
-    const brief = await spinoffAskFor(null, rowRepoPathIn(cfg, repo), rawRef, {
+    const base = await spinoffAskFor(null, rowRepoPathIn(cfg, repo), rawRef, {
       brief: custom,
       readItem: () => apiItemBriefSource(ctx.client, rawRef),
       readStage: (slug) => apiProjectStage(ctx.client, slug),
       project: repo,
     });
+    const brief = withBuildScope(base, await apiBuildScope(ctx, rawRef));
     if (ctx.mode === "json") print(JSON.stringify({ ticket: rawRef, branch, brief }, null, 2));
     else print(brief);
     return;
@@ -1734,8 +1852,8 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
     const rows = await deps.rows();
     const own = rows.find((r) => r.ticket_ref === ref && IN_FLIGHT.has(r.status));
     const repo = flag(ctx, "repo") !== undefined || !own ? (await repoSlug(ctx, cfg, "spinoff overlap", ref)).slug : own.repo;
-    const result = await overlapFor({ ref, repo, itemId: own?.item_id ?? null }, { ...deps, rows: async () => rows });
-    printOverlap({ ref, repo }, result, ctx.mode === "json");
+    await previewOverlap({ ref, repo, itemId: own?.item_id ?? null }, { ...deps, rows: async () => rows },
+      ctx.mode === "json", ctx.flags["explain-scope"] ? (ref, id) => apiBuildScope(ctx, ref, id) : undefined);
     return;
   }
 
@@ -1793,6 +1911,7 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
     else {
       const planned = await apiPlannedFiles(ctx, [row]); // OB-2131: the files: line
       print(renderSpinoffShow(row, ctx.mode === "json", ctx.mode === "json" ? undefined : showStateFor(row), showFilesFor(row, planned(row))));
+      if (ctx.mode !== "json" && isDemoRow(row)) for (const line of demoShowLines(row, (await ctx.client.leases()).leases)) print(line);
     }
     return;
   }
@@ -1817,7 +1936,48 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
       if (e instanceof ApiError && e.status === 404) return null;
       throw e;
     });
-    print(reportGateable(rows, gateableFactsFor, ctx.mode, open?.op === "open-pairs" ? open.pairs : [], await apiPlannedFiles(ctx, rows)));
+    const reader = await gateableReader(rows, async () => ({
+      projects: (await ctx.client.projects()).projects, checkouts: (await config(ctx)).repoCheckouts,
+    }));
+    print(reportGateable(rows, reader, ctx.mode, open?.op === "open-pairs" ? open.pairs : [], await apiPlannedFiles(ctx, rows)));
+    return;
+  }
+
+  if (sub === "demo-done") {
+    // The same sequence the local command runs: the processes and the copy are on THIS machine, so they are
+    // stopped and removed here; the row stamp, the agent and the close go to the server.
+    const ref = ctx.args[1];
+    if (!ref) throw new UsageError("spinoff demo-done requires a <ticket>");
+    const item = await apiItemOrNull(ctx.client, ref);
+    const rows = (await ctx.client.spinoffs({})).spinoffs.filter((r) => r.ticket_ref === ref || (item !== null && (r.item_id === item.id || r.ticket_ref === item.id)));
+    const row = pickDemoRow(rows, ref);
+    const { processTable } = await import("../../../../platform/cli-coord/src/worktree-sweep.ts");
+    const { apiCloseWithNote } = await import("./client-handlers.ts");
+    let closeJson: string | null = null; // --json prints one document: the close's own line is folded into it
+    const res = await demoDone(
+      row,
+      builderIdOf(row),
+      {
+        sh: overlapSh,
+        repoPath: rowRepoPathIn(await config(ctx), row.repo),
+        processes: processTable,
+        kill: pidKill,
+        alive: pidAlive,
+        stamp: apiSpinoffSteps(ctx.client).stamp,
+        finishAgent: async (agentId) => {
+          try {
+            return { done: (await ctx.client.agent({ action: "done", id: agentId })).found, error: null };
+          } catch (e) {
+            return { done: false, error: (e as Error).message };
+          }
+        },
+        releaseLeases: (holders) => releaseDemoLeases(apiDemoPortsIo(ctx.client), holders),
+        closed: async () => (await apiItemOrNull(ctx.client, row.item_id ?? row.ticket_ref))?.status === "done",
+        close: (note) => apiCloseWithNote(ctx, row.item_id ?? item?.id ?? row.ticket_ref, note, { ownerYes: true, out: ctx.mode === "json" ? (s) => (closeJson = s) : undefined }),
+      },
+      { note: flag(ctx, "note") },
+    );
+    print(ctx.mode === "json" ? JSON.stringify({ ...res, close: closeJson === null ? null : JSON.parse(closeJson) }) : res.lines.join("\n"));
     return;
   }
 
@@ -1840,7 +2000,12 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
         }
       },
     };
-    const res = await abandonSpinoff(row, deps, { note: flag(ctx, "note"), force: ctx.flags.force === true });
+    const res = await abandonSpinoff(row, deps, {
+      tags: await apiItemTags(ctx.client, row),
+      ownerYes: ctx.flags["owner-yes"] === true,
+      note: flag(ctx, "note"),
+      force: ctx.flags.force === true,
+    });
     print(renderAbandon(res, ctx.mode === "json"));
     if (res.warnings.length > 0) ctx.exit = 1;
     return;
@@ -1884,9 +2049,16 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
     return;
   }
 
+  if (sub === "style-report") {
+    const since = parseStyleSince(flag(ctx, "since"));
+    const rows = (await ctx.client.spinoffs({})).spinoffs;
+    print(reportStyle(rows, since, ctx.mode));
+    return;
+  }
+
   if (!sub) {
     throw new UsageError(
-      "spinoff requires a <ticket-ref> (or 'drain'/'list'/'show'/'mix'/'gateable'/'phase'/'abandon'/'sendback'/'resume'/'reopen'/'reconcile'/'watch'/'handoff'/'brief'/'cleanup'/'sweep'/'reclaim'/'claim'/'stamp'/'land'; 'ready' is an alias of 'handoff')",
+      "spinoff requires a <ticket-ref> (or 'drain'/'list'/'show'/'mix'/'style-report'/'gateable'/'phase'/'abandon'/'sendback'/'resume'/'reopen'/'reconcile'/'watch'/'handoff'/'brief'/'cleanup'/'sweep'/'reclaim'/'claim'/'stamp'/'land'; 'ready' is an alias of 'handoff')",
     );
   }
   if (sub === "queue") {

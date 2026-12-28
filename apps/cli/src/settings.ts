@@ -5,9 +5,12 @@ import { nowIso } from "./db.ts";
 import { orm } from "./db/orm.ts";
 import { asStore, type Store } from "./db/store.ts";
 import { config } from "./db/schema.ts";
-import { OPENCODE_HEADLESS_MODEL } from "./headless-run.ts";
+import { HEADLESS_MODEL } from "./headless-run.ts";
 
 export const DEFAULTS: Record<string, string> = {
+  jasper_signin_domain: "",
+  jasper_directory_subject: "",
+  jasper_oidc_issuer: "https://accounts.google.com",
   github_login: "",
   // 1121: branch_age_days stays -- alert rule 3 (stale branch) and the dashboard's PR age chip read it.
   branch_age_days: "3",
@@ -62,13 +65,10 @@ export const DEFAULTS: Record<string, string> = {
   // opencode-go/deepseek-v4.1-flash (refusing to continue if the stamp did not take),
   // POST /prompt `{text}` to start the turn, then execs the full TUI with `--session`.
   // Resume is `--session` with no brief. The pin is a session API call, not a `--model` flag.
-  // Headless still spawns `opencode run --auto` (the wrapper is not a headless verb).
-  // Server headless jobs (suggest, standup, …) pin via opencode_headless_model instead.
   opencode_spinoff_agent_cmd: ".opencode/spinoff-tui.sh",
-  // Model pin for server headless `opencode run` jobs (whatsapp describe/suggest/family-update/
-  // summarize-day/converse). Not the builder command — do not put `--model` on
-  // opencode_spinoff_agent_cmd. describe (images) uses the vision-exp id, not this row.
-  opencode_headless_model: OPENCODE_HEADLESS_MODEL,
+  // Model for the server headless `claude -p` jobs: whatsapp suggest, converse, and describe under
+  // vision_engine=claude.
+  headless_model: HEADLESS_MODEL,
   // opencode's architect command, the counterpart of architect_cmd. V2 TUI has no `--agent`
   // (that flag is `run`/`mini` only; passing it prints help). Mini is the wrong UI.
   // `.opencode/architect-tui.sh` creates a session, POST /agent architect, POST /model
@@ -108,6 +108,9 @@ export const DEFAULTS: Record<string, string> = {
   whatsapp_qr_path: "",
   whatsapp_bridge_url: "http://127.0.0.1:8080",
   whatsapp_bridge_token_path: "~/dev/whatsapp-mcp/whatsapp-bridge/store/.bridge-token",
+  // Where an outbound attachment is staged for the bridge to read. It must be inside the bridge's media
+  // roots; the default is the bridge's own default root. Change it together with WHATSAPP_MEDIA_ROOTS.
+  whatsapp_outbox_dir: "~/.local/share/whatsapp-mcp/outbox",
   // WhatsApp media proxy + voice-note transcription (158/162). The proxy streams a message's image/audio
   // via the bridge's POST /api/download (token stays server-side) and caches the decrypted bytes here,
   // keyed by (chat_jid, id). Empty cache dir = derive `<XDG_DATA_HOME|~/.local/share>/omnislash/wa-media`.
@@ -149,6 +152,10 @@ export const DEFAULTS: Record<string, string> = {
   // launcher instead of the global spinoff_launcher; a repo absent from the map, or mapped to an unknown
   // value, falls back to spinoff_launcher.
   spinoff_launcher_by_repo: "{}",
+  // A demo's two copies: a JSON object mapping a repo's basename to {"ports": [NAME, ...], "env":
+  // {NAME: template}, "maxPathBytes": n}. Each copy leases one dev port per name and gets them, with the address
+  // and the templated values ({host}, {<port name>}), in .ob-demo.env. A repo not in it leases PORT only.
+  demo_env_by_repo: "{}",
   // Spinoff complexity tier → model (1480): a JSON object naming the model a `t3` build runs on for any of
   // the tiers `ob spinoff --tier complex|medium|simple` takes, on the T3 project's own provider instance
   // (1549: or `<provider>:<model>` to name another instance, e.g. `opencode:opencode-go/deepseek-v4.1-flash`).

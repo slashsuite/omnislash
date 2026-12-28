@@ -214,7 +214,7 @@ async function attemptLaunch(
 ): Promise<{ ok: true; threadId: string; status: string | null } | { ok: false; error: string }> {
   try {
     const launched = await client.launch({
-      modelSelection: project.defaultModelSelection ?? { instanceId: "opencode", model: "opencode-go/beam-free" },
+      modelSelection: project.defaultModelSelection ?? { instanceId: "claudeAgent", model: "claude-haiku-5-5" },
       runtimeMode: "full-access",
       ...input,
       projectId: project.id,

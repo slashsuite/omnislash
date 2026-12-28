@@ -3,6 +3,8 @@ name: ob-new-ticket-implement
 description: "Create a new `ob` ticket, spin up a dedicated git worktree for it with `wt`, and hand it to `ob spinoff` (an interactive T3 thread on the bare ask). Use when the user wants to \"make a ticket and implement it\", \"spin up a ticket for X and build it\", \"create a ticket and have an agent implement it\", or otherwise turn an idea into a ticket plus an in-flight implementation in one step. Also supports a mid-flow SPINOFF mode (`--spinoff --parent ID`): carve a discovered task off the current ticket into its own `ob add` ticket and `wt` worktree, record the parent→child link, and hand it to `ob spinoff`. Use when the user wants to \"spin this off into its own ticket\", \"carve this out into a new thread\", \"open this in a new tab/thread\", or split follow-up work off an in-progress change to keep it small."
 ---
 
+**Ticket links.** In user-facing text, link every ticket mention, including repeats, table entries and both ends of a range. Show only the full ticket key. For ob, replace both REF tokens in `[REF](https://omnislash.madangryscientist.com:5070/tickets/REF)`. For other trackers use the ticket’s own URL. Preserve literal commands and code.
+
 # New ticket → worktree → spinoff
 
 Turn a request into three things, in order:

@@ -5,8 +5,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { openPage } from "./nav.ts";
-import { cliEnv, GROUP_LABEL, GROUP_TEAM, QUEUE_PROJECT, QUEUE_SEED, SIBLING_PROJECT, SIBLING_TITLE, SEED_SCRIPT } from "./world.ts";
+import { selectTeam, teamPicker, expectNoSideScroll, openPage } from "./nav.ts";
+import { cliEnv, GROUP_LABEL, GROUP_TEAM, MACHINE_PLANNING, MACHINE_PROJECT, QUEUE_PROJECT, QUEUE_SEED, SIBLING_PROJECT, SIBLING_TITLE, SEED_SCRIPT } from "./world.ts";
 
 const APP = fileURLToPath(new URL("..", import.meta.url));
 
@@ -80,20 +80,55 @@ test("the queue lists the project's open items in ob next order, banded by prior
   await expect(grid.getByText("#auth")).toBeVisible();
 });
 
-// OS-185: the page opens on a group, its projects merged, and drills into one project from the Project select.
-test("the bare /queue opens on the Slash group with its projects merged, each row naming its project", async ({ page }) => {
+test("Queue keeps alerts and status visible when a long team is selected from Menu", async ({ page }) => {
+  const name = "COMMERCIAL AND INFRASTRUCTURE MANAGEMENT";
+  ob("t3", "team", "edit", GROUP_TEAM.name, "--display-name", name);
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openPage(page, "/queue");
+    const main = page.getByRole("main");
+    await expect(main.getByText("All teams", { exact: true })).toBeVisible();
+    await expect(teamPicker(page)).toBeHidden();
+    await page.getByText("Menu", { exact: true }).click();
+    await expect(teamPicker(page)).toBeInViewport({ ratio: 1 });
+    await teamPicker(page).selectOption(GROUP_TEAM.name);
+    await page.keyboard.press("Escape");
+    await expect(page).toHaveURL(`/queue?team=${GROUP_TEAM.name}`);
+    await expect(main.getByText(`${GROUP_TEAM.icon} ${name}`, { exact: true })).toBeVisible();
+    await page.setViewportSize({ width: 900, height: 844 });
+    await expect(main.getByText(`${GROUP_TEAM.icon} ${name}`, { exact: true })).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    const header = page.getByRole("banner");
+    await expect(header.getByRole("link", { name: /No alerts|alerts? need attention/ })).toBeInViewport({ ratio: 1 });
+    await expect(header.getByText(/^online/)).toBeInViewport({ ratio: 1 });
+    await expectNoSideScroll(page, 390);
+  } finally {
+    ob("t3", "team", "edit", GROUP_TEAM.name, "--display-name", GROUP_TEAM.display_name);
+  }
+});
+
+// The page opens on All teams by default; the sidebar Team select scopes to one team, and Project drills into one project.
+test("the bare /queue opens on All teams with all projects merged, and the sidebar Team select scopes to one team", async ({ page }) => {
   await openPage(page, "/queue");
-  await expect(page.getByRole("combobox", { name: "Group" })).toHaveValue(GROUP_TEAM.name);
+  const teamSelect = teamPicker(page);
+  await expect(teamSelect).toHaveValue("");
   await expect(page.getByRole("combobox", { name: "Project" })).toHaveValue("");
+  const allGrid = page.getByRole("grid", { name: "All teams queue" });
+  await expect(allGrid.getByRole("row", { name: SIBLING_TITLE, exact: true })).toBeVisible();
+  await expect(allGrid.getByRole("row", { name: MACHINE_PLANNING.owner.title, exact: true })).toBeVisible();
+
+  await selectTeam(page, GROUP_TEAM.name);
+  await expect(page).toHaveURL(new RegExp(`team=${GROUP_TEAM.name}`));
   const grid = page.getByRole("grid", { name: `${GROUP_LABEL} queue` });
   // The sibling project's item sits in high beside QUEUE_PROJECT's, after them (its queue rank is 9).
   await expect.poll(async () => (await shown(page, GROUP_LABEL)).high?.slice(0, 4)).toEqual([...seeded().high!, SIBLING_TITLE]);
   await expect(grid.getByRole("row", { name: SIBLING_TITLE, exact: true }).getByText(SIBLING_PROJECT, { exact: true })).toBeVisible();
   await expect(grid.getByRole("row", { name: "Band headings", exact: true }).getByText(QUEUE_PROJECT, { exact: true })).toBeVisible();
+  await expect(grid.getByRole("row", { name: MACHINE_PLANNING.owner.title, exact: true })).toHaveCount(0);
 });
 
 test("in the group view a move inside a band is refused with a hint, since a queue's order is per project", async ({ page }) => {
-  await openPage(page, "/queue");
+  await openPage(page, `/queue?team=${GROUP_TEAM.name}`);
   const before = await shown(page, GROUP_LABEL);
   // Two places up: before QUEUE_PROJECT's last high item, which setQueueOrder would refuse across projects.
   await keyMove(page, SIBLING_TITLE, -2, false);
@@ -101,8 +136,8 @@ test("in the group view a move inside a band is refused with a hint, since a que
   await expect.poll(() => shown(page, GROUP_LABEL)).toEqual(before);
 });
 
-test("the Project select drills into one project of the group, and a reload keeps it", async ({ page }) => {
-  await openPage(page, "/queue");
+test("the Project select drills into one project of the team, reload keeps it, and switching Team clears project", async ({ page }) => {
+  await openPage(page, `/queue?team=${GROUP_TEAM.name}`);
   await page.getByRole("combobox", { name: "Project" }).selectOption(QUEUE_PROJECT);
   await expect(page).toHaveURL(new RegExp(`team=${GROUP_TEAM.name}.*project=${QUEUE_PROJECT}|project=${QUEUE_PROJECT}.*team=${GROUP_TEAM.name}`));
   await expectOrder(page, seeded());
@@ -110,11 +145,16 @@ test("the Project select drills into one project of the group, and a reload keep
   await expect(page.getByRole("grid", { name: `${QUEUE_PROJECT} queue` }).getByText(QUEUE_PROJECT, { exact: true })).toHaveCount(0);
   await page.reload();
   await expect(page.locator("html[data-hydrated]")).toBeAttached();
-  await expect(page.getByRole("combobox", { name: "Group" })).toHaveValue(GROUP_TEAM.name);
+  await expect(teamPicker(page)).toHaveValue(GROUP_TEAM.name);
   await expect(page.getByRole("combobox", { name: "Project" })).toHaveValue(QUEUE_PROJECT);
   await expectOrder(page, seeded());
-  // Back to the whole group.
-  await page.getByRole("combobox", { name: "Project" }).selectOption("");
+  // Switching Team in the header drops ?project= so the new team never keeps a foreign project.
+  await selectTeam(page, MACHINE_PROJECT);
+  await expect(page).toHaveURL(new RegExp(`team=${MACHINE_PROJECT}`));
+  await expect(page).not.toHaveURL(/project=/);
+  await expect(page.getByRole("combobox", { name: "Project" })).toHaveValue("");
+  // Back to the Slash group.
+  await selectTeam(page, GROUP_TEAM.name);
   await expect(page.getByRole("grid", { name: `${GROUP_LABEL} queue` })).toBeVisible();
   await expect(page).not.toHaveURL(/project=/);
 });

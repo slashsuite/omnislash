@@ -1,5 +1,6 @@
+import { ticketPrs } from "./ticket-prs.ts";
 import { getFocusProject } from "./config.ts";
-import { eventsForItemFor, parsePayload } from "./events.ts";
+import { eventsForItemFor } from "./events.ts";
 import { MACHINE_SHADOW_SOURCE } from "./machine-shadow.ts";
 import { getDetail, getItem, getLinearRef, getLinks, getTags, getTaskDetail, type LinkRow } from "./items.ts";
 import { decisionsForItem, type Decision } from "./decisions.ts";
@@ -12,7 +13,7 @@ import type { Store } from "./db/store.ts";
 
 // The `ob show`-level composition for a single item (#46 — UI F5). This is the SAME read logic
 // cmdShow (commands/query.ts) renders — item view + tags + links + linear ref + type detail — extended
-// with the activity trail (events.ts) and the item's associated PRs (derived from its github events),
+// with the activity trail (events.ts) and the item's associated PRs,
 // plus the validated next-status set that drives which drawer action buttons enable. A plain,
 // serialisable object: the dashboard's getItem server fn returns it verbatim to the client.
 
@@ -95,17 +96,6 @@ export async function itemDetail(store: Store, id: string, opts: { allowedProjec
   // OS-169: the state-machine shadow's rows are telemetry, not the item's activity.
   const events = await eventsForItemFor(store, id, 50, { notSource: MACHINE_SHADOW_SOURCE });
 
-  // Associated PRs: the github-source events carry the pr (+ url) in their payload. Collapse to the
-  // distinct PRs, each keeping its most-recent event's type/ts (events already come newest-first).
-  const prMap = new Map<string, ItemDetailPr>();
-  for (const e of events) {
-    if (e.source !== "github") continue;
-    const p = parsePayload<{ pr?: string | number; url?: string }>(e);
-    const pr = p.pr != null ? String(p.pr) : null;
-    if (!pr) continue;
-    if (!prMap.has(pr)) prMap.set(pr, { pr, url: p.url ?? null, latest_type: e.type, ts: e.ts });
-  }
-
   return {
     id: row.id,
     ref: row.ref ?? null,
@@ -136,7 +126,7 @@ export async function itemDetail(store: Store, id: string, opts: { allowedProjec
     detail: (detail ?? taskDetail) as Record<string, DetailValue> | null,
     events: events.map((e) => ({ id: e.id, ts: e.ts, source: e.source, type: e.type, actor: e.actor, cause: e.cause })),
     decisions: await decisionsForItem(store, id),
-    prs: [...prMap.values()],
+    prs: await ticketPrs(store, id, row.project_id, taskDetail?.pr_url),
     valid_next: validNextStatuses(row.type, row.project_kind as Kind | null, row.status),
   };
 }

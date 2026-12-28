@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
+import { freshDbPath, runCli, addProject } from "../../../apps/cli/test/helpers.ts";
 import { incidentProblems, parseIncidents, wikiDir } from "../../../apps/cli/src/commands/wiki.ts";
 
 const REPO = join(import.meta.dir, "..", "..", "..");
@@ -16,9 +16,12 @@ beforeEach(() => {
   process.env.HOME = join(tmp, "home");
   process.env.OB_WIKI_DIR = join(tmp, "wiki");
   process.env.OB_REPOS_DIR = join(tmp, "repos");
+  // A real ~/.omnislash_wiki_dir on this machine must not change these results.
+  process.env.OMNISLASH_WIKI_DIR_FILE = join(tmp, "no-wiki-dir-file");
   db = freshDbPath();
 });
 afterEach(() => {
+  delete process.env.OMNISLASH_WIKI_DIR_FILE;
   delete process.env.OB_WIKI_DIR;
   delete process.env.OB_REPOS_DIR;
   // OS-280: a HOME left pointing at the removed tmp dir broke later files that spawn with cwd: homedir().
@@ -162,7 +165,7 @@ describe("ob wiki check on incident logs", () => {
 
 describe("ob wiki <project> incidents line", () => {
   test("shows the incidents line only when the project's log exists", async () => {
-    await runCli(db, ["project", "add", "deploy", "--kind", "side"]);
+    await addProject((a) => runCli(db, a), "deploy", "--kind", "side");
     expect((await runCli(db, ["wiki", "deploy"])).out).not.toContain("- incidents:");
     await runCli(db, ["wiki", "log", "deploy", "csv broke", "--what", "w", "--date", "2026-11-03"]);
     const out = (await runCli(db, ["wiki", "deploy"])).out;

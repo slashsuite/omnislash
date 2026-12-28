@@ -3,6 +3,8 @@ name: ob-ui-testing
 description: How we write, configure and fix UI tests in every repo (Playwright e2e, Storybook interaction specs, DOM tests under happy-dom or jsdom), and what belongs in each layer. Use when writing, changing or deleting an e2e or UI test, testing a marketing or docs site, setting up a playwright.config, fixing a slow or flaky browser test, or reviewing a diff that touches one.
 ---
 
+**Ticket links.** In user-facing text, link every ticket mention, including repeats, table entries and both ends of a range. Show only the full ticket key. For ob, replace both REF tokens in `[REF](https://omnislash.madangryscientist.com:5070/tickets/REF)`. For other trackers use the ticket’s own URL. Preserve literal commands and code.
+
 # UI testing: how we test in a browser
 
 These rules hold in every repo. The layer policy itself (four layers, a test that

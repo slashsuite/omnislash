@@ -6,7 +6,7 @@ import { checkSubject, type SubjectCheck } from "./conventional-commit.ts";
 // 1657: the land guard. Run in the land worktree on the squash commit, BEFORE `git push origin HEAD:main`.
 // Since OB-1670 (#80) a land is a GitHub PR squash, which never pushes to main from here, so
 // the pre-push hook never sees it: whoever merges (the architect since OB-1686, #82; the builder runs it too before
-// it opens the PR) runs this on the rebased branch head before `gh pr merge`, with `--subject` naming the squash
+// it opens the PR) runs this on the checked branch head before `gh pr merge`, with `--subject` naming the squash
 // subject it will pass to `gh pr merge --subject`.
 //
 // 945cad09 (ob 1636) was squashed from a tree that predated b5e94c5a (1622, Cue removal) and 981911e1
@@ -73,6 +73,8 @@ export interface GuardOptions {
   head?: string;
   /** What it is pushed onto. Default origin/main. */
   against?: string;
+  target?: string;
+  mergeOnly?: boolean;
   /** The builder's branch; turns the scope check on. */
   branch?: string;
   /** OB-2176: the land is a three-way squash (a PR merge), so paths only `against` changed since the fork are
@@ -133,6 +135,24 @@ function blobChanges(repo: string, commit: string): Map<string, [string | null, 
     m.set(parts[i + 1]!, [ZERO.test(oldSha) ? null : oldSha, ZERO.test(newSha) ? null : newSha]);
   }
   return m;
+}
+
+/** Pin the fetched tip so a concurrent fetch cannot change the comparison during the guard. */
+export function checkTarget(repo: string, target: string, head = "HEAD") {
+  const ref = `refs/remotes/origin/${target}`;
+  git(repo, ["check-ref-format", `refs/heads/${target}`]);
+  git(repo, ["fetch", "--no-tags", "--no-write-fetch-head", "origin", `+refs/heads/${target}:${ref}`]);
+  const against = git(repo, ["rev-parse", "--verify", `${ref}^{commit}`]).trim();
+  const sha = git(repo, ["rev-parse", "--verify", "--end-of-options", `${head}^{commit}`]).trim();
+  return compareHeads(repo, against, sha);
+}
+
+export function compareHeads(repo: string, against: string, sha: string) {
+  const r = spawnSync("git", ["-C", repo, "merge-tree", "--write-tree", "--name-only", against, sha], { encoding: "utf8" });
+  if (r.error || (r.status !== 0 && r.status !== 1) || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})\n/.test(r.stdout)) {
+    throw new Error(`mergeability unknown: ${r.error?.message || r.stderr || r.signal || r.status}`);
+  }
+  return { against, head: sha, conflict: r.status === 1, details: r.stdout.trim() };
 }
 
 export function checkLand(opts: GuardOptions): GuardReport {
@@ -235,10 +255,10 @@ export function renderReport(r: GuardReport): string {
     if (r.outside.length > SHOW) lines.push(`    … ${r.outside.length - SHOW} more`);
   }
   if (r.reverts.length > 0 || r.outside.length > 0) lines.push(
-    "  cause: a squash taken from a tree older than origin/main (`git reset --soft main` in the builder worktree,",
-    "  a hand-rolled commit-tree, `checkout <branch> -- .`). Redo it from origin/main: `git rebase origin/main`",
-    "  for a PR branch, or a fresh worktree and `git merge --squash <branch>`. If the revert is intended, pass",
-    "  --allow-revert <sha>.",
+    "  Inspect the diff for unintended rollbacks or paths outside the original scope.",
+    "  A soft reset, commit-tree or whole-tree checkout can restore stale files. Rebuild the intended",
+    "  changes in a fresh checkout of the target and verify the diff before trying again.",
+    "  For a deliberate revert, pass --allow-revert <sha>.",
   );
   return lines.join("\n");
 }
@@ -254,6 +274,8 @@ export function parseArgs(argv: string[]): GuardOptions {
     };
     if (a === "--repo") o.repo = v();
     else if (a === "--head") o.head = v();
+    else if (a === "--target") o.target = v();
+    else if (a === "--merge-only") o.mergeOnly = true;
     else if (a === "--against") o.against = v();
     else if (a === "--branch") o.branch = v();
     else if (a === "--base") o.base = v();
@@ -313,13 +335,27 @@ function runNightStatus(bin: string = process.env.OB_BIN || "ob"): NightStatusRu
 
 if (import.meta.main) {
   try {
-    const night = nightDecision(runNightStatus());
+    const opts = parseArgs(process.argv.slice(2));
+    const night = opts.mergeOnly ? { kind: "go" as const } : nightDecision(runNightStatus());
     if (night.kind === "refuse") {
       console.error(night.line);
       process.exit(1);
     }
     if (night.kind === "warn") console.error(night.line);
-    const report = checkLand(parseArgs(process.argv.slice(2)));
+    if (opts.target !== undefined || opts.mergeOnly || opts.branch || opts.squash) {
+      if (opts.against !== undefined) throw new Error("use --target <branch> for a PR comparison");
+      const target = opts.target ?? "main";
+      const result = checkTarget(opts.repo, target, opts.head);
+      if (result.conflict) {
+        console.error(`merge conflict with ${target} at ${result.against}:\n${result.details}`);
+        process.exit(1);
+      }
+      console.log(`${result.head} merges cleanly into ${target} at ${result.against}`);
+      if (opts.mergeOnly) process.exit(0);
+      opts.against = result.against;
+      opts.head = result.head;
+    }
+    const report = checkLand(opts);
     const out = renderReport(report);
     if (report.ok) console.log(out);
     else console.error(out);

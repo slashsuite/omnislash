@@ -149,6 +149,8 @@ export const roleRun = sqliteTable("role_run", {
 	successor_note: text("successor_note"),
 	note_at: text("note_at"),
 	note_shown_at: text("note_shown_at"),
+	// The first time a read found the run's thread missing from its T3; a second miss 10 minutes later ends it as gone.
+	missing_since: text("missing_since"),
 },
 (table) => [
 	uniqueIndex("idx_role_run_open")
@@ -178,6 +180,27 @@ export const roleMessage = sqliteTable("role_message", {
 (table) => [
 	uniqueIndex("idx_role_message_client_key").on(table.client_key),
 	index("idx_role_message_unread").on(table.team, table.role, table.read_at, table.id),
+]);
+
+// A team role's planned next step (`ob role next`): one line the role means to do, kept past the run that wrote it.
+// `written_by_run` is the role's open run when it was stored; `sent_runs` is a JSON array of the run ids the tick
+// sent it to (at most 2). A step is open until `closed_at`, with `close_reason` done or dropped. Removing a team
+// drops its steps with it.
+export const roleStep = sqliteTable("role_step", {
+	id: integer().primaryKey({ autoIncrement: true }),
+	team: text().notNull().references(() => team.name, { onDelete: "cascade" }),
+	role: text().notNull(),
+	body: text().notNull(),
+	ticket_ref: text("ticket_ref"),
+	written_by_run: integer("written_by_run"),
+	created_at: text("created_at").notNull(),
+	sent_runs: text("sent_runs").notNull().default("[]"),
+	closed_at: text("closed_at"),
+	close_reason: text("close_reason"),
+	close_note: text("close_note"),
+},
+(table) => [
+	index("idx_role_step_open").on(table.team, table.role, table.closed_at, table.id),
 ]);
 
 // OS-310: scheduled jobs. A job runs a role prompt (`ob send` to a team role) or a shell command on a schedule:
@@ -241,6 +264,17 @@ export const nightLock = sqliteTable("night_lock", {
 	started_host: text("started_host").notNull(),
 	ended_at: text("ended_at"),
 	end_reason: text("end_reason"),
+});
+
+// Flake holds: a machine where no flake work may run until the owner lifts it. `machine` is the name as
+// given, `aliases` the other names and addresses it is reached by (comma-separated, empty for none), `set_by`
+// and `set_at` who held it and when. Lifting a hold deletes its row.
+export const flakeHold = sqliteTable("flake_hold", {
+	machine: text().primaryKey(),
+	aliases: text().notNull().default(""),
+	reason: text().notNull(),
+	set_by: text("set_by").notNull(),
+	set_at: text("set_at").notNull(),
 });
 
 // OB-2271: persona tournaments. A tournament compares candidates (themes, grounds, designs) by matches; each
@@ -333,6 +367,7 @@ export const ciMainNotice = sqliteTable("ci_main_notice", {
 	target: text(),                              // the agent row told (sentinel-<team> | architect-<team>), null = nobody
 	told_at: text("told_at").notNull(),
 	recovered_at: text("recovered_at"),
+	ticket_id: text("ticket_id"),                // the open audit ticket this red run names, null = none
 },
 (table) => [
 	index("idx_ci_main_notice_open").on(table.repo, table.workflow_id, table.recovered_at),
@@ -458,6 +493,27 @@ export const decisionDetail = sqliteTable("decision_detail", {
 	undo: text(),
 });
 
+export const planningDetail = sqliteTable("planning_detail", {
+	revision: integer("revision").notNull().default(1),
+	item_id: text("item_id").primaryKey().references(() => item.id, { onDelete: "cascade" }),
+	kind: text("kind").notNull(),
+	initiative: text("initiative").notNull(),
+	release: text("release").notNull(),
+	key: text("key").notNull(),
+	blocking: integer("blocking"),
+	owner: text("owner"),
+	due: text("due"),
+	scope_state: text("scope_state"),
+	priority: text("priority"),
+	scope_key: text("scope_key"),
+	step: integer("step"),
+	covers: text("covers"),
+	test_key: text("test_key"),
+	resolution: text("resolution"),
+}, (table) => [
+	uniqueIndex("idx_planning_key").on(table.initiative, table.key),
+]);
+
 export const learningDetail = sqliteTable("learning_detail", {
 	item_id: text("item_id").primaryKey().references(() => item.id, { onDelete: "cascade" } ),
 	kind: text(),
@@ -465,6 +521,37 @@ export const learningDetail = sqliteTable("learning_detail", {
 	source: text(),
 	why: text(),
 });
+
+export const capability = sqliteTable("capability", {
+	key: text().primaryKey(),
+	name: text().notNull(),
+	provider_kind: text().notNull(),
+	provider: text(),
+	state: text().notNull(),
+	proposal_initiative: text(),
+	proposal_by: text(),
+	proposal_on: text(),
+	recorded_by: text().notNull(),
+	recorded_on: text().notNull(),
+	updated_by: text(),
+	updated_on: text(),
+	created_at: text().notNull(),
+	updated_at: text().notNull(),
+});
+
+export const capabilityNeed = sqliteTable("capability_need", {
+	id: integer().primaryKey(),
+	capability: text().notNull().references(() => capability.key, { onDelete: "cascade" }),
+	initiative: text().notNull(),
+	release: text().notNull(),
+	recorded_by: text().notNull(),
+	recorded_on: text().notNull(),
+	confirmed_by: text(),
+	confirmed_on: text(),
+	confirmed_stage: text(),
+}, (table) => [
+	uniqueIndex("idx_capability_need").on(table.capability, table.initiative, table.release),
+]);
 
 export const testUser = sqliteTable("test_user", {
 	id: integer().primaryKey({ autoIncrement: true }),
@@ -718,6 +805,11 @@ export const spinoff = sqliteTable("spinoff", {
 	// launched it. Reconcile reads a thread its own T3 does not have as gone only when this is its own T3.
 	// NULL = not launched on T3, and every row from before this column (reconcile then asks whether the worktree is here).
 	t3_host: text("t3_host"),
+	// a demo's BEFORE commit (full sha): a second worktree at <worktree>-before is made from it. base_sha holds the after.
+	// NULL = one copy only.
+	demo_before_sha: text("demo_before_sha"),
+	// Historical experiment arm. New rows have no style.
+	output_style: text("output_style"),
 },
 (table) => [
 	// PARTIAL, as 0000 created it: one ACTIVE spinoff per ticket, any number of finished ones. The
@@ -822,6 +914,8 @@ export const emailMessage = sqliteTable("email_message", {
 	labels: text(),                          // json array of Gmail label ids
 	person_id: integer("person_id").references(() => person.id, { onDelete: "set null" }),
 	raw: text(),                             // json of the raw Gmail message
+	// The Google account the message was synced from: `personal` (secret google) or a named one.
+	account: text().notNull().default("personal"),
 },
 (table) => [
 	index("idx_email_message_thread").on(table.thread_id),
@@ -1107,6 +1201,22 @@ export const deploy = sqliteTable("deploy", {
 	result: text().notNull(),
 });
 
+// --- the smoke result per deployed revision ---
+// ONE row per (target, sha): did that revision pass its smoke run? `ob deploy status` reads the row for the
+// target's current sha and says verified or not verified. `result` is pass|fail|error|skipped, `failed_step`
+// names the step that failed (or why it was skipped), and `report` keeps the runner's redacted JSON report
+// (at most 16 KB). A newer `at` replaces the row; an older one changes nothing, as for `deploy`.
+export const deploySmoke = sqliteTable("deploy_smoke", {
+	target: text().notNull(),
+	sha: text().notNull(),
+	result: text().notNull(),
+	failed_step: text("failed_step"),
+	report: text(),
+	at: text().notNull(),
+}, (table) => [
+	primaryKey({ columns: [table.target, table.sha], name: "deploy_smoke_target_sha_pk" }),
+]);
+
 // --- 0026 (ob 219): the last live check of each credential, the job_run idea one layer down ---
 // A credential check costs a provider call, so it only runs when a person clicks "check now" or types
 // `ob creds check`, or from the one daily job that asks (creds-check, ob 1655: `ob creds check --all` at 07:45,
@@ -1145,6 +1255,7 @@ export const archiveTaskDetail = archiveOf(taskDetail);
 export const archiveLinearRef = archiveOf(linearRef);
 export const archiveRoadmapDetail = archiveOf(roadmapDetail);
 export const archiveDecisionDetail = archiveOf(decisionDetail);
+export const archivePlanningDetail = archiveOf(planningDetail);
 export const archiveLearningDetail = archiveOf(learningDetail);
 export const archiveItemRef = archiveOf(itemRef);
 export const archiveItemTag = archiveOf(itemTag);
@@ -1167,5 +1278,409 @@ export const archiveTeam = archiveOf(team);
 export const archiveTeamHandoff = archiveOf(teamHandoff);
 export const archiveRoleRun = archiveOf(roleRun);
 export const archiveRoleMessage = archiveOf(roleMessage);
+export const archiveRoleStep = archiveOf(roleStep);
 export const archiveScheduledJob = archiveOf(scheduledJob);
 export const archiveScheduledJobRun = archiveOf(scheduledJobRun);
+
+// Durable through handoff. Only the digest of the launcher's generation is stored here.
+export const scopeClaim = sqliteTable("scope_claim", {
+	row_id: integer("row_id").primaryKey(),
+	project_id: text("project_id").notNull(),
+	generation: text().notNull(),
+	base_sha: text("base_sha"),
+	snapshot: text(),
+});
+
+export const signinPerson = sqliteTable("signin_person", {
+	id: integer().primaryKey({ autoIncrement: true }),
+	google_sub: text().notNull().unique(),
+	email: text().notNull(),
+	name: text().notNull(),
+	hd: text().notNull(),
+	created_at: text().notNull(),
+	last_signin_at: text().notNull(),
+}, (t) => [index("signin_person_email").on(t.email)]);
+
+export const cliApproval = sqliteTable("cli_approval", {
+ device_hash: text().primaryKey(),
+ code_hash: text().notNull().unique(),
+ expires_at: text().notNull(),
+ person_id: integer().references(() => signinPerson.id, { onDelete: "cascade" }),
+});
+
+export const signinSession = sqliteTable("signin_session", {
+ kind: text().notNull().default("web"),
+	token_sha256: text().primaryKey(),
+	person_id: integer().notNull().references(() => signinPerson.id, { onDelete: "cascade" }),
+	created_at: text().notNull(),
+	expires_at: text().notNull(),
+});
+
+export const jasperLink = sqliteTable("jasper_link", {
+	id: text().primaryKey(),
+	kind: text().notNull(),
+	target: text().notNull(),
+	mail_id: integer().unique(),
+	created_at: text().notNull(),
+});
+
+export const initiative = sqliteTable("initiative", {
+  key: text().primaryKey(),
+  seq: integer().notNull(),
+  workspace: text().$type<"live" | "test">().notNull().default("live"),
+  smoke_run_id: text(),
+  title: text().notNull(),
+  business: text().notNull(),
+  created_at: text().notNull(),
+}, (t) => [uniqueIndex("initiative_workspace_seq").on(t.workspace, t.seq)]);
+
+export const initiativeRelease = sqliteTable("initiative_release", {
+  id: text().primaryKey(),
+  initiative_key: text().notNull().references(() => initiative.key),
+  seq: integer().notNull(),
+  stage: integer().notNull(),
+  state: text().$type<"active" | "paused" | "closed">().notNull(),
+  close_reason: text(),
+  opened_at: text().notNull(),
+  stage_entered_at: text().notNull(),
+  closed_at: text(),
+}, (t) => [uniqueIndex("initiative_release_seq").on(t.initiative_key, t.seq)]);
+
+export const releaseIntake = sqliteTable("release_intake", {
+  release_id: text().primaryKey().references(() => initiativeRelease.id),
+  problem: text().notNull(),
+  who_today: text().notNull(),
+  volume: text().notNull(),
+  time_per_item: text(),
+  success: text().notNull(),
+  safe_example: text().notNull(),
+  requested_by: text().notNull(),
+  revision: integer().notNull().default(1),
+  updated_by: text().notNull(),
+  updated_at: text().notNull(),
+});
+
+export const staffRole = sqliteTable("staff_role", {
+  id: integer().primaryKey({ autoIncrement: true }),
+  email: text().notNull(),
+  role: text().notNull(),
+  set_by: text().notNull(),
+  set_at: text().notNull(),
+  ended_at: text(),
+  ended_by: text(),
+}, (t) => [index("staff_role_email").on(t.email)]);
+
+export const projectRole = sqliteTable("project_role", {
+  id: integer().primaryKey({ autoIncrement: true }),
+  initiative_key: text().notNull().references(() => initiative.key),
+  role: text().notNull(),
+  email: text().notNull(),
+  assigned_by: text().notNull(),
+  assigned_at: text().notNull(),
+  ended_at: text(),
+  ended_by: text(),
+}, (t) => [uniqueIndex("project_role_active").on(t.initiative_key, t.role).where(sql`${t.ended_at} is null`)]);
+
+export const projectSolo = sqliteTable("project_solo", {
+  id: text().primaryKey(),
+  initiative_key: text().notNull().references(() => initiative.key),
+  person: text().notNull(),
+  enabled_by: text().notNull(),
+  enabled_at: text().notNull(),
+  reason: text().notNull(),
+  ended_at: text(),
+  ended_by: text(),
+  end_reason: text(),
+}, (t) => [uniqueIndex("project_solo_active").on(t.initiative_key).where(sql`${t.ended_at} is null`)]);
+
+export const staffGrant = sqliteTable("staff_grant", {
+  id: integer().primaryKey({ autoIncrement: true }),
+  kind: text().notNull(),
+  grantee: text().notNull(),
+  release_id: text().references(() => initiativeRelease.id),
+  role: text(),
+  decisions: text(),
+  holder: text(),
+  holder_role_id: integer().references(() => projectRole.id),
+  absence_reason: text(),
+  appointed_by: text().notNull(),
+  appointed_at: text().notNull(),
+  ends_at: text(),
+  revoked_at: text(),
+  revoked_by: text(),
+  revoke_reason: text(),
+}, (t) => [index("staff_grant_grantee").on(t.grantee)]);
+
+export const popiaItem = sqliteTable("popia_item", {
+	initiative: text().notNull(),
+	release: text().notNull(),
+	pop_id: text().notNull(),
+	discovery: integer().notNull().default(0),
+	applicable: integer(),
+	evidence: text().notNull().default("[]"),
+	reason: text(),
+	recorded_by: text(),
+	recorded_at: text(),
+	decision: text(),
+	exception: integer().notNull().default(0),
+	exception_evidence: text().notNull().default("[]"),
+	decided_by: text(),
+	decided_role: text(),
+	decided_at: text(),
+	reopened_reason: text(),
+	revision: integer().notNull().default(1),
+}, (t) => [uniqueIndex("popia_release_item").on(t.initiative, t.release, t.pop_id)]);
+
+export const packRevision = sqliteTable("pack_revision", {
+	id: text().primaryKey(),
+	release_id: text().notNull(),
+	key: text().notNull(),
+	revision: integer().notNull(),
+	record: text().notNull(),
+	author: text().notNull(),
+	at: text().notNull(),
+}, (t) => [uniqueIndex("pack_release_revision").on(t.release_id, t.key, t.revision)]);
+
+export const packReview = sqliteTable("pack_review", {
+	revision_id: text().primaryKey().references(() => packRevision.id),
+	checked_by: text().notNull(),
+	at: text().notNull(),
+	solo: integer().notNull().default(0),
+});
+
+export const scopingRecord = sqliteTable("scoping_record", {
+	release_id: text().notNull().references(() => initiativeRelease.id),
+	kind: text().$type<"fallback" | "incident" | "condition" | "cost">().notNull(),
+	key: text().notNull(),
+	revision: integer().notNull(),
+	record: text().notNull(),
+	recorded_by: text().notNull(),
+	recorded_at: text().notNull(),
+}, (t) => [primaryKey({ columns: [t.release_id, t.kind, t.key, t.revision] })]);
+
+export const evidenceConfirmation = sqliteTable("evidence_confirmation", {
+	release_id: text().notNull().references(() => initiativeRelease.id),
+	evidence: text().notNull(),
+	seq: integer().notNull(),
+	// Input revisions at confirmation time, keyed by store and key.
+	against: text().notNull(),
+	confirmed_by: text().notNull(),
+	confirmed_at: text().notNull(),
+}, (t) => [primaryKey({ columns: [t.release_id, t.evidence, t.seq] })]);
+
+export const checkDeadline = sqliteTable("check_deadline", {
+	release_id: text().notNull().references(() => initiativeRelease.id),
+	area: text().$type<"intake" | "scoping">().notNull(),
+	check_id: text().notNull(),
+	revision: integer().notNull(),
+	// ISO YYYY-MM-DD. A null revision date explicitly clears the deadline.
+	due_on: text(),
+	person_id: integer().notNull().references(() => signinPerson.id),
+	recorded_at: text().notNull(), // UTC
+}, (t) => [primaryKey({ name: "check_deadline_pk", columns: [t.release_id, t.area, t.check_id, t.revision] })]);
+
+export const popiaHistory = sqliteTable("popia_history", {
+	initiative: text().notNull(),
+	release: text().notNull(),
+	pop_id: text().notNull(),
+	action: text().notNull(),
+	actor: text().notNull(),
+	actor_role: text().notNull(),
+	at: text().notNull(),
+	payload: text().notNull(),
+});
+
+export const incident = sqliteTable("incident", {
+	ref: text().primaryKey(),
+	received_at: text().notNull(),
+	source: text({ enum: ["staff", "operator_alert"] }).notNull(),
+	raised_by: text().notNull(),
+	alert_key: text(),
+	detail_state: text({ enum: ["none", "pending", "saved", "refused", "held", "check_failed"] }).notNull(),
+	detail_hold_id: text(),
+});
+
+export const incidentDetail = sqliteTable("incident_detail", {
+	ref: text().primaryKey().references(() => incident.ref, { onDelete: "cascade" }),
+	body: text().notNull(),
+	saved_at: text().notNull(),
+});
+
+export const needsYou = sqliteTable("needs_you", {
+	id: integer().primaryKey({ autoIncrement: true }),
+	person_email: text().notNull(),
+	kind: text().notNull(),
+	ref: text().notNull(),
+	created_at: text().notNull(),
+	done_at: text(),
+}, (t) => [uniqueIndex("needs_you_person_kind_ref").on(t.person_email, t.kind, t.ref)]);
+
+export const mailOutbox = sqliteTable("mail_outbox", {
+	id: integer().primaryKey({ autoIncrement: true }),
+	kind: text().notNull(),
+	ref: text().notNull(),
+	to_email: text().notNull(),
+	created_at: text().notNull(),
+	claimed_at: text(),
+	claim_token: text(),
+	sent_at: text(),
+	attempts: integer().notNull().default(0),
+	last_error: text(),
+});
+
+export const heldInput = sqliteTable("held_input", {
+  id: text("id").primaryKey(),
+  target: text("target").notNull(),
+  body: text("body"),
+  kind: text("kind").notNull(),
+  state: text("state").notNull(),
+  held_by: text("held_by").notNull(),
+  held_at: text("held_at").notNull(),
+  expires_at: text("expires_at").notNull(),
+  decided_by: text("decided_by"),
+  decided_at: text("decided_at"),
+}, (table) => [index("idx_held_input_expiry").on(table.state, table.expires_at)]);
+
+export const packageSnapshot = sqliteTable("package_snapshot", {
+	id: text().primaryKey(),
+	release_id: text().notNull().references(() => initiativeRelease.id),
+	n: integer().notNull(),
+	doc_item_id: text().notNull(),
+	doc_version: integer().notNull(),
+	frozen_by: text().notNull(),
+	person_id: integer().notNull().references(() => signinPerson.id),
+	frozen_at: text().notNull(),
+}, (t) => [uniqueIndex("package_snapshot_release_n").on(t.release_id, t.n)]);
+
+export const snapshotItem = sqliteTable("snapshot_item", {
+	snapshot_id: text().notNull().references(() => packageSnapshot.id),
+	source: text({ enum: ["planning", "popia"] }).notNull(),
+	key: text().notNull(),
+	item_id: text(),
+	revision: integer().notNull(),
+	content: text().notNull(),
+}, (t) => [primaryKey({ columns: [t.snapshot_id, t.source, t.key], name: "snapshot_item_snapshot_id_source_key_pk" })]);
+
+export const snapshotSignature = sqliteTable("snapshot_signature", {
+	snapshot_id: text().notNull().references(() => packageSnapshot.id),
+	decision: text({ enum: ["plan_signed", "sign_pack_v2"] }).notNull(),
+	person_id: integer().notNull().references(() => signinPerson.id),
+	signed_at: text().notNull(),
+	key_id: text().notNull(),
+	record_version: text().notNull(),
+	hmac: text().notNull(),
+}, (t) => [primaryKey({ columns: [t.snapshot_id, t.decision], name: "snapshot_signature_snapshot_id_decision_pk" })]);
+
+export const steeringDecision = sqliteTable("steering_decision", {
+	id: text().primaryKey(),
+	release_id: text().notNull().references(() => initiativeRelease.id),
+	n: integer().notNull(),
+	move: text({ enum: ["start", "wait", "ceo"] }).notNull(),
+	from_state: text().notNull(),
+	to_state: text().notNull(),
+	decided_on: text().notNull(),
+	next_review_on: text(),
+	deadline: text(),
+	decided_by: text().notNull(),
+	person_id: integer().notNull().references(() => signinPerson.id),
+	decided_at: text().notNull(),
+}, (t) => [uniqueIndex("steering_decision_release_n").on(t.release_id, t.n)]);
+
+export const measureRevision = sqliteTable("measure_revision", {
+  release_id: text().notNull().references(() => initiativeRelease.id),
+  revision: integer().notNull(),
+  definition: text().notNull(),
+  recorded_by: integer().notNull().references(() => signinPerson.id),
+  recorded_at: text().notNull(),
+}, (t) => [uniqueIndex("measure_version").on(t.release_id, t.revision)]);
+
+export const measureSignature = sqliteTable("measure_signature", {
+  release_id: text().notNull().references(() => initiativeRelease.id),
+  revision: integer().notNull(),
+  assignment_id: integer().notNull().references(() => projectRole.id),
+  staff_id: integer().references(() => staffRole.id),
+  person_id: integer().notNull().references(() => signinPerson.id),
+  signed_at: text().notNull(),
+}, (t) => [index("measure_signatures").on(t.release_id, t.revision)]);
+
+export const overlapCheck = sqliteTable("overlap_check", {
+  id: integer().primaryKey({ autoIncrement: true }),
+  release_id: text().notNull().references(() => initiativeRelease.id),
+  stage: text().$type<"intake" | "scoping" | "change">().notNull(),
+  reason: text(),
+  checked_on: text().notNull(),
+  due_on: text().notNull(),
+  recorded_by: text().notNull(),
+}, (t) => [index("idx_overlap_release").on(t.release_id, t.checked_on)]);
+
+export const overlapMatch = sqliteTable("overlap_match", {
+  id: integer().primaryKey({ autoIncrement: true }),
+  check_id: integer().notNull().references(() => overlapCheck.id),
+  kind: text().$type<"capability" | "project">().notNull(),
+  target: text().notNull(),
+  note: text().notNull(),
+  recorded_by: text().notNull(),
+  recorded_on: text().notNull(),
+  decision: text().$type<"same" | "different">(),
+  decided_by: text(),
+  decided_on: text(),
+}, (t) => [uniqueIndex("idx_overlap_target").on(t.check_id, t.kind, t.target)]);
+
+export const intakeBudget = sqliteTable("intake_budget", {
+  release_id: text().primaryKey().references(() => releaseIntake.release_id),
+  value: text().notNull(),
+  recorded_by: text().notNull(),
+  recorded_at: text().notNull(),
+});
+
+export const intakeDecision = sqliteTable("intake_decision", {
+  release_id: text().notNull().references(() => releaseIntake.release_id),
+  revision: integer().notNull(),
+  outcome: text().$type<"start_discovery" | "send_back" | "reject">().notNull(),
+  reason: text(),
+  signed_by: text().notNull(),
+  signed_at: text().notNull(),
+}, (t) => [primaryKey({ columns: [t.release_id, t.revision] })]);
+
+export const processRevision = sqliteTable("process_revision", {
+  release_id: text().notNull().references(() => initiativeRelease.id),
+  revision: integer().notNull(),
+  shared_revision: integer().notNull(),
+  evidence: text().notNull(),
+  recorded_by: text().notNull(),
+  recorded_at: text().notNull(),
+}, (t) => [primaryKey({ columns: [t.release_id, t.revision] })]);
+
+export const processValidation = sqliteTable("process_validation", {
+  release_id: text().notNull().references(() => initiativeRelease.id),
+  revision: integer().notNull(),
+  owner: text().$type<"process" | "data">().notNull(),
+  signed_by: text().notNull(),
+  signed_at: text().notNull(),
+}, (t) => [primaryKey({ columns: [t.release_id, t.revision, t.owner] })]);
+
+export const staffRecord = sqliteTable("staff_record", {
+  release_id: text().notNull().references(() => initiativeRelease.id),
+  rule: text().$type<"SR-1" | "SR-4">().notNull(),
+  revision: integer().notNull(),
+  evidence: text().notNull(),
+}, (t) => [primaryKey({ columns: [t.release_id, t.rule] })]);
+
+export const baselineRevision = sqliteTable("baseline_revision", {
+  release_id: text().notNull().references(() => initiativeRelease.id),
+  revision: integer().notNull(),
+  evidence: text().notNull(),
+  recorded_by: text().notNull(),
+  recorded_at: text().notNull(),
+}, (t) => [primaryKey({ columns: [t.release_id, t.revision] })]);
+
+export const baselineSignature = sqliteTable("baseline_signature", {
+  release_id: text().notNull().references(() => initiativeRelease.id),
+  revision: integer().notNull(),
+  role: text().$type<"pm" | "business_owner">().notNull(),
+  process_revision: integer().notNull(),
+  map_revision: integer().notNull(),
+  staff_revision: integer().notNull(),
+  signed_by: text().notNull(),
+  signed_at: text().notNull(),
+}, (t) => [primaryKey({ columns: [t.release_id, t.revision, t.role] })]);

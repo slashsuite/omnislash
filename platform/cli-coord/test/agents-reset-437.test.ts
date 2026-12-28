@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { freshDb, freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
+import { addProject, freshDb, freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
 import {
   formatAgentsReset,
   listAgents,
@@ -157,6 +157,7 @@ describe("CLI: ob agents reset (437)", () => {
   test("does not touch spinoff rows or items", async () => {
     const dbPath = freshDbPath();
     await seedCli(dbPath);
+    expect((await addProject((a) => runCli(dbPath, a), "proj", "--kind", "side")).code).toBe(0);
     expect((await runCli(dbPath, ["add", "keep this item", "--project", "proj"])).code).toBe(0);
     const db = openDb(dbPath);
     await enqueueSpinoff(db, {

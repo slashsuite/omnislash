@@ -4,6 +4,8 @@ description: "Opt-in: fan out N parallel workers on slices of one job (or race t
 disable-model-invocation: true
 ---
 
+**Ticket links.** In user-facing text, link every ticket mention, including repeats, table entries and both ends of a range. Show only the full ticket key. For ob, replace both REF tokens in `[REF](https://omnislash.madangryscientist.com:5070/tickets/REF)`. For other trackers use the ticket’s own URL. Preserve literal commands and code.
+
 # ob-swarm
 
 **Opt-in only**, for when the owner chooses to spend the tokens, such as a week with low usage. Run it only when the owner invokes it by name, or when they say yes to an architect's suggestion. An architect may suggest it only while the week's usage is 15 or more points under pace; see `skills/ob-architect`, Claude usage pacing. No architect, builder or watchdog starts a swarm on its own judgment.

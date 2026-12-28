@@ -120,6 +120,258 @@
       "when": 1796822986914,
       "tag": "0016_role_run_machine",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1796972484081,
+      "tag": "0017_role_step",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1796979709100,
+      "tag": "0018_demo_before_sha",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1796984047814,
+      "tag": "0019_email_account",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1796986676513,
+      "tag": "0020_role_run_missing_since",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1796991007690,
+      "tag": "0021_ci_main_notice_ticket",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "6",
+      "when": 1797155765959,
+      "tag": "0022_flake_hold",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "6",
+      "when": 1797417883118,
+      "tag": "0023_spinoff_output_style",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1797502264720,
+      "tag": "0024_scope_claim",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1797693296571,
+      "tag": "0025_jasper_signin",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1797695022841,
+      "tag": "0026_planning",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "6",
+      "when": 1797697998892,
+      "tag": "0027_release_register",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "6",
+      "when": 1797699954388,
+      "tag": "0028_capabilities",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "6",
+      "when": 1797700956656,
+      "tag": "0029_popia_checklist",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "6",
+      "when": 1797702256545,
+      "tag": "0030_incident",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "6",
+      "when": 1797703900092,
+      "tag": "0031_planning_revision",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1797705764230,
+      "tag": "0032_staff",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "6",
+      "when": 1797706864594,
+      "tag": "0033_held_input",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "6",
+      "when": 1797744738958,
+      "tag": "0034_jasper_link",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "6",
+      "when": 1797745657118,
+      "tag": "0035_package_snapshot",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "6",
+      "when": 1797752939833,
+      "tag": "0036_steering_decision",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "6",
+      "when": 1797754445974,
+      "tag": "0037_release_intake",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "6",
+      "when": 1797759770250,
+      "tag": "0038_deploy_smoke",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "6",
+      "when": 1797779299608,
+      "tag": "0039_initiative_workspace",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "6",
+      "when": 1797784100400,
+      "tag": "0040_jasper_smoke_run",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "6",
+      "when": 1797793667729,
+      "tag": "0041_overlap",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "6",
+      "when": 1797845358192,
+      "tag": "0042_intake_review",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "6",
+      "when": 1797848115729,
+      "tag": "0043_current_process",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "6",
+      "when": 1797850017015,
+      "tag": "0044_staff_records",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "6",
+      "when": 1797852765875,
+      "tag": "0045_measure_definition",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "6",
+      "when": 1797853989951,
+      "tag": "0046_pack_v2",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "6",
+      "when": 1797855009947,
+      "tag": "0047_baseline_evidence",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "6",
+      "when": 1797856330906,
+      "tag": "0048_scoping_records",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "6",
+      "when": 1797857421252,
+      "tag": "0049_snapshot_signature",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "6",
+      "when": 1797896071720,
+      "tag": "0050_check_deadline",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "6",
+      "when": 1798119169690,
+      "tag": "0051_cli_approval",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "6",
+      "when": 1798133872207,
+      "tag": "0052_project_solo",
+      "breakpoints": true
     }
   ]
 }

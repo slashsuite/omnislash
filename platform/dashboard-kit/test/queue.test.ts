@@ -3,16 +3,15 @@
 // setPriority) moves items the way the page asks. The core order moves have their own tests. In-memory sqlite, no network.
 import { describe, expect, test } from "bun:test";
 import { eq } from "../../../apps/cli/src/db/orm.ts";
-import { freshDb } from "../../../apps/cli/test/helpers.ts";
+import { freshDb, registerTestProject } from "../../../apps/cli/test/helpers.ts";
 import { sqliteStoreFor } from "../../../apps/cli/src/db/store.ts";
 import { setConfig } from "../../../apps/cli/src/config.ts";
 import { addTags, createItem, itemsStamp } from "../../../apps/cli/src/items.ts";
-import { registerProject } from "../../../apps/cli/src/project.ts";
 import { setTodayRank } from "../../../apps/cli/src/workflow.ts";
 import { decisionsForItem } from "../../../apps/cli/src/decisions.ts";
 import { nextWorklist } from "../../../apps/cli/src/worklist.ts";
 import { addTeam } from "../../../apps/cli/src/team.ts";
-import { DEFAULT_GROUP, OTHER_GROUP, projectGroups, resolveScope } from "../src/server/groups.ts";
+import { ALL_TEAMS, OTHER_GROUP, projectGroups, resolveScope } from "../src/server/groups.ts";
 import { queueView } from "../src/server/queue.ts";
 import { setPriority, setQueueOrder } from "../src/server/writes.ts";
 
@@ -20,8 +19,8 @@ const same = new Request("http://127.0.0.1/_serverFn/x", { method: "POST", heade
 
 async function world() {
   const store = sqliteStoreFor(freshDb());
-  await registerProject(store, { name: "omnislash", kind: "side" });
-  await registerProject(store, { name: "other", kind: "side" });
+  await registerTestProject(store, { name: "omnislash", kind: "side" });
+  await registerTestProject(store, { name: "other", kind: "side" });
   let n = 0;
   const mk = async (title: string, priority: number | null, project = "omnislash") => {
     const id = await createItem(store, { type: "task", title, projectId: project, priority });
@@ -127,11 +126,15 @@ describe("itemsStamp", () => {
 describe("queue by group", () => {
   async function teams() {
     const w = await world();
-    await registerProject(w.store, { name: "taskslash", kind: "side" });
-    await registerProject(w.store, { name: "budget", kind: "side" });
-    await addTeam(w.store, { name: "slash", icon: "⚔️", display_name: "Slash", projects: ["omnislash", "taskslash"] });
-    await addTeam(w.store, { name: "personal", icon: "🏠", display_name: "Personal", projects: ["budget"] });
+    await addTeam(w.store, { name: "slash", icon: "⚔️", display_name: "Slash" });
+    await addTeam(w.store, { name: "personal", icon: "🏠", display_name: "Personal" });
     await addTeam(w.store, { name: "empty" });
+    // world() puts both projects in the test team: omnislash moves to slash, and other is in no team.
+    const p = w.store.t.project;
+    await w.store.q.update(p).set({ team_name: "slash" }).where(eq(p.id, "omnislash"));
+    await w.store.q.update(p).set({ team_name: null }).where(eq(p.id, "other"));
+    await registerTestProject(w.store, { name: "taskslash", kind: "side", team: "slash" });
+    await registerTestProject(w.store, { name: "budget", kind: "side", team: "personal" });
     return w;
   }
 
@@ -158,45 +161,64 @@ describe("queue by group", () => {
     expect(titles(v)).toMatchObject({ urgent: ["ts-urgent"], high: ["ts-high", "os-high"] });
     expect(v.bands.flatMap((b) => b.items.map((i) => `${i.title}@${i.project.id}`)).sort()).toEqual(["os-high@omnislash", "ts-high@taskslash", "ts-urgent@taskslash"]);
 
-    // The drill down: one project of the group, and an old `?project=` link alone finds its group.
+    // The drill down: one project of the group, and a `?project=` link alone stays in All teams with that project narrowed.
     const one = await queueView(store, { team: "slash", project: "taskslash" });
+    expect(one.group.id).toBe("slash");
     expect(one.project!.id).toBe("taskslash");
     expect(titles(one)).toMatchObject({ urgent: ["ts-urgent"], high: ["ts-high"] });
-    expect((await queueView(store, { project: "budget" })).group.id).toBe("personal");
+    const solo = await queueView(store, { project: "budget" });
+    expect(solo.group.id).toBe(ALL_TEAMS);
+    expect(solo.group.label).toBe("All teams");
+    expect(solo.project!.id).toBe("budget");
+    expect(titles(solo).high).toEqual(["budget-high"]);
+    // A project outside the named team keeps the named team's scope without leaking the foreign project.
+    const mismatch = await queueView(store, { team: "slash", project: "budget" });
+    expect(mismatch.group.id).toBe("slash");
+    expect(mismatch.project).toBeNull();
+    expect(titles(mismatch).high).toEqual(["ts-high", "os-high"]);
     // The projects in no team are their own group.
     expect(titles(await queueView(store, { team: OTHER_GROUP })).high).toEqual(["other-high"]);
   });
 
   test("a team called other does not swallow the projects in no team", async () => {
     const { store } = await teams();
-    await registerProject(store, { name: "Lab Work", kind: "side" });
-    await addTeam(store, { name: "other", projects: ["lab-work"] });
+    await addTeam(store, { name: "other" });
+    await registerTestProject(store, { name: "Lab Work", kind: "side", team: "other" });
     const groups = await projectGroups(store);
     expect(groups.map((g) => [g.id, g.projects.map((p) => p.id)]).slice(-2)).toEqual([
       ["slash", ["omnislash", "taskslash"]],
       [OTHER_GROUP, ["other"]],
     ]);
     expect(groups.some((g) => g.id === "other")).toBe(true);
-    expect((await queueView(store, { project: "other" })).group.id).toBe(OTHER_GROUP);
+    expect((await queueView(store, { team: OTHER_GROUP, project: "other" })).group.id).toBe(OTHER_GROUP);
+    expect((await queueView(store, { project: "other" })).group.id).toBe(ALL_TEAMS);
   });
 
   test("?project= finds a project by id or by name, not by its display name alone", async () => {
     const { store } = await teams();
-    await registerProject(store, { name: "Task Board", kind: "side", displayName: "Board" });
-    await addTeam(store, { name: "work", projects: ["task-board"] });
+    await registerTestProject(store, { name: "Task Board", kind: "side", displayName: "Board", team: "work" });
     expect((await queueView(store, { project: "Task Board" })).project!.id).toBe("task-board");
-    expect((await queueView(store, { project: "task-board" })).group.id).toBe("work");
+    expect((await queueView(store, { project: "task-board" })).group.id).toBe(ALL_TEAMS);
+    expect((await queueView(store, { team: "work", project: "task-board" })).group.id).toBe("work");
     await expect(queueView(store, { project: "nope" })).rejects.toThrow("no project 'nope'");
   });
 
-  test("no team asked: the focus project's group, else Slash; an unknown team falls back the same way", async () => {
-    const { store } = await teams();
-    expect((await queueView(store)).group.id).toBe(DEFAULT_GROUP);
-    expect((await queueView(store, { team: "nope" })).group.id).toBe(DEFAULT_GROUP);
+  test("no team asked: All teams covers every project sorted by label; an unknown or empty team falls back to All teams", async () => {
+    const { store, mk } = await teams();
+    await mk("os-high", 2, "omnislash");
+    await mk("budget-high", 2, "budget");
+    await mk("other-high", 2, "other");
+    const all = await queueView(store);
+    expect(all.group.id).toBe(ALL_TEAMS);
+    expect(all.group.label).toBe("All teams");
+    expect(all.group.projects.map((p) => p.id)).toEqual(["budget", "omnislash", "other", "taskslash"]);
+    expect(all.project).toBeNull();
+    expect(titles(all).high?.slice().sort()).toEqual(["budget-high", "os-high", "other-high"]);
+    expect((await queueView(store, { team: "nope" })).group.id).toBe(ALL_TEAMS);
     await setConfig(store, "focus_project", "budget");
-    expect((await queueView(store)).group.id).toBe("personal");
-    // A team with no projects is not a group, so asking for it falls back too.
-    expect((await queueView(store, { team: "empty" })).group.id).toBe("personal");
+    expect((await queueView(store)).group.id).toBe(ALL_TEAMS);
+    // A team with no projects is not a group, so asking for it falls back to All teams too.
+    expect((await queueView(store, { team: "empty" })).group.id).toBe(ALL_TEAMS);
   });
 });
 
@@ -205,7 +227,9 @@ describe("queue by group", () => {
 describe("a store with no projects", () => {
   test("is an empty scope, not a refusal; a named project is still refused", async () => {
     const store = sqliteStoreFor(freshDb());
-    expect((await resolveScope(store, {})).projectIds).toEqual([]);
+    const empty = await resolveScope(store, {});
+    expect(empty.group).toEqual({ id: ALL_TEAMS, label: "All teams", projects: [] });
+    expect(empty.projectIds).toEqual([]);
     expect(await resolveScope(store, { project: "nope" }).catch((e: Error) => e.message)).toBe("no project 'nope'");
   });
 });

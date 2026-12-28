@@ -1,10 +1,11 @@
+import { isIntakeCommand, isRequestRef } from "../request-ref.ts";
 import type { Database } from "bun:sqlite";
 import { existsSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { and, eq, sql } from "drizzle-orm";
 import type { Ctx } from "../ctx.ts";
 import { AppError, UsageError } from "../errors.ts";
-import { allConfig, getConfig, setConfig } from "../config.ts";
+import { allConfig, getConfig, setConfig, validateOutputStyleWrite } from "../config.ts";
 import {
   addConflict,
   getProject,
@@ -19,6 +20,7 @@ import {
   updateProject,
   type Project,
 } from "../project.ts";
+import { cmdProjectIntake } from "./project-intake.ts";
 import { asStore, getStore, resetStore, type Store } from "../db/store.ts";
 import { resolveStoreKind } from "../db/store-kind.ts";
 import { configuredRemoteHost } from "../remote.ts";
@@ -49,6 +51,7 @@ import type { Kind } from "../status.ts";
 import { emitId, print } from "../output.ts";
 import { nowIso, openDb } from "../db.ts";
 import { isLauncherName, launcherRejection } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
+import { parseDemoEnvSetting } from "../../../../platform/cli-coord/src/spinoff-demo-copies.ts";
 
 export const VALID_PROJECT_KINDS: Kind[] = ["side", "home", "admin", "learning"];
 const VALID_KINDS = VALID_PROJECT_KINDS;
@@ -213,6 +216,9 @@ async function localProjectStage(dbPath: string, name: string): Promise<string |
 }
 
 export async function cmdProject(ctx: Ctx): Promise<void> {
+  if (isIntakeCommand(ctx.args[0])) throw new UsageError("Use the API and ob signin for Intake or Current process");
+  if (ctx.args[0] === "edit" && isRequestRef(ctx.args[1])) throw new UsageError("Use the API and ob signin to edit Intake");
+  if (ctx.args[0] === "show" || ctx.args[0] === "create") return cmdProjectIntake(ctx);
   const sub = ctx.args[0];
   if (sub === "add") {
     const name = ctx.args[1];
@@ -221,6 +227,8 @@ export async function cmdProject(ctx: Ctx): Promise<void> {
     if (!kind || !VALID_KINDS.includes(kind as Kind)) {
       throw new UsageError(`project add requires --kind (${VALID_KINDS.join(", ")})`);
     }
+    const team = typeof ctx.flags.team === "string" ? ctx.flags.team.trim() : "";
+    if (!team) throw new UsageError("project add requires --team <team> (see `ob t3 team list`)");
     if (ctx.flags.key !== undefined) {
       const problem = keyProblem(ctx.flags.key.trim().toUpperCase());
       if (problem) throw new UsageError(problem);
@@ -231,12 +239,12 @@ export async function cmdProject(ctx: Ctx): Promise<void> {
     if (existing) {
       const conflict = addConflict(existing, { kind, remote: ctx.flags.remote, icon, displayName });
       if (conflict) throw new AppError(conflict);
-      emitId(ctx, existing.id);
-      return;
     }
+    // A name that exists is answered by registerProject too: same team, its id; no team, it joins; another team, refused.
     const project = await registerProject(ctx.store ?? ctx.db, {
       name,
       kind: kind as Kind,
+      team,
       remote: ctx.flags.remote ?? null,
       key: ctx.flags.key ?? null,
       icon,
@@ -308,7 +316,7 @@ export async function cmdProject(ctx: Ctx): Promise<void> {
     print(renderProjectList(projects));
     return;
   }
-  throw new UsageError(`unknown project subcommand '${sub}' (add|edit|pause|resume|archive|rename|rm|list|rules|wire)`);
+  throw new UsageError(`unknown project subcommand '${sub}' (add|create|show|edit|pause|resume|archive|rename|rm|list|rules|wire)`);
 }
 
 export async function getSkillCursorFor(
@@ -382,6 +390,8 @@ export async function cmdConfig(ctx: Ctx): Promise<void> {
     const value = ctx.args.slice(2).join(" ");
     if (!key) throw new UsageError("config set requires <key> <value>");
     refuseUnroutableLauncher(key, value);
+    if (key === "demo_env_by_repo") parseDemoEnvSetting(value); // a bad shape or template name is a named UsageError
+    validateOutputStyleWrite(key, value);
     await setConfig(ctx.store ?? ctx.db, key, value);
     print(value);
     return;

@@ -48,6 +48,11 @@ export const API_ROUTED_COMMANDS: ReadonlySet<string> = new Set([
 	"untag",
 	// OS-216: tag counts, GET /tags.
 	"tags",
+	"signin",
+	"whoami",
+	"signout",
+	"review-intake",
+	"release",
 	"search",
 	"status",
 	"agent",
@@ -92,8 +97,11 @@ export const API_ROUTED_COMMANDS: ReadonlySet<string> = new Set([
 	"jobs",
 	"alerts",
 	"decision",
+	"staff",
+	"capability",
 	// OB-2004: reference documents. list/show/history/add/set each reach a purpose-built /docs endpoint.
 	"doc",
+	"plan",
 	"learning",
 	"memory",
 	"roadmap",
@@ -118,6 +126,8 @@ export const API_ROUTED_COMMANDS: ReadonlySet<string> = new Set([
 	"schedule",
 	// The good-night lock, served under /night (`GET /night` is a scoped read).
 	"night",
+	// Machine holds for flake work, served under /flake (`GET /flake/holds` is a scoped read).
+	"flake",
 	// OB-2173: `review readers` is the review_readers row of the config table.
 	"review",
 	"cursor",

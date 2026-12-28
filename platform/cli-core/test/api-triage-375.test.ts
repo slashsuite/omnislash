@@ -7,6 +7,7 @@
 // cluster on a unix socket, no network and no live database -- and asserts the SIDE EFFECT read back
 // through other endpoints, not the status codes (352's bar).
 import { describe, expect, test } from "bun:test";
+import { decisionsForItem } from "../../../apps/cli/src/decisions.ts";
 import { openStore, type Store } from "../../../apps/cli/src/db/store.ts";
 import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
 import { createObApi } from "../../../apps/cli/src/api/server.ts";
@@ -253,6 +254,18 @@ describe("POST /triage/:id/clear and /reject (375)", () => {
       expect(inbox.body.items.map((i: { id: string }) => i.id)).not.toContain(id);
       const item = await call(`/items/${id}`);
       expect(item.body.item.status).toBe("open");
+    });
+  });
+
+  test("an older reject with no body keeps a spike in triage until an explicit close", async () => {
+    await withApi(async ({ call, makeTriage, store }) => {
+      const id = await makeTriage("sample investigation", { tags: ["spike"] });
+      const path = `/triage/${id}/reject`;
+      expect((await call(path, { method: "POST" })).status).toBe(409);
+      expect((await call("/triage")).body.items).toMatchObject([{ id }]);
+      expect((await call(path, { body: { owner_yes: true, actor: "tester", note: "finished" } })).status).toBe(200);
+      expect((await call("/triage")).body.items).toEqual([]);
+      expect(await decisionsForItem(store, id)).toContainEqual(expect.objectContaining({ who: "tester", note: "finished" }));
     });
   });
 

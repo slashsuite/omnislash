@@ -1,6 +1,6 @@
 $schema: '../../.moon/cache/schemas/project.json'
 
-tags: ['ob-ts']
+tags: ['ob-ts', 'cli-runtime', 'cli-tests']
 dependsOn: ['cli', 'cli-db']
 
 tasks:

@@ -8,7 +8,6 @@ import { Database } from "bun:sqlite";
 import { join } from "node:path";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { createItem, editItem, getItem } from "../../../apps/cli/src/items.ts";
-import { registerProject } from "../../../apps/cli/src/project.ts";
 import {
   aliasesOf,
   equivalentRefs,
@@ -17,14 +16,14 @@ import {
   resolveItemId,
   setProjectKey,
 } from "../../../apps/cli/src/refs.ts";
-import { freshDbPath, spawnBudget } from "../../../apps/cli/test/helpers.ts";
+import { freshDbPath, spawnBudget, registerTestProject } from "../../../apps/cli/test/helpers.ts";
 
 describe("refs on a live tracker (1949)", () => {
   test("a move takes a ref under the new key and keeps the old one as an alias", async () => {
     const db = openDb(freshDbPath(), { create: true });
-    await registerProject(db, { name: "pixelslash", kind: "side" });
-    await registerProject(db, { name: "hackcove", kind: "side" });
-    await registerProject(db, { name: "scratch", kind: "home" });
+    await registerTestProject(db, { name: "pixelslash", kind: "side" });
+    await registerTestProject(db, { name: "hackcove", kind: "side" });
+    await registerTestProject(db, { name: "scratch", kind: "home" });
     const id = await createItem(db, { type: "task", title: "move me", projectId: "pixelslash" });
     expect((await getItem(db, id))?.ref).toBe("PS-1");
 
@@ -46,8 +45,8 @@ describe("refs on a live tracker (1949)", () => {
 
   test("setProjectKey numbers the project's items, refuses a taken or malformed key, and re-keys with aliases", async () => {
     const db = openDb(freshDbPath(), { create: true });
-    await registerProject(db, { name: "web", kind: "side" });
-    await registerProject(db, { name: "pixelslash", kind: "side" }); // takes the agreed PS
+    await registerTestProject(db, { name: "web", kind: "side" });
+    await registerTestProject(db, { name: "pixelslash", kind: "side" }); // takes the agreed PS
     const a = await createItem(db, { type: "task", title: "a", projectId: "web" });
     const b = await createItem(db, { type: "task", title: "b", projectId: "web" });
     expect((await getItem(db, a))?.ref).toBeNull();
@@ -69,7 +68,7 @@ describe("refs on a live tracker (1949)", () => {
   test("no project numbers under OB; a bare number is always the legacy id", async () => {
     const db = openDb(freshDbPath(), { create: true });
     const loose = await createItem(db, { type: "task", title: "loose" });
-    await registerProject(db, { name: "omnislash", kind: "side" });
+    await registerTestProject(db, { name: "omnislash", kind: "side" });
     const omni = await createItem(db, { type: "task", title: "in omnislash", projectId: "omnislash" });
     expect([(await getItem(db, loose))?.ref, (await getItem(db, omni))?.ref]).toEqual(["OB-1", "OB-2"]);
     // "2" is item 2 (the omnislash one), never "OB-2" read as a seq
@@ -83,7 +82,7 @@ describe("refs on a live tracker (1949)", () => {
   test("concurrent adds from separate processes never share a seq", async () => {
     const path = freshDbPath();
     const db = openDb(path, { create: true });
-    await registerProject(db, { name: "pixelslash", kind: "side" });
+    await registerTestProject(db, { name: "pixelslash", kind: "side" });
     db.close();
     const items = join(import.meta.dir, "..", "..", "..", "apps", "cli", "src", "items.ts");
     const dbModule = join(import.meta.dir, "..", "..", "..", "apps", "cli", "src", "db.ts");

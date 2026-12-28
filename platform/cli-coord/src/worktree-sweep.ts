@@ -228,6 +228,11 @@ async function readProcesses(): Promise<ProcessTable | null> {
   return table.some((p) => p.pid === process.pid && p.paths.length > 0) ? table : null;
 }
 
+/** The process table the sweep reads (each pid with its cwd and binary), or null where /proc cannot be read. */
+export async function processTable(): Promise<ProcessTable | null> {
+  return processSeam.get()();
+}
+
 const processSeam = defineSeam<() => Promise<ProcessTable | null>>("cli-coord/worktree-sweep.processes", readProcesses);
 /** Test seam: swap the process table; returns a restore fn. */
 export function __setSweepProcesses(fn: () => Promise<ProcessTable | null>): () => void {

@@ -75,6 +75,8 @@ const linearMachine = tableMachine("linear_ref", "open", LINEAR);
 const roadmapMachine = tableMachine("roadmap", "active", ROADMAP);
 const decisionMachine = tableMachine("decision", "draft", DECISION);
 const learningMachine = tableMachine("learning", "todo", LEARNING);
+const PLANNING = { open: ["closed"], closed: ["open"] } as const satisfies Table<string>;
+const planningMachine = tableMachine("planning", "open", PLANNING);
 const referenceMachine = tableMachine("reference", "active", REFERENCE);
 
 export type ItemMachine = typeof taskMachine;
@@ -92,6 +94,8 @@ export function itemMachineFor(type: string, _kind: string | null): ItemMachine 
       return decisionMachine;
     case "learning":
       return learningMachine;
+    case "planning":
+      return planningMachine;
     case "reference":
       return referenceMachine;
     case "linear_ref":

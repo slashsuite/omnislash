@@ -46,7 +46,7 @@ export interface Decision {
   event: string | null;
 }
 
-const HUMAN_ACTOR = "human";
+export const HUMAN_ACTOR = "human";
 
 /** Trim a note; blank means "no note". */
 function cleanNote(note: string | null | undefined): string | null {

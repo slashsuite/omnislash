@@ -1,0 +1,23 @@
+[Unit]
+Description=Deploy OmniSlash and verify Jasper
+Wants=network-online.target
+After=network-online.target
+OnFailure=omnislash-job-failed@%n.service
+OnSuccess=omnislash-job-recovered@%n.service
+
+[Service]
+Type=oneshot
+User=omnislash
+Group=omnislash
+WorkingDirectory=/opt/omnislash
+Environment=HOME=/home/omnislash
+Environment=PATH=/usr/local/lib/omnislash-deploy/chrome-headless-shell-linux64:/usr/local/bin:/usr/local/sbin:/usr/bin:/bin
+Environment=OMNISLASH_DIR=/opt/omnislash
+Environment=OMNISLASH_STORE=postgres
+Environment=OMNISLASH_PG_URL_FILE=/home/omnislash/.omnislash_pg_url
+Environment=OMNISLASH_MASTER_KEY_FILE=/etc/omnislash/master.key
+EnvironmentFile=/etc/omnislash/deploy.env
+ExecStart=/usr/local/lib/omnislash-deploy/omnislash-deploy.sh
+SuccessExitStatus=3
+TimeoutStartSec=20min
+TimeoutStopSec=30s

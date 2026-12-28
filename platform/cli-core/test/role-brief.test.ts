@@ -6,7 +6,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { freshDbPath, runCli, type CliResult } from "../../../apps/cli/test/helpers.ts";
+import { freshDbPath, runCli, type CliResult, registerTestProject } from "../../../apps/cli/test/helpers.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { openStore, sqliteStoreFor, type Store } from "../../../apps/cli/src/db/store.ts";
 import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
@@ -15,10 +15,10 @@ import type { ApiTransport } from "../../../apps/cli/src/api/client.ts";
 import { markRoleRun, updateRoleRun, type RoleRun } from "../../../apps/cli/src/role-run.ts";
 import { sendRoleMessage, type RoleMessage } from "../../../apps/cli/src/inbox.ts";
 import { registerAgent } from "../../cli-coord/src/agent.ts";
-import { registerProject } from "../../../apps/cli/src/project.ts";
 import { createItem } from "../../../apps/cli/src/items.ts";
 import { weekdayElapsedPercent } from "../../../apps/cli/src/commands/usage.ts";
-import { readPacing, renderRoleBrief, roleBriefStoreFacts, type RoleBriefFacts } from "../../../apps/cli/src/role-brief.ts";
+import { readPacing, renderRoleBrief, roleBriefStoreFacts, rowAwaitsOwner, type RoleBriefFacts } from "../../../apps/cli/src/role-brief.ts";
+import { markRoleStepSent, type RoleStep } from "../../../apps/cli/src/role-step.ts";
 
 const scratch = mkdtempSync(join(tmpdir(), "ob-role-brief-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -156,6 +156,48 @@ describe("renderRoleBrief", () => {
     const text = renderRoleBrief(emptyFacts());
     expect(renderRoleBrief({ ...emptyFacts(), focus: null })).toBe(text);
     expect(text).not.toContain("Today's focus");
+  });
+
+  test("open planned steps render before Next three, each with its ticket and the runs it was sent to; none, no section", () => {
+    const step = (id: number, sent: number[], ticket: string | null): RoleStep => ({
+      id,
+      team: "t",
+      role: "architect",
+      body: `step ${id}`,
+      ticket_ref: ticket,
+      written_by_run: 1,
+      created_at: "2026-11-19T00:00:00.000Z",
+      sent_runs: sent,
+      closed_at: null,
+      close_reason: null,
+      close_note: null,
+    });
+    const text = renderRoleBrief({ ...emptyFacts(), steps: [step(1, [], "APP-12"), step(2, [4], null), step(3, [4, 5], "APP-13")] });
+    expect(sectionOf(text, "## Planned next steps")).toEqual(["#1 step 1 [APP-12]", "#2 step 2 (sent to runs 4)", "#3 step 3 [APP-13] (sent to runs 4, 5; sent twice, not done)"]);
+    const lines = text.split("\n");
+    expect(lines.indexOf("## Planned next steps")).toBeLessThan(lines.indexOf("## Next three"));
+    expect(renderRoleBrief({ ...emptyFacts(), steps: [] })).toBe(renderRoleBrief(emptyFacts()));
+  });
+
+  test("a spike row waiting on the owner's review says so in Rows in flight", () => {
+    const f = maximalFacts();
+    f.rows = [{ ...f.rows[0]!, ticket_ref: "APP-12", branch: "app-12", owner_review: true }];
+    expect(sectionOf(renderRoleBrief(f), "## Rows in flight")).toEqual(["APP-12 building, complexity 8/10, branch app-12, waiting on owner review"]);
+  });
+
+  test("a row waits on the owner's review only when its item is a spike tagged needs-owner", async () => {
+    const db = openDb(freshDbPath());
+    try {
+      const store = sqliteStoreFor(db);
+      const held = await createItem(store, { type: "task", title: "a held spike", tags: ["spike", "needs-owner"] });
+      const plain = await createItem(store, { type: "task", title: "a spike", tags: ["spike"] });
+      const tagOnly = await createItem(store, { type: "task", title: "a task", tags: ["needs-owner"] });
+      expect(await rowAwaitsOwner(store, { ticket_ref: "APP-12", item_id: held })).toBe(true);
+      expect(await rowAwaitsOwner(store, { ticket_ref: "APP-13", item_id: plain })).toBe(false);
+      expect(await rowAwaitsOwner(store, { ticket_ref: "APP-14", item_id: tagOnly })).toBe(false);
+    } finally {
+      db.close();
+    }
   });
 
   test("empty sections say none, and a missing note says none", () => {
@@ -319,9 +361,8 @@ interface Harness {
 /** Team `t` with project `acme` in it, one queued item there, and an ended architect run. */
 async function seed(h: Harness): Promise<void> {
   expect((await h.run(["t3", "team", "add", "t"])).code).toBe(0);
-  await registerProject(h.store, { name: "acme", kind: "side" });
+  await registerTestProject(h.store, { name: "acme", kind: "side", team: "t" });
   await createItem(h.store, { type: "task", title: "the next thing", projectId: "acme" });
-  expect((await h.run(["t3", "team", "join", "t", "acme"])).code).toBe(0);
   const { run } = await markRoleRun(h.store, { team: "t", role: "architect", t3Host: "http://t3.test" });
   await updateRoleRun(h.store, "t", run.id, { end_reason: "manual" });
 }
@@ -434,7 +475,7 @@ const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
     "OS-213: the open day-focus item and the team's tickets tagged with its user's focus are in the brief; with none open, no section",
     async (h) => {
       expect((await brief(h, ["--peek"])).split("\n")).not.toContain("## Today's focus");
-      await registerProject(h.store, { name: "elsewhere", kind: "side" });
+      await registerTestProject(h.store, { name: "elsewhere", kind: "side" });
       const old = await createItem(h.store, { type: "task", title: "Focus for 2026-11-25: yesterday", projectId: "elsewhere", tags: ["day-focus:jacobus"] });
       expect((await h.run(["close", old])).code).toBe(0);
       expect((await brief(h, ["--peek"])).split("\n")).not.toContain("## Today's focus");
@@ -480,6 +521,26 @@ const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
       const res = await h.run(["role", "note", "t", "muse", "--body", "hello"]);
       expect(res.code).toBe(1);
       expect(res.err).toContain("t muse has no run to leave a note on");
+    },
+  ],
+  [
+    "a planned step survives its run's end and shows before Next three in the next brief until it is closed",
+    async (h) => {
+      const { run } = await markRoleRun(h.store, { team: "t", role: "architect", t3Host: "http://t3.test" });
+      const added = await h.run(["role", "next", "t", "architect", "add", "rebase the open branches", "--ticket", "APP-12", "-q"]);
+      expect(added.code).toBe(0);
+      const id = Number(added.out.trim());
+      await markRoleStepSent(h.store, "t", "architect", id, run.id);
+      await updateRoleRun(h.store, "t", run.id, { end_reason: "idle" });
+      const text = await brief(h, ["--peek"]);
+      expect(sectionOf(text, "## Planned next steps")).toEqual([`#${id} rebase the open branches [APP-12] (sent to runs ${run.id})`]);
+      const lines = text.split("\n");
+      expect(lines.indexOf("## Planned next steps")).toBeLessThan(lines.indexOf("## Next three"));
+      // Not marked shown: a second brief lists it again.
+      expect(sectionOf(await brief(h), "## Planned next steps")).toHaveLength(1);
+      expect(sectionOf(await brief(h), "## Planned next steps")).toHaveLength(1);
+      expect((await h.run(["role", "next", "t", "architect", "done", String(id)])).code).toBe(0);
+      expect((await brief(h, ["--peek"])).split("\n")).not.toContain("## Planned next steps");
     },
   ],
 ];

@@ -1,3 +1,5 @@
+import { isIntakeCommand, isRequestRef } from "../request-ref.ts";
+import { editIntakeCommand, intakeCommand, personCommand } from "../person-command.ts";
 // ob 353: the working loop, run against ob 352's API instead of against a database.
 //
 // Each handler here is the CLIENT half of a command whose data half is an endpoint. It parses the argv it
@@ -12,6 +14,8 @@
 // in miniature -- a command that ran, exited 0, and did not do what it said.
 //
 // There is no database here and no fallback to one. An unreachable API is an error (map decision D2).
+import { runStaff } from "../commands/staff.ts";
+import { runCapability } from "../commands/capability.ts";
 import { apiConfigIo } from "../model-routes-io.ts";
 import { stageIn } from "../stage.ts";
 import { teamHomeOf } from "../team-home.ts";
@@ -47,11 +51,15 @@ import {
 	deploySshHost,
 	deployTarget,
 	renderDeploys,
+	renderSmokeRecorded,
+	smokeInputFromFlags,
 	runLiveDeploy,
 } from "../commands/deploy.ts";
 import { renderAlertDigest, renderAlerts } from "../commands/alerts.ts";
 import { renderDecisionList } from "../commands/decision.ts";
-import { bodyFromFlags, DOC_USAGE, emitDoc, emitDocHistory, emitDocList, emitDocWritten, pickVersion } from "../commands/doc.ts";
+import { assertGenericCreate } from "../items.ts";
+import { cmdPlan } from "../commands/plan.ts";
+import { bodyFromFlags, DOC_USAGE, emitDoc, emitDocHistory, emitDocList, emitDocWritten, parseExpectVersion, pickVersion } from "../commands/doc.ts";
 import { renderLearningList } from "../commands/learning.ts";
 import { renderRoadmapList } from "../commands/roadmap.ts";
 import { effectiveText } from "../commands/standup.ts";
@@ -121,9 +129,12 @@ import { runTournament, type TournamentBackend } from "../commands/tournament.ts
 import { runCi, runGithub, type CiBackend, type CiCtx } from "../commands/ci.ts";
 import { runOvernight, type OvernightBackend } from "../commands/overnight.ts";
 import { runNight, type NightBackend, type NightCtx } from "../commands/night.ts";
+import { runFlake, type FlakeBackend } from "../commands/flake.ts";
 import { nightLine, nightLockForLine, type NightRead } from "../night.ts";
 import type { Servers } from "./servers.ts";
 import { mergedInflight, mergedNext, mergedStatus } from "./merged-reads.ts";
+import { runProjectIntake } from "../commands/project-intake.ts";
+import { runRelease } from "../commands/release.ts";
 import { runTags } from "../commands/tags.ts";
 
 export interface ApiCtx {
@@ -279,6 +290,7 @@ async function apiStatus(ctx: ApiCtx): Promise<void> {
 
 async function apiAdd(ctx: ApiCtx): Promise<void> {
 	const type = ctx.flags.type ?? "task";
+	assertGenericCreate(type);
 	// --kind is part of the store-side project resolution; POST /items does not carry it. Refuse it with the
 	// reason (the house form for a flag with no endpoint), not as an unknown flag, because HELP lists it.
 	if (ctx.flags.kind !== undefined) {
@@ -332,7 +344,7 @@ async function apiAdd(ctx: ApiCtx): Promise<void> {
 		exec: ctx.flags.exec ?? null,
 		link_url: ctx.flags.issue ? null : (ctx.flags.link ?? null),
 	};
-	const res = await ctx.client.createItem(body);
+	const res = await usageOn400(ctx.client.createItem(body));
 	if (res.issue) {
 		const ref = res.item?.ref ?? null;
 		if (ctx.mode === "json") print(JSON.stringify({ id: res.id, ...(ref ? { ref } : {}), issue: res.issue.number, url: res.issue.url }));
@@ -470,9 +482,9 @@ async function apiUntag(ctx: ApiCtx): Promise<void> {
 }
 
 /** A landing verb and its GitHub mirror, rendered from the outcome the server reports. */
-function emitMove(ctx: ApiCtx, id: string, want: "closed" | "open", res: Parameters<typeof outcomeFrom>[0]): void {
+function emitMove(ctx: ApiCtx, id: string, want: "closed" | "open", res: Parameters<typeof outcomeFrom>[0], out: (text: string) => void = print): void {
 	const outcome = outcomeFrom(res);
-	print(renderIssueSync(res.id ?? id, outcome, want, ctx.mode, res.ref));
+	out(renderIssueSync(res.id ?? id, outcome, want, ctx.mode, res.ref));
 	const drift = mirrorDriftWarning(id, outcome, want);
 	if (drift) {
 		warn(drift);
@@ -511,9 +523,22 @@ function refuseDryRun(ctx: ApiCtx, command: string): void {
 async function apiClose(ctx: ApiCtx): Promise<void> {
 	const id = requireId(ctx, "close");
 	refuseDryRun(ctx, "close");
+	await apiCloseWithNote(ctx, id, ctx.flags.note, { github: ctx.flags["no-github"] ? false : undefined });
+}
+
+/**
+ * `ob close <id> --note <note>`, also for a command that closes a ticket as its last step. `out` takes the
+ * close's stdout line (default: printed), for a command that folds it into its own output.
+ */
+export async function apiCloseWithNote(
+	ctx: ApiCtx,
+	id: string,
+	note: typeof ctx.flags.note,
+	opts: { ownerYes?: boolean; github?: false | undefined; out?: ((text: string) => void) | undefined } = {},
+): Promise<void> {
 	const landById = await closeLandById(ctx, id);
-	const res = await ctx.client.close(id, { github: ctx.flags["no-github"] ? false : undefined, note: ctx.flags.note, actor: ctx.flags.holder, landById });
-	emitMove(ctx, id, "closed", res);
+	const res = await ctx.client.close(id, { owner_yes: opts.ownerYes ?? (ctx.flags["owner-yes"] === true), github: opts.github, note, actor: ctx.flags.holder, landById });
+	emitMove(ctx, id, "closed", res, opts.out);
 	// 1120: landing also retires the ticket's T3 threads, and T3 is on THIS machine, so the settle runs
 	// here rather than on the host that performed the close. Best effort and loud: the close has already
 	// happened, so a settle that cannot run is a warning, never a rollback.
@@ -695,7 +720,11 @@ function apiTeamBackend(ctx: ApiCtx): TeamBackend {
 		add: async (input) => (await client.teamCreate(input)).team,
 		edit: (name, patch) => orNull(async () => (await client.teamEdit(name, patch)).team),
 		join: (name, projects) => client.teamJoin(name, projects),
-		leave: async (projects) => (await client.teamLeave(projects)).left,
+		move: (name, project) => client.teamMove(name, project),
+		leave: async (projects) => {
+			await client.teamLeave(projects);
+			throw new AppError("team leave: the server did not refuse it");
+		},
 		remove: (name, force) => client.teamRemove(name, force),
 		dropRow: async (id) => (await client.agent({ action: "done", id, no_lease: true })).found,
 		registry: apiAgentRegistry(client),
@@ -753,7 +782,7 @@ async function apiT3(ctx: ApiCtx): Promise<void> {
 		return;
 	}
 	const { unreachableDatabase, unreachableStore } = await import("./run.ts");
-	const { cmdT3 } = await import("../commands/t3.ts");
+	const { cmdT3, __setNoTeamSource } = await import("../commands/t3.ts");
 	const { __setT3RowSource, apiT3RowSource } = await import("../t3/read.ts");
 	const local: Ctx = {
 		db: unreachableDatabase("t3"),
@@ -766,9 +795,17 @@ async function apiT3(ctx: ApiCtx): Promise<void> {
 	// 1124: the read subcommands join T3's threads to ob's rows, and on a client those rows come over
 	// the API -- so the join is answered from the endpoint while the THREADS are read here, where T3 is.
 	const restore = __setT3RowSource(apiT3RowSource(ctx.client));
+	// The doctor's "teams" stage reads the projects over the API, since the local store is unreachable here.
+	const restoreTeams = __setNoTeamSource(async () =>
+		(await ctx.client.projects()).projects
+			.filter((p) => !p.team_name && p.status !== "archived")
+			.map((p) => p.id)
+			.sort(),
+	);
 	try {
 		await cmdT3(local);
 	} finally {
+		restoreTeams();
 		restore();
 	}
 	if (local.exit !== undefined) ctx.exit = local.exit;
@@ -779,6 +816,8 @@ export function apiRoleBackend(ctx: ApiCtx): import("../commands/role.ts").RoleB
 	const { client } = ctx;
 	return {
 		team: apiTeamBackend(ctx),
+		night: () => homeNight(ctx),
+		inbox: apiInboxBackend(ctx),
 		open: async (team, role) => (await client.roleRuns(team, role)).runs,
 		mark: async (team, role, t3Host, machine) => {
 			const res = await client.roleRunMark(team, { role, t3_host: t3Host, machine });
@@ -792,6 +831,12 @@ export function apiRoleBackend(ctx: ApiCtx): import("../commands/role.ts").RoleB
 		},
 		note: async (team, role, body) => (await client.roleNote(team, { role, body })).run,
 		readMessages: async (team, role, ids, by) => (await client.roleMessagesRead(team, role, ids, by)).messages,
+		steps: {
+			add: async (team, role, step) => (await client.roleStepAdd(team, { role, body: step.body, ticket: step.ticket ?? null })).step,
+			open: async (team, role) => (await client.roleSteps(team, role)).steps,
+			close: async (team, role, id, reason, note) => (await client.roleStepUpdate(team, id, { role, reason, note: note ?? null })).step,
+			sent: async (team, role, id, runId) => (await client.roleStepUpdate(team, id, { role, sent_run: runId })).step,
+		},
 		hold: {
 			acquire: async (resource, holder, ttlS) => (await client.acquireLease({ resource, holder, ttl_s: ttlS })).ok,
 			refresh: async (resource, holder) => (await client.acquireLease({ resource, holder, ttl_s: DEFAULT_LEASE_TTL_S, heartbeat: true })).ok,
@@ -897,7 +942,7 @@ async function apiState(ctx: ApiCtx): Promise<void> {
 	if (to === "done") {
 		refuseDryRun(ctx, "state");
 		const landById = await closeLandById(ctx, id);
-		const res = await ctx.client.close(id, { github: ctx.flags["no-github"] ? false : undefined, note: ctx.flags.note, actor: ctx.flags.holder, landById });
+		const res = await ctx.client.close(id, { owner_yes: ctx.flags["owner-yes"] === true, github: ctx.flags["no-github"] ? false : undefined, note: ctx.flags.note, actor: ctx.flags.holder, landById });
 		emitMove(ctx, id, "closed", res);
 		return;
 	}
@@ -1082,7 +1127,7 @@ function notHeldWithoutRow(verb: "release" | "heartbeat", resource: string, call
 	return `${resource} is not ${caller}'s to ${verb}, ${nothing}: run 'ob lease status' to see who the row names`;
 }
 
-/** OB-2041: `ob ports` reads THIS machine (ss, ufw, route) and the shared lease table over the API. */
+/** OB-2041: `ob ports` reads THIS machine (ss or lsof, ufw, the LAN address) and the shared lease table over the API. */
 async function apiPorts(ctx: ApiCtx): Promise<void> {
 	const io: PortsIo = {
 		...machineIo,
@@ -1090,6 +1135,9 @@ async function apiPorts(ctx: ApiCtx): Promise<void> {
 		acquire: async (resource, holder, ttlS) => {
 			const r = await ctx.client.acquireLease({ resource, holder, ttl_s: ttlS });
 			return { ok: r.ok, holder: r.holder };
+		},
+		release: async (resource, holder) => {
+			await ctx.client.releaseLease(resource, { holder });
 		},
 		defaultHolder: leaseHolderId,
 	};
@@ -1334,7 +1382,7 @@ async function apiCreds(ctx: ApiCtx): Promise<void> {
 	if (sub === "check") {
 		const name = ctx.args[1];
 		const all = ctx.flags.all === true;
-		if (!name && !all) throw new UsageError(`creds check requires a <name> (${CREDENTIAL_NAMES.join("|")}) or --all`);
+		if (!name && !all) throw new UsageError(`creds check requires a <name> (${CREDENTIAL_NAMES.join("|")}|google-account-<name>) or --all`);
 		// The check runs where the credentials are, which is the API host. That is the point rather than a
 		// limitation: a laptop asking Cloudflare with a token it cannot read would be checking nothing.
 		const res = await ctx.client.credsCheck(all ? { all: true } : { name });
@@ -1632,7 +1680,7 @@ async function apiTriage(ctx: ApiCtx): Promise<void> {
 		// OB-1928: reject is a close on the server, mirror included, so it prints and settles T3 threads as
 		// `ob close` does (apiClose).
 		if (sub === "reject") {
-			emitMove(ctx, id, "closed", await ctx.client.triageReject(id));
+			emitMove(ctx, id, "closed", await ctx.client.triageReject(id, { owner_yes: ctx.flags["owner-yes"] === true, note: ctx.flags.note, actor: ctx.flags.holder }));
 			await settleClosedTicketThreads(ctx, id);
 			return;
 		}
@@ -1670,6 +1718,9 @@ async function apiTriage(ctx: ApiCtx): Promise<void> {
 // --- 416: already-servable commands -------------------------------------------------------------------
 
 async function apiProject(ctx: ApiCtx): Promise<void> {
+	if (isIntakeCommand(ctx.args[0])) return intakeCommand(ctx, ctx.args[0]);
+	if (ctx.args[0] === "edit" && isRequestRef(ctx.args[1])) return editIntakeCommand(ctx);
+	if (ctx.args[0] === "show" || ctx.args[0] === "create") return runProjectIntake(ctx, ctx.client);
 	const sub = ctx.args[0];
 	if (sub === "add") {
 		const name = ctx.args[1];
@@ -1683,14 +1734,17 @@ async function apiProject(ctx: ApiCtx): Promise<void> {
 		}
 		const icon = str(ctx.flags, "icon");
 		const displayName = str(ctx.flags, "display-name");
-		const res = await ctx.client.projectCreate({
+		const team = str(ctx.flags, "team")?.trim();
+		if (!team) throw new UsageError("project add requires --team <team> (see `ob t3 team list`)");
+		const res = await usageOn400(ctx.client.projectCreate({
 			name,
 			kind,
+			team,
 			remote: str(ctx.flags, "remote") ?? null,
 			...(key ? { key } : {}),
 			...(icon !== undefined ? { icon: parseProjectLabel("icon", icon) } : {}),
 			...(displayName !== undefined ? { display_name: parseProjectLabel("display-name", displayName) } : {}),
-		});
+		}));
 		emitId(ctx, res.project.id);
 		return;
 	}
@@ -1746,7 +1800,7 @@ async function apiProject(ctx: ApiCtx): Promise<void> {
 		else print(renderProjectList(projects));
 		return;
 	}
-	throw new UsageError(`unknown project subcommand '${sub}' (add|edit|pause|resume|archive|rename|rm|list|rules|wire)`);
+	throw new UsageError(`unknown project subcommand '${sub}' (add|create|show|edit|pause|resume|archive|rename|rm|list|rules|wire)`);
 }
 
 /** The `repo_checkouts` setting over the API, parsed: what `ob wiki` reads. */
@@ -1873,11 +1927,19 @@ async function apiDeploy(ctx: ApiCtx): Promise<void> {
 		else if (ctx.mode !== "quiet") print(`${target} deploy kicked${overSsh ? " over ssh" : ""}${pin === undefined ? "" : `, pinned to ${pin}`}`);
 		return;
 	}
+	if (sub === "smoke") {
+		const input = smokeInputFromFlags(ctx.args, ctx.flags as Record<string, unknown>);
+		const res = await ctx.client.deploySmokeRecord(input);
+		if (ctx.mode === "json") print(JSON.stringify(res.smoke, null, 2));
+		else if (ctx.mode !== "quiet") print(renderSmokeRecorded(res.smoke, res.applied));
+		return;
+	}
 	if (sub !== undefined && sub !== "status") {
-		throw new UsageError(`unknown deploy subcommand '${sub}' (status|record|run)`);
+		throw new UsageError(`unknown deploy subcommand '${sub}' (status|record|run|smoke)`);
 	}
 	const res = await ctx.client.deploys();
-	if (ctx.mode === "json") print(JSON.stringify(res.deploys, null, 2));
+	// A host older than the smoke record sends no `smoke`; it reads as not verified.
+	if (ctx.mode === "json") print(JSON.stringify(res.deploys.map((d) => ({ ...d, smoke: d.smoke ?? null })), null, 2));
 	else if (ctx.mode === "quiet") print(res.deploys.map((r) => r.target).join("\n"));
 	else print(renderDeploys(res.deploys));
 }
@@ -1963,7 +2025,7 @@ async function apiDoc(ctx: ApiCtx): Promise<void> {
 		const id = ctx.args[1];
 		if (!id) throw new UsageError(`doc ${sub} requires an <id|ref>`);
 		if (sub === "set") {
-			emitDocWritten(ctx, await ctx.client.docSet(id, { title: str(ctx.flags, "title"), body: bodyFromFlags(ctx.flags) }));
+			emitDocWritten(ctx, await ctx.client.docSet(id, { expect_version: parseExpectVersion(str(ctx.flags, "expect-version")), title: str(ctx.flags, "title"), body: bodyFromFlags(ctx.flags) }));
 			return;
 		}
 		const doc = await ctx.client.doc(id);
@@ -2273,6 +2335,17 @@ async function apiNight(ctx: ApiCtx): Promise<void> {
 	if (nc.exit !== undefined) ctx.exit = nc.exit;
 }
 
+/** `ob flake` over the API. The command is `runFlake`, the local one; only the backend differs. */
+async function apiFlake(ctx: ApiCtx): Promise<void> {
+	const c = ctx.client;
+	const be: FlakeBackend = {
+		holds: async () => (await c.flakeHolds()).holds,
+		hold: async (input) => (await usageOn400(c.flakeHold({ machine: input.machine, aliases: [...input.aliases], reason: input.reason, by: input.by }))).hold,
+		lift: (machine) => usageOn400(c.flakeLift({ machine })),
+	};
+	await runFlake({ args: ctx.args, flags: ctx.flags as unknown as Record<string, unknown>, mode: ctx.mode }, be);
+}
+
 async function apiReviewMiss(ctx: ApiCtx): Promise<void> {
 	const sub = ctx.args[0];
 	if (sub === "add") {
@@ -2447,6 +2520,11 @@ export const API_HANDLERS: Record<string, (ctx: ApiCtx) => Promise<void>> = {
 	note: apiNote,
 	tag: apiTag,
 	untag: apiUntag,
+	"signin": personCommand("signin"),
+	"whoami": personCommand("whoami"),
+	"signout": personCommand("signout"),
+	"review-intake": personCommand("review-intake"),
+	release: (ctx) => runRelease(ctx, ctx.client),
 	tags: apiTags,
 	close: apiClose,
 	reopen: apiReopen,
@@ -2485,6 +2563,9 @@ export const API_HANDLERS: Record<string, (ctx: ApiCtx) => Promise<void>> = {
 	deploy: apiDeploy,
 	alerts: apiAlerts,
 	decision: apiDecision,
+	plan: ctx => cmdPlan(ctx, ctx.client.plans()),
+	staff: (ctx) => runStaff(ctx, ctx.client.staff()),
+	capability: (ctx) => runCapability(ctx, ctx.client),
 	doc: apiDoc,
 	learning: apiLearning,
 	memory: apiMemory,
@@ -2503,6 +2584,7 @@ export const API_HANDLERS: Record<string, (ctx: ApiCtx) => Promise<void>> = {
 	schedule: apiSchedule,
 	// The good-night lock, the same command as locally over an HTTP backend.
 	night: apiNight,
+	flake: apiFlake,
 	review: apiReview,
 	cursor: apiCursor,
 	"test-user": apiTestUser,

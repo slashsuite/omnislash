@@ -3,12 +3,12 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-// OB-1982: runHeadless passed the prompt to `opencode run` as one argv string, and Linux caps one
-// argv string at 128 KiB (MAX_ARG_STRLEN), so a long WhatsApp day summary failed to spawn with
-// E2BIG before opencode started. The prompt now goes on stdin, as OB-1981 did for the review legs.
+// OB-1982: runHeadless once passed the prompt as one argv string, and Linux caps one argv string at
+// 128 KiB (MAX_ARG_STRLEN), so a long WhatsApp day summary failed to spawn with E2BIG. The prompt
+// goes on stdin to `claude -p`, as OB-1981 did for the review legs.
 //
 // Bun resolves a spawned command against the PATH the process STARTED with, so mutating
-// process.env.PATH inside the test does not move `opencode`. The test therefore runs a tiny driver
+// process.env.PATH inside the test does not move `claude`. The test therefore runs a tiny driver
 // under a PATH that starts with the fake, and the driver is what calls runHeadless.
 
 const HEADLESS_RUN = join(
@@ -42,12 +42,12 @@ beforeEach(() => {
 
   mkdirSync(bin, { recursive: true });
   writeFileSync(
-    join(bin, "opencode"),
+    join(bin, "claude"),
     `#!/usr/bin/env bun
 import { writeFileSync } from "node:fs";
 const argv = process.argv.slice(2);
 if (process.env.OB_1982_EXIT) {
-  console.error("fake opencode refused");
+  console.error("fake claude refused");
   process.exit(Number(process.env.OB_1982_EXIT));
 }
 const stdin = await Bun.stdin.text();
@@ -56,10 +56,10 @@ writeFileSync(process.env.OB_1982_REPORT, JSON.stringify({
   argv,
 }));
 writeFileSync(process.env.OB_1982_STDIN, stdin);
-console.log("fake opencode ok");
+console.log("fake claude ok");
 `,
   );
-  chmodSync(join(bin, "opencode"), 0o755);
+  chmodSync(join(bin, "claude"), 0o755);
 
   writeFileSync(
     driver,
@@ -108,7 +108,7 @@ describe("runHeadless sends the prompt on stdin (OB-1982)", () => {
 
     const { result, err, code } = await drive(BIG_PROMPT);
     expect({ result, err, code }).toEqual({
-      result: { ok: true, out: "fake opencode ok" },
+      result: { ok: true, out: "fake claude ok" },
       err: "",
       code: 0,
     });
@@ -121,6 +121,6 @@ describe("runHeadless sends the prompt on stdin (OB-1982)", () => {
   test("a non-zero exit still throws headless run exited <code> with the stderr text", async () => {
     // The fake exits without reading stdin, so a 224 KB write to a closed pipe is covered too.
     const { result } = await drive(BIG_PROMPT, { OB_1982_EXIT: "3" });
-    expect(result).toEqual({ ok: false, message: "headless run exited 3: fake opencode refused" });
+    expect(result).toEqual({ ok: false, message: "headless run exited 3: fake claude refused" });
   });
 });

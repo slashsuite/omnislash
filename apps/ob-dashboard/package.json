@@ -22,6 +22,7 @@
     "react-dom": "catalog:react"
   },
   "devDependencies": {
+    "@antithesishq/bombadil": "0.8.1",
     "@playwright/test": "catalog:",
     "@storybook/react-vite": "catalog:",
     "@tailwindcss/vite": "catalog:",

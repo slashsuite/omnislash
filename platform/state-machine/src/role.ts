@@ -22,7 +22,7 @@ import { SPINOFF_EDGES, type SpinoffEvent, type SpinoffState } from "./spinoff.t
  *
  * A transition's `meta.source` is where the move is applied. A move code enforces names the symbol that applies
  * it (`<path>#<event or function>`), so it cannot drift with line numbers; a skill-only move keeps its
- * hand-written `skills/<name>/SKILL.md:<line>`, read at `SKILLS_READ_AT`.
+ * historical `skills/<name>/SKILL.md:<line>` at `SKILLS_READ_AT` or a local Markdown heading anchor.
  *
  * OS-236: there is one reviewer role with two steps, the blind brief check (`checking`) and the skeptical review
  * round (`reviewing`). They stay separate states; the old `checker` role is gone.
@@ -39,8 +39,8 @@ import { SPINOFF_EDGES, type SpinoffEvent, type SpinoffState } from "./spinoff.t
  * stays off the planning states until it is dispatched again or that row is reopened. `ob spinoff reopen` moves a
  * merged row back to building when its PR did not merge after all, and `ob spinoff resume` moves a handed-off row
  * back to building, with no phase, for more work in the same thread. The row machine underneath has the last two.
- * Closing a spike is a move here (`spike -> closed`): the architect closes the spike ticket once its findings are on
- * the parent, and the spike's row ends `failed` with a `spike:` error, which the Machine page reads as history.
+ * Closing a spike is a move here (`spike -> closed`): the architect closes the spike ticket only on the owner’s explicit instruction.
+ * Then the spike's row ends `failed` with a `spike:` error, which the Machine page reads as history.
  *
  * Every waiting state sits in the lane of whoever acts next, not of whoever handed it on: `backlog` and `checking`
  * wait on the architect, `parked_idea` on the owner, `handed_off` on the sentinel, and `queued` on the system
@@ -173,8 +173,8 @@ export const ROLE_TRANSITIONS: readonly RoleTransition[] = [
   { from: "backlog", to: "spike", label: "run a spike", event: "a spike is exempt from ## Drilled: dispatched straight from the backlog", actor: "architect", source: DISPATCH_CHECK },
   { from: "backlog", to: "queued", label: "dispatch without check", event: "--no-check is exempt from ## Drilled: ob spinoff <ref> --no-check '<why>'", actor: "architect", source: DISPATCH_CHECK },
   { from: "drilling", to: "spike", label: "run a spike", event: "unknown only by trying; spike ticket dispatched (no score, needs Questions, Box, Done when)", actor: "architect", source: DISPATCH_CHECK },
-  { from: "spike", to: "drilling", label: "report findings", event: "spike answers with ob note on the parent; architect rescores", actor: "builder", source: "skills/ob-architect/SKILL.md:434" },
-  { from: "spike", to: "closed", label: "close the spike", event: "findings are on the parent: ob close on the spike ticket, which ends its row failed with a spike: error", actor: "architect", source: taskMove("done") },
+  { from: "spike", to: "drilling", label: "report findings for owner review", event: "builder records findings on the parent with ob note; reviewed answer goes directly to the architect for owner review", actor: "builder", source: "skills/ob-architect/SKILL.md#spikes" },
+  { from: "spike", to: "closed", label: "close on the owner’s explicit instruction", event: "owner names the spike and asks to close it, then the architect runs ob close <ref> --owner-yes", actor: "architect", source: taskMove("done") },
   { from: "drilling", to: "queued", label: "dispatch without check", event: "still under 70 after two tries: ob spinoff <ref> --no-check '<why>'", actor: "architect", source: DISPATCH_CHECK },
   { from: "queued", to: "launching", label: "pick up from queue", event: "launch claims the row", actor: "system", source: rowEvent("claim") },
   { from: "launching", to: "building", label: "builder ready", event: "T3 thread opened; row stamped launched", actor: "system", source: rowEvent("stamp") },
@@ -184,7 +184,7 @@ export const ROLE_TRANSITIONS: readonly RoleTransition[] = [
   { from: "building", to: "failed", label: "called off or lost the trial", event: "abandoned, or lost a trial pair", actor: "architect", source: rowEvent("fail") },
   { from: "building", to: "reviewing", label: "send for diff review", event: "build and local gate done; review legs launched on git diff main...HEAD", actor: "builder", source: "skills/ob-spinoff/SKILL.md:181" },
   { from: "reviewing", to: "building", label: "issues found, fix", event: "a wrong finding, or a rejected answer, is open; fix and run the next (rebuttal) round", actor: "reviewer", source: "skills/ob-skeptical-review/SKILL.md:266" },
-  { from: "reviewing", to: "pr_ci", label: "review clean, open PR", event: "0 open; rebase, push, gh pr create", actor: "builder", source: "skills/ob-spinoff/SKILL.md:212" },
+  { from: "reviewing", to: "pr_ci", label: "review clean, open PR", event: "0 open; verify target mergeability, push, gh pr create", actor: "builder", source: "skills/ob-spinoff/SKILL.md:212" },
   { from: "pr_ci", to: "building", label: "CI failed, fix", event: "a CI check fails; fix on the branch", actor: "builder", source: code("platform/cli-coord/src/commands/spinoff.ts", "assertHandoffCiForRow") },
   { from: "pr_ci", to: "handed_off", label: "CI green, hand off", event: "verdict landable and CI green: ob spinoff handoff (note to the team sentinel, else architect)", actor: "builder", source: rowEvent("handoff") },
   { from: "pr_ci", to: "owner_call", label: "needs owner sign-off", event: "verdict needs-human; builder asks with the question tool", actor: "builder", source: "skills/ob-spinoff/SKILL.md:114" },
@@ -194,7 +194,7 @@ export const ROLE_TRANSITIONS: readonly RoleTransition[] = [
   { from: "building", to: "partial", label: "stopped short", event: "verdict partial: some Done when items unmet; no PR", actor: "builder", source: "skills/ob-spinoff/SKILL.md:119" },
   { from: "partial", to: "building", label: "steer or restart", event: "architect redispatches or steers the rest", actor: "architect", source: "skills/ob-architect/SKILL.md:102" },
   { from: "handed_off", to: "gating", label: "start check", event: "the sentinel (else the architect) reads its inbox, oldest first, and starts the gate: ob spinoff phase <ref> gating", actor: "sentinel", source: code("platform/cli-coord/src/commands/spinoff.ts", "setSpinoffPhase") },
-  { from: "gating", to: "updating_pr", label: "send back to fix", event: "red CI, a Done when item unmet, a claim it cannot verify, or a PR that conflicts (or is behind main with an overlap): ob spinoff sendback to the builder", actor: "sentinel", source: rowEvent("sendback") },
+  { from: "gating", to: "updating_pr", label: "send back to fix", event: "red CI, a Done when item unmet or a claim it cannot verify: ob spinoff sendback to the builder", actor: "sentinel", source: rowEvent("sendback") },
   { from: "updating_pr", to: "handed_off", label: "fixed, hand off again", event: "builder fixes it on the branch, pushes, CI green: ob spinoff handoff again", actor: "builder", source: rowEvent("handoff") },
   { from: "gating", to: "owner_merge_call", label: "ask owner to call it", event: "a taste call, a waived check, or a known flake", actor: "sentinel", source: "skills/ob-sentinel/SKILL.md:79" },
   { from: "owner_merge_call", to: "gating", label: "owner decides", event: "owner answers", actor: "owner", source: "skills/ob-land/SKILL.md:198" },

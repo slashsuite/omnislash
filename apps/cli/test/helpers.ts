@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { afterEach, beforeEach } from "bun:test";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -5,6 +6,10 @@ import { randomUUID } from "node:crypto";
 import { copyFileSync, mkdirSync, mkdtempSync } from "node:fs";
 import { openDb } from "../src/db.ts";
 import { run, type RunDeps } from "../src/cli.ts";
+import type { Database } from "bun:sqlite";
+import type { Store } from "../src/db/store.ts";
+import { registerProject } from "../src/project.ts";
+import { addTeam, getTeam } from "../src/team.ts";
 
 export function freshDbPath(): string {
   return join(tmpdir(), `ob-test-${randomUUID()}.sqlite`);
@@ -153,35 +158,54 @@ export interface CliResult {
   err: string;
 }
 
-export async function runCli(dbPath: string, args: string[], deps: RunDeps = {}): Promise<CliResult> {
-  const prevDb = process.env.OMNISLASH_DB;
-  process.env.OMNISLASH_DB = dbPath;
-  // The e2e suite runs in-process from the repo (which has a `wayfinder/` dir), so `ob status` would
-  // otherwise reach out to GitHub for the frontier (221). Disable it for every command-path test — the
-  // frontier reader is unit-tested separately via an injected fetcher.
-  const prevFrontier = process.env.OMNISLASH_DISABLE_FRONTIER;
+// Bun can start the next test while a timed-out command is still unwinding.
+// Route writes by async context and restore shared globals only after the last call.
+type Capture = { dbPath: string; out: string; err: string };
+const captures = new AsyncLocalStorage<Capture>();
+const active = new Set<Capture>();
+let restoreGlobals: () => void;
+
+function installCapture() {
+  const log = console.log;
+  const write = process.stderr.write;
+  const db = process.env.OMNISLASH_DB;
+  const frontier = process.env.OMNISLASH_DISABLE_FRONTIER;
+  // Keep status offline even when the suite runs from a checkout with wayfinder/.
   process.env.OMNISLASH_DISABLE_FRONTIER = "1";
-  const origLog = console.log;
-  const origErr = process.stderr.write.bind(process.stderr);
-  let out = "";
-  let err = "";
-  console.log = (...a: unknown[]) => {
-    out += a.join(" ") + "\n";
+  console.log = (...args: unknown[]) => {
+    const capture = captures.getStore();
+    if (!capture) return log(...args);
+    capture.out += args.join(" ") + "\n";
   };
-  (process.stderr.write as unknown) = (chunk: string) => {
-    err += chunk;
+  process.stderr.write = (...args: unknown[]) => {
+    const capture = captures.getStore();
+    if (!capture) return Reflect.apply(write, process.stderr, args);
+    capture.err += args[0];
     return true;
   };
+  return () => {
+    console.log = log;
+    process.stderr.write = write;
+    if (db === undefined) delete process.env.OMNISLASH_DB;
+    else process.env.OMNISLASH_DB = db;
+    if (frontier === undefined) delete process.env.OMNISLASH_DISABLE_FRONTIER;
+    else process.env.OMNISLASH_DISABLE_FRONTIER = frontier;
+  };
+}
+
+export async function runCli(dbPath: string, args: string[], deps: RunDeps = {}): Promise<CliResult> {
+  if (!active.size) restoreGlobals = installCapture();
+  const capture = { dbPath, out: "", err: "" };
+  active.add(capture);
+  process.env.OMNISLASH_DB = dbPath;
   try {
-    const code = await run(args, deps);
-    return { code, out, err };
+    const code = await captures.run(capture, () => run(args, deps));
+    return { code, out: capture.out, err: capture.err };
   } finally {
-    console.log = origLog;
-    (process.stderr.write as unknown) = origErr;
-    if (prevDb === undefined) delete process.env.OMNISLASH_DB;
-    else process.env.OMNISLASH_DB = prevDb;
-    if (prevFrontier === undefined) delete process.env.OMNISLASH_DISABLE_FRONTIER;
-    else process.env.OMNISLASH_DISABLE_FRONTIER = prevFrontier;
+    active.delete(capture);
+    const latest = [...active].at(-1);
+    if (latest) process.env.OMNISLASH_DB = latest.dbPath;
+    else restoreGlobals();
   }
 }
 
@@ -215,4 +239,34 @@ export function useEnv(vars: Record<string, string | undefined>): void {
       else process.env[k] = v;
     }
   });
+}
+
+/** The team a test's projects join: a project always belongs to a team. */
+export const TEST_TEAM = "crew";
+
+/** Make `team` when it is not there yet. */
+export async function ensureTestTeam(db: Database | Store, team: string = TEST_TEAM): Promise<void> {
+  if (!(await getTeam(db, team))) await addTeam(db, { name: team });
+}
+
+/** `registerProject` into `opts.team` (default `TEST_TEAM`), making the team first when needed. */
+export async function registerTestProject(
+  db: Database | Store,
+  opts: Omit<Parameters<typeof registerProject>[1], "team"> & { team?: string },
+): ReturnType<typeof registerProject> {
+  const team = opts.team ?? TEST_TEAM;
+  await ensureTestTeam(db, team);
+  return registerProject(db, { ...opts, team });
+}
+
+/**
+ * `ob project add <name> <rest> --team TEST_TEAM` through any runner, after `ob t3 team add TEST_TEAM` (an idempotent
+ * re-add), so the team is there. A `--team <t>` in `rest` names another team, made the same way. Returns the project add's result.
+ */
+export async function addProject<R>(run: (args: string[]) => Promise<R>, name: string, ...rest: string[]): Promise<R> {
+  const at = rest.indexOf("--team");
+  const team = at >= 0 ? rest[at + 1]! : TEST_TEAM;
+  const others = at >= 0 ? [...rest.slice(0, at), ...rest.slice(at + 2)] : rest;
+  await run(["t3", "team", "add", team]);
+  return run(["project", "add", name, ...others, "--team", team]);
 }

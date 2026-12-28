@@ -5,11 +5,14 @@
 // header and nowhere else -- not in the url, not in a query parameter, not in argv, and not in any message
 // this module produces. `redactToken` is the backstop for the last of those: a transport error from fetch
 // can carry the request back with it, so every error text goes through it before it reaches stderr.
+import { grantId, type staffAdmin } from "../staff-admin.ts";
+import type { CapabilityInput, capabilityWrites, listCapabilities, showCapability } from "../capabilities.ts";
 import { closeSync, openSync, renameSync, rmSync } from "node:fs";
 import { AppError, UsageError } from "../errors.ts";
 import { CallTimeoutError, timeoutFromEnv, withDeadline } from "../deadline.ts";
 import { resolveAccessCredentials } from "./config.ts";
 import type { DispatchUsage } from "../usage-gate.ts";
+import { ensureClaimScope } from "../../../../platform/cli-coord/src/build-scope.ts";
 import type { SpinoffLive } from "../../../../platform/cli-coord/src/spinoff-live.ts";
 import {
 	OB_API_AUTH_HEADER,
@@ -72,6 +75,7 @@ import {
 	type FocusRequest,
 	type FocusResponse,
 	type GithubIssuesResponse,
+	type GoogleAuthUrlRequest,
 	type GoogleAuthUrlResponse,
 	type ItemLinkRequest,
 	type ItemLinkResponse,
@@ -159,6 +163,7 @@ type SpinoffsQuery,
   type TeamCreateRequest,
   type TeamEditRequest,
   type TeamJoinResponse,
+  type TeamMoveResponse,
   type TeamLeaveResponse,
   type TeamRemoveResponse,
   type RoleRunMarkRequest,
@@ -168,6 +173,10 @@ type SpinoffsQuery,
   type RoleBriefResponse,
   type RoleTickResponse,
   type RoleNoteRequest,
+  type RoleStepAddRequest,
+  type RoleStepResponse,
+  type RoleStepsResponse,
+  type RoleStepUpdateRequest,
   type RoleMessageRequest,
   type RoleMessageResponse,
   type RoleMessagesResponse,
@@ -180,6 +189,8 @@ type SpinoffsQuery,
   type JobsResponse,
   type DeploysResponse,
   type DeployRecordRequest,
+  type DeploySmokeRecordRequest,
+  type DeploySmokeRecordResponse,
   type DeployRecordResponse,
   type AlertsResponse,
   type AlertSnoozeResponse,
@@ -247,6 +258,11 @@ type SpinoffsQuery,
   type NightEndResponse,
   type NightResponse,
   type NightStartRequest,
+  type FlakeHoldRequest,
+  type FlakeHoldResponse,
+  type FlakeHoldsResponse,
+  type FlakeLiftRequest,
+  type FlakeLiftResponse,
   type NightStartResponse,
   type ScheduleRunFinishRequest,
   type ScheduleRunFinishResponse,
@@ -268,9 +284,15 @@ type SpinoffsQuery,
 	type StatusResponse,
 	type TagsRequest,
 	type TagsResponse,
+	type RegisterFilter,
+	type ReleaseShowResponse, type PackageSnapshotsResponse, type PackageSnapshotResponse, type PackageComparisonResponse,
+	type RequestReleaseResponse,
+	type ReleaseRegisterResponse,
 	type TagCountsResponse,
 	type TrackerMoveRequest,
+	type TriageRejectRequest,
 	type TrackerMoveResponse,
+	ROLE_CLIENT_LEVEL,
 } from "./contract.ts";
 
 export interface ApiRequest {
@@ -434,6 +456,7 @@ function fetchTransport(): ApiTransport {
 	return async (req) => {
 		const res = await fetch(req.url, {
 			method: req.method,
+			redirect: req.headers["x-ob-session"] || req.url.endsWith("/person/poll") ? "error" : "follow",
 			headers: req.headers,
 			body: req.body ?? null,
 			signal: req.signal ?? null,
@@ -461,7 +484,13 @@ function queryString(params: Record<string, QueryValue>): string {
 	return rendered ? `?${rendered}` : "";
 }
 
-const path = {
+function packagePath(id: string, single: boolean) {
+	const match = /^([A-Z][A-Z0-9]*-\d+)\/(R\d+)(?:\/S-([1-9]\d*))?$/.exec(id);
+	if (!match || Boolean(match[3]) !== single) throw new AppError(`no ${single ? "snapshot" : "release"} '${id}'`);
+	return `/releases/${match[1]}/${match[2]}/snapshots` + (single ? "/" + match[3] : "");
+}
+
+export const path = {
 	next: "/next",
 	items: "/items",
 	item: (id: string) => `/items/${encodeURIComponent(id)}`,
@@ -476,6 +505,7 @@ const path = {
 	today: "/today",
 	focus: "/focus",
 	search: "/search",
+	releases: "/releases",
 	tagCounts: "/tags",
 	status: "/status",
 	agents: "/agents",
@@ -526,6 +556,7 @@ const path = {
 	jobs: "/jobs",
 	deploys: "/deploys",
 	deployRun: "/deploys/run",
+	deploySmoke: "/deploys/smoke",
 	alerts: "/alerts",
 	alertsSnooze: "/alerts/snooze",
 	docs: "/docs",
@@ -567,6 +598,9 @@ const path = {
 	machineAudit: "/machine/audit",
 	schedules: "/schedules",
 	night: "/night",
+	flakeHolds: "/flake/holds",
+	flakeHold: "/flake/hold",
+	flakeLift: "/flake/lift",
 	cursors: "/cursors",
 	testUsers: "/test-users",
 	testUsersShow: "/test-users/show",
@@ -600,7 +634,7 @@ const path = {
 };
 
 export class ApiClient {
-	private readonly base: string;
+	readonly base: string;
 	private readonly token: string;
 	private readonly access: { id: string; secret: string } | null | undefined;
 	private readonly transport: ApiTransport;
@@ -656,12 +690,13 @@ export class ApiClient {
 	 * @param redact credential values carried in THIS request's body (357), scrubbed out of every message
 	 * this method can produce. The bearer token is always in the list; a `secret set` adds its value.
 	 */
-	private async call<T>(method: string, route: string, body?: unknown, redact: readonly string[] = []): Promise<T> {
+	private async call<T>(method: string, route: string, body?: unknown, redact: readonly string[] = [], session?: string): Promise<T> {
 		const secrets = [this.token, ...redact];
 		const scrub = (text: string): string => redactSecrets(text, secrets);
 		const base = this.base;
 		const url = `${base}${OB_API_PREFIX}${route}`;
 		const headers: Record<string, string> = { ...this.authHeaders(), Accept: "application/json" };
+		if (session) headers["x-ob-session"] = session;
 		if (body !== undefined) headers["Content-Type"] = "application/json";
 		let res: ApiRawResponse;
 		try {
@@ -728,6 +763,10 @@ export class ApiClient {
 				res.status,
 			);
 		}
+	}
+
+	person<T>(action: "whoami" | "signout" | "review-intake" | "edit-intake" | "intake" | "process" | "scoping" | "solo", session: string, body?: unknown) {
+		return this.call<T>("POST", "/person/" + action, body, [session], session);
 	}
 
 	private authHeaders(): Record<string, string> {
@@ -888,6 +927,32 @@ export class ApiClient {
 		return this.call("POST", path.tags(id), body);
 	}
 
+	showRelease(id: string): Promise<ReleaseShowResponse> {
+		return this.call("GET", path.releases + "/" + id.split("/").map(encodeURIComponent).join("/"));
+	}
+
+	listSnapshots(id: string): Promise<PackageSnapshotsResponse> {
+		return this.call("GET", packagePath(id, false));
+	}
+
+	showSnapshot(id: string): Promise<PackageSnapshotResponse> {
+		return this.call("GET", packagePath(id, true));
+	}
+
+	compareSnapshot(id: string, keys: string[]): Promise<PackageComparisonResponse> {
+		const query = new URLSearchParams();
+		for (const key of keys) query.append("key", key);
+		return this.call("GET", packagePath(id, true) + "/compare" + (keys.length ? "?" + query : ""));
+	}
+
+	requestRelease(by: string, file: unknown): Promise<RequestReleaseResponse> {
+		return this.call("POST", `${path.releases}/request`, { by, file });
+	}
+
+	releases({ stage, state, limit }: RegisterFilter): Promise<ReleaseRegisterResponse> {
+		return this.call("GET", `${path.releases}${queryString({ stage, status: state, limit })}`);
+	}
+
 	tagCounts(project?: string): Promise<TagCountsResponse> {
 		return this.call("GET", `${path.tagCounts}${queryString({ project })}`);
 	}
@@ -982,8 +1047,8 @@ export class ApiClient {
 	}
 
 	/** 1305: mint a hosted OAuth state on the server and get Google's consent URL for it. */
-	googleAuthUrl(): Promise<GoogleAuthUrlResponse> {
-		return this.call("POST", path.googleAuthUrl);
+	googleAuthUrl(body: GoogleAuthUrlRequest = {}): Promise<GoogleAuthUrlResponse> {
+		return this.call("POST", path.googleAuthUrl, body);
 	}
 
 	creds(): Promise<CredsResponse> {
@@ -1064,8 +1129,8 @@ export class ApiClient {
     return this.call("POST", path.triageClear(id));
   }
 
-  triageReject(id: string): Promise<TrackerMoveResponse> {
-    return this.call("POST", path.triageReject(id));
+  triageReject(id: string, body?: TriageRejectRequest): Promise<TrackerMoveResponse> {
+    return this.call("POST", path.triageReject(id), body);
   }
 
   // --- ingested WhatsApp (366) -----------------------------------------------------------------------
@@ -1102,12 +1167,17 @@ export class ApiClient {
   // Store reads plus sync ON THE HOST. `ob google auth` never reaches these (420: persist is POST /secrets);
   // `ob google auth-url` (1305) is its own endpoint, above.
 
-  gmailSearch(q: string, limit?: number): Promise<GmailSearchResponse> {
-    return this.call("GET", `${path.gmailSearch}${queryString({ q, limit })}`);
+  gmailSearch(q: string, limit?: number, account?: string): Promise<GmailSearchResponse> {
+    return this.call("GET", `${path.gmailSearch}${queryString({ q, limit, account })}`);
   }
 
-  gmailList(query: { limit?: number | undefined; since?: string | undefined } = {}): Promise<GmailListResponse> {
-    return this.call("GET", `${path.gmailList}${queryString({ limit: query.limit, since: query.since })}`);
+  gmailList(
+    query: { limit?: number | undefined; since?: string | undefined; account?: string | undefined } = {},
+  ): Promise<GmailListResponse> {
+    return this.call(
+      "GET",
+      `${path.gmailList}${queryString({ limit: query.limit, since: query.since, account: query.account })}`,
+    );
   }
 
   gmailSync(body: GmailSyncRequest = {}): Promise<GmailSyncResponse> {
@@ -1115,42 +1185,45 @@ export class ApiClient {
   }
 
   /** 1680: read one message (headers, text, attachment list) on the host. Read-only. */
-  gmailMessage(id: string): Promise<GmailMessageResponse> {
-    return this.call("GET", path.gmailMessage(id));
+  gmailMessage(id: string, account?: string): Promise<GmailMessageResponse> {
+    return this.call("GET", `${path.gmailMessage(id)}${queryString({ account })}`);
   }
 
   /** 1680: a message's attachments with their bytes (`name` picks one); the caller writes the files. */
-  gmailAttachments(id: string, name?: string): Promise<GmailAttachmentsResponse> {
-    return this.call("GET", `${path.gmailAttachments(id)}${queryString({ name })}`);
+  gmailAttachments(id: string, name?: string, account?: string): Promise<GmailAttachmentsResponse> {
+    return this.call("GET", `${path.gmailAttachments(id)}${queryString({ name, account })}`);
   }
 
   /** 1757: create a Gmail DRAFT on the host. Never sends. */
-  gmailDraftCreate(body: GmailDraftCreateRequest): Promise<GmailDraftResponse> {
-    return this.call("POST", path.gmailDrafts, body);
+  gmailDraftCreate(body: GmailDraftCreateRequest, account: string): Promise<GmailDraftResponse> {
+    return this.call("POST", `${path.gmailDrafts}${queryString({ account })}`, body);
   }
 
-  gmailDraftShow(id: string): Promise<GmailDraftResponse> {
-    return this.call("GET", path.gmailDraft(id));
+  gmailDraftShow(id: string, account: string): Promise<GmailDraftResponse> {
+    return this.call("GET", `${path.gmailDraft(id)}${queryString({ account })}`);
   }
 
   /** OB-1750: the newest drafts. Reads only. */
-  gmailDraftList(limit?: number): Promise<GmailDraftListResponse> {
-    return this.call("GET", `${path.gmailDrafts}${queryString({ limit })}`);
+  gmailDraftList(account: string, limit?: number): Promise<GmailDraftListResponse> {
+    return this.call("GET", `${path.gmailDrafts}${queryString({ limit, account })}`);
   }
 
   /** OB-1750: edit a draft in place. Never sends. */
-  gmailDraftEdit(id: string, body: GmailDraftEditRequest): Promise<GmailDraftResponse> {
-    return this.call("POST", path.gmailEditDraft(id), body);
+  gmailDraftEdit(id: string, body: GmailDraftEditRequest, account: string): Promise<GmailDraftResponse> {
+    return this.call("POST", `${path.gmailEditDraft(id)}${queryString({ account })}`, body);
   }
 
   /** OB-1750: delete a draft outright. The `confirm: true` literal is the type: there is no unconfirmed call. */
-  gmailDraftDelete(id: string, opts: { confirm: true }): Promise<GmailDraftDeleteResponse> {
-    return this.call("DELETE", `${path.gmailDraft(id)}${queryString({ confirm: opts.confirm ? "true" : undefined })}`);
+  gmailDraftDelete(id: string, opts: { confirm: true; account: string }): Promise<GmailDraftDeleteResponse> {
+    return this.call(
+      "DELETE",
+      `${path.gmailDraft(id)}${queryString({ confirm: opts.confirm ? "true" : undefined, account: opts.account })}`,
+    );
   }
 
   /** 1757: send an EXISTING draft. The `confirm: true` literal is the type: there is no unconfirmed call. */
-  gmailSendDraft(id: string, body: GmailSendDraftRequest): Promise<GmailSendDraftResponse> {
-    return this.call("POST", path.gmailSendDraft(id), body);
+  gmailSendDraft(id: string, body: GmailSendDraftRequest, account: string): Promise<GmailSendDraftResponse> {
+    return this.call("POST", `${path.gmailSendDraft(id)}${queryString({ account })}`, body);
   }
 
   calAgenda(): Promise<AgendaResponse> {
@@ -1208,8 +1281,10 @@ export class ApiClient {
 	}
 
 	/** The exclusion (308): one conditional update on the server, so two drains cannot both win a row. */
-	claimSpinoff(body: ClaimSpinoffRequest): Promise<ClaimSpinoffResponse> {
-		return this.call("POST", path.spinoffClaim, body);
+	async claimSpinoff(body: ClaimSpinoffRequest): Promise<ClaimSpinoffResponse> {
+		const res = await this.call<ClaimSpinoffResponse>("POST", path.spinoffClaim, body);
+		ensureClaimScope(res);
+		return res;
 	}
 
 	stampSpinoff(body: StampSpinoffRequest): Promise<StampSpinoffResponse> {
@@ -1313,6 +1388,10 @@ export class ApiClient {
 		return this.call("POST", `${path.teams}/${encodeURIComponent(name)}/join`, { projects });
 	}
 
+	teamMove(name: string, project: string): Promise<TeamMoveResponse> {
+		return this.call("POST", `${path.teams}/${encodeURIComponent(name)}/move`, { project });
+	}
+
 	teamLeave(projects: string[]): Promise<TeamLeaveResponse> {
 		return this.call("POST", `${path.teams}/leave`, { projects });
 	}
@@ -1328,11 +1407,11 @@ export class ApiClient {
 	}
 
 	roleRunMark(name: string, body: RoleRunMarkRequest): Promise<RoleRunResponse> {
-		return this.call("POST", `${path.teams}/${encodeURIComponent(name)}/runs`, body);
+		return this.call("POST", `${path.teams}/${encodeURIComponent(name)}/runs`, { ...body, role_client: ROLE_CLIENT_LEVEL });
 	}
 
 	roleRunUpdate(name: string, id: number, body: RoleRunUpdateRequest): Promise<RoleRunResponse> {
-		return this.call("POST", `${path.teams}/${encodeURIComponent(name)}/runs/${id}`, body);
+		return this.call("POST", `${path.teams}/${encodeURIComponent(name)}/runs/${id}`, { ...body, role_client: ROLE_CLIENT_LEVEL });
 	}
 
 	// --- a role's start brief and successor note (`ob role brief`, `ob role note`) ---
@@ -1352,6 +1431,20 @@ export class ApiClient {
 
 	roleNoteShown(name: string, runId: number): Promise<{ ok: true }> {
 		return this.call("POST", `${path.teams}/${encodeURIComponent(name)}/runs/${runId}/note-shown`, {});
+	}
+
+	// --- a role's planned next steps (`ob role next`) ---
+
+	roleSteps(name: string, role?: string): Promise<RoleStepsResponse> {
+		return this.call("GET", `${path.teams}/${encodeURIComponent(name)}/steps${queryString({ role })}`);
+	}
+
+	roleStepAdd(name: string, body: RoleStepAddRequest): Promise<RoleStepResponse> {
+		return this.call("POST", `${path.teams}/${encodeURIComponent(name)}/steps`, body);
+	}
+
+	roleStepUpdate(name: string, id: number, body: RoleStepUpdateRequest): Promise<RoleStepResponse> {
+		return this.call("POST", `${path.teams}/${encodeURIComponent(name)}/steps/${id}`, body);
 	}
 
 	// --- a team role's inbox (`ob send`, `ob inbox`) ---
@@ -1421,6 +1514,10 @@ export class ApiClient {
 		return this.call("POST", path.deploys, body);
 	}
 
+	deploySmokeRecord(body: DeploySmokeRecordRequest): Promise<DeploySmokeRecordResponse> {
+		return this.call("POST", path.deploySmoke, body);
+	}
+
 	deployRun(body: DeployRunRequest): Promise<DeployRunResponse> {
 		return this.call("POST", path.deployRun, body);
 	}
@@ -1431,6 +1528,46 @@ export class ApiClient {
 
 	alertsSnooze(key: string): Promise<AlertSnoozeResponse> {
 		return this.call("POST", path.alertsSnooze, { key });
+	}
+
+	plans(): ReturnType<typeof import("../commands/plan.ts").localPlans> {
+		const path = (id: string) => "/plans/" + encodeURIComponent(id);
+		return {
+			add: body => this.call("POST", "/plans", body),
+			list: query => this.call("GET", "/plans" + queryString(query as Record<string, QueryValue>)),
+			show: id => this.call("GET", path(id)),
+			set: (id, body) => this.call("POST", path(id) + "/set", body),
+			resolve: (id, input) => this.call("POST", path(id) + "/resolve", input),
+			reopen: (id, input) => this.call("POST", path(id) + "/reopen", input),
+		};
+	}
+
+	staff(): ReturnType<typeof staffAdmin> {
+		return {
+			list: () => this.call("GET", "/staff"),
+			resolve: ({ email, releaseId, decision, madeBy }) =>
+				this.call("GET", "/staff/resolve" + queryString({ email, release: releaseId, decision, made_by: madeBy })),
+			bootstrapCeo: (body) => this.call("POST", "/staff/bootstrap-ceo", body),
+			setRole: (body) => this.call("POST", "/staff/roles", body),
+			endRole: (body) => this.call("POST", "/staff/roles/end", body),
+			assign: (key, body) => this.call("POST", `/staff/projects/${encodeURIComponent(key)}/roles`, body),
+			unassign: (key, body) => this.call("POST", `/staff/projects/${encodeURIComponent(key)}/roles/end`, body),
+			grant: (body) => this.call("POST", "/staff/grants", body),
+			revoke: (id, body) => this.call("POST", `/staff/grants/${grantId(id)}/revoke`, body),
+		};
+	}
+
+	capabilities(): ReturnType<typeof listCapabilities> {
+		return this.call("GET", "/capabilities");
+	}
+
+	capability(key: string): ReturnType<typeof showCapability> {
+		return this.call("GET", `/capabilities/${encodeURIComponent(key)}`);
+	}
+
+	writeCapability(action: keyof typeof capabilityWrites, key: string, input: CapabilityInput): Promise<unknown> {
+		if (action === "add") return this.call("POST", "/capabilities", { key, ...input });
+		return this.call("POST", `/capabilities/${encodeURIComponent(key)}/${action}`, input);
 	}
 
 	docs(project?: string): Promise<DocsResponse> {
@@ -1608,6 +1745,19 @@ export class ApiClient {
 	/** The good-night lock (`ob night status`, the guards, `ob role tick`). */
 	night(): Promise<NightResponse> {
 		return this.call("GET", path.night);
+	}
+
+	/** The machine holds for flake work (`ob flake holds`, the launch prompt). */
+	flakeHolds(): Promise<FlakeHoldsResponse> {
+		return this.call("GET", path.flakeHolds);
+	}
+
+	flakeHold(body: FlakeHoldRequest): Promise<FlakeHoldResponse> {
+		return this.call("POST", path.flakeHold, body);
+	}
+
+	flakeLift(body: FlakeLiftRequest): Promise<FlakeLiftResponse> {
+		return this.call("POST", path.flakeLift, body);
 	}
 
 	nightStart(body: NightStartRequest): Promise<NightStartResponse> {

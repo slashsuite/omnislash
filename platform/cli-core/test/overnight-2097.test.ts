@@ -5,7 +5,7 @@
 // through `createObApi` on a real Postgres store (the ob 325 harness: a local cluster, no network, no live
 // database), and the SAME script must print the same lines with the same exit codes both ways.
 import { describe, expect, test } from "bun:test";
-import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
+import { freshDbPath, runCli, addProject } from "../../../apps/cli/test/helpers.ts";
 import { openStore } from "../../../apps/cli/src/db/store.ts";
 import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
 import { createObApi } from "../../../apps/cli/src/api/server.ts";
@@ -37,7 +37,7 @@ async function script(run: Run): Promise<string[]> {
     log.push(`${args.join(" ")} => ${r.code}\n${stable(r.out)}${stable(r.err)}`);
     return r;
   };
-  expect((await step(["project", "add", "alpha", "--kind", "side", "--key", "AL"])).code).toBe(0);
+  expect((await addProject(step, "alpha", "--kind", "side", "--key", "AL")).code).toBe(0);
 
   // A night must be started before a decision joins it; the refusal names the command.
   const early = await step(["overnight", "decide", "Too early", "--what", "x", "--why", "y", "--project", "alpha", "--night", NIGHT]);

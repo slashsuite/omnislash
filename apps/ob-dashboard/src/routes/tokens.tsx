@@ -30,6 +30,7 @@ import {
   ageText,
 } from "../lib/credentials.ts";
 import { QR_EXPOSURE_NOTICE, qrPanel, type QrState, type WhatsappQrView } from "../lib/whatsappQr.ts";
+import { teamSearch, type TeamSearch } from "../components/GroupPicker.tsx";
 import type { ChangeEvent } from 'react'
 
 // ── 219: the tokens page. Every credential ob depends on, not only the ones `ob secret list` holds:
@@ -52,6 +53,7 @@ import type { ChangeEvent } from 'react'
 // browser — the server renders it to a PNG and strips the code (see `renderWhatsappQr`).
 
 export const Route = createFileRoute("/tokens")({
+  validateSearch: (s: Record<string, unknown>): TeamSearch => teamSearch(s),
   loader: async () => {
     const [credentials, qr] = await Promise.all([getCredentials(), getWhatsappQr()]);
     return { credentials, qr };

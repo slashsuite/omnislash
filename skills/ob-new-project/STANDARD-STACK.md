@@ -167,6 +167,24 @@ at deploy. `bun run test:smoke` runs after each deploy.
 (`wrangler d1 migrations apply <db> --remote`, with `"migrations_dir": "drizzle"` on the binding)
 and seed the smoke accounts, then `wrangler deploy`. Code must never go live ahead of its columns.
 
+## CI workflow
+
+The repo's CI workflow runs the gate above, with `bun audit` in it, on four triggers:
+
+```yaml
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '17 5 * * *' # daily, UTC
+  workflow_dispatch:
+```
+
+The daily `schedule` run is what catches a new advisory on `main` when nobody pushes: `ob ci main`
+counts schedule and dispatch runs as `main`'s gate, and a red run that fails on the audit files a
+high ticket in the project.
+
 ## Deviations
 
 A repo off this standard is not fixed by whoever notices. The architect (or the wiring session) files

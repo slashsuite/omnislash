@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useRef } from "react";
 import { MachinePage } from "../components/MachinePage.tsx";
 import { RoleMachine } from "../components/RoleMachine.tsx";
 import { boxOfClick } from "../components/StateTickets.tsx";
+import { teamSearch, type TeamSearch } from "../components/GroupPicker.tsx";
 import { getMachine } from "../server/machine.ts";
 
 // OS-165: the role state machine (platform/state-machine, through roleDefinition) with every in-flight spinoff on its
@@ -11,7 +12,9 @@ import { getMachine } from "../server/machine.ts";
 // Clicking a state's box opens the list of its tickets under the graph; each one opens in the item drawer.
 
 export const Route = createFileRoute("/machine")({
-  loader: async () => await getMachine(),
+  validateSearch: (s: Record<string, unknown>): TeamSearch => teamSearch(s),
+  loaderDeps: ({ search }) => ({ team: search.team }),
+  loader: async ({ deps }) => await getMachine({ data: { team: deps.team } }),
   component: Machine,
 });
 

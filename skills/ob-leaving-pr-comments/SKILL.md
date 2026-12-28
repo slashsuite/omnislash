@@ -3,6 +3,8 @@ name: ob-leaving-pr-comments
 description: "Use whenever leaving a comment on GitHub on the owner's behalf: a PR comment, an inline review comment, a reply to a bot or reviewer, or the note explaining a dismissed finding. Every comment needs the owner's confirmation of the exact text first."
 ---
 
+**Ticket links.** In user-facing text, link every ticket mention, including repeats, table entries and both ends of a range. Show only the full ticket key. For ob, replace both REF tokens in `[REF](https://omnislash.madangryscientist.com:5070/tickets/REF)`. For other trackers use the ticket’s own URL. Preserve literal commands and code.
+
 # Leaving PR comments
 
 Adapted from [t3dotgg/tstack](https://github.com/t3dotgg/tstack) `leaving-pr-comments` (see `skills/README.md`).

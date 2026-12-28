@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fakeRepoDir, freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
+import { addProject, fakeRepoDir, freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
 import { installFakeT3 } from "../../../apps/cli/test/fake-t3.ts";
 import { liveRead } from "../../../apps/cli/test/role-run-fixture.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
@@ -81,6 +81,7 @@ async function ticket(dbPath: string, priority: number): Promise<string> {
 
 /** A ticket with no priority of its own in the focus project, so `ob show` prints it as a derived high. */
 async function derivedHigh(dbPath: string): Promise<string> {
+  expect((await addProject((a) => runCli(dbPath, a), "acme", "--kind", "side")).code).toBe(0);
   const added = await runCli(dbPath, ["add", "A focus ticket", "--project", "acme", "-q"]);
   expect(added.code).toBe(0);
   const id = added.out.trim();

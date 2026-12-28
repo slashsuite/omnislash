@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
+import { freshDbPath, runCli, omnislashTeamFor } from "../../../apps/cli/test/helpers.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { createItem } from "../../../apps/cli/src/items.ts";
 import { decisionsForItem } from "../../../apps/cli/src/decisions.ts";
@@ -64,8 +64,8 @@ describe("ob spinoff handoff on a needs-human build", () => {
     expect((await s.notes()).filter((n) => n === YES)).toHaveLength(1);
   });
 
-  test("omnibus: the State: line in git is the verdict, refused without the flag and accepted with it", async () => {
-    const s = await seed({ repo: "/r/omnibus", verdict: null, state: "feat(cli): x\n\nState: needs-human\n" });
+  test("personal: the State: line in git is the verdict, refused without the flag and accepted with it", async () => {
+    const s = await seed({ repo: "/r/personal", verdict: null, state: "feat(cli): x\n\nState: needs-human\n" });
     const refused = await runCli(s.dbPath, ["spinoff", "handoff", s.itemId]);
     expect([refused.code, (await s.read()).status]).toEqual([1, "launched"]);
     expect(refused.err).toContain("--owner-yes");
@@ -75,7 +75,8 @@ describe("ob spinoff handoff on a needs-human build", () => {
 
   test("a spike does not ask for it", async () => {
     const s = await seed({ tags: ["spike"] });
-    const r = await runCli(s.dbPath, ["spinoff", "handoff", s.itemId, "--note", "claims-review: 0 cut, 0 open"]);
+    omnislashTeamFor(s.db, s.itemId);
+    const r = await runCli(s.dbPath, ["spinoff", "handoff", s.itemId, "--no-note", "--note", "claims-review: 0 cut, 0 open"]);
     expect([r.code, r.err.includes("--owner-yes")]).toEqual([0, false]);
     expect((await s.read()).status).toBe("launched");
   });

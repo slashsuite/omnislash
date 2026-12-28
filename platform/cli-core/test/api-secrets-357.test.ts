@@ -24,6 +24,7 @@ import { redactSecrets, type ApiRequest, type ApiTransport } from "../../../apps
 import { OB_API_PREFIX, OB_API_ROUTES, type ObApiErrorBody } from "../../../apps/cli/src/api/contract.ts";
 import { API_ROUTED_COMMANDS } from "../../../apps/cli/src/api/routing.ts";
 import type { Probes } from "../../../apps/cli/src/credentials.ts";
+import { loadSigningKey } from "../../../apps/ob-dashboard/src/server/jasper/signing-key.server.ts";
 
 const TOKEN = "a-test-bearer-token-that-is-long-enough";
 const OTHER_TOKEN = "a-different-bearer-token-of-similar-size";
@@ -64,7 +65,7 @@ function fakeProbes(overrides: Partial<Probes> = {}): Probes {
 
 async function withApi(
   fn: (ctx: ApiCtx) => Promise<void>,
-  deps: { probes?: Probes; http?: typeof fetch } = {},
+  deps: { probes?: Probes; http?: typeof fetch; masterKey?: typeof KEY } = {},
 ): Promise<void> {
   const lease = await leaseRealPgDb();
   const store = await openStore({
@@ -74,7 +75,7 @@ async function withApi(
   const api = createObApi({
     store: async () => store,
     token: () => ({ token: TOKEN, path: "/nowhere/.ob_api_token", reason: null, message: null }),
-    secrets: { masterKey: KEY },
+    secrets: { masterKey: deps.masterKey ?? KEY },
     creds: {
       probes: deps.probes ?? fakeProbes(),
       check: {
@@ -626,3 +627,20 @@ describe("`ob creds` over the API (357)", () => {
     expect(s.calls).toEqual([]);
   });
 });
+
+test("POST /secrets/read refuses the Jasper signing key before master key access", async () => {
+  let reads = 0;
+  await withApi(async ({ call, store }) => {
+    const name = "jasper-signing-key", value = fakeValue("signing");
+    expect(await loadSigningKey(store, KEY)).toBeNull();
+    await setSecret(store, name, value, KEY.get());
+    await expect(loadSigningKey(store, inMemoryMasterKey(Buffer.alloc(32, 9)))).rejects.toThrow("Cannot read the Jasper signing key");
+    await expect(loadSigningKey(store, { get() { throw new Error(value); } })).rejects.toThrow(/^Cannot read the Jasper signing key$/);
+    const ring = await loadSigningKey(store, KEY);
+    expect(ring?.keys.get(ring.active)).toBe(value);
+    const reply = await call("/secrets/read", { body: { name } });
+    expect(reply.text).not.toContain(value);
+    expect(reply.status).toBe(403);
+    expect(reads).toBe(0);
+  }, { masterKey: { get() { reads++; return KEY.get(); } } });
+}, BUDGET);

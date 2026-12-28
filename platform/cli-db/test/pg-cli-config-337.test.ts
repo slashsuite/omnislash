@@ -17,9 +17,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openStore, type Store } from "../../../apps/cli/src/db/store.ts";
 import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
-import { spawnBudget } from "../../../apps/cli/test/helpers.ts";
+import { spawnBudget, registerTestProject } from "../../../apps/cli/test/helpers.ts";
 import { allConfig, deleteConfig, getConfig, getFocusProject, setConfig } from "../../../apps/cli/src/config.ts";
-import { getProject, listProjects, registerProject } from "../../../apps/cli/src/project.ts";
+import { getProject, listProjects } from "../../../apps/cli/src/project.ts";
 import { createItem } from "../../../apps/cli/src/items.ts";
 import {
   clearRef,
@@ -63,12 +63,12 @@ async function exercise(store: Store): Promise<Record<string, unknown>> {
 
   // --- `ob project` --------------------------------------------------------------------------------
   out.missingProject = await getProject(store, "nope");
-  const acme = await registerProject(store, { name: "acme", kind: "side" });
-  const sideApp = await registerProject(store, { name: "Side App", kind: "side", remote: null });
-  const chores = await registerProject(store, { name: "chores", kind: "home" });
+  const acme = await registerTestProject(store, { name: "acme", kind: "side" });
+  const sideApp = await registerTestProject(store, { name: "Side App", kind: "side", remote: null });
+  const chores = await registerTestProject(store, { name: "chores", kind: "home" });
   out.projectIds = [acme.id, sideApp.id, chores.id];
   // Idempotent: registering the same name again returns the existing row rather than inserting a second.
-  const again = await registerProject(store, { name: "acme", kind: "home" });
+  const again = await registerTestProject(store, { name: "acme", kind: "home" });
   out.reregisteredId = again.id;
   out.reregisteredKind = again.kind;
   // Ordered by kind then name, and `git_remote` is nullable, which is the column most likely to sort to

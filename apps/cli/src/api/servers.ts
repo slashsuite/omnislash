@@ -4,12 +4,13 @@
 // The servers file (`~/.config/ob/servers.jsonc`) names them. With `OMNISLASH_API` set, or no servers file, there is
 // one server exactly as before and nothing here runs. With the file, every routed command is sent to ONE of the two,
 // chosen here before its handler runs: a ref goes to the server whose `GET /projects` lists its key, a `--project`
-// to the server that lists that project, and machine-wide state (the night lock, secrets, cpu and port leases) to
+// to the server that lists that project, and machine-wide state (the night lock, the flake holds, secrets, cpu and port leases) to
 // home. Handlers never choose; they get the chosen client.
 //
 // There is one fallback and only one: a ref whose key names one server and which that server does not know (a 404)
 // is asked of the other, because a moved item keeps its old ref as an alias. That lookup is a read, made before any
 // write. An unreachable server is an error, never a reason to ask the other one.
+import { isIntakeCommand, isRequestRef } from "../request-ref.ts";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
@@ -457,6 +458,11 @@ export const SERVER_RULES: Readonly<Record<string, ServerRule>> = {
 	note: "ref",
 	tag: "ref",
 	untag: "ref",
+	"signin": "flag",
+	"whoami": "flag",
+	"signout": "flag",
+	"review-intake": "flag",
+	release: "flag",
 	tags: "flag",
 	search: "flag",
 	status: "merge",
@@ -482,7 +488,10 @@ export const SERVER_RULES: Readonly<Record<string, ServerRule>> = {
 	jobs: "flag",
 	alerts: "flag",
 	decision: "flag",
+	staff: "flag",
+	capability: "flag",
 	doc: "flag",
+	plan: "flag",
 	learning: "flag",
 	memory: "home",
 	roadmap: "flag",
@@ -497,6 +506,7 @@ export const SERVER_RULES: Readonly<Record<string, ServerRule>> = {
 	machine: "flag",
 	schedule: "flag",
 	night: "home",
+	flake: "home",
 	review: "flag",
 	cursor: "flag",
 	"test-user": "flag",
@@ -661,7 +671,8 @@ export async function chooseServer(servers: Servers, input: RouteInput): Promise
 		case "project": {
 			let inferred: string | undefined;
 			if (command === "add" && !server && !flags.project && !flags.repo) inferred = inferProjectSpec(input.cwd)?.name;
-			if (command === "project" && !server && args[0] !== undefined && args[0] !== "add" && args[0] !== "list" && args[1]) inferred = args[1];
+			if (command === "project" && !server && args[0] !== undefined && !["add", "list", "create", "show"].includes(args[0]) && args[1]
+				&& !isIntakeCommand(args[0]) && !(args[0] === "edit" && isRequestRef(args[1]))) inferred = args[1];
 			return { label: await byFlags(servers, flags, server, inferred) };
 		}
 		case "flag":

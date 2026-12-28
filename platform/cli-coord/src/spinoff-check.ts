@@ -4,6 +4,7 @@
 // says why not. ob never calls a model: the architect runs the checker and hands both JSONs over afterwards, so
 // nothing here can leak one side's score to the other.
 import type { Database } from "bun:sqlite";
+import { parseScope, projectScope, type BuildScope } from "./build-scope.ts";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { DECISION_SOURCE, DECISION_TYPE, recordDecision } from "../../../apps/cli/src/decisions.ts";
@@ -15,6 +16,7 @@ import { asStore, type Store } from "../../../apps/cli/src/db/store.ts";
 import { IN_FLIGHT } from "./spinoff-vocab.ts";
 import { refuseAmbiguousDispatchRef, spinoffRowsServingItem, ticketItemIdFor } from "./spinoff-item.ts";
 import { SPIKE_LINK, isSpikeTagged, sectionItems, spikeGateMissing } from "./spinoff-spike.ts";
+import { DEMO_SECTION, isDemoTagged } from "./spinoff-demo.ts";
 
 const CHECK_CRITERIA = ["problem", "scope", "done", "design", "proof", "unknowns", "size"] as const;
 type CheckCriterion = (typeof CHECK_CRITERIA)[number];
@@ -169,7 +171,13 @@ function asCheckSide(name: string, raw: unknown): CheckSide {
     const n = scores?.[c];
     if (n !== 0 && n !== 1 && n !== 2) throw new UsageError(`--${name} needs scores.${c} as 0, 1 or 2`);
   }
-  return side;
+  if (side.scope === undefined) return side;
+  try {
+    return { ...side, scope: parseScope(side.scope) };
+  } catch (error) {
+    if (error instanceof UsageError) throw new UsageError(`--${name}: ${error.message}`);
+    throw error;
+  }
 }
 
 /** A criterion the architect scored under 2 owes a why-low and a raises-it line (the skill's rule). */
@@ -348,7 +356,7 @@ function refuseEmptyNoCheck(reason: string | null | undefined): void {
   }
 }
 
-interface RecordedCheck {
+interface RecordedCheck extends StoredCheckSheets {
   to: string;
   note?: string;
   body_sha256?: string;
@@ -371,6 +379,10 @@ export async function refuseUncheckedDispatch(
   const itemId = await ticketItemIdFor(store, ref);
   const item = itemId ? await getItem(store, itemId) : null;
 
+  if (item && /^spike:/i.test(item.title) && !isSpikeTagged(await getTags(store, item.id)) && !(await hasSpinoffRow(store, item))) {
+    throw new AppError(`not dispatched: the title starts with "Spike:". Run 'ob tag ${ref} spike' first. Nothing was queued.`);
+  }
+
   if (opts.noCheck) {
     if (!item) return `--no-check reason not on a trail: '${ref}' has no ob item to hold it`;
     await recordDecision(store, item.id, CHECK_FROM, NO_CHECK_TO, { actor: opts.actor, note: opts.noCheck });
@@ -382,6 +394,15 @@ export async function refuseUncheckedDispatch(
     throw new AppError(
       `not dispatched: '${ref}' resolves to no single ob item, so there is no body to check. Nothing was queued. ` +
         `File it with 'ob add' (a GitHub issue: 'ob issue link'), or override with 'ob spinoff ${ref} --no-check '<why>''`,
+    );
+  }
+  // A demo runs a pinned copy and builds nothing, so it takes no measure-twice score; it needs its
+  // '## Demo' section, which says what to run and show.
+  if (isDemoTagged(await getTags(store, item.id))) {
+    if (sectionItems(item.body, DEMO_SECTION).length > 0) return null;
+    throw new AppError(
+      `not dispatched: ${ref} is tagged demo and has no '## ${DEMO_SECTION}' section. Nothing was queued. ` +
+        `Add '## ${DEMO_SECTION}' to the body: what to start and what to show.`,
     );
   }
   if (await hasSpinoffRow(store, item)) return null;
@@ -444,7 +465,7 @@ function isPlannedFile(path: string): boolean {
 }
 
 /** One side of a recorded check, as the payload stores it. */
-type RecordedSide = { files?: unknown };
+type RecordedSide = { files?: unknown; scope?: unknown };
 
 /** A recorded check's payload: the architect's sheet is stored under `planner` ({@link STORED_ARCHITECT}). */
 type StoredCheckSheets = { planner?: RecordedSide; checker?: RecordedSide };
@@ -497,4 +518,23 @@ export function declaredFilesOf(check: StoredCheckSheets): string[] {
 export async function declaredFilesFor(db: Database | Store, ref: string, itemId?: string | null): Promise<string[] | null> {
   const go = await newestGoCheck(db, ref, itemId);
   return go ? declaredFilesOf(go) : null;
+}
+
+/** Select the verdict before inspecting either sheet. A refusal supersedes an earlier go. */
+export async function buildScopeFor(db: Database | Store, ref: string, itemId?: string | null): Promise<BuildScope> {
+  const store = asStore(db);
+  const id = itemId ?? await ticketItemIdFor(store, ref);
+  const item = id ? await getItem(store, id) : null;
+  if (!item) return { reason: "missing ticket" };
+  const events = await eventsForItemFor(store, item.id, TRAIL_LIMIT, { source: DECISION_SOURCE, type: DECISION_TYPE });
+  const checks = checksOf(events);
+  const current = checkOnBody(checks, item.body);
+  if (!current) return { reason: checks.length ? "stale check" : "missing check" };
+  if (current.to !== "go") return { reason: "current check did not pass" };
+  try {
+    return projectScope(current.planner?.scope, current.checker?.scope);
+  } catch (error) {
+    if (error instanceof UsageError) return { reason: "invalid stored scope" };
+    throw error;
+  }
 }

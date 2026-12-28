@@ -1,10 +1,20 @@
 $schema: '../../.moon/cache/schemas/project.json'
 
-tags: ['ob-ts']
+tags: ['ob-ts', 'cli-runtime', 'cli-tests', 'skill-readers']
 dependsOn: ['cli', 'cli-db', 'state-machine']
 
 tasks:
   test:
+    inputs: &checks
+      - '**/*'
+      - '/apps/cli/README.md'
+      - '/apps/cli/CHANGELOG.md'
+      - '/.githooks/pre-push'
+      - '/apps/cli/docs/**/*'
+      - '/platform/dashboard-kit/src/server/item-transition.ts'
     script: 'bun test ${OB_TEST_REPORT_DIR:+--reporter=junit --reporter-outfile=$OB_TEST_REPORT_DIR/cli-coord.xml}'
+  lint:
+    inputs: *checks
   typecheck:
+    inputs: *checks
     command: 'bunx tsc --noEmit'

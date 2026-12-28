@@ -15,7 +15,15 @@ export async function teamRows(s: Store, team: string) {
   return { members, checkouts, live, teamLive: rowsInTeam(live, members, checkouts) };
 }
 
-/** Whether the team has a row launching, building or handed off. A queued row (stored `pending`) has no builder yet. */
+/** Whether a row waits only on the owner: handed off in the owner's merge call, or building with a needs-human verdict. */
+export function waitsOnOwner(row: { status: string; phase?: string | null; verdict?: string | null }): boolean {
+  if (row.status === "ready-for-gate") return row.phase === "owner_merge_call";
+  if (row.status === "launching" || row.status === "launched") return row.verdict === "needs-human";
+  return false;
+}
+
+/** Whether the team has a row launching, building or handed off that does not wait only on the owner. A queued row
+ * (stored `pending`) has no builder yet. */
 export async function teamHasBuildInFlight(s: Store, team: string): Promise<boolean> {
-  return (await teamRows(s, team)).teamLive.some((r) => r.status !== "pending");
+  return (await teamRows(s, team)).teamLive.some((r) => r.status !== "pending" && !waitsOnOwner(r));
 }

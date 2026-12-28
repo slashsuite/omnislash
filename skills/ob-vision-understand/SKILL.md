@@ -3,6 +3,8 @@ name: ob-vision-understand
 description: "Understand a screenshot or any image with the LOCAL mlx-vlm engine (Qwen2.5-VL / Moondream): no Claude vision, no API, nothing leaves the machine. Use when you need to read or describe an image, screenshot, or UI: \"describe this image/screenshot\", \"what does this screenshot show\", \"what state is this UI in\", \"is there an error/loading/empty state here\", \"read the buttons/text on this screen\", \"caption this photo\", \"read my clipboard\", \"look at my clipboard image\", \"fix this error\", \"what's the error in this screenshot\", \"fix the alignment\", \"check this layout\", \"check this colour\", \"is the inactive tab the right colour\", or you hold an image file path and need its content turned into text an agent can reason over. Strongest open model for UI screenshots; cheap Moondream lane for quick scene checks."
 ---
 
+**Ticket links.** In user-facing text, link every ticket mention, including repeats, table entries and both ends of a range. Show only the full ticket key. For ob, replace both REF tokens in `[REF](https://omnislash.madangryscientist.com:5070/tickets/REF)`. For other trackers use the ticket’s own URL. Preserve literal commands and code.
+
 # ob-vision-understand: describe images locally with mlx-vlm
 
 Reach images as text with a multimodal model running **fully on this machine**. The

@@ -48,8 +48,8 @@ export interface QueueView {
 }
 
 /**
- * A group's queue (OS-185), its projects' open items merged band by band, or one project's when `project` names
- * one. `groups.ts` resolveScope picks the group: the named team, else the focus project's, else Slash. A band's
+ * A group's queue, its projects' open items merged band by band, or one project's when `project` names
+ * one. `groups.ts` resolveScope picks the group: the named team, else All teams. A band's
  * order across projects is ob next's own (kind, then each project's queue rank, then recency).
  */
 export async function queueView(store: Store, ask: { team?: string | undefined; project?: string | undefined } = {}): Promise<QueueView> {

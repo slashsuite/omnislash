@@ -5,7 +5,7 @@
 // runs the same command, so the local gate and CI cannot disagree.
 //
 // A run is cached under the git common dir (`ob-gate/`, shared by every worktree of the repo) by the HEAD sha
-// plus the hash of gate.json: a second run at the same sha and file hash prints the stored result without
+// plus the hash of gate.json and the affected selection: a second run at the same sha and file hash prints the stored result without
 // running anything. A worktree with uncommitted or untracked changes is not the sha, so it is run and never
 // cached. Red results are cached too (a red sha stays red); `--force` reruns and stores the new result.
 //
@@ -134,7 +134,13 @@ export async function runGate(
   const dirty = git(root, ["status", "--porcelain"]) !== "";
   const uncached = dirty ? "the worktree has uncommitted or untracked changes, so it is not the commit" : null;
   const store = gateDir(root);
-  const key = `${sha}-${fileHash.slice(0, 16)}`;
+  const affected = process.env.OB_GATE_AFFECTED;
+  const base = process.env.MOON_BASE || "origin/main";
+  // A remote-tracking branch can move while HEAD stays fixed.
+  const revision = affected && Bun.spawnSync(["git", "rev-parse", "--verify", "--end-of-options", base + "^{commit}"], { cwd: root });
+  const selection = affected ? JSON.stringify([affected, base, revision && revision.stdout.toString().trim()]) : "";
+  const suffix = selection ? "-" + createHash("sha256").update(selection).digest("hex").slice(0, 16) : "";
+  const key = `${sha}-${fileHash.slice(0, 16)}${suffix}`;
   const cachePath = join(store, `${key}.json`);
   if (!dirty && !opts.force && existsSync(cachePath)) {
     try {

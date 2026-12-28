@@ -23,24 +23,27 @@ import { decisionsForItem, recordDecision } from "../../../apps/cli/src/decision
 import { liveHold, repoSlotKey } from "./lease.ts";
 import { flakeSlotRefFor } from "./spinoff-flake.ts";
 import { isSpikeTagged } from "./spinoff-spike.ts";
+import { isDemoTagged } from "./spinoff-demo.ts";
 import { rowItemId, ticketItemIdFor } from "./spinoff-item.ts";
 
 /** The trail's `from` and `to` for a `--parallel` override. */
 const REPO_SLOT_FROM = "repo-slot";
 const PARALLEL_TO = "parallel";
 
-/** The slot an item's builder takes, or null for an item with no project, a flake fix or a spike. */
+/** The slot an item's builder takes, or null for an item with no project, a flake fix, a spike or a demo. */
 async function itemRepoSlotKey(db: Database | Store, itemId: string | null | undefined): Promise<string | null> {
   if (!itemId) return null;
   const item = await getItem(db, itemId);
   if (!item?.project_id || item.priority === PRIORITY_FLAKE) return null;
-  if (isSpikeTagged(await getTags(db, item.id))) return null;
+  const tags = await getTags(db, item.id);
+  // A spike reads and a demo serves a pinned copy; neither builds, so neither takes the slot.
+  if (isSpikeTagged(tags) || isDemoTagged(tags)) return null;
   return repoSlotKey(item.project_id);
 }
 
 /** What a held slot is reported as, at the dispatch and at the claim. Pure. */
 function repoSlotHeldMessage(key: string, holder: string, ref: string | null): string {
-  return `${key} held by ${holder}${ref ? ` for ${ref}` : ""}; one builder per repo`;
+  return `${key} held by ${holder}${ref ? ` for ${ref}` : ""}; one builder per repo by default`;
 }
 
 /** The holder and the ticket it builds, for a slot another builder holds. */
@@ -75,7 +78,9 @@ export async function refuseHeldRepoSlot(
   if (hold && !self.filter(Boolean).includes(hold.holder)) {
     throw new AppError(
       `not dispatched: ${await describeRepoSlotHold(db, key, hold.holder)}. Nothing was queued. ` +
-        `Wait for that builder to hand off, or dispatch with --parallel '<why>'; 'ob lease release ${key} --force' ONLY if that holder is gone`,
+        `By default, wait for handoff or dispatch with --parallel '<why>'. ` +
+        `With scoped admission, wait until the row lands or fails. --parallel does not bypass admission. ` +
+        `Run 'ob spinoff overlap ${ticketRef} --explain-scope' for scope reasons (even 'start' cannot override a held slot). Use 'ob lease release ${key} --force' ONLY if that holder is gone`,
     );
   }
   return key;
@@ -114,12 +119,13 @@ const LIVE = ["launching", "launched", "ready-for-gate"];
 export async function repoSlotKeyFor(
   db: Database | Store,
   row: { id: number; ticket_ref: string; item_id?: string | null; trial_leg?: string | null },
+  includeOverrides = false,
 ): Promise<string | null> {
   const legA = row.trial_leg === "b" ? await legARows(db, row.ticket_ref) : [];
   if (legA.some((a) => LIVE.includes(a.status))) return null;
   const itemId = await rowItemId(db, row);
   const key = await itemRepoSlotKey(db, itemId);
-  if (!key) return null;
+  if (!key || includeOverrides) return key;
   // A voided pair's leg b builds alone under the `--parallel` its own leg a was dispatched with: the newest leg a
   // queued before it, never an older pair's.
   const partner = legA.filter((a) => a.id < row.id).reduce<number | null>((max, a) => (max === null || a.id > max ? a.id : max), null);

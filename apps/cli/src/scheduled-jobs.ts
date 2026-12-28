@@ -112,7 +112,7 @@ export function parseJobName(raw: string): string {
 
 const MAX_INT4 = 2_147_483_647;
 
-function isUniqueViolation(err: unknown): boolean {
+export function isUniqueViolation(err: unknown): boolean {
   if (!err || typeof err !== "object") return false;
   const e = err as { code?: unknown; errno?: unknown; message?: unknown; cause?: unknown };
   if (e.code === "23505" || e.code === "SQLITE_CONSTRAINT_UNIQUE" || e.errno === 2067) return true;

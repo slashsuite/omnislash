@@ -307,6 +307,8 @@ export function isRouteEffort(v: string): v is RouteEffort {
 export interface RouteSpec {
   chain: string[];
   effort?: RouteEffort;
+  /** One per model, mutually exclusive with effort. null selects the provider default. */
+  efforts?: (RouteEffort | null)[];
 }
 
 /** A route's spec checked: a non-empty chain of model ids and a known effort. Throws `ModelsFileError` naming `where`. Pure. */
@@ -314,12 +316,23 @@ export function checkRouteSpec(where: string, v: unknown): RouteSpec {
   if (!isObject(v)) throw new ModelsFileError(`${where} must be an object with a "chain" list`);
   if (!Array.isArray(v.chain) || v.chain.length === 0) throw new ModelsFileError(`${where}.chain must be a list of at least one model id`);
   const chain = v.chain.map((m, i) => modelString(where, `chain[${i}]`, m));
-  const spec: RouteSpec = { chain: [...new Set(chain)] };
+  const spec: RouteSpec = { chain };
+  if (v.efforts !== undefined) {
+    if (v.effort !== undefined) throw new ModelsFileError(`${where} cannot specify both effort and efforts`);
+    if (!Array.isArray(v.efforts) || v.efforts.length !== chain.length) throw new ModelsFileError(`${where}.efforts must have one entry per chain model`);
+    if (new Set(chain).size !== chain.length) throw new ModelsFileError(`${where}.chain cannot contain duplicate models with efforts`);
+    spec.efforts = Array.from(v.efforts, (level, i) => {
+      if (level === null || (typeof level === "string" && isRouteEffort(level))) return level;
+      throw new ModelsFileError(`${where}.efforts[${i}] must be null or an effort level (${EFFORT_LEVELS.join(", ")})`);
+    });
+  } else {
+    spec.chain = [...new Set(chain)];
+  }
   if (v.effort !== undefined) {
     if (typeof v.effort !== "string" || !isRouteEffort(v.effort)) throw new ModelsFileError(`${where}.effort '${String(v.effort)}' is not an effort level (use ${EFFORT_LEVELS.join(", ")})`);
     spec.effort = v.effort;
   }
-  for (const key of Object.keys(v)) if (key !== "chain" && key !== "effort") throw new ModelsFileError(`${where} has an unknown key '${key}' (use chain, effort)`);
+  for (const key of Object.keys(v)) if (key !== "chain" && key !== "effort" && key !== "efforts") throw new ModelsFileError(`${where} has an unknown key '${key}' (use chain, effort or efforts)`);
   return spec;
 }
 

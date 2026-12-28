@@ -10,7 +10,7 @@
 import { describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { openDb } from "../../../apps/cli/src/db.ts";
-import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
+import { freshDbPath, runCli, addProject } from "../../../apps/cli/test/helpers.ts";
 import { getItem, getLinks, getTags } from "../../../apps/cli/src/items.ts";
 
 async function withDb<T>(body: (dbPath: string) => Promise<T>): Promise<T> {
@@ -19,6 +19,8 @@ async function withDb<T>(body: (dbPath: string) => Promise<T>): Promise<T> {
   process.env.OMNISLASH_DB_CREATE = "1";
   try {
     openDb(dbPath, { create: true }).close();
+    await addProject((a) => runCli(dbPath, a), "acme", "--kind", "side");
+    await addProject((a) => runCli(dbPath, a), "cue-frontend", "--kind", "side");
     return await body(dbPath);
   } finally {
     if (previousCreate === undefined) delete process.env.OMNISLASH_DB_CREATE;

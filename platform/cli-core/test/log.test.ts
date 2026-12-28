@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { freshDb, freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
+import { freshDb, freshDbPath, runCli, addProject } from "../../../apps/cli/test/helpers.ts";
 import { logEntry, listJournal, orderJournal, isJournalType } from "../../../apps/cli/src/commands/log.ts";
 
 describe("journal helpers", () => {
@@ -64,6 +64,7 @@ describe("CLI: ob log", () => {
 
   test("--item associates a real tracked item", async () => {
     const dbPath = freshDbPath();
+    await addProject((a) => runCli(dbPath, a), "omnislash", "--kind", "side");
     const add = await runCli(dbPath, ["add", "fix flaky test", "--project", "omnislash", "--json"]);
     const { id, ref } = JSON.parse(add.out) as { id: string; ref: string };
     // The ref (1949) is accepted and stored as the legacy id.

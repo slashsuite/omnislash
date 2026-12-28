@@ -14,6 +14,11 @@ export interface Flags {
   db?: string;
   /** ob 183: force the local read replica. No ssh dispatch and no network: offline work and debugging. */
   local?: boolean;
+  /** `ob jobs record`: the outcome of a host process's run, and with --failed what failed. */
+  started?: boolean;
+  ok?: boolean;
+  failed?: boolean;
+  error?: string;
   "no-daemon"?: boolean;
   help?: boolean;
   type?: string;
@@ -23,6 +28,8 @@ export interface Flags {
   server?: string;
   priority?: string;
   body?: string;
+  decision?: string[];
+  "made-by"?: string;
   tag?: string[];
   link?: string;
   url?: string;
@@ -32,6 +39,8 @@ export interface Flags {
   missed?: string;
   refs?: string;
   owner?: string;
+  expect?: string;
+  "expect-version"?: string;
   rank?: string;
   /** OB-2083: `ob order`. */
   top?: boolean;
@@ -65,6 +74,11 @@ export interface Flags {
   "while-building"?: boolean;
   /** OS-310: `ob schedule show --runs <n>`. */
   runs?: string;
+  "provider-kind"?: string;
+  "provider"?: string;
+  "state"?: string;
+  "initiative"?: string;
+  "release"?: string;
   by?: string;
   /** `ob inbox --read <id>`: the first message id to mark read. */
   read?: string;
@@ -116,6 +130,10 @@ export interface Flags {
   why?: string;
   role?: string;
   email?: string;
+  checked?: string;
+  due?: string;
+  revision?: string;
+  "item-revision"?: string;
   workspace?: string;
   env?: string;
   "secret-ref"?: string;
@@ -128,6 +146,7 @@ export interface Flags {
   notes?: string;
   position?: string;
   "dry-run"?: boolean;
+  "explain-scope"?: boolean;
   queue?: boolean;
   once?: boolean;
   dep?: string;
@@ -229,6 +248,8 @@ export interface Flags {
   confirm?: boolean;
   /** OB-1910: `gmail send-draft --confirm --hash <hex>`: the hash of the draft the human read. */
   hash?: string;
+  /** `gmail` and `google auth`/`auth-url`: the Google account (`personal` or a `google-account-<name>` secret). */
+  account?: string;
   /** ob 1680: `gmail draft --attach <file>` (repeatable); `gmail attachment --name <filename>`. */
   attach?: string[];
   /** OB-1750: `gmail draft-edit --no-attach` drops the draft's files. */
@@ -362,6 +383,8 @@ export interface Ctx {
   deploySsh?: ((argv: readonly string[]) => { code: number }) | undefined;
   /** ob 1756: the fetch `ob cloudflare` uses. Tests inject; production omits (global fetch). */
   cloudflareFetch?: typeof fetch | undefined;
+  /** The fetch `ob cloudflare tunnels` asks Home Assistant for the add-on update state with. Tests inject; production omits. */
+  haFetch?: typeof fetch | undefined;
   /** ob 1655: the fetch `ob creds check` makes its provider call with. Tests inject; production omits (global fetch). */
   credsFetch?: typeof fetch | undefined;
   /** ob 1655: the fetch the `alerts --notify` Home Assistant push uses. Tests inject; production omits (global fetch). */

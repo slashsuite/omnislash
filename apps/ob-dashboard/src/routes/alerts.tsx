@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { Text, Button, ButtonGroup, Caption, Card, Cluster, ClusterGrow, PageHeader, Stack, Pill } from "@slashsuite/ui-react";
 import { toneOf } from "../lib/alertTone.ts";
+import { teamSearch, type TeamSearch } from "../components/GroupPicker.tsx";
 import { getAlerts, ackAlert, snoozeAlert, type Alert } from "../server/alerts.ts";
 import { useRealtime } from "../../../../platform/dashboard-kit/src/lib/useRealtime.ts";
 
@@ -14,12 +15,14 @@ import { useRealtime } from "../../../../platform/dashboard-kit/src/lib/useRealt
 // re-fetch the full alert list (the snapshot doesn't carry the alert rows themselves).
 
 export const Route = createFileRoute("/alerts")({
-  loader: () => getAlerts(),
+  validateSearch: (s: Record<string, unknown>): TeamSearch => teamSearch(s),
+  loaderDeps: ({ search }) => ({ team: search.team }),
+  loader: ({ deps }) => getAlerts({ data: { team: deps.team } }),
   component: Alerts,
 });
 
 
-function AlertRow({ a, onData }: { a: Alert; onData: (d: Alert[]) => void }) {
+function AlertRow({ a, team, onData }: { a: Alert; team?: string | undefined; onData: (d: Alert[]) => void }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -45,14 +48,14 @@ function AlertRow({ a, onData }: { a: Alert; onData: (d: Alert[]) => void }) {
           <ButtonGroup>
             <Button
               variant="outline"
-              onClick={() => run(() => snoozeAlert({ data: { key: a.key } }))}
+              onClick={() => run(() => snoozeAlert({ data: team ? { key: a.key, team } : { key: a.key } }))}
               disabled={busy}
               title="Snooze: hide until the underlying state changes."
             >
               Snooze
             </Button>
             <Button
-              onClick={() => run(() => ackAlert({ data: { key: a.key } }))}
+              onClick={() => run(() => ackAlert({ data: team ? { key: a.key, team } : { key: a.key } }))}
               disabled={busy}
               title="Acknowledge: dismiss until the underlying state changes."
             >
@@ -68,8 +71,14 @@ function AlertRow({ a, onData }: { a: Alert; onData: (d: Alert[]) => void }) {
 }
 
 function Alerts() {
+  const { team } = Route.useSearch();
   const initial = Route.useLoaderData();
   const [alerts, setAlerts] = useState<Alert[]>(initial);
+  const [seen, setSeen] = useState(initial);
+  if (seen !== initial) {
+    setSeen(initial);
+    setAlerts(initial);
+  }
   const { snap } = useRealtime();
 
   // A WS tick means the DB changed (a new alert may have appeared or cleared). The snapshot carries the
@@ -77,13 +86,13 @@ function Alerts() {
   useEffect(() => {
     if (!snap) return;
     let live = true;
-    getAlerts()
+    getAlerts({ data: { team } })
       .then((d) => live && setAlerts(d))
       .catch(() => {}); // a refresh failure never blanks the view
     return () => {
       live = false;
     };
-  }, [snap]);
+  }, [snap, team]);
 
   // Group by rule, preserving computeAlerts' rule-then-key order.
   const groups = useMemo(() => {
@@ -112,7 +121,7 @@ function Alerts() {
             <Card key={g.label} title={g.label} count={g.items.length}>
               <Stack gap="sm">
                 {g.items.map((a) => (
-                  <AlertRow key={a.key} a={a} onData={setAlerts} />
+                  <AlertRow key={a.key} a={a} team={team} onData={setAlerts} />
                 ))}
               </Stack>
             </Card>

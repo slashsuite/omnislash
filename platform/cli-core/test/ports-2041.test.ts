@@ -9,12 +9,16 @@ import {
   gather,
   isLoopbackAddress,
   mergePorts,
+  machineIoFor,
+  parseLsof,
   parseRouteSrc,
   parseSs,
   parseUfwRules,
   runPorts,
   type PortsIo,
 } from "../../../apps/cli/src/ports.ts";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { LeaseStatusRow } from "../../../platform/cli-coord/src/lease.ts";
 
 const LAN = "10.0.0.0/24";
@@ -34,6 +38,10 @@ function lease(resource: string, holder: string, expired = false): LeaseStatusRo
   return { resource, holder, acquired_at: "2026-11-13T10:00:00.000Z", ttl_s: 1200, heartbeat_at: null, expired };
 }
 
+const ssList = (text: string) => () => ({ tool: "ss" as const, list: parseSs(text) });
+const noSs = () => ({ tool: "ss" as const, list: null });
+const noIp = () => ({ tool: "ip" as const, ip: null });
+
 function io(over: Partial<PortsIo> = {}): PortsIo & { acquired: string[] } {
   const acquired: string[] = [];
   return {
@@ -42,9 +50,12 @@ function io(over: Partial<PortsIo> = {}): PortsIo & { acquired: string[] } {
       acquired.push(`${resource}:${holder}`);
       return { ok: true, holder };
     },
-    ss: () => "",
-    route: () => "1.1.1.1 via 10.0.0.1 dev enp34s0 src 10.0.0.149 uid 1000 \n    cache\n",
+    listeners: () => ({ tool: "ss", list: [] }),
+    lanIp: () => ({ tool: "ip", ip: parseRouteSrc("1.1.1.1 via 10.0.0.1 dev enp34s0 src 10.0.0.149 uid 1000 \n    cache\n") }),
+    firewallTool: "ufw",
     ufw: () => "### tuple ### allow tcp 5100:5199 0.0.0.0/0 any 10.0.0.0/24 in comment=6f62\n",
+    release: async () => {},
+    tailscaleIp: () => null,
     defaultHolder: () => "1@host",
     ...over,
     acquired,
@@ -183,7 +194,7 @@ describe("ob ports output", () => {
     const report = await gather(
       io({
         leases: async () => [lease("port:5101", "ob-1")],
-        ss: () => SS,
+        listeners: ssList(SS),
       }),
     );
     const text = formatReport(report, false);
@@ -219,8 +230,8 @@ describe("ob ports output", () => {
         leases: async () => {
           throw new Error("api down");
         },
-        ss: () => null,
-        route: () => null,
+        listeners: noSs,
+        lanIp: noIp,
       }),
     );
     expect(report.leases).toBe("unavailable");
@@ -241,7 +252,7 @@ describe("ob ports next", () => {
   test("claims the lowest port neither leased nor listening", async () => {
     const i = io({
       leases: async () => [lease("port:5100", "other"), lease("port:5101", "other2")],
-      ss: () => "LISTEN 0 511 0.0.0.0:5102 0.0.0.0:* users:((\"node\",pid=1,fd=1))\n",
+      listeners: ssList("LISTEN 0 511 0.0.0.0:5102 0.0.0.0:* users:((\"node\",pid=1,fd=1))\n"),
     });
     const claim = await claimNext(i, { holder: "x", ttlS: 100 });
     expect(claim).toEqual({ port: 5103, holder: "x", url: "http://10.0.0.149:5103" });
@@ -281,7 +292,7 @@ describe("ob ports next", () => {
   });
 
   test("no ss: the lease alone decides", async () => {
-    const i = io({ ss: () => null, leases: async () => [lease("port:5100", "other")] });
+    const i = io({ listeners: noSs, leases: async () => [lease("port:5100", "other")] });
     expect((await claimNext(i, { holder: "x", ttlS: 100 })).port).toBe(5101);
   });
 
@@ -320,8 +331,8 @@ describe("ob ports next", () => {
     const orig = console.log;
     console.log = (...a: unknown[]) => void printed.push(`${a.join(" ")}\n`);
     try {
-      await runPorts({ args: ["next"], flags: {}, mode: "human" }, io({ route: () => null }));
-      expect((await claimNext(io({ route: () => null }), { holder: "x", ttlS: 100 })).url).toBeNull();
+      await runPorts({ args: ["next"], flags: {}, mode: "human" }, io({ lanIp: noIp }));
+      expect((await claimNext(io({ lanIp: noIp }), { holder: "x", ttlS: 100 })).url).toBeNull();
     } finally {
       console.log = orig;
     }
@@ -356,5 +367,116 @@ describe("ob ports next", () => {
 
   test("an unknown subcommand is a usage error", async () => {
     await expect(runPorts({ args: ["bogus"], flags: {}, mode: "human" }, io())).rejects.toThrow(/unknown ports subcommand/);
+  });
+});
+
+const MAC_LSOF = readFileSync(join(import.meta.dir, "fixtures/ports-macos-lsof.txt"), "utf8");
+const MAC_EN0 = readFileSync(join(import.meta.dir, "fixtures/ports-macos-ipconfig-en0.txt"), "utf8");
+
+describe("macOS: lsof and ipconfig", () => {
+  test("parseLsof reads the captured Mac output", () => {
+    const l = parseLsof(MAC_LSOF);
+    expect(l).toHaveLength(16);
+    expect(l[0]).toEqual({ address: "*", port: 50146, pid: 423, process: "rapportd" });
+    expect(l.find((x) => x.port === 3773)).toEqual({ address: "127.0.0.1", port: 3773, pid: 72854, process: "T3 Code (Nightly)" });
+    expect(l.find((x) => x.port === 4323)).toEqual({ address: "127.0.0.1", port: 4323, pid: 14133, process: "bun" });
+  });
+
+  test("parseLsof strips brackets from IPv6 addresses", () => {
+    const text = [
+      "COMMAND PID USER FD TYPE DEVICE SIZE/OFF NODE NAME",
+      "node 10 me 20u IPv6 0xabc 0t0 TCP [::]:5101 (LISTEN)",
+      "node 11 me 21u IPv6 0xabd 0t0 TCP [::1]:5102 (LISTEN)",
+      "node 12 me 22u IPv4 0xabe 0t0 TCP *:5103 (LISTEN)",
+    ].join("\n");
+    expect(parseLsof(text)).toEqual([
+      { address: "::", port: 5101, pid: 10, process: "node" },
+      { address: "::1", port: 5102, pid: 11, process: "node" },
+      { address: "*", port: 5103, pid: 12, process: "node" },
+    ]);
+  });
+
+  type Out = { exitCode: number; stdout: string } | null;
+  function fakeSpawn(answers: Record<string, Out>) {
+    const calls: string[] = [];
+    const spawn = (argv: string[]): Out => {
+      const key = argv.join(" ");
+      calls.push(key);
+      return key in answers ? answers[key]! : null;
+    };
+    return { spawn, calls };
+  }
+  const LSOF = "lsof -nP +c 0 -iTCP -sTCP:LISTEN";
+
+  test("darwin runs lsof and ipconfig en0", () => {
+    const f = fakeSpawn({ [LSOF]: { exitCode: 0, stdout: MAC_LSOF }, "ipconfig getifaddr en0": { exitCode: 0, stdout: MAC_EN0 } });
+    const m = machineIoFor("darwin", f.spawn);
+    expect(m.listeners().tool).toBe("lsof");
+    expect(m.listeners().list).toHaveLength(16);
+    expect(m.lanIp()).toEqual({ tool: "ipconfig", ip: "10.20.28.246" });
+    expect(f.calls).toEqual([LSOF, LSOF, "ipconfig getifaddr en0"]);
+    expect(m.firewallTool).toBeNull();
+    expect(m.ufw()).toBeNull();
+  });
+
+  test("darwin falls back to en1 when en0 has no address", () => {
+    const f = fakeSpawn({ "ipconfig getifaddr en0": { exitCode: 1, stdout: "" }, "ipconfig getifaddr en1": { exitCode: 0, stdout: "192.168.1.5\n" } });
+    expect(machineIoFor("darwin", f.spawn).lanIp()).toEqual({ tool: "ipconfig", ip: "192.168.1.5" });
+    expect(f.calls).toEqual(["ipconfig getifaddr en0", "ipconfig getifaddr en1"]);
+  });
+
+  test("darwin: both ipconfig calls empty gives ip null", () => {
+    const f = fakeSpawn({ "ipconfig getifaddr en0": { exitCode: 1, stdout: "" }, "ipconfig getifaddr en1": { exitCode: 1, stdout: "" } });
+    expect(machineIoFor("darwin", f.spawn).lanIp()).toEqual({ tool: "ipconfig", ip: null });
+  });
+
+  test("darwin: lsof exit 1 with no output is an empty list; other failures are null", () => {
+    expect(machineIoFor("darwin", fakeSpawn({ [LSOF]: { exitCode: 1, stdout: "" } }).spawn).listeners()).toEqual({ tool: "lsof", list: [] });
+    expect(machineIoFor("darwin", fakeSpawn({ [LSOF]: { exitCode: 2, stdout: "" } }).spawn).listeners()).toEqual({ tool: "lsof", list: null });
+    expect(machineIoFor("darwin", fakeSpawn({}).spawn).listeners()).toEqual({ tool: "lsof", list: null });
+  });
+
+  test("linux runs exactly ss -ltnpH and ip -4 route get 1.1.1.1", () => {
+    const f = fakeSpawn({
+      "ss -ltnpH": { exitCode: 0, stdout: SS },
+      "ip -4 route get 1.1.1.1": { exitCode: 0, stdout: "1.1.1.1 via 10.0.0.1 dev enp34s0 src 10.0.0.149 uid 1000\n" },
+    });
+    const m = machineIoFor("linux", f.spawn);
+    expect(m.listeners()).toEqual({ tool: "ss", list: parseSs(SS) });
+    expect(m.lanIp()).toEqual({ tool: "ip", ip: "10.0.0.149" });
+    expect(f.calls).toEqual(["ss -ltnpH", "ip -4 route get 1.1.1.1"]);
+    expect(m.firewallTool).toBe("ufw");
+    expect(machineIoFor("linux", fakeSpawn({ "ss -ltnpH": { exitCode: 1, stdout: "" } }).spawn).listeners()).toEqual({ tool: "ss", list: null });
+  });
+
+  test("no lsof: the report and the claim warning name lsof, not ss", async () => {
+    const mac = io({ listeners: () => ({ tool: "lsof", list: null }), lanIp: () => ({ tool: "ipconfig", ip: null }), firewallTool: null, ufw: () => null });
+    const text = formatReport(await gather(mac), false);
+    expect(text).toContain("listening: unknown (lsof could not run)");
+    expect(text).not.toContain("ss could not run");
+    const warned: string[] = [];
+    const orig = process.stderr.write.bind(process.stderr);
+    process.stderr.write = ((s: string) => (warned.push(String(s)), true)) as typeof process.stderr.write;
+    try {
+      await claimNext(mac, { holder: "x", ttlS: 100 });
+    } finally {
+      process.stderr.write = orig;
+    }
+    const w = warned.join("\n");
+    expect(w).toContain("lsof could not run, so listening ports are not checked; the lease alone decides");
+    expect(w).toContain("(ipconfig gave no address on en0 or en1)");
+    expect(w).not.toContain("ss could not run");
+  });
+
+  test("darwin report: no ufw line, firewall not checked on macOS", async () => {
+    const mac = io({ listeners: () => ({ tool: "lsof", list: parseLsof(MAC_LSOF) }), lanIp: () => ({ tool: "ipconfig", ip: "10.20.28.246" }), firewallTool: null, ufw: () => null });
+    const report = await gather(mac);
+    expect(report.firewall_fix).toBeNull();
+    expect(report.firewall_tool).toBeNull();
+    expect(report.listen_tool).toBe("lsof");
+    const text = formatReport(report, false);
+    expect(text).toContain("firewall: not checked on macOS");
+    expect(text).not.toContain("ufw");
+    expect(JSON.stringify(report)).not.toContain("sudo ufw");
   });
 });

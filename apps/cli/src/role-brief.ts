@@ -11,11 +11,13 @@ import { complexityLabel, complexityOf } from "./models-file.ts";
 import { asStore } from "./db/store.ts";
 import { getFocusProject } from "./config.ts";
 import { queryItems, type ItemRow } from "./items.ts";
+import { spikeAwaitsOwner } from "../../../platform/cli-coord/src/spinoff-spike.ts";
 import { listRoleMessages, type RoleMessage } from "./inbox.ts";
 import { effectivePriority, priorityName } from "./priority.ts";
 import { dependencyRaises } from "./dep-priority.ts";
 import { listProjects, UnknownTeamError } from "./project.ts";
 import { pendingRoleNote, type RoleNote } from "./role-run.ts";
+import { openRoleSteps, stepLine, type RoleStep } from "./role-step.ts";
 import { settingFor } from "./settings.ts";
 import { DEFAULT_STAGE } from "./stage.ts";
 import { isProjectHeld, projectStatusOf } from "./project-status.ts";
@@ -25,7 +27,7 @@ import { pacingSource, type PacingSource } from "./commands/usage.ts";
 import { paceGate } from "./usage-gate.ts";
 import { listAgents } from "../../../platform/cli-coord/src/agent.ts";
 import { builderIdOf } from "../../../platform/cli-coord/src/clean-repo.ts";
-import { listSpinoffs, parseJsonMap, rowsInTeam } from "../../../platform/cli-coord/src/commands/spinoff.ts";
+import { listSpinoffs, parseJsonMap, rowsInTeam, spinoffTicketTagsFor } from "../../../platform/cli-coord/src/commands/spinoff.ts";
 import { spinoffStatusWord } from "../../../platform/cli-coord/src/spinoff-vocab.ts";
 
 /** An inbox line's text: the body's first non-empty line, cut to 160 characters. Pure. */
@@ -55,6 +57,8 @@ export interface BriefRow {
   verdict_reason?: string | null;
   gate_line?: string | null;
   base_sha?: string | null;
+  /** The row's spike waits on the owner's review (tagged needs-owner). */
+  owner_review?: boolean;
 }
 
 /** What the store holds for a brief: everything but pacing and the gate facts. */
@@ -75,6 +79,8 @@ export interface RoleBriefStoreFacts {
   next_total: number;
   /** The newest note no brief has shown yet. */
   note: RoleNote | null;
+  /** The role's open planned steps (`ob role next`), oldest first. Absent (a server from before them): none. */
+  steps?: RoleStep[];
   /** OS-213: the open day-focus item, so a run started after 07:00 still has the day's theme. Absent or null: none open. */
   focus?: DayFocus | null;
 }
@@ -163,6 +169,11 @@ function isBuildable(item: ItemRow, inFlight: ReadonlySet<string>): boolean {
   return !inFlight.has(item.id) && !(item.ref !== null && inFlight.has(item.ref));
 }
 
+/** Does this row's spike wait on the owner's review? Its item's tags, resolved the way a handoff resolves them. */
+export async function rowAwaitsOwner(s: Store, row: { ticket_ref: string; item_id: string | null }): Promise<boolean> {
+  return spikeAwaitsOwner(await spinoffTicketTagsFor(s, row.ticket_ref, row.item_id));
+}
+
 /**
  * The store half of a brief. A read only: the note stays waiting until the caller has printed it and calls
  * `markRoleNoteShown`, so a lost reply or a failed print never loses a note.
@@ -182,7 +193,7 @@ export async function roleBriefStoreFacts(db: Database | Store, teamName: string
 
   const teamRows = rowsInTeam(await listSpinoffs(s), members, parseJsonMap(await settingFor(s, "repo_checkouts")));
   const active = teamRows.filter((r) => !DONE_STATUSES.has(r.status));
-  const rows: BriefRow[] = active.map((r) => ({
+  const rows: BriefRow[] = await Promise.all(active.map(async (r) => ({
       id: r.id,
       ticket_ref: r.ticket_ref,
       status: r.status,
@@ -195,7 +206,8 @@ export async function roleBriefStoreFacts(db: Database | Store, teamName: string
       verdict_reason: r.verdict_reason ?? null,
       gate_line: r.gate_line ?? null,
       base_sha: r.base_sha,
-    }));
+      owner_review: await rowAwaitsOwner(s, r),
+    })));
 
   const askIds = new Set<string>([...TEAM_ROLES.map((r) => teamRoleAgentId(team.name, r)), ...teamRows.map((r) => builderIdOf(r))]);
   const asks = (await listAgents(s))
@@ -233,6 +245,7 @@ export async function roleBriefStoreFacts(db: Database | Store, teamName: string
     next,
     next_total: buildable.length,
     note,
+    steps: await openRoleSteps(s, team.name, role),
     focus: await dayFocus(s, memberIds, focus),
   };
 }
@@ -288,8 +301,8 @@ function focusLines(d: DayFocus): string[] {
   return out;
 }
 
-/** The brief as text: nine sections (ten with a day focus) in a fixed order. Pure. */
-export function renderRoleBrief(f: RoleBriefFacts): string {
+/** The brief as text: nine sections (plus a day focus and planned next steps when there are any) in a fixed order. Pure. */
+export function renderRoleBrief(f: RoleBriefFacts, fullInbox = false): string {
   const L: string[] = [];
   const section = (title: string, body: string[]) => {
     L.push("", `## ${title}`);
@@ -308,15 +321,17 @@ export function renderRoleBrief(f: RoleBriefFacts): string {
   section("Pacing", [pacingLine(f.pacing)]);
   section(
     "Rows in flight",
-    capped(f.rows, (r) => `${r.ticket_ref} ${spinoffStatusWord(r.status)}, ${r.complexity === null ? "complexity -" : complexityLabel(r.complexity)}, branch ${r.branch}`),
+    capped(f.rows, (r) => `${r.ticket_ref} ${spinoffStatusWord(r.status)}, ${r.complexity === null ? "complexity -" : complexityLabel(r.complexity)}, branch ${r.branch}${r.owner_review ? ", waiting on owner review" : ""}`),
   );
   section(
     "PRs to gate",
     // `state` already carries its `State:` label, and a recorded verdict adds a `Gate:` line: keep the first line only.
     capped(f.gate, (g) => `${g.ref} ${g.branch}: ${g.missing ? "worktree missing" : (g.state?.split("\n")[0] ?? "no State line")}`),
   );
-  section("Unread inbox", capped(f.inbox, (m) => `#${m.id} from ${m.from_actor} (${m.kind}): ${inboxFirstLine(m.body)}`));
+  section("Unread inbox", fullInbox ? f.inbox.map(m => `#${m.id} from ${m.from_actor} (${m.kind}): ${m.body}`) : capped(f.inbox, (m) => `#${m.id} from ${m.from_actor} (${m.kind}): ${inboxFirstLine(m.body)}`));
   section("Open asks for the owner", capped(f.asks, (a) => `${a.id}: ${a.note?.trim() || "(no note)"}`));
+  // Every open step, uncapped: a step stays listed until the role closes it.
+  if (f.steps && f.steps.length > 0) section("Planned next steps", f.steps.map(stepLine));
   section("Next three", capped(f.next, (n) => `${n.ref} ${n.priority}: ${n.title}`, BRIEF_NEXT_COUNT, f.next_total));
   section("Skill", [`Load /ob-${f.role}.`]);
   L.push("", "## Note from the last run");

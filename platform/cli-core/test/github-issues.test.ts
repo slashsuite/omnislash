@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { runCli, freshDbPath, fakeRepoDir } from "../../../apps/cli/test/helpers.ts";
+import { runCli, freshDbPath, fakeRepoDir, addProject } from "../../../apps/cli/test/helpers.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import {
   issueLabels,
@@ -68,6 +68,7 @@ describe("ob add --issue (mirror + GitHub issue via injected client)", () => {
       return { number: 42, url: "https://github.com/owner/acme/issues/42" };
     });
     const dbPath = freshDbPath();
+    await addProject((a) => runCli(dbPath, a), "acme", "--kind", "side");
     const r = await runCli(dbPath, [
       "add",
       "wire the frobnicator",
@@ -110,6 +111,7 @@ describe("ob add --issue (mirror + GitHub issue via injected client)", () => {
       return { number: 1, url: "x" };
     });
     const dbPath = freshDbPath();
+    await addProject((a) => runCli(dbPath, a), "acme", "--kind", "side");
     const r = await runCli(dbPath, ["add", "plain local task", "--repo", "acme", "--kind", "side", "--json"]);
     expect(r.code).toBe(0);
     expect(called).toBe(false);

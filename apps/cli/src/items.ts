@@ -25,9 +25,9 @@
 import type { Database } from "bun:sqlite";
 import { and, asc, desc, eq, gte, inArray, ne, not, or, sql } from "drizzle-orm";
 import { nowIso } from "./db.ts";
-import { StatusRaced } from "./errors.ts";
+import { UsageError, StatusRaced } from "./errors.ts";
 import { closedStatuses, defaultStatus, NON_QUEUE_TYPES } from "./status.ts";
-import { eventsForItemFor, parsePayload, recordEventFor } from "./events.ts";
+import { eventsForItemFor, parsePayload } from "./events.ts";
 import { asStore, readNumber, type Store } from "./db/store.ts";
 import { assignRef, keyForProject, rerefAfterMove, resolveItemId } from "./refs.ts";
 import { recordPriorityChange, type DecisionOpts } from "./decisions.ts";
@@ -162,7 +162,18 @@ export interface CreateItemInput {
   learning?: LearningDetailInput | undefined;
 }
 
-export async function createItem(db: Database | Store, input: CreateItemInput): Promise<string> {
+/** Check before an optional GitHub issue is opened, as well as at insertion. */
+export function assertGenericCreate(type: string): void {
+  if (type === "planning") throw new UsageError("use ob plan add to create planning items");
+}
+
+export async function createItem(
+  db: Database | Store,
+  input: CreateItemInput,
+  planning?: Omit<typeof import("./db/schema.ts").planningDetail.$inferInsert, "item_id">,
+): Promise<string> {
+  if (!planning) assertGenericCreate(input.type);
+  else if (input.type !== "planning") throw new UsageError("planning detail requires a planning item");
   // Store.txn rather than writeTxn (317): writeTxn is built on db.transaction(), which bun:sqlite
   // requires to have a synchronous body, and everything below awaits. The body uses `s`, the store bound
   // to the transaction, and never the outer one -- on Postgres the outer store is the connection POOL,
@@ -192,6 +203,7 @@ export async function createItem(db: Database | Store, input: CreateItemInput): 
     // 1949: the per-project ref, allocated in THIS transaction so concurrent adds never share a seq.
     const key = await keyForProject(s, input.projectId ?? null);
     if (key) await assignRef(s, id, key);
+    if (planning) await s.q.insert(s.t.planningDetail).values({ ...planning, item_id: id });
     if (input.type === "task") {
       await s.q.insert(s.t.taskDetail).values({ item_id: id });
     }
@@ -358,6 +370,14 @@ export async function editItem(
   fields: EditFields,
   decision: DecisionOpts = {},
 ): Promise<void> {
+  return applyEdit(db, id, fields, decision);
+}
+
+export function editDocument(db: Database | Store, id: string, fields: Pick<EditFields, "title" | "body">, expected?: number) {
+  return applyEdit(db, id, fields, {}, expected);
+}
+
+async function applyEdit(db: Database | Store, id: string, fields: EditFields, decision: DecisionOpts, expected?: number) {
   const s = asStore(db);
   const set: Partial<typeof item.$inferInsert> = {};
   if (fields.title !== undefined) set.title = fields.title;
@@ -371,16 +391,13 @@ export async function editItem(
   if (Object.keys(set).length > 0) {
     set.updated_at = nowIso();
     await s.txn("edit the item", async (tx) => {
-      let priorityFrom: number | null | undefined;
-      if (fields.priority !== undefined) {
-        const cur = (await tx.q
-          .select({ priority: tx.t.item.priority })
-          .from(tx.t.item)
-          .where(eq(tx.t.item.id, id))
-          .limit(1)) as Array<{ priority: number | null }>;
-        if (cur.length > 0) priorityFrom = cur[0]!.priority;
+      const row = await getItem(tx, id);
+      if (row) assertGenericEdit(row);
+      if (set.title !== undefined || set.body !== undefined) {
+        const locked = await lockForTextWrite(tx, id, expected);
+        if (locked) await keepReferenceVersion(tx, locked, set.title, set.body ?? undefined);
       }
-      await keepReferenceVersion(tx, id, set.title, set.body ?? undefined);
+      const priorityFrom = fields.priority === undefined ? undefined : row?.priority;
       await tx.q.update(tx.t.item).set(set).where(eq(tx.t.item.id, id));
       // 1949: a move to a project with another key takes a new ref; the old one stays as an alias.
       if (fields.projectId !== undefined) await rerefAfterMove(tx, id, fields.projectId);
@@ -396,10 +413,23 @@ export async function editItem(
   if (row) await syncFts(s, id, row.title, row.body);
 }
 
+export function assertGenericEdit(row: ItemRow) {
+  if (row.type === "planning") throw new UsageError(`${row.ref ?? row.id} is a planning item: change it with ob plan set`);
+}
+
+export async function setPlanningTitle(s: Store, id: string, title: string) {
+  const i = s.t.item;
+  const [row] = await s.q.update(i).set({ title, updated_at: nowIso() })
+    .where(and(eq(i.id, id), eq(i.type, "planning"))).returning({ body: i.body });
+  if (!row) throw new UsageError(`no planning item '${id}'`);
+  await syncFts(s, id, title, row.body);
+}
+
 export async function appendNote(db: Database | Store, id: string, text: string): Promise<void> {
   const s = asStore(db);
   const row = await getItem(s, id);
   if (!row) return;
+  if (row.type === "planning") throw new UsageError(`${row.ref ?? id} is a planning item and takes no notes: comment with ob log comment --item ${row.ref ?? id}`);
   const stamp = `[${nowIso()}] ${text}`;
   const body = row.body && row.body.length > 0 ? `${row.body}\n${stamp}` : stamp;
   // A reference keeps the version this note replaces, in the same transaction as the write (OB-2004), and
@@ -407,9 +437,10 @@ export async function appendNote(db: Database | Store, id: string, text: string)
   // Any other type takes the one statement it always did.
   if (row.type === "reference") {
     const written = await s.txn("append the note", async (tx) => {
-      const prev = (await lockReference(tx, row.id)) ?? row;
+      const prev = await lockForTextWrite(tx, row.id);
+      if (!prev) throw new UsageError(`no reference document ${id}`);
       const next = prev.body && prev.body.length > 0 ? `${prev.body}\n${stamp}` : stamp;
-      await keepReferenceVersion(tx, prev.id, undefined, next);
+      await keepReferenceVersion(tx, prev, undefined, next);
       await tx.q.update(tx.t.item).set({ body: next, updated_at: nowIso() }).where(eq(tx.t.item.id, row.id));
       return next;
     });
@@ -444,35 +475,74 @@ export interface ReferenceVersion {
 async function lockReference(s: Store, id: string): Promise<ItemRow | null> {
   const first = await getItem(s, id);
   if (!first || first.type !== "reference") return null;
-  await s.q.update(s.t.item).set({ updated_at: nowIso() }).where(eq(s.t.item.id, id));
+  await s.q.update(s.t.item).set({ updated_at: sql`${s.t.item.updated_at}` }).where(eq(s.t.item.id, id));
   return getItem(s, id);
+}
+
+export async function referenceVersionCount(db: Database | Store, id: string): Promise<number> {
+  const s = asStore(db);
+  const e = s.t.event;
+  const rows = await s.q.select({ n: sql<number>`count(*)` }).from(e).where(
+    and(eq(e.item_id, id), eq(e.source, REFERENCE_VERSION_SOURCE), eq(e.type, REFERENCE_VERSION_TYPE)),
+  );
+  return readNumber(rows[0]?.n);
+}
+
+export async function checkReferenceVersion(tx: Store, id: string, expected: number): Promise<ItemRow> {
+  const row = await lockReference(tx, id);
+  if (!row) throw new UsageError("--expect-version applies to reference documents only");
+  await assertVersion(tx, row, expected);
+  return row;
+}
+
+async function assertVersion(tx: Store, row: ItemRow, expected: number, guidance = "") {
+  const current = (await referenceVersionCount(tx, row.id)) + 1;
+  if (current !== expected) {
+    throw new UsageError(`${row.ref ?? row.id} changed since you read it (version ${current}, you expected ${expected}); read it again with ob doc show${guidance}`);
+  }
+}
+
+// Freeze takes this same lock before inserting a snapshot. Look up membership
+// afterwards, even when the current version is newer than every frozen version.
+async function lockForTextWrite(tx: Store, id: string, expected?: number) {
+  const row = await lockReference(tx, id);
+  if (!row) {
+    if (expected !== undefined) throw new UsageError("--expect-version applies to reference documents only");
+    return null;
+  }
+  const p = tx.t.packageSnapshot;
+  const [snapshot] = await tx.q.select({ id: p.id }).from(p).where(eq(p.doc_item_id, id)).orderBy(asc(p.n)).limit(1);
+  const guidance = snapshot
+    ? `Snapshot ${snapshot.id} protects this document. Change its text with ob doc set ${row.ref ?? id} --expect-version <n>`
+    : "";
+  if (expected !== undefined) await assertVersion(tx, row, expected, guidance ? `. ${guidance}` : "");
+  else if (snapshot) throw new UsageError(guidance);
+  return row;
 }
 
 /**
  * Keep what a reference is about to lose. Called inside the write's own transaction with the PREVIOUS
  * row still in place, so a failed write keeps no version and a kept version always has its write. Does
- * nothing for any other type, and nothing when the title and body come out unchanged. The payload carries
- * the item id: it was written while `recordEventFor` deduped without `item_id` (OS-298 added it), and stored
- * versions keep it.
+ * nothing for any other type, and nothing when the title and body come out unchanged. Insert directly because
+ * two changes can replace identical text in the same millisecond and both must count.
  */
 async function keepReferenceVersion(
   s: Store,
-  id: string,
+  prev: ItemRow,
   title: string | undefined,
   body: string | undefined,
 ): Promise<void> {
-  if (title === undefined && body === undefined) return;
-  const prev = await lockReference(s, id);
-  if (!prev) return;
   const changed = (title !== undefined && title !== prev.title) || (body !== undefined && body !== (prev.body ?? ""));
   if (!changed) return;
   const at = nowIso();
-  await recordEventFor(s, {
+  await s.q.insert(s.t.event).values({
     ts: at,
     source: REFERENCE_VERSION_SOURCE,
     type: REFERENCE_VERSION_TYPE,
-    itemId: prev.id,
-    payload: { item_id: prev.id, title: prev.title, body: prev.body ?? "", replaced_at: at },
+    item_id: prev.id,
+    actor: null,
+    cause: null,
+    payload: JSON.stringify({ item_id: prev.id, title: prev.title, body: prev.body ?? "", replaced_at: at }),
   });
 }
 
@@ -493,6 +563,8 @@ export async function referenceVersions(db: Database | Store, id: string): Promi
 
 export async function deleteItem(db: Database | Store, id: string): Promise<void> {
   await asStore(db).txn("delete the item", async (s) => {
+    if ((await getItem(s, id))?.type === "planning") throw new UsageError("cannot delete an ob plan item");
+    await lockForTextWrite(s, id);
     // sqlite only, for syncFts's reason: on Postgres the search vector is a generated column ON item, so
     // deleting the row deletes the index entry with it and there is no second table to clean up.
     if (s.kind === "sqlite") await s.q.run(sql`DELETE FROM item_fts WHERE item_id = ${id}`);

@@ -1,3 +1,5 @@
+import { cmdStaff } from "./commands/staff.ts";
+import { cmdCapability } from "./commands/capability.ts";
 import { parseArgs } from "node:util";
 import { openDb, resolveDbPath } from "./db.ts";
 import { replicaUnderPostgresMessage } from "./db/servable.ts";
@@ -49,6 +51,8 @@ import { cmdAlerts } from "./commands/alerts.ts";
 import { cmdDaemon, cmdLease, cmdAgent, cmdAgents, cmdInflight } from "../../../platform/cli-coord/src/commands/coord.ts";
 import { cmdRoadmap } from "./commands/roadmap.ts";
 import { cmdDecision } from "./commands/decision.ts";
+import { HUMAN_ACTOR } from "./decisions.ts";
+import { cmdPlan, localPlans } from "./commands/plan.ts";
 import { cmdDoc } from "./commands/doc.ts";
 import { cmdLearning } from "./commands/learning.ts";
 import { cmdMemory } from "./commands/memory.ts";
@@ -62,7 +66,10 @@ import { cmdTournament } from "./commands/tournament.ts";
 import { cmdCi, cmdGithub } from "./commands/ci.ts";
 import { cmdOvernight } from "./commands/overnight.ts";
 import { cmdNight } from "./commands/night.ts";
+import { cmdFlake } from "./commands/flake.ts";
+import { withLaunchHost } from "./flake-hold.ts";
 import { readNightLock, refuseAtNight, refuseRemoteAtNight } from "./night.ts";
+import { cmdRelease } from "./commands/release.ts";
 import { cmdTags } from "./commands/tags.ts";
 import { cmdModels } from "./commands/models.ts";
 import { cmdApiToken } from "./commands/api-token.ts";
@@ -140,12 +147,26 @@ export const FLAGS = {
   "no-daemon": { type: "boolean" },
   help: { type: "boolean", short: "h" },
   type: { type: "string" },
+  "initiative": { type: "string" },
+  "release": { type: "string" },
+  "due": { type: "string" },
+  "step": { type: "string" },
+  "covers": { type: "string" },
+  "test": { type: "string" },
+  "resolution": { type: "string" },
+  expect: { type: "string" },
+  "expect-version": { type: "string" },
+  "blocking": { type: "boolean" },
+  "no-blocking": { type: "boolean" },
+  "in": { type: "boolean" },
   kind: { type: "string" },
   key: { type: "string" },
   project: { type: "string" },
   server: { type: "string" },
   priority: { type: "string" },
   body: { type: "string" },
+  decision: { type: "string", multiple: true },
+  "made-by": { type: "string" },
   tag: { type: "string", multiple: true },
   link: { type: "string" },
   url: { type: "string" },
@@ -177,6 +198,9 @@ export const FLAGS = {
   "updated-after": { type: "string" },
   // OS-170: `ob machine audit --stale-days N`.
   "stale-days": { type: "string" },
+  "provider-kind": { type: "string" },
+  "provider": { type: "string" },
+  "state": { type: "string" },
   by: { type: "string" },
   limit: { type: "string" },
   remote: { type: "string" },
@@ -210,6 +234,9 @@ export const FLAGS = {
   why: { type: "string" },
   role: { type: "string" },
   email: { type: "string" },
+  checked: { type: "string" },
+  revision: { type: "string" },
+  "item-revision": { type: "string" },
   workspace: { type: "string" },
   env: { type: "string" },
   "secret-ref": { type: "string" },
@@ -222,6 +249,7 @@ export const FLAGS = {
   notes: { type: "string" },
   position: { type: "string" },
   "dry-run": { type: "boolean" },
+  "explain-scope": { type: "boolean" },
   queue: { type: "boolean" },
   once: { type: "boolean" },
   dep: { type: "string" },
@@ -328,6 +356,7 @@ export const FLAGS = {
   confirm: { type: "boolean" },
   // OB-1910: `gmail send-draft --confirm --hash <hex>` binds the send to the draft the human read.
   hash: { type: "string" },
+  account: { type: "string" },
   attach: { type: "string", multiple: true },
   "no-attach": { type: "boolean" },
   name: { type: "string" },
@@ -401,6 +430,9 @@ export const FLAGS = {
   // 191: the drain's claim/stamp/land steps, which cross the wire as ordinary `ob` sub-invocations.
   outcome: { type: "string" },
   "base-sha": { type: "string" },
+  "claim-token": { type: "string" },
+  "cancel-attempt": { type: "string" },
+  "claim-version": { type: "string" },
   // 1301: `ob spinoff stamp --engine <e>` — the harness the launch resolved (claude|opencode), beside its
   // launcher. HELP, README, the API client and the store's `stampSpinoff` all already implemented it; only
   // this table was missing the key, so `parseArgs` rejected the invocation before any of them ran. That hit
@@ -417,6 +449,9 @@ export const FLAGS = {
   // 1480: `ob spinoff stamp --model <id>` — the model a t3 launch ran on (its tier's, or an adopted thread's).
   model: { type: "string" },
   error: { type: "string" },
+  started: { type: "boolean" },
+  ok: { type: "boolean" },
+  failed: { type: "boolean" },
   "input-tokens": { type: "string" },
   "output-tokens": { type: "string" },
   "cache-creation-tokens": { type: "string" },
@@ -456,6 +491,8 @@ export const FLAGS = {
   sha: { type: "string" },
   result: { type: "string" },
   at: { type: "string" },
+  // `ob deploy smoke record --report-file <path>`: the smoke runner's JSON report.
+  "report-file": { type: "string" },
   // 1102: `ob t3`. `--base-url` points the seam at a non-default T3 server;
   // `--access` picks the MCP access level `ob t3 login` approves.
   "base-url": { type: "string" },
@@ -479,6 +516,10 @@ export const FLAGS = {
   runs: { type: "string" },
 } as const;
 
+function requireApi(): never {
+  throw new AppError("Signed-in commands require API mode");
+}
+
 export const HANDLERS: Record<string, (ctx: Ctx) => void | Promise<void>> = {
   add: cmdAdd,
   edit: cmdEdit,
@@ -486,6 +527,11 @@ export const HANDLERS: Record<string, (ctx: Ctx) => void | Promise<void>> = {
   note: cmdNote,
   tag: cmdTag,
   untag: cmdUntag,
+  "signin": requireApi,
+  "whoami": requireApi,
+  "signout": requireApi,
+  "review-intake": requireApi,
+  release: cmdRelease,
   tags: cmdTags,
   link: cmdLink,
   issue: cmdIssue,
@@ -528,6 +574,9 @@ export const HANDLERS: Record<string, (ctx: Ctx) => void | Promise<void>> = {
   backup: cmdBackup,
   roadmap: cmdRoadmap,
   decision: cmdDecision,
+  plan: (ctx) => cmdPlan(ctx, localPlans(ctx.store, { by: HUMAN_ACTOR })),
+  staff: cmdStaff,
+  capability: cmdCapability,
   doc: cmdDoc,
   learning: cmdLearning,
   memory: cmdMemory,
@@ -544,6 +593,7 @@ export const HANDLERS: Record<string, (ctx: Ctx) => void | Promise<void>> = {
   github: cmdGithub,
   overnight: cmdOvernight,
   night: cmdNight,
+  flake: cmdFlake,
   models: cmdModels,
   "api-token": cmdApiToken,
   "project-move": cmdProjectMove,
@@ -576,6 +626,8 @@ export interface RunDeps {
   deploySsh?: (argv: readonly string[]) => { code: number };
   /** ob 1756: the fetch `ob cloudflare` uses, injected by tests so nothing reaches Cloudflare. */
   cloudflareFetch?: typeof fetch;
+  /** The fetch the tunnel check asks Home Assistant with, injected by tests so nothing reaches it. */
+  haFetch?: typeof fetch;
   /** OB-1808: how an API client waits on a host job. Tests inject; production omits. */
   hostJobWait?: HostJobWait;
   /** ob 1655: the fetch `ob creds check` uses, injected by tests so nothing reaches GitHub. */
@@ -641,7 +693,9 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
   // A core command gets the empty registry with no await, so it runs on the same ticks as before OS-290.
   const plugins = isCoreWord(commandWord(argv)) ? emptyCommandPlugins() : await loadPluginsForRun();
   // Core runs parse against FLAGS exactly as before; a run with plugin flags parses against the merged table.
-  const flagTable = Object.keys(plugins.flags).length > 0 ? { ...FLAGS, ...plugins.flags } : FLAGS;
+  const flagTable = commandWord(argv) === "plan"
+    ? { ...FLAGS, out: { type: "boolean" as const }, clear: { type: "string" as const, multiple: true as const } }
+    : Object.keys(plugins.flags).length > 0 ? { ...FLAGS, ...plugins.flags } : FLAGS;
   let parsed;
   try {
     parsed = parseArgs({ args: expandSkillsFixFlag(expandVisionPairFlags(expandScheduleOnceFlag(argv, flagTable)), flagTable), options: flagTable, allowPositionals: true, strict: true });
@@ -731,6 +785,10 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
     });
   }
 
+  if (handler === requireApi) {
+    process.stderr.write("error: Signed-in commands require API mode\n");
+    return 1;
+  }
   if (flags.server !== undefined) {
     process.stderr.write("error: --server needs a servers file naming a home and a team server (see 'ob help environment', OB_SERVERS_FILE)\n");
     return 2;
@@ -839,7 +897,7 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
       process.stderr.write(`error: ${dispatch.error}\n`);
       return 1;
     }
-    const result = exec.stream(plan.host, dispatch.argv);
+    const result = exec.stream(plan.host, withLaunchHost(command, positionals.slice(1), dispatch.argv));
     if (result.connectionFailed) {
       // Offline writes REFUSE and are never queued: a replayed outbox against state that has moved on is
       // a corruption engine (#181). "Could not reach the host" and "it ran on the server and failed" need
@@ -949,6 +1007,7 @@ export async function run(argv: string[], deps: RunDeps = {}): Promise<number> {
     args: positionals.slice(1),
     deploySsh: deps.deploySsh,
     cloudflareFetch: deps.cloudflareFetch,
+    haFetch: deps.haFetch,
     credsFetch: deps.credsFetch,
     notifyFetch: deps.notifyFetch,
     // Only in split mode. Absent means there is no server, and the handler writes to `db` as it always

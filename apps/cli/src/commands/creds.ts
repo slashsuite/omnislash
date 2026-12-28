@@ -63,7 +63,7 @@ export async function cmdCreds(ctx: Ctx): Promise<void> {
   if (sub === "check") {
     const name = ctx.args[1];
     const all = ctx.flags.all === true;
-    if (!name && !all) throw new UsageError(`creds check requires a <name> (${CREDENTIAL_NAMES.join("|")}) or --all`);
+    if (!name && !all) throw new UsageError(`creds check requires a <name> (${CREDENTIAL_NAMES.join("|")}|google-account-<name>) or --all`);
     const store = ctx.store ?? sqliteStoreFor(ctx.db);
     const targets = all
       ? (await credentialInventory(store)).filter((c) => c.checkable).map((c) => c.name)

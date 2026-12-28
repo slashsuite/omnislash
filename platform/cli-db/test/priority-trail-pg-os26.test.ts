@@ -4,12 +4,11 @@
 import { expect, test } from "bun:test";
 import { openStore } from "../../../apps/cli/src/db/store.ts";
 import { createItem, editItem } from "../../../apps/cli/src/items.ts";
-import { registerProject } from "../../../apps/cli/src/project.ts";
 import { blockItem, setQueueOrder } from "../../../apps/cli/src/workflow.ts";
 import { DECISION_TYPE, decisionsForItem, PRIORITY_CHANGE_TYPE } from "../../../apps/cli/src/decisions.ts";
 import { eventsForItemFor, parsePayload } from "../../../apps/cli/src/events.ts";
 import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
-import { spawnBudget } from "../../../apps/cli/test/helpers.ts";
+import { spawnBudget, registerTestProject } from "../../../apps/cli/test/helpers.ts";
 
 test(
   "priority changes and the block owner land on the trail on postgres",
@@ -17,7 +16,7 @@ test(
     const lease = await leaseRealPgDb();
     const store = await openStore({ kind: "postgres", connection: lease.options as unknown as Record<string, unknown> });
     try {
-      await registerProject(store, { name: "alpha", kind: "side" });
+      await registerTestProject(store, { name: "alpha", kind: "side" });
       const id = await createItem(store, { type: "task", title: "p", projectId: "alpha", priority: 3 });
       const h = await createItem(store, { type: "task", title: "h", projectId: "alpha", priority: 2 });
 

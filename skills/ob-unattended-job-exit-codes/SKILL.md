@@ -3,6 +3,8 @@ name: ob-unattended-job-exit-codes
 description: The exit-code contract for an unattended job (a cron or Hermes doctor, a systemd timer, a periodic health check or watcher), so a non-zero exit means the JOB is broken, never that the thing it watches is. Use when writing, changing or reviewing such a job, when a scheduled check reports "failed" on a quiet healthy run, or when an alert is advanced before it was delivered.
 ---
 
+**Ticket links.** In user-facing text, link every ticket mention, including repeats, table entries and both ends of a range. Show only the full ticket key. For ob, replace both REF tokens in `[REF](https://omnislash.madangryscientist.com:5070/tickets/REF)`. For other trackers use the ticket’s own URL. Preserve literal commands and code.
+
 # Unattended job exit codes
 
 An unattended job has two answers: what it found (the monitored thing's health) and whether it did its job (reached a verdict and delivered what it owed). The exit code carries the second one. Whoever runs the job (Hermes, systemd, cron) treats non-zero as "this job is broken", and Hermes files each one as an incident, so a job that exits 1 while working correctly fills that surface until nobody reads it. That happened with a token health check: every quiet "still dead, already alerted" hour was filed as a failed job.

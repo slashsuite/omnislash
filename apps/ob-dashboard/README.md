@@ -17,10 +17,71 @@ says otherwise). It has its own Home Screen app (manifest `id` `/ob`). See
 - Pages: `/` (To review and the ranked focus), `/queue`, `/alerts` (with ack and snooze), `/tokens` (the
   credential inventory with Check now and paste, and the WhatsApp pairing panel), `/models` (model routes and
   review readers), `/timeline`, `/machine` (the role state machine as a graph) and `/overview` (the same machine
-  as persona swimlanes). `components/ObFrame.tsx` is the header: the nav, the alert bell
-  (live count from the realtime snapshot) and the live badge.
+  as persona swimlanes), plus `/schedules` and `/projects`.
+- `components/ObFrame.tsx` groups pages under Work, Operations and Projects in one sidebar
+  that opens through Menu on phones. Team selection follows `?team=` outside Projects.
+  Signed-in Projects pages show Live, Test for staff, the account and Sign out. The header
+  keeps the brand, alert bell with its live count, connection badge and TEST marker in Test.
+  Projects sign-in has no frame.
 
 Commands (moon): `bunx moon run ob-dashboard:build`, `ob-dashboard:test` (builds first; `bun test` over `test/`
 and `src/`, then vitest for the happy-dom route tests in `src/route-tests/*.vitest.tsx`), `ob-dashboard:typecheck`.
 Dev: `PORT=$(ob ports next -q --holder <you>) bunx moon run ob-dashboard:dev` (binds `--host`, on that port only).
 Built: `ob web --port <n>` (ob-dashboard is what bare `ob web` serves).
+
+## Manual Jasper smoke test
+
+On the dashboard host, run as the service user with the deployment store settings,
+master key and `chrome-headless-shell` on `PATH`. Use the full deployed commit ID.
+
+Verified on Linux x64 with Chrome for Testing Headless Shell 160.0.8195.19.
+Keep the extracted shell directory intact and enable the Chromium sandbox.
+Bombadil 0.8.1 defaults to full Chrome even in headless mode, so the runner passes
+`--headless --chrome-variant headless-shell` and ignores `CHROME` and `NO_SANDBOX`.
+A missing shell or launch error leaves the revision unverified (exit 1).
+There is no desktop fallback.
+
+```sh
+export PATH="/path/to/chrome-headless-shell-linux64:$PATH"
+bun apps/ob-dashboard/smoke/run.ts \
+  --origin https://omnislash.madangryscientist.com:5070 \
+  --expect-sha "$DEPLOYED_SHA" --time-limit 1m --report smoke.json
+```
+
+The runner checks the served revision and requires a configured `jasper_signin_domain`.
+It creates a session for Jasper smoke test directly, bypassing Google, and revokes it
+on exit. The person stays for reuse. Normal sign-in also clears expired sessions.
+By default Bombadil visits Jasper home and Steering without clicking controls or creating requests.
+
+Add `--test-journey` to submit one synthetic request through the Test form. This
+requires the Linux x64 Headless Shell version above and active staff eligibility
+under the configured directory. No roles are granted. The runner verifies the
+visible TEST marker, reloads Intake, checks the project's card, reads Scoping,
+the gate and Steering at stage one, and checks the Live register for leaks.
+Projects shows five cards per stage. A request outside that window fails proof.
+The server accepts only the exact fixture bound to that session. It checks for
+notifications by project and release, revokes the session before cleanup and
+retains the audit event. If cleanup fails, inspect the marked Test record before
+retrying with `bun apps/ob-dashboard/smoke/cleanup.ts --run-id <uuid>`.
+A changed request or a dependent record prevents deletion.
+
+The session cookie is visible in process arguments during the run. Use a trusted host.
+
+Linux x64 only. The runner downloads Bombadil 0.8.1 on first use and checks its SHA-256
+on every run, including with `--bombadil /path/to/bombadil`. The default budget is one
+minute. JSON goes to stdout and optionally to `--report`. Exit 0 means all required steps passed,
+2 means a property failed or a step was missed, and 1 means the run could not be verified.
+Treat the five retained traces under `${XDG_STATE_HOME:-~/.local/state}/omnislash/smoke`
+as private. Only one run can hold the lock there.
+
+Run `ob lease run cpu:browser -- bunx moon run ob-dashboard:smoke-proof` from the repository
+root to check the broken and fixed fixtures and the built dashboard with temporary SQLite.
+The proof isolates the shell on PATH, checks both signed-in pages, suppresses client
+JavaScript to trigger `jasperHydrates` (exit 2), then removes the shell from PATH
+(exit 1). It also exercises failed and lost saves, redirects, a hidden marker,
+timeout, unsafe cleanup and a revision mismatch. The Test journey accepts empty and
+populated Steering pages and rejects a page with neither state or one listing the
+smoke fixture. Each case checks for leftover
+sessions and requests and verifies unrelated Test and Live records.
+Only a loopback HTTP origin on 127.0.0.1 with an explicit port accepts and requires
+`--test-store <sqlite file>`. Use a disposable database.

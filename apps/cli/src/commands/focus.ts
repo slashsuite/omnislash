@@ -48,7 +48,7 @@ export async function cmdFocus(ctx: Ctx): Promise<void> {
     return;
   }
   const project = await getProject(ctx.store ?? ctx.db, name);
-  if (!project) throw new AppError(`no project '${name}' (create it with: ob project add ${name} --kind <k>)`);
+  if (!project) throw new AppError(`no project '${name}' (create it with: ob project add ${name} --kind <k> --team <team>)`);
   await setConfig(ctx.store ?? ctx.db, "focus_project", project.id);
   if (ctx.mode === "json") print(JSON.stringify({ focus_project: project.id }));
   else print(project.id);

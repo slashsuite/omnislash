@@ -1,16 +1,15 @@
 // `spinoff` with a home and a team server: a team ticket's queue, launch check and handoff go to team and leave home
 // untouched, and `drain` and `reconcile` run their pass on each server in turn. Offline: both servers are real Bun
-// servers on 127.0.0.1 (test/support/two-servers.ts), and the handoff's checkout is a git repo under the temp dir.
+// servers on 127.0.0.1 (test/support/two-servers.ts), and the handoff's checkout is a fixture with git and gh stubbed.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { __setSh } from "../../../platform/cli-coord/src/commands/spinoff.ts";
 import { __setT3Seam, type T3Seam } from "../src/t3/dispatch.ts";
 import { fakeCleanRepoDir, freshDbPath, runCli } from "./helpers.ts";
 import { ErrorAnswer, twoServers, type TwoServers } from "./support/two-servers.ts";
 import { fillLanding, fillSpinoffs, refuseStamps, spinoffRow } from "./support/spinoff-fixture.ts";
 
 let s: TwoServers;
+let undoSh: () => void = () => {};
 let undoT3: () => void = () => {};
 const savedThread = process.env.T3CODE_THREAD_ID;
 
@@ -23,6 +22,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+	undoSh();
+	undoSh = () => {};
 	undoT3();
 	undoT3 = () => {};
 	if (savedThread === undefined) delete process.env.T3CODE_THREAD_ID;
@@ -125,10 +126,21 @@ describe("a team ticket with both servers", () => {
 
 	test("handoff stamps the team row on team and writes nothing to home", async () => {
 		s.configure();
-		const worktree = gitWorktree();
-		const row = spinoffRow(21, "SS-7", { status: "launched", repo: worktree, worktree, branch: "fix-the-widget", base_sha: git(worktree, "rev-parse", "HEAD~1") });
+		const worktree = fakeCleanRepoDir("omnislash");
+		const row = spinoffRow(21, "SS-7", { status: "launched", repo: worktree, worktree, branch: "fix-the-widget", base_sha: "a".repeat(40) });
 		s.team.spinoffs.push(row);
 		s.team.routes.set("POST /spinoffs/ready", (body) => ({ row: { ...row, id: body.id, status: "ready-for-gate" }, already: false, leasesReleased: true }));
+		// Even with CI unchecked, the public-repo check reads the PR. Model a clean
+		// branch one commit ahead of main without depending on local git or gh.
+		undoSh = __setSh(([tool, , , command, arg, , rev]) => {
+			const ok = (out: string) => ({ ok: true, out, err: "" });
+			if (tool === "gh") return { ok: false, err: "no git remotes found" };
+			if (command === "status") return ok("");
+			if (command === "log") return ok("fix(core): the widget turns");
+			if (command === "rev-parse" && arg === "--abbrev-ref") return ok("fix-the-widget");
+			if (command === "rev-parse") return ok((rev === "refs/remotes/origin/main^{commit}" ? "a" : "b").repeat(40));
+			return { ok: false, err: "not configured" };
+		});
 		const res = await run(["spinoff", "handoff", "SS-7", "--no-note", "--ci-unchecked", "no network in the test"]);
 		expect(res.err).toBe("");
 		expect(res.code).toBe(0);
@@ -329,23 +341,3 @@ describe("drain and reconcile with both servers", () => {
 		expect(drained.err).not.toContain("--server home");
 	});
 });
-
-function git(cwd: string, ...args: string[]): string {
-	return execFileSync("git", args, { cwd, encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" } }).trim();
-}
-
-/** A clean checkout on branch `fix-the-widget`, one commit past main, under the temp dir. */
-function gitWorktree(): string {
-	// The ob repo's own name: a clean repo's handoff would also read the PR with gh, which needs a remote.
-	const dir = join(s.dir, "omnislash");
-	mkdirSync(dir);
-	git(dir, "init", "-q", "-b", "main");
-	writeFileSync(join(dir, "README.md"), "widgets\n");
-	git(dir, "add", "README.md");
-	git(dir, "commit", "-q", "-m", "chore(core): start");
-	git(dir, "checkout", "-q", "-b", "fix-the-widget");
-	writeFileSync(join(dir, "widget.txt"), "fixed\n");
-	git(dir, "add", "widget.txt");
-	git(dir, "commit", "-q", "-m", "fix(core): the widget turns");
-	return dir;
-}

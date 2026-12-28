@@ -9,7 +9,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync }
 import { join } from "node:path";
 import { openStore, type Store } from "../../../apps/cli/src/db/store.ts";
 import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
-import { spawnBudget } from "../../../apps/cli/test/helpers.ts";
+import { spawnBudget, registerTestProject } from "../../../apps/cli/test/helpers.ts";
 import { createObApi } from "../../../apps/cli/src/api/server.ts";
 import {
   OB_API_ADMIN_FAMILIES,
@@ -26,7 +26,6 @@ import {
   writeTokens,
   type ScopedTokenEntry,
 } from "../../../apps/cli/src/api/scoped-tokens.ts";
-import { registerProject } from "../../../apps/cli/src/project.ts";
 import { addLink, createItem, getItem } from "../../../apps/cli/src/items.ts";
 import { cmdApiToken } from "../../../apps/cli/src/commands/api-token.ts";
 import { setConfig } from "../../../apps/cli/src/config.ts";
@@ -73,8 +72,8 @@ async function withScopedApi(path: string, fn: (f: Fixture) => Promise<void>): P
     scopedTokens: () => loadScopedTokens(tokensPath),
   });
   try {
-    await registerProject(store, { name: "alpha", kind: "side" });
-    await registerProject(store, { name: "beta", kind: "side" });
+    await registerTestProject(store, { name: "alpha", kind: "side" });
+    await registerTestProject(store, { name: "beta", kind: "side" });
     const a1 = await createItem(store, { type: "task", title: "zebra alpha one", projectId: "alpha" });
     const a2 = await createItem(store, { type: "task", title: "zebra alpha two", projectId: "alpha" });
     const b1 = await createItem(store, { type: "task", title: "zebra beta secret", projectId: "beta" });

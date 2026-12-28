@@ -31,6 +31,8 @@ export interface GateableSource {
 }
 
 export interface GateableFacts {
+  worktree?: string;
+  checkout_error?: string | undefined;
   missing: boolean;
   state: string | null;
   paths: string[];
@@ -47,6 +49,7 @@ export interface GateableRow {
   complexity: number | null;
   model: string | null;
   state: string | null;
+  checkout_error?: string | undefined;
   landable: boolean;
   paths: string[];
   rebuild: string[];
@@ -68,6 +71,7 @@ interface GateablePairLeg {
   branch: string;
   worktree: string;
   state: string | null;
+  checkout_error?: string | undefined;
   landable: boolean;
   /** OB-2172: this leg's readying note never reached the architect. */
   note_error?: string | null;
@@ -154,12 +158,13 @@ export function noteErrorLine(noteError: string | null | undefined, indent = "  
 }
 
 export function assessGateable(row: GateableSource, facts: GateableFacts, planned?: PlannedFiles): GateableRow {
-  const state = facts.missing ? null : facts.state;
+  const state = facts.state;
   return {
     ticket: row.ticket_ref,
     id: row.id,
     branch: row.branch,
-    worktree: row.worktree,
+    worktree: facts.worktree ?? row.worktree,
+    checkout_error: facts.checkout_error,
     repo: row.repo,
     tier: row.tier ?? null,
     complexity: complexityOf(row.complexity, row.tier),
@@ -217,7 +222,7 @@ function groupTrialPairs(rows: GateableRow[], pairs: GateablePair[]): GateableRo
         continue;
       }
       done.add(leg.id);
-      legs.push({ label, id: leg.id, branch: leg.branch, worktree: leg.worktree, state: leg.state, landable: leg.landable, note_error: leg.note_error ?? null });
+      legs.push({ label, id: leg.id, branch: leg.branch, worktree: leg.worktree, state: leg.state, checkout_error: leg.checkout_error, landable: leg.landable, note_error: leg.note_error ?? null });
     }
     legs.sort((x, y) => x.label.localeCompare(y.label));
     const ids = legs.map((l) => l.id).sort((x, y) => x - y);
@@ -257,6 +262,7 @@ function formatGateableRow(r: GateableRow): string {
       ...r.pair.legs.flatMap((l) => [
         `  ${l.label}: #${l.id}  ${l.branch}  ${l.worktree}  landable: ${l.landable ? "yes" : "no"}`,
         ...stateDisplayLines(l.state, "    ", "State: (none)"),
+        ...(l.checkout_error ? [`    checkout: ${l.checkout_error}`] : []),
         ...(noteErrorLine(l.note_error, "    ") ? [noteErrorLine(l.note_error, "    ")!] : []),
       ]),
       r.pair.building.length > 0
@@ -270,6 +276,7 @@ function formatGateableRow(r: GateableRow): string {
     ...stateDisplayLines(r.state, "  ", "State: (none)"),
     `  ${r.complexity === null ? `complexity -` : complexityLabel(r.complexity)} · model: ${r.model ?? "-"}`,
     `  landable: ${r.landable ? "yes" : "no"}`,
+    ...(r.checkout_error ? [`  checkout: ${r.checkout_error}`] : []),
     ...(noteErrorLine(r.note_error) ? [noteErrorLine(r.note_error)!] : []),
     ...(r.files ? [`  ${filesLine(r.files)}`] : []),
     `  rebuild: ${r.rebuild.join("; ")}`,

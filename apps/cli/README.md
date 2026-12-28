@@ -77,12 +77,16 @@ anyone: the handoff records `no dispatcher thread` as the row's note failure, an
 back to the team's sentinel. A row with no user goes to the team's sentinel as before. When the ticket
 lands, `ob close` withdraws a note still queued from the thread it was sent to.
 
-## One builder per repo
+## One builder per repo by default
 
-A regular build holds its project's `repo:<project id>` lease from its launch to its handoff, taken in
+With scoped admission enabled, compatible scoped builds take no repo slot. `--parallel` cannot
+bypass admission. A live claim can still block another build after handoff.
+
+By default, and whenever an enabled project requires exclusive access, a regular build holds
+its project's `repo:<project id>` lease from launch to handoff, taken in
 the same transaction as its ticket and worktree leases. A second dispatch into that project is refused by
-name (`repo:<project id> held by <holder> for <ref>; one builder per repo`) and nothing is queued, so two
-builders do not race the same files. When the second ticket is known to touch other files, dispatch it with
+name (`repo:<project id> held by <holder> for <ref>; one builder per repo by default`) and nothing is queued, so two
+builders do not race the same files. Without scoped admission, dispatch a second ticket known to touch other files with
 `--parallel '<why>'`: it runs without the slot and the reason goes on the ticket's Decisions trail. Flake
 and spike tickets, a model trial's second leg while its first leg builds and an item with no project take
 no slot. The handoff, a
@@ -183,7 +187,7 @@ the last 4000 characters of its output are kept on the run. A run with no outcom
 marked failed. Cron times are UTC. The API server only claims due jobs;
 it never runs a command. Under the good-night lock a job that respects it is skipped to its next time, or,
 for a `--once` job, waits for the lock to end. A repeating role job added with `--while-building` is skipped
-the same way while its team has no build launching, building or handed off. `ob schedule show <name>` lists its runs, `ob jobs` lists every
+the same way while its team has no build launching, building or handed off; a build that waits on the owner (handed off in the owner's merge call, or building with a needs-human verdict) does not count. `ob schedule show <name>` lists its runs, `ob jobs` lists every
 job's last status under the daemon jobs, and an enabled job that fails two runs in a row raises the
 `schedule failing` alert (rule 13, which can reach the phone). The OB dashboard's `/schedules` page shows the
 jobs and their runs, and pauses, resumes, runs now (it only makes the job due) and deletes them.

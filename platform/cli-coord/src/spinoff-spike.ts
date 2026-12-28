@@ -19,9 +19,48 @@ export const SPIKE_LINK = "spun_off_from";
 /** The three sections a spike's body must carry, in the order the architect writes them. */
 const SPIKE_SECTIONS = ["Questions", "Box", "Done when"] as const;
 
+export const FOR_OWNER_TAG = "for-owner";
+/** The tag that says an item waits on the owner for review. */
+export const NEEDS_OWNER_TAG = "needs-owner";
+
+const hasTag = (tags: readonly string[], want: string): boolean => tags.some((t) => t.trim().toLowerCase() === want);
+
+/** Is this spike waiting on the owner's review? A spike tagged `needs-owner`, however the tag got there. Pure. */
+export function spikeAwaitsOwner(tags: readonly string[]): boolean {
+  return isSpikeTagged(tags) && hasTag(tags, NEEDS_OWNER_TAG);
+}
+
+/** Does a spike stay open for the owner? One tagged `for-owner` or `needs-owner`: feedback rework drops only
+ * `needs-owner`, and only the owner's acceptance or drop removes `for-owner`. Pure. */
+export function spikeHeldForOwner(tags: readonly string[]): boolean {
+  return isSpikeTagged(tags) && (hasTag(tags, FOR_OWNER_TAG) || hasTag(tags, NEEDS_OWNER_TAG));
+}
+
+/** The command that ends the owner's review once the owner accepts the spike's output. Pure. */
+function ownerReviewClearCommand(ref: string): string {
+  return `ob untag ${ref} ${NEEDS_OWNER_TAG} ${FOR_OWNER_TAG}`;
+}
+
+/** Review and permission to close are separate decisions. */
+export function spikeOwnerReviewRefusal(ref: string): string {
+  return `${ref} is a spike. Nothing was closed. Only when the owner says to close this spike by name, run 'ob close ${ref} --owner-yes'.`;
+}
+
+/** The note a spike gets when its handoff puts it on the owner's review: the owner's item block (Architect, Question,
+ * Options), so good morning can route the answer to the team's architect and the spike's thread. Pure. */
+export function ownerReviewItemNote(ref: string, where: { team: string | null; thread: string | null }): string {
+  const architect = where.team ? `architect-${where.team}` : "the project's architect";
+  const thread = where.thread ?? "none recorded";
+  return [
+    `Architect: ${architect}`,
+    "Question: does the owner accept this spike's output? The spike stays open for owner review (needs-owner).",
+    `Options: A accept, B give feedback, or C drop. For A or C, run ${ownerReviewClearCommand(ref)}. Neither closes the spike. Close only when the owner names this spike and asks to close it. For B, untag needs-owner only (for-owner stays) and send feedback to the spike's thread (${thread}). The next handoff adds needs-owner again.`,
+  ].join("\n");
+}
+
 /** Is this item a spike? The tag is matched exactly: `spike-mechanism` is not one. Pure. */
 export function isSpikeTagged(tags: readonly string[]): boolean {
-  return tags.some((t) => t.trim().toLowerCase() === SPIKE_TAG);
+  return hasTag(tags, SPIKE_TAG);
 }
 
 /** The `[<iso time>] ` stamp `ob note` puts in front of a note's first line (OS-86): a heading behind it is still a heading. */
@@ -122,23 +161,21 @@ export function assertSpikeDocsOnly(row: Pick<SpinoffRow, "ticket_ref" | "branch
 /** What a spike's handoff prints: a docs commit and its PR, when there are any (OB-2227). Pure. */
 export function formatSpikeReport(
   row: Pick<SpinoffRow, "ticket_ref" | "branch" | "worktree">,
-  doc: { committed?: boolean; prUrl?: string | null } = {},
+  doc: { committed?: boolean; prUrl?: string | null; ownerReview?: string | null } = {},
 ): string {
   const head = !doc.committed
     ? `${row.ticket_ref} spike answered (no commit, no PR)`
     : doc.prUrl
       ? `${row.ticket_ref} spike answered (a documentation commit, PR ${doc.prUrl})`
       : `${row.ticket_ref} spike answered (a documentation commit, no open PR found)`;
-  const architect = doc.committed
-    ? "  next:      the sentinel reads the answers on the parent ticket (ob show <parent>), merges the doc PR like a chart, then closes the spike with ob close"
-    : "  next:      the sentinel reads the answers on the parent ticket (ob show <parent>), then closes the spike with ob close";
+  const ref = doc.ownerReview ?? row.ticket_ref;
   return [
     head,
     `  ticket:    ${row.ticket_ref}`,
     `  branch:    ${row.branch}`,
     `  worktree:  ${row.worktree}`,
     ...(doc.prUrl ? [`  pr:        ${doc.prUrl}`] : []),
-    architect,
+    `  next:      waits on the owner's review (needs-owner). After the owner accepts or drops it, run ${ownerReviewClearCommand(ref)} to clear review tags. Close only when the owner says to close this spike by name.`,
   ].join("\n");
 }
 

@@ -11,8 +11,8 @@ import {
 } from "../../../apps/cli/src/repo-private.ts";
 import { spinoffAskFor } from "../src/commands/spinoff.ts";
 import { planExecution } from "../../../apps/cli/src/remote.ts";
-import { freshDb, freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
-import { registerProject, updateProject } from "../../../apps/cli/src/project.ts";
+import { freshDb, freshDbPath, runCli, registerTestProject } from "../../../apps/cli/test/helpers.ts";
+import { updateProject } from "../../../apps/cli/src/project.ts";
 
 let tmp: string;
 
@@ -97,7 +97,7 @@ describe("the stage in the launch prompt (OB-2103)", () => {
 
   test("spinoffAskFor reads the stage from the store, or the API read with no store", async () => {
     const db = freshDb();
-    await registerProject(db, { name: "toggleslash", kind: "side" });
+    await registerTestProject(db, { name: "toggleslash", kind: "side" });
     await updateProject(db, "toggleslash", { stage: "alpha" });
     expect(await spinoffAskFor(db, "/nowhere/toggleslash", "TS-1", { brief: "b" })).toContain(ALPHA);
     // a project the store has no row for is not set

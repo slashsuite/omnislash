@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { eq } from "drizzle-orm";
 import { nightLockPath } from "../../../apps/cli/src/role-deliver.ts";
-import { freshDbPath, runCli, spawnBudget } from "../../../apps/cli/test/helpers.ts";
+import { freshDbPath, runCli, spawnBudget, addProject } from "../../../apps/cli/test/helpers.ts";
 import { installFakeT3 } from "../../../apps/cli/test/fake-t3.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { sqliteStoreFor, type Store } from "../../../apps/cli/src/db/store.ts";
@@ -235,8 +235,7 @@ async function world(opts: { priorities?: [number | null, number | null]; thread
   const fx = fixture();
   const dbPath = freshDbPath();
   const store = sqliteStoreFor(openDb(dbPath, { create: true }));
-  expect((await runCli(dbPath, ["project", "add", "cfp", "--kind", "side"])).code).toBe(0);
-  expect((await runCli(dbPath, ["t3", "team", "add", "t", "--projects", "cfp"])).code).toBe(0);
+  expect((await addProject((a) => runCli(dbPath, a), "cfp", "--kind", "side", "--team", "t")).code).toBe(0);
   await setConfig(store, "repo_checkouts", JSON.stringify({ cfp: fx.clone }));
   const ids: string[] = [];
   for (const [i, [ref, branch]] of ([["CF-1", "a"], ["CF-2", "b"]] as const).entries()) {
@@ -340,7 +339,7 @@ describe("role tick posts branch conflicts to the sentinel (OS-48)", () => {
   }, spawnBudget(30));
 
   // OS-259: the live miss. Urgent beats high, the loser's thread is stopped and told to wait, and once the winner
-  // squash-lands on main the loser is told to rebase and go on, once.
+  // squash-lands on main the loser is told to check its target, once.
   test("the loser is paused on its thread, and resumed after the winner lands on main", async () => {
     // CF-1 (row 1) high, CF-2 (row 2) urgent: CF-2 wins although it was queued second.
     const w = await world({ priorities: [2, 1], threads: true });
@@ -387,7 +386,7 @@ describe("role tick posts branch conflicts to the sentinel (OS-48)", () => {
     expect(resume!.body).toContain("resume: CF-1 (row 1) goes on; CF-2 no longer running");
     expect(toLoser()).toHaveLength(2);
     expect(toLoser()[1]).toMatchObject({ mode: "queue", clientRequestId: `ob-resume-bt-1-1-2-${rows[0]!.id}` });
-    expect(toLoser()[1]!.message).toContain("git fetch origin && git rebase origin/main");
+    expect(toLoser()[1]!.message).toContain("Rebase only for a proven conflict");
     expect(toLoser()[1]!.message).toContain("needs-human");
     expect(f.interrupts).toEqual(["bt-1"]);
     // The landed row is dropped from the scan: CF-1 still conflicts with main's f.txt, but no new pair is posted.
@@ -500,3 +499,147 @@ describe("role tick posts branch conflicts to the sentinel (OS-48)", () => {
     expect(f.launches).toHaveLength(0);
   }, spawnBudget(16));
 });
+
+describe("incremental merges against exhaustive Git", () => {
+  test("missed pushes, rewrites, same-file edits, deletion, rename, file/directory and moving main", async () => {
+    const { clone } = fixture();
+    const rows = ["a", "b", "c"].map((branch,i) => row(i+1, branch, branch, clone));
+    let now = 100;
+    const check = async () => {
+      const actual = await findBranchConflicts(rows, { ...deps, nowMs: () => now++ });
+      // Suppress persistence for the independent exhaustive pass.
+      const exhaustive = await findBranchConflicts(rows, { ...deps, sh: (cmd,...args) =>
+        cmd.includes("--git-common-dir") ? { ok:false, err:"disabled" } : overlapSh(cmd,...args) });
+      expect(actual).toEqual(exhaustive);
+      expect(actual.warnings).toEqual([]);
+      return actual;
+    };
+    push(clone,"a",{"f.txt": fWith(1,"first"), clash:"file"});
+    push(clone,"b",{"f.txt": fWith(10,"last")});
+    push(clone,"c",{other:"other"});
+    expect((await check()).conflicts).toEqual([]);
+    await check();
+    push(clone,"b",{"f.txt": fWith(1,"missed")});
+    push(clone,"b",{"f.txt": fWith(1,"latest")}, "b");
+    expect((await check()).conflicts[0]?.files).toEqual(["f.txt"]);
+    function replace(edit: () => void) {
+      git(clone,"checkout","-q","-B","b","main");
+      edit();
+      git(clone,"add","-A");
+      git(clone,"commit","--allow-empty","-qm","replace");
+      git(clone,"push","-qf","origin","b");
+      git(clone,"checkout","-q","main");
+    }
+    push(clone,"b",{copy: TEN.join("\n") + "\n"});
+    push(clone,"a",{"f.txt":"complete rewrite\n", clash:"file"});
+    expect((await check()).conflicts).toEqual([]);
+    replace(() => git(clone,"rm","f.txt"));
+    expect((await check()).conflicts).toHaveLength(1);
+    replace(() => git(clone,"mv","f.txt","clash"));
+    expect((await check()).conflicts).toHaveLength(1);
+    replace(() => {
+      mkdirSync(join(clone,"clash"));
+      writeFileSync(join(clone,"clash","child"),"nested");
+    });
+    expect((await check()).conflicts).toHaveLength(1);
+    replace(() => {});
+    expect((await check()).landed).toHaveLength(1);
+    git(clone,"merge","--ff-only","c");
+    git(clone,"push","origin","main");
+    expect((await check()).landed).toHaveLength(2);
+    git(clone,"push","origin","--delete","b");
+    expect((await check()).unpushed).toHaveLength(1);
+  }, spawnBudget(220));
+
+  test("multiple best bases force Git even when the paths from main look independent", async () => {
+    const { clone } = fixture();
+    const rows = ["left","right"].map((branch,i) => row(i+1,branch,branch,clone));
+    const a = push(clone,"left",{x:"x"});
+    const b = push(clone,"right",{y:"y"});
+    await findBranchConflicts(rows,deps);
+    for (const [branch, first, second] of [["left",a,b],["right",b,a]] as const) {
+      const merge = git(clone,"commit-tree",first+"^{tree}","-p",first,"-p",second,"-m","cross");
+      git(clone,"push","origin",merge+":refs/heads/"+branch);
+    }
+    let merges = 0;
+    const result = await findBranchConflicts(rows,{...deps, sh:(cmd,...args) => {
+      if (cmd.includes("--name-only")) merges++;
+      return overlapSh(cmd,...args);
+    }});
+    expect(merges).toBe(1);
+    expect(result).toEqual(await findBranchConflicts(rows,{...deps,nowMs:()=>0}));
+  });
+});
+
+test("failed merges retry and damaged snapshots trigger exhaustive checks", async () => {
+  const { clone } = fixture();
+  const rows = ["a", "b"].map((branch, i) => row(i+1, branch, branch, clone));
+  for (const r of rows) push(clone,r.branch,{shared:r.branch});
+  let merges = 0;
+  const run = (now: number) => findBranchConflicts(rows, { ...deps, nowMs: () => now, sh: (cmd,...args) => {
+    if (cmd.includes("--name-only") && ++merges === 1) return { ok:false, code:128, err:"failed" };
+    return overlapSh(cmd,...args);
+  }});
+  expect((await run(1)).warnings).toHaveLength(1);
+  expect((await run(2)).conflicts).toHaveLength(1);
+  expect((await run(3)).conflicts).toHaveLength(1);
+  expect(merges).toBe(2);
+  await run(2);
+  expect(merges).toBe(3);
+  writeFileSync(join(clone,".git","ob-conflicts.json"),"broken");
+  expect((await run(4)).conflicts).toHaveLength(1);
+  expect(merges).toBe(4);
+});
+
+test("alternating teams sharing a checkout reuse their own latest results", async () => {
+  const { clone } = fixture();
+  const rows = ["a","b","c","d"].map((branch, i) => row(i+1, branch, branch, clone));
+  for (const r of rows) push(clone,r.branch,{shared:r.branch});
+  let merges = 0;
+  for (const offset of [0,2,0,2]) {
+    const check = await findBranchConflicts(rows.slice(offset,offset+2), {
+      ...deps, team: String(offset), sh: (cmd,...args) => {
+        if (cmd.includes("merge-tree")) merges++;
+        return overlapSh(cmd,...args);
+      },
+    });
+    expect(check.conflicts.map(c => c.a.row)).toEqual([offset+1]);
+  }
+  expect(merges).toBe(6);
+}, spawnBudget(60));
+
+test("a failed path index uses Git and retries the diff on the next tick", async () => {
+  const { clone } = fixture();
+  const rows = ["a","b"].map((branch,i) => row(i+1,branch,branch,clone));
+  for (const r of rows) push(clone,r.branch,{shared:r.branch});
+  let diffs = 0;
+  const run = () => findBranchConflicts(rows,{...deps, sh:(cmd,...args) => {
+    if (cmd[3] === "diff" && ++diffs === 1) return { ok:false, code:128, err:"failed" };
+    return overlapSh(cmd,...args);
+  }});
+  expect((await run()).conflicts).toHaveLength(1);
+  expect((await run()).conflicts).toHaveLength(1);
+  expect(diffs).toBe(3);
+});
+
+test("directory rename settings invalidate unchanged heads", async () => {
+  const { clone } = fixture();
+  mkdirSync(join(clone,"old"));
+  git(clone,"mv","f.txt","old/f.txt");
+  git(clone,"commit","-qm","directory");
+  git(clone,"push","origin","main");
+  git(clone,"checkout","-qb","move");
+  git(clone,"mv","old","new");
+  git(clone,"commit","-qm","move");
+  git(clone,"push","origin","move");
+  git(clone,"checkout","-q","main");
+  push(clone,"add",{"old/added":"content"});
+  const rows = ["move","add"].map((branch,i) => row(i+1,branch,branch,clone));
+  git(clone,"config","merge.directoryRenames","false");
+  expect((await findBranchConflicts(rows,deps)).conflicts).toHaveLength(0);
+  git(clone,"config","merge.directoryRenames","conflict");
+  const result = await findBranchConflicts(rows,deps);
+  const exhaustive = await findBranchConflicts(rows,{...deps,nowMs:()=>0});
+  expect(exhaustive.conflicts).toHaveLength(1);
+  expect(result).toEqual(exhaustive);
+}, spawnBudget(60));

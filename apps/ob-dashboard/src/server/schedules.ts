@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { listSchedulesWithRuns, type ScheduledJobRun, type ScheduledJobWithRuns } from "../../../cli/src/scheduled-jobs.ts";
+import { filterSchedulesByTeam } from "../lib/team-filter.ts";
 import { providedStore } from "../../provided-store.ts";
 import {
   deleteSchedule as deleteScheduleWrite,
@@ -21,30 +22,41 @@ export type { ScheduledJobRun, ScheduledJobWithRuns, ScheduleWriteResult };
 
 const writeCtx = (): WriteContext => ({ request: getRequest(), store: providedStore });
 
-const nameOnly = (d: { name: string }) => {
-  if (!d || typeof d.name !== "string" || !d.name) throw new Error("name required");
-  return { name: d.name };
+const filterWriteResult = (res: ScheduleWriteResult, team?: string): ScheduleWriteResult =>
+  res.ok ? { ok: true, schedules: filterSchedulesByTeam(res.schedules, team) } : res;
+
+const teamOnly = (d: { team?: string | undefined } | undefined) => {
+  if (d?.team !== undefined && typeof d.team !== "string") throw new Error("team must be a string");
+  return { team: d?.team || undefined };
 };
 
-/** Every scheduled job with its newest runs: the SSR loader for /schedules. Read-only. */
-export const getSchedules = createServerFn({ method: "GET" }).handler(async (): Promise<ScheduledJobWithRuns[]> => await listSchedulesWithRuns(await providedStore()));
+const nameAndTeam = (d: { name: string; team?: string | undefined }) => {
+  if (!d || typeof d.name !== "string" || !d.name) throw new Error("name required");
+  if (d.team !== undefined && typeof d.team !== "string") throw new Error("team must be a string");
+  return { name: d.name, team: d.team || undefined };
+};
+
+/** Every scheduled job (optionally scoped to a team) with its newest runs: the SSR loader for /schedules. Read-only. */
+export const getSchedules = createServerFn({ method: "GET" })
+  .validator(teamOnly)
+  .handler(async ({ data }): Promise<ScheduledJobWithRuns[]> => filterSchedulesByTeam(await listSchedulesWithRuns(await providedStore()), data.team));
 
 /** Pause a job (`ob schedule pause`). Returns the fresh list, or why it was refused. */
 export const pauseSchedule = createServerFn({ method: "POST" })
-  .validator(nameOnly)
-  .handler(async ({ data }): Promise<ScheduleWriteResult> => await pauseScheduleWrite(writeCtx(), data.name));
+  .validator(nameAndTeam)
+  .handler(async ({ data }): Promise<ScheduleWriteResult> => filterWriteResult(await pauseScheduleWrite(writeCtx(), data.name), data.team));
 
 /** Resume a paused job (`ob schedule resume`). */
 export const resumeSchedule = createServerFn({ method: "POST" })
-  .validator(nameOnly)
-  .handler(async ({ data }): Promise<ScheduleWriteResult> => await resumeScheduleWrite(writeCtx(), data.name));
+  .validator(nameAndTeam)
+  .handler(async ({ data }): Promise<ScheduleWriteResult> => filterWriteResult(await resumeScheduleWrite(writeCtx(), data.name), data.team));
 
 /** Make a job due now (`ob schedule run`): only its next time changes. */
 export const runScheduleNow = createServerFn({ method: "POST" })
-  .validator(nameOnly)
-  .handler(async ({ data }): Promise<ScheduleWriteResult> => await runScheduleNowWrite(writeCtx(), data.name));
+  .validator(nameAndTeam)
+  .handler(async ({ data }): Promise<ScheduleWriteResult> => filterWriteResult(await runScheduleNowWrite(writeCtx(), data.name), data.team));
 
 /** Delete a job and its runs (`ob schedule delete`). */
 export const deleteSchedule = createServerFn({ method: "POST" })
-  .validator(nameOnly)
-  .handler(async ({ data }): Promise<ScheduleWriteResult> => await deleteScheduleWrite(writeCtx(), data.name));
+  .validator(nameAndTeam)
+  .handler(async ({ data }): Promise<ScheduleWriteResult> => filterWriteResult(await deleteScheduleWrite(writeCtx(), data.name), data.team));

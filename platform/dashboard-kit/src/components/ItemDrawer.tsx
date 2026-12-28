@@ -18,6 +18,7 @@ import {
   Stack,
   TextLink,
 } from "@slashsuite/ui-react";
+import { TicketMarkdown } from "./TicketMarkdown.tsx";
 import { fmtDateTime } from "../lib/localTime.ts";
 import type { ItemDetail } from "../lib/types.ts";
 
@@ -54,6 +55,7 @@ type SetTodayRankFn = (args: { data: { id: string; rank: number | null } }) => P
 
 interface ItemDrawerProps {
   itemId: string | null;
+  ticketHref?: (id: string) => string;
   onClose: () => void;
   getItem: GetItemFn;
   transitionItem: TransitionItemFn;
@@ -66,7 +68,7 @@ export function ItemDrawer(props: ItemDrawerProps) {
   return <ItemDrawerBody key={props.itemId ?? ""} {...props} />;
 }
 
-function ItemDrawerBody({ itemId, onClose, getItem, transitionItem, setTodayRank }: ItemDrawerProps) {
+function ItemDrawerBody({ itemId, ticketHref, onClose, getItem, transitionItem, setTodayRank }: ItemDrawerProps) {
   const [detail, setDetail] = useState<ItemDetail | null>(null);
   // Keyed per item, so the effect below runs once per instance: an instance with an item starts loading.
   const [loading, setLoading] = useState(Boolean(itemId));
@@ -163,7 +165,6 @@ function ItemDrawerBody({ itemId, onClose, getItem, transitionItem, setTodayRank
     void run(() => setTodayRank({ data: { id: itemId, rank: n } }), () => setRank(""));
   };
 
-  const stamp = fmtDateTime;
 
   return (
     <Drawer
@@ -222,7 +223,9 @@ function ItemDrawerBody({ itemId, onClose, getItem, transitionItem, setTodayRank
     >
       <Stack gap="md">
         <MetaList>
-          <span>#{itemId}</span>
+          {ticketHref && detail ? (
+            <TextLink href={ticketHref(detail.ref ?? detail.id)}>{detail.ref ?? "#" + detail.id}</TextLink>
+          ) : <span>#{itemId}</span>}
           {detail && <span>{detail.type}</span>}
           {detail?.kind && <span>{detail.kind}</span>}
         </MetaList>
@@ -231,121 +234,132 @@ function ItemDrawerBody({ itemId, onClose, getItem, transitionItem, setTodayRank
           <Callout tone="danger">{err}</Callout>
         )}
 
-        {detail && (
-          <>
-            {/* Fields */}
-            <KeyValueList align="start">
-              <KeyValue label="status">
-                <Pill tone={detail.status === "blocked" ? "danger" : detail.status === "done" ? "positive" : "neutral"}>
-                  {detail.status}
-                </Pill>
-              </KeyValue>
-              <KeyValue label="priority">
-                {detail.raised_by
-                  ? `${detail.effective_priority} (raised from ${detail.priority ?? "derived"}: blocks ${detail.raised_by})`
-                  : `${detail.effective_priority}${detail.priority ? " (explicit)" : " (derived)"}`}
-              </KeyValue>
-              <KeyValue label="project">{detail.project ?? "—"}</KeyValue>
-              {detail.today_rank !== null && <KeyValue label="today">rank {detail.today_rank}</KeyValue>}
-              {detail.status === "blocked" && (
-                <KeyValue label="blocked">
-                  {detail.block_reason ?? "—"}
-                  {detail.block_owner ? ` (owner: ${detail.block_owner})` : ""}
-                </KeyValue>
-              )}
-              <KeyValue label="created">{stamp(detail.created_at)}</KeyValue>
-              <KeyValue label="updated">{stamp(detail.updated_at)}</KeyValue>
-              {detail.closed_at && <KeyValue label="closed">{stamp(detail.closed_at)}</KeyValue>}
-            </KeyValueList>
-
-            {detail.tags.length > 0 && (
-              <Cluster gap="xs">
-                {detail.tags.map((t) => (
-                  <Pill key={t} tone="info">{t}</Pill>
-                ))}
-              </Cluster>
-            )}
-
-            {detail.linear?.url && (
-              <TextLink href={detail.linear.url} external>
-                {detail.linear.linear_id ?? "linear"}
-                {detail.linear.cached_title ? ` — ${detail.linear.cached_title}` : ""}
-              </TextLink>
-            )}
-
-            {detail.body && (
-              <Stack gap="xs">
-                <Overline as="h3" tone="muted">Body</Overline>
-                <Text preserveNewlines>{detail.body}</Text>
-              </Stack>
-            )}
-
-            {detail.detail && Object.keys(detail.detail).length > 0 && (
-              <Stack gap="xs">
-                <Overline as="h3" tone="muted">Detail</Overline>
-                <KeyValueList align="start">
-                  {Object.entries(detail.detail)
-                    .filter(([k, v]) => k !== "item_id" && v !== null && v !== undefined && v !== "")
-                    .map(([k, v]) => (
-                      <KeyValue key={k} label={k}>{String(v)}</KeyValue>
-                    ))}
-                </KeyValueList>
-              </Stack>
-            )}
-
-            {detail.links.length > 0 && (
-              <Stack gap="xs">
-                <Overline as="h3" tone="muted">Links</Overline>
-                <Stack as="ul" gap="xs">
-                  {detail.links.map((l, i) => (
-                    <li key={i}>
-                      <Text as="span" tone="muted">{l.direction === "out" ? "→" : "←"} {l.rel_type}</Text> <Text as="span">#{l.other}</Text>
-                    </li>
-                  ))}
-                </Stack>
-              </Stack>
-            )}
-
-            {detail.prs.length > 0 && (
-              <Stack gap="xs">
-                <Overline as="h3" tone="muted">PRs</Overline>
-                <Stack as="ul" gap="xs">
-                  {detail.prs.map((p) => (
-                    <li key={p.pr}>
-                      <Cluster gap="xs">
-                        {p.url ? (
-                          <TextLink href={p.url} external>{p.pr}</TextLink>
-                        ) : (
-                          <Text as="span" strong>{p.pr}</Text>
-                        )}
-                        {p.latest_type && <Caption as="span">{p.latest_type}</Caption>}
-                      </Cluster>
-                    </li>
-                  ))}
-                </Stack>
-              </Stack>
-            )}
-
-            {detail.events.length > 0 && (
-              <Stack gap="xs">
-                <Overline as="h3" tone="muted">Activity</Overline>
-                <Stack as="ul" gap="xs">
-                  {detail.events.map((e) => (
-                    <li key={e.id}>
-                      <Cluster gap="xs" align="baseline">
-                        <Caption as="span" numeric>{stamp(e.ts)}</Caption>
-                        {e.source && <Pill>{e.source}</Pill>}
-                        <Text as="span">{e.type}</Text>
-                        {e.actor && <Caption as="span">by {e.actor}</Caption>}
-                      </Cluster>
-                    </li>
-                  ))}
-                </Stack>
-              </Stack>
-            )}
-          </>
-        )}
+        {detail && <ItemDetails detail={detail} ticketHref={ticketHref} />}
       </Stack>
     </Drawer>
+  );
+}
+
+export function ItemDetails({ detail, ticketHref }: {
+  detail: ItemDetail;
+  ticketHref?: ((id: string) => string) | undefined;
+}) {
+  const stamp = fmtDateTime;
+  const fields = Object.entries(detail.detail ?? {}).filter(([k, v]) =>
+    k !== "item_id" && k !== "pr_url" && v !== null && v !== undefined && v !== "");
+  return (
+    <>
+      {/* Fields */}
+      <KeyValueList align="start">
+        <KeyValue label="status">
+          <Pill tone={detail.status === "blocked" ? "danger" : detail.status === "done" ? "positive" : "neutral"}>
+            {detail.status}
+          </Pill>
+        </KeyValue>
+        <KeyValue label="priority">
+          {detail.raised_by
+            ? `${detail.effective_priority} (raised from ${detail.priority ?? "derived"}: blocks ${detail.raised_by})`
+            : `${detail.effective_priority}${detail.priority ? " (explicit)" : " (derived)"}`}
+        </KeyValue>
+        <KeyValue label="project">{detail.project ?? "—"}</KeyValue>
+        {detail.today_rank !== null && <KeyValue label="today">rank {detail.today_rank}</KeyValue>}
+        {detail.status === "blocked" && (
+          <KeyValue label="blocked">
+            {detail.block_reason ?? "—"}
+            {detail.block_owner ? ` (owner: ${detail.block_owner})` : ""}
+          </KeyValue>
+        )}
+        <KeyValue label="created">{stamp(detail.created_at)}</KeyValue>
+        <KeyValue label="updated">{stamp(detail.updated_at)}</KeyValue>
+        {detail.closed_at && <KeyValue label="closed">{stamp(detail.closed_at)}</KeyValue>}
+      </KeyValueList>
+
+      {detail.tags.length > 0 && (
+        <Cluster gap="xs">
+          {detail.tags.map((t) => (
+            <Pill key={t} tone="info">{t}</Pill>
+          ))}
+        </Cluster>
+      )}
+
+      {detail.linear?.url && (
+        <TextLink href={detail.linear.url} external>
+          {detail.linear.linear_id ?? "linear"}
+          {detail.linear.cached_title ? ` — ${detail.linear.cached_title}` : ""}
+        </TextLink>
+      )}
+
+      <Stack gap="xs">
+        <Overline as="h3" tone="muted">Pull requests</Overline>
+        {detail.prs.length === 0 ? <Text tone="muted">No pull requests</Text> : (
+          <Stack as="ul" gap="xs">
+            {detail.prs.map((p, index) => {
+              const [repo, number] = p.pr.includes("#") ? p.pr.split("#") : ["", p.pr];
+              return (
+                <li key={p.url ?? `${p.pr}-${index}`}>
+                  <Cluster gap="xs">
+                    {repo && <Text as="span">{repo}</Text>}
+                    {p.url ? <TextLink href={p.url} external>#{number}</TextLink> : <Text as="span" strong>#{number}</Text>}
+                    {p.latest_type && <Caption as="span">{p.latest_type}</Caption>}
+                  </Cluster>
+                </li>
+              );
+            })}
+          </Stack>
+        )}
+      </Stack>
+
+      {detail.body && (
+        <Stack gap="xs">
+          <Overline as="h3" tone="muted">Body</Overline>
+          <TicketMarkdown body={detail.body} ticketHref={ticketHref} />
+        </Stack>
+      )}
+
+      {fields.length > 0 && (
+        <Stack gap="xs">
+          <Overline as="h3" tone="muted">Detail</Overline>
+          <KeyValueList align="start">
+            {fields.map(([k, v]) => (
+              <KeyValue key={k} label={k}>{String(v)}</KeyValue>
+            ))}
+          </KeyValueList>
+        </Stack>
+      )}
+
+      {detail.links.length > 0 && (
+        <Stack gap="xs">
+          <Overline as="h3" tone="muted">Links</Overline>
+          <Stack as="ul" gap="xs">
+            {detail.links.map((l, i) => (
+              <li key={i}>
+                <Text as="span" tone="muted">{l.direction === "out" ? "→" : "←"} {l.rel_type}</Text>{" "}
+                {ticketHref ? (
+                  <TextLink href={ticketHref(l.other)}>{/^\d+$/.test(l.other) ? "#" + l.other : l.other}</TextLink>
+                ) : <Text as="span">#{l.other}</Text>}
+              </li>
+            ))}
+          </Stack>
+        </Stack>
+      )}
+
+      {detail.events.length > 0 && (
+        <Stack gap="xs">
+          <Overline as="h3" tone="muted">Activity</Overline>
+          <Stack as="ul" gap="xs">
+            {detail.events.map((e) => (
+              <li key={e.id}>
+                <Cluster gap="xs" align="baseline">
+                  <Caption as="span" numeric>{stamp(e.ts)}</Caption>
+                  {e.source && <Pill>{e.source}</Pill>}
+                  <Text as="span">{e.type}</Text>
+                  {e.actor && <Caption as="span">by {e.actor}</Caption>}
+                </Cluster>
+              </li>
+            ))}
+          </Stack>
+        </Stack>
+      )}
+    </>
   );
 }

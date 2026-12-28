@@ -3,6 +3,8 @@ name: ob-deploy-a-worker-on-a-subdomain-of-a-live-zone
 description: "Deploy a Cloudflare Worker (or TanStack Start / Vite app) to a subdomain of an existing live zone, using credentials from the ob secret store instead of `wrangler login`, and attach the hostname as a managed custom domain. Use when asked to \"put this on a subdomain of a domain\", to deploy to Cloudflare without a login, to add a subdomain to Cloudflare, or when a deploy fails with \"hostname already has a DNS record\"."
 ---
 
+**Ticket links.** In user-facing text, link every ticket mention, including repeats, table entries and both ends of a range. Show only the full ticket key. For ob, replace both REF tokens in `[REF](https://omnislash.madangryscientist.com:5070/tickets/REF)`. For other trackers use the ticket’s own URL. Preserve literal commands and code.
+
 # Deploy a Worker on a subdomain of a live zone
 
 Worked end to end on a TanStack Start app published to a subdomain of a live

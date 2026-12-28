@@ -74,7 +74,7 @@ function fakeGit(head: { sha: string }): void {
 
 const input = (over: Partial<EnqueueInput> = {}): EnqueueInput => ({
   ticketRef: "1805",
-  repo: "/r/omnibus",
+  repo: "/r/personal",
   branch: "1805",
   mode: "interactive",
   brief: "send-back",

@@ -7,7 +7,7 @@ import { HANDLERS, run } from "../../../apps/cli/src/cli.ts";
 import { openDb, openReadOnly } from "../../../apps/cli/src/db.ts";
 import { setConfig } from "../../../apps/cli/src/config.ts";
 import { AppError } from "../../../apps/cli/src/errors.ts";
-import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
+import { freshDbPath, runCli, addProject } from "../../../apps/cli/test/helpers.ts";
 import {
   configuredRemoteHost,
   isReadInvocation,
@@ -709,6 +709,7 @@ describe("remote client: --db is local-only and never crosses the wire (213)", (
 
   test("with no remote_host, --db behaves exactly as it always has", async () => {
     const dbPath = freshDbPath();
+    await addProject((a) => runCli(dbPath, a), "acme", "--kind", "side");
     openDb(dbPath).close();
     const origLog = console.log;
     console.log = () => {};
@@ -727,6 +728,7 @@ describe("remote client: --db is local-only and never crosses the wire (213)", (
 describe("remote client: nothing changes with no remote_host (183)", () => {
   test("a plain local run reads and writes the real DB exactly as before", async () => {
     const dbPath = freshDbPath();
+    await addProject((a) => runCli(dbPath, a), "acme", "--kind", "side");
     const added = await runCli(dbPath, ["add", "a local item", "--project", "acme", "--json"]);
     expect(added.code).toBe(0);
     const next = await runCli(dbPath, ["next"]);

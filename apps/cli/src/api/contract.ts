@@ -28,11 +28,12 @@ import type { StatusSnapshot } from "../commands/status.ts";
 import type { AgentRow, AgentStatusRow } from "../../../../platform/cli-coord/src/agent.ts";
 import type { LeaseHold, LeaseStatusRow } from "../../../../platform/cli-coord/src/lease.ts";
 import type { CredentialCheckRow, CredentialStatus } from "../credentials.ts";
-import type { ReclaimEntry, SpinoffMode, SpinoffRow } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
+import type { ReadySpinoffResult, ReclaimEntry, SpinoffMode, SpinoffRow } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
+import type { BuildScope } from "../../../../platform/cli-coord/src/build-scope.ts";
 import type { CheckResult } from "../../../../platform/cli-coord/src/spinoff-check.ts";
 import type { TokenUsage } from "../../../../platform/cli-coord/src/spinoff-tokens.ts";
 import type { WhatsappHit } from "../../../../platform/cli-whatsapp/src/ingest/whatsapp.ts";
-import type { EmailHit } from "../../../../platform/cli-sources/src/ingest/gmail.ts";
+import type { EmailHit, GmailAccountSyncResult } from "../../../../platform/cli-sources/src/ingest/gmail.ts";
 import type {
   GmailDeleteDraftResult,
   GmailDraftEdit,
@@ -48,6 +49,7 @@ import type { AgendaRow } from "../../../../platform/cli-sources/src/ingest/cale
 import type { Project } from "../project.ts";
 import type { Team, TeamView } from "../team.ts";
 import type { RoleRun } from "../role-run.ts";
+import type { RoleStep } from "../role-step.ts";
 import type { RoleBriefStoreFacts } from "../role-brief.ts";
 import type { TickFinding } from "../role-tick.ts";
 import type { RoleMessage } from "../inbox.ts";
@@ -64,6 +66,7 @@ import type { PersonRow, PersonFields } from "../commands/person.ts";
 import type { CiMainReport, CiOutcome, HookPlanRow } from "../ci-main.ts";
 import type { Tournament, TournamentCandidate, TournamentListRow, TournamentMatch, TournamentView } from "../tournament.ts";
 import type { NightEndResult, NightRead, NightStartResult } from "../night.ts";
+import type { FlakeHold, FlakeHoldInput, FlakeLiftResult } from "../flake-hold.ts";
 import type { BackfillRow, OvernightDecision, OvernightNight, OvernightRun, OvernightRunRow } from "../overnight.ts";
 import type { RankedClass } from "../commands/reviewmiss.ts";
 import type { MachineAudit } from "../machine-audit.ts";
@@ -114,6 +117,11 @@ const OB_API_ERROR_CODES = [
   "timeout",
   /** A shared store the handler needs was locked by someone else or unreadable; try again (OB-1935). */
   "busy",
+  /**
+   * A role-run write (start, end or update) from a client whose ROLE_CLIENT_LEVEL is lower than the server's, or that
+   * sends none: an older `ob` judges role runs by older rules, so it writes nothing until its checkout is updated.
+   */
+  "client_too_old",
   /** The handler threw. The message is the thrown message; no stack ever crosses the wire. */
   "internal",
 ] as const;
@@ -171,6 +179,16 @@ export interface ObApiRoute {
  * not here is not reachable over HTTP, and asks for it are refused BY NAME rather than half-answered.
  */
 export const OB_API_ROUTES: readonly ObApiRoute[] = [
+  { method: "POST", path: "/person/start", family: "person", what: "request browser approval" },
+  { method: "POST", path: "/person/poll", family: "person", what: "redeem an approved device code" },
+  { method: "POST", path: "/person/whoami", family: "person", what: "show the signed-in person" },
+  { method: "POST", path: "/person/signout", family: "person", what: "revoke the command line session" },
+  { method: "POST", path: "/person/solo", family: "person", what: "Change project solo mode as CEO" },
+  { method: "POST", path: "/person/scoping", family: "person", what: "Read or update Scoping as the signed-in person" },
+  { method: "POST", path: "/person/process", family: "person", what: "Read or update Current process as the signed-in person" },
+  { method: "POST", path: "/person/intake", family: "person", what: "Read or review Intake and POPIA as the signed-in person" },
+  { method: "POST", path: "/person/edit-intake", family: "person", what: "edit Intake as the signed-in requester" },
+  { method: "POST", path: "/person/review-intake", family: "person", what: "review Intake as the signed-in person" },
   { method: "GET", path: "/health", family: "health", what: "liveness plus which store the server is on" },
   { method: "GET", path: "/next", family: "next", what: "the worklist", scoped: "read" },
   { method: "GET", path: "/items", family: "items", what: "query items (state, project, type, tag, kind, priority, limit)", scoped: "read" },
@@ -187,6 +205,13 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
   { method: "GET", path: "/snapshot", family: "snapshot", what: "the dashboard's full snapshot (status rollup incl. the Today list, standup, spinoffs, agents, WhatsApp feed + Status tray, alert count; OB-1762)" },
   { method: "POST", path: "/items/:id/notes", family: "items", what: "append a note to the body; ?by=id writes to an internal id ob already resolved, skipping the bare-number refusal (OS-334)", scoped: "write" },
   { method: "POST", path: "/items/:id/tags", family: "items", what: "add and/or remove tags", scoped: "write" },
+  { method: "GET", path: "/releases/:initiative", family: "releases", what: "show the only non-closed release" },
+  { method: "GET", path: "/releases/:initiative/:release", family: "releases", what: "show release checks, roles and actions" },
+  { method: "GET", path: "/releases/:initiative/:release/snapshots", family: "releases", what: "list frozen packages" },
+  { method: "GET", path: "/releases/:initiative/:release/snapshots/:n", family: "releases", what: "show a frozen package" },
+  { method: "GET", path: "/releases/:initiative/:release/snapshots/:n/compare", family: "releases", what: "compare current revisions (?key= repeated)" },
+  { method: "POST", path: "/releases/request", family: "releases", what: "create an Intake request for active staff" },
+  { method: "GET", path: "/releases", family: "releases", what: "portfolio release register (?stage=&status=&limit=)" },
   { method: "GET", path: "/tags", family: "items", what: "every tag in use with its count, most used first (?project=) (OS-216)", scoped: "read" },
   { method: "POST", path: "/items/:id/links", family: "items", what: "add an item-to-item link (rel + other id)", scoped: "write" },
   { method: "POST", path: "/items/:id/edit", family: "items", what: "edit title, body, priority, project", scoped: "write" },
@@ -229,7 +254,7 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
   { method: "POST", path: "/spinoffs/resume", family: "spinoffs", what: "move a handed-off row back to building because the work continues on the same row (OS-235), not a send-back", scoped: "write" },
   { method: "POST", path: "/spinoffs/reopen", family: "spinoffs", what: "move a landed row back to building (OB-2180: a wrong land; the client has already checked main for a landing commit)" },
   { method: "POST", path: "/spinoffs/note-error", family: "spinoffs", what: "record or clear why a row's readying note did not reach the architect (OB-2172)", scoped: "write" },
-  { method: "POST", path: "/spinoffs/verdict", family: "spinoffs", what: "record a build's verdict on its row, in every repo but omnibus (`ob spinoff state`, OB-1992)", scoped: "write" },
+  { method: "POST", path: "/spinoffs/verdict", family: "spinoffs", what: "record a build's verdict on its row, in every repo but personal (`ob spinoff state`, OB-1992)", scoped: "write" },
   { method: "POST", path: "/spinoffs/phase", family: "spinoffs", what: "move a row's role phase inside its status through the phase machine (`ob spinoff phase`, OS-183)", scoped: "write" },
   { method: "POST", path: "/spinoffs/trial", family: "spinoffs", what: "one model-trial operation: start, status, stop, a pair's open/attach/void, record, report (OB-1991)" },
   { method: "POST", path: "/spinoffs/reclaim", family: "spinoffs", what: "take back rows claimed by a drain that never stamped them" },
@@ -300,17 +325,21 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
   { method: "POST", path: "/projects/:p/secrets/remove", family: "env", what: "delete every version of a project secret", scoped: "write" },
   { method: "GET", path: "/teams", family: "teams", what: "teams with their members and role threads (OB-2255)", scoped: "read" },
   { method: "POST", path: "/teams", family: "teams", what: "add a team (optionally with its first projects)" },
-  { method: "POST", path: "/teams/leave", family: "teams", what: "take projects out of whatever team they are in" },
+  { method: "POST", path: "/teams/leave", family: "teams", what: "refused: a project always belongs to a team (use move)" },
   { method: "GET", path: "/teams/:name", family: "teams", what: "one team with its members and role threads", scoped: "read" },
   { method: "POST", path: "/teams/:name/edit", family: "teams", what: "change a team's icon, display name and/or machines" },
   { method: "POST", path: "/teams/:name/join", family: "teams", what: "put projects into a team (refused for a project in another team)" },
-  { method: "DELETE", path: "/teams/:name", family: "teams", what: "remove a team (?force=true clears its members and role rows)" },
+  { method: "DELETE", path: "/teams/:name", family: "teams", what: "remove a memberless team (?force=true clears its role rows)" },
+  { method: "POST", path: "/teams/:name/move", family: "teams", what: "move one project into this team" },
   { method: "GET", path: "/teams/:name/runs", family: "teams", what: "the team's open role runs (?role= keeps one role's)", scoped: "read" },
   { method: "POST", path: "/teams/:name/runs", family: "teams", what: "open a role run's marker and take its lease, or answer the open run (created false)", scoped: "write" },
   { method: "POST", path: "/teams/:name/runs/:id", family: "teams", what: "record a role run's thread id or activity, or end it (end_reason releases its lease)", scoped: "write" },
   { method: "GET", path: "/teams/:name/tick", family: "teams", what: "what needs the team's architect, from the store (`ob role tick`, OS-67): stale builders, unfixed flakes, idle projects; each with its stamp. ?usage=critical|pace: the client's read of the dispatch gate's usage lines, so an idle project's item they refuse is passed over", scoped: "read" },
   { method: "GET", path: "/teams/:name/brief", family: "teams", what: "the store facts of a role's start brief (?role=); a read, so the waiting note stays until note-shown", scoped: "read" },
   { method: "POST", path: "/teams/:name/notes", family: "teams", what: "store a role's successor note on its open run, else its last ended one ({role, body}; 40 lines, 4000 characters)", scoped: "write" },
+  { method: "GET", path: "/teams/:name/steps", family: "teams", what: "a team's open planned steps (`ob role next`), oldest first (?role=)", scoped: "read" },
+  { method: "POST", path: "/teams/:name/steps", family: "teams", what: "store a role's planned next step ({role, body, ticket?}; one line, 300 characters); written_by_run is the role's open run", scoped: "write" },
+  { method: "POST", path: "/teams/:name/steps/:id", family: "teams", what: "close a role's open step ({role, reason: done|dropped, note?}; a drop needs a note), or record a run the tick sent it to ({role, sent_run})", scoped: "write" },
   { method: "POST", path: "/teams/:name/runs/:id/note-shown", family: "teams", what: "mark a run's successor note shown (after `ob role brief` printed it or `ob role start` delivered it)", scoped: "write" },
   { method: "POST", path: "/teams/:name/inbox", family: "teams", what: "store a message for a team role (`ob send`); a handoff's client_key stores it once", scoped: "write" },
   { method: "GET", path: "/teams/:name/inbox", family: "teams", what: "a team role's messages, oldest first (?role=; unread and not withdrawn unless ?unread=false)", scoped: "read" },
@@ -319,6 +348,9 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
   { method: "GET", path: "/log", family: "log", what: "standup journal entries (?type=&since=)" },
   { method: "POST", path: "/log", family: "log", what: "capture a journal entry (kudos|suggestion|comment)" },
   { method: "GET", path: "/jobs", family: "jobs", what: "per-job health of the declared daemon fleet" },
+  { method: "GET", path: "/deploys", family: "deploys", what: "list deployment status by target, including smoke results when available" },
+  { method: "POST", path: "/deploys", family: "deploys", what: "record a deployment result ({target, host, unit, sha, result, at?})" },
+  { method: "POST", path: "/deploys/smoke", family: "deploys", what: "record the smoke result of one revision per target ({target, sha, result, step?, report?, at?}); an older at changes nothing" },
   { method: "POST", path: "/deploys/run", family: "deploys", what: "start the live deploy fire-and-forget through systemd ({sha?} pins it); the bearer token is required, with no exemption (OB-1809)" },
   { method: "GET", path: "/alerts", family: "alerts", what: "active unsnoozed alerts" },
   { method: "POST", path: "/alerts/snooze", family: "alerts", what: "snooze one alert by key, answering the fresh alert list" },
@@ -326,10 +358,32 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
   { method: "GET", path: "/decisions", family: "decisions", what: "decision items (?status=)", scoped: "read" },
   { method: "GET", path: "/decisions/:id", family: "decisions", what: "one decision with its chain", scoped: "read" },
   { method: "POST", path: "/decisions/supersede", family: "decisions", what: "new decision supersedes old (one txn)" },
+  { method: "GET", path: "/plans", family: "plans", what: "list planning items" },
+  { method: "POST", path: "/plans", family: "plans", what: "add a planning item" },
+  { method: "GET", path: "/plans/:id", family: "plans", what: "read a planning item" },
+  { method: "POST", path: "/plans/:id/set", family: "plans", what: "edit planning fields" },
+  { method: "POST", path: "/plans/:id/resolve", family: "plans", what: "resolve a question, risk or action" },
+  { method: "POST", path: "/plans/:id/reopen", family: "plans", what: "reopen a question, risk or action" },
+  { method: "GET", path: "/staff", family: "staff", what: "list active staff roles and grants" },
+  { method: "GET", path: "/staff/resolve", family: "staff", what: "resolve staff authority" },
+  { method: "POST", path: "/staff/bootstrap-ceo", family: "staff", what: "appoint the first CEO" },
+  { method: "POST", path: "/staff/roles", family: "staff", what: "set a company role" },
+  { method: "POST", path: "/staff/roles/end", family: "staff", what: "end a company role" },
+  { method: "POST", path: "/staff/projects/:key/roles", family: "staff", what: "assign a project role" },
+  { method: "POST", path: "/staff/projects/:key/roles/end", family: "staff", what: "end a project role" },
+  { method: "POST", path: "/staff/grants", family: "staff", what: "appoint a grant" },
+  { method: "POST", path: "/staff/grants/:id/revoke", family: "staff", what: "revoke a grant" },
+  { method: "GET", path: "/capabilities", family: "capabilities", what: "list capabilities" },
+  { method: "POST", path: "/capabilities", family: "capabilities", what: "record a capability" },
+  { method: "GET", path: "/capabilities/:key", family: "capabilities", what: "show a capability and all needs" },
+  { method: "POST", path: "/capabilities/:key/set", family: "capabilities", what: "update a capability" },
+  { method: "POST", path: "/capabilities/:key/needs", family: "capabilities", what: "record a need" },
+  { method: "POST", path: "/capabilities/:key/confirm", family: "capabilities", what: "confirm a need during Scoping" },
+  { method: "POST", path: "/capabilities/:key/propose", family: "capabilities", what: "propose a provider project" },
   { method: "GET", path: "/docs", family: "docs", what: "reference documents, newest updated first (?project=) (OB-2004)" },
   { method: "POST", path: "/docs", family: "docs", what: "create a reference document ({title, project, body})" },
   { method: "GET", path: "/docs/:id", family: "docs", what: "one reference document: its whole body and its earlier versions" },
-  { method: "POST", path: "/docs/:id/set", family: "docs", what: "replace a reference's title and/or body in place; the replaced text is kept as a version" },
+  { method: "POST", path: "/docs/:id/set", family: "docs", what: "replace a reference's title and/or body in place; keep the replaced text and refuse a stale expect_version" },
   { method: "GET", path: "/learnings", family: "learnings", what: "learning items (?status=)" },
   { method: "GET", path: "/learnings/:id", family: "learnings", what: "one learning item with detail" },
   { method: "GET", path: "/roadmaps", family: "roadmaps", what: "roadmap items with progress" },
@@ -392,6 +446,11 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
   { method: "GET", path: "/night", family: "night", what: "the good-night lock: {lock, recorded}; lock is null when there is none, it ended early or its end is past", scoped: "read" },
   { method: "POST", path: "/night/start", family: "night", what: "start the good-night lock until {until} (ISO) from {host}, or move one that is on later; an earlier end is a 409" },
   { method: "POST", path: "/night/end", family: "night", what: "end the good-night lock early: {why, project} goes on the project's Decisions trail; no why while it is on is a 409" },
+  // Machine holds for flake work (`ob flake`). Every client reads them, a builder's scoped token included, so a
+  // dispatch, a claim and a launch prompt see them; only the admin token holds or lifts.
+  { method: "GET", path: "/flake/holds", family: "flake", what: "the machines held for flake work: {holds}", scoped: "read" },
+  { method: "POST", path: "/flake/hold", family: "flake", what: "hold {machine} for flake work for {reason}, with {aliases} and {by}; replaces the hold on the same machine" },
+  { method: "POST", path: "/flake/lift", family: "flake", what: "lift the flake hold on {machine}: {lifted, hold_was}" },
   { method: "GET", path: "/machine/audit", family: "machine", what: "rows the lifecycle machines cannot resolve, stale spinoff rows and would-refuse events (?since=&stale_days=; OS-170)" },
   { method: "GET", path: "/cursors", family: "cursors", what: "one skill_cursor value (?skill=&key=)" },
   { method: "POST", path: "/cursors", family: "cursors", what: "set a skill_cursor value" },
@@ -413,14 +472,14 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
  * OS-178: the families a scoped token may be granted, read only (GET). Everything else, and every write
  * method, is 403 to a scoped token. Writes and spinoffs come in OS-179.
  */
-export const OB_API_SCOPABLE_FAMILIES: readonly string[] = ["items", "next", "search", "projects", "spinoffs", "agents", "leases", "teams", "decisions", "night", "env"];
+export const OB_API_SCOPABLE_FAMILIES: readonly string[] = ["items", "next", "search", "projects", "spinoffs", "agents", "leases", "teams", "decisions", "night", "flake", "env"];
 
 /**
  * The families every scoped token may read (GET), granted or not. The good-night lock is read before a builder's
  * guarded commands, and a token minted before the family existed carries no `night`; without this it would get 403,
  * warn, and never see the lock. Writes still need the family.
  */
-export const OB_API_SCOPED_READ_BY_ALL: readonly string[] = ["night"];
+export const OB_API_SCOPED_READ_BY_ALL: readonly string[] = ["night", "flake"];
 
 /**
  * The families that hold one person's secrets and accounts. A server with the `team_server` setting on refuses
@@ -431,9 +490,11 @@ export const OB_API_PERSONAL_FAMILIES: readonly string[] = ["secrets", "creds", 
 
 /** OS-178: the families only the admin token reaches. Named, so a new family must be classified. */
 export const OB_API_ADMIN_FAMILIES: readonly string[] = [
-  "alerts", "brief", "cal", "ci", "config", "creds", "cursors", "db", "deploys", "docs",
+  "person",
+  "staff",
+  "alerts", "brief", "cal", "capabilities", "ci", "config", "creds", "cursors", "db", "deploys", "docs", "plans",
   "focus", "github", "gmail", "google", "health", "host-jobs", "issues", "jobs", "learnings", "log", "machine",
-  "overnight", "people", "review-misses", "roadmaps", "schedules", "secrets", "slack", "snapshot", "standup",
+  "overnight", "people", "releases", "review-misses", "roadmaps", "schedules", "secrets", "slack", "snapshot", "standup",
   "status", "sync", "test-users", "today", "tournaments", "triage", "whatsapp", "whois",
 ];
 
@@ -788,7 +849,10 @@ export interface ItemResponse {
 // the generic verb would have a second, undocumented door to the half-close #77 exists to shut, so the
 // generic verb REFUSES `done` by name and points here.
 
+export type TriageRejectRequest = Pick<TrackerMoveRequest, "owner_yes" | "note" | "actor">;
+
 export interface TrackerMoveRequest {
+  owner_yes?: boolean | undefined;
   /**
    * Mirror the move onto the linked GitHub issue. Default TRUE -- moving both trackers is what `ob close`
    * / `ob reopen` MEAN (#77), and the client passes `false` for `--no-github`.
@@ -874,6 +938,14 @@ export interface NoteResponse {
 
 // --- GET /tags (OS-216) -------------------------------------------------------------------------------
 
+export type ReleaseShowResponse = Awaited<ReturnType<typeof import("../release-show.ts").showRelease>>;
+export type PackageSnapshotsResponse = Awaited<ReturnType<typeof import("../package-snapshot.ts").listSnapshots>>;
+export type PackageSnapshotResponse = Awaited<ReturnType<typeof import("../package-snapshot.ts").showSnapshot>>;
+export type PackageComparisonResponse = Awaited<ReturnType<typeof import("../package-snapshot.ts").compareSnapshot>>;
+export type RequestReleaseResponse = Awaited<ReturnType<typeof import("../release-intake.ts").requestRelease>>;
+export type ReleaseRegisterResponse = Awaited<ReturnType<typeof import("../releases.ts").releaseRegister>>;
+export type { RegisterFilter } from "../releases.ts";
+
 export interface TagCountsResponse {
   /** Every tag in use, most used first; a scoped token counts only its own projects' items. */
   tags: Array<{ tag: string; count: number }>;
@@ -908,6 +980,7 @@ export const OB_API_TRANSITION_ACTIONS = ["start", "ready", "block", "unblock", 
 export type ObApiTransitionAction = (typeof OB_API_TRANSITION_ACTIONS)[number];
 
 export interface TransitionRequest {
+  owner_yes?: boolean | undefined;
   action: ObApiTransitionAction;
   /** Required for `block` (a `note` may stand in). */
   reason?: string | undefined;
@@ -1283,6 +1356,8 @@ export interface SpinoffConfig {
   repo_checkouts: Record<string, string>;
   launcher: string;
   launcher_by_repo: Record<string, string>;
+  /** `demo_env_by_repo`, raw; a host older than it sends none. */
+  demo_env_by_repo?: string;
   /** The harness this store launches under (`claude` | `opencode`), resolved by the SERVER like the
    *  launcher (readSpinoffLaunchConfig) — a client has no business re-reading nothing settable on it. */
   engine: string;
@@ -1330,6 +1405,10 @@ export interface SpinoffsResponse {
 export interface EnqueueSpinoffRequest {  ticket_ref: string;
   repo: string;
   branch: string;
+  /** A demo's pinned commit, a full sha the client resolved in its checkout. Required for a demo, refused for any other ticket. */
+  base_sha?: string | null | undefined;
+  /** A demo's before commit, a full sha the client resolved; refused for any ticket that is not a demo. */
+  demo_before_sha?: string | null | undefined;
   worktree?: string | null | undefined;
   mode: SpinoffMode;
   brief: string;
@@ -1356,6 +1435,8 @@ export interface EnqueueSpinoffRequest {  ticket_ref: string;
   allow_paused?: string | null | undefined;
   /** OB-2230: is `flake-box` on the client that will launch the builder? Absent reads as present. */
   flake_box?: boolean | null | undefined;
+  /** The client's own `os.hostname()`, checked against the flake holds when the ticket is a flake. Absent checks no host: the server's own host never counts. */
+  host?: string | null | undefined;
   /** OB-1825: `--holder`, who the trail names for the note and the override. Absent means the human. */
   actor?: string | null | undefined;
   /** OB-1991: which leg of a model-trial pair this row is (`a|b`). Absent = not a trial leg. */
@@ -1401,10 +1482,12 @@ export interface SpinoffPlannedFilesResponse {
  * check, directories and globs kept), null when it has none. `record`: one `overlap` decision on the ticket's trail.
  */
 export type SpinoffOverlapRequest =
+  | { op: "scope"; ticket_ref: string; item_id?: string | null }
   | { op: "declared"; refs: Array<{ ticket_ref: string; item_id: string | null }> }
   | { op: "record"; ticket_ref: string; rows: Array<{ ref: string; row: number; paths: string[] }>; note: string | null; actor: string | null };
 
 export type SpinoffOverlapResponse =
+  | { op: "scope"; scope: BuildScope }
   | { op: "declared"; declared: Array<{ ticket_ref: string; files: string[] | null }> }
   | { op: "record"; recorded: boolean };
 
@@ -1483,11 +1566,18 @@ export interface LaunchableResponse {
 }
 
 export interface ClaimSpinoffRequest {
+  claim_version?: number | undefined;
+  base_sha?: string | null | undefined;
+  claim_token?: string | undefined;
   id: number;
   holder?: string | null | undefined;
+  /** The client's own `os.hostname()`, the launching machine, checked against the flake holds when the claim takes flake:slot. Absent checks no host: the server's own host never counts. */
+  host?: string | null | undefined;
 }
 
 export interface ClaimSpinoffResponse {
+  /** Older servers return the queued text without adding current scope. */
+  scope_included?: boolean;
   /** The row the caller now owns, or null when another drain won the conditional update (308). */
   claimed: SpinoffRow | null;
   /** With `claimed`: not launchable (a live foreign hold on its ticket/worktree), and the caller stamps it failed.
@@ -1496,6 +1586,8 @@ export interface ClaimSpinoffResponse {
 }
 
 export interface StampSpinoffRequest {
+  cancel_attempt?: number | undefined;
+  claim_token?: string | undefined;
   id: number;
   outcome: "launched" | "failed";
   worktree?: string | null | undefined;
@@ -1568,6 +1660,7 @@ export interface LandSpinoffResponse {
 }
 
 export interface ReadySpinoffRequest {
+  pr_urls?: string[] | undefined;
   /** The owner's yes to a needs-human build (`--owner-yes`). Without it a row whose recorded verdict is needs-human is a 409. */
   owner_yes?: boolean | undefined;
   /** Spinoff row id. Preferred when the client already resolved the row. */
@@ -1606,6 +1699,8 @@ export interface SendBackSpinoffRequest {
   over_usage?: string | null | undefined;
   /** Who sent it back, for the Decisions trail. A scoped token's user always; absent records "human". */
   actor?: string | null | undefined;
+  /** The client's own `os.hostname()`, the launching machine, checked against the flake holds when the row takes flake:slot again. Absent checks no host: the server's own host never counts. */
+  host?: string | null | undefined;
 }
 
 export interface SendBackSpinoffResponse {
@@ -1620,6 +1715,8 @@ export interface ReopenSpinoffRequest {
   id: number;
   /** Why the land is undone: recorded on the ticket's decisions trail. */
   note: string;
+  /** The client's own `os.hostname()`, the launching machine, checked against the flake holds when the row takes flake:slot again. Absent checks no host: the server's own host never counts. */
+  host?: string | null | undefined;
 }
 
 export interface ReopenSpinoffResponse {
@@ -1636,6 +1733,8 @@ export interface ResumeSpinoffRequest {
   note: string;
   /** Who resumed it, for the Decisions trail. A scoped token's user always; absent records "human". */
   actor?: string | null | undefined;
+  /** The client's own `os.hostname()`, the launching machine, checked against the flake holds when the row takes flake:slot again. Absent checks no host: the server's own host never counts. */
+  host?: string | null | undefined;
 }
 
 export interface ResumeSpinoffResponse {
@@ -1688,6 +1787,7 @@ export interface SpinoffNoteErrorResponse {
 }
 
 export interface ReadySpinoffResponse {
+  answer?: ReadySpinoffResult["answer"];
   row: SpinoffRow;
   already: boolean;
   /** True when this call released at least one builder ticket:/worktree: hold (426). */
@@ -1844,14 +1944,19 @@ export interface WhatsappPrefChatsResponse {
 // `ob google auth` (420) is the DESKTOP half: loopback RUNS on THIS machine; persist via POST /secrets.
 // 1305 adds the HOSTED half (see the /google types below): browser routes guarded by a one-time state.
 
+// An `account` (query `?account=`, or the sync body) names one Google account: `personal` (secret google)
+// or a `google-account-<name>` secret. Omitted, reads cover every account and sync runs them all; the
+// draft routes refuse (400) without it, and read/attachment take the stored row's account.
 export interface GmailSearchQuery {
   q: string;
   limit?: number | undefined;
+  account?: string | undefined;
 }
 
 export interface GmailListQuery {
   limit?: number | undefined;
   since?: string | undefined;
+  account?: string | undefined;
 }
 
 interface GmailHitsResponse {
@@ -1867,6 +1972,7 @@ export interface GmailSyncRequest {
   days?: number | undefined;
   since?: string | undefined;
   max?: number | undefined;
+  account?: string | undefined;
 }
 
 export interface GmailSyncResponse {
@@ -1874,6 +1980,8 @@ export interface GmailSyncResponse {
   skipped: number;
   ingested: number;
   cursor: string | null;
+  /** Each account synced, in order: its counts, or `error` when that account failed and the rest went on. */
+  accounts: GmailAccountSyncResult[];
 }
 
 // 1757: drafts. `POST /gmail/drafts/:id/send` refuses (400) unless the body is `{ "confirm": true, "hash": "<hex>" }`;
@@ -1921,6 +2029,11 @@ export interface AgendaResponse {
 // who can reach this host start a flow and replace the stored token with their own Google account. The
 // callback persists through the same secret path the loopback flow uses.
 
+export interface GoogleAuthUrlRequest {
+  /** The account the token is stored for (default personal); the server keeps it in the minted state. */
+  account?: string | undefined;
+}
+
 export interface GoogleAuthUrlResponse {
   /** Google's consent URL, carrying a freshly minted single-use state. */
   url: string;
@@ -1941,6 +2054,8 @@ export interface ProjectCreateRequest {
   /** OB-2116: the architect title's emoji and display name. */
   icon?: string | null | undefined;
   display_name?: string | null | undefined;
+  /** The team the project joins; required (a project always belongs to a team). */
+  team?: string | null | undefined;
 }
 
 export interface ProjectCreateResponse {
@@ -2014,6 +2129,18 @@ export interface TeamJoinResponse {
   joined: string[];
 }
 
+/** `POST /teams/<team>/move`: one project into the team, out of whatever team it was in. */
+export interface TeamMoveRequest {
+  project: string;
+}
+
+export interface TeamMoveResponse {
+  team: TeamView;
+  project: string;
+  /** The team it was in, or null when it was in none. */
+  from: string | null;
+}
+
 export interface TeamLeaveRequest {
   projects: string[];
 }
@@ -2024,11 +2151,21 @@ export interface TeamLeaveResponse {
 }
 
 // Role runs: one run per team role (`ob role`).
+
+/**
+ * The level of the rules a client uses to open, judge and end a role run. The server refuses a role-run write from a
+ * client that sends a lower level, or none, with `client_too_old`. Bump it in any change to how a client opens, judges
+ * or ends a role run, so every older client is refused and told to update.
+ */
+export const ROLE_CLIENT_LEVEL = 2;
+
 export interface RoleRunMarkRequest {
   role: string;
   t3_host: string;
   /** The machine the run opens on; an older client sends none and the run's machine stays unknown. */
   machine?: string | undefined;
+  /** The client's ROLE_CLIENT_LEVEL; a client that sends none is refused. */
+  role_client?: number | undefined;
 }
 
 export interface RoleRunUpdateRequest {
@@ -2039,6 +2176,10 @@ export interface RoleRunUpdateRequest {
   end_reason?: string | undefined;
   /** Recorded only on a run that has no machine yet. */
   machine?: string | undefined;
+  /** When its thread was first found missing; null clears it. */
+  missing_since?: string | null | undefined;
+  /** The client's ROLE_CLIENT_LEVEL; a client that sends none is refused. */
+  role_client?: number | undefined;
 }
 
 // `ob role tick`'s findings (OS-67), read on the server where the store is.
@@ -2054,6 +2195,29 @@ export interface RoleBriefResponse {
 export interface RoleNoteRequest {
   role: string;
   body: string;
+}
+
+// A role's planned next steps (`ob role next`).
+export interface RoleStepAddRequest {
+  role: string;
+  body: string;
+  ticket?: string | null | undefined;
+}
+
+/** Close a step (`reason`, with `note`), or record one run the tick sent it to (`sent_run`). */
+export interface RoleStepUpdateRequest {
+  role: string;
+  reason?: "done" | "dropped" | undefined;
+  note?: string | null | undefined;
+  sent_run?: number | undefined;
+}
+
+export interface RoleStepResponse {
+  step: RoleStep;
+}
+
+export interface RoleStepsResponse {
+  steps: RoleStep[];
 }
 
 export interface RoleRunResponse {
@@ -2133,6 +2297,20 @@ export interface NightEndRequest {
 }
 export type NightEndResponse = NightEndResult;
 
+// --- /flake (machine holds for flake work) -------------------------------------------------------------------
+
+export interface FlakeHoldsResponse {
+  holds: FlakeHold[];
+}
+export type FlakeHoldRequest = FlakeHoldInput;
+export interface FlakeHoldResponse {
+  hold: FlakeHold;
+}
+export interface FlakeLiftRequest {
+  machine: string;
+}
+export type FlakeLiftResponse = FlakeLiftResult;
+
 export interface ScheduleRunFinishRequest {
   status: "succeeded" | "failed";
   exit_code: number | null;
@@ -2192,8 +2370,40 @@ interface DeployRow {
   result: "ok" | "rolled-back" | "refused";
 }
 
+/** The smoke row for the sha a target serves; null when none was recorded. Absent from an older host. */
+interface DeploySmokeStatus {
+  result: "pass" | "fail" | "error" | "skipped";
+  failed_step: string | null;
+  at: string;
+  verified: boolean;
+}
+
 export interface DeploysResponse {
-  deploys: DeployRow[];
+  deploys: (DeployRow & { smoke?: DeploySmokeStatus | null })[];
+}
+
+export interface DeploySmokeRecordRequest {
+  target: string;
+  sha: string;
+  result: string;
+  /** The failed step, or why the run was skipped (required for skipped). */
+  step?: string | undefined;
+  /** The runner's redacted JSON report, at most 16 KB. */
+  report?: string | undefined;
+  at?: string | undefined;
+}
+
+export interface DeploySmokeRecordResponse {
+  smoke: {
+    target: string;
+    sha: string;
+    result: "pass" | "fail" | "error" | "skipped";
+    failed_step: string | null;
+    report: string | null;
+    at: string;
+  };
+  /** False when a stored row with a newer `at` kept this write out. */
+  applied: boolean;
 }
 
 export interface DeployRecordRequest {
@@ -2268,6 +2478,8 @@ interface DocVersion {
 }
 
 export interface DocResponse extends DocListRow {
+  /** Current version, one plus the number of earlier versions. */
+  version: number;
   body: string;
   status: string;
   created_at: string;
@@ -2282,6 +2494,7 @@ export interface DocCreateRequest {
 }
 
 export interface DocSetRequest {
+  expect_version?: number | undefined;
   title?: string | undefined;
   body?: string | undefined;
 }

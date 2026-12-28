@@ -1,9 +1,11 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { buildStatus } from "../../../cli/src/commands/status.ts";
+import { getItem as findItem } from "../../../cli/src/items.ts";
 import { itemDetail } from "../../../cli/src/detail.ts";
-import { resolveItemId } from "../../../cli/src/refs.ts";
+import { refsFor, resolveItemId } from "../../../cli/src/refs.ts";
 import { TRANSITIONS, type TransitionAction } from "../../../../platform/dashboard-kit/src/server/item-transition.ts";
+import { projectGroups, type ProjectGroup } from "../../../../platform/dashboard-kit/src/server/groups.ts";
 import { queueView, type QueueView } from "../../../../platform/dashboard-kit/src/server/queue.ts";
 import {
   setPriority as setPriorityWrite,
@@ -43,14 +45,42 @@ const needId = (d: { id?: unknown } | undefined): string => {
   return d.id;
 };
 
+/** Every project group (teams with projects, plus Other for teamless projects) for the header Team selector. Read-only. */
+export const getProjectGroups = createServerFn({ method: "GET" }).handler(
+  async (): Promise<ProjectGroup[]> => await projectGroups(await providedStore()),
+);
+
 /** The two lists the home page shows, from the same buildStatus the live snapshot carries. The wayfinder
  *  frontier is not shown here, so it is never fetched for this read. Read-only. */
 export const getHome = createServerFn({ method: "GET" }).handler(async (): Promise<HomeData> => {
   const s = await buildStatus(await providedStore(), async () => []);
   // The client's AgentRow: a needs_review row always has its status (that is how it got in the bucket).
-  const needs_review = s.needs_review.map((a) => ({ id: a.id, ticket: a.ticket, branch: a.branch, status: a.status ?? "", run: a.run ?? null, note: a.note ?? null }));
+  const needs_review = s.needs_review.map((a) => ({
+    id: a.id,
+    ticket: a.ticket,
+    branch: a.branch,
+    status: a.status ?? "",
+    run: a.run ?? null,
+    note: a.note ?? null,
+    team: a.team ?? null,
+  }));
   return { needs_review, focus: s.focus };
 });
+
+/** A missing ticket is a normal 404. Store failures still reach the route error boundary. */
+export const getTicket = createServerFn({ method: "GET" })
+  .validator((d: { id: string }) => ({ id: needId(d) }))
+  .handler(async ({ data }): Promise<ItemDetail | null> => {
+    const store = await providedStore();
+    const row = await findItem(store, data.id);
+    if (!row) return null;
+    const detail = await itemDetail(store, row.id);
+    const refs = await refsFor(store, detail.links.map((link) => link.other));
+    return {
+      ...detail,
+      links: detail.links.map((link) => ({ ...link, other: refs.get(link.other) ?? link.other })),
+    };
+  });
 
 /** The drawer's `ob show`-level detail for one item. Read-only. */
 export const getItem = createServerFn({ method: "GET" })

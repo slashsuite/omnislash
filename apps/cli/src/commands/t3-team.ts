@@ -17,7 +17,7 @@ import { unpinTeamThreads } from "../team-thread.ts";
 import { t3ProjectFor, t3Seam, type AgentRegistry, type T3Seam } from "../t3/dispatch.ts";
 import { adoptRoleRun, endOpenRoleRun, renderStart, startRoleRun, type RoleBackend, type RoleStartOutcome } from "./role.ts";
 
-const TEAM_SUBCOMMANDS = "add|edit|join|leave|list|show|home|rm";
+const TEAM_SUBCOMMANDS = "add|edit|join|move|leave|list|show|home|rm";
 
 /** Where a team's data lives: the store on this machine, or the API. The T3 half is the caller's. */
 export interface TeamBackend {
@@ -28,7 +28,10 @@ export interface TeamBackend {
   /** Null when there is no such team. */
   edit(name: string, patch: { icon?: string; display_name?: string; machines?: string[] }): Promise<TeamView | null>;
   join(name: string, projects: string[]): Promise<{ team: TeamView; joined: string[] }>;
-  leave(projects: string[]): Promise<Array<{ project: string; team: string | null }>>;
+  /** Move one project into the team, out of whatever team it was in. */
+  move(name: string, project: string): Promise<{ team: TeamView; project: string; from: string | null }>;
+  /** Always refused: a project always belongs to a team. */
+  leave(projects: string[]): Promise<never>;
   remove(name: string, force: boolean): Promise<{ team: Team; members: string[]; threads: string[] }>;
   /** Drop an agent row; false when there was none. */
   dropRow(agentId: string): Promise<boolean>;
@@ -214,13 +217,22 @@ export async function runTeam(ctx: TeamRunCtx, backend: TeamBackend): Promise<vo
     else print(`${res.team.name}: ${res.joined.join(", ")} joined; members now ${res.team.members.join(", ")}`);
     return;
   }
+  if (sub === "move") {
+    // `ob t3 team move <project> <team>`: the project first, as in "move this project to that team".
+    const project = ctx.args[2];
+    const team = ctx.args[3];
+    if (!project || !team || ctx.args.length > 4) throw new UsageError("t3 team move requires <project> <team>");
+    const res = await backend.move(team, project);
+    if (ctx.mode === "json") print(JSON.stringify(res, null, 2));
+    else if (ctx.mode === "quiet") print(res.project);
+    else print(`${res.project}: moved to team ${res.team.name}${res.from && res.from !== res.team.name ? ` from ${res.from}` : res.from ? " (already there)" : ""}`);
+    return;
+  }
   if (sub === "leave") {
+    // A project always belongs to a team: leave is refused (the backend names `ob t3 team move`) and changes nothing.
     const projects = ctx.args.slice(2);
     if (projects.length === 0) throw new UsageError("t3 team leave requires <project>...");
-    const left = await backend.leave(projects);
-    if (ctx.mode === "json") print(JSON.stringify({ left }, null, 2));
-    else if (ctx.mode === "quiet") print(left.map((l) => l.project).join("\n"));
-    else print(left.map((l) => (l.team ? `${l.project}: left team ${l.team}` : `${l.project}: was in no team`)).join("\n"));
+    await backend.leave(projects);
     return;
   }
   if (sub === "list") {
@@ -256,15 +268,6 @@ export async function runTeam(ctx: TeamRunCtx, backend: TeamBackend): Promise<vo
   throw new UsageError(`unknown t3 team subcommand '${sub}' (${TEAM_SUBCOMMANDS})`);
 }
 
-/** Take back the team write `ob t3 architect` made for a project in no team: leave the team it joined, or remove the one it made. */
-async function undoTeamWrite(team: string, undo: () => Promise<unknown>): Promise<void> {
-  try {
-    await undo();
-  } catch (err) {
-    warnLine(`could not take back the team write for '${team}': ${err instanceof Error ? err.message : String(err)}`);
-  }
-}
-
 /** The one line `ob t3 <role>` prints on stderr: it is an alias of `ob role start` now. Pure. */
 function roleAliasDeprecation(role: TeamRole, team: string | undefined): string {
   const t = team ?? "<team>";
@@ -276,8 +279,8 @@ function roleAliasDeprecation(role: TeamRole, team: string | undefined): string 
  * aliases of the role run commands. With no flag it starts (or reuses) the role's run, as `ob role start` does; with
  * `--thread` it adopts that live thread as the role's open run; `--remove` ends the open run, as `ob role end` does.
  *
- * With no team (architect only), the team is the one whose home holds the cwd, else the cwd's project's; a project in no team gets a team of one named
- * by its id, with its icon and display name, and the command says so on stdout.
+ * With no team (architect only), the team is the one whose home holds the cwd, else the cwd's project's; a project in no team is
+ * refused, naming `ob t3 team join` (a project always belongs to a team, so the command makes none).
  */
 export async function runRole(ctx: TeamRunCtx, backend: TeamBackend, role: TeamRole, roles: RoleBackend, seam?: T3Seam): Promise<void> {
   const teamArg = ctx.args[1];
@@ -311,9 +314,6 @@ export async function runRole(ctx: TeamRunCtx, backend: TeamBackend, role: TeamR
   }
 
   let team: TeamView;
-  let teamCreated: string | null = null;
-  // How to take back the team write made below for a project in no team, should the run then be refused.
-  let undoTeam: (() => Promise<unknown>) | null = null;
   const repoPath = teamArg ? "" : await backend.cwdRepo();
   const named = teamArg ?? homeTeamOf(repoPath);
   if (named) {
@@ -321,46 +321,20 @@ export async function runRole(ctx: TeamRunCtx, backend: TeamBackend, role: TeamR
   } else {
     const project = projectOfRepo(await backend.projects(), repoPath);
     if (!project) {
-      throw new AppError(`no ob project for ${repoPath}, so there is no team to take; name one (\`ob t3 architect <team>\`) or register the project (\`ob project add\`)`);
+      throw new AppError(`no ob project for ${repoPath}, so there is no team to take; name one (\`ob t3 architect <team>\`) or register the project (\`ob project add <name> --kind <k> --team <team>\`)`);
     }
-    if (project.team_name) {
-      team = await requireTeam(backend, project.team_name);
-    } else {
-      // The run needs the team in place, so a project in no team is given one first.
-      const join = project.id;
-      const existing = await backend.show(join);
-      if (existing) {
-        team = (await backend.join(existing.name, [join])).team;
-        undoTeam = () => backend.leave([join]);
-        teamCreated = `${join} was in no team: joined the existing team '${existing.name}'`;
-      } else {
-        team = await backend.add({
-          name: join,
-          ...(project.icon ? { icon: project.icon } : {}),
-          ...(project.display_name ? { display_name: project.display_name } : {}),
-          projects: [join],
-        });
-        teamCreated = `${join} was in no team: made team '${join}' with it as the only member`;
-        undoTeam = () => backend.remove(join, true);
-      }
+    if (!project.team_name) {
+      // A project always belongs to a team, so the command makes none: the project joins one first.
+      throw new AppError(`project '${project.id}' is in no team; put it in one first: ob t3 team join <team> ${project.id}`);
     }
+    team = await requireTeam(backend, project.team_name);
   }
 
-  let outcome: RoleStartOutcome;
-  try {
-    const s = await lazySeam();
-    outcome = thread ? await adoptRoleRun(roles, team.name, role, thread.trim(), s) : await startRoleRun(roles, team.name, role, s);
-  } catch (err) {
-    // A team this call made or joined is only kept once the run is in place: a refused start leaves the teams as they were.
-    if (undoTeam) await undoTeamWrite(team.name, undoTeam);
-    throw err;
-  }
-  if (ctx.mode === "json") print(JSON.stringify({ ...outcome, team_created: teamCreated !== null }, null, 2));
-  else if (ctx.mode === "quiet") {
-    // stdout stays the one thread id a caller captures; the team line goes to stderr
-    if (teamCreated) warnLine(teamCreated);
-    print(outcome.thread_id);
-  } else print([...(teamCreated ? [teamCreated] : []), renderStart(outcome, ctx.mode)].join("\n"));
+  const s = await lazySeam();
+  const outcome: RoleStartOutcome = thread ? await adoptRoleRun(roles, team.name, role, thread.trim(), s) : await startRoleRun(roles, team.name, role, s);
+  if (ctx.mode === "json") print(JSON.stringify(outcome, null, 2));
+  else if (ctx.mode === "quiet") print(outcome.thread_id);
+  else print(renderStart(outcome, ctx.mode));
   if (outcome.auto_settle_warning) {
     warn(outcome.auto_settle_warning);
     ctx.exit = 1;

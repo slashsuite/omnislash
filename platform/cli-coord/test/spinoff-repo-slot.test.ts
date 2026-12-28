@@ -6,11 +6,10 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
-import { fakeRepoDir, freshDb, freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
+import { fakeRepoDir, freshDb, freshDbPath, runCli, registerTestProject } from "../../../apps/cli/test/helpers.ts";
 import { installFakeT3 } from "../../../apps/cli/test/fake-t3.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { addTags, createItem } from "../../../apps/cli/src/items.ts";
-import { registerProject } from "../../../apps/cli/src/project.ts";
 import { decisionsForItem } from "../../../apps/cli/src/decisions.ts";
 import { PRIORITY_FLAKE, PRIORITY_MEDIUM } from "../../../apps/cli/src/priority.ts";
 import { asStore } from "../../../apps/cli/src/db/store.ts";
@@ -55,7 +54,7 @@ type Db = Parameters<typeof createItem>[0];
 
 /** A ticket in `project` (null: no project), at `priority`, with any tags. */
 async function ticket(db: Db, project: string | null, opts: { priority?: number; tags?: string[] } = {}): Promise<string> {
-  if (project) await registerProject(db, { name: project, kind: "side" });
+  if (project) await registerTestProject(db, { name: project, kind: "side" });
   const id = await createItem(db, { type: "task", title: "A ticket", body: "## Drilled\n- read\n\n## Done when\n- a test", projectId: project });
   const s = asStore(db);
   await s.q.update(s.t.item).set({ priority: opts.priority ?? PRIORITY_MEDIUM }).where(eq(s.t.item.id, id));
@@ -101,6 +100,33 @@ async function holderOf(dbPath: string, key: string): Promise<string | null> {
 }
 
 describe("a dispatch into a project another builder holds", () => {
+  test("opt-in without a verified checkout stays exclusive through handoff, parallel dispatch and drain", async () => {
+    seams();
+    const path = freshDbPath();
+    const repo = fakeRepoDir();
+    const first = await cliTicket(path, "acme");
+    const second = await cliTicket(path, "acme");
+    const db = openDb(path);
+    try {
+      await setConfig(db, "scoped_admission_by_repo", '{"acme":true}');
+      const launch = await dispatch(path, repo, first, "--parallel", "no verified checkout");
+      expect(await liveHold(db, "repo:acme")).not.toBeNull();
+      expect(launch.code).toBe(0);
+      expect(launch.launches).toHaveLength(1);
+      const [row] = await listSpinoffs(db, "launched");
+      await markSpinoffReady(db, row!);
+      expect(await liveHold(db, "repo:acme")).toBeNull();
+      const refused = await dispatch(path, repo, second, "--parallel", "explicit override");
+      expect(refused.launches).toHaveLength(0);
+      expect(refused.err).toContain("protected by row");
+      const drain = await drainSpinoffs(db);
+      expect(drain.launched).toHaveLength(0);
+      expect(await listSpinoffs(db, "pending")).toHaveLength(1);
+    } finally {
+      db.close();
+    }
+  });
+
   test("exits 1 naming the holder and its ticket, and queues nothing", async () => {
     seams();
     const dbPath = freshDbPath();
@@ -115,9 +141,11 @@ describe("a dispatch into a project another builder holds", () => {
 
     const b = await dispatch(dbPath, repo, second);
     expect(b.code).toBe(1);
-    expect(b.err).toContain(`repo:acme held by build-${first} for ${firstRef}; one builder per repo`);
+    expect(b.err).toContain(`repo:acme held by build-${first} for ${firstRef}; one builder per repo by default`);
     expect(b.err).toContain("Nothing was queued");
     expect(b.err).toContain("--parallel '<why>'");
+    expect(b.err).toContain("--parallel does not bypass admission");
+    expect(b.err).toContain(`ob spinoff overlap ${second} --explain-scope`);
     expect(b.launches).toHaveLength(0);
     expect(await rows(dbPath)).toHaveLength(1);
   });
@@ -245,7 +273,7 @@ describe("the claim takes repo:<project id>", () => {
     const second = await ticket(db, "acme");
     const b = await queue(db, repo, second);
     const out = await claimSpinoffRow(db, b.id);
-    expect(out.error).toContain(`repo:acme held by ${builderIdOf(a)} for ${a.ticket_ref}; one builder per repo`);
+    expect(out.error).toContain(`repo:acme held by ${builderIdOf(a)} for ${a.ticket_ref}; one builder per repo by default`);
     // one transaction with ticket: and worktree:, so the refused row took none of its own keys
     expect(await liveHold(db, `ticket:${second.toLowerCase()}`)).toBeNull();
   });

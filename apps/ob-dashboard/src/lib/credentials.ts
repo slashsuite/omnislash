@@ -74,7 +74,7 @@ export function refreshHint(c: CredentialStatus): string {
     case "file":
       return "A file on disk, on the machine that reads it. Write it there and chmod 600.";
     case "keychain":
-      return "It lives in the OS keychain, not in ob. On the server it is a 0600 file named by $OMNISLASH_MASTER_KEY_FILE.";
+      return "It lives in the OS keychain, not in ob. On the server, check the file named by the master key environment variable (mode 0600). See the CLI guide for setup.";
     case "qr":
       // The one refresh a web page completes by SHOWING rather than by collecting (274): the pairing panel
       // at the top of this page renders the QR and the phone does the rest, so nothing is typed in here.

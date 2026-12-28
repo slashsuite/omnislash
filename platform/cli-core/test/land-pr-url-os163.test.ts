@@ -17,6 +17,7 @@ import { asStore, type Store } from "../../../apps/cli/src/db/store.ts";
 import { orm } from "../../../apps/cli/src/db/orm.ts";
 import { item, spinoff } from "../../../apps/cli/src/db/schema.ts";
 import { addTags, createItem } from "../../../apps/cli/src/items.ts";
+import { __setSh as stubTracker, workHasLanded } from "../../../apps/cli/src/tracker-link.ts";
 import { closeAndLand } from "../../../apps/cli/src/close.ts";
 import { DECISION_SOURCE, DECISION_TYPE } from "../../../apps/cli/src/decisions.ts";
 import { eventsForItemFor } from "../../../apps/cli/src/events.ts";
@@ -153,7 +154,7 @@ describe("the local land paths record the merged PR (OS-163)", () => {
   test("a spike close retires the row as failed and records no pr_url", async () => {
     stubGh([{ url: PR }]);
     const { store, id, rowId } = await seed({ spike: true });
-    const r = await closeAndLand(store, id, {}, {}, localMergedPrUrl(store));
+    const r = await closeAndLand(store, id, { ownerYes: true }, {}, localMergedPrUrl(store));
     expect(r.ended).toHaveLength(1);
     expect((await getSpinoffRow(store, rowId))!.status).toBe("failed");
     expect(await landedPayload(store, id)).toBeNull();
@@ -210,6 +211,67 @@ describe("the local land paths record the merged PR (OS-163)", () => {
     expect((await landedPayload(asStore(openDb(c.path)), c.id))!.pr_url).toBeUndefined();
     expect(ghCalls).toEqual([]);
   });
+});
+
+test.each(["local", "api"])("%s reconcile ignores a spike landing commit and ends only a closed spike", async (mode) => {
+  stubGh([]);
+  const { db, store, id, rowId, path } = await seed({ spike: true, status: "launched" });
+  const { transport, bodies } = serverTransport(store);
+  const ref = (await getSpinoffRow(store, rowId))!.ticket_ref;
+  const subject = `feat(${ref}): sample change`;
+  expect(workHasLanded(ref, { commits: [{ sha: "abc", subject, body: "" }] })).toBe(true);
+  let reads = 0;
+  const restore = stubTracker((cmd) => {
+    if (cmd.includes("log") && cmd.includes("origin/main")) {
+      reads++;
+      return { ok: true, out: `abc\x1f${subject}\x1f\x1e`, err: "" };
+    }
+    return { ok: false, out: "", err: "unused" };
+  });
+  try {
+    const reconcile = () => runCli(path, ["spinoff", "reconcile"], mode === "api" ? apiDeps(transport) : {});
+    expect((await reconcile()).code).toBe(0);
+    expect(reads).toBeGreaterThan(0);
+    expect((await getSpinoffRow(store, rowId))?.status).toBe("launched");
+    orm(db).update(item).set({ status: "done" }).where(eq(item.id, id)).run();
+    expect((await reconcile()).code).toBe(0);
+    expect(await getSpinoffRow(store, rowId)).toMatchObject({ status: "failed", error: "spike: closed" });
+    expect(bodies.some((b) => String(b.path).endsWith("/spinoffs/land"))).toBe(false);
+  } finally {
+    restore();
+    db.close();
+  }
+});
+
+test.each(["local", "api"])("%s reconcile checks the legacy ticket path even when the numeric id belongs to a done item", async (mode) => {
+  stubGh([]);
+  const { db, store, id, rowId, path } = await seed({ status: "launched" });
+  orm(db).update(item).set({ status: "done" }).where(eq(item.id, id)).run();
+  const spike = await createItem(db, { type: "task", title: "open investigation", body: `wayfinder/tickets/${id}-sample.md` });
+  await addTags(db, spike, ["spike"]);
+  orm(db).update(spinoff).set({ ticket_ref: id, item_id: null }).where(eq(spinoff.id, rowId)).run();
+  const { transport, bodies } = serverTransport(store);
+  const result = await runCli(path, ["spinoff", "reconcile"], mode === "api" ? apiDeps(transport) : {});
+  expect(bodies.some((b) => String(b.path).endsWith("/spinoffs/land"))).toBe(false);
+  expect(result.code).toBe(0);
+  expect((await getSpinoffRow(store, rowId))?.status).toBe("launched");
+  db.close();
+});
+
+test("API reconcile accepts a concurrent spike close without replacing its note", async () => {
+  stubGh([]);
+  const { db, store, id, rowId, path } = await seed({ spike: true, status: "launched" });
+  orm(db).update(item).set({ status: "done" }).where(eq(item.id, id)).run();
+  const { transport } = serverTransport(store);
+  const result = await runCli(path, ["spinoff", "reconcile"], apiDeps(async (req) => {
+    if (req.url.endsWith("/spinoffs/stamp")) {
+      orm(db).update(spinoff).set({ status: "failed", error: "spike: answered" }).where(eq(spinoff.id, rowId)).run();
+    }
+    return transport(req);
+  }));
+  expect(result.code).toBe(0);
+  expect((await getSpinoffRow(store, rowId))?.error).toBe("spike: answered");
+  db.close();
 });
 
 describe("the API land paths carry the PR the client read (OS-163)", () => {

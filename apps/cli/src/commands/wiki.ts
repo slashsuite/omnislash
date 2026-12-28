@@ -18,7 +18,7 @@ import { checkoutCandidates } from "../dev-folders.ts";
 import { AppError, UsageError } from "../errors.ts";
 import { listProjects, type Project } from "../project.ts";
 import { asStore, type Store } from "../db/store.ts";
-import { hasProjectRulesFile } from "../repo-private.ts";
+import { dirFromFile, hasProjectRulesFile } from "../repo-private.ts";
 import { displayRef } from "../refs.ts";
 import { isClosedStatus, NON_QUEUE_TYPES } from "../status.ts";
 import { priorityName, PRIORITY_NONE } from "../priority.ts";
@@ -47,23 +47,37 @@ function gitCheckoutOf(start: string): string | null {
   }
 }
 
+/** Where the wiki-dir file is read from: `OMNISLASH_WIKI_DIR_FILE`, else `~/.omnislash_wiki_dir`. */
+function wikiDirFilePath(): string {
+  return process.env.OMNISLASH_WIKI_DIR_FILE?.trim() || join(homedir(), ".omnislash_wiki_dir");
+}
+
+/** The default wiki named by the wiki-dir file, or null when there is no file (an error when it names a bad path). */
+function wikiDirFromFile(): string | null {
+  return dirFromFile(wikiDirFilePath(), "the wiki directory");
+}
+
 /**
- * The wiki directory the read commands use. `OB_WIKI_DIR` overrides it (tests). Otherwise the `wiki/` of the git
- * checkout containing the current directory when that checkout carries the wiki and this command's source, else the
- * wiki next to the running source.
+ * The wiki directory the read commands and `ob wiki refresh` use. `OB_WIKI_DIR` overrides it. Otherwise the
+ * `wiki/` of the git checkout containing the current directory when that checkout carries the wiki and this
+ * command's source, else the directory the wiki-dir file names (`~/.omnislash_wiki_dir`, moved by
+ * `OMNISLASH_WIKI_DIR_FILE`), else the wiki next to the running source.
  */
 export function wikiDir(): string {
   const override = process.env.OB_WIKI_DIR;
   if (override) return resolve(override);
   const here = gitCheckoutOf(process.cwd());
   if (here && isOmnislashCheckout(here)) return join(here, "wiki");
+  const fromFile = wikiDirFromFile();
+  if (fromFile) return fromFile;
   return resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..", "wiki");
 }
 
 /**
  * The wiki `ob wiki log` writes (OS-133, OB-2007): `OB_WIKI_DIR`, else the `wiki/` of the git checkout you stand in,
  * whatever it carries, never the one the core runs from (the core runs from omnislash, so the source check above sent
- * an entry logged from omnibus into omnislash). Outside any checkout with a `wiki/` it refuses and writes nothing.
+ * an entry logged from another repo into omnislash), else the directory the wiki-dir file names. With neither it
+ * refuses and writes nothing.
  */
 function logWikiDir(): string {
   const override = process.env.OB_WIKI_DIR;
@@ -71,8 +85,10 @@ function logWikiDir(): string {
   const here = gitCheckoutOf(process.cwd());
   const dir = here && join(here, "wiki");
   if (dir && existsSync(dir) && statSync(dir).isDirectory()) return dir;
+  const fromFile = wikiDirFromFile();
+  if (fromFile) return fromFile;
   const where = here ? `${here} has no wiki/` : `${process.cwd()} is in no git checkout`;
-  throw new AppError(`ob wiki log writes into the checkout you stand in, and ${where}. Run it from the checkout whose wiki/incidents the entry belongs in (omnibus)`);
+  throw new AppError(`ob wiki log writes into the checkout you stand in, and ${where}. Run it from the checkout whose wiki/incidents the entry belongs in, or write a default wiki directory into ${wikiDirFilePath()}`);
 }
 
 function pageFile(kind: "projects" | "topics", name: string): string {

@@ -50,6 +50,7 @@ async function requireItem(db: Database | Store, id: string) {
 
 /** OB-2004: a reference document is not work, so no workflow move applies to it. */
 function refuseReference(it: { id: string; type: string }): void {
+  if (it.type === "planning") throw new AppError("use ob plan resolve or ob plan reopen for planning items");
   if (it.type === "reference") {
     throw new AppError(`item '${it.id}' is a reference document, not a task: it has no status to move (see 'ob doc')`);
   }

@@ -36,7 +36,7 @@ const GREEN_PR_HEAD = "a".repeat(40);
  * about the readying note of a real build. Every other command goes to the test's own fake.
  */
 export function __setShGreenPr(fn: Sh): () => void {
-  const open = [{ number: 1, url: "https://github.com/o/r/pull/1", headRefOid: GREEN_PR_HEAD, statusCheckRollup: [{ __typename: "CheckRun", name: "gate", status: "COMPLETED", conclusion: "SUCCESS" }] }];
+  const open = [{ number: 1, url: "https://github.com/o/r/pull/1", baseRefName: "main", mergeable: "MERGEABLE", headRefOid: GREEN_PR_HEAD, statusCheckRollup: [{ __typename: "CheckRun", name: "gate", status: "COMPLETED", conclusion: "SUCCESS" }] }];
   return rawSetSh((cmd, cwd, timeoutMs) =>
     isPrList(cmd)
       ? { ok: true, err: "", out: JSON.stringify(open) }

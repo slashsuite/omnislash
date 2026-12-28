@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+# mac-flake-box: loop a test under CPU load on a machine with no flake box (macOS), so that neither the load
+# nor the test can outlive this script. Bash 3.2 compatible; runs on macOS and Linux. Needs perl.
+#
+# Every load process and the command's watcher take this script's PID as an argument and exit as soon as their
+# parent is no longer that PID, so a kill of any kind (SIGKILL included) frees them within a moment. A cap
+# (default 30 minutes) is the second guard.
+
+VERSION=1
+
+usage() {
+  cat <<'EOF'
+usage: mac-flake-box [--load N] [--cap SECONDS] [--no-stdin-watch] -- <command...>
+
+Runs <command> in its own process group beside N busy load processes, all at the same priority (the
+point is to starve the test). When the box ends, by any signal or when its stdin closes, the load and
+the command's process group end with it. It exits with the command's exit status.
+
+  --load N          load processes (default 4, or half the CPUs when that is less). This is the knob. At most half the CPUs: the cap is
+                    deliberate, so the machine stays usable for everyone else.
+  --cap SECONDS     the load and the command end after this long (default 1800).
+  --no-stdin-watch  do not end when stdin reaches EOF.
+
+Over ssh, run it as: ssh -tt <host> ~/.local/bin/mac-flake-box --load 4 -- <command>
+(-tt gives a pty, so a dropped connection sends SIGHUP; the stdin watch covers the rest).
+Never start yes, busy loops or stress by hand.
+EOF
+}
+
+load=""
+cap=1800
+stdin_watch=1
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --load) [ $# -ge 2 ] || { usage >&2; exit 2; }; load="$2"; shift 2 ;;
+    --cap) [ $# -ge 2 ] || { usage >&2; exit 2; }; cap="$2"; shift 2 ;;
+    --no-stdin-watch) stdin_watch=0; shift ;;
+    -h|--help) usage; exit 0 ;;
+    --) shift; break ;;
+    *) echo "mac-flake-box: unknown argument: $1" >&2; usage >&2; exit 2 ;;
+  esac
+done
+if [ $# -eq 0 ]; then usage >&2; exit 2; fi
+case "$load" in *[!0-9]*) echo "mac-flake-box: --load needs a whole number" >&2; exit 2 ;; esac
+case "$cap" in ''|*[!0-9]*) echo "mac-flake-box: --cap needs a whole number of seconds" >&2; exit 2 ;; esac
+if [ "$cap" -lt 1 ]; then echo "mac-flake-box: --cap must be at least 1" >&2; exit 2; fi
+command -v perl >/dev/null 2>&1 || { echo "mac-flake-box: perl is not on PATH" >&2; exit 2; }
+
+if [ "$(uname -s)" = Darwin ]; then ncpu=$(sysctl -n hw.ncpu); else ncpu=$(getconf _NPROCESSORS_ONLN); fi
+max=$((ncpu / 2))
+[ "$max" -lt 1 ] && max=1
+if [ -z "$load" ]; then load=4; [ "$load" -gt "$max" ] && load=$max; fi
+if [ "$load" -gt "$max" ]; then
+  echo "mac-flake-box: --load $load is more than half of the $ncpu CPUs (at most $max)" >&2
+  exit 2
+fi
+
+box=$$
+echo "mac-flake-box $VERSION pid $box"
+
+load_pids=""
+cmd_pid=""
+watch_pids=""
+
+cleanup() {
+  trap - EXIT INT TERM HUP
+  for p in $load_pids; do kill -KILL "$p" 2>/dev/null; done
+  # TERM, not KILL: the command's watcher kills the command's group, then exits.
+  [ -n "$cmd_pid" ] && kill -TERM "$cmd_pid" 2>/dev/null
+  for p in $watch_pids; do kill -KILL "$p" 2>/dev/null; done
+}
+on_signal() {
+  cleanup
+  exit "$1"
+}
+trap cleanup EXIT
+trap 'on_signal 130' INT
+trap 'on_signal 143' TERM
+trap 'on_signal 129' HUP
+
+exec 3<&0
+
+# The load: each process spins while its parent is still this box, and the alarm ends it at the cap.
+i=0
+while [ "$i" -lt "$load" ]; do
+  perl -e 'alarm shift; 1 while getppid == $ARGV[0]' "$cap" "$box" </dev/null 3<&- &
+  load_pids="$load_pids $!"
+  i=$((i + 1))
+done
+
+# The command, in its own process group, under a watcher that is a direct child of the box. The watcher
+# forks the command, so no command process exists without it: when the box is gone (re-parented), the cap is
+# up or the box sends TERM, it kills the command's group; otherwise it exits with the command's status.
+perl -e '
+  my $box = pop @ARGV; my $cap = shift @ARGV;
+  my $c;
+  # Set before the fork, so no TERM or HUP (a hangup sent to the box'"'"'s group) can end the watcher alone.
+  my $gone = sub { if ($c) { kill "KILL", -$c; kill "KILL", $c } exit $_[0] };
+  $SIG{TERM} = sub { $gone->(143) };
+  $SIG{HUP} = sub { $gone->(129) };
+  $c = fork;
+  die "mac-flake-box: fork: $!\n" unless defined $c;
+  if ($c == 0) {
+    setpgrp(0, 0);
+    $SIG{INT} = $SIG{QUIT} = "DEFAULT"; # a background job starts with them ignored; the test must not
+    $SIG{TERM} = $SIG{HUP} = "DEFAULT";
+    exec { $ARGV[0] } @ARGV or die "mac-flake-box: cannot run $ARGV[0]: $!\n";
+  }
+  setpgrp($c, $c);
+  my $end = time + $cap;
+  while (1) {
+    if (waitpid($c, 1) == $c) { kill "KILL", -$c; exit($? & 127 ? 128 + ($? & 127) : $? >> 8) }
+    $gone->(137) if getppid != $box || time >= $end;
+    select undef, undef, undef, 0.1;
+  }
+' "$cap" "$@" "$box" </dev/null 3<&- &
+cmd_pid=$!
+
+# The stdin watch: EOF on stdin (the ssh connection dropped) ends the box as SIGHUP does.
+if [ "$stdin_watch" = 1 ]; then
+  perl -e '
+    my $box = shift;
+    while (getppid == $box) {
+      my $r = ""; vec($r, fileno(STDIN), 1) = 1;
+      if (select($r, undef, undef, 0.2) > 0) { last unless sysread(STDIN, my $buf, 4096); }
+    }
+    kill "HUP", $box if getppid == $box;
+  ' "$box" <&3 &
+  watch_pids="$!"
+fi
+exec 3<&-
+
+wait "$cmd_pid"
+status=$?
+cleanup
+exit "$status"

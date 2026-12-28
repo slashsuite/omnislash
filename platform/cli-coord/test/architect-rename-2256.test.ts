@@ -50,7 +50,7 @@ describe("handoff, gateable, show, sendback and spike text (OB-2256 Done when 4)
       formatSpikeReport(row, { committed: true, prUrl: "https://example.test/pr/1" }),
     ];
     for (const n of notes) expect(n).not.toMatch(PLANNER);
-    expect(formatSpikeReport(row)).toContain("the sentinel reads the answers");
+    expect(formatSpikeReport(row)).toContain("waits on the owner's review");
   });
 
   test("the gateable and show note-error line, and the note outcomes, never say planner", () => {

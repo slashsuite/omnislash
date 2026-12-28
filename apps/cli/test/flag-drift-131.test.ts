@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { freshDbPath, runCli } from "./helpers.ts";
+import { addProject } from "./helpers.ts";
 
 // 131 — CLI flag drift resolution.
 //   list  --mine : removed (single-user tracker; the flag was inert).
@@ -15,7 +16,7 @@ describe("list --mine is removed (131)", () => {
 
   test("plain list still works", async () => {
     const db = freshDbPath();
-    await runCli(db, ["project", "add", "proj", "--kind", "side"]);
+    await addProject((a) => runCli(db, a), "proj", "--kind", "side");
     await runCli(db, ["add", "a task", "--project", "proj", "-q"]);
     const r = await runCli(db, ["list", "--json"]);
     expect(r.code).toBe(0);

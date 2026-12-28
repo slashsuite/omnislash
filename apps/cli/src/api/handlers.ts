@@ -7,12 +7,12 @@
 //
 // Nothing here reads a request, a header or a token; nothing here formats output. Routing and auth are in
 // server.ts, and the human-readable rendering stays in the CLI where it belongs.
+import { releaseRegister, type RegisterFilter } from "../releases.ts";
 import { builderIdOf, refKey } from "../../../../platform/cli-coord/src/clean-repo.ts";
 import { recordNoFlakeSlot, refuseHeldFlakeSlot } from "../../../../platform/cli-coord/src/spinoff-flake.ts";
 import { recordParallel, refuseHeldRepoSlot } from "../../../../platform/cli-coord/src/spinoff-repo-slot.ts";
 import { pausedRowReason, recordAllowPaused, refusePausedProject } from "../../../../platform/cli-coord/src/spinoff-paused.ts";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Store } from "../db/store.ts";
 import { AppError, UsageError } from "../errors.ts";
@@ -21,6 +21,7 @@ import {
    addTags,
    appendNote,
   clearTriage,
+  assertGenericCreate,
   createItem,
   deleteItem,
   editItem,
@@ -38,7 +39,7 @@ import { itemDetail } from "../detail.ts";
 import { snapshotFrom, WHATSAPP_STATUS_CAP, WHATSAPP_STATUS_DEFAULT, WHATSAPP_THREAD_CAP, WHATSAPP_THREAD_DEFAULT } from "../realtime.ts";
 import { listWorklist, nextWorklist, type ItemQuery } from "../worklist.ts";
 import { searchItemIds } from "../search.ts";
-import { getFocusProject, getConfig, setConfig, deleteConfig, allConfig } from "../config.ts";
+import { getFocusProject, getConfig, setConfig, deleteConfig, allConfig, validateOutputStyleWrite } from "../config.ts";
 import { buildStatus } from "../commands/status.ts";
 import {
   candidatePairs,
@@ -84,7 +85,7 @@ import {
   resetAgentsAndLeases,
   setAgentRun,
 } from "../../../../platform/cli-coord/src/agent.ts";
-import { declaredFilesFor, plannedFilesFor, recordSpinoffCheck, refuseUncheckedDispatch } from "../../../../platform/cli-coord/src/spinoff-check.ts";
+import { buildScopeFor, declaredFilesFor, plannedFilesFor, recordSpinoffCheck, refuseUncheckedDispatch } from "../../../../platform/cli-coord/src/spinoff-check.ts";
 import { recordOverlap } from "../../../../platform/cli-coord/src/spinoff-overlap.ts";
 import {
   agentLauncherMap,
@@ -124,15 +125,16 @@ import { isSpikeTagged } from "../../../../platform/cli-coord/src/spinoff-spike.
 import { runTrialOp } from "../../../../platform/cli-coord/src/spinoff-trial.ts";
 import { tierFitOf, type SpinoffEffort, type SpinoffTier } from "../t3/dispatch.ts";
 import { spinoffLive as readSpinoffLive, type SpinoffLive } from "../../../../platform/cli-coord/src/spinoff-live.ts";
-import { spinoffRowsServingItem } from "../../../../platform/cli-coord/src/spinoff-item.ts";
+import { spinoffRowsServingItem, ticketItemIdFor } from "../../../../platform/cli-coord/src/spinoff-item.ts";
 import { toStoredSpinoffStatus } from "../../../../platform/cli-coord/src/spinoff-vocab.ts";
 import { claimTicketLease, finishAgent, legTicketFor } from "../../../../platform/cli-coord/src/agent-register.ts";
-import { getProject, UnknownTeamError } from "../project.ts";
+import { getProject, UnknownTeamError, unknownProjectRefusal } from "../project.ts";
 import {
   addTeam,
   editTeam,
   getTeam,
   joinTeam,
+  moveProject,
   leaveTeam,
   teamInUseRefusal,
   teamView,
@@ -142,6 +144,7 @@ import {
   removeTeam,
 } from "../team.ts";
 import { markRoleNoteShown, markRoleRun, openRoleRuns, parseEndReason, updateRoleRun, writeRoleNote } from "../role-run.ts";
+import { addRoleStep, closeRoleStep, markRoleStepSent, openRoleSteps, parseCloseReason } from "../role-step.ts";
 import { roleBriefStoreFacts } from "../role-brief.ts";
 import { tickFindings } from "../role-tick.ts";
 import type { DispatchUsage } from "../usage-gate.ts";
@@ -167,6 +170,7 @@ import {
 } from "../../../../platform/cli-sources/src/google-hosted.ts";
 import {
   CREDENTIAL_NAMES,
+  credentialSpecFor,
   credentialInventory,
   redactDetail,
   runCredentialCheck,
@@ -271,6 +275,7 @@ import type {
   TagsRequest,
   TagsResponse,
   TrackerMoveRequest,
+  TriageRejectRequest,
   TrackerMoveResponse,
   ConfigResponse,
   ConfigSetRequest,
@@ -310,6 +315,8 @@ import type {
   TeamEditRequest,
   TeamJoinRequest,
   TeamJoinResponse,
+  TeamMoveRequest,
+  TeamMoveResponse,
   TeamLeaveRequest,
   TeamLeaveResponse,
   TeamRemoveResponse,
@@ -320,6 +327,10 @@ import type {
   RoleBriefResponse,
   RoleTickResponse,
   RoleNoteRequest,
+  RoleStepAddRequest,
+  RoleStepResponse,
+  RoleStepsResponse,
+  RoleStepUpdateRequest,
   RoleMessageRequest,
   RoleMessageResponse,
   RoleMessagesResponse,
@@ -333,6 +344,8 @@ import type {
   JobsResponse,
   DeploysResponse,
   DeployRecordRequest,
+  DeploySmokeRecordRequest,
+  DeploySmokeRecordResponse,
   DeployRecordResponse,
   AlertsResponse,
   AlertSnoozeRequest,
@@ -370,7 +383,20 @@ import { latestPerChat, recentWhatsapp, searchWhatsapp, threadPageForChat } from
 import { fetchWhatsappMedia } from "../../../../platform/cli-whatsapp/src/whatsapp/media.ts";
 import { fetchWhatsappAvatar } from "../../../../platform/cli-whatsapp/src/whatsapp/avatar.ts";
 import { transcribeWhatsappMessage, type SttEngine } from "../../../../platform/cli-whatsapp/src/whatsapp/transcribe.ts";
-import { recentEmail, searchEmail, syncGmail } from "../../../../platform/cli-sources/src/ingest/gmail.ts";
+import {
+  recentEmail,
+  resolveMessageAccount,
+  searchEmail,
+  syncGmailAccounts,
+  type GmailClientSource,
+} from "../../../../platform/cli-sources/src/ingest/gmail.ts";
+import {
+  assertAccountName,
+  googleSecretName,
+  PERSONAL_ACCOUNT,
+  requireGoogleAccount,
+  resolveGoogleAccount,
+} from "../../../../platform/cli-sources/src/google-accounts.ts";
 import { agendaToday, syncCalendar } from "../../../../platform/cli-sources/src/ingest/calendar.ts";
 import { mergeGoogleToken, previousGoogleToken, type GmailDraftClient, type GoogleClient } from "../../../../platform/cli-sources/src/google.ts";
 import {
@@ -489,7 +515,10 @@ export async function configRead(store: Store, key: string | null): Promise<Conf
 /** `ob config set <k> <v>`: the server stays the source of truth, so the write is a plain upsert. */
 export async function configSet(store: Store, req: ConfigSetRequest): Promise<ConfigSetResponse> {
   if (req.value === null) await deleteConfig(store, req.key);
-  else await setConfig(store, req.key, req.value);
+  else {
+    validateOutputStyleWrite(req.key, req.value);
+    await setConfig(store, req.key, req.value);
+  }
   return { key: req.key, value: req.value };
 }
 
@@ -659,7 +688,7 @@ export async function focusSet(store: Store, req: FocusRequest): Promise<FocusRe
   const name = req.project?.trim();
   if (!name) throw new ApiFault("invalid_request", 400, "focus set requires a project");
   const project = await getProject(store, name);
-  if (!project) throw new ApiFault("not_found", 404, `no project '${name}' (create it with: ob project add ${name} --kind <k>)`);
+  if (!project) throw new ApiFault("not_found", 404, `no project '${name}' (create it with: ob project add ${name} --kind <k> --team <team>)`);
   await setConfig(store, "focus_project", project.id);
   return { focus_project: project.id };
 }
@@ -701,11 +730,11 @@ export async function triageClear(store: Store, id: string): Promise<TriageActio
  * a second door to the same move, and a half-close (flag cleared, item still open) is exactly the state the
  * local command never leaves.
  */
-export async function triageReject(store: Store, id: string): Promise<TrackerMoveResponse> {
+export async function triageReject(store: Store, id: string, req: TriageRejectRequest = {}): Promise<TrackerMoveResponse> {
   id = (await requireItem(store, id)).id;
   // OB-1928: the same close door as `/close`: validated, on the trail, clears the flag, lands the spinoff
   // rows, then mirrors onto the linked issue (a GitHub failure is `issue_error`, never a 500).
-  const marked = await closeAndLand(store, id);
+  const marked = await closeAndLand(store, id, { note: req.note, actor: req.actor, ownerYes: req.owner_yes });
   if (marked.error) console.error(`spinoff: ${id} closed, but its spinoff rows were not marked landed: ${marked.error}`);
   return trackerMove(store, id, "closed", { github: true });
 }
@@ -824,30 +853,46 @@ export async function whatsappTranscribe(
 // tests inject a fixture and never hit Google; production leaves it undefined and the ingest layer
 // builds HttpGoogleClient from secret `google` (or the host token file).
 
-/** `ob gmail search <query>`: FTS over ingested email. */
+/** A test seam: one client for every account, or one per account. Production passes nothing. */
+type PerAccount<T> = T | ((account: string) => T);
+
+async function draftClient(store: Store, account: string, client?: PerAccount<GmailDraftClient>): Promise<GmailDraftClient> {
+  if (typeof client === "function") return client(account);
+  return client ?? (await gmailDraftClientFor(store, { account }));
+}
+
+/** `ob gmail search <query>`: FTS over ingested email, all accounts or the one `account`. */
 export async function gmailSearch(store: Store, query: GmailSearchQuery): Promise<GmailSearchResponse> {
-  const hits = await searchEmail(store, query.q, query.limit ?? 20);
+  if (query.account) await resolveGoogleAccount(store, query.account);
+  const hits = await searchEmail(store, query.q, query.limit ?? 20, query.account);
   return { hits };
 }
 
-/** `ob gmail list [--limit] [--since]`: most-recent ingested email. */
+/** `ob gmail list [--limit] [--since] [--account]`: most-recent ingested email. */
 export async function gmailList(store: Store, query: GmailListQuery): Promise<GmailListResponse> {
-  const hits = await recentEmail(store, { since: query.since, limit: query.limit ?? 20 });
+  if (query.account) await resolveGoogleAccount(store, query.account);
+  const hits = await recentEmail(store, { since: query.since, limit: query.limit ?? 20, account: query.account });
   return { hits };
 }
 
-/** `ob gmail sync`: poll Gmail on THIS host using secret `google`. `client` is the test seam. */
+/** `ob gmail sync`: poll every account (or `req.account`) on THIS host. `client` is the test seam. */
 export async function gmailSync(
   store: Store,
   req: GmailSyncRequest = {},
-  client?: GoogleClient,
+  client?: GmailClientSource,
 ): Promise<GmailSyncResponse> {
-  return syncGmail(store, req, client);
+  if (req.account) await resolveGoogleAccount(store, req.account);
+  return syncGmailAccounts(store, req, client);
 }
 
-/** `ob gmail read <id>`: one message's headers, text and attachment list. Read-only. */
-export async function gmailMessageRead(store: Store, id: string, client?: GmailDraftClient): Promise<GmailMessageRead> {
-  return readGmailMessage(client ?? (await gmailDraftClientFor(store)), id);
+/** `ob gmail read <id>`: one message's headers, text and attachment list, through the row's account. */
+export async function gmailMessageRead(
+  store: Store,
+  id: string,
+  client?: PerAccount<GmailDraftClient>,
+  account?: string,
+): Promise<GmailMessageRead> {
+  return readGmailMessage(await draftClient(store, await resolveMessageAccount(store, id, account), client), id);
 }
 
 /** `ob gmail attachment <id>`: the attachments' bytes (all, or the one `name`). The CLI saves them. */
@@ -855,33 +900,44 @@ export async function gmailMessageAttachments(
   store: Store,
   id: string,
   name?: string,
-  client?: GmailDraftClient,
+  client?: PerAccount<GmailDraftClient>,
+  account?: string,
 ): Promise<GmailAttachmentsResult> {
-  return fetchGmailAttachments(client ?? (await gmailDraftClientFor(store)), id, name);
+  return fetchGmailAttachments(await draftClient(store, await resolveMessageAccount(store, id, account), client), id, name);
 }
 
-/** `ob gmail draft`: create a Gmail DRAFT on THIS host. Never sends. `client` is the test seam. */
+/** `ob gmail draft --account <name>`: create a Gmail DRAFT on THIS host. Never sends. */
 export async function gmailDraftCreate(
   store: Store,
   req: GmailDraftRequest,
-  client?: GmailDraftClient,
+  client?: PerAccount<GmailDraftClient>,
+  account?: string,
 ): Promise<GmailDraftPreview> {
-  return createGmailDraft(client ?? (await gmailDraftClientFor(store)), req);
+  const a = await requireGoogleAccount(store, account, "draft");
+  return createGmailDraft(await draftClient(store, a, client), req);
 }
 
-/** OB-1750 `ob gmail drafts`: the newest drafts with their recipients and subjects. Reads only. */
-export async function gmailDraftList(store: Store, limit?: number, client?: GmailDraftClient): Promise<{ drafts: GmailDraftPreview[] }> {
-  return { drafts: await listGmailDrafts(client ?? (await gmailDraftClientFor(store)), limit) };
+/** OB-1750 `ob gmail drafts --account <name>`: the newest drafts with their recipients and subjects. Reads only. */
+export async function gmailDraftList(
+  store: Store,
+  limit?: number,
+  client?: PerAccount<GmailDraftClient>,
+  account?: string,
+): Promise<{ drafts: GmailDraftPreview[] }> {
+  const a = await requireGoogleAccount(store, account, "drafts");
+  return { drafts: await listGmailDrafts(await draftClient(store, a, client), limit) };
 }
 
-/** OB-1750 `ob gmail draft-edit <id>`: replace fields of an EXISTING draft in place. Never sends. */
+/** OB-1750 `ob gmail draft-edit <id> --account <name>`: replace fields of an EXISTING draft in place. Never sends. */
 export async function gmailDraftEdit(
   store: Store,
   id: string,
   edit: GmailDraftEdit,
-  client?: GmailDraftClient,
+  client?: PerAccount<GmailDraftClient>,
+  account?: string,
 ): Promise<GmailDraftPreview> {
-  return editGmailDraft(client ?? (await gmailDraftClientFor(store)), id, edit);
+  const a = await requireGoogleAccount(store, account, "draft-edit");
+  return editGmailDraft(await draftClient(store, a, client), id, edit);
 }
 
 /** OB-1750 `ob gmail draft-delete <id> --confirm`: remove a draft outright. `confirm` must be literally true. */
@@ -889,29 +945,39 @@ export async function gmailDraftDelete(
   store: Store,
   id: string,
   confirm: boolean,
-  client?: GmailDraftClient,
+  client?: PerAccount<GmailDraftClient>,
+  account?: string,
 ): Promise<GmailDeleteDraftResult> {
-  return deleteGmailDraft(client ?? (await gmailDraftClientFor(store)), id, confirm);
+  const a = await requireGoogleAccount(store, account, "draft-delete");
+  return deleteGmailDraft(await draftClient(store, a, client), id, confirm);
 }
 
 /** `ob gmail send-draft <id>` without --confirm reads this: what WOULD be sent. */
-export async function gmailDraftShow(store: Store, id: string, client?: GmailDraftClient): Promise<GmailDraftPreview> {
-  return showGmailDraft(client ?? (await gmailDraftClientFor(store)), id);
+export async function gmailDraftShow(
+  store: Store,
+  id: string,
+  client?: PerAccount<GmailDraftClient>,
+  account?: string,
+): Promise<GmailDraftPreview> {
+  const a = await requireGoogleAccount(store, account, "draft-delete or send-draft");
+  return showGmailDraft(await draftClient(store, a, client), id);
 }
 
 /**
- * `ob gmail send-draft <id> --confirm --hash <hex>`: send an EXISTING draft. `confirm` must be literally
- * true, and OB-1910: the draft is re-read here and sends only while it still hashes to `hash`.
+ * `ob gmail send-draft <id> --confirm --hash <hex> --account <name>`: send an EXISTING draft. `confirm`
+ * must be literally true, and OB-1910: the draft is re-read here and sends only while it still hashes to `hash`.
  */
 export async function gmailSendDraft(
   store: Store,
   id: string,
   confirm: boolean,
   hash: string,
-  client?: GmailDraftClient,
+  client?: PerAccount<GmailDraftClient>,
+  account?: string,
 ): Promise<GmailSendDraftResult> {
+  const a = await requireGoogleAccount(store, account, "send-draft");
   // sendGmailDraft refuses confirm !== true or an empty hash (UsageError → 400) before Gmail is asked to send.
-  return sendGmailDraft(client ?? (await gmailDraftClientFor(store)), id, confirm, hash);
+  return sendGmailDraft(await draftClient(store, a, client), id, confirm, hash);
 }
 
 /** `ob cal agenda` / `ob agenda` / `ob cal`: today's events. */
@@ -1004,11 +1070,14 @@ export async function googleAuthStart(
   store: Store,
   redirectUri: string,
   deps: GoogleHostedDeps,
+  account: string = PERSONAL_ACCOUNT,
 ): Promise<GoogleAuthUrlResponse> {
+  // The account rides in the minted state, never in a URL: the callback stores where the mint said.
+  assertAccountName(account);
   const creds = await hostedClientCreds(store, deps);
   let state: string;
   try {
-    state = deps.states.mint(redirectUri, deps.now?.() ?? Date.now());
+    state = deps.states.mint(redirectUri, deps.now?.() ?? Date.now(), account);
   } catch (e) {
     // OB-1935: the persisted store could not be locked, read or saved. A 503 with the sentence, not a stack.
     if (e instanceof GoogleStateBusyError) throw new ApiFault("busy", 503, e.message);
@@ -1017,7 +1086,7 @@ export async function googleAuthStart(
   return { url: buildAuthUrl({ clientId: creds.clientId, redirectUri, scopes: DEFAULT_SCOPES, state }) };
 }
 
-export type GoogleCallbackOutcome = { ok: true; refreshToken: boolean } | { ok: false; reason: string };
+export type GoogleCallbackOutcome = { ok: true; refreshToken: boolean; secret: string } | { ok: false; reason: string };
 
 /**
  * Verify + burn the state, exchange the code, and persist through the existing secret path.
@@ -1057,10 +1126,13 @@ export async function googleCallback(
   const token = tokenResponseToGoogleToken(resp, creds, deps.now?.() ?? Date.now());
   // Merge over the stored token so a response with no refresh_token keeps the stored one (OB-1916).
   // previousGoogleToken parses in a try/catch: an unparseable stored value means no merge, never an error.
-  const merged = mergeGoogleToken(previousGoogleToken(stored), token);
-  await setSecret(store, "google", JSON.stringify(merged, null, 2), (await writeKeyOf(deps.secrets, store)).get());
-  await clearCredentialCheck(store, "google");
-  return { ok: true, refreshToken: Boolean(resp.refresh_token) };
+  // The client creds always come from `google`; the token goes to the account the state was minted for.
+  const secret = googleSecretName(burned.account);
+  const previous = secret === "google" ? stored : await getSecret(store, secret, keyOf(deps.secrets).get());
+  const merged = mergeGoogleToken(previous ? previousGoogleToken(previous) : null, token);
+  await setSecret(store, secret, JSON.stringify(merged, null, 2), (await writeKeyOf(deps.secrets, store)).get());
+  await clearCredentialCheck(store, secret);
+  return { ok: true, refreshToken: Boolean(resp.refresh_token), secret };
 }
 
 export async function next(store: Store, project?: string, scope?: ProjectScope): Promise<NextResponse> {
@@ -1090,13 +1162,16 @@ export async function create(
   store: Store,
   input: CreateItemRequest & { priorityValue: number | null },
 ): Promise<CreateItemResponse> {
+  assertGenericCreate(input.type);
   // A project NAME is resolved to its id here rather than stored raw, because `ob add --project <name>`
   // does the same: an item filed under the name and read back by id is an item that vanishes from its
   // own project's list.
   let projectId: string | null = null;
   if (input.project) {
     const p = await getProject(store, input.project);
-    projectId = p ? p.id : input.project;
+    // A project always belongs to a team, so an item never registers one: an unknown name is a usage error.
+    if (!p) throw new ApiFault("invalid_request", 400, unknownProjectRefusal(input.project));
+    projectId = p.id;
   }
   // One issue, one item (OB-1929): refuse before anything is created, as `issueLink` does.
   if (!input.issue) {
@@ -1157,7 +1232,7 @@ export async function close(store: Store, id: string, req: TrackerMoveRequest): 
   // effort: a failure is logged, never a 500 over a close that happened (OB-1928: closeAndLand).
   // OB-1993: the tokens are the client's reading (this host has no builder transcripts); a row it did not send reads here.
   // OS-163: a row's merged PR comes from the client (it has gh and the checkout); the server never reads one
-  const marked = await closeAndLand(store, id, { note: req.note, actor: req.actor }, req.landById ?? {});
+  const marked = await closeAndLand(store, id, { note: req.note, actor: req.actor, ownerYes: req.owner_yes }, req.landById ?? {});
   if (marked.error) console.error(`spinoff: ${id} closed, but its spinoff rows were not marked landed: ${marked.error}`);
   return trackerMove(store, id, "closed", req);
 }
@@ -1253,7 +1328,7 @@ export async function state(store: Store, id: string, req: StateRequest): Promis
 export async function transition(store: Store, id: string, req: TransitionRequest): Promise<ItemDetailResponse> {
   const move = { note: req.note, actor: req.actor };
   let tracker: TrackerMoveResponse | undefined;
-  if (req.action === "close") tracker = await close(store, id, { github: req.github, ...move });
+  if (req.action === "close") tracker = await close(store, id, { github: req.github, owner_yes: req.owner_yes, ...move });
   else if (req.action === "reopen") tracker = await reopen(store, id, { github: req.github, ...move });
   else await state(store, id, { action: req.action, reason: req.reason, owner: req.owner, ...move });
   const row = await requireItem(store, id, { trusted: true });
@@ -1307,6 +1382,15 @@ export async function note(store: Store, id: string, req: NoteRequest, opts: { b
   await appendNote(store, id, req.text);
   const after = await requireItem(store, id, { trusted: true });
   return { id, ref: after.ref ?? null, body: after.body };
+}
+
+export { showRelease } from "../release-show.ts";
+export { listSnapshots, showSnapshot, compareSnapshot } from "../package-snapshot.ts";
+
+export { requestRelease } from "../release-intake.ts";
+
+export function releases(store: Store, query: RegisterFilter) {
+  return releaseRegister(store, query);
 }
 
 export async function tags(store: Store, id: string, req: TagsRequest): Promise<TagsResponse> {
@@ -1541,11 +1625,18 @@ export async function secrets(store: Store): Promise<SecretsResponse> {
   return { secrets: await listSecrets(store) };
 }
 
+function refuseSigninSecret(name: string) {
+  if (["jasper-google-client-id", "jasper-google-client-secret", "jasper-session-secret"].includes(name))
+    throw new ApiFault("forbidden", 403, "Manage sign-in secrets on the host");
+}
+
 export async function readSecret(
   store: Store,
   req: ReadSecretRequest,
   deps?: SecretDeps,
 ): Promise<ReadSecretResponse> {
+  refuseSigninSecret(req.name);
+  if (req.name === "jasper-signing-key") throw new ApiFault("forbidden", 403, "Server-only signing key");
   let value: string | null;
   try {
     value = await getSecret(store, req.name, keyOf(deps).get());
@@ -1565,6 +1656,7 @@ export async function setSecretValue(
   req: SetSecretRequest,
   deps?: SecretDeps,
 ): Promise<SetSecretResponse> {
+  refuseSigninSecret(req.name);
   try {
     await setSecret(store, req.name, req.value, (await writeKeyOf(deps, store)).get());
   } catch (e) {
@@ -1582,6 +1674,7 @@ export async function removeSecretByName(
   store: Store,
   req: RemoveSecretRequest,
 ): Promise<RemoveSecretResponse> {
+  refuseSigninSecret(req.name);
   const removed = await removeSecret(store, req.name);
   if (!removed) throw new ApiFault("not_found", 404, `no secret \`${req.name}\` in the store`);
   await clearCredentialCheck(store, req.name);
@@ -1731,6 +1824,7 @@ export async function spinoffConfig(store: Store): Promise<SpinoffConfigResponse
       launcher_by_repo: cfg.launcherByRepo,
       engine: cfg.engine,
       tier_models: cfg.tierModels ?? "",
+      demo_env_by_repo: cfg.demoEnvByRepo ?? "{}",
     },
   };
 }
@@ -1744,7 +1838,14 @@ export async function spinoffs(store: Store, query: SpinoffsQuery): Promise<Spin
   // 1513: either spelling filters (a newer client may send `building`); an unknown value passes through
   // unchanged and so matches no row, exactly as before.
   const status = query.status === undefined ? undefined : (toStoredSpinoffStatus(query.status) ?? query.status);
-  return { spinoffs: await listSpinoffs(store, status) };
+  const spinoffs = await listSpinoffs(store, status);
+  // Only the host can disambiguate a legacy dispatch number from a different item's id.
+  for (const row of spinoffs) {
+    if (!row.item_id && (row.status === "launched" || row.status === "ready-for-gate")) {
+      row.item_id = await ticketItemIdFor(store, row.ticket_ref);
+    }
+  }
+  return { spinoffs };
 }
 
 /**
@@ -1781,6 +1882,7 @@ export async function spinoffPlannedFiles(store: Store, req: SpinoffPlannedFiles
 
 /** OS-47: the overlap warning's store half: declared files read, or the `overlap` decision written, here where the trail is. */
 export async function spinoffOverlap(store: Store, req: SpinoffOverlapRequest): Promise<SpinoffOverlapResponse> {
+  if (req.op === "scope") return { op: "scope", scope: await buildScopeFor(store, req.ticket_ref, req.item_id) };
   if (req.op === "record") {
     return { op: "record", recorded: await recordOverlap(store, req.ticket_ref, req.rows, { note: req.note, actor: req.actor }) };
   }
@@ -1792,7 +1894,7 @@ export async function spinoffOverlap(store: Store, req: SpinoffOverlapRequest): 
 /** `opts.dispatchedBy` is the scoped token user the server read off the request, never a body field; null is the owner. */
 export async function enqueue(store: Store, req: EnqueueSpinoffRequest, opts: { dispatchedBy: string | null } = { dispatchedBy: null }): Promise<EnqueueSpinoffResponse> {
   // OB-2230: one flake fix on the whole machine. The slot lives here, so a held one refuses here, before the row.
-  const flake = await refuseHeldFlakeSlot(store, req.ticket_ref, [req.branch, refKey(req.ticket_ref), req.actor ?? ""], req.no_flake_slot);
+  const flake = await refuseHeldFlakeSlot(store, req.ticket_ref, [req.branch, refKey(req.ticket_ref), req.actor ?? ""], req.no_flake_slot, req.host ?? null);
   // One regular builder per repo, refused here before the row. Leg b of a trial is exempt: leg a holds the slot for the pair.
   const repoSlot = req.trial_leg === "b" ? null : await refuseHeldRepoSlot(store, req.ticket_ref, [req.branch, refKey(req.ticket_ref), req.actor ?? ""], req.parallel);
   // OB-1825: the gate runs here, on the host with the store, so an old client cannot skip it.
@@ -1808,7 +1910,7 @@ export async function enqueue(store: Store, req: EnqueueSpinoffRequest, opts: { 
     worktree: req.worktree ?? undefined,
     mode: req.mode,
     // OB-2230: a flake ticket's builder is told to test inside flake-box; the client said whether it has one.
-    brief: flake ? withFlakeBoxBrief(req.brief, req.flake_box ?? true) : req.brief,
+    brief: flake ? withFlakeBoxBrief(req.brief, req.flake_box ?? true, await listFlakeHolds(store)) : req.brief,
     // server.ts validated it against LAUNCHER_NAMES before this was called, the same way the CLI rejects
     // an unknown `--launcher` up front rather than falling back to a launcher nobody asked for (#135).
     launcher: (req.launcher ?? null) as LauncherName | null,
@@ -1824,6 +1926,8 @@ export async function enqueue(store: Store, req: EnqueueSpinoffRequest, opts: { 
     model: req.model ?? null, // OS-132
     dispatchedBy: opts.dispatchedBy,
     dispatcherThreadId: req.dispatcher_thread_id ?? null,
+    baseSha: req.base_sha ?? undefined,
+    demoBeforeSha: req.demo_before_sha ?? null,
   });
   if (flake && req.no_flake_slot) await recordNoFlakeSlot(store, row, req.no_flake_slot, req.actor);
   if (repoSlot && req.parallel) await recordParallel(store, row, req.parallel, req.actor);
@@ -1877,12 +1981,14 @@ export async function spinoffLaunchable(store: Store, req: LaunchableRequest): P
 
 /** The exclusion (308/191). One conditional update, on the authoritative database, exactly as before. */
 export async function spinoffClaim(store: Store, req: ClaimSpinoffRequest, projectIds?: readonly string[]): Promise<ClaimSpinoffResponse> {
-  const outcome = await claimSpinoffRow(store, req.id, req.holder ?? "", projectIds ? { projectIds } : {});
-  return { claimed: outcome.claimed, error: outcome.error };
+  const outcome = await claimSpinoffRow(store, req.id, req.holder ?? "", { base: req.base_sha, confirm: req.claim_token, capability: req.claim_version ?? 0, ...(projectIds ? { projectIds } : {}), host: req.host ?? null });
+  return { claimed: outcome.claimed, error: outcome.error, scope_included: !!outcome.claimed };
 }
 
 export async function spinoffStamp(store: Store, req: StampSpinoffRequest): Promise<StampSpinoffResponse> {
   await stampSpinoff(store, {
+    claim_token: req.claim_token,
+    cancel_attempt: req.cancel_attempt,
     id: req.id,
     outcome: req.outcome,
     worktree: req.worktree ?? null,
@@ -1952,7 +2058,7 @@ export async function spinoffReady(store: Store, req: ReadySpinoffRequest): Prom
     // "handed-off: the sentinel gates it". Done HERE rather than on the client so the read and
     // the overwrite cannot drift apart across two processes — the readying note is composed from this.
     const builderNote = (await getAgent(store, builderIdOf(found)))?.note ?? null;
-    const result = await markSpinoffReady(store, found, { note: req.note ?? null, actor: req.actor }, tierFit, branch, req.owner_yes ? "given" : null);
+    const result = await markSpinoffReady(store, found, { note: req.note ?? null, actor: req.actor, pr_urls: req.pr_urls }, tierFit, branch, req.owner_yes ? "given" : null);
     return { ...result, builder_note: builderNote };
   } catch (e) {
     if (e instanceof ApiFault) throw e;
@@ -2025,7 +2131,7 @@ export async function spinoffSendBack(store: Store, req: SendBackSpinoffRequest)
       return { row: restored.row };
     }
     let repoSlot: string | undefined;
-    const sent = await markSpinoffSentBack(store, row, { note: req.note, actor: req.actor }, (line) => (repoSlot = line));
+    const sent = await markSpinoffSentBack(store, row, { note: req.note, actor: req.actor }, (line) => (repoSlot = line), req.host ?? null);
     if (req.over_usage?.trim()) await recordOverUsage(store, row.ticket_ref, req.over_usage, { actor: req.actor, spinoffRow: row.id, itemId: row.item_id });
     return repoSlot ? { row: sent, repo_slot: repoSlot } : { row: sent };
   } catch (e) {
@@ -2044,7 +2150,7 @@ export async function spinoffReopen(store: Store, req: ReopenSpinoffRequest): Pr
     if (!row) throw new ApiFault("not_found", 404, `no spinoff #${req.id}`);
     if (!req.note.trim()) throw new ApiFault("invalid_request", 400, "reopen needs a note: why the land is undone");
     let repoSlot: string | undefined;
-    const reopened = await markSpinoffReopened(store, row, { note: req.note }, (line) => (repoSlot = line));
+    const reopened = await markSpinoffReopened(store, row, { note: req.note }, (line) => (repoSlot = line), req.host ?? null);
     return repoSlot ? { row: reopened, repo_slot: repoSlot } : { row: reopened };
   } catch (e) {
     if (e instanceof ApiFault) throw e;
@@ -2059,7 +2165,7 @@ export async function spinoffResume(store: Store, req: ResumeSpinoffRequest): Pr
     if (!row) throw new ApiFault("not_found", 404, `no spinoff #${req.id}`);
     if (!req.note.trim()) throw new ApiFault("invalid_request", 400, "resume needs a note: the work that continues");
     let repoSlot: string | undefined;
-    const resumed = await markSpinoffResumed(store, row, { note: req.note, actor: req.actor }, (line) => (repoSlot = line));
+    const resumed = await markSpinoffResumed(store, row, { note: req.note, actor: req.actor }, (line) => (repoSlot = line), req.host ?? null);
     return repoSlot ? { row: resumed, repo_slot: repoSlot } : { row: resumed };
   } catch (e) {
     if (e instanceof ApiFault) throw e;
@@ -2119,8 +2225,8 @@ export async function credsCheck(
     : [req.name!];
   const checks = [];
   for (const target of targets) {
-    if (!CREDENTIAL_NAMES.includes(target)) {
-      throw new ApiFault("invalid_request", 400, `'${target}' is not a known credential (${CREDENTIAL_NAMES.join("|")})`);
+    if (credentialSpecFor(target) === null) {
+      throw new ApiFault("invalid_request", 400, `'${target}' is not a known credential (${CREDENTIAL_NAMES.join("|")}|google-account-<name>)`);
     }
     checks.push(await runCredentialCheck(store, target, deps?.check ?? {}));
   }
@@ -2155,15 +2261,18 @@ import {
   orderJournal,
   JOURNAL_TYPES,
 } from "../commands/log.ts";
-import { getCursorFor } from "../settings.ts";
+import { getCursorFor, settingFor } from "../settings.ts";
 import { jobHealth } from "../jobs.ts";
-import { canonicalDeployAt, DEPLOY_RESULTS, listDeploys, recordDeploy } from "../commands/deploy.ts";
+import { canonicalDeployAt, DEPLOY_RESULTS, listDeployStatus, listDeploys, recordDeploy, recordSmoke, smokeInputProblem } from "../commands/deploy.ts";
 import { computeAlerts, filterSnoozed, snoozeAlert } from "../commands/alerts.ts";
 import {
   chainFrom,
   collectSupersedeEdges,
   supersede,
 } from "../commands/decision.ts";
+export { localPlans as plans } from "../commands/plan.ts";
+export { staffAdmin } from "../staff-admin.ts";
+export { writeCapability, listCapabilities, showCapability } from "../capabilities.ts";
 import { docCreate, docList, docRead, docSet, requireDoc } from "../commands/doc.ts";
 import { getDecisionDetail, getLearningDetail, getLinks, getRoadmapDetail, queryItems } from "../items.ts";
 import { computeProgress, getRoadmapMembers, onTrack } from "../commands/roadmap.ts";
@@ -2194,20 +2303,28 @@ export async function projectCreate(store: Store, req: ProjectCreateRequest): Pr
   } catch (e) {
     throw new ApiFault("invalid_request", 400, (e as Error).message);
   }
+  const team = req.team?.trim();
+  if (!team) throw new ApiFault("invalid_request", 400, "project add requires --team <team> (see `ob t3 team list`)");
   const existing = await getProject(store, slugify(req.name));
   if (existing) {
     const conflict = addConflict(existing, { kind: req.kind, remote: req.remote, icon, displayName });
     if (conflict) throw new ApiFault("refused", 409, conflict);
-    return { project: existing };
   }
-  if (req.key) {
+  if (req.key && !existing) {
     const problem = keyProblem(req.key.trim().toUpperCase());
     if (problem) throw new ApiFault("invalid_request", 400, problem);
   }
   return {
-    project: await projectKeyFault(() =>
-      registerProject(store, { name: req.name, kind: req.kind as Kind, remote: req.remote ?? null, key: req.key ?? null, icon, displayName }),
-    ),
+    project: await projectKeyFault(async () => {
+      try {
+        return await registerProject(store, { name: req.name, kind: req.kind as Kind, team, remote: req.remote ?? null, key: req.key ?? null, icon, displayName });
+      } catch (e) {
+        // An unknown team is a usage error (400, exit 2 on the client), not `teamFault`'s 404.
+        if (e instanceof UsageError) throw new ApiFault("invalid_request", 400, e.message);
+        if (e instanceof AppError && !(e instanceof ProjectKeyError)) throw new ApiFault("refused", 409, e.message);
+        throw e;
+      }
+    }),
   };
 }
 
@@ -2300,6 +2417,11 @@ export async function teamJoin(store: Store, name: string, req: TeamJoinRequest)
   return { team: await teamView(store, res.team), joined: res.joined };
 }
 
+export async function teamMove(store: Store, name: string, req: TeamMoveRequest): Promise<TeamMoveResponse> {
+  const res = await teamFault(() => moveProject(store, req.project, name));
+  return { team: await teamView(store, res.team), project: res.project, from: res.from };
+}
+
 export async function teamLeave(store: Store, req: TeamLeaveRequest): Promise<TeamLeaveResponse> {
   return { left: await teamFault(() => leaveTeam(store, req.projects)) };
 }
@@ -2331,6 +2453,7 @@ export async function roleRunUpdate(store: Store, name: string, id: number, req:
         ...(req.last_activity_at === undefined ? {} : { last_activity_at: req.last_activity_at }),
         ...(req.end_reason === undefined ? {} : { end_reason: parseEndReason(req.end_reason, "'end_reason'") }),
         ...(req.machine === undefined ? {} : { machine: req.machine }),
+        ...(req.missing_since === undefined ? {} : { missing_since: req.missing_since }),
       }),
     ),
   };
@@ -2356,6 +2479,29 @@ export async function roleNoteWrite(store: Store, name: string, req: RoleNoteReq
 export async function roleNoteShown(store: Store, name: string, runId: number): Promise<{ ok: true }> {
   await teamFault(() => markRoleNoteShown(store, name, runId));
   return { ok: true };
+}
+
+// --- a role's planned next steps (`ob role next`) -----------------------------------------------------------
+
+export async function roleStepsOpen(store: Store, name: string, role: string | null): Promise<RoleStepsResponse> {
+  return { steps: await teamFault(() => openRoleSteps(store, name, role === null ? undefined : parseTeamRole(role, "'role'"))) };
+}
+
+export async function roleStepAdd(store: Store, name: string, req: RoleStepAddRequest): Promise<RoleStepResponse> {
+  return { step: await teamFault(() => addRoleStep(store, name, parseTeamRole(req.role, "'role'"), { body: req.body, ticket: req.ticket ?? null })) };
+}
+
+export async function roleStepUpdate(store: Store, name: string, id: number, req: RoleStepUpdateRequest): Promise<RoleStepResponse> {
+  return {
+    step: await teamFault(async () => {
+      const role = parseTeamRole(req.role, "'role'");
+      if (req.sent_run !== undefined) {
+        if (req.reason !== undefined) throw new UsageError("give 'reason' or 'sent_run', not both");
+        return markRoleStepSent(store, name, role, id, req.sent_run);
+      }
+      return closeRoleStep(store, name, role, id, parseCloseReason(req.reason), req.note ?? null);
+    }),
+  };
 }
 
 // --- a team role's inbox (`ob send`, `ob inbox`) ---------------------------------------------------------
@@ -2413,7 +2559,13 @@ export async function jobsRead(store: Store): Promise<JobsResponse> {
 }
 
 export async function deploysRead(store: Store): Promise<DeploysResponse> {
-  return { deploys: await listDeploys(store) };
+  return { deploys: await listDeployStatus(store) };
+}
+
+export async function deploySmokeRecord(store: Store, req: DeploySmokeRecordRequest): Promise<DeploySmokeRecordResponse> {
+  const problem = smokeInputProblem(req);
+  if (problem !== null) throw new ApiFault("invalid_request", 400, problem);
+  return await recordSmoke(store, req);
 }
 
 export async function deployRecord(store: Store, req: DeployRecordRequest): Promise<DeployRecordResponse> {
@@ -2888,6 +3040,7 @@ export async function testUserCreate(
   req: TestUserCreateRequest,
   deps?: SecretDeps,
 ): Promise<TestUserCreateResponse> {
+  refuseSigninSecret(req.secret_ref ?? "");
   if (!req.label.trim()) throw new ApiFault("invalid_request", 400, "'label' is required");
   if (!req.value.trim()) throw new ApiFault("invalid_request", 400, "'value' is required");
   try {
@@ -2967,7 +3120,10 @@ export async function whatsappSend(store: Store, req: WhatsappSendRequest, deps:
       if (!BASE64_RE.test(data_base64)) throw new ApiFault("invalid_request", 400, "'file.data_base64' is not base64");
       // Under a private directory, for the bridge to read during the send: it runs as this same user, and it
       // takes a path rather than bytes. Described again here, so the allow-list holds for any caller.
-      dir = mkdtempSync(join(tmpdir(), "ob-whatsapp-send-"));
+      // The bridge refuses a path outside its media roots, so the directory is made in its outbox.
+      const outbox = expandHome(await settingFor(store, "whatsapp_outbox_dir"));
+      mkdirSync(outbox, { recursive: true, mode: 0o700 });
+      dir = mkdtempSync(join(outbox, "ob-whatsapp-send-"));
       const path = join(dir, name);
       writeFileSync(path, Buffer.from(data_base64, "base64"), { mode: 0o600 });
       file = describeAttachment(path);
@@ -3002,7 +3158,7 @@ export async function syncRun(store: Store, req: SyncRequest = {}): Promise<Sync
 
 // --- OB-2276: GitHub webhooks, `ob ci main`, `ob github hooks` ------------------------------------------------
 // Thin: every rule (the signature, told once, the recovery, the hook plan) lives in ci-main.ts. The REST client is
-// built from the `github` secret on this host only when a call needs it; the T3 seam is `t3Seam()` unless injected.
+// built from the `github` secret on this host only when a call needs it; a note goes straight to the sentinel's inbox.
 import {
   ciMainList,
   ciMainNotify,
@@ -3015,16 +3171,16 @@ import {
   type CiDeps,
   type GithubRest,
 } from "../ci-main.ts";
-import { readGithubToken } from "../net.ts";
+import { expandHome, readGithubToken } from "../net.ts";
 import { teamInScope } from "./scope-filter.ts";
-import { storeAgentRegistry } from "../t3/dispatch.ts";
 import type { CiMainNotifyResponse, CiMainResponse, GithubHooksResponse } from "./contract.ts";
 import type { NightEndRequest, NightEndResponse, NightResponse, NightStartRequest, NightStartResponse } from "./contract.ts";
+import type { FlakeHoldRequest, FlakeHoldResponse, FlakeHoldsResponse, FlakeLiftRequest, FlakeLiftResponse } from "./contract.ts";
+import { liftFlakeHold, listFlakeHolds, setFlakeHold } from "../flake-hold.ts";
 import { endNight, readNightLock, startNight } from "../night.ts";
 
-/** The seams the webhook needs beyond the module seams (`__setGithubRest`, `__setT3Seam`). Tests inject both. */
+/** The seams the webhook needs beyond the module seams (`__setGithubRest`, `__setCiSend`). */
 export interface CiApiDeps {
-  sleep?: (ms: number) => Promise<void>;
   /** Runs the work a webhook leaves after its answer. Default: started and not awaited, a failure reported. */
   defer?: (work: () => Promise<void>) => void;
 }
@@ -3036,8 +3192,8 @@ function lazyGithubRest(store: Store, secrets: SecretDeps | undefined): GithubRe
   return { request: async (method, path, body) => (await get()).request(method, path, body) };
 }
 
-export function ciDeps(store: Store, secrets: SecretDeps | undefined, ci: CiApiDeps | undefined): CiDeps {
-  return { rest: lazyGithubRest(store, secrets), registry: storeAgentRegistry(store), ...(ci?.sleep ? { sleep: ci.sleep } : {}) };
+export function ciDeps(store: Store, secrets: SecretDeps | undefined): CiDeps {
+  return { rest: lazyGithubRest(store, secrets) };
 }
 
 /** The webhook secret, or null when none is stored on this host. */
@@ -3049,8 +3205,8 @@ export async function ciMainRead(store: Store, project: string | undefined, secr
   return { reports: await ciMainList(store, lazyGithubRest(store, secrets), project ? { project } : {}) };
 }
 
-export async function ciMainNotifyRun(store: Store, project: string | undefined, secrets: SecretDeps | undefined, ci: CiApiDeps | undefined): Promise<CiMainNotifyResponse> {
-  return ciMainNotify(store, ciDeps(store, secrets, ci), project ? { project } : {});
+export async function ciMainNotifyRun(store: Store, project: string | undefined, secrets: SecretDeps | undefined): Promise<CiMainNotifyResponse> {
+  return ciMainNotify(store, ciDeps(store, secrets), project ? { project } : {});
 }
 
 export async function githubHooksRead(store: Store, secrets: SecretDeps | undefined): Promise<GithubHooksResponse> {
@@ -3127,4 +3283,19 @@ export async function nightStart(store: Store, req: NightStartRequest): Promise<
 
 export async function nightEnd(store: Store, req: NightEndRequest): Promise<NightEndResponse> {
   return endNight(store, { why: req.why ?? null, project: req.project ?? null });
+}
+
+// --- Machine holds for flake work ---------------------------------------------------------------------------
+// Thin: every rule lives in flake-hold.ts.
+
+export async function flakeHolds(store: Store): Promise<FlakeHoldsResponse> {
+  return { holds: await listFlakeHolds(store) };
+}
+
+export async function flakeHold(store: Store, req: FlakeHoldRequest): Promise<FlakeHoldResponse> {
+  return { hold: await setFlakeHold(store, req) };
+}
+
+export async function flakeLift(store: Store, req: FlakeLiftRequest): Promise<FlakeLiftResponse> {
+  return liftFlakeHold(store, req.machine);
 }

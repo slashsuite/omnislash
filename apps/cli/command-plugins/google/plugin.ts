@@ -13,6 +13,7 @@ import {
   draftRequestFromFlags,
   GMAIL_SUBS,
   messageIdArg,
+  printSyncResult,
   refuseUnconfirmed,
   refuseUnconfirmedDelete,
   renderCreatedDraft,
@@ -32,8 +33,10 @@ import {
   resolveClientCredsFromFlags,
   runGoogleAuth,
   type ClientCreds,
+  googleAuthStored,
 } from "../../../../platform/cli-sources/src/commands/google.ts";
 import { mergeGoogleToken, previousGoogleToken, type GoogleToken } from "../../../../platform/cli-sources/src/google.ts";
+import { assertAccountName, googleSecretName, PERSONAL_ACCOUNT } from "../../../../platform/cli-sources/src/google-accounts.ts";
 import { ApiError, usageOn400 } from "../../src/api/client.ts";
 import type { Flags } from "../../src/ctx.ts";
 import { print } from "../../src/output.ts";
@@ -44,6 +47,18 @@ function syncNumber(flags: Flags, key: "days" | "max"): number | undefined {
   if (raw == null) return undefined;
   const n = Number(raw);
   return Number.isFinite(n) ? n : undefined;
+}
+
+/** `--account` as given, shape-checked here; the host checks it names a signed-in account (400, exit 2). */
+function accountFlag(flags: Flags): string | undefined {
+  return typeof flags.account === "string" ? assertAccountName(flags.account) : undefined;
+}
+
+/** Drafts and sends never pick an account: refuse before any API call when `--account` is missing. */
+function draftAccount(flags: Flags, sub: string): string {
+  const account = accountFlag(flags);
+  if (!account) throw new UsageError(`gmail ${sub} requires --account <name> (it never picks an account for you)`);
+  return account;
 }
 
 /**
@@ -58,86 +73,98 @@ async function apiGmail(ctx: ApiCtx): Promise<void> {
     const query = ctx.args.slice(1).join(" ");
     if (!query) throw new UsageError("gmail search requires a <query>");
     const limit = ctx.flags.limit ? Number(ctx.flags.limit) : undefined;
-    const res = await ctx.client.gmailSearch(query, limit);
+    const res = await usageOn400(ctx.client.gmailSearch(query, limit, accountFlag(ctx.flags)));
     if (ctx.mode === "json") print(JSON.stringify(res.hits, null, 2));
     else print(renderEmailHits(res.hits));
     return;
   }
 
   if (sub === "list") {
-    const res = await ctx.client.gmailList({
-      since: typeof ctx.flags.since === "string" ? ctx.flags.since : undefined,
-      limit: ctx.flags.limit ? Number(ctx.flags.limit) : undefined,
-    });
+    const res = await usageOn400(
+      ctx.client.gmailList({
+        since: typeof ctx.flags.since === "string" ? ctx.flags.since : undefined,
+        limit: ctx.flags.limit ? Number(ctx.flags.limit) : undefined,
+        account: accountFlag(ctx.flags),
+      }),
+    );
     if (ctx.mode === "json") print(JSON.stringify(res.hits, null, 2));
     else print(renderEmailHits(res.hits));
     return;
   }
 
   if (sub === "sync") {
-    const res = await ctx.client.gmailSync({
-      backfill: ctx.flags.backfill,
-      query: typeof ctx.flags.query === "string" ? ctx.flags.query : undefined,
-      days: syncNumber(ctx.flags, "days"),
-      since: typeof ctx.flags.since === "string" ? ctx.flags.since : undefined,
-      max: syncNumber(ctx.flags, "max"),
-    });
-    if (ctx.mode === "json") print(JSON.stringify(res, null, 2));
-    else {
-      print(
-        `gmail sync \u2014 ${res.messages} fetched, ${res.skipped} skipped, ${res.ingested} new (cursor ${res.cursor ?? "-"})`,
-      );
-    }
+    const res = await usageOn400(
+      ctx.client.gmailSync({
+        backfill: ctx.flags.backfill,
+        query: typeof ctx.flags.query === "string" ? ctx.flags.query : undefined,
+        days: syncNumber(ctx.flags, "days"),
+        since: typeof ctx.flags.since === "string" ? ctx.flags.since : undefined,
+        max: syncNumber(ctx.flags, "max"),
+        account: accountFlag(ctx.flags),
+      }),
+    );
+    printSyncResult(res, ctx.mode);
     return;
   }
 
   if (sub === "read") {
-    const res = await ctx.client.gmailMessage(messageIdArg(ctx.args));
+    const res = await usageOn400(ctx.client.gmailMessage(messageIdArg(ctx.args), accountFlag(ctx.flags)));
     print(renderRead(res, ctx.mode));
     return;
   }
 
   if (sub === "attachment") {
     // The host fetches from Gmail; the files are written HERE, on the machine the human is on.
-    const res = await ctx.client.gmailAttachments(messageIdArg(ctx.args), typeof ctx.flags.name === "string" ? ctx.flags.name : undefined);
+    const res = await usageOn400(
+      ctx.client.gmailAttachments(
+        messageIdArg(ctx.args),
+        typeof ctx.flags.name === "string" ? ctx.flags.name : undefined,
+        accountFlag(ctx.flags),
+      ),
+    );
     print(saveFetchedAttachments(res, ctx.flags, ctx.mode));
     return;
   }
 
   if (sub === "draft") {
-    const res = await ctx.client.gmailDraftCreate(draftRequestFromFlags(ctx.flags));
+    const account = draftAccount(ctx.flags, "draft");
+    const res = await usageOn400(ctx.client.gmailDraftCreate(draftRequestFromFlags(ctx.flags), account));
     print(ctx.mode === "json" ? JSON.stringify(res, null, 2) : renderCreatedDraft(res));
     return;
   }
 
   if (sub === "drafts") {
-    const res = await ctx.client.gmailDraftList(ctx.flags.limit ? Number(ctx.flags.limit) : undefined);
+    const account = draftAccount(ctx.flags, "drafts");
+    const res = await usageOn400(ctx.client.gmailDraftList(account, ctx.flags.limit ? Number(ctx.flags.limit) : undefined));
     print(ctx.mode === "json" ? JSON.stringify(res.drafts, null, 2) : renderDraftList(res.drafts));
     return;
   }
 
   if (sub === "draft-edit") {
     const id = draftIdArg(ctx.args, "draft-edit");
-    const res = await ctx.client.gmailDraftEdit(id, draftEditFromFlags(ctx.flags));
+    const account = draftAccount(ctx.flags, "draft-edit");
+    const res = await usageOn400(ctx.client.gmailDraftEdit(id, draftEditFromFlags(ctx.flags), account));
     print(ctx.mode === "json" ? JSON.stringify(res, null, 2) : renderEditedDraft(res));
     return;
   }
 
   if (sub === "draft-delete") {
     const id = draftIdArg(ctx.args, "draft-delete");
-    if (ctx.flags.confirm !== true) refuseUnconfirmedDelete(await ctx.client.gmailDraftShow(id));
-    const res = await ctx.client.gmailDraftDelete(id, { confirm: true });
+    const account = draftAccount(ctx.flags, "draft-delete");
+    if (ctx.flags.confirm !== true) refuseUnconfirmedDelete(await usageOn400(ctx.client.gmailDraftShow(id, account)));
+    const res = await usageOn400(ctx.client.gmailDraftDelete(id, { confirm: true, account }));
     print(ctx.mode === "json" ? JSON.stringify(res, null, 2) : renderDeleted(res));
     return;
   }
 
   if (sub === "send-draft") {
     const id = sendDraftId(ctx.args);
+    const account = draftAccount(ctx.flags, "send-draft");
     const hash = confirmedSendHash(ctx.flags);
-    if (hash === undefined) refuseUnconfirmed(await ctx.client.gmailDraftShow(id));
+    if (hash === undefined) refuseUnconfirmed(await usageOn400(ctx.client.gmailDraftShow(id, account)));
     // OB-1910: the client only carries the hash; the host re-reads the draft and decides the match.
     // A refusal on the host (stale hash, Trash) is a 400: exit 2 here too, as the local command does.
-    const res = await usageOn400(ctx.client.gmailSendDraft(id, { confirm: true, hash }));
+    const res = await usageOn400(ctx.client.gmailSendDraft(id, { confirm: true, hash }, account));
     print(ctx.mode === "json" ? JSON.stringify(res, null, 2) : renderSent(res));
     return;
   }
@@ -177,6 +204,16 @@ async function apiAgenda(ctx: ApiCtx): Promise<void> {
   else print(renderAgenda(res.events));
 }
 
+/** A secret's value over the API, or null when the host has none (404). */
+async function readSecretOrNull(ctx: ApiCtx, name: string): Promise<string | null> {
+  try {
+    return (await ctx.client.readSecret({ name })).value;
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) return null;
+    throw e;
+  }
+}
+
 /** Client creds for `google auth`, plus the stored `google` value they came from (null when flags supplied them). */
 async function resolveApiGoogleClientCreds(ctx: ApiCtx): Promise<{ creds: ClientCreds; stored: string | null }> {
   const fromFlags = resolveClientCredsFromFlags(ctx.flags);
@@ -208,15 +245,20 @@ async function resolveApiGoogleClientCreds(ctx: ApiCtx): Promise<{ creds: Client
  */
 async function apiGoogle(ctx: ApiCtx): Promise<void> {
   const sub = ctx.args[0];
+  const account = assertAccountName(typeof ctx.flags.account === "string" ? ctx.flags.account : PERSONAL_ACCOUNT);
+  const secret = googleSecretName(account);
   if (sub === "auth-url") {
-    const res = await ctx.client.googleAuthUrl();
+    // The account goes to the host in the request body and stays in the minted state, never in the URL.
+    const res = await usageOn400(ctx.client.googleAuthUrl(account === PERSONAL_ACCOUNT ? {} : { account }));
     print(res.url);
     return;
   }
   if (sub !== "auth") {
     throw new UsageError(`unknown google subcommand '${sub ?? ""}' (auth|auth-url)`);
   }
-  const { creds, stored } = await resolveApiGoogleClientCreds(ctx);
+  const { creds, stored: storedGoogle } = await resolveApiGoogleClientCreds(ctx);
+  // The client creds come from secret google; the merge base is the account's own previous token.
+  const stored = secret === "google" ? storedGoogle : await readSecretOrNull(ctx, secret);
   const { unreachableDatabase, unreachableStore } = await import("../../src/api/run.ts");
   const { scopes } = await runGoogleAuth(
     {
@@ -236,11 +278,11 @@ async function apiGoogle(ctx: ApiCtx): Promise<void> {
         const value = stored
           ? JSON.stringify(mergeGoogleToken(previousGoogleToken(stored), JSON.parse(json) as GoogleToken), null, 2)
           : json;
-        await ctx.client.setSecret({ name: "google", value });
+        await ctx.client.setSecret({ name: secret, value });
       },
     },
   );
-  print(`stored Google token as secret \`google\` (scopes: ${scopes.join(", ")}). Run \`ob gmail sync\`.`);
+  print(googleAuthStored(account, scopes));
 }
 
 export default definePlugin({
@@ -256,24 +298,25 @@ export default definePlugin({
         subcommands: {
           sync: {
             summary: "Poll Gmail into the local/Postgres store",
-            usage: ["gmail sync [--backfill] [--days <n>|--since <when>|--query <q>] [--max <n>]"],
+            usage: ["gmail sync [--account <name>] [--backfill] [--days <n>|--since <when>|--query <q>] [--max <n>]"],
             flags: [
+              { flag: "--account <name>", description: "Sync only this Google account (default: every signed-in account)" },
               { flag: "--backfill", description: "Run bounded backfill (default last 30 days)" },
               { flag: "--days <n>", description: "Backfill window in days" },
               { flag: "--since <when>", description: "Start date for backfill" },
               { flag: "--query <q>", description: "Raw Gmail search query" },
               { flag: "--max <n>", description: "Max messages per run (default 500)" },
             ],
-            examples: ["gmail sync", "gmail sync --backfill --days 14"],
+            examples: ["gmail sync", "gmail sync --account work", "gmail sync --backfill --days 14"],
           },
           search: {
             summary: "Full-text search over ingested email",
-            usage: ["gmail search <query>"],
+            usage: ["gmail search <query> [--account <name>]"],
             examples: ['gmail search "invoice"'],
           },
           list: {
             summary: "List recent ingested emails",
-            usage: ["gmail list [--since <when>] [--limit <n>]"],
+            usage: ["gmail list [--account <name>] [--since <when>] [--limit <n>]"],
             flags: [
               { flag: "--since <when>", description: "Only messages since date or duration" },
               { flag: "--limit <n>", description: "Max messages to list" },
@@ -282,12 +325,12 @@ export default definePlugin({
           },
           read: {
             summary: "Read one email message and list its attachments",
-            usage: ["gmail read <message-id>"],
+            usage: ["gmail read <message-id> [--account <name>]"],
             examples: ["gmail read 18c9a1b2c3d4"],
           },
           attachment: {
             summary: "Download attachments from a Gmail message to this machine",
-            usage: ["gmail attachment <message-id> [--name <file>] [--out <dir>] [--force]"],
+            usage: ["gmail attachment <message-id> [--account <name>] [--name <file>] [--out <dir>] [--force]"],
             flags: [
               { flag: "--name <file>", description: "Download only the named attachment" },
               { flag: "--out <dir>", description: "Output directory (default $TMPDIR/ob-gmail/<id>/)" },
@@ -297,7 +340,7 @@ export default definePlugin({
           },
           draft: {
             summary: "Create a Gmail draft (never sends automatically)",
-            usage: ["gmail draft --to <addr> [--subject <s>] (--body <t>|--body-file <f>) [--attach <f>]..."],
+            usage: ["gmail draft --account <name> --to <addr> [--subject <s>] (--body <t>|--body-file <f>) [--attach <f>]..."],
             flags: [
               { flag: "--to <addr>", description: "Recipient address (required)" },
               { flag: "--subject <text>", description: "Email subject" },
@@ -308,17 +351,17 @@ export default definePlugin({
               { flag: "--reply-to <id>", description: "Thread onto an existing message id" },
               { flag: "--attach <file>", description: "Attach a local file (repeatable, 10 MB total)" },
             ],
-            examples: ['gmail draft --to alice@example.com --subject "Update" --body "See attached."'],
+            examples: ['gmail draft --account personal --to alice@example.com --subject "Update" --body "See attached."'],
           },
           drafts: {
             summary: "List Gmail drafts newest first",
-            usage: ["gmail drafts [--limit <n>]"],
+            usage: ["gmail drafts --account <name> [--limit <n>]"],
             flags: [{ flag: "--limit <n>", description: "Maximum drafts to list (default 20)" }],
-            examples: ["gmail drafts"],
+            examples: ["gmail drafts --account personal"],
           },
           "draft-edit": {
             summary: "Modify an existing Gmail draft in place",
-            usage: ["gmail draft-edit <draft-id> [--to <addr>] [--subject <s>] [--body <t>|--body-file <f>]"],
+            usage: ["gmail draft-edit <draft-id> --account <name> [--to <addr>] [--subject <s>] [--body <t>|--body-file <f>]"],
             flags: [
               { flag: "--from <addr>", description: "Replace Send-as address" },
               { flag: "--to <addr>", description: "Replace recipient" },
@@ -329,25 +372,25 @@ export default definePlugin({
               { flag: "--attach <file>", description: "Replace attachments (repeatable)" },
               { flag: "--no-attach", description: "Remove all attachments" },
             ],
-            examples: ['gmail draft-edit r123 --subject "Revised update"'],
+            examples: ['gmail draft-edit r123 --account personal --subject "Revised update"'],
           },
           "draft-delete": {
             summary: "Permanently delete a Gmail draft (requires --confirm)",
-            usage: ["gmail draft-delete <draft-id> --confirm"],
+            usage: ["gmail draft-delete <draft-id> --account <name> --confirm"],
             flags: [{ flag: "--confirm", description: "Required confirmation (prints preview without it)" }],
-            examples: ["gmail draft-delete r123 --confirm"],
+            examples: ["gmail draft-delete r123 --account personal --confirm"],
           },
           "send-draft": {
             summary: "Send an existing draft matching its preview hash",
-            usage: ["gmail send-draft <draft-id> --confirm --hash <hex>"],
+            usage: ["gmail send-draft <draft-id> --confirm --hash <hex> --account <name>"],
             flags: [
               { flag: "--confirm", description: "Required human confirmation" },
               { flag: "--hash <hex>", description: "Draft content hash printed by preview (required)" },
             ],
-            examples: ["gmail send-draft r123 --confirm --hash a1b2c3d4"],
+            examples: ["gmail send-draft r123 --account personal --confirm --hash a1b2c3d4"],
           },
         },
-        examples: ["gmail list --limit 10", "gmail drafts", "gmail search invoice"],
+        examples: ["gmail list --limit 10", "gmail list --account work", "gmail drafts --account personal", "gmail search invoice"],
         notes: ["Served over the API: runs on the host using stored secret 'google'."],
       },
     },
@@ -392,12 +435,13 @@ export default definePlugin({
       apiHandler: apiGoogle,
       help: {
         summary: "Authenticate Google OAuth locally or via hosted consent URL",
-        usage: ["google auth [flags]", "google auth-url"],
+        usage: ["google auth [--account <name>] [flags]", "google auth-url [--account <name>]"],
         subcommands: {
           auth: {
             summary: "Run loopback OAuth on this machine and store secret 'google'",
-            usage: ["google auth [--client <json> | --client-id <id> --client-secret <s>] [--scopes <csv>]"],
+            usage: ["google auth [--account <name>] [--client <json> | --client-id <id> --client-secret <s>] [--scopes <csv>]"],
             flags: [
+              { flag: "--account <name>", description: "Sign in another Google account; its token goes to secret google-account-<name> (default: personal, secret google)" },
               { flag: "--client <file>", description: "Path to Google client_secret.json" },
               { flag: "--client-id <id>", description: "OAuth client id" },
               { flag: "--client-secret <s>", description: "OAuth client secret" },
@@ -408,12 +452,12 @@ export default definePlugin({
           },
           "auth-url": {
             summary: "Print a hosted OAuth authorize URL served by the API host",
-            usage: ["google auth-url"],
-            examples: ["google auth-url"],
+            usage: ["google auth-url [--account <name>]"],
+            examples: ["google auth-url", "google auth-url --account work"],
             notes: ["Served over the API: mints a one-time state for tap-to-reauth on any device."],
           },
         },
-        examples: ["google auth", "google auth-url"],
+        examples: ["google auth", "google auth --account work", "google auth-url"],
       },
     },
   },

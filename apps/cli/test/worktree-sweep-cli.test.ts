@@ -18,10 +18,10 @@ import { openDb } from "../src/db.ts";
 import { eq } from "../src/db/orm.ts";
 import { asStore, type Store } from "../src/db/store.ts";
 import { createItem } from "../src/items.ts";
-import { registerProject } from "../src/project.ts";
 import { installFakeT3, type FakeT3Install } from "./fake-t3.ts";
 import { freshDbPath, runCli } from "./helpers.ts";
 import { ErrorAnswer, twoServers } from "./support/two-servers.ts";
+import { registerTestProject } from "./helpers.ts";
 
 const PROJECT = "sweep-fixture";
 const NONE = { spinoffs: [], leases: [], role_threads: [], agents: [] };
@@ -42,7 +42,7 @@ beforeEach(async () => {
   git("init", "-q", "-b", "main");
   git("commit", "-q", "--allow-empty", "-m", "one");
   dbPath = freshDbPath();
-  await withStore((s) => registerProject(s, { name: PROJECT, kind: "side" }));
+  await withStore((s) => registerTestProject(s, { name: PROJECT, kind: "side" }));
 });
 afterEach(() => {
   for (const r of restores.reverse()) r();

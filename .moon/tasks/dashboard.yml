@@ -1,0 +1,8 @@
+$schema: '../cache/schemas/tasks.json'
+
+inheritedBy:
+  tags: ['dashboard']
+
+implicitInputs:
+  - '/platform/dashboard-kit/src/**/*'
+  - '/docs/role-state-machine.json'

@@ -1,3 +1,4 @@
+import { ticketHref } from "../lib/ticketHref.ts";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { Caption, Card, Cluster, ListRow, PageHeader, Pill, Stack, Text } from "@slashsuite/ui-react";
@@ -5,6 +6,7 @@ import { ItemDrawer } from "../../../../platform/dashboard-kit/src/components/It
 import { useRealtime } from "../../../../platform/dashboard-kit/src/lib/useRealtime.ts";
 import type { AgentRow } from "../../../../platform/dashboard-kit/src/lib/types.ts";
 import { getHome, getItem, setTodayRank, transitionItem } from "../server/items.ts";
+import { teamSearch, type TeamSearch } from "../components/GroupPicker.tsx";
 
 // OS-24 (OB-2199 step 8): the OB dashboard's home. "To review" is the live snapshot's needs_review (the builders
 // parked on a human), each row opening its ticket in the shared item drawer; the focus list is the snapshot's
@@ -12,6 +14,7 @@ import { getHome, getItem, setTodayRank, transitionItem } from "../server/items.
 // push replaces both lists. The drawer's start / close / rank go through src/server/items.ts.
 
 export const Route = createFileRoute("/")({
+  validateSearch: (s: Record<string, unknown>): TeamSearch => teamSearch(s),
   loader: () => getHome(),
   component: Home,
 });
@@ -30,24 +33,31 @@ function ReviewRow({ a, onOpen }: { a: AgentRow; onOpen: (id: string) => void })
 }
 
 function Home() {
+  const { team } = Route.useSearch();
   const initial = Route.useLoaderData();
   const { snap } = useRealtime();
   const s = snap?.status ?? initial;
   const router = useRouter();
   const [openId, setOpenId] = useState<string | null>(null);
+  const needsReview = team ? s.needs_review.filter((a) => a.team === team) : s.needs_review;
   // buildStatus already ranks focus (today_rank ascending, ranked items only).
-  const focus = s.focus;
+  const focus = team ? s.focus.filter((item) => item.team === team) : s.focus;
 
   return (
     <>
       <PageHeader title="OmniSlash" description="What is waiting on you: builders parked on your answer, and today's ranked focus." />
+      <p className="mb-4 text-base">
+        <a className="underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2" href="/projects">
+          Projects
+        </a>
+      </p>
       <Stack>
-        <Card title="To review" count={s.needs_review.length} flush={s.needs_review.length > 0}>
-          {s.needs_review.length === 0 ? (
+        <Card title="To review" count={needsReview.length} flush={needsReview.length > 0}>
+          {needsReview.length === 0 ? (
             <Text tone="muted">Nothing to review: no builder is waiting on you.</Text>
           ) : (
             <Stack divided>
-              {s.needs_review.map((a) => (
+              {needsReview.map((a) => (
                 <ReviewRow key={a.id} a={a} onOpen={setOpenId} />
               ))}
             </Stack>
@@ -88,6 +98,7 @@ function Home() {
         </Card>
       </Stack>
       <ItemDrawer
+        ticketHref={ticketHref}
         itemId={openId}
         onClose={() => {
           setOpenId(null);

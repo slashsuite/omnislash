@@ -1,3 +1,4 @@
+import { cliSignIn } from "./cli-sign-in.ts";
 // OB-2205: the OB dashboard's request handling, kept apart from serve.ts so a test can drive it with its
 // own sidecar and a temp store. serve.ts opens the store, starts Sentry and calls Bun.serve; this file
 // opens nothing.
@@ -9,8 +10,11 @@ import type { Server } from "bun";
 import { existsSync, statSync } from "node:fs";
 import { join, normalize } from "node:path";
 import { REALTIME_WS_PATH, type SidecarMount } from "../cli/src/realtime.ts";
+import { handleAuth, type JasperAuth } from "./src/server/jasper/oidc.ts";
+import { provideJasperDomain } from "./provided-store.ts";
 
 export interface ObHandlerDeps {
+  jasperAuth?: JasperAuth;
   /** The built client directory (`dist/client`). */
   clientDir: string;
   /** The SSR fetch handler (`dist/server/server.js`'s default export). */
@@ -34,7 +38,13 @@ function resolveStatic(clientDir: string, pathname: string): string | null {
   return existsSync(full) && statSync(full).isFile() ? full : null;
 }
 
-export function createObHandler({ clientDir, ssr, sidecar, swSource }: ObHandlerDeps) {
+export function createObHandler({ clientDir, ssr, sidecar, swSource, jasperAuth }: ObHandlerDeps) {
+  provideJasperDomain(async (checkSetup) => {
+    if (!jasperAuth) return "";
+    const domain = await jasperAuth.domain();
+    if (checkSetup && domain) await jasperAuth.load(domain);
+    return domain;
+  });
   return {
     websocket: {
       open: sidecar.websocket.open,
@@ -46,6 +56,14 @@ export function createObHandler({ clientDir, ssr, sidecar, swSource }: ObHandler
     // `undefined` is an upgraded socket, which has no Response (Bun's contract for an upgrade).
     async fetch(req: Request, srv: Server<undefined>): Promise<Response | undefined> {
       const url = new URL(req.url);
+      if (url.pathname === "/projects/cli-sign-in") return cliSignIn(req);
+      if ((req.method === "GET" || req.method === "HEAD") &&
+          /^\/jasper(?:\/|$)/.test(url.pathname) && url.pathname !== "/jasper/auth/callback") {
+        const path = url.pathname.replace(/^\/jasper/, "/projects")
+          .replace(/^\/projects(\/test)?\/projects\/?$/, "/projects$1");
+        return new Response(null, { status: 302, headers: { Location: path + url.search } });
+      }
+      if (url.pathname === "/jasper/auth/callback" || url.pathname.startsWith("/projects/auth/")) return handleAuth(req, url, jasperAuth);
       if (url.pathname === REALTIME_WS_PATH) {
         const res = await sidecar.fetch(req, (r) => srv.upgrade(r, { data: undefined }));
         if (res !== null) return res;

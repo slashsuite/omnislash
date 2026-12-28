@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { freshPgStore } from "../../../apps/cli/test/pg/store.ts";
-import { spawnBudget } from "../../../apps/cli/test/helpers.ts";
+import { spawnBudget, registerTestProject } from "../../../apps/cli/test/helpers.ts";
 import {
   inMemoryMasterKey,
   keychainMasterKey,
@@ -10,7 +10,6 @@ import {
   setSecret,
   type SecurityRunner,
 } from "../../../apps/cli/src/secrets.ts";
-import { registerProject } from "../../../apps/cli/src/project.ts";
 import { setProjectSecret } from "../../../apps/cli/src/project-secrets.ts";
 
 // -----------------------------------------------------------------------------
@@ -109,7 +108,7 @@ describe("mintOnWrite / masterKeyForWrite (OB-1911)", () => {
   test("mintOnWrite: false on a store holding only a project secret, since it is under the same key", async () => {
     const lease = await freshPgStore();
     const store = lease.store;
-    const project = await registerProject(store, { name: "minted", kind: "side" });
+    const project = await registerTestProject(store, { name: "minted", kind: "side" });
     const written = await setProjectSecret(store, inMemoryMasterKey().get(), {
       projectId: project.id,
       name: "TOKEN",

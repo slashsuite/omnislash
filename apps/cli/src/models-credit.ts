@@ -165,7 +165,10 @@ export function creditErrorOf(err: CreditErrorInput | null | undefined): CreditM
 
 // --- the state file ---------------------------------------------------------
 
+export type ProviderFailure = "provider_timeout" | "provider_unavailable";
+
 interface ModelsState {
+  providerFailures?: Record<string, Record<string, ProviderFailure>>;
   /** Profile name to the ISO time it last hit a credit error. */
   creditHits: Record<string, string>;
   /** Spinoff row id to the profiles it was launched on, in order. The last one is the one it runs on. */
@@ -185,6 +188,7 @@ function readModelsState(env: Record<string, string | undefined> = process.env):
   try {
     const raw = JSON.parse(readFileSync(path, "utf8")) as Partial<ModelsState>;
     return {
+      providerFailures: raw.providerFailures && typeof raw.providerFailures === "object" && !Array.isArray(raw.providerFailures) ? raw.providerFailures : {},
       creditHits: raw.creditHits && typeof raw.creditHits === "object" ? raw.creditHits : {},
       rows: raw.rows && typeof raw.rows === "object" ? raw.rows : {},
     };
@@ -199,6 +203,18 @@ function writeModelsState(state: ModelsState, env: Record<string, string | undef
   const tmp = `${path}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify(state, null, 2) + "\n");
   renameSync(tmp, path);
+}
+
+/** Keep provider reasons alongside spent keys so a later mirror pass can explain exhaustion. */
+export function recordProviderFailure(row: number, key: string, reason: ProviderFailure): void {
+  const state = readModelsState(process.env);
+  const failures = state.providerFailures ??= {};
+  failures[row] = { ...failures[row], [key]: reason };
+  writeModelsState(state, process.env);
+}
+
+export function rowProviderFailures(row: number): Record<string, ProviderFailure> {
+  return readModelsState(process.env).providerFailures?.[row] ?? {};
 }
 
 /** Record that `profile` hit a credit error at `at`. */

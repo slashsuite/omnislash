@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
+import { addProject, freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { asStore } from "../../../apps/cli/src/db/store.ts";
 import { decisionsForItem } from "../../../apps/cli/src/decisions.ts";
@@ -42,6 +42,7 @@ async function setup(status: string) {
   const base = commit(repo, "chore(config): before the dispatch");
   commit(repo, "docs(chart): something else");
   const dbPath = freshDbPath();
+  expect((await addProject((a) => runCli(dbPath, a), "omnislash", "--kind", "side")).code).toBe(0);
   const added = await runCli(dbPath, ["add", "reopen me", "--project", "omnislash", "--json"]);
   const itemId = String((JSON.parse(added.out) as { id: string | number }).id);
   const db = openDb(dbPath);
@@ -149,6 +150,6 @@ describe("ob spinoff reopen (OB-2180)", () => {
     expect(r.err).toBe("");
     expect(r.code).toBe(0);
     expect(r.out).toContain("HC-9 (row");
-    expect(sent.find((c) => c.key === "POST /spinoffs/reopen")?.body).toEqual({ id: t.rowId, note: "wrong land" });
+    expect(sent.find((c) => c.key === "POST /spinoffs/reopen")?.body).toEqual({ id: t.rowId, note: "wrong land", host: expect.any(String) });
   });
 });

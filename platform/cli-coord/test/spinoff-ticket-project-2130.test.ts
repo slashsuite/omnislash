@@ -7,12 +7,11 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
+import { freshDbPath, runCli, registerTestProject } from "../../../apps/cli/test/helpers.ts";
 import { installFakeT3 } from "../../../apps/cli/test/fake-t3.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { setConfig } from "../../../apps/cli/src/config.ts";
 import { createItem } from "../../../apps/cli/src/items.ts";
-import { registerProject } from "../../../apps/cli/src/project.ts";
 import { setProjectKey } from "../../../apps/cli/src/refs.ts";
 import { OB_API_PREFIX } from "../../../apps/cli/src/api/contract.ts";
 import type { ApiRequest, ApiTransport } from "../../../apps/cli/src/api/client.ts";
@@ -67,26 +66,27 @@ interface World {
   slashslash: string;
   ssRef: string;
   obRef: string;
-  personalRef: string;
+  missingRef: string;
 }
 
-/** A tracker with a slashslash ticket, an omnislash ticket and a personal one; slashslash's checkout is mapped. */
+/** A tracker with a slashslash ticket, an omnislash ticket and a ticket without a checkout; slashslash's checkout is mapped. */
 async function world(): Promise<World> {
   const omnislash = checkout("omnislash");
   const slashslash = checkout("slashslash");
   const dbPath = freshDbPath();
   const db = openDb(dbPath, { create: true });
-  await registerProject(db, { name: "slashslash", kind: "side" });
+  await registerTestProject(db, { name: "slashslash", kind: "side" });
   await setProjectKey(db, "slashslash", "SS");
-  await registerProject(db, { name: "omnislash", kind: "side" });
+  await registerTestProject(db, { name: "omnislash", kind: "side" });
   await setProjectKey(db, "omnislash", "OB").catch(() => {});
-  await registerProject(db, { name: "personal", kind: "home" });
+  const missingProject = `missing-${crypto.randomUUID().slice(0, 12).replaceAll("-", "")}`;
+  await registerTestProject(db, { name: missingProject, kind: "home" });
   await setConfig(db, "repo_checkouts", JSON.stringify({ slashslash, omnislash }));
   const ss = await createItem(db, { type: "task", title: "Ship the pricing page", projectId: "slashslash" });
   const ob = await createItem(db, { type: "task", title: "An omnislash change", projectId: "omnislash" });
-  const personal = await createItem(db, { type: "task", title: "A personal errand", projectId: "personal" });
+  const missing = await createItem(db, { type: "task", title: "An errand", projectId: missingProject });
   const refOf = (id: string) => (db.query("SELECT ref FROM item WHERE id = ?").get(id) as { ref: string | null }).ref ?? id;
-  const w = { dbPath, omnislash, slashslash, ssRef: refOf(ss), obRef: refOf(ob), personalRef: refOf(personal) };
+  const w = { dbPath, omnislash, slashslash, ssRef: refOf(ss), obRef: refOf(ob), missingRef: refOf(missing) };
   db.close();
   return w;
 }
@@ -157,15 +157,15 @@ describe("the local enqueue builds in the ticket's project (OB-2130)", () => {
     expect(row!.worktree).toBe(`${w.omnislash}.${w.obRef.toLowerCase()}`);
   });
 
-  test("a project with no checkout here (personal) keeps the cwd; --repo still overrides the ticket's project", async () => {
+  test("a project with no checkout here keeps the cwd; --repo still overrides the ticket's project", async () => {
     const w = await world();
     stubGit();
     const other = checkout("widgets");
     const t3 = installFakeT3([w.omnislash, other]);
     cleanup.push(t3.restore);
-    const personal = await inDir(w.omnislash, w.dbPath, ["spinoff", w.personalRef, ...NO_CHECK]);
-    expect(personal.code).toBe(0);
-    expect((await listSpinoffs(openDb(w.dbPath))).find((r) => r.ticket_ref === w.personalRef)!.repo).toBe(w.omnislash);
+    const fallback = await inDir(w.omnislash, w.dbPath, ["spinoff", w.missingRef, ...NO_CHECK]);
+    expect(fallback.code).toBe(0);
+    expect((await listSpinoffs(openDb(w.dbPath))).find((r) => r.ticket_ref === w.missingRef)!.repo).toBe(w.omnislash);
 
     const overridden = await inDir(w.omnislash, w.dbPath, ["spinoff", w.ssRef, "--repo", other, ...NO_CHECK]);
     expect(overridden.code).toBe(0);

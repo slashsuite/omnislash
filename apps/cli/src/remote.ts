@@ -73,6 +73,7 @@ export interface ReadRule extends InvocationRule {
  * entry below was justified by reading its handler, not by the shape of its name.
  */
 export const READ_COMMANDS: Record<string, ReadRule> = {
+  staff: { subs: ["list", "resolve"] },
   // pure queries over item state
   next: { bare: true },
   status: { bare: true },
@@ -87,6 +88,7 @@ export const READ_COMMANDS: Record<string, ReadRule> = {
   jobs: { bare: true }, // 218: per-job health, a pure read over job_run + the daemonJobs() declaration
   // people: the listing/detail halves only
   whois: { anyArgs: true },
+  release: { subs: ["list", "snapshots", "snapshot", "compare"] },
   person: { subs: ["list", "show"] },
   // coordination: the status halves only (`lease acquire`, `agent register` are writes)
   agents: { bare: true },
@@ -102,7 +104,7 @@ export const READ_COMMANDS: Record<string, ReadRule> = {
   night: { subs: ["status"] }, // the good-night lock; start and end write
   log: { subs: ["list"] },
   issue: { bare: true, subs: ["list", "landed", "reconcile", "drift"] },
-  spinoff: { subs: ["list", "brief", "show", "overlap", "conflicts"] },
+  spinoff: { subs: ["list", "brief", "show", "overlap", "conflicts", "style-report"] },
   // OB-2006: the wiki pages are files on this machine and its facts are reads; `refresh` writes files, never the tracker
   wiki: { anyArgs: true },
 };
@@ -146,6 +148,7 @@ export const SPINOFF_SUBCOMMANDS: ReadonlySet<string> = new Set([
   "list",
   "show",
   "mix",
+  "style-report",
   "gateable",
   "abandon",
   "sendback",
@@ -477,8 +480,8 @@ export function planExecution(input: {
   if (command === "project" && (args[0] === "rules" || args[0] === "wire")) {
     return { mode: "nodb", host, reason: "reads the repo-private files in the OmniSlash checkout; no tracker" };
   }
-  // OS-222: `db clone` reaches the database container from THIS machine (pct or ssh) and opens no tracker.
-  if (command === "db" && args[0] === "clone") {
+  // Clone and inspect use machine-local profiles and open no tracker.
+  if (command === "db" && (args[0] === "clone" || args[0] === "inspect")) {
     return { mode: "nodb", host, reason: "reaches the database container from this machine; no tracker" };
   }
   // OS-210: `gate` runs this checkout's gate.json and reads no tracker, so CI runs it with no database.
