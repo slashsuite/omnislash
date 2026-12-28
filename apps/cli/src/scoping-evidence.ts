@@ -93,7 +93,6 @@ export async function readScopingEvidence(s: Store, directory: StaffDirectory, r
       return choice ? [{ ...link, revision: choice.revision }] : [];
     });
     const complete = !!facts.find(item => item.key === key)?.linksComplete;
-    // A save already locked and resolved the signed-in actor. Only that same person may confirm.
     const active = save ? viewer === ownerPersonId : !!owner?.active;
     const available = complete && active && inputs.length === links.length;
     const expected = latest?.revision ?? 0;

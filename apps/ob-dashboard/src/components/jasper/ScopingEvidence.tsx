@@ -18,6 +18,8 @@ function EvidenceItem({ row, choices, actions }: {
   const [error, report] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const { key, expected, seq, inputs, ownerPersonId } = row;
+  const missing = draft?.inputs.filter(link =>
+    !choices.some(choice => choice.key === link.key && choice.store === link.store)) ?? [];
   async function submit(save: () => Promise<{ error: string | null }>) {
     setBusy(true);
     try {
@@ -43,6 +45,12 @@ function EvidenceItem({ row, choices, actions }: {
         </select>
       </label>
       <p>Link at least one question, staff rule or process.</p>
+      {missing.map(link => <div key={link.store + link.key} className="flex flex-wrap items-center gap-2">
+        <span>{link.key} · Unavailable</span>
+        <button className={button} onClick={() => edit({ ...draft, inputs: draft.inputs.filter(item => item !== link) })}>
+          Remove {link.key}
+        </button>
+      </div>)}
       {choices.map(({ store, key, title, revision }) => {
         const selected = draft.inputs.some(link => link.key === key && link.store === store);
         return <label key={store + key} className="flex items-center gap-2 py-2">
@@ -52,7 +60,7 @@ function EvidenceItem({ row, choices, actions }: {
         </label>;
       })}
       <div className="flex flex-wrap gap-2">
-        <button className={button} disabled={!draft.ownerPersonId || !draft.inputs.length}
+        <button className={button} disabled={!draft.ownerPersonId || !draft.inputs.length || missing.length > 0}
           onClick={() => submit(() => actions.assign!(draft))}>Save owner and links</button>
         <button className={button} onClick={() => { edit(null); report(null); }}>Cancel</button>
       </div>
@@ -64,8 +72,7 @@ function EvidenceItem({ row, choices, actions }: {
       <div className="flex flex-wrap gap-2">
         {actions?.assign && <button disabled={busy} className={button} onClick={() => {
           report(null);
-          edit({ key, expected, ownerPersonId, inputs: row.links.filter(link =>
-            choices.some(c => c.key === link.key && c.store === link.store)) });
+          edit({ key, expected, ownerPersonId, inputs: row.links });
         }}>{row.owner ? "Change owner or links" : "Assign owner"}</button>}
         {actions && row.canConfirm && <button disabled={busy} className={button}
           onClick={() => submit(() => actions.confirm({ key, expected, seq, inputs }))}>Confirm</button>}

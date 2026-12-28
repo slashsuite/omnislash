@@ -31,3 +31,18 @@ it("only offers confirmation on the viewer's eligible rows", () => {
   fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
   expect(confirm).toHaveBeenCalledWith({ key: "C-1", expected: 2, seq: 1, inputs: owned.inputs });
 });
+
+it("requires explicit removal of an unavailable link before saving a replacement owner", () => {
+  const assign = vi.fn(async () => ({ error: null }));
+  const item = { ...row, owner: "Lee", ownerPersonId: 4, expected: 1,
+    links: [{ store: "question", key: "Q1" }, { store: "process", key: "current" }] };
+  render(<ScopingEvidence evidence={{ ...evidence, rows: [item] }}
+    actions={{ assign, confirm: vi.fn(), owners: [{ id: 4, name: "Lee" }, { id: 5, name: "Alex" }] }} />);
+  fireEvent.click(screen.getByRole("button", { name: "Change owner or links" }));
+  fireEvent.change(screen.getByRole("combobox"), { target: { value: "5" } });
+  const save = screen.getByRole("button", { name: "Save owner and links" }) as HTMLButtonElement;
+  expect(save.disabled).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Remove current" }));
+  fireEvent.click(save);
+  expect(assign).toHaveBeenCalledWith({ key: "C-1", expected: 1, ownerPersonId: 5, inputs: [{ store: "question", key: "Q1" }] });
+});
