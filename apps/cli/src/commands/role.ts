@@ -169,7 +169,7 @@ function briefSeams(backend: RoleBackend) {
 /**
  * The brief a new run is seeded with (its note is marked shown once the launch went through). A brief that cannot be built never blocks the start: the seed says so and names the command.
  */
-async function seedBrief(backend: RoleBackend, team: string, role: TeamRole): Promise<{ text: string; noteRun: number | null; inboxIds: number[]; steps: number[] }> {
+async function seedBrief(backend: RoleBackend, team: string, role: TeamRole): Promise<{ text: string; noteRun: number | null; inboxIds: number[] }> {
   try {
     const facts = await gatherRoleBrief(briefSeams(backend), team, role, new Date());
     // A successor brief carries complete messages. Delivery queues overflow under the same hold.
@@ -178,11 +178,11 @@ async function seedBrief(backend: RoleBackend, team: string, role: TeamRole): Pr
       let remaining = 4096;
       facts.inbox = facts.inbox.slice(0, 10).filter(m => (remaining -= m.body.length) >= 0);
     }
-    return { text: renderRoleBrief(facts, handover), noteRun: facts.note?.run_id ?? null, inboxIds: facts.inbox.map((m) => m.id), steps: (facts.steps ?? []).map((step) => step.id) };
+    return { text: renderRoleBrief(facts, handover), noteRun: facts.note?.run_id ?? null, inboxIds: facts.inbox.map((m) => m.id) };
   } catch (err) {
     const reason = (err as Error).message;
     warn(`role: the start brief could not be built (${reason})`);
-    return { text: `The start brief could not be built (${reason}); run \`ob role brief ${team} ${role}\`.`, noteRun: null, inboxIds: [], steps: [] };
+    return { text: `The start brief could not be built (${reason}); run \`ob role brief ${team} ${role}\`.`, noteRun: null, inboxIds: [] };
   }
 }
 
@@ -305,7 +305,13 @@ export async function startRoleRun(backend: RoleBackend, teamName: string, role:
   const team = await requireTeam(backend, teamName);
   requireTeamMachine(backend, team);
   if (!hold) return requireRoleHold(backend, team.name, role, {}, async (h) => {
-    return startRoleRun(backend, team.name, role, seam, h);
+    const started = await startRoleRun(backend, team.name, role, seam, h);
+    // Delivery drains its own queue. A manual start owns the hold only here.
+    if (role === "architect" && started.created && backend.inbox) {
+      const { drainRoleInbox } = await import("../role-deliver.ts");
+      await drainRoleInbox(backend.inbox, team.name, role, h, seam, started);
+    }
+    return started;
   });
   const local = t3BaseUrl();
   const host = roleHost(backend);

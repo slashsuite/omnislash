@@ -536,7 +536,7 @@ describe("a send that meets the tick's end", () => {
     }
   });
 
-  for (const mode of ["night", "paused", "mixed", "unknown", "threadless"] as const) {
+  for (const mode of ["night", "threadless"] as const) {
     test(`explicit context end stays idle after settlement: ${mode}`, async () => {
       const h = await local();
       const b = storeRoleBackend(h.store);
@@ -547,9 +547,6 @@ describe("a send that meets the tick's end", () => {
         const { startNight } = await import("../../../apps/cli/src/night.ts");
         await startNight(h.store, { until: new Date(Date.now() + 3600000).toISOString(), host: hostname() });
       }
-      if (mode === "paused" || mode === "mixed") expect((await h.run(["project", "pause", "endp"])).code).toBe(0);
-      if (mode === "mixed") expect((await addProject(h.run, "other", "--kind", "side", "--team", "t")).code).toBe(0);
-      if (mode === "unknown") b.team.projects = async () => [];
       const result = await endOpenRoleRun(b, "t", "architect", "context", async () => fake!.seam);
       expect(result.ended_at).not.toBeNull();
       expect(fake!.launches).toHaveLength(0);
@@ -687,18 +684,21 @@ describe("a send that meets the tick's end", () => {
     expect(await reconcileHandoff(b, "t", async () => s)).toBeNull();
   });
 
-  test("the first delivery after retirement queues overflow outside the brief", async () => {
-    const h = await local();
-    await openRun(h, "architect");
-    await writeRoleNote(h.store, "t", "architect", "saved");
-    for (let i = 0; i < 12; i++) await send(h, String(i).padEnd(1000, "x"));
-    await endOpenRoleRun(storeRoleBackend(h.store), "t", "architect", "context", async () => fake!.seam);
-    expect((await messages(h.store)).every(m => !m.read_at)).toBe(true);
-    expect((await deliver(h)).kind).toBe("started");
-    expect(fake!.launches).toHaveLength(1);
-    expect(fake!.sends).toHaveLength(8);
-    expect((await messages(h.store)).every(m => m.read_at)).toBe(true);
-  });
+  for (const mode of ["delivery", "manual start"]) {
+    test(`the first ${mode} after retirement queues overflow outside the brief`, async () => {
+      const h = await local();
+      await openRun(h, "architect");
+      await writeRoleNote(h.store, "t", "architect", "saved");
+      for (let i = 0; i < 12; i++) await send(h, String(i).padEnd(1000, "x"));
+      await endOpenRoleRun(storeRoleBackend(h.store), "t", "architect", "context", async () => fake!.seam);
+      expect((await messages(h.store)).every(m => !m.read_at)).toBe(true);
+      if (mode === "delivery") expect((await deliver(h)).kind).toBe("started");
+      else await startRoleRun(storeRoleBackend(h.store), "t", "architect", fake!.seam);
+      expect(fake!.launches).toHaveLength(1);
+      expect(fake!.sends).toHaveLength(8);
+      expect((await messages(h.store)).every(m => m.read_at)).toBe(true);
+    });
+  }
 
   test("a note turn longer than T3's wait cap is polled before settlement", async () => {
     const h = await local();

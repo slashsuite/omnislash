@@ -20,7 +20,7 @@ import { openStore, sqliteStoreFor, type Store } from "../../../apps/cli/src/db/
 import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
 import { createObApi } from "../../../apps/cli/src/api/server.ts";
 import type { ApiTransport } from "../../../apps/cli/src/api/client.ts";
-import { setConfig } from "../../../apps/cli/src/config.ts";
+import { getConfig, setConfig } from "../../../apps/cli/src/config.ts";
 import { createItem } from "../../../apps/cli/src/items.ts";
 import { PRIORITY_CRITICAL, PRIORITY_FLAKE, PRIORITY_HIGH, PRIORITY_MEDIUM } from "../../../apps/cli/src/priority.ts";
 import { setTodayRank } from "../../../apps/cli/src/workflow.ts";
@@ -983,6 +983,7 @@ for (const api of [false, true]) {
       for (const attempts of [1, 2]) {
         await setConfig(h.store, "role_handoff_t", JSON.stringify({ attempts, predecessor: 1, endedAt: new Date().toISOString() }));
         expect((await h.run(tick)).code).toBe(0);
+        expect(await getConfig(h.store, "role_handoff_t")).toBe("null");
       }
       expect((await h.run(tick)).code).toBe(0);
       expect(f.launches).toHaveLength(1);
