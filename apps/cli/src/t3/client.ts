@@ -56,27 +56,27 @@ import { AppError } from "../errors.ts";
 // ---------------------------------------------------------------------------
 
 /** Where a locally-run T3 server listens unless `T3_BASE_URL` overrides it. */
-export const T3_DEFAULT_BASE_URL = "http://127.0.0.1:3773";
+const T3_DEFAULT_BASE_URL = "http://127.0.0.1:3773";
 
 /** Env override for the server base URL (tests + a remote/Tailnet environment). */
 export const T3_BASE_URL_ENV = "T3_BASE_URL";
 
 /** Env override for the credential file path (tests never touch the real one). */
-export const T3_CREDENTIAL_ENV = "OB_T3_CREDENTIAL_FILE";
+const T3_CREDENTIAL_ENV = "OB_T3_CREDENTIAL_FILE";
 
 /** Env override for the `t3` CLI binary the pairing step shells out to. */
 export const T3_BIN_ENV = "T3_BIN";
 
 /** Default credential home: `~/.omnislash/t3-mcp-credential.json`, mode 600. */
-export const T3_CREDENTIAL_DIR = ".omnislash";
-export const T3_CREDENTIAL_BASENAME = "t3-mcp-credential.json";
+const T3_CREDENTIAL_DIR = ".omnislash";
+const T3_CREDENTIAL_BASENAME = "t3-mcp-credential.json";
 
 /** Build/channel the map pins (decision: "Pinned channel: preview"). Drift is reported, not fatal. */
 export const T3_PINNED_BUILD = "0.1.1-preview.20261017.3254";
 export const T3_PINNED_CHANNEL = "preview";
 
 /** The MCP protocol revision this seam speaks. */
-export const MCP_PROTOCOL_VERSION = "2025-06-18";
+const MCP_PROTOCOL_VERSION = "2025-06-18";
 
 /**
  * A thread's durable run status — T3's OWN vocabulary, read off the pinned build's tool schema
@@ -115,8 +115,8 @@ export const T3_LIVE_STATUSES: readonly T3ThreadStatus[] = ["preparing", "queued
  * `queue` is the one that leaves a busy thread alone — ob only ever queues (a note is a notification,
  * never a steer), which is what makes it safe to write into the pinned architect mid-turn.
  */
-export const T3_SEND_MODES = ["auto", "queue", "steer", "restart"] as const;
-export type T3SendMode = (typeof T3_SEND_MODES)[number];
+const T3_SEND_MODES = ["auto", "queue", "steer", "restart"] as const;
+type T3SendMode = (typeof T3_SEND_MODES)[number];
 
 /**
  * MCP access level we approve. `full-access` is the only one whose scopes
@@ -126,7 +126,7 @@ export type T3SendMode = (typeof T3_SEND_MODES)[number];
 export const T3_ACCESS = "full-access";
 
 /** TTL requested for the one-time pairing code used to approve consent. */
-export const T3_PAIRING_TTL = "10m";
+const T3_PAIRING_TTL = "10m";
 
 // ---------------------------------------------------------------------------
 // Errors — named, with the upstream reason and a remedy
@@ -208,7 +208,7 @@ export function t3BaseUrl(env: NodeJS.ProcessEnv = process.env): string {
 }
 
 /** `~` expansion, local so this module pulls in no ssh/net surface. */
-export function expandHome(p: string): string {
+function expandHome(p: string): string {
   if (p === "~") return homedir();
   if (p.startsWith("~/")) return join(homedir(), p.slice(2));
   return p;
@@ -255,7 +255,7 @@ export function writeCredential(credential: T3Credential, env: NodeJS.ProcessEnv
 // ---------------------------------------------------------------------------
 
 /** base64url decode (no padding required). Pure. */
-export function base64UrlDecode(input: string): Buffer {
+function base64UrlDecode(input: string): Buffer {
   const padded = input + "=".repeat((4 - (input.length % 4)) % 4);
   return Buffer.from(padded.replace(/-/g, "+").replace(/_/g, "/"), "base64");
 }
@@ -347,7 +347,7 @@ export function formatDuration(ms: number): string {
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
-export interface T3TransportDeps {
+interface T3TransportDeps {
   fetchImpl?: FetchLike;
   env?: NodeJS.ProcessEnv;
   now?: () => number;
@@ -572,7 +572,7 @@ export interface T3ClientDeps extends T3TransportDeps {
   timeoutMs?: number;
 }
 
-export interface McpToolError {
+interface McpToolError {
   _tag?: string;
   code?: string;
   message?: string;
@@ -589,7 +589,7 @@ export interface T3Environment {
  * A project's git identity, as T3 resolves it from the checkout (`repositoryIdentity` on
  * `t3_project_list`). Present only when the workspace root really is a repository T3 recognises.
  */
-export interface T3RepositoryIdentity {
+interface T3RepositoryIdentity {
   canonicalKey: string;
   displayName?: string;
   provider?: string;
@@ -601,7 +601,7 @@ export interface T3RepositoryIdentity {
 }
 
 /** One project script (`t3_project_list`'s `scripts`), read for its count only. */
-export interface T3ProjectScript {
+interface T3ProjectScript {
   name?: string;
   command?: string;
 }
@@ -627,7 +627,7 @@ export interface T3Project {
 }
 
 /** One option a model lists (OB-1815): Claude models carry `effort`, OpenCode models `variant`. */
-export interface T3ModelOption {
+interface T3ModelOption {
   id: string;
   values: string[];
   default?: string;
@@ -779,7 +779,7 @@ export interface T3LaunchInput {
   attachments?: T3LaunchAttachment[];
 }
 
-export interface T3LaunchAttachment {
+interface T3LaunchAttachment {
   type: "image" | "file";
   /** The `attachmentId` from `t3_attachment_prepare_upload` (spelled `pending-…`). */
   id: string;

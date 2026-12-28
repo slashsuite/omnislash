@@ -1,6 +1,6 @@
 # OmniSlash facts
 
-Checked against main at 1b7482fc on 2026-12-27.
+Checked against main at b26f75fa on 2026-12-28.
 
 ## What it is
 OmniSlash is a command-line tool for keeping track of tickets, projects and the agents that work on them.
