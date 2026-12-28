@@ -286,20 +286,13 @@ Verify required post-merge CI for that squash SHA on the actual target. Stop on 
 
 **Deployment branch rule.** If the target is not the repo’s deployment branch (normally main), record the target, squash SHA and CI result. Do not deploy from it. For work explicitly complete on that branch, record that no deployment occurred and close build tickets only. Otherwise leave the ticket open and track promotion through a PR to the deployment branch. Release the holds below. Resume production verification and closure only after the change lands there.
 
-**Then deploy that SHA on the deployment branch. Deploy is the last step of a land, not a timer.** The thread that gated and merged the PR runs it (the team's sentinel, or the architect for its own chart and `docs(skill)` PRs, and a spike's report PR), along with any repo-specific deploy its `repos/<project>/AGENTS.md` names:
+**OmniSlash main.** The private host listener requests the current tip after its main push CI passes. Wait for it. Do not race it with a manual request. Before `ob close`, read `ob deploy status --json` for target `omnislash`. Require the exact full SHA, result `ok` and fresh `smoke.verified: true`. Check the served dashboard’s `build-commit` against that SHA. If main advanced, fetch it again, prove the squash is its ancestor, check the new tip’s push CI and verify that tip instead. Record both SHAs. On rollback, missing evidence or smoke failure, keep the ticket open and report the result and failed step. Inspect status and the listener and deploy journals before recovery. An uncertain start may have succeeded. Never repeat it. After resolving a failure, a new successful full CI attempt can request an unserved tip.
 
-```
-ob deploy run --sha <the squash SHA>   # newer commits above it: the current tip's SHA
-```
+For manual fallback only, first confirm the listener is disabled or stopped and no request is outstanding. After checking current main and successful push CI, run `ob deploy run --sha <full-current-tip>` (OmniSlash only). If the API is down, the last resort is `ob deploy run --ssh --sha <full-current-tip>`. A stale pin refuses without fetching, building or restarting. Check status before any further action and apply the same verification before closure.
+
+**Other projects.** The thread that gated and merged the PR runs the repo-specific deploy its `repos/<project>/AGENTS.md` names before `ob close`.
 
 **Production is the gating thread's call, not the owner's.** A ticket or rule that says only the owner deploys a site or service does not hold: the gating thread decides whether a merged change goes to production, runs the deploy itself (`deploy.sh --production`, `wrangler deploy`, the repo's own), then runs the post-deploy smoke and reads the live result. Deploy when the change is merged, gated and safe to show; hold it, and say why on the ticket, when it is not (a half-built feature, a data migration that needs a backup first). Asking the owner whether to deploy is not needed; a cost or account change (a plan upgrade, a new paid service) still is.
-
-Do it **before** `ob close`, so a refused or failed deploy is visible while the ticket is still held. It is an API call, so it needs no ssh. If the API is down, the last resort is `ob deploy run --ssh --sha <the squash SHA>`; if the kick's answer was lost, read `ob deploy status` first, because it may have started. The kick returns immediately; the proof is `ob deploy status` reading `result ok` at that SHA. If the
-server **refuses** because `origin/main` has moved past your SHA (another land went first), nothing was
-fetched, built or restarted. That refusal also opens a job-failed ticket, which the next good deploy closes, so it is not a separate fault to chase. Deploy the current tip deliberately with its SHA; never re-push and never
-reach for a timer.
-
-**`ob deploy run --sha` deploys omnislash.** The proof is `ob deploy status` reading `ok` at that sha for target `omnislash`.
 
 Then, for a build:
 

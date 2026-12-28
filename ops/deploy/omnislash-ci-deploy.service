@@ -1,0 +1,20 @@
+[Unit]
+Description=Check main CI for an OmniSlash deploy
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=omnislash
+Group=omnislash
+Environment=HOME=/home/omnislash
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Environment=GIT_TERMINAL_PROMPT=0
+EnvironmentFile=/etc/omnislash/ci-deploy.env
+StateDirectory=omnislash-ci-deploy
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+TimeoutStartSec=90
+ExecStart=/usr/bin/flock -n /var/lib/omnislash-ci-deploy/lock /usr/local/bin/bun --no-env-file /usr/local/lib/omnislash-ci-deploy/ci-deploy.ts
