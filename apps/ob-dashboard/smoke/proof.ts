@@ -65,7 +65,6 @@ async function dashboard() {
       return response;
     }
     if ((fault === "account" || fault === "workspace") && path === "/projects/test/requests/new") {
-      // Keep the marker and a working submit button. Change only the name or route.
       const name = fault === "account" ? "Jasper smoke test extra" : "Jasper smoke test";
       const live = fault === "workspace" ? '<script>history.replaceState(null, "", "/projects/requests/new")</script>' : "";
       return new Response(`<html data-hydrated=true>${live}<header><span data-test-workspace>TEST</span></header>
