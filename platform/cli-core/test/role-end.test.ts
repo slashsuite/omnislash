@@ -688,7 +688,7 @@ describe("a send that meets the tick's end", () => {
     test(`the first ${mode} after retirement queues overflow outside the brief`, async () => {
       const h = await local();
       await openRun(h, "architect");
-      await writeRoleNote(h.store, "t", "architect", "saved");
+      if (mode === "manual start") await writeRoleNote(h.store, "t", "architect", "saved");
       for (let i = 0; i < 12; i++) await send(h, String(i).padEnd(1000, "x"));
       await endOpenRoleRun(storeRoleBackend(h.store), "t", "architect", "context", async () => fake!.seam);
       expect((await messages(h.store)).every(m => !m.read_at)).toBe(true);

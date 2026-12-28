@@ -173,12 +173,12 @@ async function seedBrief(backend: RoleBackend, team: string, role: TeamRole): Pr
   try {
     const facts = await gatherRoleBrief(briefSeams(backend), team, role, new Date());
     // A successor brief carries complete messages. Delivery queues overflow under the same hold.
-    const handover = role === "architect" && facts.note !== null;
-    if (handover) {
+    const fullInbox = role === "architect";
+    if (fullInbox) {
       let remaining = 4096;
       facts.inbox = facts.inbox.slice(0, 10).filter(m => (remaining -= m.body.length) >= 0);
     }
-    return { text: renderRoleBrief(facts, handover), noteRun: facts.note?.run_id ?? null, inboxIds: facts.inbox.map((m) => m.id) };
+    return { text: renderRoleBrief(facts, fullInbox), noteRun: facts.note?.run_id ?? null, inboxIds: facts.inbox.map((m) => m.id) };
   } catch (err) {
     const reason = (err as Error).message;
     warn(`role: the start brief could not be built (${reason})`);

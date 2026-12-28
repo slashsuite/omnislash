@@ -155,18 +155,19 @@ const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
     },
   ],
   [
-    "with 12 unread messages, the started run marks all 12 read (the brief shows 10)",
+    "a start with 12 unread messages delivers 10 in the brief and queues the rest",
     async (h) => {
       const f = t3();
       for (let i = 1; i <= 11; i++) await sendRoleMessage(h.store, { team: "t", role: "architect", from: "owner", kind: "message", body: `m${i}` });
       const res = await h.run(["send", "t", "architect", "m12"]);
       expect(res.code).toBe(0);
-      expect(res.out).toContain("with 12 messages in its start brief");
-      expect(f.launches[0]!.message).toContain("+2 more");
+      expect(res.out).toContain("with 12 messages delivered (2 queued)");
+      expect(f.launches[0]!.message).toContain("m10");
+      expect(f.launches[0]!.message).not.toContain("m11");
       const all = await messages(h.store);
       expect(all).toHaveLength(12);
       expect(all.every((m) => m.read_by === "role-run-1")).toBe(true);
-      expect(f.sends).toHaveLength(0);
+      expect(f.sends.map(s => s.message.split("\n")[0])).toEqual(["m11", "m12"]);
     },
   ],
   [

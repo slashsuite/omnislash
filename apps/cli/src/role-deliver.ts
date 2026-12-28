@@ -31,7 +31,7 @@ export type DeliverOutcome =
   | { kind: "other-machine"; team: string; host: string; machines: string[] }
   /** The run's thread was missing on a first read: nothing was sent or opened, and the messages are still unread. */
   | { kind: "missing"; run: RoleRun; since: string }
-  | { kind: "started"; run: RoleRun; thread_id: string; ids: number[]; auto_settle_warning: string | null }
+  | { kind: "started"; run: RoleRun; thread_id: string; ids: number[]; queuedCount?: number; auto_settle_warning: string | null }
   | { kind: "queued"; run: RoleRun; thread_id: string; ids: number[] };
 
 /**
@@ -146,7 +146,7 @@ export async function drainRoleInbox(
   }
   const ids = [...briefIds, ...queued];
   return started.created
-    ? { kind: "started", run: started.run, thread_id: started.thread_id, ids, auto_settle_warning: started.auto_settle_warning }
+    ? { kind: "started", run: started.run, thread_id: started.thread_id, ids, ...(queued.length ? { queuedCount: queued.length } : {}), auto_settle_warning: started.auto_settle_warning }
     : { kind: "queued", run: started.run, thread_id: started.thread_id, ids };
 }
 
@@ -158,7 +158,7 @@ export function renderDelivery(d: DeliverOutcome): string {
   if (d.kind === "missing") return `run ${d.run.id}'s thread is missing (first seen ${d.since}); the message stays unread and the next tick retries`;
   if (d.kind === "other-machine") return `team ${d.team} runs only on ${d.machines.join(", ")}; message stored`;
   const n = `${d.ids.length} message${d.ids.length === 1 ? "" : "s"}`;
-  if (d.kind === "started") return `run ${d.run.id} opened, thread ${d.thread_id}, with ${n} in its start brief, marked read by ${roleRunHolder(d.run.id)}`;
+  if (d.kind === "started") return `run ${d.run.id} opened, thread ${d.thread_id}, with ${n} ${d.queuedCount ? `delivered (${d.queuedCount} queued)` : "in its start brief"}, marked read by ${roleRunHolder(d.run.id)}`;
   return `${n} queued into run ${d.run.id}, thread ${d.thread_id}, marked read by ${roleRunHolder(d.run.id)}`;
 }
 
