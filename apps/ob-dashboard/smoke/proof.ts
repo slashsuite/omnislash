@@ -64,13 +64,24 @@ async function dashboard() {
       if (fault === "timeout") await Bun.sleep(7000);
       return response;
     }
+    if ((fault === "account" || fault === "workspace") && path === "/projects/test/requests/new") {
+      const name = fault === "account" ? "Jasper smoke test extra" : "Jasper smoke test";
+      const live = fault === "workspace" ? '<script>history.replaceState(null, "", "/projects/requests/new")</script>' : "";
+      return new Response(`<html data-hydrated=true>${live}<header><span data-test-workspace>TEST</span></header>
+        <aside><p data-account-name>${name}</p></aside>
+        <main><h1>New request</h1><form method=post><button type=submit>Save</button></form></main>`, {
+        headers: { "Content-Type": "text/html" },
+      });
+    }
     if (fault === "marker" && path === "/projects/test/requests/new") {
       const res = await handler.fetch(req, srv);
-      return new HTMLRewriter().on("aside strong", { element(el) { el.setAttribute("hidden", ""); } }).transform(res!);
+      return new HTMLRewriter().on("header [data-test-workspace]", {
+        element(el) { el.setAttribute("style", "opacity:0"); },
+      }).transform(res!);
     }
     if (fault === "redirect" && path === "/projects/test/requests/new") return Response.redirect(new URL("/projects", req.url));
     if (path === "/projects/test/steering" && fault === "wrong") {
-      return new Response("<html data-hydrated=true><aside><strong>TEST</strong></aside><main><h1>Steering</h1></main>", {
+      return new Response("<html data-hydrated=true><header><span data-test-workspace>TEST</span></header><main><h1>Steering</h1></main>", {
         headers: { "Content-Type": "text/html" },
       });
     }
@@ -91,6 +102,7 @@ async function dashboard() {
   try {
     for (const [mode, exit, result] of [
       ["journey", 0, "pass"], ["healthy", 0, "pass"], ["broken", 2, "fail"], ["missing", 1, "error"],
+      ["account", 2, "fail"], ["workspace", 2, "fail"],
       ["marker", 2, "fail"], ["redirect", 2, "fail"], ["failed", 2, "fail"], ["lost", 2, "fail"],
       ["timeout", 2, "fail"], ["cleanup", 1, "error"], ["sha", 1, "error"],
       ["wrong", 2, "fail"], ["fixture", 2, "fail"], ["populated", 0, "pass"],
@@ -113,6 +125,9 @@ async function dashboard() {
       assert.equal(await child.exited, exit);
       const report = JSON.parse(output);
       assert.equal(report.result, result);
+      if (mode === "account") assert.equal(report.failed_step, "save");
+      if (mode === "workspace" || mode === "marker") assert.equal(report.failed_step, "form");
+      if (mode === "redirect") assert.equal(report.failed_step, "unexpectedAction");
       if (mode === "broken") assert(report.violations.some(({ name }: { name: string }) => name === "jasperHydrates"));
       if (mode === "missing") assert.equal(report.failed_step, "bombadil");
       if (mode === "wrong" || mode === "fixture") assert.equal(report.failed_step, "testSteering");

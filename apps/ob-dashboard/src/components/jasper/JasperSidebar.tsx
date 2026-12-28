@@ -34,7 +34,7 @@ export function WorkspaceSwitch({ path, test, person }: Props) {
 export function ProjectAccount({ person }: Pick<Props, "person">) {
   return (
     <Stack gap="xs" align="start">
-      <Text strong>{person.name}</Text>
+      <Text strong data-account-name="">{person.name}</Text>
       <Caption tone="muted" breakWords>{person.email}</Caption>
       <Caption tone="muted">{roleLine(person.staff)}</Caption>
       <form method="post" action="/projects/auth/sign-out">

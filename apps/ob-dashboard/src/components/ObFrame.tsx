@@ -122,7 +122,7 @@ export function ObFrame({ children, groups, session }: {
           sidenavLabel="Pages"
           brand={<AppShellBrand collapse={projectTest} logo={<img src="/omnislash-logo-light.svg" alt="" />} label="OmniSlash" href={withTeam("/", selectedTeam)} />}
           controls={<>
-            {projectTest && <Pill tone="accent">TEST</Pill>}
+            {projectTest && <Pill tone="accent" data-test-workspace="">TEST</Pill>}
             <AlertBell team={selectedTeam || undefined} />
             <LiveBadge />
           </>}
