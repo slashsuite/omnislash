@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { registers, type Register } from "../../components/jasper/ScopingRegisters.tsx";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { ScopingPage, sections, type ReadinessSection } from "../../components/jasper/ScopingPage.tsx";
-import { assignJasperEvidence, confirmJasperEvidence, getScoping, saveJasperStaffRule, saveJasperPack, saveJasperConditions, saveJasperCost, saveJasperOverlap, saveJasperPlan, saveJasperMeasure, saveJasperScoping } from "../../server/jasper/scoping.ts";
+import { freezeJasperPackage, assignJasperEvidence, confirmJasperEvidence, getScoping, saveJasperStaffRule, saveJasperPack, saveJasperConditions, saveJasperCost, saveJasperOverlap, saveJasperPlan, saveJasperMeasure, saveJasperScoping } from "../../server/jasper/scoping.ts";
 
 export const Route = createFileRoute("/projects/releases/$initiative/$release/scoping")({
   validateSearch: (search): { owner?: string | undefined; register?: Register | undefined; section?: ReadinessSection | undefined } => {
@@ -30,6 +30,14 @@ function Scoping() {
   const params = Route.useParams();
   return (
     <ScopingPage
+      freeze={"workspace" in result && result.view?.freeze?.canFreeze ? async latest => {
+        const response = await freezeJasperPackage({ data: { ...params, workspace: result.workspace, latest } });
+        if (!response.error) {
+          await router.invalidate();
+          await router.navigate({ to: "/projects/releases/$initiative/$release/gate", params });
+        }
+        return response;
+      } : undefined}
       register={register}
       owner={owner}
       section={section}

@@ -1554,7 +1554,7 @@ export const packageSnapshot = sqliteTable("package_snapshot", {
 
 export const snapshotItem = sqliteTable("snapshot_item", {
 	snapshot_id: text().notNull().references(() => packageSnapshot.id),
-	source: text({ enum: ["planning", "popia"] }).notNull(),
+	source: text({ enum: ["planning", "popia", "check", "record"] }).notNull(),
 	key: text().notNull(),
 	item_id: text(),
 	revision: integer().notNull(),

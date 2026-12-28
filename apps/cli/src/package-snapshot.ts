@@ -1,9 +1,9 @@
-import { and, count, desc, eq, getTableColumns, max, ne, sql } from "drizzle-orm";
+import { and, count, inArray, desc, eq, getTableColumns, max, ne, sql } from "drizzle-orm";
 import { nowIso } from "./db.ts";
 import type { Store } from "./db/store.ts";
 import { AppError } from "./errors.ts";
 import { checkReferenceVersion, getItem } from "./items.ts";
-import { jasperWrite, type WriteCaller } from "./jasper-write.ts";
+import { jasperWrite, type WriteStamp, type WriteCaller } from "./jasper-write.ts";
 import { lockIntakeRows } from "./release-intake.ts";
 import { resolveItemId } from "./refs.ts";
 import type { StaffDirectory } from "./staff.ts";
@@ -14,7 +14,7 @@ function readRows<T>(query: PromiseLike<T[]>, lock: boolean) {
   return lock ? (query as unknown as { for(mode: "share"): Promise<T[]> }).for("share") : query;
 }
 
-async function currentItems(s: Store, releaseId: string, freeze = false) {
+export async function currentItems(s: Store, releaseId: string, freeze = false) {
   const [initiative, release] = releaseId.split("/");
   const { planningDetail: d, item: i, popiaItem: p } = s.t;
   const lock = freeze && s.kind === "postgres";
@@ -39,35 +39,42 @@ export function freezeSnapshot(db: Store, deps: { directory?: StaffDirectory }, 
   { releaseId, doc, docVersion }: { releaseId: string; doc: string; docVersion: number }) {
   return jasperWrite(db, deps, caller, {
     name: "snapshot.freeze", target: `release:${releaseId}`, texts: {}, decision: "freeze", releaseId,
-  }, async (s, stamp) => {
-    const { initiativeRelease: r, packageSnapshot: p } = s.t;
-    // Take the snapshot FK lock before the release, in the same order as Scoping edits.
-    if (s.kind === "postgres") {
-      const person = s.t.signinPerson;
-      await lockIntakeRows(s, s.q.select({ id: person.id }).from(person).where(eq(person.id, stamp.personId!)), "key share");
-    }
-    // Serialize number allocation and stage changes on this release.
-    const [active] = await s.q.update(r).set({ stage: sql`${r.stage}` })
-      .where(and(eq(r.id, releaseId), eq(r.stage, 3), eq(r.state, "active"))).returning({ id: r.id });
-    if (!active) throw new AppError(`${releaseId} is not an active release in Scoping`);
-    const docId = await resolveItemId(s, doc);
-    if (!docId || !await getItem(s, docId)) throw new AppError(`no doc '${doc}'`);
-    await checkReferenceVersion(s, docId, docVersion);
-    const [last] = await s.q.select({ n: max(p.n) }).from(p).where(eq(p.release_id, releaseId));
-    const n = (last?.n ?? 0) + 1;
-    const snapshot = {
-      id: `${releaseId}/S-${n}`, release_id: releaseId, n, doc_item_id: docId, doc_version: docVersion,
-      frozen_by: stamp.by, person_id: stamp.personId!, frozen_at: nowIso(),
-    };
-    await s.q.insert(p).values(snapshot);
-    const items = await currentItems(s, releaseId, true);
-    for (let start = 0; start < items.length; start += 100) {
-      await s.q.insert(s.t.snapshotItem).values(items.slice(start, start + 100).map(item => ({
-        ...item, snapshot_id: snapshot.id, content: JSON.stringify(item.content),
-      })));
-    }
-    return { ...snapshot, item_count: items.length };
-  });
+  }, (s, stamp) => writeSnapshot(s, stamp, { releaseId, doc, docVersion }));
+}
+
+type Extra = { source: "check" | "record"; key: string; content: unknown };
+
+// Called inside the decision transaction, which also owns the audit event.
+export async function writeSnapshot(s: Store, stamp: WriteStamp,
+  { releaseId, doc, docVersion, extra = [] }: { releaseId: string; doc: string; docVersion: number; extra?: Extra[] }) {
+  const { initiativeRelease: r, packageSnapshot: p } = s.t;
+  // Take the snapshot FK lock before the release, in the same order as Scoping edits.
+  if (s.kind === "postgres") {
+    const person = s.t.signinPerson;
+    await lockIntakeRows(s, s.q.select({ id: person.id }).from(person).where(eq(person.id, stamp.personId!)), "key share");
+  }
+  // Serialize number allocation and stage changes on this release.
+  const [active] = await s.q.update(r).set({ stage: sql`${r.stage}` })
+    .where(and(eq(r.id, releaseId), eq(r.stage, 3), eq(r.state, "active"))).returning({ id: r.id });
+  if (!active) throw new AppError(`${releaseId} is not an active release in Scoping`);
+  const docId = await resolveItemId(s, doc);
+  if (!docId || !await getItem(s, docId)) throw new AppError(`no doc '${doc}'`);
+  await checkReferenceVersion(s, docId, docVersion);
+  const [last] = await s.q.select({ n: max(p.n) }).from(p).where(eq(p.release_id, releaseId));
+  const n = (last?.n ?? 0) + 1;
+  const snapshot = {
+    id: `${releaseId}/S-${n}`, release_id: releaseId, n, doc_item_id: docId, doc_version: docVersion,
+    frozen_by: stamp.by, person_id: stamp.personId!, frozen_at: nowIso(),
+  };
+  await s.q.insert(p).values(snapshot);
+  const items = await currentItems(s, releaseId, true);
+  const rows = [...items, ...extra.map(row => ({ ...row, item_id: null, revision: 1 }))];
+  for (let start = 0; start < rows.length; start += 100) {
+    await s.q.insert(s.t.snapshotItem).values(rows.slice(start, start + 100).map(item => ({
+      ...item, snapshot_id: snapshot.id, content: JSON.stringify(item.content),
+    })));
+  }
+  return { ...snapshot, item_count: items.length };
 }
 
 export async function listSnapshots(s: Store, releaseId: string) {
@@ -75,7 +82,7 @@ export async function listSnapshots(s: Store, releaseId: string) {
   const [release] = await s.q.select({ id: r.id }).from(r).where(eq(r.id, releaseId));
   if (!release) throw new AppError(`no release '${releaseId}'`);
   return s.q.select({ ...getTableColumns(p), doc_ref: i.ref, item_count: count(t.key) }).from(p)
-    .leftJoin(i, eq(i.id, p.doc_item_id)).leftJoin(t, eq(t.snapshot_id, p.id))
+    .leftJoin(i, eq(i.id, p.doc_item_id)).leftJoin(t, and(eq(t.snapshot_id, p.id), inArray(t.source, ["planning", "popia"])))
     .where(eq(p.release_id, releaseId)).groupBy(p.id, i.ref).orderBy(desc(p.n));
 }
 
@@ -87,13 +94,21 @@ export async function showSnapshot(s: Store, id: string) {
   const [snapshot] = await s.q.select().from(p).where(eq(p.id, id));
   if (!snapshot) throw new AppError(`no snapshot '${id}'`);
   const rows = await s.q.select().from(t).where(eq(t.snapshot_id, id));
-  const items = rows.sort(order).map(row => ({ ...row, content: JSON.parse(row.content) as Record<string, unknown> }));
+  const items = rows.sort(order).map(row => {
+    try {
+      return { ...row, content: JSON.parse(row.content) as Record<string, unknown> };
+    } catch (error) {
+      // An unreadable staff record leaves its gate check unrecorded.
+      if (row.source !== "record" || !["SR-1", "SR-4"].includes(row.key)) throw error;
+      return { ...row, content: {} as Record<string, unknown> };
+    }
+  });
   return { ...snapshot, items };
 }
 
 export async function compareSnapshot(s: Store, id: string, keys: string[] = []) {
   const { release_id, items } = await showSnapshot(s, id);
-  const frozen = new Map(items.map(item => [item.key, item]));
+  const frozen = new Map(items.filter(i => i.source === "planning" || i.source === "popia").map(item => [item.key, item]));
   const current = new Map((await currentItems(s, release_id)).map(item => [item.key, item]));
   const selected = new Set(keys.length ? keys : [...frozen.keys(), ...current.keys()]);
   return [...selected].map(key => {

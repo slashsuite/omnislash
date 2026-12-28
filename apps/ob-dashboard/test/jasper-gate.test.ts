@@ -30,6 +30,8 @@ test("built Jasper shows the scoped gate from the frozen snapshot without eviden
     await recordItem(store, rel, rows[0]!.pop_id, { applicable: false, reason: "Marker reason 7Q4" }, pm, rows[0]!.revision);
     await recordItem(store, rel, rows[1]!.pop_id, { applicable: true, evidence: [evidence] }, pm, rows[1]!.revision);
   });
+  await store.q.insert(store.t.snapshotItem).values({ snapshot_id: id, source: "record", key: "evidence",
+    revision: 1, item_id: null, content: JSON.stringify({ owner: "Private marker QZX", inputs: [] }) });
   await setConfig(store, "jasper_signin_domain", "example.test");
   const dist = join(import.meta.dir, "../dist");
   const ssr = (await import(join(dist, "server/server.js"))).default;
@@ -48,6 +50,8 @@ test("built Jasper shows the scoped gate from the frozen snapshot without eviden
     for (const value of ["Stage 4 of 7: Scoped gate", "S-9", "Signatures", "Business owner: package", "Information Officer: pack v2",
       "Signing is off until the signing key is set.", "Refuse and return to Scoping"]) expect(page).toContain(value);
     expect(page).toMatch(/data-status="todo"[^>]*>Not recorded<\/span>/);
+    expect(page).not.toContain("Private marker QZX");
+    expect(page).not.toContain("ownerPersonId");
     expect(page).not.toContain("Marker reason 7Q4");
     // The id is a short number, so look for it in the escaped forms a leaked evidence list takes.
     for (const form of [`[\\"${evidence}\\"]`, `[&quot;${evidence}&quot;]`]) expect(page).not.toContain(form);

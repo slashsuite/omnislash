@@ -1,6 +1,6 @@
 import { ScopingEvidence, type EvidenceActions } from "./ScopingEvidence.tsx";
 import { ScopingStaffRules, type SaveStaffRule } from "./ScopingStaffRules.tsx";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ReadinessChecks, type Place } from "./ReadinessChecks.tsx";
 import { Tabs } from "@slashsuite/ui-react";
 import { type DeadlineView } from "./CheckDeadline.tsx";
@@ -33,7 +33,52 @@ function Section({ title, aside, children }: { title: string; aside?: ReactNode;
   );
 }
 
-export function ScopingPage({ evidenceActions, owner, register = "readiness", onRegister, section, onSection, checkContext, view, editor, measures, notice, savePlan, saveCost, saveOverlap, saveConditions, savePack, saveStaffRule }: { evidenceActions?: EvidenceActions | undefined; saveStaffRule?: SaveStaffRule | undefined; savePack?: SavePack | undefined; section?: ReadinessSection | undefined; onSection?: (next: ReadinessSection) => void; owner?: string | undefined; register?: Register; onRegister?: (next: Register) => void; saveConditions?: SaveConditions | undefined; saveOverlap?: SaveOverlap | undefined; saveCost?: SaveCost | undefined; checkContext?: CheckContext | undefined; savePlan?: SavePlan | undefined; measures?: MeasureActions | undefined; view: (ScopingView & DeadlineView) | null; editor?: Editor | undefined; notice?: string | undefined }) {
+type Freeze = (latest: number) => Promise<{ error: string | null }>;
+
+function FreezePackage({ view, freeze }: { view: ScopingView; freeze: Freeze | undefined }) {
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const state = view.freeze;
+  const passing = view.checks.filter(c => c.pass).length;
+  const reason = state?.frozen ? "This package is frozen."
+    : !state?.canFreeze || !freeze ? "Only the assigned PM can freeze this package."
+    : passing !== 13 || view.checks.length !== 13 ? passing + " of 13 checks pass."
+    : state.missing.join(" ");
+  const primary = "min-h-11 rounded bg-blue-700 px-4 py-2 font-medium text-white disabled:cursor-not-allowed disabled:bg-neutral-600";
+  async function send() {
+    if (busy || reason || !freeze || !state) return;
+    setBusy(true);
+    try {
+      setError((await freeze(state.latest)).error);
+    } catch {
+      setError("Could not confirm the freeze. Reload Scoping before trying again.");
+    } finally {
+      setBusy(false);
+      setConfirm(false);
+    }
+  }
+  return <div className="space-y-2 pt-2 text-base">
+    {error ? <div role="alert">
+      <p>{error}</p>
+      <button type="button" className="min-h-11 underline" onClick={() => window.location.reload()}>Reload Scoping</button>
+    </div> : confirm && !reason ? <>
+      <p>Freeze the package? Editing stops and the release moves to the Scoped gate.</p>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={primary} disabled={busy} onClick={send}>
+          {busy ? "Freezing…" : "Freeze and send to gate"}
+        </button>
+        <button type="button" className="min-h-11 rounded border px-4 py-2" disabled={busy} onClick={() => setConfirm(false)}>Cancel</button>
+      </div>
+    </> : <>
+      <button type="button" className={primary} disabled={!!reason} aria-describedby={reason ? "freeze-reason" : undefined}
+        onClick={() => setConfirm(true)}>Freeze the package</button>
+      {reason && <p id="freeze-reason">{reason}</p>}
+    </>}
+  </div>;
+}
+
+export function ScopingPage({ freeze, evidenceActions, owner, register = "readiness", onRegister, section, onSection, checkContext, view, editor, measures, notice, savePlan, saveCost, saveOverlap, saveConditions, savePack, saveStaffRule }: { freeze?: Freeze | undefined; evidenceActions?: EvidenceActions | undefined; saveStaffRule?: SaveStaffRule | undefined; savePack?: SavePack | undefined; section?: ReadinessSection | undefined; onSection?: (next: ReadinessSection) => void; owner?: string | undefined; register?: Register; onRegister?: (next: Register) => void; saveConditions?: SaveConditions | undefined; saveOverlap?: SaveOverlap | undefined; saveCost?: SaveCost | undefined; checkContext?: CheckContext | undefined; savePlan?: SavePlan | undefined; measures?: MeasureActions | undefined; view: (ScopingView & DeadlineView) | null; editor?: Editor | undefined; notice?: string | undefined }) {
   const page = useRef<HTMLDivElement>(null);
   const jumped = useRef(false);
   useEffect(() => {
@@ -59,8 +104,8 @@ export function ScopingPage({ evidenceActions, owner, register = "readiness", on
     );
   }
   const { header: h, checks } = view;
+  const passing = checks.filter(c => c.pass).length;
   const actions = checkActions("scoping", checks, checkContext);
-  const passing = checks.filter((c) => c.pass).length;
   const tabs: { value: ReadinessSection; label: string; count?: number; panel: ReactNode }[] = [
     {
       value: "checks",
@@ -68,16 +113,7 @@ export function ScopingPage({ evidenceActions, owner, register = "readiness", on
       panel: (
         <Section title="Freeze readiness" aside={<p className="text-sm">{actions.summary}</p>}>
           <ReadinessChecks rows={actions.rows} view={view} names={checkContext?.names} go={go} />
-          <div className="space-y-2 pt-2">
-            <button
-              type="button"
-              disabled
-              className="cursor-not-allowed rounded bg-neutral-300 px-4 py-2 font-medium text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400"
-            >
-              Freeze the package
-            </button>
-            <p>{`${passing} of ${checks.length} checks pass. Freezing is not available yet.`}</p>
-          </div>
+          <FreezePackage key={[h.initiative, h.release, view.freeze?.latest].join("/")} view={view} freeze={freeze} />
         </Section>
       ),
     },

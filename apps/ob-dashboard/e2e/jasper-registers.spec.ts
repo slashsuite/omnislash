@@ -138,7 +138,7 @@ for (const workspace of ["live", "test"]) {
       await capture(text);
     }
     await chip(/^Readiness/).click();
-    await page.getByText(/Freezing is not available yet/).scrollIntoViewIfNeeded();
+    await page.getByRole("button", { name: "Freeze the package" }).scrollIntoViewIfNeeded();
     await capture("freeze");
     await expect(page).toHaveURL(path);
     await openPage(page, path + "#action-cost");
