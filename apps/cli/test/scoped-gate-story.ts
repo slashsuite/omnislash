@@ -2,6 +2,7 @@ import { expect } from "bun:test";
 import { eq } from "drizzle-orm";
 import type { Store } from "../src/db/store.ts";
 import { createSigninSession } from "../src/jasper-signin.ts";
+import { POPIA } from "../src/popia.ts";
 import { showSnapshot } from "../src/package-snapshot.ts";
 import { moveRelease } from "../src/releases.ts";
 import { refusePlan, scopedGateView, snapshotChecks } from "../src/scoped-gate.ts";
@@ -29,7 +30,7 @@ function passingChecksCase() {
     plan("AC1", { kind: "criterion", covers: "F1" }),
     plan("Q1", { kind: "question", status: "open", blocking: 0, owner: "pm", due: "2027-01-01", test_key: "AC1" }),
     plan("K1", { kind: "risk", status: "resolved", blocking: 1 }),
-    { source: "popia", key: "POP-1", content: { discovery: 1, decision: "cleared" } },
+    ...Object.keys(POPIA).map(key => ({ source: "popia", key, content: { discovery: 1, decision: "cleared" } })),
   ]);
   const checks = evaluate();
   for (const status of ["proposed", "to_confirm", "confirmed"]) expect(evaluate(status)).toEqual(checks);
@@ -54,6 +55,8 @@ export async function scopedGateStory(s: Store) {
   for (const cid of UNRECORDED) expect(by(cid)).toMatchObject({ state: "not_recorded", gaps: [] });
   for (const cid of ["check-5", "check-9", "overlap", "cost"]) expect(by(cid).state).toBe("gaps");
 
+  for (const check of snapshotChecks([]).filter(c => ["check-2", "check-3", "check-4", "check-6"].includes(c.id)))
+    expect(check.state).toBe("not_recorded");
   passingChecksCase();
 
   const view = await scopedGateView(s, releaseId);

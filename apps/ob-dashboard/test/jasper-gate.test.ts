@@ -13,7 +13,7 @@ import { createSidecar } from "../../cli/src/realtime.ts";
 import { settingFor } from "../../cli/src/settings.ts";
 import { freshDb } from "../../cli/test/helpers.ts";
 import { NOT_RECORDED } from "../../cli/src/release-facts.ts";
-import { scopedGateView } from "../../cli/src/scoped-gate.ts";
+import { scopedGateView, snapshotChecks } from "../../cli/src/scoped-gate.ts";
 import { prepareGate } from "../../cli/test/scoped-gate-story.ts";
 import { key } from "../../cli/test/staff-story.ts";
 import { provideStore } from "../provided-store.ts";
@@ -104,5 +104,16 @@ test("the scoped gate and the scoping page give a release the same check results
     const state = other.pass ? "pass" : other.gaps.includes(NOT_RECORDED) ? "not_recorded" : "gaps";
     expect([c.id, c.state]).toEqual([c.id, state]);
     if (c.state === "gaps") expect([c.id, c.gaps]).toEqual([c.id, other.gaps]);
+  }
+});
+
+test("only snapshots without saved checks infer missing scope, requirements and POPIA", () => {
+  const legacy = snapshotChecks([]);
+  const saved = legacy.map(({ id }) => ({ source: "check", key: id, content: { pass: true, gaps: [] } }));
+  const recorded = snapshotChecks(saved);
+  for (const [id, gap] of [["check-2", "No scope items"], ["check-3", "No requirements"],
+    ["check-4", "No requirements"], ["check-6", "0 of 14 POPIA items recorded"]]) {
+    expect(legacy.find(c => c.id === id)).toMatchObject({ state: "not_recorded", gaps: [gap] });
+    expect(recorded.find(c => c.id === id)).toMatchObject({ state: "pass", gaps: [] });
   }
 });

@@ -26,6 +26,12 @@ for (const [workspace, key] of [["live", "PRJ-14"], ["test", "TEST-1"]] as const
       const actors: string[] = [];
       for (const row of await rows.all()) {
         const line = row.getByText(/^Waiting on:/);
+        if (area === "scoping" && await row.getByText("Questions, risks and sources").count()) {
+          await expect(row.getByText("None recorded")).toBeVisible();
+          await expect(row.getByText("No questions or risks are recorded.")).toBeVisible();
+          await expect(line).toHaveCount(0);
+          continue;
+        }
         if (await row.getByText(/^(Pass|Passed)$/).count()) {
           await expect(line).toHaveCount(0);
           continue;
@@ -43,6 +49,34 @@ for (const [workspace, key] of [["live", "PRJ-14"], ["test", "TEST-1"]] as const
       await expectNoSideScroll(page, width);
       await page.evaluate(() => window.scrollTo(0, 0));
       await page.screenshot({ path: join(tmpdir(), "check-action-shots", `${workspace}-${area}-${info.project.name}.png`), fullPage: true, scale: "css" });
+      if (area === "scoping" && workspace === "test") {
+        await openPage(page, `/projects/releases/${key}/R1/gate`);
+        await expect(page.getByText("None recorded", { exact: true })).toBeVisible();
+        await expect(page.getByText("No questions or risks are recorded.")).toBeVisible();
+        await expectNoSideScroll(page, width);
+      }
     });
   }
 }
+
+test("the PM can follow missing requirements from the gate preview to the first requirement", async ({ page, context }, info) => {
+  const { id, pm } = JSON.parse(execFileSync("bun", [SEED_SCRIPT, "plans", "test"], { env: cliEnv(), encoding: "utf8" }));
+  const width = info.project.name === "phone" ? 390 : 1440;
+  await page.setViewportSize({ width, height: 844 });
+  await context.addCookies([{ name: "jasper_session", value: pm, url: BASE_URL, httpOnly: true }]);
+  await openPage(page, `/projects/releases/${id}/gate`);
+  const row = (label: string) => page.getByRole("listitem").filter({ has: page.getByText(label, { exact: true }) });
+  for (const area of ["gate", "scoping"]) {
+    if (area === "scoping") await page.getByRole("link", { name: "Open Scoping" }).click();
+    for (const label of ["Scope", "Acceptance criteria", "Coverage", "POPIA"]) {
+      await expect(row(label).getByText("Not recorded", { exact: true })).toBeVisible();
+      await expect(row(label).getByText("Pass", { exact: true })).toHaveCount(0);
+    }
+    await expectNoSideScroll(page, width);
+  }
+  const acceptance = row("Acceptance criteria");
+  await acceptance.getByText("1 gap", { exact: true }).click();
+  await expect(acceptance.getByText("No requirements")).toBeVisible();
+  await acceptance.getByRole("button", { name: "Add the first requirement." }).click();
+  await expect(page.getByRole("button", { name: /^Requirements/ })).toHaveAttribute("aria-pressed", "true");
+});

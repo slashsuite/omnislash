@@ -8,7 +8,7 @@ import { listSnapshots, showSnapshot } from "./package-snapshot.ts";
 import { moveRelease, RELEASE_STAGES } from "./releases.ts";
 import type { StaffDirectory } from "./staff.ts";
 import { freezeChecks, validDate } from "../../../platform/state-machine/src/release-checks.ts";
-import { jasperFacts, UNRECORDED } from "./release-facts.ts";
+import { jasperFacts, noDataGaps, UNRECORDED } from "./release-facts.ts";
 
 type SnapshotItem = { source: string; key: string; content: Record<string, unknown> };
 export type GateCheck = { id: string; label: string; state: "pass" | "gaps" | "not_recorded"; gaps: string[]; note?: string };
@@ -62,8 +62,10 @@ export function snapshotChecks(items: SnapshotItem[]): GateCheck[] {
   const sr1 = staffFact(items, "SR-1"), sr4 = staffFact(items, "SR-4");
   const checks = freezeChecks(sr1 && sr4 ? { ...facts, sr1, sr4 } : facts);
   const complete = saved.size === checks.length && checks.every(c => saved.has(c.id));
-  // Same results as the Scoping page; a check with no record in Jasper shows as not recorded, never as a gap.
+  const missing = saved.size === 0 ? noDataGaps(facts) : undefined;
   return checks.map(({ id, label, pass, gaps }) => {
+    const gap = missing?.get(id);
+    if (gap) return { id, label, state: "not_recorded", gaps: [...gaps, gap] };
     if (complete && id !== "check-8") {
       const result = saved.get(id);
       if (typeof result?.pass !== "boolean" || !Array.isArray(result.gaps) ||

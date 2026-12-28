@@ -2,7 +2,7 @@ type Facts = { hold: boolean; corrections: string[]; process: unknown; data: unk
 
 /** The Projects list and Current process share the next step of an active release. */
 export function processNext(record: Facts, baseline: { next: string }) {
-  if (record.hold) return "Information officer to resolve the hold";
+  if (record.hold) return "Information officer to ask an administrator about the hold";
   if (record.corrections.length) return "PM to complete the evidence";
   if (!record.process && !record.data) return "Process owner and data owner to validate";
   if (!record.process) return "Process owner to validate";

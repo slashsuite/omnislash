@@ -44,7 +44,7 @@ test("returns only the first unmet role and action even in smoke, isolating unav
     const actions = await projectActions(store, { person, smoke }, request);
     expect(actions).toEqual({
       "PRJ-1/R1": { role: "Requester", text: "Complete the missing request." },
-      "PRJ-16/R1": { role: "PM", text: "Define the measures and their units." },
+      "PRJ-16/R1": { role: "PM", text: "Add a scope item, then choose In or Out." },
     });
     const missing = await projectActions(store, { person: { ...person, personId: -1 }, smoke }, request);
     expect(missing).toEqual({ "PRJ-16/R1": actions["PRJ-16/R1"]! });
@@ -72,7 +72,7 @@ test("holds precede corrections, validation and baseline actions", () => {
   const record = { hold: false, corrections: [] as string[], process: false, data: false };
   const action = (facts: Partial<typeof record>) =>
     processAction(processNext({ ...record, ...facts }, { next: "PM and information officer to agree" }));
-  expect(action({ hold: true, corrections: ["Missing"] })?.role).toBe("IO");
+  expect(action({ hold: true, corrections: ["Missing"] })).toEqual({ role: "IO", text: "Ask an administrator about the hold." });
   expect(action({ corrections: ["Missing"] })?.role).toBe("PM");
   expect(action({})?.role).toBe("Process owner and data owner");
   expect(action({ data: true })?.role).toBe("Process owner");
@@ -90,7 +90,7 @@ test("names one verified holder and keeps only the role for smoke or unsafe name
     assigned_by: "admin", assigned_at: new Date().toISOString() });
   const id = "PRJ-16/R1";
   const action = async (smoke = false) => (await projectActions(store, { person, smoke }, { ...query, ids: [id] }))[id];
-  const role = { role: "PM", text: "Define the measures and their units." };
+  const role = { role: "PM", text: "Add a scope item, then choose In or Out." };
   expect(await action()).toEqual({ ...role, name: "Private Staff" });
   expect(await action(true)).toEqual(role);
   await store.q.update(signinPerson).set({ name: email }).where(eq(signinPerson.id, person.personId));

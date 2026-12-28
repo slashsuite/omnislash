@@ -29,7 +29,7 @@ function ScopedGate() {
   const overview = { href: base, label: "Open Overview" };
   if (view.kind === "early") {
     const { checks, stage, stageName, state } = view;
-    return <>
+    return <div className="[&_a]:min-h-11">
     {returned && <p role="status">Returned to Scoping.</p>}
     <ProjectEmpty title="This release is not at the Scoped gate."
       link={checks ? { href: base + "/scoping", label: "Open Scoping" } : state !== "active" ? overview : undefined}>
@@ -40,15 +40,15 @@ function ScopedGate() {
           acceptance criteria, questions, risks and POPIA decisions for review.</p>
         <h3 className="font-semibold">{checks.filter(check => check.pass).length} of {checks.length} checks pass</h3>
         <ul className="divide-y divide-current/20">
-          {checks.map(check => <li key={check.label} className="flex justify-between gap-3 py-2">
-            <span>{check.label}</span>
-            {check.pass ? <StatusPill tone="ok">Pass</StatusPill>
+          {checks.map(check => <li key={check.label} className="flex items-start justify-between gap-3 py-2">
+            <div>{check.label}{check.empty && <p>No questions or risks are recorded.</p>}</div>
+            {check.pass ? <StatusPill tone="ok">{check.empty ? "None recorded" : "Pass"}</StatusPill>
               : !check.recorded ? <StatusPill tone="todo">Not recorded</StatusPill>
               : <StatusPill tone="wait">Pending</StatusPill>}
           </li>)}
         </ul>
       </>}
-    </ProjectEmpty></>;
+    </ProjectEmpty></div>;
   }
   const { release, snapshot } = view;
   return (
@@ -85,26 +85,29 @@ function ScopedGate() {
 function GateBody({ view, snapshot, onRefused }: {
   view: View; snapshot: NonNullable<View["snapshot"]>; onRefused?: () => void;
 }) {
+  const noIssues = !view.groups.some(group => (group.kind === "question" || group.kind === "risk") && group.items.length);
   return (
     <>
       <GateSignatures key={view.signing?.version} view={view} />
       <section className="space-y-3">
         <h2 className="text-xl font-semibold">Checks</h2>
         <ul className="divide-y divide-current/20 rounded border border-current/20">
-          {view.checks.map(check => (
-            <li key={check.id} className="space-y-1 p-3">
+          {view.checks.map(check => {
+            const empty = check.id === "check-1" && check.state === "pass" && noIssues;
+            return <li key={check.id} className="space-y-1 p-3">
               <div className="flex flex-wrap justify-between gap-2">
                 <span className="font-medium">{check.label}</span>
                 <span className="ml-auto">
-                  {check.state === "pass" ? <StatusPill tone="ok">Pass</StatusPill>
+                  {check.state === "pass" ? <StatusPill tone="ok">{empty ? "None recorded" : "Pass"}</StatusPill>
                     : check.state === "not_recorded" ? <StatusPill tone="todo">Not recorded</StatusPill>
                     : <StatusPill tone="hot">Gaps</StatusPill>}
                 </span>
               </div>
+              {empty && <p>No questions or risks are recorded.</p>}
               <CheckGaps gaps={check.gaps} list />
               {check.note && <p>{check.note}</p>}
-            </li>
-          ))}
+            </li>;
+          })}
         </ul>
       </section>
       <section className="space-y-4">

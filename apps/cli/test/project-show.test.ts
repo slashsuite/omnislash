@@ -79,7 +79,7 @@ test("missing PM sign-in leaves only the reader-dependent Scoping checks unevalu
   const { checks } = await showRelease(s, id);
   expect(checks.filter(c => c.status === "not evaluated").map(c => c.id)).toEqual(["check-9", "check-10", "overlap", "cost"]);
   expect(checks.find(c => c.id === "cost")?.reason).toContain("no sign-in");
-  expect(checks.find(c => c.id === "check-2")?.status).toBe("pass");
+  expect(checks.find(c => c.id === "check-2")?.status).toBe("open");
   await s.close();
 });
 
