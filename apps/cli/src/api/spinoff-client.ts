@@ -388,7 +388,7 @@ export function launchConfig(wire: SpinoffConfig): SpinoffLaunchConfig {
 }
 
 /** A demo's port seam over the API: this machine's listeners (ss or lsof), LAN address and tailscale, and the server's lease table. */
-export function apiDemoPortsIo(client: ApiClient): DemoPortsIo {
+function apiDemoPortsIo(client: ApiClient): DemoPortsIo {
   return {
     ...machineIo,
     leases: async () => (await client.leases()).leases,

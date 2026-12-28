@@ -572,25 +572,31 @@ function sshArgv(host: string, argv: string[]): string[] {
   return ["ssh", "-o", "BatchMode=yes", host, remoteCommand(argv)];
 }
 
-export function sshExec(): RemoteExec {
+type SshProcess = Pick<Bun.SyncSubprocess<"pipe", "pipe">, "exitCode" | "stdout" | "stderr">;
+
+export function sshExec(
+  stream: (cmd: string[]) => Pick<SshProcess, "exitCode"> = (cmd) =>
+    Bun.spawnSync({ cmd, stdin: "inherit", stdout: "inherit", stderr: "inherit" }),
+  capture: (cmd: string[]) => SshProcess = (cmd) => Bun.spawnSync({ cmd, stdout: "pipe", stderr: "pipe" }),
+): RemoteExec {
   return {
     stream(host, argv) {
-      const p = Bun.spawnSync({ cmd: sshArgv(host, argv), stdin: "inherit", stdout: "inherit", stderr: "inherit" });
-      return { code: p.exitCode, connectionFailed: p.exitCode === SSH_CONNECTION_FAILURE };
+      const p = stream(sshArgv(host, argv));
+      return { code: p.exitCode ?? 1, connectionFailed: p.exitCode === SSH_CONNECTION_FAILURE };
     },
     capture(host, argv) {
-      const p = Bun.spawnSync({ cmd: sshArgv(host, argv), stdout: "pipe", stderr: "pipe" });
+      const p = capture(sshArgv(host, argv));
       return {
-        code: p.exitCode,
+        code: p.exitCode ?? 1,
         connectionFailed: p.exitCode === SSH_CONNECTION_FAILURE,
         stdout: p.stdout.toString(),
         stderr: p.stderr.toString(),
       };
     },
     fetch(host, argv) {
-      const p = Bun.spawnSync({ cmd: sshArgv(host, argv), stdout: "pipe", stderr: "pipe" });
+      const p = capture(sshArgv(host, argv));
       return {
-        code: p.exitCode,
+        code: p.exitCode ?? 1,
         connectionFailed: p.exitCode === SSH_CONNECTION_FAILURE,
         stderr: p.stderr.toString(),
         bytes: new Uint8Array(p.stdout),

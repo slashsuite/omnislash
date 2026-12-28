@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "xstate": "5.33.4"
+    "xstate": "5.33.5"
   },
   "devDependencies": {
     "vitest": "catalog:"

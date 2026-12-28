@@ -11,7 +11,7 @@ import { t3Seam, type T3Seam } from "./dispatch.ts";
 // -----------------------------------------------------------------------------
 
 /** How long `ob night start` waits on T3 for the scheduled list: an unreachable T3 never stalls the lock. */
-export const SCHEDULED_TIMEOUT_MS = 5_000;
+const SCHEDULED_TIMEOUT_MS = 5_000;
 
 /**
  * The fixed note `ob t3 night` queues to every active thread. The end is the lock's local HH:MM with no weekday, so
@@ -64,7 +64,7 @@ async function withTimeout<T>(what: Promise<T>, ms: number): Promise<T> {
 }
 
 /** The enabled tasks whose next run is before `until`, soonest first, then those whose next run ob cannot read. Pure. */
-export function dueBefore(tasks: Array<T3ScheduledTask & { project: string }>, until: string): ScheduledBeforeLock[] {
+function dueBefore(tasks: Array<T3ScheduledTask & { project: string }>, until: string): ScheduledBeforeLock[] {
   const end = Date.parse(until);
   const seen = new Set<string>();
   const out: ScheduledBeforeLock[] = [];

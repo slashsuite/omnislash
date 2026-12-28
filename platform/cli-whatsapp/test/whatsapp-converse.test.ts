@@ -295,7 +295,7 @@ describe("converseWhatsappAgent — one turn, injected runner, never sends", () 
   test("empty model output is an error, not a silent empty turn", async () => {
     const lease = await seeded();
     const db = lease.store;
-    expect(
+    await expect(
       converseWhatsappAgent(db, { chatJid: CHAT, message: "hi", run: async () => "  ", web: grantedWeb(), ...noMedia }),
     ).rejects.toThrow(/returned nothing/);
     await lease.release();

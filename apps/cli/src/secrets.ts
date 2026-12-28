@@ -77,12 +77,18 @@ export type SecurityRunner = (args: string[]) => { exitCode: number; stdout: str
 
 const realSecurity: SecurityRunner = (args) => {
   const p = Bun.spawnSync(["security", ...args], { stdout: "pipe", stderr: "pipe" });
+  return securityResult(p);
+};
+
+export function securityResult(
+  p: Pick<Bun.SyncSubprocess<"pipe", "pipe">, "exitCode" | "stdout" | "stderr">,
+): ReturnType<SecurityRunner> {
   return {
-    exitCode: p.exitCode,
+    exitCode: p.exitCode ?? 1,
     stdout: new TextDecoder().decode(p.stdout),
     stderr: new TextDecoder().decode(p.stderr),
   };
-};
+}
 
 interface KeychainOpts {
   /** Mint and store a fresh key when the item is missing. Only a write into an EMPTY store passes true. */
