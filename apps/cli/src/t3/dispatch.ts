@@ -577,18 +577,19 @@ interface EffortResolution {
 
 /**
  * The effort a launch sends for `model`, read from the options the model lists. Claude models list
- * `effort`, OpenCode models `variant`: whichever the model has is the option id. With no level named,
+ * `effort`, OpenCode models `variant`, Codex models `reasoningEffort`: whichever the model has is the option id. With no level named,
  * nothing is sent and the stamp says what T3 will run at. A named level on a model that lists no such
  * option, or not that level, is an `error` naming the model and the levels it does list. Pure.
  */
 function effortFor(model: T3ProviderModel | undefined, modelId: string, requested: SpinoffEffort | undefined): { resolution: EffortResolution; error: null } | { resolution: null; error: string } {
   const options = model?.options ?? [];
-  const option = options.find((o) => o.id === "effort") ?? options.find((o) => o.id === "variant");
+  const option = options.find((o) => o.id === "effort") ?? options.find((o) => o.id === "variant")
+    ?? options.find((o) => o.id === "reasoningEffort");
   if (requested === undefined) {
     return { resolution: { stamp: option?.default ? `default (${option.default})` : "default (none listed)" }, error: null };
   }
   if (!option) {
-    return { resolution: null, error: `model '${modelId}' lists no effort or variant option, so --effort ${requested} cannot be applied` };
+    return { resolution: null, error: `model '${modelId}' lists no effort, variant or reasoningEffort option, so --effort ${requested} cannot be applied` };
   }
   if (!option.values.includes(requested)) {
     // Only the levels --effort accepts: T3 also lists `ultrathink` (a prompt word) and `ultracode`, which the flag refuses.
