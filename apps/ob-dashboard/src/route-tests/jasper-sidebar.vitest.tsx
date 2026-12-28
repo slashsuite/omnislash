@@ -74,3 +74,17 @@ it("restores a saved team in the URL even when the team list is unavailable", as
     sessionStorage.removeItem("dashboard.team");
   }
 });
+
+it("falls back to Live if the optional account never settles", () => {
+  vi.useFakeTimers();
+  try {
+    lookup.mockReturnValueOnce(new Promise(() => {}));
+    const { result } = renderHook(() => useOptionalAccount("/"));
+    expect(result.current).toBeUndefined();
+    act(() => { vi.advanceTimersByTime(8000); });
+    expect(result.current).toBeNull();
+    expect(lookup.mock.lastCall?.[0].signal.aborted).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
+});

@@ -29,14 +29,25 @@ export async function expectNoSideScroll(page: Page, width: number): Promise<voi
 }
 
 export function teamPicker(page: Page) {
-  // The dialog mounts before the desktop rail and unmounts on Close.
-  return page.getByRole("combobox", { name: "Team", exact: true, includeHidden: true }).first();
+  return pageMenu(page).getByRole("combobox", { name: "Team", exact: true });
+}
+
+async function withPicker(page: Page, use: (picker: ReturnType<typeof teamPicker>) => Promise<void>) {
+  await expect(page.locator("html[data-hydrated]")).toBeAttached();
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  const folded = await menu.isVisible();
+  if (folded) await menu.click();
+  await use(teamPicker(page));
+  if (folded) {
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveAttribute("aria-expanded", "false");
+  }
+}
+
+export async function expectTeam(page: Page, value: string) {
+  await withPicker(page, picker => expect(picker).toHaveValue(value));
 }
 
 export async function selectTeam(page: Page, value: string) {
-  const picker = teamPicker(page);
-  const folded = !(await picker.isVisible());
-  if (folded) await page.getByText("Menu", { exact: true }).click();
-  await picker.selectOption(value);
-  if (folded) await page.keyboard.press("Escape");
+  await withPicker(page, async picker => { await picker.selectOption(value); });
 }

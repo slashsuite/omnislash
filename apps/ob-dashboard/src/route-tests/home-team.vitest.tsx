@@ -20,6 +20,7 @@ vi.mock("@tanstack/react-router", async (orig) => {
 });
 
 import { Route } from "../routes/index.tsx";
+import { DashboardTeam } from "../components/ObFrame.tsx";
 
 const Home = Route.options.component as (() => React.ReactElement) & { preload?: () => Promise<void> };
 await Home.preload?.();
@@ -37,8 +38,7 @@ const DATA: Pick<StatusSnapshot, "needs_review" | "focus"> = {
 
 function show(team?: string) {
   vi.spyOn(Route, "useLoaderData").mockReturnValue(DATA as never);
-  vi.spyOn(Route, "useSearch").mockReturnValue((team ? { team } : {}) as never);
-  return render(<Home />);
+  return render(<DashboardTeam.Provider value={team ?? ""}><Home /></DashboardTeam.Provider>);
 }
 
 afterEach(() => {

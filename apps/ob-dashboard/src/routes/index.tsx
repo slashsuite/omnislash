@@ -1,4 +1,4 @@
-import { ProjectsHref } from "../components/ObFrame.tsx";
+import { DashboardTeam, ProjectsHref } from "../components/ObFrame.tsx";
 import { ticketHref } from "../lib/ticketHref.ts";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useContext, useState } from "react";
@@ -35,7 +35,7 @@ function ReviewRow({ a, onOpen }: { a: AgentRow; onOpen: (id: string) => void })
 
 function Home() {
   const projectsHref = useContext(ProjectsHref);
-  const { team } = Route.useSearch();
+  const team = useContext(DashboardTeam);
   const initial = Route.useLoaderData();
   const { snap } = useRealtime();
   const s = snap?.status ?? initial;

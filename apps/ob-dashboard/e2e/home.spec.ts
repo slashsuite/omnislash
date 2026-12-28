@@ -2,8 +2,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { textUnder } from "./text-size.ts";
-import { selectTeam, teamPicker, openPage, pagesNav } from "./nav.ts";
-import { cliEnv, FOCUS_TITLES, GROUP_TEAM, REVIEW_NOTE, REVIEW_REF, REVIEW_TITLE, SEED_SCRIPT } from "./world.ts";
+import { selectTeam, expectTeam, openPage, pagesNav } from "./nav.ts";
+import { cliEnv, FOCUS_TITLES, GROUP_TEAM, QUEUE_SEED, REVIEW_NOTE, REVIEW_REF, REVIEW_TITLE, SEED_SCRIPT } from "./world.ts";
 
 const APP = fileURLToPath(new URL("..", import.meta.url));
 
@@ -37,12 +37,12 @@ test("selecting a team in the sidebar carries ?team= across page navigation", as
   const nav = await pagesNav(page, info);
   await nav.getByRole("link", { name: "Tokens", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/tokens\\?team=${GROUP_TEAM.name}`));
-  await expect(teamPicker(page)).toHaveValue(GROUP_TEAM.name);
+  await expectTeam(page, GROUP_TEAM.name);
 
   const nav2 = await pagesNav(page, info);
   await nav2.getByRole("link", { name: "Models", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/models\\?team=${GROUP_TEAM.name}`));
-  await expect(teamPicker(page)).toHaveValue(GROUP_TEAM.name);
+  await expectTeam(page, GROUP_TEAM.name);
 });
 
 test("home lists the builders waiting on you and today's ranked focus", async ({ page }) => {
@@ -104,9 +104,9 @@ test("an omitted team restores the tab choice and explicit empty or invalid team
     await openPage(page, "/queue?keep=yes&team=" + value);
     await expect(page).toHaveURL("/queue?keep=yes");
     await page.reload();
-    await expect(teamPicker(page)).toHaveValue("");
+    await expectTeam(page, "");
     await page.goBack();
-    await expect(teamPicker(page)).toHaveValue("slash");
+    await expectTeam(page, "slash");
     await page.goForward();
     await expect(page).toHaveURL(/team=slash/);
   }
@@ -114,8 +114,12 @@ test("an omitted team restores the tab choice and explicit empty or invalid team
 
 test("tickets keep canonical URLs and restore the team on return to Queue", async ({ page }) => {
   await openPage(page, "/queue?team=slash");
-  await openPage(page, "/tickets/" + REVIEW_REF);
-  await expect(page).toHaveURL("/tickets/" + REVIEW_REF);
+  const title = QUEUE_SEED[0].title;
+  await page.getByRole("row", { name: title, exact: true }).getByRole("button", { name: /^[A-Z]+-\d+$/ }).click();
+  const ticket = drawer(page).getByRole("link");
+  const ref = await ticket.innerText();
+  await ticket.click();
+  await expect(page).toHaveURL("/tickets/" + ref);
   await page.getByRole("main").getByRole("link", { name: "Queue", exact: true }).click();
   await expect(page).toHaveURL("/queue?team=slash");
   await page.getByRole("banner").getByRole("link", { name: "OmniSlash" }).click();
@@ -125,7 +129,7 @@ test("tickets keep canonical URLs and restore the team on return to Queue", asyn
   await selectTeam(page, "");
   await expect(page).toHaveURL("/alerts");
   await page.reload();
-  await expect(teamPicker(page)).toHaveValue("");
+  await expectTeam(page, "");
 });
 
 test("Home renders when optional account details are unavailable", async ({ page }, info) => {
@@ -135,4 +139,12 @@ test("Home renders when optional account details are unavailable", async ({ page
   const nav = await pagesNav(page, info);
   await expect(nav.getByRole("link", { name: "All projects" })).toHaveAttribute("href", "/projects");
   await expect(nav.getByRole("radio", { name: "Test" })).toHaveCount(0);
+});
+
+test("Home renders the unfiltered lists for an unknown team before hydration", async ({ request }) => {
+  const response = await request.get("/?team=unknown");
+  expect(response.ok()).toBe(true);
+  const markup = (await response.text()).split("<body")[1]!.replace(/<script[^>]*>[\s\S]*?<\/script>/g, "");
+  expect(markup).toContain(REVIEW_NOTE);
+  expect(markup).toContain(FOCUS_TITLES[0]);
 });

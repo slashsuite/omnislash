@@ -17,6 +17,7 @@ function withTeam(href: string, team: string): string {
   return `${href}?${new URLSearchParams({ team }).toString()}`;
 }
 
+export const DashboardTeam = createContext(ALL_TEAMS);
 export const ProjectsHref = createContext<string | undefined>("/projects");
 
 function DashboardLink({ href, ...props }: LinkAdapterProps) {
@@ -138,7 +139,9 @@ export function ObFrame({ children, groups, session }: {
           sidenavFooter={person && <ProjectAccount person={person} />}
         >
           {filtered && <p className="pb-4 text-sm wrap-anywhere lg:hidden">{teamLabel}</p>}
-          {projects || pathname === "/machine" ? children : <div className="max-w-[70rem]">{children}</div>}
+          <DashboardTeam.Provider value={selectedTeam}>
+            {projects || pathname === "/machine" ? children : <div className="max-w-[70rem]">{children}</div>}
+          </DashboardTeam.Provider>
         </AppShell>
       </LinkProvider>
     </ProjectsHref.Provider>
