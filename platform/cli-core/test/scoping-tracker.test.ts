@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { planAdd, planList } from "../../../apps/cli/src/commands/plan.ts";
 import { sqliteStoreFor } from "../../../apps/cli/src/db/store.ts";
 import { ScopingAccessError, ensureTracker, scopingAccess } from "../../../apps/cli/src/scoping-plan.ts";
-import { saveScoping } from "../../../apps/cli/src/scoping-save-planning.ts";
+import { saveScoping, scopingWrite } from "../../../apps/cli/src/scoping-save-planning.ts";
 import { freshDb } from "../../../apps/cli/test/helpers.ts";
 import { preparePackage } from "../../../apps/cli/test/package-snapshot-story.ts";
 import { emptyScoping } from "../../../apps/cli/test/scoping-plan-story.ts";
@@ -34,5 +34,24 @@ test("reserved tracker collisions refuse reads and saves even after insert confl
     await expect(add()).rejects.toThrow("single tracker");
     expect(await planList(s, { initiative: target.initiative })).toHaveLength(1);
     expect(await events()).toHaveLength(0);
+  } finally { db.close(); }
+});
+
+test("a misdirected first add rolls back the tracker, item, planning details and events", async () => {
+  const db = freshDb();
+  try {
+    const s = sqliteStoreFor(db);
+    const { directory, personId } = await preparePackage(s);
+    const target = await emptyScoping(s, directory, "live");
+    // Simulate a different lookup result after the locked project check.
+    db.exec(`CREATE TRIGGER redirect AFTER INSERT ON item WHEN NEW.project_id = 'jasper-live'
+      BEGIN UPDATE item SET project_id = 'intake' WHERE id = NEW.id; END`);
+    const counts = () => ["project", "item", "planning_detail", "event"].map(table =>
+      db.query("SELECT count(*) FROM " + table).get());
+    const before = counts();
+    expect(await scopingWrite(s, directory, { person: { personId, staff: true }, smoke: false },
+      { ...target, kind: "scope", fields: { title: "Shipping" } }))
+      .toEqual({ error: expect.stringContaining("single tracker"), stale: true });
+    expect(counts()).toEqual(before);
   } finally { db.close(); }
 });

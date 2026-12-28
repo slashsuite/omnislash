@@ -4,7 +4,7 @@ import { planAdd, planList, planReopen, planResolve, planSet } from "./commands/
 import { AppError, UsageError } from "./errors.ts";
 import { refusalMessage } from "./sensitive-check.ts";
 import { jasperWrite } from "./jasper-write.ts";
-import { ensureTracker, trackerId, scopingAccess, ScopingAccessError, type ScopingInput } from "./scoping-plan.ts";
+import { ensureTracker, trackerId, trackerSetup, scopingAccess, ScopingAccessError, type ScopingInput } from "./scoping-plan.ts";
 
 export type SaveResult = { error?: string; stale?: boolean };
 
@@ -98,6 +98,8 @@ export async function saveScoping(db: Store, directory: StaffDirectory, personId
       id && (open === false || resolution !== undefined) ? await planResolve(s, id, { expect, resolution }, stamp.by) :
       id ? await planSet(s, id, { ...patch, expect }) :
       await planAdd(s, { ...patch, kind, initiative, release, project });
+    // A Postgres row lock cannot prevent a new name match between validation and planAdd.
+    if (!id && row.project !== project) throw new ScopingAccessError(trackerSetup);
     return { id: row.id, key: row.key, revision: row.revision };
   });
 }

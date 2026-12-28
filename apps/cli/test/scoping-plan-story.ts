@@ -1,13 +1,13 @@
 import { createInitiative, openRelease } from "../src/releases.ts";
 import { assignProjectRole, type StaffDirectory } from "../src/staff.ts";
 import { ceo, sponsor } from "./staff-story.ts";
-import { scopingAccess } from "../src/scoping-plan.ts";
+import { ensureTracker, scopingAccess } from "../src/scoping-plan.ts";
 import { expect } from "bun:test";
 import { decisionsForItem } from "../src/decisions.ts";
 import { eq } from "drizzle-orm";
 import { planAdd, planRead } from "../src/commands/plan.ts";
 import type { Store } from "../src/db/store.ts";
-import { saveScoping } from "../../ob-dashboard/src/server/jasper/scoping-write.ts";
+import { saveScoping, scopingWrite } from "../../ob-dashboard/src/server/jasper/scoping-write.ts";
 import { registerTestProject } from "./helpers.ts";
 import { preparePackage } from "./package-snapshot-story.ts";
 
@@ -114,6 +114,25 @@ export async function scopingStory(s: Store) {
     await expect(add("4111 1111 1111 1111")).rejects.toThrow("payment card");
     await expect(add("   ")).rejects.toThrow();
     expect(await s.q.select().from(s.t.project).where(eq(s.t.project.id, tracker))).toHaveLength(0);
+    const p = s.t.project;
+    const alias = "another-" + workspace;
+    const session = { person: { personId, staff: true }, smoke: false };
+    for (const existing of [false, true]) {
+      if (existing) await ensureTracker(s, workspace);
+      await s.q.insert(p).values({ id: alias, name: tracker, kind: "side", created_at: new Date().toISOString() });
+      const before = await events();
+      await expect(s.txn("validate reserved name", tx => ensureTracker(tx, workspace))).rejects.toThrow("single tracker");
+      expect(await scopingWrite(s, directory, session, { ...fresh, kind: "scope", fields: { title: "Area" } }))
+        .toEqual({ error: expect.stringContaining("single tracker"), stale: true });
+      expect((await scopingAccess(s, directory, personId, fresh)).error).toContain("single tracker");
+      expect(await s.q.select().from(p).where(eq(p.id, tracker))).toHaveLength(existing ? 1 : 0);
+      expect(await s.q.select().from(s.t.planningDetail).where(eq(s.t.planningDetail.initiative, fresh.initiative))).toHaveLength(0);
+      expect(await events()).toEqual(before);
+      const ordinary = await save("decision", { title: "Keep existing binding" });
+      expect((await planRead(s, ordinary.id)).project).toBe("intake");
+      await s.q.delete(p).where(eq(p.id, alias));
+    }
+    await s.q.delete(p).where(eq(p.id, tracker));
     for (const key of ["S1", "S2"]) {
       const row = await add("Area");
       expect(await planRead(s, row.id)).toMatchObject({ project: tracker, key, scope_state: null });

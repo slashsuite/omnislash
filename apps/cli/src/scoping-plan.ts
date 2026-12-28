@@ -1,7 +1,7 @@
 import { isScopingTracker, trackerNames } from "./team.ts";
 import { UsageError } from "./errors.ts";
 import { scopingEdit } from "./scoping-guard.ts";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, or, sql } from "drizzle-orm";
 import type { Store } from "./db/store.ts";
 import { smokeSubject } from "./jasper-signin.ts";
 import { releaseWorkspace } from "./release-intake.ts";
@@ -13,7 +13,7 @@ export type ScopingInput = Target & {
 };
 export class ScopingAccessError extends UsageError {}
 
-const setup = "Set up a single tracker project for this initiative before editing Scoping.";
+export const trackerSetup = "Set up a single tracker project for this initiative before editing Scoping.";
 
 function read<T>(query: PromiseLike<T[]>, lock: boolean) {
   return lock ? (query as unknown as { for(mode: "update"): Promise<T[]> }).for("update") : query;
@@ -23,14 +23,20 @@ export function trackerId(workspace: Target["workspace"]) {
   return workspace === "live" ? "jasper-live" : "jasper-test";
 }
 
+// planAdd looks up a project by ID or name. A reserved ID must have no other match.
+function trackerMatches(s: Store, id: string, lock: boolean) {
+  const p = s.t.project;
+  return read(s.q.select().from(p).where(or(eq(p.id, id), eq(p.name, id))), lock);
+}
+
 export async function ensureTracker(s: Store, workspace: Target["workspace"]) {
   const id = trackerId(workspace);
   const { project } = s.t;
   await s.q.insert(project).values({
     id, name: id, display_name: trackerNames[id], kind: "side", created_at: new Date().toISOString(),
   }).onConflictDoNothing();
-  const [row] = await read(s.q.select().from(project).where(eq(project.id, id)), s.kind === "postgres");
-  if (!row || !isScopingTracker(row)) throw new ScopingAccessError(setup);
+  const [row, other] = await trackerMatches(s, id, s.kind === "postgres");
+  if (!row || other || row.id !== id || !isScopingTracker(row)) throw new ScopingAccessError(trackerSetup);
 }
 
 export async function scopingAccess(s: Store, directory: StaffDirectory, personId: number, target: Target, writing = false) {
@@ -56,11 +62,13 @@ export async function scopingAccess(s: Store, directory: StaffDirectory, personI
   const owners = await read(s.q.select({ project: item.project_id }).from(d)
     .innerJoin(item, eq(item.id, d.item_id)).where(eq(d.initiative, initiative)), lock);
   const id = owners.length ? owners[0]!.project : trackerId(workspace);
-  if (!id || owners.some(x => x.project !== id)) return { error: setup } as const;
-  const [owner] = await read(s.q.select().from(project).where(eq(project.id, id)), lock);
-  if (!owner && owners.length) return { error: setup } as const;
+  if (!id || owners.some(x => x.project !== id)) return { error: trackerSetup } as const;
+  const reserved = Object.hasOwn(trackerNames, id);
+  const [owner, other] = reserved ? await trackerMatches(s, id, lock) :
+    await read(s.q.select().from(project).where(eq(project.id, id)), lock);
+  if (other || (owner ? owner.id !== id : owners.length > 0)) return { error: trackerSetup } as const;
   if (owner?.status === "moving") return { error: "The tracker project is moving. Editing is paused." } as const;
-  if (Object.hasOwn(trackerNames, id) && (id !== trackerId(workspace) || (owner && !isScopingTracker(owner))))
-    return { error: setup } as const;
+  if (reserved && (id !== trackerId(workspace) || (owner && !isScopingTracker(owner))))
+    return { error: trackerSetup } as const;
   return { project: id } as const;
 }
