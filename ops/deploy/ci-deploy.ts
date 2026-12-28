@@ -98,7 +98,6 @@ export function tick(c: Config, exec: Command): string {
   if (tip() !== sha || read(c.served) === sha) return "superseded or served";
   if (c.dry) return "would deploy " + key;
 
-  // Even SIGKILL between dispatch and receipt must consume this attempt.
   save(c.dir, path, "intent");
   const post = exec([...curl, ...(c.resolve ? ["--resolve", c.resolve] : []),
     "--header", "@-", "--header", "Content-Type: application/json", "--data", JSON.stringify({ sha }),

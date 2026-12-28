@@ -115,12 +115,23 @@ test("missing evidence, rate limits and transient REST failures defer polling", 
   f.tick();
   f.later();
   expect(f.requests).toHaveLength(1);
-  f.now += 3600000;
+  f.now += 3600000 - 610000;
   f.status = 502;
-  f.tick();
+  expect(f.tick()).toContain("GitHub unavailable");
+  expect(f.requests).toHaveLength(2);
   f.status = 200;
   f.runs = [];
-  f.later();
+  f.now += 119999;
+  expect(f.tick()).toBe("waiting");
+  expect(f.requests).toHaveLength(2);
+  f.now++;
+  expect(f.tick()).toContain("awaiting CI");
+  expect(f.requests).toHaveLength(3);
+  f.now += 120000;
+  f.runs = [f.run];
+  f.jobs.pop();
+  expect(f.tick()).toContain("required jobs unproven");
+  expect(f.requests).toHaveLength(5);
   expect(f.posts).toEqual([]);
 });
 
