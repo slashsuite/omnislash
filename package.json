@@ -13,7 +13,7 @@
     "catalog": {
       "@playwright/test": "^1.66.1",
       "@slashsuite/ui-react": "^0.19.4",
-      "@storybook/react-vite": "10.6.10",
+      "@storybook/react-vite": "11.1.0",
       "@tailwindcss/vite": "^4.3.5",
       "@tanstack/react-router": "^1.171.0",
       "@tanstack/react-start": "^1.170.1",
