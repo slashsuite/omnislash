@@ -1943,7 +1943,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         flags: [
           { flag: "--complexity <n>", description: "The readers a row scored n runs (the range covering n)" },
           { flag: "--tier <tier>", description: "Old spelling: simple, medium, complex read as scores 2, 5, 8" },
-          { flag: "--model <id>", description: "Model id for 'review readers set'" },
+          { flag: "--model <id>", description: "Bare model id or a model prefixed with claude:, claudeAgent:, antigravity: or codex:" },
         ],
         examples: [
           "review readers --complexity 7 -q",
