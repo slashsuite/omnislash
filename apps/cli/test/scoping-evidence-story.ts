@@ -102,8 +102,11 @@ export async function evidenceStory(s: Store) {
   await race(() => assign({ expected: 1, inputs }));
   await reconfirm();
   const [savedRule] = await s.q.select().from(r);
-  await s.q.update(r).set({ evidence: JSON.stringify({ ...JSON.parse(savedRule!.evidence), dates: [] }) });
-  expect(await read()).toMatchObject({ changedSinceValidation: true, canConfirm: false });
+  for (const bad of [{ dates: [] }, { corrected: [null] }, { deleted: [42] }, { dates: { applicationEnd: "invalid" } },
+    { applicability: "used", policy: { copies: [] } }, { retention: { until: "invalid" } }]) {
+    await s.q.update(r).set({ evidence: JSON.stringify({ ...JSON.parse(savedRule!.evidence), ...bad }) });
+    expect(await read()).toMatchObject({ changedSinceValidation: true, canConfirm: false });
+  }
   await s.q.update(r).set({ revision: 2, evidence: savedRule!.evidence });
   await reconfirm();
   await append(2);

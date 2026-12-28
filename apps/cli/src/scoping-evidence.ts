@@ -8,7 +8,7 @@ import { resolveActor, type StaffDirectory } from "./staff.ts";
 import { packV2 } from "./pack-v2.ts";
 import { planList } from "./commands/plan.ts";
 import { processRecord } from "./current-process.ts";
-import { evidenceNeedsConfirmation } from "../../../platform/state-machine/src/release-checks.ts";
+import { evidenceNeedsConfirmation, validDate } from "../../../platform/state-machine/src/release-checks.ts";
 
 type Link = { store: string; key: string };
 type Revision = Link & { revision: number };
@@ -38,6 +38,31 @@ const validStamp = (by: string, at: string) => /^person:[1-9]\d*$/.test(by) &&
 export const displayName = (name: string, personId: number) =>
   name.trim() && !name.includes("@") ? name.trim() : "Staff member " + personId;
 
+function validStaffRecord(raw: string, rule: string) {
+  const record = parse(raw);
+  const date = (value: unknown) => typeof value === "string" && validDate(value);
+  const words = (value: unknown) => typeof value === "string" && !!value.trim() && value.length <= 500;
+  const copies = (list: unknown) => Array.isArray(list) && new Set(list).size === list.length &&
+    list.every(value => typeof value === "string" && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value));
+  if (!record || !copies(record.corrected) || !copies(record.deleted) ||
+    !record.dates || typeof record.dates !== "object" || Array.isArray(record.dates)) return false;
+  const fields = rule === "SR-1" ? ["baselineAgreed", "cancel", "close"] : ["applicationEnd"];
+  if (!Object.entries(record.dates).every(([key, value]) => fields.includes(key) && date(value))) return false;
+  for (const key of ["approvedOn", "approvedApplicationEnd", "firstUse", "firstApproval", "completedOn"])
+    if (key in record && !date(record[key])) return false;
+  for (const key of ["solo", "contested", "notified"])
+    if (key in record && typeof record[key] !== "boolean") return false;
+  for (const key of ["declarationRevision", "endRevision"])
+    if (key in record && !counter(record[key])) return false;
+  if ("objection" in record && !["pending", "valid"].includes(record.objection)) return false;
+  if ("retention" in record && (!words(record.retention?.reason) || !date(record.retention?.until))) return false;
+  if (record.applicability === "unused") return !("policy" in record);
+  const policy = record.policy;
+  return record.applicability === "used" && policy?.ground === "s11(1)(f)" &&
+    copies(policy.copies) && policy.copies.length > 0 && policy.copies.length <= 100 &&
+    ["purpose", "reason", "readers", "notice", "access", "correction", "restriction"].every(key => words(policy[key]));
+}
+
 async function dependencies(s: Store, releaseId: string, links?: Link[]) {
   const needs = (store: string, key?: string) => !links || links.some(link =>
     link.store === store && (key === undefined || key === link.key));
@@ -49,10 +74,7 @@ async function dependencies(s: Store, releaseId: string, links?: Link[]) {
   const rules = needs("staff-rule") ? await s.q.select().from(r).where(eq(r.release_id, releaseId)) : [];
   for (const row of rules) {
     if (!needs("staff-rule", row.rule)) continue;
-    const record = parse(row.evidence);
-    if (["SR-1","SR-4"].includes(row.rule) && positive(row.revision) &&
-      ["used", "unused"].includes(record?.applicability) && record.dates && typeof record.dates === "object" && !Array.isArray(record.dates) &&
-      Array.isArray(record.corrected) && Array.isArray(record.deleted))
+    if (["SR-1", "SR-4"].includes(row.rule) && positive(row.revision) && validStaffRecord(row.evidence, row.rule))
       result.push({ store: "staff-rule", key: row.rule, title: "Staff rule", revision: row.revision });
   }
   const process = needs("process") ? await processRecord(s, releaseId).catch(() => null) : null;
