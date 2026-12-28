@@ -11,6 +11,7 @@ export function pageMenu(page: Page) {
 }
 
 export async function pagesNav(page: Page, info: TestInfo) {
+  await expect(page.locator("html[data-hydrated]")).toBeAttached();
   const nav = pageMenu(page);
   if (info.project.name === "phone") {
     await page.getByText("Menu", { exact: true }).click();
