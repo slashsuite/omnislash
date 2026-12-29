@@ -35,9 +35,11 @@ export function ticketSummary(body: string) {
     .filter(m => !document.some(n => {
       if (start(n) > m.index || end(n) <= m.index) return false;
       // A note appended directly below a table parses as a single-cell row.
-      // Keep actual delimited rows in the original Markdown.
-      if (n.type === "table") return n.children?.some(row =>
-        start(row) === m.index && (row.children?.length ?? 0) > 1);
+      // GFM omits a final empty cell. An unescaped closing pipe still marks a row.
+      if (n.type === "table") return n.children?.some(row => {
+        if (start(row) !== m.index) return false;
+        return (row.children?.length ?? 0) > 1 || /[^\\](?:\\\\)*\|[ \t]*$/.test(body.slice(start(row), end(row)));
+      });
       return n.type === "code" || n.type === "html";
     }));
   // Appended notes are a separate feed. A note can continue the last Markdown
