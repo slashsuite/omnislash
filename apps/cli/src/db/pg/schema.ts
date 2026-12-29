@@ -1546,3 +1546,29 @@ export const baselineSignature = pgTable("baseline_signature", {
   signed_by: text().notNull(),
   signed_at: text().notNull(),
 }, (t) => [primaryKey({ columns: [t.release_id, t.revision, t.role] })]);
+
+export const architectActivity = pgTable("architect_activity", {
+	team: text().primaryKey().references(() => team.name, { onDelete: "cascade" }),
+	hold_start: text("hold_start"),
+	hold_end: text("hold_end"),
+	restart_locked: integer("restart_locked").notNull().default(0),
+	revision: integer().notNull().default(0),
+	idle_revision: integer("idle_revision"),
+});
+
+export const architectException = pgTable("architect_exception", {
+	team: text().notNull().references(() => architectActivity.team, { onDelete: "cascade" }),
+	project_id: text("project_id").notNull().references(() => project.id, { onDelete: "cascade" }),
+	item_id: text("item_id").references(() => item.id, { onDelete: "cascade" }),
+}, table => [
+	uniqueIndex("architect_project_exception").on(table.team, table.project_id).where(sql`${table.item_id} is null`),
+	uniqueIndex("architect_item_exception").on(table.team, table.project_id, table.item_id),
+]);
+
+export const architectEvent = pgTable("architect_event", {
+	team: text().notNull().references(() => architectActivity.team, { onDelete: "cascade" }),
+	source: text().notNull(),
+	transition: text().notNull(),
+}, table => [
+	primaryKey({ columns: [table.team, table.source, table.transition] }),
+]);
