@@ -1,14 +1,22 @@
 import { and, eq, exists, isNull, lt, or, sql } from "drizzle-orm";
 import type { Store } from "./db/store.ts";
+import { AppError } from "./errors.ts";
+import { UnknownTeamError } from "./project.ts";
+import { getTeam } from "./team.ts";
 
 // PostgreSQL integer is signed int4. Keep both stores in the same range.
-const maxRevision = 2_147_483_647;
+export const MAX_ARCHITECT_REVISION = 2_147_483_647;
+
+export function isArchitectRevision(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= MAX_ARCHITECT_REVISION;
+}
 
 type Scope = { projectId: string; itemId?: string };
 type Hold = { start: string; end: string; exceptions?: readonly Scope[] };
 
 function identifier(value: string) {
-  if (typeof value !== "string" || !value || /[\s*?\p{Cc}]/u.test(value) || !value.isWellFormed()) {
+  // In Unicode mode the surrogate category matches only unpaired UTF-16 surrogates.
+  if (typeof value !== "string" || !value || /[\s*?\p{Cc}\p{Cs}]/u.test(value)) {
     throw new Error("Invalid identifier");
   }
   return value;
@@ -89,21 +97,32 @@ export async function automationRestriction(store: Store, team: string, role: st
 export async function architectActivity({ q, t }: Store, team: string) {
   const a = t.architectActivity;
   const [row] = await q.select({ revision: a.revision, idleRevision: a.idle_revision })
-    .from(t.team).leftJoin(a, eq(a.team, t.team.name)).where(eq(t.team.name, teamId(team)));
-  if (!row) throw new Error("Unknown team");
+    .from(t.team).leftJoin(a, eq(a.team, t.team.name)).where(eq(t.team.name, team));
+  if (!row) throw new UnknownTeamError(team);
   const revision = row.revision ?? 0;
   return { revision, idleRevision: row.idleRevision, idle: row.idleRevision === revision };
 }
 
 export async function reportArchitectIdle(store: Store, team: string, observed: number) {
-  if (!Number.isSafeInteger(observed) || observed < 0 || observed > maxRevision) throw new Error("Invalid observation");
-  return store.txn("report architect idle", async ({ q, t }) => {
+  if (!isArchitectRevision(observed)) throw new Error("Invalid observation");
+  return store.txn("report architect idle", async tx => {
+    if (!(await getTeam(tx, team))) throw new UnknownTeamError(team);
+    const { q, t } = tx;
     const a = t.architectActivity;
-    await q.insert(a).values({ team: teamId(team) }).onConflictDoNothing();
+    // An absent row is at revision zero. Only an observation of zero can create it.
+    if (observed === 0) await q.insert(a).values({ team }).onConflictDoNothing();
     const updated = await q.update(a).set({ idle_revision: observed })
       .where(and(eq(a.team, team), eq(a.revision, observed))).returning({ revision: a.revision });
     return updated.length ? "accepted" : "conflict";
   });
+}
+
+/** Apply the observation once and return the response shared by the CLI and API. */
+export async function acceptArchitectIdle(store: Store, team: string, observed: number) {
+  if (await reportArchitectIdle(store, team, observed) === "conflict") {
+    throw new AppError("Stale observation. Read activity again.");
+  }
+  return { accepted: true } as const;
 }
 
 /** The caller supplies eligible work only. Persist it through tx, with no external side effects. */
@@ -118,7 +137,7 @@ export function recordArchitectWork(store: Store, team: string, source: string, 
       .onConflictDoNothing().returning({ team: t.architectEvent.team });
     if (!accepted.length) return false;
     const advanced = await q.update(a).set({ revision: sql`${a.revision} + 1` })
-      .where(and(eq(a.team, team), lt(a.revision, maxRevision))).returning({ revision: a.revision });
+      .where(and(eq(a.team, team), lt(a.revision, MAX_ARCHITECT_REVISION))).returning({ revision: a.revision });
     if (!advanced.length) throw new Error("Work revision exhausted");
     await persist(tx);
     return true;

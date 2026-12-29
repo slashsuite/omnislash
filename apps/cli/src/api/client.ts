@@ -173,6 +173,9 @@ type SpinoffsQuery,
   type RoleBriefResponse,
   type RoleTickResponse,
   type RoleNoteRequest,
+  type RoleActivityResponse,
+  type RoleIdleRequest,
+  type RoleIdleResponse,
   type RoleStepAddRequest,
   type RoleStepResponse,
   type RoleStepsResponse,
@@ -1434,6 +1437,14 @@ export class ApiClient {
 	}
 
 	// --- a role's planned next steps (`ob role next`) ---
+
+	roleActivity(name: string): Promise<RoleActivityResponse> {
+		return this.call("GET", `${path.teams}/${encodeURIComponent(name)}/activity?role=architect`);
+	}
+
+	roleIdle(name: string, body: RoleIdleRequest): Promise<RoleIdleResponse> {
+		return this.call("POST", `${path.teams}/${encodeURIComponent(name)}/idle`, body);
+	}
 
 	roleSteps(name: string, role?: string): Promise<RoleStepsResponse> {
 		return this.call("GET", `${path.teams}/${encodeURIComponent(name)}/steps${queryString({ role })}`);

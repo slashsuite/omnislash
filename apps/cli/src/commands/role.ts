@@ -31,7 +31,9 @@ import { keepRoleHold, requireRoleHold, type RoleHold, type RoleHoldBackend, typ
 import { gatherRoleBrief, readPacing, renderRoleBrief, roleBriefStoreFacts, type BriefRow, type RoleBriefFacts, type RoleBriefStoreFacts } from "../role-brief.ts";
 import { bodyFromFlags } from "./doc.ts";
 import type { Database } from "bun:sqlite";
-import type { Store } from "../db/store.ts";
+import { asStore, type Store } from "../db/store.ts";
+import { acceptArchitectIdle, architectActivity, isArchitectRevision, MAX_ARCHITECT_REVISION } from "../architect-activity.ts";
+import type { RoleActivityResponse, RoleIdleResponse } from "../api/contract.ts";
 import { markRoleMessagesRead } from "../inbox.ts";
 import { pacingSource, t3Cache } from "./usage.ts";
 import { resolveRoute } from "../model-routes.ts";
@@ -112,6 +114,8 @@ export interface RoleBackend {
   readMessages(team: string, role: TeamRole, ids: number[], by: string): Promise<unknown>;
   /** The role's planned next steps (`ob role next`). */
   steps: RoleStepBackend;
+  activity(team: string): Promise<RoleActivityResponse>;
+  idle(team: string, observedRevision: number): Promise<RoleIdleResponse>;
   /** The hold a delivery, a start and an end of one role's run take in turn (role-hold.ts). */
   hold: RoleHoldBackend;
   /** OS-145: the config `model_routes` is read from (absent: this machine's models file and the defaults only). */
@@ -135,7 +139,7 @@ export interface RoleRunCtx {
   exit?: number | undefined;
 }
 
-const ROLE_SUBCOMMANDS = "start|status|end|brief|note|next|tick";
+const ROLE_SUBCOMMANDS = "start|status|end|brief|note|next|activity|idle|tick";
 
 /**
  * The model a role run opens on (OS-145): route `role.<role>` of the active models profile, whose default is the
@@ -631,7 +635,7 @@ export async function recordRoleEnd(backend: RoleBackend, team: string, run: Rol
 export async function runRoleCommand(ctx: RoleRunCtx, backend: RoleBackend, seam?: T3Seam, tick?: TickBackend): Promise<void> {
   const sub = ctx.args[0];
   if (!sub) throw new UsageError(`role needs a subcommand: ${ROLE_SUBCOMMANDS}`);
-  if (!["start", "status", "end", "brief", "note", "next", "tick"].includes(sub)) throw new UsageError(`unknown role subcommand '${sub}' (${ROLE_SUBCOMMANDS})`);
+  if (!ROLE_SUBCOMMANDS.split("|").includes(sub)) throw new UsageError(`unknown role subcommand '${sub}' (${ROLE_SUBCOMMANDS})`);
   refuseUnreadFlags(`ob role ${sub}`, ctx.flags, flagsFor(sub));
   const lazySeam = async () => seam ?? (await t3Seam());
   if (sub === "tick") {
@@ -645,6 +649,26 @@ export async function runRoleCommand(ctx: RoleRunCtx, backend: RoleBackend, seam
   const roleArg = ctx.args[2];
   if (sub === "next") {
     await runRoleNext(ctx, backend, team, parseTeamRole(roleArg, "<role>"));
+    return;
+  }
+  if (sub === "activity" || sub === "idle") {
+    const usage = `role ${sub} <team> architect${sub === "idle" ? " <observed-revision>" : ""}`;
+    if (roleArg !== "architect" || ctx.args.length !== (sub === "activity" ? 3 : 4)) {
+      throw new UsageError(`usage: ${usage}`);
+    }
+    if (sub === "activity") {
+      const activity = await backend.activity(team);
+      print(ctx.mode === "json" ? JSON.stringify(activity) :
+        `revision ${activity.revision} idleRevision ${activity.idleRevision} idle ${activity.idle}`);
+    } else {
+      const raw = ctx.args[3]!;
+      const revision = Number(raw);
+      if (!raw || /[^0-9]/.test(raw) || !isArchitectRevision(revision)) {
+        throw new UsageError(`<observed-revision> must be decimal digits in 0..${MAX_ARCHITECT_REVISION}`);
+      }
+      const result = await backend.idle(team, revision);
+      print(ctx.mode === "json" ? JSON.stringify(result) : "accepted");
+    }
     return;
   }
   if (ctx.args.length > 3) throw new UsageError(`role ${sub} takes <team> <role>, got: ${ctx.args.slice(1).join(" ")}`);
@@ -775,6 +799,8 @@ export function storeRoleBackend(store: Database | Store): RoleBackend {
     noteShown: (team, runId) => markRoleNoteShown(store, team, runId),
     note: (team, role, body) => writeRoleNote(store, team, role, body),
     readMessages: (team, role, ids, by) => markRoleMessagesRead(store, team, role, ids, by),
+    activity: (team) => architectActivity(asStore(store), team),
+    idle: (team, revision) => acceptArchitectIdle(asStore(store), team, revision),
     steps: {
       add: (team, role, step) => addRoleStep(store, team, role, step),
       open: (team, role) => openRoleSteps(store, team, role),

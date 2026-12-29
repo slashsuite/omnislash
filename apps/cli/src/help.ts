@@ -1806,7 +1806,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
 
   role: {
     section: "T3 & Teams",
-    summary: "Manage team role runs, briefs, successor notes, planned steps, and ticks",
+    summary: "Manage role runs, activity, briefs, notes, steps, and ticks",
     usage: ["role <subcommand> [args]"],
     subcommands: {
       start: {
@@ -1825,6 +1825,18 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         flags: [{ flag: "--reason <r>", description: "End reason: idle, context, gone, manual (default), superseded" }],
         examples: ["role end core architect --reason manual", "role end core architect --reason context"],
         notes: ["Context ends the run. New work or an explicit start wakes the architect with the saved note."],
+      },
+      activity: {
+        summary: "Read a team's work revision and architect idle status",
+        usage: ["role activity <team> architect [--json]"],
+        examples: ["role activity core architect"],
+      },
+      idle: {
+        summary: "Report the architect idle at the revision you observed",
+        usage: ["role idle <team> architect <observed-revision> [--json]"],
+        examples: ["role idle core architect 0"],
+        notes: ["Pass the revision from role activity as decimal digits (0 through 2147483647).",
+          "If work arrived after your observation, the command exits 1 and asks you to read activity again."],
       },
       brief: {
         summary: "Print the computed start brief for a team role",

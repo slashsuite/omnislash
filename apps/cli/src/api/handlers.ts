@@ -144,6 +144,7 @@ import {
   removeTeam,
 } from "../team.ts";
 import { markRoleNoteShown, markRoleRun, openRoleRuns, parseEndReason, updateRoleRun, writeRoleNote } from "../role-run.ts";
+import { acceptArchitectIdle, architectActivity } from "../architect-activity.ts";
 import { addRoleStep, closeRoleStep, markRoleStepSent, openRoleSteps, parseCloseReason } from "../role-step.ts";
 import { roleBriefStoreFacts } from "../role-brief.ts";
 import { tickFindings } from "../role-tick.ts";
@@ -327,6 +328,8 @@ import type {
   RoleBriefResponse,
   RoleTickResponse,
   RoleNoteRequest,
+  RoleActivityResponse,
+  RoleIdleResponse,
   RoleStepAddRequest,
   RoleStepResponse,
   RoleStepsResponse,
@@ -2477,6 +2480,14 @@ export async function roleNoteShown(store: Store, name: string, runId: number): 
 }
 
 // --- a role's planned next steps (`ob role next`) -----------------------------------------------------------
+
+export async function roleActivity(store: Store, name: string): Promise<RoleActivityResponse> {
+  return teamFault(() => architectActivity(store, name));
+}
+
+export async function roleIdle(store: Store, name: string, observedRevision: number): Promise<RoleIdleResponse> {
+  return teamFault(() => acceptArchitectIdle(store, name, observedRevision));
+}
 
 export async function roleStepsOpen(store: Store, name: string, role: string | null): Promise<RoleStepsResponse> {
   return { steps: await teamFault(() => openRoleSteps(store, name, role === null ? undefined : parseTeamRole(role, "'role'"))) };

@@ -832,6 +832,8 @@ export function apiRoleBackend(ctx: ApiCtx): import("../commands/role.ts").RoleB
 		},
 		note: async (team, role, body) => (await client.roleNote(team, { role, body })).run,
 		readMessages: async (team, role, ids, by) => (await client.roleMessagesRead(team, role, ids, by)).messages,
+		activity: (team) => client.roleActivity(team),
+		idle: (team, observedRevision) => client.roleIdle(team, { role: "architect", observedRevision }),
 		steps: {
 			add: async (team, role, step) => (await client.roleStepAdd(team, { role, body: step.body, ticket: step.ticket ?? null })).step,
 			open: async (team, role) => (await client.roleSteps(team, role)).steps,
