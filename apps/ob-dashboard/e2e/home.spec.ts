@@ -76,7 +76,7 @@ test("a To review row opens its ticket in the drawer", async ({ page }) => {
   await openPage(page, "/");
   await card(page, "To review").getByRole("button", { name: REVIEW_NOTE, exact: true }).click();
   await expect(drawer(page).getByRole("heading", { name: REVIEW_TITLE })).toBeVisible();
-  await expect(drawer(page).getByText("open", { exact: true })).toBeVisible();
+  await expect(drawer(page).getByText("Open", { exact: true })).toBeVisible();
 });
 
 test("a status change from the drawer saves", async ({ page }) => {
@@ -87,13 +87,13 @@ test("a status change from the drawer saves", async ({ page }) => {
   const saved = page.waitForResponse((r) => r.url().includes("/_serverFn/") && r.request().method() === "POST");
   await d.getByRole("button", { name: "Start", exact: true }).click();
   await saved;
-  await expect(d.getByText("in_progress", { exact: true })).toBeVisible();
+  await expect(d.getByText("In progress", { exact: true })).toBeVisible();
 
   // Saved, not just shown: a fresh load reads it back from the store.
   await page.reload();
   await expect(page.locator("html[data-hydrated]")).toBeAttached();
   await card(page, "Focus").getByRole("button", { name: FOCUS_TITLES[0], exact: true }).click();
-  await expect(drawer(page).getByText("in_progress", { exact: true })).toBeVisible();
+  await expect(drawer(page).getByText("In progress", { exact: true })).toBeVisible();
 });
 
 test("an omitted team restores the tab choice and explicit empty or invalid teams clear it", async ({ page }) => {
@@ -116,7 +116,7 @@ test("tickets keep canonical URLs and restore the team on return to Queue", asyn
   await openPage(page, "/queue?team=slash");
   const title = QUEUE_SEED[0].title;
   await page.getByRole("row", { name: title, exact: true }).getByRole("button", { name: /^[A-Z]+-\d+$/ }).click();
-  const ticket = drawer(page).getByRole("link");
+  const ticket = drawer(page).getByRole("link", { name: /^[A-Z]+-\d+$/ });
   const ref = await ticket.innerText();
   await ticket.click();
   await expect(page).toHaveURL("/tickets/" + ref);

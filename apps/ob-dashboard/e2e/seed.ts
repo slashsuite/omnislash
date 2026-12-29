@@ -7,9 +7,9 @@ import { setConfig } from "../../cli/src/config.ts";
 import { MODEL_ROUTES_KEY } from "../../cli/src/model-routes.ts";
 import { saveFavorites } from "../../cli/src/t3-favorites.ts";
 import { configIo } from "../../../platform/dashboard-kit/src/server/config-io.ts";
-import { eq, inArray } from "../../cli/src/db/orm.ts";
-import { DECISION_SOURCE, DECISION_TYPE } from "../../cli/src/decisions.ts";
-import { addTags, createItem, setDecidedAt } from "../../cli/src/items.ts";
+import { and, eq, inArray } from "../../cli/src/db/orm.ts";
+import { DECISION_SOURCE, DECISION_TYPE, recordDecision } from "../../cli/src/decisions.ts";
+import { addLink, addTags, createItem, editItem, getItem, setDecidedAt } from "../../cli/src/items.ts";
 import { registerProject } from "../../cli/src/project.ts";
 import { addTeam } from "../../cli/src/team.ts";
 import { assignRef } from "../../cli/src/refs.ts";
@@ -491,11 +491,50 @@ async function journeyRoles(store: Store, id: string, key: string) {
   await appointGrant(store, directory, owner, { kind: "fallback_owner", releaseId: key + "/R1", grantee: owner });
 }
 
+async function seedTicketViews(store: Store, reset: boolean) {
+  await seedQueue(store);
+  const id = (n: number) => itemTitled(store, QUEUE_SEED[n]!.title);
+  const member = await id(0);
+  const parent = await id(1);
+  const sibling = await id(2);
+  await store.q.delete(store.t.spinoff).where(eq(store.t.spinoff.item_id, member));
+  await store.q.delete(store.t.event).where(eq(store.t.event.item_id, member));
+  if (reset) {
+    const link = store.t.itemLink;
+    await store.q.delete(link).where(and(eq(link.toItem, parent), eq(link.relType, "roadmap_member"), inArray(link.fromItem, [member, sibling])));
+    for (const key of [member, parent]) await editItem(store, key, { body: "" });
+    return null;
+  }
+  const body = [
+    "## Summary", "Keep people signed in when they return to their workspace.", "",
+    "## Drilled", "Start with the session.", "### Cookie handling", "- Keep the secure flag", "- Preserve expiry", "",
+    "~~~~ts", "## Inside the example", "const key = '" + "x".repeat(120) + "';", "~~~~", "",
+    "> ## Quoted heading", "", "#### More cases", "End of the example.", "",
+    "## Done when", "- [ ] Reload keeps the session.", "- [x] Sign out clears the cookie.", "",
+    "## Compatibility", "Existing sessions continue to work.",
+  ].join("\r\n");
+  await editItem(store, member, { body });
+  await editItem(store, parent, { body: "## Outcome\nPeople can find their work after signing in.\n\n## Done when\n- [ ] All bands are reachable." });
+  await addLink(store, member, "roadmap_member", parent);
+  await addLink(store, sibling, "roadmap_member", parent);
+  const ref = async (key: string) => (await getItem(store, key))!.ref ?? key;
+  const [run] = await store.q.insert(store.t.spinoff).values({
+    ticket_ref: await ref(member), item_id: member, repo: QUEUE_PROJECT, agent_id: "Alex", branch: "session",
+    complexity: 7, tier: "complex", effort: "medium",
+    worktree: "", mode: "interactive", brief: "", status: "launched", request_at: "2026-01-01T00:00:00.000Z",
+  }).returning({ id: store.t.spinoff.id });
+  await recordDecision(store, member, "queued", "building", {
+    actor: "Alex", note: "Reproduce the expired session.", spinoffRow: run!.id,
+  });
+  return { body, member: await ref(member), parent: await ref(parent), sibling: await ref(sibling) };
+}
+
 if (import.meta.main) {
   const db = openDb(DB_PATH);
   const store = sqliteStoreFor(db);
   const [what, state] = process.argv.slice(2);
-  if (what === "jasper") await seedJasper(store);
+  if (what === "ticket-views") console.log(JSON.stringify(await seedTicketViews(store, state === "reset")));
+  else if (what === "jasper") await seedJasper(store);
   else if (what === "journey-people" && state) console.log(JSON.stringify(await journeyPeople(store, state)));
   else if (what === "journey-roles" && state && process.argv[4]) await journeyRoles(store, state, process.argv[4]);
   else if (what === "cli-start") {

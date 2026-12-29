@@ -6,6 +6,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // OB-2204: the drawer takes its three server functions as props, so these are plain stubs, not a module mock.
+import { activity, ticketSummary } from "../src/lib/ticket-summary.ts";
 import { ItemDrawer } from "../src/components/ItemDrawer.tsx";
 import type { ItemDetail } from "../src/lib/types.ts";
 
@@ -170,7 +171,7 @@ describe("start, close and rank go through the passed functions", () => {
 
     await act(async () => void fireEvent.click(btn("Start")));
     expect(transitionItem).toHaveBeenLastCalledWith({ data: { id: "S", action: "start" } });
-    expect(await screen.findByText("in_progress")).toBeTruthy();
+    expect(await screen.findByText("In progress")).toBeTruthy();
 
     await act(async () => void fireEvent.click(btn("Close")));
     expect(transitionItem).toHaveBeenLastCalledWith({ data: { id: "S", action: "close" } });
@@ -183,25 +184,174 @@ describe("start, close and rank go through the passed functions", () => {
 });
 
 describe("ticket pull requests", () => {
-  it("links short numbers beside their repositories above the body", async () => {
+  it("links short numbers beside their repositories in evidence", async () => {
     const url = "https://github.com/acme/web/pull/43";
     byId.A = detail({ body: "Release notes", detail: { pr_url: url }, prs: [
       { pr: "acme/web#43", url, latest_type: "land", ts: null },
       { pr: "acme/api#43", url: null, latest_type: "review", ts: null },
     ] });
     await open("A");
+    fireEvent.click(screen.getByText("Evidence · Pull requests"));
     const link = screen.getByRole("link", { name: "#43" });
     expect(link.getAttribute("href")).toBe(url);
     expect(link.closest("li")?.textContent).toContain("acme/web");
     expect(screen.getByText("acme/api").closest("li")?.textContent).toContain("#43");
     expect(screen.queryByText(url)).toBeNull();
-    expect(link.compareDocumentPosition(screen.getByText("Release notes")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(link.compareDocumentPosition(screen.getByText("Release notes")) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
   });
 
-  it("keeps an explicit empty list", async () => {
+  it("omits empty evidence", async () => {
     byId.A = detail({});
     await open("A");
-    expect(screen.getByRole("heading", { name: "Pull requests" })).toBeTruthy();
-    expect(screen.getByText("No pull requests")).toBeTruthy();
+    expect(screen.queryByText(/Pull requests/i)).toBeNull();
   });
+});
+
+describe("ticket overview", () => {
+  const current = { phase: "building", agent: "Ali", reason: null, verdict: null, blockers: [], decision: null };
+  const context = { current, parents: [], epic: null };
+  it("keeps the technical section intact and never takes a preview from a note or example", async () => {
+    const technical = ["## Drilled", "Private instructions", "### Example", "~~~", "## Done when", "~~~",
+      "> ## Summary", "#### Nested", "- Last example", ""].join("\r\n");
+    const body = technical + "## Done when\r\n- [x] Tested\r\n- [ ] Pending\r\n[2026-01-01T00:00:00.000Z] Merge now";
+    const brief = ticketSummary(body);
+    expect(brief.drilled).toEqual([technical]);
+    expect(brief.purpose).toBe("");
+    expect(brief.update).toContain("Merge now");
+    byId.A = detail({ body });
+    await open("A");
+    expect(screen.getByText("Decision status unavailable")).toBeTruthy();
+    expect(screen.getByText("Drilled (technical details)").closest("details")?.open).toBe(false);
+    const boxes = screen.getAllByRole("checkbox") as HTMLInputElement[];
+    expect(boxes.map(b => [b.checked, b.disabled])).toEqual([[true, true], [false, true]]);
+    expect(byId.A.body).toBe(body);
+    expect(ticketSummary("## Drilled\n\n## Done when\nYes").drilled).toEqual([]);
+    expect(ticketSummary("Legacy\n[2026-02-01T00:00:00.000Z] New\n## Summary\nOld action").purpose).toBe("Legacy");
+  });
+
+  it("keeps the lifecycle separate from work in flight and gives closure precedence after a write", async () => {
+    byId.A = detail({ context, valid_next: ["done"] });
+    transitionItem.mockResolvedValue(detail({ context, status: "done", tags: ["needs-owner"] }));
+    await open("A");
+    expect(screen.getByText("Open")).toBeTruthy();
+    expect(screen.getByText("Assigned to Ali")).toBeTruthy();
+    expect(screen.getByText("● Building")).toBeTruthy();
+    const strip = screen.getByRole("list", { name: "Ticket progress" });
+    expect(strip.querySelector("[aria-current]")?.textContent).toBe("Building");
+    expect(strip.textContent).not.toContain("✓");
+    await act(async () => void fireEvent.click(btn("Close")));
+    expect(screen.getByText("No open decision")).toBeTruthy();
+    expect(screen.queryByText("● Building")).toBeNull();
+    expect(strip.querySelector("[aria-current]")?.textContent).toBe("Done");
+    expect(strip.textContent).not.toContain("✓");
+  });
+
+  it("marks only recorded advances from the active run during review", async () => {
+    const move = { kind: "transition" as const, ts: "2026-11-01T00:00:00Z", who: "Jo",
+      from: "building", to: "handed-off", note: null, event: null, spinoff_row: 4 };
+    byId.A = detail({ context: { ...context, current: { ...current, phase: "gating", runId: 4 } },
+      decisions: [move, { ...move, spinoff_row: 3, from: "queued", to: "building" }] });
+    await open("A");
+    const strip = screen.getByRole("list", { name: "Ticket progress" });
+    expect(strip.querySelector("[aria-current]")?.textContent).toBe("Review");
+    expect(strip.textContent).toContain("Building ✓");
+    expect(strip.textContent).not.toContain("Ready ✓");
+  });
+
+  it("shows the blocker alongside a pending owner decision", async () => {
+    byId.A = detail({ context: { ...context, current: { ...current, blockers: ["Awaiting permit"], decision: "owner" } } });
+    await open("A");
+    expect(screen.getByText("Blocked by Awaiting permit")).toBeTruthy();
+    expect(screen.getByText("Owner decision needed")).toBeTruthy();
+  });
+
+  it("interleaves tied transitions with unrelated activity exactly once", () => {
+    const ts = "2026-11-01T00:00:00Z";
+    const event = { ts, type: "transition", source: "ob", actor: "Jo", cause: null };
+    const d = { kind: "transition" as const, ts, who: "Jo", from: "open", to: "ready", note: "Checked", event: null, spinoff_row: null };
+    const rows = activity(detail({ events: [{ ...event, id: 3 }, { ...event, id: 2, source: "git" }, { ...event, id: 1 }],
+      decisions: [{ ...d, from: "ready", to: "done" }, d] }));
+    expect(rows.map(r => r.text)).toEqual(["Ready → Done", "Transition", "Open → Ready"]);
+    expect(rows[0]).toMatchObject({ actor: "Jo", reason: "Checked", ts });
+  });
+});
+
+it.each([
+  [7, "complex", "Dispatch complexity 7/10 (complex)"],
+  [null, "complex", "Complexity · complex (score not recorded)"],
+  [4, null, "Dispatch complexity 4/10 (tier not recorded)"],
+  [null, null, "Complexity not recorded"],
+] as const)("shows only recorded complexity fields for %s and %s", async (complexity, tier, expected) => {
+  byId.A = detail({ effective_priority: "urgent", context: { parents: [], epic: null, current: {
+    complexity, tier, phase: null, verdict: null, reason: null, blockers: [], decision: null, agent: null,
+  } } });
+  await open("A");
+  expect(screen.getByText(expected)).toBeTruthy();
+  expect(screen.queryByText(/raised from|original estimate/i)).toBeNull();
+});
+
+it("keeps dated notes separate when the original ends in technical details", () => {
+  const original = "## Drilled\r\nExample\r\n~~~\r\n[2026-12-22T12:00:00.000Z] Sample\r\n~~~\r\n";
+  const note = "[2026-12-23T12:00:00.000Z] Update\n## Drilled\nOld description";
+  const brief = ticketSummary(original + note);
+  expect(brief.drilled).toEqual([original]);
+  expect(brief.purpose).toBe("");
+  expect(brief.notesBody).toBe(note);
+  expect(brief.update).toBe(note.split("\n")[0]);
+  const quoted = "## Drilled\n> Context\n> [2026-12-20T12:00:00.000Z] Example\n";
+  expect(ticketSummary(quoted + note)).toMatchObject({ drilled: [quoted], notesBody: note });
+});
+
+it("uses the canonical ref without a numeric prefix in a drawer with no link helper", async () => {
+  byId.A = detail({ ref: "APP-12", links: [
+    { direction: "in", rel_type: "blocks", other: "APP-13" },
+    { direction: "out", rel_type: "references", other: "42" },
+  ] });
+  await open("A");
+  expect(screen.getByLabelText("Ticket").textContent).toContain("› APP-12");
+  expect(screen.getByText("APP-13")).toBeTruthy();
+  expect(screen.getByText("#42")).toBeTruthy();
+});
+
+it("keeps dated table rows inside the technical section and following criteria visible", () => {
+  const table = "## Drilled\nTime | Event\n--- | ---\n[2026-01-01T00:00:00.000Z] | Example\n\n";
+  const criteria = "## Done when\n- [ ] Works";
+  const brief = ticketSummary(table + criteria);
+  expect(brief.drilled).toEqual([table]);
+  expect(brief.update).toBeUndefined();
+  expect(brief.success).toEqual([criteria]);
+  const note = "[2026-01-02T00:00:00.000Z] New information";
+  expect(ticketSummary(table.trimEnd() + "\n" + note).update).toBe(note);
+  const emptyCell = table.replace("| Example", "|  ");
+  expect(ticketSummary(emptyCell + criteria)).toMatchObject({ drilled: [emptyCell], success: [criteria] });
+  const escaped = note + " a \\| b";
+  expect(ticketSummary(table.trimEnd() + "\n" + escaped + "\n## Next step\nMerge now"))
+    .toMatchObject({ update: escaped, next: "" });
+  const trailingEscape = note + " \\|";
+  expect(ticketSummary(table.trimEnd() + "\n" + trailingEscape).update).toBe(trailingEscape);
+});
+
+it("recognizes formatted section headings without leaking the technical paragraph", () => {
+  const technical = "## **Drilled**\nPrivate\n";
+  const criteria = "## *Done* [when](https://example.test)\nOK";
+  expect(ticketSummary(technical + criteria)).toMatchObject({
+    purpose: "", drilled: [technical], success: [criteria],
+  });
+});
+
+it("preserves indented code after extracting the purpose", async () => {
+  const example = "    ## Fake heading\r\n    example";
+  const body = "## Summary\r\nPurpose\r\n\r\n" + example;
+  byId.A = detail({ body });
+  await open("A");
+  expect(screen.queryByRole("heading", { name: "Fake heading" })).toBeNull();
+  expect(screen.getByText(/## Fake heading/).closest("pre")?.textContent).toContain("example");
+  expect(ticketSummary(example).remaining).toBe(example);
+});
+
+it("never removes a code prefix that matches a later purpose", () => {
+  const body = "## Summary\n\n    run --dry-run\n\nrun";
+  expect(ticketSummary(body)).toMatchObject({ purpose: "run", remaining: body });
+  expect(ticketSummary("## Drilled\nPrivate\n## **Summary**\nrun\n\n    run --dry-run").remaining)
+    .toBe("    run --dry-run");
 });
