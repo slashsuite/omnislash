@@ -1,6 +1,6 @@
-// Ending a role run: `ob role tick` ends a run whose work is done and that has had nothing for 60 minutes, or
-// whose context has passed 200k tokens at a quiet point. Before the end it asks the run for its successor note
-// (`ob role note`, OS-55), then settles the thread, records the end and frees the role's lease.
+// `ob role tick` ends idle role runs after 60 minutes and quiet sentinel or muse runs at 200k tokens.
+// T3 handles architect context compaction. Before the end, the tick asks for a successor note
+// (`ob role note`), then settles the thread, records the end and frees the role's lease.
 //
 // A run that is not quiet (a turn in flight, a question waiting on the owner, a message in its T3 queue) is never
 // ended. Unread rows in the role's ob inbox keep an idle run (delivery is about to send them), but not one over the
@@ -27,7 +27,7 @@ import type { TeamRole } from "./team.ts";
 
 /** A run with nothing for this long, after its last turn completed, ends. */
 const ROLE_IDLE_END_MS = 60 * 60_000;
-/** A run whose context reaches this many tokens ends at its next quiet point. */
+/** Context threshold for retiring a sentinel or muse and warning about a builder. */
 export const ROLE_CONTEXT_END_TOKENS = 200_000;
 /** How long one pass waits, in total, for the notes it asked for. */
 const ROLE_NOTE_WAIT_MS = 10 * 60_000;
@@ -38,6 +38,7 @@ const ROLE_END_IDLE_WAIT_MS = 5 * 60_000;
 export type EndVerdict = { end: "idle" | "context" } | { keep: string };
 
 export interface EndCheckInput {
+  role: TeamRole;
   thread: Pick<T3Thread, "status" | "activeRunId" | "pendingRequestCount" | "settled" | "archived">;
   /** Messages held in the thread's T3 queue; null when the queue could not be read. */
   queued: number | null;
@@ -62,7 +63,7 @@ export function endCheck(input: EndCheckInput, now: Date): EndVerdict {
   if (input.thread.settled || input.thread.archived) return { end: "idle" };
   const busy = busyReason(input.thread, input.queued);
   if (busy) return { keep: busy };
-  if (input.contextTokens !== null && input.contextTokens >= ROLE_CONTEXT_END_TOKENS) return { end: "context" };
+  if (input.role !== "architect" && input.contextTokens !== null && input.contextTokens >= ROLE_CONTEXT_END_TOKENS) return { end: "context" };
   if (!input.nightLocked && input.unread > 0) return { keep: `${plural(input.unread, "unread message")}` };
   const since = Date.parse(input.lastCompletedAt ?? input.startedAt);
   const idleMs = now.getTime() - since;
@@ -330,6 +331,7 @@ export async function endPass(
       const unread = deps.nightLocked ? 0 : (await inbox.list(team, run.role, false)).length;
       const verdict = endCheck(
         {
+          role: run.role,
           thread: read.thread,
           queued,
           lastCompletedAt: newestCompletedAt(read.recentRuns ?? []),
