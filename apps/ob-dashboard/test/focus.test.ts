@@ -124,6 +124,27 @@ describe("Today’s Focus data", () => {
     expect(rows).toEqual(expect.arrayContaining(expected));
   });
 
+  test("reads only relevant merged history while retaining legacy and live assignments", async () => {
+    const { store, make, leg, current } = await fixture();
+    await make("Focus for 2026-12-29: Release", "day-focus:alex");
+    const landed = await make("Landed", "focus:alex");
+    const legacy = await make("Legacy", "focus:alex");
+    const other = await make("Unrelated", "focus:other");
+    await leg(landed, "merged");
+    await leg(null, "merged", null, legacy, "/checkout/demo");
+    await leg(other, "merged");
+    await leg(other, "launched", "pr_ci", "live");
+    // Observe rows as the driver decodes them, before the projection drops unrelated work.
+    const decoded = spyOn(store.t.spinoff.ticket_ref, "mapFromDriverValue");
+    try {
+      const { rows } = await current();
+      expect(decoded.mock.calls.map(([ref]) => ref).sort()).toEqual([landed, legacy, "live"].sort());
+      expect(rows.map(row => row.label)).toEqual(["Merged · closure pending", "Merged · closure pending"]);
+    } finally {
+      decoded.mockRestore();
+    }
+  });
+
   test("joins human requests by id or scoped ref without implying owner approval", async () => {
     const { store, make, leg, current } = await fixture();
     await make("Focus for 2026-12-29: Review", "day-focus:alex");

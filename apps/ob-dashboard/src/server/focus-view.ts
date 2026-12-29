@@ -1,5 +1,5 @@
 import { basename, isAbsolute } from "node:path";
-import { desc, inArray } from "../../../cli/src/db/orm.ts";
+import { and, desc, eq, inArray, or, sql } from "../../../cli/src/db/orm.ts";
 import type { Store } from "../../../cli/src/db/store.ts";
 import { blocksLinks, getItem, queryItems, type ItemRow } from "../../../cli/src/items.ts";
 import { listProjects, parseRemote, type Project } from "../../../cli/src/project.ts";
@@ -101,7 +101,10 @@ async function activity(store: Store, eligible: Map<string, Project>, open: (Tic
   const [records, agents] = await Promise.all([
     store.q.select({
       agent_id: t.agent_id, item_id: t.item_id, ticket_ref: t.ticket_ref, repo: t.repo, status: t.status, phase: t.phase, verdict: t.verdict,
-    }).from(t).where(inArray(t.status, [...IN_FLIGHT, "merged"])).orderBy(desc(t.id)),
+    }).from(t).where(or(
+      inArray(t.status, [...IN_FLIGHT]),
+      and(eq(t.status, "merged"), or(inArray(t.item_id, ids), sql`${t.item_id} is null`)),
+    )).orderBy(desc(t.id)),
     listAgents(store),
   ]);
   const assignments = new Map<string, string | null>();
