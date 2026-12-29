@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { gateLine, runGate } from "../src/commands/gate.ts";
 import { pruneRunLogs } from "../src/gate-log.ts";
+import { defaultReviewReaders } from "../src/review-readers.ts";
 import { reviewRun, type ReviewRunDeps } from "../src/review-run.ts";
 
 const CLI = join(import.meta.dir, "../src/index.ts");
@@ -103,7 +104,7 @@ describe("a step's log", () => {
   test("`ob review run` on a red gate names the failed step's log", async () => {
     steps(["a", "exit 1"]);
     const gate = await runGate(dir, quiet);
-    const d = { now: () => new Date(), log: () => {}, cwd: dir, ob: () => ({ code: 0, out: "", err: "" }), gate: async () => gate } as unknown as ReviewRunDeps;
+    const d = { env: { OB_MODELS_FILE: join(dir, "models.jsonc") }, readers: async () => defaultReviewReaders(), probe: async () => "identity", now: () => new Date(), log: () => {}, cwd: dir, ob: () => ({ code: 0, out: "", err: "" }), gate: async () => gate } as unknown as ReviewRunDeps;
     await expect(reviewRun("APP-12", {}, d)).rejects.toThrow(`no leg ran; log: ${gate.result.steps[0]!.log}`);
   });
 });

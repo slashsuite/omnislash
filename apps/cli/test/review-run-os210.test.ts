@@ -1,13 +1,15 @@
 // OS-210: `ob review run <ticket>` runs the gate, one round-1 reader, escalates only when round 1 calls for it, and
 // records each leg's verdict and tokens (read back from review-legs.jsonl by the run id).
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, symlinkSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { GateOutcome } from "../src/commands/gate.ts";
 import { appendLegRecord, readLegRecords, type LegRecord } from "../src/review-legs.ts";
 import { defaultReviewReaders, withRange, withReader, type ReviewReaders } from "../src/review-readers.ts";
 import {
+  liveDeps,
+  probeReader,
   escalation,
   parseAnswers,
   parseVerdict,
@@ -62,6 +64,7 @@ const record = (leg: string, run: string, tokens: LegRecord["tokens"]): LegRecor
 function deps(outputs: Record<string, string>, over: Partial<ReviewRunDeps> = {}) {
   const ran: Array<{ leg: string; reader: string; brief: string }> = [];
   const ob: string[][] = [];
+  const probes: string[] = [];
   const d: ReviewRunDeps = {
     cwd: dir,
     env,
@@ -74,6 +77,7 @@ function deps(outputs: Record<string, string>, over: Partial<ReviewRunDeps> = {}
       if (args[0] === "rev-parse") return { code: 0, out: `${dir}/.git\n`, err: "" };
       return { code: 0, out: "", err: "" };
     },
+    probe: async (reader, model) => (probes.push(reader), model),
     gate: async () => green(),
     leg: async (reader, brief, outPath, legEnv) => {
       // the seat (`opus-2` for a second Opus seat) keys the canned output; the reader is what review-leg.ts runs
@@ -87,7 +91,7 @@ function deps(outputs: Record<string, string>, over: Partial<ReviewRunDeps> = {}
     readers: async () => readers,
     ...over,
   };
-  return { d, ran, ob };
+  return { d, ran, ob, probes };
 }
 
 let readers: ReviewReaders = defaultReviewReaders();
@@ -184,10 +188,16 @@ describe("reviewRun", () => {
     const envs: Array<Record<string, string | undefined>> = [];
     const { d } = deps({ opus: "wrong: a.ts:1 x\nscore: 5/10", "opus-2": "score: 9/10" });
     const leg = d.leg;
-    d.leg = async (reader, brief, outPath, legEnv) => (envs.push(legEnv), leg(reader, brief, outPath, legEnv));
+    d.leg = async (reader, brief, outPath, legEnv, identity) => {
+      expect(identity).toBe(readers.readers.opus!.model);
+      envs.push(legEnv);
+      return leg(reader, brief, outPath, legEnv, identity);
+    };
     await reviewRun("OS-1", {}, d);
     expect(envs.length).toBe(2);
-    for (const e of envs) expect(e.OB_REVIEW_NO_FALLBACK).toBe("1");
+    for (const e of envs) {
+      expect(e.OB_REVIEW_NO_FALLBACK).toBe("1");
+    }
   });
 
   test("a round 1 that calls for it escalates to a second Opus seat, never neon, with the same brief and its own tokens", async () => {
@@ -234,6 +244,7 @@ describe("reviewRun", () => {
     writeFileSync(answers, "## opus\nfixed: OPUS-ANSWER\n## opus-2\nrebutted: SEAT2-ANSWER\n");
     const second = deps({ opus: "accepted\nscore: 9/10", "opus-2": "rejected: still\nscore: 7/10" });
     const r = await reviewRun("OS-1", { answers }, second.d);
+    expect(second.probes).toEqual(["opus"]);
     expect(r.round).toBe(2);
     const opus = second.ran.find((x) => x.leg === "opus")!.brief;
     expect(opus).toContain("OPUS-FINDING");
@@ -310,4 +321,156 @@ test("review-leg.ts stamps each attempt with OB_REVIEW_RUN_ID, so the driver can
     expect(same).toHaveLength(1);
     expect(same[0]!.seat).toBeUndefined();
   }
+});
+
+describe("reviewer startup", () => {
+  function script(name: string, body: string) {
+    writeFileSync(join(dir, name), "#!/bin/sh\n" + body + "\n", { mode: 0o755 });
+  }
+
+  function fixture(model: string, body: string) {
+    readers.readers.opus = { model };
+    symlinkSync(process.execPath, join(dir, "bun"));
+    Object.assign(env, { PATH: dir, HOME: dir, TMPDIR: dir, OB_REVIEW_OB: join(dir, "ob") });
+    script("ob", `echo '${JSON.stringify(readers)}'`);
+    script("claude", body);
+    const live = liveDeps(dir, { get: async () => null, set: async () => {} }, env);
+    const calls: string[] = [];
+    const { d, ran, ob } = deps({}, {
+      probe: async (reader, id) => (calls.push("probe"), live.probe(reader, id)),
+      gate: async () => (calls.push("gate"), green()),
+      leg: async (...args) => (calls.push("leg"), live.leg(...args)),
+    });
+    const git = d.git;
+    d.git = args => (calls.push(args[0]!), git(args));
+    return { d, calls, ran, ob };
+  }
+
+  for (const [name, body, cause] of [
+    ["nonzero", "echo REVIEW_READY; exit 1", "exited unsuccessfully"],
+    ["empty", "exit 0", "acknowledgement"],
+    ["wrong", "echo CANARY", "acknowledgement"],
+    ["unsupported", "exit 0", "unsupported provider"],
+    ["removed", "exit 0", "unsupported provider"],
+    ["missing", "exit 0", "incompatible runner"],
+    ["timeout", 'echo $$ > "$HOME/pid"; trap "" TERM; exec /bin/sleep 20', "timeout"],
+    ["lookup", "exit 0", "timeout"],
+  ] as const) {
+    test(`${name} stops before gate and diff with a safe diagnostic`, async () => {
+      const model = name === "unsupported" ? "other:sample" : name === "removed" ? "opencode:opencode-go/kimi" : "claude:sample";
+      const { d, calls, ob } = fixture(model, 'echo "CANARY secret" >&2\n' + body);
+      env.OB_REVIEW_LEG_TIMEOUT_S = "1";
+      if (name === "lookup") script("ob", "exec /bin/sleep 20");
+      if (name === "missing") d.probe = async (reader, id) =>
+        (calls.push("probe"), probeReader(reader, id, dir, env, join(dir, "CANARY.ts")));
+      const error = await reviewRun("APP-12", {}, d).catch((e: Error) => e.message);
+      expect(error).toContain("review-leg.ts");
+      expect(error).toContain(model);
+      expect(error).toContain(cause);
+      expect(error).toContain("retry");
+      expect(error).not.toContain("CANARY");
+      expect(error).not.toContain("REVIEW_READY");
+      expect(ob[0]).toEqual(["spinoff", "phase", "APP-12", "reviewing"]);
+      expect(calls).toEqual(["probe"]);
+      expect(readLegRecords(env)).toEqual([]);
+      expect(readRunRecords(env)).toEqual([]);
+      expect(readdirSync(dir).some(f => f.startsWith("ob-probe-"))).toBe(false);
+      if (name === "timeout") {
+        const pid = Number(readFileSync(join(dir, "pid"), "utf8"));
+        expect(() => process.kill(pid, 0)).toThrow();
+      }
+    });
+  }
+
+  test("redacting an unsafe route does not invent a Claude provider", async () => {
+    const { d } = fixture("other:sample?token=CANARY", "exit 1");
+    const error = await reviewRun("APP-12", {}, d).catch((e: Error) => e.message);
+    expect(error).toContain("for [redacted]");
+    expect(error).not.toContain("CANARY");
+  });
+
+  test("a cached gate follows a private Codex probe and precedes a separate full review", async () => {
+    const { d, calls } = fixture("codex:gpt-test#high", "exit 1");
+    script("codex", `if [ "$1" = mcp ]; then echo '[]'; exit; fi
+echo "$*" >> "$HOME/args"
+text=$(/bin/cat)
+case "$text" in
+  "Do not use tools. Reply only with REVIEW_READY") answer=REVIEW_READY ;;
+  *"the ticket text"*"+a line"*) answer="score: 9/10" ;;
+  *) exit 3 ;;
+esac
+echo '{"type":"item.completed","item":{"type":"agent_message","text":"'"$answer"'"}}'
+echo '{"type":"turn.completed"}'`);
+    const r = await reviewRun("APP-12", {}, d);
+    expect(calls).toEqual(["probe", "gate", "merge-base", "diff", "ls-files", "rev-parse", "leg"]);
+    expect(r.gate.cached).toBe(true);
+    expect(r.legs[0]?.verdict.score).toBe(9);
+    const args = readFileSync(join(dir, "args"), "utf8").trim().split("\n");
+    expect(args).toHaveLength(2);
+    for (const line of args) {
+      expect(line).toContain("-m gpt-test");
+      expect(line).toContain("--effort high");
+    }
+    expect(readLegRecords(env)).toHaveLength(1);
+    expect(readRunRecords(env)).toHaveLength(1);
+  });
+
+  test("an Antigravity probe leaves no brief, findings or provider scratch on red", async () => {
+    const { d, calls } = fixture("antigravity:sample", "exit 1");
+    script("agy", `case "$*" in
+  *'"agentMode":""'*'"allow":[]'*) ;;
+  *) exit 3 ;;
+esac
+case "$*" in
+  *brief.md*) exit 1 ;;
+  *"Do not use tools. Reply only with REVIEW_READY"*) echo scratch > provider-file ;;
+  *) exit 2 ;;
+esac
+echo '{"status":"SUCCESS","response":"REVIEW_READY"}'`);
+    d.gate = async () => (calls.push("red"), green(false));
+    mkdirSync(join(dir, ".bun")); // Bun creates its own cache under the fixture HOME.
+    const before = readdirSync(dir);
+    await expect(reviewRun("APP-12", {}, d)).rejects.toThrow("gate is red");
+    expect(calls).toEqual(["probe", "red"]);
+    expect(readdirSync(dir)).toEqual(before);
+  });
+
+  test("replacing the provider executable after the probe refuses launch", async () => {
+    const { d } = fixture("claude:sample", "echo REVIEW_READY");
+    d.gate = async () => {
+      script("claude", 'echo changed > "$HOME/ran"');
+      return green();
+    };
+    await expect(reviewRun("APP-12", {}, d)).rejects.toThrow("identity changed");
+    expect(existsSync(join(dir, "ran"))).toBe(false);
+  });
+
+  test("a model change during the gate refuses launch", async () => {
+    const { d } = fixture("claude:sample", 'if test -e "$HOME/probed"; then echo ran > "$HOME/ran"; fi; echo yes > "$HOME/probed"; echo REVIEW_READY');
+    d.gate = async () => {
+      script("ob", `echo '${JSON.stringify(withReader(readers, "opus", "claude:changed"))}'`);
+      return green();
+    };
+    await expect(reviewRun("APP-12", {}, d)).rejects.toThrow("identity changed");
+    expect(existsSync(join(dir, "ran"))).toBe(false);
+    expect(readLegRecords(env)).toEqual([]);
+    expect(readRunRecords(env)).toEqual([]);
+  });
+
+  test("rebuttals require current readers, probe each once and record current models", async () => {
+    readers = withReader(readers, "other", "claude-opus-test");
+    const first = deps({ opus: "wrong: one", other: "wrong: two" });
+    await reviewRun("APP-12", {}, first.d);
+    expect(first.probes).toEqual(["opus"]);
+    const answers = join(dir, "answers");
+    writeFileSync(answers, "## opus\nfixed: one\n## other\nfixed: two");
+    const next = deps({ opus: "accepted", other: "accepted" });
+    readers = defaultReviewReaders();
+    await expect(reviewRun("APP-12", { answers }, next.d)).rejects.toThrow("unavailable");
+    expect(next.probes).toEqual([]);
+    readers = withReader(readers, "other", "codex:current");
+    const r = await reviewRun("APP-12", { answers }, next.d);
+    expect(next.probes).toEqual(["opus", "other"]);
+    expect(r.legs[1]?.model).toBe("codex:current");
+  });
 });

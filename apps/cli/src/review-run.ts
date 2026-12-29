@@ -2,7 +2,7 @@
 //
 // The steps are fixed here, so no agent decides them:
 //   1. mark the row `reviewing` (best effort, as the skill always said);
-//   2. run the repo's gate (`ob gate run`, cached by sha); a red gate stops the review before any leg runs;
+//   2. resolve complexity, validate the round and probe each required reader, then run the repo's gate (`ob gate run`, cached by sha); a red gate stops the review before any leg runs;
 //   3. round 1: ONE reader, the first leg `ob review readers --complexity <n>` lists for the row's score;
 //   4. escalate to ONE more reader only when round 1 calls for it: the leg failed, gave no score, raised a
 //      `wrong` or `unproven`, or scored under 8. The extra reader is an Opus reader, never neon or any other
@@ -17,14 +17,15 @@
 // OB_REVIEW_RUN_ID set, so each attempt's leg record in review-legs.jsonl carries the run id and its tokens are
 // read back from there. One record per round goes to review-runs.jsonl beside it.
 
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { AppError, UsageError } from "./errors.ts";
 import { failedLogSuffix, runGate, type GateOutcome } from "./commands/gate.ts";
 import { loadReview } from "./model-routes-io.ts";
-import { parseComplexity } from "./models-file.ts";
+import { canonicalLeg, parseComplexity } from "./models-file.ts";
 import { print, type Mode } from "./output.ts";
-import { readersForComplexity, type ConfigIO, type ReviewReaders } from "./review-readers.ts";
+import { isOpencodeModel, readersForComplexity, type ConfigIO, type ReviewReaders } from "./review-readers.ts";
 import { readLegRecords, reviewLegsPath, type LegTokens } from "./review-legs.ts";
 import type { Flags } from "./ctx.ts";
 
@@ -220,8 +221,9 @@ export interface ReviewRunDeps {
   ob: (args: string[]) => Exec;
   git: (args: string[]) => Exec;
   gate: (cwd: string) => Promise<GateOutcome>;
+  probe: (reader: string, model: string) => Promise<string>;
   /** Run one leg with `brief` on stdin, its stdout to `outPath`; resolves to its exit and stderr. */
-  leg: (leg: string, brief: string, outPath: string, env: Env) => Promise<{ code: number; err: string }>;
+  leg: (leg: string, brief: string, outPath: string, env: Env, identity?: string) => Promise<{ code: number; err: string }>;
   skill: () => string;
   /** The review readers in force (the active profile's, as `ob review readers` prints them). */
   readers: () => Promise<ReviewReaders>;
@@ -232,7 +234,55 @@ function exec(cmd: string[], cwd: string, env: Env): Exec {
   return { code: p.exitCode ?? 1, out: p.stdout.toString(), err: p.stderr.toString() };
 }
 
-function liveDeps(cwd: string, io: ConfigIO, env: Env = process.env): ReviewRunDeps {
+const RUNNER = join(SKILL_DIR, "review-leg.ts");
+
+// Only the internal runner protocol crosses this boundary. Neither stream is diagnostic text.
+export async function probeReader(reader: string, model: string, cwd: string, env: Env, runner = RUNNER): Promise<string> {
+  const limit = Number(env.OB_REVIEW_LEG_TIMEOUT_S);
+  const budget = Math.min(30, limit > 0 ? limit : 30) * 1000;
+  const deadline = Date.now() + budget;
+  const route = /^(?:([\w.-]+):)?([\w.-]+(?:\/[\w.-]+)*(?:#[\w.-]+)?)$/.exec(model);
+  const provider = route?.[1] ?? (isOpencodeModel(model) ? "opencode" : "claude");
+  const safeModel = route ? `${provider}:${route[2]}` : "[redacted]";
+  const failure = (cause: string) => new AppError(
+    `review-leg.ts startup check for ${safeModel} failed (${cause}). Check the runner installation, reader settings and provider login, then retry.`,
+  );
+  const scratch = mkdtempSync(join(env.TMPDIR || tmpdir(), "ob-probe-"));
+  let proc;
+  try {
+    proc = Bun.spawn(["bun", runner, "--probe", reader, model, String(deadline), scratch], {
+      cwd, env: { ...env, OB_REVIEW_NO_FALLBACK: "1" }, detached: true,
+      stdin: "ignore", stdout: "pipe", stderr: "ignore",
+    });
+  } catch {
+    rmSync(scratch, { recursive: true, force: true });
+    throw failure("runner unavailable");
+  }
+  // Include settings lookup, provider setup and descendants that hold a pipe open.
+  const cleanup = () => {
+    try { process.kill(-proc.pid, "SIGKILL"); } catch { /* group already gone */ }
+  };
+  const timer = setTimeout(cleanup, Math.max(0, deadline - Date.now()));
+  try {
+    const output = new Response(proc.stdout).text();
+    const code = await proc.exited;
+    cleanup();
+    const reply = (await output).trim();
+    if (Date.now() >= deadline || code === 124) throw failure("timeout");
+    if (code === 20) throw failure("reader lookup or model mismatch");
+    if (code === 21) throw failure("unsupported provider");
+    if (code === 22) throw failure("provider executable or setup unavailable");
+    if (code === 23) throw failure("provider exited unsuccessfully");
+    if (code === 24) throw failure("empty or incorrect acknowledgement");
+    if (code !== 0 || !/^ready [a-f0-9]{64}$/.test(reply)) throw failure("missing or incompatible runner");
+    return reply.slice(6);
+  } finally {
+    clearTimeout(timer);
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+export function liveDeps(cwd: string, io: ConfigIO, env: Env = process.env): ReviewRunDeps {
   return {
     cwd,
     env,
@@ -241,8 +291,9 @@ function liveDeps(cwd: string, io: ConfigIO, env: Env = process.env): ReviewRunD
     ob: (args) => exec(["ob", ...args], cwd, env),
     git: (args) => exec(["git", ...args], cwd, env),
     gate: (dir) => runGate(dir),
-    leg: async (leg, brief, outPath, legEnv) => {
-      const proc = Bun.spawn(["bun", join(SKILL_DIR, "review-leg.ts"), leg], {
+    probe: (reader, model) => probeReader(reader, model, cwd, env),
+    leg: async (leg, brief, outPath, legEnv, identity) => {
+      const proc = Bun.spawn(["bun", RUNNER, ...(identity ? ["--checked", identity] : []), leg], {
         cwd,
         env: legEnv as Record<string, string>,
         stdin: new Blob([brief]),
@@ -250,7 +301,9 @@ function liveDeps(cwd: string, io: ConfigIO, env: Env = process.env): ReviewRunD
         stderr: "pipe",
       });
       const err = await new Response(proc.stderr).text();
-      return { code: await proc.exited, err };
+      const code = await proc.exited;
+      if (identity && code === 25 && err.trimEnd().endsWith("review-leg: identity mismatch")) throw new AppError("review-leg.ts reader identity changed after probe. Check the runner and reader settings and retry.");
+      return { code, err };
     },
     skill: () => readFileSync(join(SKILL_DIR, "SKILL.md"), "utf8"),
     readers: async () => (await loadReview(io)).value,
@@ -269,7 +322,7 @@ function lastLine(text: string): string | null {
 
 async function runLegs(
   d: ReviewRunDeps,
-  ctx: { run: string; dir: string },
+  ctx: { run: string; dir: string; identities: Map<string, string> },
   legs: Array<{ leg: string; reader?: string; model: string | null; phase: LegPhase; brief: string }>,
 ): Promise<LegOutcome[]> {
   mkdirSync(ctx.dir, { recursive: true });
@@ -279,7 +332,9 @@ async function runLegs(
       writeFileSync(join(ctx.dir, `${l.leg}.brief.md`), l.brief);
       d.log(`review: ${l.leg} (${l.phase}) running; findings to ${out}`);
       // OB_REVIEW_SEAT names the seat on the leg record, so a second seat's tokens are not summed with the first's.
-      const r = await d.leg(l.reader ?? l.leg, l.brief, out, { ...d.env, OB_REVIEW_RUN_ID: ctx.run, OB_REVIEW_SEAT: l.leg, OB_REVIEW_NO_FALLBACK: "1" });
+      const reader = l.reader ?? l.leg;
+      const legEnv = { ...d.env, OB_REVIEW_RUN_ID: ctx.run, OB_REVIEW_SEAT: l.leg, OB_REVIEW_NO_FALLBACK: "1" };
+      const r = await d.leg(reader, l.brief, out, legEnv, ctx.identities.get(reader));
       const text = existsSync(out) ? readFileSync(out, "utf8") : "";
       return {
         leg: l.leg,
@@ -312,11 +367,6 @@ export async function reviewRun(ticket: string, flags: Flags, d: ReviewRunDeps):
   const phase = d.ob(["spinoff", "phase", ticket, "reviewing"]);
   if (phase.code !== 0) d.log(`review: could not mark ${ticket} reviewing (${lastLine(phase.err) ?? `exit ${phase.code}`}); reviewing anyway`);
 
-  const gate = await d.gate(d.cwd);
-  const gateRec = { ok: gate.result.ok, cached: gate.cached, sha: gate.result.sha };
-  if (!gate.result.ok) throw new AppError(`the gate is red at ${gate.result.sha.slice(0, 7)} (step '${gate.result.failed}'): fix it before the review; no leg ran${failedLogSuffix(gate.result)}`);
-  d.log(`review: gate green at ${gate.result.sha.slice(0, 7)}${gate.cached ? " (cached)" : ""}`);
-
   let complexity: number | null = null;
   if (flags.complexity !== undefined) {
     complexity = parseComplexity(String(flags.complexity));
@@ -329,6 +379,40 @@ export async function reviewRun(ticket: string, flags: Flags, d: ReviewRunDeps):
   }
   const c = complexity ?? DEFAULT_COMPLEXITY;
 
+  const prior = readRunRecords(d.env).filter((r) => r.ticket === ticket);
+  const answersPath = flags.answers === undefined ? null : String(flags.answers);
+  // The round answered is the ticket's most recent one, whatever its number: a fresh round 1 after a rebuttal restarts the count.
+  const last = prior.at(-1);
+  const round = answersPath === null ? 1 : (last?.round ?? 0) + 1;
+  const run = `${ticket.toLowerCase()}-r${round}-${start.getTime().toString(36)}`;
+  const config = await d.readers();
+  const plan = answersPath === null ? planLegs(config, c) : null;
+  let ran: LegOutcome[] = [];
+  let answers = new Map<string, string>();
+  if (answersPath !== null) {
+    if (!last) throw new AppError(`--answers needs a previous round: ${ticket} has no recorded review round; run \`ob review run ${ticket}\` first`);
+    if (!existsSync(answersPath)) throw new AppError(`no answers file at ${answersPath}`);
+    answers = parseAnswers(readFileSync(answersPath, "utf8"));
+    ran = last.legs.filter((l) => l.exit === 0 && l.verdict.wrong + l.verdict.stupid + l.verdict.overboard + l.verdict.unproven > 0);
+    if (ran.length === 0) throw new AppError(`round ${last.round} of ${ticket} has no leg that returned findings to answer; run a fresh round 1`);
+    const missing = ran.filter((l) => !answers.get(l.leg)).map((l) => l.leg);
+    if (missing.length) throw new AppError(`the answers file has no '## <leg>' section for: ${missing.join(", ")}`);
+  }
+  const required = new Set(plan ? [plan.first.leg] : ran.map(l => l.reader ?? l.leg));
+  const models = new Map<string, string>();
+  for (const reader of required) {
+    const model = (config.readers[reader] ?? config.readers[canonicalLeg(reader)])?.model;
+    if (!model) throw new AppError(`review-leg.ts required reader '${reader}' unavailable. Restore it in ob review readers and retry.`);
+    models.set(reader, model);
+  }
+  const identities = new Map<string, string>();
+  for (const [reader, model] of models) identities.set(reader, await d.probe(reader, model));
+
+  const gate = await d.gate(d.cwd);
+  const gateRec = { ok: gate.result.ok, cached: gate.cached, sha: gate.result.sha };
+  if (!gate.result.ok) throw new AppError(`the gate is red at ${gate.result.sha.slice(0, 7)} (step '${gate.result.failed}'): fix it before the review; no leg ran${failedLogSuffix(gate.result)}`);
+  d.log(`review: gate green at ${gate.result.sha.slice(0, 7)}${gate.cached ? " (cached)" : ""}`);
+
   // The shared part of every brief: the stance, the scope line, the ticket and the diff.
   const target = d.env.OB_REVIEW_DIFF_BASE?.trim() || "origin/main";
   const base = gitOk(d, ["merge-base", "--", target, "HEAD"]).trim();
@@ -339,51 +423,38 @@ export async function reviewRun(ticket: string, flags: Flags, d: ReviewRunDeps):
   const ticketText = d.ob(["show", ticket]);
   const shared = [skillBrief(d.skill()), SCOPE_LINE, `## The ticket\n\n${ticketText.out.trim() || `(ob show ${ticket} printed nothing)`}`, `## The diff\n\n\`\`\`diff\n${diff}\`\`\``].join("\n\n");
 
-  const prior = readRunRecords(d.env).filter((r) => r.ticket === ticket);
-  const answersPath = flags.answers === undefined ? null : String(flags.answers);
-  // The round answered is the ticket's most recent one, whatever its number: a fresh round 1 after a rebuttal restarts the count.
-  const last = prior.at(-1);
-  const round = answersPath === null ? 1 : (last?.round ?? 0) + 1;
-  const run = `${ticket.toLowerCase()}-r${round}-${start.getTime().toString(36)}`;
   const gitDir = gitOk(d, ["rev-parse", "--git-dir"]).trim();
   const dir = join(isAbsolute(gitDir) ? gitDir : join(d.cwd, gitDir), "ob-review", ticket, run);
 
   let legs: LegOutcome[];
   let escalated = false;
   let reason: string | null = null;
-  if (answersPath !== null) {
-    if (!last) throw new AppError(`--answers needs a previous round: ${ticket} has no recorded review round; run \`ob review run ${ticket}\` first`);
-    if (!existsSync(answersPath)) throw new AppError(`no answers file at ${answersPath}`);
-    const answers = parseAnswers(readFileSync(answersPath, "utf8"));
-    const ran = last.legs.filter((l) => l.exit === 0 && l.verdict.wrong + l.verdict.stupid + l.verdict.overboard + l.verdict.unproven > 0);
-    if (ran.length === 0) throw new AppError(`round ${last.round} of ${ticket} has no leg that returned findings to answer; run a fresh round 1`);
-    const missing = ran.filter((l) => !answers.has(l.leg)).map((l) => l.leg);
-    if (missing.length) throw new AppError(`the answers file has no '## <leg>' section for: ${missing.join(", ")}`);
+  const ctx = { run, dir, identities };
+  if (!plan) {
     legs = await runLegs(
       d,
-      { run, dir },
+      ctx,
       ran.map((l) => ({
         leg: l.leg,
         ...(l.reader ? { reader: l.reader } : {}),
-        model: l.model,
+        model: models.get(l.reader ?? l.leg)!,
         phase: "rebuttal" as const,
         brief: [
           shared,
-          `## Your previous findings (round ${last.round})\n\n${existsSync(l.out) ? readFileSync(l.out, "utf8").trim() : "(the previous findings file is gone)"}`,
+          `## Your previous findings (round ${last!.round})\n\n${existsSync(l.out) ? readFileSync(l.out, "utf8").trim() : "(the previous findings file is gone)"}`,
           `## The builder's answers\n\n${answers.get(l.leg)}`,
           "Answer each previous finding `accepted` or `rejected: ...` first, in order, then any new finding, then the score.",
         ].join("\n\n"),
       })),
     );
   } else {
-    const plan = planLegs(await d.readers(), c);
-    legs = await runLegs(d, { run, dir }, [{ ...plan.first, phase: "round1", brief: shared }]);
+    legs = await runLegs(d, ctx, [{ ...plan.first, phase: "round1", brief: shared }]);
     const e = escalation(legs[0]!);
     reason = e.reason;
     d.log(`review: ${e.escalate ? "escalating" : "not escalating"}: ${e.reason}`);
     if (e.escalate && plan.extra.length > 0) {
       escalated = true;
-      legs.push(...(await runLegs(d, { run, dir }, plan.extra.map((x) => ({ ...x, phase: "escalation" as const, brief: shared })))));
+      legs.push(...(await runLegs(d, ctx, plan.extra.map((x) => ({ ...x, phase: "escalation" as const, brief: shared })))));
     } else if (e.escalate) d.log("review: no Opus reader is configured to escalate to (escalation never adds a non-Opus reader)");
   }
 

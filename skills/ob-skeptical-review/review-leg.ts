@@ -20,7 +20,7 @@
 //   - Claude legs run `claude -p --restricted` (no user/project settings, no MCP) in `dontAsk`
 //     mode with only Read/Grep/Glob/Bash, Bash narrowed to the same allowlist.
 
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
+import { readFileSync, realpathSync, statSync, mkdtempSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { canonicalLeg, retiredReviewMessage, splitTierModel } from "../../apps/cli/src/models-file.ts";
@@ -839,8 +839,73 @@ export function failedLegLine(leg: string, code: number, childErr: string, timed
   return `review-leg: ${leg} failed: exit ${code}: ${first ?? "no stderr"}`;
 }
 
+// Bind the checked launch to this runner, the configured provider/model (including effort)
+// and the executable it resolved. Keep paths and provider output inside the runner.
+function launchIdentity(leg: string, readers: LoadedReaders | null) {
+  const model = readerModel(readers, leg);
+  if (!model) throw new Error("missing reader");
+  const { argv } = legCommand(leg, readers);
+  const executable = Bun.which(argv[0]!);
+  if (!executable) throw new Error("missing executable");
+  const stat = statSync(executable);
+  const hash = new Bun.CryptoHasher("sha256").update(readFileSync(import.meta.path))
+    .update(JSON.stringify([leg, model, argv, executable, realpathSync(executable), stat.ino, stat.size, stat.mtimeMs])).digest("hex");
+  return { hash, executable, argv };
+}
+
+// Internal protocol for review run. Never enter fallback, credit or attempt accounting.
+// The parent owns the process group deadline, including synchronous configuration lookups.
+async function probe(leg: string, model: string, deadline: number, scratch: string): Promise<number> {
+  let readers;
+  try {
+    readers = loadReaderSetting();
+    if (readerModel(readers, leg) !== model) return 20;
+  } catch {
+    return 20;
+  }
+  try {
+    if (!resolveLeg(leg, readers)) return 21;
+  } catch {
+    return 21;
+  }
+  const { hash, executable, argv } = launchIdentity(leg, readers);
+  const prompt = "Do not use tools. Reply only with REVIEW_READY";
+  const codex = argv[0] === "codex";
+  const agy = argv[0] === "agy";
+  if (codex) argv.splice(-1, 0, ...codexMcpOverrides(), "--skip-git-repo-check", "-c", "features.shell_tool=false");
+  else if (agy) argv.splice(argv.indexOf("--settings") + 1, 1,
+    JSON.stringify({ agentMode: "", permissions: { allow: [], deny: ["command(*)", "read_file(*)", "write_file(*)"] } }), "-p", prompt);
+  else argv.splice(argv.indexOf("--tools"), Infinity, "--tools", "", "--no-session-persistence");
+  argv[0] = executable;
+  // Leave time to reap the direct child before the outer group deadline.
+  const remaining = deadline - Date.now() - 50;
+  if (remaining <= 0) return TIMEOUT_EXIT;
+  const child = Bun.spawn(argv, { cwd: scratch, stdin: agy ? "ignore" : new Blob([prompt]), stdout: "pipe", stderr: "ignore" });
+  let expired = false;
+  const timer = setTimeout(() => { expired = true; child.kill("SIGKILL"); }, remaining);
+  const output = new Response(child.stdout).text();
+  const code = await child.exited;
+  clearTimeout(timer);
+  if (expired) return TIMEOUT_EXIT;
+  if (code !== 0) return 23;
+  const raw = { code, out: await output, err: "" };
+  const sink = { write: () => {} };
+  const result = codex ? finishCodexRun(raw, sink) : agy ? finishAntigravityRun(raw, sink, () => {}) : raw;
+  if (result.code !== 0 || result.out.trim() !== "REVIEW_READY") return 24;
+  console.log(`ready ${hash}`);
+  return 0;
+}
+
 if (import.meta.main) {
-  const leg = process.argv[2];
+  if (process.argv[2] === "--probe") {
+    process.exit(await probe(process.argv[3]!, process.argv[4]!, Number(process.argv[5]), process.argv[6]!).catch(() => 22));
+  }
+  const checked = process.argv[2] === "--checked";
+  const mismatch = (): never => {
+    console.error("review-leg: identity mismatch");
+    process.exit(25);
+  };
+  const leg = process.argv[checked ? 4 : 2];
   if (!leg) {
     console.error("usage: bun review-leg.ts <a reader from `ob review readers`|a model id `ob models get` prints> < brief.md");
     process.exit(2);
@@ -849,7 +914,9 @@ if (import.meta.main) {
   let readers: LoadedReaders | null;
   try {
     readers = loadReaderSetting();
+    if (checked && launchIdentity(leg, readers).hash !== process.argv[3]) mismatch();
   } catch (e) {
+    if (checked) mismatch();
     console.error(`review-leg: ${leg} failed: exit 1: ${e instanceof Error ? e.message : String(e)}`);
     process.exit(1);
   }
@@ -909,6 +976,16 @@ if (import.meta.main) {
         const sessionId = argv[0] === "claude" ? crypto.randomUUID() : null;
         const spawn = legSpawn(sessionId ? [...argv, "--session-id", sessionId] : argv, brief, process.env);
         briefDir = spawn.briefDir ?? null;
+        if (checked) {
+          try {
+            const current = launchIdentity(attempt, readers);
+            if (current.hash !== process.argv[3]) throw new Error("changed executable");
+            spawn.cmd[0] = current.executable;
+          } catch {
+            cleanup();
+            mismatch();
+          }
+        }
         try {
           // Each attempt has a wall-clock limit, so a wandering leg ends instead of running until killed.
           const run = await spawnLeg(spawn.cmd, spawn.stdin, {

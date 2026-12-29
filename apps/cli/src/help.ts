@@ -112,6 +112,7 @@ export const ENV_VARS: readonly EnvVarHelp[] = [
   { name: "OMNISLASH_WIKI_DIR_FILE", description: "File holding the default wiki dir (~/.omnislash_wiki_dir)" },
   { name: "OB_GITHUB_OWNER", description: "Default GitHub owner for project remote inference" },
   { name: "OB_GITHUB_PR_READ", description: "Set to 'off' to skip live GitHub PR checks in spinoff" },
+  { name: "OB_REVIEW_LEG_TIMEOUT_S", description: "Seconds per review attempt. Startup checks cap this at 30." },
   { name: "OB_REVIEW_DIFF_BASE", description: "Override diff base ref for review and telemetry (origin/main)" },
   { name: "OB_USAGE_TRANSCRIPTS", description: "Override Claude transcript directory for usage day" },
   { name: "OB_USAGE_T3_CACHE", description: "Override T3 usage cache JSON file for weekly pacing" },
@@ -1916,7 +1917,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     usage: ["review run <ticket> [--complexity <1-10>] [--answers <file>]", "review readers [--complexity <1-10>]", "review readers set|rm|range ..."],
     subcommands: {
       run: {
-        summary: "Gate, one reader, two more only if round 1 calls for it; records legs",
+        summary: "Check reviewer startup, run the gate and review with conditional escalation",
         usage: ["review run <ticket> [--complexity <1-10>] [--json]", "review run <ticket> --answers <file>"],
         flags: [
           { flag: "--complexity <n>", description: "The row's score (default: `ob spinoff show`'s, else 5); picks the round-1 reader" },
@@ -1925,7 +1926,9 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         ],
         examples: ["review run <ticket>", "review run <ticket> --answers answers.md"],
         notes: [
-          "Fixed steps: mark the row reviewing, run `ob gate run` (red stops it), then round 1's one reader.",
+          "Mark reviewing (best effort), resolve complexity, validate the round and probe each required reader.",
+          "Readers must acknowledge a no-tools prompt within 30s or a shorter leg limit. No probe records.",
+          "Run `ob gate run` (stop on red), build the diff and start a fresh review with the checked reader.",
           "Escalates on a failed leg, no score, a wrong, an unproven or a score under 8, to one more reader.",
           "The extra reader is Opus only, never neon or a fallback: another Opus reader, else a second seat (opus-2).",
           "Legs run through review-leg.ts with OB_REVIEW_RUN_ID; tokens are read back from review-legs.jsonl.",
