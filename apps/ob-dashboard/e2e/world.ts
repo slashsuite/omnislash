@@ -10,6 +10,8 @@ if (!/^\d+$/.test(port) || Number(port) < 1024 || Number(port) > 65535) {
   throw new Error("OB_DASHBOARD_E2E_PORT must be a whole number from 1024 to 65535");
 }
 export const PORT = Number(port);
+export const UNCONFIGURED_PORT = PORT === 65535 ? PORT - 1 : PORT + 1;
+export const UNCONFIGURED_URL = `http://127.0.0.1:${UNCONFIGURED_PORT}`;
 export const BASE_URL = `http://127.0.0.1:${PORT}`;
 
 /** Wiped and rebuilt by e2e/serve.ts on every run, so a run never reads a stale store. */

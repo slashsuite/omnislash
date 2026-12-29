@@ -7,6 +7,7 @@ import { useTestWorkspace } from "../lib/use-test-workspace.ts";
 import { AlertBell } from "./AlertBell.tsx";
 import { ProjectAccount, projectLinks, WorkspaceSwitch } from "./jasper/JasperSidebar.tsx";
 
+const FOCUS_PATH = "/focus";
 const WORK = ["Home", "Queue", "Timeline", "Alerts", "Overview"];
 const SETTINGS = ["Tokens", "Models", "Machine", "Schedules"];
 
@@ -66,11 +67,13 @@ export function ObFrame({ children, groups, session }: {
   const { pathname, searchStr } = useRouterState({ select: s => s.location });
   const projects = /^\/projects(?:\/|$)/.test(pathname);
   const filtered = pathname === "/" || [...WORK, ...SETTINGS].some(label => pathname === "/" + label.toLowerCase());
-  const queryTeam = filtered ? new URLSearchParams(searchStr).get("team") ?? undefined : undefined;
+  const focusPage = pathname === FOCUS_PATH;
+  const queryTeam = filtered || focusPage ? new URLSearchParams(searchStr).get("team") ?? undefined : undefined;
   const saved = usePreference("dashboard.team");
-  const team = queryTeam ?? saved ?? ALL_TEAMS;
+  const team = queryTeam ?? (focusPage ? ALL_TEAMS : saved ?? ALL_TEAMS);
   const group = groups?.find(g => g.id === team);
   const selectedTeam = groups && !group ? ALL_TEAMS : team;
+  const navigationTeam = focusPage ? saved ?? ALL_TEAMS : selectedTeam;
   const teamLabel = group?.label ?? (selectedTeam || "All teams");
   const teams = groups?.map(g => ({ value: g.id, label: g.label }))
     ?? (selectedTeam ? [{ value: selectedTeam, label: selectedTeam }] : []);
@@ -79,7 +82,7 @@ export function ObFrame({ children, groups, session }: {
 
   useEffect(() => {
     // Wait for the tab snapshot before removing an explicit clear from the URL.
-    if (saved === undefined) return;
+    if (focusPage || saved === undefined) return;
     if ((groups || queryTeam === "") && selectedTeam !== saved) remember("dashboard.team", selectedTeam);
     if (!filtered || queryTeam === (selectedTeam || undefined)) return;
     void navigate({
@@ -87,10 +90,10 @@ export function ObFrame({ children, groups, session }: {
       search: ((prev: Record<string, unknown>) => ({ ...prev, team: selectedTeam || undefined })) as never,
       replace: true,
     });
-  }, [groups, queryTeam, selectedTeam, saved, filtered, pathname, navigate]);
+  }, [groups, queryTeam, selectedTeam, saved, filtered, focusPage, pathname, navigate]);
   const onTeamChange = (e: ChangeEvent<HTMLSelectElement>) => {
     const next = e.target.value;
-    if (!filtered) return remember("dashboard.team", next);
+    if (!filtered && !focusPage) return remember("dashboard.team", next);
     void navigate({
       to: pathname as never,
       search: ((prev: Record<string, unknown>) => ({ ...prev, team: next, project: undefined })) as never,
@@ -110,7 +113,7 @@ export function ObFrame({ children, groups, session }: {
   const workspace = person ? { path: pathname, test: projects ? test : projectTest, person } : undefined;
   function page(label: string) {
     const path = label === "Home" ? "/" : "/" + label.toLowerCase();
-    return { label, href: withTeam(path, selectedTeam), selected: pathname === path };
+    return { label, href: withTeam(path, navigationTeam), selected: pathname === path };
   }
   const projectsHref = !projects && session === undefined ? undefined : projectTest ? "/projects/test" : "/projects";
   return (
@@ -120,10 +123,10 @@ export function ObFrame({ children, groups, session }: {
           bleed="full"
           sidenavMode="fixed"
           sidenavLabel="Pages"
-          brand={<AppShellBrand collapse={projectTest} logo={<img src="/omnislash-logo-light.svg" alt="" />} label="OmniSlash" href={withTeam("/", selectedTeam)} />}
+          brand={<AppShellBrand collapse={projectTest} logo={<img src="/omnislash-logo-light.svg" alt="" />} label="OmniSlash" href={withTeam("/", navigationTeam)} />}
           controls={<>
             {projectTest && <Pill tone="accent" data-test-workspace="">TEST</Pill>}
-            <AlertBell team={selectedTeam || undefined} />
+            <AlertBell team={navigationTeam || undefined} />
             <LiveBadge />
           </>}
           sidenavHeader={
@@ -131,14 +134,14 @@ export function ObFrame({ children, groups, session }: {
               items={[{ value: ALL_TEAMS, label: "All teams" }, ...teams]} />
           }
           sidenav={[
-            { label: "Work", items: WORK.map(page) },
+            { label: "Work", items: [page("Home"), { label: "Today’s Focus", href: FOCUS_PATH, selected: focusPage }, ...WORK.slice(1).map(page)] },
             { label: "Projects", control: workspace && <WorkspaceSwitch {...workspace} />,
               items: projectLinks(workspace ?? { path: pathname, test: false }) },
             { label: "Settings", placement: "end", items: SETTINGS.map(page) },
           ]}
           sidenavFooter={person && <ProjectAccount person={person} />}
         >
-          {filtered && <p className="pb-4 text-sm wrap-anywhere lg:hidden">{teamLabel}</p>}
+          {(filtered || focusPage) && <p className="pb-4 text-sm wrap-anywhere lg:hidden">{teamLabel}</p>}
           <DashboardTeam.Provider value={selectedTeam}>
             {projects || pathname === "/machine" ? children : <div className="max-w-[70rem]">{children}</div>}
           </DashboardTeam.Provider>

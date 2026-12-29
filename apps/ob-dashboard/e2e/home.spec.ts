@@ -17,7 +17,7 @@ const drawer = (page: Page) => page.getByRole("dialog");
 test.beforeEach(() => reseed());
 
 // The ob-frame test checks every page's marking; this checks the nav a person sees, phone Menu included.
-const PAGES = ["Home", "Queue", "Timeline", "Alerts", "Overview", "All projects", "My work", "Steering", "New request", "Tokens", "Models", "Machine", "Schedules"];
+const PAGES = ["Home", "Today’s Focus", "Queue", "Timeline", "Alerts", "Overview", "All projects", "My work", "Steering", "New request", "Tokens", "Models", "Machine", "Schedules"];
 
 test("the sidebar lists every page and marks the current one", async ({ page }, info) => {
   await openPage(page, "/alerts");

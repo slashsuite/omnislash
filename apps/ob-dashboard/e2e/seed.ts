@@ -9,7 +9,7 @@ import { saveFavorites } from "../../cli/src/t3-favorites.ts";
 import { configIo } from "../../../platform/dashboard-kit/src/server/config-io.ts";
 import { and, eq, inArray } from "../../cli/src/db/orm.ts";
 import { DECISION_SOURCE, DECISION_TYPE, recordDecision } from "../../cli/src/decisions.ts";
-import { addLink, addTags, createItem, editItem, getItem, setDecidedAt } from "../../cli/src/items.ts";
+import { addLink, addTags, createItem, deleteItem, queryItems, editItem, getItem, setDecidedAt } from "../../cli/src/items.ts";
 import { registerProject } from "../../cli/src/project.ts";
 import { addTeam } from "../../cli/src/team.ts";
 import { assignRef } from "../../cli/src/refs.ts";
@@ -529,11 +529,33 @@ async function seedTicketViews(store: Store, reset: boolean) {
   return { body, member: await ref(member), parent: await ref(parent), sibling: await ref(sibling) };
 }
 
+async function seedDayFocus(store: Store, clear: boolean) {
+  for (const item of await queryItems(store, { tag: "fixture:day-focus" })) await deleteItem(store, item.id);
+  if (clear) return null;
+  const date = new Date().toISOString().slice(0, 10);
+  async function make(projectId: string, title: string, status: string, tag = "focus:staff") {
+    const id = await createItem(store, { type: "task", title, projectId, status, priority: 2 });
+    await addTags(store, id, [tag, "fixture:day-focus"]);
+    return id;
+  }
+  await make(QUEUE_PROJECT, `Focus for ${date}: Verify the dispatch handoff`, "open", "day-focus:staff");
+  const waiting = await make(QUEUE_PROJECT, "Reconcile the handoff export", "open");
+  const sample = await make(QUEUE_PROJECT, "Prepare the audit sample", "in_progress");
+  await addLink(store, sample, "blocks", waiting);
+  await store.q.update(store.t.item).set({ priority: 4 }).where(eq(store.t.item.id, waiting));
+  for (let i = 1; i <= 12; i++) await make(QUEUE_PROJECT, `Check manifest ${i}`, "open");
+  for (const project of [SIBLING_PROJECT, MACHINE_PROJECT]) {
+    for (const status of ["open", "in_progress", "ready", "done"]) await make(project, `${project} shipment ${status}`, status);
+  }
+  return { sample: (await getItem(store, sample))!.ref ?? sample };
+}
+
 if (import.meta.main) {
   const db = openDb(DB_PATH);
   const store = sqliteStoreFor(db);
   const [what, state] = process.argv.slice(2);
-  if (what === "ticket-views") console.log(JSON.stringify(await seedTicketViews(store, state === "reset")));
+  if (what === "day-focus") console.log(JSON.stringify(await seedDayFocus(store, state === "clear")));
+  else if (what === "ticket-views") console.log(JSON.stringify(await seedTicketViews(store, state === "reset")));
   else if (what === "jasper") await seedJasper(store);
   else if (what === "journey-people" && state) console.log(JSON.stringify(await journeyPeople(store, state)));
   else if (what === "journey-roles" && state && process.argv[4]) await journeyRoles(store, state, process.argv[4]);

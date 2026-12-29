@@ -14,7 +14,7 @@ says otherwise). It has its own Home Screen app (manifest `id` `/ob`). See
   hands the getter over with `provideStore` (`provided-store.ts`), and a server function
   reads it with `providedStore()`; a write wraps a kit write. A test provides a fixture store the same way.
   `vite dev` has no `serve.ts`, so a page that reads the store (`/alerts`) throws there; run the built app.
-- Pages: `/` (To review and the ranked focus), `/queue`, `/alerts` (with ack and snooze), `/tokens` (the
+- Pages: `/` (To review and the ranked focus), `/focus` (Today’s Focus), `/queue`, `/alerts` (with ack and snooze), `/tokens` (the
   credential inventory with Check now and paste, and the WhatsApp pairing panel), `/models` (model routes and
   review readers), `/timeline`, `/machine` (the role state machine as a graph) and `/overview` (the same machine
   as persona swimlanes), plus `/schedules` and `/projects`.
@@ -26,12 +26,33 @@ says otherwise). It has its own Home Screen app (manifest `id` `/ob`). See
   Projects workspace for the same staff member. Signed-in users see Live, Test for staff,
   the account and Sign out. Settings sits above the account at the bottom of the sidebar. The header
   keeps the brand, alert bell with its live count, connection badge and TEST marker in Test.
-  Projects sign-in has no frame.
+  Projects sign-in has no frame. Today’s Focus starts at All teams and keeps its team and project in its own URL without changing the shared tab choice.
 
 Commands (moon): `bunx moon run ob-dashboard:build`, `ob-dashboard:test` (builds first; `bun test` over `test/`
 and `src/`, then vitest for the happy-dom route tests in `src/route-tests/*.vitest.tsx`), `ob-dashboard:typecheck`.
 Dev: `PORT=$(ob ports next -q --holder <you>) bunx moon run ob-dashboard:dev` (binds `--host`, on that port only).
 Built: `ob web --port <n>` (ob-dashboard is what bare `ob web` serves).
+
+## Today’s Focus
+
+The read-only Work page shows a verified viewer’s day plan, active work, review and
+tracker closures. For the dashboard server, set `OMNISLASH_FOCUS_EMAIL` to the
+signed-in Jasper staff account authorized to see the plan, `OMNISLASH_FOCUS_HANDLE`
+to its exact lowercase planner handle, and `OMNISLASH_FOCUS_TIME_ZONE` to the
+planning timezone (for example, `Africa/Johannesburg`). A matching staff session
+is required. Missing configuration or a mismatched viewer leaves the page
+unavailable, with a link to Queue. The page reads an exact `day-focus:<handle>`
+plan with today’s date in its title and uses the corresponding `focus:<handle>`
+ticket tags. The server never derives the handle from the email address. Verify the
+mapping with the intended staff member before rollout. A signed-out smoke check
+can verify the served revision and Queue link only.
+
+Plans, work and open dependencies must belong to eligible projects. Up next uses
+Queue priority and rank within each project, including blocked candidates. It does
+not imply that work can start. A queued or active build takes precedence over a
+parallel review or landing. PR checks and reviews reflect recorded phases.
+A human request alone does not indicate owner approval. Completed today uses the
+local close date and excludes tickets that lost the tag.
 
 ## Manual Jasper smoke test
 
