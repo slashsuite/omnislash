@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useRef, useState, type MouseEvent } from "react";
 import {
-  Button, Callout, Caption, Card, Cluster, Drawer, PageHeader, Pill, Stack, Text, TextLink,
+  Button, Callout, Caption, Cluster, Drawer, PageHeader, Pill, Stack, Text, TextLink,
 } from "@slashsuite/ui-react";
 import { GroupPicker, groupSearch } from "../components/GroupPicker.tsx";
 import { ticketHref } from "../lib/ticketHref.ts";
@@ -18,9 +18,10 @@ export const Route = createFileRoute("/focus")({
 const sections = {
   next: { title: "Up next", hint: "Queue order within each project", empty: "No queued focus work in this scope.", tone: "accent" },
   active: { title: "In progress", hint: "Builds, checks and blocked work in flight", empty: "No focus work in progress in this scope.", tone: "info" },
-  review: { title: "Awaiting review", hint: "PR, gate or owner review", empty: "No focus work awaiting review in this scope.", tone: "warn" },
+  review: { title: "Awaiting review", hint: "Review, QA and pending closure", empty: "No focus work awaiting review in this scope.", tone: "warn" },
   done: { title: "Completed today", hint: "Closed today with the focus tag still present", empty: "No confirmed focus closures in this scope.", tone: "positive" },
 } as const;
+const tallyColors = { next: "text-violet-600", active: "text-blue-600", review: "text-amber-800", done: "text-emerald-700" };
 const sectionKeys = Object.keys(sections) as FocusSection[];
 
 type CurrentFocus = Extract<FocusView, { state: "current" }>;
@@ -28,11 +29,18 @@ type DrawerTicket = CurrentFocus["plan"] | FocusTicket | FocusTicket["dependenci
 
 function TodayFocus() {
   const view = Route.useLoaderData();
-  const description = view.state === "unavailable" ? undefined
-    : `@${view.handle} · ${new Intl.DateTimeFormat("en-GB", { dateStyle: "full", timeZone: "UTC" }).format(new Date(`${view.date}T12:00:00Z`))} · ${view.timeZone}`;
+  const date = view.state === "unavailable" ? null : (
+    <div className="text-right text-sm">
+      <time dateTime={view.date} className="block font-semibold">
+        {new Intl.DateTimeFormat("en-GB", { dateStyle: "full", timeZone: "UTC" }).format(new Date(`${view.date}T12:00:00Z`))}
+      </time>
+      <Caption tone="muted">{view.timeZone}</Caption>
+    </div>
+  );
   return (
     <>
-      <PageHeader title="Today’s Focus" {...(description ? { description } : {})} />
+      <PageHeader title="Today’s Focus" actions={date}
+        description={view.state === "unavailable" ? null : `Day plan and focus queue for @${view.handle}`} />
       {view.state === "current" ? <CurrentPlan view={view} /> : (
         <Callout>
           <Stack gap="sm">
@@ -87,16 +95,14 @@ function CurrentPlan({ view }: { view: CurrentFocus }) {
   }
 
   return (
-    <Stack>
-      <Card>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0">
-            <Caption tone="muted">Day plan</Caption>
-            <h2 className="text-lg font-semibold wrap-anywhere">{view.plan.goal}</h2>
-          </div>
-          <Button variant="outline" size="sm" onClick={(event) => show(view.plan, event)}>Open plan</Button>
+    <Stack gap="sm">
+      <section aria-labelledby="plan-title" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 border-l-4 border-l-violet-400 bg-white px-4 py-3">
+        <div className="min-w-0">
+          <span className="text-xs font-semibold text-violet-600">Day plan</span>
+          <h2 id="plan-title" className="text-lg font-semibold wrap-anywhere">{view.plan.goal}</h2>
         </div>
-      </Card>
+        <Button variant="outline" size="sm" onClick={(event) => show(view.plan, event)}>Open plan</Button>
+      </section>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Caption tone="muted">{group.label}</Caption>
         <GroupPicker group={group} project={project} onChange={(next) => void navigate({ search: next })} />
@@ -104,7 +110,7 @@ function CurrentPlan({ view }: { view: CurrentFocus }) {
       <nav aria-label="Focus section counts" className="grid grid-cols-2 gap-2 md:grid-cols-4">
         {sectionKeys.map((key) => (
           <a key={key} href={`#focus-${key}`} className="flex min-w-0 items-center gap-2 rounded-lg border border-slate-200 bg-white p-2.5 text-sm font-semibold hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2">
-            <Pill tone={sections[key].tone}>{counts[key]}</Pill>
+            <span className={`min-w-6 text-center text-xl font-semibold tabular-nums ${tallyColors[key]}`}>{counts[key]}</span>{" "}
             {sections[key].title}
           </a>
         ))}
@@ -134,8 +140,8 @@ function CurrentPlan({ view }: { view: CurrentFocus }) {
                       <ul className="divide-y divide-slate-200">
                         {rows.map((row) => (
                           <li key={row.id} className="px-3 py-2">
-                            <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
-                              <button type="button" className="flex min-w-0 items-baseline gap-2 text-left text-sm hover:underline focus-visible:outline-2 focus-visible:outline-offset-2" onClick={(event) => show(row, event)}>
+                            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-1">
+                              <button type="button" className="flex min-w-0 items-baseline gap-2 text-left text-sm font-medium hover:underline focus-visible:outline-2 focus-visible:outline-offset-2" onClick={(event) => show(row, event)}>
                                 <Pill size="sm" tone="accent">{row.ref ?? row.id}</Pill>
                                 <span className="wrap-anywhere">{row.title}</span>
                               </button>
@@ -150,7 +156,7 @@ function CurrentPlan({ view }: { view: CurrentFocus }) {
                               <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-600">
                                 Open dependencies
                                 {row.dependencies.map((item) => (
-                                  <button key={item.id} type="button" className="underline underline-offset-4" onClick={(event) => show(item, event)}>{item.ref ?? item.id}</button>
+                                  <button key={item.id} type="button" className="text-violet-600 underline underline-offset-4" onClick={(event) => show(item, event)}>{item.ref ?? item.id}</button>
                                 ))}
                               </div>
                             )}

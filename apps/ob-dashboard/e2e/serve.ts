@@ -28,5 +28,8 @@ await setConfig(store, "jasper_signin_domain", domain);
 await createSigninSession(store, {
   google_sub: "requester", email: "staff@example.test", name: "Staff", hd: domain,
 }, "intake-token");
+await createSigninSession(store, {
+  google_sub: "colleague", email: "colleague@example.test", name: "Colleague", hd: domain,
+}, "colleague-token");
 const { url } = await serveStore(store, PORT, domain);
 console.log(`ob-dashboard e2e: ${url} on ${DB_PATH}`);
