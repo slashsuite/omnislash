@@ -34,7 +34,11 @@ test.afterEach(() => {
 test("read the technical details, visit the epic and sibling, then return to the selected queue", async ({ page }, info) => {
   if (info.project.name === "phone") await page.setViewportSize({ width: 390, height: 844 });
   const fixture = JSON.parse(execFileSync("bun", [SEED_SCRIPT, "ticket-views"], { env: cliEnv(), encoding: "utf8" }));
-  const source = () => JSON.parse(execFileSync("bun", ["../cli/src/index.ts", "show", fixture.member, "--json"], { env: cliEnv(), encoding: "utf8" })).body;
+  const show = (...args: string[]) => execFileSync("bun", ["../cli/src/index.ts", "show", fixture.member, ...args],
+    { env: cliEnv(), encoding: "utf8" });
+  const source = () => JSON.parse(show("--json")).body;
+  const reviewInput = show();
+  expect(reviewInput).toContain("## Drilled");
   expect(source()).toBe(fixture.body);
   await openPage(page, "/queue?team=slash");
   await page.getByRole("row", { name: QUEUE_SEED[0].title, exact: true }).getByRole("button", { name: fixture.member }).click();
@@ -58,6 +62,7 @@ test("read the technical details, visit the epic and sibling, then return to the
   }
   await disclosure(page, main, fixture.body);
   expect(source()).toBe(fixture.body);
+  expect(show()).toBe(reviewInput);
   await main.getByRole("link", { name: QUEUE_SEED[1].title }).click();
   await expect(page).toHaveURL("/tickets/" + fixture.parent);
   await expect(main.getByText("0 of 2 tickets complete")).toBeVisible();
