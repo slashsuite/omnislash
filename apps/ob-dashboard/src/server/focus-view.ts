@@ -181,12 +181,15 @@ export async function focusView(store: Store, identity: Identity, now = new Date
   }
 
   const tag = `focus:${handle}`;
-  const open = queue.bands.flatMap((band) => band.items.flatMap((item) =>
+  const queued = queue.bands.flatMap((band) => band.items.flatMap((item) =>
     visible.has(item.project.id) && item.id !== current.item.id && item.tags.includes(tag) ? [{ ...item, band: band.name }] : [],
   ));
   const [closed, { legs, human }, links] = await Promise.all([
-    queryItems(store, { status: "done", tag }), activity(store, visible, open), blocksLinks(store),
+    queryItems(store, { status: "done", tag }), activity(store, visible, queued), blocksLinks(store),
   ]);
+  // A ticket can close after the queue snapshot. The later read supersedes its open state.
+  const closedIds = new Set(closed.map(item => item.id));
+  const open = queued.filter(item => !closedIds.has(item.id));
   const openIds = new Set(open.map((i) => i.id));
   const dependencyLinks = links.filter((edge) => openIds.has(edge.to));
   const predecessors = new Map((await Promise.all(

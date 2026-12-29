@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
+import * as queue from "../../../platform/dashboard-kit/src/server/queue.ts";
 import { sqliteStoreFor } from "../../cli/src/db/store.ts";
 import { eq } from "../../cli/src/db/orm.ts";
 import { addLink, addTags, createItem } from "../../cli/src/items.ts";
@@ -172,6 +173,23 @@ describe("Today’s Focus data", () => {
     expect(rows.find(r => r.id === followUp)?.section).toBe("active");
     expect(rows.filter(r => r.section === "review").map(r => r.status).sort()).toEqual(["merged", "qa", "qa_ready", "qa_rework", "ready"]);
     expect(rows.filter(r => r.section === "next").map(r => r.id)).toEqual([idle]);
+  });
+
+  test("counts a ticket closed after the queue read only as completed", async () => {
+    const { store, make, current } = await fixture();
+    await make("Focus for 2026-12-29: Release", "day-focus:alex");
+    const id = await make("Ship", "focus:alex", "in_progress");
+    const snapshot = await queue.queueView(store);
+    expect(snapshot.bands.flatMap(band => band.items).some(item => item.id === id)).toBe(true);
+    await store.q.update(store.t.item).set({ status: "done", closed_at: now.toISOString() }).where(eq(store.t.item.id, id));
+    const read = spyOn(queue, "queueView").mockResolvedValueOnce(snapshot);
+    try {
+      const { rows } = await current();
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(rows.map(row => [row.id, row.section, row.label])).toEqual([[id, "done", "00:30"]]);
+    } finally {
+      read.mockRestore();
+    }
   });
 
   test("assigns exact-tagged work to one section and shows direct open dependencies", async () => {
