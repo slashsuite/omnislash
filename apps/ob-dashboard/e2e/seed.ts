@@ -529,11 +529,26 @@ async function seedTicketViews(store: Store, reset: boolean) {
   return { body, member: await ref(member), parent: await ref(parent), sibling: await ref(sibling) };
 }
 
+async function seedDayFocus(store: Store) {
+  const date = new Date().toISOString().slice(0, 10);
+  const plan = await itemTitled(store, `Focus for ${date}: Verify the dispatch handoff`);
+  await addTags(store, plan, ["day-focus:staff"]);
+  const waiting = await itemTitled(store, "Reconcile the handoff export");
+  const sample = await itemTitled(store, "Prepare the audit sample");
+  await store.q.update(store.t.item).set({ project_id: QUEUE_PROJECT, status: "open" }).where(eq(store.t.item.id, waiting));
+  await store.q.update(store.t.item).set({ project_id: QUEUE_PROJECT, status: "in_progress" }).where(eq(store.t.item.id, sample));
+  await addTags(store, waiting, ["focus:staff"]);
+  await addTags(store, sample, ["focus:staff"]);
+  await addLink(store, sample, "blocks", waiting);
+  return { sample: (await getItem(store, sample))!.ref ?? sample };
+}
+
 if (import.meta.main) {
   const db = openDb(DB_PATH);
   const store = sqliteStoreFor(db);
   const [what, state] = process.argv.slice(2);
-  if (what === "ticket-views") console.log(JSON.stringify(await seedTicketViews(store, state === "reset")));
+  if (what === "day-focus") console.log(JSON.stringify(await seedDayFocus(store)));
+  else if (what === "ticket-views") console.log(JSON.stringify(await seedTicketViews(store, state === "reset")));
   else if (what === "jasper") await seedJasper(store);
   else if (what === "journey-people" && state) console.log(JSON.stringify(await journeyPeople(store, state)));
   else if (what === "journey-roles" && state && process.argv[4]) await journeyRoles(store, state, process.argv[4]);

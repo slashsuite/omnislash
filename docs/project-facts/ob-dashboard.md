@@ -1,2 +1,2 @@
-<!-- apps/ob-dashboard/README.md sha256:04f696677c698fe7c660b96faaa89ff28df9eeb32ffc8fed40e617d53e1abb20 -->
-- `ob-dashboard-documentation`: The dashboard README describes the shared navigation and per-tab team and workspace choices. It points to the dashboard architecture section and describes how to test request handling and run the read-only Jasper smoke check or opt into a Test request with automatic cleanup.
+<!-- apps/ob-dashboard/README.md sha256:53798d519b113d694f46b38f5d7dcf496e3d937a28c430867194ebce83e50d55 -->
+- `ob-dashboard-documentation`: The dashboard README describes the shared navigation and per-tab team and workspace choices, and the Today’s Focus viewer binding and planning timezone. It points to the dashboard architecture section and describes how to test request handling and run the read-only Jasper smoke check or opt into a Test request with automatic cleanup.

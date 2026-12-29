@@ -16,5 +16,14 @@ export default defineConfig({
     { name: "phone", use: { ...devices["iPhone 15"], browserName: "chromium" } }, // phone viewport, Chromium
   ],
   // Builds first, so a bare `bunx playwright test` never serves a stale or missing dist.
-  webServer: { command: "bun run build && bun e2e/serve.ts", url: BASE_URL, reuseExistingServer: false },
+  webServer: {
+    command: "bun run build && bun e2e/serve.ts",
+    url: BASE_URL,
+    reuseExistingServer: false,
+    env: {
+      OMNISLASH_FOCUS_EMAIL: "staff@example.test",
+      OMNISLASH_FOCUS_HANDLE: "staff",
+      OMNISLASH_FOCUS_TIME_ZONE: "UTC",
+    },
+  },
 });

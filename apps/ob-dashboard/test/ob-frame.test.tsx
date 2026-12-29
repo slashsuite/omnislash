@@ -49,11 +49,12 @@ function teamSelect(html: string): { options: { value: string; label: string; se
 }
 
 describe("ObFrame nav (OS-24)", () => {
-  for (const page of ["/", "/queue", "/alerts", "/tokens", "/models", "/timeline", "/machine", "/overview", "/schedules"]) {
+  for (const page of ["/", "/focus", "/queue", "/alerts", "/tokens", "/models", "/timeline", "/machine", "/overview", "/schedules"]) {
     test(`on ${page} the nav marks ${page} as the current page`, async () => {
       const links = navLinks(await header(page));
       expect(links.map((l) => [l.href, l.label])).toEqual([
         ["/", "Home"],
+        ["/focus", "Today’s Focus"],
         ["/queue", "Queue"],
         ["/timeline", "Timeline"],
         ["/alerts", "Alerts"],
@@ -81,7 +82,7 @@ describe("ObFrame nav (OS-24)", () => {
     });
   }
 
-  test("renders Team selector with All teams, each team, and Other, and preserves ?team= across all links", async () => {
+  test("renders Team selector with All teams, each team, and Other, and preserves ?team= across the shared team links", async () => {
     const html = await header("/queue?team=slash", GROUPS);
     expect(teamSelect(html).options).toEqual([
       { value: "", label: "All teams", selected: false },
@@ -92,6 +93,7 @@ describe("ObFrame nav (OS-24)", () => {
     const links = navLinks(html);
     expect(links.map((l) => l.href)).toEqual([
       "/?team=slash",
+      "/focus",
       "/queue?team=slash",
       "/timeline?team=slash",
       "/alerts?team=slash",
