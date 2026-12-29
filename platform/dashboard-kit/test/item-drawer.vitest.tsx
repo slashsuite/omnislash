@@ -322,6 +322,9 @@ it("keeps dated table rows inside the technical section and following criteria v
   expect(brief.success).toEqual([criteria]);
   const note = "[2026-01-02T00:00:00.000Z] New information";
   expect(ticketSummary(table.trimEnd() + "\n" + note).update).toBe(note);
+  const escaped = note + " a \\| b";
+  expect(ticketSummary(table.trimEnd() + "\n" + escaped + "\n## Next step\nMerge now"))
+    .toMatchObject({ update: escaped, next: "" });
 });
 
 it("recognizes formatted section headings without leaking the technical paragraph", () => {
