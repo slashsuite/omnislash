@@ -65,11 +65,9 @@ import {
   isLauncherName,
   launchRowIn,
   launcherRejection,
-  launchedUrgentNote,
   renderAlreadyLine,
   renderLaunchedLine,
   renderQueuedLine,
-  type UrgentTierNote,
   tierModelsOrRefuse,
   effortFlag,
   modelFlag,
@@ -178,7 +176,7 @@ import { flakeBoxPresent, noFlakeBoxWarning } from "../../../../platform/cli-coo
 import { thisHost } from "../flake-hold.ts";
 import type { ApiCtx } from "./client-handlers.ts";
 import type { EnqueueSpinoffRequest, ItemResponse, SpinoffConfig } from "./contract.ts";
-import { DEFAULT_COMPLEXITY, URGENT_COMPLEXITY, tierOfComplexity, withModelAt } from "../models-file.ts";
+import { DEFAULT_COMPLEXITY, tierOfComplexity, withModelAt } from "../models-file.ts";
 import { dispatchComplexityFlags, refuseUnregisteredT3Project, refuseUnusableEffort, refuseOpusHigh, refuseOpusHighTrial, withOpusHighNote, T3_LAUNCHER, t3Seam, announceReadyNote, spikeAnswerRoute, canonicalPath, clearTeamNeedsHuman, threadForRow, mirrorT3Runs, stopThreadOverT3, renderReadyNoteOutcome, t3ThreadHold, tierFitOf, worktreeRepoOf, type AgentRegistry, type ReadyNoteOutcome } from "../t3/dispatch.ts";
 
 // --- the refusals: they name THIS machine, never the API host ----------------
@@ -364,16 +362,6 @@ async function apiItemEffectivePriority(client: ApiClient, idOrRef: string): Pro
   }
 }
 
-/** OB-2075: is the ticket an urgent item (or a critical one, OS-108, which ranks above it)? The item lives on the host, so ask it; a miss or a failed read is "not urgent" (the launch validates the real tier model either way). */
-async function apiItemUrgent(client: ApiClient, idOrRef: string): Promise<boolean> {
-  try {
-    const p = (await client.item(idOrRef)).item.priority;
-    return p === "urgent" || p === "critical";
-  } catch {
-    return false;
-  }
-}
-
 /** The wire config as the launch cores want it. One conversion, so the field names cannot drift silently.
  *  Exported because `ob t3 architect` (OB-2255) needs the checkout map off the same endpoint. */
 export function launchConfig(wire: SpinoffConfig): SpinoffLaunchConfig {
@@ -534,7 +522,7 @@ function stampBody(input: StampInput) {
     t3_host: input.t3_host ?? null,
     model: input.model ?? null,
     effort: input.effort ?? null,
-    raised: input.raised ?? false,
+    raised: false,
     error: input.error ?? null,
     ...(input.route_moves?.length ? { route_moves: [...input.route_moves] } : {}),
   };
@@ -1116,10 +1104,7 @@ async function launchEntryOverApi(
       if (reason) return { status: "raced", row, threadId: null, model: null, error: reason };
     }
     const beat = apiSpinoffSteps(ctx.client).heartbeatClaim;
-    // OB-2075: the claim hands back the stored row; an urgent one launches on the tier the host listed.
-    const launchRow = entry.urgent ? { ...row, tier: entry.row.tier, complexity: entry.row.complexity ?? null } : row;
-    const urgentNote = entry.urgent ? { raisedFrom: entry.raised_from ?? null } : null;
-    const effect = await withClaimHeartbeat(() => beat(row), () => launchRowIn(cfg, launcher, launchRow, entry.ticket_title, urgentNote, routeMoves));
+    const effect = await withClaimHeartbeat(() => beat(row), () => launchRowIn(cfg, launcher, row, entry.ticket_title, routeMoves));
     const stamp: StampInput = {
       id: row.id,
       outcome: "launched",
@@ -1131,12 +1116,11 @@ async function launchEntryOverApi(
       t3_host: effect.t3ThreadId ? t3BaseUrl() : null,
       model: effect.model ?? null,
       effort: effect.effort ?? null,
-      raised: effect.raised,
       route_moves: routeMoves,
     };
     const stampError = await stampOverApi(ctx, stamp);
     if (stampError) dbFailures.push({ ticket: row.ticket_ref, detail: launchNotStamped(row, stamp, stampError, serverArg(ctx)) });
-    return { status: "launched", row: effect.adopted ? row : launchRow, threadId: effect.t3ThreadId ?? null, model: effect.model ?? null, effort: effect.effort ?? null, adopted: effect.adopted, error: null };
+    return { status: "launched", row, threadId: effect.t3ThreadId ?? null, model: effect.model ?? null, effort: effect.effort ?? null, adopted: effect.adopted, error: null };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     const stampError = await stampOverApi(ctx, { id: row.id, claim_token: row.claim_token, outcome: "failed", error: msg, ...prep, route_moves: routeMoves });
@@ -1290,9 +1274,7 @@ async function apiEnqueue(ctx: ApiCtx, sub: string, queueOnly: boolean): Promise
   // OB-1815: and an effort the tier's model cannot take, for the same reason. T3 is on this machine.
   // OS-132: and a --model T3 cannot serve (unknown, its provider not advertised or unusable).
   if (effort !== undefined || model !== undefined) {
-    // OB-2075, OS-177: an urgent ticket runs at complexity 7 or more, so the level is checked against that band's model.
-    const named = complexity ?? DEFAULT_COMPLEXITY;
-    const effortC = (await apiItemUrgent(ctx.client, ticketRef)) ? Math.max(named, URGENT_COMPLEXITY) : named;
+    const effortC = complexity ?? DEFAULT_COMPLEXITY;
     // OB-2107: `queue` skips the T3 half (the launch checks it) but not the Opus-high check, which needs no T3.
     if (queueOnly) {
       const bands = await tierModelsOrRefuse();
@@ -1399,7 +1381,6 @@ async function apiEnqueue(ctx: ApiCtx, sub: string, queueOnly: boolean): Promise
   }
 
   const { row, deduped, collision, warning, urgent, raised_from, flake } = await usageOn400(ctx.client.enqueueSpinoff(body));
-  const urgentNote = urgent ? { from: raised_from ?? null } : null;
   if (warning) warn(`  ⚠ ${warning}`); // OB-1825
   if (flake && !queueOnly && !body.flake_box) warn(noFlakeBoxWarning(row.ticket_ref)); // OB-2230
   if (!queueOnly) await apiDispatchOverlap(ctx, cfg, row.ticket_ref, repo, row.item_id ?? null); // OS-47: warns, never refuses
@@ -1411,10 +1392,10 @@ async function apiEnqueue(ctx: ApiCtx, sub: string, queueOnly: boolean): Promise
     if (ctx.mode === "json")
       print(JSON.stringify({ id: row.id, ticket: row.ticket_ref, status: spinoffStatusWord(row.status), deduped, launcher: row.launcher, tier: row.tier, complexity: row.complexity ?? null, effort: row.effort, urgent: urgent ?? false, raised_from: raised_from ?? null, row }));
     else if (ctx.mode === "quiet") print(String(row.id));
-    else print(renderQueuedLine(row, deduped, complexity !== undefined, urgentNote));
+    else print(renderQueuedLine(row, deduped, complexity !== undefined));
     return;
   }
-  await launchOverApi(ctx, cfg, row, deduped, complexity !== undefined, under, urgentNote);
+  await launchOverApi(ctx, cfg, row, deduped, complexity !== undefined, under);
 }
 
 async function apiBuildScope(ctx: ApiCtx, ref: string, itemId?: string | null) {
@@ -1529,7 +1510,7 @@ async function refuseForeignHoldOverApi(client: ApiClient, ticketRef: string, br
  * stamped on the server, in this one invocation -- the drain's per-row step, for one row. A claim whose
  * stamp never lands lapses through the claim lease like any drain's.
  */
-async function launchOverApi(ctx: ApiCtx, cfg: SpinoffLaunchConfig, queued: SpinoffRow, deduped: boolean, tierNamed: boolean, under: string, urgent: UrgentTierNote | null = null): Promise<boolean> {
+async function launchOverApi(ctx: ApiCtx, cfg: SpinoffLaunchConfig, queued: SpinoffRow, deduped: boolean, tierNamed: boolean, under: string): Promise<boolean> {
   const caller = leaseHolderId();
   let outcome: { status: string; row: SpinoffRow; threadId: string | null; model: string | null; effort?: string | null; adopted?: boolean | undefined; error: string | null };
   const dbFailures: DbHalfFailure[] = [];
@@ -1560,7 +1541,7 @@ async function launchOverApi(ctx: ApiCtx, cfg: SpinoffLaunchConfig, queued: Spin
   } else if (ctx.mode === "quiet") {
     print(threadId ?? String(row.id));
   } else if (outcome.status === "launched") {
-    print(renderLaunchedLine(row, threadId, model, deduped, tierNamed, effort, launchedUrgentNote(urgent, outcome.adopted)));
+    print(renderLaunchedLine(row, threadId, model, deduped, tierNamed, effort));
   } else if (error === null) {
     print(renderAlreadyLine(row, outcome.status));
   } else {
@@ -1635,7 +1616,6 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
         t3_host: flag(ctx, "t3-host") ?? (flag(ctx, "t3-thread") ? t3BaseUrl() : null),
         model: flag(ctx, "model") ?? null,
         effort: flag(ctx, "effort") ?? null,
-        raised: ctx.flags.raised === true,
         error: flag(ctx, "error") ?? null,
       }),
     );

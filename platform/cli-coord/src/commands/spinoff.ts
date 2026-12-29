@@ -103,11 +103,10 @@ import {
 import { renderSendBack, sendBackSpinoff, type SendBackDeps } from "../spinoff-sendback.ts";
 import { renderReopen, reopenSpinoff, type ReopenDeps } from "../spinoff-reopen.ts";
 import { isLandable, isNeedsHuman, noteErrorLine, reportGateable, type GateableFacts, type GateableSource, type PlannedFiles } from "../spinoff-gateable.ts";
-import { DEFAULT_COMPLEXITY, TIER_COMPLEXITY, URGENT_COMPLEXITY, complexityLabel, complexityOf, emptyHalfOf, splitTierModel, tierOfComplexity, withModelAt, type RangeModel } from "../../../../apps/cli/src/models-file.ts";
+import { DEFAULT_COMPLEXITY, TIER_COMPLEXITY, complexityLabel, complexityOf, emptyHalfOf, splitTierModel, tierOfComplexity, withModelAt, type RangeModel } from "../../../../apps/cli/src/models-file.ts";
 import {
   T3_LAUNCHER,
   dispatchComplexityFlags,
-  rowComplexity,
   effortRejection,
   isSpinoffEffort,
   refuseUnusableEffort,
@@ -115,7 +114,6 @@ import {
   opusHighAskOf,
   refuseOpusHigh,
   refuseOpusHighTrial,
-  refuseRaisedOpusHigh,
   announceReadyNote,
   spikeAnswerRoute,
   tierFitLine,
@@ -931,16 +929,10 @@ export async function architectCmdFor(db: Database | Store, engine: Engine): Pro
   return effectiveOpencodeArchitectCmd(await getConfig(asStore(db), "opencode_architect_cmd"));
 }
 
-/**
- * OB-2075: an URGENT ticket always builds on the complex tier (Opus), whatever `--tier` named.
- *
- * True when the item at `itemId` is at the stored urgent or critical (OS-108) priority (compared by the named constant, not a
- * bare integer; `flake` and `high` are NOT urgent). A null id (a ref with no item) or a failed read is
- * not urgent: the named tier stands, like the thread title, this is best effort.
- */
+/** Scheduling metadata for the queue response. */
 export async function itemIsUrgent(db: Database | Store, itemId: string | null | undefined): Promise<boolean> {
   const p = await itemPriorityOf(db, itemId);
-  return p === PRIORITY_URGENT || p === PRIORITY_CRITICAL; // OS-108: critical ranks above urgent, so it builds on complex too
+  return p === PRIORITY_URGENT || p === PRIORITY_CRITICAL;
 }
 
 /** OS-108: is the ticket critical, the one level worked past the critical-only usage line? A failed read is not. */
@@ -1014,31 +1006,8 @@ export async function recordOverUsageUndone(
   });
 }
 
-/** A trial leg (OB-1991) keeps its recorded tier and `trial_model`: the urgent rule leaves it alone. */
 function isTrialRow(row: { trial_leg?: string | null; trial_model?: string | null }): boolean {
   return Boolean(row.trial_leg) || Boolean(row.trial_model);
-}
-
-/**
- * The launch-time half of the urgent rule (OB-2075, OS-177): the row as it must LAUNCH, at least complexity 7, and
- * the score it was raised from (null when nothing was raised). Pure of writes: the caller decides whether to record the raise.
- * A row whose item is not urgent, a trial leg, and a row already at 7 or above come back untouched.
- */
-export async function urgentLaunchRow(
-  db: Database | Store,
-  row: SpinoffRow,
-): Promise<{ row: SpinoffRow; raisedFrom: number | null; urgent: boolean }> {
-  if (isTrialRow(row)) return { row, raisedFrom: null, urgent: false };
-  if (!(await itemIsUrgent(db, await rowItemId(db, row)))) return { row, raisedFrom: null, urgent: false };
-  const c = rowComplexity(row);
-  if (c >= URGENT_COMPLEXITY) return { row, raisedFrom: null, urgent: true };
-  return { row: urgentRaised(row), raisedFrom: c, urgent: true };
-}
-
-/** OS-177: the row raised to the urgent floor, `max(score, 7)`, its tier label following the score. Pure. */
-export function urgentRaised<R extends { complexity?: number | null; tier?: string | null }>(row: R): R & { complexity: number; tier: SpinoffTier } {
-  const c = Math.max(rowComplexity(row), URGENT_COMPLEXITY);
-  return { ...row, complexity: c, tier: tierOfComplexity(c) };
 }
 
 /**
@@ -1081,14 +1050,8 @@ export async function enqueueSpinoff(
     if (!input.baseSha) throw new AppError(`demo ${input.ticketRef}: no commit to pin it to (the dispatch resolves --sha or origin/main); nothing was queued`);
     input = { ...input, branch: demoBranchFor(input.ticketRef), trialLeg: null, trialModel: null };
   }
-  // OB-2075: an urgent item always builds on complex (Opus), whatever tier was named. The rule lives HERE,
-  // where every dispatch goes through (the local `ob spinoff` and the API's enqueue alike). A trial leg
-  // (OB-1991) keeps its recorded tier.
   const urgent = !input.trialLeg && !input.trialModel && (await itemIsUrgent(s, typedItem));
-  // OS-177: the score named (`--complexity`, or an old client's `--tier` read as its alias), and the urgent floor
-  // `max(score, 7)`, which replaces "urgent forces complex".
   const named = input.complexity ?? (input.tier ? TIER_COMPLEXITY[input.tier] : undefined);
-  const raisedFromOf = (c: number | null | undefined): number | null => (urgent && c !== null && c !== undefined && c < URGENT_COMPLEXITY ? c : null);
   const sameTicket = typedItem
     ? or(
         eq(s.t.spinoff.ticket_ref, input.ticketRef),
@@ -1128,24 +1091,22 @@ export async function enqueueSpinoff(
     // 1480: a re-dispatch that NAMES a tier re-rates a row that is still PENDING — the drain has not
     // picked a model yet, so the newer rating is the one to launch at. A `launching` row is left alone (its
     // model may already be resolved), and no --tier leaves the rating alone.
-    // OB-2075: an urgent item is re-rated to complex too, named tier or not.
     const priorC = complexityOf(active.complexity, active.tier);
-    const want = urgent && !isTrialRow(active) ? Math.max(named ?? priorC ?? DEFAULT_COMPLEXITY, URGENT_COMPLEXITY) : named;
     const activeC = active.complexity ?? null;
     // OB-2107: a re-rate moves a pending row onto another tier's model at the effort it already carries, so
     // Opus above its default needs his ask here too (a dispatch with no --effort skipped the check upstream).
     // The ask is the quote the dispatch's own note carries, so the API's enqueue is checked the same way.
     const newModel = input.model && input.model !== active.model_ask ? input.model : undefined; // OS-132
-    if (active.status === "pending" && !isTrialRow(active) && ((want !== undefined && want !== activeC) || (input.effort && input.effort !== active.effort) || newModel)) {
-      const c = want ?? priorC ?? DEFAULT_COMPLEXITY;
+    if (active.status === "pending" && !isTrialRow(active) && ((named !== undefined && named !== activeC) || (input.effort && input.effort !== active.effort) || newModel)) {
+      const c = named ?? priorC ?? DEFAULT_COMPLEXITY;
       const asked = input.model ?? active.model_ask ?? null;
       const bands = await tierModelsOrRefuse(s);
       refuseOpusHigh(asked ? withModelAt(bands, c, asked) : bands, c, (input.effort ?? rowEffortOf(active.effort)) as SpinoffEffort | undefined, opusHighAskOf(input.decision?.note));
     }
-    if (want !== undefined && want !== activeC && active.status === "pending") {
-      const tier = tierOfComplexity(want);
-      await s.q.update(s.t.spinoff).set({ complexity: want, tier }).where(eq(s.t.spinoff.id, active.id));
-      active.complexity = want;
+    if (named !== undefined && named !== activeC && active.status === "pending") {
+      const tier = tierOfComplexity(named);
+      await s.q.update(s.t.spinoff).set({ complexity: named, tier }).where(eq(s.t.spinoff.id, active.id));
+      active.complexity = named;
       active.tier = tier;
     }
     // OB-1815: --effort follows --tier exactly. A still-PENDING row is re-rated in place; a launching row is
@@ -1163,15 +1124,15 @@ export async function enqueueSpinoff(
       row: active,
       deduped: true,
       collision: await collidingRefItem(s, active.ticket_ref, resolved ?? active.item_id),
-      urgent: urgent && !isTrialRow(active) && (complexityOf(active.complexity, active.tier) ?? 0) >= URGENT_COMPLEXITY,
-      raisedFrom: (complexityOf(active.complexity, active.tier) ?? 0) >= URGENT_COMPLEXITY ? raisedFromOf(named ?? priorC) : null,
+      urgent: urgent && !isTrialRow(active),
+      raisedFrom: null,
     };
   }
   // The ob ITEM this row serves (1163), resolved here — the one place every dispatch goes through, the
   // local `ob spinoff` and the API's enqueue alike. Best effort: a ref that resolves to no item records
   // NULL, which is exactly what a row that is not about a tracker item should say.
   const itemId = typedItem;
-  const queuedC = urgent ? Math.max(named ?? DEFAULT_COMPLEXITY, URGENT_COMPLEXITY) : (named ?? DEFAULT_COMPLEXITY);
+  const queuedC = named ?? DEFAULT_COMPLEXITY;
   const inserted = (await s.q
     .insert(s.t.spinoff)
     .values({
@@ -1189,7 +1150,6 @@ export async function enqueueSpinoff(
       launcher: input.launcher ?? null,
       // 1480: the tier is recorded at QUEUE time, like the launcher, and always — a dispatch that named
       // none records the default, so the pending row says what it will cost before it launches.
-      // OS-177: the score is recorded beside its tier label, always; an urgent item records at least 7 (OB-2075).
       complexity: queuedC,
       tier: tierOfComplexity(queuedC),
       // OB-1815: only a level that was NAMED is recorded; the launch stamps the final text.
@@ -1208,7 +1168,7 @@ export async function enqueueSpinoff(
     })
     .returning()) as SpinoffRow[];
   await recordRowDecision(s, inserted[0]!, "—", spinoffStatusWord("pending"), input.decision);
-  return { row: inserted[0]!, deduped: false, collision: await collidingRefItem(s, input.ticketRef, itemId), urgent, raisedFrom: raisedFromOf(named) };
+  return { row: inserted[0]!, deduped: false, collision: await collidingRefItem(s, input.ticketRef, itemId), urgent, raisedFrom: null };
 }
 
 /**
@@ -1729,22 +1689,8 @@ export interface LaunchEffect {
   model?: string;
   /** The effort text the launch ran at (OB-1815): `high`, `default (high)` or `default (none listed)`. */
   effort?: string;
-  /** OB-2075: the launch adopted a thread a previous attempt opened, so it did not run on the row's tier model. */
+  /** An earlier attempt already opened this thread. */
   adopted?: boolean;
-  /** OB-2075: the launch ran an urgent item on complex (a fresh thread), so the stamp records the row as complex. */
-  raised?: boolean;
-}
-
-/** The one stderr line an urgent launch owes: the raise, or that an adopted thread kept its model (OB-2075). */
-export function warnUrgentTier(ticketRef: string, raisedFrom: number | null, adopted: boolean | undefined, modelAsk?: string | null): void {
-  if (adopted) warn(`  ↳ ${ticketRef} is urgent, but its adopted T3 thread keeps its model`);
-  else if (modelAsk) warn(`  ↳ ${ticketRef} is urgent, but it runs on the --model it named (${modelAsk})${raisedFrom !== null ? `; its score is still raised from ${raisedFrom}` : ""}`);
-  else if (raisedFrom !== null) warn(`  ↳ ${ticketRef} ${complexityLabel(URGENT_COMPLEXITY)} (urgent, raised from ${raisedFrom})`);
-}
-
-/** The urgent note the launched line may carry: none when the launch adopted a thread, which kept its own model (OB-2075). */
-export function launchedUrgentNote(urgent: UrgentTierNote | null, adopted: boolean | undefined): UrgentTierNote | null {
-  return adopted ? null : urgent;
 }
 
 /**
@@ -1765,23 +1711,17 @@ export async function t3LauncherFor(db: Database | Store, row: SpinoffRow): Prom
   const seam = await t3Seam();
   const repoPath = await rowRepoPathFor(db, row.repo);
   const title = await ticketTitleFor(db, row.ticket_ref, row.item_id);
-  // OB-2075: an urgent item launches on complex (Opus) even if the row says otherwise (a priority raised
-  // after queueing, or a row queued before the rule). The stamp records the raise on the row; an adopted
-  // thread keeps its own model.
-  const { row: launchRow, urgent, raisedFrom } = await urgentLaunchRow(db, row);
   // OS-145, OS-177: the builder band covering the row's score, moving along its chain on a quota error.
-  const outcome = await launchAcrossProfiles(launchRow, await routeInputsOrRefuse(db), (models, routeEffort) => {
-    const r = withRouteEffort(launchRow, routeEffort);
-    refuseRaisedOpusHigh(r, models, raisedFrom); // OB-2107
-    return launchT3Spinoff(seam, r, repoPath, title, models, urgent);
+  const outcome = await launchAcrossProfiles(row, await routeInputsOrRefuse(db), (models, routeEffort) => {
+    const r = withRouteEffort(row, routeEffort);
+    return launchT3Spinoff(seam, r, repoPath, title, models);
   }, [], routeMoveRecorder(db, row));
-  if (urgent) warnUrgentTier(row.ticket_ref, raisedFrom, outcome.adopted, row.model_ask);
   warn(
     outcome.adopted
       ? `  ↳ ${row.ticket_ref} adopted T3 thread ${outcome.threadId} (a previous attempt opened it)`
       : `  ↳ ${row.ticket_ref} T3 thread: ${outcome.threadId}`,
   );
-  return { t3ThreadId: outcome.threadId, t3RunId: outcome.runId, model: outcome.model, effort: outcome.effort, adopted: outcome.adopted, raised: !!urgent && !outcome.adopted };
+  return { t3ThreadId: outcome.threadId, t3RunId: outcome.runId, model: outcome.model, effort: outcome.effort, adopted: outcome.adopted };
 }
 
 /**
@@ -1817,24 +1757,9 @@ function effortNote(effort: string | null | undefined): string {
   return effort ? `; effort: ${effort}` : "";
 }
 
-/**
- * OB-2075: what an urgent ticket's tier line says. `from` is the lower tier the architect named, which was
- * raised, or null when none was named (or the named one was already complex).
- */
-export interface UrgentTierNote {
-  from: number | null;
-}
-
-/** The urgent half of a complexity line: `urgent` or `urgent, raised from 4`. Pure. */
-function urgentWord(note: UrgentTierNote): string {
-  return note.from !== null ? `urgent, raised from ${note.from}` : "urgent";
-}
-
-/** The score half of the queue line (OS-177): `complexity 2/10 (simple)`, `complexity 5/10 (medium, default)`, or `complexity 7/10 (complex, urgent, raised from 4)`. */
-function tierNote(row: { complexity?: number | null; tier?: string | null }, defaulted: boolean, urgent?: UrgentTierNote | null): string {
+function tierNote(row: { complexity?: number | null; tier?: string | null }, defaulted: boolean): string {
   const c = complexityOf(row.complexity, row.tier) ?? DEFAULT_COMPLEXITY;
   const label = `${complexityLabel(c)} (${tierOfComplexity(c)}`;
-  if (urgent) return `${label}, ${urgentWord(urgent)})`;
   return `${label}${defaulted && c === DEFAULT_COMPLEXITY ? ", default" : ""})`;
 }
 
@@ -1843,8 +1768,8 @@ function tierNote(row: { complexity?: number | null; tier?: string | null }, def
  * on a NEW row queued without --tier: a deduped row keeps whatever it was rated, which this call did not
  * decide.
  */
-export function renderQueuedLine(row: SpinoffRow, deduped: boolean, tierNamed: boolean, urgent?: UrgentTierNote | null): string {
-  const tier = tierNote(row, !tierNamed && !deduped, urgent);
+export function renderQueuedLine(row: SpinoffRow, deduped: boolean, tierNamed: boolean): string {
+  const tier = tierNote(row, !tierNamed && !deduped);
   if (deduped) return `already ${spinoffStatusWord(row.status)}: ${row.ticket_ref} (#${row.id})${threadNote(row.t3_thread_id)}; ${tier}${modelAskNote(row)}${effortNote(row.effort)}`;
   return `queued ${row.ticket_ref} → ${row.branch} (#${row.id})${row.launcher ? ` via ${row.launcher}` : ""}; ${tier}${modelAskNote(row)}${effortNote(row.effort)}; 'ob spinoff drain' launches it`;
 }
@@ -1863,8 +1788,8 @@ export function renderAlreadyLine(row: SpinoffRow, statusWord: string): string {
 }
 
 /** The line a bare `ob spinoff <ref>` prints once its thread is open (1589), local, split and API alike. */
-export function renderLaunchedLine(row: SpinoffRow, threadId: string | null, model: string | null, deduped: boolean, tierNamed: boolean, effort?: string | null, urgent?: UrgentTierNote | null): string {
-  const tier = tierNote(row, !tierNamed && !deduped, urgent);
+export function renderLaunchedLine(row: SpinoffRow, threadId: string | null, model: string | null, deduped: boolean, tierNamed: boolean, effort?: string | null): string {
+  const tier = tierNote(row, !tierNamed && !deduped);
   return `launched ${row.ticket_ref} → ${row.branch} (#${row.id}) in T3 thread ${threadId ?? "(no id)"}${model ? ` on ${model}${ranModelAsk(row, model) ? " (--model)" : ""}` : ""}; ${tier}${effortNote(effort)}`;
 }
 
@@ -2417,7 +2342,7 @@ export interface StampInput {
   model?: string | null | undefined;
   /** OB-1815: the effort text the launch ran at (`high`, `default (high)`, `default (none listed)`). */
   effort?: string | null | undefined;
-  /** OB-2075: the launch ran an urgent item on complex (not an adopted thread), so the host records the row as complex. */
+  /** Accepted for older callers. A stamp never rerates a row. */
   raised?: boolean | undefined;
   error?: string | null | undefined;
   /** 1515: why this stamp (a `--note` from the caller), recorded on the row's item. */
@@ -2719,12 +2644,6 @@ async function stampLocked(s: Store, input: StampInput) {
   if (input.model) resolved.model = input.model;
   // OB-1815: the launch's final effort text replaces the level --effort named at queue, as the model is stamped.
   if (input.effort) resolved.effort = input.effort;
-  // OB-2075: the launch says whether it ran an urgent item on complex (`raised`), so the row records what ran, not a fresh read of the priority.
-  if (input.outcome === "launched" && input.raised) {
-    const raised = urgentRaised(row); // OS-177: max(score, 7), its label following
-    resolved.complexity = raised.complexity;
-    resolved.tier = raised.tier;
-  }
   if (input.outcome === "launched") {
     // OB-1920: only a claimed (`launching`) row is launched; a pending row is claimed first, and a merged or
     // failed one is never brought back.
@@ -3146,7 +3065,6 @@ export function stampArgv(input: StampInput): string[] {
   if (input.t3_host) argv.push("--t3-host", input.t3_host);
   if (input.model) argv.push("--model", input.model);
   if (input.effort) argv.push("--effort", input.effort); // OB-1815: the text a launch stamped, e.g. 'default (high)'
-  if (input.raised) argv.push("--raised");
   if (input.error) argv.push("--error", input.error);
   argv.push(...decisionArgs(input.decision));
   return argv;
@@ -3411,13 +3329,11 @@ export async function launchQueuedRow(
       t3_host: effect.t3ThreadId ? t3BaseUrl() : null,
       model: effect.model ?? null,
       effort: effect.effort ?? null,
-      raised: effect.raised,
     };
     const stampError = await steps.stamp(stamp);
     return {
       kind: "launched",
-      // OB-2075: the line reports the tier the thread ran on, which a launch-time raise moved to complex.
-      row: effect.raised ? urgentRaised(row) : row,
+      row,
       effect,
       dbFailure: stampError ? { ticket: row.ticket_ref, detail: launchNotStamped(row, stamp, stampError) } : undefined,
     };
@@ -4171,10 +4087,8 @@ export async function relaunchCreditFailures(db: Database | Store, mirrored: rea
       const resource = spinoffClaimKey(candidate.id);
       if (!(await acquireLease(s, resource, holder, CLAIM_TTL_S)).ok) continue;
       held = resource;
-      const stored = await storedSpinoffRow(s, candidate.id);
-      if (stored?.status !== "launched" || stored.t3_thread_id !== entry.threadId) continue;
-      // OB-2075: the new thread of an urgent ticket opens on complex even when its first (adopted) thread kept another model.
-      const { row } = await urgentLaunchRow(db, stored);
+      const row = await storedSpinoffRow(s, candidate.id);
+      if (row?.status !== "launched" || row.t3_thread_id !== entry.threadId) continue;
       const seam = await t3Seam();
       const repoPath = await rowRepoPathFor(db, row.repo);
       const title = await ticketTitleFor(db, row.ticket_ref, row.item_id);
@@ -7029,8 +6943,6 @@ export async function launchRowIn(
   _launcher: LauncherName,
   row: SpinoffRow,
   ticketTitle?: string | null,
-  /** OB-2075: the item is urgent (the host sent the raised row), so an adopted thread keeps its model. */
-  urgent?: { raisedFrom: number | null } | null,
   /** OS-145: collects the moves along the route, which the caller's stamp carries to the host's Decisions trail. */
   routeMoves?: Array<{ from: string; to: string; note: string }>,
 ): Promise<LaunchEffect> {
@@ -7045,19 +6957,17 @@ export async function launchRowIn(
     await routeInputsOrRefuse(),
     (models, routeEffort) => {
       const r = withRouteEffort(row, routeEffort);
-      refuseRaisedOpusHigh(r, models, urgent?.raisedFrom ?? null); // OB-2107
-      return launchT3Spinoff(seam, r, rowRepoPathIn(cfg, row.repo), ticketTitle ?? null, models, !!urgent);
+      return launchT3Spinoff(seam, r, rowRepoPathIn(cfg, row.repo), ticketTitle ?? null, models);
     },
     [],
     recordMove,
   );
-  if (urgent) warnUrgentTier(row.ticket_ref, urgent.raisedFrom, outcome.adopted, row.model_ask);
   warn(
     outcome.adopted
       ? `  ↳ ${row.ticket_ref} adopted T3 thread ${outcome.threadId} (a previous attempt opened it)`
       : `  ↳ ${row.ticket_ref} T3 thread: ${outcome.threadId}`,
   );
-  return { t3ThreadId: outcome.threadId, t3RunId: outcome.runId, model: outcome.model, effort: outcome.effort, adopted: outcome.adopted, raised: !!urgent && !outcome.adopted };
+  return { t3ThreadId: outcome.threadId, t3RunId: outcome.runId, model: outcome.model, effort: outcome.effort, adopted: outcome.adopted };
 }
 
 /** `repoDispatchSlug()` against a config: which slug this directory sends over the wire (217). */
@@ -7539,7 +7449,6 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
       t3_host: flag(ctx, "t3-host") ?? (flag(ctx, "t3-thread") && !isHop() ? t3BaseUrl() : null),
       model: flag(ctx, "model") ?? null,
       effort: flag(ctx, "effort") ?? null, // the stamped text (`high`, `default (high)`), not a flag a human types
-      raised: ctx.flags.raised === true,
       error: flag(ctx, "error") ?? null,
       decision: decisionOptsOf(ctx),
     });
@@ -8086,11 +7995,9 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
   if (flake && !queueOnly && !flakeBoxPresent()) warn(noFlakeBoxWarning(ticketRef));
   // OB-1815: a level the tier's model cannot take is refused here, before the row exists, for the same reason.
   // `queue` skips it: that is the server's DB half and T3 is on the caller's machine, which ran the check.
-  // OB-2075: the check reads the tier the build will run on, and an urgent ticket runs on complex whatever was named.
   // OS-132: a --model T3 cannot serve (unknown, its provider not advertised or unusable) is refused here the same way.
   if (effort !== undefined || model !== undefined) {
-    const named = complexity ?? DEFAULT_COMPLEXITY;
-    const effortTier = (await itemIsUrgent(store, await ticketItemIdFor(store, ticketRef))) ? Math.max(named, URGENT_COMPLEXITY) : named;
+    const effortTier = complexity ?? DEFAULT_COMPLEXITY;
     // OB-2107: the Opus-high check needs no T3, so `queue` runs it too (the split client forwards --opus-high).
     if (queueOnly) {
       const bands = await tierModelsOrRefuse(store);
@@ -8197,10 +8104,10 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
     if (ctx.mode === "json")
       print(JSON.stringify({ id: row.id, ticket: row.ticket_ref, status: spinoffStatusWord(row.status), deduped, launcher: row.launcher, tier: row.tier, complexity: row.complexity ?? null, effort: row.effort, urgent, raised_from: raisedFrom, row }));
     else if (ctx.mode === "quiet") print(String(row.id));
-    else print(renderQueuedLine(row, deduped, complexity !== undefined, urgent ? { from: raisedFrom } : null));
+    else print(renderQueuedLine(row, deduped, complexity !== undefined));
     return;
   }
-  await launchAndReport(ctx, store, row, deduped, complexity !== undefined, under, spinoffSteps(ctx, under), urgent ? { from: raisedFrom } : null);
+  await launchAndReport(ctx, store, row, deduped, complexity !== undefined, under, spinoffSteps(ctx, under));
 }
 
 /**
@@ -8264,9 +8171,8 @@ async function enqueueAndLaunchSplit(
   if (!flakeBoxPresent() && (await ticketIsFlake(ctx.db, rawRef))) warn(noFlakeBoxWarning(rawRef));
   // OB-1815: T3 is on THIS machine, so the check of --effort (and OS-132's --model) runs here, before anything crosses the wire.
   if (opts.effort !== undefined || opts.model !== undefined) {
-    const urgent = await itemIsUrgent(ctx.db, await ticketItemIdFor(ctx.db, rawRef)); // OB-2075
     const named = opts.complexity ?? DEFAULT_COMPLEXITY;
-    await refuseUnusableEffortFor(ctx.db, repo, urgent ? Math.max(named, URGENT_COMPLEXITY) : named, opts.effort, flag(ctx, "opus-high"), opts.model);
+    await refuseUnusableEffortFor(ctx.db, repo, named, opts.effort, flag(ctx, "opus-high"), opts.model);
   }
   if (repoFlag !== undefined) argv.push("--repo", repoFlag);
   // A demo's commit is resolved HERE, where the checkout is, and crosses as a full sha the server takes as given.
@@ -8304,12 +8210,11 @@ async function enqueueAndLaunchSplit(
   const queueArgv = [...rewrite.argv, "--json"];
   const outcome = remote.write(queueArgv);
   if (!outcome.ok) throw new AppError(outcome.message ?? `'ob ${queueArgv.join(" ")}' failed on the server`);
-  const parsed = parseStepAnswer<{ row: SpinoffRow; deduped: boolean; urgent?: boolean; raised_from?: number | null }>(queueArgv, outcome.stdout);
+  const parsed = parseStepAnswer<{ row: SpinoffRow; deduped: boolean }>(queueArgv, outcome.stdout);
   if (!parsed.value?.row) throw new AppError(parsed.error ?? `'ob ${queueArgv.join(" ")}' answered no row`);
-  const urgentNote = parsed.value.urgent ? { from: parsed.value.raised_from ?? null } : null; // OB-2075: the server decided it
   // OS-47: read off this machine's replica and checkout; the trail is the server's, so the split client only prints.
   await warnDispatchOverlap(ctx.db, { ref: parsed.value.row.ticket_ref, repo }, { ...overlapSeams(ctx.db), noCheck: flag(ctx, "no-check"), record: async () => {} });
-  await launchAndReport(ctx, ctx.db, parsed.value.row, parsed.value.deduped === true, opts.complexity !== undefined, opts.under, spinoffSteps(ctx, opts.under), urgentNote);
+  await launchAndReport(ctx, ctx.db, parsed.value.row, parsed.value.deduped === true, opts.complexity !== undefined, opts.under, spinoffSteps(ctx, opts.under));
 }
 
 /**
@@ -8325,7 +8230,6 @@ async function launchAndReport(
   tierNamed: boolean,
   under: string,
   steps: SpinoffSteps,
-  urgent: UrgentTierNote | null = null,
 ): Promise<boolean> {
   // OS-134: this dispatch's --allow-paused was checked (non-blank) and recorded before the launch; so was its --parallel.
   const released = { paused: (flag(ctx, "allow-paused") ?? "").trim() !== "", parallel: (flag(ctx, "parallel") ?? "").trim() !== "" };
@@ -8345,7 +8249,7 @@ async function launchAndReport(
   } else if (ctx.mode === "quiet") {
     print(threadId ?? String(row.id));
   } else if (r.kind === "launched") {
-    print(renderLaunchedLine(row, threadId, r.effect.model ?? null, deduped, tierNamed, r.effect.effort ?? row.effort, launchedUrgentNote(urgent, r.effect.adopted)));
+    print(renderLaunchedLine(row, threadId, r.effect.model ?? null, deduped, tierNamed, r.effect.effort ?? row.effort));
   } else if (r.kind === "raced") {
     print(renderAlreadyLine(row, spinoffStatusWord(queued.status)));
   } else {

@@ -1,19 +1,21 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { writeFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { freshDb } from "../../../apps/cli/test/helpers.ts";
+import { createObApi } from "../../../apps/cli/src/api/server.ts";
+import type { ApiTransport } from "../../../apps/cli/src/api/client.ts";
+import { setConfig } from "../../../apps/cli/src/config.ts";
+import { openDb } from "../../../apps/cli/src/db.ts";
+import { freshDb, runCli } from "../../../apps/cli/test/helpers.ts";
 import { installFakeT3, type FakeT3Install } from "../../../apps/cli/test/fake-t3.ts";
 import { createItem, editItem } from "../../../apps/cli/src/items.ts";
 import { asStore } from "../../../apps/cli/src/db/store.ts";
 import { spinoffLaunchable, spinoffStamp } from "../../../apps/cli/src/api/handlers.ts";
-import { TIER_COMPLEXITY } from "../../../apps/cli/src/models-file.ts";
 import { PRIORITY_CRITICAL, PRIORITY_FLAKE, PRIORITY_HIGH, PRIORITY_LOW, PRIORITY_MEDIUM, PRIORITY_URGENT } from "../../../apps/cli/src/priority.ts";
-import { __setSh, claimSpinoffRow, drainSpinoffs, enqueueSpinoff, launchedUrgentNote, listSpinoffs, renderLaunchedLine, renderQueuedLine, stampArgv, urgentLaunchRow, type SpinoffRow } from "../src/commands/spinoff.ts";
+import { __setSh, claimSpinoffRow, drainSpinoffs, enqueueSpinoff, listSpinoffs, type SpinoffRow } from "../src/commands/spinoff.ts";
 
-// OB-2075: a ticket at priority `urgent` always builds on the complex tier (Opus), whatever `--tier` named.
-// Enforced at queue time (the row records complex) and again at launch (a priority raised after queueing).
-
+const SOL = "gpt-6.2-sol";
+const ASTRA = "gpt-6.3-astra";
 const OPUS = "claude-opus-5-5";
 const SONNET = "claude-sonnet-5-5";
 
@@ -28,7 +30,10 @@ function fixture(): { repo: string; t3: FakeT3Install } {
   cleanup.push(() => rmSync(join(repo, ".."), { recursive: true, force: true }));
   const restoreSh = __setSh(() => ({ ok: true, err: "", out: "" }));
   cleanup.push(restoreSh);
-  const t3 = installFakeT3([repo]);
+  const t3 = installFakeT3([repo], undefined, {}, [{
+    providerInstanceId: "codex", displayName: "Codex",
+    models: [SOL, ASTRA].map((id) => ({ id, options: [{ id: "reasoningEffort", values: id === SOL ? ["low", "medium", "high"] : ["medium", "high"], default: "medium" }] })),
+  }]);
   cleanup.push(t3.restore);
   return { repo, t3 };
 }
@@ -47,118 +52,129 @@ async function queue(db: ReturnType<typeof freshDb>, repo: string, ref: string, 
   return enqueueSpinoff(db, { ticketRef: ref, repo, branch, worktree, mode: "interactive", brief: "do it", launcher: "t3", ...(tier !== undefined ? { tier } : {}), ...(complexity !== undefined ? { complexity } : {}) });
 }
 
-describe("an urgent ticket builds on complex (OB-2075)", () => {
-  test.each([["medium"], ["simple"], [undefined]] as const)("queue time: urgent with --tier %s records complex and launches on Opus", async (named) => {
-    const db = freshDb();
-    const { repo, t3 } = fixture();
+function inMemoryApi(db: ReturnType<typeof freshDb>) {
+  const token = "a-test-bearer-token-that-is-long-enough";
+  const handler = createObApi({
+    store: async () => asStore(db),
+    token: () => ({ token, path: "/unused", reason: null, message: null }),
+  });
+  const transport: ApiTransport = async ({ url, method, headers, body }) => {
+    const res = await handler(new Request(url, { method, headers, ...(body ? { body } : {}) }));
+    return { status: res.status, body: await res.text() };
+  };
+  return { api: { base: "https://ob.example.test", token, transport } };
+}
+
+async function routedFixture(path: string, efforts = ["medium", "medium", "medium"]) {
+  const { repo, t3 } = fixture();
+  const dbPath = join(repo, "test.sqlite");
+  const db = openDb(dbPath);
+  cleanup.push(() => db.close());
+  await setConfig(db, "repo_checkouts", JSON.stringify({ acme: repo }));
+  const deps = path === "api" ? inMemoryApi(db) : {};
+  const saved = process.env.OB_MODELS_FILE;
+  cleanup.push(() => { if (saved === undefined) delete process.env.OB_MODELS_FILE; else process.env.OB_MODELS_FILE = saved; });
+  process.env.OB_MODELS_FILE = join(repo, "models.jsonc");
+  writeFileSync(process.env.OB_MODELS_FILE, JSON.stringify({ active: "p", profiles: { p: { routes: {
+    "builder.1-3": { chain: ["codex:" + SOL], effort: efforts[0] },
+    "builder.4-6": { chain: ["codex:" + SOL], effort: efforts[1] },
+    "builder.7-10": { chain: ["codex:" + ASTRA], effort: efforts[2] },
+  } } } }));
+  return { db, dbPath, deps, t3, repo };
+}
+
+for (const path of ["local", "api"]) {
+  test(`${path} validates explicit effort against the urgent ticket's own range`, async () => {
+    const { db, dbPath, deps, t3, repo } = await routedFixture(path);
     const ref = await ticket(db, PRIORITY_URGENT);
-    const { row, urgent, raisedFrom } = await queue(db, repo, ref, named);
-    expect(row.tier).toBe("complex");
-    expect(urgent).toBe(true);
-    expect(row.complexity).toBe(7);
-    expect(raisedFrom).toBe(named ? TIER_COMPLEXITY[named] : null);
-
-    const res = await drainSpinoffs(db);
-    expect(res.failed).toEqual([]);
-    expect(t3.launches).toHaveLength(1);
-    expect(t3.launches[0]!.modelSelection.model).toBe(OPUS);
-    const after = (await listSpinoffs(db))[0] as SpinoffRow;
-    expect(after.tier).toBe("complex");
-    expect(after.model).toBe(OPUS);
+    const worktree = repo + ".work";
+    mkdirSync(worktree);
+    const args = ["spinoff", "--no-check", "test", ref, "--repo", repo, "--branch", "work", "--worktree", worktree, "--brief", "do it", "--effort", "low"];
+    const launch = await runCli(dbPath, args, deps);
+    expect(launch.code, launch.err).toBe(0);
+    expect(launch.out).toContain("complexity 5/10 (medium, default)");
+    expect(t3.launches[0]?.modelSelection).toEqual({ instanceId: "codex", model: SOL, options: { reasoningEffort: "low" } });
+    expect((await listSpinoffs(db))[0]).toMatchObject({ complexity: 5, effort: "low" });
   });
 
-  test("OS-108: a critical ticket, which ranks above urgent, records complex too", async () => {
-    const db = freshDb();
-    const { repo } = fixture();
-    const ref = await ticket(db, PRIORITY_CRITICAL);
-    const { row, urgent, raisedFrom } = await queue(db, repo, ref, "simple");
-    expect(row.tier).toBe("complex");
-    expect(urgent).toBe(true);
-    expect(raisedFrom).toBe(2);
+  test(`${path} promotion before launch preserves the configured effort for each range`, async () => {
+    const { db, dbPath, deps, t3, repo } = await routedFixture(path, ["low", "medium", "high"]);
+    for (const [score, model, effort] of [[3, SOL, "low"], [5, SOL, "medium"], [7, ASTRA, "high"]] as const) {
+      const ref = await ticket(db, PRIORITY_MEDIUM, "Score " + score);
+      const worktree = repo + "." + score;
+      mkdirSync(worktree);
+      const args = ["--no-check", "test", ref, "--repo", repo, "--branch", "work-" + score, "--worktree", worktree, "--brief", "do it"];
+      const queued = await runCli(dbPath, ["spinoff", "queue", ...args, "--complexity", String(score)], deps);
+      expect(queued.code, queued.err).toBe(0);
+      await editItem(db, ref, { priority: PRIORITY_URGENT });
+      const launch = await runCli(dbPath, ["spinoff", ...args], deps);
+      expect(launch.code, launch.err).toBe(0);
+      expect(launch.out).toContain(`complexity ${score}/10`);
+      expect(launch.out + launch.err).not.toContain("raised");
+      expect(t3.launches.at(-1)?.modelSelection).toEqual({ instanceId: "codex", model, options: { reasoningEffort: effort } });
+      expect((await listSpinoffs(db)).find((r) => r.item_id === ref)).toMatchObject({ complexity: score, effort: `route (${effort})` });
+    }
   });
 
-  test("OS-177: urgent raises a score to max(score, 7): 4 dispatches at 7, 9 stays 9", async () => {
-    const db = freshDb();
-    const { repo, t3 } = fixture();
-    const four = await queue(db, repo, await ticket(db, PRIORITY_URGENT, "four"), undefined, 4);
-    expect(four.row.complexity).toBe(7);
-    expect(four.row.tier).toBe("complex");
-    expect(four.raisedFrom).toBe(4);
-    const nine = await queue(db, repo, await ticket(db, PRIORITY_URGENT, "nine"), undefined, 9);
-    expect(nine.row.complexity).toBe(9);
-    expect(nine.raisedFrom).toBeNull();
-    const plain = await queue(db, repo, await ticket(db, PRIORITY_HIGH, "plain"), undefined, 4);
-    expect(plain.row.complexity).toBe(4);
-    expect(plain.urgent).toBe(false);
-    const res = await drainSpinoffs(db);
-    expect(res.failed).toEqual([]);
-    const byTitle = new Map(t3.launches.map((l) => [l.title, l.modelSelection.model]));
-    expect([...byTitle.values()].filter((m) => m === OPUS)).toHaveLength(2);
-    expect([...byTitle.values()]).toContain(SONNET);
+  for (const priority of [PRIORITY_MEDIUM, PRIORITY_URGENT, PRIORITY_CRITICAL]) {
+    test.each([1, 3, 4, 5, 6, 7, 10, undefined])(`${path} priority ${priority} routes score %p`, async (score) => {
+      const { db, dbPath, deps, t3, repo } = await routedFixture(path);
+      const complexity = score ?? 5;
+      const tier = complexity <= 3 ? "simple" : complexity <= 6 ? "medium" : "complex";
+      const model = complexity <= 6 ? SOL : ASTRA;
+      const ref = await ticket(db, priority);
+      const worktree = repo + ".work";
+      mkdirSync(worktree);
+      const args = ["--no-check", "a test fixture", ref, "--branch", "work", "--repo", repo, "--worktree", worktree, "--launcher", "t3", "--brief", "do it", ...(score ? ["--complexity", String(score)] : [])];
+      const run = (...sub: string[]) => runCli(dbPath, ["spinoff", ...sub, ...args], deps);
+      const queued = await run("queue", "--json");
+      expect(queued.err).not.toContain("raised");
+      expect(queued.code, queued.err).toBe(0);
+      expect(JSON.parse(queued.out)).toMatchObject({ complexity, tier, urgent: priority !== PRIORITY_MEDIUM, raised_from: null, row: { complexity, tier } });
+      const text = await run("queue");
+      expect(text.out).toContain(`complexity ${complexity}/10 (${tier})`);
+      expect(text.out + text.err).not.toContain("raised");
+      const launched = await run("--json");
+      expect(launched.err).not.toContain("raised");
+      expect(JSON.parse(launched.out)).toMatchObject({ status: "launched", complexity, tier, effort: "route (medium)" });
+      expect(t3.launches.map((l) => l.modelSelection)).toEqual([{ instanceId: "codex", model, options: { reasoningEffort: "medium" } }]);
+      expect((await listSpinoffs(db))[0]).toMatchObject({ complexity, tier, effort: "route (medium)" });
+    });
+  }
+}
+
+describe("priority changes keep the recorded rating", () => {
+  test("urgent work and a low-priority blocker of critical work precede ordinary work", async () => {
+    const { db, dbPath } = await routedFixture("local");
+    await ticket(db, PRIORITY_MEDIUM, "Ordinary");
+    await ticket(db, PRIORITY_URGENT, "Urgent");
+    const blocker = await ticket(db, PRIORITY_LOW, "Blocker");
+    const blocked = await ticket(db, PRIORITY_CRITICAL, "Blocked");
+    expect((await runCli(dbPath, ["link", blocker, "blocks", blocked])).code).toBe(0);
+    const next = await runCli(dbPath, ["next", "--json"]);
+    const titles = JSON.parse(next.out).map((item: { title: string }) => item.title);
+    expect(titles.filter((t: string) => t !== "Blocked")).toEqual(["Blocker", "Urgent", "Ordinary"]);
   });
 
-  test("the queue line says the tier was raised, and from what", async () => {
-    const db = freshDb();
-    const { repo } = fixture();
-    const ref = await ticket(db, PRIORITY_URGENT);
-    const { row } = await queue(db, repo, ref, "medium");
-    expect(renderQueuedLine(row, false, true, { from: 5 })).toContain("complexity 7/10 (complex, urgent, raised from 5)");
-    expect(renderQueuedLine(row, false, false, { from: null })).toContain("complexity 7/10 (complex, urgent)");
-    expect(renderQueuedLine(row, false, false, { from: null })).not.toContain("(default)");
-  });
-
-  test("the launched line carries the urgent note, and a plain one does not", async () => {
-    const db = freshDb();
-    const { repo } = fixture();
-    const ref = await ticket(db, PRIORITY_URGENT);
-    const { row } = await queue(db, repo, ref, "medium");
-    expect(renderLaunchedLine(row, "t3-1", OPUS, false, true, null, { from: 5 })).toContain("complexity 7/10 (complex, urgent, raised from 5)");
-    expect(renderLaunchedLine(row, "t3-1", SONNET, false, true, null, null)).not.toContain("urgent");
-    // an urgent ref queued with no --tier and then adopted onto a thread prints complex, never "complex (default)"
-    expect(renderLaunchedLine(row, "t3-1", SONNET, false, false, null, null)).toMatch(/complexity 7\/10 \(complex\)$/);
-    expect(launchedUrgentNote({ from: 5 }, false)).toEqual({ from: 5 });
-    expect(launchedUrgentNote({ from: 5 }, true)).toBeNull();
-  });
-
-  test("launch time: a medium row whose item is made urgent afterwards launches on Opus and reads complex", async () => {
-    const db = freshDb();
-    const { repo, t3 } = fixture();
-    const ref = await ticket(db, PRIORITY_MEDIUM);
-    const { row, urgent } = await queue(db, repo, ref, "medium");
-    expect(urgent).toBe(false);
-    expect(row.tier).toBe("medium");
-
-    await editItem(db, ref, { priority: PRIORITY_URGENT });
-    const res = await drainSpinoffs(db);
-    expect(res.failed).toEqual([]);
-    expect(t3.launches[0]!.modelSelection.model).toBe(OPUS);
-    const after = (await listSpinoffs(db))[0] as SpinoffRow;
-    expect(after.tier).toBe("complex");
-    expect(after.model).toBe(OPUS);
-  });
-
-  test("a re-dispatch of a still-pending urgent row re-rates it to complex", async () => {
-    const db = freshDb();
-    const { repo } = fixture();
-    const ref = await ticket(db, PRIORITY_MEDIUM);
-    const first = await queue(db, repo, ref, "simple");
-    expect(first.row.tier).toBe("simple");
-    await editItem(db, ref, { priority: PRIORITY_URGENT });
-    const again = await queue(db, repo, ref, "medium");
-    expect(again.deduped).toBe(true);
-    expect(again.row.tier).toBe("complex");
-    expect(again.raisedFrom).toBe(5);
-  });
-
-  test("a re-dispatch with no --tier still says which tier an urgent pending row was raised from", async () => {
+  test("promotion before dedup leaves the score until an explicit pending rerating", async () => {
     const db = freshDb();
     const { repo } = fixture();
     const ref = await ticket(db, PRIORITY_MEDIUM);
     await queue(db, repo, ref, "simple");
     await editItem(db, ref, { priority: PRIORITY_URGENT });
-    const again = await queue(db, repo, ref, undefined);
-    expect(again.row.tier).toBe("complex");
-    expect(again.raisedFrom).toBe(2);
+    expect(await queue(db, repo, ref)).toMatchObject({ deduped: true, urgent: true, raisedFrom: null, row: { complexity: 2, tier: "simple" } });
+    expect((await queue(db, repo, ref, "medium")).row).toMatchObject({ complexity: 5, tier: "medium" });
+  });
+
+  test("promotion after enqueue keeps the delayed launch and stamp on the recorded route", async () => {
+    const db = freshDb();
+    const { repo, t3 } = fixture();
+    const ref = await ticket(db, PRIORITY_MEDIUM);
+    await queue(db, repo, ref, "medium");
+    await editItem(db, ref, { priority: PRIORITY_CRITICAL });
+    expect((await drainSpinoffs(db)).failed).toEqual([]);
+    expect(t3.launches[0]!.modelSelection.model).toBe(SONNET);
+    expect((await listSpinoffs(db))[0]).toMatchObject({ complexity: 5, tier: "medium", model: SONNET });
   });
 
   test.each([
@@ -185,7 +201,7 @@ describe("an urgent ticket builds on complex (OB-2075)", () => {
     const ref = await ticket(db, PRIORITY_URGENT);
     const leg = await enqueueSpinoff(db, { ticketRef: ref, repo, branch: `${ref.toLowerCase()}-b`, mode: "interactive", brief: "b", launcher: "t3", tier: "medium", trialLeg: "b", trialModel: "opencode:x" });
     expect(leg.row.tier).toBe("medium");
-    expect((await urgentLaunchRow(db, leg.row)).raisedFrom).toBeNull();
+    expect(leg.raisedFrom).toBeNull();
 
     const noItem = await enqueueSpinoff(db, { ticketRef: "zz-no-such", repo, branch: "zz-no-such", mode: "interactive", brief: "b", launcher: "t3", tier: "simple" });
     expect(noItem.row.tier).toBe("simple");
@@ -218,7 +234,7 @@ describe("an urgent row meets a thread that already exists (OB-2075)", () => {
     } finally {
       process.stderr.write = write;
     }
-    expect(err.join("")).toContain(`${row.ticket_ref} is urgent, but its adopted T3 thread keeps its model`);
+    expect(err.join("")).not.toContain("raised");
     expect(res.failed).toEqual([]);
     expect(t3.launches).toHaveLength(0);
     const after = (await listSpinoffs(db)).find((r) => r.id === row.id) as SpinoffRow;
@@ -228,46 +244,25 @@ describe("an urgent row meets a thread that already exists (OB-2075)", () => {
     expect(after.tier).toBe("medium");
   });
 
-  test("over the API the list hands the client the raised row without writing it, and the stamp of a non-adopted launch records the raise", async () => {
-    const { db, row } = await medium();
+  test.each([5, 7])("legacy raised stamps preserve recorded score %i", async (complexity) => {
+    const db = freshDb();
+    const { repo } = fixture();
+    const ref = await ticket(db, PRIORITY_MEDIUM);
+    const { row } = await queue(db, repo, ref, undefined, complexity);
+    await editItem(db, ref, { priority: PRIORITY_URGENT });
     const store = asStore(db);
-    const listed = await spinoffLaunchable(store, {});
-    expect(listed.rows[0]!.row.tier).toBe("complex");
-    expect(listed.rows[0]!.raised_from).toBe(5);
-    expect(((await listSpinoffs(db)).find((r) => r.id === row.id) as SpinoffRow).tier).toBe("medium");
-
+    expect((await spinoffLaunchable(store, {})).rows[0]).toMatchObject({ urgent: true, raised_from: null, row: { complexity, tier: row.tier } });
     await claimSpinoffRow(db, row.id);
     await spinoffStamp(store, { id: row.id, outcome: "launched", model: OPUS, raised: true });
-    expect(((await listSpinoffs(db)).find((r) => r.id === row.id) as SpinoffRow).tier).toBe("complex");
+    expect((await listSpinoffs(db))[0]).toMatchObject({ complexity, tier: row.tier });
   });
 
-  test("over the API the stamp of an adopted launch leaves the row's tier alone", async () => {
-    const { db, row } = await medium();
-    await claimSpinoffRow(db, row.id);
-    await spinoffStamp(asStore(db), { id: row.id, outcome: "launched", model: SONNET, raised: false });
-    expect(((await listSpinoffs(db)).find((r) => r.id === row.id) as SpinoffRow).tier).toBe("medium");
-  });
-
-  test("a row queued urgent (already complex) meets an unsettled Sonnet thread: adopted, not refused", async () => {
-    const db = freshDb();
-    const { repo, t3 } = fixture();
-    const ref = await ticket(db, PRIORITY_URGENT);
-    const { row } = await queue(db, repo, ref, "medium");
-    expect(row.tier).toBe("complex");
-    t3.threads.push({
-      threadId: "t3-old", projectId: "proj-0", title: `${row.ticket_ref} · old`, status: "running", worktreePath: row.worktree, branch: row.branch,
-      settled: false, archived: false, model: SONNET, providerInstanceId: "claudeAgent", activeRunId: "run-old", latestRunId: "run-old",
-    });
-    const res = await drainSpinoffs(db);
-    expect(res.failed).toEqual([]);
+  test("an urgent rerating cannot replace a running thread on another model", async () => {
+    const { db, t3, row } = await medium();
+    await queue(db, row.repo, row.ticket_ref, "complex");
+    expect((await drainSpinoffs(db)).failed[0]?.error).toContain("settle that thread");
     expect(t3.launches).toHaveLength(0);
-    const after = (await listSpinoffs(db)).find((r) => r.id === row.id) as SpinoffRow;
-    expect(after.t3_thread_id).toBe("t3-old");
-    expect(after.model).toBe(SONNET);
-  });
-
-  test("the stamp argv carries --raised, so a remote stamp records the raise", () => {
-    expect(stampArgv({ id: 3, outcome: "launched", raised: true })).toContain("--raised");
-    expect(stampArgv({ id: 3, outcome: "launched" })).not.toContain("--raised");
+    expect(t3.threads[0]).toMatchObject({ model: SONNET, activeRunId: "run-old" });
+    expect(t3.interrupts).toEqual([]);
   });
 });

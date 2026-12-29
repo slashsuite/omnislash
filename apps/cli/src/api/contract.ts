@@ -1505,12 +1505,9 @@ export interface EnqueueSpinoffResponse {
   collision?: string | null | undefined;
   /** OB-1825: a warning from the measure-twice gate, for the client to show (a `--no-check` with no trail). */
   warning?: string | null | undefined;
-  /**
-   * OB-2075: the item is urgent, so the row is on the complex tier (Opus). Absent from an older host, which
-   * read as false.
-   */
+  /** Scheduling metadata only. */
   urgent?: boolean | undefined;
-  /** OB-2075: the lower tier the caller named that the urgent rule raised to complex; null when none was. */
+  /** Legacy hosts may report a prior score. New hosts return null. */
   raised_from?: number | null | undefined;
   /** OB-2230: the item is at priority `flake`: the row takes flake:slot and its brief carries the flake-box paragraph. */
   flake?: boolean | undefined;
@@ -1538,9 +1535,9 @@ export interface LaunchableSpinoff {
    * no item; the launcher then falls back to the branch.
    */
   ticket_title: string | null;
-  /** OB-2075: the item is urgent: the row sent is on complex, and an adopted thread keeps its own model. */
+  /** Scheduling metadata only. */
   urgent?: boolean | undefined;
-  /** OB-2075: the tier the host raised this row from, or null. The row's tier is recorded at the stamp, not here. */
+  /** Legacy hosts may report a prior score. New hosts return null. */
   raised_from?: number | null | undefined;
   /** OS-134: why the row's paused or archived project keeps it pending, or null. Non-null means it is not launched. */
   paused?: string | null | undefined;
@@ -1606,7 +1603,7 @@ export interface StampSpinoffRequest {
   model?: string | null | undefined;
   /** OB-1815: the effort text that launch ran at (`high`, `default (high)`, `default (none listed)`). */
   effort?: string | null | undefined;
-  /** OB-2075: the launch ran an urgent item on complex (not an adopted thread); the host then records the row as complex. */
+  /** Accepted for older clients and ignored. */
   raised?: boolean | undefined;
   error?: string | null | undefined;
   /** OS-145: the moves this launch made along its route on a quota error, for the host to write on the Decisions trail. */
