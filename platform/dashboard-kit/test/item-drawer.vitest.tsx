@@ -338,3 +338,13 @@ it("recognizes formatted section headings without leaking the technical paragrap
     purpose: "", drilled: [technical], success: [criteria],
   });
 });
+
+it("preserves indented code after extracting the purpose", async () => {
+  const example = "    ## Fake heading\r\n    example";
+  const body = "## Summary\r\nPurpose\r\n\r\n" + example;
+  byId.A = detail({ body });
+  await open("A");
+  expect(screen.queryByRole("heading", { name: "Fake heading" })).toBeNull();
+  expect(screen.getByText(/## Fake heading/).closest("pre")?.textContent).toContain("example");
+  expect(ticketSummary(example).remaining).toBe(example);
+});

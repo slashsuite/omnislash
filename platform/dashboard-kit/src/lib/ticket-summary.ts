@@ -86,13 +86,15 @@ export function ticketSummary(body: string) {
   const definitions = nodes.filter(n => n.type === "definition").map(n => body.slice(start(n), end(n))).join("\n");
   const notesBody = body.slice(originalEnd);
   const latest = notes.at(-1);
-  let remaining = rest.join("\n\n").trim();
+  // Leading spaces on a nonblank line can mark an indented code block.
+  const skipBlankLines = (source: string) => source.replace(/^(?:[ \t]*\r?\n)+/, "");
+  let remaining = skipBlankLines(rest.join("\n\n"));
   if (first && first.length <= 260) {
     const prefix = remaining.match(/^#{1,6} +(summary|outcome|purpose)\s+/i)?.[0] ?? "";
-    if (remaining.startsWith(prefix + first)) remaining = remaining.slice(prefix.length + first.length).trim();
+    if (remaining.startsWith(prefix + first)) remaining = skipBlankLines(remaining.slice(prefix.length + first.length));
   }
   return {
-    purpose: first, next, drilled, success, scope, definitions, remaining, notesBody,
+    purpose: first, next, drilled, success, scope, definitions, remaining: remaining.trim() ? remaining : "", notesBody,
     update: latest && body.slice(latest.index).split(/\r?\n/)[0],
   };
 }
