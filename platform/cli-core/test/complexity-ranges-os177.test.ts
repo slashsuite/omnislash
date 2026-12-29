@@ -6,7 +6,7 @@ import { describe, expect, test } from "bun:test";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { modelForComplexity, parseModelsFile } from "../../../apps/cli/src/models-file.ts";
+import { DEFAULT_COMPLEXITY, modelForComplexity, parseModelsFile } from "../../../apps/cli/src/models-file.ts";
 import { ModelRoutesError, builderModelsOf, emptyRouteInputs, parseModelRoutes, resolveRoute, withRoute } from "../../../apps/cli/src/model-routes.ts";
 import { spawnBudget } from "../../../apps/cli/test/helpers.ts";
 
@@ -68,7 +68,7 @@ describe("OS-177: the score picks the range covering it", () => {
   test("the old tier form reads as the ranges 1-3, 4-6 and 7-10", () => {
     const file = parseModelsFile(fileWith({ "builder.simple": "s", "builder.medium": "m", "builder.complex": "c" }), "m.jsonc");
     const bands = builderModelsOf({ ...emptyRouteInputs(), file });
-    expect([1, 3, 4, 6, 7, 10].map((c) => modelForComplexity(bands, c))).toEqual(["s", "s", "m", "m", "c", "c"]);
+    expect([1, 3, 4, 5, DEFAULT_COMPLEXITY, 6, 7, 10].map((c) => modelForComplexity(bands, c))).toEqual(["s", "s", "m", "m", "m", "m", "c", "c"]);
   });
 });
 

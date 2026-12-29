@@ -191,7 +191,7 @@ export interface Flags {
   "opus-high"?: string;
   /** OB-1991: the model trial's flags (`ob spinoff <ref> --no-trial`, `ob spinoff trial ...`). */
   "no-trial"?: boolean;
-  /** OB-2075: `ob spinoff stamp --raised`, the launch ran an urgent item on complex, so the row records complex. */
+  /** Legacy stamp flag, accepted without changing the recorded score. */
   raised?: boolean;
   a?: string;
   b?: string;

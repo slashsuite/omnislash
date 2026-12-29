@@ -45,7 +45,7 @@ import { getAgent, isAgentStatus, registerAgent } from "../src/agent.ts";
 import { createItem, editItem } from "../../../apps/cli/src/items.ts";
 import { decisionsForItem } from "../../../apps/cli/src/decisions.ts";
 import { PRIORITY_URGENT } from "../../../apps/cli/src/priority.ts";
-import { opusHighRefusal, refuseOpusHighTrial, refuseRaisedOpusHigh, withOpusHighNote } from "../../../apps/cli/src/t3/dispatch.ts";
+import { opusHighRefusal, refuseOpusHighTrial, withOpusHighNote } from "../../../apps/cli/src/t3/dispatch.ts";
 import { itemDispatchRefs } from "../src/spinoff-item.ts";
 import {
   __setSh,
@@ -1562,12 +1562,15 @@ describe("spinoff --effort high on Opus needs --opus-high (OB-2107)", () => {
     db.close();
   });
 
-  test("an urgent ticket runs on complex (Opus) whatever --tier says, so --effort high is refused there too", async () => {
-    const { db, r, row } = await dispatchItem(["--tier", "simple", "--effort", "high"], PRIORITY_URGENT);
-    expect(r.code).not.toBe(0);
-    expect(r.err).toContain("complexity 7 runs claude-opus-5-5");
-    expect(row).toBeNull();
-    db.close();
+  test("urgent validates high effort against the selected model", async () => {
+    const simple = await dispatchItem(["--tier", "simple", "--effort", "high"], PRIORITY_URGENT);
+    expect(simple.r.code).toBe(0);
+    expect(simple.fake.launches[0]!.modelSelection).toMatchObject({ model: HAIKU, options: { effort: "high" } });
+    simple.db.close();
+    const medium = await dispatchItem(["--tier", "medium", "--effort", "high"], PRIORITY_URGENT);
+    expect(medium.r.err).toContain("--opus-high");
+    expect(medium.row).toBeNull();
+    medium.db.close();
   });
 
   test("--opus-high '<his ask>' lets it through, and the quote is on the dispatch's trail note", async () => {
@@ -1617,15 +1620,6 @@ describe("spinoff --effort high on Opus needs --opus-high (OB-2107)", () => {
     expect(rerated.tier).toBe("medium");
     expect(rerated.effort).toBe("high");
     db.close();
-  });
-
-  test("a launch the urgent rule raised to Opus refuses an effort queued above its default", () => {
-    const models = { complex: `claudeAgent:${OPUS}`, medium: `claudeAgent:${OPUS}`, simple: `claudeAgent:${HAIKU}` } as const;
-    const raised = { ticket_ref: "OB-1", tier: "complex", effort: "high" };
-    expect(() => refuseRaisedOpusHigh(raised, models, 2)).toThrow(/urgent.*--opus-high/);
-    expect(() => refuseRaisedOpusHigh(raised, models, null)).not.toThrow(); // not raised: checked at dispatch
-    expect(() => refuseRaisedOpusHigh({ ...raised, effort: null }, models, 2)).not.toThrow();
-    expect(() => refuseRaisedOpusHigh({ ...raised, effort: "medium" }, models, 2)).not.toThrow();
   });
 
   test("a model trial with an Opus leg on high needs --opus-high before a pair opens", () => {
@@ -1929,7 +1923,7 @@ describe("credit error → next models profile (OB-1970)", () => {
     const cfg: SpinoffLaunchConfig = { repoCheckouts: {}, launcher: "t3", launcherByRepo: {}, engine: "claude" };
     const moves: Array<{ from: string; to: string; note: string }> = [];
     captureStderr();
-    await launchRowIn(cfg, T3_LAUNCHER, row, null, null, moves);
+    await launchRowIn(cfg, T3_LAUNCHER, row, null, moves);
     restoreStderr?.();
     restoreStderr = null;
     const line = "route builder.4-6: claudeAgent:claude-sonnet-5-5 -> claudeAgent:claude-haiku-5-5 (quota)";
@@ -2545,12 +2539,12 @@ describe("spinoff --model for one dispatch (OS-132)", () => {
     db.close();
   });
 
-  test("urgent: the score is still raised to 7 and recorded, but the launch runs on the named model", async () => {
+  test("urgent keeps the requested score and explicit model", async () => {
     const { db, fake, r, row } = await dispatchItem(["--complexity", "3", "--model", HAIKU], { priority: PRIORITY_URGENT });
     expect(r.code).toBe(0);
-    expect(row!.complexity).toBe(7);
+    expect(row!.complexity).toBe(3);
     expect(fake.launches[0]!.modelSelection.model).toBe(HAIKU);
-    expect(r.out + r.err).toContain("--model");
+    expect(r.out + r.err).not.toContain("raised");
     db.close();
   });
 

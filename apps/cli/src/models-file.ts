@@ -56,8 +56,6 @@ export const TIER_BANDS: Readonly<Record<SpinoffTier, ComplexityRange>> = {
   medium: { from: 4, to: 6 },
   complex: { from: 7, to: 10 },
 };
-/** An urgent ticket runs at least at this score (OS-177; was "urgent forces complex", OB-2075). */
-export const URGENT_COMPLEXITY = 7;
 
 export interface ComplexityRange {
   from: number;

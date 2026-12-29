@@ -957,30 +957,6 @@ export function opusHighRefusal(model: string, complexity: number, effort: Spino
   );
 }
 
-/**
- * The launch-time half (OB-2107): the urgent rule raised the row's score AFTER it was queued (OB-2075, OS-177), so
- * the effort it was queued at was checked against another band's model. Opus above its default is refused here,
- * never launched, because his ask (if any) was not for this model. Throws a T3 refusal; no-op otherwise.
- */
-export function refuseRaisedOpusHigh(
-  row: { ticket_ref: string; tier: string | null; complexity?: number | null; effort: string | null; model_ask?: string | null },
-  models: BuilderModels,
-  raisedFrom: number | null,
-): void {
-  if (raisedFrom === null) return;
-  // OS-132: an explicit --model is what launches, raised or not, and it was checked against the ask at dispatch.
-  if (row.model_ask) return;
-  const c = rowComplexity(row);
-  const bandModel = modelForComplexity(models, c);
-  if (!opusHighRefusal(bandModel, c, rowEffort(row.effort), undefined)) return;
-  const id = splitTierModel(bandModel)?.model ?? bandModel;
-  throw new T3Error(
-    "refused",
-    `${row.ticket_ref} is urgent, so it launches at complexity ${c} (${id}) instead of ${raisedFrom}, and it was queued at --effort ${row.effort}: Opus runs above its default only when the owner explicitly asks. Re-dispatch without --effort, or with --opus-high '<his ask, quoted>'`,
-    `re-dispatch without --effort, or with --opus-high '<his ask, quoted>'`,
-  );
-}
-
 /** Throw the Opus-high refusal for score `complexity` (OB-2107), or return. Pure; the `queue` half of a dispatch runs only this. */
 export function refuseOpusHigh(models: BuilderModels, complexity: number, effort: SpinoffEffort | undefined, ask: string | undefined): void {
   const refusal = opusHighRefusal(modelForComplexity(models, complexity), complexity, effort, ask);
@@ -1096,10 +1072,6 @@ export function spinoffLaunchPlan(input: {
  *
  * `tierModels` is the builder bands (OS-177; the old tier → model map still reads as the tier bands), read by
  * the caller where config is at hand. The row's score picks the band's model; the project picks the provider.
- *
- * `keepThreadModel` (OB-2075): the score was RAISED by the urgent rule, not asked for by a human, so a thread
- * the worktree already has is adopted on whatever model it runs instead of being refused as a re-dispatch at
- * another tier.
  */
 export async function launchT3Spinoff(
   seam: T3Seam,
@@ -1107,7 +1079,6 @@ export async function launchT3Spinoff(
   repoPath: string,
   ticketTitle?: string | null,
   tierModels: BuilderModels = DEFAULT_TIER_MODELS,
-  keepThreadModel = false,
 ): Promise<T3LaunchOutcome> {
   const complexity = rowComplexity(row);
   const project = t3ProjectFor(await seam.projects(), repoPath);
@@ -1148,7 +1119,7 @@ export async function launchT3Spinoff(
   const existing = await findThreadForWorktree(seam, project.id, row);
   const stamp = model.stamp ?? model.selection.model;
   const providerDiffers = !!existing?.providerInstanceId && existing.providerInstanceId !== model.selection.instanceId;
-  if (existing && !keepThreadModel && ((existing.model && existing.model !== model.selection.model) || providerDiffers)) {
+  if (existing && ((existing.model && existing.model !== model.selection.model) || providerDiffers)) {
     // A RE-DISPATCH AT ANOTHER TIER (1480): the worktree already has an unsettled thread on a different
     // model — typically a Haiku build that stalled, relaunched with --tier medium|complex. Adopting it
     // would silently keep the old model; opening a second would put two agents in one checkout. Neither:

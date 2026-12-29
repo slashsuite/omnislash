@@ -117,7 +117,7 @@ import {
   recordReadyNoteOutcome,
   trialStoreDeps,
   ticketTitleFor,
-  urgentLaunchRow,
+  itemIsUrgent,
   recordNoPace, recordOverUsage, recordOverUsageUndone,
   type LauncherName,
 } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
@@ -125,7 +125,7 @@ import { isSpikeTagged } from "../../../../platform/cli-coord/src/spinoff-spike.
 import { runTrialOp } from "../../../../platform/cli-coord/src/spinoff-trial.ts";
 import { tierFitOf, type SpinoffEffort, type SpinoffTier } from "../t3/dispatch.ts";
 import { spinoffLive as readSpinoffLive, type SpinoffLive } from "../../../../platform/cli-coord/src/spinoff-live.ts";
-import { spinoffRowsServingItem, ticketItemIdFor } from "../../../../platform/cli-coord/src/spinoff-item.ts";
+import { rowItemId, spinoffRowsServingItem, ticketItemIdFor } from "../../../../platform/cli-coord/src/spinoff-item.ts";
 import { toStoredSpinoffStatus } from "../../../../platform/cli-coord/src/spinoff-vocab.ts";
 import { claimTicketLease, finishAgent, legTicketFor } from "../../../../platform/cli-coord/src/agent-register.ts";
 import { getProject, UnknownTeamError, unknownProjectRefusal } from "../project.ts";
@@ -1952,11 +1952,7 @@ export async function spinoffLaunchable(store: Store, req: LaunchableRequest): P
   const self = [req.caller ?? "", req.holder ?? ""].filter((s) => s.length > 0);
   const rows: LaunchableSpinoff[] = [];
   const pendings = await pendingSpinoffs(store);
-  for (const pending of pendings) {
-    // OB-2075: an urgent item launches on complex even when its row says otherwise; the client drain has no
-    // store, so the raise is made here, where the item lives. It is recorded at the stamp, never by this read.
-    const raised = await urgentLaunchRow(store, pending);
-    const row = raised.row;
+  for (const row of pendings) {
     const hold = await foreignHold(store, await rowLeaseKeys(store, row), [...self, row.branch, builderIdOf(row)]);
     rows.push({
       row,
@@ -1967,8 +1963,8 @@ export async function spinoffLaunchable(store: Store, req: LaunchableRequest): P
       // (1163): the row's recorded item, so a hand-charted ticket is named by its mirror and not the
       // wayfinder number its branch is named after.
       ticket_title: await ticketTitleFor(store, row.ticket_ref, row.item_id),
-      raised_from: raised.raisedFrom,
-      urgent: raised.urgent,
+      raised_from: null,
+      urgent: !row.trial_leg && !row.trial_model && (await itemIsUrgent(store, await rowItemId(store, row))),
       paused: await pausedRowReason(store, row), // OS-134
     });
   }
@@ -2001,7 +1997,6 @@ export async function spinoffStamp(store: Store, req: StampSpinoffRequest): Prom
     t3_host: req.t3_host ?? null,
     model: req.model ?? null,
     effort: req.effort ?? null,
-    raised: req.raised ?? false,
     error: req.error ?? null,
     route_moves: req.route_moves,
     decision: req.actor ? { actor: req.actor } : undefined,
