@@ -1,3 +1,4 @@
+import { heldPhase } from "../../../../platform/state-machine/src/spinoff-phase.ts";
 import { computeProgress } from "../../../cli/src/commands/roadmap.ts";
 import { and, eq, inArray, or } from "../../../cli/src/db/orm.ts";
 import type { Store } from "../../../cli/src/db/store.ts";
@@ -29,7 +30,8 @@ async function progress(store: Store, items: Row[]) {
     // A stale reference must never override a recorded item identity.
     const byRef = new Map(batch.map(r => [r.ref ?? r.id, r.id]));
     const latest = new Map<string, Run>();
-    const matched = runs.filter(r => !r.item_id || ids.includes(r.item_id));
+    const matched = runs.filter(r => !r.item_id || ids.includes(r.item_id))
+      .map(r => ({ ...r, phase: heldPhase(r.status, r.phase) }));
     for (const run of matched) {
       const id = run.item_id ?? byRef.get(run.ticket_ref);
       if (id && (latest.get(id)?.id ?? -1) < run.id) latest.set(id, run);

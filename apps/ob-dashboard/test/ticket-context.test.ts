@@ -123,3 +123,17 @@ test("an abandoned trial leg preserves the live merge decision and a past block 
   ]);
   expect((await read(id)).current).toMatchObject({ phase: "owner_merge_call", decision: "merge", blockers: [] });
 });
+
+test("a stale merge phase cannot request a decision or displace the live trial leg", async () => {
+  const { store, make, read } = await world();
+  const id = await make("Trial");
+  const run = { item_id: id, ticket_ref: await assignRef(store, id, "APP"), request_at: "t", repo: "garden",
+    worktree: "", mode: "interactive", brief: "", phase: "owner_merge_call" };
+  await store.q.insert(store.t.spinoff).values([
+    { ...run, branch: "a", trial_leg: "a", status: "failed" },
+    { ...run, branch: "b", trial_leg: "b", status: "launched" },
+  ]);
+  expect((await read(id)).current).toMatchObject({ phase: "building", decision: null });
+  await store.q.update(store.t.spinoff).set({ phase: null }).where(eq(store.t.spinoff.status, "failed"));
+  expect((await read(id)).current).toMatchObject({ phase: "building", decision: null });
+});
