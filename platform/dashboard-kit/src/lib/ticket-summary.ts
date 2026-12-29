@@ -27,7 +27,7 @@ export function ticketSummary(body: string) {
   const end = (b: Block) => b.position.end.offset;
   const name = (b: Block) => b.children?.map(c => c.value).join("").trim().toLowerCase();
   const notes = [...body.matchAll(/^\[\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z\] /gm)]
-    .filter(m => !document.some(n => ["code", "html", "blockquote"].includes(n.type) && start(n) <= m.index && end(n) > m.index));
+    .filter(m => !document.some(n => ["code", "html"].includes(n.type) && start(n) <= m.index && end(n) > m.index));
   // Appended notes are a separate feed. A note can continue the last Markdown
   // paragraph or contain its own headings, so parse the original on its own.
   const originalEnd = notes[0]?.index ?? body.length;

@@ -291,14 +291,13 @@ export function ItemDetails({ detail, ticketHref, page = false, epic = false }: 
         <Stack gap="xs">
           <Overline as="h3" tone="muted">Links</Overline>
           <Stack as="ul" gap="xs">
-            {detail.links.map((l, i) => (
-              <li key={i}>
-                <Text as="span" tone="muted">{l.direction === "out" ? "→" : "←"} {l.rel_type}</Text>{" "}
-                {ticketHref ? (
-                  <TextLink href={ticketHref(l.other)}>{/^\d+$/.test(l.other) ? "#" + l.other : l.other}</TextLink>
-                ) : <Text as="span">#{l.other}</Text>}
-              </li>
-            ))}
+            {detail.links.map((link, i) => {
+              const ref = /^\d+$/.test(link.other) ? "#" + link.other : link.other;
+              return <li key={i}>
+                <Text as="span" tone="muted">{link.direction === "out" ? "→" : "←"} {link.rel_type}</Text>{" "}
+                {ticketHref ? <TextLink href={ticketHref(link.other)}>{ref}</TextLink> : <Text as="span">{ref}</Text>}
+              </li>;
+            })}
           </Stack>
         </Stack>
       )}

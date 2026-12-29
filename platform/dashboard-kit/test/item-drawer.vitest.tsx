@@ -281,10 +281,17 @@ it("keeps dated notes separate when the original ends in technical details", () 
   expect(brief.purpose).toBe("");
   expect(brief.notesBody).toBe(note);
   expect(brief.update).toBe(note.split("\n")[0]);
+  const quoted = "## Drilled\n> Context\n> [2026-12-20T12:00:00.000Z] Example\n";
+  expect(ticketSummary(quoted + note)).toMatchObject({ drilled: [quoted], notesBody: note });
 });
 
 it("uses the canonical ref without a numeric prefix in a drawer with no link helper", async () => {
-  byId.A = detail({ ref: "APP-12" });
+  byId.A = detail({ ref: "APP-12", links: [
+    { direction: "in", rel_type: "blocks", other: "APP-13" },
+    { direction: "out", rel_type: "references", other: "42" },
+  ] });
   await open("A");
   expect(screen.getByLabelText("Ticket").textContent).toContain("› APP-12");
+  expect(screen.getByText("APP-13")).toBeTruthy();
+  expect(screen.getByText("#42")).toBeTruthy();
 });

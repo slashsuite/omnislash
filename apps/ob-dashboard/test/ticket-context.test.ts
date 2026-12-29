@@ -5,7 +5,7 @@ import { and, eq } from "../../cli/src/db/orm.ts";
 import { itemDetail } from "../../cli/src/detail.ts";
 import { addLink, addTags, createItem } from "../../cli/src/items.ts";
 import { roadmapAddMember } from "../../cli/src/api/handlers.ts";
-import { closeItem } from "../../cli/src/workflow.ts";
+import { blockItem, closeItem, startItem } from "../../cli/src/workflow.ts";
 import { assignRef } from "../../cli/src/refs.ts";
 import { transitionItem } from "../../../platform/dashboard-kit/src/server/writes.ts";
 import { enrichTicket } from "../src/server/ticket-context.ts";
@@ -107,4 +107,19 @@ test("the recorded dispatch score survives closure without importing its assignm
   await dispatch(7, "complex");
   await closeItem(store, id);
   expect((await read(id)).current).toMatchObject({ complexity: 7, tier: "complex", phase: null, agent: null });
+});
+
+test("an abandoned trial leg preserves the live merge decision and a past block stays in history", async () => {
+  const { store, make, read } = await world();
+  const id = await make("Trial");
+  await blockItem(store, id, "Waiting", "Alex");
+  expect((await read(id)).current.blockers).toEqual(["Waiting · Alex"]);
+  await startItem(store, id);
+  const run = { item_id: id, ticket_ref: await assignRef(store, id, "APP"), request_at: "t", repo: "garden",
+    worktree: "", mode: "interactive", brief: "", complexity: 7, tier: "complex" };
+  await store.q.insert(store.t.spinoff).values([
+    { ...run, branch: "a", trial_leg: "a", status: "ready-for-gate", phase: "owner_merge_call" },
+    { ...run, branch: "b", trial_leg: "b", status: "failed", error: "abandoned: lost trial" },
+  ]);
+  expect((await read(id)).current).toMatchObject({ phase: "owner_merge_call", decision: "merge", blockers: [] });
 });

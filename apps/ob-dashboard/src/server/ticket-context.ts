@@ -23,20 +23,26 @@ async function progress(store: Store, items: Row[]) {
     const tags = await tagsForItems(store, ids);
     const runs = await store.q.select({
       id: run.id, item_id: run.item_id, ticket_ref: run.ticket_ref, agent: run.agent_id, phase: run.phase,
-      complexity: run.complexity, tier: run.tier,
+      complexity: run.complexity, tier: run.tier, trial_leg: run.trial_leg,
       status: run.status, error: run.error, verdict: run.verdict, reason: run.verdict_reason,
     }).from(run).where(or(inArray(run.item_id, ids), inArray(run.ticket_ref, batch.map(r => r.ref ?? r.id)))) as Run[];
     // A stale reference must never override a recorded item identity.
     const byRef = new Map(batch.map(r => [r.ref ?? r.id, r.id]));
     const latest = new Map<string, Run>();
-    for (const run of runs) {
+    const matched = runs.filter(r => !r.item_id || ids.includes(r.item_id));
+    for (const run of matched) {
       const id = run.item_id ?? byRef.get(run.ticket_ref);
-      if (id && ids.includes(id) && (latest.get(id)?.id ?? -1) < run.id) latest.set(id, run);
+      if (id && (latest.get(id)?.id ?? -1) < run.id) latest.set(id, run);
     }
     // The dispatch rating survives closure. Its phase and agent do not.
-    const live = inFlight([...latest.values()],
+    const live = inFlight(matched,
       batch.map(r => ({ ...r, ref: r.ref ?? r.id, closed: !!computeProgress([r]).done })));
-    const byId = new Map(live.map(({ item, row }) => [item.id, row]));
+    // The machine returns newest first. An outstanding merge call on either
+    // live leg takes precedence over the other leg's work.
+    const byId = new Map<string, Run>();
+    for (const { item, row } of live) {
+      if (!byId.has(item.id) || row.phase === "owner_merge_call") byId.set(item.id, row);
+    }
     const dependencies = await store.q.select({ target: link.toItem, id: item.id, ref: item.ref,
       status: item.status, closed_at: item.closed_at }).from(link).innerJoin(item, eq(item.id, link.fromItem))
       .where(and(eq(link.relType, "blocks"), inArray(link.toItem, ids))) as (Pick<Row, "id" | "ref" | "status" | "closed_at"> & { target: string })[];
@@ -49,7 +55,7 @@ async function progress(store: Store, items: Row[]) {
         spike: runTags.includes("spike"), builderStatus: null, verdict: active.verdict }) : null;
       const blockers: string[] = [];
       if (!closed) {
-        if (row.status === "blocked" || row.block_reason) blockers.push([row.block_reason || "Blocked", row.block_owner].filter(Boolean).join(" · "));
+        if (row.status === "blocked") blockers.push([row.block_reason || "Blocked", row.block_owner].filter(Boolean).join(" · "));
         for (const dep of dependencies) {
           if (dep.target === row.id && dep.id !== row.id && !computeProgress([dep]).done) blockers.push(dep.ref ?? dep.id);
         }
