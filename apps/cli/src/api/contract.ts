@@ -337,6 +337,8 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
   { method: "GET", path: "/teams/:name/tick", family: "teams", what: "what needs the team's architect, from the store (`ob role tick`, OS-67): stale builders, unfixed flakes, idle projects; each with its stamp. ?usage=critical|pace: the client's read of the dispatch gate's usage lines, so an idle project's item they refuse is passed over", scoped: "read" },
   { method: "GET", path: "/teams/:name/brief", family: "teams", what: "the store facts of a role's start brief (?role=); a read, so the waiting note stays until note-shown", scoped: "read" },
   { method: "POST", path: "/teams/:name/notes", family: "teams", what: "store a role's successor note on its open run, else its last ended one ({role, body}; 40 lines, 4000 characters)", scoped: "write" },
+  { method: "GET", path: "/teams/:name/activity", family: "teams", what: "read the architect's work and idle revisions (?role=architect)", scoped: "read" },
+  { method: "POST", path: "/teams/:name/idle", family: "teams", what: "report architect idle at an observed work revision ({role, observedRevision})", scoped: "write" },
   { method: "GET", path: "/teams/:name/steps", family: "teams", what: "a team's open planned steps (`ob role next`), oldest first (?role=)", scoped: "read" },
   { method: "POST", path: "/teams/:name/steps", family: "teams", what: "store a role's planned next step ({role, body, ticket?}; one line, 300 characters); written_by_run is the role's open run", scoped: "write" },
   { method: "POST", path: "/teams/:name/steps/:id", family: "teams", what: "close a role's open step ({role, reason: done|dropped, note?}; a drop needs a note), or record a run the tick sent it to ({role, sent_run})", scoped: "write" },
@@ -2195,6 +2197,21 @@ export interface RoleNoteRequest {
 }
 
 // A role's planned next steps (`ob role next`).
+export interface RoleActivityResponse {
+  revision: number;
+  idleRevision: number | null;
+  idle: boolean;
+}
+
+export interface RoleIdleRequest {
+  role: "architect";
+  observedRevision: number;
+}
+
+export interface RoleIdleResponse {
+  accepted: true;
+}
+
 export interface RoleStepAddRequest {
   role: string;
   body: string;

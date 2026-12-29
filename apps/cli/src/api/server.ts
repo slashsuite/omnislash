@@ -65,6 +65,7 @@ import {
 } from "./contract.ts";
 import { ApiFault } from "./fault.ts";
 import { bearerFrom, loadApiToken, type TokenLoad } from "./token.ts";
+import { isArchitectRevision, MAX_ARCHITECT_REVISION } from "../architect-activity.ts";
 import { ADMIN_PRINCIPAL, authenticate, loadScopedTokens, type Principal, type TokensLoad } from "./scoped-tokens.ts";
 import { projectScopeFor, type ProjectScope } from "../project-scope.ts";
 import { guardScopedRequest } from "./scope-guard.ts";
@@ -1978,6 +1979,20 @@ async function route(
     if (third === "notes" && segments.length === 3 && method === "POST") {
       const body = await readJson(req);
       return json(await h.roleNoteWrite(store, second, { role: reqString(body, "role"), body: reqString(body, "body") }));
+    }
+    if (third === "activity" && segments.length === 3 && method === "GET") {
+      if (url.searchParams.size !== 1 || url.searchParams.get("role") !== "architect") bad("'role' must be 'architect'");
+      return json(await h.roleActivity(store, second));
+    }
+    if (third === "idle" && segments.length === 3 && method === "POST") {
+      // Check the exact payload as sent, before the common scoped actor stamp adds fields.
+      const body = await readJsonAsSent(req, MAX_BODY_BYTES);
+      if (Object.keys(body).length !== 2 || body.role !== "architect") {
+        bad("expected exactly 'role' (architect) and 'observedRevision'");
+      }
+      const revision = body.observedRevision;
+      if (!isArchitectRevision(revision)) bad(`'observedRevision' must be an integer in 0..${MAX_ARCHITECT_REVISION}`);
+      return json(await h.roleIdle(store, second, revision));
     }
     // A role's planned next steps (`ob role next`).
     if (third === "steps" && segments.length === 3 && method === "GET") {
