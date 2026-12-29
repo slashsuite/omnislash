@@ -18,9 +18,9 @@ async function fixture() {
     await addTags(store, id, [tag]);
     return id;
   };
-  const leg = async (id: string | null, status: string, phase: string | null = null, ref = id!, repo = "demo") => {
+  const leg = async (id: string | null, status: string, phase: string | null = null, ref = id!, repo = "demo", agentId: string | null = null) => {
     await store.q.insert(store.t.spinoff).values({
-      item_id: id, ticket_ref: ref, repo, branch: "fixture", worktree: "",
+      item_id: id, ticket_ref: ref, repo, agent_id: agentId, branch: "fixture", worktree: "",
       status, phase, request_at: now.toISOString(), brief: "", mode: "interactive",
     });
   };
@@ -129,15 +129,17 @@ describe("Today’s Focus data", () => {
     const byId = await make("By id", "focus:alex");
     const byRef = await make("By ref", "focus:alex");
     const ref = await assignRef(store, byRef, "ALT");
-    const other = await make("Other project", "focus:alex", "open", 2, null);
+    await registerTestProject(store, { name: "other", kind: "side", key: "ELSE" });
+    const other = await make("Other project", "focus:other", "open", 2, "other");
     const untouched = await make("No activity", "focus:alex");
     const collision = await assignRef(store, untouched, "ALT");
-    await leg(other, "launched", "pr_ci", collision);
+    await leg(other, "launched", "pr_ci", collision, "other", "elsewhere");
+    await registerAgent(store, { id: "elsewhere", status: "needs-human", ticket: collision, ttlS: 60 });
     await leg(null, "launched", "pr_ci", collision, "other");
     const legacy = await make("Legacy", "focus:alex");
     const old = await assignRef(store, legacy, "OLD");
     await assignRef(store, legacy, "NEW");
-    await leg(null, "launched", "reviewing", old);
+    await leg(null, "launched", "reviewing", old.toLowerCase());
     for (const ticket of [byId, ref.toLowerCase(), other]) {
       await registerAgent(store, { id: ticket, status: "needs-human", ticket, ttlS: 60 });
     }
@@ -146,6 +148,21 @@ describe("Today’s Focus data", () => {
     expect(rows.find(r => r.id === untouched)?.section).toBe("next");
     expect(rows.find(r => r.id === legacy)?.label).toBe("Builder review");
     expect(rows).toHaveLength(4);
+  });
+
+  test("keeps review and QA statuses distinct from open work and ignores expired requests", async () => {
+    const { store, make, current } = await fixture();
+    await make("Focus for 2026-12-29: Release", "day-focus:alex");
+    for (const status of ["ready", "merged", "qa_ready", "qa", "qa_rework"]) {
+      const id = await createItem(store, { type: "linear_ref", title: status, projectId: "demo", status });
+      await addTags(store, id, ["focus:alex"]);
+    }
+    const idle = await make("Idle", "focus:alex");
+    await registerAgent(store, { id: "expired", status: "needs-human", ticket: idle, ttlS: 60 });
+    await store.q.update(store.t.agent).set({ heartbeat_at: "2000-01-01T00:00:00Z" }).where(eq(store.t.agent.id, "expired"));
+    const { rows } = await current();
+    expect(rows.filter(r => r.section === "review").map(r => r.status).sort()).toEqual(["merged", "qa", "qa_ready", "qa_rework", "ready"]);
+    expect(rows.filter(r => r.section === "next").map(r => r.id)).toEqual([idle]);
   });
 
   test("assigns exact-tagged work to one section and shows direct open dependencies", async () => {

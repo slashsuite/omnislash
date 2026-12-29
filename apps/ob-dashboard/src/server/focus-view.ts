@@ -1,9 +1,9 @@
-import { and, desc, inArray, or } from "../../../cli/src/db/orm.ts";
+import { and, desc, eq, inArray, or } from "../../../cli/src/db/orm.ts";
 import type { Store } from "../../../cli/src/db/store.ts";
 import { blocksLinks, getItem, queryItems, type ItemRow } from "../../../cli/src/items.ts";
 import { listProjects } from "../../../cli/src/project.ts";
 import { isProjectHeld } from "../../../cli/src/project-status.ts";
-import { equivalentRefs, normalizeRef } from "../../../cli/src/refs.ts";
+import { normalizeRef } from "../../../cli/src/refs.ts";
 import { isClosedStatus } from "../../../cli/src/status.ts";
 import { listAgents } from "../../../../platform/cli-coord/src/agent.ts";
 import { IN_FLIGHT } from "../../../../platform/cli-coord/src/spinoff-vocab.ts";
@@ -79,10 +79,12 @@ async function activity(store: Store, open: (Ticket & { project: { id: string } 
 
   const projects = new Map(open.map(item => [item.id, item.project.id]));
   const refs = new Map<string, string | null>();
-  const aliases = await Promise.all(open.map(item => equivalentRefs(store, item.id)));
-  for (const [i, item] of open.entries()) {
-    for (const ref of [...aliases[i]!, item.ref]) {
-      if (ref) refs.set(ref, refs.has(ref) && refs.get(ref) !== item.id ? null : item.id);
+  const ids = [...projects.keys()];
+  const aliases = store.t.itemRef;
+  const names = await store.q.select({ ref: aliases.ref, id: aliases.item_id }).from(aliases).where(inArray(aliases.item_id, ids));
+  for (const { id, ref } of [...open, ...names]) {
+    for (const key of [id, ref]) {
+      if (key) refs.set(key, refs.has(key) && refs.get(key) !== id ? null : id);
     }
   }
   const resolve = (ref: string) => refs.get(normalizeRef(ref) ?? ref.trim());
@@ -90,16 +92,23 @@ async function activity(store: Store, open: (Ticket & { project: { id: string } 
   const t = store.t.spinoff;
   const [records, agents] = await Promise.all([
     store.q.select({
-      item_id: t.item_id, ticket_ref: t.ticket_ref, repo: t.repo, status: t.status, phase: t.phase, verdict: t.verdict,
-    }).from(t).where(and(
-      inArray(t.status, [...IN_FLIGHT, "merged"]),
-      or(inArray(t.item_id, [...projects.keys()]), inArray(t.ticket_ref, [...refs.keys()])),
+      agent_id: t.agent_id, item_id: t.item_id, ticket_ref: t.ticket_ref, repo: t.repo, status: t.status, phase: t.phase, verdict: t.verdict,
+    }).from(t).where(or(
+      inArray(t.status, [...IN_FLIGHT]),
+      and(eq(t.status, "merged"), or(inArray(t.item_id, ids), inArray(t.repo, [...new Set(projects.values())]))),
     )).orderBy(desc(t.id)),
     listAgents(store),
   ]);
+  const assignments = new Map<string, string | null>();
   for (const row of records) {
-    const id = row.item_id ?? resolve(row.ticket_ref);
-    if (!id || !projects.has(id) || (!row.item_id && row.repo !== projects.get(id))) continue;
+    const legacy = row.item_id ? null : resolve(row.ticket_ref);
+    const id = row.item_id ?? (legacy && row.repo === projects.get(legacy) ? legacy : null);
+    // A reused ref on an agent cannot override the item recorded on its live assignment.
+    if (row.agent_id && row.status !== "merged") {
+      const previous = assignments.get(row.agent_id);
+      assignments.set(row.agent_id, previous === undefined || previous === id ? id : null);
+    }
+    if (!id || !projects.has(id)) continue;
     const matches = legs.get(id) ?? [];
     matches.push({ ...row, phase: heldPhase(row.status, row.phase) });
     legs.set(id, matches);
@@ -107,7 +116,7 @@ async function activity(store: Store, open: (Ticket & { project: { id: string } 
   for (const agent of agents) {
     if (!agent.ticket || (agent.status !== "needs-human" && agent.status !== "manual-review")) continue;
     const id = resolve(agent.ticket);
-    if (id) human.add(id);
+    if (id && (!assignments.has(agent.id) || assignments.get(agent.id) === id)) human.add(id);
   }
   return { legs, human };
 }
