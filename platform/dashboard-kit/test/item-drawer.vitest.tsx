@@ -236,9 +236,26 @@ describe("ticket overview", () => {
     expect(screen.getByText("Open")).toBeTruthy();
     expect(screen.getByText("Assigned to Ali")).toBeTruthy();
     expect(screen.getByText("● Building")).toBeTruthy();
+    const strip = screen.getByRole("list", { name: "Ticket progress" });
+    expect(strip.querySelector("[aria-current]")?.textContent).toBe("Building");
+    expect(strip.textContent).not.toContain("✓");
     await act(async () => void fireEvent.click(btn("Close")));
     expect(screen.getByText("No open decision")).toBeTruthy();
     expect(screen.queryByText("● Building")).toBeNull();
+    expect(strip.querySelector("[aria-current]")?.textContent).toBe("Done");
+    expect(strip.textContent).not.toContain("✓");
+  });
+
+  it("marks only recorded advances from the active run during review", async () => {
+    const move = { kind: "transition" as const, ts: "2026-11-01T00:00:00Z", who: "Jo",
+      from: "building", to: "handed-off", note: null, event: null, spinoff_row: 4 };
+    byId.A = detail({ context: { ...context, current: { ...current, phase: "gating", runId: 4 } },
+      decisions: [move, { ...move, spinoff_row: 3, from: "queued", to: "building" }] });
+    await open("A");
+    const strip = screen.getByRole("list", { name: "Ticket progress" });
+    expect(strip.querySelector("[aria-current]")?.textContent).toBe("Review");
+    expect(strip.textContent).toContain("Building ✓");
+    expect(strip.textContent).not.toContain("Ready ✓");
   });
 
   it("shows the blocker alongside a pending owner decision", async () => {

@@ -63,7 +63,7 @@ async function progress(store: Store, items: Row[]) {
       }
       result.set(row.id, {
         complexity: dispatch?.complexity ?? null, tier: dispatch?.tier ?? null,
-        phase, agent: active?.status === "launched" ? active.agent : null,
+        runId: active?.id ?? null, phase, agent: active?.status === "launched" ? active.agent : null,
         verdict: active?.verdict ?? null, reason: active?.reason ?? null, blockers: [...new Set(blockers)],
         decision: closed ? null : phase === "owner_merge_call" ? "merge" : runTags.includes("needs-owner") ? "owner" : null,
       });

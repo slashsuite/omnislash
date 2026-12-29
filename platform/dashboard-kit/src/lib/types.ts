@@ -151,6 +151,7 @@ export interface TicketRow {
 }
 
 export interface TicketProgress {
+  runId?: number | null;
   complexity?: number | null;
   tier?: string | null;
   phase: string | null;

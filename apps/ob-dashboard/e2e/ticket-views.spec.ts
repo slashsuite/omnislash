@@ -48,7 +48,13 @@ test("read the technical details, visit the epic and sibling, then return to the
     await expectNoSideScroll(page, page.viewportSize()!.width);
     if (process.env.TICKET_CAPTURES) await page.screenshot({ animations: "disabled", scale: "css", path: process.env.TICKET_CAPTURES + "/" + info.project.name + "-" + name + ".png" });
   };
-  await expect(drawer.getByText("Next step")).toBeVisible();
+  const progress = async (root: Locator) => {
+    const strip = root.getByRole("list", { name: "Ticket progress" });
+    await expect(strip.getByRole("listitem")).toHaveText(["Ready ✓", "Building", "Review", "Done"]);
+    await expect(strip.getByText("Building")).toHaveAttribute("aria-current", "step");
+    await expect(root.getByText("Next step")).toBeVisible();
+  };
+  await progress(drawer);
   await expect(drawer.getByText("Dispatch complexity 7/10 (complex)")).toBeVisible();
   await capture("drawer");
   await disclosure(page, drawer, fixture.body);
@@ -56,6 +62,7 @@ test("read the technical details, visit the epic and sibling, then return to the
   await expect(page).toHaveURL("/tickets/" + fixture.member);
   await expect(main.getByRole("heading", { name: QUEUE_SEED[0].title })).toBeVisible();
   await expect(main.getByText("Dispatch complexity 7/10 (complex)")).toBeVisible();
+  await progress(main);
   await capture("ticket");
   if (process.env.TICKET_CAPTURES) {
     for (const text of ["Keep people signed in", "Next step", "For you"]) console.log(info.project.name, text, await main.getByText(text).boundingBox());

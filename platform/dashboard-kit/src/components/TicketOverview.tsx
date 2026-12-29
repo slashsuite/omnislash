@@ -68,6 +68,34 @@ function dispatchRating(current: TicketContext["current"] | undefined) {
   return "Dispatch complexity " + score + "/10 (" + (tier || "tier not recorded") + ")";
 }
 
+function ProgressStrip({ detail, closed }: { detail: ItemDetail; closed: boolean }) {
+  const { phase, runId } = detail.context?.current ?? {};
+  const steps = ["Ready", "Building", "Review", "Done"];
+  const current = closed ? "Done"
+    : phase === "queued" || phase === "launching" ? "Ready"
+    : phase === "building" || phase === "updating_pr" ? "Building"
+    : phase && ["reviewing", "pr_ci", "handed_off", "gating", "owner_merge_call"].includes(phase) ? "Review"
+    : !phase && detail.status === "ready" ? "Ready" : null;
+  // A later phase alone cannot prove that an earlier step happened.
+  const past = new Set<string>();
+  for (const move of detail.decisions ?? []) {
+    if (runId == null || move.spinoff_row !== runId || move.kind !== "transition") continue;
+    if (["queued", "launching"].includes(move.from) && move.to === "building") past.add("Ready");
+    if (move.from === "building" && move.to === "handed-off") past.add("Building");
+  }
+  return <ol aria-label="Ticket progress" className="grid grid-cols-4 gap-1.5 mb-3 text-xs">
+    {steps.map((step, index) => {
+      const active = step === current;
+      const complete = current && index < steps.indexOf(current) && past.has(step);
+      const style = active ? "border-current font-bold"
+        : complete ? "border-emerald-600 dark:border-emerald-400" : "border-current/20 opacity-75";
+      return <li key={step} aria-current={active ? "step" : undefined} className={"border-t-4 pt-1.5 " + style}>
+        {step}{complete && " ✓"}
+      </li>;
+    })}
+  </ol>;
+}
+
 function Progress({ detail, recorded }: { detail: ItemDetail; recorded: ReactNode }) {
   const current = detail.context?.current;
   const closed = detail.closed_at || ["done", "merged", "archived"].includes(detail.status);
@@ -84,6 +112,7 @@ function Progress({ detail, recorded }: { detail: ItemDetail; recorded: ReactNod
   const action = closed ? "No open decision" : decision === "merge" ? "Merge decision needed"
     : decision ? "Owner decision needed" : current ? "No decision recorded" : "Decision status unavailable";
   return <section className={panel + " my-2"}>
+    <ProgressStrip detail={detail} closed={!!closed} />
     <div className="grid gap-3 @min-[35rem]:grid-cols-[1fr_auto]">
       <div><h2 className="font-semibold">Next step</h2>
         {next || recorded || (phase ? label(phase) + " · Next step not recorded" : "No next step recorded")}
