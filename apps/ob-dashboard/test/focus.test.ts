@@ -138,7 +138,8 @@ describe("Today’s Focus data", () => {
     const decoded = spyOn(store.t.spinoff.ticket_ref, "mapFromDriverValue");
     try {
       const { rows } = await current();
-      expect(decoded.mock.calls.map(([ref]) => ref).sort()).toEqual([landed, legacy, "live"].sort());
+      expect(decoded).toHaveBeenCalledTimes(3);
+      expect(decoded.mock.calls.map(([ref]) => ref)).toEqual(expect.arrayContaining([landed, legacy, "live"]));
       expect(rows.map(row => row.label)).toEqual(["Merged · closure pending", "Merged · closure pending"]);
     } finally {
       decoded.mockRestore();
