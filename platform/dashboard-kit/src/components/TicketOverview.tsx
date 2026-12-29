@@ -107,6 +107,7 @@ export function TicketOverview({ detail, ticketHref, page, epic, children }: {
   const history = activity(detail);
   const [raw, setRaw] = useState(false);
   const ref = detail.ref ?? detail.id;
+  const displayRef = detail.ref ?? "#" + detail.id;
   const url = ticketHref?.(ref);
   const closed = detail.closed_at || ["done", "merged", "archived"].includes(detail.status);
   const owner = detail.detail?.owner;
@@ -119,7 +120,7 @@ export function TicketOverview({ detail, ticketHref, page, epic, children }: {
         {page && <TextLink href="/queue">Queue</TextLink>}
         {detail.project && <span>{detail.project}</span>}
         {context?.parents.map(p => <span key={p.id}>› {ticketHref ? <TextLink href={ticketHref(p.ref ?? p.id)}>{p.title}</TextLink> : p.title}</span>)}
-        <span>› {url ? <TextLink href={url}>{detail.ref ?? "#" + ref}</TextLink> : "#" + ref}</span>
+        <span>› {url ? <TextLink href={url}>{displayRef}</TextLink> : displayRef}</span>
         {url && context?.epic && <TextLink href={epic ? url + "?view=ticket" : url}>{epic ? "View ticket" : "View epic"}</TextLink>}
         {url && detail.project && context && <span className="ml-auto flex gap-3">
           <TextLink href={url + "?view=epics"}>Epics</TextLink><TextLink href={url + "?view=ungrouped"}>Ungrouped</TextLink>

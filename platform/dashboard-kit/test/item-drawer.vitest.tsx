@@ -272,3 +272,19 @@ it.each([
   expect(screen.getByText(expected)).toBeTruthy();
   expect(screen.queryByText(/raised from|original estimate/i)).toBeNull();
 });
+
+it("keeps dated notes separate when the original ends in technical details", () => {
+  const original = "## Drilled\r\nExample\r\n~~~\r\n[2026-12-22T12:00:00.000Z] Sample\r\n~~~\r\n";
+  const note = "[2026-12-23T12:00:00.000Z] Update\n## Drilled\nOld description";
+  const brief = ticketSummary(original + note);
+  expect(brief.drilled).toEqual([original]);
+  expect(brief.purpose).toBe("");
+  expect(brief.notesBody).toBe(note);
+  expect(brief.update).toBe(note.split("\n")[0]);
+});
+
+it("uses the canonical ref without a numeric prefix in a drawer with no link helper", async () => {
+  byId.A = detail({ ref: "APP-12" });
+  await open("A");
+  expect(screen.getByLabelText("Ticket").textContent).toContain("› APP-12");
+});
