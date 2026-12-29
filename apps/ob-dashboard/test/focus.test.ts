@@ -5,6 +5,7 @@ import { eq } from "../../cli/src/db/orm.ts";
 import { addLink, addTags, createItem } from "../../cli/src/items.ts";
 import { assignRef } from "../../cli/src/refs.ts";
 import { registerAgent } from "../../../platform/cli-coord/src/agent.ts";
+import { legTicketFor } from "../../../platform/cli-coord/src/agent-register.ts";
 import { freshDb, registerTestProject } from "../../cli/test/helpers.ts";
 import { focusIdentity, focusView } from "../src/server/focus-view.ts";
 
@@ -19,10 +20,10 @@ async function fixture() {
     await addTags(store, id, [tag]);
     return id;
   };
-  const leg = async (id: string | null, status: string, phase: string | null = null, ref = id!, repo = "demo", agentId: string | null = null) => {
+  const leg = async (id: string | null, status: string, phase: string | null = null, ref = id!, repo = "demo", agentId: string | null = null, trialLeg: "a" | "b" | null = null) => {
     await store.q.insert(store.t.spinoff).values({
       item_id: id, ticket_ref: ref, repo, agent_id: agentId, branch: "fixture", worktree: "",
-      status, phase, request_at: now.toISOString(), brief: "", mode: "interactive",
+      status, phase, trial_leg: trialLeg, request_at: now.toISOString(), brief: "", mode: "interactive",
     });
   };
   const current = async () => {
@@ -175,6 +176,25 @@ describe("Today’s Focus data", () => {
     expect(rows.find(r => r.id === legacy)?.label).toBe("Builder review");
     expect(rows.find(r => r.id === remote)?.label).toBe("Merged · closure pending");
     expect(rows).toHaveLength(5);
+  });
+
+  test("recognizes a request from trial leg B only with a matching live assignment", async () => {
+    const { store, make, leg, current } = await fixture();
+    await make("Focus for 2026-12-29: Review", "day-focus:alex");
+    const item = await make("Compare", "focus:alex");
+    const ref = await assignRef(store, item, "ALT");
+    await leg(item, "launched", "reviewing", ref, "demo", "first", "a");
+    await leg(item, "launched", "reviewing", ref, "demo", "second", "b");
+    const ticket = await legTicketFor(store, "second", ref.toLowerCase());
+    expect(ticket).toBe(`${ref.toLowerCase()}-b`);
+    await registerAgent(store, { id: "second", status: "needs-human", ticket, ttlS: 60 });
+    expect((await current()).rows).toMatchObject([{ id: item, section: "active", label: "Human intervention" }]);
+
+    const other = await make("Unrelated", "focus:other");
+    await leg(other, "launched", "reviewing", ref, "demo", "second");
+    expect((await current()).rows).toMatchObject([{ id: item, section: "review", label: "Builder review" }]);
+    await store.q.update(store.t.spinoff).set({ status: "merged" }).where(eq(store.t.spinoff.agent_id, "second"));
+    expect((await current()).rows).toMatchObject([{ id: item, section: "review", label: "Builder review" }]);
   });
 
   test("keeps review and QA statuses distinct from open work and ignores expired requests", async () => {

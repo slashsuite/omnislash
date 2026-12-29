@@ -7,6 +7,8 @@ import { isProjectHeld } from "../../../cli/src/project-status.ts";
 import { normalizeRef } from "../../../cli/src/refs.ts";
 import { isClosedStatus } from "../../../cli/src/status.ts";
 import { listAgents } from "../../../../platform/cli-coord/src/agent.ts";
+import { builderIdOf, legRef } from "../../../../platform/cli-coord/src/clean-repo.ts";
+import { ticketLeaseKey } from "../../../../platform/cli-coord/src/lease.ts";
 import { IN_FLIGHT } from "../../../../platform/cli-coord/src/spinoff-vocab.ts";
 import { heldPhase } from "../../../../platform/state-machine/src/spinoff-phase.ts";
 import { spikeAwaitsOwner } from "../../../../platform/cli-coord/src/spinoff-spike.ts";
@@ -100,32 +102,45 @@ async function activity(store: Store, eligible: Map<string, Project>, open: (Tic
   const t = store.t.spinoff;
   const [records, agents] = await Promise.all([
     store.q.select({
-      agent_id: t.agent_id, item_id: t.item_id, ticket_ref: t.ticket_ref, repo: t.repo, status: t.status, phase: t.phase, verdict: t.verdict,
+      agent_id: t.agent_id, branch: t.branch, trial_leg: t.trial_leg, item_id: t.item_id, ticket_ref: t.ticket_ref,
+      repo: t.repo, status: t.status, phase: t.phase, verdict: t.verdict,
     }).from(t).where(or(
       inArray(t.status, [...IN_FLIGHT]),
       and(eq(t.status, "merged"), or(inArray(t.item_id, ids), sql`${t.item_id} is null`)),
     )).orderBy(desc(t.id)),
     listAgents(store),
   ]);
+  const requests = new Map<string, string>();
+  for (const agent of agents) {
+    if (agent.ticket && (agent.status === "needs-human" || agent.status === "manual-review")) {
+      requests.set(agent.id, agent.ticket);
+    }
+  }
   const assignments = new Map<string, string | null>();
   for (const row of records) {
     const legacy = row.item_id ? null : resolve(row.ticket_ref);
     const project = legacy && eligible.get(projects.get(legacy)!);
     const id = row.item_id ?? (project && repoMatches(row.repo, project) ? legacy : null);
     // A reused ref on an agent cannot override the item recorded on its live assignment.
-    if (row.agent_id && row.status !== "merged") {
-      const previous = assignments.get(row.agent_id);
-      assignments.set(row.agent_id, previous === undefined || previous === id ? id : null);
+    if (row.status !== "merged") {
+      const agent = builderIdOf(row);
+      const previous = assignments.get(agent);
+      assignments.set(agent, previous === undefined || previous === id ? id : null);
+      // Registration gives leg B a separate lease ticket. Undo that spelling only for its live assignment.
+      const request = requests.get(agent);
+      if (request && row.trial_leg === "b" && row.status !== "pending" &&
+          ticketLeaseKey(request) === ticketLeaseKey(legRef(row.ticket_ref, "b"))) {
+        requests.set(agent, row.ticket_ref);
+      }
     }
     if (!id || !projects.has(id)) continue;
     const matches = legs.get(id) ?? [];
     matches.push({ ...row, phase: heldPhase(row.status, row.phase) });
     legs.set(id, matches);
   }
-  for (const agent of agents) {
-    if (!agent.ticket || (agent.status !== "needs-human" && agent.status !== "manual-review")) continue;
-    const id = resolve(agent.ticket);
-    if (id && (!assignments.has(agent.id) || assignments.get(agent.id) === id)) human.add(id);
+  for (const [agent, ticket] of requests) {
+    const id = resolve(ticket);
+    if (id && (!assignments.has(agent) || assignments.get(agent) === id)) human.add(id);
   }
   return { legs, human };
 }
