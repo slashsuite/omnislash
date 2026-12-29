@@ -348,3 +348,10 @@ it("preserves indented code after extracting the purpose", async () => {
   expect(screen.getByText(/## Fake heading/).closest("pre")?.textContent).toContain("example");
   expect(ticketSummary(example).remaining).toBe(example);
 });
+
+it("never removes a code prefix that matches a later purpose", () => {
+  const body = "## Summary\n\n    run --dry-run\n\nrun";
+  expect(ticketSummary(body)).toMatchObject({ purpose: "run", remaining: body });
+  expect(ticketSummary("## Drilled\nPrivate\n## **Summary**\nrun\n\n    run --dry-run").remaining)
+    .toBe("    run --dry-run");
+});

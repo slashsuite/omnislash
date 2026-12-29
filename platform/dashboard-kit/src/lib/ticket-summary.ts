@@ -50,7 +50,7 @@ export function ticketSummary(body: string) {
   const drilled: string[] = [];
   const success: string[] = [];
   const scope: string[] = [];
-  const rest: string[] = [];
+  const rest: [number, number][] = [];
   let purpose: Block | undefined;
   let next = "";
   let fallback: Block | undefined;
@@ -66,7 +66,7 @@ export function ticketSummary(body: string) {
       if (!technical && !criteria && section !== "scope") continue;
       const boundary = nodes.slice(i + 1).find(b => b.depth && (b.depth <= node.depth! || (!technical && name(b) === "drilled")));
       const limit = boundary ? start(boundary) : original.length;
-      rest.push(original.slice(cursor, start(node)));
+      rest.push([cursor, start(node)]);
       if (original.slice(end(node), limit).trim()) {
         (technical ? drilled : criteria ? success : scope).push(original.slice(start(node), limit));
       }
@@ -80,19 +80,23 @@ export function ticketSummary(body: string) {
     else if (/^next( step)?$/.test(section)) next ||= paragraph;
     else fallback ??= node;
   }
-  rest.push(original.slice(cursor));
+  rest.push([cursor, original.length]);
   const preview = purpose ?? fallback;
   const first = preview ? original.slice(start(preview), end(preview)).trim() : "";
   const definitions = nodes.filter(n => n.type === "definition").map(n => body.slice(start(n), end(n))).join("\n");
   const notesBody = body.slice(originalEnd);
   const latest = notes.at(-1);
-  // Leading spaces on a nonblank line can mark an indented code block.
-  const skipBlankLines = (source: string) => source.replace(/^(?:[ \t]*\r?\n)+/, "");
-  let remaining = skipBlankLines(rest.join("\n\n"));
-  if (first && first.length <= 260) {
-    const prefix = remaining.match(/^#{1,6} +(summary|outcome|purpose)\s+/i)?.[0] ?? "";
-    if (remaining.startsWith(prefix + first)) remaining = skipBlankLines(remaining.slice(prefix.length + first.length));
-  }
+  // Only remove a leading preview by its parsed position. An earlier code
+  // example may start with the same text as the chosen paragraph.
+  const previous = preview && nodes[nodes.indexOf(preview) - 1];
+  const heading = previous?.type === "heading" && preview === purpose ? previous : undefined;
+  const remaining = rest.map(([from, to]) => {
+    if (preview && first.length <= 260 && start(preview) >= from && end(preview) <= to) {
+      const prefix = original.slice(from, start(heading ?? preview));
+      if (!prefix.trim()) return original.slice(end(preview), to);
+    }
+    return original.slice(from, to);
+  }).join("\n\n").replace(/^(?:[ \t]*\r?\n)+/, "");
   return {
     purpose: first, next, drilled, success, scope, definitions, remaining: remaining.trim() ? remaining : "", notesBody,
     update: latest && body.slice(latest.index).split(/\r?\n/)[0],
