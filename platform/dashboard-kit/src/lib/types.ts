@@ -151,6 +151,8 @@ export interface TicketRow {
 }
 
 export interface TicketProgress {
+  complexity?: number | null;
+  tier?: string | null;
   phase: string | null;
   verdict: string | null;
   reason: string | null;

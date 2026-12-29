@@ -521,6 +521,7 @@ async function seedTicketViews(store: Store, reset: boolean) {
   await recordDecision(store, member, "queued", "building", { actor: "Alex", note: "Reproduce the expired session." });
   await store.q.insert(store.t.spinoff).values({
     ticket_ref: await ref(member), item_id: member, repo: QUEUE_PROJECT, agent_id: "Alex", branch: "session",
+    complexity: 7, tier: "complex", effort: "medium",
     worktree: "", mode: "interactive", brief: "", status: "launched", request_at: "2026-01-01T00:00:00.000Z",
   });
   return { body, member: await ref(member), parent: await ref(parent), sibling: await ref(sibling) };

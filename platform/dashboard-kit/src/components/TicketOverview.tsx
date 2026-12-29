@@ -59,6 +59,15 @@ function Epic({ epic, href }: { epic: NonNullable<TicketContext["epic"]>; href: 
   </>;
 }
 
+function dispatchRating(current: TicketContext["current"] | undefined) {
+  if (!current) return "Complexity unavailable";
+  const { complexity, tier } = current;
+  const score = complexity && Number.isInteger(complexity) && complexity >= 1 && complexity <= 10 ? complexity : null;
+  if (!score && !tier) return "Complexity not recorded";
+  if (!score) return "Complexity · " + tier + " (score not recorded)";
+  return "Dispatch complexity " + score + "/10 (" + (tier || "tier not recorded") + ")";
+}
+
 function Progress({ detail, recorded }: { detail: ItemDetail; recorded: ReactNode }) {
   const current = detail.context?.current;
   const closed = detail.closed_at || ["done", "merged", "archived"].includes(detail.status);
@@ -121,6 +130,7 @@ export function TicketOverview({ detail, ticketHref, page, epic, children }: {
         {!closed && current?.phase && <strong className="text-indigo-700 dark:text-indigo-300">● {label(current.phase)}</strong>}
         <Pill tone={closed ? "positive" : detail.status === "blocked" ? "danger" : "neutral"}>{label(detail.status)}</Pill>
         <span>{label(detail.effective_priority)} priority</span>
+        <strong>{dispatchRating(current)}</strong>
         {!!owner && <span>Owner · {owner}</span>}
         {!!assignee && <span>Assigned to {assignee}</span>}
         {!closed && current?.verdict && <span>Verdict · {label(current.verdict)}</span>}

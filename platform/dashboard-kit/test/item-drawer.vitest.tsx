@@ -258,3 +258,17 @@ describe("ticket overview", () => {
     expect(rows[0]).toMatchObject({ actor: "Jo", reason: "Checked", ts });
   });
 });
+
+it.each([
+  [7, "complex", "Dispatch complexity 7/10 (complex)"],
+  [null, "complex", "Complexity · complex (score not recorded)"],
+  [4, null, "Dispatch complexity 4/10 (tier not recorded)"],
+  [null, null, "Complexity not recorded"],
+] as const)("shows only recorded complexity fields for %s and %s", async (complexity, tier, expected) => {
+  byId.A = detail({ effective_priority: "urgent", context: { parents: [], epic: null, current: {
+    complexity, tier, phase: null, verdict: null, reason: null, blockers: [], decision: null, agent: null,
+  } } });
+  await open("A");
+  expect(screen.getByText(expected)).toBeTruthy();
+  expect(screen.queryByText(/raised from|original estimate/i)).toBeNull();
+});

@@ -45,11 +45,13 @@ test("read the technical details, visit the epic and sibling, then return to the
     if (process.env.TICKET_CAPTURES) await page.screenshot({ animations: "disabled", scale: "css", path: process.env.TICKET_CAPTURES + "/" + info.project.name + "-" + name + ".png" });
   };
   await expect(drawer.getByText("Next step")).toBeVisible();
+  await expect(drawer.getByText("Dispatch complexity 7/10 (complex)")).toBeVisible();
   await capture("drawer");
   await disclosure(page, drawer, fixture.body);
   await drawer.getByRole("link", { name: fixture.member, exact: true }).click();
   await expect(page).toHaveURL("/tickets/" + fixture.member);
   await expect(main.getByRole("heading", { name: QUEUE_SEED[0].title })).toBeVisible();
+  await expect(main.getByText("Dispatch complexity 7/10 (complex)")).toBeVisible();
   await capture("ticket");
   if (process.env.TICKET_CAPTURES) {
     for (const text of ["Keep people signed in", "Next step", "For you"]) console.log(info.project.name, text, await main.getByText(text).boundingBox());
@@ -66,6 +68,8 @@ test("read the technical details, visit the epic and sibling, then return to the
   await main.getByRole("link", { name: QUEUE_SEED[2].title }).click();
   await expect(page).toHaveURL("/tickets/" + fixture.sibling);
   await expect(main.getByText("Drilled (technical details)")).toHaveCount(0);
+  await expect(main.getByText("Complexity not recorded")).toBeVisible();
+  await capture("unrated-ticket");
   await page.goBack();
   await expect(main.getByText("0 of 2 tickets complete")).toBeVisible();
   await main.getByRole("link", { name: "Epics", exact: true }).click();
@@ -74,4 +78,7 @@ test("read the technical details, visit the epic and sibling, then return to the
   await expect(main.getByRole("link", { name: QUEUE_SEED[3].title })).toBeVisible();
   await main.getByRole("link", { name: "Queue", exact: true }).click();
   await expect(page).toHaveURL("/queue?team=slash");
+  await page.getByRole("row", { name: QUEUE_SEED[2].title, exact: true }).getByRole("button", { name: fixture.sibling }).click();
+  await expect(drawer.getByText("Complexity not recorded")).toBeVisible();
+  await capture("unrated-drawer");
 });

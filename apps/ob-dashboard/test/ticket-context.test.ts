@@ -90,3 +90,21 @@ test("the latest dispatch follows stable identity and an enriched guarded write 
   await closeItem(store, member);
   expect((await read(member)).current).toMatchObject({ phase: null, decision: null, blockers: [] });
 });
+
+test("the recorded dispatch score survives closure without importing its assignment or inferring an urgent raise", async () => {
+  const { store, make, read } = await world();
+  const id = await make("Rated");
+  const ref = await assignRef(store, id, "APP");
+  const dispatch = (complexity: number | null, tier: string | null) => store.q.insert(store.t.spinoff).values({
+    item_id: id, ticket_ref: ref, status: "merged", agent_id: "Previous", request_at: "t", repo: "garden",
+    worktree: "", branch: "rated", mode: "interactive", brief: "", complexity, tier, effort: "medium",
+  });
+  expect((await read(id)).current).toMatchObject({ complexity: null, tier: null });
+  await dispatch(null, "simple");
+  expect((await read(id)).current).toMatchObject({ complexity: null, tier: "simple" });
+  await dispatch(6, null);
+  expect((await read(id)).current).toMatchObject({ complexity: 6, tier: null });
+  await dispatch(7, "complex");
+  await closeItem(store, id);
+  expect((await read(id)).current).toMatchObject({ complexity: 7, tier: "complex", phase: null, agent: null });
+});
