@@ -1,0 +1,107 @@
+import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import type { ItemDetail } from "./types.ts";
+
+interface Block {
+  type: string;
+  depth?: number;
+  position: { start: { offset: number }; end: { offset: number } };
+  children?: { value?: string }[];
+}
+
+// Use the renderer's own GFM parser. Only root children can delimit sections.
+// Offsets refer to the original string, including CRLF and fenced examples.
+function blocks(body: string) {
+  const result: Block[] = [];
+  Markdown({ children: body, remarkPlugins: [remarkGfm, () => (tree: unknown) => {
+    const root = tree as { children: Block[] };
+    result.push(...root.children);
+    root.children = [];
+  }] });
+  return result;
+}
+
+export function ticketSummary(body: string) {
+  const nodes = blocks(body);
+  const start = (b: Block) => b.position.start.offset;
+  const end = (b: Block) => b.position.end.offset;
+  const name = (b: Block) => b.children?.map(c => c.value).join("").trim().toLowerCase();
+  const notes = [...body.matchAll(/^\[\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z\] /gm)]
+    .filter(m => !nodes.some(n => ["code", "html", "blockquote"].includes(n.type) && start(n) <= m.index && end(n) > m.index));
+  const originalEnd = notes[0]?.index ?? body.length;
+  const drilled: string[] = [];
+  const success: string[] = [];
+  const scope: string[] = [];
+  const rest: string[] = [];
+  const updates: string[] = [];
+  const keep = (from: number, to: number) => {
+    if (from < originalEnd) rest.push(body.slice(from, Math.min(to, originalEnd)));
+    if (to > originalEnd) updates.push(body.slice(Math.max(originalEnd, from), to));
+  };
+  let purpose: Block | undefined;
+  let next = "";
+  let fallback: Block | undefined;
+  let cursor = 0;
+  let section = "";
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i]!;
+    if (start(node) < cursor) continue;
+    if (node.type === "heading") {
+      section = name(node) ?? "";
+      const technical = section === "drilled";
+      const criteria = /^(done when|acceptance criteria|success criteria|completion criteria|what success looks like)$/.test(section);
+      if (!technical && (start(node) >= originalEnd || !(criteria || section === "scope"))) continue;
+      const boundary = nodes.slice(i + 1).find(b => b.depth && (b.depth <= node.depth! || (!technical && name(b) === "drilled")));
+      const limit = Math.min(boundary ? start(boundary) : body.length, technical ? body.length : originalEnd);
+      keep(cursor, start(node));
+      if (body.slice(end(node), limit).trim()) {
+        (technical ? drilled : criteria ? success : scope).push(body.slice(start(node), limit));
+      }
+      cursor = limit;
+      continue;
+    }
+    if (node.type !== "paragraph" || start(node) >= originalEnd) continue;
+    const paragraph = body.slice(start(node), Math.min(end(node), originalEnd)).trim();
+    if (!paragraph) continue;
+    if (/^(summary|outcome|purpose)$/.test(section)) purpose ??= node;
+    else if (/^next( step)?$/.test(section)) next ||= paragraph;
+    else fallback ??= node;
+  }
+  keep(cursor, body.length);
+  const preview = purpose ?? fallback;
+  const first = preview ? body.slice(start(preview), Math.min(end(preview), originalEnd)).trim() : "";
+  const definitions = nodes.filter(n => n.type === "definition").map(n => body.slice(start(n), end(n))).join("\n");
+  const notesBody = updates.join("\n\n").trim();
+  const latest = notes.at(-1);
+  let remaining = rest.join("\n\n").trim();
+  if (first && first.length <= 260) {
+    const prefix = remaining.match(/^#{1,6} +(summary|outcome|purpose)\s+/i)?.[0] ?? "";
+    if (remaining.startsWith(prefix + first)) remaining = remaining.slice(prefix.length + first.length).trim();
+  }
+  return {
+    purpose: first, next, drilled, success, scope, definitions, remaining, notesBody,
+    update: latest && notesBody.includes(latest[0]) ? body.slice(latest.index).split(/\r?\n/)[0] : undefined,
+  };
+}
+
+export function label(value: string) {
+  return value.replaceAll("_", " ").replace(/^./, s => s.toUpperCase());
+}
+
+// Both feeds are newest first, with the same event-id tie break. Replace matching
+// events one for one, keeping the relative order of other events in the same ms.
+export function activity(detail: ItemDetail) {
+  const decisions = [...(detail.decisions ?? [])];
+  const describe = (d: typeof decisions[number]) => ({
+    ts: d.ts, actor: d.who,
+    text: (d.kind === "priority" ? "Priority · " : "") + label(d.from) + " → " + label(d.to),
+    reason: [d.note, d.event, d.spinoff_row == null ? null : "Run " + d.spinoff_row].filter(Boolean).join(" · "),
+  });
+  const rows = detail.events.map(e => {
+    const index = e.source === "ob" ? decisions.findIndex(d => d.ts === e.ts &&
+      e.type === (d.kind === "priority" ? "priority_change" : "transition")) : -1;
+    if (index >= 0) return describe(decisions.splice(index, 1)[0]!);
+    return { ts: e.ts, actor: e.actor, text: label(e.type ?? e.source ?? "Event"), reason: [e.source, e.cause].filter(Boolean).join(" · ") };
+  });
+  return [...rows, ...decisions.map(describe)].sort((a, b) => b.ts.localeCompare(a.ts));
+}

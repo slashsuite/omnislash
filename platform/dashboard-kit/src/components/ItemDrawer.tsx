@@ -4,7 +4,6 @@ import {
   Button,
   ButtonGroup,
   Callout,
-  Caption,
   Cluster,
   Divider,
   Drawer,
@@ -12,13 +11,12 @@ import {
   Input,
   KeyValue,
   KeyValueList,
-  MetaList,
   Overline,
   Pill,
   Stack,
   TextLink,
 } from "@slashsuite/ui-react";
-import { TicketMarkdown } from "./TicketMarkdown.tsx";
+import { TicketOverview } from "./TicketOverview.tsx";
 import { fmtDateTime } from "../lib/localTime.ts";
 import type { ItemDetail } from "../lib/types.ts";
 
@@ -222,14 +220,6 @@ function ItemDrawerBody({ itemId, ticketHref, onClose, getItem, transitionItem, 
       }
     >
       <Stack gap="md">
-        <MetaList>
-          {ticketHref && detail ? (
-            <TextLink href={ticketHref(detail.ref ?? detail.id)}>{detail.ref ?? "#" + detail.id}</TextLink>
-          ) : <span>#{itemId}</span>}
-          {detail && <span>{detail.type}</span>}
-          {detail?.kind && <span>{detail.kind}</span>}
-        </MetaList>
-
         {err && (
           <Callout tone="danger">{err}</Callout>
         )}
@@ -240,7 +230,9 @@ function ItemDrawerBody({ itemId, ticketHref, onClose, getItem, transitionItem, 
   );
 }
 
-export function ItemDetails({ detail, ticketHref }: {
+export function ItemDetails({ detail, ticketHref, page = false, epic = false }: {
+  page?: boolean;
+  epic?: boolean;
   detail: ItemDetail;
   ticketHref?: ((id: string) => string) | undefined;
 }) {
@@ -248,14 +240,9 @@ export function ItemDetails({ detail, ticketHref }: {
   const fields = Object.entries(detail.detail ?? {}).filter(([k, v]) =>
     k !== "item_id" && k !== "pr_url" && v !== null && v !== undefined && v !== "");
   return (
-    <>
-      {/* Fields */}
+    <TicketOverview key={detail.id} detail={detail} ticketHref={ticketHref} page={page} epic={epic}>
       <KeyValueList align="start">
-        <KeyValue label="status">
-          <Pill tone={detail.status === "blocked" ? "danger" : detail.status === "done" ? "positive" : "neutral"}>
-            {detail.status}
-          </Pill>
-        </KeyValue>
+        <KeyValue label="type">{[detail.type, detail.kind].filter(Boolean).join(" · ")}</KeyValue>
         <KeyValue label="priority">
           {detail.raised_by
             ? `${detail.effective_priority} (raised from ${detail.priority ?? "derived"}: blocks ${detail.raised_by})`
@@ -289,33 +276,6 @@ export function ItemDetails({ detail, ticketHref }: {
         </TextLink>
       )}
 
-      <Stack gap="xs">
-        <Overline as="h3" tone="muted">Pull requests</Overline>
-        {detail.prs.length === 0 ? <Text tone="muted">No pull requests</Text> : (
-          <Stack as="ul" gap="xs">
-            {detail.prs.map((p, index) => {
-              const [repo, number] = p.pr.includes("#") ? p.pr.split("#") : ["", p.pr];
-              return (
-                <li key={p.url ?? `${p.pr}-${index}`}>
-                  <Cluster gap="xs">
-                    {repo && <Text as="span">{repo}</Text>}
-                    {p.url ? <TextLink href={p.url} external>#{number}</TextLink> : <Text as="span" strong>#{number}</Text>}
-                    {p.latest_type && <Caption as="span">{p.latest_type}</Caption>}
-                  </Cluster>
-                </li>
-              );
-            })}
-          </Stack>
-        )}
-      </Stack>
-
-      {detail.body && (
-        <Stack gap="xs">
-          <Overline as="h3" tone="muted">Body</Overline>
-          <TicketMarkdown body={detail.body} ticketHref={ticketHref} />
-        </Stack>
-      )}
-
       {fields.length > 0 && (
         <Stack gap="xs">
           <Overline as="h3" tone="muted">Detail</Overline>
@@ -343,23 +303,6 @@ export function ItemDetails({ detail, ticketHref }: {
         </Stack>
       )}
 
-      {detail.events.length > 0 && (
-        <Stack gap="xs">
-          <Overline as="h3" tone="muted">Activity</Overline>
-          <Stack as="ul" gap="xs">
-            {detail.events.map((e) => (
-              <li key={e.id}>
-                <Cluster gap="xs" align="baseline">
-                  <Caption as="span" numeric>{stamp(e.ts)}</Caption>
-                  {e.source && <Pill>{e.source}</Pill>}
-                  <Text as="span">{e.type}</Text>
-                  {e.actor && <Caption as="span">by {e.actor}</Caption>}
-                </Cluster>
-              </li>
-            ))}
-          </Stack>
-        </Stack>
-      )}
-    </>
+    </TicketOverview>
   );
 }

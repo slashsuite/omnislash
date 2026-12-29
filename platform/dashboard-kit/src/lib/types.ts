@@ -143,7 +143,41 @@ interface ItemDetailLinear {
   cached_state: string | null;
 }
 
+export interface TicketRow {
+  id: string;
+  ref: string | null;
+  title: string;
+  status: string;
+}
+
+export interface TicketProgress {
+  phase: string | null;
+  verdict: string | null;
+  reason: string | null;
+  agent: string | null;
+  blockers: string[];
+  decision: "owner" | "merge" | null;
+}
+
+export interface TicketContext {
+  current: TicketProgress;
+  parents: TicketRow[];
+  epic: { done: number; members: (TicketRow & TicketProgress)[] } | null;
+  directory?: TicketRow[];
+}
+
 export interface ItemDetail {
+  context?: TicketContext;
+  decisions?: {
+    kind: "transition" | "priority";
+    ts: string;
+    who: string;
+    from: string;
+    to: string;
+    note: string | null;
+    spinoff_row: number | null;
+    event: string | null;
+  }[];
   id: string;
   ref?: string | null;
   type: string;

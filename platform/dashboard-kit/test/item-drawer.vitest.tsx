@@ -6,6 +6,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // OB-2204: the drawer takes its three server functions as props, so these are plain stubs, not a module mock.
+import { activity, ticketSummary } from "../src/lib/ticket-summary.ts";
 import { ItemDrawer } from "../src/components/ItemDrawer.tsx";
 import type { ItemDetail } from "../src/lib/types.ts";
 
@@ -170,7 +171,7 @@ describe("start, close and rank go through the passed functions", () => {
 
     await act(async () => void fireEvent.click(btn("Start")));
     expect(transitionItem).toHaveBeenLastCalledWith({ data: { id: "S", action: "start" } });
-    expect(await screen.findByText("in_progress")).toBeTruthy();
+    expect(await screen.findByText("In progress")).toBeTruthy();
 
     await act(async () => void fireEvent.click(btn("Close")));
     expect(transitionItem).toHaveBeenLastCalledWith({ data: { id: "S", action: "close" } });
@@ -183,25 +184,77 @@ describe("start, close and rank go through the passed functions", () => {
 });
 
 describe("ticket pull requests", () => {
-  it("links short numbers beside their repositories above the body", async () => {
+  it("links short numbers beside their repositories in evidence", async () => {
     const url = "https://github.com/acme/web/pull/43";
     byId.A = detail({ body: "Release notes", detail: { pr_url: url }, prs: [
       { pr: "acme/web#43", url, latest_type: "land", ts: null },
       { pr: "acme/api#43", url: null, latest_type: "review", ts: null },
     ] });
     await open("A");
+    fireEvent.click(screen.getByText("Evidence · Pull requests"));
     const link = screen.getByRole("link", { name: "#43" });
     expect(link.getAttribute("href")).toBe(url);
     expect(link.closest("li")?.textContent).toContain("acme/web");
     expect(screen.getByText("acme/api").closest("li")?.textContent).toContain("#43");
     expect(screen.queryByText(url)).toBeNull();
-    expect(link.compareDocumentPosition(screen.getByText("Release notes")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(link.compareDocumentPosition(screen.getByText("Release notes")) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
   });
 
-  it("keeps an explicit empty list", async () => {
+  it("omits empty evidence", async () => {
     byId.A = detail({});
     await open("A");
-    expect(screen.getByRole("heading", { name: "Pull requests" })).toBeTruthy();
-    expect(screen.getByText("No pull requests")).toBeTruthy();
+    expect(screen.queryByText(/Pull requests/i)).toBeNull();
+  });
+});
+
+describe("ticket overview", () => {
+  const current = { phase: "building", agent: "Ali", reason: null, verdict: null, blockers: [], decision: null };
+  const context = { current, parents: [], epic: null };
+  it("keeps the technical section intact and never takes a preview from a note or example", async () => {
+    const technical = ["## Drilled", "Private instructions", "### Example", "~~~", "## Done when", "~~~",
+      "> ## Summary", "#### Nested", "- Last example", ""].join("\r\n");
+    const body = technical + "## Done when\r\n- [x] Tested\r\n- [ ] Pending\r\n[2026-01-01T00:00:00.000Z] Merge now";
+    const brief = ticketSummary(body);
+    expect(brief.drilled).toEqual([technical]);
+    expect(brief.purpose).toBe("");
+    expect(brief.update).toContain("Merge now");
+    byId.A = detail({ body });
+    await open("A");
+    expect(screen.getByText("Decision status unavailable")).toBeTruthy();
+    expect(screen.getByText("Drilled (technical details)").closest("details")?.open).toBe(false);
+    const boxes = screen.getAllByRole("checkbox") as HTMLInputElement[];
+    expect(boxes.map(b => [b.checked, b.disabled])).toEqual([[true, true], [false, true]]);
+    expect(byId.A.body).toBe(body);
+    expect(ticketSummary("## Drilled\n\n## Done when\nYes").drilled).toEqual([]);
+    expect(ticketSummary("Legacy\n[2026-02-01T00:00:00.000Z] New\n## Summary\nOld action").purpose).toBe("Legacy");
+  });
+
+  it("keeps the lifecycle separate from work in flight and gives closure precedence after a write", async () => {
+    byId.A = detail({ context, valid_next: ["done"] });
+    transitionItem.mockResolvedValue(detail({ context, status: "done", tags: ["needs-owner"] }));
+    await open("A");
+    expect(screen.getByText("Open")).toBeTruthy();
+    expect(screen.getByText("Assigned to Ali")).toBeTruthy();
+    expect(screen.getByText("● Building")).toBeTruthy();
+    await act(async () => void fireEvent.click(btn("Close")));
+    expect(screen.getByText("No open decision")).toBeTruthy();
+    expect(screen.queryByText("● Building")).toBeNull();
+  });
+
+  it("shows the blocker alongside a pending owner decision", async () => {
+    byId.A = detail({ context: { ...context, current: { ...current, blockers: ["Awaiting permit"], decision: "owner" } } });
+    await open("A");
+    expect(screen.getByText("Blocked by Awaiting permit")).toBeTruthy();
+    expect(screen.getByText("Owner decision needed")).toBeTruthy();
+  });
+
+  it("interleaves tied transitions with unrelated activity exactly once", () => {
+    const ts = "2026-11-01T00:00:00Z";
+    const event = { ts, type: "transition", source: "ob", actor: "Jo", cause: null };
+    const d = { kind: "transition" as const, ts, who: "Jo", from: "open", to: "ready", note: "Checked", event: null, spinoff_row: null };
+    const rows = activity(detail({ events: [{ ...event, id: 3 }, { ...event, id: 2, source: "git" }, { ...event, id: 1 }],
+      decisions: [{ ...d, from: "ready", to: "done" }, d] }));
+    expect(rows.map(r => r.text)).toEqual(["Ready → Done", "Transition", "Open → Ready"]);
+    expect(rows[0]).toMatchObject({ actor: "Jo", reason: "Checked", ts });
   });
 });

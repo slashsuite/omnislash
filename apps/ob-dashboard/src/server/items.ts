@@ -3,7 +3,8 @@ import { getRequest } from "@tanstack/react-start/server";
 import { buildStatus } from "../../../cli/src/commands/status.ts";
 import { getItem as findItem } from "../../../cli/src/items.ts";
 import { itemDetail } from "../../../cli/src/detail.ts";
-import { refsFor, resolveItemId } from "../../../cli/src/refs.ts";
+import { enrichTicket } from "./ticket-context.ts";
+import { resolveItemId } from "../../../cli/src/refs.ts";
 import { TRANSITIONS, type TransitionAction } from "../../../../platform/dashboard-kit/src/server/item-transition.ts";
 import { projectGroups, type ProjectGroup } from "../../../../platform/dashboard-kit/src/server/groups.ts";
 import { queueView, type QueueView } from "../../../../platform/dashboard-kit/src/server/queue.ts";
@@ -69,23 +70,21 @@ export const getHome = createServerFn({ method: "GET" }).handler(async (): Promi
 
 /** A missing ticket is a normal 404. Store failures still reach the route error boundary. */
 export const getTicket = createServerFn({ method: "GET" })
-  .validator((d: { id: string }) => ({ id: needId(d) }))
+  .validator((d: { id: string; directory?: string }) => ({ id: needId(d), directory: d.directory }))
   .handler(async ({ data }): Promise<ItemDetail | null> => {
     const store = await providedStore();
     const row = await findItem(store, data.id);
     if (!row) return null;
-    const detail = await itemDetail(store, row.id);
-    const refs = await refsFor(store, detail.links.map((link) => link.other));
-    return {
-      ...detail,
-      links: detail.links.map((link) => ({ ...link, other: refs.get(link.other) ?? link.other })),
-    };
+    return enrichTicket(store, await itemDetail(store, row.id), data.directory);
   });
 
 /** The drawer's `ob show`-level detail for one item. Read-only. */
 export const getItem = createServerFn({ method: "GET" })
   .validator((d: { id: string }) => ({ id: needId(d) }))
-  .handler(async ({ data }): Promise<ItemDetail> => await itemDetail(await providedStore(), await idOf(data.id)));
+  .handler(async ({ data }): Promise<ItemDetail> => {
+    const store = await providedStore();
+    return enrichTicket(store, await itemDetail(store, await idOf(data.id)));
+  });
 
 /** Move an item (start|ready|block|unblock|move|close|reopen). A bad move throws and the drawer shows it. */
 export const transitionItem = createServerFn({ method: "POST" })
@@ -101,7 +100,7 @@ export const transitionItem = createServerFn({ method: "POST" })
   })
   .handler(async ({ data }): Promise<ItemDetail> => {
     const w = await writeFor(data);
-    return await transitionItemWrite(w.ctx, w.data);
+    return enrichTicket(await w.ctx.store(), await transitionItemWrite(w.ctx, w.data));
   });
 
 /** Rank an item into Today: an explicit rank, or the next slot when the rank is blank. */
@@ -113,7 +112,7 @@ export const setTodayRank = createServerFn({ method: "POST" })
   })
   .handler(async ({ data }): Promise<ItemDetail> => {
     const w = await writeFor(data);
-    return await setTodayRankWrite(w.ctx, w.data);
+    return enrichTicket(await w.ctx.store(), await setTodayRankWrite(w.ctx, w.data));
   });
 
 // OS-25: the Queue page's read and its two writes.
@@ -158,5 +157,5 @@ export const setPriority = createServerFn({ method: "POST" })
   })
   .handler(async ({ data }): Promise<ItemDetail> => {
     const w = await writeFor(data);
-    return await setPriorityWrite(w.ctx, w.data);
+    return enrichTicket(await w.ctx.store(), await setPriorityWrite(w.ctx, w.data));
   });
