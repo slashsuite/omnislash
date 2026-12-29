@@ -78,7 +78,7 @@ server printouts and stay as they are. If the ufw rule for the range is missing,
 the model the architect's **complexity score** picked (the builder range's route, `ob models get builder.<from>-<to>`, on the T3
 project's own provider; `ob spinoff show <row>` prints both). If the job turns out bigger than its score (a
 design call, a migration, a lease race the brief did not mention), say so and stamp `needs-human` rather
-than pushing through; the architect re-dispatches at a higher `--complexity`. An urgent ticket always builds at complexity 7 or more, whatever `--complexity` named, so a builder on an urgent ticket is on the top range (a thread that was already open keeps the model it opened with, and the launch says so). The owner steers you there. The old headless launcher and the drain
+than pushing through; the architect re-dispatches at a higher `--complexity`. Priority determines queue order. Rate difficulty independently, including on urgent and critical tickets. A priority change alone never calls for a different model or effort. Keep the current thread and its settings. The owner steers you there. The old headless launcher and the drain
 daemon are gone: `ob spinoff <ref>` opens your thread in the same invocation. The rules that used to guard the
 release instance are moot. The general one stands: never kill or relaunch a process you did not start, and
 never `ob lease release <resource> --force` a live holder.
