@@ -1,5 +1,8 @@
-import { and, eq, exists, isNull, or, sql } from "drizzle-orm";
+import { and, eq, exists, isNull, lt, or, sql } from "drizzle-orm";
 import type { Store } from "./db/store.ts";
+
+// PostgreSQL integer is signed int4. Keep both stores in the same range.
+const maxRevision = 2_147_483_647;
 
 type Scope = { projectId: string; itemId?: string };
 type Hold = { start: string; end: string; exceptions?: readonly Scope[] };
@@ -19,7 +22,7 @@ function teamId(name: string) {
 function utc(value: string) {
   const canonical = typeof value === "string" ? value.replace(/(T\d\d:\d\d:\d\d)Z$/, "$1.000Z") : "";
   const date = new Date(canonical);
-  if (!Number.isFinite(date.getTime()) || date.toISOString() !== canonical) throw new Error("Invalid UTC instant");
+  if (!/^\d{4}-/.test(canonical) || !Number.isFinite(date.getTime()) || date.toISOString() !== canonical) throw new Error("Invalid UTC instant");
   return canonical;
 }
 
@@ -79,7 +82,7 @@ export async function automationRestriction(store: Store, team: string, role: st
     .where(eq(t.team.name, teamId(team))).limit(1);
   if (!row) throw new Error("Unknown team");
   if (row.lock) return "restart";
-  const at = now.toISOString();
+  const at = utc(now.toISOString());
   return row.start && row.end && row.start <= at && at < row.end && !row.exception ? "hold" : null;
 }
 
@@ -92,8 +95,8 @@ export async function architectActivity({ q, t }: Store, team: string) {
   return { revision, idleRevision: row.idleRevision, idle: row.idleRevision === revision };
 }
 
-export function reportArchitectIdle(store: Store, team: string, observed: number) {
-  if (!Number.isSafeInteger(observed) || observed < 0) throw new Error("Invalid observation");
+export async function reportArchitectIdle(store: Store, team: string, observed: number) {
+  if (!Number.isSafeInteger(observed) || observed < 0 || observed > maxRevision) throw new Error("Invalid observation");
   return store.txn("report architect idle", async ({ q, t }) => {
     const a = t.architectActivity;
     await q.insert(a).values({ team: teamId(team) }).onConflictDoNothing();
@@ -114,7 +117,9 @@ export function recordArchitectWork(store: Store, team: string, source: string, 
       .values({ team, source: identifier(source), transition: identifier(transition) })
       .onConflictDoNothing().returning({ team: t.architectEvent.team });
     if (!accepted.length) return false;
-    await q.update(a).set({ revision: sql`${a.revision} + 1` }).where(eq(a.team, team));
+    const advanced = await q.update(a).set({ revision: sql`${a.revision} + 1` })
+      .where(and(eq(a.team, team), lt(a.revision, maxRevision))).returning({ revision: a.revision });
+    if (!advanced.length) throw new Error("Work revision exhausted");
     await persist(tx);
     return true;
   });

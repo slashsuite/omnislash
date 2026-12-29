@@ -78,6 +78,7 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
       };
       const accept = (db: Store) => recordArchitectWork(db, "alpha", "queue", "one", persist);
       expect(await observe(reader)).toEqual(empty);
+      await expect(reportArchitectIdle(reader, "alpha", 2_147_483_648)).rejects.toThrow("Invalid observation");
       expect(await reportArchitectIdle(reader, "alpha", 0)).toBe("accepted");
       expect((await observe(writer)).idle).toBe(true);
       await expect(recordArchitectWork(writer, "alpha", "queue", "one", async tx => {
@@ -101,6 +102,10 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
       expect(await accept(db)).toBe(false);
       expect(await db.q.select().from(db.t.skillCursor)).toHaveLength(1);
       expect(await observe(db)).toEqual({ revision: 3, idleRevision: 3, idle: true });
+      await db.q.update(db.t.architectActivity).set({ revision: 2_147_483_647 })
+        .where(eq(db.t.architectActivity.team, "alpha"));
+      await expect(recordArchitectWork(db, "alpha", "queue", "overflow", noop)).rejects.toThrow("Work revision exhausted");
+      expect(await db.q.select().from(db.t.architectEvent).where(eq(db.t.architectEvent.transition, "overflow"))).toHaveLength(0);
       await expect(recordArchitectWork(db, "alpha", "", "two", noop)).rejects.toThrow();
       await expect(recordArchitectWork(db, "alpha", "queue", " ", noop)).rejects.toThrow();
       await expect(recordArchitectWork(db, "unknown", "queue", "one", noop)).rejects.toThrow();
@@ -130,7 +135,7 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
       expect(await check({ ...whole, itemId: "42" })).toBe("hold");
       expect(await automationRestriction(reader, "beta", "architect", ticket, new Date(start))).toBeNull();
       expect(await automationRestriction(reader, "alpha", "sentinel", undefined, new Date(start))).toBeNull();
-      for (const invalid of ["bad", "2026-02-30T00:00:00Z", end, "2027-01-01T00:00:00Z"]) {
+      for (const invalid of ["+010000-01-01T00:00:00.000Z", "bad", "2026-02-30T00:00:00Z", end, "2027-01-01T00:00:00Z"]) {
         await expect(updateArchitectPolicy(reader, "alpha", { hold: { start: invalid, end } })).rejects.toThrow();
       }
       for (const scope of [{ projectId: "*" }, { projectId: "foreign" }, { projectId: "missing" },
