@@ -6,7 +6,8 @@ interface Block {
   type: string;
   depth?: number;
   position: { start: { offset: number }; end: { offset: number } };
-  children?: { value?: string }[];
+  value?: string;
+  children?: Block[];
 }
 
 // Use the renderer's own GFM parser. Only root children can delimit sections.
@@ -21,13 +22,24 @@ function blocks(body: string) {
   return result;
 }
 
+function headingText(node: Block): string {
+  return node.value ?? node.children?.map(headingText).join("") ?? "";
+}
+
 export function ticketSummary(body: string) {
   const document = blocks(body);
   const start = (b: Block) => b.position.start.offset;
   const end = (b: Block) => b.position.end.offset;
-  const name = (b: Block) => b.children?.map(c => c.value).join("").trim().toLowerCase();
+  const name = (b: Block) => headingText(b).trim().toLowerCase();
   const notes = [...body.matchAll(/^\[\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z\] /gm)]
-    .filter(m => !document.some(n => ["code", "html"].includes(n.type) && start(n) <= m.index && end(n) > m.index));
+    .filter(m => !document.some(n => {
+      if (start(n) > m.index || end(n) <= m.index) return false;
+      // A note appended directly below a table parses as a single-cell row.
+      // Keep actual delimited rows in the original Markdown.
+      if (n.type === "table") return n.children?.some(row =>
+        start(row) === m.index && body.slice(start(row), end(row)).includes("|"));
+      return n.type === "code" || n.type === "html";
+    }));
   // Appended notes are a separate feed. A note can continue the last Markdown
   // paragraph or contain its own headings, so parse the original on its own.
   const originalEnd = notes[0]?.index ?? body.length;
@@ -46,7 +58,7 @@ export function ticketSummary(body: string) {
     const node = nodes[i]!;
     if (start(node) < cursor) continue;
     if (node.type === "heading") {
-      section = name(node) ?? "";
+      section = name(node);
       const technical = section === "drilled";
       const criteria = /^(done when|acceptance criteria|success criteria|completion criteria|what success looks like)$/.test(section);
       if (!technical && !criteria && section !== "scope") continue;

@@ -312,3 +312,22 @@ it("uses the canonical ref without a numeric prefix in a drawer with no link hel
   expect(screen.getByText("APP-13")).toBeTruthy();
   expect(screen.getByText("#42")).toBeTruthy();
 });
+
+it("keeps dated table rows inside the technical section and following criteria visible", () => {
+  const table = "## Drilled\nTime | Event\n--- | ---\n[2026-01-01T00:00:00.000Z] | Example\n\n";
+  const criteria = "## Done when\n- [ ] Works";
+  const brief = ticketSummary(table + criteria);
+  expect(brief.drilled).toEqual([table]);
+  expect(brief.update).toBeUndefined();
+  expect(brief.success).toEqual([criteria]);
+  const note = "[2026-01-02T00:00:00.000Z] New information";
+  expect(ticketSummary(table.trimEnd() + "\n" + note).update).toBe(note);
+});
+
+it("recognizes formatted section headings without leaking the technical paragraph", () => {
+  const technical = "## **Drilled**\nPrivate\n";
+  const criteria = "## *Done* [when](https://example.test)\nOK";
+  expect(ticketSummary(technical + criteria)).toMatchObject({
+    purpose: "", drilled: [technical], success: [criteria],
+  });
+});
