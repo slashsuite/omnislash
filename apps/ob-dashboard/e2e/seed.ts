@@ -452,11 +452,52 @@ async function assignReviewers(store: Store, initiative: string) {
   }
 }
 
+async function ensureSigningKey(store: Store) {
+  const { setSecret, getSecret, defaultMasterKey } = await import("../../cli/src/secrets.ts");
+  const key = defaultMasterKey().get();
+  if (!await getSecret(store, "jasper-signing-key", key))
+    await setSecret(store, "jasper-signing-key", crypto.randomUUID(), key);
+}
+
+async function journeyPeople(store: Store, id: string) {
+  await seedJasper(store);
+  await ensureSigningKey(store);
+  const { ceo } = await import("../../cli/test/staff-story.ts");
+  const { createSigninSession } = await import("../../cli/src/jasper-signin.ts");
+  const { setCompanyRole } = await import("../../cli/src/staff.ts");
+  const directory = { employment: async () => "active" as const };
+  const tokens = { Manager: "manager-" + id, Owner: "owner-" + id, Officer: "officer-" + id };
+  let ownerId: number | undefined;
+  for (const [name, token] of Object.entries(tokens)) {
+    const email = token + "@example.test";
+    const personId = await createSigninSession(store, { google_sub: email, email, name, hd: "example.test" }, token);
+    if (name === "Owner") ownerId = personId;
+  }
+  for (const role of ["pm", "architect"] as const)
+    await setCompanyRole(store, directory, ceo, role, tokens.Manager + "@example.test");
+  await setCompanyRole(store, directory, ceo, "io", tokens.Officer + "@example.test");
+  return { ...tokens, ownerId };
+}
+
+async function journeyRoles(store: Store, id: string, key: string) {
+  const { ceo } = await import("../../cli/test/staff-story.ts");
+  const { appointGrant, assignProjectRole } = await import("../../cli/src/staff.ts");
+  const directory = { employment: async () => "active" as const };
+  const owner = "owner-" + id + "@example.test";
+  await assignProjectRole(store, directory, ceo, key, "sponsor", owner);
+  await assignProjectRole(store, directory, owner, key, "pm", "manager-" + id + "@example.test");
+  for (const role of ["business_owner", "process_owner", "data_owner"] as const)
+    await assignProjectRole(store, directory, owner, key, role, owner);
+  await appointGrant(store, directory, owner, { kind: "fallback_owner", releaseId: key + "/R1", grantee: owner });
+}
+
 if (import.meta.main) {
   const db = openDb(DB_PATH);
   const store = sqliteStoreFor(db);
   const [what, state] = process.argv.slice(2);
   if (what === "jasper") await seedJasper(store);
+  else if (what === "journey-people" && state) console.log(JSON.stringify(await journeyPeople(store, state)));
+  else if (what === "journey-roles" && state && process.argv[4]) await journeyRoles(store, state, process.argv[4]);
   else if (what === "cli-start") {
     const { startApproval } = await import("../../cli/src/cli-approval.ts");
     console.log(JSON.stringify(await startApproval(store)));
@@ -480,10 +521,7 @@ if (import.meta.main) {
   else if (what === "signing" && (state === "live" || state === "test")) {
     await seedJasper(store);
     const { signingFixture, soloFixture } = await import("../../cli/test/sign-gate-story.ts");
-    const { setSecret, getSecret, defaultMasterKey } = await import("../../cli/src/secrets.ts");
-    const key = defaultMasterKey().get();
-    if (!await getSecret(store, "jasper-signing-key", key))
-      await setSecret(store, "jasper-signing-key", crypto.randomUUID(), key);
+    await ensureSigningKey(store);
     const { f } = await signingFixture(store, state, true);
     if (process.argv[4] === "solo") await soloFixture(store, f);
     console.log(JSON.stringify({ id: f.id, owner: f.owner.token, io: f.io.token, pm: f.pm.token }));

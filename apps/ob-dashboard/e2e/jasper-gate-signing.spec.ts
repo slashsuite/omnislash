@@ -69,12 +69,14 @@ for (const workspace of ["test", "live"]) {
     await expect(stale.getByText(/^Signed by Owner on /)).toHaveCount(1);
     await sign(stale, order[1]!);
     await expect(stale.getByRole("heading", { name: "Scope approved" })).toBeVisible();
+    await expect(stale.getByText(/Stage 5 of 7/)).toBeVisible();
     await stale.close();
     await page.reload();
     await expect(page.getByRole("heading", { name: "Scope approved" })).toBeVisible();
     await page.reload();
     await expect(page.getByText("Solo sign-off")).toBeVisible();
     await expect(page.getByText(/^Signed by Owner on /)).toHaveCount(2);
+    await expect(page.getByText(/Stage 5 of 7/)).toBeVisible();
     await expectNoSideScroll(page, width);
   });
 }
