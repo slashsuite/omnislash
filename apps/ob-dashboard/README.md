@@ -43,7 +43,16 @@ planning timezone (for example, `Africa/Johannesburg`). A matching staff session
 is required. Missing configuration or a mismatched viewer leaves the page
 unavailable, with a link to Queue. The page reads an exact `day-focus:<handle>`
 plan with today’s date in its title and uses the corresponding `focus:<handle>`
-ticket tags. Tickets that lose the tag are outside the completion tally.
+ticket tags. The server never derives the handle from the email address. Verify the
+mapping with the intended staff member before rollout. A signed-out smoke check
+can verify the served revision and Queue link only.
+
+Plans, work and open dependencies must belong to eligible projects. Up next uses
+Queue priority and rank within each project, including blocked candidates. It does
+not imply that work can start. A queued or active build takes precedence over a
+parallel review or landing. PR checks and reviews reflect recorded phases.
+A human request alone does not indicate owner approval. Completed today uses the
+local close date and excludes tickets that lost the tag.
 
 ## Manual Jasper smoke test
 

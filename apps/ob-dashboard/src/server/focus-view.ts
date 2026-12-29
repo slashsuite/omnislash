@@ -1,10 +1,13 @@
+import { and, desc, inArray, or } from "../../../cli/src/db/orm.ts";
 import type { Store } from "../../../cli/src/db/store.ts";
 import { blocksLinks, getItem, queryItems, type ItemRow } from "../../../cli/src/items.ts";
 import { listProjects } from "../../../cli/src/project.ts";
 import { isProjectHeld } from "../../../cli/src/project-status.ts";
+import { equivalentRefs, normalizeRef } from "../../../cli/src/refs.ts";
 import { isClosedStatus } from "../../../cli/src/status.ts";
 import { listAgents } from "../../../../platform/cli-coord/src/agent.ts";
-import { listLiveSpinoffs, type LiveSpinoff } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
+import { IN_FLIGHT } from "../../../../platform/cli-coord/src/spinoff-vocab.ts";
+import { heldPhase } from "../../../../platform/state-machine/src/spinoff-phase.ts";
 import { spikeAwaitsOwner } from "../../../../platform/cli-coord/src/spinoff-spike.ts";
 import type { ProjectGroup } from "../../../../platform/dashboard-kit/src/server/groups.ts";
 import { queueView } from "../../../../platform/dashboard-kit/src/server/queue.ts";
@@ -60,14 +63,71 @@ function dateKey(now: Date, timeZone: string): string {
   return `${read("year")}-${read("month")}-${read("day")}`;
 }
 
-function workState(status: string, row: LiveSpinoff | undefined, waitsOnOwner: boolean): { section: FocusSection; label: string } | null {
-  if (waitsOnOwner) return { section: "review", label: "Owner review" };
-  if (row?.phase === "owner_merge_call") return { section: "review", label: "Owner decision" };
-  if (row?.phase === "gating") return { section: "review", label: "Gate review" };
-  if (row?.phase === "reviewing") return { section: "review", label: "PR review" };
-  if (row?.phase === "pr_ci") return { section: "active", label: "PR checks" };
-  if (row?.phase === "updating_pr") return { section: "active", label: "Updating PR" };
-  if (row?.status === "ready-for-gate") return { section: "review", label: "Handed off" };
+type Leg = {
+  item_id: string | null;
+  ticket_ref: string;
+  repo: string;
+  status: string;
+  phase: string | null;
+  verdict: string | null;
+};
+
+async function activity(store: Store, open: (Ticket & { project: { id: string } })[]) {
+  const legs = new Map<string, Leg[]>();
+  const human = new Set<string>();
+  if (!open.length) return { legs, human };
+
+  const projects = new Map(open.map(item => [item.id, item.project.id]));
+  const refs = new Map<string, string | null>();
+  const aliases = await Promise.all(open.map(item => equivalentRefs(store, item.id)));
+  for (const [i, item] of open.entries()) {
+    for (const ref of [...aliases[i]!, item.ref]) {
+      if (ref) refs.set(ref, refs.has(ref) && refs.get(ref) !== item.id ? null : item.id);
+    }
+  }
+  const resolve = (ref: string) => refs.get(normalizeRef(ref) ?? ref.trim());
+  // Restrict history to the queue's identities and read only the fields needed for placement.
+  const t = store.t.spinoff;
+  const [records, agents] = await Promise.all([
+    store.q.select({
+      item_id: t.item_id, ticket_ref: t.ticket_ref, repo: t.repo, status: t.status, phase: t.phase, verdict: t.verdict,
+    }).from(t).where(and(
+      inArray(t.status, [...IN_FLIGHT, "merged"]),
+      or(inArray(t.item_id, [...projects.keys()]), inArray(t.ticket_ref, [...refs.keys()])),
+    )).orderBy(desc(t.id)),
+    listAgents(store),
+  ]);
+  for (const row of records) {
+    const id = row.item_id ?? resolve(row.ticket_ref);
+    if (!id || !projects.has(id) || (!row.item_id && row.repo !== projects.get(id))) continue;
+    const matches = legs.get(id) ?? [];
+    matches.push({ ...row, phase: heldPhase(row.status, row.phase) });
+    legs.set(id, matches);
+  }
+  for (const agent of agents) {
+    if (!agent.ticket || (agent.status !== "needs-human" && agent.status !== "manual-review")) continue;
+    const id = resolve(agent.ticket);
+    if (id) human.add(id);
+  }
+  return { legs, human };
+}
+
+function workState(status: string, legs: Leg[], owner: boolean, human: boolean): { section: FocusSection; label: string } | null {
+  if (owner) return { section: "review", label: "Owner review" };
+  if (human) return { section: "active", label: "Human intervention" };
+  // A parallel build still in flight takes precedence over a review or a landing on another leg.
+  const working = legs.find(r => r.status === "launched" && r.phase !== "reviewing");
+  if (working?.phase === "pr_ci") return { section: "active", label: "PR checks" };
+  if (working?.phase === "updating_pr") return { section: "active", label: "Updating PR" };
+  if (working) return { section: "active", label: working.verdict === "blocked" || status === "blocked" ? "Blocked" : "In progress" };
+  if (legs.some(r => r.status === "launching")) return { section: "active", label: "Launching" };
+  if (legs.some(r => r.status === "pending")) return { section: "active", label: "Queued" };
+  const review = legs.find(r => r.status !== "merged");
+  if (review?.phase === "owner_merge_call") return { section: "review", label: "Owner decision" };
+  if (review?.phase === "gating") return { section: "review", label: "Gate review" };
+  if (review?.phase === "reviewing") return { section: "review", label: "Builder review" };
+  if (review) return { section: "review", label: "Handed off" };
+  if (legs.length) return { section: "review", label: "Merged · closure pending" };
   switch (status) {
     case "ready": return { section: "review", label: "Review" };
     case "merged": return { section: "review", label: "Merged · closure pending" };
@@ -75,10 +135,7 @@ function workState(status: string, row: LiveSpinoff | undefined, waitsOnOwner: b
     case "qa": return { section: "review", label: "QA review" };
     case "qa_rework": return { section: "review", label: "QA rework" };
   }
-  if (row?.status === "launching" || row?.status === "launched" || status === "in_progress") {
-    const label = row?.verdict === "blocked" || status === "blocked" ? "Blocked" : row?.status === "launching" ? "Launching" : "In progress";
-    return { section: "active", label };
-  }
+  if (status === "in_progress") return { section: "active", label: "In progress" };
   if (status === "open" || status === "blocked") return { section: "next", label: status === "blocked" ? "Blocked" : "Open" };
   return null;
 }
@@ -86,7 +143,12 @@ function workState(status: string, row: LiveSpinoff | undefined, waitsOnOwner: b
 export async function focusView(store: Store, identity: Identity, now = new Date()): Promise<FocusView> {
   const { handle, timeZone } = identity;
   const date = dateKey(now, timeZone);
-  const plans = await queryItems(store, { open: true, tag: `day-focus:${handle}` });
+  const [queue, projects, candidates] = await Promise.all([
+    queueView(store), listProjects(store), queryItems(store, { open: true, tag: `day-focus:${handle}` }),
+  ]);
+  const teamProjects = new Set(queue.group.projects.map((p) => p.id));
+  const visible = new Set(projects.filter((p) => teamProjects.has(p.id) && !isProjectHeld(p)).map((p) => p.id));
+  const plans = candidates.filter(item => item.project_id && visible.has(item.project_id));
   const dated = plans.flatMap((item) => {
     const match = /^Focus for (\d{4}-\d{2}-\d{2}):\s*(\S.*)$/u.exec(item.title);
     if (!match) return [];
@@ -104,19 +166,12 @@ export async function focusView(store: Store, identity: Identity, now = new Date
   }
 
   const tag = `focus:${handle}`;
-  const [queue, projects, closed, spinoffs, agents, links] = await Promise.all([
-    queueView(store),
-    listProjects(store),
-    queryItems(store, { status: "done", tag }),
-    listLiveSpinoffs(store),
-    listAgents(store),
-    blocksLinks(store),
-  ]);
-  const teamProjects = new Set(queue.group.projects.map((p) => p.id));
-  const visible = new Set(projects.filter((p) => teamProjects.has(p.id) && !isProjectHeld(p)).map((p) => p.id));
   const open = queue.bands.flatMap((band) => band.items.flatMap((item) =>
     item.id !== current.item.id && item.tags.includes(tag) ? [{ ...item, band: band.name }] : [],
   ));
+  const [closed, { legs, human }, links] = await Promise.all([
+    queryItems(store, { status: "done", tag }), activity(store, open), blocksLinks(store),
+  ]);
   const openIds = new Set(open.map((i) => i.id));
   const dependencyLinks = links.filter((edge) => openIds.has(edge.to));
   const predecessors = new Map((await Promise.all(
@@ -131,23 +186,12 @@ export async function focusView(store: Store, identity: Identity, now = new Date
     existing.push(predecessor);
     dependencies.set(edge.to, existing);
   }
-  const rowsById = new Map<string, LiveSpinoff>();
-  const rowsByRef = new Map<string, LiveSpinoff>();
-  for (const row of spinoffs) {
-    // An explicit item id wins over any legacy ref-only match, including ref collisions after a move.
-    if (row.item_id && !rowsById.has(row.item_id)) rowsById.set(row.item_id, row);
-    if (!row.item_id && !rowsByRef.has(row.ticket_ref)) rowsByRef.set(row.ticket_ref, row);
-  }
-  const human = new Set(agents
-    .filter((a) => a.ticket && (a.status === "needs-human" || a.status === "manual-review"))
-    .map((a) => a.ticket));
   const blockedDetails = new Map(await Promise.all(open.filter((item) => item.status === "blocked").map(async (item) =>
     [item.id, (await getItem(store, item.id))?.block_reason ?? null] as const,
   )));
   const rows: FocusTicket[] = open.flatMap((item) => {
-    const row = rowsById.get(item.id) ?? rowsByRef.get(item.ref ?? item.id);
-    const waiting = spikeAwaitsOwner(item.tags) || human.has(item.ref ?? item.id);
-    const classified = workState(item.status, row, waiting);
+    const matches = legs.get(item.id) ?? [];
+    const classified = workState(item.status, matches, spikeAwaitsOwner(item.tags), human.has(item.id));
     if (!classified) return [];
     const blockers = dependencies.get(item.id) ?? [];
     return [{
@@ -157,7 +201,7 @@ export async function focusView(store: Store, identity: Identity, now = new Date
       project: item.project.id,
       priority: item.band,
       blockReason: blockedDetails.get(item.id),
-      blockedVerdict: row?.verdict === "blocked",
+      blockedVerdict: matches.some(r => r.status !== "merged" && r.verdict === "blocked"),
       dependencies: blockers,
     }];
   });
