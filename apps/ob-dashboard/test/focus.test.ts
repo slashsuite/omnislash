@@ -26,8 +26,8 @@ async function fixture() {
       status, phase, trial_leg: trialLeg, request_at: now.toISOString(), brief: "", mode: "interactive",
     });
   };
-  const current = async () => {
-    const view = await focusView(store, identity, now);
+  const current = async (scope: { team?: string; project?: string } = {}) => {
+    const view = await focusView(store, identity, now, scope);
     if (view.state !== "current") throw new Error("Expected the current plan");
     return view;
   };
@@ -95,6 +95,32 @@ describe("Today’s Focus data", () => {
       [urgent, "next", "urgent"], [first, "next", "high"], [second, "next", "high"],
     ]);
   });
+
+  for (const scope of [{ team: "crew" }, { team: "crew", project: "demo" }]) {
+    test(`matches ${scope.project ? "project" : "team"} Queue priority changes without narrowing the plan or dependencies`, async () => {
+      const { store, make, current } = await fixture();
+      await registerTestProject(store, { name: "other", kind: "side", team: "blue" });
+      await make("Focus for 2026-12-29: Ship", "day-focus:alex", "open", 2, "other");
+      const high = await make("High", "focus:alex");
+      const low = await make("Low", "focus:alex", "open", 4);
+      const urgent = await make("Urgent", "focus:other", "open", 1, scope.project ? null : "other");
+      await addLink(store, low, "blocks", urgent);
+      const blocker = await make("Visible predecessor", "focus:alex", "open", 2, "other");
+      await addLink(store, blocker, "blocks", high);
+      const closed = await make("Other closure", "focus:alex", "done", 2, "other");
+      await store.q.update(store.t.item).set({ closed_at: now.toISOString() }).where(eq(store.t.item.id, closed));
+
+      const scoped = await queue.queueView(store, scope);
+      const expected = scoped.bands.flatMap(band => band.items.filter(item => item.tags.includes("focus:alex"))
+        .map(item => [item.id, band.name]));
+      expect(expected.map(([id]) => id)).toEqual(scope.project ? [low, high] : [high, low]);
+      const view = await current(scope);
+      expect(view.plan.goal).toBe("Ship");
+      expect(view.rows.filter(row => row.project === "demo").map(row => [row.id, row.priority])).toEqual(expected);
+      expect(view.rows).toHaveLength(2);
+      expect(view.rows.find(row => row.id === high)?.dependencies).toMatchObject([{ id: blocker }]);
+    });
+  }
 
   test("active legs survive concurrent reviews and later terminal records, once per ticket", async () => {
     const { make, leg, current } = await fixture();

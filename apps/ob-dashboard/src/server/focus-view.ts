@@ -12,8 +12,9 @@ import { ticketLeaseKey } from "../../../../platform/cli-coord/src/lease.ts";
 import { IN_FLIGHT } from "../../../../platform/cli-coord/src/spinoff-vocab.ts";
 import { heldPhase } from "../../../../platform/state-machine/src/spinoff-phase.ts";
 import { spikeAwaitsOwner } from "../../../../platform/cli-coord/src/spinoff-spike.ts";
-import type { ProjectGroup } from "../../../../platform/dashboard-kit/src/server/groups.ts";
+import type { GroupProject, ProjectGroup } from "../../../../platform/dashboard-kit/src/server/groups.ts";
 import { queueView } from "../../../../platform/dashboard-kit/src/server/queue.ts";
+import type { GroupSearch } from "../components/GroupPicker.tsx";
 
 export type FocusSection = "next" | "active" | "review" | "done";
 type Identity = { handle: string; timeZone: string };
@@ -39,7 +40,8 @@ export type FocusView =
       timeZone: string;
       plan: FocusPlan;
       groups: ProjectGroup[];
-      all: ProjectGroup;
+      group: ProjectGroup;
+      project: GroupProject | null;
       rows: FocusTicket[];
     };
 
@@ -173,14 +175,14 @@ function workState(status: string, legs: Leg[], owner: boolean, human: boolean):
   return null;
 }
 
-export async function focusView(store: Store, identity: Identity, now = new Date()): Promise<FocusView> {
+export async function focusView(store: Store, identity: Identity, now = new Date(), scope: GroupSearch = {}): Promise<FocusView> {
   const { handle, timeZone } = identity;
   const date = dateKey(now, timeZone);
-  const [queue, projects, candidates] = await Promise.all([
-    queueView(store), listProjects(store), queryItems(store, { open: true, tag: `day-focus:${handle}` }),
+  const [projects, candidates] = await Promise.all([
+    listProjects(store), queryItems(store, { open: true, tag: `day-focus:${handle}` }),
   ]);
-  const teamProjects = new Set(queue.group.projects.map((p) => p.id));
-  const visible = new Map(projects.filter((p) => teamProjects.has(p.id) && !isProjectHeld(p)).map((p) => [p.id, p]));
+  // The plan and visible predecessors span teams even when the work list is narrowed.
+  const visible = new Map(projects.filter(p => !isProjectHeld(p)).map(p => [p.id, p]));
   const plans = candidates.filter(item => item.project_id && visible.has(item.project_id));
   const dated = plans.flatMap((item) => {
     const match = /^Focus for (\d{4}-\d{2}-\d{2}):\s*(\S.*)$/u.exec(item.title);
@@ -198,6 +200,10 @@ export async function focusView(store: Store, identity: Identity, now = new Date
     return { state: plans.length ? "stale" : "missing", date, handle, timeZone, previousDate };
   }
 
+  // Queue computes dependency priority inside the selected scope. Ignore stale project links.
+  const project = projects.find(p => p.id === scope.project || p.name === scope.project);
+  const queue = await queueView(store, { team: scope.team, project: project?.id });
+  const scoped = new Set(queue.project ? [queue.project.id] : queue.group.projects.map(p => p.id));
   const tag = `focus:${handle}`;
   const queued = queue.bands.flatMap((band) => band.items.flatMap((item) =>
     visible.has(item.project.id) && item.id !== current.item.id && item.tags.includes(tag) ? [{ ...item, band: band.name }] : [],
@@ -243,7 +249,8 @@ export async function focusView(store: Store, identity: Identity, now = new Date
   });
   const localTime = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit" });
   for (const item of closed.sort((a, b) => (b.closed_at ?? "").localeCompare(a.closed_at ?? ""))) {
-    if (!item.project_id || !visible.has(item.project_id) || (item.type !== "task" && item.type !== "linear_ref") || !item.closed_at) continue;
+    if (!item.project_id || !scoped.has(item.project_id) || !visible.has(item.project_id) ||
+        (item.type !== "task" && item.type !== "linear_ref") || !item.closed_at) continue;
     const closedAt = new Date(item.closed_at);
     if (!Number.isFinite(closedAt.getTime()) || dateKey(closedAt, timeZone) !== date) continue;
     rows.push({
@@ -254,7 +261,7 @@ export async function focusView(store: Store, identity: Identity, now = new Date
   return {
     state: "current", date, handle, timeZone,
     plan: { ...ticket(current.item), goal: current.goal },
-    groups: queue.groups, all: queue.group, rows,
+    groups: queue.groups, group: queue.group, project: queue.project, rows,
   };
 }
 

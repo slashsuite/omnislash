@@ -10,7 +10,8 @@ import type { FocusSection, FocusTicket, FocusView } from "../server/focus-view.
 
 export const Route = createFileRoute("/focus")({
   validateSearch: groupSearch,
-  loader: () => getFocus(),
+  loaderDeps: ({ search }) => ({ team: search.team, project: search.project }),
+  loader: ({ deps }) => getFocus({ data: deps }),
   headers: () => ({ "Cache-Control": "private, no-store" }),
   component: TodayFocus,
 });
@@ -64,13 +65,9 @@ function TodayFocus() {
 }
 
 function CurrentPlan({ view }: { view: CurrentFocus }) {
-  const search = Route.useSearch();
   const navigate = useNavigate({ from: "/focus" });
-  const group = view.groups.find((entry) => entry.id === search.team) ?? view.all;
-  const project = group.projects.find((entry) => entry.id === search.project) ?? null;
-  const scopedProjects = new Set(project ? [project.id] : group.projects.map((entry) => entry.id));
-  const visibleRows = view.rows.filter((row) => scopedProjects.has(row.project));
-  const counts = Object.fromEntries(sectionKeys.map((key) => [key, visibleRows.filter((row) => row.section === key).length]));
+  const { group, project } = view;
+  const counts = Object.fromEntries(sectionKeys.map((key) => [key, view.rows.filter((row) => row.section === key).length]));
   const [path, setPath] = useState<DrawerTicket[]>([]);
   const [drawerKey, setDrawerKey] = useState(0);
   const opener = useRef<HTMLElement | null>(null);
@@ -142,7 +139,7 @@ function CurrentPlan({ view }: { view: CurrentFocus }) {
             <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
               {counts[key] === 0 ? <p className="p-3 text-sm text-slate-500">{section.empty}</p>
                 : group.projects.map((entry) => {
-                  const rows = visibleRows.filter((row) => row.project === entry.id && row.section === key);
+                  const rows = view.rows.filter((row) => row.project === entry.id && row.section === key);
                   if (!rows.length) return null;
                   const team = view.groups.find((g) => g.projects.some((p) => p.id === entry.id));
                   return (
