@@ -2154,7 +2154,7 @@ export interface TeamLeaveResponse {
  * client that sends a lower level, or none, with `client_too_old`. Bump it in any change to how a client opens, judges
  * or ends a role run, so every older client is refused and told to update.
  */
-export const ROLE_CLIENT_LEVEL = 3;
+export const ROLE_CLIENT_LEVEL = 4;
 
 export interface RoleRunMarkRequest {
   role: string;

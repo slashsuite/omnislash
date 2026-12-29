@@ -1,7 +1,7 @@
 // `ob role tick [--team <t>[,<t>...]]` (OS-67): one pass of the 15 minute client job. For each team whose checkout is on
 // this machine it writes the store's findings into the architect's inbox (see ../role-tick.ts), then delivers the
 // architect's unread messages with `deliverToRole`. No unread messages after the writes is one line and no T3 call.
-// Then (OS-57) it ends the team's role runs that are idle or over the context cap, each leaving its note (../role-end.ts).
+// Then it ends idle role runs and quiet sentinel or muse runs at the context cap, each leaving a note.
 // OS-213: a building builder whose thread is past the same cap is one architect message asking for its relaunch.
 // OS-48: before delivering, it test-merges the team's running branches here; each conflicting pair goes to the sentinel.
 // OS-259: the pair's loser is paused, and told to go on once its winner has landed.

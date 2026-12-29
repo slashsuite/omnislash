@@ -188,7 +188,7 @@ external sources ──(read-only poll)──▶ connectors ──▶ [ Postgres
 
 ### The daemon jobs (`daemonJobs`)
 
-When an architect reaches the context limit or you run `ob role end <team> architect --reason context`, the client settles the thread and releases the lease. A quiet team stays idle. The next inbox delivery, scheduled prompt, finding, due step or explicit `ob role start` can open a run. Its brief carries the saved note, open steps and unread messages.
+T3 handles context compaction within the existing architect thread. To end that run explicitly for context, use `ob role end <team> architect --reason context`. The client settles the thread and releases the lease. A quiet team stays idle. The next inbox delivery, scheduled prompt, finding, due step or explicit `ob role start` can open a run. Its brief carries the saved note, open steps and unread messages.
 
 Old retry records no longer start runs. If an older client lost the launch response, check the pending run with `ob role tick --team <team>`. The client looks for the original request ID in the temporary thread title and keeps the marker until it verifies the thread or confirms absence. Absence requires two misses at least ten minutes apart and a complete project listing that rules out a renamed thread. Never clear an uncertain launch to force a retry.
 
@@ -210,7 +210,7 @@ plists as a build step; the owner unloads those when he wants.
 
 | Job | Command | Cadence | Placement |
 |---|---|---|---|
-| `role-tick` | `ob role tick` | every 900s (15 min): writes what needs each team's architect into its inbox and delivers it; nothing new is one line, delivers nothing and starts no run. It also test-merges the team's running branches and posts each conflicting pair to the sentinel. It also ends idle (60 minutes) and over-cap (200k context) role runs after asking each for its note. The server's `ob jobs` never sees its runs, so it is never reported stale or never-ran there | **client** (`omnislash-role-tick.timer` on Linux, `com.omnislash.role-tick` on macOS) |
+| `role-tick` | `ob role tick` | every 900s (15 min): writes what needs each team's architect into its inbox and delivers it; nothing new is one line, delivers nothing and starts no run. It also test-merges the team's running branches and posts each conflicting pair to the sentinel. It also ends role runs after 60 minutes of idle time and quiet sentinel or muse runs at 200,000 context tokens. It asks each run for its note before ending it. The server's `ob jobs` never sees its runs, so it is never reported stale or never-ran there | **client** (`omnislash-role-tick.timer` on Linux, `com.omnislash.role-tick` on macOS) |
 | `settle-sweep` | `ob t3 settle-sweep` | every 1800s (30 min, OS-288): settles every unsettled T3 thread no keep rule names (role threads, live builder rows and leases, a run or question in flight, queued messages, a thread you wrote in within 30 minutes, a subagent of a kept or running parent; archived threads are skipped). Exit 1 when a thread could not be read or settled. Its log is `~/.local/share/omnislash/logs/settle-sweep.log` (launchd) or the user journal (`journalctl --user -u omnislash-settle-sweep`) | **client** (`omnislash-settle-sweep.timer` on Linux, `com.omnislash.settle-sweep` on macOS) |
 | ~~`spinoff-drain`~~ | `ob spinoff drain` | **retired (1589)** | No longer installed anywhere; install/uninstall remove a leftover unit. `ob spinoff drain` is still a manual one-shot. |
 | `gmail-sync` | `ob gmail sync` | every 300s (5 min) | server (the API host) |

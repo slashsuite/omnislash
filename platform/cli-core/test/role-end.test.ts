@@ -1,4 +1,4 @@
-// `ob role tick` ends a role run that is idle (60 minutes after its last turn) or over the context cap (200k),
+// `ob role tick` ends idle role runs and quiet sentinel or muse runs at the context cap (200k),
 // after asking it for its successor note. `endCheck` is tested as a table on a fixed clock; `contextTokens` against a
 // temp sqlite file shaped like T3's state db; the end pass against a throwaway SQLite store and the fake T3 seam, with an
 // injected clock and sleep (the sleep is where the run "writes" its note).
@@ -60,6 +60,7 @@ afterEach(() => {
 // --- endCheck ---------------------------------------------------------------------------------------------------
 
 const QUIET: EndCheckInput = {
+  role: "sentinel",
   thread: { status: "idle", activeRunId: null, pendingRequestCount: 0, settled: false, archived: false },
   queued: 0,
   lastCompletedAt: ago(5),
@@ -88,6 +89,10 @@ describe("endCheck", () => {
     ["199,999 tokens", at({ contextTokens: 199_999, lastCompletedAt: ago(1) }), { keep: "active 1m ago" }],
     ["null tokens never ends on context", at({ contextTokens: null, lastCompletedAt: ago(1) }), { keep: "active 1m ago" }],
     ["200,000 tokens mid-turn", at({ contextTokens: 250_000, thread: { ...QUIET.thread, status: "running", activeRunId: "r1" } }), { keep: "it has a run in flight (running)" }],
+    ["architect at high context, 59 minutes idle", at({ role: "architect", contextTokens: 420_000, lastCompletedAt: ago(59) }), { keep: "active 59m ago" }],
+    ["architect at high context, 60 minutes idle", at({ role: "architect", contextTokens: 420_000, lastCompletedAt: ago(60) }), { end: "idle" }],
+    ["architect at high context with unread rows", at({ role: "architect", contextTokens: 420_000, unread: 1, lastCompletedAt: ago(60) }), { keep: "1 unread message" }],
+    ["architect at high context mid-turn", at({ role: "architect", contextTokens: 420_000, thread: { ...QUIET.thread, status: "running", activeRunId: "r1" } }), { keep: "it has a run in flight (running)" }],
     ["a settled thread", at({ thread: { ...QUIET.thread, settled: true }, lastCompletedAt: ago(1) }), { end: "idle" }],
     ["an archived thread", at({ thread: { ...QUIET.thread, archived: true }, lastCompletedAt: ago(1) }), { end: "idle" }],
   ] as const)("%s", (_name, input, want) => {
@@ -172,14 +177,15 @@ async function local(): Promise<Harness> {
 }
 
 /** An open run for `role` on `host`, bound to a quiet fake thread, started `startedMins` before NOW. */
-async function openRun(h: Harness, role: TeamRole, opts: { host?: string; machine?: string | null; startedMins?: number } = {}): Promise<{ run: RoleRun; thread: T3Thread }> {
+async function openRun(h: Harness, role: TeamRole, opts: { team?: string; host?: string; machine?: string | null; startedMins?: number } = {}): Promise<{ run: RoleRun; thread: T3Thread }> {
   const f = fake ?? (fake = installFakeT3([REPO]));
-  const { run } = await markRoleRun(h.store, { team: "t", role, t3Host: opts.host ?? t3BaseUrl(), machine: opts.machine === undefined ? hostname() : opts.machine });
-  const threadId = `th-${role}`;
+  const team = opts.team ?? "t";
+  const { run } = await markRoleRun(h.store, { team, role, t3Host: opts.host ?? t3BaseUrl(), machine: opts.machine === undefined ? hostname() : opts.machine });
+  const threadId = team === "t" ? `th-${role}` : `th-${team}-${role}`;
   const thread: T3Thread = {
     threadId,
     projectId: "proj-0",
-    title: `t ${role}`,
+    title: `${team} ${role}`,
     status: "idle",
     worktreePath: null,
     branch: null,
@@ -191,11 +197,11 @@ async function openRun(h: Harness, role: TeamRole, opts: { host?: string; machin
     latestRunId: null,
   };
   f.threads.push(thread);
-  await updateRoleRun(h.store, "t", run.id, { thread_id: threadId });
+  await updateRoleRun(h.store, team, run.id, { thread_id: threadId });
   const t = h.store.t.roleRun;
   const { eq } = await import("drizzle-orm");
   await h.store.q.update(t).set({ started_at: ago(opts.startedMins ?? 90) }).where(eq(t.id, run.id));
-  return { run: (await openRoleRuns(h.store, "t", role))[0]!, thread };
+  return { run: (await openRoleRuns(h.store, team, role))[0]!, thread };
 }
 
 /** A clock that starts at NOW and a sleep that advances it, calling `onSleep` with the elapsed ms first. */
@@ -422,11 +428,11 @@ describe("the end pass", () => {
     ]);
   });
 
-  test("a run over the context cap ends with end_reason context while recently active", async () => {
+  test.each(["sentinel", "muse"] as const)("a recently active %s at the context cap ends for context", async (role) => {
     const h = await local();
-    await openRun(h, "architect", { startedMins: 1 });
+    await openRun(h, role, { startedMins: 1 });
     const c = clock(async () => {
-      await writeRoleNote(h.store, "t", "architect", "n\n");
+      await writeRoleNote(h.store, "t", role, "n\n");
     });
     const res = await endPass(storeRoleBackend(h.store), storeInboxBackend(h.store), () => t3Seam(), "t", deps(c, { contextTokens: () => 200_000 }));
     expect(res).toMatchObject([{ result: "ended", end_reason: "context" }]);
@@ -441,12 +447,12 @@ describe("the end pass", () => {
 
 describe("a send that meets the tick's end", () => {
   const CONTEXT = { contextTokens: () => 200_000 };
-  const send = (h: Harness, body: string) => sendRoleMessage(h.store, { team: "t", role: "architect", from: "someone", kind: "message", body });
-  const deliver = (h: Harness, seam: T3Seam = fake!.seam) => deliverToRole(storeRoleBackend(h.store), storeInboxBackend(h.store), async () => seam, "t", "architect", { waitMs: 0 });
+  const send = (h: Harness, body: string, role: TeamRole = "architect") => sendRoleMessage(h.store, { team: "t", role, from: "someone", kind: "message", body });
+  const deliver = (h: Harness, seam: T3Seam = fake!.seam, role: TeamRole = "architect") => deliverToRole(storeRoleBackend(h.store), storeInboxBackend(h.store), async () => seam, "t", role, { waitMs: 0 });
   const end = (h: Harness, c: ReturnType<typeof clock>, patch: Partial<EndPassDeps> = {}, seam: T3Seam = fake!.seam) =>
     endPass(storeRoleBackend(h.store), storeInboxBackend(h.store), async () => seam, "t", deps(c, patch));
-  const writesNote = (h: Harness) => clock(async () => {
-    await writeRoleNote(h.store, "t", "architect", "n\n");
+  const writesNote = (h: Harness, role: TeamRole = "architect") => clock(async () => {
+    await writeRoleNote(h.store, "t", role, "n\n");
   });
 
   /** The fake's seam, keeping each queued inbox message in the thread's T3 queue, with `before` run ahead of a call. */
@@ -483,17 +489,17 @@ describe("a send that meets the tick's end", () => {
 
   test("an end that meets a delivery about to send keeps the run, so the send reaches a live thread", async () => {
     const h = await local();
-    const { thread } = await openRun(h, "architect");
-    await send(h, "hello");
+    const { thread } = await openRun(h, "sentinel");
+    await send(h, "hello", "sentinel");
     let settledAtSend = null as boolean | null;
     let ended: EndPassResult[] = [];
     const seam = queueing({
       send: async () => {
-        ended = await end(h, writesNote(h), CONTEXT);
+        ended = await end(h, writesNote(h, "sentinel"), CONTEXT);
         settledAtSend = thread.settled;
       },
     });
-    expect(await deliver(h, seam)).toMatchObject({ kind: "queued" });
+    expect(await deliver(h, seam, "sentinel")).toMatchObject({ kind: "queued" });
     expect(settledAtSend).toBe(false);
     expect(ended).toMatchObject([{ result: "kept", reason: "a delivery or another end holds it" }]);
     expect(await allRuns(h.store)).toMatchObject([{ ended_at: null }]);
@@ -520,17 +526,17 @@ describe("a send that meets the tick's end", () => {
     expect((await messages(h.store))[0]!.read_at).not.toBeNull();
   });
 
-  test("a message stored during the note turn keeps an idle run, not one over the context cap", async () => {
-    for (const [patch, want] of [[{}, { result: "kept", reason: "1 unread message" }], [CONTEXT, { result: "ended", end_reason: "context" }]] as const) {
+  test("a message stored during the note turn keeps a high-context architect, but a sentinel still ends", async () => {
+    for (const [role, want] of [["architect", { result: "kept", reason: "1 unread message" }], ["sentinel", { result: "ended", end_reason: "context" }]] as const) {
       const h = await local();
       fake?.restore();
       fake = null;
-      await openRun(h, "architect");
+      await openRun(h, role);
       const c = clock(async () => {
-        await writeRoleNote(h.store, "t", "architect", "n\n");
-        await send(h, "stored only");
+        await writeRoleNote(h.store, "t", role, "n\n");
+        await send(h, "stored only", role);
       });
-      expect(await end(h, c, patch)).toMatchObject([want]);
+      expect(await end(h, c, CONTEXT)).toMatchObject([want]);
       expect((await messages(h.store))[0]!.read_at).toBeNull();
       expect(fake!.launches).toHaveLength(0);
     }
@@ -549,6 +555,7 @@ describe("a send that meets the tick's end", () => {
       }
       const result = await endOpenRoleRun(b, "t", "architect", "context", async () => fake!.seam);
       expect(result.ended_at).not.toBeNull();
+      expect(result.end_reason).toBe("context");
       expect(fake!.launches).toHaveLength(0);
       expect(await b.open("t")).toHaveLength(0);
     });
@@ -702,8 +709,8 @@ describe("a send that meets the tick's end", () => {
 
   test("a note turn longer than T3's wait cap is polled before settlement", async () => {
     const h = await local();
-    await openRun(h, "architect");
-    const c = clock(async () => { await writeRoleNote(h.store, "t", "architect", "context"); });
+    await openRun(h, "sentinel");
+    const c = clock(async () => { await writeRoleNote(h.store, "t", "sentinel", "context"); });
     let calls = 0;
     fake!.seam.wait = async (_id, ms) => {
       expect(ms).toBe(45000);
@@ -940,15 +947,47 @@ describe("a send that meets the tick's end", () => {
 });
 
 describe("ob role tick runs the end pass", () => {
-  test("automatic and explicit context ends stay quiet across teams and later ticks", async () => {
+  test("quiet architects keep the same runs through rising and falling context on two teams", async () => {
     const h = await local();
-    await openRun(h, "architect");
+    expect((await addProject(h.run, "second", "--kind", "side", "--team", "u")).code).toBe(0);
+    await setConfig(h.store, "repo_checkouts", JSON.stringify({ endp: REPO, second: REPO }));
+    const first = await openRun(h, "architect", { startedMins: 1 });
+    const second = await openRun(h, "architect", { team: "u", startedMins: 1 });
+    second.thread.model = "gpt-6.3-astra";
+    second.thread.providerInstanceId = "codex";
+    const architectLeases = async () => (await leaseStatus(h.store)).filter((lease) => lease.resource.endsWith(":architect"));
+    const leasesBefore = await architectLeases();
+    expect(leasesBefore.map((lease) => lease.resource).sort()).toEqual(["role:t:architect", "role:u:architect"]);
+    const c = clock(async () => {
+      // If a tick requests a note, let it reach settlement.
+      for (const { run } of [first, second]) await writeRoleNote(h.store, run.team, "architect", "saved");
+    });
+    const ctx = { mode: "quiet" as const, flags: {}, exit: 0 };
+    for (const tokens of [199_999, 200_000, 420_000, 420_000, 75_000]) {
+      await runRoleTick(ctx, storeTickBackend(h.store), () => t3Seam(), { now: c.now, sleep: c.sleep, contextTokens: () => tokens });
+      expect(ctx.exit).toBe(0);
+      for (const { run, thread } of [first, second]) {
+        expect(await openRoleRuns(h.store, run.team, "architect")).toMatchObject([
+          { id: run.id, thread_id: thread.threadId, context_tokens: tokens },
+        ]);
+        expect(thread.settled).toBe(false);
+      }
+      expect(await architectLeases()).toEqual(leasesBefore);
+      expect(fake!.sends).toHaveLength(0);
+      expect(fake!.unpinned).toHaveLength(0);
+      expect(fake!.launches).toHaveLength(0);
+    }
+  });
+
+  test("automatic sentinel and explicit architect context ends stay quiet across teams and later ticks", async () => {
+    const h = await local();
+    await openRun(h, "sentinel", { startedMins: 1 });
     expect((await addProject(h.run, "second", "--kind", "side", "--team", "u")).code).toBe(0);
     await setConfig(h.store, "repo_checkouts", JSON.stringify({ endp: REPO, second: REPO }));
     expect((await h.run(["role", "start", "u", "architect"])).code).toBe(0);
     expect((await h.run(["role", "end", "u", "architect", "--reason", "context"])).code).toBe(0);
     await setConfig(h.store, "role_handoff_u", JSON.stringify({ attempts: 2, predecessor: 2, endedAt: ago(1) }));
-    const c = clock(async () => { await writeRoleNote(h.store, "t", "architect", "saved"); });
+    const c = clock(async () => { await writeRoleNote(h.store, "t", "sentinel", "saved"); });
     const ctx = { mode: "quiet" as const, flags: {}, exit: 0 };
     for (let i = 0; i < 3; i++) {
       await runRoleTick(ctx, storeTickBackend(h.store), () => t3Seam(), { now: c.now, sleep: c.sleep, contextTokens: () => 200_000 });
@@ -956,19 +995,23 @@ describe("ob role tick runs the end pass", () => {
       expect(fake!.launches).toHaveLength(1); // Only the explicit start on u.
       for (const team of ["t", "u"]) expect(await openRoleRuns(h.store, team)).toHaveLength(0);
     }
+    expect(await allRuns(h.store)).toMatchObject([
+      { role: "sentinel", end_reason: "context" },
+      { role: "architect", end_reason: "context" },
+    ]);
   });
 
-  test("a team with zero unread rows (the early exit before delivery) still ends an idle run", async () => {
+  test("the tick ends a high-context architect with no unread rows after 60 minutes idle", async () => {
     const h = await local();
-    const { thread } = await openRun(h, "architect");
+    const { thread } = await openRun(h, "architect", { startedMins: 60 });
     const c = clock(async () => {
       await writeRoleNote(h.store, "t", "architect", "n\n");
     });
     const ctx = { mode: "quiet" as const, flags: {}, exit: 0 };
-    await runRoleTick(ctx, storeTickBackend(h.store), () => t3Seam(), { now: c.now, sleep: c.sleep, contextTokens: () => 1 });
+    await runRoleTick(ctx, storeTickBackend(h.store), () => t3Seam(), { now: c.now, sleep: c.sleep, contextTokens: () => 420_000 });
     expect(ctx.exit).toBe(0);
     expect(thread.settled).toBe(true);
-    expect(await allRuns(h.store)).toMatchObject([{ end_reason: "idle" }]);
+    expect(await allRuns(h.store)).toMatchObject([{ end_reason: "idle", context_tokens: 420_000 }]);
   });
 
   test("under the night lock the tick still ends an idle run with an unread row, and the row stays unread", async () => {
