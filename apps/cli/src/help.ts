@@ -1479,7 +1479,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       { flag: "--branch <name>", description: "Explicit git branch name" },
       { flag: "--worktree <dir>", description: "Existing worktree checkout path" },
       { flag: "--launcher <l>", description: "Launcher override (only t3 is routable)" },
-      { flag: "--complexity <n>", description: "Engineering difficulty 1-10 selects the builder range (default 5). Priority only affects scheduling." },
+      { flag: "--complexity <n>", description: "Difficulty 1-10 selects the builder range (default 5), independent of priority" },
       { flag: "--tier <tier>", description: "Old alias: simple=2, medium=5, complex=8; not with --complexity" },
       { flag: "--model <m>", description: "[provider:]model for this dispatch only, over the profile" },
       { flag: "--effort <lvl>", description: "low, medium, high, xhigh, or max; refused when the model can't take it" },
