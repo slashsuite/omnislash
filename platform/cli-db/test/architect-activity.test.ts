@@ -7,6 +7,9 @@ import {
 import { applyMigrations, readMigrations } from "../../../apps/cli/src/db.ts";
 import { readMigrations as pgChain, runMigrations } from "../../../apps/cli/src/db/pg/migrate.ts";
 import { openStore, type Store } from "../../../apps/cli/src/db/store.ts";
+import {
+  deferArchitectMessage, listRoleMessages, readArchitectMessage, recordArchitectMessage, sendRoleMessage,
+} from "../../../apps/cli/src/inbox.ts";
 import { freshDbPath, spawnBudget } from "../../../apps/cli/test/helpers.ts";
 import { freshPgDatabase } from "../../../apps/cli/test/pg/harness.ts";
 
@@ -17,6 +20,20 @@ const whole = { projectId: "second" };
 const hold = { start, end, exceptions: [ticket, whole] };
 const empty = { revision: 0, idleRevision: null, idle: false };
 
+const mail = {
+  team: "alpha", role: "architect", kind: "message", from: "owner", body: "Check this", clientKey: "request", intent: "direct",
+} as const;
+
+async function seedProjects({ q, t }: Pick<Store, "q" | "t">) {
+  await q.insert(t.project).values(["first", "second", "third", "foreign"].map(id => ({
+    id, name: "Display " + id, kind: "side", created_at: start, team_name: id === "foreign" ? "beta" : "alpha",
+  })));
+  await q.insert(t.item).values(["42", "43", "44"].map(id => ({
+    id, title: id, type: "task", status: "open", project_id: id === "44" ? "second" : "first",
+    created_at: start, updated_at: start,
+  })));
+}
+
 async function upgrade<M extends { tag: string }>(chain: M[], migrate: (steps: M[]) => void | Promise<void>,
   query: (sql: string) => Promise<unknown[]>) {
   const index = chain.findIndex(m => m.tag === "0053_architect_activity");
@@ -26,10 +43,20 @@ async function upgrade<M extends { tag: string }>(chain: M[], migrate: (steps: M
   await query(`INSERT INTO role_run (team, role, t3_host, started_at, last_activity_at, successor_note)
     VALUES ('alpha', 'architect', 'local', '${start}', '${start}', 'keep')`);
   const before = await query("SELECT * FROM role_run");
+  expect(chain[index + 1]?.tag).toBe("0054_architect_intent");
+  await migrate(chain.slice(0, index + 1));
+  await query(`INSERT INTO role_message (team, role, from_actor, kind, body, created_at)
+    VALUES ('alpha', 'architect', 'owner', 'message', 'keep', '${start}')`);
+  await query(`INSERT INTO archive_role_message (team, role, body, archived_at) VALUES ('alpha', 'architect', 'keep', '${start}')`);
+  const [mail] = await query("SELECT * FROM role_message");
+  const [archive] = await query("SELECT * FROM archive_role_message");
   await migrate(chain);
   await migrate(chain);
   expect(await query("SELECT * FROM role_run")).toEqual(before);
   expect(await query("SELECT * FROM architect_activity")).toEqual([]);
+  const legacy = { architect_intent: null, project_id: null, item_id: null };
+  expect(await query("SELECT * FROM role_message")).toEqual([{ ...mail as object, ...legacy, read_at: null }]);
+  expect(await query("SELECT * FROM archive_role_message")).toEqual([{ ...archive as object, ...legacy }]);
 }
 
 for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
@@ -54,6 +81,8 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
     const stores: Store[] = [];
     async function open() {
       const store = await openStore(opts);
+      // Let the other connection commit on this event loop while the store retries contention.
+      store.sqlite?.exec("PRAGMA busy_timeout = 0");
       stores.push(store);
       return store;
     }
@@ -111,15 +140,149 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
       await expect(recordArchitectWork(db, "unknown", "queue", "one", noop)).rejects.toThrow();
     }), spawnBudget(3));
 
+  test("deferred mail keeps its intent under a hold and only exact retries reuse a key",
+    () => fixture(async (a, b, reopen) => {
+      await seedProjects(a);
+      await updateArchitectPolicy(a, "alpha", { hold: { start, end } });
+      await reportArchitectIdle(a, "alpha", 0);
+      const scoped = { ...mail, ...ticket };
+      const first = await deferArchitectMessage(a, scoped);
+      expect(first.created).toBe(true);
+      expect(await deferArchitectMessage(b, scoped)).toEqual({ ...first, created: false });
+      for (const change of [
+        { from: "other" }, { kind: "handoff" },
+        { ref: "APP-12" }, { body: "different" }, { intent: "planning" }, { itemId: "43" },
+      ] as const) {
+        await expect(deferArchitectMessage(b, { ...scoped, ...change })).rejects.toThrow("Message key conflict");
+      }
+      await expect(deferArchitectMessage(b, mail)).rejects.toThrow("Message key conflict");
+      const team = { ...mail, clientKey: "team" };
+      await deferArchitectMessage(a, team);
+      await expect(deferArchitectMessage(b, { ...team, team: "beta" })).rejects.toThrow("Message key conflict");
+      await expect(deferArchitectMessage(b, { ...team, ...whole })).rejects.toThrow("Message key conflict");
+      await expect(recordArchitectMessage(b, "queue", "new", scoped)).rejects.toThrow("Message key conflict");
+      const plan = await deferArchitectMessage(a, { ...scoped, intent: "planning", clientKey: "plan" });
+      for (const intent of ["routine", "work", "planning", "direct"] as const) {
+        const { message } = await deferArchitectMessage(a, { ...mail, intent, clientKey: intent });
+        expect(await readArchitectMessage(b, "alpha", message.id)).toEqual({
+          ...message, intent, projectId: null, itemId: null, scopeState: "team",
+        });
+      }
+      const db = await reopen();
+      for (const [result, intent] of [[first, "direct"], [plan, "planning"]] as const) {
+        expect(await readArchitectMessage(db, "alpha", result.message.id)).toEqual({
+          ...result.message, intent, ...ticket, scopeState: "valid",
+        });
+      }
+      expect(await readArchitectMessage(db, "beta", first.message.id)).toBeNull();
+      expect(await listRoleMessages(db, "alpha", "architect")).toHaveLength(7);
+      expect(await architectActivity(db, "alpha")).toEqual({ revision: 0, idleRevision: 0, idle: true });
+      expect(await db.q.select().from(db.t.architectEvent)).toEqual([]);
+      expect(await automationRestriction(db, "alpha", "architect", ticket, new Date(start))).toBe("hold");
+    }), spawnBudget(3));
+
+  test("invalid recipients, intent, keys and scopes write neither mail nor activity",
+    () => fixture(async (db) => {
+      await seedProjects(db);
+      for (const patch of [
+        { role: "sentinel" }, { intent: undefined }, { intent: null, ...ticket }, { intent: "unknown" },
+        { clientKey: undefined }, { clientKey: "" }, { clientKey: " " }, { itemId: "42" }, { projectId: null },
+        { projectId: "foreign" }, { projectId: "*" }, { projectId: "missing" }, { ...ticket, itemId: "44" },
+        { ...ticket, itemId: "missing" }, { ...ticket, itemId: "" },
+      ]) {
+        const invalid = { ...mail, ...patch } as typeof mail;
+        await expect(deferArchitectMessage(db, invalid)).rejects.toThrow();
+        await expect(recordArchitectMessage(db, "queue", "one", invalid)).rejects.toThrow();
+      }
+      for (const intent of ["planning", "routine"]) {
+        await expect(recordArchitectMessage(db, "queue", "one", { ...mail, intent } as typeof mail)).rejects.toThrow("Invalid work intent");
+      }
+      for (const table of [db.t.architectActivity, db.t.architectEvent, db.t.roleMessage]) {
+        expect(await db.q.select().from(table)).toEqual([]);
+      }
+    }), spawnBudget(3));
+
+  test("transfers, deletion and malformed stored scopes stay stale without widening or losing unread mail",
+    () => fixture(async (db, reader) => {
+      const { q, t } = db;
+      await seedProjects(db);
+      const item = await deferArchitectMessage(db, { ...mail, ...ticket });
+      const project = await deferArchitectMessage(db, { ...mail, ...whole, clientKey: "project" });
+      const read = (id: number) => readArchitectMessage(reader, "alpha", id);
+      expect(await read(project.message.id)).toMatchObject({ scopeState: "valid", ...whole, itemId: null });
+      await q.update(t.item).set({ project_id: "third" }).where(eq(t.item.id, "42"));
+      await q.update(t.project).set({ team_name: "beta" }).where(eq(t.project.id, "second"));
+      async function checkStale() {
+        expect(await read(item.message.id)).toEqual({ ...item.message, intent: "direct", ...ticket, scopeState: "stale" });
+        expect(await read(project.message.id)).toEqual({ ...project.message, intent: "direct", ...whole, itemId: null, scopeState: "stale" });
+        expect(await listRoleMessages(reader, "alpha", "architect")).toEqual([item.message, project.message]);
+      }
+      await checkStale();
+      await q.delete(t.item).where(eq(t.item.id, "42"));
+      await q.delete(t.item).where(eq(t.item.project_id, "second"));
+      await q.delete(t.project).where(eq(t.project.id, "second"));
+      await checkStale();
+      for (const patch of [
+        { project_id: null }, { project_id: "*" }, { architect_intent: null }, { architect_intent: "invalid", project_id: null, item_id: null },
+      ]) {
+        await q.update(t.roleMessage).set({ architect_intent: "direct", project_id: "first", item_id: "43", ...patch })
+          .where(eq(t.roleMessage.id, item.message.id));
+        expect((await read(item.message.id))?.scopeState).toBe("stale");
+      }
+      await q.delete(t.team).where(eq(t.team.name, "alpha"));
+      expect(await q.select().from(t.roleMessage)).toEqual([]);
+    }), spawnBudget(3));
+
+  test("accepted mail, event and revision commit together, survive retries and roll back on failure",
+    () => fixture(async (a, b, reopen) => {
+      await seedProjects(a);
+      const input = { ...mail, ...ticket, intent: "work" } as const;
+      const work = (db: Store) => recordArchitectMessage(db, "queue", "one", input);
+      const abort: Store = { ...a, txn: (what, body) => a.txn(what, async tx => {
+        await body(tx);
+        expect(await listRoleMessages(tx, "alpha", "architect")).toHaveLength(1);
+        throw new Error("injected failure");
+      }) };
+      await expect(work(abort)).rejects.toThrow("injected failure");
+      expect(await architectActivity(b, "alpha")).toEqual(empty);
+      expect(await b.q.select().from(b.t.architectEvent)).toEqual([]);
+      expect(await listRoleMessages(b, "alpha", "architect")).toEqual([]);
+      expect(await reportArchitectIdle(b, "alpha", 0)).toBe("accepted");
+      expect(await Promise.all([work(a), work(b)])).toEqual(expect.arrayContaining([false, true]));
+      const db = await reopen();
+      expect(await work(db)).toBe(false);
+      expect(await recordArchitectMessage(db, "queue", "one", { ...mail, clientKey: "unused" })).toBe(false);
+      await expect(recordArchitectMessage(db, "queue", "two", input)).rejects.toThrow("Message key conflict");
+      expect(await reportArchitectIdle(db, "alpha", 0)).toBe("conflict");
+      expect(await architectActivity(db, "alpha")).toEqual({ revision: 1, idleRevision: 0, idle: false });
+      expect(await db.q.select().from(db.t.architectEvent)).toEqual([{ team: "alpha", source: "queue", transition: "one" }]);
+      const unread = await listRoleMessages(db, "alpha", "architect");
+      expect(unread).toHaveLength(1);
+      expect(await readArchitectMessage(db, "alpha", unread[0]!.id)).toMatchObject({ ...ticket, intent: "work", scopeState: "valid" });
+      expect(await recordArchitectMessage(db, "queue", "two", { ...mail, clientKey: "unused" })).toBe(true);
+    }), spawnBudget(3));
+
+  test("two transitions racing for a key commit only the winning event and message",
+    () => fixture(async (a, b) => {
+      const legacy = await sendRoleMessage(a, { ...mail, clientKey: "legacy" });
+      expect(await readArchitectMessage(b, "alpha", legacy.message.id)).toEqual({
+        ...legacy.message, intent: null, projectId: null, itemId: null, scopeState: "legacy",
+      });
+      await expect(deferArchitectMessage(a, { ...mail, clientKey: "legacy" })).rejects.toThrow("Message key conflict");
+      await expect(recordArchitectMessage(a, "queue", "a", { ...mail, clientKey: "legacy" })).rejects.toThrow("Message key conflict");
+      const race = (db: Store, key: string) => recordArchitectMessage(db, "queue", key, { ...mail, body: key });
+      const results = await Promise.allSettled([race(a, "a"), race(b, "b")]);
+      expect(results.filter(r => r.status === "fulfilled")).toEqual([{ status: "fulfilled", value: true }]);
+      expect(results.find(r => r.status === "rejected")?.reason.message).toBe("Message key conflict");
+      const winner = results[0].status === "fulfilled" ? "a" : "b";
+      expect(await a.q.select().from(a.t.architectEvent)).toEqual([{ team: "alpha", source: "queue", transition: winner }]);
+      expect(await architectActivity(b, "alpha")).toEqual({ revision: 1, idleRevision: null, idle: false });
+      expect((await listRoleMessages(b, "alpha", "architect")).map(m => m.body)).toEqual([mail.body, winner]);
+    }), spawnBudget(3));
+
   test("hold boundaries, exact scope, transfers, atomic replacement and independent restart lock",
     () => fixture(async ({ q, t }, reader, reopen) => {
-      await q.insert(t.project).values(["first", "second", "third", "foreign"].map(id => ({
-        id, name: "Display " + id, kind: "side", created_at: start, team_name: id === "foreign" ? "beta" : "alpha",
-      })));
-      await q.insert(t.item).values(["42", "43", "44"].map(id => ({
-        id, title: id, type: "task", status: "open", project_id: id === "44" ? "second" : "first",
-        created_at: start, updated_at: start,
-      })));
+      await seedProjects({ q, t });
       const check = (scope?: typeof whole | typeof ticket, at = start) =>
         automationRestriction(reader, "alpha", "architect", scope, new Date(at));
       expect(await check()).toBeNull();

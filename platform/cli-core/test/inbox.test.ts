@@ -5,8 +5,10 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { freshDbPath, runCli, type CliResult, addProject } from "../../../apps/cli/test/helpers.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { __setT3Seam, type T3Seam } from "../../../apps/cli/src/t3/dispatch.ts";
-import { sendRoleMessage, type RoleMessage } from "../../../apps/cli/src/inbox.ts";
+import { deferArchitectMessage, readArchitectMessage, sendRoleMessage, type RoleMessage } from "../../../apps/cli/src/inbox.ts";
 import { openStore, sqliteStoreFor, type Store } from "../../../apps/cli/src/db/store.ts";
+import { addTeam, moveProject } from "../../../apps/cli/src/team.ts";
+import { ADMIN_TOKEN, withScopedApi } from "./scoped-api-harness.ts";
 import { registerAgent } from "../../cli-coord/src/agent.ts";
 import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
 import { createObApi } from "../../../apps/cli/src/api/server.ts";
@@ -165,3 +167,44 @@ describe("a team role's inbox, locally", () => {
 describe("a team role's inbox, over the API", () => {
   for (const [name, body] of CASES) test(name, () => withApi(body), 60_000);
 });
+
+test("public inbox ignores intent and scope and returns only legacy fields, including for typed mail", async () => {
+  await withScopedApi([], async ({ store, call }) => {
+    await addTeam(store, { name: "t" });
+    await moveProject(store, "alpha", "t");
+    const path = "/teams/t/inbox";
+    const token = ADMIN_TOKEN;
+    const post = (body: unknown) => call(path, { token, method: "POST", body });
+    const input = { role: "architect", from: "owner", body: "Check this", kind: "message" } as const;
+    const sent = await post({
+      ...input, client_key: "public", intent: "direct", architect_intent: "direct", architectIntent: "direct",
+      project_id: "alpha", item_id: "42", projectId: "alpha", itemId: "42", scope: { projectId: "alpha" },
+    });
+    expect(sent.status).toBe(201);
+    const legacy: RoleMessage = {
+      id: expect.any(Number), team: "t", role: "architect", from_actor: "owner", kind: "message", ref: null,
+      body: input.body, client_key: "public", created_at: expect.any(String), read_at: null, read_by: null, withdrawn_at: null,
+    };
+    expect(sent.body).toEqual({ created: true, message: legacy });
+    expect(await readArchitectMessage(store, "t", sent.body.message.id)).toEqual({
+      ...legacy, intent: null, projectId: null, itemId: null, scopeState: "legacy",
+    });
+    const { message } = await deferArchitectMessage(store, {
+      ...input, team: "t", clientKey: "internal", intent: "direct", projectId: "alpha",
+    });
+    const typed = { ...legacy, id: message.id, client_key: "internal" };
+    const duplicate = await post({ ...input, client_key: "internal" });
+    expect(duplicate.status).toBe(200);
+    expect(duplicate.body).toEqual({ created: false, message: typed });
+    const list = await call(path + "?role=architect", { token });
+    expect(list.body).toEqual({ messages: [legacy, typed] });
+    const read = await call(path + "/read", { token, method: "POST", body: { role: "architect", ids: [message.id], by: "run" } });
+    const marked = { ...typed, read_at: expect.any(String), read_by: "run" };
+    expect(read.body).toEqual({ messages: [marked] });
+    expect((await call(path + "?role=architect&unread=false", { token })).body).toEqual({ messages: [legacy, marked] });
+    expect(await readArchitectMessage(store, "t", message.id)).toEqual({
+      ...marked, intent: "direct", projectId: "alpha", itemId: null, scopeState: "valid",
+    });
+    expect(await store.q.select().from(store.t.architectActivity)).toEqual([]);
+  });
+}, 60_000);
