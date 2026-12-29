@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useRef, useState, type MouseEvent } from "react";
 import {
-  Button, Callout, Caption, Cluster, Drawer, PageHeader, Pill, Stack, Text, TextLink,
+  Button, Callout, Caption, Cluster, Drawer, Pill, Stack, Text, TextLink,
 } from "@slashsuite/ui-react";
 import { GroupPicker, groupSearch } from "../components/GroupPicker.tsx";
 import { ticketHref } from "../lib/ticketHref.ts";
@@ -39,8 +39,13 @@ function TodayFocus() {
   );
   return (
     <>
-      <PageHeader title="Today’s Focus" actions={date}
-        description={view.state === "unavailable" ? null : `Day plan and focus queue for @${view.handle}`} />
+      <header className="mb-4 flex items-start justify-between gap-3">
+        <div>
+          <h1 className="text-[26px] font-bold tracking-tight">Today’s Focus</h1>
+          {view.state !== "unavailable" && <Caption tone="muted">Day plan and focus queue for @{view.handle}</Caption>}
+        </div>
+        {date}
+      </header>
       {view.state === "current" ? <CurrentPlan view={view} /> : (
         <Callout>
           <Stack gap="sm">
@@ -75,7 +80,7 @@ function CurrentPlan({ view }: { view: CurrentFocus }) {
 
   function show(item: DrawerTicket, event: MouseEvent<HTMLButtonElement>) {
     if (path.length === 0) opener.current = event.currentTarget;
-    else requestAnimationFrame(() => backButton.current?.focus({ preventScroll: true }));
+    else requestAnimationFrame(() => backButton.current?.focus());
     setPath([...path, tickets.get(item.id) ?? item]);
   }
 
@@ -85,7 +90,7 @@ function CurrentPlan({ view }: { view: CurrentFocus }) {
     requestAnimationFrame(() => {
       const target = [...(drawerContent.current?.querySelectorAll<HTMLButtonElement>("[data-focus-dependency]") ?? [])]
         .find((button) => button.dataset.focusDependency === previous);
-      target?.focus({ preventScroll: true });
+      target?.focus();
     });
   }
 
@@ -96,7 +101,7 @@ function CurrentPlan({ view }: { view: CurrentFocus }) {
 
   return (
     <Stack gap="sm">
-      <section aria-labelledby="plan-title" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 border-l-4 border-l-violet-400 bg-white px-4 py-3">
+      <section aria-labelledby="plan-title" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 border-l-4 border-l-[var(--hc-accent)]! bg-white px-4 py-3">
         <div className="min-w-0">
           <span className="text-xs font-semibold text-violet-600">Day plan</span>
           <h2 id="plan-title" className="text-lg font-semibold wrap-anywhere">{view.plan.goal}</h2>
@@ -135,11 +140,11 @@ function CurrentPlan({ view }: { view: CurrentFocus }) {
                   return (
                     <div key={entry.id}>
                       <h3 className="border-b border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-600">
-                        {entry.label}{team && ` · ${team.label}`}
+                        {entry.label}{team && team.label !== entry.label && ` · ${team.label}`}
                       </h3>
-                      <ul className="divide-y divide-slate-200">
+                      <ul>
                         {rows.map((row) => (
-                          <li key={row.id} className="px-3 py-2">
+                          <li key={row.id} className="border-b border-slate-200 px-3 py-2 last:border-b-0">
                             <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-1">
                               <button type="button" className="flex min-w-0 items-baseline gap-2 text-left text-sm font-medium hover:underline focus-visible:outline-2 focus-visible:outline-offset-2" onClick={(event) => show(row, event)}>
                                 <Pill size="sm" tone="accent">{row.ref ?? row.id}</Pill>
@@ -176,7 +181,9 @@ function CurrentPlan({ view }: { view: CurrentFocus }) {
           <div ref={drawerContent}>
             <Stack gap="sm">
               {path.length > 1 && <Button ref={backButton} variant="outline" size="sm" onClick={goBack}>Back to ticket</Button>}
-              {"goal" in current ? <Text tone="muted">{view.date} · Day plan</Text> : <Text>Status: {"label" in current ? current.label : current.status}</Text>}
+              {"goal" in current ? <Text tone="muted">{view.date} · Day plan</Text>
+                : "section" in current && current.section === "done" ? <Text>Completed at {current.label} · {view.timeZone}</Text>
+                : <Text>Status: {"label" in current ? current.label : current.status}</Text>}
               {"blockReason" in current && current.blockReason && <Text>{current.blockReason}</Text>}
               {"dependencies" in current && current.dependencies.length > 0 && (
                 <Stack gap="xs">

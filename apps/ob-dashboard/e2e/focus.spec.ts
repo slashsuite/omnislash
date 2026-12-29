@@ -53,6 +53,15 @@ test("the planning viewer can open a dependency and return to the scoped focus q
   const counts = page.getByRole("navigation", { name: "Focus section counts" }).getByRole("link");
   await expectTeam(page, "");
   await expect(counts).toHaveText(["15 Up next", "3 In progress", "2 Awaiting review", "2 Completed today"]);
+  for (const title of ["Up next", "In progress", "Awaiting review", "Completed today"]) {
+    await counts.filter({ hasText: title }).click();
+    await expect(page.getByRole("region", { name: title })).toBeInViewport();
+  }
+  const drawer = page.getByRole("dialog");
+  await page.getByRole("region", { name: "Completed today" }).getByRole("button", { name: /taskslash shipment done/ }).click();
+  await expect(drawer.getByText(/Completed at \d{2}:\d{2} · UTC/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
   await selectTeam(page, GROUP_TEAM.name);
   await expect(counts).toHaveText(["14 Up next", "2 In progress", "1 Awaiting review", "1 Completed today"]);
   const project = page.getByRole("combobox", { name: "Project" });
@@ -65,7 +74,6 @@ test("the planning viewer can open a dependency and return to the scoped focus q
   const offset = await page.evaluate(() => window.scrollY);
   expect(offset).toBeGreaterThan(0);
   await page.keyboard.press("Enter");
-  const drawer = page.getByRole("dialog");
   await expect(drawer.getByRole("heading", { name: "Prepare the audit sample" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(drawer).toBeHidden();
@@ -79,6 +87,13 @@ test("the planning viewer can open a dependency and return to the scoped focus q
   await expect(back).toBeFocused();
   await back.press("Enter");
   await expect(nested).toBeFocused();
+  await expect(nested).toBeInViewport();
+  await nested.press("Enter");
+  await expect(back).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(ticket).toBeFocused();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(offset);
+  await ticket.click();
   await drawer.getByRole("button", { name: "Close ticket" }).click();
   await expect(ticket).toBeFocused();
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(offset);
