@@ -1,7 +1,8 @@
-import { and, desc, eq, inArray, or } from "../../../cli/src/db/orm.ts";
+import { basename, isAbsolute } from "node:path";
+import { desc, inArray } from "../../../cli/src/db/orm.ts";
 import type { Store } from "../../../cli/src/db/store.ts";
 import { blocksLinks, getItem, queryItems, type ItemRow } from "../../../cli/src/items.ts";
-import { listProjects } from "../../../cli/src/project.ts";
+import { listProjects, parseRemote, type Project } from "../../../cli/src/project.ts";
 import { isProjectHeld } from "../../../cli/src/project-status.ts";
 import { normalizeRef } from "../../../cli/src/refs.ts";
 import { isClosedStatus } from "../../../cli/src/status.ts";
@@ -72,7 +73,14 @@ type Leg = {
   verdict: string | null;
 };
 
-async function activity(store: Store, open: (Ticket & { project: { id: string } })[]) {
+function repoMatches(repo: string, project: Project) {
+  const name = isAbsolute(repo) ? basename(repo) : repo;
+  if (name === project.id || name === project.name) return true;
+  const remote = project.git_remote && parseRemote(project.git_remote);
+  return !!remote && repo.toLowerCase() === `${remote.org}/${remote.repo}`.toLowerCase();
+}
+
+async function activity(store: Store, eligible: Map<string, Project>, open: (Ticket & { project: { id: string } })[]) {
   const legs = new Map<string, Leg[]>();
   const human = new Set<string>();
   if (!open.length) return { legs, human };
@@ -88,21 +96,19 @@ async function activity(store: Store, open: (Ticket & { project: { id: string } 
     }
   }
   const resolve = (ref: string) => refs.get(normalizeRef(ref) ?? ref.trim());
-  // Restrict history to the queue's identities and read only the fields needed for placement.
+  // Legacy rows can record a checkout path instead of a project id. Leave briefs and errors on the server.
   const t = store.t.spinoff;
   const [records, agents] = await Promise.all([
     store.q.select({
       agent_id: t.agent_id, item_id: t.item_id, ticket_ref: t.ticket_ref, repo: t.repo, status: t.status, phase: t.phase, verdict: t.verdict,
-    }).from(t).where(or(
-      inArray(t.status, [...IN_FLIGHT]),
-      and(eq(t.status, "merged"), or(inArray(t.item_id, ids), inArray(t.repo, [...new Set(projects.values())]))),
-    )).orderBy(desc(t.id)),
+    }).from(t).where(inArray(t.status, [...IN_FLIGHT, "merged"])).orderBy(desc(t.id)),
     listAgents(store),
   ]);
   const assignments = new Map<string, string | null>();
   for (const row of records) {
     const legacy = row.item_id ? null : resolve(row.ticket_ref);
-    const id = row.item_id ?? (legacy && row.repo === projects.get(legacy) ? legacy : null);
+    const project = legacy && eligible.get(projects.get(legacy)!);
+    const id = row.item_id ?? (project && repoMatches(row.repo, project) ? legacy : null);
     // A reused ref on an agent cannot override the item recorded on its live assignment.
     if (row.agent_id && row.status !== "merged") {
       const previous = assignments.get(row.agent_id);
@@ -136,7 +142,6 @@ function workState(status: string, legs: Leg[], owner: boolean, human: boolean):
   if (review?.phase === "gating") return { section: "review", label: "Gate review" };
   if (review?.phase === "reviewing") return { section: "review", label: "Builder review" };
   if (review) return { section: "review", label: "Handed off" };
-  if (legs.length) return { section: "review", label: "Merged · closure pending" };
   switch (status) {
     case "ready": return { section: "review", label: "Review" };
     case "merged": return { section: "review", label: "Merged · closure pending" };
@@ -145,6 +150,7 @@ function workState(status: string, legs: Leg[], owner: boolean, human: boolean):
     case "qa_rework": return { section: "review", label: "QA rework" };
   }
   if (status === "in_progress") return { section: "active", label: "In progress" };
+  if (legs.length) return { section: "review", label: "Merged · closure pending" };
   if (status === "open" || status === "blocked") return { section: "next", label: status === "blocked" ? "Blocked" : "Open" };
   return null;
 }
@@ -156,7 +162,7 @@ export async function focusView(store: Store, identity: Identity, now = new Date
     queueView(store), listProjects(store), queryItems(store, { open: true, tag: `day-focus:${handle}` }),
   ]);
   const teamProjects = new Set(queue.group.projects.map((p) => p.id));
-  const visible = new Set(projects.filter((p) => teamProjects.has(p.id) && !isProjectHeld(p)).map((p) => p.id));
+  const visible = new Map(projects.filter((p) => teamProjects.has(p.id) && !isProjectHeld(p)).map((p) => [p.id, p]));
   const plans = candidates.filter(item => item.project_id && visible.has(item.project_id));
   const dated = plans.flatMap((item) => {
     const match = /^Focus for (\d{4}-\d{2}-\d{2}):\s*(\S.*)$/u.exec(item.title);
@@ -176,10 +182,10 @@ export async function focusView(store: Store, identity: Identity, now = new Date
 
   const tag = `focus:${handle}`;
   const open = queue.bands.flatMap((band) => band.items.flatMap((item) =>
-    item.id !== current.item.id && item.tags.includes(tag) ? [{ ...item, band: band.name }] : [],
+    visible.has(item.project.id) && item.id !== current.item.id && item.tags.includes(tag) ? [{ ...item, band: band.name }] : [],
   ));
   const [closed, { legs, human }, links] = await Promise.all([
-    queryItems(store, { status: "done", tag }), activity(store, open), blocksLinks(store),
+    queryItems(store, { status: "done", tag }), activity(store, visible, open), blocksLinks(store),
   ]);
   const openIds = new Set(open.map((i) => i.id));
   const dependencyLinks = links.filter((edge) => openIds.has(edge.to));

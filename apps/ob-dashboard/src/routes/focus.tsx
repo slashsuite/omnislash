@@ -72,6 +72,7 @@ function CurrentPlan({ view }: { view: CurrentFocus }) {
   const visibleRows = view.rows.filter((row) => scopedProjects.has(row.project));
   const counts = Object.fromEntries(sectionKeys.map((key) => [key, visibleRows.filter((row) => row.section === key).length]));
   const [path, setPath] = useState<DrawerTicket[]>([]);
+  const [drawerKey, setDrawerKey] = useState(0);
   const opener = useRef<HTMLElement | null>(null);
   const backButton = useRef<HTMLButtonElement | null>(null);
   const drawerContent = useRef<HTMLDivElement | null>(null);
@@ -79,9 +80,16 @@ function CurrentPlan({ view }: { view: CurrentFocus }) {
   const tickets = new Map(view.rows.map((row) => [row.id, row]));
 
   function show(item: DrawerTicket, event: MouseEvent<HTMLButtonElement>) {
-    if (path.length === 0) opener.current = event.currentTarget;
-    else requestAnimationFrame(() => backButton.current?.focus());
-    setPath([...path, tickets.get(item.id) ?? item]);
+    const next = tickets.get(item.id) ?? item;
+    if (drawerContent.current?.contains(event.currentTarget)) {
+      setPath([...path, next]);
+      requestAnimationFrame(() => backButton.current?.focus());
+    } else {
+      // Escape restores the opener while the previous drawer can still be animating out.
+      opener.current = event.currentTarget;
+      setDrawerKey(key => key + 1);
+      setPath([next]);
+    }
   }
 
   function goBack() {
@@ -176,7 +184,7 @@ function CurrentPlan({ view }: { view: CurrentFocus }) {
         );
       })}
       {current && (
-        <Drawer title={"goal" in current ? current.goal : current.title} description={current.ref ?? current.id} closeLabel="Close ticket" onClose={close}
+        <Drawer key={drawerKey} title={"goal" in current ? current.goal : current.title} description={current.ref ?? current.id} closeLabel="Close ticket" onClose={close}
           footer={<TextLink href={ticketHref(current.ref ?? current.id)}>Open full ticket</TextLink>}>
           <div ref={drawerContent}>
             <Stack gap="sm">

@@ -12,7 +12,7 @@ const now = new Date("2026-12-28T22:30:00Z");
 
 async function fixture() {
   const store = sqliteStoreFor(freshDb());
-  await registerTestProject(store, { name: "demo", kind: "side", key: "APP" });
+  await registerTestProject(store, { name: "demo", kind: "side", key: "APP", remote: "git@github.com:example/demo.git" });
   const make = async (title: string, tag: string, status = "open", priority = 2, projectId: string | null = "demo") => {
     const id = await createItem(store, { type: "task", title, projectId, status, priority });
     await addTags(store, id, [tag]);
@@ -139,7 +139,10 @@ describe("Today’s Focus data", () => {
     const legacy = await make("Legacy", "focus:alex");
     const old = await assignRef(store, legacy, "OLD");
     await assignRef(store, legacy, "NEW");
-    await leg(null, "launched", "reviewing", old.toLowerCase());
+    await leg(null, "launched", "reviewing", old.toLowerCase(), "/checkout/demo");
+    const remote = await make("Remote", "focus:alex");
+    await leg(null, "merged", null, remote, "example/demo");
+    await leg(null, "launched", "pr_ci", collision, "different/demo");
     for (const ticket of [byId, ref.toLowerCase(), other]) {
       await registerAgent(store, { id: ticket, status: "needs-human", ticket, ttlS: 60 });
     }
@@ -147,20 +150,26 @@ describe("Today’s Focus data", () => {
     expect(rows.filter(r => r.label === "Human intervention").map(r => r.id).sort()).toEqual([byId, byRef].sort());
     expect(rows.find(r => r.id === untouched)?.section).toBe("next");
     expect(rows.find(r => r.id === legacy)?.label).toBe("Builder review");
-    expect(rows).toHaveLength(4);
+    expect(rows.find(r => r.id === remote)?.label).toBe("Merged · closure pending");
+    expect(rows).toHaveLength(5);
   });
 
   test("keeps review and QA statuses distinct from open work and ignores expired requests", async () => {
-    const { store, make, current } = await fixture();
+    const { store, make, leg, current } = await fixture();
     await make("Focus for 2026-12-29: Release", "day-focus:alex");
     for (const status of ["ready", "merged", "qa_ready", "qa", "qa_rework"]) {
       const id = await createItem(store, { type: "linear_ref", title: status, projectId: "demo", status });
       await addTags(store, id, ["focus:alex"]);
+      if (status === "qa_rework") await leg(id, "merged");
     }
+    const followUp = await make("Follow-up", "focus:alex", "in_progress");
+    await leg(followUp, "merged");
     const idle = await make("Idle", "focus:alex");
     await registerAgent(store, { id: "expired", status: "needs-human", ticket: idle, ttlS: 60 });
     await store.q.update(store.t.agent).set({ heartbeat_at: "2000-01-01T00:00:00Z" }).where(eq(store.t.agent.id, "expired"));
     const { rows } = await current();
+    expect(rows.find(r => r.status === "qa_rework")?.label).toBe("QA rework");
+    expect(rows.find(r => r.id === followUp)?.section).toBe("active");
     expect(rows.filter(r => r.section === "review").map(r => r.status).sort()).toEqual(["merged", "qa", "qa_ready", "qa_rework", "ready"]);
     expect(rows.filter(r => r.section === "next").map(r => r.id)).toEqual([idle]);
   });
