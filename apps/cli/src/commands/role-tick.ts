@@ -100,6 +100,7 @@ export interface TickBackend {
   checkouts(): Promise<Record<string, string>>;
   /** `usage` is the dispatch gate's lines as read on this machine, where T3's usage cache is. */
   findings(team: string, usage: DispatchUsage): Promise<TickFinding[]>;
+  dependencyReleases(team: string): Promise<import("../pending-dependency-release.ts").ReleaseResult>;
   staleBuilder(team: string, hint: Pick<TickFinding, "ref" | "stamp">): Promise<number | null>;
   /** OS-48: the branch conflict check's rows, checkouts and notes; absent, the tick checks no branches. */
   conflicts: () => Promise<ConflictSource>;
@@ -393,6 +394,13 @@ async function tickTeam(
   } catch (e) {
     result.conflict_warnings.push(`conflicts: ${e instanceof Error ? e.message : String(e)}`);
   }
+  if (!nightUntil) {
+    try {
+      result.written.push(...(await backend.dependencyReleases(team)).written);
+    } catch (e) {
+      result.error = `dependency releases: ${oneLine(e)}`;
+    }
+  }
   const findings = (await backend.findings(team, dispatchUsage())).filter((f) => !(f.kind === "stale-builder" && paused.has(f.ref)));
   for (const f of [...findings, ...contextFindings]) {
     if (f.kind === "stale-builder") {
@@ -596,7 +604,7 @@ export async function runRoleTick(
           if (recovery) r.ended.push({ role: "architect", run_id: recovery.id, thread_id: null, result: "recovery", reason: "recovery", end_reason: "context", note_lines: null, context_tokens: null, context_unknown: false, handoff: recovery.handoff });
           await tickTeam(backend, r, checkout, seam, endDeps.contextTokens ?? ((id) => contextTokens(id)), nightUntil, endDeps.now);
         } catch (err) {
-          r.error = oneLine(err);
+          r.error = [r.error, oneLine(err)].filter(Boolean).join("; ");
         }
         // The end pass runs on every tick, whatever delivery did; the night lock is when ending runs matters most.
         try {

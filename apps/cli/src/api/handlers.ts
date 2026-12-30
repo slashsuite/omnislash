@@ -147,6 +147,7 @@ import { markRoleNoteShown, markRoleRun, openRoleRuns, parseEndReason, updateRol
 import { acceptArchitectIdle, architectActivity } from "../architect-activity.ts";
 import { addRoleStep, closeRoleStep, markRoleStepSent, openRoleSteps, parseCloseReason } from "../role-step.ts";
 import { roleBriefStoreFacts } from "../role-brief.ts";
+import { reconcileDependencyReleases } from "../pending-dependency-release.ts";
 import { recordStaleBuilder, tickFindings } from "../role-tick.ts";
 import type { DispatchUsage } from "../usage-gate.ts";
 import { listRoleMessages, markRoleMessagesRead, sendRoleMessage, ROLE_MESSAGE_KINDS, type RoleMessageKind } from "../inbox.ts";
@@ -2460,6 +2461,10 @@ export async function roleRunUpdate(store: Store, name: string, id: number, req:
 }
 
 // --- a role's start brief and successor note (`ob role brief`, `ob role note`, OS-55) ----------------------
+
+export function dependencyReleases(store: Store, name: string) {
+  return teamFault(() => reconcileDependencyReleases(store, name));
+}
 
 export async function staleBuilder(store: Store, name: string, hint: StaleBuilderRequest): Promise<StaleBuilderResponse> {
   return { id: await teamFault(() => recordStaleBuilder(store, name, hint)) };

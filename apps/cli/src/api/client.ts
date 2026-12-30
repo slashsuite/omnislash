@@ -172,6 +172,7 @@ type SpinoffsQuery,
   type RoleRunUpdateRequest,
   type RoleBriefResponse,
   type RoleTickResponse,
+  type DependencyReleaseResponse,
   type StaleBuilderRequest,
   type StaleBuilderResponse,
   type RoleNoteRequest,
@@ -322,6 +323,7 @@ export type ApiTransport = (req: ApiRequest) => Promise<ApiRawResponse>;
 
 export class ApiError extends AppError {
 	readonly status: number;
+	readonly code: string | null;
 	/**
 	 * True when the request never got a response at all: refused, reset, DNS (OB-2157). A deploy restart of
 	 * omnislash-web refuses connections for a few seconds, and a waiting lease treats that as "not yet".
@@ -330,9 +332,10 @@ export class ApiError extends AppError {
 	readonly unreachable: boolean;
 	/** Why the other end stopped sending partway through a download. Null for every other failure, a full disk here included. */
 	readonly cutOff: string | null;
-	constructor(message: string, status: number, opts: { unreachable?: boolean; cutOff?: string | null } = {}) {
+	constructor(message: string, status: number, opts: { code?: string | null; unreachable?: boolean; cutOff?: string | null } = {}) {
 		super(message);
 		this.status = status;
+		this.code = opts.code ?? null;
 		this.unreachable = opts.unreachable ?? false;
 		this.cutOff = opts.cutOff ?? null;
 	}
@@ -742,22 +745,20 @@ export class ApiClient {
 				{ unreachable: true },
 			);
 		}
-		// A 403 that names its reason (a scoped token refused a route, a thread or a row) is passed through as
-		// the server wrote it: the fix is in that message, not in the token.
-		if (res.status === 403 && this.serverMessage(res) !== null) {
-			throw new ApiError(scrub(this.explain(res, base)), res.status);
-		}
-		if (res.status === 401 || res.status === 403) {
-			throw new ApiError(
-				[
-					`the ob API at ${base} rejected this token (HTTP ${res.status}).`,
-					`  the server compares it against ITS OWN token file; re-copy or rotate it from the API host.`,
-				].join("\n"),
-				res.status,
-			);
-		}
 		if (res.status < 200 || res.status >= 300) {
-			throw new ApiError(scrub(this.explain(res, base)), res.status);
+			const error = this.serverError(res);
+			const code = typeof error?.code === "string" ? error.code : null;
+			// A scoped refusal names the reason. Only a bare 403 suggests a rejected token.
+			if (res.status === 401 || (res.status === 403 && !error?.message?.trim())) {
+				throw new ApiError(
+					[
+						`the ob API at ${base} rejected this token (HTTP ${res.status}).`,
+						`  the server compares it against ITS OWN token file; re-copy or rotate it from the API host.`,
+					].join("\n"),
+					res.status, { code },
+				);
+			}
+			throw new ApiError(scrub(this.explain(res, base, error)), res.status, { code });
 		}
 		if (!res.body.trim()) return undefined as T;
 		try {
@@ -829,7 +830,9 @@ export class ApiClient {
 			throw new ApiError(`could not fetch from the ob API at ${base}: ${scrub((err as Error).message)}`, 0);
 		}
 		if (res.status < 200 || res.status >= 300) {
-			throw new ApiError(scrub(this.explain({ status: res.status, body: await res.text() }, base)), res.status);
+			const raw = { status: res.status, body: await res.text() };
+			const error = this.serverError(raw);
+			throw new ApiError(scrub(this.explain(raw, base, error)), res.status, { code: typeof error?.code === "string" ? error.code : null });
 		}
 		// Every file this returns is binary. A web page with a 200 is a sign-in page from something in front of the
 		// API, and saving it as a dump would report success for a file that is not one.
@@ -854,33 +857,27 @@ export class ApiClient {
 		}
 	}
 
-	private serverMessage(res: ApiRawResponse): string | null {
+	private serverError(res: ApiRawResponse): ObApiErrorBody["error"] | null {
 		try {
-			const message = (JSON.parse(res.body) as ObApiErrorBody)?.error?.message;
-			return typeof message === "string" && message.trim() ? message : null;
+			const error = (JSON.parse(res.body) as ObApiErrorBody)?.error;
+			if (!error || typeof error !== "object") return null;
+			return { ...error, message: typeof error.message === "string" ? error.message : "" };
 		} catch {
 			return null;
 		}
 	}
 
-	private explain(res: ApiRawResponse, base: string): string {
-		try {
-			const parsed = JSON.parse(res.body) as ObApiErrorBody;
-			if (parsed?.error?.message) {
-				const lines = [parsed.error.message];
-				// `unknown_endpoint` carries the served surface: a client that has drifted past the server it
-				// is talking to finds out WHAT it may ask for, rather than only that it asked wrongly.
-				if (parsed.error.code === "unknown_endpoint") {
-					const served = parsed.error.served ?? describeRoutes();
-					lines.push(`  this API serves:`, ...served.map((s) => `    ${s}`));
-				}
-				if (parsed.error.code === "api_disabled") {
-					lines.push(`  that is the SERVER's token file, not this machine's: nothing here will fix it.`);
-				}
-				return lines.join("\n");
+	private explain(res: ApiRawResponse, base: string, error: ObApiErrorBody["error"] | null): string {
+		if (error?.message) {
+			const lines = [error.message];
+			if (error.code === "unknown_endpoint") {
+				const served = Array.isArray(error.served) ? error.served : describeRoutes();
+				lines.push(`  this API serves:`, ...served.map((s) => `    ${s}`));
 			}
-		} catch {
-			// not the envelope; fall through to the raw shape below
+			if (error.code === "api_disabled") {
+				lines.push(`  that is the SERVER's token file, not this machine's: nothing here will fix it.`);
+			}
+			return lines.join("\n");
 		}
 		const snippet = res.body.trim().slice(0, 300);
 		return `the ob API at ${base} answered HTTP ${res.status}${snippet ? `: ${snippet}` : ""}`;
@@ -1420,6 +1417,15 @@ export class ApiClient {
 	}
 
 	// --- a role's start brief and successor note (`ob role brief`, `ob role note`) ---
+
+	async dependencyReleases(name: string): Promise<DependencyReleaseResponse> {
+		const response = await this.call<DependencyReleaseResponse>("POST", `${path.teams}/${encodeURIComponent(name)}/tick/dependency-releases`, {});
+		if (!Array.isArray(response?.written) || response.written.some(w => !Number.isSafeInteger(w?.id) || w.id < 1 ||
+			w.kind !== "dependency-release" || typeof w.ref !== "string" || !w.ref.trim())) {
+			throw new AppError("invalid dependency release response");
+		}
+		return response;
+	}
 
 	staleBuilder(name: string, body: StaleBuilderRequest): Promise<StaleBuilderResponse> {
 		return this.call("POST", `${path.teams}/${encodeURIComponent(name)}/tick/stale-builder`, body);

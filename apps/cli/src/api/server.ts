@@ -480,7 +480,7 @@ async function readJson(req: Request, maxBytes = MAX_BODY_BYTES): Promise<Record
   return user === undefined ? body : stampActor(body, user);
 }
 
-async function readJsonAsSent(req: Request, maxBytes: number): Promise<Record<string, unknown>> {
+async function readJsonAsSent(req: Request, maxBytes: number, required = false): Promise<Record<string, unknown>> {
   const declared = req.headers.get("content-length");
   if (declared && Number(declared) > maxBytes) {
     throw new ApiFault("invalid_request", 413, `request body exceeds ${maxBytes} bytes`);
@@ -489,7 +489,7 @@ async function readJsonAsSent(req: Request, maxBytes: number): Promise<Record<st
   if (text.length > maxBytes) {
     throw new ApiFault("invalid_request", 413, `request body exceeds ${maxBytes} bytes`);
   }
-  if (text.trim().length === 0) return {};
+  if (!required && text.trim().length === 0) return {};
   try {
     return asObject(JSON.parse(text));
   } catch (e) {
@@ -1970,6 +1970,11 @@ async function route(
       }
     }
     // A role's start brief and successor note (`ob role brief`, `ob role note`, OS-55).
+    if (third === "tick" && segments[3] === "dependency-releases" && segments.length === 4 && method === "POST") {
+      const body = await readJsonAsSent(req, MAX_BODY_BYTES, true);
+      if (url.searchParams.size || Object.keys(body).length) bad("expected an empty object and no query");
+      return json(await h.dependencyReleases(store, second));
+    }
     if (third === "tick" && segments[3] === "stale-builder" && segments.length === 4 && method === "POST") {
       const body = await readJsonAsSent(req, MAX_BODY_BYTES);
       if (url.searchParams.size || Object.keys(body).length !== 2 || typeof body.ref !== "string" || typeof body.stamp !== "string") {

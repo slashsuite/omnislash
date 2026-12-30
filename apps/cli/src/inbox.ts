@@ -182,12 +182,14 @@ export async function insertStaleAlert(tx: Store, input: RoleMessageInput, occur
 
 /** The caller has already checked eligibility. Only the event identity can deduplicate work. */
 export async function recordArchitectMessage(store: Store, source: string, transition: string,
-  input: ArchitectMessageInput & { intent: "work" | "direct" }) {
+  input: ArchitectMessageInput & { intent: "work" | "direct" }, inserted?: (id: number) => void) {
   const scope = messageScope(input);
   if (input.intent !== "work" && input.intent !== "direct") throw new UsageError("Invalid work intent");
   await validateMessage(store, input);
   return recordArchitectWork(store, input.team, source, transition, async tx => {
-    if (!await insertMessage(tx, input, { intent: input.intent, ...scope })) throw new MessageKeyConflict("Message key conflict");
+    const message = await insertMessage(tx, input, { intent: input.intent, ...scope });
+    if (!message) throw new MessageKeyConflict("Message key conflict");
+    inserted?.(message.id);
   }, scope);
 }
 
