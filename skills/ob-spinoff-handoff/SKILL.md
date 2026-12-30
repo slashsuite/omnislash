@@ -19,27 +19,17 @@ A build (`ob spinoff`) is finished when the HUMAN says so. This skill is that ge
 
 **One word per step:** the builder's verdict is `landable`, the human's gesture is `ob spinoff handoff` (row `handed-off`), and the sentinel's PR merge makes the row `landed`. The old spellings (`/ob-spinoff-done`, `ob spinoff ready`, `State: ready`) stay accepted as aliases; the output always uses the new words.
 
-## Why `ob spinoff handoff`
-
-The durable signal is the row's `handed-off` status. Under T3 the sentinel does not run a watcher: it learns from the readying note this command sends into its thread, then confirms with `ob spinoff gateable`. Rejected alternatives:
-
-- `ob agent register --status readying`: already the builder's in-progress gate phase.
-- `ob spinoff stamp`: the drain's launch-outcome write, not a human gesture.
-
-The branch need not be on main.
-
 ## Steps
 
 1. Resolve the target: `$ARGUMENTS` if given (ticket or spinoff id), else this worktree/branch. The ticket may be the item's per-project ref (`ABC-12`), an alias a move left, or its legacy number. Resolve any row to its ticket with `ob spinoff show`, then check `ob show <ref>`. For a `spike`, stop here before step 2. Refer the decision to the architect under Spikes. Never run this build handoff or pass `--owner-yes` for a spike.
-2. Run `ob spinoff handoff` with that ref (no arg when resolving from cwd). `--json` if you need the machine shape.
+2. Match the owner's decision to the current row, branch and open PR head. Outside private omnibus only, a scan or measurement with no commit ahead of main may lack a PR. Verify the unchanged HEAD, row verdict and measured results against the approved work. On private omnibus stop if no build commit carries the verdict. Never borrow a verdict from main. Stop on a mismatch or an ambiguous row. Outside private omnibus use `ob spinoff handoff <ref> --report <file>` with the builder's absolute report path from §4 of `ob-spinoff` (`$HOME/.local/state/ob/handoffs/<project>/<row-id>/report.md`). Verify the saved scope block when declared, Done check and skeptical review belong to this build. If missing or in doubt, stop and ask the builder for the original evidence. On private omnibus require the open PR and check its evidence and verdict against the build commit. Omit `--report`. Add the applicable flags below before running the command.
    **Do not pass `--no-note` here**: this is a builder's (or the human's) declaration, and the note is
    the handoff the sentinel reads. `--no-note` exists for the sentinel stamping on the human's behalf in
    `ob-land`, where the note would go to the sentinel's own thread.
    **A `needs-human` build needs `--owner-yes`**, or the command refuses and nothing is handed off. Pass it when the owner
    ran this skill or said yes to this build, also when you are a role stamping on the owner's behalf. A builder never passes it on its own.
 2a. **CI must have passed.** With an open PR for the branch, `ob spinoff handoff` reads its checks and refuses a pending
-   or failing PR, a PR head that is not the branch HEAD, and a `gh` it cannot read (`COULD NOT READ CI`). Wait with
-   `~/.claude/skills/ob-babysit-pr/scripts/pr-wait <N> --until green` and fix a failure on the branch, then hand off again. A pending PixelSlash status is a review the sentinel owes, not
+   or failing PR, a PR head that is not the branch HEAD, and a `gh` it cannot read (`COULD NOT READ CI`). Follow `ob-babysit-pr` for CI waits. In T3 use the native watch and end the turn. On a wake recheck from step 1. Return failures to the builder and obtain fresh approval for a changed head. A pending PixelSlash status is a review the sentinel owes, not
    CI: it is not waited on, and the handoff goes through naming it as `PixelSlash review owed:`; a failed one still refuses (PixelSlash is a review, not CI: `ob-babysit-pr`). This applies to the human's `/ob-spinoff-handoff`
    too. `--ci-unchecked '<why>'` is the override: it hands off anyway and puts the reason on the ticket's trail and in the readying
    note, use it only when CI truly cannot be read or waited for, never to get past a red or running check. The guard does not enforce that (the recorded reason is the control), so the sentinel sees `ci: UNCHECKED` and judges it.
@@ -51,6 +41,6 @@ The branch need not be on main.
    or guessed. Overstating difficulty wastes money, so do not rate up to look thorough. If you are an architect or a fresh
    session with no build context, omit the flag rather than guess.
 4. Print the command's report as-is. It already names ticket, branch, worktree, the verdict (from the row, or omnibus's last `State:` line) with its reason on one marked line (`🙋 needs you: …`), `landable: yes`, `next:      the sentinel gates and merges the PR (the handoff is the human yes)`, and the line that says whether the **readying note was queued for the sentinel** (it is stored in the sentinel's inbox and queued into its open run, or a sentinel run is started whose brief lists it) (`note:      queued for <sha7> on <thread id>`: T3 does not report a dropped repeat, so this is never "told"), was a **named skip** (`<project> is in no team: ob t3 team join <team> <project>, then ob role start <team> architect`, or a headless row), or failed (a warning naming why, exit 1; the stamp stands and the note waits unread in the sentinel's inbox, never sent to the architect instead). The note carries this builder's `readying` register text, so make sure that text is the real handoff before you run this.
-5. Then the sentinel gates and merges (it reads CI's `gate` on the head SHA and runs the local-only checks, not a re-run of typecheck and test). The command released the builder's `ticket:`/`worktree:` holds (never an `architect-*` hold); the builder stops (it runs no `gh pr merge`, deploy or `ob close`), and the sentinel loads `ob-land` and runs its gating steps for the PR the builder opened: gate the PR head, `gh pr merge --squash --delete-branch`, `ob deploy run --sha`, `ob close`. Do not refuse on `needs-human`: the handoff is the yes.
+5. For a PR the sentinel gates and merges (it reads CI's `gate` on the head SHA and runs the local-only checks, not a re-run of typecheck and test). The command released the builder's `ticket:`/`worktree:` holds (never an `architect-*` hold); the builder stops (it runs no `gh pr merge`, deploy or `ob close`), and the sentinel loads `ob-land` and runs its gating steps for the PR the builder opened: verify the head, pin the guarded squash and follow step 5 for deployment and closure. OmniSlash main deploys automatically when enabled. The approved handoff satisfies the owner requirement. For an eligible PR-less scan the sentinel verifies the report and ticket criteria without a merge or deploy.
 
 If the command refuses because the worktree is dirty, print the dirty paths and stop. Do not invent a commit. The owner commits, then hands off again. It also refuses when that worktree **does not exist**, or when the row has **already landed** (`nothing to gate; <ticket> landed as <sha>`) and both mean no handoff and no note: a woken builder announcing merged work to the sentinel is the hazard those guards close, so never work around them. (One exception you do not have to do anything about: re-running `handoff` on a row already `handed-off` while its checkout is gone still releases the builder's leftover holds and skips the announce.) If it refuses (`not building`, `no building spinoff matching`), say so and stop. Do not invent a row.
