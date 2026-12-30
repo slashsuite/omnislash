@@ -728,13 +728,20 @@ export interface T3ThreadSummary {
 
 export const openThreads = { allProjects: true, settled: false, archived: false } as const;
 
-function composedSchema(schema: object) {
-  return ["not", "oneOf", "anyOf", "allOf", "$ref", "if", "dependentSchemas", "dependencies"].some(key => key in schema);
+// This is a capability check, not a JSON Schema evaluator. Unknown constraints fail closed.
+function simpleSchema(schema: unknown, keywords: string[]): schema is Record<string, unknown> {
+  const allowed = ["$schema", "type", "description", "title", "default", "examples", ...keywords];
+  return !!schema && typeof schema === "object" && !Array.isArray(schema) &&
+    Object.keys(schema).every(key => allowed.includes(key));
 }
 
 function acceptsFilter(schema: unknown, value: boolean | string) {
-  if (!schema || typeof schema !== "object" || Array.isArray(schema)) return false;
-  if (composedSchema(schema)) return false;
+  if (!simpleSchema(schema, ["const", "enum", "minLength", "maxLength"])) return false;
+  if (typeof value === "string") {
+    const length = Array.from(value).length;
+    if ("minLength" in schema && !(typeof schema.minLength === "number" && length >= schema.minLength)) return false;
+    if ("maxLength" in schema && !(typeof schema.maxLength === "number" && length <= schema.maxLength)) return false;
+  }
   return (!("type" in schema) || schema.type === typeof value) &&
     (!("const" in schema) || schema.const === value) &&
     (!("enum" in schema) || (Array.isArray(schema.enum) && schema.enum.includes(value)));
@@ -742,10 +749,10 @@ function acceptsFilter(schema: unknown, value: boolean | string) {
 
 export function supportsOpenThreads(tools: T3Tool[]) {
   const schema = tools.find(t => t.name === "t3_thread_list")?.inputSchema;
-  if (!schema || typeof schema !== "object" || composedSchema(schema) || "const" in schema || "enum" in schema ||
-    ("type" in schema && schema.type !== "object")) return false;
-  const filters = schema.properties;
-  return Object.entries(openThreads).every(([key, value]) => acceptsFilter(filters?.[key], value));
+  if (!simpleSchema(schema, ["properties", "required", "additionalProperties"]) ||
+    ("type" in schema && schema.type !== "object") ||
+    ("required" in schema && !(Array.isArray(schema.required) && schema.required.length === 0))) return false;
+  return Object.entries(openThreads).every(([key, value]) => acceptsFilter(schema.properties?.[key], value));
 }
 
 // Compact summaries may expose only settledAt. Never accept contradictory lifecycle fields.

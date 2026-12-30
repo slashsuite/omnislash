@@ -406,6 +406,9 @@ test("the connected seam probes the exact group tool with the caller deadline", 
     inputSchema.allOf = [{ properties: { settled: { const: true } } }];
     expect(await seam.supportsGrouping!(controller.signal)).toBe(false);
     delete inputSchema.allOf;
+    inputSchema.patternProperties = { "^settled$": { const: true } };
+    expect(await seam.supportsGrouping!(controller.signal)).toBe(false);
+    delete inputSchema.patternProperties;
     expect(await seam.supportsGrouping!(controller.signal)).toBe(true);
     name = "";
     await expect(seam.supportsGrouping!(controller.signal)).rejects.toThrow("deadline");
@@ -420,13 +423,14 @@ test("thread groups use only the local group action and a supported, unique laun
   let total = 1;
   let settledAt: string | null = null;
   let request = "key";
+  const clientRequestId: Record<string, unknown> = { type: "string", minLength: 1 };
   const group = { id: "managed", name: "Team", icon: { kind: "emoji" as const, emoji: "🌱" } };
   const fetchImpl = stubFetch({
     "/mcp": (init) => {
       const body = JSON.parse(String(init?.body));
       if (body.method === "initialize") return json({ result: { serverInfo: {} } });
       if (body.method === "notifications/initialized") return new Response(null, { status: 202 });
-      if (body.method === "tools/list") return json({ result: { tools: [{ name: "t3_thread_list", inputSchema: { properties: supported ? { clientRequestId: {}, settled: {}, archived: {}, allProjects: {} } : { clientRequestId: {} } } }] } });
+      if (body.method === "tools/list") return json({ result: { tools: [{ name: "t3_thread_list", inputSchema: { properties: supported ? { clientRequestId, settled: {}, archived: {}, allProjects: {} } : { clientRequestId: {} } } }] } });
       calls.push(body.params);
       const thread = { threadId: "one", group, settledAt, clientRequestId: request };
       return json({ result: { structuredContent: { sequence: 1, thread, threads: [thread], nextCursor: null, total } } });
@@ -435,6 +439,9 @@ test("thread groups use only the local group action and a supported, unique laun
   const client = new T3Client({ env: tmpEnv(), credential: cred(), fetchImpl });
   await expect(client.launchByRequest("key")).rejects.toThrow("cannot verify");
   supported = true;
+  clientRequestId.pattern = "^other$";
+  await expect(client.launchByRequest("key")).rejects.toThrow("cannot verify");
+  delete clientRequestId.pattern;
   const controller = new AbortController();
   const tools = client.tools.bind(client);
   client.tools = async () => {
