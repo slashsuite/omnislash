@@ -69,12 +69,16 @@ export function observe(cluster?: Pick<Cluster, "pid" | "dir">): () => void {
       }
       try { void Promise.resolve(sink.end()).catch(() => {}); } catch { /* already closed */ }
     };
-    const send: Emit = (stage, result, value) => {
-      if (emit !== send || count++ >= 1024) return;
+    const write = (fields: unknown[]) => {
       try {
-        sink.write(JSON.stringify([Math.round(performance.now() - start), stage, result, value]) + "\n");
+        const written = sink.write(JSON.stringify(fields) + "\n");
+        if (typeof written !== "number") void written.catch(close);
         void Promise.resolve(sink.flush()).catch(close);
       } catch { close(); }
+    };
+    const send: Emit = (stage, result, value) => {
+      if (emit !== send || count++ >= 1024) return;
+      write([Math.round(performance.now() - start), stage, result, value]);
     };
     const pulse = setInterval(() => {
       if (performance.now() - start >= 32_000) close();
@@ -83,9 +87,7 @@ export function observe(cluster?: Pick<Cluster, "pid" | "dir">): () => void {
     void child.exited.then(close, close);
     observedPid = cluster?.pid;
     emit = send;
-    try {
-      sink.write(JSON.stringify([process.pid, boot, cluster?.pid, cluster?.dir, summary && summary.length <= 4096 ? summary : null]) + "\n");
-    } catch { close(); }
+    write([process.pid, boot, cluster?.pid, cluster?.dir, summary && summary.length <= 4096 ? summary : null]);
     return () => {
       send("complete", "end");
       // Keep observing subsequent leases if the runner has already hit the suspect budget.

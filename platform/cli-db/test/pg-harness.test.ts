@@ -324,7 +324,7 @@ test("stage timing preserves results and exceptions without forwarding their con
   const opaque = { get code() { throw new Error("credential canary"); } };
   let caught: unknown;
   try {
-    timed("drop", () => { throw opaque; }, undefined, record);
+    await timed("drop", () => { throw opaque; }, undefined, record);
   } catch (error) {
     caught = error;
   }
