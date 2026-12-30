@@ -100,7 +100,7 @@ Use the owner's active complexity range (`ob review readers --complexity <n> -q`
 
 ## How to run
 
-Set `checked_target_sha` to the verified target commit before round 1. Keep it fixed for all rounds and retries. Run the following command once per round in the worktree under review. Wait on that process until it exits or a heartbeat is due. Resume the same wait after a heartbeat. Do not poll the queue, restart a slow round or miss incoming failure notifications.
+Set `checked_target_sha` to the verified target commit before round 1. Keep it fixed for all rounds and retries of that review. After a conflict rebase, recheck the target and start a fresh review against its newly verified SHA. Run the following command once per round in the worktree under review. Wait on that process until it exits or a heartbeat is due. Resume the same wait after a heartbeat. Do not poll the queue, restart a slow round or miss incoming failure notifications.
 
 ```bash
 OB_REVIEW_DIFF_BASE="${checked_target_sha:?}" ob review run <ticket>                      # round 1
