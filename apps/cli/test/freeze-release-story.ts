@@ -290,8 +290,6 @@ export async function freezeStory(s: Store) {
     await saveScopingConditions(tx, directory, pm.personId, { ...target, expected: conditions.revision,
       rows: conditions.rows.map(row => ({ ...row, owner: "Team", evidence: "Report", passRule: "Matches", validity: "Today" })) });
 
-    // Move inside the disposable transaction immediately before either the
-    // ordinary Scoping read or the subsequent lock, independently.
     for (const index of [0, 1]) {
       const probe = observeDocument(tx, doc, async (handle, n) => {
         if (n === index) await handle.q.update(item).set({ project_id: trackerId("live") }).where(eq(item.id, doc));

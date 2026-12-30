@@ -65,13 +65,14 @@ export async function packStory(s: Store, observe?: (check: Awaited<ReturnType<t
   await expect(save("C-1", document)).rejects.toThrow();
   await registerTestProject(s, { name: "outside", kind: "home" });
   const move = (project_id: string | null) => s.q.update(s.t.item).set({ project_id }).where(eq(s.t.item.id, doc));
-  // Calibrate against the generic lock path on an allowed document.
   await move("intake");
   const control = observeDocument(s, doc);
   await control.store.txn("version control", tx => checkReferenceVersion(tx, doc, 9));
   expect(control.reads.map(r => r.transaction)).toEqual([true, true]);
   expect(control.writes).toHaveLength(1);
   expect(control.history).toHaveLength(1);
+  await control.store.q.$count(s.t.event, eq(s.t.event.item_id, doc));
+  expect(control.history).toHaveLength(2);
   await move("outside");
   const state = async () => ({
     revisions: await s.q.select().from(s.t.packRevision).orderBy(s.t.packRevision.id),
@@ -176,14 +177,23 @@ export async function packStory(s: Store, observe?: (check: Awaited<ReturnType<t
   expect(await events()).toHaveLength(35);
 }
 
-// Observe statements and their actual results before a caller can discard a
-// wrong row or roll back a write. Postgres supplies a new handle inside txn.
 export function observeDocument(store: Store, id: string, beforeRead?: (tx: Store, index: number) => Promise<void>) {
   const reads: { sql: string; params: unknown[]; rows: unknown[]; transaction: boolean }[] = [];
   const writes: string[] = [];
   const history: string[] = [];
   function wrap(s: Store, transaction: boolean): Store {
     const q = Object.create(s.q) as Store["q"];
+    // Embedded counts are part of the scoped select. Only a standalone
+    // count executes its own thenable.
+    q.$count = (table, filters) => {
+      const count = s.q.$count(table, filters);
+      const then = count.then.bind(count);
+      count.then = (resolve, reject) => {
+        if (table === s.t.event) history.push("standalone event count");
+        return then(resolve, reject);
+      };
+      return count;
+    };
     q.select = new Proxy(s.q.select, {
       apply(select, _, args) {
         const builder = Reflect.apply(select, s.q, args);
@@ -223,6 +233,7 @@ export function observeDocument(store: Store, id: string, beforeRead?: (tx: Stor
         return builder;
       },
     });
+    // PostgreSQL supplies a new handle inside each transaction.
     return { ...s, q, txn: (what, body) => s.txn(what, tx => body(wrap(tx, true))) };
   }
   function rejected(lock: boolean, count = 1) {
