@@ -48,35 +48,7 @@ Keep two sections in `design.md`.
 
 A tiny idea has one visible stage, no new or changed screen and no change to services, stores, integrations or data flows. For a tiny idea, keep the record and show the written design. Skip the diagrams, mock-ups and review. Check the scope again when the idea changes.
 
-For all other ideas, show the design in this order.
-
-### 1. Flowcharts
-
-Write all diagrams in Mermaid. Put the flowcharts in `flow/`. Render each diagram to SVG with `bunx -p @mermaid-js/mermaid-cli mmdc -i X.mmd -o X.svg -t neutral -b transparent`. A Mermaid CDN script gives a blank preview.
-
-Show one overview of the main stages first. Then show one subchart per stage in the same order.
-
-Start each subchart with `from <previous stage>`. End it with `to <next stage>`. Use `Start` and `End` at the outer ends of the flow.
-
-Draw the path that moves work forward. Name paths that stop, such as rejection or cancellation, below the chart. Draw any branch that the owner made a decision about.
-
-Split charts with more than about 10 nodes. Check each chart at the width the owner sees. Split or redraw it until a person can read the labels and follow the arrows.
-
-### 2. Sequence diagrams
-
-Show one sequence diagram per stage in `sequence/`. Use the actual people, agents, products and systems as participants. Show the main path. Mark each hand-off with a note.
-
-### 3. Architecture diagram
-
-Show an architecture diagram in `architecture/` only if the idea adds or changes a service, store, integration or data flow. Show the affected parts and their connections.
-
-### 4. Mock-ups
-
-Read the product's theme and app shell. For a new product, agree on a look with the owner.
-
-Make HTML mock-ups in `mockups/` for each screen and screen state the idea adds or changes. Use the product's look and safe example data. Work on one stage at a time.
-
-Show each diagram and mock-up with `html_preview` or `html_render` where available. Put the SVG markup inline in the HTML, not as a link to a local file. Otherwise give the owner its absolute path. Ask one question per mock-up, and one per set of diagrams (the overview with its subcharts, the sequence diagrams, or the architecture diagram). Record the answer before you continue. Show each revision again.
+For every other idea load [ob-visuals](../ob-visuals/SKILL.md) and use its complete design sequence in this exploration's folder. Show the overview and stage flows, then the sequences, applicable architecture and changed screens. Ask one question per diagram set and one per mock-up. Record the answer before continuing and show each revision again. If a required view cannot be shown, resolve that gap before review or confirmation.
 
 ## Get an independent review
 

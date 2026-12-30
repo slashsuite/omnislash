@@ -38,6 +38,7 @@ After adding, renaming or removing a skill, run `ob skills doctor --fix` to inst
 | `ob-going-to-bed` | Works the buildable queue unattended overnight, logging every call |
 | `ob-good-night` | Stops every thread and locks work until 07:00 |
 | `ob-muse` | Explores one thought with the owner in a fresh thread, tickets it once confirmed, then closes the thread |
+| `ob-visuals` | Draws flows, sequences, architecture, data charts and screen mock-ups on demand |
 | `ob-usage-review` | Daily token review: at most three levers, each adopted or skipped |
 | `ob-resolving-merge-conflicts` | Resolves an in-progress merge or rebase conflict |
 | `ob-vision-understand` | Reads screenshots and images with a local vision model |
