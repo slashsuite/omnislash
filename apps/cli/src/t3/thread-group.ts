@@ -167,7 +167,9 @@ async function applyGroup(seam: T3Seam, team: TeamView, binding: Binding, signal
   // T3 has no conditional group action. Keep the final read adjacent to the write.
   const thread = await readThreadHeader(seam, binding.threadId, signal);
   signal.throwIfAborted();
-  if (!threadSkip(binding.threadId, thread)) await seam.group(binding.threadId, group, signal);
+  const reason = threadSkip(binding.threadId, thread);
+  if (reason === "unknown") throw new Error("missing group metadata");
+  if (!reason) await seam.group(binding.threadId, group, signal);
 }
 
 async function lookup(seam: T3Seam, key: string, signal: AbortSignal) {

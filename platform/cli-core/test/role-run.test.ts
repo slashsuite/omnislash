@@ -230,6 +230,12 @@ const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
       f.seam.group = async () => { throw new T3Error("timeout", "lost"); };
       expect((await h.run(sentinel)).err).toContain("timed out");
       f.seam.group = group;
+      delete f.threads[2]!.group;
+      const incomplete = await h.run(sentinel);
+      expect(incomplete.code).toBe(0);
+      expect(incomplete.err).toContain("team grouping unsupported");
+      expect(f.groups).toHaveLength(2);
+      f.threads[2]!.group = null;
       expect((await h.run(sentinel)).code).toBe(0);
       expect(f.groups.map(x => x.threadId)).toEqual(["t3-1", "explicit", "t3-3"]);
       expect(new Set(f.groups.map(x => x.group.id)).size).toBe(1);
