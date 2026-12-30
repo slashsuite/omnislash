@@ -301,11 +301,20 @@ export async function staffStory(s: Store, scenario: (typeof cases)[number]) {
   expect((await work())[0]?.expiry?.overdue).toBe(false);
   date = "2027-03-30";
   expect((await work())[0]?.expiry?.overdue).toBe(true);
+  const expiryRows = (rows: Awaited<ReturnType<typeof saWork>>) =>
+    rows
+      .map(({ releaseId, rule, expiry }) => ({ releaseId, rule, expiry }))
+      .sort((a, b) => a.rule.localeCompare(b.rule));
   // Observed Human Rights Day, Good Friday and Family Day leave only five working days.
   date = "2027-03-31";
-  expect((await saWork())[0]?.expiry?.overdue).toBe(false);
+  expect(expiryRows(await saWork())).toEqual([
+    { releaseId, rule: "SR-1", expiry: { due: "2027-03-19", overdue: false } },
+  ]);
   date = "2027-04-01";
-  expect((await saWork())[0]?.expiry?.overdue).toBe(true);
+  expect(expiryRows(await saWork())).toEqual([
+    { releaseId, rule: "SR-1", expiry: { due: "2027-03-19", overdue: true } },
+    { releaseId, rule: "SR-4", expiry: { due: "2027-04-01", overdue: false } },
+  ]);
   date = "2027-03-30";
   await write(9, { action: "delete", copy: a });
   await expect(write(10, record, pm)).rejects.toThrow();
