@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 
 const skill = (name: string) => Bun.file(new URL(`../../../skills/ob-${name}/SKILL.md`, import.meta.url)).text();
 
-test("spike guidance separates reviewed answers from owner decisions", async () => {
+test("spike guidance separates reviewed answers from lead decisions", async () => {
   const skills = await Promise.all(
     ["architect", "spinoff", "good-morning", "spinoff-handoff", "sentinel", "land"].map(skill),
   );
@@ -27,7 +27,7 @@ test("daily review protects legacy answers and identifies same-commit changes", 
 
 test("report failure reinstates the hold before sending work back", async () => {
   const landing = await skill("land");
-  expect(landing).toMatch(/ob tag <spike> for-owner.*invalidate acceptance.*same builder.*claims review.*fresh owner acceptance/);
+  expect(landing).toMatch(/ob tag <spike> for-owner.*invalidate acceptance.*same builder.*claims review.*fresh lead acceptance/);
   expect(landing).toMatch(/before merging or closing.*handoff timestamp.*head SHA/i);
 });
 
