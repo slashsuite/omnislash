@@ -1,4 +1,4 @@
-import { T3Error, type T3LaunchInput, type T3QueuedMessage, type T3SendInput, type T3Thread, type T3ThreadRead } from "../src/t3/client.ts";
+import { T3Error, type T3LaunchInput, type T3QueuedMessage, type T3SendInput, type T3Thread, type T3ThreadGroup, type T3ThreadRead } from "../src/t3/client.ts";
 import { __setT3Seam, type T3Seam } from "../src/t3/dispatch.ts";
 
 /**
@@ -20,6 +20,7 @@ export interface FakeT3Install {
   /** Every thread id `disableAutoSettle` was called with (OB-1845). */
   autoSettleOff: string[];
   threads: T3Thread[];
+  groups: Array<{ threadId: string; group: T3ThreadGroup }>;
   /** Every send, in order (OS-56: a delivery into a role's run). */
   sends: T3SendInput[];
   /** Every thread id `interrupt` was called with (OS-259: a conflict's loser is stopped before it is told to wait). */
@@ -53,6 +54,8 @@ export function installFakeT3(
   const renamed: Array<{ threadId: string; title: string }> = [];
   const autoSettleOff: string[] = [];
   const threads: T3Thread[] = [];
+  const groups: FakeT3Install["groups"] = [];
+  const requests = new Map<string, string>();
   const sends: T3SendInput[] = [];
   const interrupts: string[] = [];
   const messages = new Map<string, T3ThreadRead["items"]>();
@@ -81,6 +84,11 @@ export function installFakeT3(
         ...extraProviders.map((p) => ({ ...p, constraints: [] })),
       ],
     }),
+    launchByRequest: async id => requests.get(id) ?? null,
+    group: async (threadId, group) => {
+      groups.push({ threadId, group });
+      threads.find(t => t.threadId === threadId)!.group = group;
+    },
     list: async (o) => ({
       projectId: o.projectId ?? "proj-0",
       threads: threads
@@ -89,6 +97,7 @@ export function installFakeT3(
         .filter((t) => (o.titleContains ? t.title.includes(o.titleContains) : true))
         .map((t) => ({
           threadId: t.threadId,
+          group: t.group ?? null,
           projectId: t.projectId,
           title: t.title,
           status: t.status,
@@ -122,6 +131,7 @@ export function installFakeT3(
         status: "running",
         worktreePath: ws && "worktreePath" in ws ? ws.worktreePath : null,
         branch: ws && "branch" in ws ? (ws.branch ?? null) : null,
+        group: null,
         settled: false,
         archived: false,
         model: input.modelSelection.model,
@@ -130,6 +140,7 @@ export function installFakeT3(
         latestRunId: `run-${n}`,
       };
       threads.push(thread);
+      if (input.clientRequestId) requests.set(input.clientRequestId, thread.threadId);
       return {
         threadId: thread.threadId,
         projectId: thread.projectId,
@@ -164,5 +175,5 @@ export function installFakeT3(
     queueCancel: async () => {},
   };
   const restore = __setT3Seam(seam);
-  return { launches, pinned, unpinned, renamed, autoSettleOff, threads, sends, interrupts, messages, queued, seam, restore };
+  return { launches, groups, pinned, unpinned, renamed, autoSettleOff, threads, sends, interrupts, messages, queued, seam, restore };
 }

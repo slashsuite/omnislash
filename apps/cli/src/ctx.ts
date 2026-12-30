@@ -344,6 +344,7 @@ export interface Flags {
   access?: string;
   /** 1124: `ob t3 tree --subagents` — include T3's delegated child threads. */
   subagents?: boolean;
+  "preview-groups"?: boolean;
 }
 
 export interface Ctx {

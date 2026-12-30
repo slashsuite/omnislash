@@ -174,6 +174,77 @@ async function bindSeat(store: Store, f: FakeT3Install, role = "architect", thre
 
 const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
   [
+    "team preview is read-only for local, grouped, foreign and legacy role seats",
+    async h => {
+      const f = t3();
+      await bindSeat(h.store, f, "muse");
+      const start = ["role", "start", "t", "sentinel"];
+      expect((await h.run(start)).code).toBe(0);
+      expect((await h.run(["role", "start", "t", "architect"])).code).toBe(0);
+      f.threads[1]!.group = null;
+      const show = ["t3", "team", "show", "t"];
+      const before = await h.run([...show, "--json"]);
+      const saved = await runs(h.store);
+      const preview = [...show, "--preview-groups"];
+      const result = await h.run([...preview, "--json"]);
+      const { group_preview, ...plain } = JSON.parse(result.out);
+      expect(plain).toEqual(JSON.parse(before.out));
+      expect(group_preview.group).toEqual(f.groups[0]!.group);
+      expect(group_preview.threads).toEqual([
+        { source: "sentinel", thread_id: "t3-2", eligible: true, reason: null },
+        { source: "architect", thread_id: "t3-3", eligible: false, reason: "already grouped" },
+        { source: "muse", thread_id: "seat-1", eligible: false, reason: "unverified" },
+      ]);
+      expect((await h.run(preview)).out).toContain("sentinel  t3-2  eligible");
+      const foreign = await withHost(OTHER_HOST, () => h.run(preview));
+      expect(foreign.out).toContain("t3-2  other host");
+      expect(await runs(h.store)).toEqual(saved);
+      expect(f.groups).toHaveLength(2);
+      expect(f.sends).toEqual([]);
+      expect(f.launches).toHaveLength(2);
+      expect(f.threads[1]!.group).toBeNull();
+      expect(await h.run([...show, "--json"])).toEqual(before);
+    },
+  ],
+  [
+    "all roles share one group, including adoption and a retry after a lost group response",
+    async h => {
+      const f = t3();
+      await h.run(["t3", "team", "edit", "t", "--display-name", "Team", "--icon", "🌱"]);
+      const group = f.seam.group!;
+      f.seam.group = async (id, g) => {
+        await group(id, g);
+        throw new T3Error("refused", "private refusal details");
+      };
+      const start = ["role", "start", "t", "architect"];
+      const first = await h.run(start);
+      expect(first.code).toBe(0);
+      expect(first.err).toContain("team grouping");
+      expect(first.err).not.toContain("private refusal");
+      f.seam.group = group;
+      expect((await h.run(start)).code).toBe(0);
+      expect(f.groups).toHaveLength(1);
+      f.threads.push({ ...f.threads[0]!, group: null, threadId: "explicit" });
+      expect((await h.run(["t3", "muse", "t", "--thread", "explicit"])).code).toBe(0);
+      const sentinel = ["role", "start", "t", "sentinel"];
+      f.seam.group = async () => { throw new T3Error("timeout", "lost"); };
+      expect((await h.run(sentinel)).err).toContain("timed out");
+      f.seam.group = group;
+      delete f.threads[2]!.group;
+      const incomplete = await h.run(sentinel);
+      expect(incomplete.code).toBe(0);
+      expect(incomplete.err).toContain("team grouping unsupported");
+      expect(f.groups).toHaveLength(2);
+      f.threads[2]!.group = null;
+      expect((await h.run(sentinel)).code).toBe(0);
+      expect(f.groups.map(x => x.threadId)).toEqual(["t3-1", "explicit", "t3-3"]);
+      expect(new Set(f.groups.map(x => x.group.id)).size).toBe(1);
+      expect(f.groups[0]!.group).toMatchObject({ name: "Team", icon: { kind: "emoji", emoji: "🌱" } });
+      expect(f.launches).toHaveLength(2);
+      expect(f.pinned).toEqual(["t3-1", "explicit", "t3-3"]);
+    },
+  ],
+  [
     "context end saves note and steps for concurrent manual starts",
     async h => {
       const f = t3();
@@ -187,6 +258,7 @@ const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
       expect(JSON.parse(result.out)).toMatchObject({ run: { id: 1, end_reason: "context" } });
       expect(f.launches).toHaveLength(1);
       expect((await h.runTwo(start, start)).codes).toEqual([0, 0]);
+      expect(f.groups.map(x => x.threadId)).toEqual(["t3-1", "t3-2"]);
       expect(f.launches[1]!.message).toContain("handover text");
       expect(f.launches[1]!.message).toContain("finish this");
       expect(f.launches).toHaveLength(2);

@@ -1,12 +1,13 @@
 # OmniSlash facts
 
-Checked against main at 79d383da on 2026-12-30.
+Checked against main at f66d3064 on 2026-12-30.
 
 ## What it is
 OmniSlash is a command-line tool for keeping track of tickets, projects and the agents that work on them.
 It is in alpha, so anything may change or break.
 
 ## Today
+- `t3-team-groups`: The CLI groups verified role and build threads by team UUID after binding on the local T3 connection. It skips threads already in a group and leaves the launch intact if grouping fails. `ob t3 team show <name> --preview-groups` reports eligibility and skip reasons without changes, in text or JSON.
 - `release-request`: Admins can use `ob project create <file.json> --by <email>` to create a stage 1 Intake request for an active staff member. The file must select test or live. The API records the person and that no session was used.
 - `team-automation-storage`: SQLite and PostgreSQL can store team hold windows, scoped exceptions and independent restart locks for architect automation. Idle reports must match the current work revision. Internal inbox writes can retain intent and original project and item IDs. Deferred mail leaves the revision unchanged. New eligible work stores one unread message and advances the revision together. An eligible stale builder alert advances the revision once per row and heartbeat, or launch time before the first heartbeat. When only policy blocks a new alert, a later eligible tick counts the same unread, unwithdrawn alert once without adding mail. This applies only in the original store while the build and its scope still match. Closing the last unfinished prerequisite records one review message per eligible task for its own team, even while another build runs. Older inbox messages keep their original status. Delivery and launch rules are unchanged.
 - `check-deadlines`: Assigned PMs can set, replace or clear a due date per Intake check during active Intake and per freeze check during active, unfrozen Scoping. Staff see dates and an Overdue label on failing checks past their UTC due date. Overview totals both sections. Smoke sessions and projects have no deadline access. Dates retain revision history and do not affect gates.

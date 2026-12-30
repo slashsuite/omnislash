@@ -1,6 +1,11 @@
 // A spinoff queued over the API records who dispatched it and the T3 thread it was dispatched from. The user
 // comes from the scoped token alone, never the body; the admin token records none. A row a user dispatched has its
 // readying note sent to that user's thread, never to the team's inbox or sentinel.
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setConfig } from "../../../apps/cli/src/config.ts";
+import { installFakeT3 } from "../../../apps/cli/test/fake-t3.ts";
 import { describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import type { Store } from "../../../apps/cli/src/db/store.ts";
@@ -11,8 +16,8 @@ import { ROLE_CLIENT_LEVEL } from "../../../apps/cli/src/api/contract.ts";
 import { apiHandoffTarget } from "../../../apps/cli/src/api/spinoff-client.ts";
 import { T3Error, type T3SendInput } from "../../../apps/cli/src/t3/client.ts";
 import { announceReadyNote, type T3Seam } from "../../../apps/cli/src/t3/dispatch.ts";
-import { listSpinoffs, type SpinoffRow } from "../../../platform/cli-coord/src/commands/spinoff.ts";
-import { spawnBudget } from "../../../apps/cli/test/helpers.ts";
+import { __setSh, listSpinoffs, type SpinoffRow } from "../../../platform/cli-coord/src/commands/spinoff.ts";
+import { freshDbPath, runCli, spawnBudget } from "../../../apps/cli/test/helpers.ts";
 import { ADMIN_TOKEN, scopedUser, withScopedApi, type Call } from "./scoped-api-harness.ts";
 
 const BUDGET = spawnBudget(4);
@@ -727,3 +732,58 @@ describe("POST /teams/:name/runs/:id and a role run's thread", () => {
     BUDGET,
   );
 });
+
+test("API dispatch groups on the local connection after the server commits the stamp", async () => {
+  const limited = scopedUser("limited");
+  limited.entry.families = ["teams", "spinoffs"];
+  await withScopedApi([carol.entry, limited.entry], async ({ store, call, api }) => {
+    const root = mkdtempSync(join(tmpdir(), "team-"));
+    const repo = join(root, "alpha");
+    mkdirSync(join(repo, ".git"), { recursive: true });
+    await setConfig(store, "repo_checkouts", JSON.stringify({ alpha: repo }));
+    await addTeam(store, { name: "slash", display_name: "Slash" });
+    await moveProject(store, "alpha", "slash");
+    const ref = await ticket(store, "first");
+    const { row } = await queue(call, carol.bearer, ref, { launcher: "t3" });
+    mkdirSync(repo + "." + row.ticket_ref, { recursive: true });
+    const requests: string[] = [];
+    const transport: ApiTransport = async req => {
+      requests.push(req.method);
+      const res = await api(new Request(req.url, { method: req.method, headers: req.headers, ...(req.body === undefined ? {} : { body: req.body }) }));
+      return { status: res.status, body: await res.text() };
+    };
+    const run = (args: string[], token = ADMIN_TOKEN) => runCli(freshDbPath(), args, { api: { base: "http://api-host.local", token, transport } });
+    const restore = __setSh(cmd => ({ ok: true, err: "", out: cmd.includes("--abbrev-ref") ? "HEAD" : "" }));
+    const fake = installFakeT3([repo]);
+    try {
+      const result = await run(["spinoff", "drain", "--repo", "alpha"]);
+      expect(result.code, result.err).toBe(0);
+      const stored = await rowOf(store, row.id);
+      expect(stored).toMatchObject({ status: "launched", dispatched_by: carol.entry.user, t3_thread_id: "t3-1" });
+      expect(fake.launches).toHaveLength(1);
+      expect(fake.groups, result.err + stored.worktree).toMatchObject([{ threadId: "t3-1", group: { name: "Slash" } }]);
+      fake.threads[0]!.group = null;
+      requests.length = 0;
+      const preview = ["t3", "team", "show", "slash", "--preview-groups"];
+      const visible = await run([...preview, "--json"], carol.bearer);
+      expect(visible.code, visible.err).toBe(0);
+      expect(JSON.parse(visible.out).group_preview.threads).toEqual([
+        { source: "build #" + row.id, thread_id: "t3-1", eligible: true, reason: null },
+      ]);
+      const restricted = await run(preview, limited.bearer);
+      expect(restricted.code, restricted.err).toBe(0);
+      expect(restricted.out).toContain("t3-1  unknown membership");
+      expect(restricted.out).not.toContain("beta");
+      fake.seam.launchByRequest = async () => null;
+      expect((await run(preview)).out).toContain("t3-1  unverified");
+      expect([...new Set(requests)]).toEqual(["GET"]);
+      expect(fake.groups).toHaveLength(1);
+      expect(fake.threads[0]!.group).toBeNull();
+      expect(await rowOf(store, row.id)).toEqual(stored);
+    } finally {
+      fake.restore();
+      restore();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+}, BUDGET);

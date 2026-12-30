@@ -373,3 +373,60 @@ describe("doctor rendering (1102)", () => {
     expect(renderT3Doctor(report, "quiet").split("\n")).toEqual(["server\tok", "credential\tfailed"]);
   });
 });
+
+test("thread groups use only the local group action and a supported, unique launch lookup", async () => {
+  const calls: unknown[] = [];
+  let supported = false;
+  let total = 1;
+  const group = { id: "managed", name: "Team", icon: { kind: "emoji" as const, emoji: "🌱" } };
+  const fetchImpl = stubFetch({
+    "/mcp": (init) => {
+      const body = JSON.parse(String(init?.body));
+      if (body.method === "initialize") return json({ result: { serverInfo: {} } });
+      if (body.method === "notifications/initialized") return new Response(null, { status: 202 });
+      if (body.method === "tools/list") return json({ result: { tools: [{ name: "t3_thread_list", inputSchema: { properties: supported ? { clientRequestId: {} } : {} } }] } });
+      calls.push(body.params);
+      const thread = { threadId: "one", group };
+      return json({ result: { structuredContent: { thread, threads: [thread], nextCursor: null, total } } });
+    },
+  });
+  const client = new T3Client({ env: tmpEnv(), credential: cred(), fetchImpl });
+  await expect(client.launchByRequest("key")).rejects.toThrow("cannot verify");
+  supported = true;
+  const controller = new AbortController();
+  const tools = client.tools.bind(client);
+  client.tools = async () => {
+    const result = await tools();
+    controller.abort(new Error("deadline"));
+    return result;
+  };
+  await expect(client.launchByRequest("key", controller.signal)).rejects.toThrow("deadline");
+  expect(calls).toHaveLength(0);
+  client.tools = tools;
+  expect(await client.launchByRequest("key")).toBe("one");
+  total = 2;
+  expect(await client.launchByRequest("key")).toBeNull();
+  expect((await client.readHeader("one")).group).toEqual(group);
+  expect((await client.list({ allProjects: true })).threads[0]!.group).toEqual(group);
+  await client.group("one", group);
+  expect(calls[0]).toEqual({ name: "t3_thread_list", arguments: { allProjects: true, clientRequestId: "key", limit: 2 } });
+  expect(calls.at(-1)).toEqual({ name: "t3_thread_group", arguments: { action: "group", threadId: "one", group } });
+});
+
+test("the grouping deadline cancels an in-flight HTTP request", async () => {
+  const controller = new AbortController();
+  let cancelled = false;
+  const fetchImpl = stubFetch({
+    "/mcp": init => {
+      const body = JSON.parse(String(init?.body));
+      if (body.method === "initialize") return json({ result: { serverInfo: {} } });
+      if (body.method === "notifications/initialized") return new Response(null, { status: 202 });
+      controller.abort(new Error("deadline"));
+      cancelled = init?.signal?.aborted === true;
+      return json({ result: { structuredContent: {} } });
+    },
+  });
+  const client = new T3Client({ env: tmpEnv(), credential: cred(), fetchImpl });
+  await expect(client.group("one", { id: "managed", name: "Team" }, controller.signal)).rejects.toThrow("deadline");
+  expect(cancelled).toBe(true);
+});

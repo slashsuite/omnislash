@@ -16,7 +16,7 @@ import { checkoutOf, runRole, runTeam, t3SubcommandReads, type TeamBackend } fro
 import { BROADCAST_AUDIENCES, broadcast, renderBroadcast, type BroadcastAudience, type BroadcastReport } from "../t3/broadcast.ts";
 import { refuseSweepArgs, renderSettleSweep, settleSweep, type SweepReport, type SweepRows } from "../t3/settle-sweep.ts";
 import { openRoleRuns } from "../role-run.ts";
-import { listSpinoffs } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
+import { listSpinoffs, storeBuildReads } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
 import { leaseStatus } from "../../../../platform/cli-coord/src/lease.ts";
 import {
   T3_PINNED_BUILD,
@@ -517,6 +517,8 @@ export function storeTeamBackend(store: Ctx["db"] | NonNullable<Ctx["store"]>): 
     return t ? teamView(store, t) : null;
   };
   return {
+    openRuns: name => openRoleRuns(store, name),
+    builds: storeBuildReads(store),
     list: () => listTeamViews(store),
     show: view,
     add: async (input) => teamView(store, await addTeam(store, input)),

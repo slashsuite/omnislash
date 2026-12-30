@@ -64,6 +64,7 @@ import {
   type T3QueueRead,
   type T3SendInput,
   type T3Thread,
+  type T3ThreadGroup,
   type T3ThreadListResult,
   type T3ThreadRead,
 } from "./client.ts";
@@ -89,7 +90,10 @@ export interface T3Seam {
   scheduledTasks?(projectId: string): Promise<T3ScheduledTask[]>;
   /** `search` (OB-1815) asks T3 for models its short default list omits; absent is the short list. */
   capabilities(search?: string): Promise<T3Capabilities>;
+  group?(threadId: string, group: T3ThreadGroup, signal?: AbortSignal): Promise<void>;
+  launchByRequest?(clientRequestId: string, signal?: AbortSignal): Promise<string | null>;
   list(opts: {
+    allProjects?: boolean;
     projectId?: string;
     titleContains?: string;
     settled?: boolean;
@@ -97,9 +101,9 @@ export interface T3Seam {
     includeSubagents?: boolean;
     limit?: number;
     cursor?: number;
-  }): Promise<T3ThreadListResult>;
+  }, signal?: AbortSignal): Promise<T3ThreadListResult>;
   /** `afterPosition`/`limit` page the timeline from a position (T3 lists oldest first); the default is one item. */
-  read(threadId: string, opts?: { afterPosition?: number; limit?: number; view?: "messages" | "activity" }): Promise<T3ThreadRead>;
+  read(threadId: string, opts?: { afterPosition?: number; limit?: number; view?: "messages" | "activity" }, signal?: AbortSignal): Promise<T3ThreadRead>;
   launch(input: T3LaunchInput): Promise<T3LaunchResult>;
   /** Put a thread on the pinned list (`t3_thread_organize pin`): every team thread, on every bind (OB-2255). */
   pin(threadId: string): Promise<void>;
@@ -134,25 +138,27 @@ export interface T3Seam {
  * `seam.read(id)` starts at the first item, which times out under load on a long architect thread; every
  * caller that wants only `.thread` reads through this. `read` itself keeps its from-the-start default.
  */
-export async function readThreadHeader(seam: Pick<T3Seam, "read">, threadId: string): Promise<T3Thread> {
-  return (await seam.read(threadId, { afterPosition: PAST_THE_END, limit: 1 })).thread;
+export async function readThreadHeader(seam: Pick<T3Seam, "read">, threadId: string, signal?: AbortSignal): Promise<T3Thread> {
+  return (await seam.read(threadId, { afterPosition: PAST_THE_END, limit: 1 }, signal)).thread;
 }
 
 /** The production seam: a connected `T3Client` behind the same shape tests fake. */
-export async function connectedT3Seam(): Promise<T3Seam> {
-  const client = await T3Client.connected();
+export async function connectedT3Seam(signal?: AbortSignal): Promise<T3Seam> {
+  const client = await T3Client.connected({}, signal);
   return {
     projects: () => client.projects(),
     scheduledTasks: (projectId) => client.scheduledTasks(projectId),
     capabilities: (search) => client.capabilities(search),
-    list: (opts) => client.list(opts),
-    read: (threadId, opts) =>
+    list: (opts, signal) => client.list(opts, signal),
+    group: (id, group, signal) => client.group(id, group, signal),
+    launchByRequest: (id, signal) => client.launchByRequest(id, signal),
+    read: (threadId, opts, signal) =>
       client.read(threadId, {
         limit: opts?.limit ?? 1,
         runLimit: 5,
         ...(opts?.afterPosition === undefined ? {} : { afterPosition: opts.afterPosition }),
         ...(opts?.view === undefined ? {} : { view: opts.view }),
-      }),
+      }, signal),
     launch: (input) => client.launch(input),
     // A re-pin of a pinned thread is a no-op, not an error (checked live 2026-11-17, OB-2251: pin, pin, unpin
     // on a builder thread all answered with a sequence), so every bind can pin without reading first.
@@ -197,8 +203,8 @@ export function __setT3Seam(next: T3Seam | null): () => void {
  * `ob t3 architect` never reads a credential, and the credential's own named failures (`ob t3 login`)
  * arrive from `T3Client.connected()` unchanged.
  */
-export async function t3Seam(): Promise<T3Seam> {
-  return t3SeamOverride.get() ?? (await connectedT3Seam());
+export async function t3Seam(signal?: AbortSignal): Promise<T3Seam> {
+  return t3SeamOverride.get() ?? (await connectedT3Seam(signal));
 }
 
 // ---------------------------------------------------------------------------
@@ -753,6 +759,8 @@ export interface T3DispatchRow {
 export const ADOPTION_SCAN_MAX_PAGES = 5;
 
 export interface T3LaunchOutcome {
+  /** Only a direct launch response, never a worktree recovery (including a timeout). */
+  verifiedId?: string;
   threadId: string;
   runId: string | null;
   /** true when this launch FOUND the thread a previous attempt opened and stamped it, rather than opening one. */
@@ -1167,7 +1175,7 @@ export async function launchT3Spinoff(
     warn(`  ↳ ${row.ticket_ref}: ${err.message}, but the thread opened; stamping ${opened.threadId}`);
     return { threadId: opened.threadId, runId: opened.activeRunId ?? opened.latestRunId, adopted: false, model: stamp, effort: effort.stamp };
   }
-  return { threadId: result.threadId, runId: result.runId ?? null, adopted: false, model: stamp, effort: effort.stamp };
+  return { threadId: result.threadId, verifiedId: result.threadId, runId: result.runId ?? null, adopted: false, model: stamp, effort: effort.stamp };
 }
 
 // ---------------------------------------------------------------------------

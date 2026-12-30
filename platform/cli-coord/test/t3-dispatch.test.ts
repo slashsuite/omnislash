@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { freshDb, freshDbPath, psTable, runCli } from "../../../apps/cli/test/helpers.ts";
+import { freshDb, freshDbPath, omnislashTeamFor, psTable, runCli } from "../../../apps/cli/test/helpers.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { getConfig, setConfig } from "../../../apps/cli/src/config.ts";
 import { T3Error, T3_THREAD_STATUSES, t3Timeout, type T3Capabilities, type T3LaunchInput, type T3LaunchResult, type T3Project, type T3SendInput, type T3Thread, type T3ThreadListResult, type T3ThreadRead } from "../../../apps/cli/src/t3/client.ts";
@@ -170,7 +170,7 @@ function fakeT3(
         const filtered = threads
           .filter((t) => (o.settled === false ? !t.settled : true))
           .filter((t) => (o.titleContains ? t.title.includes(o.titleContains) : true));
-        return { projectId: o.projectId ?? PROJECT_ID, threads: filtered.map((t) => ({ threadId: t.threadId, projectId: t.projectId, title: t.title, status: t.status, latestRunId: t.latestRunId, providerInstanceId: t.providerInstanceId, model: t.model, settled: t.settled, parentThreadId: null })), nextCursor: null };
+        return { projectId: o.projectId ?? PROJECT_ID, threads: filtered.map((t) => ({ group: t.group ?? null, threadId: t.threadId, projectId: t.projectId, title: t.title, status: t.status, latestRunId: t.latestRunId, providerInstanceId: t.providerInstanceId, model: t.model, settled: t.settled, parentThreadId: null })), nextCursor: null };
       },
       read: async (threadId): Promise<T3ThreadRead> => {
         calls.read++;
@@ -189,6 +189,7 @@ function fakeT3(
           status: input.message ? "running" : "idle",
           worktreePath: input.workspaceStrategy && "worktreePath" in input.workspaceStrategy ? input.workspaceStrategy.worktreePath : null,
           branch: input.workspaceStrategy && "branch" in input.workspaceStrategy ? (input.workspaceStrategy.branch ?? null) : null,
+          group: null,
           settled: false,
           archived: false,
           model: input.modelSelection.model,
@@ -248,6 +249,7 @@ function threadOf(over: Partial<FakeThread> = {}): FakeThread {
     status: "running",
     worktreePath: null,
     branch: null,
+    group: null,
     settled: false,
     archived: false,
     model: "claude-sonnet-5-5", // the default tier's model, so an adoption is a same-model retry
@@ -539,6 +541,44 @@ describe("t3 dispatch — launch + idempotent retry (1120)", () => {
     expect(agent?.launcher).toBe(T3_LAUNCHER);
     expect(agent?.session_id).toBe("t3-1");
   });
+
+  for (const recovery of ["direct", "request", "manual", "timeout", "timeout with request"]) {
+    test(`group after a durable stamp only with launch proof: ${recovery}`, async () => {
+      const db = freshDb();
+      const repo = trackedRepo();
+      const worktree = trackedDir(`${repo}.1120`);
+      stubGit();
+      omnislashTeamFor(db, "1120");
+      await setConfig(db, "repo_checkouts", JSON.stringify({ omnislash: repo }));
+      const fake = fakeT3({ repoPath: repo });
+      const groups: string[] = [];
+      const { row } = await enqueueSpinoff(db, { ticketRef: "1120", repo, branch: "1120", mode: "interactive", brief: "task", launcher: "t3" });
+      const previous = threadOf({ threadId: "t3-1", title: "1120", worktreePath: worktree, model: "claude-sonnet-5-5" });
+      if (recovery === "manual" || recovery === "request") fake.threads.push(previous);
+      const launch = fake.seam.launch;
+      setT3Seam({
+        ...fake.seam,
+        launch: async input => {
+          const result = await launch(input);
+          if (recovery.startsWith("timeout")) throw t3Timeout("t3_thread_launch", 100, 100);
+          return result;
+        },
+        launchByRequest: async key => recovery.includes("request") && key === clientRequestIdFor(row.id) ? "t3-1" : null,
+        group: async (id, group) => {
+          const stamped = (await listSpinoffs(db, "launched"))[0];
+          groups.push([id, group.name, stamped?.t3_thread_id].join("/"));
+          throw new T3Error("refused", "credit balance is too low");
+        },
+      });
+      const res = await drainSpinoffs(db);
+      expect(res.failed).toEqual([]);
+      expect(res.launched).toEqual(["1120"]);
+      expect((await listSpinoffs(db))[0]?.t3_thread_id).toBe("t3-1");
+      expect(groups).toEqual(recovery === "manual" || recovery === "timeout" ? [] : ["t3-1/omnislash/t3-1"]);
+      expect(fake.calls.launch).toBe(recovery === "request" || recovery === "manual" ? 0 : 1);
+      db.close();
+    });
+  }
 
   test("a launch that times out after T3 made the thread is adopted, not failed (OS-203)", async () => {
     const db = freshDb();
@@ -2141,6 +2181,11 @@ describe("credit error → next models profile (OB-1970)", () => {
     items[0]!.textTruncated = true; // The launch brief text is never provider evidence.
     items[2]!.text = timeoutItem.text;
     const { db, fake, row } = await failedFirstTurn(items, 1, efforts);
+    omnislashTeamFor(db, "999");
+    await setConfig(db, "repo_checkouts", JSON.stringify({ omnislash: row.repo }));
+    db.query("UPDATE spinoff SET item_id = '999' WHERE id = ?").run(row.id);
+    const grouped: string[] = [];
+    fake.seam.group = async id => { grouped.push(id); };
     fake.threads[0]!.itemCount = activity.thread.itemCount!;
     expect(row.effort).toBe("route (low)");
     const { mirrored } = await reconcileT3Runs(db);
@@ -2155,6 +2200,7 @@ describe("credit error → next models profile (OB-1970)", () => {
     } });
     await relaunchCreditFailures(db, mirrored);
     expect(fake.calls.settle).toBe(1);
+    expect(grouped).toEqual(["t3-2"]);
     await relaunchCreditFailures(db, mirrored);
     expect(fake.threads[0]!.settled).toBe(true);
     expect(fake.launches).toHaveLength(2);

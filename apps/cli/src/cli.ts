@@ -499,6 +499,7 @@ export const FLAGS = {
   access: { type: "string" },
   // 1124: `ob t3 tree --subagents` includes T3's delegated child threads (excluded by default).
   subagents: { type: "boolean" },
+  "preview-groups": { type: "boolean" },
   // OS-55: `ob role brief --peek` prints the waiting note without marking it shown.
   peek: { type: "boolean" },
   // `ob inbox <team> <role> --read <id>... --by <run|agent id>`: the first id; more follow as positionals.

@@ -113,7 +113,7 @@ import { KNOWN_SECRETS } from "../secrets.ts";
 import { DEFAULTS } from "../settings.ts";
 import { runCloudflare } from "../cloudflare.ts";
 import { outcomeFrom, renderItemDetail } from "./render.ts";
-import { apiAgentRegistry, apiHandoffTarget, apiSpinoff, launchConfig } from "./spinoff-client.ts";
+import { apiAgentRegistry, apiBuildReads, apiHandoffTarget, apiSpinoff, launchConfig } from "./spinoff-client.ts";
 import { type AgentRequest, type CreateItemRequest, type DeployRunResponse, type ItemsQuery, type ObApiStateAction } from "./contract.ts";
 // 1120: `ob t3` is SPLIT. A team's thread is opened HERE (this machine runs T3) and its registry row (the
 // thread id that makes the command idempotent) goes over the API (OB-2255).
@@ -715,6 +715,8 @@ function apiTeamBackend(ctx: ApiCtx): TeamBackend {
 		}
 	};
 	return {
+		openRuns: async name => (await client.roleRuns(name)).runs,
+		builds: apiBuildReads(client),
 		list: async () => (await client.teams()).teams,
 		show: (name) => orNull(async () => (await client.team(name)).team),
 		add: async (input) => (await client.teamCreate(input)).team,

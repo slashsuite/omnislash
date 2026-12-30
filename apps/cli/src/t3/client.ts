@@ -662,7 +662,22 @@ export interface T3ThreadRun {
   completedAt?: string;
 }
 
+interface T3Tool {
+  name: string;
+  description?: string;
+  inputSchema?: { properties?: Record<string, unknown> };
+}
+
+export interface T3ThreadGroup {
+  id: string;
+  name: string;
+  icon?: { kind: "emoji"; emoji: string } | { kind: "lucide"; name: string; color: string } | { kind: "monogram"; text: string; color: string } | null;
+}
+
 export interface T3Thread {
+  group?: T3ThreadGroup | null;
+  movedTo?: { environmentId: string; threadId: string } | null;
+  readOnly?: boolean | null;
   threadId: string;
   projectId: string;
   title: string;
@@ -691,6 +706,7 @@ export interface T3Thread {
 
 /** One row of `t3_thread_list`: the summary, without the run detail `t3_thread_read` returns. */
 export interface T3ThreadSummary {
+  group?: T3ThreadGroup | null;
   threadId: string;
   projectId?: string;
   title: string;
@@ -865,7 +881,7 @@ export class T3Client {
   }
 
   /** Build a client from the stored credential, refusing loudly when it is missing or stale. */
-  static async connected(deps: T3ClientDeps = {}): Promise<T3Client> {
+  static async connected(deps: T3ClientDeps = {}, signal?: AbortSignal): Promise<T3Client> {
     const env = deps.env ?? process.env;
     const credential = deps.credential !== undefined ? deps.credential : readCredential(env);
     if (!credential) {
@@ -884,7 +900,7 @@ export class T3Client {
       );
     }
     const client = new T3Client({ ...deps, credential });
-    await client.initialize();
+    await client.initialize(signal);
     return client;
   }
 
@@ -906,8 +922,13 @@ export class T3Client {
     const started = Date.now();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     try {
-      return await this.fetchImpl(`${this.baseUrl}${path}`, { ...init, signal: controller.signal });
+      const signal = init.signal ? AbortSignal.any([init.signal, controller.signal]) : controller.signal;
+      signal.throwIfAborted();
+      const response = await this.fetchImpl(`${this.baseUrl}${path}`, { ...init, signal });
+      signal.throwIfAborted();
+      return response;
     } catch (err) {
+      init.signal?.throwIfAborted();
       if (controller.signal.aborted) throw t3Timeout(label, Date.now() - started, this.timeoutMs);
       throw new T3Error(
         "unreachable",
@@ -932,8 +953,9 @@ export class T3Client {
   }
 
   /** MCP handshake: capture the session id and the server version. */
-  async initialize(): Promise<{ serverVersion: string; sessionId: string | null }> {
+  async initialize(signal?: AbortSignal): Promise<{ serverVersion: string; sessionId: string | null }> {
     const res = await this.request("/mcp", {
+      signal: signal ?? null,
       method: "POST",
       headers: this.mcpHeaders(false),
       body: JSON.stringify({
@@ -961,8 +983,10 @@ export class T3Client {
     const body = (await readBody(res)) as { result?: { serverInfo?: { version?: string } }; error?: { message?: string } };
     if (body.error) throw new T3Error("protocol", `MCP initialize error: ${body.error.message ?? "unknown"}`);
     this.serverVersion = body.result?.serverInfo?.version ?? null;
+    signal?.throwIfAborted();
     // The initialized notification closes the handshake; best-effort.
     await this.request("/mcp", {
+      signal: signal ?? null,
       method: "POST",
       headers: this.mcpHeaders(true),
       body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
@@ -985,9 +1009,12 @@ export class T3Client {
    * Call one MCP tool. Every failure path throws a `T3Error` that carries the
    * upstream reason — the seam never returns a silent no-op.
    */
-  async callTool<T = unknown>(name: string, args: Record<string, unknown> = {}): Promise<T> {
-    if (this.sessionId === null) await this.initialize();
+  async callTool<T = unknown>(name: string, args: Record<string, unknown> = {}, signal?: AbortSignal): Promise<T> {
+    signal?.throwIfAborted();
+    if (this.sessionId === null) await this.initialize(signal);
+    signal?.throwIfAborted();
     const res = await this.request("/mcp", {
+      signal: signal ?? null,
       method: "POST",
       headers: this.mcpHeaders(true),
       body: JSON.stringify({ jsonrpc: "2.0", id: 2 + Math.floor(Math.random() * 1000), method: "tools/call", params: { name, arguments: args } }),
@@ -1022,14 +1049,17 @@ export class T3Client {
     return (body.result.structuredContent ?? parseTextContent(body.result.content)) as T;
   }
 
-  async tools(): Promise<Array<{ name: string; description?: string }>> {
-    if (this.sessionId === null) await this.initialize();
+  async tools(signal?: AbortSignal): Promise<T3Tool[]> {
+    signal?.throwIfAborted();
+    if (this.sessionId === null) await this.initialize(signal);
+    signal?.throwIfAborted();
     const res = await this.request("/mcp", {
+      signal: signal ?? null,
       method: "POST",
       headers: this.mcpHeaders(true),
       body: JSON.stringify({ jsonrpc: "2.0", id: 99, method: "tools/list", params: {} }),
     });
-    const body = (await readBody(res)) as { result?: { tools?: Array<{ name: string; description?: string }> }; error?: { message?: string } };
+    const body = (await readBody(res)) as { result?: { tools?: T3Tool[] }; error?: { message?: string } };
     if (body.error) throw new T3Error("protocol", `tools/list: ${body.error.message ?? "error"}`);
     return body.result?.tools ?? [];
   }
@@ -1084,8 +1114,8 @@ export class T3Client {
     });
   }
 
-  read(threadId: string, opts: { limit?: number; view?: "messages" | "activity"; runLimit?: number; afterPosition?: number } = {}): Promise<T3ThreadRead> {
-    return this.callTool<T3ThreadRead>("t3_thread_read", { threadId, ...opts });
+  read(threadId: string, opts: { limit?: number; view?: "messages" | "activity"; runLimit?: number; afterPosition?: number } = {}, signal?: AbortSignal): Promise<T3ThreadRead> {
+    return this.callTool<T3ThreadRead>("t3_thread_read", { threadId, ...opts }, signal);
   }
 
   /**
@@ -1106,6 +1136,8 @@ export class T3Client {
    * on. Omitted, T3 includes them.
    */
   list(opts: {
+    allProjects?: boolean;
+    clientRequestId?: string;
     projectId?: string;
     titleContains?: string;
     settled?: boolean;
@@ -1113,8 +1145,8 @@ export class T3Client {
     includeSubagents?: boolean;
     limit?: number;
     cursor?: number;
-  } = {}): Promise<T3ThreadListResult> {
-    return this.callTool<T3ThreadListResult>("t3_thread_list", { ...opts });
+  } = {}, signal?: AbortSignal): Promise<T3ThreadListResult> {
+    return this.callTool<T3ThreadListResult>("t3_thread_list", { ...opts }, signal);
   }
 
   /** `view: "activity"` is how a provider failure surfaces (`type: "error"` items). */
@@ -1128,6 +1160,19 @@ export class T3Client {
 
   rename(threadId: string, title: string): Promise<unknown> {
     return this.update(threadId, "rename", title);
+  }
+
+  async group(threadId: string, group: T3ThreadGroup, signal?: AbortSignal): Promise<void> {
+    await this.callTool("t3_thread_group", { action: "group", threadId, group }, signal);
+  }
+
+  /** Older tools can silently ignore a filter. A singleton unfiltered list proves nothing. */
+  async launchByRequest(clientRequestId: string, signal?: AbortSignal): Promise<string | null> {
+    const tool = (await this.tools(signal)).find(t => t.name === "t3_thread_list");
+    signal?.throwIfAborted();
+    if (!tool?.inputSchema?.properties?.clientRequestId) throw new T3Error("protocol", "T3 cannot verify launch requests");
+    const page = await this.list({ allProjects: true, clientRequestId, limit: 2 }, signal);
+    return page.nextCursor === null && page.total === 1 && page.threads.length === 1 ? page.threads[0]!.threadId : null;
   }
 
   organize(threadId: string, action: "pin" | "unpin" | "snooze" | "unsnooze" | "settle" | "unsettle" | "archive" | "unarchive" | "mark_unread"): Promise<unknown> {
