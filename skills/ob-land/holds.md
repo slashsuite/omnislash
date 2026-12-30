@@ -17,7 +17,7 @@ ob spinoff handoff <n> --no-note --tier-fit <rating> --tier-fit-why "<reason>" [
 ob spinoff phase <n> gating        # not for a spike's report PR; the gate has started: the row leaves "Waiting for the sentinel"
 ```
 
-Same `--holder` on every later lease command. Heartbeat on a long gate. **`--no-note` whenever the gating seat
+Same `--holder` on every later lease command. On every successful build send-back release both gating holds under that holder. Retain and renew them on failure or pending architect direction. Heartbeat on a long gate. **`--no-note` whenever the gating seat
 stamps:** the note goes to the team's sentinel, which is either you (a message to yourself, delivered after the land)
 or a thread that would then try to gate a PR you are already gating. A builder's own handoff keeps announcing: that note is how the
 sentinel learns the PR exists.

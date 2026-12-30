@@ -91,7 +91,7 @@ back for one. With no way back, ask the owner. Everything else merges on steps 1
 
 **Verify existing evidence once.** The author records local and visual checks for the head SHA and inputs. Keep valid passes. Do not repeat suites or delegate speculative checks. Run only outstanding checks under `ob-land` step 3. If you resolve a conflict, you own the changed head’s applicable local and visual checks and must obtain fresh CI, reviews and approvals before merging.
 
-Send a PR back with `ob spinoff sendback <ref> --note '<what to fix>'`. When the question is the owner's (a risk, a taste
+Send a build back with `ob spinoff sendback <ref> --note '<what to fix>'`. For every successful build send-back, including evidence-only corrections, release both gating holds with `ob lease release <resource> --holder <original-holder>` for the ticket and assigned worktree. Confirm release. If the send-back fails or architect direction is pending, keep and heartbeat both holds and resolve the blocker. When the question is the owner's (a risk, a taste
 call, a known flake), run `ob spinoff phase <ref> owner_merge_call`, so the dashboard shows the row waiting on the
 owner, and ask them as `skills/ob-ask-one-by-one` says (today's planning thread while it is live, else the question tool). Then wait. A small gap beside a change that is right is a follow-up ticket, not a
 send-back.
