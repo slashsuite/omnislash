@@ -12,6 +12,7 @@ for (const expired of [false, true]) {
     const { code, device } = JSON.parse(seed("cli-start"));
     await context.addCookies([{ name: "jasper_session", value: "intake-token", url: BASE_URL, httpOnly: true, sameSite: "Lax" }]);
     await page.goto(path);
+    await expect(page.getByText(/for 14 days, including decisions and signatures\./)).toBeVisible();
     await page.getByLabel("Code from ob signin").fill(" " + code + " ");
     if (expired) await context.clearCookies();
     const response = page.waitForResponse(r => r.url() === BASE_URL + path && r.request().method() === "POST");
