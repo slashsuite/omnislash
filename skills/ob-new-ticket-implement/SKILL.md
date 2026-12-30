@@ -68,6 +68,8 @@ If `wt` reports "command not found", the shell didn't load the function; retry o
 
 ### 4. Hand it to `ob spinoff`
 
+For an unscored model trial the [blind trial procedure](../ob-architect/trial.md) overrides all identifying checks and reports below, including spinoff mode. Only a separate non-scoring coordinator may inspect launch identities. Withhold them from the scorer until the verdict is recorded.
+
 `ob spinoff` refuses a new ticket with no `## Drilled` section, no `## Done when` item or no measure-twice `go` on its current body. Run "Measure twice" in `skills/ob-architect` and record it with `ob spinoff check` first, or add `--no-check '<why>'` to the command below.
 
 Write the brief so it survives quoting:

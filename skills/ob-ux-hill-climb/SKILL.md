@@ -62,7 +62,7 @@ Stage: a first leg runs stage 2. A re-score starts at stage 1.
 
 Fill the round 1 template in `briefs.md` once per leg into `brief-round1.md` in the kit, and reuse that file for every stage of the leg. The brief is blind: which site is ours is not disclosed, the sites appear in random order, and it carries no earlier score, target, ticket, PR or repo name. Readers run from a copy of `shots/` under a neutral name (`cp -r <kit>/shots $TMPDIR/uxr-$RANDOM`), because the kit path names our site. That keeps the briefs, `rounds/` and the report out of the working directory; a reader can still open any path by name, so the brief names no path outside it.
 
-Run each reader the leg has not yet run, independently, on the same brief, in the background. Each reader uses only the first entry of its route, on purpose: a fallback model would score differently, so its scores could not be compared with earlier legs. A reader that fails is reported failed, never retried on a later entry. Confirm the two models are distinct even across aliases. Tell the owner on any route check failure. The read-only driver uses its own effort policy, so require routes without effort overrides. The route check runs before the scratch copy exists, so a missing route leaves nothing behind:
+Run each reader the leg has not yet run, independently, on the same brief, in the background. Each reader uses only the first entry of its route, on purpose: a fallback model would score differently, so its scores could not be compared with earlier legs. A reader that fails is reported failed, never retried on a later entry. Confirm the two models are distinct even across aliases. Tell the owner on any route check failure. The read-only driver uses its own effort policy, so require routes without effort overrides. Use the [driver’s supported model IDs](../ob-skeptical-review/reader-configuration.md) and verify identities before launch. Run this preflight before every round, stage or owed-review recovery. Set `K` to the absolute kit directory. For a legacy kit with results but no pin, first recover both ordered IDs from its original evidence and save them in `readers.txt`, one per line. Stop if uncertain.
 
 ```bash
 routes=$(ob models show --json) || exit 1
@@ -71,17 +71,37 @@ first_reader() {
     select(.server_error == null)
     | [.routes[] | select(.route == $name)] | select(length == 1) | .[0]
     | select((.source == "local" or .source == "server") and .effort == null)
-    | .chain[0] | strings | select(test("^(codex|claudeAgent|antigravity):[^[:space:]]+$"))
+    | .chain[0] | strings | select(test("^[^[:space:]]+$"))
   ' <<<"$routes"
 }
 R1=$(first_reader job.ux-hill-climb-first) || exit 1
 R2=$(first_reader job.ux-hill-climb-second) || exit 1
 [[ ${R1#*:} != "${R2#*:}" && ${R1//[^a-zA-Z0-9._-]/_} != "${R2//[^a-zA-Z0-9._-]/_}" ]] || exit 1
-K=<kit>; W=$TMPDIR/uxr-$RANDOM; cp -r $K/shots $W; cd $W
-for leg in "$R1" "$R2"; do   # stage 1 loops over "$R1" only; only readers with no round 1 answer yet
+[[ ${K:?} == /* && -d "$K/rounds" ]] || exit 1
+pin="$K/readers.txt"
+if [[ ! -e "$pin" ]]; then
+  entries=$(ls -A "$K/rounds") && [[ -z "$entries" ]] || exit 1
+  (set -C; printf '%s\n' "$R1" "$R2" > "$pin") || exit 1
+fi
+printf '%s\n' "$R1" "$R2" | cmp -s - "$pin" || exit 1
+{ read -r R1 && read -r R2; } < "$pin" || exit 1
+```
+
+Use the saved IDs in this shell. For a new stage 1 run set `pending=("$R1")`, for a new stage 2 run set `pending=("$R1" "$R2")`. On promotion use only `pending=("$R2")`. On recovery include only the owed readers from the pin. Use the appropriate brief and output prefix for the round (round 1 shown).
+
+```bash
+W=$(mktemp -d "${TMPDIR:-/tmp}/uxr.XXXXXX") || exit 1
+cp -R "$K/shots/." "$W" && cd "$W" || exit 1
+for leg in "${pending[@]}"; do
   safe=${leg//[^a-zA-Z0-9._-]/_}
-  { OB_REVIEW_NO_FALLBACK=1 bun ~/.claude/skills/ob-skeptical-review/review-leg.ts "$leg" < $K/brief-round1.md > $K/rounds/r1-$safe.txt 2> $K/rounds/r1-$safe.err; echo "$leg exit $?" >> $K/rounds/r1.status; } &
-done; wait; cd; rm -rf $W
+  {
+    status=0
+    OB_REVIEW_NO_FALLBACK=1 bun ~/.claude/skills/ob-skeptical-review/review-leg.ts "$leg" < "$K/brief-round1.md" > "$K/rounds/r1-$safe.txt" 2> "$K/rounds/r1-$safe.err" || status=$?
+    echo "$leg exit $status" >> "$K/rounds/r1.status"
+  } &
+done
+wait
+cd && rm -rf "$W"
 ```
 
 Each reader scores every metric out of 10 (whole or half numbers) for every site and theme, with one evidence line per metric naming a file. A reader that exits non-zero, or answers `CANNOT READ IMAGES`, did not run. A later stage keeps the round 1 answers already in `rounds/` and never re-runs those readers.
