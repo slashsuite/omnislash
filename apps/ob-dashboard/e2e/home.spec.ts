@@ -143,6 +143,7 @@ test("Home renders when optional account details are unavailable", async ({ page
   await expect(nav.getByRole("link", { name: "All projects" })).toHaveAttribute("href", "/projects");
   await expect(nav.getByRole("link", { name: "Machine" })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Sign in" })).toHaveCount(0);
+  await expect(nav.getByText("We couldn’t check your account.")).toBeVisible();
   await page.unroute("**/_serverFn/**");
   await nav.getByRole("button", { name: "Retry" }).click();
   await expect(nav.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/projects/sign-in");

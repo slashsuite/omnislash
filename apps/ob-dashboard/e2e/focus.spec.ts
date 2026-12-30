@@ -16,7 +16,7 @@ async function unavailable(page: Page, baseURL: string, token?: string) {
   const response = await page.goto(`${baseURL}/focus`);
   await expect(page.getByText("Focus account unavailable")).toBeVisible();
   if (token) await expect(page.getByRole("button", { name: token === "intake-token" ? /^Account Staff staff@example\.test/ : /^Account Colleague colleague@example\.test/ })).toBeVisible();
-  else await expect(page.getByRole("button", { name: "Account Signed out" })).toBeVisible();
+  else await expect(page.getByRole("button", { name: "Account Signed out · Sign in" })).toBeVisible();
   const privateContent = /Verify the dispatch handoff|Reconcile the handoff export|Prepare the audit sample|Check manifest|shipment ready/;
   expect(await response!.text()).not.toMatch(privateContent);
   await expect(page.getByRole("main")).not.toContainText(privateContent);

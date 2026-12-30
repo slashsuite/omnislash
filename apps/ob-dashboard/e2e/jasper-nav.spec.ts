@@ -207,6 +207,9 @@ test("the account footer opens Settings and returns focus on dismissal", async (
   const menu = await pagesNav(page, info);
   const trigger = menu.getByRole("button", { name: "Account Staff staff@example.test, Settings, Tokens" });
   await expect(trigger).toBeInViewport({ ratio: 1 });
+  if (phone) await expect(menu.getByText("Settings · Tokens")).toBeVisible();
+  const request = menu.getByRole("link", { name: "New request" });
+  await expect(request).toBeInViewport({ ratio: 1 });
   const panel = menu.getByRole("dialog", { name: "Account" });
   if (phone) await trigger.tap();
   else await trigger.press("Enter");
@@ -218,10 +221,12 @@ test("the account footer opens Settings and returns focus on dismissal", async (
   else await page.keyboard.press("Escape");
   await expect(panel).toBeHidden();
   await expect(trigger).toBeFocused();
+  await request.click();
+  await expect(page).toHaveURL("/projects/requests/new");
   await context.clearCookies();
   await openPage(page, "/queue");
   const guest = await pagesNav(page, info);
-  await guest.getByRole("button", { name: "Account Signed out" }).click();
+  await guest.getByRole("button", { name: "Account Signed out · Sign in" }).click();
   await expect(guest.getByRole("button", { name: "Sign out" })).toHaveCount(0);
   await guest.getByRole("link", { name: "Sign in" }).click();
   await expect(page).toHaveURL("/projects/sign-in");

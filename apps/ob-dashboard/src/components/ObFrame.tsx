@@ -1,5 +1,5 @@
 import { useMatches, useNavigate, useRouterState } from "@tanstack/react-router";
-import { AppShell, AppShellBrand, LinkProvider, type LinkAdapterProps, Pill, Select } from "@slashsuite/ui-react";
+import { AppShell, AppShellBrand, Caption, Show, LinkProvider, type LinkAdapterProps, Pill, Select } from "@slashsuite/ui-react";
 import { createContext, useContext, type ChangeEvent, type ReactNode, useEffect, useSyncExternalStore } from "react";
 import { LiveBadge } from "../../../../platform/dashboard-kit/src/components/LiveBadge.tsx";
 import type { ProjectGroup } from "../../../../platform/dashboard-kit/src/server/groups.ts";
@@ -116,6 +116,8 @@ export function ObFrame({ children, groups, session, retry }: {
     const path = label === "Home" ? "/" : "/" + label.toLowerCase();
     return { label, href: withTeam(path, navigationTeam), selected: pathname === path };
   }
+  const settings = SETTINGS.map(page);
+  const activeSetting = settings.find(item => item.selected);
   const pendingWorkspace = !projects && ((session === undefined && !retry) || (staff && remembered === undefined));
   const projectsHref = pendingWorkspace ? undefined : projectTest ? "/projects/test" : "/projects";
   return (
@@ -137,10 +139,13 @@ export function ObFrame({ children, groups, session, retry }: {
           }
           sidenav={[
             { label: "Work", items: [page("Home"), { label: "Today’s Focus", href: FOCUS_PATH, selected: focusPage }, ...WORK.slice(1).map(page)] },
-            { label: "Projects", control: workspace && <WorkspaceSwitch {...workspace} />,
+            { label: "Projects", mark: workspace && <WorkspaceSwitch {...workspace} />,
               items: projectLinks(workspace ?? { path: pathname, test: false }) },
           ]}
-          sidenavFooter={<ProjectAccount person={person} retry={retry} settings={{ label: "Settings", items: SETTINGS.map(page) }} />}
+          sidenavFooter={<>
+            {activeSetting && <Show below="lg"><Caption>Settings · {activeSetting.label}</Caption></Show>}
+            <ProjectAccount person={person} retry={retry} settings={{ label: "Settings", items: settings }} />
+          </>}
         >
           {(filtered || focusPage) && <p className="pb-4 text-sm wrap-anywhere lg:hidden">{teamLabel}</p>}
           <DashboardTeam.Provider value={selectedTeam}>
