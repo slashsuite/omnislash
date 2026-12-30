@@ -189,6 +189,7 @@ function fakeT3(
           status: input.message ? "running" : "idle",
           worktreePath: input.workspaceStrategy && "worktreePath" in input.workspaceStrategy ? input.workspaceStrategy.worktreePath : null,
           branch: input.workspaceStrategy && "branch" in input.workspaceStrategy ? (input.workspaceStrategy.branch ?? null) : null,
+          group: null,
           settled: false,
           archived: false,
           model: input.modelSelection.model,
@@ -248,6 +249,7 @@ function threadOf(over: Partial<FakeThread> = {}): FakeThread {
     status: "running",
     worktreePath: null,
     branch: null,
+    group: null,
     settled: false,
     archived: false,
     model: "claude-sonnet-5-5", // the default tier's model, so an adoption is a same-model retry

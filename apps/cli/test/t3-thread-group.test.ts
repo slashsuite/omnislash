@@ -38,6 +38,9 @@ test("both project identities must resolve uniquely and still belong to the same
   expect(reason("app", "web", {}, projects.slice(1))).toBe("unknown membership");
   expect(reason("app", "web", {}, projects.slice(0, 1))).toBe("unknown membership");
   expect(reason("app", "web", {}, projects, { ...slash, members: ["app"] })).toBe("unknown membership");
+  expect(reason("trees", "app", { app: "/src/app", trees: "/src/app" }, projects.slice(0, 2))).toBe("unknown membership");
+  expect(reason("app", "app", { app: "/src/app", trees: "/src/app/" }, projects.slice(0, 2))).toBe("unknown membership");
+  expect(reason("app", "app", { app: "/src/app", trees: "/src/app/" })).toBe("ambiguous membership");
   expect(reason("app", "web", { app: "/src/app", trees: "/src/app" })).toBe("ambiguous membership");
   expect(reason("web", "app", {}, [...projects, { id: "extra", name: "app", team_name: "slash" }])).toBe("ambiguous membership");
 });
@@ -111,6 +114,18 @@ test("independent clients converge across projects, preserve existing metadata a
     expect(thread.group).toMatchObject({ id: "manual" });
     a.seam.list = list;
     thread.group = null;
+    delete thread.group;
+    await first.bind();
+    expect(thread.group).toBeUndefined();
+    thread.group = null;
+    a.seam.list = async opts => {
+      first.db.query("UPDATE spinoff SET status = 'failed'").run();
+      return list(opts);
+    };
+    await first.bind();
+    expect(thread.group).toBeNull();
+    first.db.query("UPDATE spinoff SET status = 'launched'").run();
+    a.seam.list = list;
     const waiting = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();
     a.seam.list = async opts => {

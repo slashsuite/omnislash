@@ -189,6 +189,7 @@ async function openRun(h: Harness, role: TeamRole, opts: { team?: string; host?:
     status: "idle",
     worktreePath: null,
     branch: null,
+    group: null,
     settled: false,
     archived: false,
     model: "claude-opus-5-5",

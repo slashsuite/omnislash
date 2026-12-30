@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { basename, isAbsolute, join, normalize } from "node:path";
+import { basename, isAbsolute, join, resolve } from "node:path";
 import type { Project } from "../project.ts";
 import type { Team, TeamView } from "../team.ts";
 import type { T3Thread, T3ThreadGroup } from "./client.ts";
@@ -33,11 +33,12 @@ type Member = Pick<Project, "id" | "name" | "team_name">;
 
 /** Collect all matches first. Giving an exact slug priority can hide a conflicting checkout alias. */
 export function buildMembership(repo: string, itemProject: string | null, projects: Member[], checkouts: Record<string, string>) {
-  const aliases = new Set([repo, basename(repo)]);
+  const direct = isAbsolute(repo) ? basename(repo) : repo;
+  const aliases = new Set([direct]);
   const path = isAbsolute(repo) ? repo : checkouts[repo] ?? checkouts[basename(repo)];
   if (path && isAbsolute(path)) {
     for (const [slug, dir] of Object.entries(checkouts)) {
-      if (normalize(dir) === normalize(path)) aliases.add(slug);
+      if (isAbsolute(dir) && resolve(dir) === resolve(path)) aliases.add(slug);
     }
   }
   const repos = projects.filter(p => aliases.has(p.id) || aliases.has(p.name));
@@ -45,7 +46,7 @@ export function buildMembership(repo: string, itemProject: string | null, projec
   const matches = [...repos, ...items];
   const teams = new Set(matches.map(p => p.team_name));
   const reason = repos.length > 1 || items.length > 1 ? "ambiguous membership"
-    : !repos.length || !items.length || items[0]?.id !== itemProject || matches.some(p => !p.team_name) ? "unknown membership"
+    : aliases.size !== 1 || repos[0]?.id !== direct || !items.length || items[0]?.id !== itemProject || matches.some(p => !p.team_name) ? "unknown membership"
     : teams.size !== 1 ? "conflicting membership" : null;
   return { teams, members: matches.map(p => p.id), team: reason ? null : repos[0]!.team_name, reason };
 }
@@ -75,7 +76,8 @@ export function skipReason(team: TeamView, binding: Binding): string | null {
 function threadSkip(threadId: string, thread: T3Thread): string | null {
   if (thread?.threadId !== threadId || thread.movedTo || thread.readOnly) return "unverified";
   if (thread.settled || thread.archived) return "inactive";
-  if (thread.group != null) return "already grouped";
+  if (thread.group === undefined) return "unknown";
+  if (thread.group !== null) return "already grouped";
   return null;
 }
 
@@ -120,10 +122,12 @@ async function bestEffort(work: (signal: AbortSignal) => Promise<void>) {
   }
 }
 
-async function applyGroup(seam: T3Seam, team: TeamView, binding: Binding, signal: AbortSignal) {
+async function applyGroup(seam: T3Seam, team: TeamView, binding: Binding, signal: AbortSignal, stillOwned: () => Promise<boolean>) {
   if (skipReason(team, binding)) return;
   if (!seam.group) throw new Error("unsupported");
   const group = await proposedGroup(seam, team, signal);
+  signal.throwIfAborted();
+  if (!await stillOwned()) return;
   signal.throwIfAborted();
   // T3 has no conditional group action. Keep the final read adjacent to the write.
   const thread = await readThreadHeader(seam, binding.threadId);
@@ -173,7 +177,10 @@ export function groupRole(backend: RoleBackend, seam: T3Seam, run: RoleRun, thre
     const [team, runs] = await Promise.all([backend.team.show(run.team), backend.open(run.team)]);
     if (!team) return;
     const binding = roleBinding(team, runs, run, threadId, host);
-    await applyGroup(seam, team, { ...binding, proof }, signal);
+    await applyGroup(seam, team, { ...binding, proof }, signal, async () => {
+      const [current, open] = await Promise.all([backend.team.show(run.team), backend.open(run.team)]);
+      return !!current && !ownershipSkip(current, roleBinding(current, open, run, threadId, host));
+    });
   });
 }
 
@@ -202,17 +209,26 @@ function buildBinding(reads: BuildReads, rows: SpinoffRow[], row: SpinoffRow, it
 /** Only a direct launch carries proof through the stamp. All other paths need the request lookup. */
 export function groupBuild(reads: BuildReads, id: number, threadId: string, launch?: { seam: T3Seam; verifiedId?: string | undefined }) {
   return bestEffort(async signal => {
-    const rows = await reads.rows();
-    const row = rows.find(r => r.id === id && r.t3_thread_id === threadId);
-    if (!row || !activeBuild(row) || !row.item_id || row.t3_host !== t3BaseUrl() || !reads.here(row)) return;
-    const [item, projects, checkouts] = await Promise.all([reads.itemProject(row.item_id), reads.projects(), reads.checkouts()]);
-    const binding = buildBinding(reads, rows, row, item, projects, checkouts);
-    if (!binding.active || !binding.here || !binding.membership.team) return;
-    const team = await reads.team(binding.membership.team);
-    if (!team) return;
+    const current = async () => {
+      const rows = await reads.rows();
+      const row = rows.find(r => r.id === id && r.t3_thread_id === threadId);
+      if (!row || !activeBuild(row) || !row.item_id || row.t3_host !== t3BaseUrl() || !reads.here(row)) return null;
+      const [item, projects, checkouts] = await Promise.all([reads.itemProject(row.item_id), reads.projects(), reads.checkouts()]);
+      const binding = buildBinding(reads, rows, row, item, projects, checkouts);
+      if (!binding.active || !binding.here || !binding.membership.team) return null;
+      const team = await reads.team(binding.membership.team);
+      if (!team) return null;
+      return { team, binding };
+    };
+    const initial = await current();
+    if (!initial) return;
+    const { team, binding } = initial;
     const seam = launch?.seam ?? await t3Seam();
     const proof = launch?.verifiedId ?? await lookup(seam, clientRequestIdFor(id));
-    await applyGroup(seam, team, { ...binding, proof }, signal);
+    await applyGroup(seam, team, { ...binding, proof }, signal, async () => {
+      const latest = await current();
+      return !!latest && latest.team.name === team.name && !ownershipSkip(latest.team, { ...latest.binding, proof });
+    });
   });
 }
 

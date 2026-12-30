@@ -131,6 +131,7 @@ export function installFakeT3(
         status: "running",
         worktreePath: ws && "worktreePath" in ws ? ws.worktreePath : null,
         branch: ws && "branch" in ws ? (ws.branch ?? null) : null,
+        group: null,
         settled: false,
         archived: false,
         model: input.modelSelection.model,

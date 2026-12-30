@@ -1,7 +1,7 @@
 // A spinoff queued over the API records who dispatched it and the T3 thread it was dispatched from. The user
 // comes from the scoped token alone, never the body; the admin token records none. A row a user dispatched has its
 // readying note sent to that user's thread, never to the team's inbox or sentinel.
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setConfig } from "../../../apps/cli/src/config.ts";
@@ -737,7 +737,8 @@ test("API dispatch groups on the local connection after the server commits the s
   const limited = scopedUser("limited");
   limited.entry.families = ["teams", "spinoffs"];
   await withScopedApi([carol.entry, limited.entry], async ({ store, call, api }) => {
-    const repo = join(mkdtempSync(join(tmpdir(), "team-")), "alpha");
+    const root = mkdtempSync(join(tmpdir(), "team-"));
+    const repo = join(root, "alpha");
     mkdirSync(join(repo, ".git"), { recursive: true });
     await setConfig(store, "repo_checkouts", JSON.stringify({ alpha: repo }));
     await addTeam(store, { name: "slash", display_name: "Slash" });
@@ -782,6 +783,7 @@ test("API dispatch groups on the local connection after the server commits the s
     } finally {
       fake.restore();
       restore();
+      rmSync(root, { recursive: true, force: true });
     }
   });
 }, BUDGET);
