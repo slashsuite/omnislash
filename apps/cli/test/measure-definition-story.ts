@@ -167,24 +167,27 @@ export async function measureStory(s: Store, check?: (pass: boolean) => Promise<
   const attempts = await Promise.allSettled([sign("sign_pm", 3), sign("sign_pm", 3)]);
   expect(attempts.filter((x) => x.status === "fulfilled")).toHaveLength(1);
   await sign("sign_owner", 3, data);
-  const current = await q.select().from(t.measureSignature).where(eq(t.measureSignature.revision, 3));
-  expect(current).toHaveLength(2);
-  const other = await createInitiative(s, { title: "Returns", business: "Shipping", workspace: "live" });
-  const [foreignOwner] = await q.insert(t.projectRole).values({
-    initiative_key: other.key,
-    role: "business_owner",
-    email: "data_owner@example.test",
-    assigned_by: "CEO",
-    assigned_at: at,
-  }).returning({ id: t.projectRole.id });
-  await q.insert(t.measureSignature).values({
-    release_id: releaseId, revision: 3, assignment_id: foreignOwner!.id, person_id: data.personId, signed_at: at,
-  });
-  const observed = observeSignatures(s);
-  expect(await measureRecord(observed.store, releaseId, directory)).toMatchObject({
-    revision: 3, pm: { name: "pm" }, owner: { name: "data_owner" },
-  });
-  expect(observed.reads).toEqual([current.map((row) => row.assignment_id).sort((a, b) => a - b)]);
+  // Callback consumers expect a single initiative. Only the store wrappers add a second one.
+  if (!check) {
+    const current = await q.select().from(t.measureSignature).where(eq(t.measureSignature.revision, 3));
+    expect(current).toHaveLength(2);
+    const other = await createInitiative(s, { title: "Returns", business: "Shipping", workspace: "live" });
+    const [foreignOwner] = await q.insert(t.projectRole).values({
+      initiative_key: other.key,
+      role: "business_owner",
+      email: "data_owner@example.test",
+      assigned_by: "CEO",
+      assigned_at: at,
+    }).returning({ id: t.projectRole.id });
+    await q.insert(t.measureSignature).values({
+      release_id: releaseId, revision: 3, assignment_id: foreignOwner!.id, person_id: data.personId, signed_at: at,
+    });
+    const observed = observeSignatures(s);
+    expect(await measureRecord(observed.store, releaseId, directory)).toMatchObject({
+      revision: 3, pm: { name: "pm" }, owner: { name: "data_owner" },
+    });
+    expect(observed.reads).toEqual([current.map((row) => row.assignment_id).sort((a, b) => a - b)]);
+  }
 
   const doc = await createItem(s, { type: "reference", title: "Package" });
   const freeze = () => freezeSnapshot(s, { directory }, pm, { releaseId, doc, docVersion: 1 });
