@@ -312,7 +312,7 @@ A project the owner has put on hold carries the status in ob, not in prose: `ob 
 
 ## Project stage and feature decisions
 
-Before assessing compatibility, planning a feature or marketing change, or routing a PixelSlash failure, read [stage, visual failure and copy rules](project.md). Check stage even when the ticket proposes a breaking change.
+Before changing a project's stage, assessing compatibility, planning a feature or marketing change, or routing a PixelSlash failure, read [stage, visual failure and copy rules](project.md). Check stage even when the ticket proposes a breaking change.
 
 ## Drill down before you dispatch
 
