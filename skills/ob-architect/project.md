@@ -32,7 +32,7 @@ While PixelSlash is being made stable, any time it fails, in UISlash or any othe
 
 ## Marketing copy goes through `ob-marketing-copy`
 
-Copy on any marketing site of an ob project is written by that skill: facts, an outline the owner approves in a copy file in the repo (never a Claude artifact), several drafts on the model `ob models get job.marketing-draft` prints, a persona knockout, the owner's pick, then a builder ticket that transcribes the approved text word for word. A brief never asks a builder to write or reword marketing copy, and a feature ticket that would change a site's words leaves them as they are and gets a copy ticket instead.
+Copy on any marketing site of an ob project is written by that skill: facts, an outline the owner approves in a copy file in the repo (never a chat artifact), several drafts using the marketing skill’s configured draft route, a persona knockout, the owner's pick, then a builder ticket that transcribes the approved text word for word. A brief never asks a builder to write or reword marketing copy, and a feature ticket that would change a site's words leaves them as they are and gets a copy ticket instead.
 
 ## Feature tickets name their marketing implication
 

@@ -4,7 +4,7 @@ Apply team overrides first. For Slash select complexity and let the active profi
 
 Every `ob spinoff <ref>` carries **`--complexity <1-10>`**, and the score picks the builder's model from the
 profile's builder ranges. The model is whatever the range's route prints; never assume it.
-`ob models show` prints the ranges, `ob models get builder.4-6` one of them, and `ob models set builder.<from>-<to> <model>,<fallback>`
+`ob models show` prints the ranges, `ob models get builder.<from>-<to>` the current selection for an existing range, and `ob models set builder.<from>-<to> <model>,<fallback>`
 changes one for everyone (the dashboard's Models page edits, splits and merges them). Rate it yourself; do not ask the owner to.
 
 **The rubric:**
@@ -17,7 +17,7 @@ No score means 5. `--tier` is an alias for one release (simple=2, medium=5, comp
 
 **The 4-10 ranges build at their model's default effort:** send no `--effort` unless the owner explicitly asks for a higher level (below).
 
-**No builder runs on OpenCode Go** (its subscription ran out too fast, 2026). A machine whose `models.jsonc` names
+**No builder runs on OpenCode Go**. A machine whose `models.jsonc` names
 `opencode:opencode-go/...` for a builder range is reported to the owner, who sets the range with `ob models set`.
 
 **Choose the builder range by difficulty.** Give an urgent or critical task the same score you would give the same work at normal priority. For example, dispatch a straightforward urgent fix rated 5 with `ob spinoff <ref> --complexity 5`. Use the configured range for 5. A priority change alone leaves the queued score, model selection and effort unchanged. Leave running threads alone. Older clients and servers may have raised a score to 7. Preserve the recorded value and never infer an earlier estimate from it.
@@ -47,7 +47,7 @@ brief, or split it again.
 
 Say the score in your dispatch message to the owner ("dispatched <ref> · complexity 8 (<model ob spinoff show printed>): migration + leases").
 
-**Rate the effort with the score.** Check the active profile’s effort for `ob spinoff <ref> --complexity 5`.
+**Rate the effort with the score.** Check the matching `builder_ranges` entry in `ob models show --json` and verify the effective effort after launch.
 The reference is Anthropic's tutorial, [Choosing the right effort level in Claude Code](https://academy.claude.com/tutorials/choosing-the-right-effort-level-in-claude-code)
 (with the [effort docs](https://platform.claude.com/docs/en/build-with-claude/effort) and the
 [model and effort post](https://claude.com/blog/claude-model-and-effort-level-in-claude-code)). **Start at the model's own default
@@ -63,7 +63,7 @@ The reference is Anthropic's tutorial, [Choosing the right effort level in Claud
 - **Say the effort beside the score** in the dispatch message to the owner ("dispatched <ref> · complexity 5 (<model ob spinoff show printed>), effort default: one feature, spec'd").
 - **When a new model arrives, revisit these choices.**
 - **The levels `--effort` takes:** `low|medium|high|xhigh|max`. A model that does not list the one you name refuses by name before anything is queued; read the
-  levels it lists off the refusal. `ultrathink` is not a level. The architect thread's own effort and the reviews (default effort) are not rated this way.
+  levels it lists off the refusal. `ultrathink` is not a level. The architect thread's own effort and the reviews (their configured effort) are not rated this way.
 
 **Pass the rationale on the command, not only in chat:** `ob spinoff <ref> --complexity 8 --note '<why this
 score>'` records it on the ticket's Decisions trail, which `ob show <ref>` prints. One line (the shape that decided
