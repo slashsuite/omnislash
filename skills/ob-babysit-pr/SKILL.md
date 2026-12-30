@@ -1,9 +1,9 @@
 ---
 name: ob-babysit-pr
-description: Monitor a pull request and route checks and review events to its owner. The team sentinel owns Dependabot and handed-off builds. The architect owns its chart and docs(skill) PRs and spike report PRs.
+description: Monitor a pull request and route checks and review events to the responsible role. The team sentinel owns Dependabot and handed-off builds. The architect owns its chart and docs(skill) PRs and spike report PRs.
 ---
 
-**Ticket links.** In user-facing text, link every ticket mention, including repeats, table entries and both ends of a range. Show only the full ticket key. For ob, replace both REF tokens in `[REF](https://omnislash.madangryscientist.com:5070/tickets/REF)`. For other trackers use the ticket’s own URL. Preserve literal commands and code.
+Follow [team and communication rules](../ob-cli/team.md).
 
 # Babysit PR
 
@@ -17,7 +17,7 @@ Before starting a watch or acting on a notification, verify the repository, PR a
 
 - **Dependabot.** The repository team's sentinel owns discovery, watches, checks, conflicts, merge and rollout, including replacement PRs. Follow the Dependabot section of `ob-architect`. A watchdog alert, green check or related ticket never transfers the PR. If another role receives the event, check for existing coverage, relay missing information once with `ob send <team> sentinel` including the URL and holds, and confirm sentinel coverage before removing a duplicate watch owned by the receiving role. The architect may dispatch a separate prerequisite ticket.
 - **Standard builds.** The builder waits for green CI on the current head (pending PixelSlash review excepted below) before handoff under `ob-land` step 4a, then stops. The sentinel takes the watch at handoff. Builders never merge.
-- **Architect.** Watch only your own chart and `docs(skill)` PRs and spike report PRs under `ob-land`. Preserve owner approval of the current spike report before merging.
+- **Architect.** Watch only your own chart and `docs(skill)` PRs and spike report PRs under `ob-land`. Preserve lead approval of the current spike report before merging.
 - **Child tasks never watch.** A delegated review does not transfer ownership.
 
 In T3, use `watch_pull_request` for a new watch and end the turn. On a wake, reuse the existing watch. Call `unwatch_pull_request` when relinquishing it. Never run a shell watcher alongside it. In other harnesses use the shell instructions below where supported. Check builder row readiness with `ob spinoff gateable`.
@@ -49,13 +49,13 @@ For other PRs apply the table with the exceptions in `ob-land` for charts, skill
 
 | Wake | Action |
 | --- | --- |
-| `gate` check green on the head SHA, PR mergeable | Verify local and visual evidence once and run only checks owed under ob-land step 3. After a conflict rewrite the gating seat owns fresh checks. If they pass, the verdict is `landable`, and either the row is `handed-off` or the PR is the architect's own, merge with ob-land step 4b. |
+| `gate` check green on the head SHA, PR mergeable | Verify local and visual evidence once and run only checks owed under ob-land step 3. After a conflict rewrite the gating seat owns fresh checks. Apply ob-land eligibility before step 4b. Ordinary builds require a handed-off row with `landable` or verified approval of this exact `needs-human` revision. Follow ob-land separately for Sentinel recovery and the Architect’s own PRs. |
 | `PixelSlash review owed: ...` lines on a green wake | Follow the visual review assignment in the repo's `AGENTS.md` "Visual check" section. Require clearance before merging. |
 | `gate` (or another check) failed | For a handed-off build, send the failing check and its link to the builder. The builder fixes it on the branch, re-gates, pushes and hands off again. For its own chart or skill PR, the architect fixes its branch, repeats affected review and checks, pushes and resumes the watch. For a spike report follow the send-back and renewed approval rules in `ob-land`. |
 | `DIRTY` or `CONFLICTING` | Verify the conflict against the fetched PR target and follow `ob-land` step 3. |
 | `BEHIND` | Advisory. Verify mergeability and branch protection. Diagnose any policy block without rewriting the head. |
 | A comment or review from someone else (printed, but it does not end `--until ready`) | Read it. Act only on comments newer than the latest push. Verify a finding against the source before you change code. |
-| Merged or closed | Stop. A merge runs ob-land step 5 (deploy and close); a close without merge is the owner's call. |
+| Merged or closed | Stop. A merge runs ob-land step 5 (deploy and close); a close without merge is the lead's call. |
 
 Keep the PR at the size the goal needs. Decline a finding that widens scope with a written reason
 (`ob-leaving-pr-comments`), and list it as a follow-up.

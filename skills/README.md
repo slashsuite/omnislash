@@ -1,12 +1,32 @@
-# Skills
+# Jasper skills
 
-Agent skills for running `ob`, in the [Claude Code skill format](https://docs.claude.com/en/docs/claude-code/skills): one folder per skill, each with a `SKILL.md` (frontmatter `name` and `description`, then the procedure) and any files it loads.
+[Six personas](ob-cli/team.md) work together. Jasper carries the current record along every arrow. The Reviewer comes back with fresh eyes at each checkpoint. You make the decisions that require approval.
 
-They tell an agent how to work with `ob`: how to read the live command surface, file a ticket and hand it to a builder, hand finished work back, ask the owner questions, run an unattended night or stop for one, review token usage, and a few general procedures (merge conflicts, UI testing, project scaffolding).
+```mermaid
+flowchart TD
+  J[Jasper · carries the record at each step] --> M[Muse]
+  M --> D[Reviewer · design]
+  D -->|gaps| M
+  D -->|ready for your decision| L[You]
+  L -->|approved design| A[Architect]
+  A --> R[Reviewer · readiness]
+  R -->|gaps| A
+  R -->|checked brief| B[Builder]
+  B --> C[Reviewer · acceptance]
+  C -->|findings| B
+  C -->|reviewed revision| H{Builder handoff}
+  H -->|landable| S[Sentinel]
+  H -->|needs your approval| Y[You]
+  Y -->|approved| S
+  S -->|send back| B
+  S -->|verified| V[Delivered]
+```
+
+This shows a regular design-led build. Direct implementation requests start with the [Architect](ob-architect/new-ticket.md). See [team rules](ob-cli/team.md) for exceptions. For existing repositories use [repository setup](ob-new-project/existing-repo.md).
 
 ## Use
 
-The skills assume `ob` is on your `PATH`.
+Install [Jasper](../ops/client/README.md) with both command names on your `PATH`. Open linked procedures relative to the real skill folder, including when using a symlink.
 
 Link one skill into your personal skills folder:
 
@@ -19,7 +39,7 @@ Or link every skill in this folder:
 
 ```bash
 mkdir -p ~/.claude/skills
-for s in skills/*/; do ln -sfn "$PWD/${s%/}" ~/.claude/skills/; done
+for s in skills/*/; do [ -f "${s}SKILL.md" ] && ln -sfn "$PWD/${s%/}" ~/.claude/skills/; done
 ```
 
 Run either from the root of your OmniSlash checkout. A linked skill follows the checkout, so a `git pull` updates it.
@@ -27,38 +47,35 @@ After adding, renaming or removing a skill, run `ob skills doctor --fix` to inst
 
 ## What is here
 
+The Reviewer persona uses the four review skills below. Jasper runs through `jasper` or `ob`. Keep existing skill names when invoking them.
+
 | Skill | What it does |
 |---|---|
-| `ob-cli` | Loads the live `ob` command index from `ob --help` |
-| `ob-ask-one-by-one` | Puts every question to the owner through the question tool, one at a time |
-| `ob-refine` | Files the session's durable facts and reusable procedures on demand |
-| `ob-new-ticket-implement` | Turns a request into a ticket, a worktree and a spinoff thread |
-| `ob-spinoff-handoff` | Hands a finished build to the team’s sentinel for review and merge |
-| `ob-ux-hill-climb` | Scores a site's UI against rivals and re-scores until it wins every cell |
-| `ob-going-to-bed` | Works the buildable queue unattended overnight, logging every call |
-| `ob-good-night` | Stops every thread and locks work until 07:00 |
-| `ob-muse` | Explores one thought with the owner in a fresh thread, tickets it once confirmed, then closes the thread |
-| `ob-design-review` | Checks a design independently before owner approval and verifies the handover |
-| `ob-brief-review` | Checks the drilled ticket blind before dispatch |
-| `ob-acceptance-review` | Checks the finished change against the approved outcomes and verifies the reviewed revision through merge |
-| `ob-visuals` | Draws flows, sequences, architecture, data charts and screen mock-ups on demand |
-| `ob-usage-review` | Daily token review: at most three levers, each adopted or skipped |
-| `ob-resolving-merge-conflicts` | Resolves an in-progress merge or rebase conflict |
-| `ob-spinoff` | The builder's procedure: build in a worktree, gate, commit, open a PR, hand off and stop |
-| `ob-land` | Covers the builder’s PR and handoff, then the sentinel’s checks, merge, deployment verification and ticket closure |
-| `ob-babysit-pr` | Tracks checks and review activity on an open PR, with `pr-wait` for manual use |
-| `ob-skeptical-review` | Read-only reader legs that presume every changed line is wrong until shown right |
-| `ob-leaving-pr-comments` | Leaves a GitHub comment on the owner's behalf, only after they confirm the exact text |
-| `ob-ui-testing` | How UI tests are written, configured and run in every repo, with evals |
-| `ob-sentinel` | Checks and merges builder PRs and verifies deployment |
-| `ob-good-morning` | Morning catch-up: one digest across every architect, then each open item asked and routed back |
-| `ob-morning-planning` | Writes the day report and retro a night without good night skipped, then runs good morning |
-| `ob-new-project` | Scaffolds a new project on the standard stack, with the stack's standard and template |
-| `ob-project-create` | Creates a Projects project and answers its Intake questions from the discussion |
-| `ob-wire-ob-architect-into-a-repo` | Registers a repo, verifies team and project rules and starts the T3 architect |
-| `ob-live-proof-local-tracker` | Runs a real end-to-end `ob` proof against a throwaway tracker, never the live one |
-| `ob-architect` | Plans and dispatches builds. Merges only its own chart and docs(skill) PRs and owner-approved spike report PRs |
-| `ob-unattended-job-exit-codes` | The exit-code contract for a cron job, timer or watcher |
+| `ob-cli` | **Personas** · Jasper carries records, decisions and evidence between stages. Includes isolated tracker proofs. |
+| `ob-muse` | **Personas** · Explore an idea with you and pass on the approved design |
+| `ob-architect` | **Personas** · Plan, review readiness and dispatch, including new requests and child tickets |
+| `ob-spinoff` | **Personas** · Builder implementation, testing, unattended job contracts and handoff |
+| `ob-sentinel` | **Personas** · Verify the reviewed revision and delivery, merge ordinary work and close it |
+| `ob-design-review` | **Reviewer checkpoints** · Checks a design independently before your approval and verifies the handover |
+| `ob-brief-review` | **Reviewer checkpoints** · Checks the drilled ticket blind before dispatch |
+| `ob-acceptance-review` | **Reviewer checkpoints** · Checks the finished change against the approved outcomes and verifies the reviewed revision through merge |
+| `ob-skeptical-review` | **Reviewer checkpoints** · Read-only reader legs that presume every changed line is wrong until shown right |
+| `ob-morning-planning` | **Lead workflows** · Plan the day, including catch-up, unanswered questions and usage review |
+| `ob-good-morning` | **Lead workflows** · Morning catch-up: one digest across every architect, then each open item asked and routed back |
+| `ob-good-night` | **Lead workflows** · Stops every thread and locks work until 07:00 |
+| `ob-going-to-bed` | **Lead workflows** · Works the buildable queue unattended overnight, logging every call |
+| `ob-usage-review` | **Lead workflows** · Review token use and record proposed or applied changes |
+| `ob-refine` | **Lead workflows** · Files the session's durable facts and reusable procedures on demand |
+| `ob-new-project` | **Lead workflows** · Scaffold a project or connect an existing repository to its team |
+| `ob-project-create` | **Lead workflows** · Creates a Projects project and answers its Intake questions from the discussion |
+| `ob-spinoff-handoff` | **Lead workflows** · Approve a needs-human build or request manual handoff |
+| `ob-ask-one-by-one` | **Shared capabilities** · Puts every question to the lead through the question tool, one at a time |
+| `ob-visuals` | **Shared capabilities** · Draws flows, sequences, architecture, data charts and screen mock-ups on demand |
+| `ob-babysit-pr` | **Shared capabilities** · Tracks checks and review activity on an open PR, with `pr-wait` for manual use |
+| `ob-land` | **Shared capabilities** · Verify and land changes, including conflict resolution |
+| `ob-leaving-pr-comments` | **Shared capabilities** · Leaves a GitHub comment on the lead's behalf, only after they confirm the exact text |
+| `ob-ui-testing` | **Shared capabilities** · How UI tests are written, configured and run in every repo, with evals |
+| `ob-ux-hill-climb` | **Shared capabilities** · Scores a site's UI against rivals and re-scores until it wins every cell |
 
 One skill that others refer to, `ob-infra`, is not in this folder: it holds your own hosts and addresses.
 

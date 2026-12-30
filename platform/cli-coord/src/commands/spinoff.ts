@@ -5556,7 +5556,7 @@ export function formatReadyReport(row: SpinoffRow, state: string | null, already
     ...stateDisplayLines(state),
     `  landable: ${landable ? "yes" : "no"}`,
     landable
-      ? "  next:      the sentinel gates and merges the PR (the handoff is the human yes)"
+      ? "  next:      the sentinel gates and merges the PR"
       : "  next:      do not merge: State is blocked, partial, or missing",
   ].join("\n");
 }

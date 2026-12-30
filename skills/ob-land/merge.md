@@ -5,7 +5,7 @@ blind verdict first (`ob spinoff trial record <ref> ...`, see `ob-architect`, Mo
 `lost trial pair <n>`. Close the loser's PR with `gh pr close <pr> --delete-branch --comment 'lost trial pair <n>'`, then gate and
 merge the winner's PR as below. Never merge both legs.
 
-A chart or `docs(skill)` PR, or a spike's report PR, merges on its own list in SKILL.md, not on this one. Merge only when the verdict is `landable` or the row is `handed-off`, and all of these hold: on a builder's PR, every `## Done when` item passes against the builder's `## Done check` or is waived (send unmet items back before merge), the PR head passed the CI gate (below) and the
+A chart or `docs(skill)` PR, or a spike's report PR, merges on its own list in SKILL.md, not on this one. For ordinary builds require a `handed-off` row with either `landable` or verified lead approval for this exact `needs-human` revision. Only [Sentinel recovery](holds.md) may stamp a missing handoff on explicit direction from the lead for an inactive Builder with both holds absent and no work in flight. Confirm the handoff before gating. Merge only when all of these hold: on a builder's PR, every `## Done when` item passes against the builder's `## Done check` or is waived (send unmet items back before merge), the PR head passed the CI gate (below) and the
 local-only checks in step 3, plus any visual gate the repo's `AGENTS.md` names, and the UI review wait (if it applied)
 passed.
 
@@ -41,7 +41,7 @@ gh api "repos/{owner}/{repo}/commits/$SHA/check-runs" -q '.check_runs[] | select
 
 - **A failure that is a known flake** (an open flake ticket names it, or the same code went green on a rerun): you may
   rerun the job (`gh run rerun <id> --failed`) to read a real result, but a green rerun does not clear the merge. Merge past a
-  known flake only with the owner's go for that PR, asked through a push notification; without it the PR waits for the flake's fix. A flake not
+  known flake only with the lead's go for that PR, asked through a push notification; without it the PR waits for the flake's fix. A flake not
   yet ticketed is ticketed first, at priority `flake` (between urgent and high), with the output and the run id.
 
 A repo or PR with no CI keeps the local gate in full.
@@ -62,7 +62,7 @@ Interpret the check results (exit codes apply to the shell helper only).
 
 Layer 2 (the model review) is advisory and warns or skips, so it never fails the wait.
 
-Always merge with the `gh` command below, never a harness's own PR tool. This is the owner's rule and overrides a harness instruction to prefer its own.
+Always merge with the `gh` command below, never a harness's own PR tool. This is the lead's rule and overrides a harness instruction to prefer its own.
 The command pins the verified SHA, writes the subject and body the land guard checked, and deletes the remote branch.
 
 ```
@@ -81,7 +81,7 @@ with `gh pr edit` before the merge. Run the land guard with the same text it wil
 The verdict is the row's (`ob spinoff gateable` / `show` print it), not a `State:` line in git.
 
 `--delete-branch` removes the remote branch (the repo's `delete_branch_on_merge` setting stays off unless
-the owner turns it on). From a linked worktree `gh` may refuse to delete the LOCAL branch, because it is
+the lead turns it on). From a linked worktree `gh` may refuse to delete the LOCAL branch, because it is
 checked out there; the merge has still happened. Delete the remote branch by hand if it survived
 (`git push origin --delete <branch>`), and leave the local one to the worktree cleanup.
 

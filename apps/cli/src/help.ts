@@ -1176,7 +1176,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         notes: ["SQLite-only; under Postgres use 'ob spinoff list --status landed'."],
       },
       handoff: {
-        summary: "Hand off a verified PR or send a reviewed spike answer to the team architect",
+        summary: "Hand a build to the Sentinel or a reviewed spike answer to the Architect",
         usage: ["spinoff handoff [<ticket|id>] [--note <summary>] [--report <file>] [--tier-fit <r>]"],
         flags: [
           { flag: "-m, --note <text>", description: "One-line summary recorded on the Decisions trail" },
@@ -1186,7 +1186,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
           { flag: "--no-note", description: "Stamp handed-off without queueing a team notification" },
           { flag: "--ci-unchecked <w>", description: "Override unreadable CI with a recorded reason" },
           { flag: "--branch <b>", description: "Gate this branch: a later PR of the same ticket" },
-          { flag: "--owner-yes", description: "The owner said yes to this needs-human build" },
+          { flag: "--owner-yes", description: "The lead approved this needs-human build" },
         ],
         examples: [
           'spinoff handoff APP-12 --note "Added unit tests" --tier-fit right --tier-fit-why "Fit well"',
@@ -3025,8 +3025,8 @@ function formatAlignedRows(rows: readonly (readonly [string, string])[], minColW
 
 export function renderRootHelp(): string {
   const lines: string[] = [
-    "ob — OmniSlash personal task tracker",
-    "",
+    "Jasper — OmniSlash personal task tracker",
+    "Usage: jasper <command> [args] [flags]",
     "Usage: ob <command> [args] [flags]",
   ];
 

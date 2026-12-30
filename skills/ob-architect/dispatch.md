@@ -1,5 +1,5 @@
 **`ob spinoff <ref>`**. Architect dispatch is spinoff. `exec: spinoff` only, never
-`exec: subagent`, never `--agent`. The owner steers in T3. Follow the verdict and handoff rules in `ob-spinoff`.
+`exec: subagent`, never `--agent`. The lead steers in T3. Follow the verdict and handoff rules in `ob-spinoff`.
 Do not wrap the brief in a self-gating procedure.
 
 For a deploy request, apply `ob-land` step 5 for the target project. Verify the revision and required smoke before reporting success. Never race automatic deployment.
@@ -10,9 +10,9 @@ For a deploy request, apply `ob-land` step 5 for the target project. Verify the 
 
 ## Dispatch: the spinoff brief
 
-Name prerequisites in each brief and link dependent PRs in landing order as URLs become available. A shared contract can land before independent consumer PRs only if current consumers still pass. If no sequence keeps each PR green under the project's stage rules, stop and escalate to the owner before dispatch.
+Name prerequisites in each brief and link dependent PRs in landing order as URLs become available. A shared contract can land before independent consumer PRs only if current consumers still pass. If no sequence keeps each PR green under the project's stage rules, stop and escalate to the lead before dispatch.
 
-Give the builder the ticket's ask, Drilled findings, Done when, scoped files and verification commands. Use fixtures or injected seams in tests, never live networks or databases. Include CLI and API documentation when surfaces change. Require `ob-spinoff` for verdicts, publication and handoff. On private omnibus use the final commit and PR body for the verdict. Elsewhere use `ob spinoff state` and the private report. A builder never pushes main or merges. Stop blocked or partial work before publication. Require owner approval before handing off a needs-human build.
+Give the builder the ticket's ask, Drilled findings, Done when, scoped files and verification commands. Use fixtures or injected seams in tests, never live networks or databases. Include CLI and API documentation when surfaces change. Require `ob-spinoff` for verdicts, publication and handoff. On private omnibus use the final commit and PR body for the verdict. Elsewhere use `ob spinoff state` and the private report. A builder never pushes main or merges. Stop blocked or partial work before publication. Require lead approval before handing off a needs-human build.
 
 **Run the gate through the repo's TASK RUNNER, not raw ad-hoc commands.** Your main repo is a moon workspace
 (`.moon/workspace.yml` + one `moon.yml` per project): the brief says `bunx moon run <project>:typecheck` /

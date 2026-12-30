@@ -17,5 +17,5 @@
   - **Paying it back** is the architect's: `skills/ob-architect` (Step 0 and the queue pass) runs the owed readers again and
     closes the ticket once they run; a leg whose stderr still carries the out-of-credits line leaves it open.
 - **Paid legs:** a paid leg runs only when `ob review readers --complexity <n> -q` prints it for the
-  range. Apply the same required or secondary rules as for other readers in that position. It is never borrowed from another range. The owner turns it on for a
+  range. Apply the same required or secondary rules as for other readers in that position. It is never borrowed from another range. The lead turns it on for a
   range only while the account is funded.

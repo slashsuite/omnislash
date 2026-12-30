@@ -4,9 +4,11 @@
   "description": "Personal task tracker CLI (ob) \u2014 unified, prioritized worklist across side projects, home, admin, and learning.",
   "type": "module",
   "bin": {
+    "jasper": "src/index.ts",
     "ob": "src/index.ts"
   },
   "scripts": {
+    "jasper": "bun run src/index.ts",
     "ob": "bun run src/index.ts",
     "test": "bun test",
     "typecheck": "tsc --noEmit",

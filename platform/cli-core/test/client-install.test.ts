@@ -35,6 +35,10 @@ test("real client reads independent rules from another cwd and respects caller o
   const help = run([ob, "--help"]);
   expect(help.code).toBe(0);
   expect(help.out).toContain("project");
+  const jasper = join(bin, "jasper");
+  expect(readlinkSync(jasper)).toBe("ob");
+  expect(run([jasper, "--help"])).toEqual(help);
+  expect(help.out).toContain("jasper <command>");
   const cmd = [ob, "project", "rules", "demo", "--json"];
   expect(JSON.parse(run(cmd).out).rules).toBe("independent");
   mkdirSync(join(home, "demo"));
@@ -64,6 +68,7 @@ test("atomic update preserves cwd, config, arguments and status, then rolls back
   const args = ["", "a b", "'\"$*", "--flag", "a\nb"];
   const result = run([ob, ...args], { OMNISLASH_API: "custom" });
   expect(result.code).toBe(37);
+  expect(run([join(bin, "jasper"), ...args], { OMNISLASH_API: "custom" })).toEqual(result);
   expect(JSON.parse(result.out)).toEqual([home, "custom", ...args]);
   for (let i = 0; i < 2; i++) {
     expect(install().code).toBe(0);
@@ -91,5 +96,25 @@ test("refuses an unrelated launcher and symlinks, including dangling ones", () =
     symlinkSync(dest, ob);
     expect(install().code).not.toBe(0);
     expect(readlinkSync(ob)).toBe(dest);
+  }
+});
+
+test("a conflicting jasper executable or link blocks the update before replacing ob", () => {
+  expect(install().code).toBe(0);
+  const alias = join(bin, "jasper");
+  const original = readFileSync(ob, "utf8");
+  const other = join(home, "other");
+  mkdirSync(other);
+  rmSync(alias);
+  writeFileSync(alias, "mine");
+  expect(install(root, other).code).not.toBe(0);
+  expect(readFileSync(alias, "utf8")).toBe("mine");
+  expect(readFileSync(ob, "utf8")).toBe(original);
+  for (const dest of [other, join(home, "missing"), "ob\n"]) {
+    rmSync(alias);
+    symlinkSync(dest, alias);
+    expect(install(root, other).code).not.toBe(0);
+    expect(readlinkSync(alias)).toBe(dest);
+    expect(readFileSync(ob, "utf8")).toBe(original);
   }
 });

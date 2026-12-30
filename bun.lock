@@ -18,6 +18,7 @@
       "name": "omnislash",
       "version": "1.0.0",
       "bin": {
+        "jasper": "src/index.ts",
         "ob": "src/index.ts",
       },
       "dependencies": {

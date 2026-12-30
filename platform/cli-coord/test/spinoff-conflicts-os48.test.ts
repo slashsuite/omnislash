@@ -387,7 +387,8 @@ describe("role tick posts branch conflicts to the sentinel (OS-48)", () => {
     expect(toLoser()).toHaveLength(2);
     expect(toLoser()[1]).toMatchObject({ mode: "queue", clientRequestId: `ob-resume-bt-1-1-2-${rows[0]!.id}` });
     expect(toLoser()[1]!.message).toContain("Rebase only for a proven conflict");
-    expect(toLoser()[1]!.message).toContain("needs-human");
+    expect(toLoser()[1]!.message).toContain("ob-land/conflicts.md");
+    expect(toLoser()[1]!.message).toContain("record the blocker");
     expect(f.interrupts).toEqual(["bt-1"]);
     // The landed row is dropped from the scan: CF-1 still conflicts with main's f.txt, but no new pair is posted.
     expect(rows.filter((m) => m.client_key?.startsWith("conflict:"))).toHaveLength(1);

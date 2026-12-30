@@ -1,6 +1,8 @@
-# `ob` — the OmniSlash CLI
+# Jasper — the OmniSlash CLI
 
-`ob` is a personal command-center for everything you're working on: a single, prioritized
+Run `jasper --help` or `ob --help`. Both names share one client, configuration and tracker.
+
+Jasper is a personal command-center for everything you're working on: a single, prioritized
 worklist across side projects, home, admin, and learning, backed by Postgres by default, with a
 local SQLite file as the opt-in, fully scriptable (`--json` / `-q`), and grown over time into four cooperating layers.
 

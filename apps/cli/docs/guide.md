@@ -1,4 +1,6 @@
-# `ob` guide
+# Jasper guide
+
+The [client installer](../../../ops/client/README.md) and package expose both `jasper` and `ob`. For example, `jasper next` and `ob next` use the same settings and tracker. Examples using `ob` work unchanged.
 
 How `ob` fits together, the conventions every command shares, common workflows, configuration, and how to install and develop it. The per-command reference is [commands.md](commands.md); what changed and why is in [CHANGELOG.md](../CHANGELOG.md).
 
@@ -1084,7 +1086,7 @@ window: an edit changes the words, not the period the content was assembled from
 | step | word | old spelling (still accepted as input) |
 |---|---|---|
 | builder's verdict, last line of its commit (1579: reason only, ~100 chars; gate result on a `Gate:` line beneath) | `State: landable` | `State: ready` (an old commit stays landable) |
-| the human handoff | `ob spinoff handoff` / `/ob-spinoff-handoff` | `ob spinoff ready` / `/ob-spinoff-done` |
+| build handoff (explicit approval for needs-human) | `ob spinoff handoff` / `/ob-spinoff-handoff` | `ob spinoff ready` / `/ob-spinoff-done` |
 | row lifecycle | `queued → launching → building → handed-off → landed` (+ `failed`) | `pending · launching · launched · ready-for-gate · merged` |
 
 Output (`spinoff list`/`show`/`gateable`/`handoff`, their `--json`, `ob status`, `spinoff watch` and the readying
