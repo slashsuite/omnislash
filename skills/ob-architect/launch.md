@@ -2,7 +2,7 @@
 
 Dispatch every build with **`ob spinoff <ref>`**. That opens a T3 thread: `ob spinoff` resolves to the `t3`
 launcher. The `spinoff_launcher` setting is `t3` (the code default, and the only value `config set` accepts). The thread runs on the
-**model its complexity score picks**, on the T3 project's own provider: see "Rate every dispatch" in SKILL.md. `spinoff_engine`
+**provider, model and effort selected by ob** under [Rate every dispatch](rate.md). `spinoff_engine`
 only picks which transcript reader the row is stamped with, not the model.
 The owner steers. The builder hands off a landable build after green CI. A needs-human handoff requires explicit approval through `ob-spinoff-handoff`.
 `ob agent register` is a registry write, not a launch. Never `ob spinoff --agent`.

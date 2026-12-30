@@ -53,8 +53,7 @@ was "non-trivial enough".
 - **Be concrete.** A fact or procedure that cannot be re-read and acted on later is
   noise. Tie each to what actually happened: a path, a command, a measured result,
   a decision.
-- Keep `agent_created: true` in the `ob add` command you run: it is the marker the
-  OpenCode plugin reads to see the session filed something.
+- Keep `agent_created: true` in the `ob add` command you run: it marks the item as filed by the agent.
 
 ## Steps
 

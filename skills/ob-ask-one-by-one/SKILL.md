@@ -43,7 +43,7 @@ first. One item is one call; there is no "small enough to ask inline".
 
 Use the harness's question tool, one call per item.
 
-- **Claude Code, or a T3 thread on the Claude lane:** `AskUserQuestion`. One question per call, 2 to 4 options. A T3 thread on the OpenCode lane has no such tool: use the plain-text fallback below.
+- **Claude Code, or a T3 thread on the Claude lane:** `AskUserQuestion`. One question per call, 2 to 4 options. If the tool is unavailable, use the plain-text fallback below.
 - **Gemini models:** never call `ask_question` or `AskUserQuestion`. Always use the plain-text fallback below.
 - **Another non-Gemini harness with a question tool:** its own question tool, the same shape.
 - **Plain-text fallback (Gemini models, or no question tool):** send one numbered question per message, with its options as lettered choices (the recommended one first, marked `(Recommended)`), and wait

@@ -93,7 +93,7 @@ ob spinoff "<id>" \
   --repo "<repo path or slug>" \
   --branch "$BRANCH" \
   --worktree "$WORKTREE" \
-  --complexity <1-10> \
+  --complexity <score> \
   --brief - < /tmp/spinoff-brief.md
 ```
 
@@ -101,7 +101,7 @@ ob spinoff "<id>" \
 - **`--brief -`** reads the brief from stdin.
 - **`--repo`** takes a path or a slug. Pass it when cwd is not the target repo.
 - **`--branch "$BRANCH"`** keeps the builder on the branch step 3 created.
-- **`--complexity`** (1 to 10) picks the builder's model from the profile's builder ranges; read the matching range in `ob models show --json` and verify the actual selection with `ob spinoff show <id>`. Rate it yourself with the rubric in the `ob-architect` skill ("Rate every dispatch"). Omitted = 5, and the queue line says so.
+- **`--complexity`** follows [Rate every dispatch](../ob-architect/rate.md). Score the work, omit model and effort overrides unless explicitly requested and verify the actual launch under the trial exception above.
 
 The session opens on the **ticket's own brief** (its title, what to build, acceptance and do not, then the directive to run `ob-spinoff`): the ask, never a self-gating procedure. You steer; you declare it done. `--agent` is a usage error.
 

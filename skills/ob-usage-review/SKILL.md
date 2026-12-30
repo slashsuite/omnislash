@@ -21,7 +21,7 @@ The review itself must be cheap. Run it in a fresh thread, start no subagents, a
 3. **Name at most three levers**, largest dollar size first. Each one is:
    - the figure it moves, with its dollars and its share of the day from today's report (`cache read $516, 65%`); state the saving as a share of the day's usage too, not only dollars, and say it is the total across threads, not per ticket,
    - the cause read off the report (a session whose peak context sits at 360k, one thread doing most of the cost, subagents above 15%, a higher-range model on work a lower range could do),
-   - one concrete change: a rule (an auto compaction size, a complexity range for a kind of ticket), a polling or watchdog loop to cut or slow, a role thread to retire, a skill to make shorter.
+   - one concrete change: a rule (an auto compaction size, a proposed Models profile adjustment), a polling or watchdog loop to cut or slow, a role thread to retire, a skill to make shorter.
    A lever with no dollar figure behind it is not a lever. Skip anything under 5% of the day.
 4. **Ask the owner about each lever** through the question tool (`AskUserQuestion`, `skills/ob-ask-one-by-one`), one question per lever: adopt, change, or skip. Put your recommendation first.
 5. **Make each adopted lever real the same day.**
@@ -60,7 +60,7 @@ Until `ob usage day` prints these itself, build them from `ob usage day --since 
 | cache write is high | contexts rebuilt often (new threads, cache expiry) | fewer short-lived threads; avoid idle gaps longer than the cache life |
 | one architect session leads | the planning thread rides a big context all day | check auto compaction is on at 200k (`autoCompactWindow`), and move side work out of the planning thread |
 | subagents above 15% | review legs or explorers fanned out | fewer legs, or a cheaper model for them |
-| a higher-range model on most calls | builders on 4-6 or 7-10 by default | a lower range for a kind of ticket |
+| a costly model on most calls | compare actual launches with the active builder and review ranges in `ob models show --json` | propose a profile change to the owner without changing difficulty scores |
 | a session named by its slug | a thread `ob` cannot map (scratch, another tool) | find out what it was before calling it waste |
 | `not an ob project` is large | scratch threads and repos outside `ob project list` | ask the owner whether the repo should become an `ob` project (only the owner adds one), or move that work into a project |
 

@@ -3,10 +3,10 @@
 **No trial runs by default.** Every dispatch is a single build. Start a trial only when the owner asks for one. `ob spinoff trial report` reads past pairs. The rest of this section describes the tooling.
 
 A trial runs the next N dispatches in one complexity range twice, to compare two builder models on real tickets.
-`ob spinoff trial start --target 20 --a <model-a> --b <model-b> --a-price <in,out,cw,cr> --b-price <...>`
-starts one (medium by default; list prices per million tokens). The count is read from the store, so every architect and repo feeds the same total.
+`ob spinoff trial start --range <from>-<to> --target <count> --a <model-a> --b <model-b> --a-price <in,out,cw,cr> --b-price <...>`
+starts one. Use the owner-selected interval from the live builder ranges, confirming which if unclear. Prices are per million tokens. The count is read from the store, so every architect and repo feeds the same total.
 
-- **Dispatch as usual.** `ob spinoff <ref> --complexity 5` makes two rows: `<branch>` (leg a) and `<branch>-b` (leg b), each with its own
+- **Dispatch as usual.** For a score inside the active trial interval, `ob spinoff <ref> --complexity <score>` makes two rows: `<branch>` (leg a) and `<branch>-b` (leg b), each with its own
   worktree, builder id and `ticket:` lease, the same brief and its own model and effort stamped. Never tell either builder about the trial, never vary the
   brief, never pair a dispatch outside the trial's range. `--no-trial` is one build. A leg that fails to launch voids the pair; the other goes on as a single build.
 - **A pair is one builder** for the one-builder-per-repo rule. `ob spinoff gateable` shows it as one entry with both row ids; wait for both handoffs.

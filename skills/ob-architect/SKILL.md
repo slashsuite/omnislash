@@ -33,8 +33,7 @@ Ask whether the thought is complete and wait for the owner's explicit confirmati
   ob-specific half (the tracker rule, the visual-upload recipe, the PR land, dispatch), so your main repo serves it from
   `repos/<project>/AGENTS.md`. Read its output as part of the repo's `AGENTS.md`: both apply. It prints nothing
   for a repo with no private rules. Every spinoff you dispatch for that repo already carries it in the launch
-  prompt, so a builder does not need it pasted. If `.opencode/` is missing from the checkout, run
-  `ob project wire <project>` in it.
+  prompt, so a builder does not need it pasted.
 - Pick the substrate for THIS repo:
   - **your main repo** (the one that holds your planning maps and runs `ob`): plan on **your planning maps**
     and its decision log, track on **`ob`** (`ob next` / `status` / `agents`), and follow

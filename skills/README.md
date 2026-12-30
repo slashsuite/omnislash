@@ -59,7 +59,7 @@ After adding, renaming or removing a skill, run `ob skills doctor --fix` to inst
 | `ob-marketing-copy` | Writes marketing site copy from agreed facts, through an approved outline, drafts and a persona knockout |
 | `ob-new-project` | Scaffolds a new project on the standard stack, with the stack's standard and template |
 | `ob-project-create` | Creates a Projects project and answers its Intake questions from the discussion |
-| `ob-wire-ob-architect-into-a-repo` | Sets up another repo so the architect, its plugins and `ob agents` work in it |
+| `ob-wire-ob-architect-into-a-repo` | Registers a repo, verifies team and project rules and starts the T3 architect |
 | `ob-live-proof-local-tracker` | Runs a real end-to-end `ob` proof against a throwaway tracker, never the live one |
 | `ob-take-a-site-to-production` | Takes a website live on its real domain, or audits one that is, ending on a go-live report |
 | `ob-architect` | Plans and dispatches builds. Merges only its own chart and docs(skill) PRs and owner-approved spike report PRs |
