@@ -36,7 +36,7 @@
 // at the bottom of this file.
 
 import { getTableColumns, getTableName, sql } from "drizzle-orm";
-import { type AnyPgTable, customType, index, integer, pgTable, primaryKey, text, uniqueIndex } from "drizzle-orm/pg-core";
+import { type AnyPgTable, customType, check, index, integer, pgTable, primaryKey, text, uniqueIndex } from "drizzle-orm/pg-core";
 
 // --- ob 322: full-text search, the Postgres replacement for the 5 fts5 virtual tables ---
 //
@@ -1167,6 +1167,22 @@ export const signinPerson = pgTable("signin_person", {
 	created_at: text().notNull(),
 	last_signin_at: text().notNull(),
 }, (t) => [index("signin_person_email").on(t.email)]);
+
+// A revoked subject stays with its original person. The migration guards writes.
+export const signinIdentity = pgTable("signin_identity", {
+	issuer: text().notNull(),
+	subject: text().notNull(),
+	person_id: integer().notNull().references(() => signinPerson.id, { onDelete: "restrict", onUpdate: "restrict" }),
+	verified_email: text().notNull(),
+	verified_at: text().notNull(),
+	revoked_at: text(),
+}, (t) => [
+	primaryKey({ columns: [t.issuer, t.subject] }),
+	index("signin_identity_person").on(t.person_id),
+	check("signin_identity_issuer", sql`trim(${t.issuer}) <> '' AND ${t.issuer} <> 'accounts.google.com'`),
+	check("signin_identity_subject", sql`trim(${t.subject}) <> '' AND ${t.subject} <> 'jasper-smoke'`),
+	check("signin_identity_email", sql`trim(${t.verified_email}) <> ''`),
+]);
 
 export const cliApproval = pgTable("cli_approval", {
  device_hash: text().primaryKey(),

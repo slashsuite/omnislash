@@ -7178,6 +7178,50 @@ exports[`DB migration safety-net (097) schema fingerprint is stable (golden the 
       "type": "TEXT",
     },
   ],
+  "signin_identity": [
+    {
+      "dflt": null,
+      "name": "issuer",
+      "notnull": 1,
+      "pk": 1,
+      "type": "TEXT",
+    },
+    {
+      "dflt": null,
+      "name": "subject",
+      "notnull": 1,
+      "pk": 2,
+      "type": "TEXT",
+    },
+    {
+      "dflt": null,
+      "name": "person_id",
+      "notnull": 1,
+      "pk": 0,
+      "type": "INTEGER",
+    },
+    {
+      "dflt": null,
+      "name": "verified_email",
+      "notnull": 1,
+      "pk": 0,
+      "type": "TEXT",
+    },
+    {
+      "dflt": null,
+      "name": "verified_at",
+      "notnull": 1,
+      "pk": 0,
+      "type": "TEXT",
+    },
+    {
+      "dflt": null,
+      "name": "revoked_at",
+      "notnull": 0,
+      "pk": 0,
+      "type": "TEXT",
+    },
+  ],
   "signin_person": [
     {
       "dflt": null,

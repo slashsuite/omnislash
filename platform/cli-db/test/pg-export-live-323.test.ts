@@ -72,6 +72,11 @@ describe("the export against a real Postgres 17 (323)", () => {
 			`INSERT INTO event (id, ts, source, type, item_id, payload) VALUES (5000, ?, 'test', 'created', 'a', '{"k":"v ✈"}')`,
 			[now],
 		);
+		db.run(`INSERT INTO signin_person (id, google_sub, email, name, hd, created_at, last_signin_at)
+			VALUES (42, 'legacy', 'a@example.test', 'Ada', 'example.test', ?, ?)`, [now, now]);
+		db.run(`INSERT INTO signin_identity (issuer, subject, person_id, verified_email, verified_at, revoked_at)
+			VALUES ('https://issuer.test', 'active', 42, 'a@example.test', ?, NULL),
+			       ('https://issuer.test', 'retired', 42, 'a@example.test', ?, ?)`, [now, now, "2026-08-19 01:00:00"]);
 		db.close();
 	});
 
@@ -101,14 +106,14 @@ describe("the export against a real Postgres 17 (323)", () => {
 		const tables = await pg.query(
 			`SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'`,
 		);
-		expect(tables[0]!.n).toBe(129);
+		expect(tables[0]!.n).toBe(130);
 	}, 60_000);
 
-	test("every one of the 128 ported tables is planned, loaded and verified on both sides", async () => {
+	test("every one of the 129 ported tables is planned, loaded and verified on both sides", async () => {
 		const report = await load();
 		expect(report.failures).toEqual([]);
 		expect(report.ok).toBe(true);
-		expect(report.tables).toHaveLength(128);
+		expect(report.tables).toHaveLength(129);
 		for (const table of report.tables) {
 			expect({ table: table.table, rows: table.sourceRows, hash: table.sourceHash }).toEqual({
 				table: table.table,
@@ -117,6 +122,12 @@ describe("the export against a real Postgres 17 (323)", () => {
 			});
 		}
 		const byName = new Map(report.tables.map((t) => [t.table, t]));
+		expect(byName.get("signin_identity")!.targetRows).toBe(2);
+		expect(await pg.query(`SELECT subject, person_id, google_sub, revoked_at FROM signin_identity
+			JOIN signin_person ON person_id = id ORDER BY subject`)).toEqual([
+			{ subject: "active", person_id: 42, google_sub: "legacy", revoked_at: null },
+			{ subject: "retired", person_id: 42, google_sub: "legacy", revoked_at: "2026-08-19 01:00:00" },
+		]);
 		expect(byName.get("item")!.targetRows).toBe(3);
 		expect(byName.get("project")!.targetRows).toBe(2);
 		expect(byName.get("item_tag")!.targetRows).toBe(2);
@@ -225,7 +236,7 @@ describe("the export against a real Postgres 17 (323)", () => {
 	test("a dry run against a real target reads everything and leaves it empty", async () => {
 		const report = await load({ dryRun: true });
 		expect(report.ok).toBe(true);
-		expect(report.tables).toHaveLength(128);
+		expect(report.tables).toHaveLength(129);
 		const counted = await pg.query(`SELECT count(*)::int AS n FROM item`);
 		expect(counted[0]!.n).toBe(0);
 	}, 60_000);
