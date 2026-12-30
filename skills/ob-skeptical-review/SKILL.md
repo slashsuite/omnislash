@@ -109,7 +109,7 @@ For each spike’s report and its own parent notes, read [claims review](claims.
 
 ## Record the build review
 
-Update `## Skeptical review` in the same private handoff report each round. Only private omnibus uses the PR body instead, via `gh pr edit <pr> --body-file <file>`. No attribution. Include:
+Update `## Skeptical review` in the same private handoff report each round. Only on private omnibus, also include the section when opening the PR and refresh it after later rounds via `gh pr edit <pr> --body-file <file>`. No attribution. Include:
 
 - `Rounds: <count>` and a table with reader IDs and a column per round. Label answer rounds `Round N (rebuttal)`. Use actual scores out of 10, `no score`, skip status or failure with reason. Include owed refs for required paid skips.
 - `Rebuttals:` accepted and rejected totals per round from explicit replies, split by reader when different. Name cuts and reasons per round. Count rejected and unresolved findings in `Open:`.
