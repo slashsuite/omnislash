@@ -6,7 +6,8 @@ export function getRouter() {
   const router = createTanStackRouter({
     routeTree,
     scrollRestoration: true,
-    defaultPreload: 'intent',
+    defaultPreload: false,
+    defaultGcTime: 0,
     defaultPreloadStaleTime: 0,
     defaultViewTransition: true,
     // @slashsuite/ui-react 0.11: every part that links takes a plain `href` and draws it through this adapter.

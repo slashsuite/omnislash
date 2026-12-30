@@ -1,4 +1,5 @@
 import { AppShellAccount, Button, Caption, Cluster, Pill, SegmentedControl, Stack } from "@slashsuite/ui-react";
+import { switchDestination } from "../../lib/use-test-workspace.ts";
 import { roleLine } from "../../lib/jasper-roles.ts";
 
 const pages = [
@@ -20,14 +21,19 @@ export function projectLinks({ path, test, person }: Omit<Props, "person"> & { p
   }));
 }
 
-export function WorkspaceSwitch({ path, test, person }: Props) {
-  const workspace = test ? "/projects/test" : "/projects";
-  const suffix = pages.find(([, route]) => path.replace(/\/$/, "") === workspace + route)?.[1] ?? "";
-  if (!person.staff) return <a href={`/projects${suffix}`}>Live</a>;
+export function WorkspaceSwitch({ path, test, person, search }: Props & { search: string }) {
+  if (!person.staff) return null;
+  const current = test ? "Test" : "Live";
   return (
-    <SegmentedControl size={{ base: "md", md: "sm" }} label="Workspace" value={test ? "Test" : "Live"}
-      items={["Live", "Test"].map(value => ({ value, label: value }))}
-      onChange={value => window.location.assign(`/projects${value === "Test" ? "/test" : ""}${suffix}`)} />
+    <SegmentedControl size={{ base: "md", md: "sm" }} label="Workspace" value={current}
+      items={["Live", "Test"].map(value => {
+        const activeTest = test && value === "Test";
+        return { value, label: <span className="inline-flex min-h-7 items-center md:min-h-0"
+          data-test-workspace={activeTest ? "" : undefined}>{activeTest ? "TEST" : value}</span> };
+      })}
+      onChange={value => {
+        if (value !== current) window.location.assign(switchDestination(path, search, test));
+      }} />
   );
 }
 

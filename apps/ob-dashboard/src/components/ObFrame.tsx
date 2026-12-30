@@ -3,7 +3,7 @@ import { AppShell, AppShellBrand, Caption, Cluster, LinkProvider, type LinkAdapt
 import { createContext, useContext, type ChangeEvent, type ReactNode, useEffect, useSyncExternalStore } from "react";
 import { LiveBadge } from "../../../../platform/dashboard-kit/src/components/LiveBadge.tsx";
 import type { ProjectGroup } from "../../../../platform/dashboard-kit/src/server/groups.ts";
-import { useTestWorkspace } from "../lib/use-test-workspace.ts";
+import { testDestination, unavailable, unavailablePage, useTestWorkspace } from "../lib/use-test-workspace.ts";
 import { AlertBell } from "./AlertBell.tsx";
 import { MobileAccount, ProjectAccount, projectLinks, WorkspaceSwitch } from "./jasper/JasperSidebar.tsx";
 
@@ -73,13 +73,14 @@ export function ObFrame({ children, groups, session, retry }: {
   const queryTeam = showTeam ? new URLSearchParams(searchStr).get("team") ?? undefined : undefined;
   const saved = usePreference("dashboard.team");
   const team = queryTeam ?? (focusPage ? ALL_TEAMS : saved ?? ALL_TEAMS);
+  const test = useTestWorkspace();
+  if (test) groups = null;
   const group = groups?.find(g => g.id === team);
   const selectedTeam = groups && !group ? ALL_TEAMS : team;
   const navigationTeam = focusPage ? saved ?? ALL_TEAMS : selectedTeam;
   const teamLabel = group?.label ?? (selectedTeam || "All teams");
   const teams = groups?.map(g => ({ value: g.id, label: g.label }))
     ?? (selectedTeam ? [{ value: selectedTeam, label: selectedTeam }] : []);
-  const test = useTestWorkspace();
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -112,10 +113,13 @@ export function ObFrame({ children, groups, session, retry }: {
     if (projects && staff) remember(workspaceKey, test ? "Test" : "Live");
   }, [projects, staff, workspaceKey, test]);
   const projectTest = staff && (projects ? test : remembered === "Test");
-  const workspace = person ? { path: pathname, test: projects ? test : projectTest, person } : undefined;
+  const workspace = person ? { path: pathname, test: projectTest, person } : undefined;
+  const current = pathname.replace(/\/$/, "") || "/";
+  const blocked = current === unavailable ? unavailablePage(new URLSearchParams(searchStr).get("page")) : undefined;
   function page(label: string) {
-    const path = label === "Home" ? "/" : "/" + label.toLowerCase();
-    return { label, href: withTeam(path, navigationTeam), selected: pathname === path };
+    const path = label === "Home" ? "/" : label === "Today’s Focus" ? FOCUS_PATH : "/" + label.toLowerCase();
+    const href = test ? testDestination(path) : withTeam(path, path === FOCUS_PATH ? "" : navigationTeam);
+    return { label, href, selected: test ? blocked?.label === label : current === path };
   }
   const settings = SETTINGS.map(page);
   const activeSetting = settings.find(item => item.selected);
@@ -129,19 +133,18 @@ export function ObFrame({ children, groups, session, retry }: {
           bleed="full"
           sidenavMode="fixed"
           sidenavLabel="Pages"
-          brand={<AppShellBrand collapse={projectTest} logo={<img src="/omnislash-logo-light.svg" alt="" />} label="OmniSlash" href={withTeam("/", navigationTeam)} />}
+          brand={<AppShellBrand collapse={staff} logo={<img src="/omnislash-logo-light.svg" alt="" />} label="OmniSlash" href={page("Home").href} />}
           controls={<>
-            {projectTest && <Pill tone="accent" data-test-workspace="">TEST</Pill>}
-            <AlertBell team={navigationTeam || undefined} />
-            <LiveBadge />
+            {person && <WorkspaceSwitch person={person} test={test} path={pathname} search={searchStr} />}
+            {!test && <><AlertBell team={navigationTeam || undefined} /><LiveBadge /></>}
           </>}
-          sidenavHeader={
+          sidenavHeader={!test &&
             <Select aria-label="Team" width="full" size={{ base: "md", md: "sm" }} value={selectedTeam} onChange={onTeamChange}
               items={[{ value: ALL_TEAMS, label: "All teams" }, ...teams]} />
           }
           sidenav={[
-            { label: "Work", items: [page("Home"), { label: "Today’s Focus", href: FOCUS_PATH, selected: focusPage }, ...WORK.slice(1).map(page)] },
-            { label: "Projects", mark: workspace && <WorkspaceSwitch {...workspace} />,
+            { label: "Work", items: [page("Home"), page("Today’s Focus"), ...WORK.slice(1).map(page)] },
+            { label: "Projects",
               items: projectLinks(workspace ?? { path: pathname, test: false }) },
           ]}
           sidenavFooter={<>

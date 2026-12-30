@@ -557,6 +557,23 @@ if (import.meta.main) {
   if (what === "day-focus") console.log(JSON.stringify(await seedDayFocus(store, state === "clear")));
   else if (what === "ticket-views") console.log(JSON.stringify(await seedTicketViews(store, state === "reset")));
   else if (what === "jasper") await seedJasper(store);
+  else if (what === "workspace-expire") {
+    const { createSigninSession, deleteSigninSession } = await import("../../cli/src/jasper-signin.ts");
+    await deleteSigninSession(store, "expired-token");
+    await createSigninSession(store, {
+      google_sub: "expired", email: "expired@example.test", name: "Expired", hd: "example.test",
+    }, "expired-token", Date.now() - 86400000);
+  }
+  else if (what === "workspace-incident") {
+    const { incidentBody } = await import("./world.ts");
+    const { raiseIncident } = await import("../../cli/src/incident.ts");
+    const { createLink } = await import("../../cli/src/jasper-link.ts");
+    const email = "colleague@example.test";
+    await store.q.insert(store.t.staffRole).values({ role: "io", email, set_by: "CEO", set_at: new Date().toISOString() });
+    const { ref } = await raiseIncident(store, { raisedBy: email, source: "staff", details: incidentBody },
+      { routing: { io: null, deputyIo: null }, checkDetails: async () => ({ verdict: "pass" }) });
+    console.log(await createLink(store, "incident", ref));
+  }
   else if (what === "journey-people" && state) console.log(JSON.stringify(await journeyPeople(store, state)));
   else if (what === "journey-roles" && state && process.argv[4]) await journeyRoles(store, state, process.argv[4]);
   else if (what === "cli-start") {

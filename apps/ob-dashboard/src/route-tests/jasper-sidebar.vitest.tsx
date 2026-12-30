@@ -23,12 +23,12 @@ it("shows the account role and posts sign out", () => {
   expect(form?.getAttribute("action")).toBe("/projects/auth/sign-out");
 });
 
-it("offers only Live destinations to a non-staff visitor on a denied Test page", () => {
+it("offers no switch to a non-staff visitor", () => {
   const props = { path: "/projects/test/steering", test: true, person: visitor };
-  render(<WorkspaceSwitch {...props} />);
+  render(<WorkspaceSwitch {...props} search="" />);
   expect(screen.queryByRole("link", { name: "Test" })).toBeNull();
   expect(screen.queryByRole("radio", { name: "Test" })).toBeNull();
-  expect(screen.getByRole("link", { name: "Live" }).getAttribute("href")).toBe("/projects/steering");
+  expect(screen.queryByRole("radio", { name: "Live" })).toBeNull();
   expect(projectLinks(props).map(link => link.href)).toEqual([
     "/projects", "/projects/my-work", "/projects/steering", "/projects/requests/new",
   ]);

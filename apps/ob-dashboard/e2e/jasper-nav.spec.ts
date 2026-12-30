@@ -57,13 +57,11 @@ test("navigate Jasper pages, switch workspaces and sign out", async ({ page, con
       const banner = page.getByRole("banner");
       await expect(banner).toBeVisible();
 
-      if (workspace === "Test") {
-        await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-        await expect(banner.getByText("TEST", { exact: true })).toBeInViewport({ ratio: 1 });
-        await page.evaluate(() => window.scrollTo(0, 0));
-      } else {
-        await expect(page.getByText("TEST", { exact: true })).toHaveCount(0);
-      }
+      const active = banner.getByRole("radio", { name: new RegExp("^" + workspace + "$", "i") });
+      await expect(active).toBeChecked();
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+      await expect(active).toBeInViewport({ ratio: 1 });
+      await page.evaluate(() => window.scrollTo(0, 0));
       if (name === "My work") await expect(page.getByRole("main").getByText(/^Staff/)).toHaveCount(0);
       const current = name === "Intake" ? "All projects" : name;
       const capture = async (suffix = "") => {
@@ -100,7 +98,7 @@ test("navigate Jasper pages, switch workspaces and sign out", async ({ page, con
       for (const [label, href] of Object.entries(pages)) await expect(link(label)).toHaveAttribute("href", href);
       await expect(menu.locator('a[aria-current="page"]')).toHaveCount(1);
       await expect(link(current)).toHaveAttribute("aria-current", "page");
-      await expect(menu.getByRole("radio", { name: workspace })).toBeChecked();
+      await expect(menu.getByRole("radiogroup", { name: "Workspace" })).toHaveCount(0);
       if (phone) await capture("-open");
     }
     await link("All projects").click();
@@ -108,8 +106,7 @@ test("navigate Jasper pages, switch workspaces and sign out", async ({ page, con
     await unfold();
     await link("Steering").click();
     await expect(page).toHaveURL(pages.Steering);
-    await unfold();
-    await menu.getByRole("radio", { name: workspace === "Live" ? "Test" : "Live" }).click();
+    await page.getByRole("banner").getByRole("radio", { name: workspace === "Live" ? "Test" : "Live" }).click();
     await expect(page).toHaveURL(workspace === "Live" ? "/projects/test/steering" : "/projects/steering");
   }
 
@@ -159,24 +156,23 @@ test("missing releases keep their workspace when leaving Projects", async ({ pag
   await page.setViewportSize(phone ? { width: 390, height: 844 } : { width: 1440, height: 900 });
   await context.addCookies([{ name: "jasper_session", value: "intake-token", url: BASE_URL, httpOnly: true }]);
   const banner = page.getByRole("banner");
-  const pill = banner.getByText("TEST", { exact: true });
+  const testRadio = banner.getByRole("radio", { name: /^test$/i });
   const menu = pageMenu(page);
   for (const release of ["PRJ-99999/R1", "TEST-99999/R1/intake", "TEST-99999/R1"]) {
     const isTest = release.startsWith("TEST-");
     await openPage(page, `/projects/releases/${release}`);
-    if (isTest) await expect(pill).toBeVisible();
-    else await expect(pill).toHaveCount(0);
+    await expect(banner.getByRole("radio", { name: isTest ? /^test$/i : "Live" })).toBeChecked();
+    if (isTest) await expect(banner.getByText(/^online|offline/)).toHaveCount(0);
+    else await expect(banner.getByText(/^online/)).toBeInViewport({ ratio: 1 });
     await pagesNav(page, info);
     await expect(menu.getByRole("link", { name: "All projects", exact: true })).toHaveAttribute("href", isTest ? "/projects/test" : "/projects");
-    await expect(banner.getByText(/^online/)).toBeInViewport({ ratio: 1 });
 
-    await expect(menu.getByRole("radio", { name: isTest ? "Test" : "Live", exact: true })).toBeChecked();
   }
   await menu.getByRole("link", { name: "All projects", exact: true }).click();
   await expect(page).toHaveURL("/projects/test");
   await expect(page.getByRole("heading", { name: "Projects", exact: true })).toBeVisible();
-  await expect(pill).toBeVisible();
-  await expect(banner.getByText(/^online/)).toBeInViewport({ ratio: 1 });
+  await expect(testRadio).toBeChecked();
+  await expect(banner.getByText(/^online|offline/)).toHaveCount(0);
   await openPage(page, "/queue");
   await expect((await pagesNav(page, info)).getByRole("link", { name: "All projects", exact: true })).toHaveAttribute("href", "/projects/test");
 });
@@ -188,11 +184,12 @@ test("team and Test survive a trip between Queue and My work", async ({ page, co
   const link = (name: string) => menu.getByRole("link", { name, exact: true });
   await link("My work").click();
   await expect(page).toHaveURL("/projects/my-work");
-  await pagesNav(page, info);
-  await menu.getByRole("radio", { name: "Test" }).click();
+  await page.getByRole("banner").getByRole("radio", { name: "Test" }).click();
   await expect(page).toHaveURL("/projects/test/my-work");
   await pagesNav(page, info);
   await link("Queue").click();
+  await expect(page).toHaveURL("/projects/test/unavailable?page=queue");
+  await page.getByRole("link", { name: "Return to Live" }).click();
   await expect(page).toHaveURL("/queue?team=slash");
   await pagesNav(page, info);
   await expect(link("My work")).toHaveAttribute("href", "/projects/test/my-work");
@@ -236,11 +233,17 @@ test("the account footer opens Settings and returns focus on dismissal", async (
 test("the workspace follows staff identity while the team survives Projects", async ({ page, context }, info) => {
   const signIn = (value: string) => context.addCookies([{ name: "jasper_session", value, url: BASE_URL, httpOnly: true }]);
   await signIn("intake-token");
-  await openPage(page, "/projects/test");
+  await openPage(page, "/projects");
   const nav = await pagesNav(page, info);
   await nav.getByRole("combobox", { name: "Team" }).selectOption("slash");
+  if (info.project.name === "phone") await page.keyboard.press("Escape");
+  await page.getByRole("banner").getByRole("radio", { name: "Test" }).click();
   await expect(page).toHaveURL("/projects/test");
+  await pagesNav(page, info);
+  await expect(nav.getByRole("combobox", { name: "Team" })).toHaveCount(0);
   await nav.getByRole("link", { name: "Home", exact: true }).click();
+  await expect(page).toHaveURL("/projects/test/unavailable?page=home");
+  await page.getByRole("link", { name: "Return to Live" }).click();
   await expect(page).toHaveURL("/?team=slash");
   const projects = page.getByRole("main").getByRole("link", { name: "Projects", exact: true });
   await expect(projects).toHaveAttribute("href", "/projects/test");
@@ -248,8 +251,7 @@ test("the workspace follows staff identity while the team survives Projects", as
   await openPage(page, "/projects");
   await openPage(page, "/");
   await expect(page).toHaveURL("/?team=slash");
-  await pagesNav(page, info);
-  await expect(nav.getByRole("radio", { name: "Live" })).toBeChecked();
+  await expect(page.getByRole("banner").getByRole("radio", { name: "Live" })).toBeChecked();
   await signIn("intake-token");
   await openPage(page, "/");
   await expect(projects).toHaveAttribute("href", "/projects/test");

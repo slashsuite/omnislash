@@ -43,8 +43,8 @@ for (const [workspace, key] of [["Live", "PRJ-14"], ["Test", "TEST-1"]] as const
       await expect(page).toHaveURL(base);
       await expect(page.getByRole("heading", { name: "Waiting on" })).toBeVisible();
     }
+    await expect(page.getByRole("banner").getByRole("radio", { name: new RegExp("^" + workspace + "$", "i") })).toBeChecked();
     const menu = await pagesNav(page, info);
-    await expect(menu.getByRole("radio", { name: workspace, exact: true })).toBeChecked();
     const projects = menu.getByRole("link", { name: "All projects", exact: true });
     await expect(projects).toHaveAttribute("aria-current", "page");
     await projects.click();
