@@ -2,7 +2,7 @@
 
 Agent skills for running `ob`, in the [Claude Code skill format](https://docs.claude.com/en/docs/claude-code/skills): one folder per skill, each with a `SKILL.md` (frontmatter `name` and `description`, then the procedure) and any files it loads.
 
-They tell an agent how to work with `ob`: how to read the live command surface, file a ticket and hand it to a builder, hand finished work back, ask the owner questions, run an unattended night or stop for one, review token usage, and a few general procedures (merge conflicts, local image reading, Slack triage, verifying a signed-in page).
+They tell an agent how to work with `ob`: how to read the live command surface, file a ticket and hand it to a builder, hand finished work back, ask the owner questions, run an unattended night or stop for one, review token usage, and a few general procedures (merge conflicts, UI testing, project scaffolding).
 
 ## Use
 

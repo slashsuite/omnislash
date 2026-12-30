@@ -32,7 +32,7 @@ While PixelSlash is being made stable, any time it fails, in UISlash or any othe
 
 ## Marketing copy needs owner approval
 
-Keep the owner-approved wording in a copy file in the repo. A separate ticket transcribes it word for word. Never ask a builder to write or reword marketing copy in a feature ticket.
+Keep the owner-approved wording in a copy file in the repo. Once approved, open a separate ticket with the exact text, its source file and the destination for each passage. The builder transcribes it word for word. Never ask a builder to draft or reword marketing copy on any ticket. Leave existing copy unchanged until approved text is available.
 
 ## Feature tickets name their marketing implication
 
