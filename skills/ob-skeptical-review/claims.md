@@ -20,27 +20,42 @@ On a rebuttal brief (round 2 on) it first answers each prior finding, one line e
 **The brief recipe.** The legs `ob review readers --complexity <n> -q` lists (How to run), each through
 `review-leg.ts` with its own brief file; `review-leg.ts` does not change. A claims review is not
 `ob review run`: it runs no gate and no escalation, so it never adds an extra reader (and never a model `ob review readers --complexity <n> -q` does not print for the range).
-Identify the spike’s notes by timestamp in `ob show <parent>`. Include only those notes and their corrections in the brief. For a notes-only spike omit the report line. From round two append each leg’s own prior findings and answers to its brief before launching it. Never share another leg’s feedback. Check each output individually. A missing input or failed leg cannot count as clearance.
+Locate candidates by timestamp in `ob show <parent>` and verify each against the spike’s saved note text or identifiers. Stop on uncertain authorship. Save the verified notes in a private temporary file. Include only those notes and their corrections in the brief. For a notes-only spike omit the report line. From round two append each leg’s own prior findings and answers to its brief before launching it. Never share another leg’s feedback. Check each output individually. A missing input or failed leg cannot count as clearance.
 
-Fetch first, because readers cannot:
+Use Bash. Set the round and paths below. Keep each new output directory for the next round. Before a rebuttal, save each leg’s answers in the previous directory as `$leg.answers` alongside its original `$leg.txt`. Use a fresh directory for each run. Fetch first because readers cannot.
 
 ```bash
 R=~/.claude/skills/ob-skeptical-review
-D="${TMPDIR:-$HOME/.cache/tmp}"; mkdir -p "$D"
+D=$(mktemp -d "${TMPDIR:-/tmp}/claims.XXXXXX") || exit 1
+echo "Review directory $D"
+round="<1, 2 or 3>"
+case "$round" in 1|2|3) ;; *) exit 1 ;; esac
+previous="<previous round directory>"
 C="<row complexity or 5>"
 git fetch origin || exit 1
 SHA=$(git rev-parse origin/main) || exit 1
 legs=$(ob review readers --complexity "$C" -q) && [ -n "$legs" ] || { echo "ob review readers failed: report the review as blocked" >&2; exit 1; }
 for leg in $legs; do
-  { cat "$R/claims.md" || exit 1
+  { sed '/^\*\*The brief recipe/,$d' "$R/claims.md" || exit 1
     echo "Ref: check every claim against origin/main at $SHA (git show $SHA:<path>)."
     echo "Scope: the claims below; read only the files they name, at that sha."
     echo; echo "## The report"; cat "<requested report path>" || exit 1
     echo; echo "## The notes on the parent"; cat "<verified spike notes file>" || exit 1
-    # For rebuttals also include this leg’s saved findings and answers here.
-  } > "$D/review-<spike>-$leg.brief.md" || exit 1
-  OB_REVIEW_NO_FALLBACK=1 bun "$R/review-leg.ts" "$leg" < "$D/review-<spike>-$leg.brief.md" > "$D/review-<spike>-$leg.txt" 2>&1 &
-done; wait
+    if (( round > 1 )); then
+      echo "## Your prior findings and the answers"
+      test -s "$previous/$leg.txt" && test -s "$previous/$leg.answers" || exit 1
+      cat "$previous/$leg.txt" "$previous/$leg.answers" || exit 1
+    fi
+  } > "$D/$leg.brief.md" || exit 1
+done
+pids=()
+for leg in $legs; do
+  OB_REVIEW_NO_FALLBACK=1 bun "$R/review-leg.ts" "$leg" < "$D/$leg.brief.md" > "$D/$leg.txt" 2>&1 &
+  pids+=("$!")
+done
+failed=0
+for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+if (( failed )); then echo "Check failed legs before handoff" >&2; exit 1; fi
 ```
 
 With no report, the notes alone are the brief. A leg's recorded `diffSize` is the spike branch's diff and

@@ -48,5 +48,5 @@ After closure verify the build row and its threads have settled. A queued readyi
 
 Report the PR URL and the merge SHA.
 
-Criterion: OmniSlash main passes step 5 for the squash or a verified descendant (elsewhere the squash SHA is deployed and recorded `ok` on the deployment branch), build ticket closed if applicable, leases
+Apply the deployment branch exception above first. For deployments, OmniSlash main passes step 5 for the squash or a verified descendant (elsewhere the squash SHA is deployed and recorded `ok` on the deployment branch), build ticket closed if applicable, leases
 released under the same holder (a chart or `docs(skill)` PR has no item to close and no leases to release), the PR URL reported.

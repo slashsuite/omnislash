@@ -20,7 +20,7 @@ with all of them).
 
 **Record a miss the check let through.** When a Done item is unmet at the gate, or you send a PR back for something the ticket text should have said, add one line to the ticket: `ob note <ticket> 'check-miss: <criterion> <pattern>'` (for example `check-miss: done needs-outside-access`). The next audit reads misses from the store instead of rebuilding them from close notes.
 
-**CI gate.** For any pending check follow `ob-babysit-pr`. In T3 start one `watch_pull_request` if needed and end the turn. On wake reuse the watch and recheck the current head. Never poll or run a parallel shell watcher. Unwatch when relinquishing the PR. Elsewhere use the supported shell wait.
+**CI gate.** For any pending check follow `ob-babysit-pr`. In T3 start one `watch_pull_request` if needed and end the turn. On wake reuse the watch and recheck the current head. For ticketed work verify both step 2 leases before resuming. Reacquire expired leases under the original holder. Stop if another holder owns either. Never poll or run a parallel shell watcher. Unwatch when relinquishing the PR. Elsewhere use the supported shell wait.
 
 Read the `gate` check on the PR head SHA, not on a branch name or an older push:
 
