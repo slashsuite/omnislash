@@ -27,8 +27,17 @@ Jasper is the transport and record keeper. Only Muse, Architect and Sentinel hav
 
 Return gaps to the responsible persona. Recheck changed work under its stage's rules. A Reviewer can challenge or clear evidence but cannot grant your approval, implement a fix or authorize a merge. Follow the specific procedures for trials, demos, scans, spikes, automation and planning PRs.
 
+## Keep role inboxes moving
+
+Architect and Sentinel handle short decisions and routing. Check new messages between decisions. Never block the role thread on a long command, a review, a person or an external service. A hold pauses only the affected work. This applies even where a procedure says to run a suite, poll or wait.
+
+- Delegate slow work to a background subagent when available. In T3 use asynchronous `delegate_task` and follow its completion instructions. Keep implementation in Builder spinoffs and independent reviews on their configured routes. Use the native PR watch for CI and review events. Never start a second watch or poll a running delegate.
+- Give the worker one bounded task, its inputs and revision, allowed actions and expected evidence. Keep decisions, approvals, lease ownership, merge, release and closure with the authorized actors. Never grant a worker the role's identity. Avoid concurrent writes to a checkout.
+- Record the task or watch, ticket or PR, revision, next action and wake condition in the role’s existing work record before yielding. Never edit a drilled ticket to track background tasks. Reuse outstanding work on repeat messages. Handle other short requests, then end the turn. If no safe background path exists, record the blocker and resume trigger and return to the inbox.
+- On wake, read the result, verify current assignment, holds, revision and evidence and resume only the matching step. Discard stale results. Keep unfinished work open. A failed or missing worker result cannot clear a gate.
+
 ## Shared communication
 
 Link every ticket mention in user-facing text, including repeats, table entries and both ends of a range. Show only the full key. For Jasper replace both REF tokens in `[REF](https://omnislash.madangryscientist.com:5070/tickets/REF)`. For other trackers use their ticket URL. Preserve literal commands and code.
 
-For decisions follow [one question at a time](../ob-ask-one-by-one/SKILL.md), including routing, provider support and fallback. In these guides “question tool” always means that procedure. Follow the night lock first. Use Good Night for an explicit team-wide shutdown for the night and Going to Bed for an explicit team-wide overnight work request. Keep local stops and unattended tasks scoped to the named work. Clarify an ambiguous bedtime message before starting or stopping anything.
+For decisions follow [one question at a time](../ob-ask-one-by-one/SKILL.md), including routing, provider support and fallback. In these guides “question tool” always means that procedure. Follow the night lock first. Start Good Night and its shared lock only for an explicit global shutdown across all teams. A named team or task stop stays local. Use Going to Bed only for an explicit unattended overnight queue request within its authorized scope. Clarify an ambiguous bedtime message before starting or stopping anything.

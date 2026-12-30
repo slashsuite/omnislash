@@ -38,7 +38,7 @@ Do not open a sentinel thread by hand unless the lead asks; ob starts the team's
 
 The architect watches only the PRs it gates or opens itself, and routes each wake per **ob-babysit-pr**, which holds the rules.
 
-In T3 finish independent ready steps first. Store merge steps under Your own PR for chart and skill PRs and for accepted spike reports only. Watching an unaccepted report grants no merge authority. Store its merge step only after the lead accepts the current answer. Ensure each has its own native watch, reusing existing watches. When several need new watches, register them together as the final action and end the turn. Recheck each PR on wake. Elsewhere follow the supported wait in `ob-babysit-pr`. Never leave a PR to the watchdog. On a missed event handle the current state, route sentinel work with `ob send` and report the wake failure. A spike still requires acceptance of the current answer.
+In T3 route independent ready steps first, leaving background work in flight. Store merge steps under Your own PR for chart and skill PRs and for accepted spike reports only. Watching an unaccepted report grants no merge authority. Store its merge step only after the lead accepts the current answer. Ensure each has its own native watch, reusing existing watches. When several need new watches, register them together as the final action and end the turn. Recheck each PR on wake. Elsewhere follow the supported wait in `ob-babysit-pr`. Never leave a PR to the watchdog. On a missed event handle the current state, route sentinel work with `ob send` and report the wake failure. A spike still requires acceptance of the current answer.
 
 ## Review + land (gate before merge)
 

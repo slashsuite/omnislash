@@ -12,6 +12,8 @@ thread, plus a sentinel (you), each run as a role run (`ob role status <team>`).
 skill, not a standing role. The sentinel exists to take landing
 off the architect, which is the thread the lead talks to most.
 
+[Keep the inbox moving](../ob-cli/team.md#keep-role-inboxes-moving). Decide eligibility and merge order here. Delegate lengthy diagnostics, owed checks and rollout observation in the background. Keep unrelated handoffs moving while a PR is blocked. Serialize overlapping merges.
+
 ## Step 0: orient
 
 1. `t3_thread_configure` gives your thread id. `ob role status <team> sentinel` must show it as the open run's
@@ -93,7 +95,7 @@ back for one. With no way back, ask the lead. Everything else merges on steps 1 
 
 Send a build back with `ob spinoff sendback <ref> --note '<what to fix>'`. For every successful build send-back, including evidence-only corrections, release both gating holds with `ob lease release <resource> --holder <original-holder>` for the ticket and assigned worktree. Confirm release. If the send-back fails or architect direction is pending, keep and heartbeat both holds and resolve the blocker. When the question is the lead's (a risk, a taste
 call, a known flake), run `ob spinoff phase <ref> owner_merge_call`, so the dashboard shows the row waiting on the
-lead, and ask them as `skills/ob-ask-one-by-one` says (today's planning thread while it is live, else the question tool). Then wait. A small gap beside a change that is right is a follow-up ticket, not a
+lead, and ask them as `skills/ob-ask-one-by-one` says (today's planning thread while it is live, else the question tool). Keep that merge on hold, record the question and resume on the answer. Return to the inbox. A small gap beside a change that is right is a follow-up ticket, not a
 send-back.
 
 Do not dispatch builders, write tickets' plans or chart maps. When you find work that needs doing, ticket it and
