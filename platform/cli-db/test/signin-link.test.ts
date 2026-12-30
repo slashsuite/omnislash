@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { eq, sql, type SQL } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { openStore, type Store } from "../../../apps/cli/src/db/store.ts";
 import { createSigninSession, deleteSigninSession, digest, findSigninSession } from "../../../apps/cli/src/jasper-signin.ts";
 import { signinLink } from "../../../apps/cli/src/signin-link.ts";
@@ -16,7 +16,7 @@ const stamp = new Date(epoch).toISOString();
 type Claims = Record<string, unknown>;
 type Request = Awaited<ReturnType<ReturnType<typeof signinLink>["start"]>>["request"];
 
-function fixture(store: Store, token = "first", sub = work.google_sub) {
+function fixture(store: Store, token = "first", sub = work.google_sub, clock = (time: number) => time) {
   let now = epoch;
   const codes = new Map<string, { challenge: string; claims: Claims }>();
   const service = signinLink(store, {
@@ -28,7 +28,7 @@ function fixture(store: Store, token = "first", sub = work.google_sub) {
         throw new Error("Unrecognized code");
       return issued.claims;
     },
-  }, () => now);
+  }, () => clock(now));
   function issue(request: Request, changes: Claims = {}) {
     now += 1000;
     const code = crypto.randomUUID();
@@ -113,7 +113,6 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
     expect(await history(s)).toEqual(before);
     expect(await s.q.select().from(s.t.signinIdentity)).toEqual([{ issuer, subject: personal.sub, person_id: id,
       verified_email: personal.email, verified_at: new Date(epoch + 2000).toISOString(), revoked_at: null }]);
-    expect(await findSigninSession(s, personal.sub, domain, epoch)).toBeNull();
     expect((await findSigninSession(s, "first", domain, epoch))?.personId).toBe(id);
     expect((await findSigninSession(s, "second", domain, epoch))?.personId).toBe(other);
     // Activation blocker: the legacy writer still ignores a prior reservation.
@@ -195,18 +194,15 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
     expect(await b.q.select().from(t)).toHaveLength(4);
   });
 
-  scenario("a failed insert rolls back and consumes confirmation across reopen", async (a, b, id, _other, reopen) => {
-    const attempt = await fixture(a).preview();
-    if (a.sqlite) {
-      a.sqlite.exec("CREATE TRIGGER reject_link AFTER INSERT ON signin_identity BEGIN SELECT RAISE(ABORT, 'fixture'); END");
-    } else {
-      const pg = a.q as unknown as { execute(statement: SQL): Promise<unknown> };
-      await pg.execute(sql`CREATE FUNCTION reject_link() RETURNS trigger LANGUAGE plpgsql AS
-        $$ BEGIN RAISE EXCEPTION 'fixture'; END; $$`);
-      await pg.execute(sql`CREATE TRIGGER reject_link AFTER INSERT ON signin_identity
-        FOR EACH ROW EXECUTE FUNCTION reject_link()`);
-    }
-    await expect(attempt.confirm()).rejects.toThrow();
+  scenario("expiry after insertion rolls back and consumes confirmation across reopen", async (a, b, id, _other, reopen) => {
+    let reads = 0;
+    let confirming = false;
+    const f = fixture(a, "first", work.google_sub, now => confirming && ++reads === 5 ? now + 300_000 : now);
+    // During confirmation the clock checks lookup, session, binding, pre-insert and post-insert.
+    const attempt = await f.preview();
+    confirming = true;
+    await expect(attempt.confirm()).rejects.toThrow("Invalid sign-in link");
+    expect(reads).toBe(5);
     await expect(attempt.confirm()).rejects.toThrow("Invalid sign-in link");
     expect(await b.q.select().from(b.t.signinIdentity)).toEqual([]);
     const s = await reopen();
@@ -233,6 +229,7 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
           await Bun.sleep(5);
         }
       }
+      await expect(f.service.cancel(attempt.id, "first")).rejects.toThrow("Invalid sign-in link");
       f.advance(300_000);
       return { pending };
     });

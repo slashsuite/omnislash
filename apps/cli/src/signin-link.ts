@@ -12,7 +12,6 @@ type Query = Store["q"];
 type Provider = {
   clientId: string;
   domain: string;
-  // Only a trusted exchange can supply signature-verified claims. No live adapter.
   exchange(code: string, verifier: string): Promise<Record<string, unknown>>;
 };
 
@@ -58,6 +57,7 @@ export function signinLink(store: Store, { clientId, domain, exchange }: Provide
     work?: Proof;
     proposed?: Proof;
     confirmation?: string;
+    confirming?: boolean;
   };
   const attempts = new Map<string, Attempt>();
 
@@ -137,7 +137,9 @@ export function signinLink(store: Store, { clientId, domain, exchange }: Provide
 
   async function cancel(id: string, token: string) {
     const a = lookup(id, token);
+    requireLink(!a.confirming);
     await check(id, a);
+    requireLink(!a.confirming);
     attempts.delete(id);
   }
 
@@ -145,6 +147,7 @@ export function signinLink(store: Store, { clientId, domain, exchange }: Provide
     const a = lookup(id, token);
     const { work, proposed } = a;
     requireLink(work && proposed && a.confirmation && confirmation === a.confirmation);
+    a.confirming = true;
     delete a.confirmation;
     const reserve = async (q: Query) => {
       await check(id, a, q, store.kind === "postgres");
@@ -166,7 +169,6 @@ export function signinLink(store: Store, { clientId, domain, exchange }: Provide
       if (store.kind === "sqlite") {
         await store.txn("Reserve sign-in", tx => reserve(tx.q));
       } else {
-        // Wait for actual settlement. A store deadline can return before COMMIT.
         type Pg = Query & { execute(statement: SQL): Promise<unknown> };
         const pg = store.q as unknown as { transaction(fn: (q: Pg) => Promise<void>): Promise<void> };
         await pg.transaction(async q => {
