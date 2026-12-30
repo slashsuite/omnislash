@@ -147,7 +147,7 @@ import { markRoleNoteShown, markRoleRun, openRoleRuns, parseEndReason, updateRol
 import { acceptArchitectIdle, architectActivity } from "../architect-activity.ts";
 import { addRoleStep, closeRoleStep, markRoleStepSent, openRoleSteps, parseCloseReason } from "../role-step.ts";
 import { roleBriefStoreFacts } from "../role-brief.ts";
-import { tickFindings } from "../role-tick.ts";
+import { recordStaleBuilder, tickFindings } from "../role-tick.ts";
 import type { DispatchUsage } from "../usage-gate.ts";
 import { listRoleMessages, markRoleMessagesRead, sendRoleMessage, ROLE_MESSAGE_KINDS, type RoleMessageKind } from "../inbox.ts";
 import { listProjectSecrets, readProjectSecret, removeProjectSecret, rotateProjectSecret, setProjectSecret } from "../project-secrets.ts";
@@ -327,6 +327,8 @@ import type {
   RoleRunUpdateRequest,
   RoleBriefResponse,
   RoleTickResponse,
+  StaleBuilderRequest,
+  StaleBuilderResponse,
   RoleNoteRequest,
   RoleActivityResponse,
   RoleIdleResponse,
@@ -2458,6 +2460,10 @@ export async function roleRunUpdate(store: Store, name: string, id: number, req:
 }
 
 // --- a role's start brief and successor note (`ob role brief`, `ob role note`, OS-55) ----------------------
+
+export async function staleBuilder(store: Store, name: string, hint: StaleBuilderRequest): Promise<StaleBuilderResponse> {
+  return { id: await teamFault(() => recordStaleBuilder(store, name, hint)) };
+}
 
 /** `usage` is the client's read of the dispatch gate's lines (`critical`, `pace`, or none), since T3's usage cache is on the client. */
 export async function roleTickFindings(store: Store, name: string, usage: string | null = null): Promise<RoleTickResponse> {

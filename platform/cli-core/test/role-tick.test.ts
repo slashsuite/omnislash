@@ -21,12 +21,15 @@ import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
 import { createObApi } from "../../../apps/cli/src/api/server.ts";
 import type { ApiTransport } from "../../../apps/cli/src/api/client.ts";
 import { getConfig, setConfig } from "../../../apps/cli/src/config.ts";
-import { createItem } from "../../../apps/cli/src/items.ts";
+import { addTeam, moveProject } from "../../../apps/cli/src/team.ts";
+import { ADMIN_TOKEN, scopedUser, withScopedApi } from "./scoped-api-harness.ts";
+import { architectActivity } from "../../../apps/cli/src/architect-activity.ts";
+import { createItem, getItem } from "../../../apps/cli/src/items.ts";
 import { PRIORITY_CRITICAL, PRIORITY_FLAKE, PRIORITY_HIGH, PRIORITY_MEDIUM } from "../../../apps/cli/src/priority.ts";
 import { setTodayRank } from "../../../apps/cli/src/workflow.ts";
 import { dispatchUsage, NO_USAGE_LINE } from "../../../apps/cli/src/usage-gate.ts";
 import { roleTickFindings } from "../../../apps/cli/src/api/handlers.ts";
-import { builderContextFindings, tickClientKey, tickFindings } from "../../../apps/cli/src/role-tick.ts";
+import { builderContextFindings, recordStaleBuilder, tickClientKey, tickFindings } from "../../../apps/cli/src/role-tick.ts";
 import { Database } from "bun:sqlite";
 import { nightLockedUntil } from "../../../apps/cli/src/role-deliver.ts";
 import { endNight, startNight } from "../../../apps/cli/src/night.ts";
@@ -101,7 +104,7 @@ async function local(): Promise<Harness> {
 const BASE = "https://ob.example.test";
 const TOKEN = "test-token-do-not-log";
 
-async function withApi(fn: (h: Harness) => Promise<void>): Promise<void> {
+async function withApi(fn: (h: Harness) => Promise<void>, olderServer = false): Promise<void> {
   const lease = await leaseRealPgDb();
   const store = await openStore({ kind: "postgres", connection: lease.options as unknown as Record<string, unknown> });
   const obApi = createObApi({
@@ -109,6 +112,9 @@ async function withApi(fn: (h: Harness) => Promise<void>): Promise<void> {
     token: () => ({ token: TOKEN, path: "/nowhere/.ob_api_token", reason: null, message: null }),
   });
   const transport: ApiTransport = async (req) => {
+    if (olderServer && req.url.endsWith("/tick/stale-builder")) {
+      return { status: 404, body: JSON.stringify({ error: { code: "unknown_endpoint", message: "update the API", served: [] } }) };
+    }
     const res = await obApi(
       new Request(req.url.replace(BASE, "http://api-host.local"), {
         method: req.method,
@@ -125,6 +131,7 @@ async function withApi(fn: (h: Harness) => Promise<void>): Promise<void> {
     await fn(h);
   } finally {
     await store.close?.();
+    await lease.release();
   }
 }
 
@@ -204,6 +211,7 @@ const staleBuilder = async (h: Harness) => {
   const rows = await messages(h.store);
   expect(rows).toHaveLength(1);
   expect(rows[0]).toMatchObject({ from_actor: "tick", ref: "TP-1", client_key: `tick:t:stale-builder:TP-1:building@${heartbeat}`, read_by: "role-run-1" });
+  expect((await architectActivity(h.store, "t")).revision).toBe(0);
   expect(f.launches).toHaveLength(1);
   expect(f.launches[0]!.message).toContain("TP-1 is building but its builder tp-1 has given no heartbeat");
 
@@ -220,6 +228,42 @@ const staleBuilder = async (h: Harness) => {
   expect(f.sends).toHaveLength(0);
   expect((await runs(h.store)).map((r) => r.id)).toEqual([1]);
 };
+
+async function linkedBuilder(store: Store, repo: string) {
+  const id = await createItem(store, { type: "task", title: "Quiet task", projectId: repo });
+  const ref = (await getItem(store, id))!.ref ?? id;
+  const heartbeat = ago(61);
+  await building(store, ref, heartbeat, repo);
+  await store.q.update(store.t.spinoff).set({ item_id: id }).where(eq(store.t.spinoff.ticket_ref, ref));
+  return { id, ref, stamp: `building@${heartbeat}` };
+}
+
+async function linkedStaleBuilder(h: Harness) {
+  const f = t3();
+  const { id, ref, stamp } = await linkedBuilder(h.store, "tickp");
+  const until = new Date(Date.now() + 60 * MIN).toISOString();
+  lock(`${until}\n`);
+  const first = await h.run(["role", "tick"]);
+  expect(first.err).toBe("");
+  expect(first.out).toContain(`role tick t: wrote #1 stale-builder ${ref}`);
+  expect(first.out).toContain("1 unread kept, nothing started or sent");
+  expect(f.launches).toHaveLength(0);
+  expect((await architectActivity(h.store, "t")).revision).toBe(1);
+  expect(await messages(h.store)).toMatchObject([{
+    client_key: `tick:t:stale-builder:${ref}:${stamp}`, read_at: null, architect_intent: "work", project_id: "tickp", item_id: id,
+  }]);
+  rmSync(join(home, ".cache", "ob-good-night"));
+  const next = await h.run(["role", "tick"]);
+  expect(next.out).not.toContain("wrote");
+  expect(next.out).toContain("with 1 message in its start brief");
+  expect(f.launches).toHaveLength(1);
+  expect(f.sends).toHaveLength(0);
+  expect((await messages(h.store)).map(m => m.read_by)).toEqual(["role-run-1"]);
+  expect((await architectActivity(h.store, "t")).revision).toBe(1);
+}
+
+test("linked stale alert survives the night and delivers once locally", async () => linkedStaleBuilder(await local()));
+test("linked stale alert survives the night and delivers once over the API", () => withApi(linkedStaleBuilder), 60_000);
 
 describe("ob role tick, locally", () => {
   test("no unread rows and no findings: one line, exit 0, zero seam calls, no row", async () => {
@@ -436,6 +480,83 @@ describe("ob role tick with a run open on another machine", () => {
     expect(f.sends).toHaveLength(0);
   });
 });
+
+test("only a unique recorded checkout can scope a path, and a slug alias stays ordinary", async () => {
+  const { store } = await local();
+  const { q, t } = store;
+  const { ref, stamp, id } = await linkedBuilder(store, "tickp");
+  const dir = join(home, "checkout");
+  mkdirSync(join(dir, ".git"), { recursive: true });
+  await setConfig(store, "repo_checkouts", JSON.stringify({ tickp: dir, alias: dir }));
+  await q.update(t.spinoff).set({ repo: "alias" });
+  expect(await recordStaleBuilder(store, "t", { ref, stamp })).toBeNumber();
+  await q.update(t.spinoff).set({ repo: dir });
+  expect(await recordStaleBuilder(store, "t", { ref, stamp })).toBeNull();
+  const later = ago(62);
+  await q.update(t.agent).set({ heartbeat_at: later });
+  expect(await recordStaleBuilder(store, "t", { ref, stamp: `building@${later}` })).toBeNumber();
+  expect(await messages(store)).toMatchObject([
+    { architect_intent: null, project_id: null, item_id: null },
+    { architect_intent: "work", project_id: "tickp", item_id: id },
+  ]);
+});
+
+test("a missing stale route fails the tick without an ordinary inbox retry", () => withApi(async h => {
+  const f = t3();
+  await linkedBuilder(h.store, "tickp");
+  const result = await h.run(["role", "tick"]);
+  expect(result.code).toBe(1);
+  expect(result.err).toContain("update the API");
+  expect(await messages(h.store)).toEqual([]);
+  expect(f.launches).toHaveLength(0);
+}, true), 60_000);
+
+test("only the scoped stale write can record work, with exactly the two lookup hints", async () => {
+  const member = scopedUser("member");
+  const reader = scopedUser("reader");
+  reader.entry.families = ["next"];
+  await withScopedApi([member.entry, reader.entry], async ({ store, call }) => {
+    await addTeam(store, { name: "t" });
+    await moveProject(store, "alpha", "t");
+    const { ref, stamp, id } = await linkedBuilder(store, "alpha");
+    const hint = { ref, stamp };
+    const path = "/teams/t/tick";
+    const post = (body: unknown, token = member.bearer, query = "") =>
+      call(path + "/stale-builder" + query, { method: "POST", body, token });
+    expect(await call(path, { token: member.bearer })).toMatchObject({
+      status: 200, body: { findings: [{ ...hint, kind: "stale-builder" }] },
+    });
+    expect((await post(hint, reader.bearer)).status).toBe(403);
+    expect((await post(hint, member.bearer, "?usage=pace")).status).toBe(400);
+    for (const body of [
+      null, [], {}, { ref }, { stamp }, { stamp, ref: 1 }, { stamp, ref: " " }, { ref, stamp: null },
+      { ref, stamp: "building@invalid" }, { ref, stamp: "building@2024-02-31T00:00:00Z" },
+      ...["actor", "body", "from", "now", "intent", "scope", "projectId", "itemId", "usage", "context"].map(k => ({ ...hint, [k]: "forged" })),
+    ]) expect((await post(body)).status).toBe(400);
+    expect(await post({ ref, stamp: `building@${ago(65)}` })).toMatchObject({ status: 200, body: { id: null } });
+    expect(await messages(store)).toEqual([]);
+    const ordinary = await call("/teams/t/inbox", { method: "POST", token: ADMIN_TOKEN, body: {
+      role: "architect", from: "tick", body: "ordinary", ref, intent: "work", architect_intent: "work", item_id: id, project_id: "alpha",
+    } });
+    expect(ordinary.status).toBe(201);
+    expect(await messages(store)).toMatchObject([{ architect_intent: null, project_id: null, item_id: null }]);
+    expect(await store.q.select().from(store.t.architectActivity)).toEqual([]);
+    expect(await post(hint)).toMatchObject({ status: 200, body: { id: 2 } });
+    expect(await post(hint)).toMatchObject({ status: 200, body: { id: null } });
+    expect((await architectActivity(store, "t")).revision).toBe(1);
+    // Old scoped clients sent through the inbox, which stamps the caller as sender.
+    const beat = ago(65);
+    await store.q.update(store.t.agent).set({ heartbeat_at: beat });
+    const older = { ref, stamp: `building@${beat}` };
+    const sent = await call("/teams/t/inbox", { method: "POST", token: member.bearer, body: {
+      role: "architect", from: "tick", body: "old alert", ref, client_key: tickClientKey("t", { kind: "stale-builder", ...older }),
+    } });
+    expect(sent.status).toBe(201);
+    expect(await post(older)).toMatchObject({ status: 200, body: { id: null } });
+    expect((await messages(store)).at(-1)).toMatchObject({ from_actor: "member", architect_intent: null });
+    expect((await architectActivity(store, "t")).revision).toBe(1);
+  });
+}, 60_000);
 
 describe("ob role tick, over the API", () => {
   test("a builder with a 61 minute old heartbeat: one tick row and one run; a second tick writes and starts nothing", () => withApi(staleBuilder), 60_000);

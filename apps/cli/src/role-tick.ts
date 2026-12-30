@@ -4,22 +4,33 @@
 // The findings are read from the store only (`tickFindings`), here for the store and on the server for the API client.
 // Each finding is one inbox message whose `client_key` carries the finding's stamp, so an unchanged finding writes
 // nothing on the next pass and a changed one (a newer heartbeat, an edited item) writes again.
+import { isDeepStrictEqual } from "node:util";
+import { realpathSync, statSync } from "node:fs";
+import { isAbsolute } from "node:path";
+import { and, eq, like, or } from "drizzle-orm";
+import { automationRestriction, lockArchitectActivity } from "./architect-activity.ts";
+import { MessageKeyConflict, recordArchitectMessage, sendRoleMessage } from "./inbox.ts";
+import { getConfig } from "./config.ts";
+import { bareNumberCollision, normalizeRef } from "./refs.ts";
+import { parseIssueRef } from "./github-issues.ts";
+import { linkedItems, sameRepo, trackerRepo } from "./tracker-link.ts";
+import { openYields } from "../../../platform/cli-coord/src/spinoff-conflicts.ts";
 import type { Database } from "bun:sqlite";
 import type { Store } from "./db/store.ts";
 import { asStore } from "./db/store.ts";
 import { isProjectHeld } from "./project-status.ts";
 import { getTeam } from "./team.ts";
-import { teamRows } from "./team-rows.ts";
+import { teamRows, waitsOnOwner } from "./team-rows.ts";
 import { UnknownTeamError } from "./project.ts";
 import { nextWorklist } from "./worklist.ts";
 import { PRIORITY_CRITICAL, PRIORITY_FLAKE } from "./priority.ts";
 import { itemView } from "./output.ts";
 import { dispatchesUnderUsage, NO_USAGE_LINE, type DispatchUsage } from "./usage-gate.ts";
 import { getAgent } from "../../../platform/cli-coord/src/agent.ts";
-import { rowsInTeam } from "../../../platform/cli-coord/src/commands/spinoff.ts";
-import { spinoffRowsServingItem } from "../../../platform/cli-coord/src/spinoff-item.ts";
+import { parseJsonMap, rowsInTeam } from "../../../platform/cli-coord/src/commands/spinoff.ts";
+import { spinoffRowsServingItem, ticketPathClaim } from "../../../platform/cli-coord/src/spinoff-item.ts";
 import { refuseUncheckedDispatch } from "../../../platform/cli-coord/src/spinoff-check.ts";
-import { AppError } from "./errors.ts";
+import { AppError, UsageError } from "./errors.ts";
 import { T3_LAUNCHER } from "./t3/dispatch.ts";
 
 /** A builder whose heartbeat (or, with no agent row, whose launch) is older than this is stale. */
@@ -50,6 +61,196 @@ function olderThan(iso: string | null | undefined, now: Date, ms: number): boole
   return Number.isFinite(t) && now.getTime() - t > ms;
 }
 
+type Builder = {
+  id: number; ticket_ref: string; launched_at: string | null; status: string; launcher?: string | null;
+};
+type Beat = { id: string; heartbeat_at: string };
+type Hint = Pick<TickFinding, "ref" | "stamp">;
+
+function isBuilder(row: Builder) {
+  return row.status === "launched" && row.launcher === T3_LAUNCHER;
+}
+
+function staleFinding(row: Builder, agent: Beat | null, now: Date): TickFinding | null {
+  const at = agent ? agent.heartbeat_at : row.launched_at;
+  if (!isBuilder(row) || !at || !olderThan(at, now, TICK_STALE_MS)) return null;
+  const mins = Math.floor((now.getTime() - Date.parse(at)) / 60_000);
+  const quiet = agent
+    ? `its builder ${agent.id} has given no heartbeat for ${mins} minutes (last ${at})`
+    : `it launched ${mins} minutes ago (${at}) and no builder has checked in`;
+  return {
+    kind: "stale-builder",
+    ref: row.ticket_ref,
+    stamp: `building@${at}`,
+    body: `${row.ticket_ref} is building but ${quiet}; check its thread (spinoff row ${row.id}).`,
+  };
+}
+
+// The store types both dialects as SQLite. BEGIN IMMEDIATE already protects its reads.
+async function locked<T>(tx: Store, query: PromiseLike<T>): Promise<T> {
+  return tx.kind === "postgres" ? (query as unknown as { for(mode: "share"): Promise<T> }).for("share") : query;
+}
+
+function launched(r: Store["t"]["spinoff"], ref: string) {
+  return and(eq(r.ticket_ref, ref), eq(r.status, "launched"), eq(r.launcher, T3_LAUNCHER));
+}
+
+function builders({ q, t }: Store, ref: string) {
+  const r = t.spinoff;
+  return q.select({
+    id: r.id, ticket_ref: r.ticket_ref, repo: r.repo, item_id: r.item_id, agent_id: r.agent_id,
+    launched_at: r.launched_at, status: r.status, launcher: r.launcher, verdict: r.verdict,
+  }).from(r).where(launched(r, ref)).orderBy(r.id);
+}
+
+function projects({ q, t }: Store) {
+  const p = t.project;
+  return q.select({ id: p.id, name: p.name, team: p.team_name }).from(p).orderBy(p.id);
+}
+
+function recordedCheckout(repo: string, path: string | undefined) {
+  if (!path || !isAbsolute(repo) || !isAbsolute(path)) return false;
+  try {
+    return statSync(repo).isDirectory() && realpathSync(repo) === realpathSync(path);
+  } catch {
+    return false;
+  }
+}
+
+// Directory resolution belongs outside the transaction. Keep all inputs to the match so a
+// move, rename, new competing project or changed checkout invalidates this evidence.
+async function captureBuilder(store: Store, team: string, hint: Hint) {
+  if (!await getTeam(store, team)) throw new UnknownTeamError(team);
+  const rows = await builders(store, hint.ref);
+  const candidates = [];
+  for (const row of rows) {
+    const agent = row.agent_id ? await getAgent(store, row.agent_id) : null;
+    if (staleFinding(row, agent, new Date())?.stamp === hint.stamp) candidates.push({ row, agent });
+  }
+  if (candidates.length !== 1) return null;
+  const { row, agent } = candidates[0]!;
+  const mapping = await getConfig(store, "repo_checkouts");
+  const checkouts = parseJsonMap(mapping ?? "{}");
+  const all = await projects(store);
+  const matches = all.filter(p => rowsInTeam([row], [p], checkouts).length);
+  const project = matches[0];
+  if (matches.length !== 1 || !project || project.team !== team) return null;
+  const trusted = row.repo === project.id || recordedCheckout(row.repo, checkouts[project.id]);
+  return { row, rows, agent, project, all, mapping, trusted };
+}
+
+// Abort even the initial activity insert when the last observation no longer matches.
+class ObservationChanged extends Error {}
+
+// Resolve the dispatched ref without the recorded id fallback. A missing legacy ref
+// can still get ordinary mail. Ambiguity or a different item must never get either.
+async function originalItem(tx: Store, ref: string) {
+  const issue = parseIssueRef(ref);
+  if (issue !== null) {
+    const repo = await trackerRepo(tx);
+    const links = (await linkedItems(tx)).filter(l => l.ref.number === issue && sameRepo(l.ref.repo, repo));
+    if (links.length > 1) throw new ObservationChanged();
+    return links[0]?.item_id;
+  }
+  const claim = await ticketPathClaim(tx, ref);
+  if (claim.kind === "unreadable") throw new AppError("Cannot resolve ticket path");
+  if (claim.kind === "ambiguous") throw new ObservationChanged();
+  if (claim.kind === "item") return claim.itemId;
+  if (await bareNumberCollision(tx, ref)) throw new ObservationChanged();
+  const key = normalizeRef(ref);
+  if (!key) return /^\d+$/.test(ref) ? ref : undefined;
+  const r = tx.t.itemRef;
+  const [alias] = await locked(tx, tx.q.select().from(r).where(eq(r.ref, key)));
+  return alias?.item_id;
+}
+
+async function tickMessage({ q, t }: Store, team: string, ref: string, key: string) {
+  // Older scoped clients had their sender rewritten to the token user. The text
+  // includes elapsed minutes, so neither field identifies an observation.
+  const [m] = await q.select().from(t.roleMessage).where(eq(t.roleMessage.client_key, key));
+  if (m && (m.team !== team || m.role !== "architect" || m.kind !== "message" || m.ref !== ref)) {
+    throw new AppError("Message key conflict");
+  }
+  return m?.id;
+}
+
+/** The final statement observes first registration and every pause/resume together. Existing
+ * agent rows are already locked. New rows committed after this snapshot order after the alert. */
+async function observeBuilder({ q, t }: Store, team: string, id: number, hint: Hint) {
+  const a = t.agent;
+  const m = t.roleMessage;
+  const evidence = await q.select({
+    row: t.spinoff.id, launch: t.spinoff.launched_at, agent: { id: a.id, heartbeat_at: a.heartbeat_at },
+    notice: { id: m.id, client_key: m.client_key },
+  }).from(t.spinoff)
+    .leftJoin(a, eq(a.id, t.spinoff.agent_id))
+    .leftJoin(m, and(eq(m.team, team), eq(m.role, "sentinel"), or(like(m.client_key, "conflict:%"), like(m.client_key, "resume:%"))))
+    .where(launched(t.spinoff, hint.ref));
+  const match = evidence.find(e => e.row === id);
+  if (!match || evidence.some(e => e.row !== id && `building@${e.agent?.heartbeat_at ?? e.launch}` === hint.stamp) ||
+    openYields(evidence.flatMap(e => e.notice ? [e.notice] : [])).has(id)) throw new ObservationChanged();
+  return match.agent;
+}
+
+export async function recordStaleBuilder(db: Database | Store, team: string, hint: Hint): Promise<number | null> {
+  const at = hint.stamp.slice("building@".length);
+  if (!/^[^\s:\p{Cc}]+$/u.test(hint.ref) || !/^building@\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(hint.stamp) ||
+    !Number.isFinite(Date.parse(at)) || new Date(at).toISOString() !== at.replace(/(:\d\d)Z$/, "$1.000Z")) {
+    throw new UsageError("Invalid stale builder ref or stamp");
+  }
+  const store = asStore(db);
+  const captured = await captureBuilder(store, team, hint);
+  if (!captured) return null;
+  const key = tickClientKey(team, { kind: "stale-builder", ref: captured.row.ticket_ref, stamp: hint.stamp });
+  try {
+    return await store.txn("record stale builder", async tx => {
+      const { q, t } = tx;
+      const rows = await locked(tx, builders(tx, hint.ref));
+      if (!isDeepStrictEqual(rows, captured.rows)) return null;
+      const row = rows.find(r => r.id === captured.row.id)!;
+      const [project] = await locked(tx, q.select().from(t.project).where(eq(t.project.id, captured.project.id)));
+      const [mapping] = await locked(tx, q.select().from(t.config).where(eq(t.config.key, "repo_checkouts")));
+      if (!project || project.team_name !== team || (mapping?.value ?? null) !== captured.mapping ||
+        !isDeepStrictEqual(await projects(tx), captured.all)) return null;
+
+      const resolved = await originalItem(tx, row.ticket_ref);
+      if (row.item_id && resolved && resolved !== row.item_id) return null;
+      const itemId = row.item_id ?? resolved;
+      const [item] = itemId ? await locked(tx, q.select({ project: t.item.project_id }).from(t.item).where(eq(t.item.id, itemId))) : [];
+      if ((row.item_id && !item) || (item && item.project !== project.id)) return null;
+      if (await tickMessage(tx, team, row.ticket_ref, key)) return null;
+
+      const scope = captured.trusted && row.item_id && resolved && !waitsOnOwner(row) && !isProjectHeld(project)
+        ? { projectId: project.id, itemId: row.item_id } : null;
+      if (scope) await lockArchitectActivity(tx, team);
+      if (row.agent_id) await locked(tx, q.select({ id: t.agent.id }).from(t.agent).where(eq(t.agent.id, row.agent_id)));
+      const agent = await observeBuilder(tx, team, row.id, hint);
+      const now = new Date();
+      const finding = staleFinding(row, agent, now);
+      if (!finding || finding.stamp !== hint.stamp || agent?.id !== captured.agent?.id) throw new ObservationChanged();
+
+      const input = { team, role: "architect", from: TICK_FROM, kind: "message", ref: finding.ref, body: finding.body, clientKey: key } as const;
+      if (!scope || await automationRestriction(tx, team, "architect", scope, now)) {
+        const result = await sendRoleMessage(tx, input);
+        if (!result.created) throw new MessageKeyConflict("Message key conflict");
+        return result.message.id;
+      }
+      const created = await recordArchitectMessage(tx, "stale-builder", `${row.id}@${agent?.heartbeat_at ?? row.launched_at}`,
+        { ...input, ...scope, intent: "work" });
+      if (!created) return null;
+      const id = await tickMessage(tx, team, row.ticket_ref, key);
+      if (!id) throw new AppError("Missing stale builder message");
+      return id;
+    });
+  } catch (error) {
+    if (error instanceof ObservationChanged) return null;
+    // A legacy sender may have won since the key check. Inspect the winner only after
+    // rolling back the transaction, including the event and revision.
+    if (error instanceof MessageKeyConflict && await tickMessage(store, team, hint.ref, key)) return null;
+    throw error;
+  }
+}
+
 /**
  * What needs the team's architect, from the store only: builders gone quiet, flake tickets nobody is fixing, and
  * member projects with nothing in flight whose top item would dispatch today. A paused or archived member is skipped (OS-134). An unknown team throws.
@@ -65,23 +266,10 @@ export async function tickFindings(db: Database | Store, team: string, now: Date
 
   // A `building` row (stored `launched`) whose builder has not beaten for an hour.
   for (const row of teamLive) {
-    if (row.status !== "launched") continue;
-    // Only T3 builders beat or launch today: the store still holds `building` rows from the launchers retired in October
-    // (omnishell, none), whose stored ticket refs are free text, and they would be reported stale forever (OS-82).
-    if (row.launcher !== T3_LAUNCHER) continue;
+    if (!isBuilder(row)) continue;
     const agent = row.agent_id ? await getAgent(s, row.agent_id) : null;
-    const at = agent ? agent.heartbeat_at : row.launched_at;
-    if (!olderThan(at, now, TICK_STALE_MS)) continue;
-    const mins = Math.floor((now.getTime() - Date.parse(at!)) / 60_000);
-    const quiet = agent
-      ? `its builder ${agent.id} has given no heartbeat for ${mins} minutes (last ${at})`
-      : `it launched ${mins} minutes ago (${at}) and no builder has checked in`;
-    out.push({
-      kind: "stale-builder",
-      ref: row.ticket_ref,
-      stamp: `building@${at}`,
-      body: `${row.ticket_ref} is building but ${quiet}; check its thread (spinoff row ${row.id}).`,
-    });
+    const finding = staleFinding(row, agent, now);
+    if (finding) out.push(finding);
   }
 
   for (const project of members) {

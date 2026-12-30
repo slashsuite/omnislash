@@ -64,7 +64,7 @@ import { runRoleTick, type TickBackend } from "./role-tick.ts";
 import { homeTeamOf } from "../dev-folders.ts";
 import { memberCheckoutOf } from "../team-home.ts";
 import { storeInboxBackend } from "./inbox.ts";
-import { tickFindings } from "../role-tick.ts";
+import { recordStaleBuilder, tickFindings } from "../role-tick.ts";
 import { parseJsonMap, storeConflictSource } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
 import { settingFor } from "../settings.ts";
 import { finishScheduledJobRun, tickScheduledJobs } from "../scheduled-jobs.ts";
@@ -821,6 +821,7 @@ export function storeTickBackend(store: Database | Store): TickBackend {
     teams: () => team.list(),
     checkouts: async () => parseJsonMap(await settingFor(store, "repo_checkouts")),
     findings: (name, usage) => tickFindings(store, name, new Date(), usage),
+    staleBuilder: (name, hint) => recordStaleBuilder(store, name, hint),
     conflicts: async () => storeConflictSource(store),
     night: () => readNightLock(store),
     // OS-311: the scheduled jobs straight on the store.

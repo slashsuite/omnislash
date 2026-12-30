@@ -1970,6 +1970,13 @@ async function route(
       }
     }
     // A role's start brief and successor note (`ob role brief`, `ob role note`, OS-55).
+    if (third === "tick" && segments[3] === "stale-builder" && segments.length === 4 && method === "POST") {
+      const body = await readJsonAsSent(req, MAX_BODY_BYTES);
+      if (url.searchParams.size || Object.keys(body).length !== 2 || typeof body.ref !== "string" || typeof body.stamp !== "string") {
+        bad("expected exactly 'ref' and 'stamp'");
+      }
+      return json(await h.staleBuilder(store, second, { ref: body.ref, stamp: body.stamp }));
+    }
     if (third === "tick" && segments.length === 3 && method === "GET") {
       return json(await h.roleTickFindings(store, second, url.searchParams.get("usage")));
     }

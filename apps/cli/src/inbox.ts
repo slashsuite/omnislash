@@ -167,6 +167,8 @@ export async function deferArchitectMessage(store: Store, input: ArchitectMessag
   });
 }
 
+export class MessageKeyConflict extends AppError {}
+
 /** The caller has already checked eligibility. Only the event identity can deduplicate work. */
 export async function recordArchitectMessage(store: Store, source: string, transition: string,
   input: ArchitectMessageInput & { intent: "work" | "direct" }) {
@@ -174,7 +176,7 @@ export async function recordArchitectMessage(store: Store, source: string, trans
   if (input.intent !== "work" && input.intent !== "direct") throw new UsageError("Invalid work intent");
   await validateMessage(store, input);
   return recordArchitectWork(store, input.team, source, transition, async tx => {
-    if (!await insertMessage(tx, input, { intent: input.intent, ...scope })) throw new AppError("Message key conflict");
+    if (!await insertMessage(tx, input, { intent: input.intent, ...scope })) throw new MessageKeyConflict("Message key conflict");
   }, scope);
 }
 
