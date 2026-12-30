@@ -1435,6 +1435,13 @@ exports[`DB migration safety-net (097) schema fingerprint is stable (golden the 
       "pk": 0,
       "type": "TEXT",
     },
+    {
+      "dflt": null,
+      "name": "stale_occurrence",
+      "notnull": 0,
+      "pk": 0,
+      "type": "TEXT",
+    },
   ],
   "archive_role_run": [
     {
@@ -6569,6 +6576,13 @@ exports[`DB migration safety-net (097) schema fingerprint is stable (golden the 
     {
       "dflt": null,
       "name": "item_id",
+      "notnull": 0,
+      "pk": 0,
+      "type": "TEXT",
+    },
+    {
+      "dflt": null,
+      "name": "stale_occurrence",
       "notnull": 0,
       "pk": 0,
       "type": "TEXT",

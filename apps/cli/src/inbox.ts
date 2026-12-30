@@ -88,7 +88,9 @@ type ArchitectMessageInput = RoleMessageInput & {
   intent: Intent;
 } & ({ projectId: string; itemId?: string } | { projectId?: undefined; itemId?: undefined });
 
-async function insertMessage(s: Store, input: RoleMessageInput, metadata?: Pick<ArchitectMessageInput, "intent" | "projectId" | "itemId">) {
+async function insertMessage(s: Store, input: RoleMessageInput, metadata?: {
+  intent?: Intent; projectId?: string; itemId?: string; staleOccurrence?: string;
+}) {
   const t = s.t.roleMessage;
   const inserted = (await s.q
     .insert(t)
@@ -104,6 +106,7 @@ async function insertMessage(s: Store, input: RoleMessageInput, metadata?: Pick<
       architect_intent: metadata?.intent ?? null,
       project_id: metadata?.projectId ?? null,
       item_id: metadata?.itemId ?? null,
+      stale_occurrence: metadata?.staleOccurrence ?? null,
     })
     .onConflictDoNothing()
     .returning(messageFields(t))) as RoleMessage[];
@@ -168,6 +171,14 @@ export async function deferArchitectMessage(store: Store, input: ArchitectMessag
 }
 
 export class MessageKeyConflict extends AppError {}
+
+/** Only the locked tick observation can bind a new alert. Never update a competing sender's row. */
+export async function insertStaleAlert(tx: Store, input: RoleMessageInput, occurrence: string | null) {
+  await validateMessage(tx, input);
+  const created = await insertMessage(tx, input, occurrence ? { staleOccurrence: occurrence } : undefined);
+  if (!created) throw new MessageKeyConflict("Message key conflict");
+  return created.id;
+}
 
 /** The caller has already checked eligibility. Only the event identity can deduplicate work. */
 export async function recordArchitectMessage(store: Store, source: string, transition: string,

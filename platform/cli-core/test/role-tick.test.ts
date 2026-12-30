@@ -23,7 +23,7 @@ import type { ApiTransport } from "../../../apps/cli/src/api/client.ts";
 import { getConfig, setConfig } from "../../../apps/cli/src/config.ts";
 import { addTeam, moveProject } from "../../../apps/cli/src/team.ts";
 import { ADMIN_TOKEN, scopedUser, withScopedApi } from "./scoped-api-harness.ts";
-import { architectActivity } from "../../../apps/cli/src/architect-activity.ts";
+import { architectActivity, updateArchitectPolicy } from "../../../apps/cli/src/architect-activity.ts";
 import { createItem, getItem } from "../../../apps/cli/src/items.ts";
 import { PRIORITY_CRITICAL, PRIORITY_FLAKE, PRIORITY_HIGH, PRIORITY_MEDIUM } from "../../../apps/cli/src/priority.ts";
 import { setTodayRank } from "../../../apps/cli/src/workflow.ts";
@@ -238,9 +238,10 @@ async function linkedBuilder(store: Store, repo: string) {
   return { id, ref, stamp: `building@${heartbeat}` };
 }
 
-async function linkedStaleBuilder(h: Harness) {
+async function linkedStaleBuilder(h: Harness, held = false) {
   const f = t3();
   const { id, ref, stamp } = await linkedBuilder(h.store, "tickp");
+  if (held) await updateArchitectPolicy(h.store, "t", { restartLocked: true });
   const until = new Date(Date.now() + 60 * MIN).toISOString();
   lock(`${until}\n`);
   const first = await h.run(["role", "tick"]);
@@ -248,6 +249,16 @@ async function linkedStaleBuilder(h: Harness) {
   expect(first.out).toContain(`role tick t: wrote #1 stale-builder ${ref}`);
   expect(first.out).toContain("1 unread kept, nothing started or sent");
   expect(f.launches).toHaveLength(0);
+  if (held) {
+    expect((await architectActivity(h.store, "t")).revision).toBe(0);
+    expect(await messages(h.store)).toMatchObject([{ architect_intent: null, project_id: null, item_id: null }]);
+    await updateArchitectPolicy(h.store, "t", { restartLocked: false });
+    const retry = await h.run(["role", "tick"]);
+    expect(retry.code).toBe(0);
+    expect(retry.out).not.toContain("wrote");
+    expect(retry.out).toContain("1 unread kept, nothing started or sent");
+    expect(f.launches).toHaveLength(0);
+  }
   expect((await architectActivity(h.store, "t")).revision).toBe(1);
   expect(await messages(h.store)).toMatchObject([{
     client_key: `tick:t:stale-builder:${ref}:${stamp}`, read_at: null, architect_intent: "work", project_id: "tickp", item_id: id,
@@ -264,6 +275,9 @@ async function linkedStaleBuilder(h: Harness) {
 
 test("linked stale alert survives the night and delivers once locally", async () => linkedStaleBuilder(await local()));
 test("linked stale alert survives the night and delivers once over the API", () => withApi(linkedStaleBuilder), 60_000);
+
+test("a held alert counts without a second write locally", async () => linkedStaleBuilder(await local(), true));
+test("a held alert counts without a second write over the API", () => withApi(h => linkedStaleBuilder(h, true)), 60_000);
 
 describe("ob role tick, locally", () => {
   test("no unread rows and no findings: one line, exit 0, zero seam calls, no row", async () => {
@@ -539,7 +553,7 @@ test("only the scoped stale write can record work, with exactly the two lookup h
     for (const body of [
       null, [], {}, { ref }, { stamp }, { stamp, ref: 1 }, { stamp, ref: " " }, { ref, stamp: null },
       { ref, stamp: "building@invalid" }, { ref, stamp: "building@2024-02-31T00:00:00Z" },
-      ...["actor", "body", "from", "now", "intent", "scope", "projectId", "itemId", "usage", "context"].map(k => ({ ...hint, [k]: "forged" })),
+      ...["actor", "body", "from", "now", "intent", "scope", "projectId", "itemId", "usage", "context", "stale_occurrence", "staleOccurrence"].map(k => ({ ...hint, [k]: "forged" })),
     ]) expect((await post(body)).status).toBe(400);
     expect(await post({ ref, stamp: `building@${ago(65)}` })).toMatchObject({ status: 200, body: { id: null } });
     expect(await messages(store)).toEqual([]);

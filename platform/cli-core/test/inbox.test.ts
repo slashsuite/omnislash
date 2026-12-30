@@ -177,7 +177,7 @@ test("public inbox ignores intent and scope and returns only legacy fields, incl
     const post = (body: unknown) => call(path, { token, method: "POST", body });
     const input = { role: "architect", from: "owner", body: "Check this", kind: "message" } as const;
     const sent = await post({
-      ...input, client_key: "public", intent: "direct", architect_intent: "direct", architectIntent: "direct",
+      ...input, client_key: "public", stale_occurrence: "forged", staleOccurrence: "forged", intent: "direct", architect_intent: "direct", architectIntent: "direct",
       project_id: "alpha", item_id: "42", projectId: "alpha", itemId: "42", scope: { projectId: "alpha" },
     });
     expect(sent.status).toBe(201);
@@ -186,6 +186,9 @@ test("public inbox ignores intent and scope and returns only legacy fields, incl
       body: input.body, client_key: "public", created_at: expect.any(String), read_at: null, read_by: null, withdrawn_at: null,
     };
     expect(sent.body).toEqual({ created: true, message: legacy });
+    expect(await store.q.select().from(store.t.roleMessage)).toMatchObject([{ stale_occurrence: null }]);
+    await store.q.update(store.t.roleMessage).set({ stale_occurrence: "private" });
+    expect((await post({ ...input, client_key: "public" })).body).toEqual({ created: false, message: legacy });
     expect(await readArchitectMessage(store, "t", sent.body.message.id)).toEqual({
       ...legacy, intent: null, projectId: null, itemId: null, scopeState: "legacy",
     });

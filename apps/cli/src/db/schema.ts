@@ -180,6 +180,7 @@ export const roleMessage = sqliteTable("role_message", {
 	architect_intent: text("architect_intent"),
 	project_id: text("project_id"),
 	item_id: text("item_id"),
+	stale_occurrence: text("stale_occurrence"),
 },
 (table) => [
 	uniqueIndex("idx_role_message_client_key").on(table.client_key),

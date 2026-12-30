@@ -1,9 +1,11 @@
 // Moving projects between two real Postgres databases: export, import, verify and archive, end to end.
 // Real local clusters over a unix socket (the harness in apps/cli/test/pg), no network, no live database.
 import { expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { recordStaleBuilder } from "../../../apps/cli/src/role-tick.ts";
+import { updateArchitectPolicy } from "../../../apps/cli/src/architect-activity.ts";
 import { openStore, type Store } from "../../../apps/cli/src/db/store.ts";
 import { archiveMove, exportMove, importMove, MOVED_TABLES, verifyMove } from "../../../apps/cli/src/project-move.ts";
 import { leaseRealPgDb } from "../../../apps/cli/test/pg/real-schema.ts";
@@ -140,6 +142,53 @@ test("two work projects move to an empty server whole, and the personal one stay
     expect(Number(fresh[0]!.id)).toBeGreaterThan(901);
     const build = await target.run(`INSERT INTO spinoff (ticket_ref, repo, branch, worktree, mode, brief, status, request_at) VALUES ('ALP-2', 'alpha', 'b', '/w', 'interactive', 'x', 'landed', '${NOW}') RETURNING id`);
     expect(Number(build[0]!.id)).toBeGreaterThan(70);
+  } finally {
+    await done(source, target);
+  }
+}, 120_000);
+
+test("a move strips pending authority from the files, imported alert and source archive", async () => {
+  const source = await db();
+  const target = await db();
+  try {
+    await seed(source);
+    const at = "2020-01-01T00:00:00Z";
+    const hint = { ref: "ALP-1", stamp: `building@${at}` };
+    await source.run("UPDATE project SET status = 'active' WHERE id = 'alpha'");
+    await source.run(`UPDATE spinoff SET status = 'launched', launcher = 't3', launched_at = '${at}' WHERE id = 70`);
+    await updateArchitectPolicy(source.store, "crew", { restartLocked: true });
+    const id = await recordStaleBuilder(source.store, "crew", hint);
+    expect(id).toBeNumber();
+    expect(await source.run(`SELECT stale_occurrence FROM role_message WHERE id = ${id}`)).toEqual([{ stale_occurrence: expect.any(String) }]);
+    await source.run("UPDATE spinoff SET status = 'landed' WHERE id = 70");
+    await source.run("UPDATE project SET status = 'moving' WHERE id = 'alpha'");
+    const out = scratch();
+    await exportMove(source.store, ["alpha", "beta"], out);
+    const manifestPath = join(out, "manifest.json");
+    const mailPath = join(out, "role_message.json");
+    const text = readFileSync(manifestPath, "utf8");
+    const mail = readFileSync(mailPath, "utf8");
+    expect(text).not.toContain("stale_occurrence");
+    expect(mail).not.toContain("stale_occurrence");
+    const forged = JSON.parse(text);
+    forged.tables.role_message.columns.push("stale_occurrence");
+    writeFileSync(manifestPath, JSON.stringify(forged));
+    await expect(importMove(target.store, out)).rejects.toThrow("private role_message");
+    writeFileSync(manifestPath, text);
+    const rows = JSON.parse(mail);
+    rows[0].stale_occurrence = "forged";
+    writeFileSync(mailPath, JSON.stringify(rows));
+    await expect(importMove(target.store, out)).rejects.toThrow("private role_message");
+    writeFileSync(mailPath, mail);
+    expect((await importMove(target.store, out)).ok).toBe(true);
+    expect((await archiveMove(source.store, manifestPath)).ok).toBe(true);
+    expect(await source.run(`SELECT stale_occurrence FROM archive_role_message WHERE id = ${id}`)).toEqual([{ stale_occurrence: null }]);
+    expect(await source.run(`SELECT id FROM role_message WHERE id = ${id}`)).toEqual([]);
+    await target.run("UPDATE spinoff SET status = 'launched' WHERE id = 70");
+    expect(await recordStaleBuilder(target.store, "crew", hint)).toBeNull();
+    expect(await target.run(`SELECT stale_occurrence, architect_intent FROM role_message WHERE id = ${id}`))
+      .toEqual([{ stale_occurrence: null, architect_intent: null }]);
+    expect(await target.run("SELECT * FROM architect_event")).toEqual([]);
   } finally {
     await done(source, target);
   }

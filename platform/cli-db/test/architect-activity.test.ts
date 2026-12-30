@@ -55,6 +55,7 @@ const register = (s: Store, at: string) => s.q.insert(s.t.agent).values({
   id: "quiet", ticket: ref, status: "working", started_at: start, heartbeat_at: at, ttl_s: 3600,
 });
 const pause = (s: Store) => sendRoleMessage(s, { ...legacyTick, role: "sentinel", clientKey: "conflict:1:2:loser:1" });
+const activeHold = { start: "2020-01-01T00:00:00Z", end: "2099-01-01T00:00:00Z" };
 const alert = (s: Store) => recordStaleBuilder(s, "alpha", hint);
 async function seedLaunch(s: Store) {
   await seedProjects(s);
@@ -126,11 +127,13 @@ async function upgrade<M extends { tag: string }>(chain: M[], migrate: (steps: M
   await query(`INSERT INTO archive_role_message (team, role, body, archived_at) VALUES ('alpha', 'architect', 'keep', '${start}')`);
   const [mail] = await query("SELECT * FROM role_message");
   const [archive] = await query("SELECT * FROM archive_role_message");
+  expect(chain[index + 2]?.tag).toBe("0055_stale_occurrence");
+  await migrate(chain.slice(0, index + 2));
   await migrate(chain);
   await migrate(chain);
   expect(await query("SELECT * FROM role_run")).toEqual(before);
   expect(await query("SELECT * FROM architect_activity")).toEqual([]);
-  const legacy = { architect_intent: null, project_id: null, item_id: null };
+  const legacy = { architect_intent: null, project_id: null, item_id: null, stale_occurrence: null };
   expect(await query("SELECT * FROM role_message")).toEqual([{ ...mail as object, ...legacy, read_at: null }]);
   expect(await query("SELECT * FROM archive_role_message")).toEqual([{ ...archive as object, ...legacy }]);
 }
@@ -482,6 +485,158 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
       expect(await listRoleMessages(b, "alpha", "architect")).toHaveLength(2);
     }), spawnBudget(3));
 
+  for (const release of ["clear", "exception"] as const) {
+    test(`held stale alert counts once on ${release} across reconnect and competing retries`, () => fixture(async (a, b, reopen) => {
+      await seedLaunch(a);
+      if (release === "clear") await register(a, start);
+      await updateArchitectPolicy(a, "alpha", { hold: activeHold });
+      const id = await alert(a);
+      expect(id).toBeNumber();
+      const messages = await listRoleMessages(b, "alpha", "architect");
+      expect(messages).toHaveLength(1);
+      expect(await readArchitectMessage(b, "alpha", id!)).toMatchObject({
+        intent: null, projectId: null, itemId: null, scopeState: "legacy",
+      });
+      expect(await reportArchitectIdle(b, "alpha", 0)).toBe("accepted");
+      expect(await alert(b)).toBeNull();
+      await updateArchitectPolicy(a, "alpha", {
+        hold: release === "clear" ? null : { ...activeHold, exceptions: [ticket] }, restartLocked: true,
+      });
+      expect(await alert(b)).toBeNull();
+      expect((await architectActivity(b, "alpha")).idle).toBe(true);
+      await updateArchitectPolicy(a, "alpha", { restartLocked: false });
+      expect(await Promise.all([alert(a), alert(b)])).toEqual([null, null]);
+      expect(await architectActivity(b, "alpha")).toEqual({ revision: 1, idleRevision: 0, idle: false });
+      expect(await reportArchitectIdle(a, "alpha", 0)).toBe("conflict");
+      expect(await reportArchitectIdle(b, "alpha", 1)).toBe("accepted");
+      const db = await reopen();
+      expect(await alert(db)).toBeNull();
+      expect(await architectActivity(db, "alpha")).toEqual({ revision: 1, idleRevision: 1, idle: true });
+      expect(await listRoleMessages(db, "alpha", "architect", { all: true })).toEqual(messages);
+      expect(await readArchitectMessage(db, "alpha", id!)).toEqual({
+        ...messages[0]!, ...ticket, intent: "work", scopeState: "valid",
+      });
+      expect(await db.q.select().from(db.t.architectEvent)).toEqual([{ team: "alpha", source: "stale-builder", transition: `1@${start}` }]);
+    }), spawnBudget(3));
+  }
+
+  for (const action of ["read", "withdraw"] as const) {
+    test(`${action} wins a race with promotion without advancing the revision`, () => fixture(async (a, b) => {
+      await seedLaunch(a);
+      await updateArchitectPolicy(a, "alpha", { hold: activeHold });
+      const id = await alert(a);
+      await updateArchitectPolicy(a, "alpha", { hold: null });
+      const change = async () => {
+        if (action === "read") await markRoleMessagesRead(b, "alpha", "architect", [id!], "run");
+        else await b.q.update(b.t.roleMessage).set({ withdrawn_at: end });
+      };
+      // SQLite serializes writes before observation. PostgreSQL can lose the claim after it.
+      expect(await alert(kind === "postgres" ? aroundSnapshot(a, "after", change) : beforeWrite(a, change))).toBeNull();
+      expect(await alert(b)).toBeNull();
+      expect(await listRoleMessages(a, "alpha", "architect")).toEqual([]);
+      expect(await readArchitectMessage(b, "alpha", id!)).toMatchObject({ intent: null, scopeState: "legacy" });
+      expect(await architectActivity(a, "alpha")).toEqual(empty);
+      expect(await a.q.select().from(a.t.architectEvent)).toEqual([]);
+    }), spawnBudget(3));
+  }
+
+  test("a failed promotion rolls back the claim, event and revision together", () => fixture(async (a, b) => {
+    await seedLaunch(a);
+    await updateArchitectPolicy(a, "alpha", { restartLocked: true });
+    const id = await alert(a);
+    const before = await b.q.select().from(b.t.roleMessage);
+    await updateArchitectPolicy(a, "alpha", { restartLocked: false });
+    const abort: Store = { ...a, txn: (what, body) => a.txn(what, async tx => {
+      await body(tx);
+      expect((await readArchitectMessage(tx, "alpha", id!))?.intent).toBe("work");
+      throw new Error("abort promotion");
+    }) };
+    await expect(alert(abort)).rejects.toThrow("abort promotion");
+    expect(await b.q.select().from(b.t.roleMessage)).toEqual(before);
+    expect(await b.q.select().from(b.t.architectEvent)).toEqual([]);
+    expect(await architectActivity(b, "alpha")).toEqual(empty);
+    expect(await alert(b)).toBeNull();
+    expect((await architectActivity(a, "alpha")).revision).toBe(1);
+    expect(await a.q.select().from(a.t.roleMessage)).toMatchObject([{ id, stale_occurrence: null }]);
+  }), spawnBudget(3));
+
+  test("promotion checks the original occurrence, ownership and scope at observation", () => fixture(async (a, b) => {
+    await seedLaunch(a);
+    await register(a, start);
+    await updateArchitectPolicy(a, "alpha", { hold: activeHold });
+    const id = await alert(a);
+    await updateArchitectPolicy(a, "alpha", { hold: null });
+    const { q, t } = b;
+    async function pending() {
+      expect(await alert(a)).toBeNull();
+      expect((await architectActivity(b, "alpha")).revision).toBe(0);
+    }
+    await q.update(t.project).set({ team_name: "beta" }).where(eq(t.project.id, "first"));
+    await pending();
+    await q.update(t.project).set({ team_name: "alpha", status: "paused" }).where(eq(t.project.id, "first"));
+    await pending();
+    await q.update(t.project).set({ status: "active" });
+    await q.update(t.item).set({ project_id: "second" }).where(eq(t.item.id, "42"));
+    await q.update(t.spinoff).set({ repo: "second" });
+    await pending();
+    await q.update(t.item).set({ project_id: "first" }).where(eq(t.item.id, "42"));
+    await q.update(t.spinoff).set({ repo: "first", item_id: "43" });
+    await q.update(t.itemRef).set({ item_id: "43" });
+    await pending();
+    await q.update(t.itemRef).set({ item_id: "42" });
+    await q.update(t.spinoff).set({ item_id: "42", verdict: "needs-human" });
+    await pending();
+    await q.update(t.spinoff).set({ verdict: null, status: "landed" });
+    await pending();
+    await q.update(t.spinoff).set({ status: "launched", launched_at: end });
+    await pending();
+    await q.update(t.spinoff).set({ launched_at: start });
+    await q.update(t.agent).set({ heartbeat_at: end });
+    await pending();
+    await q.delete(t.agent); // Same key via launch time, but no heartbeat.
+    await pending();
+    await register(b, start);
+    await q.insert(t.spinoff).values({ ...launch, branch: "other" });
+    await pending();
+    await q.delete(t.spinoff).where(eq(t.spinoff.branch, "other"));
+    await pause(b);
+    await pending();
+    await sendRoleMessage(b, { ...legacyTick, role: "sentinel", clientKey: "resume:1:2:1" });
+    // A fully restored assignment is indistinguishable from continuous ownership.
+    expect(await alert(a)).toBeNull();
+    expect((await readArchitectMessage(b, "alpha", id!))?.intent).toBe("work");
+    expect((await architectActivity(b, "alpha")).revision).toBe(1);
+  }), spawnBudget(3));
+
+  test("a forged key, malformed binding or replacement row cannot inherit a held alert", () => fixture(async (a, b) => {
+    await seedLaunch(a);
+    await updateArchitectPolicy(a, "alpha", { hold: activeHold });
+    const { q, t } = b;
+    const forged = { ...legacyTick, stale_occurrence: "fake", staleOccurrence: "fake" };
+    await sendRoleMessage(a, forged);
+    expect(await alert(a)).toBeNull();
+    expect(await q.select().from(t.roleMessage)).toMatchObject([{ stale_occurrence: null }]);
+    await updateArchitectPolicy(a, "alpha", { hold: null });
+    expect(await alert(a)).toBeNull();
+    await q.delete(t.roleMessage);
+    await updateArchitectPolicy(a, "alpha", { hold: activeHold });
+    await alert(a);
+    const [held] = await q.select().from(t.roleMessage);
+    const binding = held!.stale_occurrence!;
+    expect(binding).toBeString();
+    await updateArchitectPolicy(a, "alpha", { hold: null });
+    for (const stale_occurrence of ["{", binding.replace(/^\[1,/, "[2,")]) {
+      await q.update(t.roleMessage).set({ stale_occurrence });
+      expect(await alert(a)).toBeNull();
+    }
+    await q.update(t.roleMessage).set({ stale_occurrence: binding });
+    await q.delete(t.spinoff);
+    await q.insert(t.spinoff).values(launch);
+    expect(await alert(a)).toBeNull();
+    expect(await architectActivity(a, "alpha")).toEqual(empty);
+    expect(await q.select().from(t.architectEvent)).toEqual([]);
+  }), spawnBudget(3));
+
   test("read legacy mail stays ordinary and unrelated key conflicts fail",
     () => fixture(async (a, b) => {
       await seedLaunch(a);
@@ -550,7 +705,6 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
     () => fixture(async (a, b) => {
       await seedLaunch(a);
       const { q, t } = a;
-      const window = { start: "2020-01-01T00:00:00Z", end: "2099-01-01T00:00:00Z" };
       let n = 0;
       async function check(intent: "work" | null) {
         const at = new Date(Date.parse(start) + ++n).toISOString();
@@ -574,14 +728,15 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
       await q.update(t.project).set({ status: "paused" });
       await check(null);
       await q.update(t.project).set({ status: "active" });
-      await updateArchitectPolicy(a, "alpha", { hold: { ...window, exceptions: [whole] } });
+      expect((await q.select().from(t.roleMessage)).every(m => m.stale_occurrence === null)).toBe(true);
+      await updateArchitectPolicy(a, "alpha", { hold: { ...activeHold, exceptions: [whole] } });
       await check(null);
-      await updateArchitectPolicy(a, "alpha", { hold: { ...window, exceptions: [ticket] }, restartLocked: true });
+      await updateArchitectPolicy(a, "alpha", { hold: { ...activeHold, exceptions: [ticket] }, restartLocked: true });
       await check(null);
       expect(await architectActivity(b, "alpha")).toEqual(empty);
       await updateArchitectPolicy(a, "alpha", { restartLocked: false });
       await check("work");
-      await updateArchitectPolicy(a, "alpha", { hold: { ...window, exceptions: [{ projectId: "first" }] } });
+      await updateArchitectPolicy(a, "alpha", { hold: { ...activeHold, exceptions: [{ projectId: "first" }] } });
       await check("work");
       expect((await architectActivity(b, "alpha")).revision).toBe(2);
     }), spawnBudget(3));

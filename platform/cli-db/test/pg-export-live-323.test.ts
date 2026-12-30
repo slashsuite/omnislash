@@ -55,6 +55,10 @@ describe("the export against a real Postgres 17 (323)", () => {
 			 ('c', 'task', 'large', ?, 'done', NULL, 3, ?, ?)`,
 			[now, now, now, now, "x".repeat(500000), now, now],
 		);
+		db.run(`INSERT INTO project_group (name, created_at) VALUES ('crew', ?)`, [now]);
+		db.run(`INSERT INTO role_message (id, team, role, from_actor, kind, body, created_at, stale_occurrence)
+			VALUES (77, 'crew', 'architect', 'tick', 'message', 'held', ?, 'private')`, [now]);
+		db.run(`INSERT INTO archive_role_message (body, archived_at, stale_occurrence) VALUES ('old', ?, 'private')`, [now]);
 		// Ids well past 1, so a sequence that was not re-set collides on the very next insert.
 		db.run(`INSERT INTO tag (id, name) VALUES (7, 'alpha'), (4100, 'omega')`);
 		db.run(`INSERT INTO item_tag (item_id, tag_id) VALUES ('a', 7), ('b', 4100)`);
@@ -128,6 +132,15 @@ describe("the export against a real Postgres 17 (323)", () => {
 		expect(String((rows[2] as { body: string }).body)).toHaveLength(500000);
 		const events = await pg.query(`SELECT payload FROM event WHERE id = 5000`);
 		expect(events[0]!.payload).toBe('{"k":"v ✈"}');
+	}, 60_000);
+
+	test("copy and verification exclude pending authority from live and archived mail", async () => {
+		expect((await load()).ok).toBe(true);
+		expect(await pg.query("SELECT id, body, stale_occurrence FROM role_message")).toEqual([{ id: 77, body: "held", stale_occurrence: null }]);
+		expect(await pg.query("SELECT body, stale_occurrence FROM archive_role_message")).toEqual([{ body: "old", stale_occurrence: null }]);
+		expect((await load({ verifyOnly: true })).ok).toBe(true);
+		await pg.query("UPDATE role_message SET body = 'changed'");
+		expect((await load({ verifyOnly: true })).ok).toBe(false);
 	}, 60_000);
 
 	test("the foreign keys still resolve, which is why the ids were inserted rather than regenerated", async () => {
