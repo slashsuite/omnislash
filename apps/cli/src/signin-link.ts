@@ -1,10 +1,9 @@
 import { createHash, randomBytes } from "node:crypto";
-import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { Store } from "./db/store.ts";
 import { digest } from "./jasper-signin.ts";
-import { timeoutFromEnv } from "./deadline.ts";
+import { googleIssuer as issuer, signinOwner, withSigninOwnership } from "./signin-ownership.ts";
 
-const issuer = "https://accounts.google.com";
 const opaque = () => randomBytes(32).toString("base64url");
 type Role = "work" | "proposed";
 type Proof = { subject: string; email: string; expires: number; verified: number };
@@ -28,8 +27,7 @@ function challenge(role: Role) {
   return { request, verifier };
 }
 
-// Test-only. Before activation legacy enrollment must also serialize and check
-// reservations. A later legacy upsert can still create a second owner today.
+// Test-only. Personal sign-in and linking remain disabled.
 export function signinLink(store: Store, { clientId, domain, exchange }: Provider, clock = Date.now) {
   requireLink(clientId && domain);
   const { signinSession: sessions, signinPerson: people, signinIdentity: identities } = store.t;
@@ -149,36 +147,18 @@ export function signinLink(store: Store, { clientId, domain, exchange }: Provide
     requireLink(work && proposed && a.confirmation && confirmation === a.confirmation);
     a.confirming = true;
     delete a.confirmation;
-    const reserve = async (q: Query) => {
-      await check(id, a, q, store.kind === "postgres");
-      const subjects = [work.subject, proposed.subject];
-      const legacy = await q.select().from(people).where(inArray(people.google_sub, subjects));
-      requireLink(legacy.length === 1 && legacy[0]?.id === a.owner.person.id);
-      const reserved = await q.select().from(identities).where(and(
-        eq(identities.issuer, issuer), inArray(identities.subject, subjects)));
-      requireLink(reserved.every(r => r.subject === work.subject &&
-        r.person_id === a.owner.person.id && r.revoked_at === null));
-      fresh(id, a);
-      await q.insert(identities).values({
-        issuer, subject: proposed.subject, person_id: a.owner.person.id,
-        verified_email: proposed.email, verified_at: new Date(proposed.verified).toISOString(),
-      });
-      fresh(id, a);
-    };
     try {
-      if (store.kind === "sqlite") {
-        await store.txn("Reserve sign-in", tx => reserve(tx.q));
-      } else {
-        type Pg = Query & { execute(statement: SQL): Promise<unknown> };
-        const pg = store.q as unknown as { transaction(fn: (q: Pg) => Promise<void>): Promise<void> };
-        await pg.transaction(async q => {
-          const timeout = timeoutFromEnv("OMNISLASH_STORE_TIMEOUT_MS", 30_000);
-          await q.select({ timeout: sql`value` }).from(sql`set_config('statement_timeout', ${timeout + "ms"}, true) as value`);
-          // Cover absent subjects as well as existing rows while legacy writers run.
-          await q.execute(sql`lock table ${people}, ${identities} in share row exclusive mode`);
-          await reserve(q);
+      await withSigninOwnership(store, async q => {
+        await check(id, a, q, store.kind === "postgres");
+        requireLink(await signinOwner(q, store.t, work.subject) === a.owner.person.id);
+        requireLink(await signinOwner(q, store.t, proposed.subject) === undefined);
+        fresh(id, a);
+        await q.insert(identities).values({
+          issuer, subject: proposed.subject, person_id: a.owner.person.id,
+          verified_email: proposed.email, verified_at: new Date(proposed.verified).toISOString(),
         });
-      }
+        fresh(id, a);
+      });
     } finally {
       attempts.delete(id);
     }

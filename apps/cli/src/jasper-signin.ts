@@ -1,7 +1,7 @@
 import { checkContent } from "./sensitive-check.ts";
 import { createHash } from "node:crypto";
-import { and, eq, gt, lte, sql } from "drizzle-orm";
-import { timeoutFromEnv } from "./deadline.ts";
+import { and, eq, gt, lte } from "drizzle-orm";
+import { signinOwner, withSigninOwnership } from "./signin-ownership.ts";
 import { isBusyFailure } from "./db/busy.ts";
 import { asStore, type Store } from "./db/store.ts";
 
@@ -13,30 +13,21 @@ export const SESSION_SECONDS = 12 * 3600;
 
 export async function createSigninSession(db: Db, person: Identity, token: string, now = Date.now()) {
   const store = asStore(db);
-  const insert = async (s: Pick<Store, "q" | "t">) => {
-    const { signinPerson: p, signinSession: sessions } = s.t;
+  const { google_sub, email, name, hd } = person;
+  return withSigninOwnership(store, async q => {
+    const { signinPerson: p, signinSession: sessions } = store.t;
+    await signinOwner(q, store.t, google_sub);
     const created_at = new Date(now).toISOString();
-    const profile = { email: person.email.toLowerCase(), name: person.name, hd: person.hd, last_signin_at: created_at };
-    const [row] = await s.q.insert(p).values({ google_sub: person.google_sub, created_at, ...profile })
+    const profile = { email: email.toLowerCase(), name, hd, last_signin_at: created_at };
+    const [row] = await q.insert(p).values({ google_sub, created_at, ...profile })
       .onConflictDoUpdate({ target: p.google_sub, set: profile }).returning({ id: p.id });
     if (!row) throw new Error("Sign-in person was not saved");
-    await s.q.delete(sessions).where(lte(sessions.expires_at, created_at));
-    await s.q.insert(sessions).values({
+    await q.delete(sessions).where(lte(sessions.expires_at, created_at));
+    await q.insert(sessions).values({
       token_sha256: digest(token), person_id: row.id, created_at,
       expires_at: new Date(now + SESSION_SECONDS * 1000).toISOString(),
     });
     return row.id as number;
-  };
-  if (store.kind !== "postgres" || person.google_sub !== "jasper-smoke")
-    return store.txn("Jasper sign-in", insert);
-
-  // Store deadlines reject without cancelling the transaction. Wait for the
-  // actual commit or rollback before the runner can revoke this token.
-  const pg = store.q as unknown as { transaction(body: (q: Store["q"]) => Promise<number>): Promise<number> };
-  return pg.transaction(async q => {
-    const timeout = timeoutFromEnv("OMNISLASH_STORE_TIMEOUT_MS", 30_000);
-    await q.select({ timeout: sql`value` }).from(sql`set_config('statement_timeout', ${timeout + "ms"}, true) as value`);
-    return insert({ q, t: store.t });
   });
 }
 
