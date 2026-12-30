@@ -1,4 +1,4 @@
-import { AppShellAccount, Button, Caption, SegmentedControl, Stack } from "@slashsuite/ui-react";
+import { AppShellAccount, Button, Caption, Cluster, Pill, SegmentedControl, Stack } from "@slashsuite/ui-react";
 import { roleLine } from "../../lib/jasper-roles.ts";
 
 const pages = [
@@ -31,10 +31,30 @@ export function WorkspaceSwitch({ path, test, person }: Props) {
   );
 }
 
-export function ProjectAccount({ person, settings, retry }: {
+type AccountProps = {
   person: Props["person"] | null | undefined;
-  settings: { label: string; items: { label: string; href: string; selected: boolean }[] };
   retry?: (() => void) | undefined;
+};
+
+export function MobileAccount({ person, retry }: AccountProps) {
+  if (person) return <Pill icon="check">Signed in</Pill>;
+  if (retry) return (
+    <Cluster gap="xs">
+      <Pill tone="warn" icon="alert">Account check failed</Pill>
+      <Button onClick={retry}>Retry</Button>
+    </Cluster>
+  );
+  if (person === null) return (
+    <Cluster gap="xs">
+      <Caption>Signed out</Caption>
+      <Button variant="outline" href="/projects/sign-in">Sign in</Button>
+    </Cluster>
+  );
+  return <Caption>Checking account…</Caption>;
+}
+
+export function ProjectAccount({ person, settings, retry }: AccountProps & {
+  settings: { label: string; items: { label: string; href: string; selected: boolean }[] };
 }) {
   if (person) return (
     <AppShellAccount

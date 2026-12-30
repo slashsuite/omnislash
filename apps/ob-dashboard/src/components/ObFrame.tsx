@@ -5,7 +5,7 @@ import { LiveBadge } from "../../../../platform/dashboard-kit/src/components/Liv
 import type { ProjectGroup } from "../../../../platform/dashboard-kit/src/server/groups.ts";
 import { useTestWorkspace } from "../lib/use-test-workspace.ts";
 import { AlertBell } from "./AlertBell.tsx";
-import { ProjectAccount, projectLinks, WorkspaceSwitch } from "./jasper/JasperSidebar.tsx";
+import { MobileAccount, ProjectAccount, projectLinks, WorkspaceSwitch } from "./jasper/JasperSidebar.tsx";
 
 const FOCUS_PATH = "/focus";
 const WORK = ["Home", "Queue", "Timeline", "Alerts", "Overview"];
@@ -118,6 +118,7 @@ export function ObFrame({ children, groups, session, retry }: {
   }
   const settings = SETTINGS.map(page);
   const activeSetting = settings.find(item => item.selected);
+  const settingsLabel = activeSetting ? `Settings · ${activeSetting.label}` : "Settings";
   const pendingWorkspace = !projects && ((session === undefined && !retry) || (staff && remembered === undefined));
   const projectsHref = pendingWorkspace ? undefined : projectTest ? "/projects/test" : "/projects";
   return (
@@ -144,13 +145,18 @@ export function ObFrame({ children, groups, session, retry }: {
           ]}
           sidenavFooter={<>
             <Cluster gap="xs">
-              <Caption>{activeSetting ? `Settings · ${activeSetting.label}` : "Settings"}</Caption>
-              {retry && <Pill tone="warn" dot>Error</Pill>}
+              <Caption>{retry && activeSetting ? activeSetting.label : settingsLabel}</Caption>
+              {retry && <Pill tone="warn" icon="alert">Account error</Pill>}
             </Cluster>
             <ProjectAccount person={person} retry={retry} settings={{ label: "Settings", items: settings }} />
           </>}
         >
-          {(filtered || focusPage) && <p className="pb-4 text-sm wrap-anywhere lg:hidden">{teamLabel}</p>}
+          <div className="pb-4 text-sm wrap-anywhere lg:hidden">
+            <Cluster gap="xs" justify="between">
+              {(filtered || focusPage) && <Caption>{teamLabel}</Caption>}
+              <MobileAccount person={person} retry={retry} />
+            </Cluster>
+          </div>
           <DashboardTeam.Provider value={selectedTeam}>
             {projects || pathname === "/machine" ? children : <div className="max-w-[70rem]">{children}</div>}
           </DashboardTeam.Provider>

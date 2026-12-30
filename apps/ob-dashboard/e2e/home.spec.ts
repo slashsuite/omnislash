@@ -138,8 +138,10 @@ test("Home renders when optional account details are unavailable", async ({ page
   await page.route("**/_serverFn/**", route => route.abort());
   await openPage(page, "/");
   await expect(card(page, "Focus")).toBeVisible();
+  if (info.project.name === "phone") {
+    await expect(page.getByRole("main").getByText("Account check failed")).toBeVisible();
+  }
   const nav = await pagesNav(page, info);
-  await expect(nav.getByText("Error", { exact: true })).toBeVisible();
   await nav.getByRole("button", { name: "Account Lookup failed · Retry" }).click();
   await expect(nav.getByRole("link", { name: "All projects" })).toHaveAttribute("href", "/projects");
   await expect(nav.getByRole("link", { name: "Machine" })).toBeVisible();
