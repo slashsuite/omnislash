@@ -1,5 +1,5 @@
 import { useMatches, useNavigate, useRouterState } from "@tanstack/react-router";
-import { AppShell, AppShellBrand, Caption, Cluster, LinkProvider, type LinkAdapterProps, Pill, Select } from "@slashsuite/ui-react";
+import { AppShell, AppShellBrand, Caption, Cluster, LinkProvider, type LinkAdapterProps, Pill, Select, Text } from "@slashsuite/ui-react";
 import { createContext, useContext, type ChangeEvent, type ReactNode, useEffect, useSyncExternalStore } from "react";
 import { LiveBadge } from "../../../../platform/dashboard-kit/src/components/LiveBadge.tsx";
 import type { ProjectGroup } from "../../../../platform/dashboard-kit/src/server/groups.ts";
@@ -69,7 +69,8 @@ export function ObFrame({ children, groups, session, retry }: {
   const projects = /^\/projects(?:\/|$)/.test(pathname);
   const filtered = pathname === "/" || [...WORK, ...SETTINGS].some(label => pathname === "/" + label.toLowerCase());
   const focusPage = pathname === FOCUS_PATH;
-  const queryTeam = filtered || focusPage ? new URLSearchParams(searchStr).get("team") ?? undefined : undefined;
+  const showTeam = filtered || focusPage;
+  const queryTeam = showTeam ? new URLSearchParams(searchStr).get("team") ?? undefined : undefined;
   const saved = usePreference("dashboard.team");
   const team = queryTeam ?? (focusPage ? ALL_TEAMS : saved ?? ALL_TEAMS);
   const group = groups?.find(g => g.id === team);
@@ -145,15 +146,17 @@ export function ObFrame({ children, groups, session, retry }: {
           ]}
           sidenavFooter={<>
             <Cluster gap="xs">
-              <Caption>{retry && activeSetting ? activeSetting.label : settingsLabel}</Caption>
+              {person ? <Text strong>{settingsLabel}</Text> : (
+                <Caption>{retry && activeSetting ? activeSetting.label : settingsLabel}</Caption>
+              )}
               {retry && <Pill tone="warn" icon="alert">Account error</Pill>}
             </Cluster>
             <ProjectAccount person={person} retry={retry} settings={{ label: "Settings", items: settings }} />
           </>}
         >
           <div className="pb-4 text-sm wrap-anywhere lg:hidden">
-            <Cluster gap="xs" justify="between">
-              {(filtered || focusPage) && <Caption>{teamLabel}</Caption>}
+            <Cluster gap="xs" justify={showTeam ? "between" : "end"}>
+              {showTeam && <Caption>{teamLabel}</Caption>}
               <MobileAccount person={person} retry={retry} />
             </Cluster>
           </div>
