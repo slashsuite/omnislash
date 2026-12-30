@@ -409,6 +409,9 @@ test("the connected seam probes the exact group tool with the caller deadline", 
     inputSchema.patternProperties = { "^settled$": { const: true } };
     expect(await seam.supportsGrouping!(controller.signal)).toBe(false);
     delete inputSchema.patternProperties;
+    inputSchema.required = ["projectId"];
+    expect(await seam.supportsGrouping!(controller.signal)).toBe(false);
+    inputSchema.required = ["allProjects", "settled", "archived"];
     expect(await seam.supportsGrouping!(controller.signal)).toBe(true);
     name = "";
     await expect(seam.supportsGrouping!(controller.signal)).rejects.toThrow("deadline");

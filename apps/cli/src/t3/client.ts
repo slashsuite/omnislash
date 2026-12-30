@@ -751,7 +751,8 @@ export function supportsOpenThreads(tools: T3Tool[]) {
   const schema = tools.find(t => t.name === "t3_thread_list")?.inputSchema;
   if (!simpleSchema(schema, ["properties", "required", "additionalProperties"]) ||
     ("type" in schema && schema.type !== "object") ||
-    ("required" in schema && !(Array.isArray(schema.required) && schema.required.length === 0))) return false;
+    ("required" in schema && !(Array.isArray(schema.required) &&
+      schema.required.every(key => typeof key === "string" && (Object.hasOwn(openThreads, key) || key === "limit"))))) return false;
   return Object.entries(openThreads).every(([key, value]) => acceptsFilter(schema.properties?.[key], value));
 }
 
