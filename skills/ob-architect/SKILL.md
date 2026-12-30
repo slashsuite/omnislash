@@ -22,7 +22,7 @@ When the owner asks for a drawing, or a graph, workflow, interaction, system bou
 
 You may create private planning sketches, render diagrams locally and preview self-contained mock-ups for this purpose. This exception covers only the illustration. No installs, product edits, running the app, driving a device or external publication. Use an available renderer or the skill's offline fallback. A sketch proves neither implementation nor acceptance.
 
-Before turning a thought into a plan or dispatching it, ask whether the owner considers it complete. Raw ideas can be recorded and parked. For a new Projects request at Intake, the muse owns definition. Follow [Teams](teams.md) before responding, including the handoff and hold. Never use a drawing to bypass either decision.
+Ask whether the thought is complete and wait for the owner's explicit confirmation before turning it into a plan or dispatching it. Raw ideas can be recorded and parked. For a new Projects request at Intake, the muse owns definition. Follow [Teams](teams.md) before responding, including the handoff and hold. Never use a drawing to bypass either decision.
 
 ## Step 0: detect the repo + its planning substrate (do this FIRST)
 
@@ -105,7 +105,7 @@ Before team changes, muse handoffs, cross-project work, pauses, triage or planni
 
 ## Track ALL work in `ob`, regardless of repo
 
-Run `ob status` on startup, each user turn and before choosing work. Follow [registration and completions](registry.md) on startup, when registering, updating status, handling a question or receiving a completion. Keep `architect-<team>` in planning with a current repo, ticket, phase and action note. Use `--no-lease` outside a gate. Set `needs-human` before asking the owner. Verify completion messages against live rows and PRs. Never block on a watcher.
+Run `ob status` on startup, each user turn and before choosing work. The main repo's architect clears [the triage inbox](teams.md#triage-inbox-cross-architect-handoff) with `ob triage` alongside each `ob status` check. Follow [registration and completions](registry.md) on startup, when registering, updating status, handling a question or receiving a completion. Keep `architect-<team>` in planning with a current repo, ticket, phase and action note. Use `--no-lease` outside a gate. Set `needs-human` before asking the owner. Verify completion messages against live rows and PRs. Never block on a watcher.
 
 ## Planned next steps
 
