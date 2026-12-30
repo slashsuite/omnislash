@@ -7,6 +7,8 @@ description: "Adversarial pass on a builder's diff. The readers presume every ch
 
 # Skeptical review
 
+For scheduled jobs, timers and watchers include the [unattended job contract](../ob-spinoff/unattended-jobs.md) in the review.
+
 Review the worktree against the merge base of HEAD and the checked target SHA.
 
 ## The stance: every line is wrong until shown right

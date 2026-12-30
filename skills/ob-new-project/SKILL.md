@@ -60,8 +60,7 @@ Then:
 7. **`.gitignore`:** append `test-results/` and `playwright-report/` (C3 already covers
    `.wrangler`, `.dev.vars*`, `dist`).
 8. **`AGENTS.md`:** write it to [repository setup](existing-repo.md) step 1's sections. The gate section
-   links the standard's gate. The tracker is `ob`, and landing is branch, then PR, then the squash-merge via `ob-land` (never by the builder). Also create
-   `repos/<name>/AGENTS.md` in your OmniSlash checkout with a "Browser test runs take the `cpu:browser` lease"
+   links the standard's gate. Document only public contribution and release conventions there. In the configured private project rules record the `ob` tracker and branch, PR and squash-merge procedure via `ob-land` (never by the Builder). Include a "Browser test runs take the `cpu:browser` lease"
    section: every local browser run is `ob lease run cpu:browser -- <command>`, naming this repo's `test:e2e` and any Storybook
    command, so the first local browser run already waits for the machine-wide slot.
 9. `git init -b main`, `git add -A`, first commit.
@@ -81,7 +80,7 @@ Done when: the human has seen it.
 
 This publishes to an external service, so it waits for the human to confirm the name.
 
-**Pick the lead first: your GitHub account or organisation.** A new product of a suite you keep in
+**Pick the GitHub repository owner first: your GitHub account or organisation.** A new product of a suite you keep in
 its own organisation is created in that organisation. Every other new project is created under your
 own account. Existing repos stay where they are until a move is planned. Set it once:
 
@@ -91,7 +90,7 @@ OWNER=<your-account>        # anything else
 gh repo create "$OWNER/<name>" --private --source . --remote origin --push
 ```
 
-Always `--private`. If they decline, change the landing rule in the repo's `AGENTS.md` to say that the architect lands work by squashing it onto local `main` after the gate, commit that, and keep the repo local-only. Step 5 still works
+Always `--private`. If they decline, document local squash onto `main` after the gate in the repo's `AGENTS.md`, commit that, record the Architect's responsibility in private rules and keep the repo local-only. Step 5 still works
 without `--remote`.
 
 Done when: `gh repo view "$OWNER/<name>" --json visibility` reads `PRIVATE`, or the human declined and the landing rule is committed.

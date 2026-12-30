@@ -49,7 +49,7 @@ Before changing existing behaviour, save a real local reproduction, failing test
 
 Before adding or editing browser tests, running Storybook or Playwright, changing marketing copy, starting a dev server or sharing its URL, read [browser and site rules](browser-and-site.md). Apply the rules for the relevant activity, including lease exemptions.
 
-Stay in the current T3 thread across compaction. Keep its model and effort. If the work exceeds its assigned complexity, explain why and stamp `needs-human` for architect reassignment. Priority alone never changes complexity. Never kill or restart someone else's process or force-release a live lease.
+Stay in the current T3 thread across compaction. Keep its model and effort. If the work exceeds its assigned complexity, pause, record the blocker on the ticket and notify the Architect for reassignment. Never stamp `needs-human` for incomplete work. Priority alone never changes complexity. Never kill or restart someone else's process or force-release a live lease.
 
 ## 2. COMMIT on your branch and record the build verdict
 

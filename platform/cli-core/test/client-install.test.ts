@@ -110,7 +110,7 @@ test("a conflicting jasper executable or link blocks the update before replacing
   expect(install(root, other).code).not.toBe(0);
   expect(readFileSync(alias, "utf8")).toBe("mine");
   expect(readFileSync(ob, "utf8")).toBe(original);
-  for (const dest of [other, join(home, "missing")]) {
+  for (const dest of [other, join(home, "missing"), "ob\n"]) {
     rmSync(alias);
     symlinkSync(dest, alias);
     expect(install(root, other).code).not.toBe(0);

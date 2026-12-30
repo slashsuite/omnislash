@@ -25,7 +25,7 @@ fi
 
 alias_path=$bin/jasper
 if [[ -L $alias_path || -e $alias_path ]]; then
-  [[ -L $alias_path && $(readlink "$alias_path") == ob ]] ||
+  [[ -L $alias_path ]] && bun -e 'if (require("node:fs").readlinkSync(process.argv[1]) !== "ob") process.exit(1)' "$alias_path" ||
     die "refusing to replace unmanaged $alias_path"
 fi
 

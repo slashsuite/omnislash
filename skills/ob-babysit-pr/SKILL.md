@@ -49,7 +49,7 @@ For other PRs apply the table with the exceptions in `ob-land` for charts, skill
 
 | Wake | Action |
 | --- | --- |
-| `gate` check green on the head SHA, PR mergeable | Verify local and visual evidence once and run only checks owed under ob-land step 3. After a conflict rewrite the gating seat owns fresh checks. If they pass, the verdict is `landable`, and either the row is `handed-off` or the PR is the architect's own, merge with ob-land step 4b. |
+| `gate` check green on the head SHA, PR mergeable | Verify local and visual evidence once and run only checks owed under ob-land step 3. After a conflict rewrite the gating seat owns fresh checks. Apply ob-land eligibility before step 4b. Ordinary builds require a handed-off row with `landable` or verified approval of this exact `needs-human` revision. Follow ob-land separately for Sentinel recovery and the Architect’s own PRs. |
 | `PixelSlash review owed: ...` lines on a green wake | Follow the visual review assignment in the repo's `AGENTS.md` "Visual check" section. Require clearance before merging. |
 | `gate` (or another check) failed | For a handed-off build, send the failing check and its link to the builder. The builder fixes it on the branch, re-gates, pushes and hands off again. For its own chart or skill PR, the architect fixes its branch, repeats affected review and checks, pushes and resumes the watch. For a spike report follow the send-back and renewed approval rules in `ob-land`. |
 | `DIRTY` or `CONFLICTING` | Verify the conflict against the fetched PR target and follow `ob-land` step 3. |
