@@ -1,6 +1,7 @@
 import type { Reporter, TestCase, TestResult } from "@playwright/test/reporter";
 import { createAdapterRunner, executeVerify, type RegisteredCheck, type VerifyCheckResult } from "@slashsuite/smokeslash/verify";
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
@@ -19,7 +20,9 @@ export default class Observations implements Reporter {
   onTestEnd(test: TestCase, result: TestResult) {
     const id = `${test.parent.project()?.name}-${test.title}`;
     if (required.some(check => check.id === id)) {
-      writeFileSync(join(this.options.root, id), result.status, { flag: "wx" });
+      const assertion = result.status === "failed" && result.steps.some(step => step.category === "expect" && step.error);
+      const outcome = result.status === "passed" ? "passed" : assertion ? "failed" : "check_execution_error";
+      writeFileSync(join(this.options.root, id), outcome, { flag: "wx" });
     }
   }
 }
@@ -32,13 +35,13 @@ export async function verify(root: string) {
       const { id } = check;
       const status = readFileSync(join(root, id), "utf8");
       if (status === "passed") return { id, status, checkedCount: 1 };
+      if (status !== "failed") return { id, status: "failed", reasonCode: "check_execution_error" };
       return {
         id, status: "failed", checkedCount: 1, violationCount: 1,
         reasonCode: id.endsWith("wrong-viewer") ? "isolation_violation" : "baseline_mismatch",
       };
     },
   })));
-  // Register the full manifest even when a worker never returned a result.
   return executeVerify({ registeredChecks: required, run: runner.run });
 }
 
@@ -98,6 +101,7 @@ async function main(args: string[]) {
     for (const path of ["node_modules", "../cli", "../../platform", "../../tsconfig.base.json"]) {
       symlinkSync(resolve(path), join(app, path));
     }
+    writeFileSync(join(app, "public/smokeslash.txt"), randomUUID(), { flag: "wx" });
     if (args.length) env.OB_SMOKESLASH_EMPTY = "1";
     const child = spawn("node", [fileURLToPath(import.meta.resolve("@playwright/test/cli")),
       "test", "--config", "e2e/smokeslash.config.ts"], { cwd: app, env, stdio: "ignore" });

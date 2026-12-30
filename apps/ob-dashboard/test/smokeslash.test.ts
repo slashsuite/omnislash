@@ -48,15 +48,21 @@ test("a private content failure, missing observations and a thrown adapter fail 
     const raw = "secret-cookie and private page text";
     reporter.onTestEnd(
       { parent: { project: () => ({ name: "phone" }) }, title: "wrong-viewer" } as TestCase,
-      { status: "failed", error: { message: raw } } as TestResult,
+      { status: "failed", steps: [{ category: "expect", error: { message: raw } }] } as TestResult,
     );
     expect(readFileSync(join(root, "phone-wrong-viewer"), "utf8")).toBe("failed");
-    mkdirSync(join(root, "desktop-focus")); // The adapter cannot read this result.
+    reporter.onTestEnd(
+      { parent: { project: () => ({ name: "desktop" }) }, title: "wrong-viewer" } as TestCase,
+      { status: "timedOut" } as TestResult,
+    );
+    mkdirSync(join(root, "desktop-focus"));
     const { report, output, exitCode } = await verify(root);
     expect(exitCode).toBe(1);
-    expect(report.counts).toMatchObject({ required: 6, missing: 4, failed: 2 });
+    expect(report.counts).toMatchObject({ required: 6, missing: 3, failed: 3 });
     expect(output).toContain("isolation_violation");
-    expect(output).toContain("check_execution_error");
+    for (const id of ["desktop-wrong-viewer", "desktop-focus"]) {
+      expect(report.checks.find(check => check.id === id)?.reasonCode).toBe("check_execution_error");
+    }
     expect(output).toContain("missing_check_result");
     expect(output).not.toContain(raw);
     expect(output).not.toContain(root);

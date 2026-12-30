@@ -1,14 +1,18 @@
 import { expect, test } from "@playwright/test";
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { openPage, pagesNav } from "./nav.ts";
 import { allowed } from "./smokeslash.ts";
 import { BASE_URL, cliEnv, PORT, SEED_SCRIPT } from "./world.ts";
 
-// The regular suite discovers this file too. Only the isolated launcher opts in.
 const root = process.env.OB_SMOKESLASH_ROOT;
 if (root && root === process.env.TMPDIR && root === process.env.HOME) {
   test.beforeEach(async ({ context, baseURL }, info) => {
     expect(baseURL).toBe(BASE_URL);
+    // A different listener can claim the port while Vite builds. Check before seeding or sending cookies.
+    const marker = await fetch(BASE_URL + "/smokeslash.txt", { redirect: "error" });
+    expect(marker.status).toBe(200);
+    expect(await marker.text()).toBe(readFileSync(new URL("../public/smokeslash.txt", import.meta.url), "utf8"));
     await context.route("**/*", route => {
       const local = allowed(route.request().url(), PORT);
       expect.soft(local, "unexpected_origin").toBe(true);
