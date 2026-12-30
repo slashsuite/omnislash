@@ -64,7 +64,7 @@ external sources ──(read-only poll)──▶ connectors ──▶ [ Postgres
    `tag`, `link`) → **workflow** (`start` → `ready` → `close`, or `block`/`unblock`, validated
    per type/kind) → **query** (`next`, `list`, `show`, `brief`, `search`, `status`). `brief`
    assembles a topic's work-state (item/`--in-flight`) as text or `--json` so a reply to a
-   "status of X?" question can be grounded in facts (it feeds the `/ob-slack-triage` skill). Priority is
+   "status of X?" question can be grounded in facts. Priority is
    `critical/urgent/flake/high/medium/low/none` (critical, stored as 6, is an active production bug
    affecting users now and sorts first; flake is a flaky test, its own level between urgent and
    high); an item with no explicit priority derives `high` when it
@@ -88,7 +88,7 @@ external sources ──(read-only poll)──▶ connectors ──▶ [ Postgres
    in read-only mode and never writes it. **Slack is no longer one of them (ob 208):** its poll
    needed a Slack user token that never existed on this machine, so it failed every 15 minutes from
    the day it was configured; work Slack awareness comes from the Claude Slack connector at the point
-   of use (the `/ob-slack-triage` skill) instead. The `slack_message` rows it did ingest stay, and
+   of use instead. The `slack_message` rows it did ingest stay, and
    `ob slack unread` still reads them.
    `google auth` mints the shared OAuth token the Gmail/Calendar connectors read. **`whatsapp send`
    is the one outbound path** (ob's first): it POSTs the local bridge's REST API (localhost only) and

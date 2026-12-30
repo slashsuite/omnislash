@@ -14,7 +14,7 @@ Use it when one attempt would lock in the wrong shape: a schema, an API surface,
 
 ## 0. Say the cost, then go
 
-Resolve the candidates and judge under [model routes](../ob-cli/model-routes.md) as specified in steps 1 and 3. Read the weekly pace as in `ob-swarm` step 0 and, before step 2, tell the owner in one line: the candidates, their models, the pace. They chose to run it, so go on.
+Resolve the candidates and judge under [model routes](../../../skills/ob-cli/model-routes.md) as specified in steps 1 and 3. Read the weekly pace as in `ob-swarm` step 0 and, before step 2, tell the owner in one line: the candidates, their models, the pace. They chose to run it, so go on.
 
 ## 1. Frame
 
@@ -22,7 +22,7 @@ Every candidate gets the same prompt, so the prompt is the contract.
 
 1. **The artifact** each candidate produces: a design note, a schema, a component, a full change.
 2. **The rubric:** 3 to 6 criteria you can grade for this task. Candidates never see it; the judge and you use it.
-3. **The runners:** at least three independent candidates. Resolve `job.arena-primary` and `job.arena-alternate` through [model routes](../ob-cli/model-routes.md) before announcing cost. Use both vendors where the task allows, repeating a configured seat for additional directions. If the task allows two vendors, require the alternate to differ from the primary. Confirm the judge is available before starting. Never silently substitute another runner.
+3. **The runners:** at least three independent candidates. Resolve `job.arena-primary` and `job.arena-alternate` through [model routes](../../../skills/ob-cli/model-routes.md) before announcing cost. Use both vendors where the task allows, repeating a configured seat for additional directions. If the task allows two vendors, require the alternate to differ from the primary. Confirm the judge is available before starting. Never silently substitute another runner.
 4. **Where each works:** its own `wt` worktree for code, else `$TMPDIR/arena-<slug>/candidate-<letter>/`. Candidates are labelled by neutral letters (A, B, C) from here on.
 
 ## 2. Fan out
@@ -31,7 +31,7 @@ Start every candidate at once as a T3 delegate (`delegate_task`), each with the 
 
 ## 3. Judge
 
-Once all are in, a fresh read-only judge selected from `job.arena-judge` under [model routes](../ob-cli/model-routes.md), requiring a vendor different from this thread's actual vendor, scores each letter on each rubric criterion, with its reasons, and names a base. Meanwhile you read every candidate end to end and score it criterion by criterion yourself, without looking at the judge's sheet first.
+Once all are in, a fresh read-only judge selected from `job.arena-judge` under [model routes](../../../skills/ob-cli/model-routes.md), requiring a vendor different from this thread's actual vendor, scores each letter on each rubric criterion, with its reasons, and names a base. Meanwhile you read every candidate end to end and score it criterion by criterion yourself, without looking at the judge's sheet first.
 
 ## 4. Pick a base
 
