@@ -236,7 +236,7 @@ Once the build is committed, finish in this order. It is the only normal complet
   human's handoff, or for a relayed yes that passes the check in `skills/ob-ask-one-by-one`. A gating seat message asking for a fix (a failing UI-review check) is yours to
   do on the branch: fix, re-gate, push, and hand off again. A PR that conflicts with its target after the handoff is
   the gating thread's to update when it needs it; you do not rebase it again.
-  **A send-back.** `ob spinoff sendback` returns the row to `building` and removes it from `ob spinoff gateable`. Read the request, make a new commit, re-gate, push and refresh affected PR sections per §4c. Record the verdict again and repeat §4d after green CI. Notifications use the head SHA, so a repeated handoff on the same commit can be silent even when queued.
+  **A send-back.** `ob spinoff sendback` returns the row to `building` and removes it from `ob spinoff gateable`. Read the request, make a new commit, re-gate, push and refresh affected PR sections per §4c. Record the verdict again, refresh the readying note under §4b and repeat §4d after green CI. Notifications use the head SHA, so a repeated handoff on the same commit can be silent even when queued.
 
 If `ob spinoff handoff` refuses (dirty worktree, no worktree, already landed), it has handed off nothing: read the reason it
 prints, fix it, and run it again. Do not work around the guard.
