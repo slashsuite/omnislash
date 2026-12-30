@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { homedir } from "node:os";
+import { teamFolders } from "../dev-folders.ts";
 import { realpathSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, isAbsolute, join, resolve } from "node:path";
@@ -11,7 +13,7 @@ import { warn } from "../output.ts";
 import { roleHost, runPlace, type RoleRun } from "../role-run.ts";
 import { teamAllowsMachine } from "../team.ts";
 import type { RoleBackend } from "../commands/role.ts";
-import type { SpinoffRow } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
+import { resolveRepoWith, type SpinoffRow } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
 
 // UUIDv5 in the URL namespace. The slug alone identifies the team across stores and machines.
 export function teamGroup(team: Pick<Team, "name" | "display_name" | "icon">): T3ThreadGroup {
@@ -42,15 +44,27 @@ function checkoutPath(path: string) {
 }
 
 /** Collect all matches first. Giving an exact slug priority can hide a conflicting checkout alias. */
-export function buildMembership(repo: string, itemProject: string | null, projects: Member[], checkouts: Record<string, string>) {
+export function buildMembership(repo: string, itemProject: string | null, projects: Member[], checkouts: Record<string, string>, home = homedir()) {
   const direct = isAbsolute(repo) ? basename(repo) : repo;
   const aliases = new Set([direct]);
   const configured = checkouts[direct];
-  const path = isAbsolute(repo) ? checkoutPath(repo) : configured ? checkoutPath(configured) : null;
-  const mismatch = configured !== undefined && (!path || checkoutPath(configured) !== path);
+  const folders = teamFolders(home);
+  const effective = (slug: string) => {
+    try {
+      return checkoutPath(resolveRepoWith(checkouts, slug, home, folders));
+    } catch {
+      return null;
+    }
+  };
+  const resolved = effective(direct);
+  const path = isAbsolute(repo) ? checkoutPath(repo) : resolved ?? (configured ? checkoutPath(configured) : null);
+  const mismatch = (resolved && resolved !== path) || (configured !== undefined && (!path || checkoutPath(configured) !== path));
   if (path) {
     for (const [slug, dir] of Object.entries(checkouts)) {
       if (checkoutPath(dir) === path) aliases.add(slug);
+    }
+    for (const { id } of projects) {
+      if (id !== direct && effective(id) === path) aliases.add(id);
     }
   }
   const repos = projects.filter(p => aliases.has(p.id) || aliases.has(p.name));

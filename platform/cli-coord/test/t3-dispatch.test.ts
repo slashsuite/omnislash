@@ -549,6 +549,7 @@ describe("t3 dispatch — launch + idempotent retry (1120)", () => {
       const worktree = trackedDir(`${repo}.1120`);
       stubGit();
       omnislashTeamFor(db, "1120");
+      await setConfig(db, "repo_checkouts", JSON.stringify({ omnislash: repo }));
       const fake = fakeT3({ repoPath: repo });
       const groups: string[] = [];
       const { row } = await enqueueSpinoff(db, { ticketRef: "1120", repo, branch: "1120", mode: "interactive", brief: "task", launcher: "t3" });
@@ -2181,6 +2182,7 @@ describe("credit error → next models profile (OB-1970)", () => {
     items[2]!.text = timeoutItem.text;
     const { db, fake, row } = await failedFirstTurn(items, 1, efforts);
     omnislashTeamFor(db, "999");
+    await setConfig(db, "repo_checkouts", JSON.stringify({ omnislash: row.repo }));
     db.query("UPDATE spinoff SET item_id = '999' WHERE id = ?").run(row.id);
     const grouped: string[] = [];
     fake.seam.group = async id => { grouped.push(id); };

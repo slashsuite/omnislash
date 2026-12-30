@@ -1,5 +1,5 @@
 import { expect, jest, test } from "bun:test";
-import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { freshDb, freshDbPath, registerTestProject, runCli } from "./helpers.ts";
@@ -38,6 +38,12 @@ test("both project identities must resolve uniquely and still belong to the same
   expect(reason("app", "app", { app: process.cwd(), trees: "." })).toBe("ambiguous membership");
   const root = mkdtempSync(join(tmpdir(), "checkout-"));
   try {
+    const checkout = join(root, "dev", "app");
+    mkdirSync(join(checkout, ".git"), { recursive: true });
+    const mapped = { trees: checkout };
+    for (const repo of ["app", "trees", checkout]) {
+      expect(buildMembership(repo, "app", projects, mapped, root).reason).toBe("ambiguous membership");
+    }
     const alias = join(root, "alias");
     symlinkSync(root, alias, "dir");
     expect(reason("app", "app", { app: root, trees: alias })).toBe("ambiguous membership");
