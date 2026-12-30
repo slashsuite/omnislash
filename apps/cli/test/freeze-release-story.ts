@@ -8,7 +8,9 @@ import { planAdd, planSet } from "../src/commands/plan.ts";
 import type { Store } from "../src/db/store.ts";
 import { createSigninSession } from "../src/jasper-signin.ts";
 import { writeMeasure } from "../src/measure-definition.ts";
-import { packV2 } from "../src/pack-v2.ts";
+import { createItem } from "../src/items.ts";
+import { observeDocument } from "./pack-v2-story.ts";
+import { packV2, writePackV2 } from "../src/pack-v2.ts";
 import { POPIA } from "../src/popia.ts";
 import { createInitiative, openRelease } from "../src/releases.ts";
 import { readScopingConditions, saveScopingConditions } from "../src/scoping-conditions.ts";
@@ -273,6 +275,42 @@ export async function freezeStory(s: Store) {
   const ready = await view();
   expect(ready.checks.filter(c => !c.pass)).toEqual([]);
   expect(ready.freeze).toMatchObject({ latest: 0, canFreeze: true, missing: [] });
+  await isolated(s, async tx => {
+    await ensureTracker(tx, "live");
+    const doc = await createItem(tx, { type: "reference", projectId: trackerId("test"), title: "Notice" });
+    const key = "C-1";
+    const revision = await writePackV2(tx, directory, pm.personId, { ...target, key, action: "record", expected: claim,
+      record: { text: "Notify applicants", lawfulGround: "Consent", fields: ["Address"], recipients: ["Dispatch"],
+        reviewer: "Dispatch lead", staffRule: "not_applicable", evidence: {
+          kind: "document", designated: true, document: doc, version: 1,
+          condition: { key: "notice", step: 1, document: doc, version: 1, check: "exists_before_real_access" },
+        } } });
+    await writePackV2(tx, directory, io.personId, { ...target, key, expected: revision, action: "check" });
+    const conditions = await readScopingConditions(tx, id, await packV2(tx, target));
+    await saveScopingConditions(tx, directory, pm.personId, { ...target, expected: conditions.revision,
+      rows: conditions.rows.map(row => ({ ...row, owner: "Team", evidence: "Report", passRule: "Matches", validity: "Today" })) });
+
+    for (const index of [0, 1]) {
+      const probe = observeDocument(tx, doc, async (handle, n) => {
+        if (n === index) await handle.q.update(item).set({ project_id: trackerId("live") }).where(eq(item.id, doc));
+      });
+      const before = await counts(tx);
+      await expect(freeze(probe.store)).rejects.toThrow(index ? "package changed" : "Open checks");
+      expect(await counts(tx)).toEqual(before);
+      expect(probe.reads).toHaveLength(index + 1);
+      const last = probe.reads[index]!;
+      expect(last.transaction).toBe(true);
+      expect(last.sql.includes("for update")).toBe(index === 1 && s.kind === "postgres");
+      expect(last.rows).toEqual([]);
+      expect(probe.history).toEqual([]);
+      expect(probe.writes).toEqual([]);
+      await tx.q.update(item).set({ project_id: trackerId("test") }).where(eq(item.id, doc));
+    }
+    const allowed = observeDocument(tx, doc);
+    expect((await freeze(allowed.store)).n).toBe(1);
+    expect(allowed.reads.map(r => r.rows)).toEqual([[{ revisions: 0 }], [{ id: doc }], [{ revisions: 0 }]]);
+    expect(allowed.reads[1]!.sql.includes("for update")).toBe(s.kind === "postgres");
+  });
   const cases: [string, (tx: Store) => PromiseLike<unknown>][] = [
     ["check-1", tx => tx.q.update(d).set({ blocking: 1 }).where(eq(d.kind, "question"))],
     ["check-2", tx => tx.q.update(d).set({ scope_state: "proposed" }).where(eq(d.kind, "scope"))],
