@@ -64,7 +64,7 @@ Check `ob review readers --complexity <n> -q` for the row's complexity (default 
 
 ## How to run
 
-Before each round address newer PR comments, justify declines, fix known issues and gate the current tree under `ob-spinoff` §3. Stage or commit new files. The driver excludes untracked files. Set `checked_target_sha` to the verified target SHA. Keep it for the review and retries. After a conflict rebase recheck the target and begin a fresh review.
+Before each round address newer PR comments, justify declines, fix known issues and run only the pre-review checks in `ob-spinoff` §3 on the current tree. Never start another acceptance procedure from this step. Stage or commit new files. The driver excludes untracked files. Set `checked_target_sha` to the verified target SHA. Keep it for the review and retries. After a conflict rebase recheck the target and begin a fresh review.
 
 ```bash
 OB_REVIEW_DIFF_BASE="${checked_target_sha:?}" ob review run <ticket>                      # round 1
@@ -97,7 +97,7 @@ one line each, before any new finding and before the score:
 - `stupid:` file:line: what, why, the simpler move
 - `overboard:` file:line: what could go; the small change that was enough
 - `unproven:` file:line: a suspicion the reader could not settle, and what would settle it (at most two; never counts as a cut)
-- `criterion <item number> | supported / contradicted / unchecked | <path:line and why, or missing proof>` for every Done when item in order, including on rebuttal. These lines are outside the finding cap. Report concrete defects separately as findings.
+- `criterion <item number> | supported / contradicted / unchecked | <path:line and why, or missing proof>` for every Done when item in order, including on rebuttal. These lines are outside the finding cap. Pair each contradiction with a separate evidenced `wrong:` finding, even beyond the usual cap. Use unchecked for missing proof alone.
 - `ok`: only when every changed line was cleared and no criterion is contradicted. Say how many hunks were read. This does not clear unchecked evidence.
 
 Then one line: `score: N/10`: how far the diff is from a correct, simplest version that meets the ticket (10 = nothing

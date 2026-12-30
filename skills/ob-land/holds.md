@@ -3,8 +3,13 @@
 ```
 ob lease acquire ticket:<n> --holder sentinel-<team> --ttl 1800   # <n> = the row's ticket ref (a per-project ref, else the bare number); --holder architect-<team> when the architect gates a spike's report PR
 ob lease acquire worktree:<builder-wt> --holder sentinel-<team> --ttl 1800
+```
+
+Only for a build awaiting the gating seat's stamp after the human said land, [verify acceptance](../ob-acceptance-review/SKILL.md#verify-before-handoff-and-merge) first. Require the builder's tier rating and reason and the §1 report path (omit only the report flag for private omnibus). For a permitted no-diff handoff use its verification in place of PR CI. Stop if evidence is missing.
+
+```
 # only when the row is NOT already handed-off and the human has said land:
-ob spinoff handoff <n> --no-note   # not for a spike's report PR; the CI guard applies: stamp only once the PR head's CI is green
+ob spinoff handoff <n> --no-note --tier-fit <rating> --tier-fit-why "<reason>" [--report <file>]   # not for a spike's report PR; the CI guard applies: stamp only once the PR head's CI is green
 # a needs-human build is refused without --owner-yes: add it only after the owner's yes to this build
 # then, handed off by you or by the builder:
 ob spinoff phase <n> gating        # not for a spike's report PR; the gate has started: the row leaves "Waiting for the sentinel"

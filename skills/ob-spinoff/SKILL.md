@@ -64,11 +64,11 @@ Before every push (including the first), visual upload, PR creation and handoff 
 
 ## 3. Gate via moon (report each)
 
-Report each applicable result. Check `ob next` still loads for CLI work. Use project typecheck and tests for feedback. Follow `ob-land` step 3 for CI, local checks, visuals and cache rules. Run `ob gate run` as required by the repo and review driver. Check the 097 migration fingerprint in `platform/cli-db/test/db-migration.e2e.test.ts` for reviewed additive changes only. Every CLI command must appear in `ob --help`. Update the CLI command reference and guide with CLI changes.
+**Pre-review checks.** Report each applicable result. Check `ob next` still loads for CLI work. Use project typecheck and tests for feedback. Follow `ob-land` step 3 for CI, local checks, visuals and cache rules. Run `ob gate run` as required by the repo and review driver. Check the 097 migration fingerprint in `platform/cli-db/test/db-migration.e2e.test.ts` for reviewed additive changes only. Every CLI command must appear in `ob --help`. Update the CLI command reference and guide with CLI changes.
 
 - Before any flake reproduction or on a test failure, suspected flake or PixelSlash failure, read [failure handling](test-failures.md) before retrying, reporting or reproducing. Record the original failure. Never hide it by retrying, raising timeouts, skipping or quarantining. Never load the shared machine to reproduce a failure. Flake reproduction on the MacBook is off. Report PixelSlash failures immediately.
 
-Before §4 for either `landable` or `needs-human`, complete [acceptance review](../ob-acceptance-review/SKILL.md) on the finished build. Repeat its identity check at handoff. A conflict rebase requires fresh review. Include gate results, `skeptical-review: N cut, 0 open` with per-leg results, live proof and remaining deploy checks in the readying note.
+**Independent review.** Before §4 for either `landable` or `needs-human`, complete [acceptance review](../ob-acceptance-review/SKILL.md) on the finished build. Repeat its identity check at handoff. A conflict rebase requires fresh review. For a no-commit scan or measurement use the no-diff report and skip PR, push and CI steps throughout §4, retaining verdict, tier, applicable owner approval and handoff. Otherwise include gate results, `skeptical-review: N cut, 0 open` with per-leg results, live proof and remaining deploy checks in the readying note.
 
 ## 4. Finish sequence: the single completion path
 
@@ -86,7 +86,7 @@ For every build handoff, including owner-approved and relayed handoffs, the buil
 
 For `needs-human`, wait for green CI on the open PR before asking explicitly for handoff. Route through today’s live planning thread if available, otherwise follow `ob-ask-one-by-one` (Gemini asks in plain text). Provide the absolute report path outside omnibus. Require owner approval through `/ob-spinoff-handoff` or verified planning-thread relay for this build. Only on that relay may you pass `--owner-yes` yourself.
 
-**(e) Stop.** Report status, user impact, verification, gate results, PR URL, material findings, missing readers, deviations, live changes and any owner action. Keep private evidence in the report. Never merge, deploy or close. After handoff the gating seat handles conflicts except on spike reports. After a CI fix or send-back, address the request, commit any fixes on the branch, repeat §3, push if needed and repeat §4 with the updated verdict, gate facts and affected PR sections, then hand off after green CI.
+**(e) Stop.** Report status, user impact, verification, gate results, PR URL, material findings, missing readers, deviations, live changes and any owner action. Keep private evidence in the report. Never merge, deploy or close. After handoff the gating seat handles conflicts except on spike reports. On send-back re-register under §0 and reacquire both holds after the gating seat releases them. For a resolved conflict fetch and verify the assigned clean branch and remote both equal the supplied SHA. Stop on divergence and coordinate with the gating seat. Never reset local work. After a CI fix or send-back, address the request, commit any fixes on the branch, repeat §3, push if needed and repeat §4 with the updated verdict, gate facts and affected PR sections, then hand off after green CI.
 
 ## 5. Not high-confidence -> stop
 
