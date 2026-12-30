@@ -1,4 +1,4 @@
-import { Button, Caption, SegmentedControl, Stack, Text } from "@slashsuite/ui-react";
+import { AppShellAccount, Button, SegmentedControl } from "@slashsuite/ui-react";
 import { roleLine } from "../../lib/jasper-roles.ts";
 
 const pages = [
@@ -31,15 +31,32 @@ export function WorkspaceSwitch({ path, test, person }: Props) {
   );
 }
 
-export function ProjectAccount({ person }: Pick<Props, "person">) {
-  return (
-    <Stack gap="xs" align="start">
-      <Text strong data-account-name="">{person.name}</Text>
-      <Caption tone="muted" breakWords>{person.email}</Caption>
-      <Caption tone="muted">{roleLine(person.staff)}</Caption>
-      <form method="post" action="/projects/auth/sign-out">
-        <Button variant="ghost" type="submit" size="sm">Sign out</Button>
-      </form>
-    </Stack>
+export function ProjectAccount({ person, settings, retry }: {
+  person: Props["person"] | null | undefined;
+  settings: { label: string; items: { label: string; href: string; selected: boolean }[] };
+  retry?: (() => void) | undefined;
+}) {
+  if (person) return (
+    <AppShellAccount
+      name={person.name}
+      nameProps={{ "data-account-name": "" }}
+      identity={person.email}
+      roles={[roleLine(person.staff)]}
+      settings={settings}
+      action={
+        <form method="post" action="/projects/auth/sign-out">
+          <Button variant="ghost" type="submit">Sign out</Button>
+        </form>
+      }
+    />
   );
+  if (retry) return (
+    <AppShellAccount status="Lookup failed" settings={settings}
+      action={<Button onClick={retry}>Retry</Button>} />
+  );
+  if (person === null) return (
+    <AppShellAccount status="Signed out" settings={settings}
+      action={<Button href="/projects/sign-in">Sign in</Button>} />
+  );
+  return <AppShellAccount status="Checking account" settings={settings} action={<span role="status">Checking account…</span>} />;
 }

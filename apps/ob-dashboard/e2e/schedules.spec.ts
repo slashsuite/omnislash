@@ -35,7 +35,9 @@ test.beforeEach(() => reseed());
 test("the nav reaches Schedules, which says how to add a job when there is none", async ({ page }, info) => {
   reseed("schedules", "empty");
   await openPage(page, "/");
-  await (await pagesNav(page, info)).getByRole("link", { name: "Schedules", exact: true }).click();
+  const nav = await pagesNav(page, info);
+  await nav.getByRole("button", { name: /^Account / }).click();
+  await nav.getByRole("link", { name: "Schedules", exact: true }).click();
   await expect(page).toHaveURL(/\/schedules$/);
   await expect(page.getByRole("heading", { name: "No scheduled jobs" })).toBeVisible();
   await expect(page.getByText("ob schedule add", { exact: true })).toBeVisible();

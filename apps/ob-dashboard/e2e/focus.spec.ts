@@ -15,8 +15,8 @@ async function unavailable(page: Page, baseURL: string, token?: string) {
   if (token) await page.context().addCookies([{ name: "jasper_session", value: token, url: baseURL, httpOnly: true }]);
   const response = await page.goto(`${baseURL}/focus`);
   await expect(page.getByText("Focus account unavailable")).toBeVisible();
-  if (token) await expect(page.getByText(token === "intake-token" ? "staff@example.test" : "colleague@example.test")).toBeVisible();
-  else await expect(page.getByRole("button", { name: "Sign out" })).toHaveCount(0);
+  if (token) await expect(page.getByRole("button", { name: token === "intake-token" ? /^Account Staff staff@example\.test/ : /^Account Colleague colleague@example\.test/ })).toBeVisible();
+  else await expect(page.getByRole("button", { name: "Account Signed out" })).toBeVisible();
   const privateContent = /Verify the dispatch handoff|Reconcile the handoff export|Prepare the audit sample|Check manifest|shipment ready/;
   expect(await response!.text()).not.toMatch(privateContent);
   await expect(page.getByRole("main")).not.toContainText(privateContent);

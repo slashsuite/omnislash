@@ -16,7 +16,7 @@ it("leaves token links unselected", () => {
 });
 
 it("shows the account role and posts sign out", () => {
-  render(<ProjectAccount person={person} />);
+  render(<ProjectAccount person={person} settings={{ label: "Settings", items: [] }} />);
   expect(screen.getByText("Role: Project Manager")).toBeTruthy();
   const form = screen.getByRole<HTMLButtonElement>("button", { name: "Sign out" }).form;
   expect(form?.getAttribute("method")).toBe("post");
@@ -35,24 +35,28 @@ it("offers only Live destinations to a non-staff visitor on a denied Test page",
 });
 
 const lookup = vi.hoisted(() => vi.fn());
-vi.mock("../server/jasper/session.ts", () => ({ getJasperSession: lookup }));
+vi.mock("../server/jasper/session.ts", () => ({ getOptionalAccount: lookup }));
 
 it("uses Projects authentication once and never reuses stale account details", async () => {
   const pending = Promise.withResolvers<typeof person>();
   lookup.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(person).mockRejectedValueOnce(new Error("offline"));
   const { result, rerender } = renderHook(useOptionalAccount, { initialProps: "/queue" });
-  expect(result.current).toBeUndefined();
+  expect(result.current).toEqual({ session: undefined });
   rerender("/projects/my-work");
+  expect(lookup.mock.lastCall?.[0].signal.aborted).toBe(true);
   await act(async () => { pending.resolve(person); await pending.promise; });
   expect(lookup).toHaveBeenCalledTimes(1);
-  expect(result.current).toBeNull();
+  expect(result.current.session).toBeUndefined();
   await act(async () => { rerender("/"); });
-  expect(result.current).toEqual(person);
+  expect(result.current.session).toEqual(person);
   rerender("/projects");
-  expect(result.current).toBeNull();
+  expect(result.current.session).toBeUndefined();
   await act(async () => { rerender("/"); });
   expect(lookup).toHaveBeenCalledTimes(3);
-  expect(result.current).toBeNull();
+  expect(result.current.retry).toBeTypeOf("function");
+  lookup.mockResolvedValueOnce(null);
+  await act(async () => { result.current.retry?.(); });
+  expect(result.current).toEqual({ session: null });
 });
 
 vi.mock("../../../../platform/dashboard-kit/src/lib/useRealtime.ts", () => ({
@@ -75,15 +79,20 @@ it("restores a saved team in the URL even when the team list is unavailable", as
   }
 });
 
-it("falls back to Live if the optional account never settles", () => {
+it("aborts at eight seconds and ignores a late success after retry", async () => {
   vi.useFakeTimers();
   try {
-    lookup.mockReturnValueOnce(new Promise(() => {}));
+    const late = Promise.withResolvers<typeof person>();
+    lookup.mockReturnValueOnce(late.promise).mockResolvedValueOnce(null);
     const { result } = renderHook(() => useOptionalAccount("/"));
-    expect(result.current).toBeUndefined();
+    expect(result.current).toEqual({ session: undefined });
     act(() => { vi.advanceTimersByTime(8000); });
-    expect(result.current).toBeNull();
+    expect(result.current.session).toBeUndefined();
     expect(lookup.mock.lastCall?.[0].signal.aborted).toBe(true);
+    expect(result.current.retry).toBeTypeOf("function");
+    await act(async () => { result.current.retry?.(); });
+    await act(async () => { late.resolve(person); await late.promise; });
+    expect(result.current).toEqual({ session: null });
   } finally {
     vi.useRealTimers();
   }

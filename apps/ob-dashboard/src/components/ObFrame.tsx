@@ -59,9 +59,10 @@ function usePreference(key: string) {
 
 type Session = Parameters<typeof ProjectAccount>[0]["person"] & { personId: number };
 
-export function ObFrame({ children, groups, session }: {
+export function ObFrame({ children, groups, session, retry }: {
   children: ReactNode;
   groups?: ProjectGroup[] | null;
+  retry?: (() => void) | undefined;
   session?: Session | null | undefined;
 }) {
   const { pathname, searchStr } = useRouterState({ select: s => s.location });
@@ -115,7 +116,8 @@ export function ObFrame({ children, groups, session }: {
     const path = label === "Home" ? "/" : "/" + label.toLowerCase();
     return { label, href: withTeam(path, navigationTeam), selected: pathname === path };
   }
-  const projectsHref = !projects && session === undefined ? undefined : projectTest ? "/projects/test" : "/projects";
+  const pendingWorkspace = !projects && (session === undefined || (staff && remembered === undefined));
+  const projectsHref = pendingWorkspace ? undefined : projectTest ? "/projects/test" : "/projects";
   return (
     <ProjectsHref.Provider value={projectsHref}>
       <LinkProvider link={DashboardLink}>
@@ -137,9 +139,8 @@ export function ObFrame({ children, groups, session }: {
             { label: "Work", items: [page("Home"), { label: "Today’s Focus", href: FOCUS_PATH, selected: focusPage }, ...WORK.slice(1).map(page)] },
             { label: "Projects", control: workspace && <WorkspaceSwitch {...workspace} />,
               items: projectLinks(workspace ?? { path: pathname, test: false }) },
-            { label: "Settings", placement: "end", items: SETTINGS.map(page) },
           ]}
-          sidenavFooter={person && <ProjectAccount person={person} />}
+          sidenavFooter={<ProjectAccount person={person} retry={retry} settings={{ label: "Settings", items: SETTINGS.map(page) }} />}
         >
           {(filtered || focusPage) && <p className="pb-4 text-sm wrap-anywhere lg:hidden">{teamLabel}</p>}
           <DashboardTeam.Provider value={selectedTeam}>
