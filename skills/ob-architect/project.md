@@ -30,13 +30,13 @@ While PixelSlash is being made stable, any time it fails, in UISlash or any othe
 - **PixelSlash's architect** treats it like a flake (see Flaky tests come first in the [entry guide](SKILL.md)): it goes to the front of its queue, and fixed means the cause is found from a reproduction.
 - **Your own work** carries on where the failure does not block it. Where it does (a gate that needs the PixelSlash check), the PR waits; it is not merged past a PixelSlash failure without the owner's go for that PR.
 
-## Marketing copy goes through `ob-marketing-copy`
+## Marketing copy needs owner approval
 
-Copy on any marketing site of an ob project is written by that skill: facts, an outline the owner approves in a copy file in the repo (never a chat artifact), several drafts using the marketing skill’s configured draft route, a persona knockout, the owner's pick, then a builder ticket that transcribes the approved text word for word. A brief never asks a builder to write or reword marketing copy, and a feature ticket that would change a site's words leaves them as they are and gets a copy ticket instead.
+Keep the owner-approved wording in a copy file in the repo. A separate ticket transcribes it word for word. Never ask a builder to write or reword marketing copy in a feature ticket.
 
 ## Feature tickets name their marketing implication
 
-When you plan features, consider the marketing implication. The owner builds in public, in their own voice, for solo developers who run many agents in parallel, and the angle is that the products are built for agents from the ground up, not bolted on. Never use the word Tesla, in copy, posts or tickets (`ob-marketing-copy`).
+When you plan features, consider the marketing implication. The owner builds in public, in their own voice, for solo developers who run many agents in parallel, and the angle is that the products are built for agents from the ground up, not bolted on. Never use the word Tesla, in copy, posts or tickets.
 
 - **Every feature ticket that changes what a user sees or can do** gets one `Marketing:` line in its `## Drilled`: what a user could be told about it, or `none` (internal, a fix nobody would notice, a refactor).
-- **The line informs; it does not write copy.** Anything said on a site still goes through `ob-marketing-copy`, and posting is the owner's, in their voice. The line on the ticket is the record.
+- **The line informs; it does not write copy.** Site copy still requires owner approval, and posting is the owner's, in their voice. The line on the ticket is the record.

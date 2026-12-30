@@ -63,10 +63,10 @@ describe("skill catalog check", () => {
   }
 
   test("a copy of an explicit-only repo skill without its openai.yaml fails", () => {
-    const dir = join(scratch, "swarm-copy");
-    cpSync(join(repoSkills, "ob-swarm"), join(dir, "ob-swarm"), { recursive: true });
-    rmSync(join(dir, "ob-swarm", "agents", "openai.yaml"));
-    writeFileSync(join(dir, "README.md"), "## What is here\n\n| `ob-swarm` | x |\n");
-    expect(catalogProblems(dir)).toEqual(["ob-swarm: disable-model-invocation is true but agents/openai.yaml is missing"]);
+    const dir = join(scratch, "muse-copy");
+    cpSync(join(repoSkills, "ob-muse"), join(dir, "ob-muse"), { recursive: true });
+    rmSync(join(dir, "ob-muse", "agents", "openai.yaml"));
+    writeFileSync(join(dir, "README.md"), "## What is here\n\n| `ob-muse` | x |\n");
+    expect(catalogProblems(dir)).toEqual(["ob-muse: disable-model-invocation is true but agents/openai.yaml is missing"]);
   });
 });
