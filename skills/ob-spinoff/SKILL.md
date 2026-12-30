@@ -14,6 +14,8 @@ description: "Use for an ob ticket assigned to a spun-off agent or when the owne
 3. For a build, open or create the §1 report first. Follow §§0–5 and the assigned project's `AGENTS.md` and `ob project rules <project>`, including visual gates. Report each gate via status. The team sentinel gates the PR head, merges, deploys and closes ordinary team builds. Follow the project's assigned gating role outside teams.
 
 ## 0. Orient + stay visible
+
+Group independent reads into one tool call and reuse results until their inputs change. Keep dependent actions ordered and check each exit status. Never combine or skip required gates, fresh head checks, heartbeats or lease renewals. For long commands, wait on the running process until completion or the next required heartbeat. Handle messages and failures immediately. Use §4d for CI.
 - Nobody is there to answer a permission prompt. Use absolute paths in destructive shell commands, and do not wait on a prompt. Take another way, or record `blocked` (§2) and say what was refused.
 - **A step only the owner can do comes before the verdict, never in it.** Some work needs the owner to act: a Google sign-in, a device in their hand, a web page you cannot drive. (A planned account change you can run yourself stays yours, next bullet.) Stamp `ob agent register --id <branch> --status needs-human --note '<the step, no link>'` first, then ask as a plain instruction, not through the question tool (where to send it: `skills/ob-ask-one-by-one`): what to do, where, and what it proves (`Sign in to Google once at <url>, so we can see the new sign-in path work.`). No gate line or PR footer, and no `/ob-spinoff-handoff`: nothing is ready yet. Once they reply, register `--status working`, then check the result yourself. If it failed, fix it, stamp `needs-human` again and ask again. If it worked, finish the build and gate (§1 to §3), then run §4 in order from (a), recording the verdict for what is left: `landable` when nothing needs their judgment, so you hand off yourself. If the owner cannot do it, stop on `blocked` (§2). If the step can only run after the merge and deploy, do not ask for it now: name it in the PR body and the handoff as the check after deploy.
 - **A planned change to the owner's own accounts is not asked step by step.** When your ticket lists the steps of a cut-over or setup on the owner's own infrastructure (Cloudflare, their GitHub repos and secrets, DNS) and the owner has said go on it, run the listed steps in order without asking again, and report each one in your handoff. Ask only for a step that is not on the list, anything destructive with no way back, or a message to another person.
@@ -61,29 +63,9 @@ Line and file counts and PR age are informational only. None alone calls for a s
 
 **Capture the Before case first, when you fix or change existing behaviour.** Before you edit the implementation, keep one real case of the problem: a read-only command and its output, a failing test (an existing test, or a new regression test run before the fix; on a temp DB when it touches a DB), or a number. Save it, and any screenshot PNG or uploaded URL, in `before.txt` (or `before.png`) beside the §1 handoff report, outside the worktree, so compaction does not lose it, other builders do not overwrite it and `git add -A` does not commit it. Use only local fixtures, even for read-only commands. Never use a live DB or external service for this comparison. Keep private data out and follow the target repo’s ticket reference rules. For a visual change, upload a screenshot only when the repo's upload recipe (its `AGENTS.md` "Visual check" section) takes standalone captures, with the browser and port rules below; where the visual check makes one before and after comparison after the build, or the repo has no upload recipe, skip the visual capture. Skip the capture for a feature with no comparable old behaviour, a refactor or chore with no visible change, docs, a spike, or a bug that shows only in CI, after deploy or against an external service. The PR body's `## Before` shows it (§4c).
 
-**A change that adds or touches a browser test (Playwright, Storybook, a DOM route test) follows `ob-ui-testing`**, its Done when list included.
+Before adding or editing browser tests, running Storybook or Playwright, changing marketing copy, starting a dev server or sharing its URL, read [browser and site rules](browser-and-site.md). Apply the rules for the relevant activity, including lease exemptions.
 
-**Browser test runs take the `cpu:browser` lease.** Run every local Storybook or Playwright command as `ob lease run cpu:browser -- <command>`, never bare: it waits for the machine-wide slot, so one browser run loads the desktop at a time, and it always releases it. Wrap the whole command that starts the browsers, a moon gate that includes an e2e task too. Your repo's `AGENTS.md` (`ob project rules`) lists its commands. CI is out of scope. Marketing sites are exempt and run them bare.
-
-**Marketing copy is transcribed, never written.** The words on a marketing site (headlines, pitch, product claims, footer line, share card, meta description) change only through a ticket that carries copy the owner approved through `ob-marketing-copy`; transcribe that text word for word, and report a line that will not fit rather than editing it. Any other PR leaves a marketing site's copy as it is: when your feature needs new words there, ship without them and name the gap in your handoff.
-
-**A dev server takes its port from `ob ports next` and binds the LAN.** The owner opens dev servers on a tablet and a phone, so a port
-comes from the shared range, never a guess: `PORT=$(ob ports next -q --holder <builder id>)`, then start the server on `--host --port "$PORT" --strictPort` (bind `0.0.0.0`, on that port only; a server
-on loopback shows as `loopback only` in `ob ports` and the tablet gets nothing, and without `--strictPort` Vite drifts to a port nobody leased). `ob ports` shows what is free, leased or listening; release with
-`ob lease release port:<n> --holder <builder id>` when you are done. **Any dev server address you write (a message, the handoff, a PR, a note) is the
-LAN URL `ob ports next` prints, `http://<lan-ip>:<port>`, never `localhost` or `127.0.0.1`.** Internal client endpoints and test `baseURL`s are not dev
-server printouts and stay as they are. If the ufw rule for the range is missing, `ob ports` prints the one `sudo` line for the owner; never run it yourself.
-
-**Context is compacted, not checkpointed.** Claude Code auto compaction keeps a builder under 200k, so you do not checkpoint or start a fresh thread for context.
-
-**You are a T3 thread: there is no app to restart.** T3 Code is the only harness. `ob spinoff` resolves to the `t3` launcher, which opens a thread bound to the row's worktree on
-the model the architect's **complexity score** picked (the builder range's route, `ob models get builder.<from>-<to>`, on the T3
-project's own provider; `ob spinoff show <row>` prints both). If the job turns out bigger than its score (a
-design call, a migration, a lease race the brief did not mention), say so and stamp `needs-human` rather
-than pushing through; the architect re-dispatches at a higher `--complexity`. Priority determines queue order. Rate difficulty independently, including on urgent and critical tickets. A priority change alone never calls for a different model or effort. Keep the current thread and its settings. The owner steers you there. The old headless launcher and the drain
-daemon are gone: `ob spinoff <ref>` opens your thread in the same invocation. The rules that used to guard the
-release instance are moot. The general one stands: never kill or relaunch a process you did not start, and
-never `ob lease release <resource> --force` a live holder.
+Stay in the current T3 thread across compaction. Keep its model and effort. If the work exceeds its assigned complexity, explain why and stamp `needs-human` for architect reassignment. Priority alone never changes complexity. Never kill or restart someone else's process or force-release a live lease.
 
 ## 2. COMMIT on your branch and record the build verdict
 
@@ -142,29 +124,7 @@ pass before the handoff, and you do not re-run them after the rebase. Follow §4
 - `ob` still loads (the on-PATH `ob` runs this source; try `ob next`).
 - `bunx moon run <project>:typecheck` and `bunx moon run <project>:test` while you build (feedback; CI gates the PR head).
 - `bunx moon run cli-db:test` run TWICE for anything touching the DB, the second with `--force` (otherwise it is a cache hit): CI runs it once, so the second run is the flake check.
-- **A flaky test is reported, never rerun past: a flaky test becomes the highest priority in its project.**
-  A test that fails and then passes on the same code, locally or in CI, in your change or not: stop and tell the architect
-  in the readying note and your thread (`flaky: <test> <run id or command>; <the failing output>`). Do not rerun until green
-  and hand off as if nothing happened, and do not retry, raise a timeout, skip or quarantine it to get past it. If the flake
-  is in your own change, fix its cause from a reproduction before the handoff. The architect tickets an unrelated one at
-  priority `flake` (its own level, between urgent and high).
-- **A load-only failure is not a flake.** If the test failed while other work had the machine
-  overloaded (check `uptime`: a load average far above `nproc`) and passes once the load is back to normal, it is not a
-  flake: do not report it as one or chase it. Say in the handoff that it failed under load and passed at normal load, with
-  the load average you saw. A test that also fails at normal load is a flake, reported as above.
-- **A flake is reproduced by starving only the test, never the machine.** Do not start a machine-wide
-  load generator (busy loops, `stress`, a burner script): the desktop is shared with every other builder, and once one
-  flake builder's 24 busy loops drove the load average to 85, slowing every build and falsifying the other reproductions. Run
-  every test and reproduction in an isolated box with dedicated CPUs and memory and no swap, so it can loop a test without
-  touching anyone else. To starve the test further, pin it to fewer of the box's CPUs with `taskset` (and never start a
-  process from inside the box in a way that leaves it, such as `systemd-run --user`). Inside the box no lease is needed and there is
-  no time cap: no `ob lease run cpu:browser`, no 10 minute limit, loop the test for as long as it takes to fail.
-  The box is what keeps it off everyone else. Only one flake fix runs on the machine at a time: `ob spinoff` took `flake:slot` for you when it launched a `flake` ticket, your `ob agent heartbeat` keeps it alive, and your handoff releases it. Name the
-  command that reproduced it in the handoff. Flake reproduction on the MacBook is off under an owner rule until the owner lifts it. When it is lifted, a macOS reproduction runs as `ssh -tt <mac host alias> ~/.local/bin/mac-flake-box [--load N] -- <command>` (the script is `skills/ob-spinoff/mac-flake-box`; its load and the command end with it, however it ends), never with `yes`, busy loops or `stress` started by hand. **ob checks a machine hold:** while `ob flake hold <machine>` holds a machine, a flake dispatch, a claim, a send-back or resume and a `flake:slot` take there exit 1 and name the rule, and your launch prompt names each hold. Do not run, loop or load anything on a held machine, by ssh or otherwise. Set and lift a hold only on the owner's word (`ob flake hold`, `ob flake lift`); `ob flake holds` lists them.
-- A PixelSlash failure (the visual upload or capture, its check or review, the review server, a hang or wrong verdict), in
-  any repo: do not work around it. File it at once, `ob add "<what failed>" --project pixelslash --priority urgent --tag
-  pixelslash-failure --body "<repo, PR, run id or command, output>"`, and name the new ref in your thread and readying note
-  (`pixelslash: <ref> <what failed>`). Your architect tells the PixelSlash architect (`skills/ob-architect`).
+- Before any flake reproduction or on a test failure, suspected flake or PixelSlash failure, read [failure handling](test-failures.md) before retrying, reporting or reproducing. Record the original failure. Never hide it by retrying, raising timeouts, skipping or quarantining. Never load the shared machine to reproduce a failure. Flake reproduction on the MacBook is off. Report PixelSlash failures immediately.
 - `bunx moon run <app>:build` green for an app change (dashboard/etc.).
 - the 097 migration fingerprint snapshot (`platform/cli-db/test/db-migration.e2e.test.ts`) changed ONLY as a reviewed
   ADDITIVE diff (columns/tables added, none altered or dropped), or not at all.
