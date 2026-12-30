@@ -1706,6 +1706,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
           "t3 team add <name> [--projects <a,b>] [--icon <e>] [--display-name <t>]",
           "t3 team edit <name> [--icon <e>] [--display-name <t>] [--machines <a,b>]",
           "t3 team join <name> <project>... | t3 team move <project> <team>",
+          "t3 team group-open <name> [--json]",
           "t3 team list | t3 team show <name> [--preview-groups] | t3 team rm <name> [--force]",
           "t3 team home <team>",
         ],

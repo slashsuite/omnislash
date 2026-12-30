@@ -10,8 +10,8 @@ import { fakeRepoDir, freshDbPath, runCli } from "../../../apps/cli/test/helpers
 import { installFakeT3 } from "../../../apps/cli/test/fake-t3.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { createItem } from "../../../apps/cli/src/items.ts";
-import { T3Error, type T3SendInput } from "../../../apps/cli/src/t3/client.ts";
-import { __setReadyNoteRetryMs, __setT3Seam, type T3Seam } from "../../../apps/cli/src/t3/dispatch.ts";
+import { t3BaseUrl, T3Error, type T3SendInput } from "../../../apps/cli/src/t3/client.ts";
+import { clientRequestIdFor, __setReadyNoteRetryMs, __setT3Seam, type T3Seam } from "../../../apps/cli/src/t3/dispatch.ts";
 import { registerAgent } from "../src/agent.ts";
 import { enqueueSpinoff } from "../src/commands/spinoff.ts";
 import { __setSh } from "./sh-no-pr.ts";
@@ -225,4 +225,56 @@ describe("ob spinoff handoff sends a user's note to the dispatcher's thread", ()
     expect(handoffsStored(db)).toBe(1);
     expect(noteErrorOf(db, id)).toBeNull();
   });
+});
+
+test("local catch-up only reads open headers and rechecks the binding before placing an idle build", async () => {
+  const { dbPath, db, id } = await seed({ by: null, thread: null });
+  const fake = installFakeT3(["/src/app"]);
+  restores.push(fake.restore);
+  const { threadId } = await fake.seam.launch({
+    title: "unrelated", modelSelection: { instanceId: "fake", model: "example" }, clientRequestId: clientRequestIdFor(id),
+  });
+  db.query("UPDATE spinoff SET repo = 'omnislash', t3_host = ?, t3_thread_id = ? WHERE id = ?").run(t3BaseUrl(), threadId, id);
+  const thread = fake.threads[0]!;
+  thread.status = "idle";
+  thread.activeRunId = null;
+  const apply = ["t3", "team", "group-open", "omnislash"];
+  const preview = ["t3", "team", "show", "omnislash", "--preview-groups"];
+  const list = fake.seam.list;
+  const read = fake.seam.read;
+  const headers: string[] = [];
+  fake.seam.read = async (key, options) => {
+    headers.push(key);
+    expect(options?.afterPosition).toBeGreaterThan(0);
+    return read(key, options);
+  };
+  expect((await runCli(dbPath, preview)).out).toContain(threadId + "  eligible");
+  expect(fake.groups).toHaveLength(0);
+  for (const field of ["settled", "archived"] as const) {
+    thread[field] = true;
+    expect((await runCli(dbPath, apply)).out).toContain("not listed as open");
+    thread[field] = false;
+  }
+  expect(headers).toEqual([threadId]);
+  for (const change of [{ settled: true }, { archived: true }, { group: { id: "custom", name: "Custom" } }, { readOnly: true }]) {
+    fake.seam.list = async opts => {
+      const page = await list(opts);
+      Object.assign(thread, change);
+      return page;
+    };
+    expect((await runCli(dbPath, apply)).out).toContain(threadId + "  skipped");
+    Object.assign(thread, { archived: false, settled: false, group: null, readOnly: false });
+  }
+  fake.seam.list = async opts => {
+    db.query("UPDATE spinoff SET t3_host = 'https://other.invalid' WHERE id = ?").run(id);
+    return list(opts);
+  };
+  expect((await runCli(dbPath, apply)).out).toContain("ownership changed");
+  db.query("UPDATE spinoff SET t3_host = ? WHERE id = ?").run(t3BaseUrl(), id);
+  expect(fake.groups).toHaveLength(0);
+  fake.seam.list = list;
+  expect((await runCli(dbPath, apply)).out).toContain(threadId + "  placed");
+  expect((await runCli(dbPath, apply)).out).toContain("already grouped");
+  expect(fake.groups).toHaveLength(1);
+  expect(fake.launches).toHaveLength(1);
 });

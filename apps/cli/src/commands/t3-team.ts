@@ -9,7 +9,7 @@ import { AppError, UsageError } from "../errors.ts";
 import { print, warn, type Mode } from "../output.ts";
 import type { Project } from "../project.ts";
 import { shellWords } from "../remote.ts";
-import { previewGroups, type BuildReads } from "../t3/thread-group.ts";
+import { teamGroups, type BuildReads } from "../t3/thread-group.ts";
 import type { RoleRun } from "../role-run.ts";
 import { T3_BIN_ENV } from "../t3/client.ts";
 import { homeTeamOf } from "../dev-folders.ts";
@@ -19,7 +19,7 @@ import { unpinTeamThreads } from "../team-thread.ts";
 import { t3ProjectFor, t3Seam, type AgentRegistry, type T3Seam } from "../t3/dispatch.ts";
 import { adoptRoleRun, endOpenRoleRun, renderStart, startRoleRun, type RoleBackend, type RoleStartOutcome } from "./role.ts";
 
-const TEAM_SUBCOMMANDS = "add|edit|join|move|leave|list|show|home|rm";
+const TEAM_SUBCOMMANDS = "add|edit|join|move|leave|list|show|group-open|home|rm";
 
 /** Where a team's data lives: the store on this machine, or the API. The T3 half is the caller's. */
 export interface TeamBackend {
@@ -247,19 +247,20 @@ export async function runTeam(ctx: TeamRunCtx, backend: TeamBackend): Promise<vo
     else print(renderTeamList(teams));
     return;
   }
-  if (sub === "show") {
-    if (!name) throw new UsageError("t3 team show requires a <name>");
+  if (sub === "show" || sub === "group-open") {
+    const apply = sub === "group-open";
+    if (!name || (apply && ctx.args.length !== 3)) throw new UsageError(`t3 team ${sub} requires a <name>`);
     const t = await requireTeam(backend, name);
-    if (ctx.flags["preview-groups"]) {
-      const preview = await previewGroups(t, () => backend.openRuns(t.name), backend.builds);
-      if (ctx.mode === "json") print(JSON.stringify({ ...t, group_preview: preview }, null, 2));
+    if (apply || ctx.flags["preview-groups"]) {
+      const preview = await teamGroups(t, () => backend.openRuns(t.name), backend.builds, apply ? "apply" : "preview");
+      if (ctx.mode === "json") print(JSON.stringify({ ...t, [apply ? "group_open" : "group_preview"]: preview }, null, 2));
       else {
         const { group, threads, unknown } = preview;
         const icon = group.icon?.kind === "emoji" ? group.icon.emoji + " " : "";
         print([
           renderTeamShow(t),
-          `Group preview — ${icon}${group.name} (${group.id})`,
-          ...threads.map(r => `  ${r.source}  ${r.thread_id}  ${r.reason ?? "eligible"}`),
+          `Group ${apply ? "open" : "preview"} — ${icon}${group.name} (${group.id})`,
+          ...threads.map(r => `  ${r.source}  ${r.thread_id}  ${apply ? r.placed ? "placed" : "skipped: " + r.reason : r.reason ?? "eligible"}`),
           ...unknown.map(field => `  ${field} unknown`),
           ...(!threads.length && unknown.every(field => field === "group metadata") ? ["  No open threads"] : []),
         ].join("\n"));

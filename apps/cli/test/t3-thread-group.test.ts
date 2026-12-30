@@ -10,7 +10,7 @@ import { storeRoleBackend, startRoleRun } from "../src/commands/role.ts";
 import { storeBuildReads } from "../../../platform/cli-coord/src/commands/spinoff.ts";
 import { clientRequestIdFor } from "../src/t3/dispatch.ts";
 import { t3BaseUrl } from "../src/t3/client.ts";
-import { groupBuild, buildMembership, previewGroups, skipReason, teamGroup } from "../src/t3/thread-group.ts";
+import { groupBuild, buildMembership, teamGroups, skipReason, teamGroup } from "../src/t3/thread-group.ts";
 
 const slash = { name: "slash", icon: "⚔️", display_name: "Slash", members: ["web", "app"], machines: [], threads: [], created_at: "" };
 const projects = [
@@ -113,12 +113,12 @@ test("independent clients converge across projects, preserve existing metadata a
     db.query("INSERT INTO spinoff (id, ticket_ref, item_id, repo, branch, worktree, mode, brief, status, request_at, launcher, t3_host, t3_thread_id) VALUES (1, ?, ?, ?, 'test', ?, 'interactive', 'test', 'launched', ?, 't3', ?, ?)")
       .run(item, item, repo, tmpdir(), new Date().toISOString(), t3BaseUrl(), threadId);
     const team = (await reads.team("slash"))!;
-    const restricted = await previewGroups(team, async () => [], {
+    const restricted = await teamGroups(team, async () => [], {
       ...reads,
       rows: async () => (await reads.rows()).map(row => ({ ...row, repo: "/src/custom" })),
       projects: async () => { throw new Error("forbidden"); },
       checkouts: async () => ({}),
-    });
+    }, "preview");
     expect(restricted.threads).toEqual([{ source: "build #1", thread_id: threadId, eligible: false, reason: "unknown membership" }]);
     expect(fake.groups).toHaveLength(0);
     const bind = () => groupBuild(reads, 1, threadId, { seam: fake.seam });
@@ -145,6 +145,18 @@ test("independent clients converge across projects, preserve existing metadata a
     const thread = a.threads[0]!;
     thread.group = null;
     const list = a.seam.list;
+    const history: number[] = [];
+    a.seam.list = async opts => {
+      if (opts.allProjects && opts.settled === false && opts.archived === false && !opts.statuses) return list(opts);
+      const cursor = opts.cursor ?? 0;
+      history.push(cursor);
+      return { projectId: "old", threads: [{ ...(await list({})).threads[0]!, threadId: "past-" + cursor, settled: true }],
+        total: 9582, nextCursor: cursor + 1 };
+    };
+    await first.bind();
+    expect(history).toEqual([]);
+    expect(a.groups.at(-1)).toEqual({ threadId: thread.threadId, group: existing });
+    thread.group = null;
     a.seam.list = async opts => {
       const page = await list(opts);
       thread.group = { id: "manual", name: "⚔️ Slash · architect" };
@@ -167,6 +179,9 @@ test("independent clients converge across projects, preserve existing metadata a
     const page = await list({});
     const [loose, manual, managed] = page.threads;
     for (const bad of [
+      { ...page, total: undefined },
+      ...[{ archived: true }, { settled: true }, { settledAt: "past" }, { archivedAt: "past" }].map(fields =>
+        ({ ...page, threads: [loose!, manual!, { ...managed!, ...fields }] })),
       { ...page, total: 4 }, { ...page, nextCursor: 0 }, { ...page, nextCursor: 4 },
       { ...page, threads: [loose!, { ...manual!, group: { id: "", name: "bad" } }] },
       { ...page, threads: [loose!, { ...manual!, group: teamGroup(slash) }, managed!] },
@@ -181,7 +196,7 @@ test("independent clients converge across projects, preserve existing metadata a
     }
     let pages = 0;
     a.seam.list = async () => ({
-      ...page, threads: [{ ...loose!, threadId: String(pages) }], nextCursor: ++pages,
+      ...page, total: 101, threads: [{ ...loose!, threadId: String(pages) }], nextCursor: ++pages,
     });
     await first.bind();
     expect(pages).toBe(100);
@@ -195,11 +210,14 @@ test("independent clients converge across projects, preserve existing metadata a
       await first.bind();
     }
     a.seam.read = original;
-    expect(a.groups).toHaveLength(3);
+    expect(a.groups).toHaveLength(4);
     const cursors: number[] = [];
     a.seam.list = async opts => {
+      expect(opts).toMatchObject({ allProjects: true, archived: false, settled: false });
       cursors.push(opts.cursor!);
-      return { ...page, total: 3, threads: opts.cursor ? [managed!] : [loose!, manual!], nextCursor: opts.cursor ? null : 2 };
+      const compact = { ...loose!, settledAt: null };
+      Reflect.deleteProperty(compact, "settled");
+      return { ...page, threads: opts.cursor ? [managed!] : [compact, manual!], nextCursor: opts.cursor ? null : 2 };
     };
     await first.bind();
     expect(cursors).toEqual([0, 2]);
@@ -272,7 +290,7 @@ test("independent clients converge across projects, preserve existing metadata a
       first.db.query("UPDATE spinoff SET t3_host = ?, " + change).run(t3BaseUrl());
       await first.bind();
     }
-    expect(a.groups).toHaveLength(4);
+    expect(a.groups).toHaveLength(5);
     first.db.close();
     second.db.close();
   } finally {

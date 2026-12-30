@@ -182,6 +182,8 @@ const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
       expect((await h.run(start)).code).toBe(0);
       expect((await h.run(["role", "start", "t", "architect"])).code).toBe(0);
       f.threads[1]!.group = null;
+      f.threads[1]!.status = "idle";
+      f.threads[1]!.activeRunId = null;
       const show = ["t3", "team", "show", "t"];
       const before = await h.run([...show, "--json"]);
       const saved = await runs(h.store);
@@ -208,6 +210,22 @@ const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
       expect(f.launches).toHaveLength(2);
       expect(f.threads[1]!.group).toBeUndefined();
       expect(await h.run([...show, "--json"])).toEqual(before);
+      const apply = ["t3", "team", "group-open", "t"];
+      f.seam.supportsGrouping = async () => true;
+      expect((await withHost(OTHER_HOST, () => h.run(apply))).out).toContain("skipped: other host");
+      const group = f.seam.group!;
+      let attempts = 0;
+      f.seam.group = async () => { attempts++; throw new Error("conflict"); };
+      expect((await h.run(apply)).out).toContain("placement unconfirmed");
+      expect(attempts).toBe(1);
+      f.seam.group = group;
+      const applied = JSON.parse((await h.run([...apply, "--json"])).out).group_open;
+      expect(applied.threads.map((r: { placed: boolean }) => r.placed)).toEqual([true, false, false]);
+      expect((await h.run(apply)).out).toContain("sentinel  t3-2  skipped: already grouped");
+      expect(await runs(h.store)).toEqual(saved);
+      expect(f.groups).toHaveLength(3);
+      expect(f.launches).toHaveLength(2);
+      expect(f.sends).toEqual([]);
     },
   ],
   [

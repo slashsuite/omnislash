@@ -84,16 +84,16 @@ export function installFakeT3(
         ...extraProviders.map((p) => ({ ...p, constraints: [] })),
       ],
     }),
-    launchByRequest: async id => requests.get(id) ?? null,
+    launchByRequest: async id => threads.find(t => t.threadId === requests.get(id) && !t.archived && !t.settled)?.threadId ?? null,
     supportsGrouping: async () => true,
     group: async (threadId, group) => {
       groups.push({ threadId, group });
       threads.find(t => t.threadId === threadId)!.group = group;
     },
-    list: async (o) => ({
-      projectId: o.projectId ?? "proj-0",
-      threads: threads
+    list: async (o) => {
+      const listed = threads
         .filter((t) => (o.settled === false ? !t.settled : true))
+        .filter(t => o.archived !== false || !t.archived)
         .filter((t) => (o.statuses ? o.statuses.includes(t.status) : true))
         .filter((t) => (o.titleContains ? t.title.includes(o.titleContains) : true))
         .map((t) => ({
@@ -107,9 +107,9 @@ export function installFakeT3(
           model: t.model,
           settled: t.settled,
           parentThreadId: t.parentThreadId ?? null,
-        })),
-      nextCursor: null,
-    }),
+        }));
+      return { projectId: o.projectId ?? "proj-0", threads: listed, nextCursor: null, total: listed.length };
+    },
     read: async (threadId, opts) => {
       const thread = threads.find((t) => t.threadId === threadId);
       if (!thread) throw new T3Error("refused", `t3_thread_read: thread ${threadId} not found`);

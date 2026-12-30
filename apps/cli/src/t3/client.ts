@@ -726,6 +726,27 @@ export interface T3ThreadSummary {
   updatedAt?: string;
 }
 
+export const openThreads = { allProjects: true, settled: false, archived: false } as const;
+
+export function supportsOpenThreads(tools: T3Tool[]) {
+  const filters = tools.find(t => t.name === "t3_thread_list")?.inputSchema?.properties;
+  return Object.keys(openThreads).every(key => {
+    const schema = filters?.[key];
+    return schema && typeof schema === "object" && (!("type" in schema) || schema.type === "boolean");
+  });
+}
+
+// Compact summaries may expose only settledAt. Never accept contradictory lifecycle fields.
+export function openSummary(row: Partial<T3ThreadSummary> | T3Thread) {
+  return (row.settled === false || (!("settled" in row) && "settledAt" in row && row.settledAt === null)) &&
+    (!("archived" in row) || row.archived === false) &&
+    (!("settledAt" in row) || row.settledAt === null) && (!("archivedAt" in row) || row.archivedAt === null);
+}
+
+export function writableThread(row: T3ThreadSummary | T3Thread) {
+  return (!("movedTo" in row) || row.movedTo == null) && (!("readOnly" in row) || row.readOnly == null || row.readOnly === false);
+}
+
 export interface T3ThreadListResult {
   projectId: string;
   threads: T3ThreadSummary[];
@@ -1141,6 +1162,7 @@ export class T3Client {
     projectId?: string;
     titleContains?: string;
     settled?: boolean;
+    archived?: boolean;
     statuses?: string[];
     includeSubagents?: boolean;
     limit?: number;
@@ -1163,16 +1185,20 @@ export class T3Client {
   }
 
   async group(threadId: string, group: T3ThreadGroup, signal?: AbortSignal): Promise<void> {
-    await this.callTool("t3_thread_group", { action: "group", threadId, group }, signal);
+    const result = await this.callTool<{ sequence: number }>("t3_thread_group", { action: "group", threadId, group }, signal);
+    if (!Number.isSafeInteger(result?.sequence) || result.sequence < 0) throw new T3Error("protocol", "Unconfirmed group write");
   }
 
   /** Older tools can silently ignore a filter. A singleton unfiltered list proves nothing. */
   async launchByRequest(clientRequestId: string, signal?: AbortSignal): Promise<string | null> {
-    const tool = (await this.tools(signal)).find(t => t.name === "t3_thread_list");
+    const tools = await this.tools(signal);
+    const tool = tools.find(t => t.name === "t3_thread_list");
     signal?.throwIfAborted();
-    if (!tool?.inputSchema?.properties?.clientRequestId) throw new T3Error("protocol", "T3 cannot verify launch requests");
-    const page = await this.list({ allProjects: true, clientRequestId, limit: 2 }, signal);
-    return page.nextCursor === null && page.total === 1 && page.threads.length === 1 ? page.threads[0]!.threadId : null;
+    if (!supportsOpenThreads(tools) || !tool?.inputSchema?.properties?.clientRequestId) throw new T3Error("protocol", "T3 cannot verify launch requests");
+    const page = await this.list({ ...openThreads, clientRequestId, limit: 2 }, signal);
+    if (page.nextCursor !== null || page.total !== 1 || !Array.isArray(page.threads) || page.threads.length !== 1) return null;
+    const row = page.threads[0];
+    return row && openSummary(row) && writableThread(row) ? row.threadId : null;
   }
 
   organize(threadId: string, action: "pin" | "unpin" | "snooze" | "unsnooze" | "settle" | "unsettle" | "archive" | "unarchive" | "mark_unread"): Promise<unknown> {
