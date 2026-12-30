@@ -662,7 +662,16 @@ export interface T3ThreadRun {
   completedAt?: string;
 }
 
+export interface T3ThreadGroup {
+  id: string;
+  name: string;
+  icon?: { kind: "emoji"; emoji: string } | { kind: "lucide"; name: string; color: string } | { kind: "monogram"; text: string; color: string } | null;
+}
+
 export interface T3Thread {
+  group?: T3ThreadGroup | null;
+  movedTo?: { environmentId: string; threadId: string } | null;
+  readOnly?: boolean | null;
   threadId: string;
   projectId: string;
   title: string;
@@ -691,6 +700,7 @@ export interface T3Thread {
 
 /** One row of `t3_thread_list`: the summary, without the run detail `t3_thread_read` returns. */
 export interface T3ThreadSummary {
+  group?: T3ThreadGroup | null;
   threadId: string;
   projectId?: string;
   title: string;
@@ -1022,14 +1032,14 @@ export class T3Client {
     return (body.result.structuredContent ?? parseTextContent(body.result.content)) as T;
   }
 
-  async tools(): Promise<Array<{ name: string; description?: string }>> {
+  async tools(): Promise<Array<{ name: string; description?: string; inputSchema?: { properties?: Record<string, unknown> } }>> {
     if (this.sessionId === null) await this.initialize();
     const res = await this.request("/mcp", {
       method: "POST",
       headers: this.mcpHeaders(true),
       body: JSON.stringify({ jsonrpc: "2.0", id: 99, method: "tools/list", params: {} }),
     });
-    const body = (await readBody(res)) as { result?: { tools?: Array<{ name: string; description?: string }> }; error?: { message?: string } };
+    const body = (await readBody(res)) as { result?: { tools?: Array<{ name: string; description?: string; inputSchema?: { properties?: Record<string, unknown> } }> }; error?: { message?: string } };
     if (body.error) throw new T3Error("protocol", `tools/list: ${body.error.message ?? "error"}`);
     return body.result?.tools ?? [];
   }
@@ -1106,6 +1116,8 @@ export class T3Client {
    * on. Omitted, T3 includes them.
    */
   list(opts: {
+    allProjects?: boolean;
+    clientRequestId?: string;
     projectId?: string;
     titleContains?: string;
     settled?: boolean;
@@ -1128,6 +1140,18 @@ export class T3Client {
 
   rename(threadId: string, title: string): Promise<unknown> {
     return this.update(threadId, "rename", title);
+  }
+
+  async group(threadId: string, group: T3ThreadGroup): Promise<void> {
+    await this.callTool("t3_thread_group", { action: "group", threadId, group });
+  }
+
+  /** Older tools can silently ignore a filter. A singleton unfiltered list proves nothing. */
+  async launchByRequest(clientRequestId: string): Promise<string | null> {
+    const tool = (await this.tools()).find(t => t.name === "t3_thread_list");
+    if (!tool?.inputSchema?.properties?.clientRequestId) throw new T3Error("protocol", "T3 cannot verify launch requests");
+    const page = await this.list({ allProjects: true, clientRequestId, limit: 2 });
+    return page.nextCursor === null && page.total === 1 && page.threads.length === 1 ? page.threads[0]!.threadId : null;
   }
 
   organize(threadId: string, action: "pin" | "unpin" | "snooze" | "unsnooze" | "settle" | "unsettle" | "archive" | "unarchive" | "mark_unread"): Promise<unknown> {

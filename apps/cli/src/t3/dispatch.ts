@@ -64,6 +64,7 @@ import {
   type T3QueueRead,
   type T3SendInput,
   type T3Thread,
+  type T3ThreadGroup,
   type T3ThreadListResult,
   type T3ThreadRead,
 } from "./client.ts";
@@ -89,7 +90,10 @@ export interface T3Seam {
   scheduledTasks?(projectId: string): Promise<T3ScheduledTask[]>;
   /** `search` (OB-1815) asks T3 for models its short default list omits; absent is the short list. */
   capabilities(search?: string): Promise<T3Capabilities>;
+  group?(threadId: string, group: T3ThreadGroup): Promise<void>;
+  launchByRequest?(clientRequestId: string): Promise<string | null>;
   list(opts: {
+    allProjects?: boolean;
     projectId?: string;
     titleContains?: string;
     settled?: boolean;
@@ -146,6 +150,8 @@ export async function connectedT3Seam(): Promise<T3Seam> {
     scheduledTasks: (projectId) => client.scheduledTasks(projectId),
     capabilities: (search) => client.capabilities(search),
     list: (opts) => client.list(opts),
+    group: (id, group) => client.group(id, group),
+    launchByRequest: (id) => client.launchByRequest(id),
     read: (threadId, opts) =>
       client.read(threadId, {
         limit: opts?.limit ?? 1,
