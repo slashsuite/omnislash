@@ -759,6 +759,8 @@ export interface T3DispatchRow {
 export const ADOPTION_SCAN_MAX_PAGES = 5;
 
 export interface T3LaunchOutcome {
+  /** Only a direct launch response, never a worktree recovery (including a timeout). */
+  verifiedId?: string;
   threadId: string;
   runId: string | null;
   /** true when this launch FOUND the thread a previous attempt opened and stamped it, rather than opening one. */
@@ -1173,7 +1175,7 @@ export async function launchT3Spinoff(
     warn(`  ↳ ${row.ticket_ref}: ${err.message}, but the thread opened; stamping ${opened.threadId}`);
     return { threadId: opened.threadId, runId: opened.activeRunId ?? opened.latestRunId, adopted: false, model: stamp, effort: effort.stamp };
   }
-  return { threadId: result.threadId, runId: result.runId ?? null, adopted: false, model: stamp, effort: effort.stamp };
+  return { threadId: result.threadId, verifiedId: result.threadId, runId: result.runId ?? null, adopted: false, model: stamp, effort: effort.stamp };
 }
 
 // ---------------------------------------------------------------------------

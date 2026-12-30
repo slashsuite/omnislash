@@ -62,7 +62,8 @@ import { installOpencodeWiring, rulesBlock } from "../../../../apps/cli/src/repo
 import { asStore, SQLITE_ESCAPE_HATCH, STORE_ENV, type Store } from "../../../../apps/cli/src/db/store.ts";
 import { deriveBranch, fetchIssue, parseIssueRef, type FetchedIssue } from "../../../../apps/cli/src/github-issues.ts";
 import { addTags, appendNote, getItem, getTags, getTagsSync } from "../../../../apps/cli/src/items.ts";
-import { isTeamRoleAgent, listTeams, storeTeamOf, teamHandoffTarget, teamMembersIn } from "../../../../apps/cli/src/team.ts";
+import { groupBuild, type BuildReads } from "../../../../apps/cli/src/t3/thread-group.ts";
+import { getTeam, teamView, isTeamRoleAgent, listTeams, storeTeamOf, teamHandoffTarget, teamMembersIn } from "../../../../apps/cli/src/team.ts";
 import { PRIORITY_CRITICAL, PRIORITY_URGENT } from "../../../../apps/cli/src/priority.ts";
 import { NO_PACE_FROM, NO_PACE_TO, OVER_USAGE_FROM, OVER_USAGE_TO, refuseDispatchOverUsage, refuseNoPaceOnSendBack, refuseOverUsage } from "../../../../apps/cli/src/usage-gate.ts";
 import { latestHandoffs } from "../spinoff-live.ts";
@@ -136,6 +137,7 @@ import {
   type SpinoffEffort,
   type SpinoffTier,
   type TierFitRating,
+  type T3Seam,
   type T3MirrorEntry,
   type T3MirrorSkip,
 } from "../../../../apps/cli/src/t3/dispatch.ts";
@@ -1679,6 +1681,7 @@ export type LaunchOpts = Record<string, never>;
  * thing it can honestly do with a session id is hand it back to the STAMP.
  */
 export interface LaunchEffect {
+  grouping?: { seam: T3Seam; verifiedId?: string | undefined };
   /** The Claude Code session this launch minted (#126), for the stamp to persist. */
   sessionId?: string;
   /** The T3 Code thread this launch opened (1120), for the stamp to persist. */
@@ -1721,7 +1724,7 @@ export async function t3LauncherFor(db: Database | Store, row: SpinoffRow): Prom
       ? `  ↳ ${row.ticket_ref} adopted T3 thread ${outcome.threadId} (a previous attempt opened it)`
       : `  ↳ ${row.ticket_ref} T3 thread: ${outcome.threadId}`,
   );
-  return { t3ThreadId: outcome.threadId, t3RunId: outcome.runId, model: outcome.model, effort: outcome.effort, adopted: outcome.adopted };
+  return { grouping: { seam, verifiedId: outcome.verifiedId }, t3ThreadId: outcome.threadId, t3RunId: outcome.runId, model: outcome.model, effort: outcome.effort, adopted: outcome.adopted };
 }
 
 /**
@@ -2365,6 +2368,8 @@ export interface ReclaimEntry {
  * what makes the SAME code correct when the server itself runs the sweep.
  */
 export interface SpinoffSteps {
+  /** A split client cannot use its replica to prove ownership. */
+  groupReads?: BuildReads;
   reclaim(): Promise<{ entries: ReclaimEntry[]; remoteError: string | null }>;
   claim(row: SpinoffRow): Promise<ClaimOutcome>;
   /** Returns null when applied, else the failure ready to print. */
@@ -2950,6 +2955,7 @@ export function trialStoreDeps(db: Database | Store): TrialDeps {
 /** The steps applied straight to `db`: no server configured, or this IS the server. */
 export function localSpinoffSteps(db: Database | Store, under = "", decision: DecisionOpts = {}): SpinoffSteps {
   return {
+    groupReads: storeBuildReads(db),
     reclaim: async () => ({ entries: await reclaimSpinoffs(db), remoteError: null }),
     claim: (row) => claimSpinoffRow(db, row.id, under, { capability: 1, confirm: row.claim_token, base: row.base_sha }),
     heartbeatClaim: async (row) => {
@@ -3307,6 +3313,7 @@ export async function launchQueuedRow(
     };
   }
   let prep: LaunchPrep | null = null;
+  let launched: Extract<RowLaunch, { kind: "launched" }>;
   try {
     prep = await prepareLaunch(db, row);
     if (isDemoRow(row)) await prepareDemoCopies(row, demoEnvFor(await settingFor(db, "demo_env_by_repo"), row.repo), storeDemoPortsIo(asStore(db)), sh);
@@ -3331,7 +3338,7 @@ export async function launchQueuedRow(
       effort: effect.effort ?? null,
     };
     const stampError = await steps.stamp(stamp);
-    return {
+    launched = {
       kind: "launched",
       row,
       effect,
@@ -3348,6 +3355,11 @@ export async function launchQueuedRow(
       dbFailure: stampError ? { ticket: row.ticket_ref, detail: claimNotStamped(row, msg, stampError) } : undefined,
     };
   }
+  const { effect } = launched;
+  if (!launched.dbFailure && steps.groupReads && effect.t3ThreadId) {
+    await groupBuild(steps.groupReads, row.id, effect.t3ThreadId, effect.grouping);
+  }
+  return launched;
 }
 
 /**
@@ -3788,6 +3800,7 @@ export async function landedTicketRefs(
 
 /** OS-203: what `settleStuckSpinoffs` reads, so the store and the API client can each answer it their own way. */
 interface StuckRowReads {
+  groupReads?: BuildReads | undefined;
   /** The row's ticket status, or null when it cannot be read. */
   status(row: SpinoffRow): Promise<string | null>;
   tags(row: SpinoffRow): Promise<string[]>;
@@ -3915,7 +3928,12 @@ export async function settleStuckSpinoffs(
       }
       const stampError = await stamp({ id: row.id, outcome: "launched", t3_thread_id: thread?.threadId ?? null, t3_run_id: thread?.runId ?? null, t3_host: thread ? t3BaseUrl() : null, base_sha: baseSha });
       if (stampError) out.db_failures.push({ ticket: row.ticket_ref, detail: `${row.ticket_ref}: row #${row.id} is stuck launching and its work landed, but it could not be stamped: ${stampError}` });
-      else out.stamped.push(row.id);
+      else {
+        out.stamped.push(row.id);
+        if (!landedNow && thread && read.groupReads && (!row.t3_host || row.t3_host === t3BaseUrl())) {
+          await groupBuild(read.groupReads, row.id, thread.threadId);
+        }
+      }
     } catch (e) {
       warn(`  ⚠ ${row.ticket_ref}: stuck-row settle skipped: ${(e as Error).message}`);
     }
@@ -4018,11 +4036,28 @@ function hasCommittedVerdict(row: Pick<SpinoffRow, "worktree" | "branch">, repoP
   return dir !== null && readCommitState(dir, row.branch) !== null;
 }
 
+export function storeBuildReads(db: Database | Store): BuildReads {
+  return {
+    rows: async () => [...await listSpinoffs(db, "launched"), ...await listSpinoffs(db, READY_FOR_GATE)],
+    projects: () => listProjects(db),
+    checkouts: async () => parseJsonMap(await settingFor(db, "repo_checkouts")),
+    itemProject: async id => {
+      const item = await getItem(db, id);
+      return item?.id === id ? item.project_id : null;
+    },
+    team: async name => {
+      const team = await getTeam(db, name);
+      return team && teamView(db, team);
+    },
+    here: launchedOnThisT3,
+  };
+}
+
 /**
  * Was the row's builder thread opened on this machine's T3? Read from the stamped host. A loopback host (T3's default)
  * is every machine's own, so it names none; then, as for a row stamped before the column, a worktree on this disk says so.
  */
-function launchedOnThisT3(row: Pick<SpinoffRow, "t3_host" | "worktree">): boolean {
+export function launchedOnThisT3(row: Pick<SpinoffRow, "t3_host" | "worktree">): boolean {
   if (row.t3_host && !isLoopbackUrl(row.t3_host)) return row.t3_host === t3BaseUrl();
   return !!row.worktree && existsSync(row.worktree);
 }
@@ -4101,6 +4136,7 @@ export async function relaunchCreditFailures(db: Database | Store, mirrored: rea
         relaunched: async (outcome) => {
           await moveSpinoff(s, row.id, "stamp", { t3_thread_id: outcome.threadId, t3_run_id: outcome.runId, t3_host: t3BaseUrl(), model: outcome.model, effort: outcome.effort, tier: row.tier, complexity: row.complexity ?? null }, ["launched"]);
           await registerAgent(s, { id: builderIdOf(row), ticket: legRef(row.ticket_ref, row.trial_leg), branch: row.branch, sessionId: outcome.threadId, ttlS: AGENT_LEASE_TTL_S });
+          await groupBuild(storeBuildReads(s), row.id, outcome.threadId, { seam, verifiedId: outcome.verifiedId });
         },
         fail: async (reason) => {
           await stampSpinoff(db, { id: row.id, outcome: "failed", error: reason, cancel_attempt: row.launch_attempts ?? undefined });
@@ -4140,7 +4176,7 @@ export async function reconcileSpinoffs(
   // stamped here is landed by the pass below.
   const s = asStore(db);
   const waiting = (await s.q.select().from(s.t.spinoff).where(inArray(s.t.spinoff.status, ["pending", "launching"]))) as SpinoffRow[];
-  const stuck = await settleStuckSpinoffs(waiting, localStuckReads(db, readOriginCommits), steps.stamp);
+  const stuck = await settleStuckSpinoffs(waiting, { ...localStuckReads(db, readOriginCommits), groupReads: steps.groupReads }, steps.stamp);
   dbFailures.push(...stuck.db_failures);
   const rows = await landableSpinoffs(db);
   const landed = await landedTicketRefs(db, rows, readOriginCommits);
@@ -6967,7 +7003,7 @@ export async function launchRowIn(
       ? `  ↳ ${row.ticket_ref} adopted T3 thread ${outcome.threadId} (a previous attempt opened it)`
       : `  ↳ ${row.ticket_ref} T3 thread: ${outcome.threadId}`,
   );
-  return { t3ThreadId: outcome.threadId, t3RunId: outcome.runId, model: outcome.model, effort: outcome.effort, adopted: outcome.adopted };
+  return { grouping: { seam, verifiedId: outcome.verifiedId }, t3ThreadId: outcome.threadId, t3RunId: outcome.runId, model: outcome.model, effort: outcome.effort, adopted: outcome.adopted };
 }
 
 /** `repoDispatchSlug()` against a config: which slug this directory sends over the wire (217). */
@@ -7452,6 +7488,8 @@ export async function cmdSpinoff(ctx: Ctx): Promise<void> {
       error: flag(ctx, "error") ?? null,
       decision: decisionOptsOf(ctx),
     });
+    const threadId = flag(ctx, "t3-thread");
+    if (outcome === "launched" && threadId && !isHop() && !ctx.remote) await groupBuild(storeBuildReads(store), id, threadId);
     if (ctx.mode === "json") print(JSON.stringify({ id, outcome }, null, 2));
     else print(`stamped #${id} ${outcome}`);
     return;
@@ -8235,6 +8273,7 @@ async function launchAndReport(
   const released = { paused: (flag(ctx, "allow-paused") ?? "").trim() !== "", parallel: (flag(ctx, "parallel") ?? "").trim() !== "" };
   const r: RowLaunch = queued.status === "pending" ? await launchQueuedRow(db, queued, under, steps, originMainCommits, released) : { kind: "raced" };
   if (r.dbFailure) reportDbFailures(ctx, [r.dbFailure]);
+  if (r.kind === "raced" && steps.groupReads && queued.t3_thread_id) await groupBuild(steps.groupReads, queued.id, queued.t3_thread_id);
   const row = r.kind === "launched" || r.kind === "failed" ? r.row : queued;
   const threadId = r.kind === "launched" ? (r.effect.t3ThreadId ?? null) : r.kind === "raced" ? (queued.t3_thread_id ?? null) : null;
   const status = r.kind === "launched" ? "launched" : r.kind === "failed" ? "failed" : r.kind === "raced" ? spinoffStatusWord(queued.status) : "pending";

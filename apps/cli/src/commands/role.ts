@@ -68,6 +68,7 @@ import { recordStaleBuilder, tickFindings } from "../role-tick.ts";
 import { parseJsonMap, storeConflictSource } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
 import { settingFor } from "../settings.ts";
 import { finishScheduledJobRun, tickScheduledJobs } from "../scheduled-jobs.ts";
+import { groupRole } from "../t3/thread-group.ts";
 import { cancelRecovery, type Launch, pendingHandoff } from "../role-handoff.ts";
 import { readNightLock } from "../night.ts";
 import {
@@ -304,7 +305,7 @@ function noThreadRefusal(run: RoleRun, title: string): string {
  * `ob role start`: reuse the role's open run while its thread is live, else open a run. Also the delivery path, which
  * passes the role's hold it already has; without one the start takes it.
  */
-export async function startRoleRun(backend: RoleBackend, teamName: string, role: TeamRole, seam: T3Seam, hold?: RoleHold): Promise<RoleStartOutcome> {
+export async function startRoleRun(backend: RoleBackend, teamName: string, role: TeamRole, seam: T3Seam, hold?: RoleHold, adoptionId?: string): Promise<RoleStartOutcome> {
   const team = await requireTeam(backend, teamName);
   requireTeamMachine(backend, team);
   if (!hold) return requireRoleHold(backend, team.name, role, {}, async (h) => {
@@ -349,6 +350,7 @@ export async function startRoleRun(backend: RoleBackend, teamName: string, role:
     await pointSeat(backend.team.registry, team.name, role, run.thread_id, repoPath).catch((err: unknown) =>
       warn(`role: ${teamRoleAgentId(team.name, role)} still points elsewhere: ${(err as Error).message}`),
     );
+    if (place === "here" || adoptionId) await groupRole(backend, seam, touched, run.thread_id, adoptionId ? { verifiedId: adoptionId } : undefined);
     return { team: team.name, role, run: touched, thread_id: run.thread_id, created: false, ended, auto_settle_warning: null, inbox_ids: [] };
   };
 
@@ -426,6 +428,7 @@ export async function startRoleRun(backend: RoleBackend, teamName: string, role:
   await pointSeat(backend.team.registry, team.name, role, threadId, async () => cwd).catch((err: unknown) =>
     warn(`role: ${teamRoleAgentId(team.name, role)} still points elsewhere: ${(err as Error).message}`),
   );
+  await groupRole(backend, seam, recorded, threadId, { verifiedId: threadId });
   return {
     team: team.name,
     role,
@@ -460,6 +463,7 @@ export async function finishHandoff(backend: RoleBackend, seam: T3Seam, run: Rol
   const settle = await teamAutoSettleOff(seam, threadId);
   await pointSeat(backend.team.registry, team, role, threadId, async () => runCheckout(backend, await requireTeam(backend, team), seam))
     .catch(() => warn("role: successor registry update failed"));
+  await groupRole(backend, seam, run, threadId, { request: brief.clientRequestId });
   return { team, role, run, thread_id: threadId, created: true, ended: null, auto_settle_warning: settle.autoSettleWarning, inbox_ids: brief.inboxIds, pinWarning };
 }
 
@@ -478,7 +482,7 @@ export async function adoptRoleRun(backend: RoleBackend, teamName: string, role:
   const title = teamThreadTitle(team, role);
   if (role === "architect" && await pendingHandoff(backend, team.name, hold)) throw new AppError("verify the pending context launch with role tick first");
   const read = await readTeamThread(seam, threadId);
-  if (read.kind !== "live") throw new AppError(`thread ${threadId} is not a live T3 thread (settled, archived or unknown), so it cannot hold the ${team.name} ${role} run`);
+  if (read.kind !== "live" || read.thread.threadId !== threadId) throw new AppError(`thread ${threadId} is not a live T3 thread (settled, archived or unknown), so it cannot hold the ${team.name} ${role} run`);
   let ended: RoleRun | null = null;
   const runs = await backend.open(team.name);
   const holder = runs.find((r) => r.role !== role && r.thread_id === threadId);
@@ -488,7 +492,7 @@ export async function adoptRoleRun(backend: RoleBackend, teamName: string, role:
     const place = runPlace(open, host, local);
     if (place === "elsewhere") throw new AppError(otherHostRefusal(open, host, local));
     if (!open.thread_id) throw new AppError(noThreadRefusal(open, title));
-    if (open.thread_id === threadId) return startRoleRun(backend, team.name, role, seam, hold);
+    if (open.thread_id === threadId) return startRoleRun(backend, team.name, role, seam, hold, read.thread.threadId);
     const prev = await readTeamThread(seam, open.thread_id);
     if (prev.kind === "live") {
       throw new AppError(`${team.name} ${role} already has run ${open.id} live in thread ${open.thread_id}; end it first with \`ob role end ${team.name} ${role}\``);
@@ -508,6 +512,7 @@ export async function adoptRoleRun(backend: RoleBackend, teamName: string, role:
   await pointSeat(backend.team.registry, team.name, role, threadId, () => runCheckout(backend, team, seam)).catch((err: unknown) =>
     warn(`role: ${teamRoleAgentId(team.name, role)} still points elsewhere: ${(err as Error).message}`),
   );
+  await groupRole(backend, seam, recorded, threadId, { verifiedId: read.thread.threadId });
   return { team: team.name, role, run: recorded, thread_id: threadId, created: true, adopted: true, ended, auto_settle_warning: settle.autoSettleWarning, inbox_ids: [] };
 }
 

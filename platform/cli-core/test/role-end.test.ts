@@ -720,6 +720,19 @@ describe("a send that meets the tick's end", () => {
     expect(calls).toBe(2);
   });
 
+  test("a title-only recovered successor stays unverified on reuse", async () => {
+    const h = await local();
+    await openRun(h, "architect");
+    const b = storeRoleBackend(h.store);
+    await legacyLaunch(h);
+    fake!.threads.push({ ...fake!.threads[0]!, threadId: "manual", title: "legacy-request", settled: false, latestRunId: "turn" });
+    const { reconcileHandoff } = await import("../../../apps/cli/src/role-handoff.ts");
+    expect((await reconcileHandoff(b, "t", async () => fake!.seam))?.handoff.successorRunId).toBe(2);
+    await startRoleRun(b, "t", "architect", fake!.seam);
+    expect(fake!.groups).toEqual([]);
+    expect(fake!.launches).toEqual([]);
+  });
+
   test("a lost inbox acknowledgment resumes the same launch without sending the brief twice", async () => {
     const h = await local();
     await openRun(h, "architect");
@@ -732,7 +745,9 @@ describe("a send that meets the tick's end", () => {
     const { reconcileHandoff } = await import("../../../apps/cli/src/role-handoff.ts");
     expect((await reconcileHandoff(b, "t", async () => s))?.handoff.failure).toContain("verify run 2");
     expect((await messages(h.store))[0]!.read_at).toBeNull();
+    s.launchByRequest = async key => key === "legacy-request" ? "legacy" : null;
     const recovered = await reconcileHandoff(storeRoleBackend(h.store), "t", async () => s);
+    expect(fake!.groups.map(g => g.threadId)).toEqual(["legacy"]);
     expect(recovered?.handoff.successorRunId).toBe(2);
     expect(fake!.launches).toHaveLength(0);
     expect(fake!.sends).toHaveLength(0);

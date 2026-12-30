@@ -51,6 +51,7 @@ import { abandonSpinoff, renderAbandon, type AbandonDeps } from "../../../../pla
 import { formatHold, leaseHolderId, ticketLeaseKey, worktreeLeaseKey, type LeaseHold } from "../../../../platform/cli-coord/src/lease.ts";
 import {
   cleanupWorktrees,
+  launchedOnThisT3,
   settleStuckSpinoffs,
   settleEndedBuilders,
   endedBuilderReads,
@@ -170,6 +171,7 @@ import { collidingRefWarning } from "../../../../platform/cli-coord/src/spinoff-
 import type { HandoffCiResult } from "../../../../platform/cli-coord/src/commands/handoff-ci.ts";
 import { shellWords, splitPartialFailure } from "../remote.ts";
 import { ApiError, usageOn400, type ApiClient } from "./client.ts";
+import { groupBuild, type BuildReads } from "../t3/thread-group.ts";
 import { t3BaseUrl } from "../t3/client.ts";
 import type { ServerLabel } from "./servers.ts";
 import { flakeBoxPresent, noFlakeBoxWarning } from "../../../../platform/cli-coord/src/spinoff-flake.ts";
@@ -213,6 +215,23 @@ const ISSUE_REF_REFUSAL = [
 function warnRepoSlot<T extends { repo_slot?: string }>(res: T): T {
   if (res.repo_slot) warn(res.repo_slot);
   return res;
+}
+
+export function apiBuildReads(client: ApiClient): BuildReads {
+  return {
+    rows: async () => {
+      const [building, ready] = await Promise.all([client.spinoffs({ status: "launched" }), client.spinoffs({ status: READY_FOR_GATE })]);
+      return [...building.spinoffs, ...ready.spinoffs];
+    },
+    projects: async () => (await client.projects()).projects,
+    checkouts: async () => launchConfig((await client.spinoffConfig()).config).repoCheckouts,
+    itemProject: async id => {
+      const { item } = await client.item(id, { byId: true });
+      return item.id === id ? item.project ?? null : null;
+    },
+    team: async name => (await client.team(name)).team,
+    here: launchedOnThisT3,
+  };
 }
 
 function flag(ctx: ApiCtx, key: string): string | undefined {
@@ -638,6 +657,7 @@ async function apiReconcile(
           return !!hold && !hold.expired;
         },
         committed: async (row) => branchVerdictBase(row, rowRepoPathIn(cfg, row.repo)),
+        groupReads: apiBuildReads(ctx.client),
         thread: async (row) => threadForRow(await t3Seam(), rowRepoPathIn(cfg, row.repo), row),
       },
       steps.stamp,
@@ -1094,6 +1114,8 @@ async function launchEntryOverApi(
     return { status: "failed", row, threadId: null, model: null, error: claim.error };
   }
   let prep: LaunchPrep | null = null;
+  let effect: Awaited<ReturnType<typeof launchRowIn>>;
+  let stampError: string | null;
   const routeMoves: Array<{ from: string; to: string; note: string }> = []; // OS-145: written on the trail by the host
   try {
     prep = prepareLaunchIn(cfg, row);
@@ -1104,7 +1126,7 @@ async function launchEntryOverApi(
       if (reason) return { status: "raced", row, threadId: null, model: null, error: reason };
     }
     const beat = apiSpinoffSteps(ctx.client).heartbeatClaim;
-    const effect = await withClaimHeartbeat(() => beat(row), () => launchRowIn(cfg, launcher, row, entry.ticket_title, routeMoves));
+    effect = await withClaimHeartbeat(() => beat(row), () => launchRowIn(cfg, launcher, row, entry.ticket_title, routeMoves));
     const stamp: StampInput = {
       id: row.id,
       outcome: "launched",
@@ -1118,15 +1140,16 @@ async function launchEntryOverApi(
       effort: effect.effort ?? null,
       route_moves: routeMoves,
     };
-    const stampError = await stampOverApi(ctx, stamp);
+    stampError = await stampOverApi(ctx, stamp);
     if (stampError) dbFailures.push({ ticket: row.ticket_ref, detail: launchNotStamped(row, stamp, stampError, serverArg(ctx)) });
-    return { status: "launched", row, threadId: effect.t3ThreadId ?? null, model: effect.model ?? null, effort: effect.effort ?? null, adopted: effect.adopted, error: null };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     const stampError = await stampOverApi(ctx, { id: row.id, claim_token: row.claim_token, outcome: "failed", error: msg, ...prep, route_moves: routeMoves });
     if (stampError) dbFailures.push({ ticket: row.ticket_ref, detail: claimNotStamped(row, msg, stampError, serverArg(ctx)) });
     return { status: "failed", row, threadId: null, model: null, error: msg };
   }
+  if (!stampError && effect.t3ThreadId) await groupBuild(apiBuildReads(ctx.client), row.id, effect.t3ThreadId, effect.grouping);
+  return { status: "launched", row, threadId: effect.t3ThreadId ?? null, model: effect.model ?? null, effort: effect.effort ?? null, adopted: effect.adopted, error: null };
 }
 
 /** Returns null when the stamp was recorded, else the message the partial-failure sentence carries. */
@@ -1515,6 +1538,7 @@ async function launchOverApi(ctx: ApiCtx, cfg: SpinoffLaunchConfig, queued: Spin
   let outcome: { status: string; row: SpinoffRow; threadId: string | null; model: string | null; effort?: string | null; adopted?: boolean | undefined; error: string | null };
   const dbFailures: DbHalfFailure[] = [];
   if (queued.status !== "pending") {
+    if (queued.t3_thread_id) await groupBuild(apiBuildReads(ctx.client), queued.id, queued.t3_thread_id);
     outcome = { status: spinoffStatusWord(queued.status), row: queued, threadId: queued.t3_thread_id ?? null, model: null, error: null };
   } else {
     outcome = await (async () => {
@@ -1619,6 +1643,8 @@ export async function apiSpinoff(ctx: ApiCtx): Promise<void> {
         error: flag(ctx, "error") ?? null,
       }),
     );
+    const threadId = flag(ctx, "t3-thread");
+    if (outcome === "launched" && threadId) await groupBuild(apiBuildReads(ctx.client), id, threadId);
     if (ctx.mode === "json") print(JSON.stringify({ id, outcome }, null, 2));
     else print(`stamped #${id} ${outcome}`);
     return;

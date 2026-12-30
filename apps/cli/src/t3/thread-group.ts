@@ -1,8 +1,16 @@
 import { createHash } from "node:crypto";
-import { basename, isAbsolute, normalize } from "node:path";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { basename, isAbsolute, join, normalize } from "node:path";
 import type { Project } from "../project.ts";
 import type { Team, TeamView } from "../team.ts";
 import type { T3Thread, T3ThreadGroup } from "./client.ts";
+import { credentialPath, isT3Timeout, t3BaseUrl } from "./client.ts";
+import { clientRequestIdFor, readThreadHeader, t3Seam, type T3Seam } from "./dispatch.ts";
+import { warn } from "../output.ts";
+import { roleHost, runPlace, type RoleRun } from "../role-run.ts";
+import { teamAllowsMachine } from "../team.ts";
+import type { RoleBackend } from "../commands/role.ts";
+import type { SpinoffRow } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
 
 // UUIDv5 in the URL namespace. The slug alone identifies the team across stores and machines.
 export function teamGroup(team: Pick<Team, "name" | "display_name" | "icon">): T3ThreadGroup {
@@ -63,4 +71,138 @@ export function skipReason(team: TeamView, binding: Binding, thread?: T3Thread):
   if (thread.settled || thread.archived) return "inactive";
   if (thread.group != null) return "already grouped";
   return null;
+}
+
+/** A partial scan cannot establish that the configured label is safe to use. */
+async function proposedGroup(seam: T3Seam, team: TeamView, signal: AbortSignal) {
+  const proposed = teamGroup(team);
+  let cursor = 0;
+  for (;;) {
+    signal.throwIfAborted();
+    const page = await seam.list({ allProjects: true, cursor, limit: 100 });
+    const existing = page.threads.find(t => t.group?.id === proposed.id);
+    if (existing?.group) return existing.group;
+    if (page.nextCursor === null && (page.total ?? 0) <= cursor + page.threads.length) return proposed;
+    if (page.nextCursor === null || page.nextCursor <= cursor || !page.threads.length) throw new Error("incomplete group list");
+    cursor = page.nextCursor;
+  }
+}
+
+async function bounded<T>(work: (signal: AbortSignal) => Promise<T>, ms = 3000): Promise<T> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([work(controller.signal), new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        const timeout = new Error("timeout");
+        controller.abort(timeout);
+        reject(timeout);
+      }, ms);
+    })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function bestEffort(work: (signal: AbortSignal) => Promise<void>) {
+  try {
+    await bounded(work);
+  } catch (err) {
+    const why = isT3Timeout(err) || (err instanceof Error && err.message === "timeout") ? "timed out" : "unsupported, refused or unavailable";
+    warn("t3: team grouping " + why + ". The thread binding stands.");
+  }
+}
+
+async function applyGroup(seam: T3Seam, team: TeamView, binding: Binding, signal: AbortSignal) {
+  if (skipReason(team, binding)) return;
+  if (!seam.group) throw new Error("unsupported");
+  const group = await proposedGroup(seam, team, signal);
+  signal.throwIfAborted();
+  // T3 has no conditional group action. Keep the final read adjacent to the write.
+  const thread = await readThreadHeader(seam, binding.threadId);
+  signal.throwIfAborted();
+  if (!skipReason(team, binding, thread)) await seam.group(binding.threadId, group);
+}
+
+async function lookup(seam: T3Seam, key: string) {
+  if (!seam.launchByRequest) throw new Error("unsupported");
+  return seam.launchByRequest(key);
+}
+
+// A role's launch key includes a nonce and an explicit adoption has no key. Keep one local
+// fingerprint per seat so a later command can distinguish either from a legacy title match.
+async function roleProof(run: RoleRun, verified: boolean) {
+  const dir = credentialPath() + ".bindings";
+  const key = (parts: unknown[]) => createHash("sha256").update(JSON.stringify(parts)).digest("hex");
+  const path = join(dir, key([run.team, run.role]));
+  const digest = key([run.team, run.role, run.machine, run.t3_host, run.started_at, run.id, run.thread_id]);
+  if (verified) {
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    await writeFile(path, digest, { mode: 0o600 });
+    return run.thread_id;
+  }
+  return (await readFile(path, "utf8").catch(() => null)) === digest ? run.thread_id : null;
+}
+
+function roleBinding(team: TeamView, runs: RoleRun[], run: RoleRun, threadId: string, host: string): Binding {
+  return {
+    threadId, proof: null,
+    here: runPlace(run, host, t3BaseUrl()) === "here" && teamAllowsMachine(team.machines, host),
+    active: run.team === team.name && run.thread_id === threadId && !run.ended_at &&
+      runs.filter(r => r.thread_id === threadId).length === 1 &&
+      runs.some(r => r.id === run.id && r.thread_id === threadId && r.role === run.role && !r.ended_at) &&
+      team.threads.some(t => t.role === run.role && t.thread_id === threadId),
+  };
+}
+
+export function groupRole(backend: RoleBackend, seam: T3Seam, run: RoleRun, threadId: string, evidence?: { verifiedId: string } | { request: string }) {
+  return bestEffort(async signal => {
+    const [team, runs] = await Promise.all([backend.team.show(run.team), backend.open(run.team)]);
+    if (!team) return;
+    const binding = roleBinding(team, runs, run, threadId, roleHost(backend));
+    if (!binding.active || !binding.here) return;
+    const verifiedId = evidence && ("request" in evidence ? await lookup(seam, evidence.request) : evidence.verifiedId);
+    signal.throwIfAborted();
+    binding.proof = await roleProof(run, verifiedId === threadId);
+    await applyGroup(seam, team, binding, signal);
+  });
+}
+
+export interface BuildReads {
+  rows(): Promise<SpinoffRow[]>;
+  projects(): Promise<Project[]>;
+  checkouts(): Promise<Record<string, string>>;
+  itemProject(id: string): Promise<string | null>;
+  team(name: string): Promise<TeamView | null>;
+  here(row: SpinoffRow): boolean;
+}
+
+function activeBuild(row: SpinoffRow) {
+  return row.launcher === "t3" && !!row.t3_thread_id && (row.status === "launched" || row.status === "ready-for-gate");
+}
+
+async function buildBinding(reads: BuildReads, rows: SpinoffRow[], row: SpinoffRow) {
+  const [item, projects, checkouts] = await Promise.all([row.item_id ? reads.itemProject(row.item_id) : null, reads.projects(), reads.checkouts()]);
+  return {
+    threadId: row.t3_thread_id ?? "",
+    active: activeBuild(row) && rows.filter(r => activeBuild(r) && r.t3_thread_id === row.t3_thread_id).length === 1,
+    here: row.t3_host === t3BaseUrl() && reads.here(row),
+    membership: buildMembership(row.repo, item, projects, checkouts),
+  };
+}
+
+/** Only a direct launch carries proof through the stamp. All other paths need the request lookup. */
+export function groupBuild(reads: BuildReads, id: number, threadId: string, launch?: { seam: T3Seam; verifiedId?: string | undefined }) {
+  return bestEffort(async signal => {
+    const rows = await reads.rows();
+    const row = rows.find(r => r.id === id && r.t3_thread_id === threadId);
+    if (!row || !activeBuild(row)) return;
+    const binding = await buildBinding(reads, rows, row);
+    if (!binding.active || !binding.here || !binding.membership.team) return;
+    const team = await reads.team(binding.membership.team);
+    if (!team) return;
+    const seam = launch?.seam ?? await t3Seam();
+    const proof = launch?.verifiedId ?? await lookup(seam, clientRequestIdFor(id));
+    await applyGroup(seam, team, { ...binding, proof }, signal);
+  });
 }
