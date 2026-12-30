@@ -62,8 +62,6 @@ After adding, renaming or removing a skill, run `ob skills doctor --fix` to inst
 
 One skill that others refer to, `ob-infra`, is not in this folder: it holds your own hosts and addresses.
 
-[Archived skills](../docs/archived-skills/README.md) are excluded from installation.
-
 ## Credits
 
 `ob-babysit-pr` (and its `pr-wait` script) and `ob-leaving-pr-comments` are adapted from [t3dotgg/tstack](https://github.com/t3dotgg/tstack)'s `babysit-pr` and `leaving-pr-comments`.
