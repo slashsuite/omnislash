@@ -186,7 +186,10 @@ test("independent clients converge across projects, preserve existing metadata a
     expect(pages).toBe(100);
     const original = a.seam.read;
     a.seam.list = list;
-    for (const partial of [{ threadId: thread.threadId }, { ...thread, archived: null }, { ...thread, group: false }]) {
+    for (const partial of [
+      { threadId: thread.threadId }, { ...thread, archived: null }, { ...thread, group: false },
+      { ...thread, parentThreadId: {} }, { ...thread, itemCount: -1 },
+    ]) {
       a.seam.read = async id => ({ ...await original(id), thread: partial as typeof thread });
       await first.bind();
     }

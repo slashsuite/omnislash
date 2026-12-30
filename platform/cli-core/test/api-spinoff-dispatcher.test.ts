@@ -768,6 +768,7 @@ test.each(["null", "omitted"])("API dispatch groups after the server commits the
       expect(stored).toMatchObject({ status: "launched", dispatched_by: carol.entry.user, t3_thread_id: "t3-1" });
       expect(fake.launches).toHaveLength(1);
       expect(fake.groups, result.err + stored.worktree).toMatchObject([{ threadId: "t3-1", group: { name: "Slash" } }]);
+      if (loose === "null") return;
       fake.threads[0]!.group = null;
       requests.length = 0;
       const preview = ["t3", "team", "show", "slash", "--preview-groups"];

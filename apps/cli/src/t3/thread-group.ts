@@ -120,20 +120,35 @@ function validGroup(group: T3ThreadGroup) {
   return icon.kind === "monogram" && nonempty(icon.text) && nonempty(icon.color);
 }
 
+function validContext(row: T3Thread | T3ThreadSummary) {
+  return nonempty(row.threadId) && typeof row.title === "string" && isT3ThreadStatus(row.status) &&
+    nonempty(row.model) && nonempty(row.providerInstanceId) &&
+    (!("projectId" in row) || nonempty(row.projectId)) &&
+    (!("settled" in row) || typeof row.settled === "boolean") &&
+    (!("latestRunId" in row) || nullableString(row.latestRunId)) &&
+    (!("parentThreadId" in row) || nullableString(row.parentThreadId)) &&
+    (!("relationshipToParent" in row) || nullableString(row.relationshipToParent)) &&
+    (!("snoozed" in row) || typeof row.snoozed === "boolean") &&
+    (!("snoozedUntil" in row) || nullableString(row.snoozedUntil)) &&
+    (!("createdAt" in row) || nonempty(row.createdAt)) &&
+    (!("updatedAt" in row) || nonempty(row.updatedAt)) &&
+    (!("group" in row) || row.group === null || (!!row.group && validGroup(row.group)));
+}
+
 // The tool schema allows compact list summaries. The final read must be a full header.
 function threadSkip(threadId: string, thread: T3Thread, summary: T3ThreadSummary | undefined): string | null {
   if (thread?.threadId !== threadId || thread.movedTo || thread.readOnly) return "unverified";
   if (!summary || (summary.projectId !== undefined && summary.projectId !== thread.projectId)) return "unknown";
   if (summary.group) return "already grouped";
   if (summary.settled || thread.settled || thread.archived) return "inactive";
-  if (thread.settled !== false || thread.archived !== false || !nonempty(thread.projectId) ||
-    typeof thread.title !== "string" || !isT3ThreadStatus(thread.status) ||
-    !nonempty(thread.providerInstanceId) || !nonempty(thread.model) ||
-    !nullableString(thread.branch) || !nullableString(thread.worktreePath) ||
+  if (!validContext(thread) || thread.settled !== false || thread.archived !== false ||
+    !nonempty(thread.projectId) || !nullableString(thread.branch) || !nullableString(thread.worktreePath) ||
     !nullableString(thread.latestRunId) || !nullableString(thread.activeRunId) ||
-    (thread.movedTo != null || (thread.readOnly != null && thread.readOnly !== false))) return "unknown";
-  if ("group" in thread && thread.group !== null) return thread.group && validGroup(thread.group) ? "already grouped" : "unknown";
-  return null;
+    thread.movedTo != null || (thread.readOnly != null && thread.readOnly !== false)) return "unknown";
+  for (const count of [thread.itemCount, thread.runCount, thread.pendingRequestCount]) {
+    if (count !== undefined && (!Number.isSafeInteger(count) || count < 0)) return "unknown";
+  }
+  return thread.group ? "already grouped" : null;
 }
 
 /** Only a capable host can distinguish an omitted loose group from missing support. */
@@ -154,11 +169,7 @@ async function scanGroups(seam: T3Seam, team: TeamView, signal: AbortSignal) {
       total = page.total;
     }
     for (const row of page.threads) {
-      if (!nonempty(row.threadId) || listed.has(row.threadId) || typeof row.title !== "string" ||
-        !isT3ThreadStatus(row.status) || !nonempty(row.model) || !nonempty(row.providerInstanceId) ||
-        ("projectId" in row && !nonempty(row.projectId)) || ("settled" in row && typeof row.settled !== "boolean") ||
-        ("latestRunId" in row && !nullableString(row.latestRunId)) || ("parentThreadId" in row && !nullableString(row.parentThreadId)) ||
-        ("group" in row && row.group !== null && (!row.group || !validGroup(row.group)))) throw new Error("invalid group row");
+      if (!validContext(row) || listed.has(row.threadId)) throw new Error("invalid group row");
       listed.set(row.threadId, row);
       if (row.group?.id === proposed.id) {
         if (existing && !isDeepStrictEqual(existing, row.group)) throw new Error("conflicting group metadata");
