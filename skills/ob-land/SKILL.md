@@ -183,4 +183,4 @@ Before merging, read [merge checks](merge.md) beside this skill. Apply the excep
 
 ## 5. Gating seat: deploy and close
 
-After merge or on recovery, read [deployment and closure](deploy.md) beside this skill. Check the deployment branch rule, push CI, served revision and required smoke evidence before closure. If blocked, record the merged SHA, missing proof and resume trigger, release holds under their holder and keep the ticket open.
+After merge or on recovery, read [deployment and closure](deploy.md) beside this skill. Verify push CI and the deployment branch rule before closure. When deployment is required, also verify the served revision and required smoke evidence. If blocked, record the merged SHA, missing proof and resume trigger, release holds under their holder and keep the ticket open.

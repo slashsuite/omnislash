@@ -7,11 +7,11 @@ description: "Use for an ob ticket assigned to a spun-off agent or when the owne
 
 # ob-spinoff (spinoff operating procedure)
 
-**Run `ob show <ref>` first.** Resolve links beside this skill. Choose one path by exact tag, in order.
+**Run `ob show <ref>` first.** Never add AI attribution. Resolve links beside this skill. Choose one path by exact tag, in order.
 
 1. `demo` takes precedence over `spike`. Follow only the [demo procedure](demo.md), including the selected §0 rules it names. Never commit or open a PR.
-2. `spike` uses §0 and §1 within the investigation scope, then the [spike procedure](spike.md). Only commit a requested report. Skip build verdicts. For initial and revised report PRs require green CI on the exact head. Every answer requires a last `claims-review: <N> cut, 0 open` line with each leg. Record direct decisions with `ob note` and relay them to the architect. Before a revision confirm feedback cleared `needs-owner` and kept `for-owner` so handoff sends a fresh answer even on the same commit. Wait for owner acceptance. Never merge or close.
-3. For a build, open or create the §1 report first. Follow §§0–5 and the assigned project's `AGENTS.md` and `ob project rules <project>`, including visual gates. Report each gate via status. The team sentinel gates the PR head, merges, deploys and closes ordinary team builds. Follow the project's assigned gating role outside teams. Never add AI attribution.
+2. `spike` uses §0 and §1 within the investigation scope, then the [spike procedure](spike.md). Only commit a requested report. Skip build verdicts. For initial and revised report PRs require green CI on the exact head. Every answer requires a last `claims-review: <N> cut, 0 open` line with each leg. Record direct decisions with `ob note` and relay them to the architect. Before handing off a revision, confirm feedback cleared `needs-owner` and kept `for-owner` so handoff sends a fresh answer even on the same commit. Wait for owner acceptance. Never merge or close.
+3. For a build, open or create the §1 report first. Follow §§0–5 and the assigned project's `AGENTS.md` and `ob project rules <project>`, including visual gates. Report each gate via status. The team sentinel gates the PR head, merges, deploys and closes ordinary team builds. Follow the project's assigned gating role outside teams.
 
 ## 0. Orient + stay visible
 - Nobody is there to answer a permission prompt. Use absolute paths in destructive shell commands, and do not wait on a prompt. Take another way, or record `blocked` (§2) and say what was refused.
@@ -241,12 +241,12 @@ Once the build is committed, finish in this order. It is the only normal complet
 If `ob spinoff handoff` refuses (dirty worktree, no worktree, already landed), it has handed off nothing: read the reason it
 prints, fix it, and run it again. Do not work around the guard.
 
-**Keep the closing message short and plain.** When you need the owner, follow [owner questions](owner.md) before replying. Otherwise include the gate result and PR URL.
+**Keep the closing message short and plain.** When you need the owner, follow [owner questions](owner.md) before replying. Otherwise include the gate result and PR URL when available.
 
 - **First line: done or not, and whether the owner must act.**
 - **Unmerged is not live.** While the PR is unmerged, say it is ready to merge, never that it is live. If a server, DNS or account change (§0) already runs before the merge, say what runs now and what still waits on the merge.
 - **Then what changed for whoever uses it, in a sentence or two,** and why to trust it (it passed, how a fix was proven). No headings, no bullet lists of results, no test counts, file names or run-by-run detail.
-- **Only what the owner would want to know:** a real catch from the review, a reviewer that did not run, a deviation from the brief (that is an ask, below).
+- **Only what the owner would want to know:** a real catch from the review, a reviewer that did not run, a deviation from the brief (see [owner questions](owner.md)).
 - Keep details in the ticket and the permitted PR sections.
 
 ## 5. Not high-confidence -> stop

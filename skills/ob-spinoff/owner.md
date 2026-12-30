@@ -6,5 +6,5 @@
 - **Each decision ask is a yes/no or A/B question** (a step only the owner can do is not one: §0), with your recommendation and the command or URL to check. "Judge X" is not an ask.
 - **Short sentences, no jargon.** No file lists, test counts, measurements or history. If the owner must know it to answer, say it in a few words.
 - **Only real asks.** If you can decide it, decide it. A deviation from the brief is an ask; anything the owner need not act on is not.
-- **Below the rule, one line:** gate result and PR link. All other detail goes in the PR body.
+- If available, give the gate result and PR link on one line below a divider. Keep internal detail in the report.
 - **Short is the default.** Do not add reasoning in case the owner wants it. If they don't understand, they will ask, and then you explain as fully as they need.

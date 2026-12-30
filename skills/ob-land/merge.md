@@ -20,7 +20,9 @@ with all of them).
 
 **Record a miss the check let through.** When a Done item is unmet at the gate, or you send a PR back for something the ticket text should have said, add one line to the ticket: `ob note <ticket> 'check-miss: <criterion> <pattern>'` (for example `check-miss: done needs-outside-access`). The next audit reads misses from the store instead of rebuilding them from close notes.
 
-**CI gate.** Read the `gate` check on the PR head SHA, not on a branch name or an older push:
+**CI gate.** For any pending check follow `ob-babysit-pr`. In T3 start one `watch_pull_request` if needed and end the turn. On wake reuse the watch and recheck the current head. Never poll or run a parallel shell watcher. Unwatch when relinquishing the PR. Elsewhere use the supported shell wait.
+
+Read the `gate` check on the PR head SHA, not on a branch name or an older push:
 
 ```
 SHA=$(gh pr view <pr> --json headRefOid -q .headRefOid)
@@ -32,7 +34,7 @@ gh api "repos/{owner}/{repo}/commits/$SHA/check-runs" -q '.check_runs[] | select
   building, posts the note into the builder's thread and takes the row off `ob spinoff gateable`; release your `ticket:` and `worktree:` holds with the same `--holder` (the builder's
   step 1 waits on a live hold); the builder fixes on the branch, pushes, and runs
   `ob spinoff handoff` again, which sends you a new note (the note is keyed on the head SHA, so the new commit is never dropped as a repeat).
-- **No `gate` line, `in_progress`, or a SHA that is not the head:** not a pass and not a failure. Wait and read again,
+- **No `gate` line, `in_progress`, or a SHA that is not the head:** not a pass and not a failure. Use the wait above,
   or, if the repo has no CI at all, run the local gate and say so in the close note. An empty result is never a pass.
 
 - **A failure that is a known flake** (an open flake ticket names it, or the same code went green on a rerun): you may
@@ -43,7 +45,7 @@ gh api "repos/{owner}/{repo}/commits/$SHA/check-runs" -q '.check_runs[] | select
 A repo or PR with no CI keeps the local gate in full.
 
 **UI review wait.** If `git diff --name-only origin/<base>...<pr head> -- apps/ob-dashboard/src` prints
-any file, wait for all dashboard checks including UISlash review. Follow `ob-babysit-pr` for this harness. On T3 use a single PR watch and check the exact head on wake. Elsewhere use `~/.claude/skills/ob-babysit-pr/scripts/pr-wait <pr> --until green` where supported. A pending PixelSlash review still needs separate clearance before merge. Otherwise skip this additional dashboard wait.
+any file, wait for all dashboard checks including UISlash review. Use the CI wait above. Outside T3 use `~/.claude/skills/ob-babysit-pr/scripts/pr-wait <pr> --until green` where supported. A pending PixelSlash review still needs separate clearance before merge. Otherwise skip this additional dashboard wait.
 
 Interpret the check results (exit codes apply to the shell helper only).
 
@@ -66,7 +68,7 @@ gh pr merge <pr> --match-head-commit <verified-sha> --squash --delete-branch \
   --subject "<PR title> (#<pr>)" --body-file <file>
 ```
 
-A `/ob-spinoff-handoff` land adds `Approved by <owner> via /ob-spinoff-handoff <YYYY-MM-DD>.` to the body.
+Only on private omnibus, a `/ob-spinoff-handoff` land adds `Approved by <owner> via /ob-spinoff-handoff <YYYY-MM-DD>.` to the body.
 
 **Every repo except omnibus:** the subject is the PR title plus ` (#<pr>)`, with no ticket ref. `--body-file` holds the PR body
 and nothing else: no `State:` line, no approval line, nothing of ob (step 4a's OmniSlash exception holds). Read the Done check and review from the ticket

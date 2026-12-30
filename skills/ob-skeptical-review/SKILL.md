@@ -237,7 +237,7 @@ findings (Which models, Merge the lists yourself). No praise. No essay.
 
 ## Claims review (spikes)
 
-For every spike report and parent note, read [claims review](claims.md) beside this skill before starting readers. Use the configured claims legs and rebuttal rounds there. Skip the build driver and escalation. Handoff requires zero open findings and the final tally with every leg.
+For each spike’s report and its own parent notes, read [claims review](claims.md) beside this skill before starting readers. Use the configured claims legs and rebuttal rounds there. Skip the build driver and escalation. Handoff requires zero open findings and the final tally with every leg.
 
 ## Before the readers run (rounds, step a)
 
@@ -319,7 +319,7 @@ Open: 0.
 
 ## The blind pair review (architect)
 
-For a recorded model trial pair, the architect must follow [blind pair review](blind.md) beside this skill before either leg lands.
+For a model trial pair, the architect must follow [blind pair review](blind.md) beside this skill before either leg lands.
 
 ## What the builder does
 
