@@ -29,6 +29,10 @@ const failed = "Signing is not available because the signing key could not be re
 const denied = "You cannot sign this part.";
 const unknown = "Could not confirm the signature. Reload the gate before trying again.";
 
+// PostgreSQL text cannot decode an escaped NUL or a lone surrogate. Match these
+// escapes and surrogate pairs, leaving escaped backslashes intact.
+const postgresUnicodeEscapes = String.raw`(?<!\\)((?:\\\\)*)\\u(?:0000|[dD][89a-fA-F][0-9a-fA-F]{2})`;
+
 async function readKey(store: Store, load: typeof loadSigningKey) {
   try {
     const keyring = await load(store);
@@ -46,9 +50,14 @@ async function soloHistory(s: Store, proof: NonNullable<Awaited<ReturnType<typeo
     columns: { payload: true },
     where: (e, { and, eq, gte }) => {
       // Guard parsing in the expression itself. The last target wins, as in JSON.parse.
+      // A replacement longer than the target can never make a different target match.
+      const replacement = String.raw`\1` + "~".repeat(target.length + 1);
       const journalTarget = s.kind === "postgres"
-        ? sql`case when pg_input_is_valid(${e.payload}, 'jsonb') then ${e.payload}::jsonb ->> 'target' end collate "C"`
-        : sql`(select value from json_each(case when json_valid(${e.payload}) then ${e.payload} end)
+        ? sql`case when pg_input_is_valid(${e.payload}, 'json') then
+                regexp_replace(${e.payload}, ${postgresUnicodeEscapes}, ${replacement}, 'g')::json ->> 'target'
+              end collate "C"`
+        : sql`(select value from json_each(case when instr(${e.payload}, char(0)) = 0 and json_valid(${e.payload})
+                                               then ${e.payload} end)
                where key = 'target' order by id desc limit 1) collate binary`;
       return and(eq(e.source, "jasper"), eq(e.type, "jasper.write"), eq(e.actor, "person:" + owner.person_id),
         gte(e.ts, [owner.signed_at, officer.signed_at].sort()[1]!), eq(journalTarget, target));

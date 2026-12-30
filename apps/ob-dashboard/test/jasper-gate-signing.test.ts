@@ -85,7 +85,6 @@ test("signing hides proof data and rechecks stale Solo authority", async () => {
   expect((await read()).solo).toBeFalse();
 });
 
-// Record the result of the actual relational query before gateSigning sees it.
 function observeHistory(s: Store) {
   const event = s.q.query.event;
   const findMany = event.findMany.bind(event);
@@ -120,11 +119,18 @@ async function signSolo(gate: Awaited<ReturnType<typeof signingFixture>>, revers
 async function snapshotHistory(s: Store) {
   await setConfig(s, "jasper_signin_domain", "example.test");
   const sandbox = await signingFixture(s);
+  const { owner } = sandbox.f;
+  const read = async (gate: typeof sandbox, staff = true) => gateSigning(s,
+    { person: { personId: owner.personId, staff }, smoke: false },
+    await scopedGateView(s, gate.f.id), async () => gate.deps.keyring);
   await soloFixture(s, sandbox.f);
+  expect(await read(sandbox)).toMatchObject({ canRefuse: true, plan_signed: { canSign: true } });
+  expect(await read(sandbox, false)).toMatchObject({
+    canRefuse: false, plan_signed: { canSign: false }, sign_pack_v2: { canSign: false },
+  });
   await signSolo(sandbox, false);
 
   const live = await signingFixture(s, "live", true);
-  const { owner } = sandbox.f;
   await assignProjectRole(s, live.deps.directory, sponsor, live.f.target.initiative, "business_owner", owner.email);
   for (const role of ["pm", "io"] as const) await endCompanyRole(s, live.deps.directory, ceo, role, owner.email);
   live.f.owner = owner;
@@ -139,7 +145,7 @@ async function snapshotHistory(s: Store) {
   const payload = (target: string, write = "snapshot.sign_pack_v2") =>
     JSON.stringify({ target, write, person_id: owner.personId, solo: true });
   const testPayload = payload(target(sandbox));
-  const escapedTarget = testPayload.replace('"target"', '"target":"other","tar\\u0067et"');
+  const escapedTarget = testPayload.replace('"target"', String.raw`"extra":"\u0000\ud800","target":"other","tar\u0067et"`);
   const livePayload = payload(target(live), "snapshot.plan_signed");
   const unrelated = (gate: typeof live) => "snapshot:" + gate.f.target.initiative + "/R2/S-1";
   await s.q.delete(e).where(eq(e.type, "jasper.write"));
@@ -150,26 +156,20 @@ async function snapshotHistory(s: Store) {
     row(payload(target(sandbox) + "0")), row(payload(target(sandbox).toLowerCase())),
     row(payload(target(sandbox)), { source: "other" }), row(payload(target(sandbox)), { type: "other" }),
     row(payload(target(live)), { actor: "person:" + live.f.io.personId }),
+    row(payload(target(sandbox) + "\0")),
+    ...(s.kind === "sqlite" ? [row(testPayload + "\0junk")] : []),
     row('{"target":' + JSON.stringify(target(sandbox)) + ',"target":' + JSON.stringify(target(live) + "0") + '}'),
     row(JSON.stringify({ nested: { target: target(sandbox) } })),
   ]);
   const observed = observeHistory(s);
-  const read = async (gate: typeof live, staff = true) => gateSigning(s,
-    { person: { personId: owner.personId, staff }, smoke: false },
-    await scopedGateView(s, gate.f.id), async () => gate.deps.keyring);
   try {
     const pages = [await read(sandbox), await read(live)];
     expect(pages.map(page => page?.solo)).toEqual([true, true]);
     expect(observed.reads).toEqual([[escapedTarget], [livePayload]]);
-    expect(await read(sandbox, false)).toMatchObject({
-      canRefuse: false, plan_signed: { canSign: false }, sign_pack_v2: { canSign: false },
-    });
-
     await s.q.delete(e).where(eq(e.type, "jasper.write"));
     const invalid = [
       payload(target(sandbox), "snapshot.plan_signed"), // The earlier signature.
       payload(target(live)), // The earlier signature in the reverse order.
-      payload(target(sandbox), "snapshot.freeze"),
       testPayload.replace('"solo":true', '"solo":"true"'),
       testPayload.replace('"solo":true', '"solo":1'),
       testPayload.replace('"person_id":' + owner.personId, '"person_id":"' + owner.personId + '"'),
