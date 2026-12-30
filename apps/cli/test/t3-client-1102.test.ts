@@ -379,6 +379,7 @@ test("the connected seam probes the exact group tool with the caller deadline", 
   const controller = new AbortController();
   let name = "t3_thread_group_info";
   const properties: Record<string, unknown> = { allProjects: {}, settled: {} };
+  const inputSchema: Record<string, unknown> = { properties };
   const fetchImpl = stubFetch({
     "/mcp": init => {
       const body = JSON.parse(String(init?.body));
@@ -389,7 +390,7 @@ test("the connected seam probes the exact group tool with the caller deadline", 
         controller.abort(new Error("deadline"));
         expect(init?.signal?.aborted).toBe(true);
       }
-      return json({ result: { tools: [{ name }, { name: "t3_thread_list", inputSchema: { properties } }] } });
+      return json({ result: { tools: [{ name }, { name: "t3_thread_list", inputSchema }] } });
     },
   });
   const client = new T3Client({ env: tmpEnv(), credential: cred(), fetchImpl });
@@ -402,6 +403,9 @@ test("the connected seam probes the exact group tool with the caller deadline", 
     properties.archived = { type: "boolean", const: true };
     expect(await seam.supportsGrouping!(controller.signal)).toBe(false);
     properties.archived = { type: "boolean", enum: [false, true] };
+    inputSchema.allOf = [{ properties: { settled: { const: true } } }];
+    expect(await seam.supportsGrouping!(controller.signal)).toBe(false);
+    delete inputSchema.allOf;
     expect(await seam.supportsGrouping!(controller.signal)).toBe(true);
     name = "";
     await expect(seam.supportsGrouping!(controller.signal)).rejects.toThrow("deadline");

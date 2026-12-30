@@ -728,16 +728,23 @@ export interface T3ThreadSummary {
 
 export const openThreads = { allProjects: true, settled: false, archived: false } as const;
 
+function composedSchema(schema: object) {
+  return ["not", "oneOf", "anyOf", "allOf", "$ref", "if", "dependentSchemas", "dependencies"].some(key => key in schema);
+}
+
 function acceptsFilter(schema: unknown, value: boolean | string) {
   if (!schema || typeof schema !== "object" || Array.isArray(schema)) return false;
-  if (["not", "oneOf", "anyOf", "allOf", "$ref", "if"].some(key => key in schema)) return false;
+  if (composedSchema(schema)) return false;
   return (!("type" in schema) || schema.type === typeof value) &&
     (!("const" in schema) || schema.const === value) &&
     (!("enum" in schema) || (Array.isArray(schema.enum) && schema.enum.includes(value)));
 }
 
 export function supportsOpenThreads(tools: T3Tool[]) {
-  const filters = tools.find(t => t.name === "t3_thread_list")?.inputSchema?.properties;
+  const schema = tools.find(t => t.name === "t3_thread_list")?.inputSchema;
+  if (!schema || typeof schema !== "object" || composedSchema(schema) || "const" in schema || "enum" in schema ||
+    ("type" in schema && schema.type !== "object")) return false;
+  const filters = schema.properties;
   return Object.entries(openThreads).every(([key, value]) => acceptsFilter(filters?.[key], value));
 }
 
