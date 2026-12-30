@@ -52,6 +52,7 @@ BEGIN
   DELETE FROM pending_dependency_release
     WHERE OLD.rel_type = 'blocks' AND source = OLD.from_item AND target = OLD.to_item;
   DELETE FROM pending_dependency_release
-    WHERE NEW.rel_type = 'blocks' AND NEW.from_item <> NEW.to_item AND target = NEW.to_item AND EXISTS
-      (SELECT 1 FROM item WHERE id = NEW.from_item AND closed_at IS NULL AND status NOT IN ('done','merged','archived'));
+    WHERE NEW.rel_type = 'blocks' AND NEW.from_item <> NEW.to_item AND target = NEW.to_item
+      AND (source = NEW.from_item OR EXISTS
+        (SELECT 1 FROM item WHERE id = NEW.from_item AND closed_at IS NULL AND status NOT IN ('done','merged','archived')));
 END;

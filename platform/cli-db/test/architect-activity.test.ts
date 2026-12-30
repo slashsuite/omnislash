@@ -332,6 +332,15 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
     await silent(a);
   }), spawnBudget(3));
 
+  if (kind === "sqlite") test("updating a finished link over the original discards the occurrence", () => fixture(async (a, b) => {
+    await held(a);
+    await closeItem(b, "43");
+    await addLink(b, "43", "blocks", "42");
+    expect(await pending(a)).toHaveLength(1);
+    b.sqlite!.run("UPDATE OR REPLACE item_link SET from_item = '44' WHERE from_item = '43'");
+    await silent(a);
+  }), spawnBudget(3));
+
   test("a new unfinished blocker earns a different release when it closes", () => fixture(async (a, b) => {
     await held(a);
     const [old] = await pending(a);
