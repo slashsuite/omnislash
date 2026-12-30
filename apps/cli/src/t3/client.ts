@@ -728,12 +728,17 @@ export interface T3ThreadSummary {
 
 export const openThreads = { allProjects: true, settled: false, archived: false } as const;
 
+function acceptsFilter(schema: unknown, value: boolean | string) {
+  if (!schema || typeof schema !== "object" || Array.isArray(schema)) return false;
+  if (["not", "oneOf", "anyOf", "allOf", "$ref", "if"].some(key => key in schema)) return false;
+  return (!("type" in schema) || schema.type === typeof value) &&
+    (!("const" in schema) || schema.const === value) &&
+    (!("enum" in schema) || (Array.isArray(schema.enum) && schema.enum.includes(value)));
+}
+
 export function supportsOpenThreads(tools: T3Tool[]) {
   const filters = tools.find(t => t.name === "t3_thread_list")?.inputSchema?.properties;
-  return Object.keys(openThreads).every(key => {
-    const schema = filters?.[key];
-    return schema && typeof schema === "object" && (!("type" in schema) || schema.type === "boolean");
-  });
+  return Object.entries(openThreads).every(([key, value]) => acceptsFilter(filters?.[key], value));
 }
 
 // Compact summaries may expose only settledAt. Never accept contradictory lifecycle fields.
@@ -1194,11 +1199,13 @@ export class T3Client {
     const tools = await this.tools(signal);
     const tool = tools.find(t => t.name === "t3_thread_list");
     signal?.throwIfAborted();
-    if (!supportsOpenThreads(tools) || !tool?.inputSchema?.properties?.clientRequestId) throw new T3Error("protocol", "T3 cannot verify launch requests");
+    if (!supportsOpenThreads(tools) || !acceptsFilter(tool?.inputSchema?.properties?.clientRequestId, clientRequestId)) throw new T3Error("protocol", "T3 cannot verify launch requests");
     const page = await this.list({ ...openThreads, clientRequestId, limit: 2 }, signal);
     if (page.nextCursor !== null || page.total !== 1 || !Array.isArray(page.threads) || page.threads.length !== 1) return null;
     const row = page.threads[0];
-    return row && openSummary(row) && writableThread(row) ? row.threadId : null;
+    if (!row || !openSummary(row) || !writableThread(row)) return null;
+    if ("clientRequestId" in row && row.clientRequestId !== clientRequestId) return null;
+    return row.threadId;
   }
 
   organize(threadId: string, action: "pin" | "unpin" | "snooze" | "unsnooze" | "settle" | "unsettle" | "archive" | "unarchive" | "mark_unread"): Promise<unknown> {

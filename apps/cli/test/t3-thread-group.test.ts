@@ -183,13 +183,13 @@ test("independent clients converge across projects, preserve existing metadata a
       ...[{ archived: true }, { settled: true }, { settledAt: "past" }, { archivedAt: "past" }].map(fields =>
         ({ ...page, threads: [loose!, manual!, { ...managed!, ...fields }] })),
       { ...page, total: 4 }, { ...page, nextCursor: 0 }, { ...page, nextCursor: 4 },
-      { ...page, threads: [loose!, { ...manual!, group: { id: "", name: "bad" } }] },
+      { ...page, total: 2, threads: [loose!, { ...manual!, group: { id: "", name: "bad" } }] },
       { ...page, threads: [loose!, { ...manual!, group: teamGroup(slash) }, managed!] },
-      { ...page, threads: [{ ...loose!, group: manual!.group! }] },
-      { ...page, threads: [manual!] },
-      { ...page, threads: [{ ...loose!, projectId: "different" }] },
-      { ...page, threads: [{ ...loose!, creationSource: {} }] },
-      { ...page, threads: [{ threadId: thread.threadId }] },
+      { ...page, total: 1, threads: [{ ...loose!, group: manual!.group! }] },
+      { ...page, total: 1, threads: [manual!] },
+      { ...page, total: 1, threads: [{ ...loose!, projectId: "different" }] },
+      { ...page, total: 1, threads: [{ ...loose!, creationSource: {} }] },
+      { ...page, total: 1, threads: [{ threadId: thread.threadId }] },
     ]) {
       a.seam.list = async () => bad as typeof page;
       await first.bind();

@@ -95,7 +95,7 @@ interface Binding {
 }
 
 /** The same decision gates a write and a preview. Proof always names a thread, never just a row. */
-function ownershipSkip(team: TeamView, binding: Binding): string | null {
+function ownershipSkip(team: TeamView, binding: Omit<Binding, "proof">): string | null {
   const { threadId, membership } = binding;
   if (!binding.here) return "other host";
   if (!binding.active || !threadId) return "inactive";
@@ -336,7 +336,7 @@ export function groupBuild(reads: BuildReads, id: number, threadId: string, laun
     const proof = launch?.verifiedId ?? await lookup(seam, clientRequestIdFor(id), signal);
     await applyGroup(seam, team, { ...binding, proof }, signal, async () => {
       const latest = await current();
-      return !!latest && isDeepStrictEqual(teamGroup(latest.team), teamGroup(team)) && !ownershipSkip(latest.team, { ...latest.binding, proof });
+      return !!latest && isDeepStrictEqual(teamGroup(latest.team), teamGroup(team)) && !ownershipSkip(latest.team, latest.binding);
     });
   });
 }
@@ -414,7 +414,7 @@ export async function teamGroups(team: TeamView, open: () => Promise<RoleRun[]>,
       else await inspect(source, { ...binding, proof: null }, async signal => lookup(await local(signal), clientRequestIdFor(row.id), signal), async signal => {
         const latest = await currentBuild(reads, row.id, binding.threadId, signal);
         return !!latest && isDeepStrictEqual(teamGroup(latest.team), teamGroup(team)) &&
-          !ownershipSkip(latest.team, { ...latest.binding, proof: binding.threadId });
+          !ownershipSkip(latest.team, latest.binding);
       });
     }
   }
