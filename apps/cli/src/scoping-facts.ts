@@ -5,7 +5,7 @@ import { readScopingOverlap } from "./scoping-overlap.ts";
 import { readScopingCost } from "./scoping-cost.ts";
 import { readScopingConditions } from "./scoping-conditions.ts";
 import { readScopingPlans } from "./scoping-plans.ts";
-import { eq, desc } from "drizzle-orm";
+import { and, eq, desc } from "drizzle-orm";
 import { ioRouting, mayDecide, resolveActor, type StaffDirectory } from "./staff.ts";
 import { scopingEdit } from "./scoping-guard.ts";
 import { POPIA } from "./popia.ts";
@@ -71,11 +71,12 @@ export async function loadScoping(s: Store, initiative: string, release: string,
   capture?: (records: { pack: Awaited<ReturnType<typeof packV2>>; sr1: Awaited<ReturnType<typeof staffStatus>>;
     sr4: Awaited<ReturnType<typeof staffStatus>> }) => void): Promise<ScopingView | null> {
   const { initiative: i, initiativeRelease: r, popiaItem: p } = s.t;
-  // The dashboard has no query builder of its own, so it reads these small tables whole and filters here.
-  const rel = (await s.q.select().from(r)).find((x) => x.initiative_key === initiative && x.id === initiative + "/" + release);
-  const init = rel && (await s.q.select().from(i)).find((x) => x.key === initiative);
-  const head = rel && init && { title: init.title, business: init.business, stage: rel.stage, state: rel.state };
-  if (!head) return null;
+  const [rel] = await s.q.select({ id: r.id, stage: r.stage, state: r.state, stage_entered_at: r.stage_entered_at })
+    .from(r).where(and(eq(r.initiative_key, initiative), eq(r.id, initiative + "/" + release)));
+  if (!rel) return null;
+  const [init] = await s.q.select({ title: i.title, business: i.business, smoke_run_id: i.smoke_run_id })
+    .from(i).where(eq(i.key, initiative));
+  if (!init) return null;
   const items = await planList(s, { initiative, release });
   const of = (kind: string) => items.filter((x) => x.kind === kind);
   const today = new Date().toISOString().slice(0, 10);
@@ -110,9 +111,8 @@ export async function loadScoping(s: Store, initiative: string, release: string,
     omitEmpty({ key: x.key, title: x.title, open: x.status !== "closed", outcome: opt(x.resolution), owner: opt(x.owner), due: opt(x.due) }));
   const risks = of("risk").map(x => omitEmpty({ ...issue(x), answer: opt(x.resolution) }));
   // Only the id, the discovery mark and the decision state: never the evidence or reasons behind them.
-  const popiaRows = (await s.q.select().from(p))
-    .filter((x) => x.initiative === initiative && x.release === release)
-    .map((x) => ({ key: x.pop_id, discovery: x.discovery, decision: x.decision }))
+  const popiaRows = (await s.q.select({ key: p.pop_id, discovery: p.discovery, decision: p.decision })
+    .from(p).where(and(eq(p.initiative, initiative), eq(p.release, release))))
     .sort((a, b) => a.key.localeCompare(b.key, undefined, { numeric: true }));
   const popia = popiaRows.map((x) => ({
     key: x.key,
@@ -194,12 +194,12 @@ export async function loadScoping(s: Store, initiative: string, release: string,
   return {
     header: {
       initiative,
-      title: head.title,
-      business: head.business,
+      title: init.title,
+      business: init.business,
       release,
-      stage: head.stage,
-      stageName: RELEASE_STAGES[head.stage] ?? "",
-      state: head.state,
+      stage: rel.stage,
+      stageName: RELEASE_STAGES[rel.stage] ?? "",
+      state: rel.state,
     },
     scope,
     scopeCounts: {

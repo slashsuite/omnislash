@@ -1,6 +1,6 @@
 import { compareSnapshot, freezeRelease, listSnapshots, showSnapshot } from "../src/package-snapshot.ts";
 import { reviewPopia } from "../src/popia-review.ts";
-import { refusePlan, scopedGateView, snapshotChecks } from "../src/scoped-gate.ts";
+import { lastRefusal, refusePlan, scopedGateView, snapshotChecks } from "../src/scoped-gate.ts";
 import { sign, signedFor } from "../src/snapshot-signature.ts";
 import { expect } from "bun:test";
 import { eq } from "drizzle-orm";
@@ -15,7 +15,8 @@ import { readScopingConditions, saveScopingConditions } from "../src/scoping-con
 import { saveScopingCost } from "../src/scoping-cost.ts";
 import { assignEvidence, confirmEvidence } from "../src/scoping-evidence.ts";
 import { loadScoping } from "../src/scoping-facts.ts";
-import { saveScopingOverlap } from "../src/scoping-overlap.ts";
+import { scopingEdit } from "../src/scoping-guard.ts";
+import { readScopingOverlap, saveScopingOverlap } from "../src/scoping-overlap.ts";
 import { saveScopingPack } from "../src/scoping-pack.ts";
 import { ensureTracker, trackerId } from "../src/scoping-plan.ts";
 import { saveScopingPlan } from "../src/scoping-plans.ts";
@@ -108,6 +109,145 @@ async function isolated(s: Store, run: (tx: Store) => Promise<void>) {
   } catch (error) {
     if (error !== reset) throw error;
   }
+}
+
+function traceReads(s: Store) {
+  const reads: { sql: string; params: unknown[]; rows: Record<string, unknown>[] }[] = [];
+  const q = Object.create(s.q) as Store["q"];
+  q.select = new Proxy(s.q.select, {
+    apply(select, _, args) {
+      const builder = Reflect.apply(select, s.q, args);
+      const from = builder.from.bind(builder);
+      builder.from = (table: unknown) => {
+        const query = from(table);
+        const execute = query.execute.bind(query);
+        query.execute = async () => {
+          const rows = await execute();
+          reads.push({ ...query.toSQL(), rows });
+          return rows;
+        };
+        return query;
+      };
+      return builder;
+    },
+  });
+  return { store: { ...s, q }, reads };
+}
+
+async function scopedReads(s: Store, initiative: string, live: string, personId: number, snapshot: string) {
+  const { event, initiativeRelease: releases, popiaItem } = s.t;
+  const id = initiative + "/R1";
+  const similar = initiative + "0";
+  await createInitiative(s, { key: similar, workspace: "test", title: "Similar", business: "Other" });
+  await openRelease(s, live);
+  await openRelease(s, similar);
+  const sibling = await openRelease(s, initiative);
+  await s.q.insert(popiaItem).values([live, similar, initiative].map(key => ({
+    initiative: key, release: key === initiative ? "R2" : "R1", pop_id: "POP-1", discovery: 1, reason: key,
+  })));
+  const [refusal] = await s.q.select().from(event).where(eq(event.type, "release.refused"));
+  const [proof] = await s.q.select().from(event).where(eq(event.type, "scoping.overlap"));
+  const { ts, actor } = refusal!;
+  const { checkId, fingerprint } = JSON.parse(proof!.payload!);
+  const add = (type: string, payloads: unknown[]) => s.q.insert(event).values(payloads.map(data => ({
+    source: "jasper", type, ts, actor, payload: typeof data === "string" ? data : JSON.stringify(data),
+  })));
+  const refused = { release: id, snapshot, reason: "Other" };
+  const overlap = { release: id, checkId, fingerprint };
+  await add("release.refused", ["{", null, { ...refused, release: live + "/R1" },
+    { ...refused, release: sibling.id }, { ...refused, snapshot: snapshot + "0" }, { ...refused, snapshot: 1 }]);
+  await add("scoping.overlap", ["{", null, { ...overlap, release: live + "/R1", checkId: checkId + 1 },
+    { ...overlap, checkId: String(checkId) }, { ...overlap, checkId: true }]);
+
+  if (s.kind === "sqlite") await add("scoping.overlap", [JSON.stringify(overlap) + "\0junk"]);
+  const { store, reads } = traceReads(s);
+  const view = await loadScoping(store, initiative, "R1", personId, () => directory, directory);
+  const last = await lastRefusal(store, id);
+  const [releaseRead, initiativeRead] = reads;
+  expect(releaseRead!.params).toEqual([initiative, id]);
+  expect(releaseRead!.rows).toEqual([{ id, stage: 3, state: "active", stage_entered_at: expect.any(String) }]);
+  expect(initiativeRead!.params).toEqual([initiative]);
+  expect(initiativeRead!.rows).toEqual([{ title: "Dispatch review", business: "Stock", smoke_run_id: null }]);
+  const popia = reads.find(read => read.sql.includes('from "popia_item"'))!;
+  expect(popia.params).toEqual([initiative, "R1"]);
+  expect(popia.rows).toHaveLength(14);
+  for (const row of popia.rows) expect(row).toEqual({ key: expect.any(String), discovery: 0, decision: "not_applicable" });
+  expect(view!.popia.map(row => row.key)).toEqual(Array.from({ length: 14 }, (_, i) => "POP-" + (i + 1)));
+  expect(view!.plans!.canEdit).toBe(true);
+  expect(view!.freeze).toMatchObject({ frozen: false, latest: 1 });
+  expect(view!.overlap!.reason).toBeNull();
+  expect(last).toEqual({ reason: "Clarify timing", date: ts });
+  const proofs = reads.filter(read => read.params.includes("scoping.overlap"));
+  expect(proofs).toHaveLength(1);
+  expect(proofs[0]!.rows).toEqual([{ actor: proof!.actor, ts: proof!.ts, payload: proof!.payload }]);
+  const refusals = reads.filter(read => read.params.includes("release.refused"));
+  expect(refusals.some(read => read.rows[0]?.date === ts)).toBe(true);
+  expect(refusals.some(read => !read.rows[0]?.date)).toBe(true);
+  for (const read of refusals) {
+    expect(read.rows).toHaveLength(1);
+    expect(read.rows[0]!.payload).toBe(refusal!.payload);
+  }
+
+  const control = traceReads(s);
+  const liveView = await loadScoping(control.store, live, "R1", personId, () => directory, directory);
+  expect(liveView!.header.title).toBe("Other");
+  expect(liveView!.plans!.canEdit).toBe(false);
+  expect(liveView!.popia).toEqual([{ key: "POP-1", discovery: true, decision: "open" }]);
+  expect(control.reads[0]!.rows).toMatchObject([{ id: live + "/R1" }]);
+  expect(control.reads.find(read => read.sql.includes('from "popia_item"'))!.rows)
+    .toEqual([{ key: "POP-1", discovery: 1, decision: null }]);
+  await s.q.update(releases).set({ initiative_key: similar }).where(eq(releases.id, sibling.id));
+  for (const [key, release] of [[initiative, "R2"], [similar, "R2"], [initiative, "R10"], [initiative + "1", "R1"]] as const) {
+    const missing = traceReads(s);
+    expect(await loadScoping(missing.store, key, release, personId)).toBeNull();
+    expect(missing.reads.map(read => read.rows)).toEqual([[]]);
+  }
+
+  await s.q.update(event).set({ ts: "2000-01-01T00:00:00.000Z" }).where(eq(event.id, refusal!.id));
+  expect(await scopingEdit(s, id)).toEqual({ editable: false, frozen: true });
+  expect(await lastRefusal(s, id)).toBeUndefined();
+  await add("release.refused", [refused, { ...refused, reason: "  Newest  ", extra: "\0" }, { ...refused, reason: " " }]);
+  await s.q.insert(event).values({ source: "jasper", type: "release.refused", ts, actor: "unknown", payload: JSON.stringify(refused) });
+  expect(await lastRefusal(s, id)).toEqual({ reason: "Newest", date: ts });
+
+  const deep = JSON.parse("[".repeat(1001) + "0" + "]".repeat(1001));
+  await add("release.refused", [{ ...refused, reason: "Deep", extra: deep }, "{".repeat(2100)]);
+  expect(await lastRefusal(s, id)).toEqual({ reason: "Deep", date: ts });
+  // JSON.parse rounds this just above the midpoint to 1, SQLite rounds down.
+  const fractional = `{"release":"${live}/R1","checkId":999999999999999944488848768742172978818416595458984376e-54}`;
+  expect(JSON.parse(fractional).checkId).toBe(checkId);
+  for (const data of [overlap, fractional, { ...overlap, release: live + "/R1", extra: "\0" },
+    { ...overlap, release: live + "/R1", extra: deep }]) {
+    const duplicate = traceReads(s);
+    const [extra] = await add("scoping.overlap", [data]).returning({ id: event.id });
+    expect((await readScopingOverlap(duplicate.store, initiative, "R1", ts)).overlapOn).toBeNull();
+    expect(duplicate.reads.find(read => read.params.includes("scoping.overlap"))!.rows).toEqual([]);
+    await s.q.delete(event).where(eq(event.id, extra!.id));
+  }
+  await s.q.update(event).set({ payload: JSON.stringify({ ...overlap, release: live + "/R1" }) })
+    .where(eq(event.id, proof!.id));
+  const foreign = traceReads(s);
+  expect((await readScopingOverlap(foreign.store, initiative, "R1", ts)).overlapOn).toBeNull();
+  expect(foreign.reads.find(read => read.params.includes("scoping.overlap"))!.rows).toEqual([]);
+  await s.q.update(event).set({ payload: proof!.payload }).where(eq(event.id, proof!.id));
+  for (const patch of [{ actor: "unknown" }, { ts: "2000-01-01T00:00:00.000Z" },
+    { payload: JSON.stringify({ ...overlap, fingerprint: "stale" }) }]) {
+    await s.q.update(event).set(patch).where(eq(event.id, proof!.id));
+    expect((await readScopingOverlap(s, initiative, "R1", ts)).overlapOn).toBeNull();
+    await s.q.update(event).set({ actor: proof!.actor, ts: proof!.ts, payload: proof!.payload }).where(eq(event.id, proof!.id));
+  }
+  const d = s.t.planningDetail;
+  const [scope] = await s.q.update(d).set({ revision: 2 }).where(eq(d.kind, "scope")).returning();
+  const history = (revision: number) => s.q.insert(event).values({
+    source: "jasper", type: "scope.changed", ts, actor, item_id: scope!.item_id,
+    payload: JSON.stringify({ release: sibling.id, revision, key: scope!.key }),
+  });
+  await history(1);
+  const moved = await readScopingOverlap(s, initiative, "R1", ts);
+  expect(moved.blocked).toBeNull();
+  expect(moved.overlapOn).toBeNull();
+  await history(2);
+  expect((await readScopingOverlap(s, initiative, "R1", ts)).blocked).toBe("Scope history is invalid.");
 }
 
 export async function freezeStory(s: Store) {
@@ -253,6 +393,7 @@ export async function freezeStory(s: Store) {
     .orderBy(snapshotItem.source, snapshotItem.key);
   const original = await bytes();
   await refusePlan(s, { directory }, owner, { releaseId: id, snapshotId: first.id, reason: "Clarify timing" });
+  await isolated(s, tx => scopedReads(tx, target.initiative, other.key, pm.personId, first.id));
   await refused(s, "Reload");
   await edit();
   await refused(s, "Evidence", pm, { ...input, latest: 1 });
