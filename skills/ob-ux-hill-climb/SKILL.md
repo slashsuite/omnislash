@@ -67,15 +67,17 @@ Run each reader the leg has not yet run, independently, on the same brief, in th
 ```bash
 routes=$(ob models show --json) || exit 1
 first_reader() {
-  jq -er --arg name "$1" '
+  jq -er --arg name "$route_name" '
     select(.server_error == null)
     | [.routes[] | select(.route == $name)] | select(length == 1) | .[0]
     | select((.source == "local" or .source == "server") and .effort == null)
     | .chain[0] | strings | select(test("^[^[:space:]]+$"))
   ' <<<"$routes"
 }
-R1=$(first_reader job.ux-hill-climb-first) || exit 1
-R2=$(first_reader job.ux-hill-climb-second) || exit 1
+route_name=job.ux-hill-climb-first
+R1=$(first_reader) || exit 1
+route_name=job.ux-hill-climb-second
+R2=$(first_reader) || exit 1
 [[ ${R1#*:} != "${R2#*:}" && ${R1//[^a-zA-Z0-9._-]/_} != "${R2//[^a-zA-Z0-9._-]/_}" ]] || exit 1
 [[ ${K:?} == /* && -d "$K/rounds" ]] || exit 1
 pin="$K/readers.txt"
@@ -87,17 +89,29 @@ printf '%s\n' "$R1" "$R2" | cmp -s - "$pin" || exit 1
 { read -r R1 && read -r R2; } < "$pin" || exit 1
 ```
 
-Use the saved IDs in this shell. For a new stage 1 run set `pending=("$R1")`, for a new stage 2 run set `pending=("$R1" "$R2")`. On promotion use only `pending=("$R2")`. On recovery include only the owed readers from the pin. Use the appropriate brief and output prefix for the round (round 1 shown).
+Use the saved IDs in this shell. For a new stage 1 run set `pending=("$R1")`, for a new stage 2 run set `pending=("$R1" "$R2")`. On promotion use only `pending=("$R2")`. On recovery include only the owed readers from the pin. Set `round=r1` or `round=r2-s2` for the stage 2 second round. Set `recovery=yes` only for retries, otherwise `recovery=no`. Use a fresh attempt directory for each recovery in either round.
 
 ```bash
+case "${round:?}" in
+  r1) brief="$K/brief-round1.md" ;;
+  r2-s2) brief="$K/brief-round2-s2.md" ;;
+  *) exit 1 ;;
+esac
+[[ -s "$brief" ]] || exit 1
+out="$K/rounds"
+case "${recovery:?}" in
+  yes) out=$(mktemp -d "$out/retry.XXXXXX") || exit 1 ;;
+  no) ;;
+  *) exit 1 ;;
+esac
 W=$(mktemp -d "${TMPDIR:-/tmp}/uxr.XXXXXX") || exit 1
 cp -R "$K/shots/." "$W" && cd "$W" || exit 1
 for leg in "${pending[@]}"; do
   safe=${leg//[^a-zA-Z0-9._-]/_}
   {
     status=0
-    OB_REVIEW_NO_FALLBACK=1 bun ~/.claude/skills/ob-skeptical-review/review-leg.ts "$leg" < "$K/brief-round1.md" > "$K/rounds/r1-$safe.txt" 2> "$K/rounds/r1-$safe.err" || status=$?
-    echo "$leg exit $status" >> "$K/rounds/r1.status"
+    OB_REVIEW_NO_FALLBACK=1 bun ~/.claude/skills/ob-skeptical-review/review-leg.ts "$leg" < "$brief" > "$out/$round-$safe.txt" 2> "$out/$round-$safe.err" || status=$?
+    echo "$leg exit $status" >> "$out/$round.status"
   } &
 done
 wait
@@ -106,7 +120,7 @@ cd && rm -rf "$W"
 
 Each reader scores every metric out of 10 (whole or half numbers) for every site and theme, with one evidence line per metric naming a file. A reader that exits non-zero, or answers `CANNOT READ IMAGES`, did not run. A later stage keeps the round 1 answers already in `rounds/` and never re-runs those readers.
 
-Done when every reader the stage needs has an answer in `rounds/r1-<reader>.txt`, or is recorded as not run.
+For each missing answer, record the first successful retry's relative path, pinned reader and round in `report.md`. Use that file as the canonical answer for that reader and round in all subsequent briefs and scores. Keep original successes and every failed attempt intact. Done when each required reader has an answer or is recorded as not run.
 
 ### 4. Score: round 2, then the bar
 

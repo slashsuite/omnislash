@@ -15,7 +15,7 @@ changes one for everyone (the dashboard's Models page edits, splits and merges t
 
 No score means 5. `--tier` is an alias for one release (simple=2, medium=5, complex=8): it prints `ob: --tier is now --complexity; simple=2 medium=5 complex=8`, and passing both is refused.
 
-**Scores 4-10 use the configured effort subject to the owner cap.** The approval rule below applies to absolute levels, including profile settings. Before dispatch or retry, if effective effort would be `high`, `xhigh` or `max` without an explicit owner request, hold and ask the owner. Never silently lower it or edit the profile. Omit `--effort` unless the owner requests an override.
+**Scores 4-10 use the configured effort subject to the owner cap.** The approval rule below applies to absolute levels, including profile settings. Before dispatch or retry the non-scoring coordinator must verify the effective effort for each possible selection, including any fallback and any model default when effort is unset. Use the active profile and provider settings. Hold and report the blocker if unknown. Recheck the actual launch for drift. If effective effort would be `high`, `xhigh` or `max` without an explicit owner request, hold and ask the owner. Never silently lower it or edit the profile. Omit `--effort` unless the owner requests an override.
 
 **No builder runs on OpenCode Go**. A machine whose `models.jsonc` names
 `opencode:opencode-go/...` for a builder range is reported to the owner, who sets the range with `ob models set`.
