@@ -81,16 +81,16 @@ describe("isLandable, the one predicate (471, OB-1924)", () => {
 describe("formatReadyReport (471)", () => {
   const row = { ticket_ref: "471", branch: "471", worktree: "/wt/471" } as SpinoffRow;
 
-  test("needs-human says landable: yes and the architect land line", () => {
+  test("needs-human names the Sentinel without implying approval", () => {
     const text = formatReadyReport(row, "State: needs-human — look", false);
     expect(text).toContain("landable: yes");
-    expect(text).toContain("next:      the sentinel gates and merges the PR");
+    expect(text).toMatch(/^  next:      the sentinel gates and merges the PR$/m);
   });
 
   test("ready says the same wake lines", () => {
     const text = formatReadyReport(row, "State: ready — gated", false);
     expect(text).toContain("landable: yes");
-    expect(text).toContain("next:      the sentinel gates and merges the PR");
+    expect(text).toMatch(/^  next:      the sentinel gates and merges the PR$/m);
   });
 
   test("blocked / missing State are not landable", () => {
@@ -143,7 +143,7 @@ describe("ob spinoff ready refuses a dirty worktree (471)", () => {
       expect(r.code).toBe(0);
       expect(r.out).toContain("471 handed off");
       expect(r.out).toContain("landable: yes");
-      expect(r.out).toContain("next:      the sentinel gates and merges the PR");
+      expect(r.out).toMatch(/^  next:      the sentinel gates and merges the PR$/m);
       expect(r.out).toContain("State: needs-human");
     expect(r.out).toContain("🙋 needs you: look");
     } finally {

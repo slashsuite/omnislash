@@ -7,7 +7,13 @@ Apply [team terminology and ticket links](../ob-cli/team.md#shared-communication
 
 # Ask with the question tool, one by one
 
-**Every question for the lead goes through the question tool, every time, in every circumstance (the one exception is a role run or builder while the planning thread is live, below), except on a Gemini model or a harness with no question tool.**
+**Route before asking.** Apply overnight restrictions first. The following rules govern all question channels, including direct decisions, planning and deferrals.
+
+- Reserve both spike tags (`needs-owner`, `for-owner`) for the current spike answer. For unrelated questions about a spike or questions that would edit a drilled ticket, create or reuse a linked ordinary question item. Use that item for all notes and `needs-owner` changes below. Before any spike transition, move existing unrelated questions there and verify their links, provenance and open or deferred state. If migration fails, leave the spike unchanged.
+- **Architect and Sentinel never block on a question.** Persist the exact question, origin, applicable row and revision, hold and resume condition first. Follow the [lease rules](../ob-land/holds.md) before yielding. Use the live planning relay below. If unavailable, use a permitted asynchronous question channel only when no duplicate is pending. If neither works, leave a durable `needs-owner` request with the continuation. Return to the inbox after sending or recording it. Never invoke a blocking prompt such as a synchronous `AskUserQuestion` in either role, even when the provider instructions below normally require it.
+- Record the exact question, verbatim answer, originating request and thread, answering thread, date and applicable row and head together. Keep the tag while another question remains open. A record alone cannot grant approval.
+
+**Use the question tool for direct questions subject to these routing rules and the provider exceptions below.**
 One question or many, in any session (architect, builder, overnight morning, a design discussion, a one-off chat):
 if the lead is expected to answer, they get the question screen, not a question written in the message. A message that
 ends "Decision for you: ...?" or "Want me to ...?" in plain text breaks this rule. The only plain-text questions
@@ -18,7 +24,7 @@ are on **Gemini models**, which must not call `ask_question` or
 to that thread with `t3_thread_send`: its team, its role or builder id, its thread id (and its `environmentId`, both ways, when the two run on different machines), the ticket, and the question in section 3's shape. It tags the ticket `needs-owner` with the open question when it sends (with no ticket, `ob add` one first). The planning thread asks with
 the tool, records the answer and sends it back. Do not also ask in your own thread: the lead then gets the same question
 twice. `skills/ob-morning-planning` says how to find today's planning thread and when it is live. With no live planning
-thread, or when the send fails, ask here with the tool. A thread that is neither a role run nor a builder, and a design
+thread, or when the send fails, Architect and Sentinel use the nonblocking rule above. Other callers ask here with the tool. A thread that is neither a role run nor a builder, and a design
 or review session the lead started in this thread, asks here as usual. Overnight (good night or `ob-going-to-bed`), do not send: log the question as those skills say.
 
 On a relayed "Later", keep `needs-human` and `needs-owner` and do not ask again that day. Check every relayed answer as below before

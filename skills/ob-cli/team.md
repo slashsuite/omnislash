@@ -36,6 +36,10 @@ Architect and Sentinel handle short decisions and routing. Check new messages be
 - Record the task or watch, ticket or PR, revision, next action and wake condition in the role’s existing work record before yielding. Never edit a drilled ticket to track background tasks. Reuse outstanding work on repeat messages. Handle other short requests, then end the turn. If no safe background path exists, record the blocker and resume trigger and return to the inbox.
 - On wake, read the result, verify current assignment, holds, revision and evidence and resume only the matching step. Discard stale results. Keep unfinished work open. A failed or missing worker result cannot clear a gate.
 
+## Focus eligibility
+
+Before any offer or automatic addition, even after planning settles, check current tags and the latest decisions for this user and date on the focus item. Skip shipped or already focused work, explicit Drops, refusals, deferrals and outstanding offers. Only a new explicit decision reverses an exclusion. Record offers and answers on the focus item with ticket, date and user. The asking thread records the offer just before asking. A relay request is not itself an offer. Use [question routing](../ob-ask-one-by-one/SKILL.md) for open decisions. Never add a planning note to a drilled ticket.
+
 ## Shared communication
 
 Link every ticket mention in user-facing text, including repeats, table entries and both ends of a range. Show only the full key. For Jasper replace both REF tokens in `[REF](https://omnislash.madangryscientist.com:5070/tickets/REF)`. For other trackers use their ticket URL. Preserve literal commands and code.

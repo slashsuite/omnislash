@@ -27,7 +27,7 @@ Use for ordinary builds, including `needs-human`. Keep [spike claims](../ob-skep
 
 ## Same-head corrections
 
-After a successful re-handoff on the same SHA following a send-back, the caller must also run `ob send <team> sentinel --body-file <file> --from <caller-id>` with the row, SHA, new handoff time and corrected evidence location. Automatic notices can be deduplicated by SHA. If the sentinel itself stamped it, verify the latest record directly instead. Never make a commit just to trigger delivery.
+After a successful re-handoff on the same SHA following a send-back, verify the original handoff route. Explicitly send the row, SHA, new handoff time and corrected evidence location to that recipient. For ordinary team builds run `ob send <team> sentinel --body-file <file> --from <caller-id>`. For scoped tokens notify only the authorized dispatching thread via the recorded route. If the route is unclear or delivery fails, report pending delivery without guessing another recipient. Notification never transfers merge authority. Automatic notices can be deduplicated by SHA. If the sentinel itself stamped it, verify the latest record directly instead. Never make a commit just to trigger delivery.
 
 ## Verify before handoff and merge
 
