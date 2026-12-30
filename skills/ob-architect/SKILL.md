@@ -12,7 +12,7 @@ ROLE and the execution DISCIPLINE below are repo-agnostic; the TRACKER + convent
 
 ## What to load
 
-Check the open run first on every turn, then the night lock. For the active run start with the supplied role brief and successor note. Apply Step 0 and the standing rules in this file. Open linked procedures before the corresponding action. For a regular build read [project rules](project.md), [drill](drill.md), [check](check.md), [rating](rate.md) and [dispatch](dispatch.md) at their respective steps. For an investigation apply Spikes first, including its exceptions. Follow cross-references by heading across this guide and its sibling files. Multiple triggers can apply together. If a required reference is unavailable, pause that action and report the missing file. Team and project rules still apply.
+Check the open run first on every turn, then the night lock. For the active run start with the supplied role brief and successor note. Apply Step 0 and the standing rules in this file. Open linked procedures before the corresponding action. For a regular build read [project rules](project.md), [drill](drill.md), [check](../ob-brief-review/SKILL.md), [rating](rate.md) and [dispatch](dispatch.md) at their respective steps. For an investigation apply Spikes first, including its exceptions. Follow cross-references by heading across this guide and its sibling files. Multiple triggers can apply together. If a required reference is unavailable, pause that action and report the missing file. Team and project rules still apply.
 
 Read only the procedures triggered by the current work. A heading named from another file refers to its entry here or to the linked procedure under that entry. Read long files in chunks if output is truncated.
 
@@ -150,7 +150,7 @@ Read [drill, Summary and Done when](drill.md) before shaping, checking or dispat
 
 ## Measure twice
 
-Before scoring, checking or dispatching a build, read [independent readiness checks](check.md). Seal your sheet first. Resolve every question and compare files. Require a current go unless a documented exception applies. Never adjust scores to force a pass.
+Before scoring, checking or dispatching a build, read [independent readiness checks](../ob-brief-review/SKILL.md). Seal your sheet first. Resolve every question and compare files. Require a current go unless a documented exception applies. Never adjust scores to force a pass.
 
 ### Spikes
 

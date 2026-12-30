@@ -1,6 +1,6 @@
 ---
 name: ob-skeptical-review
-description: "Adversarial pass on a builder's diff. The readers presume every changed line is wrong (buggy, stupid or overbuilt) and clear a line only when they can show it is right. Triggers: skeptical review, adversarial review, council, overkill, overboard, YAGNI on this diff, spinoff self-review. Not Standards, not Spec, not nits, not CodeRabbit."
+description: "Adversarial pass on a builder's diff. The readers presume every changed line is wrong (buggy, stupid or overbuilt) and clear a line only when they can show it is right. Triggers: skeptical review, adversarial review, council, overkill, overboard, YAGNI on this diff, spinoff self-review. Check the finished work against the ticket, including omissions."
 ---
 
 # Skeptical review
@@ -31,6 +31,8 @@ out, or name it once as `unproven:` with what would settle it. Inventing finding
 round and the builder's time (review cost), and a reader that does it is noise.
 
 **A `wrong` finding carries a command that shows it.** Give the failing test, or the exact command and input, that makes the wrong result appear on the worktree under review. Readers are read-only, so the builder runs it before fixing or rebutting: a command that does not show the wrong result there turns the finding into `unproven`, and the builder says so in its answer for the next round. Only where no command can show it (a race, a check that cannot fail), a code trace that quotes each file line it rests on counts. For a check nobody has seen fail, the evidence is the new check's `file:line` and where you looked for the proof: the diff, the ticket and the commit messages. A `wrong` finding with none of these is `unproven` from the start.
+
+For a build ticket, also work backwards from each Done when item and the stated goal and exclusions. Trace the implemented path and its proof, including required failure states. Look for missing behaviour even when no changed line is itself wrong. Use the finding rules above for concrete failures. For evidence outside the allowed scope, name the outstanding check and what would settle it. Never infer a test run or a visual match from code.
 
 Not style. Not nits. Not "add coverage for completeness." Not "extract this for cleanliness."
 
@@ -95,7 +97,8 @@ one line each, before any new finding and before the score:
 - `stupid:` file:line: what, why, the simpler move
 - `overboard:` file:line: what could go; the small change that was enough
 - `unproven:` file:line: a suspicion the reader could not settle, and what would settle it (at most two; never counts as a cut)
-- `ok`: only when every changed line was cleared; say how many hunks were read
+- `criterion <item number> | supported / contradicted / unchecked | <path:line and why, or missing proof>` for every Done when item in order, including on rebuttal. These lines are outside the finding cap. Report concrete defects separately as findings.
+- `ok`: only when every changed line was cleared and no criterion is contradicted. Say how many hunks were read. This does not clear unchecked evidence.
 
 Then one line: `score: N/10`: how far the diff is from a correct, simplest version that meets the ticket (10 = nothing
 wrong and nothing to cut, 1 = mostly broken or overbuilt). A reader that cannot score says `score: none`.

@@ -52,35 +52,13 @@ For every other idea load [ob-visuals](../ob-visuals/SKILL.md) and use its compl
 
 ## Get an independent review
 
-Use a different model family. If you are a Claude model, use `gpt-6.3-astra`. Otherwise use `claude-opus-5-5`.
-
-Run the reviewer through `delegate_task`. If that tool is not available or cannot run the selected model, use a Claude subagent for Claude or `codex exec -m gpt-6.3-astra -s read-only -C <checkout>` for GPT. Pass the Codex prompt on stdin.
-
-Save a screenshot of each mock-up state in `mockups/` (for example with `html_render`, else with the preview or browser tool you have). Give the reviewer the `mockups/*.html` files too. If you cannot take a screenshot, the reviewer reads the HTML instead. Save the output of `ob list --open --project <project>` for each affected project in the folder. Save the `ob show <ref>` output of each related open ticket there too. Give the reviewer `design.md`, the diagrams, the screenshots, those ticket lists and ticket bodies. Give it read access to each affected project checkout. Keep your own verdict out of the prompt.
-
-Ask the reviewer to check all five points.
-
-1. The design includes every current owner decision. No current decisions contradict each other.
-2. Each stage has an owner, an entry, an exit and a done check.
-3. The diagrams match the design and mock-ups. A person can read them.
-4. The design does not duplicate or conflict with open tickets or existing code, except where it names what it extends or replaces.
-5. The design contains nothing unsafe or unlawful.
-
-Ask the reviewer to mark each finding as a blocker or a non-blocker. Ask it to name any check it could not complete.
-
-Save each review and its outcomes in `review-N.md`. Take each finding to the owner one at a time with the question tool. Record the owner's answers and decisions in `design.md`.
-
-Fix each safety or legal blocker, or show the owner why it does not apply with the question tool. Record that in `review-N.md`, then run the review again. That reviewer must agree before it counts as closed. An owner downgrade of another blocker closes it without a rerun. The owner can downgrade any other blocker with a reason. Record that reason.
-
-Run the review again after any change to product behaviour, decisions, diagrams or mock-ups. Recording owner messages, answers and downgrade reasons does not by itself make a review out of date. An answer that changes behaviour or a decision does. Give the next reviewer the recorded downgrades. It keeps each one unless the design under it changed. **The last review must cover the current design, complete every check and leave no blocker open.**
-
-If no reviewer can run or a check remains incomplete, tell the owner. Offer to keep exploring, wait or park the idea. Do not hand it over.
+For non-tiny ideas follow [design review](../ob-design-review/SKILL.md#run-during-exploration) before asking for the final yes.
 
 ## Hand over after the owner's yes
 
-1. Check the last `review-N.md` against the rerun and pass rules in the review section (not needed for a tiny idea). If it fails them, go back to that section first.
+1. Record the owner's yes in Owner's words, identifying the approved design, applicable views and last review. [Check the handover](../ob-design-review/SKILL.md#check-the-handover).
 2. Copy the exploration folder to `~/dev/<team>/home/.muse/<same name>/`. Skip the copy if both paths point to the same folder. Keep `.muse/` out of the team home's git with the same exclude line.
-3. Create tickets on the right project with `ob add` or update existing tickets with `ob note`. Include the decisions, the owner's own words and the paths to the design files in the team's home.
+3. Create tickets on the right project with `ob add` or update existing tickets with `ob note`. Include the decisions, the owner's own words and the team's private design and review paths. Identify the approved version and exclusions. Link each ticket back from the exploration folder. Keep a single copy of the evidence there.
 4. Send one message with `ob send <team> architect --body-file <file> --from muse-<team>`. Address the role, never a thread ID. List one ticket ref per line. Name the ticket or work the owner wants done first. ob stores it in the architect's inbox and queues it into the open run, or starts a run.
 
 ## Close the thread

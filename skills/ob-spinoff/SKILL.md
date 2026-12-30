@@ -68,7 +68,7 @@ Report each applicable result. Check `ob next` still loads for CLI work. Use pro
 
 - Before any flake reproduction or on a test failure, suspected flake or PixelSlash failure, read [failure handling](test-failures.md) before retrying, reporting or reproducing. Record the original failure. Never hide it by retrying, raising timeouts, skipping or quarantining. Never load the shared machine to reproduce a failure. Flake reproduction on the MacBook is off. Report PixelSlash failures immediately.
 
-Before `landable` load `ob-skeptical-review` and run `OB_REVIEW_DIFF_BASE=<checked-target-sha> ob review run <ticket>`. Follow its reader, failure, credit and rebuttal rules. Resolve every finding, record all readers and keep the checked target throughout each review. A conflict rebase requires fresh review. Include gate results, `skeptical-review: N cut, 0 open` with per-leg results, live proof and remaining deploy checks in the readying note.
+Before §4 for either `landable` or `needs-human`, complete [acceptance review](../ob-acceptance-review/SKILL.md) on the finished build. Repeat its identity check at handoff. A conflict rebase requires fresh review. Include gate results, `skeptical-review: N cut, 0 open` with per-leg results, live proof and remaining deploy checks in the readying note.
 
 ## 4. Finish sequence: the single completion path
 
@@ -86,7 +86,7 @@ For every build handoff, including owner-approved and relayed handoffs, the buil
 
 For `needs-human`, wait for green CI on the open PR before asking explicitly for handoff. Route through today’s live planning thread if available, otherwise follow `ob-ask-one-by-one` (Gemini asks in plain text). Provide the absolute report path outside omnibus. Require owner approval through `/ob-spinoff-handoff` or verified planning-thread relay for this build. Only on that relay may you pass `--owner-yes` yourself.
 
-**(e) Stop.** Report status, user impact, verification, gate results, PR URL, material findings, missing readers, deviations, live changes and any owner action. Keep private evidence in the report. Never merge, deploy or close. After handoff the gating seat handles conflicts except on spike reports. After a CI fix, refresh affected PR sections and gate evidence before handoff. On send-back, read the request, fix on the branch, commit, re-gate, push, repeat §4 with the updated verdict, gate facts and affected PR sections, then hand off after green CI.
+**(e) Stop.** Report status, user impact, verification, gate results, PR URL, material findings, missing readers, deviations, live changes and any owner action. Keep private evidence in the report. Never merge, deploy or close. After handoff the gating seat handles conflicts except on spike reports. After a CI fix or send-back, address the request, commit any fixes on the branch, repeat §3, push if needed and repeat §4 with the updated verdict, gate facts and affected PR sections, then hand off after green CI.
 
 ## 5. Not high-confidence -> stop
 
