@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, count, eq, inArray, sql } from "drizzle-orm";
 import type { Store } from "./db/store.ts";
 import { smokeSubject } from "./jasper-signin.ts";
 import { addOverlapCheck, listOverlapChecks } from "./overlap.ts";
 import { parseDate } from "./overnight.ts";
 import { lockIntakeRows, releaseWorkspace } from "./release-intake.ts";
-import { scopingEdit } from "./scoping-guard.ts";
+import { eventField, scopingEdit } from "./scoping-guard.ts";
 import { resolveActor, type StaffDirectory } from "./staff.ts";
 
 function day(ts: string) {
@@ -56,12 +56,15 @@ export async function readScopingOverlap(s: Store, initiative: string, release: 
   }
   let overlapOn = null;
   if (latest && !blocked && latest.checked_on >= scopeChangedOn) {
-    const proofs = (await s.q.select().from(e).where(and(eq(e.source, "jasper"), eq(e.type, "scoping.overlap"))))
-      .map(row => ({ row, data: payload(row.payload) })).filter(x => x.data?.checkId === latest.id);
-    const proof = proofs[0];
-    if (proofs.length === 1 && proof?.data?.release === releaseId && proof.data.fingerprint === fingerprint &&
-      proof.row.actor === latest.recorded_by && /^person:[1-9]\d*$/.test(latest.recorded_by) &&
-      day(proof.row.ts) === latest.checked_on) overlapOn = latest.checked_on;
+    // A second proof for this check invalidates it even when it names another release.
+    const check = and(eq(e.source, "jasper"), eq(e.type, "scoping.overlap"), eventField(s, "checkId", latest.id));
+    const copies = s.q.select({ n: count() }).from(e).where(check);
+    const [proof] = await s.q.select({ actor: e.actor, ts: e.ts, payload: e.payload }).from(e)
+      .where(and(check, eventField(s, "release", releaseId), sql`(${copies}) = 1`));
+    const data = proof && payload(proof.payload);
+    if (proof && data?.checkId === latest.id && data.release === releaseId && data.fingerprint === fingerprint &&
+      proof.actor === latest.recorded_by && /^person:[1-9]\d*$/.test(latest.recorded_by) &&
+      day(proof.ts) === latest.checked_on) overlapOn = latest.checked_on;
   }
   return { scopeChangedOn, overlapOn, today, checkedOn: latest?.checked_on ?? null, dueOn: latest?.due_on ?? null,
     fingerprint, expected: latest?.id ?? null, blocked,
