@@ -3,5 +3,14 @@ $schema: '../cache/schemas/tasks.json'
 inheritedBy:
   tags: ['skill-readers']
 
-implicitInputs:
-  - '/skills/**/*'
+tasks:
+  test-main:
+    command: 'bun ../../scripts/skill-test-groups.ts main'
+    inputs:
+      - '/scripts/skill-test-groups.ts'
+      - '$OB_TEST_REPORT_DIR'
+  test-skills:
+    extends: test-main
+    command: 'bun ../../scripts/skill-test-groups.ts skills'
+    options:
+      mergeArgs: replace

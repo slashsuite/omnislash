@@ -65,6 +65,7 @@ describe("gate.json", () => {
     expect(steps.some((s) => /\baudit\b/.test(s.run))).toBe(false);
     expect(gate.if).toBeUndefined();
     expect(gate.steps.flatMap((s) => s.run ?? [])).toEqual([
+      expect.stringContaining("prefix=moon-v2-"),
       "bun install --frozen-lockfile",
       gateCommand,
       'bun scripts/check-refs.ts --title "$PR_TITLE"',
@@ -73,21 +74,24 @@ describe("gate.json", () => {
     expect(gate.steps.find((s) => s.run === gateCommand)?.if).toBeUndefined();
   });
 
-  test("only pull requests select affected tasks and restore only Moon hashes and outputs", () => {
+  test("only pull requests select affected tasks and only successful full runs publish Moon results", () => {
     expect(gate.steps.find(s => s.run === gateCommand)?.env).toEqual({
       BUILD_COMMIT: "${{ github.sha }}",
       OB_GATE_AFFECTED: "${{ github.event_name == 'pull_request' && '1' || '' }}",
       MOON_BASE: "${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'origin/main' }}",
     });
     expect(gate.steps[1]?.uses).toBe("oven-sh/setup-bun@v2");
-    const index = gate.steps.findIndex(s => s.uses === "actions/cache@v6");
-    expect(index).toBeGreaterThan(1);
-    const prefix = "moon-${{ runner.os }}-${{ hashFiles('bun.lock', '.moon/**') }}-";
-    expect(gate.steps[index]?.with).toEqual({
-      path: ".moon/cache/hashes\n.moon/cache/outputs\n",
-      key: prefix + "${{ github.sha }}",
-      "restore-keys": prefix,
+    const restore = gate.steps.find(s => s.uses === "actions/cache/restore@v6")!;
+    expect(restore.if).toBeUndefined();
+    expect(restore.with).toEqual({
+      path: ".moon/cache/outputs",
+      key: "${{ steps.moon.outputs.prefix }}${{ github.sha }}",
+      "restore-keys": "${{ steps.moon.outputs.prefix }}",
     });
+    const save = gate.steps.at(-1)!;
+    expect(save.uses).toBe("actions/cache/save@v6");
+    expect(save.if).toBe("success() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.restore.outputs.cache-hit != 'true'");
+    expect(save.with).toEqual({ path: ".moon/cache/outputs", key: "${{ steps.restore.outputs.cache-primary-key }}" });
   });
 
   test("the gate shell leaves all targets before the optional affected flag", () => {
@@ -97,7 +101,7 @@ describe("gate.json", () => {
         env: { ...process.env, OB_GATE_AFFECTED: affected, MOON_BASE: affected ? "origin/topic" : "", ...step.env },
       });
       expect(result.stdout.toString().trim()).toBe(
-        (affected ? "origin/topic" : "origin/main") + " moon run --concurrency 3 :typecheck :test :lint ob-dashboard:build-storybook" +
+        (affected ? "origin/topic" : "origin/main") + " moon run --concurrency 3 :typecheck :test :test-main :test-skills :test-tools :lint ob-dashboard:build-storybook" +
         (affected ? " --affected" : ""),
       );
     }
@@ -113,6 +117,9 @@ describe("gate.json", () => {
     writeFileSync(join(dir, "dashboard/moon.yml"), [
       "tasks:",
       "  typecheck: {command: 'touch checked'}",
+      "  test-main: {command: 'true'}",
+      "  test-tools: {command: 'true'}",
+      "  test-skills: {command: 'true'}",
       "  test: {command: 'true'}",
       "  lint: {command: 'true'}",
       "  build-storybook: {command: 'true'}",
