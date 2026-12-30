@@ -33,7 +33,7 @@ export function teamGroup(team: Pick<Team, "name" | "display_name" | "icon">): T
 type Member = Pick<Project, "id" | "name" | "team_name">;
 
 function checkoutPath(path: string) {
-  if (!isAbsolute(path)) return null;
+  if (!path) return null;
   try {
     return realpathSync(path);
   } catch {
@@ -297,7 +297,9 @@ export async function previewGroups(team: TeamView, open: () => Promise<RoleRun[
       else await inspect(source, { ...binding, proof: null }, async () => lookup(await local(), clientRequestIdFor(row.id)));
     }
   }
-  if (connection) {
+  if (!connection) {
+    unknown.push("group metadata");
+  } else {
     try {
       group = await bounded(async signal => proposedGroup(await local(), team, signal));
     } catch {

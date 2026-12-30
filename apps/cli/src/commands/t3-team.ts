@@ -261,7 +261,7 @@ export async function runTeam(ctx: TeamRunCtx, backend: TeamBackend): Promise<vo
           `Group preview — ${icon}${group.name} (${group.id})`,
           ...threads.map(r => `  ${r.source}  ${r.thread_id}  ${r.reason ?? "eligible"}`),
           ...unknown.map(field => `  ${field} unknown`),
-          ...(!threads.length && !unknown.length ? ["  No open threads"] : []),
+          ...(!threads.length && unknown.every(field => field === "group metadata") ? ["  No open threads"] : []),
         ].join("\n"));
       }
       return;

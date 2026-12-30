@@ -35,6 +35,7 @@ test("both project identities must resolve uniquely and still belong to the same
   expect(reason("app", "Website")).toBe("unknown membership");
   expect(reason("/src/app", "web")).toBeNull();
   expect(reason("/else/app", "app", { app: "/src/app" })).toBe("unknown membership");
+  expect(reason("app", "app", { app: process.cwd(), trees: "." })).toBe("ambiguous membership");
   const root = mkdtempSync(join(tmpdir(), "checkout-"));
   try {
     const alias = join(root, "alias");
@@ -72,6 +73,10 @@ test("team show can preview without a T3 connection or a change to normal output
   const preview = await runCli(db, [...show, "--preview-groups"]);
   expect(preview.err).toBe("");
   expect(preview.out).toContain("Group preview");
+  expect(preview.out).toContain("group metadata unknown");
+  expect(preview.out).toContain("No open threads");
+  const json = await runCli(db, [...show, "--preview-groups", "--json"]);
+  expect(JSON.parse(json.out).group_preview.unknown).toEqual(["group metadata"]);
   expect(await runCli(db, show)).toEqual(before);
 });
 
