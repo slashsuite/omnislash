@@ -168,8 +168,8 @@ async function snapshotHistory(s: Store) {
     expect(observed.reads).toEqual([[escapedTarget], [livePayload]]);
     await s.q.delete(e).where(eq(e.type, "jasper.write"));
     const invalid = [
-      payload(target(sandbox), "snapshot.plan_signed"), // The earlier signature.
-      payload(target(live)), // The earlier signature in the reverse order.
+      payload(target(sandbox), "snapshot.plan_signed"),
+      payload(target(live)),
       testPayload.replace('"solo":true', '"solo":"true"'),
       testPayload.replace('"solo":true', '"solo":1'),
       testPayload.replace('"person_id":' + owner.personId, '"person_id":"' + owner.personId + '"'),
