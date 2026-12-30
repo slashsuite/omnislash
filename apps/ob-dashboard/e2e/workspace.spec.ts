@@ -25,7 +25,7 @@ test.beforeAll(() => {
 test("Test Schedules has no Live controls", async ({ page, context }, info) => {
   await signIn(context);
   await page.request.post(countersPath + "?calibrate");
-  expect(await counts(page.request)).toMatchObject({ writes: 1, live: 4, test: 0, tables: ["scheduled_job", "initiative"] });
+  expect(await counts(page.request)).toMatchObject({ writes: 1, live: 5, test: 0, tables: ["scheduled_job", "initiative", "event"] });
   await reset(page.request);
   await openPage(page, "/projects/test");
   await expect(radio(page, true)).toBeChecked();

@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { countersPath, emptyCounters } from "./world.ts";
 import { fileURLToPath } from "node:url";
-import { eq, sql } from "../../cli/src/db/orm.ts";
+import { eq, or, sql } from "../../cli/src/db/orm.ts";
 import { createSidecar } from "../../cli/src/realtime.ts";
 import { provideStore } from "../provided-store.ts";
 import { createObHandler } from "../serve-handler.ts";
@@ -17,15 +17,48 @@ const scopedTables = new Set([
   "measure_signature", "process_validation", "steering_decision", "capability_need",
 ]);
 
-function testPredicate(table: string, sql: string, params: unknown[]) {
+// A bound Hub release cannot vouch for the Jasper side of an OR. On the
+// disposable SQLite connection replay the read with the same filters and
+// pagination, projecting source and payload even for a cursor-only lookup.
+function testJournal(db: Store["sqlite"], query: string, params: unknown[]) {
+  if (!db || !params.every(p => typeof p === "string" || typeof p === "number")) return false;
+  const release = params.find(p => typeof p === "string" && /^TEST-\d+\/R\d+$/.test(p));
+  if (typeof release !== "string") return false;
+  const [initiative, name] = release.split("/");
+  const from = query.indexOf(' from "event" ');
+  if (from < 0 || !/^select ["a-z_., ]+$/.test(query.slice(0, from)) || !query.includes("json_each(")) return false;
+  const activity = params.includes("history.imported");
+  if (activity && !(params.includes("jasper.write") && params.includes("target") && params.includes("release") &&
+    query.includes('from "package_snapshot"') && query.includes('from "planning_detail"'))) return false;
+  if (!activity && !params.includes("release.refused") && !params.includes("scoping.overlap")) return false;
+  const rows = db.query<{ source: string; type: string; payload: string }, (number | string)[]>(
+    'select "event"."source", "event"."type", "event"."payload"' + query.slice(from),
+  ).all(...params);
+  return rows.every(row => {
+    let data;
+    try { data = JSON.parse(row.payload); } catch { return false; }
+    if (row.source === "hub") return row.type === "history.imported" && data?.release === release;
+    if (row.source !== "jasper") return false;
+    if (!activity) return data?.release === release;
+    const target = data?.target;
+    if (row.type !== "jasper.write" || typeof target !== "string") return false;
+    if (target.startsWith("snapshot:")) return !!db.query(
+      "select 1 from package_snapshot where id = ? and release_id = ?",
+    ).get(target.slice(9), release);
+    if (target.startsWith("planning:") && !target.startsWith("planning:" + release + ":")) return !!db.query(
+      "select 1 from planning_detail where item_id = ? and initiative = ? and release = ?",
+    ).get(target.slice(9), initiative!, name!);
+    return [release, "intake:" + release, "process:" + release, "release:" + release].includes(target) ||
+      target.startsWith(release + "/") || ["planning", "staff-record", "measure", "baseline"].some(
+        kind => target.startsWith(kind + ":" + release + ":"),
+      );
+  });
+}
+
+function testPredicate(table: string, sql: string, params: unknown[], db: Store["sqlite"]) {
   if (!scopedTables.has(table) || /\b(?:not|union|except|intersect)\b/i.test(sql)) return false;
   const parts = sql.split("?");
-  if (table === "event") {
-    if (!sql.includes('from "event" where ') || !sql.includes('json_each(')) return false;
-    return params.some((value, index) => typeof value === "string" && /^TEST-\d+\/R\d+$/.test(value) &&
-      params[index - 1] === "release" && (parts[index]?.endsWith("collate binary = ") ||
-        (parts[index - 1]?.endsWith('scoping_json_match("event"."payload", ') && parts[index] === ", ")));
-  }
+  if (table === "event") return testJournal(db, sql, params);
   if (table === "held_input") {
     if (!sql.includes('or substr("held_input"."target", 1, length(?)) = ?))')) return false;
     const index = parts.findIndex(part => part.endsWith('"held_input"."target" = '));
@@ -88,7 +121,7 @@ export async function serveStore(store: Store, port: number, domain: string) {
     const { counts, trackers, documents } = active;
     const table = /(?:from|update|into) ["`]?([a-z_]+)/i.exec(sql)?.[1] ?? "unknown";
     const write = /^(insert|update|delete)/i.test(sql);
-    const hasTest = testPredicate(table, sql, params);
+    const hasTest = testPredicate(table, sql, params, store.sqlite);
     const hasLive = params.some(p => typeof p === "string" && (p === "live" || /(?:^|:)PRJ-\d+/.test(p)));
     if (write && !(table === "held_input" && hasTest && !hasLive)) counts.writes++;
     if (["signin_person", "signin_session", "staff_role", "staff_grant"].includes(table) ||
@@ -173,6 +206,10 @@ export async function serveStore(store: Store, port: number, domain: string) {
             const live = await store.q.select({ workspace: i.workspace }).from(i)
               .where(sql`not (${eq(i.workspace, "test")})`).limit(1);
             if (live[0]?.workspace !== "live") throw new Error("Missing Live control");
+            const e = store.t.event;
+            const mixed = await store.q.select({ source: e.source }).from(e).where(or(eq(e.source, "jasper"),
+              sql`(select value from json_each(${e.payload}) where key = ${"release"}) collate binary = ${"TEST-1/R1"}`));
+            if (!mixed.some(row => row.source === "jasper")) throw new Error("Missing mixed journal control");
             await store.q.update(jobs).set({ name: "unused" }).where(eq(jobs.name, "missing-fixture-job"));
           });
         }
