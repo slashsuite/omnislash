@@ -1,7 +1,7 @@
 // OS-210: `ob review run <ticket>` runs the gate, one round-1 reader, escalates only when round 1 calls for it, and
 // records each leg's verdict and tokens (read back from review-legs.jsonl by the run id).
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, symlinkSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, symlinkSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { GateOutcome } from "../src/commands/gate.ts";
@@ -428,7 +428,8 @@ case "$*" in
 esac
 echo '{"status":"SUCCESS","response":"REVIEW_READY"}'`);
     d.gate = async () => (calls.push("red"), green(false));
-    mkdirSync(join(dir, ".bun")); // Bun creates its own cache under the fixture HOME.
+    // Keep Bun’s platform-specific transpiler cache out of the scratch-leak check.
+    env.BUN_RUNTIME_TRANSPILER_CACHE_PATH = "0";
     const before = readdirSync(dir);
     await expect(reviewRun("APP-12", {}, d)).rejects.toThrow("gate is red");
     expect(calls).toEqual(["probe", "red"]);
