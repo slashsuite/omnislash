@@ -187,12 +187,16 @@ export function observeDocument(store: Store, id: string, beforeRead?: (tx: Stor
     // count executes its own thenable.
     q.$count = (table, filters) => {
       const count = s.q.$count(table, filters);
-      const then = count.then.bind(count);
-      count.then = (resolve, reject) => {
-        if (table === s.t.event) history.push("standalone event count");
-        return then(resolve, reject);
-      };
-      return count;
+      if (table !== s.t.event) return count;
+      return new Proxy(count, {
+        get(target, key) {
+          if (key !== "then") return Reflect.get(target, key);
+          return (...args: Parameters<typeof count.then>) => {
+            history.push("standalone event count");
+            return target.then(...args);
+          };
+        },
+      });
     };
     q.select = new Proxy(s.q.select, {
       apply(select, _, args) {
