@@ -93,7 +93,8 @@ ob spinoff "<id>" \
   --repo "<repo path or slug>" \
   --branch "$BRANCH" \
   --worktree "$WORKTREE" \
-  --complexity <1-10> \
+  --complexity <score> \
+  --note '<why this score>' \
   --brief - < /tmp/spinoff-brief.md
 ```
 
@@ -101,7 +102,7 @@ ob spinoff "<id>" \
 - **`--brief -`** reads the brief from stdin.
 - **`--repo`** takes a path or a slug. Pass it when cwd is not the target repo.
 - **`--branch "$BRANCH"`** keeps the builder on the branch step 3 created.
-- **`--complexity`** (1 to 10) picks the builder's model from the profile's builder ranges; read the matching range in `ob models show --json` and verify the actual selection with `ob spinoff show <id>`. Rate it yourself with the rubric in the `ob-architect` skill ("Rate every dispatch"). Omitted = 5, and the queue line says so.
+- **`--complexity`** follows [Rate every dispatch](../ob-architect/rate.md). Score the work, omit model and effort overrides unless explicitly requested and verify the actual launch under the trial exception above.
 
 The session opens on the **ticket's own brief** (its title, what to build, acceptance and do not, then the directive to run `ob-spinoff`): the ask, never a self-gating procedure. You steer; you declare it done. `--agent` is a usage error.
 
@@ -109,7 +110,7 @@ The session opens on the **ticket's own brief** (its title, what to build, accep
 
 - **Ticket:** `<id>`: [title]
 - **Branch / worktree:** `[BRANCH]` at `[WORKTREE]`
-- **Complexity:** `<score>` (`<model>`). Say it, so the cost of the dispatch is visible.
+- **Complexity:** score, rationale and observed model and effort. Mark unknown effort as unobserved. For unscored trials withhold all identifying details.
 - **Launch:** `ob spinoff` opens a T3 thread bound to its worktree in the same invocation (the `t3` launcher) and prints the thread id. When another live session holds its `ticket:`/`worktree:` lease it refuses, names the holder and leaves no pending row; `--holder <id>` dispatches under your own hold.
 
 ## Spinoff mode (`--spinoff --parent <id>`)
@@ -142,7 +143,4 @@ ob link <child-id> spun_off_from <parent-id>
 
 ### S7. Report to the user
 
-- **Child ticket:** `<child-id>`: [title]
-- **Parent link:** spun off from `<parent-id>` (recorded via `ob link`)
-- **Branch / worktree:** `<BRANCH>` at `<WORKTREE>`
-- **Launch:** queued via `ob spinoff`.
+Use step 5 for the child, preserving the blind trial exception. Include the parent link recorded with `ob link` and report the actual launch or queue state.

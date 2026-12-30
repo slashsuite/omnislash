@@ -33,8 +33,7 @@ Ask whether the thought is complete and wait for the owner's explicit confirmati
   ob-specific half (the tracker rule, the visual-upload recipe, the PR land, dispatch), so your main repo serves it from
   `repos/<project>/AGENTS.md`. Read its output as part of the repo's `AGENTS.md`: both apply. It prints nothing
   for a repo with no private rules. Every spinoff you dispatch for that repo already carries it in the launch
-  prompt, so a builder does not need it pasted. If `.opencode/` is missing from the checkout, run
-  `ob project wire <project>` in it.
+  prompt, so a builder does not need it pasted.
 - Pick the substrate for THIS repo:
   - **your main repo** (the one that holds your planning maps and runs `ob`): plan on **your planning maps**
     and its decision log, track on **`ob`** (`ob next` / `status` / `agents`), and follow
@@ -169,7 +168,7 @@ Before any launch or retry, read [complexity and effort](rate.md). Apply the act
 
 ## Model trial
 
-Single builds are the default. Before any owner-requested trial or work on an existing pair read [blind trial procedure](trial.md). Until scoring, this overrides all launch, status, recovery and reporting steps that would reveal a model. Keep launch output away from the blind scorer. If a coordinator saw a model, use an independent scorer with only the anonymous diffs. The blind scorer must never read show, list or trial report for an unscored pair. A separate non-scoring coordinator may use those commands as needed for launch, recovery, handoff or stale-leg decisions and must make required checks promptly. Give the independent scorer only anonymous diffs. Never delay a check needed for the verdict.
+Single builds are the default. Before any owner-requested trial or work on an existing pair read [blind trial procedure](trial.md). Until scoring, this overrides all launch, status, recovery and reporting steps that would reveal a model. Keep launch output away from the blind scorer. If a coordinator saw a model, use an independent scorer. The blind scorer must never read show, list or trial report for an unscored pair. A separate non-scoring coordinator may use those commands as needed for launch, recovery, handoff or stale-leg decisions and must make required checks promptly. Give the scorer only anonymous diffs, sanitized Done when criteria and the recorded complexity for reader selection. Never delay a check needed for the verdict.
 
 ## Dispatch is always interactive
 

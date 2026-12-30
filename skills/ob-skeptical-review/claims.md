@@ -31,7 +31,7 @@ echo "Review directory $D"
 round="<1, 2 or 3>"
 case "$round" in 1|2|3) ;; *) exit 1 ;; esac
 previous="<previous round directory>"
-C="<row complexity or 5>"
+C="<recorded row complexity or default from ob review run --help for a legacy row>"
 git fetch origin || exit 1
 SHA=$(git rev-parse origin/main) || exit 1
 legs=$(ob review readers --complexity "$C" -q) && [ -n "$legs" ] || { echo "ob review readers failed: report the review as blocked" >&2; exit 1; }

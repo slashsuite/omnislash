@@ -1,6 +1,6 @@
 ---
 name: ob-usage-review
-description: The daily Claude token review. Reads `ob usage day --compare`, names at most three levers that would cut the most dollars, asks the owner about each, and turns each adopted lever into a rule or a ticket the same day. Use when the owner asks what they can do better with their tokens, why usage is high, for the token or usage review, or when a scheduled daily review fires.
+description: The daily Claude token review. Reads `ob usage day --compare`, names at most three levers that would cut the most dollars, asks the owner about each, and turns each adopted lever into a verified Models profile change, a rule or a ticket the same day. Use when the owner asks what they can do better with their tokens, why usage is high, for the token or usage review, or when a scheduled daily review fires.
 ---
 
 **Ticket links.** In user-facing text, link every ticket mention, including repeats, table entries and both ends of a range. Show only the full ticket key. For ob, replace both REF tokens in `[REF](https://omnislash.madangryscientist.com:5070/tickets/REF)`. For other trackers use the ticket’s own URL. Preserve literal commands and code.
@@ -20,19 +20,20 @@ The review itself must be cheap. Run it in a fresh thread, start no subagents, a
 2. **Read the last levers.** The levers log in your main repo (for example `docs/usage-levers.md`): what was adopted on which day, and the numbers it was meant to move. If a lever's figure did not move in the `--compare` deltas, say so; it is a candidate to drop or redo.
 3. **Name at most three levers**, largest dollar size first. Each one is:
    - the figure it moves, with its dollars and its share of the day from today's report (`cache read $516, 65%`); state the saving as a share of the day's usage too, not only dollars, and say it is the total across threads, not per ticket,
-   - the cause read off the report (a session whose peak context sits at 360k, one thread doing most of the cost, subagents above 15%, a higher-range model on work a lower range could do),
-   - one concrete change: a rule (an auto compaction size, a complexity range for a kind of ticket), a polling or watchdog loop to cut or slow, a role thread to retire, a skill to make shorter.
+   - the cause read off the report (a session whose peak context sits at 360k, one thread doing most of the cost, subagents above 15%, a costly route with measured evidence for a cheaper alternative),
+   - one concrete change: a rule (an auto compaction size, a proposed Models profile adjustment), a polling or watchdog loop to cut or slow, a role thread to retire, a skill to make shorter.
    A lever with no dollar figure behind it is not a lever. Skip anything under 5% of the day.
 4. **Ask the owner about each lever** through the question tool (`AskUserQuestion`, `skills/ob-ask-one-by-one`), one question per lever: adopt, change, or skip. Put your recommendation first.
 5. **Make each adopted lever real the same day.**
+   - For an approved Models configuration change, confirm the exact profile and intended edit. Save the prior effective settings, use the Models page or the matching `ob models` command and verify the resulting ranges, models and effort with `ob models show --json` on the launch machine. Also check `ob review readers --json` for reader edits. Report local overrides or mismatches. Log the before and after settings and verification in step 6. Leave scores and unrelated routes unchanged.
    - A rule for agents goes into the skill or `CLAUDE.md` that the affected thread reads, on a branch and its PR (`docs(skill): …`).
-   - Code (a loop in `ob`, a default model route) becomes a ticket: `ob add "<title>" --project <project> --body "<lever, figure, dollars>"`, on the project whose code it changes (OmniSlash's own for a change to `ob`).
+   - Code (a loop in `ob`, a change to how the CLI resolves routes) becomes a ticket: `ob add "<title>" --project <project> --body "<lever, figure, dollars>"`, on the project whose code it changes (OmniSlash's own for a change to `ob`).
 6. **Log it.** Append one entry per lever (adopted or skipped) to the levers log, in the same PR when there is one:
 
    ```
    ## 2026-11-18: <lever in a few words>
    - Figure: cache read $516 (65%) of $797; weekly 24% used at 10% of the week
-   - Change: <the rule or ticket ref>, or skipped: <why>
+   - Change: <rule, verified profile change or ticket ref>, or skipped: <why>
    - Check: <which line of `ob usage day` should move, and which way>
    ```
 
@@ -60,7 +61,7 @@ Until `ob usage day` prints these itself, build them from `ob usage day --since 
 | cache write is high | contexts rebuilt often (new threads, cache expiry) | fewer short-lived threads; avoid idle gaps longer than the cache life |
 | one architect session leads | the planning thread rides a big context all day | check auto compaction is on at 200k (`autoCompactWindow`), and move side work out of the planning thread |
 | subagents above 15% | review legs or explorers fanned out | fewer legs, or a cheaper model for them |
-| a higher-range model on most calls | builders on 4-6 or 7-10 by default | a lower range for a kind of ticket |
+| a costly model on most calls | compare actual launches with the active builder and review ranges in `ob models show --json` | propose a profile change to the owner without changing difficulty scores |
 | a session named by its slug | a thread `ob` cannot map (scratch, another tool) | find out what it was before calling it waste |
 | `not an ob project` is large | scratch threads and repos outside `ob project list` | ask the owner whether the repo should become an `ob` project (only the owner adds one), or move that work into a project |
 

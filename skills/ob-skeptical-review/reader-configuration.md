@@ -1,13 +1,11 @@
 **The owner picks the readers, their models and how many run per complexity range.** The owner sets them on the dashboard's **Models** page (`/models`) or with
-`ob review readers set|rm|range`; both write the server's setting, so every machine reads the same
-set. The ranges cover complexity 1-10.
+`ob review readers set|rm|range`; both update the shared server setting. A local profile or reader override can change the effective selection. On the machine running the review, read `ob review readers --json` for the active `tiers` intervals and their legs. These intervals are independent of `builder_ranges`.
 `ob review readers --complexity <n> -q` prints the legs a row scored n can run, one per line; `ob review run` (How to
-run) starts the first and, only when round 1 calls for it, adds one more reader from the same list (never a model `ob review readers --complexity <n> -q` does not print for the range). Which readers run, on which model, and on which ranges is configuration, never this skill: run what `ob review readers` prints, and do not assume a reader or a range from memory. OpenCode is no longer a review runner: a reader or model id
-on `opencode:`, `opencode/` or `opencode-go/` is refused by name and never runs.
+run) starts the first and, only when round 1 calls for it, adds one more reader from the same list (never a model `ob review readers --complexity <n> -q` does not print for the range). Which readers run, on which model, and on which ranges is configuration, never this skill: run what `ob review readers` prints, and do not assume a reader or a range from memory. Unsupported providers are refused by the driver.
 
 How the readers run:
 
-- **A Claude reader** (run by `claude -p` through `review-leg.ts`) passes no `--effort`. **No Claude reader runs a review on `high` or above unless the owner explicitly asks for it.**
+- **A Claude reader** (run by `claude -p` through `review-leg.ts`) passes no `--effort`.
 - **A Codex reader** (`codex:<model>`) runs ephemeral `codex exec` in the read-only sandbox. The leg disables web search, apps, plugins, hooks, browser, computer use, image generation, subagents and all effective MCP servers. It prints the last answer and records usage from JSON events.
 - **An Antigravity reader** (`antigravity:<model>`) runs through `agy --sandbox`.
 
@@ -23,4 +21,4 @@ Every leg run is recorded: `review-leg.ts` writes one line per attempt (wall tim
   on stderr; a name the readers do not hold fails, naming `ob review readers`. A model id any route prints
   (`ob models get <route>`: `claude-*`, `claudeAgent:<model>`, `antigravity:<model>`, `codex:<model>`) runs on that
   model. A `codex:` model runs through Codex, an `antigravity:` model runs through `agy`, a `claude-*`, `claudeAgent:` or `claude:` model through claude, and
-  any other provider is refused by name (an OpenCode one as a removed runner), never sent to claude. If the readers cannot be read (API down) the leg fails by name; report it as failed.
+  any other provider is refused by name, never sent to claude. If the readers cannot be read (API down) the leg fails by name; report it as failed.
