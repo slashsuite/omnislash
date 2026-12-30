@@ -56,3 +56,11 @@ BEGIN
       AND (source = NEW.from_item OR EXISTS
         (SELECT 1 FROM item WHERE id = NEW.from_item AND closed_at IS NULL AND status NOT IN ('done','merged','archived')));
 END;
+--> statement-breakpoint
+-- REPLACE can change membership without an UPDATE. Keep same-team edits.
+CREATE TRIGGER release_project_insert AFTER INSERT ON project
+BEGIN
+  DELETE FROM pending_dependency_release
+    WHERE (project = NEW.id AND team IS NOT NEW.group_name)
+       OR (source_project = NEW.id AND source_team IS NOT NEW.group_name);
+END;

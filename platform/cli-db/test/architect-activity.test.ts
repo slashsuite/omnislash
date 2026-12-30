@@ -326,6 +326,21 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
     }), spawnBudget(3));
   }
 
+  if (kind === "sqlite") for (const project of ["first", "second"]) {
+    test(`replacing project ${project} preserves same-team edits but cancels an away and back transfer`, () => fixture(async (a, b) => {
+      await held(a);
+      const replace = (team: string | null) => b.sqlite!.run(
+        "REPLACE INTO project (id, name, kind, created_at, group_name) VALUES (?, 'renamed', 'side', ?, ?)",
+        [project, start, team],
+      );
+      replace("alpha");
+      expect(await pending(a)).toHaveLength(1);
+      replace(project === "first" ? "beta" : null);
+      replace("alpha");
+      await silent(a);
+    }), spawnBudget(3));
+  }
+
   if (kind === "sqlite") test("replacing the original link cannot inherit its occurrence", () => fixture(async (a, b) => {
     await held(a);
     b.sqlite!.run("INSERT OR REPLACE INTO item_link (from_item, to_item, rel_type) VALUES ('44','42','blocks')");
