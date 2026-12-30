@@ -56,7 +56,7 @@ For non-tiny ideas follow [design review](../ob-design-review/SKILL.md#run-durin
 
 ## Hand over after the owner's yes
 
-1. Record the owner's yes in Owner's words, identifying the approved design, applicable views and last review. [Check the handover](../ob-design-review/SKILL.md#check-the-handover).
+1. Record the owner's yes in Owner's words, identifying the approved Design section and views by their review number and recorded hashes, or the written design for a tiny idea. [Check the handover](../ob-design-review/SKILL.md#check-the-handover).
 2. Copy the exploration folder to `~/dev/<team>/home/.muse/<same name>/`. Skip the copy if both paths point to the same folder. Keep `.muse/` out of the team home's git with the same exclude line.
 3. Create tickets on the right project with `ob add` or update existing tickets with `ob note`. Include the decisions, the owner's own words and the team's private design and review paths. Identify the approved version and exclusions. Link each ticket back from the exploration folder. Keep a single copy of the evidence there.
 4. Send one message with `ob send <team> architect --body-file <file> --from muse-<team>`. Address the role, never a thread ID. List one ticket ref per line. Name the ticket or work the owner wants done first. ob stores it in the architect's inbox and queues it into the open run, or starts a run.

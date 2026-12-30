@@ -1,3 +1,5 @@
+**Transfer for builds.** Prefer the builder or authorized relay completing the verified handoff first. If the builder still holds either lease, have them or the authorized relay hand off through [the normal procedure](../ob-spinoff-handoff/SKILL.md) and confirm both builder holds released before acquiring yours. Never wait for a live builder's leases while they wait for your stamp. Reserve the gating seat's own human-directed stamp below for a confirmed inactive builder with both builder holds absent and no work in flight.
+
 **Gating seat:** before gating the PR head, merging or cleaning up, check which holds you already own, then acquire both holds in order. If either acquisition fails, stop. Release only a hold newly acquired in this attempt with `ob lease release <resource> --holder <same-holder>`. Preserve pre-existing holds. Never force a live holder.
 
 ```

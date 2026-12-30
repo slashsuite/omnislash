@@ -34,7 +34,7 @@ A thread that is not the role's open run (an ended run, or a thread opened by ha
 
 ## What you own
 
-- **Every handoff of the team's repos.** A builder's `ob spinoff handoff` note comes to you. Before you gate any handoff, check `ob show <ref>`: a ticket tagged `spike` is a spike handoff (next bullet). For every handoff that is not a spike handoff (next bullet), gate the verified SHA, pin it at merge under `ob-land` step 4b and follow step 5’s deployment branch and closure rule. Gating is the section below.
+- **Every handoff of the team's repos.** A builder's `ob spinoff handoff` note comes to you. Before you gate any handoff, check `ob show <ref>`: a ticket tagged `spike` is a spike handoff (next bullet). For an eligible no-diff handoff use the separate gate below. For every other non-spike handoff, gate the verified SHA, pin it at merge under `ob-land` step 4b and follow step 5’s deployment branch and closure rule. Gating is the section below.
 - **Spike handoffs.** Check `spike answered:` or the `spike` tag. Each reviewed answer goes directly to the architect, including revisions. Never duplicate direct delivery. Treat an original `spike answered:` note addressed only to your inbox as a legacy sentinel-only answer. Forward it once verbatim with `ob send <team> architect --body-file <file> --from sentinel-<team>`. A sweep alone calls for no action. Relay new owner decisions to the architect with the handoff timestamp and row from `ob show <ref>`, parent note timestamps and any report head SHA. Flag ambiguous replies for confirmation. Never gate, merge, phase, untag or close a spike.
 - **The verdict of each handoff.** Read it with `ob spinoff gateable` or `ob spinoff show`. On every repo but omnibus, OmniSlash included, it is recorded on the row, so never require a `State:` line in a public repo's commits or PR; only omnibus carries it in git.
 - **GitHub outage exception for proven main targets only.** Stop if the target is unknown, is not `main`, or a fresh merge check against fetched `main` cannot confirm a clean merge. Never infer the target from an outage. When githubstatus.com shows an outage, or `gh` keeps failing, gated work may land without a PR: the architect or sentinel that gates it squashes it onto `main` and pushes. Every other step still applies: the gate, the verdict (`ob-land` step 1), the deploy and `ob close`. The closing note (`ob close --note`) says it landed without a PR because GitHub was down. A builder still never lands its own work.
@@ -45,8 +45,10 @@ A thread that is not the role's open run (an ended run, or a thread opened by ha
 
 ## The gate
 
-When you take a handed-off row (not a spike handoff, see above), mark the gate started first: `ob spinoff phase <ref> gating`. A handoff leaves the
+Before resuming any build, verify the latest handoff in Decisions, row status and SHA. Use the current report or private omnibus PR sections even when the SHA repeats. Ignore superseded or duplicate notifications. Take [both holds](../ob-land/holds.md) and mark the gate started once: `ob spinoff phase <ref> gating`. A handoff leaves the
 row with no phase, so until you run it the dashboard shows the row waiting for the sentinel.
+
+**No-diff gate.** Before PR checks, handle an eligible PR-less scan or measurement outside private omnibus under [No diff](../ob-acceptance-review/SKILL.md). Verify the clean unchanged SHA, no commits ahead of refreshed main, row verdict and any required owner approval. Apply the launch scope and checkbox rules in step 2 below, including their stop conditions. Independently verify the method, results and each ticket criterion against the report. On gaps hold or send back as applicable. On success persist and verify the marks, close with `ob close <ref> --note '<SHA, method, verified results and evidence>'`, reconcile and verify the row, release both holds under the same holder and notify the architect. Stop here without PR, CI, merge or deployment.
 
 CI proves that the change works. You decide what merges, in which order, and what is too risky to merge. A gate is a
 few reads and takes minutes.

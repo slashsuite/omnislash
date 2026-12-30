@@ -11,7 +11,7 @@ Use the private exploration folder from [Muse](../ob-muse/SKILL.md). Compare the
 
 ## Run during exploration
 
-Work in the exploration folder under Muse's privacy and question rules. Redact secrets and personal details in review inputs, including captures and ticket exports. Record which design and view revisions the review covered (relative paths and content hashes, or a retained snapshot). Keep later approval notes separate from the reviewed design text.
+Work in the exploration folder under Muse's privacy and question rules. Redact secrets and personal details in review inputs, including captures and ticket exports. In `review-N.md` identify the reviewed version by recording the SHA-256 of the Design section alone and the relative path and SHA-256 of each applicable view. Exclude Owner's words and administrative notes from the digest. Compare subsequent owner messages for changed decisions even when hashes match. Record any changed decision in Design and rerun before approval.
 
 Use a different model family. If you are a Claude model, use `gpt-6.3-astra`. Otherwise use `claude-opus-5-5`.
 
