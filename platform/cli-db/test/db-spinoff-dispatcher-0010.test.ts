@@ -3,8 +3,9 @@
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { applyMigrations, openDb, readMigrations } from "../../../apps/cli/src/db.ts";
-import { readMigrations as readPgMigrations, runMigrations } from "../../../apps/cli/src/db/pg/migrate.ts";
-import { freshPgDatabase } from "../../../apps/cli/test/pg/harness.ts";
+import { type PgSql, readMigrations as readPgMigrations, runMigrations } from "../../../apps/cli/src/db/pg/migrate.ts";
+import { timed } from "../../../apps/cli/test/pg/stall-observer.ts";
+import { freshPgDatabase, observePgStall } from "../../../apps/cli/test/pg/harness.ts";
 import { freshDbPath, spawnBudget } from "../../../apps/cli/test/helpers.ts";
 
 const TAG = "0010_spinoff_dispatcher";
@@ -43,18 +44,35 @@ describe("migration 0010 adds the dispatcher columns", () => {
   test(
     "postgres: a row from before 0010 reads null in both",
     async () => {
-      const db = await freshPgDatabase({ empty: true });
+      const finish = observePgStall();
       try {
-        await runMigrations(db.sql, before(readPgMigrations(), TAG));
-        await db.sql.unsafe(INSERT);
-        await runMigrations(db.sql);
-        expect(await db.sql.unsafe("SELECT dispatched_by, dispatcher_thread_id FROM spinoff")).toEqual([{ dispatched_by: null, dispatcher_thread_id: null }]);
-        const when = readPgMigrations().find((m) => m.tag === TAG)!.when;
-        expect(((await db.sql.unsafe(`SELECT 1 AS n FROM "__drizzle_migrations" WHERE created_at = ${when}`)) as unknown[]).length).toBe(1);
+        const db = await timed("fixture", () => freshPgDatabase({ empty: true }));
+        try {
+          await timed("prefix", () => runMigrations(entries(db.sql, "prefix"), before(readPgMigrations(), TAG)));
+          await timed("insert", () => db.sql.unsafe(INSERT));
+          await timed("chain", () => runMigrations(entries(db.sql, "chain")));
+          await timed("assert", async () => {
+            expect(await db.sql.unsafe("SELECT dispatched_by, dispatcher_thread_id FROM spinoff")).toEqual([{ dispatched_by: null, dispatcher_thread_id: null }]);
+            const when = readPgMigrations().find((m) => m.tag === TAG)!.when;
+            expect(((await db.sql.unsafe(`SELECT 1 AS n FROM "__drizzle_migrations" WHERE created_at = ${when}`)) as unknown[]).length).toBe(1);
+          });
+        } finally {
+          await timed("cleanup", () => db.drop());
+        }
       } finally {
-        await db.drop();
+        finish();
       }
     },
     PG_BUDGET,
   );
 });
+
+// Each journal entry opens one transaction, including entries already in the ledger.
+// Forward the original callback and transaction intact. The pass still sees the entire chain.
+function entries(sql: PgSql, pass: "prefix" | "chain"): PgSql {
+  let ordinal = 0;
+  return {
+    unsafe: (query) => sql.unsafe(query),
+    begin: (callback) => timed(pass, () => sql.begin(callback), ++ordinal),
+  };
+}

@@ -1,3 +1,5 @@
+import { constants as osConstants } from "node:os";
+import { clusterEvent } from "./stall-observer.ts";
 import { accessSync, constants, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -104,6 +106,7 @@ const MAX_SOCKET_PATH = 103;
 const BIN_ENV = "OMNISLASH_TEST_PG_BIN";
 
 export interface Cluster {
+  pid: number;
   /** The unix socket DIRECTORY. Bun's SQL client takes it as `path`. */
   socketDir: string;
   /** The cluster's own tree; removing it removes everything the cluster owns. */
@@ -385,7 +388,12 @@ export function startCluster(): Cluster {
     }
   })();
 
+  void proc.exited.then((code) => {
+    if (proc.signalCode) clusterEvent(proc.pid, "signal", typeof proc.signalCode === "number" ? proc.signalCode : osConstants.signals[proc.signalCode]);
+    else clusterEvent(proc.pid, "exit", code);
+  }, () => {});
   const stop = async () => {
+    clusterEvent(proc.pid, "stop");
     try {
       proc.kill("SIGQUIT");
     } catch {
@@ -398,7 +406,7 @@ export function startCluster(): Cluster {
     rmSync(dir, { recursive: true, force: true });
   };
 
-  return { socketDir, dir, binDir, log: () => log, stop };
+  return { pid: proc.pid, socketDir, dir, binDir, log: () => log, stop };
 }
 
 /** The socket file the postmaster creates once it is accepting connections. */
