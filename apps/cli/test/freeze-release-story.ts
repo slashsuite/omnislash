@@ -210,9 +210,13 @@ async function scopedReads(s: Store, initiative: string, live: string, personId:
   await s.q.insert(event).values({ source: "jasper", type: "release.refused", ts, actor: "unknown", payload: JSON.stringify(refused) });
   expect(await lastRefusal(s, id)).toEqual({ reason: "Newest", date: ts });
 
-  for (const release of [live + "/R1", id]) {
+  const deep = JSON.parse("[".repeat(1001) + "0" + "]".repeat(1001));
+  await add("release.refused", [{ ...refused, reason: "Deep", extra: deep }, "{".repeat(2100)]);
+  expect(await lastRefusal(s, id)).toEqual({ reason: "Deep", date: ts });
+  for (const data of [overlap, { ...overlap, release: live + "/R1", extra: "\0" },
+    { ...overlap, release: live + "/R1", extra: deep }]) {
     const duplicate = traceReads(s);
-    const [extra] = await add("scoping.overlap", [{ ...overlap, release, extra: "\0" }]).returning({ id: event.id });
+    const [extra] = await add("scoping.overlap", [data]).returning({ id: event.id });
     expect((await readScopingOverlap(duplicate.store, initiative, "R1", ts)).overlapOn).toBeNull();
     expect(duplicate.reads.find(read => read.params.includes("scoping.overlap"))!.rows).toEqual([]);
     await s.q.delete(event).where(eq(event.id, extra!.id));
