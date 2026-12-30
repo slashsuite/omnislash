@@ -1,3 +1,4 @@
+import { timed } from "../../../apps/cli/test/pg/stall-observer.ts";
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { SQL } from "bun";
@@ -311,4 +312,26 @@ describe("pgDefaultParent (OB-2029)", () => {
     expect(pgDefaultParent({ ...roomy, freeBytes: 64 * 1024 ** 2 })).toBe("/tmp");
     expect(pgDefaultParent(null)).toBe("/tmp");
   });
+});
+
+test("stage timing preserves results and exceptions without forwarding their contents", async () => {
+  const events: unknown[][] = [];
+  const record = (stage: string, result: string, ordinal?: number) => events.push([stage, result, ordinal]);
+  const result = { data: "fixture canary" };
+  expect(await timed("chain", async () => result, 8, record)).toBe(result);
+  const failure = Object.assign(new Error("query canary"), { code: "ETIMEDOUT" });
+  await expect(timed("connect", async () => { throw failure; }, undefined, record)).rejects.toBe(failure);
+  const opaque = { get code() { throw new Error("credential canary"); } };
+  let caught: unknown;
+  try {
+    await timed("drop", () => { throw opaque; }, undefined, record);
+  } catch (error) {
+    caught = error;
+  }
+  expect(caught).toBe(opaque);
+  expect(events).toEqual([
+    ["chain", "begin", 8], ["chain", "end", 8],
+    ["connect", "begin", undefined], ["connect", "timeout", undefined],
+    ["drop", "begin", undefined], ["drop", "error", undefined],
+  ]);
 });

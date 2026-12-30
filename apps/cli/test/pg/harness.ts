@@ -1,3 +1,4 @@
+import { begin, observe, timed } from "./stall-observer.ts";
 import { existsSync } from "node:fs";
 import { SQL } from "bun";
 import { type Cluster, socketPath, startCluster } from "./cluster.ts";
@@ -114,6 +115,10 @@ interface HarnessState {
 
 let state: HarnessState | undefined;
 let starting: Promise<HarnessState> | undefined;
+
+export function observePgStall() {
+  return observe(state?.cluster);
+}
 
 /** Wait for the postmaster's socket, then connect. */
 async function connect(cluster: Cluster, database: string): Promise<SQL> {
@@ -312,14 +317,14 @@ async function poolFor(h: HarnessState, schema: PgSchemaSource): Promise<SchemaP
   if (!pool) {
     const reset: ResetMode = schema === FIXTURE_SCHEMA ? "stats" : "probe";
     h.poolCount += 1;
-    pool = buildPool(h, schema, reset, reset === "stats" ? "" : `${h.poolCount}_`);
+    pool = timed("build", () => buildPool(h, schema, reset, reset === "stats" ? "" : `${h.poolCount}_`));
     h.pools.set(schema.id, pool);
     // A failed build is not cached: the next caller gets the real error again rather than a dead promise.
     pool.catch(() => {
       if (h.pools.get(schema.id) === pool) h.pools.delete(schema.id);
     });
   }
-  return await pool;
+  return await timed("wait", () => pool);
 }
 
 /** What a SECOND connection to a test database needs: Bun's SQL client cannot parse a unix-socket URL. */
@@ -380,6 +385,7 @@ export async function freshPgDb(opts: FreshPgDbOptions = {}): Promise<PgLease> {
   const h = await harness();
   const schema = opts.schema ?? pgSchema();
   const pool = await poolFor(h, schema);
+  const acquired = begin("acquire");
   const deadline = Date.now() + 30_000;
   let slot: PooledDb | undefined;
   for (;;) {
@@ -394,6 +400,7 @@ export async function freshPgDb(opts: FreshPgDbOptions = {}): Promise<PgLease> {
         await h.admin.unsafe(`CREATE DATABASE ${name} TEMPLATE ${pool.templateDb} STRATEGY file_copy`);
         placeholder.sql = await connect(h.cluster, name);
       } catch (err) {
+        acquired(err);
         pool.slots.splice(pool.slots.indexOf(placeholder), 1);
         await h.admin.unsafe(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`).catch(() => {});
         throw err;
@@ -402,12 +409,14 @@ export async function freshPgDb(opts: FreshPgDbOptions = {}): Promise<PgLease> {
       break;
     }
     if (Date.now() > deadline) {
+      acquired({ code: "ETIMEDOUT" });
       throw new Error(
         `no free test database after 30s; raise OMNISLASH_TEST_PG_POOL (currently ${POOL_SIZE}) or release leases`,
       );
     }
     await Bun.sleep(5);
   }
+  acquired();
   slot.busy = true;
   const taken = slot;
 
@@ -416,15 +425,21 @@ export async function freshPgDb(opts: FreshPgDbOptions = {}): Promise<PgLease> {
   const doRelease = async () => {
     if (released) return;
     released = true;
+    const finish = begin("release");
     try {
-      if (pool.reset === "probe") await probeReset(h, pool, taken);
-      else await resetDatabase(taken.sql, external ? pool.allTables : undefined);
+      await timed("reset", () => pool.reset === "probe"
+        ? probeReset(h, pool, taken)
+        : resetDatabase(taken.sql, external ? pool.allTables : undefined));
+      finish();
     } catch (err) {
+      finish(err);
       if (err instanceof PooledSchemaChanged) throw err;
       // A reset can only fail because the cluster is gone -- bun's test runner kills spawned children when
       // a test times out, and it took the postmaster with it once. Drop the whole harness rather than hand
       // the next test a database that no longer exists; the next `freshPgDb()` builds a new cluster.
+      const done = begin("invalidate");
       invalidate();
+      done();
       throw err;
     } finally {
       taken.busy = false;
@@ -473,17 +488,19 @@ export async function freshPgDatabase(opts: FreshDatabaseOptions = {}): Promise<
   const h = await harness();
   const template = opts.empty ? "template0" : (await poolFor(h, pgSchema())).templateDb;
   const name = `ob_own_${Bun.randomUUIDv7().replace(/-/g, "")}`.slice(0, 60);
-  await h.admin.unsafe(`CREATE DATABASE ${name} TEMPLATE ${template} STRATEGY file_copy`);
-  const sql = await connect(h.cluster, name);
+  await timed("create", () => h.admin.unsafe(`CREATE DATABASE ${name} TEMPLATE ${template} STRATEGY file_copy`));
+  const sql = await timed("connect", () => connect(h.cluster, name));
   let dropped = false;
   const drop = async () => {
     if (dropped) return;
     dropped = true;
-    await sql.end().catch(() => {});
-    await h.admin.unsafe(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`).catch(() => {});
+    await timed("close", () => sql.end()).catch(() => {});
+    await timed("drop", () => h.admin.unsafe(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`)).catch(() => {});
     leased.delete(drop);
   };
+  const registered = begin("register");
   leased.add(drop);
+  registered();
   return {
     sql,
     name,
@@ -619,12 +636,17 @@ export function trackPgRelease(release: () => Promise<void>): () => void {
  */
 export async function releasePgLeases(): Promise<void> {
   let changed: unknown;
+  const drained = begin("drain");
   for (const release of Array.from(leased)) {
     await release().catch((err) => {
       if (err instanceof PooledSchemaChanged) changed ??= err;
     });
   }
-  if (changed) throw changed;
+  if (changed) {
+    drained(changed);
+    throw changed;
+  }
+  drained();
 }
 
 /**
@@ -632,6 +654,10 @@ export async function releasePgLeases(): Promise<void> {
  * call when nothing ever started one.
  */
 export async function stopPgHarness(): Promise<void> {
+  await timed("shutdown", shutdown);
+}
+
+async function shutdown(): Promise<void> {
   let changed: unknown;
   await releasePgLeases().catch((err) => {
     changed = err;
