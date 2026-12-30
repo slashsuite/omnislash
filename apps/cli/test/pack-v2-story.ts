@@ -3,13 +3,14 @@ import { eq } from "drizzle-orm";
 import { planRead, planSet } from "../src/commands/plan.ts";
 import type { Store } from "../src/db/store.ts";
 import { docSet } from "../src/commands/doc.ts";
-import { createItem, getItem } from "../src/items.ts";
+import { checkReferenceVersion, createItem, getItem } from "../src/items.ts";
 import { showSnapshot } from "../src/package-snapshot.ts";
 import { moveRelease } from "../src/releases.ts";
 import { refusePlan } from "../src/scoped-gate.ts";
 import { createSigninSession } from "../src/jasper-signin.ts";
 import { packV2, writePackV2, type PackRecord } from "../src/pack-v2.ts";
 import { setCompanyRole } from "../src/staff.ts";
+import { registerTestProject } from "./helpers.ts";
 import { preparePackage } from "./package-snapshot-story.ts";
 import { at, ceo } from "./staff-story.ts";
 
@@ -62,7 +63,32 @@ export async function packStory(s: Store, observe?: (check: Awaited<ReturnType<t
   }
   await expect(save("C-1", base, null, ownerId)).rejects.toThrow();
   await expect(save("C-1", document)).rejects.toThrow();
-  await s.q.update(s.t.item).set({ project_id: "intake" }).where(eq(s.t.item.id, doc));
+  await registerTestProject(s, { name: "outside", kind: "home" });
+  const move = (project_id: string | null) => s.q.update(s.t.item).set({ project_id }).where(eq(s.t.item.id, doc));
+  // Calibrate against the generic lock path on an allowed document.
+  await move("intake");
+  const control = observeDocument(s, doc);
+  await control.store.txn("version control", tx => checkReferenceVersion(tx, doc, 9));
+  expect(control.reads.map(r => r.transaction)).toEqual([true, true]);
+  expect(control.writes).toHaveLength(1);
+  expect(control.history).toHaveLength(1);
+  await move("outside");
+  const state = async () => ({
+    revisions: await s.q.select().from(s.t.packRevision).orderBy(s.t.packRevision.id),
+    reviews: await s.q.select().from(s.t.packReview).orderBy(s.t.packReview.revision_id),
+    snapshots: await s.q.select().from(s.t.packageSnapshot).orderBy(s.t.packageSnapshot.id),
+  });
+  const before = await state();
+  if (document.evidence.kind !== "document") throw new Error("Expected document");
+  const e = document.evidence;
+  for (const id of [doc, requirement.id, "99999"]) {
+    const probe = observeDocument(s, id);
+    const record = { ...document, evidence: { ...e, document: id, condition: { ...e.condition, document: id } } };
+    await expect(writePackV2(probe.store, directory, personId, { ...draft, record })).rejects.toThrow("Incomplete pack links");
+    probe.rejected(true);
+  }
+  expect(await state()).toEqual(before);
+  await move("intake");
   await expect(save("C-1", { ...base, reviewer: " " })).rejects.toThrow();
   await expect(save("C-1", { ...base, text: "1234567890" })).rejects.toThrow("held");
   expect(await s.q.select().from(s.t.heldInput)).toHaveLength(1);
@@ -74,6 +100,18 @@ export async function packStory(s: Store, observe?: (check: Awaited<ReturnType<t
     ids.set(key, await save(key, { ...record, text: record.text + " " + key }));
     if (key === "C-1") expect((await read()).check.gaps).toContain("Pack needs purposes");
   }
+  const unchecked = await state();
+  await move("outside");
+  const moved = observeDocument(s, doc);
+  expect((await packV2(moved.store, target)).facts.claims.filter(c => !c.linksComplete)).toHaveLength(3);
+  moved.rejected(false, 3);
+  const review = observeDocument(s, doc);
+  await expect(writePackV2(review.store, directory, io, {
+    ...target, key: "C-5", expected: ids.get("C-5")!, action: "check",
+  })).rejects.toThrow("Incomplete pack links");
+  review.rejected(true);
+  expect(await state()).toEqual(unchecked);
+  await move("intake");
   const first = ids.get("C-1")!;
   await expect(check("C-1", first, personId)).rejects.toThrow();
   await expect(check("C-2", first)).rejects.toThrow();
@@ -96,12 +134,15 @@ export async function packStory(s: Store, observe?: (check: Awaited<ReturnType<t
   expect((await read()).check.pass).toBe(true);
   // A temporarily inaccessible document can return with its old condition intact.
   const other = await createItem(s, { type: "reference", title: "Other notice", projectId: "intake" });
-  const move = (project_id: string | null) => s.q.update(s.t.item).set({ project_id }).where(eq(s.t.item.id, doc));
-  await move(null);
-  const replacement = await save("P-1", { ...base, evidence: {
-    kind: "document", designated: true, document: other, version: 1,
-    condition: { key: "notice", step: 2, document: other, version: 1, check: "exists_before_real_access" },
-  } }, ids.get("P-1")!);
+  await move("outside");
+  const conflictProbe = observeDocument(s, doc);
+  const replacement = await writePackV2(conflictProbe.store, directory, personId, {
+    ...draft, key: "P-1", expected: ids.get("P-1")!, record: { ...base, evidence: {
+      kind: "document", designated: true, document: other, version: 1,
+      condition: { key: "notice", step: 2, document: other, version: 1, check: "exists_before_real_access" },
+    } },
+  });
+  conflictProbe.rejected(false, 3);
   await check("P-1", replacement);
   await move("intake");
   const conflict = await read();
@@ -113,8 +154,14 @@ export async function packStory(s: Store, observe?: (check: Awaited<ReturnType<t
   expect((await read()).check.pass).toBe(true);
   await docSet(s, (await getItem(s, doc))!, { body: "Updated notice", expect_version: 9 });
   expect((await read()).facts.claims.filter(c => !c.linksComplete)).toHaveLength(3);
-  if (document.evidence.kind !== "document") throw new Error("Expected document");
-  const e = document.evidence;
+  const stale = observeDocument(s, doc);
+  const prior = await state();
+  await expect(writePackV2(stale.store, directory, personId, { ...draft, key: "C-5", expected: ids.get("C-5")!,
+    record: document })).rejects.toThrow("Incomplete pack links");
+  expect(stale.reads.map(r => r.rows)).toEqual([[{ id: doc }], [{ revisions: 9 }]]);
+  expect(stale.reads[0]!.transaction).toBe(true);
+  expect(stale.reads[0]!.sql.includes("for update")).toBe(s.kind === "postgres");
+  expect(await state()).toEqual(prior);
   for (const key of ["C-5", "C-6", "C-8"]) {
     const id = await save(key, { ...document, evidence: { ...e, version: 10, condition: { ...e.condition, version: 10 } } }, ids.get(key)!);
     await check(key, id);
@@ -127,4 +174,67 @@ export async function packStory(s: Store, observe?: (check: Awaited<ReturnType<t
   expect((await read()).facts.purposes.every(p => !p.ioChecked)).toBe(true);
   expect(await s.q.select().from(s.t.packReview)).toHaveLength(16);
   expect(await events()).toHaveLength(35);
+}
+
+// Observe statements and their actual results before a caller can discard a
+// wrong row or roll back a write. Postgres supplies a new handle inside txn.
+export function observeDocument(store: Store, id: string, beforeRead?: (tx: Store, index: number) => Promise<void>) {
+  const reads: { sql: string; params: unknown[]; rows: unknown[]; transaction: boolean }[] = [];
+  const writes: string[] = [];
+  const history: string[] = [];
+  function wrap(s: Store, transaction: boolean): Store {
+    const q = Object.create(s.q) as Store["q"];
+    q.select = new Proxy(s.q.select, {
+      apply(select, _, args) {
+        const builder = Reflect.apply(select, s.q, args);
+        const from = builder.from.bind(builder);
+        builder.from = (table: unknown) => {
+          const query = from(table);
+          const execute = query.execute.bind(query);
+          query.execute = async () => {
+            const { sql, params } = query.toSQL();
+            if (!params.includes(id)) return execute();
+            if (table === s.t.event) history.push(sql);
+            if (table !== s.t.item) return execute();
+            await beforeRead?.(s, reads.length);
+            const rows = await execute();
+            reads.push({ sql, params, rows, transaction });
+            return rows;
+          };
+          return query;
+        };
+        return builder;
+      },
+    });
+    q.update = new Proxy(s.q.update, {
+      apply(update, _, args) {
+        const builder = Reflect.apply(update, s.q, args);
+        const set = builder.set.bind(builder);
+        builder.set = (values: unknown) => {
+          const query = set(values);
+          const execute = query.execute.bind(query);
+          query.execute = async () => {
+            const { sql, params } = query.toSQL();
+            if (args[0] === s.t.item && params.includes(id)) writes.push(sql);
+            return execute();
+          };
+          return query;
+        };
+        return builder;
+      },
+    });
+    return { ...s, q, txn: (what, body) => s.txn(what, tx => body(wrap(tx, true))) };
+  }
+  function rejected(lock: boolean, count = 1) {
+    expect(reads).toHaveLength(count);
+    for (const read of reads) {
+      expect(read.rows).toEqual([]);
+      expect(read.params.slice(-3)).toEqual([id, "intake", "reference"]);
+      expect(read.sql.includes("for update")).toBe(lock && store.kind === "postgres");
+      if (lock) expect(read.transaction).toBe(true);
+    }
+    expect(writes).toEqual([]);
+    expect(history).toEqual([]);
+  }
+  return { store: wrap(store, false), reads, writes, history, rejected };
 }

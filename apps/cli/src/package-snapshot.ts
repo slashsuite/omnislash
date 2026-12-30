@@ -1,3 +1,4 @@
+import { validPackReference } from "./pack-v2.ts";
 import { smokeSubject } from "./jasper-signin.ts";
 import { checklist, POPIA } from "./popia.ts";
 import { moveRelease } from "./releases.ts";
@@ -194,7 +195,7 @@ export async function freezeRelease(store: Store, directory: StaffDirectory, per
     if (missing.length) throw new FreezeRefusal(missing.join(" "));
     if (!projectId) throw new FreezeRefusal(stale);
     for (const [id, version] of documents) {
-      if ((await checkReferenceVersion(tx, id, version)).project_id !== projectId) throw new FreezeRefusal(stale);
+      if (!await validPackReference(tx, projectId, id, version, true)) throw new FreezeRefusal(stale);
     }
     const items = await currentItems(tx, releaseId, true);
     const body = items.map(item => item.key + " v" + item.revision + " " +

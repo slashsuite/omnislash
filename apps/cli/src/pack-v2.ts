@@ -3,7 +3,6 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { freezeChecks, type ReleaseFacts } from "../../../platform/state-machine/src/release-checks.ts";
 import { planRead } from "./commands/plan.ts";
 import type { Store } from "./db/store.ts";
-import { checkReferenceVersion, getItem, referenceVersionCount } from "./items.ts";
 import { smokeSubject } from "./jasper-signin.ts";
 import { jasperWrite } from "./jasper-write.ts";
 import { jasperFacts } from "./release-facts.ts";
@@ -63,16 +62,29 @@ async function projectFor(s: Store, initiative: string, lock: boolean) {
   return row && row.status !== "moving" ? id : null;
 }
 
+// Lock first so the version query sees edits committed while waiting for
+// the row. SQLite already holds the write transaction. Keep ordinary reads
+// in one statement so a move cannot separate ownership and version checks.
+export async function validPackReference(s: Store, project: string, id: string, version: number, lock: boolean) {
+  const { item, event } = s.t;
+  const owned = and(eq(item.id, id), eq(item.project_id, project), eq(item.type, "reference"));
+  if (lock) {
+    const [row] = await lockIntakeRows(s, s.q.select({ id: item.id }).from(item).where(owned));
+    if (!row) return false;
+  }
+  const revisions = s.q.$count(event, and(eq(event.item_id, item.id), eq(event.source, "ob"), eq(event.type, "reference_version")));
+  const [row] = await s.q.select({ revisions }).from(item).where(owned);
+  return !!row && row.revisions + 1 === version;
+}
+
 async function linked(s: Store, rel: Release, project: string | null, e: PackRecord["evidence"], lock: boolean) {
   if (!project || !e) return false;
   if (e.kind === "document") {
     const c = e.condition;
-    if (e.designated !== true || !/^[1-9]\d*$/.test(e.document) || !Number.isSafeInteger(e.version) || !named(c?.key) ||
+    if (e.designated !== true || typeof e.document !== "string" || !/^[1-9]\d*$/.test(e.document) || !Number.isSafeInteger(e.version) || !named(c?.key) ||
       ![0, 1, 2, 3].includes(c.step) || c.document !== e.document || c.version !== e.version ||
       c.check !== "exists_before_real_access") return false;
-    const row = lock ? await checkReferenceVersion(s, e.document, e.version) : await getItem(s, e.document);
-    return row?.id === e.document && row.type === "reference" && row.project_id === project &&
-      (lock || await referenceVersionCount(s, e.document) + 1 === e.version);
+    return validPackReference(s, project, e.document, e.version, lock);
   }
   if (e.kind !== "plan") return false;
   for (const [kind, ref] of [["requirement", e.requirement], ["criterion", e.criterion]] as const) {
