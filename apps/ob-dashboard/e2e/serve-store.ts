@@ -63,7 +63,9 @@ const scopedJoins = new Set([
   'from "initiative_release" inner join "initiative" on "initiative"."key" = "initiative_release"."initiative_key"',
   'from "initiative_release" inner join "initiative" on "initiative_release"."initiative_key" = "initiative"."key"',
   'from "initiative_release" left join "package_snapshot" on "package_snapshot"."release_id" = "initiative_release"."id"',
-  'from "measure_signature" inner join "signin_person" on "signin_person"."id" = "measure_signature"."person_id" inner join "project_role" on "project_role"."id" = "measure_signature"."assignment_id"',
+  'from "measure_signature" inner join "signin_person" on "signin_person"."id" = "measure_signature"."person_id" ' +
+    'inner join "initiative_release" on "initiative_release"."id" = "measure_signature"."release_id" ' +
+    'inner join "project_role" on ("project_role"."id" = "measure_signature"."assignment_id" and "project_role"."initiative_key" = "initiative_release"."initiative_key")',
   'from "overlap_check" left join "overlap_match" on "overlap_check"."id" = "overlap_match"."check_id"',
   'from "pack_revision" left join "pack_review" on "pack_review"."revision_id" = "pack_revision"."id"',
   'from "package_snapshot" inner join "initiative_release" on "package_snapshot"."release_id" = "initiative_release"."id"',
@@ -274,6 +276,11 @@ export async function serveStore(store: Store, port: number, domain: string) {
             if (!nested.some(row => row.workspace === "live")) throw new Error("Missing nested Live control");
             const joined = await store.q.select({ workspace: i.workspace }).from(store.t.staffRole).innerJoin(i, sql`1 = 1`);
             if (!joined.some(row => row.workspace === "live")) throw new Error("Missing joined Live control");
+            // A Test signature alone cannot establish ownership of its assignment.
+            const { measureSignature: v, signinPerson: p, projectRole: a } = store.t;
+            await store.q.select({ key: a.initiative_key }).from(v)
+              .innerJoin(p, eq(p.id, v.person_id)).innerJoin(a, eq(a.id, v.assignment_id))
+              .where(eq(v.release_id, fixture.key + "/R1"));
             const e = store.t.event;
             const mixed = await store.q.select({ source: e.source }).from(e).where(or(eq(e.source, "jasper"),
               sql`(select value from json_each(${e.payload}) where key = ${"release"}) collate binary = ${"TEST-1/R1"}`));
