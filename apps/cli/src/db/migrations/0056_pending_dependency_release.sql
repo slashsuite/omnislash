@@ -35,8 +35,10 @@ END;
 CREATE TRIGGER release_insert AFTER INSERT ON item_link
 WHEN NEW.rel_type = 'blocks' AND NEW.from_item <> NEW.to_item
 BEGIN
-  DELETE FROM pending_dependency_release WHERE target = NEW.to_item AND EXISTS
-    (SELECT 1 FROM item WHERE id = NEW.from_item AND closed_at IS NULL AND status NOT IN ('done','merged','archived'));
+  -- INSERT OR REPLACE may omit the delete trigger. A successful insert of
+  -- the original edge is a recreation, even when that blocker is finished.
+  DELETE FROM pending_dependency_release WHERE target = NEW.to_item AND (source = NEW.from_item OR EXISTS
+    (SELECT 1 FROM item WHERE id = NEW.from_item AND closed_at IS NULL AND status NOT IN ('done','merged','archived')));
 END;
 --> statement-breakpoint
 CREATE TRIGGER release_delete AFTER DELETE ON item_link WHEN OLD.rel_type = 'blocks'

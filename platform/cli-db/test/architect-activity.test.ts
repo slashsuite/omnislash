@@ -326,6 +326,28 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
     }), spawnBudget(3));
   }
 
+  if (kind === "sqlite") test("replacing the original link cannot inherit its occurrence", () => fixture(async (a, b) => {
+    await held(a);
+    b.sqlite!.run("INSERT OR REPLACE INTO item_link (from_item, to_item, rel_type) VALUES ('44','42','blocks')");
+    await silent(a);
+  }), spawnBudget(3));
+
+  test("a new unfinished blocker earns a different release when it closes", () => fixture(async (a, b) => {
+    await held(a);
+    const [old] = await pending(a);
+    await addLink(b, "43", "blocks", "42");
+    expect(await pending(a)).toEqual([]);
+    await closeItem(b, "43");
+    const [fresh] = await pending(a);
+    expect(fresh!.source).toBe("43");
+    expect(fresh!.close_occurrence).not.toBe(old!.close_occurrence);
+    await updateArchitectPolicy(a, "alpha", { hold: null });
+    expect((await tick(a)).written).toHaveLength(1);
+    expect(await b.q.select().from(b.t.architectEvent)).toEqual([
+      { team: "alpha", source: "dependency-release", transition: fresh!.close_occurrence + ":42" },
+    ]);
+  }), spawnBudget(3));
+
   // Postgres barriers prove the second write actually waited, even if the first
   // has not yet published a candidate. SQLite runs the same serialized histories.
   async function race(a: Store, b: Store, first: (s: Store) => Promise<void>, second: (s: Store) => Promise<void>) {
@@ -500,6 +522,7 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
     expect(JSON.stringify(decisions)).not.toContain("close_occurrence");
     expect(await b.q.select().from(b.t.architectEvent)).toEqual([]);
     expect(await listRoleMessages(b, "alpha", "architect")).toEqual([]);
+    expect(await tick(b)).toEqual({ written: [] });
   }), spawnBudget(3));
 
   test("failure after the first release rolls back both messages, the decision and the blocked close", () => fixture(async (a, b) => {
@@ -516,6 +539,39 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
   }), spawnBudget(3));
 
   if (kind === "postgres") {
+    test("a lock inversion aborts a whole writer and a fresh retry invalidates the release", () => fixture(async (a, b) => {
+      await held(a);
+      await closeItem(a, "43");
+      await addLink(a, "43", "blocks", "42");
+      // Hold the target first, then wait for the reopening writer to own the
+      // blocker. Inserting the reciprocal edge must lock that blocker too.
+      const insert = async (tx: Store) => {
+        await tx.q.update(tx.t.item).set({ title: "committed" }).where(eq(tx.t.item.id, "42"));
+        await addLink(tx, "42", "blocks", "43");
+      };
+      const reopen = () => reopenItem(b, "43");
+      let second!: Promise<unknown>;
+      const first = await a.txn("invert the item locks", async tx => {
+        await tx.q.update(tx.t.item).set({ title: "temporary" }).where(eq(tx.t.item.id, "42"));
+        second = reopen().catch(error => error);
+        await waitForBlockedWriter(tx);
+        await insert(tx);
+      }).catch(error => error);
+      const other = await second;
+      expect([first, other].filter(Boolean)).toHaveLength(1);
+      const failure = first ?? other;
+      expect(failure.cause?.errno ?? failure.errno).toBe("40P01");
+      expect((await getItem(a, "42"))!.title).toBe(first ? "42" : "committed");
+      expect((await getItem(a, "43"))!.status).toBe(other ? "done" : "open");
+      expect(await a.q.select().from(a.t.itemLink).where(eq(a.t.itemLink.fromItem, "42"))).toHaveLength(first ? 0 : 1);
+      expect(await a.q.select().from(a.t.event).where(eq(a.t.event.item_id, "43"))).toHaveLength(other ? 1 : 2);
+      expect(await pending(a)).toHaveLength(other ? 1 : 0);
+      if (first) await a.txn("retry insert", insert);
+      else await reopen();
+      await unlink(a, "43");
+      await silent(a);
+    }), spawnBudget(3));
+
     for (const first of ["43", "44"]) {
       test(`two closes serialize with ${first} first while an unrelated build remains live`, () => fixture(async (a, b) => {
         await seedLaunch(a);

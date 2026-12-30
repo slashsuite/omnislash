@@ -593,7 +593,10 @@ for (const error of ["unknown_endpoint", "plain", "not_found", "forbidden", "tim
     const res = await h.run(["role", "tick", "--json"]);
     expect(res.code).toBe(error === "unknown_endpoint" ? 0 : 1);
     expect(res.err.match(/dependency releases:/g) ?? []).toHaveLength(error === "unknown_endpoint" ? 0 : 1);
-    expect(JSON.parse(res.out).teams[0].written).toMatchObject([{ kind: "stale-builder", ref: "APP-13" }]);
+    expect(JSON.parse(res.out).teams[0]).toMatchObject({
+      written: [{ kind: "stale-builder", ref: "APP-13" }],
+      ended: [{ result: "kept", reason: "messages were just delivered to it" }],
+    });
     expect(f.launches).toHaveLength(1);
     expect((await messages(h.store))[0]!.read_by).toBe("role-run-1");
   }, false, async req => {
