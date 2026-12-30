@@ -52,7 +52,7 @@ if (root && root === process.env.TMPDIR && root === process.env.HOME) {
     await expect(page.getByText("Focus account unavailable")).toBeVisible();
     const plan = /Verify the dispatch handoff|Reconcile the handoff export|Prepare the audit sample|Check manifest|shipment (open|in_progress|ready|done)/;
     expect(await response!.text()).not.toMatch(plan);
-    await expect(page.getByRole("main")).not.toContainText(plan);
+    expect(await page.evaluate(() => document.body.textContent)).not.toMatch(plan);
     await expect(page.getByRole("navigation", { name: "Focus section counts" })).toHaveCount(0);
     await expect((await pagesNav(page, info)).getByText("colleague@example.test")).toBeVisible();
   });
