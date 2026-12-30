@@ -2,9 +2,9 @@
 
 ## Gate
 
-Fetch `origin/main` before checking refs. Run [gate.json](gate.json) in order from the worktree root with its environment settings. Require the hosted `gate` check on the exact PR head.
+Fetch `origin/main` before checking refs. Run [gate.json](gate.json) in order from the worktree root with its environment settings: Moon, state-machine export, workflow checks, tracker refs and Knip. Require the hosted `gate` check on the exact PR head.
 
-The [tracker check](scripts/check-refs.ts) rejects new refs in added lines, added paths and non-merge commit messages, plus refs in PR titles. Path matching ignores case and the separator under `test/` and `docs/`. Elsewhere it requires an uppercase prefix with a dash or at least two digits. Use synthetic fixture refs. If a fixture needs a real ref, end each affected line with a `refs-allowed` comment.
+The [tracker check](scripts/check-refs.ts) rejects new refs in added lines, added paths and non-merge commit messages, plus refs in PR titles. Path matching ignores case and the separator under `test/` and `docs/`. Elsewhere it requires either two or more digits or an uppercase prefix with a dash. Use synthetic fixture refs. If a fixture needs a real project prefix, end each affected line with a `refs-allowed` comment.
 
 Keep lines starting with `State:`, `Gate:` or `Visual:` out of commit messages and PR titles and bodies. The gate and title workflow check bodies for verdicts only and skip Dependabot bodies. Comment markers cannot exempt verdicts. Record verdicts with `ob spinoff state`.
 
@@ -12,7 +12,7 @@ The [audit workflow](.github/workflows/audit.yml) runs `bun run audit` on main d
 
 ## Facts
 
-Product behavior, hosting or licence changes update [FACTS.md](FACTS.md) in the same PR. Set “Checked against” to the short SHA of the main commit checked and the date of the change. For linked topics edit only the [owning fragment](docs/project-facts/README.md). When its app README changes, verify the fragment, refresh its SHA-256 and run `bun test scripts/project-facts.test.ts`. Print the full view with `bun scripts/project-facts.ts`.
+Product behavior, hosting or licence changes update [FACTS.md](FACTS.md) in the same PR. Set “Checked against” to the short SHA of the main commit checked and the date of the change. For linked topics edit only the [owning fragment](docs/project-facts/README.md). When its app README changes, verify the fragment, refresh its SHA-256 and run `bun test scripts/project-facts.test.ts`.
 
 ## Landing
 
