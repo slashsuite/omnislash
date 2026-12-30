@@ -173,6 +173,7 @@ test("independent clients converge across projects, preserve existing metadata a
       { ...page, threads: [{ ...loose!, group: manual!.group! }] },
       { ...page, threads: [manual!] },
       { ...page, threads: [{ ...loose!, projectId: "different" }] },
+      { ...page, threads: [{ ...loose!, creationSource: {} }] },
       { ...page, threads: [{ threadId: thread.threadId }] },
     ]) {
       a.seam.list = async () => bad as typeof page;

@@ -128,6 +128,7 @@ function validContext(row: T3Thread | T3ThreadSummary) {
     (!("latestRunId" in row) || nullableString(row.latestRunId)) &&
     (!("parentThreadId" in row) || nullableString(row.parentThreadId)) &&
     (!("relationshipToParent" in row) || nullableString(row.relationshipToParent)) &&
+    (!("creationSource" in row) || nonempty(row.creationSource)) &&
     (!("snoozed" in row) || typeof row.snoozed === "boolean") &&
     (!("snoozedUntil" in row) || nullableString(row.snoozedUntil)) &&
     (!("createdAt" in row) || nonempty(row.createdAt)) &&
