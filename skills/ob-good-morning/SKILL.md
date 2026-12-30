@@ -100,6 +100,8 @@ Read the handoff with `ob show <ref>` or `ob spinoff show <ref>`. Include the ha
 
 ## 5. Route each answer, at once
 
+On “Later”, leave tags unchanged and skip the note, untag and action relay. Send only a deferral notice if the planning procedure requires one to suppress repeat questions. For spikes follow the silent deferral below. Move to the next question.
+
 Before any note, untag or relay for a build approval, apply [the approval rules](../ob-ask-one-by-one/SKILL.md). Include the exact question and the lead's exact answer, ticket, coordination row, current head SHA and source thread in both note and relay. The recipient must verify the lead's answer in today's planning thread on the focus item and recheck the row and head. If this is a standalone catch-up or evidence is missing or stale, keep the hold and route a request for fresh direct confirmation through the handoff procedure. Never relay that answer as authorization.
 
 For each verified answer, before the next question:
@@ -125,7 +127,7 @@ Report the project, ticket, question, answer or "Later", and recipient for each 
 
 ## Done when
 
-- Today's focus was asked first, is on an open `day-focus:<user>` item, yesterday's unfinished focus tickets were kept or untagged, the obvious tickets carry the `focus:<user>` tag, and every team's architect has it in its inbox (or the closing report says why not; inside morning planning, its step 5 sends it). Run alone on a day whose focus was already set, step 0 was skipped.
+- Today's focus was asked first, is on an open `day-focus:<user>` item, yesterday's unfinished focus tickets were kept, untagged or deferred with tags intact, the obvious tickets carry the `focus:<user>` tag, and every team's architect has it in its inbox (or the closing report says why not; inside morning planning, its step 5 sends it). Run alone on a day whose focus was already set, step 0 was skipped.
 - Every open `needs-owner` ticket and every architect question found in step 1 has the lead's answer or a "Later", or was closed out in step 1b as already shipped.
 - No question offered an option that had already shipped.
 - Every answered item has its note, has lost its `needs-owner` tag, and its team's architect has the answer in its inbox (or the closing report says why not). A spike with feedback keeps `for-owner` until the lead accepts or drops it.

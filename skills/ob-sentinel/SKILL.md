@@ -1,6 +1,6 @@
 ---
 name: ob-sentinel
-description: Prime this session as a team's SENTINEL thread, which merges and deploys every pull request of the team's repos (builders' and Dependabot's). It relies on CI, keeps the merges in order and correct, and blocks high-risk changes. Use when a thread is seeded with /ob-sentinel, as `ob role start <team> sentinel` seeds a sentinel run.
+description: Prime this session as a team's SENTINEL thread, which gates and delivers ordinary handed-off builds and Dependabot updates. The Architect handles chart, skill and spike report PRs. It relies on CI, keeps the merges in order and correct, and blocks high-risk changes. Use when a thread is seeded with /ob-sentinel, as `ob role start <team> sentinel` seeds a sentinel run.
 disable-model-invocation: true
 ---
 

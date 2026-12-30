@@ -1,6 +1,6 @@
 ---
 name: ob-architect
-description: Use for new ticket implementation and splitting off child tickets. Prime this session as its team's ARCHITECT, the planning thread for whatever repo you're in. Detect the repo's tracker + conventions, plan (don't build), stay free to capture, dispatch every build with ob spinoff. The builder opens the PR and hands off, and the team's sentinel gates and merges it. Repo-adaptive: your main repo plans on your planning maps and tracks on ob, any other repo on its own tracker.
+description: Use for new ticket implementation and splitting off child tickets. Prime this session as its team's ARCHITECT, the planning thread for whatever repo you're in. Detect the repo's tracker + conventions, plan (don't build), stay free to capture, dispatch every build with ob spinoff. The builder opens the PR and hands off, and the team's sentinel gates and merges it. Your main repo plans on your planning maps and tracks on ob, any other repo on its own tracker.
 disable-model-invocation: true
 ---
 
