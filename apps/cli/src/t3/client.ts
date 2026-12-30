@@ -922,8 +922,13 @@ export class T3Client {
     const started = Date.now();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     try {
-      return await this.fetchImpl(`${this.baseUrl}${path}`, { ...init, signal: controller.signal });
+      const signal = init.signal ? AbortSignal.any([init.signal, controller.signal]) : controller.signal;
+      signal.throwIfAborted();
+      const response = await this.fetchImpl(`${this.baseUrl}${path}`, { ...init, signal });
+      signal.throwIfAborted();
+      return response;
     } catch (err) {
+      init.signal?.throwIfAborted();
       if (controller.signal.aborted) throw t3Timeout(label, Date.now() - started, this.timeoutMs);
       throw new T3Error(
         "unreachable",
@@ -950,6 +955,7 @@ export class T3Client {
   /** MCP handshake: capture the session id and the server version. */
   async initialize(signal?: AbortSignal): Promise<{ serverVersion: string; sessionId: string | null }> {
     const res = await this.request("/mcp", {
+      signal: signal ?? null,
       method: "POST",
       headers: this.mcpHeaders(false),
       body: JSON.stringify({
@@ -980,6 +986,7 @@ export class T3Client {
     signal?.throwIfAborted();
     // The initialized notification closes the handshake; best-effort.
     await this.request("/mcp", {
+      signal: signal ?? null,
       method: "POST",
       headers: this.mcpHeaders(true),
       body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
@@ -1007,6 +1014,7 @@ export class T3Client {
     if (this.sessionId === null) await this.initialize(signal);
     signal?.throwIfAborted();
     const res = await this.request("/mcp", {
+      signal: signal ?? null,
       method: "POST",
       headers: this.mcpHeaders(true),
       body: JSON.stringify({ jsonrpc: "2.0", id: 2 + Math.floor(Math.random() * 1000), method: "tools/call", params: { name, arguments: args } }),
@@ -1046,6 +1054,7 @@ export class T3Client {
     if (this.sessionId === null) await this.initialize(signal);
     signal?.throwIfAborted();
     const res = await this.request("/mcp", {
+      signal: signal ?? null,
       method: "POST",
       headers: this.mcpHeaders(true),
       body: JSON.stringify({ jsonrpc: "2.0", id: 99, method: "tools/list", params: {} }),

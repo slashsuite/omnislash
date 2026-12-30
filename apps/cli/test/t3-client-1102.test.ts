@@ -412,3 +412,21 @@ test("thread groups use only the local group action and a supported, unique laun
   expect(calls[0]).toEqual({ name: "t3_thread_list", arguments: { allProjects: true, clientRequestId: "key", limit: 2 } });
   expect(calls.at(-1)).toEqual({ name: "t3_thread_group", arguments: { action: "group", threadId: "one", group } });
 });
+
+test("the grouping deadline cancels an in-flight HTTP request", async () => {
+  const controller = new AbortController();
+  let cancelled = false;
+  const fetchImpl = stubFetch({
+    "/mcp": init => {
+      const body = JSON.parse(String(init?.body));
+      if (body.method === "initialize") return json({ result: { serverInfo: {} } });
+      if (body.method === "notifications/initialized") return new Response(null, { status: 202 });
+      controller.abort(new Error("deadline"));
+      cancelled = init?.signal?.aborted === true;
+      return json({ result: { structuredContent: {} } });
+    },
+  });
+  const client = new T3Client({ env: tmpEnv(), credential: cred(), fetchImpl });
+  await expect(client.group("one", { id: "managed", name: "Team" }, controller.signal)).rejects.toThrow("deadline");
+  expect(cancelled).toBe(true);
+});
