@@ -168,7 +168,7 @@ Before any launch or retry, read [complexity and effort](rate.md). Apply the act
 
 ## Model trial
 
-Single builds are the default. Before any owner-requested trial or work on an existing pair read [blind trial procedure](trial.md). Until scoring, this overrides all launch, status, recovery and reporting steps that would reveal a model. Keep launch output away from the blind scorer. If a coordinator saw a model, use an independent scorer with only the anonymous diffs. The blind scorer must never read show, list or trial report for an unscored pair. A separate non-scoring coordinator may use those commands as needed for launch, recovery, handoff or stale-leg decisions and must make required checks promptly. Give the independent scorer only anonymous diffs. Never delay a check needed for the verdict.
+Single builds are the default. Before any owner-requested trial or work on an existing pair read [blind trial procedure](trial.md). Until scoring, this overrides all launch, status, recovery and reporting steps that would reveal a model. Keep launch output away from the blind scorer. If a coordinator saw a model, use an independent scorer. The blind scorer must never read show, list or trial report for an unscored pair. A separate non-scoring coordinator may use those commands as needed for launch, recovery, handoff or stale-leg decisions and must make required checks promptly. Give the scorer only anonymous diffs, sanitized Done when criteria and the recorded complexity for reader selection. Never delay a check needed for the verdict.
 
 ## Dispatch is always interactive
 

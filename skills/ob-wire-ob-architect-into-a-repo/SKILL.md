@@ -28,23 +28,16 @@ Done when: `ob project list` shows the repo and `ob t3 team show <team>` lists i
 
 Sections that matter, because the architect and every builder read them:
 
-- **Tracker.** Which one, and what is *not* available. Check first: `git
-  remote -v` and `gh auth status`. A repo with no remote and no `gh` auth is
-  `ob`-only; say so explicitly so nobody reaches for GitHub issues.
-- **Brief format.** On a repo other than OmniSlash `ob spinoff brief` finds no
-  `wayfinder/tickets/<ref>-*.md`, so it falls back to the ob item's title +
-  body. That fallback IS the mechanism: put the brief in the body with
-  `## Drilled`, `## Done when` and `## Do not`. Follow [readiness review](../ob-brief-review/SKILL.md) before dispatch.
+- **Public conventions.** Record public contribution and release rules only. Keep internal tracker and workflow details in step 2.
 - **The gate.** Exact commands, run from the worktree, plus anything the
   build needs beyond typecheck/test (a deploy dry-run, a browser check). Note
   that a fresh spinoff worktree has no `node_modules`.
-- **Landing.** The repo's convention: branch, then PR, then `ob-land` squash-merge (the team's sentinel's). Every
-  repo except omnibus records the verdict with `ob spinoff state`, never a `State:` line. Outside OmniSlash, nothing of
-  ob goes in the branch, commits or PR.
 - **Invariants.** The rules this codebase punishes you for breaking. This is
   where the repo's real knowledge goes; keep the ones that cost an actual bug.
 
 ### 2. Verify private project rules
+
+Keep private rules in `repos/<project>/AGENTS.md` in the OmniSlash checkout or the configured rules directory. Check the remote and available tracker. Document any tracker limits, the ticket brief (`## Drilled`, `## Done when` and exclusions), [readiness review](../ob-brief-review/SKILL.md), dispatch and landing. Use `ob spinoff state` outside private omnibus and follow `ob-land` for the team sentinel's squash. Keep private metadata out of public branches, commits and PRs.
 
 Read `ob project rules <project>` alongside the checkout's `AGENTS.md`. An empty result can mean there are no private rules. Resolve missing expected rules in the team's configured rules directory before dispatch. Keep them out of the public repository. Every builder receives those rules at launch.
 

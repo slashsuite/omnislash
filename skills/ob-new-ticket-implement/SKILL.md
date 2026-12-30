@@ -94,6 +94,7 @@ ob spinoff "<id>" \
   --branch "$BRANCH" \
   --worktree "$WORKTREE" \
   --complexity <score> \
+  --note '<why this score>' \
   --brief - < /tmp/spinoff-brief.md
 ```
 
@@ -109,7 +110,7 @@ The session opens on the **ticket's own brief** (its title, what to build, accep
 
 - **Ticket:** `<id>`: [title]
 - **Branch / worktree:** `[BRANCH]` at `[WORKTREE]`
-- **Complexity:** `<score>` (`<model>`). Say it, so the cost of the dispatch is visible.
+- **Complexity:** score, rationale and observed model and effort. Mark unknown effort as unobserved. For unscored trials withhold all identifying details.
 - **Launch:** `ob spinoff` opens a T3 thread bound to its worktree in the same invocation (the `t3` launcher) and prints the thread id. When another live session holds its `ticket:`/`worktree:` lease it refuses, names the holder and leaves no pending row; `--holder <id>` dispatches under your own hold.
 
 ## Spinoff mode (`--spinoff --parent <id>`)

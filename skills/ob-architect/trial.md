@@ -10,7 +10,7 @@ starts one. Use the owner-selected interval from the live builder ranges, confir
   worktree, builder id and `ticket:` lease, the same brief and its own model and effort stamped. Never tell either builder about the trial, never vary the
   brief, never pair a dispatch outside the trial's range. `--no-trial` is one build. A leg that fails to launch voids the pair; the other goes on as a single build.
 - **A pair is one builder** for the one-builder-per-repo rule. `ob spinoff gateable` shows it as one entry with both row ids; wait for both handoffs.
-- **Review blind.** `ob spinoff trial pair <ref> --diffs <dir>` writes `X.diff` and `Y.diff` and names no model. Have a background subagent score each 0 to 10 with
+- **Review blind.** `ob spinoff trial pair <ref> --diffs <dir>` writes `X.diff` and `Y.diff` and names no model. Give a fresh scorer only the anonymous diffs, sanitized Done when criteria and recorded complexity. Have it score each 0 to 10 with
   `ob-skeptical-review`'s blind pair review, then `ob spinoff trial record <ref> --x <n> --y <n> --notes <file>`. A tie goes to leg a; blocked, partial
   or more than 24 hours behind the other leg scores 0. The blind scorer must not read `ob spinoff show`, `list` or `trial report` for a pair before its verdict. Only the separate non-scoring coordinator may use those commands for necessary launch, recovery, handoff and stale-leg decisions. Never send identifying output to the scorer.
 - **Land the winner only** (`ob-land`), and close the loser's PR with `gh pr close <pr> --delete-branch --comment 'lost trial pair <n>'`; its row is already failed.

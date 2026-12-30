@@ -2,7 +2,7 @@
 
 A model trial pair is reviewed blind, by the architect, before either leg lands. Compare the two finished builds of the same ticket.
 
-1. `ob spinoff trial pair <ref> --diffs <dir>` writes `X.diff` and `Y.diff`. Read only those two and the ticket. Never `ob spinoff show`,
+1. `ob spinoff trial pair <ref> --diffs <dir>` writes `X.diff` and `Y.diff`. The non-scoring coordinator supplies only those diffs, sanitized Done when criteria and recorded complexity to the scorer. Never `ob spinoff show`,
    `list` or `trial report` for the pair before the verdict: they name the model.
 2. Use [Which models](SKILL.md#which-models) with the ticket complexity and `ob review readers --complexity <n> -q`. Never look up trial identities. Run those readers (`review-leg.ts` and its read-only profiles, each leg blind to the others), each given only the two
    diff files and the ticket's `## Done when`. Each reader scores each leg **0 to 10** on the `## Done when` (met, with evidence),

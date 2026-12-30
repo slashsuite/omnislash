@@ -20,7 +20,7 @@ Resolve the workers in step 1 first. Read the weekly pace (`jq '.usageLimits.win
 
 1. **Done predicate:** what the swarm returns (a report, a table, a set of findings, one winning artifact).
 2. **Shape:** partition the job into slices, race N workers on the same brief, or both. For a race, say up front how the winner is chosen: `first pass`, `rank all` or `best of`.
-3. **Workers:** resolve `job.swarm-worker` for general work and `job.swarm-light` for mechanical slices through [model routes](../ob-cli/model-routes.md) before announcing cost. Never use high effort or above unless the owner asks. Report conflicting settings before launch.
+3. **Workers:** resolve `job.swarm-worker` for general work and `job.swarm-light` for mechanical slices through [model routes](../ob-cli/model-routes.md) before announcing cost. Use each route’s configured effort unless the owner explicitly requests an override.
 4. **Outputs:** each worker writes to its own place: its own `wt` worktree when it changes code, its own file under `$TMPDIR/swarm-<slug>/` when it reports. When workers measure or verify commits, each brief names the exact SHAs and the method (sample count, what one sample is, order).
 
 ## 2. Fan out

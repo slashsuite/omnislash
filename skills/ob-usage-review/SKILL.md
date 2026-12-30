@@ -20,19 +20,20 @@ The review itself must be cheap. Run it in a fresh thread, start no subagents, a
 2. **Read the last levers.** The levers log in your main repo (for example `docs/usage-levers.md`): what was adopted on which day, and the numbers it was meant to move. If a lever's figure did not move in the `--compare` deltas, say so; it is a candidate to drop or redo.
 3. **Name at most three levers**, largest dollar size first. Each one is:
    - the figure it moves, with its dollars and its share of the day from today's report (`cache read $516, 65%`); state the saving as a share of the day's usage too, not only dollars, and say it is the total across threads, not per ticket,
-   - the cause read off the report (a session whose peak context sits at 360k, one thread doing most of the cost, subagents above 15%, a higher-range model on work a lower range could do),
+   - the cause read off the report (a session whose peak context sits at 360k, one thread doing most of the cost, subagents above 15%, a costly route with measured evidence for a cheaper alternative),
    - one concrete change: a rule (an auto compaction size, a proposed Models profile adjustment), a polling or watchdog loop to cut or slow, a role thread to retire, a skill to make shorter.
    A lever with no dollar figure behind it is not a lever. Skip anything under 5% of the day.
 4. **Ask the owner about each lever** through the question tool (`AskUserQuestion`, `skills/ob-ask-one-by-one`), one question per lever: adopt, change, or skip. Put your recommendation first.
 5. **Make each adopted lever real the same day.**
+   - For an approved Models configuration change, confirm the exact profile and intended edit. Save the prior effective settings, use the Models page or the matching `ob models` command and verify the resulting ranges, models and effort with `ob models show --json` on the launch machine. Also check `ob review readers --json` for reader edits. Report local overrides or mismatches. Log the before and after settings and verification in step 6. Leave scores and unrelated routes unchanged.
    - A rule for agents goes into the skill or `CLAUDE.md` that the affected thread reads, on a branch and its PR (`docs(skill): …`).
-   - Code (a loop in `ob`, a default model route) becomes a ticket: `ob add "<title>" --project <project> --body "<lever, figure, dollars>"`, on the project whose code it changes (OmniSlash's own for a change to `ob`).
+   - Code (a loop in `ob`, a change to how the CLI resolves routes) becomes a ticket: `ob add "<title>" --project <project> --body "<lever, figure, dollars>"`, on the project whose code it changes (OmniSlash's own for a change to `ob`).
 6. **Log it.** Append one entry per lever (adopted or skipped) to the levers log, in the same PR when there is one:
 
    ```
    ## 2026-11-18: <lever in a few words>
    - Figure: cache read $516 (65%) of $797; weekly 24% used at 10% of the week
-   - Change: <the rule or ticket ref>, or skipped: <why>
+   - Change: <rule, verified profile change or ticket ref>, or skipped: <why>
    - Check: <which line of `ob usage day` should move, and which way>
    ```
 

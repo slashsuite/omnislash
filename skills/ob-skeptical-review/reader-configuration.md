@@ -6,7 +6,7 @@ run) starts the first and, only when round 1 calls for it, adds one more reader 
 
 How the readers run:
 
-- **A Claude reader** (run by `claude -p` through `review-leg.ts`) passes no `--effort`. **No Claude reader runs a review on `high` or above unless the owner explicitly asks for it.**
+- **A Claude reader** (run by `claude -p` through `review-leg.ts`) passes no `--effort`.
 - **A Codex reader** (`codex:<model>`) runs ephemeral `codex exec` in the read-only sandbox. The leg disables web search, apps, plugins, hooks, browser, computer use, image generation, subagents and all effective MCP servers. It prints the last answer and records usage from JSON events.
 - **An Antigravity reader** (`antigravity:<model>`) runs through `agy --sandbox`.
 
