@@ -213,7 +213,10 @@ async function scopedReads(s: Store, initiative: string, live: string, personId:
   const deep = JSON.parse("[".repeat(1001) + "0" + "]".repeat(1001));
   await add("release.refused", [{ ...refused, reason: "Deep", extra: deep }, "{".repeat(2100)]);
   expect(await lastRefusal(s, id)).toEqual({ reason: "Deep", date: ts });
-  for (const data of [overlap, { ...overlap, release: live + "/R1", extra: "\0" },
+  // JSON.parse rounds this just above the midpoint to 1, SQLite rounds down.
+  const fractional = `{"release":"${live}/R1","checkId":999999999999999944488848768742172978818416595458984376e-54}`;
+  expect(JSON.parse(fractional).checkId).toBe(checkId);
+  for (const data of [overlap, fractional, { ...overlap, release: live + "/R1", extra: "\0" },
     { ...overlap, release: live + "/R1", extra: deep }]) {
     const duplicate = traceReads(s);
     const [extra] = await add("scoping.overlap", [data]).returning({ id: event.id });

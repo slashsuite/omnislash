@@ -3,10 +3,10 @@ import type { Store } from "./db/store.ts";
 
 const registered = new WeakSet<NonNullable<Store["sqlite"]>>();
 
-// SQLite's JSON parser stops at 1,000 levels. A deeper duplicate still invalidates the proof.
-function registerDeepMatch(db: NonNullable<Store["sqlite"]>) {
+// SQLite stops at 1,000 levels and can round real numbers differently from JSON.parse.
+function registerJournalMatch(db: NonNullable<Store["sqlite"]>) {
   if (registered.has(db)) return;
-  db.function("scoping_deep_match", { deterministic: true, directOnly: true },
+  db.function("scoping_json_match", { deterministic: true, directOnly: true },
     (raw: string, key: string, value: string | number) => {
       try { return JSON.parse(raw)?.[key] === value ? 1 : 0; }
       catch { return 0; }
@@ -28,13 +28,16 @@ export function eventField(s: Store, key: "release" | "snapshot" | "checkId", va
       then ${field}::text::float8 = ${value} end`;
   }
   // Match JSON.parse's last key and distinguish numbers from booleans in SQLite.
-  const type = typeof value === "number" ? sql`type in ('integer', 'real')` : sql`type = 'text'`;
-  registerDeepMatch(s.sqlite!);
+  registerJournalMatch(s.sqlite!);
+  const exact = sql`scoping_json_match(${payload}, ${key}, ${value})`;
+  const match = typeof value === "number"
+    ? sql`case when type = 'real' then ${exact} else type = 'integer' and atom = ${value} end`
+    : sql`type = 'text' and atom = ${value}`;
   return sql`case
     when instr(${payload}, char(0)) > 0 then 0
-    when json_valid(${payload}) then (select ${type} and atom = ${value}
+    when json_valid(${payload}) then (select ${match}
       from json_each(${payload}) where key = ${key} order by id desc limit 1)
-    when length(${payload}) > 2000 then scoping_deep_match(${payload}, ${key}, ${value})
+    when length(${payload}) > 2000 then ${exact}
     else 0 end`;
 }
 
