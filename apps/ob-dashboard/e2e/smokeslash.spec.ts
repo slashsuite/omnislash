@@ -54,6 +54,8 @@ if (root && root === process.env.TMPDIR && root === process.env.HOME) {
     expect(await response!.text()).not.toMatch(plan);
     expect(await page.evaluate(() => document.body.textContent)).not.toMatch(plan);
     await expect(page.getByRole("navigation", { name: "Focus section counts" })).toHaveCount(0);
-    await expect((await pagesNav(page, info)).getByText("colleague@example.test")).toBeVisible();
+    await expect((await pagesNav(page, info)).getByRole("button", {
+      name: "Account Colleague colleague@example.test", exact: true,
+    })).toBeVisible();
   });
 }
