@@ -34,18 +34,21 @@ function lock<T>(query: PromiseLike<T>, mode: "share" | "no key update") {
   return (query as unknown as { for(mode: string): Promise<T> }).for(mode);
 }
 
-async function prepare(tx: Store, id: string) {
+export async function lockReleaseItems(tx: Store, projects: string[], ids: string[]) {
   const { q, t } = tx;
-  const rows = await discover(tx, id);
-  const projects = rows.flatMap(r => r.projectId ? [r.projectId] : []);
   if (tx.kind === "postgres" && projects.length) {
     await lock(q.select({ id: t.project.id }).from(t.project)
       .where(inArray(t.project.id, projects)).orderBy(t.project.id), "share");
   }
   // Reciprocal and overlapping closes must start with the same item order.
   const items = q.select({ id: t.item.id, status: t.item.status, closed: t.item.closed_at }).from(t.item)
-    .where(inArray(t.item.id, rows.map(r => r.itemId))).orderBy(t.item.id);
-  const locked = tx.kind === "postgres" ? await lock(items, "no key update") : await items;
+    .where(inArray(t.item.id, ids)).orderBy(t.item.id);
+  return tx.kind === "postgres" ? lock(items, "no key update") : items;
+}
+
+async function prepare(tx: Store, id: string) {
+  const rows = await discover(tx, id);
+  const locked = await lockReleaseItems(tx, rows.flatMap(r => r.projectId ? [r.projectId] : []), rows.map(r => r.itemId));
   const source = locked.find(r => r.id === id);
   if (!source || source.closed !== null || finished.includes(source.status)) return null;
   const teams = rows.flatMap(r => r.itemId !== id && r.team ? [r.team] : []);
@@ -55,7 +58,7 @@ async function prepare(tx: Store, id: string) {
 
 // One fresh statement after the guarded close. Other incoming blockers, tags and
 // builds are evidence at this snapshot. Taking more row locks here could deadlock.
-async function observe(tx: Store, id: string) {
+export async function observe(tx: Store, id: string, target?: string) {
   const { q, t } = tx;
   const { item, project, team, itemLink: link, itemTag, tag, spinoff: run } = t;
   const blocker = q.select({ id: item.id }).from(item)
@@ -75,7 +78,30 @@ async function observe(tx: Store, id: string) {
     ...identities(tx), ref: item.ref, status: item.status, type: item.type, closed: item.closed_at,
     triage: item.triage, projectStatus: project.status, owner: exists(owner), live: exists(live), remaining: exists(remaining),
   }).from(item).leftJoin(project, eq(project.id, item.project_id)).leftJoin(team, eq(team.name, project.team_name))
-    .where(involved(tx, id)).orderBy(item.id);
+    .where(and(involved(tx, id), target ? inArray(item.id, [id, target]) : undefined)).orderBy(item.id);
+}
+
+type Observation = Awaited<ReturnType<typeof observe>>[number];
+
+export function eligible(row: Observation) {
+  return !isProjectHeld({ status: row.projectStatus }) && row.type === "task" &&
+    (row.status === "open" || row.status === "ready") && row.closed === null &&
+    !row.triage && !row.owner && !row.live && !row.remaining;
+}
+
+export function completed(row: Observation) {
+  return row.closed !== null || finished.includes(row.status);
+}
+
+export async function notifyRelease(tx: Store, team: string, projectId: string, row: Observation, occurrence: string) {
+  const itemId = row.itemId;
+  const ref = row.ref ?? itemId;
+  let messageId: number | null = null;
+  await recordArchitectMessage(tx, "dependency-release", `${occurrence}:${itemId}`, {
+    projectId, itemId, team, role: "architect", kind: "message", intent: "work", from: "dependency-release",
+    ref, body: `${ref} in ${projectId} has no unfinished prerequisites. Review it for work.`, clientKey: crypto.randomUUID(),
+  }, id => { messageId = id; });
+  return messageId === null ? null : { id: messageId, kind: "dependency-release" as const, ref };
 }
 
 async function recordReleases(tx: Store, id: string, locked: Awaited<ReturnType<typeof discover>>, occurrence: string) {
@@ -83,18 +109,21 @@ async function recordReleases(tx: Store, id: string, locked: Awaited<ReturnType<
   const rows = await observe(tx, id);
   const current = rows.map(({ itemId, projectId, assigned, team }) => ({ itemId, projectId, assigned, team }));
   if (!isDeepStrictEqual(current, locked)) throw new ScopeChanged();
+  const source = rows.find(r => r.itemId === id)!;
+  const pending = tx.t.pendingDependencyRelease;
   for (const row of rows) {
     const { itemId, projectId, team } = row;
-    if (itemId === id || !projectId || !team || isProjectHeld({ status: row.projectStatus }) ||
-      row.type !== "task" || (row.status !== "open" && row.status !== "ready") ||
-      row.closed !== null || row.triage || row.owner || row.live || row.remaining) continue;
-    const scope = { projectId, itemId };
-    if (await automationRestriction(tx, team, "architect", scope, now)) continue;
-    const ref = row.ref ?? itemId;
-    await recordArchitectMessage(tx, "dependency-release", `${occurrence}:${itemId}`, {
-      ...scope, team, role: "architect", kind: "message", intent: "work", from: "dependency-release",
-      ref, body: `${ref} in ${projectId} has no unfinished prerequisites. Review it for work.`, clientKey: crypto.randomUUID(),
-    });
+    if (itemId === id || row.remaining) continue;
+    await tx.q.delete(pending).where(eq(pending.target, itemId));
+    if (!projectId || !team || !eligible(row)) continue;
+    if (await automationRestriction(tx, team, "architect", { projectId, itemId }, now)) {
+      await tx.q.insert(pending).values({
+        team, target: itemId, source: id, project: projectId, source_project: source.projectId,
+        source_team: source.assigned, close_occurrence: occurrence, queue_at: now.toISOString(),
+      });
+    } else {
+      await notifyRelease(tx, team, projectId, row, occurrence);
+    }
   }
 }
 

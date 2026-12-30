@@ -64,6 +64,7 @@ import { runRoleTick, type TickBackend } from "./role-tick.ts";
 import { homeTeamOf } from "../dev-folders.ts";
 import { memberCheckoutOf } from "../team-home.ts";
 import { storeInboxBackend } from "./inbox.ts";
+import { reconcileDependencyReleases } from "../pending-dependency-release.ts";
 import { recordStaleBuilder, tickFindings } from "../role-tick.ts";
 import { parseJsonMap, storeConflictSource } from "../../../../platform/cli-coord/src/commands/spinoff.ts";
 import { settingFor } from "../settings.ts";
@@ -826,6 +827,7 @@ export function storeTickBackend(store: Database | Store): TickBackend {
     teams: () => team.list(),
     checkouts: async () => parseJsonMap(await settingFor(store, "repo_checkouts")),
     findings: (name, usage) => tickFindings(store, name, new Date(), usage),
+    dependencyReleases: name => reconcileDependencyReleases(asStore(store), name),
     staleBuilder: (name, hint) => recordStaleBuilder(store, name, hint),
     conflicts: async () => storeConflictSource(store),
     night: () => readNightLock(store),

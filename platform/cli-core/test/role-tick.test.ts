@@ -24,9 +24,10 @@ import { getConfig, setConfig } from "../../../apps/cli/src/config.ts";
 import { addTeam, moveProject } from "../../../apps/cli/src/team.ts";
 import { ADMIN_TOKEN, scopedUser, withScopedApi } from "./scoped-api-harness.ts";
 import { architectActivity, updateArchitectPolicy } from "../../../apps/cli/src/architect-activity.ts";
-import { createItem, getItem } from "../../../apps/cli/src/items.ts";
+import { CallTimeoutError } from "../../../apps/cli/src/deadline.ts";
+import { addLink, createItem, getItem } from "../../../apps/cli/src/items.ts";
 import { PRIORITY_CRITICAL, PRIORITY_FLAKE, PRIORITY_HIGH, PRIORITY_MEDIUM } from "../../../apps/cli/src/priority.ts";
-import { setTodayRank } from "../../../apps/cli/src/workflow.ts";
+import { closeItem, setTodayRank } from "../../../apps/cli/src/workflow.ts";
 import { dispatchUsage, NO_USAGE_LINE } from "../../../apps/cli/src/usage-gate.ts";
 import { roleTickFindings } from "../../../apps/cli/src/api/handlers.ts";
 import { builderContextFindings, recordStaleBuilder, tickClientKey, tickFindings } from "../../../apps/cli/src/role-tick.ts";
@@ -104,7 +105,7 @@ async function local(): Promise<Harness> {
 const BASE = "https://ob.example.test";
 const TOKEN = "test-token-do-not-log";
 
-async function withApi(fn: (h: Harness) => Promise<void>, olderServer = false): Promise<void> {
+async function withApi(fn: (h: Harness) => Promise<void>, olderServer = false, releases?: ApiTransport): Promise<void> {
   const lease = await leaseRealPgDb();
   const store = await openStore({ kind: "postgres", connection: lease.options as unknown as Record<string, unknown> });
   const obApi = createObApi({
@@ -112,6 +113,7 @@ async function withApi(fn: (h: Harness) => Promise<void>, olderServer = false): 
     token: () => ({ token: TOKEN, path: "/nowhere/.ob_api_token", reason: null, message: null }),
   });
   const transport: ApiTransport = async (req) => {
+    if (releases && req.url.endsWith("/tick/dependency-releases")) return releases(req);
     if (olderServer && req.url.endsWith("/tick/stale-builder")) {
       return { status: 404, body: JSON.stringify({ error: { code: "unknown_endpoint", message: "update the API", served: [] } }) };
     }
@@ -522,6 +524,87 @@ test("an unlinked legacy ref with spaces can still be submitted verbatim", async
   expect(await recordStaleBuilder(store, "t", finding!)).toBeNumber();
   expect(await messages(store)).toMatchObject([{ ref: "legacy task", architect_intent: null }]);
 });
+
+async function heldTask(store: Store, projectId: string) {
+  const source = await createItem(store, { type: "task", title: "source", projectId });
+  const target = await createItem(store, { type: "task", title: "target", projectId });
+  await addLink(store, source, "blocks", target);
+  await updateArchitectPolicy(store, "t", { restartLocked: true });
+  await closeItem(store, source);
+  await updateArchitectPolicy(store, "t", { restartLocked: false });
+  return (await getItem(store, target))!.ref ?? target;
+}
+
+for (const json of [false, true]) {
+  async function releaseTick(h: Harness) {
+    const f = t3();
+    const ref = await heldTask(h.store, "tickp");
+    lock(new Date(Date.now() + 60 * MIN).toISOString());
+    expect((await h.run(["role", "tick"])).code).toBe(0);
+    expect(await messages(h.store)).toEqual([]);
+    rmSync(join(home, ".cache", "ob-good-night"));
+    const args = ["role", "tick", ...(json ? ["--json"] : [])];
+    const first = await h.run(args);
+    expect(first.err).toBe("");
+    expect(first.code).toBe(0);
+    const [message] = await messages(h.store);
+    expect(message).toMatchObject({ ref, from_actor: "dependency-release", read_by: "role-run-1" });
+    if (json) expect(JSON.parse(first.out).teams[0].written).toEqual([{ id: message!.id, kind: "dependency-release", ref }]);
+    else expect(first.out).toContain(`role tick t: wrote #${message!.id} dependency-release ${ref}`);
+    const retry = await h.run(args);
+    expect(retry.code).toBe(0);
+    if (json) expect(JSON.parse(retry.out).teams[0].written).toEqual([]);
+    else expect(retry.out).not.toContain("wrote");
+    expect(f.launches).toHaveLength(1);
+    expect((await architectActivity(h.store, "t")).revision).toBe(1);
+  }
+  test(`local held task wakes once, json=${json}`, async () => releaseTick(await local()));
+  test(`remote held task wakes once, json=${json}`, () => withApi(releaseTick), 60_000);
+}
+
+test("dependency releases accept only a scoped write and an empty object", async () => {
+  const member = scopedUser("member");
+  const reader = scopedUser("reader");
+  reader.entry.families = ["next"];
+  const outsider = scopedUser("outsider");
+  outsider.entry.projects = ["beta"];
+  await withScopedApi([member.entry, reader.entry, outsider.entry], async ({ store, call }) => {
+    await addTeam(store, { name: "t" });
+    await moveProject(store, "alpha", "t");
+    const ref = await heldTask(store, "alpha");
+    const path = "/teams/t/tick/dependency-releases";
+    const post = (body: unknown, token = member.bearer, query = "") => call(path + query, { method: "POST", token, body });
+    expect((await post({}, reader.bearer)).status).toBe(403);
+    expect((await post({}, outsider.bearer)).status).toBe(404);
+    expect((await post({}, member.bearer, "?team=t")).status).toBe(400);
+    for (const body of [undefined, [], null, { close_occurrence: "fake" }, { ref }]) expect((await post(body)).status).toBe(400);
+    await call(path, { token: member.bearer });
+    expect((await call("/teams/t/tick", { token: member.bearer })).status).toBe(200);
+    expect(await messages(store)).toEqual([]);
+    expect(await post({})).toMatchObject({ status: 200, body: { written: [{ id: 1, kind: "dependency-release", ref }] } });
+    expect(await post({})).toMatchObject({ status: 200, body: { written: [] } });
+  });
+}, 60_000);
+
+for (const error of ["unknown_endpoint", "plain", "not_found", "forbidden", "timeout", "malformed"]) {
+  test(`release response ${error} leaves unrelated findings and delivery running`, () => withApi(async h => {
+    const f = t3();
+    await building(h.store, "APP-13", ago(61));
+    const res = await h.run(["role", "tick", "--json"]);
+    expect(res.code).toBe(error === "unknown_endpoint" ? 0 : 1);
+    expect(res.err.match(/dependency releases:/g) ?? []).toHaveLength(error === "unknown_endpoint" ? 0 : 1);
+    expect(JSON.parse(res.out).teams[0].written).toMatchObject([{ kind: "stale-builder", ref: "APP-13" }]);
+    expect(f.launches).toHaveLength(1);
+    expect((await messages(h.store))[0]!.read_by).toBe("role-run-1");
+  }, false, async req => {
+    expect(req.method).toBe("POST");
+    expect(req.body).toBe("{}");
+    if (error === "timeout") throw new CallTimeoutError(req.url, 10);
+    if (error === "malformed") return { status: 200, body: '{"written":[1]}' };
+    return { status: error === "forbidden" ? 403 : 404,
+      body: error === "plain" ? "unknown_endpoint" : JSON.stringify({ error: { code: error, message: "missing" } }) };
+  }), 60_000);
+}
 
 test("a missing stale route fails the tick without an ordinary inbox retry", () => withApi(async h => {
   const f = t3();

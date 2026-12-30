@@ -284,6 +284,9 @@ export function buildPlan(input: {
 	target: TargetTable[];
 	edges: { child: string; parent: string }[];
 }): ExportPlan {
+	// Close occurrences confer authority only in the store that observed them.
+	input = { ...input, source: input.source.filter(t => t.name !== "pending_dependency_release"),
+		target: input.target.filter(t => t.name !== "pending_dependency_release") };
 	const sourceByName = new Map(input.source.map((t) => [t.name, t]));
 	const targetByName = new Map(input.target.map((t) => [t.name, t]));
 	const problems: string[] = [];

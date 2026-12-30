@@ -1715,3 +1715,19 @@ export const architectEvent = sqliteTable("architect_event", {
 }, table => [
 	primaryKey({ columns: [table.team, table.source, table.transition] }),
 ]);
+
+// A blocks edge is identified by its two endpoints and the fixed relation.
+export const pendingDependencyRelease = sqliteTable("pending_dependency_release", {
+	team: text().notNull().references(() => team.name, { onDelete: "cascade" }),
+	target: text().notNull().references(() => item.id, { onDelete: "cascade" }),
+	source: text().notNull().references(() => item.id, { onDelete: "cascade" }),
+	project: text().notNull(),
+	source_project: text(),
+	source_team: text(),
+	close_occurrence: text().notNull(),
+	queue_at: text().notNull(),
+}, table => [
+	primaryKey({ columns: [table.team, table.target] }),
+	index("pending_release_queue").on(table.team, table.queue_at, table.target),
+	index("pending_release_source").on(table.source),
+]);

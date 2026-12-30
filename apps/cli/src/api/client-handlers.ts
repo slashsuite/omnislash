@@ -860,6 +860,14 @@ function apiTickBackend(ctx: ApiCtx): import("../commands/role-tick.ts").TickBac
 		inbox: apiInboxBackend(ctx),
 		teams: () => apiTeamBackend(ctx).list(),
 		checkouts: async () => launchConfig((await client.spinoffConfig()).config).repoCheckouts,
+		dependencyReleases: async team => {
+			try {
+				return await client.dependencyReleases(team);
+			} catch (e) {
+				if (e instanceof ApiError && e.status === 404 && e.code === "unknown_endpoint") return { written: [] };
+				throw e;
+			}
+		},
 		staleBuilder: async (team, hint) => (await client.staleBuilder(team, hint)).id,
 		findings: async (team, usage) => (await client.roleTick(team, usage)).findings,
 		conflicts: async () => (await import("./spinoff-client.ts")).apiConflictSource(ctx),

@@ -56,6 +56,8 @@ describe("the export against a real Postgres 17 (323)", () => {
 			[now, now, now, now, "x".repeat(500000), now, now],
 		);
 		db.run(`INSERT INTO project_group (name, created_at) VALUES ('crew', ?)`, [now]);
+		db.run(`INSERT INTO pending_dependency_release (team,target,source,project,close_occurrence,queue_at)
+			VALUES ('crew','a','c','side','private',?)`, [now]);
 		db.run(`INSERT INTO role_message (id, team, role, from_actor, kind, body, created_at, stale_occurrence)
 			VALUES (77, 'crew', 'architect', 'tick', 'message', 'held', ?, 'private')`, [now]);
 		db.run(`INSERT INTO archive_role_message (body, archived_at, stale_occurrence) VALUES ('old', ?, 'private')`, [now]);
@@ -99,7 +101,7 @@ describe("the export against a real Postgres 17 (323)", () => {
 		const tables = await pg.query(
 			`SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'`,
 		);
-		expect(tables[0]!.n).toBe(128);
+		expect(tables[0]!.n).toBe(129);
 	}, 60_000);
 
 	test("every one of the 128 ported tables is planned, loaded and verified on both sides", async () => {
@@ -136,6 +138,7 @@ describe("the export against a real Postgres 17 (323)", () => {
 
 	test("copy and verification exclude pending authority from live and archived mail", async () => {
 		expect((await load()).ok).toBe(true);
+		expect(await pg.query("SELECT * FROM pending_dependency_release")).toEqual([]);
 		expect(await pg.query("SELECT id, body, stale_occurrence FROM role_message")).toEqual([{ id: 77, body: "held", stale_occurrence: null }]);
 		expect(await pg.query("SELECT body, stale_occurrence FROM archive_role_message")).toEqual([{ body: "old", stale_occurrence: null }]);
 		expect((await load({ verifyOnly: true })).ok).toBe(true);

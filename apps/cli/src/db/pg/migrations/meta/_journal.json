@@ -393,6 +393,13 @@
       "when": 1798614932782,
       "tag": "0055_stale_occurrence",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1798627344555,
+      "tag": "0056_pending_dependency_release",
+      "breakpoints": true
     }
   ]
 }

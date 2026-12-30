@@ -172,6 +172,7 @@ type SpinoffsQuery,
   type RoleRunUpdateRequest,
   type RoleBriefResponse,
   type RoleTickResponse,
+  type DependencyReleaseResponse,
   type StaleBuilderRequest,
   type StaleBuilderResponse,
   type RoleNoteRequest,
@@ -322,6 +323,7 @@ export type ApiTransport = (req: ApiRequest) => Promise<ApiRawResponse>;
 
 export class ApiError extends AppError {
 	readonly status: number;
+	readonly code: string | null;
 	/**
 	 * True when the request never got a response at all: refused, reset, DNS (OB-2157). A deploy restart of
 	 * omnislash-web refuses connections for a few seconds, and a waiting lease treats that as "not yet".
@@ -330,9 +332,10 @@ export class ApiError extends AppError {
 	readonly unreachable: boolean;
 	/** Why the other end stopped sending partway through a download. Null for every other failure, a full disk here included. */
 	readonly cutOff: string | null;
-	constructor(message: string, status: number, opts: { unreachable?: boolean; cutOff?: string | null } = {}) {
+	constructor(message: string, status: number, opts: { code?: string | null; unreachable?: boolean; cutOff?: string | null } = {}) {
 		super(message);
 		this.status = status;
+		this.code = opts.code ?? null;
 		this.unreachable = opts.unreachable ?? false;
 		this.cutOff = opts.cutOff ?? null;
 	}
@@ -742,10 +745,17 @@ export class ApiClient {
 				{ unreachable: true },
 			);
 		}
+		let code: string | null = null;
+		if (res.status >= 400) {
+			try {
+				const value = JSON.parse(res.body)?.error?.code;
+				if (typeof value === "string") code = value;
+			} catch { /* plain HTTP error */ }
+		}
 		// A 403 that names its reason (a scoped token refused a route, a thread or a row) is passed through as
 		// the server wrote it: the fix is in that message, not in the token.
 		if (res.status === 403 && this.serverMessage(res) !== null) {
-			throw new ApiError(scrub(this.explain(res, base)), res.status);
+			throw new ApiError(scrub(this.explain(res, base)), res.status, { code });
 		}
 		if (res.status === 401 || res.status === 403) {
 			throw new ApiError(
@@ -753,11 +763,11 @@ export class ApiClient {
 					`the ob API at ${base} rejected this token (HTTP ${res.status}).`,
 					`  the server compares it against ITS OWN token file; re-copy or rotate it from the API host.`,
 				].join("\n"),
-				res.status,
+				res.status, { code },
 			);
 		}
 		if (res.status < 200 || res.status >= 300) {
-			throw new ApiError(scrub(this.explain(res, base)), res.status);
+			throw new ApiError(scrub(this.explain(res, base)), res.status, { code });
 		}
 		if (!res.body.trim()) return undefined as T;
 		try {
@@ -1420,6 +1430,15 @@ export class ApiClient {
 	}
 
 	// --- a role's start brief and successor note (`ob role brief`, `ob role note`) ---
+
+	async dependencyReleases(name: string): Promise<DependencyReleaseResponse> {
+		const response = await this.call<DependencyReleaseResponse>("POST", `${path.teams}/${encodeURIComponent(name)}/tick/dependency-releases`, {});
+		if (!Array.isArray(response?.written) || response.written.some(w => !Number.isSafeInteger(w?.id) || w.id < 1 ||
+			w.kind !== "dependency-release" || typeof w.ref !== "string" || !w.ref.trim())) {
+			throw new AppError("invalid dependency release response");
+		}
+		return response;
+	}
 
 	staleBuilder(name: string, body: StaleBuilderRequest): Promise<StaleBuilderResponse> {
 		return this.call("POST", `${path.teams}/${encodeURIComponent(name)}/tick/stale-builder`, body);

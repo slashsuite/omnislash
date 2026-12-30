@@ -334,6 +334,7 @@ export const OB_API_ROUTES: readonly ObApiRoute[] = [
   { method: "GET", path: "/teams/:name/runs", family: "teams", what: "the team's open role runs (?role= keeps one role's)", scoped: "read" },
   { method: "POST", path: "/teams/:name/runs", family: "teams", what: "open a role run's marker and take its lease, or answer the open run (created false)", scoped: "write" },
   { method: "POST", path: "/teams/:name/runs/:id", family: "teams", what: "record a role run's thread id or activity, or end it (end_reason releases its lease)", scoped: "write" },
+  { method: "POST", path: "/teams/:name/tick/dependency-releases", family: "teams", what: "recheck held releases with {} and return newly written messages", scoped: "write" },
   { method: "POST", path: "/teams/:name/tick/stale-builder", family: "teams", what: "recheck a stale builder by {ref, stamp} and return the new message id or null", scoped: "write" },
   { method: "GET", path: "/teams/:name/tick", family: "teams", what: "what needs the team's architect, from the store (`ob role tick`, OS-67): stale builders, unfixed flakes, idle projects; each with its stamp. ?usage=critical|pace: the client's read of the dispatch gate's usage lines, so an idle project's item they refuse is passed over", scoped: "read" },
   { method: "GET", path: "/teams/:name/brief", family: "teams", what: "the store facts of a role's start brief (?role=); a read, so the waiting note stays until note-shown", scoped: "read" },
@@ -2183,6 +2184,7 @@ export interface RoleRunUpdateRequest {
 }
 
 // `ob role tick`'s findings (OS-67), read on the server where the store is.
+export type DependencyReleaseResponse = import("../pending-dependency-release.ts").ReleaseResult;
 export type StaleBuilderRequest = Pick<TickFinding, "ref" | "stamp">;
 export interface StaleBuilderResponse {
   id: number | null;
