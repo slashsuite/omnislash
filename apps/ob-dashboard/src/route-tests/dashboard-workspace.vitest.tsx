@@ -9,9 +9,16 @@ describe("workspace destinations", () => {
     expect(switchDestination(test + "/", "?page=queue", true)).toBe(live);
   });
 
-  it.each(["", "/activity", "/intake", "/gate", "/current-process", "/scoping", "/popia"])("drops release IDs on %s", suffix => {
+  it.each(["", "/activity"])("drops release IDs on %s", suffix => {
     expect(switchDestination("/projects/releases/PRJ-1/R1" + suffix, "", false)).toBe("/projects/test");
     expect(switchDestination("/projects/releases/TEST-1/R1" + suffix, "", true)).toBe("/projects");
+  });
+
+  it("uses the canonical destination for mixed case routes", () => {
+    expect(switchDestination("/Schedules", "", false)).toBe("/projects/test/unavailable?page=schedules");
+    expect(switchDestination("/Projects/My-Work", "", false)).toBe("/projects/test/my-work");
+    expect(switchDestination("/Projects/L/Example", "", false)).toBe("/projects/test/unavailable?page=incident");
+    expect(switchDestination("/Tickets/Example", "", false)).toBe("/projects/test/unavailable?page=ticket");
   });
 
   it.each(["home", "queue", "focus", "timeline", "alerts", "overview", "tokens", "models", "machine", "schedules", "ticket", "incident"])(

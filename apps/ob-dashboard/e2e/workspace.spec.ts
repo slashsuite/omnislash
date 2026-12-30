@@ -25,7 +25,7 @@ test.beforeAll(() => {
 test("Test Schedules has no Live controls", async ({ page, context }, info) => {
   await signIn(context);
   await page.request.post(countersPath + "?calibrate");
-  expect((await counts(page.request)).writes).toBe(1);
+  expect(await counts(page.request)).toMatchObject({ writes: 1, live: 3, test: 0, tables: ["scheduled_job"] });
   await reset(page.request);
   await openPage(page, "/projects/test");
   await expect(radio(page, true)).toBeChecked();
@@ -180,8 +180,13 @@ test("a delayed Live lookup cannot restore a stale header after Test navigation"
     const response = await route.fetch();
     started.resolve();
     await resume.promise;
-    await route.fulfill({ response }).catch(() => {});
-    finished.resolve();
+    try {
+      await route.fulfill({ response });
+      finished.resolve();
+    } catch (error) {
+      if (route.request().failure()?.errorText === "net::ERR_ABORTED") finished.resolve();
+      else finished.reject(error);
+    }
   }, { times: 1 });
   await openPage(page, "/");
   await started.promise;
@@ -219,7 +224,7 @@ test("the workspace stays accessible with Pages closed", async ({ page, context 
   const phone = info.project.name === "phone";
   for (const [width, height] of phone ? [[390, 844] as const] : [[1024, 600], [1280, 720], [1440, 900]] as const) {
     await page.setViewportSize({ width, height });
-    await openPage(page, "/schedules");
+    await openPage(page, "/Schedules");
     const capture = async (state: string) => {
       await expectNoSideScroll(page, width);
       if (shots) {

@@ -66,9 +66,10 @@ export function ObFrame({ children, groups, session, retry }: {
   session?: Session | null | undefined;
 }) {
   const { pathname, searchStr } = useRouterState({ select: s => s.location });
-  const projects = /^\/projects(?:\/|$)/.test(pathname);
-  const filtered = pathname === "/" || [...WORK, ...SETTINGS].some(label => pathname === "/" + label.toLowerCase());
-  const focusPage = pathname === FOCUS_PATH;
+  const route = useMatches({ select: matches => matches.length > 1 ? matches.at(-1)?.routeId : undefined }) ?? pathname;
+  const projects = /^\/projects(?:\/|$)/.test(route);
+  const filtered = pathname === "/" || [...WORK, ...SETTINGS].some(label => route === "/" + label.toLowerCase());
+  const focusPage = route === FOCUS_PATH;
   const showTeam = filtered || focusPage;
   const queryTeam = showTeam ? new URLSearchParams(searchStr).get("team") ?? undefined : undefined;
   const saved = usePreference("dashboard.team");
@@ -113,8 +114,8 @@ export function ObFrame({ children, groups, session, retry }: {
     if (projects && staff) remember(workspaceKey, test ? "Test" : "Live");
   }, [projects, staff, workspaceKey, test]);
   const projectTest = staff && (projects ? test : remembered === "Test");
-  const workspace = person ? { path: pathname, test: projectTest, person } : undefined;
-  const current = pathname.replace(/\/$/, "") || "/";
+  const workspace = person ? { path: route, test: projectTest, person } : undefined;
+  const current = route.replace(/\/$/, "") || "/";
   const blocked = current === unavailable ? unavailablePage(new URLSearchParams(searchStr).get("page")) : undefined;
   function page(label: string) {
     const path = label === "Home" ? "/" : label === "Today’s Focus" ? FOCUS_PATH : "/" + label.toLowerCase();
@@ -135,7 +136,7 @@ export function ObFrame({ children, groups, session, retry }: {
           sidenavLabel="Pages"
           brand={<AppShellBrand collapse={staff} logo={<img src="/omnislash-logo-light.svg" alt="" />} label="OmniSlash" href={page("Home").href} />}
           controls={<>
-            {person && <WorkspaceSwitch person={person} test={test} path={pathname} search={searchStr} />}
+            {person && <WorkspaceSwitch person={person} test={test} path={route} search={searchStr} />}
             {!test && <><AlertBell team={navigationTeam || undefined} /><LiveBadge /></>}
           </>}
           sidenavHeader={!test &&
@@ -145,7 +146,7 @@ export function ObFrame({ children, groups, session, retry }: {
           sidenav={[
             { label: "Work", items: [page("Home"), page("Today’s Focus"), ...WORK.slice(1).map(page)] },
             { label: "Projects",
-              items: projectLinks(workspace ?? { path: pathname, test: false }) },
+              items: projectLinks(workspace ?? { path: route, test: false }) },
           ]}
           sidenavFooter={<>
             <Cluster gap="xs">

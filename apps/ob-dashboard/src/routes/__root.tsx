@@ -12,7 +12,7 @@ import { workspaceScope } from "../lib/use-test-workspace.ts";
 import { useOptionalAccount } from "../lib/use-optional-account.ts";
 import { getProjectGroups } from "../server/items.ts";
 
-const isSignIn = (path: string) => /^\/projects\/sign-in\/?$/.test(path);
+const isSignIn = (path: string) => /^\/projects\/sign-in\/?$/i.test(path);
 
 export const Route = createRootRoute({
   beforeLoad: ({ matches, location }) => {
@@ -24,7 +24,7 @@ export const Route = createRootRoute({
   shouldReload: true,
   head: ({ matches }) => ({
     meta: [
-      ...(matches.some(match => match.pathname.startsWith("/projects/l/")) ? [{ name: "referrer", content: "no-referrer" }] : []),
+      ...(matches.some(match => /^\/projects\/l\//i.test(match.pathname)) ? [{ name: "referrer", content: "no-referrer" }] : []),
       { charSet: "utf-8" }, { name: "viewport", content: VIEWPORT }, ...PWA_META, { title: "OmniSlash" }, BUILD_COMMIT_META],
     links: [
       { rel: "stylesheet", href: appCss },
@@ -69,9 +69,9 @@ function RootLayout() {
     const pathname = state.location.pathname;
     const previous = state.resolvedLocation?.pathname;
     return { pathname, crossing: state.isLoading && previous && previous !== pathname &&
-      (pathname.startsWith("/projects") || previous.startsWith("/projects")) };
+      (/^\/projects/i.test(pathname) || /^\/projects/i.test(previous)) };
   } });
-  const account = useOptionalAccount(pathname);
+  const account = useOptionalAccount(pathname.replace(/^\/projects(?=\/|$)/i, "/projects"));
   // Location changes before the pending matches commit. Unmount the old
   // document's consumers before the new path can remount them under a different layout.
   if (crossing) return <main aria-busy="true">Loading…</main>;

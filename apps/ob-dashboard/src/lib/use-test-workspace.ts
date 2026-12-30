@@ -44,7 +44,7 @@ export function testDestination(path: string) {
 }
 
 export function switchDestination(pathname: string, search: string, test: boolean) {
-  const path = pathname.replace(/\/$/, "") || "/";
+  const path = pathname.toLowerCase().replace(/\/$/, "") || "/";
   if (test && path === unavailable) return unavailablePage(new URLSearchParams(search).get("page"))?.live ?? "/projects";
   const base = test ? "/projects/test" : "/projects";
   const other = test ? "/projects" : "/projects/test";
