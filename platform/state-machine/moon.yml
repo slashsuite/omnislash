@@ -22,7 +22,7 @@ tasks:
       - '/platform/cli-coord/src/**/*'
       - '/platform/cli-sources/src/**/*'
       - '/platform/cli-whatsapp/src/**/*'
-      - '/skills/**/*'
+      - '/skills/ob-architect/SKILL.md'
       - '/docs/role-state-machine.json'
       - '/docs/role-state-machine.mmd'
     script: 'bun --bun vitest run ${OB_TEST_REPORT_DIR:+--reporter=default --reporter=junit --outputFile.junit=$OB_TEST_REPORT_DIR/state-machine.xml}'

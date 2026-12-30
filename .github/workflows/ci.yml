@@ -27,13 +27,16 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .bun-version
-      - uses: actions/cache@v6
+      # Moon 2.6 restores tasks from output archives alone. Compute the prefix
+      # before install or restore, while only tracked configuration is present.
+      - id: moon
+        run: echo "prefix=moon-v2-${{ runner.os }}-${{ runner.arch }}-$ImageOS-$ImageVersion-${{ hashFiles('.bun-version', 'bun.lock', '.moon/**/*.yml', '**/moon.yml', '.github/workflows/ci.yml') }}-" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v6
+        id: restore
         with:
-          path: |
-            .moon/cache/hashes
-            .moon/cache/outputs
-          key: moon-${{ runner.os }}-${{ hashFiles('bun.lock', '.moon/**') }}-${{ github.sha }}
-          restore-keys: moon-${{ runner.os }}-${{ hashFiles('bun.lock', '.moon/**') }}-
+          path: .moon/cache/outputs
+          key: ${{ steps.moon.outputs.prefix }}${{ github.sha }}
+          restore-keys: ${{ steps.moon.outputs.prefix }}
       - run: bun install --frozen-lockfile
       # Run the same gate.json steps as the local gate. Dependency reporting runs in audit.yml.
       - run: bun apps/cli/src/index.ts gate run
@@ -54,6 +57,11 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: bun scripts/check-refs.ts --body
+      - uses: actions/cache/save@v6
+        if: success() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.restore.outputs.cache-hit != 'true'
+        with:
+          path: .moon/cache/outputs
+          key: ${{ steps.restore.outputs.cache-primary-key }}
 
   # Check the models on PRs that change the state machine or this workflow.
   # Always run on pushes to main, the daily schedule and manual dispatches.

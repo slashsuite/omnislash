@@ -5,6 +5,9 @@ dependsOn: ['cli', 'cli-db', 'state-machine']
 
 tasks:
   test:
+    inputs: []
+    deps: [test-main, test-skills]
+  test-main:
     inputs: &checks
       - '**/*'
       - '/apps/cli/README.md'
@@ -12,7 +15,9 @@ tasks:
       - '/.githooks/pre-push'
       - '/apps/cli/docs/**/*'
       - '/platform/dashboard-kit/src/server/item-transition.ts'
-    script: 'bun test ${OB_TEST_REPORT_DIR:+--reporter=junit --reporter-outfile=$OB_TEST_REPORT_DIR/cli-coord.xml}'
+  test-skills:
+    inputs:
+      - '/skills/ob-{architect,going-to-bed,spinoff,sentinel,good-morning,spinoff-handoff,land}/SKILL.md'
   lint:
     inputs: *checks
   typecheck:

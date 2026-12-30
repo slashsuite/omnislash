@@ -3,25 +3,45 @@ $schema: '../../.moon/cache/schemas/project.json'
 tags: ['ob-ts', 'cli-runtime', 'cli-tests', 'skill-readers']
 dependsOn: ['cli']
 
+fileGroups:
+  checks:
+    - '**/*'
+    - '/apps/cli/README.md'
+    - '/apps/cli/CHANGELOG.md'
+    - '/apps/cli/docs/**/*'
+    - '/apps/cli/command-plugins/**/*'
+    - '/apps/cli/opencode/**/*'
+    - '/platform/cli-sources/test/fake-draft-client.ts'
+    - '/platform/cli-coord/test/sh-no-pr.ts'
+    - '/apps/ob-dashboard/serve.ts'
+    - '/apps/ob-dashboard/src/lib/{machine,timeline}.ts'
+    - '/apps/ob-dashboard/src/server/jasper/{signing-key.server,scoping-write}.ts'
+    - '/ops/{client,credentials,deploy,jobs,services}/**/*'
+    - '/platform/dashboard-kit/src/server/groups.ts'
+
 tasks:
   test:
-    inputs: &checks
-      - '**/*'
-      - '/apps/cli/README.md'
-      - '/apps/cli/CHANGELOG.md'
-      - '/apps/cli/docs/**/*'
-      - '/apps/cli/command-plugins/**/*'
-      - '/apps/cli/opencode/**/*'
-      - '/platform/cli-sources/test/fake-draft-client.ts'
-      - '/platform/cli-coord/test/sh-no-pr.ts'
-      - '/apps/ob-dashboard/serve.ts'
-      - '/apps/ob-dashboard/src/lib/{machine,timeline}.ts'
-      - '/apps/ob-dashboard/src/server/jasper/{signing-key.server,scoping-write}.ts'
-      - '/ops/{client,credentials,deploy,jobs,services}/**/*'
-      - '/platform/dashboard-kit/src/server/groups.ts'
-    script: 'bun test ./ ${OB_TEST_REPORT_DIR:+--reporter=junit --reporter-outfile=$OB_TEST_REPORT_DIR/cli-core.xml}'
+    inputs: []
+    deps: [test-main, test-skills, test-tools]
+  test-main:
+    inputs: ['@group(checks)']
+  test-skills:
+    inputs:
+      - '/skills/*/SKILL.md'
+      - '/skills/*/agents/openai.yaml'
+  test-tools:
+    extends: test-main
+    command: 'bun ../../scripts/skill-test-groups.ts tools'
+    options:
+      mergeArgs: replace
+    inputs:
+      - '/skills/ob-skeptical-review/review-leg.ts'
+      - '/skills/ob-babysit-pr/scripts/pr-wait'
+      - '/skills/ob-spinoff/mac-flake-box'
   lint:
-    inputs: *checks
+    inputs: &static
+      - '@group(checks)'
+      - '/skills/ob-skeptical-review/review-leg.ts'
   typecheck:
-    inputs: *checks
+    inputs: *static
     command: 'bunx tsc --noEmit'

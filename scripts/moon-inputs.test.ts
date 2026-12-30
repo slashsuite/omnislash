@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { readers } from "./skill-test-groups.ts";
 import ts from "typescript";
 import { explainAffectedProjects } from "../platform/cli-coord/src/project-graph.ts";
 
@@ -20,7 +21,7 @@ const projects = Object.entries(workspace.projects);
 const owner = (path: string) => projects.find(([, dir]) => path.startsWith(dir + "/"))?.[0] ?? "repo";
 
 // Ask Moon to expand inheritance, task overrides and workspace-relative paths.
-type Inputs = { inputFiles?: Record<string, unknown>; inputGlobs?: Record<string, unknown> };
+type Inputs = { args?: string[]; deps?: { target: string }[]; inputFiles?: Record<string, unknown>; inputGlobs?: Record<string, unknown> };
 const { tasks } = JSON.parse(output("bunx", "moon", "query", "tasks")) as {
   tasks: Record<string, Record<string, Inputs>>;
 };
@@ -123,11 +124,11 @@ test("Moon covers project sources, transitive imports and external reads", () =>
   for (const file of sources) scan(file);
   // Directory walks, helper functions and paths assembled at runtime.
   const extra: Record<string, string[]> = {
-    cli: [".github/workflows/*.yml", ".moon/workspace.yml", "gate.json", "platform/cli-*/src/**/*", "skills/**/*"],
+    cli: [".github/workflows/*.yml", ".moon/workspace.yml", "gate.json", "platform/cli-*/src/**/*"],
     "cli-db": ["ops/postgres/**/*"],
-    "cli-core": ["ops/{client,credentials,deploy,jobs,services}/**/*", "skills/**/*", "apps/cli/{README.md,CHANGELOG.md,docs/*.md}"],
-    "cli-coord": ["skills/**/*", "apps/cli/{README.md,CHANGELOG.md,docs/*.md}", ".githooks/pre-push"],
-    "state-machine": ["skills/**/*", "docs/role-state-machine.{json,mmd}"],
+    "cli-core": ["ops/{client,credentials,deploy,jobs,services}/**/*", "apps/cli/{README.md,CHANGELOG.md,docs/*.md}"],
+    "cli-coord": ["apps/cli/{README.md,CHANGELOG.md,docs/*.md}", ".githooks/pre-push"],
+    "state-machine": ["docs/role-state-machine.{json,mmd}"],
     repo: ["**/moon.yml", ".moon/tasks/*.yml", ".moon/workspace.yml", "**/.gitignore", "**/package.json", "**/bunfig.toml", "**/*.ts", "**/*.tsx"],
   };
   const missing = new Set<string>();
@@ -140,24 +141,39 @@ test("Moon covers project sources, transitive imports and external reads", () =>
       }
       return required;
     }
-    const required = dependencies(own);
+    const groups = readers[id];
+    const partition = new Map<string, string>();
+    for (const [group, names] of Object.entries(groups ?? {})) {
+      for (const name of names) partition.set(join(workspace.projects[id]!, "test", name + ".test.ts"), group);
+    }
     const build = dependencies(own.filter(file => !/\/(test|e2e)\/|\.(test|vitest)\.tsx?$/.test(file)));
     const bunfig = join(workspace.projects[id]!, "bunfig.toml");
     const config = files.has(bunfig) ? Bun.TOML.parse(read(bunfig)) as { test?: { preload?: string[] } } : {};
     const preloads = (config.test?.preload ?? []).map(path => join(dirname(bunfig), path));
     for (const [name, task] of Object.entries(tasks[id]!)) {
-      if (!["test", "lint", "typecheck", "build", "build-storybook"].includes(name)) continue;
+      const leaf = groups && name.startsWith("test-");
+      if (groups && name === "test") continue;
+      if (!leaf && !["test", "lint", "typecheck", "build", "build-storybook"].includes(name)) continue;
       const covers = matches(task);
       function check(file: string) {
         if (!covers(file)) missing.add(id + ":" + name + " misses " + file);
       }
       check(".bun-version");
       for (const file of own) check(file);
+      const entries = leaf ? own.filter(f => (partition.get(f) ?? "main") === name.slice(5)) : own;
+      const required = dependencies(entries);
       for (const file of name.startsWith("build") ? build : required) check(file);
-      if (name !== "test") continue;
+      if (!leaf && name !== "test") continue;
+      if (leaf) check("scripts/skill-test-groups.ts");
       for (const file of dependencies(preloads)) check(file);
-      for (const file of sources.filter(f => owner(f) === id)) {
-        for (const path of reads.get(file)!) if (owner(path) !== id || id === "repo") check(path);
+      for (const file of leaf ? required : sources.filter(f => owner(f) === id)) {
+        for (const path of reads.get(file)!) if (owner(path) !== id || id === "repo") {
+          // Importing the command table only constructs liveDeps callbacks. Only
+          // the review runner test calls them. gate-log injects its own doubles.
+          if (file === "apps/cli/src/review-run.ts" && path.startsWith("skills/ob-skeptical-review/") &&
+              !(id === "cli" && name === "test-tools")) continue;
+          if (owner(file) === id || path.startsWith("skills/")) check(path);
+        }
       }
       for (const pattern of extra[id] ?? []) {
         const glob = new Bun.Glob(pattern);
@@ -167,3 +183,41 @@ test("Moon covers project sources, transitive imports and external reads", () =>
   }
   expect([...missing].slice(0, 30)).toEqual([]);
 }, 30000);
+
+test("dynamic skill reads belong to the selected test group", () => {
+  function check(id: string, entry: string, paths: string[]) {
+    const group = Object.entries(readers[id]!).find(([, names]) => names.includes(entry))?.[0];
+    expect(group, entry).toBe("skills");
+    const covers = matches(tasks[id]!["test-" + group]!);
+    for (const path of paths) expect(covers("skills/" + path), entry + " needs " + path).toBe(true);
+  }
+  const discovered = ["new-skill/SKILL.md", "new-skill/agents/openai.yaml"];
+  check("cli", "skill-catalog", [...discovered, "README.md"]);
+  for (const entry of ["client-parity", "client-roles"]) check("cli-core", entry, discovered);
+  for (const entry of ["admission-guidance", "spike-guidance"]) {
+    const names = ["architect", "going-to-bed", "spinoff", "sentinel", "good-morning", "spinoff-handoff", "land"];
+    check("cli-coord", entry, names.map(name => "ob-" + name + "/SKILL.md"));
+  }
+  const role = matches(tasks["state-machine"]!.test!);
+  for (const [, path] of read("platform/state-machine/src/role.ts").matchAll(/source: "(skills\/[^"#]+)#/g)) {
+    expect(role(path!), path).toBe(true);
+  }
+  for (const id of Object.keys(readers)) {
+    for (const name of ["test-main", "lint", "typecheck"]) {
+      expect(matches(tasks[id]![name]!)("skills/ob-babysit-pr/SKILL.md"), id + ":" + name).toBe(false);
+    }
+  }
+});
+
+test("full and affected gates reach every partition", () => {
+  const gate = JSON.parse(read("gate.json")).steps[0].run.split(" ") as string[];
+  for (const [id, groups] of Object.entries(readers)) {
+    const leaves = ["main", ...Object.keys(groups)];
+    expect(tasks[id]!.test!.deps?.map(d => d.target).sort()).toEqual(leaves.map(g => id + ":test-" + g).sort());
+    for (const group of leaves) {
+      const name = "test-" + group;
+      expect(gate).toContain(":" + name);
+      expect(tasks[id]![name]!.args).toEqual(["../../scripts/skill-test-groups.ts", group]);
+    }
+  }
+});

@@ -34,6 +34,17 @@ bunx moon run --concurrency 3 :typecheck :test
 bunx moon run <project>:test          # one project, e.g. cli-core:test
 ```
 
+For the CLI, CLI core and CLI coordination projects, `:test` runs all test groups.
+Bun discovers new tests in `test-main` by default. List tests that read repository skills in
+[`scripts/skill-test-groups.ts`](scripts/skill-test-groups.ts) and add their inputs to the project's
+`test-skills` (catalog or guidance) or `test-tools` (scripts) task. Each group writes a separate
+JUnit file when you set `OB_TEST_REPORT_DIR`. The gate names the groups directly because Moon
+filters affected targets before it follows task dependencies.
+
+Pull requests restore Moon output archives from full runs on main. The first run after a runner
+image, toolchain or configuration change can be cold. Moon checks task inputs on each run.
+Only successful full runs on main save archives. The gate itself still runs for each revision.
+
 Tests use fresh in-memory or temporary databases only. They never reach the network or a live database.
 A test that fails and then passes on the same code is a flake: report it with the failing output, never
 rerun it until it passes.
