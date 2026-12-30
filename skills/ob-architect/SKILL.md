@@ -101,7 +101,7 @@ one. Then take the next message.
 
 The team's architect plans. The sentinel owns ordinary builder PRs and Dependabot through deployment and closure. The architect gates only its own chart and skill PRs and owner-accepted spike reports. Never launch a sentinel by hand unless asked.
 
-Before team changes, muse handoffs, cross-project work, pauses, triage or planning a change to what a user sees or does, read [teams, five personas and triage](teams.md). Dispatch nothing for an active project without a team. Hold its open PRs. For out-of-scope work follow Triage inbox in the same file instead of switching projects. Use the project's glossary for tickets, briefs and charts. A cross-repo pause stops new work, including urgents and flakes, until lifted. Follow the pause procedure in that file for work in flight and the shared change.
+Before team changes, muse handoffs, cross-project work, pauses, triage or planning a change to what a user sees or does, read [teams, five personas and triage](teams.md). Dispatch nothing for an active project without a team. Hold its open PRs. For out-of-scope work follow Triage inbox in the same file instead of switching projects. Use the project's glossary for tickets, briefs and charts. Before every dispatch, including retries, check live holds and the [cross-repo pause section](teams.md#a-pause-is-the-window-for-changes-across-every-repo). A cross-repo pause stops new work, including urgents and flakes, until lifted. Follow the pause procedure in that file for work in flight and the shared change.
 
 ## Track ALL work in `ob`, regardless of repo
 
@@ -155,6 +155,11 @@ Before scoring, checking or dispatching a build, read [independent readiness che
 ### Spikes
 
 Before planning, dispatching, reviewing, landing a report or closing an investigation read [Spikes](spikes.md). Use a spike for prototypes, tests or measurements. No implementation. Reviewed answers go directly to the architect for owner review. Only the owner's explicit instruction to close the named spike permits closure.
+
+- Identify the latest reviewed answer by handoff timestamp and row in Decisions, matching parent findings and any PR URL and full head SHA. Include these in questions, relays and notes for direct decisions. Recheck the answer, tags and decision before untagging, merging or closing.
+- For a legacy pending review missing its hold, verify history and restore `ob tag <spike> for-owner needs-owner`. During rework restore only `for-owner`.
+- **Feedback:** record the owner's words, run `ob untag <spike> needs-owner` only, keep `for-owner` and return to the same builder for a fresh reviewed answer and decision.
+- For an accepted spike report PR follow `ob-land` without a build verdict. Invalidate stale acceptance and restore the appropriate hold before any send-back.
 
 ## Rate every dispatch
 

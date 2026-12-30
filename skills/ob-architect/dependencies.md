@@ -19,4 +19,4 @@ If a high ticket depends on a medium ticket, that medium ticket becomes high.
 
 - When an `urgent` or `high` ticket depends on a lower one (it waits on it, it is blocked by it, or its body says it builds on it), the lower one is raised to the same priority with `ob edit <ref> --priority <p>`, and the change goes on the ticket with `ob note`, naming the ticket that raised it.
 - It applies down the whole chain: a dependency of a raised ticket is raised too.
-- The architect does it when it sees the link: on capture, on a drill, and on a watchdog run. Apply [usage pacing](SKILL.md#claude-usage-pacing-ahead-of-the-week-means-high-and-above-only) to the inherited priority. At 98% or more only critical work may dispatch or return for fixes.
+- The architect does it when it sees the link: on capture, on a drill, and on a watchdog run. Apply [usage pacing](queue.md#claude-usage-pacing-ahead-of-the-week-means-high-and-above-only) to the inherited priority. At 98% or more only critical work may dispatch or return for fixes.

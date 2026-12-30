@@ -48,7 +48,7 @@ Keep two sections in `design.md`.
 
 A tiny idea has one visible stage, no new or changed screen and no change to services, stores, integrations or data flows. For a tiny idea, keep the record and show the written design. Skip the diagrams, mock-ups and review. Check the scope again when the idea changes.
 
-For every other idea load [ob-visuals](../ob-visuals/SKILL.md) and use its complete design sequence in this exploration's folder. Show the overview and stage flows, then the sequences, applicable architecture and changed screens. Ask one question per diagram set and one per mock-up. Record the answer before continuing and show each revision again. If a required view cannot be shown, resolve that gap before review or confirmation.
+For every other idea load [ob-visuals](../ob-visuals/SKILL.md) and use its complete design sequence in this exploration's folder. Show the overview and stage flows, then the sequences, applicable architecture and changed screens. Ask one question for the overview and its subcharts together, one for all sequence diagrams together, one for the architecture diagram when applicable and one per mock-up. Record the answer before continuing and show each revision again. If a required view cannot be shown, resolve that gap before review or confirmation.
 
 ## Get an independent review
 
