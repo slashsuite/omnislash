@@ -50,6 +50,7 @@ import { isDemoEnd } from "../../../../platform/cli-coord/src/spinoff-demo.ts";
 import {
   PAST_THE_END,
   T3Client,
+  supportsOpenThreads,
   T3Error,
   T3_LIVE_STATUSES,
   isT3ThreadStatus,
@@ -98,6 +99,7 @@ export interface T3Seam {
     projectId?: string;
     titleContains?: string;
     settled?: boolean;
+    archived?: boolean;
     statuses?: string[];
     includeSubagents?: boolean;
     limit?: number;
@@ -151,7 +153,10 @@ export async function connectedT3Seam(signal?: AbortSignal): Promise<T3Seam> {
     scheduledTasks: (projectId) => client.scheduledTasks(projectId),
     capabilities: (search) => client.capabilities(search),
     list: (opts, signal) => client.list(opts, signal),
-    supportsGrouping: async signal => (await client.tools(signal)).some(tool => tool.name === "t3_thread_group"),
+    supportsGrouping: async signal => {
+      const tools = await client.tools(signal);
+      return supportsOpenThreads(tools) && tools.some(tool => tool.name === "t3_thread_group");
+    },
     group: (id, group, signal) => client.group(id, group, signal),
     launchByRequest: (id, signal) => client.launchByRequest(id, signal),
     read: (threadId, opts, signal) =>

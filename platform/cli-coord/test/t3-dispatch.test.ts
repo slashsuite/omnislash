@@ -171,7 +171,7 @@ function fakeT3(
         const filtered = threads
           .filter((t) => (o.settled === false ? !t.settled : true))
           .filter((t) => (o.titleContains ? t.title.includes(o.titleContains) : true));
-        return { projectId: o.projectId ?? PROJECT_ID, threads: filtered.map((t) => ({ ...("group" in t ? { group: t.group } : {}), threadId: t.threadId, projectId: t.projectId, title: t.title, status: t.status, latestRunId: t.latestRunId, providerInstanceId: t.providerInstanceId, model: t.model, settled: t.settled, parentThreadId: null })), nextCursor: null };
+        return { projectId: o.projectId ?? PROJECT_ID, total: filtered.length, threads: filtered.map((t) => ({ ...("group" in t ? { group: t.group } : {}), threadId: t.threadId, projectId: t.projectId, title: t.title, status: t.status, latestRunId: t.latestRunId, providerInstanceId: t.providerInstanceId, model: t.model, settled: t.settled, parentThreadId: null })), nextCursor: null };
       },
       read: async (threadId): Promise<T3ThreadRead> => {
         calls.read++;
@@ -552,6 +552,7 @@ describe("t3 dispatch — launch + idempotent retry (1120)", () => {
       await setConfig(db, "repo_checkouts", JSON.stringify({ omnislash: repo }));
       const fake = fakeT3({ repoPath: repo });
       const groups: string[] = [];
+      const scans: Parameters<T3Seam["list"]>[0][] = [];
       const { row } = await enqueueSpinoff(db, { ticketRef: "1120", repo, branch: "1120", mode: "interactive", brief: "task", launcher: "t3" });
       const previous = threadOf({ threadId: "t3-1", title: "1120", worktreePath: worktree, model: "claude-sonnet-5-5" });
       if (recovery === "manual" || recovery === "request") fake.threads.push(previous);
@@ -562,6 +563,10 @@ describe("t3 dispatch — launch + idempotent retry (1120)", () => {
           const result = await launch(input);
           if (recovery.startsWith("timeout")) throw t3Timeout("t3_thread_launch", 100, 100);
           return result;
+        },
+        list: async opts => {
+          if (opts.allProjects) scans.push(opts);
+          return fake.seam.list(opts);
         },
         launchByRequest: async key => recovery.includes("request") && key === clientRequestIdFor(row.id) ? "t3-1" : null,
         group: async (id, group) => {
@@ -574,6 +579,7 @@ describe("t3 dispatch — launch + idempotent retry (1120)", () => {
       expect(res.failed).toEqual([]);
       expect(res.launched).toEqual(["1120"]);
       expect((await listSpinoffs(db))[0]?.t3_thread_id).toBe("t3-1");
+      for (const scan of scans) expect(scan).toEqual({ allProjects: true, archived: false, settled: false, cursor: 0, limit: 100 });
       expect(groups).toEqual(recovery === "manual" || recovery === "timeout" ? [] : ["t3-1/omnislash/t3-1"]);
       expect(fake.calls.launch).toBe(recovery === "request" || recovery === "manual" ? 0 : 1);
       db.close();

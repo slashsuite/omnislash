@@ -12,7 +12,7 @@ duplicates a higher layer is cut) is [`ob-new-project/STANDARD-STACK.md`](../ob-
 "Tests: four layers"; this skill applies it to UI, adds the visual layer, and says how UI tests are
 written and run. A repo's `AGENTS.md` (`ob project rules <project>`) names its commands and may add
 rules; it never loosens these. They govern committed tests; a throwaway probe that checks one change by
-hand (`ob-verify-an-auth-gated-page-without-oauth`) is not a test and follows its own skill.
+hand does not count as a committed test.
 
 A UI test is **a user's eyes and hands with a stopwatch taken away**: it finds things the way a user
 does, waits on what the user would wait on, and starts from a world it built itself. It proves
@@ -214,8 +214,7 @@ marker (below), or the response a step depends on (`page.waitForResponse`). Fixe
   see each other's; a global reset (`POST /__reset` in `beforeEach`) is safe only under `workers: 1`.
 - `test.describe.serial` and tests that restore rows for the next test are a sign of shared state: give
   each test its own rows instead.
-- Sign-in is a `setup` project that saves `storageState` (or seeds a session row, see
-  `ob-verify-an-auth-gated-page-without-oauth`), never a test-mode auth bypass in the app. A journey
+- Sign-in is a `setup` project that saves `storageState` (or seeds a session row), never a test-mode auth bypass in the app. A journey
   test starts signed in and never drives the sign-in form, not even against a stubbed provider; the
   setup project is the one place sign-in runs (against a stubbed provider it is also the sign-in
   flow's test).

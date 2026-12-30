@@ -194,7 +194,7 @@ export const POSTGRES_SERVABLE_COMMANDS: ReadonlySet<string> = new Set([
 	"rm",
 	"state",
 	"triage",
-	// 337 pass 7: `ob brief`, the work-state read the /ob-slack-triage skill is built on. Ported here: the
+	// 337 pass 7: `ob brief`, the work-state read. Ported here: the
 	// event feed, the pr_synced ticket map, the linear_ref lookup and the in-flight grouping,
 	// on top of inFlightPrsFor.
 	// TWO of its reads had NO ORDER BY at all -- the epic member list and the in-flight item list. SQLite

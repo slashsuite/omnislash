@@ -12,8 +12,8 @@ import { inFlightPrsFor, type InFlightPr, type PrState } from "./status.ts";
 
 // ob brief (138 Part A): assemble the WORK-STATE material for a topic so a reply to a
 // "what's the status of X / where's your work on Y" question can be drafted specifically and
-// accurately. It reports facts from the tracker — it never drafts prose. Consumed by the
-// /ob-slack-triage skill (--json) but usable standalone (text). Two forms:
+// accurately. It reports facts from the tracker — it never drafts prose. Use --json for
+// structured output or read the default text. Two forms:
 //   ob brief <id>        — a single item (local id or linear_ref) + its links/events
 //   ob brief --in-flight — everything in flight: open PRs by state + open items
 
