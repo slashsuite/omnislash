@@ -139,13 +139,14 @@ test("Home renders when optional account details are unavailable", async ({ page
   await openPage(page, "/");
   await expect(card(page, "Focus")).toBeVisible();
   const nav = await pagesNav(page, info);
-  await nav.getByRole("button", { name: "Account Lookup failed" }).click();
+  await expect(nav.getByText("Error", { exact: true })).toBeVisible();
+  await nav.getByRole("button", { name: "Account Lookup failed · Retry" }).click();
   await expect(nav.getByRole("link", { name: "All projects" })).toHaveAttribute("href", "/projects");
   await expect(nav.getByRole("link", { name: "Machine" })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Sign in" })).toHaveCount(0);
   await expect(nav.getByText("We couldn’t check your account.")).toBeVisible();
   await page.unroute("**/_serverFn/**");
-  await nav.getByRole("button", { name: "Retry" }).click();
+  await nav.getByRole("button", { name: "Retry", exact: true }).click();
   await expect(nav.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/projects/sign-in");
   await expect(nav.getByRole("radio", { name: "Test" })).toHaveCount(0);
 });

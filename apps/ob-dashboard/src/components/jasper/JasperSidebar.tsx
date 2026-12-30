@@ -51,7 +51,7 @@ export function ProjectAccount({ person, settings, retry }: {
     />
   );
   if (retry) return (
-    <AppShellAccount status="Lookup failed" settings={settings}
+    <AppShellAccount status="Lookup failed · Retry" settings={settings}
       action={
         <Stack gap="xs">
           <Caption>We couldn’t check your account.</Caption>
@@ -61,7 +61,12 @@ export function ProjectAccount({ person, settings, retry }: {
   );
   if (person === null) return (
     <AppShellAccount status="Signed out · Sign in" settings={settings}
-      action={<Button href="/projects/sign-in">Sign in</Button>} />
+      action={
+        <Stack gap="xs">
+          <Caption>Sign in to access Projects.</Caption>
+          <Button href="/projects/sign-in">Sign in</Button>
+        </Stack>
+      } />
   );
   return <AppShellAccount status="Checking account" settings={settings} action={<span role="status">Checking account…</span>} />;
 }

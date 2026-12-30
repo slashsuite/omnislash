@@ -1,5 +1,5 @@
 import { useMatches, useNavigate, useRouterState } from "@tanstack/react-router";
-import { AppShell, AppShellBrand, Caption, Show, LinkProvider, type LinkAdapterProps, Pill, Select } from "@slashsuite/ui-react";
+import { AppShell, AppShellBrand, Caption, Cluster, LinkProvider, type LinkAdapterProps, Pill, Select } from "@slashsuite/ui-react";
 import { createContext, useContext, type ChangeEvent, type ReactNode, useEffect, useSyncExternalStore } from "react";
 import { LiveBadge } from "../../../../platform/dashboard-kit/src/components/LiveBadge.tsx";
 import type { ProjectGroup } from "../../../../platform/dashboard-kit/src/server/groups.ts";
@@ -134,7 +134,7 @@ export function ObFrame({ children, groups, session, retry }: {
             <LiveBadge />
           </>}
           sidenavHeader={
-            <Select aria-label="Team" width="full" size="md" value={selectedTeam} onChange={onTeamChange}
+            <Select aria-label="Team" width="full" size={{ base: "md", md: "sm" }} value={selectedTeam} onChange={onTeamChange}
               items={[{ value: ALL_TEAMS, label: "All teams" }, ...teams]} />
           }
           sidenav={[
@@ -143,7 +143,10 @@ export function ObFrame({ children, groups, session, retry }: {
               items: projectLinks(workspace ?? { path: pathname, test: false }) },
           ]}
           sidenavFooter={<>
-            {activeSetting && <Show below="lg"><Caption>Settings · {activeSetting.label}</Caption></Show>}
+            <Cluster gap="xs">
+              <Caption>{activeSetting ? `Settings · ${activeSetting.label}` : "Settings"}</Caption>
+              {retry && <Pill tone="warn" dot>Error</Pill>}
+            </Cluster>
             <ProjectAccount person={person} retry={retry} settings={{ label: "Settings", items: settings }} />
           </>}
         >

@@ -207,7 +207,7 @@ test("the account footer opens Settings and returns focus on dismissal", async (
   const menu = await pagesNav(page, info);
   const trigger = menu.getByRole("button", { name: "Account Staff staff@example.test, Settings, Tokens" });
   await expect(trigger).toBeInViewport({ ratio: 1 });
-  if (phone) await expect(menu.getByText("Settings · Tokens")).toBeVisible();
+  await expect(menu.getByText("Settings · Tokens")).toBeVisible();
   const request = menu.getByRole("link", { name: "New request" });
   await expect(request).toBeInViewport({ ratio: 1 });
   const panel = menu.getByRole("dialog", { name: "Account" });
