@@ -1,6 +1,6 @@
 ---
 name: ob-good-morning
-description: "Morning catch-up across every architect. Gathers what each architect shipped and everything it left for the owner overnight (or while they were away), shows one short digest, then walks every open item one question at a time and sends each answer back to the architect that asked, so the owner never has to visit architect threads one by one. It is step 3 of ob-morning-planning, which the owner runs on good morning. Use it alone when they say I'm back, morning review, catch me up, what needs me, or run /ob-good-morning. Runs in any thread; it routes answers and never does the architects' work itself."
+description: "Morning catch-up across every architect. Gathers what each architect shipped and everything it left for the owner overnight (or while they were away), shows a digest, then walks every open item one question at a time and sends each answer back to the architect that asked, so the owner never has to visit architect threads one by one. It is step 3 of ob-morning-planning, which the owner runs on good morning. Use it alone when they say I'm back, morning review, catch me up, what needs me, or run /ob-good-morning. Runs in any thread; it routes answers and never does the architects' work itself."
 ---
 
 **Ticket links.** In user-facing text, link every ticket mention, including repeats, table entries and both ends of a range. Show only the full ticket key. For ob, replace both REF tokens in `[REF](https://omnislash.madangryscientist.com:5070/tickets/REF)`. For other trackers use the ticket’s own URL. Preserve literal commands and code.
@@ -12,8 +12,6 @@ After a night away, every report and everything that needs the owner should be a
 Good morning is step 3 of `ob-morning-planning`, the owner's one planning thread for the day, which then builds the day plan across every team. When the owner says good morning, run morning planning. Run good morning alone only when the owner asks for a catch-up and nothing else.
 
 This thread is a switchboard. It reads, asks and routes. It does not land, dispatch, deploy, send anything external or change code: each answer goes back to the architect that owns the item, and that architect acts on it. Run it in a fresh thread from anywhere (in an architect thread only when today's focus is already set, so step 0 is skipped); it needs only `ob` and the T3 tools.
-
-Never use an em dash or an en dash in anything this skill writes (questions, notes, messages).
 
 ## 0. Set today's focus
 
@@ -27,7 +25,7 @@ Never use an em dash or an en dash in anything this skill writes (questions, not
 2. **Yesterday's unfinished focus tickets.** First run step 1b on each open ticket that carries the `focus:<user>` tag. A shipped one is not offered: untag it and list it for its architect to close (inside morning planning, keep the list for its step 4; alone, with `ob send`). Then, if any open ticket still carries the `focus:<user>` tag (`ob list --open --tag focus:<user>`) and the owner kept yesterday's focus, first ask once whether to keep all of them; go ticket by ticket only on a no. Otherwise ask through `AskUserQuestion` with `multiSelect` (up to three tickets a question, plus "None of these", and as many questions as it takes) which to keep. Each one not kept loses the tag (`ob untag <ref> focus:<user>`).
 3. **Tag the obvious,** after step 1b on each: never tag a shipped ticket. `ob tag <ref> focus:<user>` on every ticket the owner named and every open ticket across `ob project list` that clearly fits the focus (`ob search <words>`, `ob list --open --by priority`). Keep it light: no per-team walk, no ticket that only might fit. The rest is added during the day.
 4. **Record it where every machine reads it.** Close yesterday's focus item (`ob close <ref> --note "superseded by <date>'s focus"`; also close any open `day-theme` item), then `ob add "Focus for <YYYY-MM-DD>: <focus>" --project <your main project> --tag day-focus:<user> --body "Owner, <YYYY-MM-DD>: <their words>. Tickets tagged this morning: <refs>."`.
-5. **Tell every architect at once.** For each team in `ob t3 team list`, `ob send <team> architect --body-file <file>`, which stores it in the architect's inbox and queues it into the open run, or starts a run whose brief lists it: `Today's focus (<date>, <ref>): <focus>. Your tickets in it: <refs, or none>. Work only tickets in a user's focus (this one: ob list --open --tag focus:<user>), plus any critical, urgent or flake. To add one, ask the owner with the question tool and tag it focus:<user> on their yes.` A send that exits 1 (T3 unreachable, or the run is open on another machine) leaves the message stored and unread; name that team in the closing table. Inside morning planning, skip this send: morning planning sends the focus with the day plan in its step 5.
+5. **Tell every architect at once.** For each team in `ob t3 team list`, `ob send <team> architect --body-file <file>`, which stores it in the architect's inbox and queues it into the open run, or starts a run whose brief lists it: `Today's focus (<date>, <ref>): <focus>. Your tickets in it: <refs, or none>. Work only tickets in a user's focus (this one: ob list --open --tag focus:<user>), plus any critical, urgent or flake. To add one, ask the owner with the question tool and tag it focus:<user> on their yes.` A send that exits 1 (T3 unreachable, or the run is open on another machine) leaves the message stored and unread; name that team in the closing report. Inside morning planning, skip this send: morning planning sends the focus with the day plan in its step 5.
 
 **Tomorrow's focus, given the evening before.** When the owner names tomorrow's focus in any thread, that thread records it: `ob add "Focus for <tomorrow>: <focus>" --project <your main project> --tag next-focus:<user> --body "Owner, <date>: <their words>."`. Good morning reads `ob list --open --tag next-focus:<user>`, offers it in step 1, and closes it once the day's focus is recorded.
 
@@ -79,10 +77,10 @@ An item that needs no decision (pure information: "this ticket stays open until 
 
 ## 3. Show the digest
 
-One message, short, before the first question of step 4:
+One message before the first question of step 4:
 
-- When the owner was away more than one night (a weekend), first one line per day report from the last good morning on, that day included (the date of the `day-focus` item closed in step 0): its date, ref, shipped count and usage total, so they can open any with `ob show <ref>`.
-- Per architect, one line: what shipped overnight (refs, not prose) and how many items wait on the owner.
+- When the owner was away more than one night (a weekend), include each day report from the last good morning on, that day included (the date of the `day-focus` item closed in step 0): its date, ref, shipped count and usage total, so they can open any with `ob show <ref>`.
+- For each architect include the refs shipped overnight and how many items wait on the owner.
 - Anything already pushed to the owner's phone overnight, so they know it is covered here.
 - The order you will ask in: anything urgent or blocking a builder first, then decisions that unblock queued work, then reviews and taste calls (a spike acceptance counts as a review), then housekeeping. Within a level, the oldest first.
 
@@ -104,7 +102,7 @@ As soon as an answer comes back, before the next question:
 
 1. `ob note <ref> "Owner, <YYYY-MM-DD>: <their answer, in their words where they gave words>"`.
 2. `ob untag <ref> needs-owner` (a "Later" keeps the tag and gets no note). For a spike, see the spike answers below.
-3. Tell the owning team's architect with `ob send <team> architect --body-file <file>`, one message: `The owner answered <ref> (<title>): <answer>. The note is on the ticket; act on it.` For a spike, `<answer>` starts with `accepted:`, `dropped:` or `feedback:` (`… (<title>): feedback: <their words>.`). ob stores it in the architect's inbox and queues it into the open run, or starts a run whose brief lists it, so a run that ended since the item was written does not matter. The item block's `Architect:` slug (`architect-<team>`) names the team; never send to its thread id. If the send exits 1 (T3 unreachable, or the run is open on another machine), the message stays stored and unread and the note on the ticket stands; say so in the closing table.
+3. Tell the owning team's architect with `ob send <team> architect --body-file <file>`, one message: `The owner answered <ref> (<title>): <answer>. The note is on the ticket; act on it.` For a spike, `<answer>` starts with `accepted:`, `dropped:` or `feedback:` (`… (<title>): feedback: <their words>.`). ob stores it in the architect's inbox and queues it into the open run, or starts a run whose brief lists it, so a run that ended since the item was written does not matter. The item block's `Architect:` slug (`architect-<team>`) names the team; never send to its thread id. If the send exits 1 (T3 unreachable, or the run is open on another machine), the message stays stored and unread and the note on the ticket stands; say so in the closing report.
 4. If the answer is yes to adding a ticket to today's focus, tag it here (`ob tag <ref> focus:<user>`) before you send the answer, so the day plan holds it.
 5. If the answer is "yes, land it" for a `needs-human` build, that is the owner's handoff: the architect runs `/ob-spinoff-handoff` with `--owner-yes` and the land. Do not run it here.
 
@@ -119,20 +117,15 @@ A new rule the owner gives while answering ("from now on…") goes in a skill or
 
 ## 6. Close
 
-When every item has an answer or a "Later", end with one table:
-
-| Project | Ticket | Question | Answer | Sent to |
-|---|---|---|---|---|
-
-Then a line for what is still open ("Later" items, anything an architect could not be reached for, spikes sent back with feedback, which keep `for-owner`, and every accepted or dropped spike still open, from `ob list --open --tag spike` and the decision in each one's `ob show <ref>`). Nothing else: no recap of the digest. Inside morning planning, this table closes good morning, and morning planning goes on to its step 4.
+Report the project, ticket, question, answer or "Later", and recipient for each item. Include what remains open ("Later" items, anything an architect could not be reached for, spikes sent back with feedback, which keep `for-owner`, and every accepted or dropped spike still open, from `ob list --open --tag spike` and the decision in each one's `ob show <ref>`). Inside morning planning, finish good morning and return to step 3b.
 
 ## Done when
 
-- Today's focus was asked first, is on an open `day-focus:<user>` item, yesterday's unfinished focus tickets were kept or untagged, the obvious tickets carry the `focus:<user>` tag, and every team's architect has it in its inbox (or the closing table says why not; inside morning planning, its step 5 sends it). Run alone on a day whose focus was already set, step 0 was skipped.
+- Today's focus was asked first, is on an open `day-focus:<user>` item, yesterday's unfinished focus tickets were kept or untagged, the obvious tickets carry the `focus:<user>` tag, and every team's architect has it in its inbox (or the closing report says why not; inside morning planning, its step 5 sends it). Run alone on a day whose focus was already set, step 0 was skipped.
 - Every open `needs-owner` ticket and every architect question found in step 1 has the owner's answer or a "Later", or was closed out in step 1b as already shipped.
 - No question offered an option that had already shipped.
-- Every answered item has its note, has lost its `needs-owner` tag, and its team's architect has the answer in its inbox (or the closing table says why not). A spike with feedback keeps `for-owner` until the owner accepts or drops it.
-- The closing table is the last message (inside morning planning, the last message of good morning).
+- Every answered item has its note, has lost its `needs-owner` tag, and its team's architect has the answer in its inbox (or the closing report says why not). A spike with feedback keeps `for-owner` until the owner accepts or drops it.
+- The closing report is the last message (inside morning planning, the last message of good morning).
 
 ## A refresher on an earlier day
 

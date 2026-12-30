@@ -36,9 +36,7 @@ Scale it to the ticket: a one-line copy fix may take a few lines, a cross-cuttin
 
 A person must understand the ticket without reading `## Drilled`. Put `## Summary` first in the body, above every other section. Keep the original ask; when it has no heading, put it under `## Ask` below the summary. Write the summary for someone who does not know the code.
 
-- At most 5 short sentences or bullets, in plain words.
 - Say what is wrong or wanted, what will change for the person who uses it, and anything the owner still has to decide.
-- No file paths, function names, commit ids or workflow jargon (drill, gate, spinoff, `go`). Where the ticket is about one of these, say what it does in plain words.
 - When the plan changes, or the owner answers a decision the summary lists, rewrite the summary and the affected sections in one body edit. An appended `ob note` alone is not enough.
 
 Write the summary before `ob spinoff check`. A later update still happens: it voids the `go`, so run Measure twice again before any new dispatch. A ticket that already has `## Drilled` but no summary gets one only when you next change its plan, in that same edit. When the owner asks about a drilled ticket that has no summary, put one in your reply only and leave the body unchanged.
