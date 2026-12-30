@@ -3,10 +3,11 @@ import type { Cluster } from "./cluster.ts";
 
 type Stage = "fixture" | "prefix" | "chain" | "insert" | "assert" | "cleanup" | "create" | "connect" |
   "register" | "close" | "drop" | "build" | "wait" | "acquire" | "reset" | "invalidate" | "release" |
-  "shutdown" | "stop" | "exit" | "signal" | "heartbeat" | "complete";
+  "drain" | "shutdown" | "stop" | "exit" | "signal" | "heartbeat" | "complete";
 type Result = "begin" | "end" | "error" | "connection" | "timeout";
-type Emit = (stage: Stage, result: Result, value?: number) => void;
+type Emit = (stage: Stage, result: Result, value?: number, span?: number) => void;
 let emit: Emit | undefined;
+let nextSpan = 0;
 let observedPid: number | undefined;
 
 function category(error: unknown): Result {
@@ -24,8 +25,9 @@ function idle(..._errors: unknown[]) {}
 
 export function begin(stage: Stage, value?: number, send = emit) {
   if (!send) return idle;
-  send(stage, "begin", value);
-  return (...errors: unknown[]) => send(stage, errors.length ? category(errors[0]) : "end", value);
+  const span = ++nextSpan;
+  send(stage, "begin", value, span);
+  return (...errors: unknown[]) => send(stage, errors.length ? category(errors[0]) : "end", value, span);
 }
 
 export function timed<T>(stage: Stage, work: () => Promise<T>, ordinal?: number, send = emit): Promise<T> {
@@ -76,9 +78,9 @@ export function observe(cluster?: Pick<Cluster, "pid" | "dir">): () => void {
         void Promise.resolve(sink.flush()).catch(close);
       } catch { close(); }
     };
-    const send: Emit = (stage, result, value) => {
+    const send: Emit = (stage, result, value, span) => {
       if (emit !== send || count++ >= 1024) return;
-      write([Math.round(performance.now() - start), stage, result, value]);
+      write([Math.round(performance.now() - start), stage, result, value, span]);
     };
     const pulse = setInterval(() => {
       if (performance.now() - start >= 32_000) close();
@@ -221,7 +223,7 @@ def sample():
     current = memory()
     out["memoryDeltaBytes"],out["oomDelta"],out["oomKillDelta"] = [
         a-b if a is not None and b is not None else None for a,b in zip(current,initial)]
-    out.update(end=elapsed(),pulse=pulse,events=list(events),lifecycle=life)
+    out.update(end=elapsed(),pulse=pulse,events=list(events),pending=list(pending.values())[:32],lifecycle=life)
     line = ("pg-stall "+json.dumps(out,separators=(",",":"))+"\n").encode()
     if len(line)>4096:
         return
@@ -242,12 +244,13 @@ def sample():
             pass
 
 def run():
-    global parent,boot,pid,root,summary,initial,pulse,events,life
+    global parent,boot,pid,root,summary,initial,pulse,events,pending,life
     parent,boot,pid,root,summary = json.loads(sys.stdin.buffer.readline(8192))
     if parent != os.getppid() or not -35 <= elapsed() < 5000:
         return
     initial = memory()
     events = collections.deque(maxlen=32)
+    pending = {}
     life = {}
     pulse = None
     # Bun sends TERM to test children on timeout. Keep only the already scheduled
@@ -259,10 +262,15 @@ def run():
         while os.getppid() == parent:
             line = sys.stdin.buffer.readline(256)
             if line:
-                at,stage,result,value = json.loads(line)
+                at,stage,result,value,span = json.loads(line)
                 if stage == "heartbeat":
                     pulse = at
                 else:
+                    # A timed-out body can still be pending after later leases cycle the history.
+                    if result == "begin":
+                        pending[span] = [at,stage,value]
+                    elif span is not None:
+                        pending.pop(span,None)
                     events.append([at,stage,result,value])
                     if stage in ("stop","exit","signal","complete"):
                         life[stage] = [at,value]

@@ -636,12 +636,17 @@ export function trackPgRelease(release: () => Promise<void>): () => void {
  */
 export async function releasePgLeases(): Promise<void> {
   let changed: unknown;
+  const drained = begin("drain");
   for (const release of Array.from(leased)) {
-    await timed("release", release).catch((err) => {
+    await release().catch((err) => {
       if (err instanceof PooledSchemaChanged) changed ??= err;
     });
   }
-  if (changed) throw changed;
+  if (changed) {
+    drained(changed);
+    throw changed;
+  }
+  drained();
 }
 
 /**

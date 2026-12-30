@@ -316,7 +316,7 @@ describe("pgDefaultParent (OB-2029)", () => {
 
 test("stage timing preserves results and exceptions without forwarding their contents", async () => {
   const events: unknown[][] = [];
-  const record = (...event: unknown[]) => events.push(event);
+  const record = (stage: string, result: string, ordinal?: number) => events.push([stage, result, ordinal]);
   const result = { data: "fixture canary" };
   expect(await timed("chain", async () => result, 8, record)).toBe(result);
   const failure = Object.assign(new Error("query canary"), { code: "ETIMEDOUT" });

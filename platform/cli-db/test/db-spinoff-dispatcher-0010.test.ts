@@ -67,8 +67,6 @@ describe("migration 0010 adds the dispatcher columns", () => {
   );
 });
 
-// Each journal entry opens one transaction, including entries already in the ledger.
-// Forward the original callback and transaction intact. The pass still sees the entire chain.
 function entries(sql: PgSql, pass: "prefix" | "chain"): PgSql {
   let ordinal = 0;
   return {
