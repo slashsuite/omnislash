@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { countersPath, emptyCounters } from "./world.ts";
 import { fileURLToPath } from "node:url";
-import { eq } from "../../cli/src/db/orm.ts";
+import { eq, sql } from "../../cli/src/db/orm.ts";
 import { createSidecar } from "../../cli/src/realtime.ts";
 import { provideStore } from "../provided-store.ts";
 import { createObHandler } from "../serve-handler.ts";
@@ -18,20 +18,49 @@ const scopedTables = new Set([
 ]);
 
 function testPredicate(table: string, sql: string, params: unknown[]) {
-  if (!scopedTables.has(table)) return false;
+  if (!scopedTables.has(table) || /\b(?:not|union|except|intersect)\b/i.test(sql)) return false;
   const parts = sql.split("?");
-  return params.some((value, index) => {
-    const before = parts[index] ?? "";
-    if (value === "test") return before.endsWith('"initiative"."workspace" = ');
-    if (typeof value !== "string" || !/(?:^|:)TEST-\d+(?:\/|$)/.test(value)) return false;
-    if (table === "event" && params[index - 1] === "release") {
-      return before.endsWith("collate binary = ") ||
-        (parts[index - 1]?.endsWith('scoping_json_match("event"."payload", ') && before === ", ");
+  if (table === "event") {
+    if (!sql.includes('from "event" where ') || !sql.includes('json_each(')) return false;
+    return params.some((value, index) => typeof value === "string" && /^TEST-\d+\/R\d+$/.test(value) &&
+      params[index - 1] === "release" && (parts[index]?.endsWith("collate binary = ") ||
+        (parts[index - 1]?.endsWith('scoping_json_match("event"."payload", ') && parts[index] === ", ")));
+  }
+  if (table === "held_input") {
+    if (!sql.includes('or substr("held_input"."target", 1, length(?)) = ?))')) return false;
+    const index = parts.findIndex(part => part.endsWith('"held_input"."target" = '));
+    const target = params[index];
+    return typeof target === "string" && /:TEST-\d+\/R\d+/.test(target) &&
+      params[index + 1] === target + ":" && params[index + 2] === target + ":";
+  }
+
+  // Accept only positive conjuncts in the outer WHERE. Scope in a projection,
+  // a subquery or one alternative of an OR does not constrain the result.
+  const start = sql.lastIndexOf(" where ");
+  if (start < 0) return false;
+  const where = sql.slice(start + 7).split(/ order by | group by | limit /)[0]!;
+  const clause = where.startsWith("(") && where.endsWith(")") ? where.slice(1, -1) : where;
+  let index = sql.slice(0, start).split("?").length - 1;
+  let scoped = false;
+  for (const term of clause.split(" and ")) {
+    const match = /^"([a-zA-Z_]+)"\."([a-z_]+)" (?:= \?|is null|in \(\?(?:, \?)*\))$/.exec(term);
+    if (!match) return false;
+    const end = index + term.split("?").length - 1;
+    const values = params.slice(index, end);
+    index = end;
+    if (!values.length) continue;
+    const [, source, field] = match;
+    if (source === "initiative" && field === "workspace") {
+      scoped = table === "initiative_release" && values.length === 1 && values[0] === "test" &&
+        sql.includes('inner join "initiative" on "initiative_release"."initiative_key" = "initiative"."key"');
+    } else if (["initiative", "initiative_key", "release_id", "snapshot_id"].includes(field!) ||
+      (source === "initiative" && field === "key") ||
+      (field === "id" && (source === "initiative_release" || source === "package_snapshot"))) {
+      if (!values.every(v => typeof v === "string" && /^TEST-\d+(?:\/|$)/.test(v))) return false;
+      scoped = true;
     }
-    if (table === "held_input") return before.endsWith('"held_input"."target" = ');
-    return /"(?:initiative|initiative_key|release_id|snapshot_id)" (?:= |in \()$/.test(before) ||
-      /"(?:initiative|initiative_release|package_snapshot)"\."(?:key|id)" = $/.test(before);
-  });
+  }
+  return scoped;
 }
 
 export async function serveStore(store: Store, port: number, domain: string) {
@@ -92,9 +121,10 @@ export async function serveStore(store: Store, port: number, domain: string) {
       trackers.has(first) && sql.endsWith('where "project"."id" = ?');
     const reference = table === "event" && first === "ob" && second === "reference_version" &&
       typeof doc === "string" && typeof owner === "string" && documents.get(doc) === owner && type === "reference" &&
-      sql.startsWith('select (select count(*) from "event" where ("event"."item_id" = "item"."id"') &&
+      sql.startsWith('select (select count(*) from "event" where ("event"."item_id" = "item"."id" and "event"."source" = ? and "event"."type" = ?)) ') &&
       sql.endsWith('from "item" where ("item"."id" = ? and "item"."project_id" = ? and "item"."type" = ?)');
     const scopeHistory = table === "event" && first === "jasper" && second === "scope.changed" && params.length > 2 &&
+      sql.endsWith(`where ("event"."source" = ? and "event"."type" = ? and "event"."item_id" in (${params.slice(2).map(() => "?").join(", ")}))`) &&
       params.slice(2).every(id => typeof id === "string" && store.sqlite?.query(
         "select 1 from planning_detail d join initiative i on i.key = d.initiative where d.item_id = ? and i.workspace = 'test' and d.kind = 'scope'",
       ).get(id));
@@ -139,6 +169,10 @@ export async function serveStore(store: Store, port: number, domain: string) {
             for (const name of ["test", "TEST-1"]) {
               await store.q.query.scheduledJob.findFirst({ columns: { id: true }, where: (job, { ne }) => ne(job.name, name) });
             }
+            const i = store.t.initiative;
+            const live = await store.q.select({ workspace: i.workspace }).from(i)
+              .where(sql`not (${eq(i.workspace, "test")})`).limit(1);
+            if (live[0]?.workspace !== "live") throw new Error("Missing Live control");
             await store.q.update(jobs).set({ name: "unused" }).where(eq(jobs.name, "missing-fixture-job"));
           });
         }
