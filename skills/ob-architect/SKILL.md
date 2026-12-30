@@ -359,7 +359,7 @@ Before any launch or retry, read [complexity and effort](rate.md). Apply the act
 
 ## Model trial
 
-Single builds are the default. Before any owner-requested trial or work on an existing pair read [blind trial procedure](trial.md). Until scoring, this overrides all launch, status, recovery and reporting steps that would reveal a model. Keep launch output away from the blind scorer. If a coordinator saw a model, use an independent scorer with only the anonymous diffs. Never read show, list or trial report for an unscored pair. If a check cannot be made blind, hold it for the verdict.
+Single builds are the default. Before any owner-requested trial or work on an existing pair read [blind trial procedure](trial.md). Until scoring, this overrides all launch, status, recovery and reporting steps that would reveal a model. Keep launch output away from the blind scorer. If a coordinator saw a model, use an independent scorer with only the anonymous diffs. Never read show, list or trial report for an unscored pair. A separate, non-scoring coordinator must perform any necessary model-revealing launch, recovery, handoff or stale-leg checks promptly. Give the independent scorer only anonymous diffs. Never delay a check needed for the verdict.
 
 ## Builder opens the PR; the sentinel gates and merges
 
@@ -386,7 +386,7 @@ Read [dispatch and brief requirements](dispatch.md) before launching a builder. 
 
 The architect watches only the PRs it gates or opens itself, and routes each wake per **ob-babysit-pr**, which holds the rules.
 
-In T3 use one native watch for a pending PR and end the turn. Reuse it on wake. Elsewhere follow the supported wait in `ob-babysit-pr`. Never leave a PR to the watchdog. On a missed event handle the current state, route sentinel work with `ob send` and report the wake failure. A spike still requires acceptance of the current answer.
+In T3 finish independent ready steps first. Record every pending PR under Your own PR. Ensure each has its own native watch, reusing existing watches. When several need new watches, register them together as the final action and end the turn. Recheck each PR on wake. Elsewhere follow the supported wait in `ob-babysit-pr`. Never leave a PR to the watchdog. On a missed event handle the current state, route sentinel work with `ob send` and report the wake failure. A spike still requires acceptance of the current answer.
 
 ### Skeptical reviewer in the loop
 

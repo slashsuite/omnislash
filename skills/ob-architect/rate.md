@@ -47,7 +47,7 @@ brief, or split it again.
 
 Say the score in your dispatch message to the owner ("dispatched <ref> · complexity 8 (<model ob spinoff show printed>): migration + leases").
 
-**Rate the effort with the score.** Every dispatch also decides the reasoning level: `ob spinoff <ref> --complexity 5 --effort medium`.
+**Rate the effort with the score.** Check the active profile’s effort for `ob spinoff <ref> --complexity 5`.
 The reference is Anthropic's tutorial, [Choosing the right effort level in Claude Code](https://academy.claude.com/tutorials/choosing-the-right-effort-level-in-claude-code)
 (with the [effort docs](https://platform.claude.com/docs/en/build-with-claude/effort) and the
 [model and effort post](https://claude.com/blog/claude-model-and-effort-level-in-claude-code)). **Start at the model's own default
