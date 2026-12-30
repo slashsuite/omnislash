@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { sqliteStoreFor, type Store } from "../../../apps/cli/src/db/store.ts";
-import { recordArchitectWork } from "../../../apps/cli/src/architect-activity.ts";
+import { recordArchitectMessage, deferArchitectMessage, listRoleMessages } from "../../../apps/cli/src/inbox.ts";
 import { addTeam, moveProject } from "../../../apps/cli/src/team.ts";
 import { freshDbPath, runCli, type CliResult } from "../../../apps/cli/test/helpers.ts";
 import type { ApiTransport } from "../../../apps/cli/src/api/client.ts";
@@ -19,7 +19,8 @@ async function exercise(store: Store, run: Run): Promise<void> {
   await addTeam(store, { name: "u" });
   const read = (team = "t", json = true) => run(["role", "activity", team, "architect", ...(json ? ["--json"] : [])]);
   const idle = (revision: string, json = true) => run(["role", "idle", "t", "architect", revision, ...(json ? ["--json"] : [])]);
-  const work = (transition: string) => recordArchitectWork(store, "t", "fixture", transition, async () => {});
+  const mail = { team: "t", role: "architect", from: "owner", kind: "message", body: "Review", intent: "direct" } as const;
+  const work = (transition: string) => recordArchitectMessage(store, "fixture", transition, { ...mail, clientKey: transition });
   const plain = (out: string) => ({ code: 0, out: out + "\n", err: "" });
   const json = (body: unknown) => plain(JSON.stringify(body));
   const stale = { code: 1, out: "", err: `error: ${staleMessage}\n` };
@@ -49,7 +50,10 @@ async function exercise(store: Store, run: Run): Promise<void> {
   expect(await idle("00")).toEqual(json(accepted));
   expect(await read()).toEqual(json({ revision: 0, idleRevision: 0, idle: true }));
 
+  await deferArchitectMessage(store, { ...mail, clientKey: "deferred" });
+  expect(await read()).toEqual(json({ revision: 0, idleRevision: 0, idle: true }));
   expect(await work("first")).toBe(true);
+  expect(await work("first")).toBe(false);
   expect(await idle("0", false)).toEqual(stale);
   expect(await idle("0")).toEqual(stale);
   expect(await read()).toEqual(json({ revision: 1, idleRevision: 0, idle: false }));
@@ -62,7 +66,8 @@ async function exercise(store: Store, run: Run): Promise<void> {
   expect(await read()).toEqual(json({ revision: 2, idleRevision: 2, idle: true }));
   expect(await read("u")).toEqual(json(initial));
 
-  for (const table of [store.t.scheduledJob, store.t.scheduledJobRun, store.t.roleMessage, store.t.roleRun, store.t.teamHandoff, store.t.spinoff]) {
+  expect((await listRoleMessages(store, "t", "architect")).map(m => m.client_key)).toEqual(["deferred", "first", "second"]);
+  for (const table of [store.t.scheduledJob, store.t.scheduledJobRun, store.t.roleRun, store.t.teamHandoff, store.t.spinoff]) {
     expect(await store.q.select().from(table)).toEqual([]);
   }
 }

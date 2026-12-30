@@ -234,6 +234,10 @@ export const roleMessage = pgTable("role_message", {
 	read_at: text("read_at"),
 	read_by: text("read_by"),
 	withdrawn_at: text("withdrawn_at"),
+	// Preserve the original scope even after deletion. A missing target must never become team-wide.
+	architect_intent: text("architect_intent"),
+	project_id: text("project_id"),
+	item_id: text("item_id"),
 },
 (table) => [
 	uniqueIndex("idx_role_message_client_key").on(table.client_key),

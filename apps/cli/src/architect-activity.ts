@@ -14,11 +14,13 @@ export function isArchitectRevision(value: unknown): value is number {
 type Scope = { projectId: string; itemId?: string };
 type Hold = { start: string; end: string; exceptions?: readonly Scope[] };
 
-function identifier(value: string) {
+function validIdentifier(value: string) {
   // In Unicode mode the surrogate category matches only unpaired UTF-16 surrogates.
-  if (typeof value !== "string" || !value || /[\s*?\p{Cc}\p{Cs}]/u.test(value)) {
-    throw new Error("Invalid identifier");
-  }
+  return typeof value === "string" && value.length > 0 && !/[\s*?\p{Cc}\p{Cs}]/u.test(value);
+}
+
+function identifier(value: string) {
+  if (!validIdentifier(value)) throw new Error("Invalid identifier");
   return value;
 }
 
@@ -43,6 +45,17 @@ function membership({ q, t }: Store, team: string, scope: Scope) {
   if (scope.itemId === undefined) return query.where(belongs);
   return query.innerJoin(t.item, eq(t.item.project_id, t.project.id))
     .where(and(belongs, eq(t.item.id, identifier(scope.itemId))));
+}
+
+/** Invalid stored IDs are stale too. Keep matching rows stable until a scoped write commits. */
+export async function architectScopeMatches(store: Store, team: string, scope: Scope, mode: "read" | "write") {
+  if (!validIdentifier(scope.projectId) || (scope.itemId !== undefined && !validIdentifier(scope.itemId))) return false;
+  const query = membership(store, team, scope);
+  // SQLite already holds the write lock through BEGIN IMMEDIATE.
+  const rows = mode === "write" && store.kind === "postgres"
+    ? await (query as unknown as { for(mode: "share"): Promise<unknown[]> }).for("share")
+    : await query;
+  return rows.length > 0;
 }
 
 /** Omit a field to preserve it. Only explicit false releases a restart lock. */
@@ -127,10 +140,11 @@ export async function acceptArchitectIdle(store: Store, team: string, observed: 
 
 /** The caller supplies eligible work only. Persist it through tx, with no external side effects. */
 export function recordArchitectWork(store: Store, team: string, source: string, transition: string,
-  persist: (tx: Store) => Promise<void>) {
+  persist: (tx: Store) => Promise<void>, scope?: Scope) {
   return store.txn("record architect work", async tx => {
     const { q, t } = tx;
     const a = t.architectActivity;
+    if (scope && !await architectScopeMatches(tx, team, scope, "write")) throw new Error("Invalid work scope");
     await q.insert(a).values({ team: teamId(team) }).onConflictDoNothing();
     const accepted = await q.insert(t.architectEvent)
       .values({ team, source: identifier(source), transition: identifier(transition) })

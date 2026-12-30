@@ -5,6 +5,7 @@
 // replaced thread is still there for the next run. Delivery into a run is not here: this only stores and lists.
 import type { Database } from "bun:sqlite";
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { architectScopeMatches, recordArchitectWork } from "./architect-activity.ts";
 import { nowIso } from "./db.ts";
 import { asStore, type Store } from "./db/store.ts";
 import { AppError, UsageError } from "./errors.ts";
@@ -58,21 +59,36 @@ export async function requireRecipient(s: Store, team: string, role: TeamRole): 
   }
 }
 
+// Only these columns cross the public inbox boundary, including on retries.
+function messageFields(t: Store["t"]["roleMessage"]) {
+  return {
+    id: t.id, team: t.team, role: t.role, from_actor: t.from_actor, kind: t.kind, ref: t.ref,
+    body: t.body, client_key: t.client_key, created_at: t.created_at, read_at: t.read_at,
+    read_by: t.read_by, withdrawn_at: t.withdrawn_at,
+  };
+}
+
 async function messageById(s: Store, id: number): Promise<RoleMessage | null> {
   const t = s.t.roleMessage;
-  const rows = (await s.q.select().from(t).where(eq(t.id, id)).limit(1)) as RoleMessage[];
+  const rows = (await s.q.select(messageFields(t)).from(t).where(eq(t.id, id)).limit(1)) as RoleMessage[];
   return rows[0] ?? null;
 }
 
-/**
- * Store one message for a team role. A message with a `clientKey` already stored is answered as it is and nothing is
- * written (`created` false), which is how a repeated handoff of one commit stays one row.
- */
-export async function sendRoleMessage(db: Database | Store, input: RoleMessageInput): Promise<{ message: RoleMessage; created: boolean }> {
-  const s = asStore(db);
+async function validateMessage(s: Store, input: RoleMessageInput) {
   if (!input.body.trim()) throw new UsageError("the message body is empty");
   if (!input.from.trim()) throw new UsageError("the sender is empty");
   await requireRecipient(s, input.team, input.role);
+}
+
+const intents = ["planning", "routine", "work", "direct"] as const;
+type Intent = typeof intents[number];
+type ArchitectMessageInput = RoleMessageInput & {
+  role: "architect";
+  clientKey: string;
+  intent: Intent;
+} & ({ projectId: string; itemId?: string } | { projectId?: undefined; itemId?: undefined });
+
+async function insertMessage(s: Store, input: RoleMessageInput, metadata?: Pick<ArchitectMessageInput, "intent" | "projectId" | "itemId">) {
   const t = s.t.roleMessage;
   const inserted = (await s.q
     .insert(t)
@@ -85,16 +101,99 @@ export async function sendRoleMessage(db: Database | Store, input: RoleMessageIn
       body: input.body,
       client_key: input.clientKey ?? null,
       created_at: nowIso(),
+      architect_intent: metadata?.intent ?? null,
+      project_id: metadata?.projectId ?? null,
+      item_id: metadata?.itemId ?? null,
     })
     .onConflictDoNothing()
-    .returning()) as RoleMessage[];
-  if (inserted[0]) return { message: inserted[0], created: true };
-  const rows = (await s.q.select().from(t).where(eq(t.client_key, input.clientKey ?? "")).limit(1)) as RoleMessage[];
+    .returning(messageFields(t))) as RoleMessage[];
+  return inserted[0];
+}
+
+/**
+ * Store one message for a team role. A message with a `clientKey` already stored is answered as it is and nothing is
+ * written (`created` false), which is how a repeated handoff of one commit stays one row.
+ */
+export async function sendRoleMessage(db: Database | Store, input: RoleMessageInput): Promise<{ message: RoleMessage; created: boolean }> {
+  const s = asStore(db);
+  await validateMessage(s, input);
+  const inserted = await insertMessage(s, input);
+  if (inserted) return { message: inserted, created: true };
+  const t = s.t.roleMessage;
+  const rows = (await s.q.select(messageFields(t)).from(t).where(eq(t.client_key, input.clientKey ?? "")).limit(1)) as RoleMessage[];
   if (!rows[0]) throw new AppError(`could not store the message for ${input.team} ${input.role}, and no earlier one was found; re-run`);
   if (input.clientKey?.startsWith(SPIKE_ANSWER_PREFIX) && (rows[0].team !== input.team || rows[0].role !== input.role)) {
     throw new AppError("this spike answer is already stored for a different recipient");
   }
   return { message: rows[0], created: false };
+}
+
+function isIntent(value: unknown): value is Intent {
+  return intents.some(intent => intent === value);
+}
+
+function messageScope(input: ArchitectMessageInput) {
+  if (input.role !== "architect" || !isIntent(input.intent)) throw new UsageError("Invalid architect message");
+  if (typeof input.clientKey !== "string" || !input.clientKey.trim()) throw new UsageError("Missing message key");
+  if (input.projectId === undefined) {
+    if (input.itemId !== undefined) throw new UsageError("Item requires a project");
+    return undefined;
+  }
+  return input.itemId === undefined ? { projectId: input.projectId } : { projectId: input.projectId, itemId: input.itemId };
+}
+
+function internalFields(t: Store["t"]["roleMessage"]) {
+  return { ...messageFields(t), intent: t.architect_intent, projectId: t.project_id, itemId: t.item_id };
+}
+
+/** Store unread mail without reporting new work, even for a direct request. */
+export async function deferArchitectMessage(store: Store, input: ArchitectMessageInput) {
+  const scope = messageScope(input);
+  return store.txn("defer architect message", async tx => {
+    await validateMessage(tx, input);
+    if (scope && !await architectScopeMatches(tx, input.team, scope, "write")) throw new UsageError("Invalid message scope");
+    const inserted = await insertMessage(tx, input, { intent: input.intent, ...scope });
+    if (inserted) return { message: inserted, created: true };
+
+    const t = tx.t.roleMessage;
+    const [prior] = await tx.q.select(internalFields(t)).from(t).where(eq(t.client_key, input.clientKey));
+    if (!prior || prior.team !== input.team || prior.role !== input.role || prior.from_actor !== input.from ||
+      prior.kind !== input.kind || prior.ref !== (input.ref ?? null) || prior.body !== input.body ||
+      prior.intent !== input.intent || prior.projectId !== (input.projectId ?? null) || prior.itemId !== (input.itemId ?? null)) {
+      throw new AppError("Message key conflict");
+    }
+    const { intent, projectId, itemId, ...message } = prior;
+    return { message: message as RoleMessage, created: false };
+  });
+}
+
+/** The caller has already checked eligibility. Only the event identity can deduplicate work. */
+export async function recordArchitectMessage(store: Store, source: string, transition: string,
+  input: ArchitectMessageInput & { intent: "work" | "direct" }) {
+  const scope = messageScope(input);
+  if (input.intent !== "work" && input.intent !== "direct") throw new UsageError("Invalid work intent");
+  await validateMessage(store, input);
+  return recordArchitectWork(store, input.team, source, transition, async tx => {
+    if (!await insertMessage(tx, input, { intent: input.intent, ...scope })) throw new AppError("Message key conflict");
+  }, scope);
+}
+
+/** Scope describes the original request. It never grants permission to deliver it. */
+export async function readArchitectMessage(store: Store, team: string, id: number) {
+  const t = store.t.roleMessage;
+  const [row] = await store.q.select(internalFields(t)).from(t)
+    .where(and(eq(t.team, team), eq(t.role, "architect"), eq(t.id, id)));
+  if (!row) return null;
+  const { intent, projectId, itemId, ...message } = row;
+  let scopeState: "legacy" | "team" | "valid" | "stale" = "stale";
+  if (projectId === null && itemId === null) {
+    if (intent === null) scopeState = "legacy";
+    else if (isIntent(intent)) scopeState = "team";
+  } else if (isIntent(intent) && projectId !== null &&
+    await architectScopeMatches(store, team, itemId === null ? { projectId } : { projectId, itemId }, "read")) {
+    scopeState = "valid";
+  }
+  return { ...message as RoleMessage, intent: isIntent(intent) ? intent : null, projectId, itemId, scopeState };
 }
 
 /** A role's messages, oldest first: the unread ones that are not withdrawn, or every one with `all`. */
@@ -103,7 +202,7 @@ export async function listRoleMessages(db: Database | Store, team: string, role:
   if (!(await getTeam(s, team))) throw new UnknownTeamError(team);
   const t = s.t.roleMessage;
   const where = and(eq(t.team, team), eq(t.role, role), ...(opts.all ? [] : [isNull(t.read_at), isNull(t.withdrawn_at)]));
-  return (await s.q.select().from(t).where(where).orderBy(asc(t.id))) as RoleMessage[];
+  return (await s.q.select(messageFields(t)).from(t).where(where).orderBy(asc(t.id))) as RoleMessage[];
 }
 
 /**
@@ -116,7 +215,7 @@ export async function markRoleMessagesRead(db: Database | Store, team: string, r
   if (!by.trim()) throw new UsageError("--by names the run or agent that read it");
   if (!(await getTeam(s, team))) throw new UnknownTeamError(team);
   const t = s.t.roleMessage;
-  const found = (await s.q.select().from(t).where(and(eq(t.team, team), eq(t.role, role), inArray(t.id, ids)))) as RoleMessage[];
+  const found = await s.q.select({ id: t.id }).from(t).where(and(eq(t.team, team), eq(t.role, role), inArray(t.id, ids)));
   const missing = ids.filter((id) => !found.some((m) => m.id === id));
   if (missing.length > 0) throw new AppError(`no message ${missing.join(", ")} in the ${team} ${role} inbox, so nothing was marked`);
   await s.q.update(t).set({ read_at: nowIso(), read_by: by }).where(and(inArray(t.id, ids), isNull(t.read_at)));
@@ -131,11 +230,11 @@ export async function withdrawHandoffs(db: Database | Store, refs: string[]): Pr
   if (wanted.length === 0) return 0;
   const s = asStore(db);
   const t = s.t.roleMessage;
-  const rows = (await s.q
+  const rows = await s.q
     .update(t)
     .set({ withdrawn_at: nowIso() })
     .where(and(eq(t.kind, "handoff"), inArray(t.ref, wanted), isNull(t.read_at), isNull(t.withdrawn_at)))
-    .returning()) as RoleMessage[];
+    .returning({ id: t.id });
   return rows.length;
 }
 
