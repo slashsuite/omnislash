@@ -3,8 +3,6 @@ name: ob-spinoff
 description: "Use for an ob ticket assigned to a spun-off agent or when the owner requests the self-gate. Follow the ticket brief to run a demo, answer a spike or build, gate and hand off a PR."
 ---
 
-**Ticket links.** In user-facing text, link every ticket mention, including repeats, table entries and both ends of a range. Show only the full ticket key. For ob, replace both REF tokens in `[REF](https://omnislash.madangryscientist.com:5070/tickets/REF)`. For other trackers use the ticket’s own URL. Preserve literal commands and code.
-
 # ob-spinoff (spinoff operating procedure)
 
 **Run `ob show <ref>` first.** Never add AI attribution. Resolve links beside this skill. Choose one path by exact tag, in order.
@@ -16,30 +14,14 @@ description: "Use for an ob ticket assigned to a spun-off agent or when the owne
 ## 0. Orient + stay visible
 
 Group independent reads into one tool call and reuse results until their inputs change. Keep dependent actions ordered and check each exit status. Never combine or skip required gates, fresh head checks, heartbeats or lease renewals. For long commands, wait on the running process until completion or the next required heartbeat. Handle messages and failures immediately. Use §4d for CI.
-- Nobody is there to answer a permission prompt. Use absolute paths in destructive shell commands, and do not wait on a prompt. Take another way, or record `blocked` (§2) and say what was refused.
-- **A step only the owner can do comes before the verdict, never in it.** Some work needs the owner to act: a Google sign-in, a device in their hand, a web page you cannot drive. (A planned account change you can run yourself stays yours, next bullet.) Stamp `ob agent register --id <branch> --status needs-human --note '<the step, no link>'` first, then ask as a plain instruction, not through the question tool (where to send it: `skills/ob-ask-one-by-one`): what to do, where, and what it proves (`Sign in to Google once at <url>, so we can see the new sign-in path work.`). No gate line or PR footer, and no `/ob-spinoff-handoff`: nothing is ready yet. Once they reply, register `--status working`, then check the result yourself. If it failed, fix it, stamp `needs-human` again and ask again. If it worked, finish the build and gate (§1 to §3), then run §4 in order from (a), recording the verdict for what is left: `landable` when nothing needs their judgment, so you hand off yourself. If the owner cannot do it, stop on `blocked` (§2). If the step can only run after the merge and deploy, do not ask for it now: name it in the PR body and the handoff as the check after deploy.
-- **A planned change to the owner's own accounts is not asked step by step.** When your ticket lists the steps of a cut-over or setup on the owner's own infrastructure (Cloudflare, their GitHub repos and secrets, DNS) and the owner has said go on it, run the listed steps in order without asking again, and report each one in your handoff. Ask only for a step that is not on the list, anything destructive with no way back, or a message to another person.
-- **`<branch>` in an `ob agent` command means your builder id:** the branch in OmniSlash and omnibus, the lowercase ticket ref (`hc-7`) in any other repo, whose branch is a title slug. The launch prompt names it.
-- Heartbeat while working: `ob agent heartbeat <branch>`. Keep status current. Do not prompt `/rename`.
-  `ob agent register --id <branch> --status <status> --note "<what>"` (on a t3 thread, `needs-human` also puts `🙋` in front of the thread title and the next status that is not `needs-human` takes it off). Stamp the
-  status BEFORE the phase starts, so the sidebar is true while you are in it:
 
-  | status | when |
-  |---|---|
-  | `working` | building |
-  | `readying` | running the gate |
-  | `needs-human` | parked on the owner: a question, a visual judge, any input. Stamp this, THEN ask. Stay on `needs-human` until the answer lands. |
-  | `blocked` | cannot proceed, including a scope question for the architect (§1). Use `needs-human` for a question awaiting the owner |
+Use the launch builder ID in `ob agent` commands (branch on OmniSlash and omnibus, lowercase ticket ref elsewhere). Keep the assigned branch. Use the actual Git branch for Git commands. Register with `ob agent register --id <branch> --ticket <ref>`. If held, use `--holder <id>` under that hold, never `--no-lease`. Heartbeat during work with `ob agent heartbeat <branch>`. Handoff releases only your own leases.
 
-  Those four (plus `planning`, the architect's) are the ONLY statuses. `launching`, `failed`,
-  `resolving-comments` and `manual-review` are retired: register refuses them. The first two are the
-  **spinoff row's** words (`ob spinoff list`), and `needs-human` covers what `manual-review` meant: built
-  but not confident is a question, so stamp `needs-human` and ask it (§4, the closing message).
-- **`status` is yours; `run` is T3's, and you never write it.** A `t3` row also carries T3's own run state
-  in a separate `run` field, written only by the mirror. `ob agents` prints `status · run`
-  (`working · running`), and the two disagreeing is information, not a bug. `--json` keeps them apart.
-  **Landability is never read from `run`**: the verdict (§2) is.
-- **Your registration holds the ticket's lease unless you registered UNDER an architect hold.** `ob agent register --id <branch> --ticket <ref>` claims `ticket:<ref>` when the ticket is free (`<ref>` is your row's ticket ref, `AB-12` style for a row with a per-project ref, and `<branch>` its lowercase `ab-12`); `ob agent register --id <branch> --ticket <ref> --holder architect-<team>` registers under a hold that architect already has and leaves it in place. `ob agent heartbeat <branch>` keeps **your** leases alive; the handoff (§4) releases only leases you yourself acquired, never the architect's `ticket:` hold. **Heartbeat during long builds** or the lease expires and another session may take your ticket. If register is refused with `held by <id>`, **register under it with `--holder <id>`** rather than passing `--no-lease`: another session is working that ticket. Subsequent `ob agent register --id <branch> --status …` (no `--holder`) leaves that inherited hold as it is.
+Before each phase run `ob agent register --id <branch> --status <status> --note '<what>'`. Use `working` for builds, `readying` for gates, `blocked` for impediments including scope questions, `needs-human` before asking the owner. Stay parked until answered, then restore `working`. Never write T3's `run` or infer a verdict from it.
+
+Use absolute paths for destructive commands. Avoid unattended permission prompts. If no permitted alternative works, block and report the refusal. Carry out approved account steps in order and report each. Ask before unlisted steps, irreversible actions or external messages.
+
+Use `ob-ask-one-by-one` for owner decisions. For owner-only prerequisites, register `needs-human` with the step and no link. Follow `ob-ask-one-by-one` routing. Give a direct instruction with location and purpose. No verdict, PR footer or handoff yet. Verify the result, fix and ask again if needed, or block if impossible. Then finish normally. Put post-deploy-only checks in the PR and handoff instead.
 
 ## 1. Build (in your worktree only)
 Keep every repo change in your assigned `wt` worktree on branch `<branch>`: small, focused, trunk-based. Outside the worktree, write only (a) the build handoff report in **Build scope**, its missing parent directories and the adjacent `before.txt` and `before.png` capture files, (b) temporary files from `mktemp "${TMPDIR:-/tmp}/ob-spinoff.XXXXXX"`: `--body-file`, `--answers`, the spike `--report` handoff file, PR body and reword files, (c) claims-review briefs, reader outputs and missing parent directories at the paths `ob-skeptical-review` names, and (d) only for an assigned `ob-ux-hill-climb` leg, its private kit under `~/dev/ux-hill-climb/`. Runtime + package
@@ -57,11 +39,9 @@ only, NO live network and NO live DB.
 - For a scope question without a confirmed block, resume only if the architect directs an in-scope solution or approves expansion under a conservative or absent block. Then register `--status working` and continue as agreed. If consultation confirms the need for wider declared `writes`, record the blocked verdict as above, register blocked, send the architect a follow-up confirming the verdict and wait for a separate ticket and launch. Never resume after that verdict.
 - Use §2 `partial` only for splits that do not wait for wider writes. Check paths yourself before handoff. The sentinel validates `writes` manually. If you find extra paths or the sentinel sends them back, revert your extra edits and re-gate or follow the expansion procedure. Never edit the saved block.
 
-**Keep the assigned behaviour with its tests and docs.** An 800-line React date picker belongs in one PR when it is verified and reverted as a unit. Date filtering and unrelated CSV export need separate PRs even on one page. Even a one-line shared root config edit belongs in its own PR, as do shared tooling, contracts, migrations, dependency updates and bulk formatting. If the brief mixes those scopes, even with all files listed, stop before building and report the proposed split to the architect as blocked (§0, §2).
+Keep one independently reversible behaviour with its tests and docs. Block and propose a split for unrelated work or mixed changes to shared tooling, root config, contracts, migrations, dependencies or bulk formatting. Size and age alone do not affect routing, review or approval.
 
-Line and file counts and PR age are informational only. None alone calls for a split, higher complexity, extra review or approval.
-
-**Capture the Before case first, when you fix or change existing behaviour.** Before you edit the implementation, keep one real case of the problem: a read-only command and its output, a failing test (an existing test, or a new regression test run before the fix; on a temp DB when it touches a DB), or a number. Save it, and any screenshot PNG or uploaded URL, in `before.txt` (or `before.png`) beside the §1 handoff report, outside the worktree, so compaction does not lose it, other builders do not overwrite it and `git add -A` does not commit it. Use only local fixtures, even for read-only commands. Never use a live DB or external service for this comparison. Keep private data out and follow the target repo’s ticket reference rules. For a visual change, upload a screenshot only when the repo's upload recipe (its `AGENTS.md` "Visual check" section) takes standalone captures, with the browser and port rules below; where the visual check makes one before and after comparison after the build, or the repo has no upload recipe, skip the visual capture. Skip the capture for a feature with no comparable old behaviour, a refactor or chore with no visible change, docs, a spike, or a bug that shows only in CI, after deploy or against an external service. The PR body's `## Before` shows it (§4c).
+Before changing existing behaviour, save a real local reproduction, failing test, output or measurement in `before.txt` beside the report. Use sanitized local fixtures only. For standalone visual uploads use the repo recipe and save the URL or adjacent `before.png`. Skip separate captures for combined comparisons or absent upload recipes. Skip the reproduction for new features without a baseline, invisible changes, docs, spikes and external, CI or post-deploy-only behaviour.
 
 Before adding or editing browser tests, running Storybook or Playwright, changing marketing copy, starting a dev server or sharing its URL, read [browser and site rules](browser-and-site.md). Apply the rules for the relevant activity, including lease exemptions.
 
@@ -69,141 +49,44 @@ Stay in the current T3 thread across compaction. Keep its model and effort. If t
 
 ## 2. COMMIT on your branch and record the build verdict
 
-**Commit and push after every step.** Do not rebase on a schedule. Each step that leaves the tree working (a test passing, a self-contained change that builds, a pre-handoff review finding fixed) is its own commit, pushed to your branch at once (`git push -u origin HEAD` the first time, `git push` after), so the architect's conflict check (`git merge-tree` against `origin/<branch>`) and `ob spinoff overlap` see what you touch while you build, not only at handoff, and a pushed step survives a lost worktree or a compacted thread. Pushing early does not open the PR; that still waits for §4. Each subject is a Conventional Commit: on omnibus its scope is your ticket ref (`refactor(APP-12): split the upload loop`), and on every other repo, OmniSlash included, it is the area you changed with no ticket ref (`refactor(cli): split the upload loop`). Step commits carry no `State:` line. On omnibus the commit you hand off with carries it, and so does any commit you add after handoff (such as a PR review fix): the newest `State:` line is the one read. Everywhere else the verdict is on the row (§2).
+**Push meaningful checkpoints.** Group related edits, tests and review fixes into coherent, working commits. Push the first working checkpoint early for conflict detection, then each independently recoverable milestone, before a planned pause or handoff, and when another worker needs the branch. A passing test or individual finding alone need not trigger a push. Never defer all work to handoff or publish a broken intermediate state. Use `git push -u origin HEAD` first, then `git push`. Open the PR only at §4c.
 
-You never merge, never push to `main` and never commit on it. **Never `git reset --soft main` or `commit-tree` onto `main` yourself**: that keeps your
-stale tree and turns what `main` gained since your fork into your own diff, which is how one land once undid an earlier one. Leave your commits as they are;
-the PR's GitHub squash merge folds them into one (except the rebase below). Stage with `git add -A` or explicit paths, **NEVER `git commit -am`**, which stages
-only modified tracked files and silently drops new ones.
+Inspect the §1 scope before each commit and push. Stage all intended paths including new files explicitly. No `git commit -am`, merge, commit or push on main, or stale-tree squash. Use `<type>(<area>): <subject>`, ticket scope only on private omnibus, never a bare item number. Types: `feat fix docs chore refactor test perf build ci style revert`. Add `!` before the colon for breaking changes. Apply §4c privacy rules to every commit.
 
-**Check before every push, including the first.** Follow `ob-land` step 3 before pushing, uploading visuals, opening a PR and handing off. Fetch the intended base (default main) or the open PR’s actual target and test the merge with `--merge-only`. Rebase only on a proven conflict and resolve by hand. Stop on unknown results and diagnose them. Lag and overlap alone never require rewriting, merging the target in or repeating valid checks on an unchanged head. A changed head needs fresh applicable evidence.
+Before every push (including the first), visual upload, PR creation and handoff run `ob-land` step 3's refreshed target comparison. Before opening a PR or rebasing a proven conflict, check `git log --oneline <fork>..origin/<base> -- <paths>` and search the base and open PRs for duplicate behaviour. If another change owns it, stop and register blocked with the SHA or PR. After a rewrite check `git range-diff` for lost work or resurrected changes. Follow the repo's visual instructions, including uploads.
 
-**Check for duplicate work before PR creation even on a clean head, and before any conflict rebase.** Use the refreshed intended base or the open PR’s actual target.
+**Verdict.** Private omnibus uses final commit and PR footers `State: <verdict>[: <reason>]` and `Gate: <results and review>`, with separate `Look at:` and `Run:` lines as needed. No verdict in interim commits. Elsewhere run `ob spinoff state <ticket> <verdict> [--reason '<reason>'] [--gate '<results and review>']`. Refresh the verdict after any handoff fix, including every post-handoff omnibus commit.
 
-- Read what `origin/<base>` gained since your fork on the paths you touch (`git log --oneline <fork>..origin/<base> -- <paths>`),
-  and search `origin/<base>` and open PRs for the same behaviour under another name.
-- If the target already solves the same problem, or another change now owns that behaviour, **stop and say so**:
-  `ob agent register --id <branch> --status blocked --note '<what already landed, with its SHA>'`. Do not rebase a second
-  implementation onto it, and do not open a PR.
-- Only after a rewrite, compare the old and new commit series with `git range-diff`. No behaviour you meant to keep may disappear,
-  and no behaviour that already landed may come back.
-
-**Pushing a rebased branch.** Record the remote head SHA **before** the rebase (`git rev-parse origin/<branch>`, or
-your last push). Push with `git push --force-with-lease=<branch>:<that SHA>`, never a bare `--force`. If the lease fails,
-someone pushed to your branch: fetch, look at what they pushed, and reassess before you overwrite it.
-
-**Visual repos.** A repo with a visual check (the UISlash repo, for example) documents it in its `AGENTS.md` "Visual check" section. Read that section and follow
-it, including any upload it asks for. The visual-review host and its token come from your own config or `ob secret get <name>`.
-
-**Where the verdict goes, by repo kind.** One rule, stated once:
-
-- **Private omnibus:** the final commit ends with a `State:` line and a `Gate:` line, and the PR body ends with the same two lines. `ob spinoff state` refuses an omnibus row.
-- **Every other repo, OmniSlash included** (public, and every clean repo): nothing of the verdict goes in a commit or the PR. Record it on the row with `ob spinoff state <ticket> <landable|needs-human|blocked|partial> [--reason '<the question>'] [--gate '<gate result; review line>']`. The handoff, `ob spinoff gateable`, `ob spinoff show` and the readying note read it from there.
-
-The words below (the four verdicts, the one-line reason, the gate line) are the same in both: on omnibus they are the `State:` and `Gate:` lines, everywhere else the verdict, `--reason` and `--gate` of `ob spinoff state`. A later fix after the handoff records the verdict again the same way.
-
-Keep the reason to one short line (about 100 characters) and put results and review tallies in the gate field. On omnibus use separate `Look at:` and `Run:` lines for files and commands. The following examples use omnibus syntax. Elsewhere use the corresponding row fields.
-
-- `State: landable`: every Done when item met, gate green, mergeable as-is. Put the gate result on the `Gate:` line.
-- `State: needs-human: <what to decide or look at>`: built and gated, but the human must judge it (feel, wording,
-  anything visual). Write the reason as the question the owner answers, not as a status report: `is the empty-state wording
-  right?`, never `judge home` or `added the band; gate green`. If you can decide it yourself, decide it and do not park. Shown as `🙋 needs you: <reason>`. While today's planning thread is live, send the question there with `t3_thread_send` and do not ask it in your thread (`skills/ob-ask-one-by-one`). Otherwise, when you put the question to the owner in your thread, ask it with the question tool (`AskUserQuestion`), never as plain text in your final message (`skills/ob-ask-one-by-one`; a Gemini model asks in plain text, one numbered question at a time). Also `--status needs-human`, which marks your thread title `🙋`; once the owner has replied, your first act is `ob agent register --id <branch> --status working` to clear it.
-  Never put a step only the owner can do in a `needs-human` reason; it comes before the verdict (§0). A reason naming a step already done keeps telling the owner, through `🙋 needs you`, to do it again.
-- `State: blocked: <what decision or access, from whom>`: stopped and cannot proceed. Shown as `⛔ blocked on: <reason>`.
-  Also `--status blocked`.
-- `State: partial: <what is missing>`: some criteria met, others not. Shown as `🧩 missing: <reason>`. Stay
-  `--status working` unless you are parked on the owner (`needs-human`).
-
-Use `<type>(<area>): <subject>` with the ticket ref as scope only on omnibus. Never use a bare internal item number. Choose the matching type from `feat fix docs chore refactor test perf build ci style revert`. Add `!` before the colon for a breaking change.
+- `landable` requires all acceptance criteria, green applicable gates and mergeability.
+- `needs-human` means built and gated but awaiting owner judgment. Give the actual decision question, never an outstanding prerequisite. Follow [owner questions](owner.md).
+- `blocked` names the missing decision or access and who can provide it.
+- `partial` names unmet criteria. Keep each reason to one short line.
 
 ## 3. Gate via moon (report each)
-This is a moon workspace, run the gate through moon, not raw ad-hoc commands. **CI covers typecheck and test:**
-`ci.yml`'s `gate` job runs `ob gate run` (the repo's `gate.json`, OS-210) on your PR head; run the same command locally, and a second run at the same commit is a cache hit. A green `gate` on the current head
-SHA is the gate for those two. Run them locally while you build as your own feedback; they are not a second required
-pass before the handoff, and you do not re-run them after the rebase. Follow §4d for CI. Handoff checks HEAD against the PR and refuses pending or failing checks. A pending PixelSlash review is named as owed and a failed one blocks. Record any genuinely unreadable CI under §4d. Run and report the remaining applicable checks.
-- `ob` still loads (the on-PATH `ob` runs this source; try `ob next`).
-- `bunx moon run <project>:typecheck` and `bunx moon run <project>:test` while you build (feedback; CI gates the PR head).
-- `bunx moon run cli-db:test` run TWICE for anything touching the DB, the second with `--force` (otherwise it is a cache hit): CI runs it once, so the second run is the flake check.
+
+Report each applicable result. Check `ob next` still loads for CLI work. Use project typecheck and tests for feedback. Follow `ob-land` step 3 for CI, local checks, visuals and cache rules. Run `ob gate run` as required by the repo and review driver. Check the 097 migration fingerprint in `platform/cli-db/test/db-migration.e2e.test.ts` for reviewed additive changes only. Every CLI command must appear in `ob --help`. Update the CLI command reference and guide with CLI changes.
+
 - Before any flake reproduction or on a test failure, suspected flake or PixelSlash failure, read [failure handling](test-failures.md) before retrying, reporting or reproducing. Record the original failure. Never hide it by retrying, raising timeouts, skipping or quarantining. Never load the shared machine to reproduce a failure. Flake reproduction on the MacBook is off. Report PixelSlash failures immediately.
-- `bunx moon run <app>:build` green for an app change (dashboard/etc.).
-- the 097 migration fingerprint snapshot (`platform/cli-db/test/db-migration.e2e.test.ts`) changed ONLY as a reviewed
-  ADDITIVE diff (columns/tables added, none altered or dropped), or not at all.
-- any CLI change updates the docs in the SAME change: `ob --help` (the HELP string in `apps/cli/src/cli.ts`,
-  every HANDLERS command must appear) AND the CLI docs (`apps/cli/docs/commands.md` for a command, `apps/cli/docs/guide.md` for how it fits).
-- **Before a `landable` verdict, load `ob-skeptical-review`.** Follow its reader selection, independence, escalation, credit and rebuttal rules. Check `ob review readers --complexity <n> -q` using the row's complexity (default 5). From the worktree run `OB_REVIEW_DIFF_BASE=<checked-target-sha> ob review run <ticket>`. Keep that target for subsequent rounds and append `--answers <file>` with a fixed or rebutted answer to every finding, only for readers with findings. A rejected answer leaves the finding open.
-- Do not substitute readers. Wait and rerun on required reader failure or if every reader failed. Report secondary failures with the exact reason. A secondary failure alone does not block handoff. Apply the skill's credit exception only on its explicit signal. Record each reader's outcome and resolve all findings before handoff.
-Report each gate result: `ob agent register --id <branch> --status readying --note "moon typecheck clean; cli:test 1040 pass x2; migration fingerprint additive"`.
-Registration updates the sidebar. Only §4d sends the readying note to the gating seat. Include gate results, the exact review line (`skeptical-review: N cut, 0 open` with leg counts), live proof and remaining deployment checks on one semicolon-separated line. The row verdict in §2 remains authoritative outside omnibus.
+
+Before `landable` load `ob-skeptical-review` and run `OB_REVIEW_DIFF_BASE=<checked-target-sha> ob review run <ticket>`. Follow its reader, failure, credit and rebuttal rules. Resolve every finding, record all readers and keep the checked target throughout each review. A conflict rebase requires fresh review. Include gate results, `skeptical-review: N cut, 0 open` with per-leg results, live proof and remaining deploy checks in the readying note.
 
 ## 4. Finish sequence: the single completion path
-Once the build is committed, finish in this order. It is the only normal completion path; do not improvise another.
 
-- **(a) Record the verdict** (§2): on omnibus the final commit ends in `State:`; on every other repo, OmniSlash included, run `ob spinoff state`.
-- **(b) Register the gate facts** as the payload (§3): `ob agent register --id <branch> --status readying --note '<gate facts; review line>'`
-  for landable. Use `--status needs-human` for needs-human, `--status blocked` for blocked and `--status working` for partial unless parked on the owner, when you retain `--status needs-human` (§2).
-  The `--note` on `needs-human` is the same question as the verdict's reason, not a progress report.
-- **(c) Open the PR: load `ob-land` and follow its builder steps (1 to 3, 4a) up to `gh pr create`.** Check the target as above, run the full land guard with `--target <base> --subject <title>`, push normally if needed and run `gh pr create --base <base>`. On a T3 thread register it with
-  `link_pull_request` unless T3 already linked it. Apply the T3 thread title rule below before waiting for checks. Outside T3 the shell wait (`pr-wait`, §4d) moves the row to phase `pr_ci` itself, and again after every later push, so the dashboard shows it waiting on CI (a sent-back row stays in `updating_pr`). `blocked` / `partial`: no PR.
-  - **T3 thread title.** On T3, as soon as you open, take over or resume work on a linked PR (including a draft or spike report), use the PR for this checkout’s repository and head branch. Read the current builder thread’s title with `t3_thread_list` immediately before renaming. Match the current thread ID. If the PR or thread is ambiguous or the read fails, report it and continue the checks without renaming.
-    - Use `<ticket ref> · #<PR number> · <task description>`, for example `APP-123 · #34 · Fix the date picker`. Keep the full ticket ref including its project prefix and the existing description. For missing parts use the ticket ref and title from `ob show`. Preserve any status markers before the ref. Replace a previous PR number in that slot. Skip an identical title.
-    - Call `t3_thread_update` with action `rename` and the new title, omitting `threadId` to target this thread. If it fails, report it and continue the checks. This changes only the T3 sidebar.
-  - **Title.** The title is the squash subject: a Conventional Commit (scoped by the ticket ref on omnibus, by the area everywhere else, see below) that says **why the change
-    matters**, not what it touches. `fix(worktree): new-worktree default was ignored on existing worktrees` (`fix(<KEY>-1234): …` on omnibus), not
-    `fix(worktree): remove buildContextualThreadOptions`. Use the type that fits the whole change, not the type of a later `test` or fixup commit.
-  - **Body.** When the gating seat squash-merges, the PR body becomes the commit body on `main` (see `ob-land`). Use ASD-STE100 Simplified Technical English for the prose. Keep technical terms and quote safe command output verbatim. Use active voice, simple tenses, one word for one meaning, plain common words, and sentences under 25 words. Use none of the AI tells listed in `ob-marketing-copy` (AI tells). Write it in these parts, in this order:
-    1. **An opening paragraph, no heading:** the problem in the user's terms, from the ticket's brief.
-    2. **`## What changed`:** the change in plain language, a few sentences or short bullets about what the code now does differently and why that fixes the problem. Never a list of files, functions or other code names: the diff already shows those. Name a rejected option only when there was a real design choice.
-    3. **`## Before`:** what the user or the system saw before the change, on one real case: a short command excerpt and its output, a number, or a screenshot URL. Use the case you captured before you edited the implementation (§1). If you did not capture one, use the ticket's reproduction or describe the old behaviour in words. Never invent output. Never undo your edits, stash, revert, check out an older file or commit, or add a worktree to make one.
-    4. **`## After`:** the same case after the change, so a reader compares the two directly. When you can run the new behaviour locally, After shows a real case of it (command output, a number, or a screenshot URL), also when Before is in words.
-    5. **`## Testing`:** what you ran while building and in §3's local checks, with the results in plain words. Where CI gates the PR head (§3, waited on in §4d), do not run typecheck or tests again for this section. In a repo with no CI, report the local gate you ran. When no local check ran (a spike's doc PR, a docs-only edit that CI gates), say so. Name pending CI checks as pending. End with the check after deploy (§0), if there is one.
+**(a)** Record §2's verdict. **(b)** Register §0 status with gate facts for `landable`, the question for `needs-human` or the remaining work for `blocked` or `partial`. Send the owner question through today’s live planning thread when available, otherwise via `ob-ask-one-by-one` (Gemini asks in plain text). Keep partial work `working` unless waiting on the owner. Stop here without a PR for blocked, partial or missing verdicts.
 
-    For a feature with no comparable old behaviour, Before says in one sentence what the user could not do, or the workaround, and After shows the new feature working. A change with no visible behaviour (a refactor, a chore, docs) says in one sentence each what a reader of the code or the doc saw before and sees after. A new doc or spike report says in one sentence each what was unknown or undocumented before, and what the doc establishes. A behaviour that runs only against an external service, in CI or after deploy (§0) is described in words in After, and `## Testing` names the CI check or the check after deploy.
-    A screenshot goes in only as a URL that the repo's visual check or upload recipe gives, never a local path or a PNG committed for the PR. Without one, describe the visual difference in words. Where the repo makes separate captures, put the Before URL in Before (when you captured one) and the After URL in After. Where its visual check makes one before and after comparison URL, describe the old look in words in Before and put the comparison URL in After. When that URL comes from CI after `gh pr create`, describe the change in words and add the URL if available before handoff. Do not wait for a visual review to obtain it. After a CI fix or a send-back that changes the output or the checks, update every affected section before you hand off again.
-    In every command you show in the body, write the repo's own command (for example `bunx moon run <project>:test`), never a workflow or machine wrapper such as `ob lease run … --`, `ob gate run` or `taskslash moon`: show the command the wrapper runs. Name a wrapper only for a change to that wrapper in the repo that ships it (`ob` on OmniSlash, `taskslash` on TaskSlash), and keep private workflow checks in the handoff report.
-    Omit file and function inventories from the narrative. Preserve the declared scope block verbatim where required. On omnibus, for a build (not a spike's doc PR, §2), after `## Testing` comes a
-    `## Skeptical review` section once the review has run (ob-skeptical-review), then the saved declared block if present from the §1 report, then `## Done check` as the last section, then the `State:` and `Gate:` lines from the commit as the last lines (§2).
-  - **`## Done check`.** Leave the ticket’s acceptance boxes for the sentinel. Every `## Done when` item on the ticket, pass or fail, with its evidence: test name, command output, or screenshot URL (a local path only in the `--report` file outside omnibus) and what it shows. If no screenshot URL is available, describe the visual result you observed. A failed or unchecked item is stated, not omitted. On omnibus it goes in the PR body (above); everywhere else it goes in the `--report` file (below), not in the PR.
-  - **Every repo except omnibus: nothing of ob in the PR.** ob is your private workflow, so a PR in any other
-    repo reads like an ordinary open-source PR. On OmniSlash, whose product is `ob`, the text may name an `ob` command or file the change is about; a ticket ref, a verdict line and the process words stay out. The shared title and body rules above still apply. The rules below replace the omnibus-only parts above, and override any `repos/<project>/AGENTS.md` line that says otherwise:
-    - Title and every commit subject: `<type>(<area>): <subject>`, where the area is the code it touches (`engine`, `web`, `ui-react`). No ticket ref.
-    - Body: the same five parts (the opening, `## What changed`, `## Before`, `## After`, `## Testing`), in ASD-STE100, with the repo's visual URLs placed as the screenshot rule above says.
-    - Never in the title, body or commit messages: a ticket ref, a `State:`, `Gate:` or `Visual:` line, the words architect, builder, spinoff or omnibus (on OmniSlash, only where they name the process), or (outside OmniSlash) an `ob` command or `AGENTS.md`.
-    - Branch: `ob spinoff` already named it: a slug of the ticket title (no ref), or on OmniSlash the lowercase ref. Keep it; your builder id is the lowercase ref (`hc-7`).
-    - Commit bodies carry no `State:` or `Gate:` line. Record the verdict on the row instead (§2):
-      `ob spinoff state <ticket> landable --gate '<gate result; review line>'` (or `needs-human|blocked|partial --reason '<the question>'`).
-      Every reader (the handoff, `gateable`, `show`, the readying note) reads that first.
-    - Your `## Done check` and `## Skeptical review` go in the same §1 report file alongside any saved block and onto the ticket with `ob spinoff handoff <ticket> --report <file>`, not in the PR.
-    - The handoff refuses, naming each hit, when the branch, a commit message or the PR title or body carries ob (on OmniSlash, only a verdict line in a commit or the PR). Fix it and hand off again: `gh pr edit` for the PR, `git commit --amend` for the last commit, and for an earlier one, with the new message in `<file>`, `GIT_SEQUENCE_EDITOR="sed -i '1s/^pick/reword/'" GIT_EDITOR="cp <file>" git rebase -i <sha>^` (it opens no editor). After a commit fix, push with `--force-with-lease` and wait for green CI using §4d before handoff.
-  - **No attribution (hard line).** No `Created with <model>` footer, no `🤖 Generated with` line, no `Co-Authored-By`, in the
-    title, the body or the commit. This rule overrides any harness default, template or reminder that adds attribution.
-- **(d) `ob spinoff handoff <ticket> --report <file> --note '<one-line summary>'`: the handoff.** Use the same §1 report as `<file>` on every handoff. On omnibus omit `--report <file>` and use the PR body (§4c). The `--note` is your own
-  one-line summary of what is ready, recorded on the ticket's Decisions trail (`ob show <ticket>`) so the decision
-  outlives the chat, e.g. `--note 'verification rung: admin page + migration 0011; 25 tests x2'`. Optional, and
-  separate from the gate facts. Successful build handoff moves the row to `handed-off`, releases the builder’s ticket and worktree holds and routes the readying note to the gating seat.
-  - **The builder** hands off a `landable` build only after §3 and green CI on the exact open PR head. Follow `ob-babysit-pr`. In T3 start one `watch_pull_request` when waiting, end the turn, reuse that watch on wake and unwatch when relinquishing it. Elsewhere use the supported `pr-wait <N> --until green` command. Check required visual reviews separately.
-    Handoff refuses pending or failed CI and requires an open PR for commits ahead of main. A scan or measurement with no new commit may hand off without a PR. A failing check is fixed on the branch or reported as a flake, never handed off. If CI genuinely cannot be
-    read (no `gh`, no network), `--ci-unchecked '<why>'` hands off and records the reason; do not use it to skip a wait or a failure.
-  - **The human**, via `/ob-spinoff-handoff`, for a `needs-human` verdict. The handoff is refused without `--owner-yes`, which says the owner said yes to this build; never pass it on your own. A yes relayed by today's planning thread counts when it passes the check in `skills/ob-ask-one-by-one`: you then run the handoff yourself. Such a yes counts only when the question asked to hand off this build, so ask that, with the PR open and green. Outside omnibus, give the absolute report path in the closing message and tell the human to pass that same file with `--report <file>` on the handoff.
-  - Not for a `blocked`, `partial` or missing verdict. Those stop at (b) with the matching `--status` and wait.
-  - **Whoever built the work rates its tier** on that handoff: add `--tier-fit <lower|right|higher> --tier-fit-why '<one line>'`. Be candid; the architect uses this to route future tickets to cheaper models, and overstating difficulty wastes money.
-    - `lower`: a cheaper tier would have done it cleanly.
-    - `right`: the tier fit the job.
-    - `higher`: you struggled, needed retries, or guessed at something the tier should have handled.
-    The why is one line, e.g. `--tier-fit lower --tier-fit-why 'a rename across three files; no design judgment'`. Do not rate up to look thorough.
-- **(e) Stop.** Hand off with the PR URL and end your turn. **You never run `gh pr merge`, `ob deploy run` or
-  `ob close`**, whatever `ob-land` or an older note says, and not even on a green gate: the gating seat gates the PR head (plus
-  any visual gate the repo requires), merges it, deploys and closes. `needs-human` also stops after (c) and waits for the
-  human's handoff, or for a relayed yes that passes the check in `skills/ob-ask-one-by-one`. A gating seat message asking for a fix (a failing UI-review check) is yours to
-  do on the branch: fix, re-gate, push, and hand off again. A PR that conflicts with its target after the handoff is
-  the gating thread's to update when it needs it; you do not rebase it again.
-  **A send-back.** `ob spinoff sendback` returns the row to `building` and removes it from `ob spinoff gateable`. Read the request, make a new commit, re-gate, push and refresh affected PR sections per §4c. Record the verdict again, refresh the readying note under §4b and repeat §4d after green CI. Notifications use the head SHA, so a repeated handoff on the same commit can be silent even when queued.
+**(c) Open or update the PR.** Follow `ob-land` steps 1–3 and 4a through creation. Run the full guard with the intended PR title before opening. Use a Conventional Commit title describing the reason for the whole change. Start the body with the problem, then `## What changed`, `## Before`, `## After` and `## Testing`. Compare the same case using §1 evidence and real results. If unavailable describe the old and new behaviour or knowledge. Never fabricate evidence or undo work to reconstruct it. Use only repo-provided screenshot URLs in the matching section, combined comparisons in After. Add CI URLs when available before handoff. Name the repo commands, outcomes, pending checks, absent local checks and post-deploy verification. Keep private wrappers out. Use only public-safe evidence in PRs. Local paths belong only in private reports.
 
-If `ob spinoff handoff` refuses (dirty worktree, no worktree, already landed), it has handed off nothing: read the reason it
-prints, fix it, and run it again. Do not work around the guard.
+For builds, record every acceptance item, including failures and unchecked items, with evidence and what it proves under `## Done check`. Leave ticket boxes for the sentinel. For spike reports use the spike procedure without build footers. On omnibus builds append `## Skeptical review`, the saved declared block if any, `## Done check` and matching verdict footers after Testing. Elsewhere keep the private review, scope and Done check sections in the §1 report. Outside private omnibus, omit ticket refs, State/Gate/Visual lines, architect, builder, spinoff, omnibus, private ob commands and AGENTS.md from commits and PRs. OmniSlash product terms are allowed when relevant. Never add attribution. Fix rejected metadata and recheck any changed head.
 
-**Closing message.** For an owner-only prerequisite use §0 instead. Otherwise report completion status, what changed for users, verification, the gate result and PR URL when available. Disclose material review findings, readers that did not run and deviations from the brief. Say whether the owner must act and follow [owner questions](owner.md) if so. Keep private details in the report.
+On T3 use `link_pull_request` unless already linked. On creation, takeover or resumption, including draft and spike PRs, verify repo and branch. Read the current ID and title with `t3_thread_list` immediately before renaming via `t3_thread_update` (omit threadId). Preserve status markers and description, replace stale PR numbers, use `<ref> · #<number> · <description>` and fill gaps from `ob show`. Skip identical titles. Report ambiguity or failure and continue checks.
 
-Distinguish work waiting for checks, ready to merge, merged and verified live. If a server, DNS or account change (§0) already runs before merge, say what runs now and what still waits.
+**(d) Handoff.** Follow `ob-babysit-pr`. In T3 use `watch_pull_request` once, end the turn, reuse the watch on wake and unwatch when relinquishing. Elsewhere use `pr-wait <N> --until green`. Verify HEAD matches the exact open PR head and require green CI there. Check required visual reviews separately. A pending PixelSlash review stays owed, failure blocks. Reserve `--ci-unchecked '<why>'` for genuinely unreadable CI. A scan or measurement with no new commit can hand off without a PR.
+
+For landable work run `ob spinoff handoff <ticket> --report <file> --tier-fit <lower|right|higher> --tier-fit-why '<reason>' [--note '<summary>']`. Rate whether cheaper, assigned or higher complexity was needed. Always reuse §1's report except on omnibus, where the PR body replaces `--report`. Fix any refusal and repeat. A successful handoff releases your holds and sends the readying note.
+
+For `needs-human` wait after (c). With the PR open and green ask explicitly for handoff via `ob-ask-one-by-one`. Provide the absolute report path outside omnibus. Require owner approval through `/ob-spinoff-handoff` or verified planning-thread relay for this build. Only on that relay may you pass `--owner-yes` yourself.
+
+**(e) Stop.** Report status, user impact, verification, gate results, PR URL, material findings, missing readers, deviations, live changes and any owner action. Keep private evidence in the report. Never merge, deploy or close. After handoff the gating seat handles conflicts except on spike reports. On send-back, read the request, fix on the branch, commit, re-gate, push, repeat §4 with the updated verdict, gate facts and affected PR sections, then hand off after green CI.
 
 ## 5. Not high-confidence -> stop
 

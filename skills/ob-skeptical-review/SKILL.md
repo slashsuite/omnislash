@@ -3,8 +3,6 @@ name: ob-skeptical-review
 description: "Adversarial pass on a builder's diff. The readers presume every changed line is wrong (buggy, stupid or overbuilt) and clear a line only when they can show it is right. Triggers: skeptical review, adversarial review, council, overkill, overboard, YAGNI on this diff, spinoff self-review. Not Standards, not Spec, not nits, not CodeRabbit."
 ---
 
-**Ticket links.** In user-facing text, link every ticket mention, including repeats, table entries and both ends of a range. Show only the full ticket key. For ob, replace both REF tokens in `[REF](https://omnislash.madangryscientist.com:5070/tickets/REF)`. For other trackers use the ticket’s own URL. Preserve literal commands and code.
-
 # Skeptical review
 
 Review the worktree against the merge base of HEAD and the checked target SHA.
@@ -58,88 +56,26 @@ These count as **stupid**, **overboard** or, where marked, **wrong** in any repo
 
 ## Which models
 
-Use the owner's active complexity range (`ob review readers --complexity <n> -q`). The first reader is required. Use `ob review run` below for selection, gates and attempt records. Never substitute an unlisted reader. For provider setup, routing diagnostics or attempt logs, read [reader configuration](reader-configuration.md).
+Check `ob review readers --complexity <n> -q` for the row's complexity (default 5). The first reader is required, even for the builder's model: use a fresh independent context. Skip a secondary reader that uses the builder's model as `skipped (builder)`. Never substitute a fallback, unlisted model, manual pass or delegate. Use the read-only driver. For spikes skip build rounds and follow Claims review below. For trial pairs follow the blind procedure below. Before provider diagnostics, setup or authorized standalone runs read [reader configuration](reader-configuration.md) and [sandbox requirements](sandbox.md). Standalone legs require `OB_REVIEW_NO_FALLBACK=1`.
 
-- **Skip (independence).** If the builder itself ran a reader's model, that leg is skipped and reported as
-  `+ <leg>: skipped (builder)`; do not add a fallback reader in its place. The **required leg** is the first leg `ob review readers --complexity <n> -q` prints, the round-1 reader `ob review run` starts; any other leg is secondary. The required leg is never skipped on this rule, and a secondary leg is skipped only when the builder ran that leg's own model (on a range with two legs, a builder on one still gets the other independent reader; with the other down, the unavailable rule below applies).
-- **Failure.** A failed leg ends on one stderr line, `review-leg: <leg> failed: exit <n>: <reason>`. Copy its `exit <n>: <reason>` into the review line: `+ <leg>: failed (exit <n>: <reason>)` (`+ <leg>: failed (exit 1: model <model> unavailable)`), never a bare `failed`. It is never retried around and
-  never blocks the land; the review still stands on the readers that ran. A required leg failing is handled by the unavailable
-  rule below.
-- **Out of credits rule.** Before classifying a quota or credit failure, read [credit handling](credits.md). Only the driver's explicit exhausted-credit marker qualifies. Record required paid review debt and its ticket. Optional skips incur no debt. Never substitute a fallback. Use `OB_REVIEW_NO_FALLBACK=1` on any authorized standalone leg.
-- **A leg unavailable** → review readers are exactly what `ob review readers --complexity <n> -q` prints for the range (OS-238), so an unavailable reader is never stood in for by a model it does not print for the range, by a configured `fallback` or by a hand-run pass (OS-248). When the required leg or every leg is unavailable, wait for the reader and retry: run `ob review run` (or the leg) again once it answers, and until it does the leg is reported `failed` with its reason; the report says so. A failed secondary leg is reported `failed` with its reason and does not block the land (Failure, above). The review is never skipped and never stamped
-  `needs-human` for want of a reviewer.
-- **Independence, not consensus.** Each leg gets the **same shared part of the brief** and the **same diff**, and
-  from round 2 only its **own** previous findings and answers (How to run), with **no knowledge of the others'
-  findings**: showing a later model an earlier list is how several reviews become one review with several names.
-- **Merge the lists yourself.** Findings that **agree** get one line saying which legs raised them.
-  The readers stay blind to each other; agreement is read off the independent lists, at no cost. The council trial
-  (a 2026 trial of these merge rules against a council vote) is the evidence for each rule here:
-  - **Rank by agreement.** Order the merged list by how many legs raised each finding, then by severity (`wrong`
-    before `stupid` before `overboard`). In the trial that order put 19 planted defects in the top three, against
-    13 for a council vote.
-  - **Cap at ~8, but a single reader's finding is never dropped unread.** Only one leg raising a finding is not a
-    reason to drop it: the one real defect the trial's council lost was raised by a single reader. Drop it, at
-    the merge or under the cap, only with a reason that names the code (`file:line` and why it is right). Past the
-    cap, the rest go in a short `raised by one reader:` tail below the list, one line each, so they are kept
-    and not acted on first.
-  - **Agreed-only short list, on request only.** When a short list matters more than catching everything (a
-    quick second look, a PR with little time), keep only findings two or more legs raised and say so in the
-    report line (`agreed only`). In the trial that gave 94% precision but lost recall, so it is never the default.
-
-  Report every leg that ran, naming each as `ob review readers` names it:
-  `skeptical-review: N cut, 0 open (<leg>: <n>, ...)`. A failed leg reads
-  `+ <leg>: failed (exit 1: <reason>)`, copied from its `review-leg: <leg> failed: ...` line (Failure, above), a skipped one `+ <leg>: skipped (builder)`, an out-of-credits paid one `+ <leg>: skipped (no credits)`,
-  and a retried leg under its own name (`<leg>: <n>`), never a stand-in.
-  A model that keeps returning `ok` should be visible, not averaged away.
-- **Escalating:** when a diff is hairy or a finding sounds thin, re-run on the narrowed question (one
-  file, one finding) rather than a bigger model on the whole diff.
-- **Never the builder's own model**: independence is the point. A required leg is never skipped for this, and
-  when the configured reader is the builder's own model, its independence is a fresh context and the
-  brief only.
-- Use only the read-only review driver. Never use `delegate_task` for review legs. Before changing, diagnosing or invoking a provider directly, check its [sandbox requirements](sandbox.md) and [reader configuration](reader-configuration.md).
+**Merge the lists yourself.** Keep readers blind. Combine duplicates with reader IDs. Rank by agreement then severity. Keep about eight leading findings and list remaining single-reader findings separately. Never drop one without evidence at file:line. Only on explicit request filter the summary to findings with at least two readers and label it `agreed only`. Resolve all findings regardless. Narrow difficult follow-ups to the disputed question.
 
 ## How to run
 
-Set `checked_target_sha` to the verified target commit before round 1. Keep it fixed for all rounds and retries of that review. After a conflict rebase, recheck the target and start a fresh review against its newly verified SHA. Run the following command once per round in the worktree under review. Wait on that process until it exits or a heartbeat is due. Resume the same wait after a heartbeat. Do not poll the queue, restart a slow round or miss incoming failure notifications.
+Before each round address newer PR comments, justify declines, fix known issues and gate the current tree under `ob-spinoff` §3. Stage or commit new files. The driver excludes untracked files. Set `checked_target_sha` to the verified target SHA. Keep it for the review and retries. After a conflict rebase recheck the target and begin a fresh review.
 
 ```bash
 OB_REVIEW_DIFF_BASE="${checked_target_sha:?}" ob review run <ticket>                      # round 1
 OB_REVIEW_DIFF_BASE="${checked_target_sha:?}" ob review run <ticket> --answers answers.md # the next round, the rebuttal pass
 ```
 
-The steps are fixed in the command, so nothing here is yours to decide:
+Run the first command for round 1 and the second for each rebuttal. Wait on the process until completion or heartbeat, then resume the same wait. Handle failure notifications promptly. The driver probes readers and checks the gate before review. Fix a red gate first. Round 1 adds one independent reader for failure, missing score, `wrong`, `unproven` or score under 8. A second seat of the same reader uses its own `<leg>-2` ID, findings and answers.
 
-1. It marks the row `reviewing` (`ob spinoff phase`, so the dashboard shows it); a refusal is noted and the review runs.
-2. It runs the repo's gate (`ob gate run`, from `gate.json`, cached by sha). A red gate stops it; no leg runs.
-3. **Round 1 is one reader**: the first leg of the range covering the row's complexity (`ob spinoff show` prints
-   `complexity N/10`; none reads as 5; `--complexity` overrides). The readers come from `ob review readers` only.
-4. **It escalates to one more reader only when round 1 calls for it**: the leg failed, gave no score,
-   raised a `wrong` or an `unproven`, or scored under 8. Review readers are exactly what `ob review readers --complexity <n> -q` prints for the range (OS-238), so escalation never
-   adds a model it does not print for the range (OS-247). `ob review run` never runs a reader's `fallback` either: an
-   unavailable reader fails its seats and the run exits 1 (then wait for it and run it again, below). The extra reader is the range's other reader,
-   else a second seat of the round-1 reader, `<leg>-2` (its findings file, its `## <leg>-2` answers section and its
-   tokens are its own). It gets the same brief, not told what round 1 said.
+Read every leg's output, including on exit 0. Use the printed findings paths under `<git dir>/ob-review/<ticket>/<run id>/`. Keep per-leg output and answers out of git. Copy the driver’s exact exit and reason. Report exit 124 as failed (timeout) and an explicit turn cap as failed (max turns). Except for the explicit credit rule below, required failure or all readers failing blocks: report it, wait and rerun when available. Never skip review or use `needs-human` for an unavailable reader. Secondary failure alone does not block.
 
-The brief is this skill's stance and output format, the scope line
-(`Scope: read the diff above first, then only the files it touches and their direct callers, inside this checkout.`),
-`ob show <ticket>` and the diff from the merge base of HEAD and the checked target SHA to the worktree (commit or stage new files:
-untracked ones are named on stderr and left out). Every leg runs through `review-leg.ts` (the read-only profile)
-with `OB_REVIEW_RUN_ID` set, so each leg record in `review-legs.jsonl` carries the run, and the command reads the
-leg's tokens back from it. It prints one line per leg (phase, score, counts, tokens) and the path of its findings
-file under `<git dir>/ob-review/<ticket>/<run id>/` (scratch, never committed); one record per round, with each
-leg's verdict and tokens, goes to `review-runs.jsonl` beside `review-legs.jsonl`. Exit 1 on a red gate (no leg ran: fix the gate, then run it again) or when
-every leg failed (wait for the readers, then run `ob review run` again). An exit 0 does not clear a failed required leg: wait for that reader and run the review again (A leg unavailable). Never hand the pass to a model `ob review readers --complexity <n> -q` does not print for the range (OS-248).
+- **Out of credits rule.** Before classifying a quota or credit failure, read [credit handling](credits.md). Only the driver's explicit exhausted-credit marker qualifies. Record required paid review debt and its ticket. Optional skips incur no debt. Never substitute a fallback. Use `OB_REVIEW_NO_FALLBACK=1` on any authorized standalone leg.
 
-Each leg ends on its own: an attempt that passes 15 minutes (`OB_REVIEW_LEG_TIMEOUT_S` overrides) is killed,
-keeps the output it printed and exits 124 (report it as `failed (timeout)`), and a reader has 40 turns
-(`--max-turns 40` on the claude leg); the claude leg at the cap exits 1 with
-`Error: Reached max turns (40)`, which is `failed (max turns)`. Otherwise a failed leg's line carries its
-`review-leg: <leg> failed: exit <n>: ...` reason; copy that into the review line. A required paid reader out
-of credits is `skipped (no credits), owed <ref>` (Out of credits rule).
-
-**From round 2 the round is the rebuttal pass.** Write the answers file with one `## <leg>` section per leg that
-returned findings (a `wrong`, `stupid`, `overboard` or `unproven` line) in the previous round; the rebuttal answers the ticket's most recent round and runs only those legs, each answering that leg's own findings (copy them from its findings file,
-so verbatim is a file copy):
+From round 2 supply one section per previous reader with findings, answering every finding in order. Each reader sees only its own findings and answers alongside the common brief and current diff.
 
 ```
 ## <leg>
@@ -147,15 +83,7 @@ fixed: <file:line>
 rebutted: <what the answer rests on, in the finding's own terms>
 ```
 
-For a `wrong` that is the input or state the finding needs, the line that handles it, or a probe output. For a
-`stupid` or `overboard` it is the one-line justification (the ticket required it, an existing pattern already does
-this, an earlier round asked for it), and the reader rejects it by naming the simpler move the answer misses. An
-`unproven` the builder dropped is answered with the one line on why it does not hold.
-
-`OB_REVIEW_DIFF_BASE="${checked_target_sha:?}" ob review run <ticket> --answers <file>` reruns the previous round's legs, each brief carrying the shared part,
-that leg's own previous findings and only its own section of the file: no leg ever sees another leg's findings or
-answers, so a rebuttal round stays several independent reviews, not one review with several names. A section
-missing for a leg is refused by name.
+Fix `wrong` with a regression test where possible or show the handling line, input or probe. Cut or justify `stupid` and `overboard` with requirements, precedent or an earlier request without identifying another reader. Verify `unproven` yourself and explain any dismissal. Prefer the smallest correct fix and record trade-offs. A reader must explicitly accept each fix or rebuttal in the next round. A PR reply alone closes nothing. Rejection, silence or an unjustified leftover blocks landing. Never repeat a round to improve a score. Ask the owner about unsupported scores rather than expanding scope.
 
 Each subagent returns a short list, nothing else. **On a rebuttal brief it answers the prior findings first**,
 one line each, before any new finding and before the score:
@@ -179,100 +107,14 @@ findings (Which models, Merge the lists yourself). No praise. No essay.
 
 For each spike’s report and its own parent notes, read [claims review](claims.md) beside this skill before starting readers. Use the configured claims legs and rebuttal rounds there. Skip the build driver and escalation. Handoff requires zero open findings and the final tally with every leg.
 
-## Before the readers run (rounds, step a)
+## Record the build review
 
-Readers judge the diff they are handed, so hand them the current one. Before a round starts:
+Update `## Skeptical review` in the same private handoff report each round. Only private omnibus uses the PR body instead, via `gh pr edit <pr> --body-file <file>`. No attribution. Include:
 
-1. Address the open PR comments that are newer than the latest push (verify each finding first; decline with a reason). Round 1 usually has no PR yet, so this step is a no-op then.
-2. Fix the known issues in the diff. Do not defer a known fix until the readers return.
-3. Run the gate (ob-spinoff §3) on that tree.
-
-Only then build the brief and launch the legs. If the user wants to throw the implementation away and explore new
-ideas, skip the fixes to code that is being replaced, and say so.
-
-## Scores and rounds (steps b to d)
-
-- **Each reader gives a score out of 10**, on top of its wrong / stupid / overboard list. The score is for the same lens
-  (wrong, stupid or overbuilt), not for style or completeness. A reader that gives no score is recorded as `no score`. Never
-  invent one.
-- **One full pass of the readers is one round.** A fresh pass after fixes is a new round, with a fresh brief and the
-  readers that are still funded. Do not re-run a round to get a different answer.
-- **The next round is the rebuttal pass.** There is no separate pass bolted onto the loop: from round 2,
-  each leg's brief carries that leg's own previous findings and the builder's `fixed` / `rebutted` answer to each
-  (How to run). The reader answers every prior finding `accepted` or
-  `rejected: <the concrete input and wrong result the answer misses>` before it reports new findings, then scores
-  the diff again. A finding closes only when the reader accepts the answer to it, `fixed` or `rebutted` alike; a
-  reader that stops reporting a prior finding without answering it has not closed it. A `rejected` answer is an
-  open cut exactly like an unfixed `wrong`, and it blocks `State: landable`. An answer left in the PR text alone
-  closes nothing: the reader never saw it, so it reports the same finding again and its score cannot move. One PR
-  saw the same open finding survive three rounds that way.
-- **The score is the verdict on that pass, not a separate number.** If a reader accepts every answer, reports no
-  new finding, and still scores below 10 and no higher than it did in the previous round, it must name the concrete
-  finding that still holds. A score with no finding behind it is a question for the owner, never a reason to keep a
-  round open. A 10/10 with nothing new to say is a finished pass, not a finding owed.
-- **Keep the scope.** Repeated rounds are the usual way a small PR grows. Fix every `wrong` finding (or show with
-  evidence that it is not), cut or justify every stupid / overboard finding, leave `unproven` ones to the builder's judgement, and do not add a new change in response to a score alone. Stop when the required answers have been accepted and no reader has an open cut. An `unproven` finding needs an answer but does not count as a cut. A low score
-  with no concrete finding behind it is a question for the owner, not a todo.
-  **The overboard ratchet costs two rounds:** a reader that asks for a lock, a guard or a split makes the next diff
-  bigger, and a later round that then marks that growth `overboard` has charged twice for one finding (one PR spent
-  rounds 1 to 3 that way). When a fix would grow the diff, the builder prefers the smaller correct version and
-  records the trade-off in its answer; the reader scores the smallest version that is correct, not the most guarded
-  one, and does not mark as overboard a mechanism an earlier round asked for without saying that earlier ask was
-  wrong. The builder's answer may say an earlier round asked for it without naming the leg: the fact crosses, not
-  the findings, so the legs stay independent.
-
-### Record the build review
-
-Put this section in the handoff report (`--report <file>`) for the ticket’s Decisions trail. Only private omnibus puts it in the PR body.
-
-```markdown
-## Skeptical review
-
-Rounds: 2
-
-| Reader | Round 1 | Round 2 (rebuttal) |
-| --- | --- | --- |
-| <model-a> | 7/10 | 8/10 |
-| <model-b> | 6/10 | 8/10 |
-
-Rebuttals: round 2, 3 accepted, 0 rejected (<leg-a> 2, <leg-b> 1).
-
-The scores above are a format example.
-
-Cut in round 1: 2 (test duplicates the integration case; unused `mode` option).
-Open: 0.
-```
-
-- `Rounds:` is the count of full passes. A reader that is skipped (builder), failed, or skipped (no credits) shows its
-  status in its cell (`skipped (builder)`, `failed`, `skipped (no credits), owed <ref>`), not a score.
-- A round that carried answers is labelled `Round N (rebuttal)`, so an accepted answer is visible in the
-  `Rebuttals:` count and, when nothing else held the score down, as a score that moved; a rejected one shows as a
-  named cut. The score stays a verdict on the whole diff and not a mark per finding, so accepting one finding while
-  another of the same weight stays open can leave the score where it was. Under the table, one `Rebuttals:` line
-  carries `<a> accepted, <r> rejected` per round, with the per-reader split when the legs differ. Only a reader's own
-  `accepted` / `rejected` replies can fill it, which is what proves the answers reached the reader. A rejected answer
-  is counted in `Open:` under the finding it keeps alive, exactly like an unfixed `wrong`, and the round is not
-  landable until it is fixed or accepted.
-- On omnibus add it when opening the PR and update via `gh pr edit <pr> --body-file <file>`. Elsewhere update the same private report for each handoff. Keep it out of comments and branch commits.
-- The section carries no AI attribution (ob-spinoff §4: no `Created with` footer, no `Co-Authored-By`). The model names
-  in the table are the readers' ids, not a signature.
+- `Rounds: <count>` and a table with reader IDs and a column per round. Label answer rounds `Round N (rebuttal)`. Use actual scores out of 10, `no score`, skip status or failure with reason. Include owed refs for required paid skips.
+- `Rebuttals:` accepted and rejected totals per round from explicit replies, split by reader when different. Name cuts and reasons per round. Count rejected and unresolved findings in `Open:`.
+- Register `ob agent register --id <builder-id> --status readying --note "skeptical-review: N cut, 0 open (<leg>: <n>, ...)"` only with actual counts. Keep a separate entry for each reader and never invent a score. Include each reader, even zero, and append skips or failures as `+ <leg>: <status and reason>`. Never claim zero while findings remain.
 
 ## The blind pair review (architect)
 
 For a model trial pair, the architect must follow [blind pair review](blind.md) beside this skill before either leg lands.
-
-## What the builder does
-
-- **wrong**: fix it, with a test that fails before the fix when one can be written, or rebut it with evidence (the
-  line that handles that case, the test that already covers it). "Looks fine to me" is not a rebuttal. The evidence
-  reaches the reader only through the next round's brief, so write the answer down where that brief can copy it
-  (below).
-- **Record every answer for the next brief.** For each finding, save the leg's stdout for the round and write, beside
-  it, that leg's answer: `fixed: <file:line>` or `rebutted: <what the answer rests on, in the finding's own terms>`
-  (How to run says what that is for each finding kind). The next round's brief is that file plus the saved findings
-  (How to run). An answer that lives only in the PR text or in your head is a veto: the reader never judges it,
-  reports the same finding again, and the score cannot move.
-- **stupid** / **overboard**: cut it or justify it with evidence such as the ticket, an existing pattern or a request in an earlier review round. Submit the answer in the rebuttal round even if the diff is unchanged.
-- **unproven**: check it yourself; fix it if it holds, otherwise explain why in the rebuttal.
-- An unfixed `wrong`, a `rejected` answer, or an unjustified leftover blocks the PR and `State: landable`.
-- Report: `ob agent register --id <builder id> --status readying --note "skeptical-review: N cut, 0 open (<leg>: <n>, ...)"`, each leg separately, because a model that keeps returning `ok` is information the thread that gates it wants.
