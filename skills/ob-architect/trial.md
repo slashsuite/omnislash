@@ -12,7 +12,7 @@ starts one (medium by default; list prices per million tokens). The count is rea
 - **A pair is one builder** for the one-builder-per-repo rule. `ob spinoff gateable` shows it as one entry with both row ids; wait for both handoffs.
 - **Review blind.** `ob spinoff trial pair <ref> --diffs <dir>` writes `X.diff` and `Y.diff` and names no model. Have a background subagent score each 0 to 10 with
   `ob-skeptical-review`'s blind pair review, then `ob spinoff trial record <ref> --x <n> --y <n> --notes <file>`. A tie goes to leg a; blocked, partial
-  or more than 24 hours behind the other leg scores 0. Do not read `ob spinoff show`, `list` or `trial report` for a pair before its verdict: they name the model.
+  or more than 24 hours behind the other leg scores 0. The blind scorer must not read `ob spinoff show`, `list` or `trial report` for a pair before its verdict. Only the separate non-scoring coordinator may use those commands for necessary launch, recovery, handoff and stale-leg decisions. Never send identifying output to the scorer.
 - **Land the winner only** (`ob-land`), and close the loser's PR with `gh pr close <pr> --delete-branch --comment 'lost trial pair <n>'`; its row is already failed.
 - **Stale:** one leg handed off and the other 24 hours behind: `record <ref> --forfeit <label>`. Neither leg after 48 hours: `record <ref> --void --reason '<why>'`.
 - **After:** `trial feedback <ref> --label X|Y --note '<the owner's words>' [--rating 1-5]` for what the owner says about a leg, `trial fix <ref> --note` for a fix the
