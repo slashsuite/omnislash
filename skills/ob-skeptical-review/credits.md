@@ -1,4 +1,4 @@
-- **Fallback first.** `review-leg.ts` already reruns a reader that ends on a credit or quota error on its route's
+- **Disable fallback for review legs.** `review-leg.ts` already reruns a reader that ends on a credit or quota error on its route's
   fallback reader (`ob review readers fallback <leg> <other>`), then that reader's, skipping one with the same (kind, model),
   and says so on stderr. `ob review run` sets `OB_REVIEW_NO_FALLBACK=1`, so each of its seats makes one attempt. Set it on a leg you run by hand too, so no fallback stands in. No reader has a fallback by default. A reader's credit error is recorded as a credit hit in `models-state.json` against the active models profile (the `profile` that `ob review readers --json` prints), as a spinoff's is; `ob models show --json` carries it as `credit_hits`, and `ob models list` marks the profile when it is in this machine's models file. A leg given as a bare model id is no reader of any profile and records none. For `agy` (`antigravity:` legs), quota, rate limit, `RESOURCE_EXHAUSTED`, `429` or a JSON `status` other than `SUCCESS` with such text triggers the same fallback. The rule below applies only once the leg has exited non-zero after that.
 - **Out of credits rule.** No required reader is paid, so a paid
@@ -9,8 +9,7 @@
   line the leg is an ordinary `failed` as above and no ticket is filed. That line decides, so do not match on
   `Insufficient account funds` or rate-limit output yourself. A paid optional leg skipped this way reports
   `skipped (no credits)` and files nothing.
-  - **Log the owed review.** Each skipped review files one ticket, on the reviewed repo's project, in the same step that
-    records the result. One owed ticket per reviewed ticket, covering every reader it is owed:
+  - **Log the owed review.** Only required paid readers skipped with the explicit exhausted-credit marker above incur debt. When recording the result, file one ticket on the reviewed project covering all such readers for that ticket:
     `ob add "Owed review: <ticket>, <readers>" --project <project> --priority medium --tag review-owed --body "<body>"`
     The body names the ticket, the branch (the PR may not exist yet: round 1 usually runs before `gh pr create`, so
     the architect finds the PR by `gh pr list --state all --search <ticket>`), the readers owed (the paid ones), the

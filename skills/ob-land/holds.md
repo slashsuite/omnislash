@@ -1,5 +1,4 @@
-**Gating seat:** before gating the PR head, merging or cleaning up, take both holds. If either reports `held by
-<someone>`, a session is mid-gate: do not proceed and do not force it.
+**Gating seat:** before gating the PR head, merging or cleaning up, check which holds you already own, then acquire both holds in order. If either acquisition fails, stop. Release only a hold newly acquired in this attempt with `ob lease release <resource> --holder <same-holder>`. Preserve pre-existing holds. Never force a live holder.
 
 ```
 ob lease acquire ticket:<n> --holder sentinel-<team> --ttl 1800   # <n> = the row's ticket ref (a per-project ref, else the bare number); --holder architect-<team> when the architect gates a spike's report PR

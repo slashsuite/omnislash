@@ -7,7 +7,7 @@
 - **A load-only failure is not a flake.** If the test failed while other work had the machine
   overloaded (check `uptime`: a load average far above `nproc`) and passes once the load is back to normal, it is not a
   flake: do not report it as one or chase it. Say in the handoff that it failed under load and passed at normal load, with
-  the load average you saw. A test that also fails at normal load is a flake, reported as above.
+  the load average you saw. Report a flake only when the same test both passes and fails on unchanged code and load does not explain the difference. Treat consistent failures as failing tests.
 - **A flake is reproduced by starving only the test, never the machine.** Do not start a machine-wide
   load generator (busy loops, `stress`, a burner script): the desktop is shared with every other builder, and once one
   flake builder's 24 busy loops drove the load average to 85, slowing every build and falsifying the other reproductions. Run

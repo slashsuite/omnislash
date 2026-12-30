@@ -7,7 +7,7 @@ description: "Adversarial pass on a builder's diff. The readers presume every ch
 
 # Skeptical review
 
-A **subagent** pass on `git diff main...HEAD` (or the PR diff).
+Review the worktree against the merge base of HEAD and the checked target SHA.
 
 ## The stance: every line is wrong until shown right
 
@@ -100,11 +100,11 @@ Use the owner's active complexity range (`ob review readers --complexity <n> -q`
 
 ## How to run
 
-Run the following command once per round in the worktree under review. Wait on that process until it exits or a heartbeat is due. Resume the same wait after a heartbeat. Do not poll the queue, restart a slow round or miss incoming failure notifications.
+Set `checked_target_sha` to the verified target commit before round 1. Keep it fixed for all rounds and retries. Run the following command once per round in the worktree under review. Wait on that process until it exits or a heartbeat is due. Resume the same wait after a heartbeat. Do not poll the queue, restart a slow round or miss incoming failure notifications.
 
 ```bash
-ob review run <ticket>                      # round 1
-ob review run <ticket> --answers answers.md # the next round, the rebuttal pass
+OB_REVIEW_DIFF_BASE="${checked_target_sha:?}" ob review run <ticket>                      # round 1
+OB_REVIEW_DIFF_BASE="${checked_target_sha:?}" ob review run <ticket> --answers answers.md # the next round, the rebuttal pass
 ```
 
 The steps are fixed in the command, so nothing here is yours to decide:
@@ -122,7 +122,7 @@ The steps are fixed in the command, so nothing here is yours to decide:
 
 The brief is this skill's stance and output format, the scope line
 (`Scope: read the diff above first, then only the files it touches and their direct callers, inside this checkout.`),
-`ob show <ticket>` and the diff from the merge base with origin/main to the worktree (commit or stage new files:
+`ob show <ticket>` and the diff from the merge base of HEAD and the checked target SHA to the worktree (commit or stage new files:
 untracked ones are named on stderr and left out). Every leg runs through `review-leg.ts` (the read-only profile)
 with `OB_REVIEW_RUN_ID` set, so each leg record in `review-legs.jsonl` carries the run, and the command reads the
 leg's tokens back from it. It prints one line per leg (phase, score, counts, tokens) and the path of its findings
@@ -152,7 +152,7 @@ For a `wrong` that is the input or state the finding needs, the line that handle
 this, an earlier round asked for it), and the reader rejects it by naming the simpler move the answer misses. An
 `unproven` the builder dropped is answered with the one line on why it does not hold.
 
-`ob review run <ticket> --answers <file>` reruns the previous round's legs, each brief carrying the shared part,
+`OB_REVIEW_DIFF_BASE="${checked_target_sha:?}" ob review run <ticket> --answers <file>` reruns the previous round's legs, each brief carrying the shared part,
 that leg's own previous findings and only its own section of the file: no leg ever sees another leg's findings or
 answers, so a rebuttal round stays several independent reviews, not one review with several names. A section
 missing for a leg is refused by name.
