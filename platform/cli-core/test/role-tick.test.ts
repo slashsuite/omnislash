@@ -501,6 +501,14 @@ test("only a unique recorded checkout can scope a path, and a slug alias stays o
   ]);
 });
 
+test("an unlinked legacy ref with spaces can still be submitted verbatim", async () => {
+  const { store } = await local();
+  await building(store, "legacy task", ago(61));
+  const [finding] = await tickFindings(store, "t");
+  expect(await recordStaleBuilder(store, "t", finding!)).toBeNumber();
+  expect(await messages(store)).toMatchObject([{ ref: "legacy task", architect_intent: null }]);
+});
+
 test("a missing stale route fails the tick without an ordinary inbox retry", () => withApi(async h => {
   const f = t3();
   await linkedBuilder(h.store, "tickp");

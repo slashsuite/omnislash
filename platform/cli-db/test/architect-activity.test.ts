@@ -305,6 +305,24 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
     }), spawnBudget(3));
   }
 
+  if (kind === "postgres") for (const change of ["project", "alias", "mapping"]) {
+    test(`a resume cannot combine with outdated ${change} evidence`, () => fixture(async (a, b) => {
+      await seedLaunch(a);
+      await pause(b);
+      if (change === "alias") await b.q.delete(b.t.itemRef);
+      const racing = aroundSnapshot(a, "before", async () => {
+        if (change === "project") await b.q.update(b.t.project).set({ name: "first" }).where(eq(b.t.project.id, "second"));
+        if (change === "alias") await b.q.insert(b.t.itemRef).values({ ref, item_id: "43", created_at: start });
+        if (change === "mapping") await setConfig(b, "repo_checkouts", '{"first":"/new"}');
+        await sendRoleMessage(b, { ...legacyTick, role: "sentinel", clientKey: "resume:1:2:1" });
+      });
+      expect(await alert(racing)).toBeNull();
+      expect(await listRoleMessages(b, "alpha", "sentinel")).toHaveLength(2);
+      expect(await listRoleMessages(b, "alpha", "architect")).toEqual([]);
+      expect(await b.q.select().from(b.t.architectActivity)).toEqual([]);
+    }), spawnBudget(3));
+  }
+
   if (kind === "postgres") for (const role of ["architect", "sentinel"] as const) {
     test(`a concurrent ${role} insertion wins the stale key without a revision`, () => fixture(async (a, b) => {
       await seedLaunch(a);

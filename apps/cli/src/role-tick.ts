@@ -7,7 +7,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { realpathSync, statSync } from "node:fs";
 import { isAbsolute } from "node:path";
-import { and, eq, like, or } from "drizzle-orm";
+import { and, eq, isNull, like, or, sql } from "drizzle-orm";
 import { automationRestriction, lockArchitectActivity } from "./architect-activity.ts";
 import { MessageKeyConflict, recordArchitectMessage, sendRoleMessage } from "./inbox.ts";
 import { getConfig } from "./config.ts";
@@ -174,27 +174,49 @@ async function tickMessage({ q, t }: Store, team: string, ref: string, key: stri
   return m?.id;
 }
 
-/** The final statement observes first registration and every pause/resume together. Existing
- * agent rows are already locked. New rows committed after this snapshot order after the alert. */
-async function observeBuilder({ q, t }: Store, team: string, id: number, hint: Hint) {
-  const a = t.agent;
-  const m = t.roleMessage;
+type Captured = NonNullable<Awaited<ReturnType<typeof captureBuilder>>>;
+
+/** Existing rows are locked. Observe missing rows and competing project names in the
+ * same statement as the heartbeat and pause history. Later commits order after this alert. */
+async function observeBuilder({ q, t, unionAll }: Store, team: string, captured: Captured, resolved: string | undefined) {
+  const { id, ticket_ref: ref } = captured.row;
+  const { agent: a, roleMessage: m, project: p, config: c, itemRef: r } = t;
+  // Append the two sets instead of multiplying every project by every notice.
+  const facts = unionAll(
+    q.select({
+      project: sql<string | null>`${p.id}`.as("project_id"), name: sql<string | null>`${p.name}`.as("project_name"),
+      team: p.team_name, notice: sql<number | null>`null`.as("notice_id"), key: sql<string | null>`null`.as("notice_key"),
+    }).from(p),
+    q.select({
+      project: sql<null>`null`, name: sql<null>`null`, team: sql<null>`null`, notice: m.id, key: m.client_key,
+    }).from(m).where(and(eq(m.team, team), eq(m.role, "sentinel"), or(like(m.client_key, "conflict:%"), like(m.client_key, "resume:%")))),
+  ).as("facts");
+  const key = normalizeRef(ref);
   const evidence = await q.select({
     row: t.spinoff.id, launch: t.spinoff.launched_at, agent: { id: a.id, heartbeat_at: a.heartbeat_at },
-    notice: { id: m.id, client_key: m.client_key },
+    project: facts.project, name: facts.name, team: facts.team, notice: facts.notice, client_key: facts.key,
   }).from(t.spinoff)
     .leftJoin(a, eq(a.id, t.spinoff.agent_id))
-    .leftJoin(m, and(eq(m.team, team), eq(m.role, "sentinel"), or(like(m.client_key, "conflict:%"), like(m.client_key, "resume:%"))))
-    .where(launched(t.spinoff, hint.ref));
+    .leftJoin(c, eq(c.key, "repo_checkouts"))
+    .leftJoin(r, eq(r.ref, key ?? ""))
+    .innerJoin(facts, sql`true`)
+    .where(and(launched(t.spinoff, ref),
+      captured.mapping === null ? isNull(c.key) : eq(c.value, captured.mapping),
+      key && !resolved ? isNull(r.ref) : undefined))
+    .orderBy(sql`${facts.project}`);
   const match = evidence.find(e => e.row === id);
-  if (!match || evidence.some(e => e.row !== id && `building@${e.agent?.heartbeat_at ?? e.launch}` === hint.stamp) ||
-    openYields(evidence.flatMap(e => e.notice ? [e.notice] : [])).has(id)) throw new ObservationChanged();
+  const all = evidence.flatMap(e => e.row === id && e.project !== null ? [{ id: e.project, name: e.name, team: e.team }] : []);
+  const notices = evidence.flatMap(e => e.row === id && e.notice !== null ? [{ id: e.notice, client_key: e.client_key }] : []);
+  const stamp = captured.agent?.heartbeat_at ?? captured.row.launched_at;
+  if (!match || !isDeepStrictEqual(all, captured.all) || openYields(notices).has(id) ||
+    evidence.some(e => e.row !== id && (e.agent?.heartbeat_at ?? e.launch) === stamp)) throw new ObservationChanged();
   return match.agent;
 }
 
 export async function recordStaleBuilder(db: Database | Store, team: string, hint: Hint): Promise<number | null> {
+  // Dispatch can keep a free-form legacy ref. Match it verbatim, including internal spaces.
   const at = hint.stamp.slice("building@".length);
-  if (!/^[^\s:\p{Cc}]+$/u.test(hint.ref) || !/^building@\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(hint.stamp) ||
+  if (!hint.ref.trim() || /[\p{Cc}\p{Cs}]/u.test(hint.ref) || !/^building@\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(hint.stamp) ||
     !Number.isFinite(Date.parse(at)) || new Date(at).toISOString() !== at.replace(/(:\d\d)Z$/, "$1.000Z")) {
     throw new UsageError("Invalid stale builder ref or stamp");
   }
@@ -210,8 +232,7 @@ export async function recordStaleBuilder(db: Database | Store, team: string, hin
       const row = rows.find(r => r.id === captured.row.id)!;
       const [project] = await locked(tx, q.select().from(t.project).where(eq(t.project.id, captured.project.id)));
       const [mapping] = await locked(tx, q.select().from(t.config).where(eq(t.config.key, "repo_checkouts")));
-      if (!project || project.team_name !== team || (mapping?.value ?? null) !== captured.mapping ||
-        !isDeepStrictEqual(await projects(tx), captured.all)) return null;
+      if (!project || project.team_name !== team || (mapping?.value ?? null) !== captured.mapping) return null;
 
       const resolved = await originalItem(tx, row.ticket_ref);
       if (row.item_id && resolved && resolved !== row.item_id) return null;
@@ -224,7 +245,7 @@ export async function recordStaleBuilder(db: Database | Store, team: string, hin
         ? { projectId: project.id, itemId: row.item_id } : null;
       if (scope) await lockArchitectActivity(tx, team);
       if (row.agent_id) await locked(tx, q.select({ id: t.agent.id }).from(t.agent).where(eq(t.agent.id, row.agent_id)));
-      const agent = await observeBuilder(tx, team, row.id, hint);
+      const agent = await observeBuilder(tx, team, captured, resolved);
       const now = new Date();
       const finding = staleFinding(row, agent, now);
       if (!finding || finding.stamp !== hint.stamp || agent?.id !== captured.agent?.id) throw new ObservationChanged();
