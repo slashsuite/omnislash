@@ -1,7 +1,9 @@
 import { randomBytes } from "node:crypto";
 import { and, eq, gt, isNotNull, isNull, lte } from "drizzle-orm";
 import type { Store } from "./db/store.ts";
-import { digest, SESSION_SECONDS, smokeSubject } from "./jasper-signin.ts";
+import { digest, smokeSubject } from "./jasper-signin.ts";
+
+export const CLI_SESSION_DAYS = 14;
 
 const iso = (time: number) => new Date(time).toISOString();
 const secret = () => randomBytes(32).toString("hex");
@@ -45,7 +47,7 @@ export function redeem(s: Store, device: string, now = Date.now()) {
     const token = secret();
     await tx.q.insert(tx.t.signinSession).values({
       kind: "cli", token_sha256: digest(token), person_id: row.person_id, created_at: iso(now),
-      expires_at: iso(now + SESSION_SECONDS * 1000),
+      expires_at: iso(now + CLI_SESSION_DAYS * 24 * 60 * 60 * 1000),
     });
     return token;
   });

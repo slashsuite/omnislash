@@ -13,11 +13,64 @@ import { createSigninSession, findSigninSession, digest } from "../../../apps/cl
 import { sessionPath, readSession } from "../../../apps/cli/src/person-command.ts";
 import { setConfig } from "../../../apps/cli/src/config.ts";
 import { testId } from "../../../apps/cli/test/held-input-story.ts";
-import { minuteLimit, startApproval, redeem } from "../../../apps/cli/src/cli-approval.ts";
+import { approve, minuteLimit, startApproval, redeem } from "../../../apps/cli/src/cli-approval.ts";
 import { cliSignIn } from "../../../apps/ob-dashboard/cli-sign-in.ts";
 import { provideJasperDomain, provideStore } from "../../../apps/ob-dashboard/provided-store.ts";
 import { createRequest } from "../../../apps/cli/src/release-intake.ts";
 import { staffDirectoryFor } from "../../../apps/cli/src/staff-admin.ts";
+
+async function sessionLifetime(s: Store) {
+  const domain = "example.test";
+  const start = Date.UTC(2026, 11, 30);
+  const issued = start + 3 * 60_000;
+  const twelveHours = 12 * 60 * 60_000;
+  const expiry = issued + 1_209_600_000;
+  const approvalDeadline = start + 10 * 60_000;
+  const iso = (time: number) => new Date(time).toISOString();
+  const personId = await createSigninSession(s, {
+    email: "staff@" + domain, google_sub: "staff", name: "Staff", hd: domain,
+  }, "web", issued);
+  const sessions = s.t.signinSession;
+  await s.q.insert(sessions).values({
+    kind: "cli", token_sha256: digest("legacy"), person_id: personId,
+    created_at: iso(issued), expires_at: iso(issued + twelveHours),
+  });
+  const expiring = await startApproval(s, start);
+  const unapproved = await startApproval(s, start);
+  const approval = await startApproval(s, start);
+  expect(await approve(s, personId, approval.code, issued - 1)).toBe(true);
+  const token = await redeem(s, approval.device, issued);
+  if (!token) throw new Error("Approved device did not receive a session");
+  expect(await approve(s, personId, expiring.code, approvalDeadline - 1)).toBe(true);
+  expect(await redeem(s, expiring.device, approvalDeadline)).toBeNull();
+  expect(await approve(s, personId, unapproved.code, approvalDeadline)).toBe(false);
+  const stored = async () => (await s.q.select({ created: sessions.created_at, expires: sessions.expires_at })
+    .from(sessions).where(eq(sessions.token_sha256, digest(token))))[0]!;
+  const record = await stored();
+  expect(record.created).toBe(iso(issued));
+  expect((Date.parse(record.expires) - issued) / 1000).toBe(1_209_600);
+  const cli = (secret: string, now: number) => findSigninSession(s, secret, domain, now, "cli");
+  expect((await cli(token, issued))?.personId).toBe(personId);
+  expect((await cli("legacy", issued + twelveHours - 1))?.personId).toBe(personId);
+  expect(await cli("legacy", issued + twelveHours)).toBeNull();
+  expect((await findSigninSession(s, "web", domain, issued + twelveHours - 1))?.personId).toBe(personId);
+  expect(await findSigninSession(s, "web", domain, issued + twelveHours)).toBeNull();
+  expect((await cli(token, issued + twelveHours + 1))?.personId).toBe(personId);
+  expect((await cli(token, expiry - 1))?.personId).toBe(personId);
+  expect(await cli(token, expiry)).toBeNull();
+  expect(await stored()).toEqual(record);
+}
+
+test("SQLite CLI sessions expire fourteen days after redemption", async () => {
+  const s = asStore(freshDb());
+  try { await sessionLifetime(s); } finally { await s.close(); }
+});
+
+test("Postgres CLI sessions expire fourteen days after redemption", async () => {
+  const lease = await leaseRealPgDb();
+  const s = await openStore({ kind: "postgres", connection: lease.options as unknown as Record<string, unknown> });
+  try { await sessionLifetime(s); } finally { await s.close(); await lease.release(); }
+}, spawnBudget(5));
 
 async function story(s: Store) {
   const domain = "example.test", email = "lead@" + domain;
@@ -37,12 +90,15 @@ async function story(s: Store) {
   const browser = (body?: string, origin = base, cookie = "web", query = "") => cliSignIn(new Request(base + "/projects/cli-sign-in" + query, {
     method: body ? "POST" : "GET", headers: { origin, cookie: "jasper_session=" + cookie }, body: body ?? null,
   }), limit);
+  let approvalDisclosure = "";
   const run = (...args: string[]) => runCli(freshDbPath(), args, { api: { base, token, transport: async req => {
     const res = await serve(new Request(req.url, { method: req.method, headers: req.headers, body: req.body }));
     const body = await res.text();
     if (req.url.endsWith("/person/start")) {
       const { code, device } = JSON.parse(body);
-      expect((await browser(undefined, base, "web", "?code=" + code)).status).toBe(200);
+      const approvalPage = await browser(undefined, base, "web", "?code=" + code);
+      expect(approvalPage.status).toBe(200);
+      approvalDisclosure = await approvalPage.text();
       expect(await redeem(s, device)).toBeNull();
       expect((await browser("code=" + code, "https://other.test")).status).toBe(403);
       expect((await browser("code=" + code, base, "smoke")).status).toBe(403);
@@ -76,6 +132,12 @@ async function story(s: Store) {
     expect(statSync(path).mode & 0o777).toBe(0o600);
     const session = readSession(path);
     expect(login.out).not.toContain(session);
+    const sessions = s.t.signinSession;
+    const [issued] = await s.q.select({ created: sessions.created_at, expires: sessions.expires_at })
+      .from(sessions).where(eq(sessions.token_sha256, digest(session)));
+    const issuedDays = (Date.parse(issued!.expires) - Date.parse(issued!.created)) / 86_400_000;
+    expect(approvalDisclosure.includes(`for ${issuedDays} days, including decisions and signatures.`)).toBe(true);
+    expect((await (await browser()).text()).includes(`Expires ${issued!.expires}`)).toBe(true);
     expect(await findSigninSession(s, session, domain)).toBeNull();
     expect((await run("whoami")).out).toContain(email);
     const failure = await runCli(freshDbPath(), ["whoami"], { api: { base, token, transport: async req => {

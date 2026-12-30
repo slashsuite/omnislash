@@ -1,5 +1,5 @@
 import { isSameOrigin } from "../../platform/dashboard-kit/src/server/same-origin.ts";
-import { approve, cliSessions, minuteLimit } from "../cli/src/cli-approval.ts";
+import { approve, CLI_SESSION_DAYS, cliSessions, minuteLimit } from "../cli/src/cli-approval.ts";
 import { findSigninSession, smokeSubject } from "../cli/src/jasper-signin.ts";
 import { jasperDomain, providedStore } from "./provided-store.ts";
 import { readCookie } from "./src/server/jasper/sealed.ts";
@@ -83,7 +83,7 @@ export async function cliSignIn(req: Request, allow = mayApprove) {
       button,input{font:inherit;padding:.4rem;margin:.3rem}form{margin-bottom:1rem}</style>
       <main><a href="/projects">Projects</a><h1>Command line sign-in</h1>
       <p>Approve only a code from your own terminal. Anyone with this session can act as
-      <strong>${escape(person.email)}</strong> for 12 hours, including decisions and signatures.</p>
+      <strong>${escape(person.email)}</strong> for ${CLI_SESSION_DAYS} days, including decisions and signatures.</p>
       <p role="status">${notice}</p>
       <form method="post" action="${path}"><label>Code from ob signin <input name="code" required autocomplete="off"></label>
       <button>Approve sign-in</button></form><h2>Active command line sessions</h2>
