@@ -7,7 +7,7 @@ ob lease acquire ticket:<n> --holder sentinel-<team> --ttl 1800   # <n> = the ro
 ob lease acquire worktree:<builder-wt> --holder sentinel-<team> --ttl 1800
 ```
 
-Only for a build awaiting the gating seat's stamp after the human said land, [verify acceptance](../ob-acceptance-review/SKILL.md#verify-before-handoff-and-merge) first. Require the builder's tier rating and reason and the §1 report path (omit only the report flag for private omnibus). For a permitted no-diff handoff use its verification in place of PR CI. Stop if evidence is missing.
+Only for a build awaiting the gating seat's stamp after the human said land, [verify acceptance](../ob-acceptance-review/SKILL.md#verify-before-handoff-and-merge) first. Require the builder's tier rating and reason and the §1 report path (omit only the report flag for private omnibus). For a permitted no-diff handoff use its verification in place of PR CI. For authorized PR-less outages apply the [outage substitutions](outage.md) before stamping. Stop if evidence is missing.
 
 ```
 # only when the row is NOT already handed-off and the human has said land:

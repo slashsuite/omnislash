@@ -72,7 +72,9 @@ Before every push (including the first), visual upload, PR creation and handoff 
 
 ## 4. Finish sequence: the single completion path
 
-**(a)** Record §2's verdict. **(b)** Register §0 status with gate facts for `landable`, the question for `needs-human` or the remaining work for `blocked` or `partial`. Record the handoff question here but continue through PR creation and CI before asking it in (d). Keep partial work `working` unless waiting on the owner. Stop here without a PR for blocked, partial or missing verdicts.
+For a qualifying PR-less [outage](../ob-land/outage.md) follow its substitutions throughout §4, including for private omnibus and owner approval.
+
+**(a)** Record §2's verdict. **(b)** Register §0 status with the remaining work for `blocked` or `partial`. For both completed verdicts preserve the full §3 evidence summary (including the no-diff alternative when applicable) in every subsequent registration through handoff. Append the owner question for `needs-human` and the decision once received. Refresh the complete readying note immediately before direct or relayed handoff. Record the handoff question here but continue through PR creation and CI before asking it in (d). Keep partial work `working` unless waiting on the owner. Stop here without a PR for blocked, partial or missing verdicts.
 
 **(c) Open or update the PR.** Follow `ob-land` steps 1–3 and 4a through creation. Run the full guard with the intended PR title before opening. Use a Conventional Commit title describing the reason for the whole change. Start the body with the problem, then `## What changed`, `## Before`, `## After` and `## Testing`. Compare the same case using §1 evidence and real results. If unavailable describe the old and new behaviour or knowledge. Never fabricate evidence or undo work to reconstruct it. Use only repo-provided screenshot URLs in the matching section, combined comparisons in After. Add CI URLs when available before handoff. Name the repo commands, outcomes, pending checks, absent local checks and post-deploy verification. Keep private wrappers out. Use only public-safe evidence in PRs. Local paths belong only in private reports.
 
