@@ -1706,10 +1706,11 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
           "t3 team add <name> [--projects <a,b>] [--icon <e>] [--display-name <t>]",
           "t3 team edit <name> [--icon <e>] [--display-name <t>] [--machines <a,b>]",
           "t3 team join <name> <project>... | t3 team move <project> <team>",
-          "t3 team list | t3 team show <name> | t3 team rm <name> [--force]",
+          "t3 team list | t3 team show <name> [--preview-groups] | t3 team rm <name> [--force]",
           "t3 team home <team>",
         ],
         flags: [
+          { flag: "--preview-groups", description: "Show proposed local T3 grouping and skip reasons without changing threads" },
           { flag: "--projects <csv>", description: "Initial member projects for team add" },
           { flag: "--icon <emoji>", description: "Team icon label" },
           { flag: "--display-name <t>", description: "Team display name" },

@@ -734,7 +734,9 @@ describe("POST /teams/:name/runs/:id and a role run's thread", () => {
 });
 
 test("API dispatch groups on the local connection after the server commits the stamp", async () => {
-  await withScopedApi([carol.entry], async ({ store, call, api }) => {
+  const limited = scopedUser("limited");
+  limited.entry.families = ["teams", "spinoffs"];
+  await withScopedApi([carol.entry, limited.entry], async ({ store, call, api }) => {
     const repo = join(mkdtempSync(join(tmpdir(), "team-")), "alpha");
     mkdirSync(join(repo, ".git"), { recursive: true });
     await setConfig(store, "repo_checkouts", JSON.stringify({ alpha: repo }));
@@ -759,6 +761,24 @@ test("API dispatch groups on the local connection after the server commits the s
       expect(stored).toMatchObject({ status: "launched", dispatched_by: carol.entry.user, t3_thread_id: "t3-1" });
       expect(fake.launches).toHaveLength(1);
       expect(fake.groups, result.err + stored.worktree).toMatchObject([{ threadId: "t3-1", group: { name: "Slash" } }]);
+      fake.threads[0]!.group = null;
+      requests.length = 0;
+      const preview = ["t3", "team", "show", "slash", "--preview-groups"];
+      const visible = await run([...preview, "--json"], carol.bearer);
+      expect(visible.code, visible.err).toBe(0);
+      expect(JSON.parse(visible.out).group_preview.threads).toEqual([
+        { source: "build #" + row.id, thread_id: "t3-1", eligible: true, reason: null },
+      ]);
+      const restricted = await run(preview, limited.bearer);
+      expect(restricted.code, restricted.err).toBe(0);
+      expect(restricted.out).toContain("t3-1  unknown membership");
+      expect(restricted.out).not.toContain("beta");
+      fake.seam.launchByRequest = async () => null;
+      expect((await run(preview)).out).toContain("t3-1  unverified");
+      expect([...new Set(requests)]).toEqual(["GET"]);
+      expect(fake.groups).toHaveLength(1);
+      expect(fake.threads[0]!.group).toBeNull();
+      expect(await rowOf(store, row.id)).toEqual(stored);
     } finally {
       fake.restore();
       restore();

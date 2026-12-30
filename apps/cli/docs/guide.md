@@ -999,6 +999,35 @@ ob close 42             # → done
 ob status               # NOW snapshot: agents, in-flight PRs, blocked, focus, journal
 ```
 
+### T3 thread groups
+
+Once a team role or an active build has a verified thread, the CLI adds it to the team's T3 group.
+The team slug determines a stable UUID across checkouts and machines. A new group uses the team's
+display name (or slug) and emoji. The CLI preserves the label and icon of a group it finds by UUID.
+A matching name alone has no effect.
+
+```sh
+ob t3 team show core --preview-groups
+ob t3 team show core --preview-groups --json
+```
+
+The preview lists thread IDs, the proposed group and eligibility or a skip reason.
+It changes nothing. An unknown result means the client could not verify the necessary data.
+The API client uses its existing permissions. Run the preview on each machine with its own T3 connection.
+Installing a new server does not update a machine's CLI.
+
+For builds, the item and repository must resolve to the same team. After a timeout or on reuse,
+T3 must resolve the original request ID to exactly the bound thread. A title or worktree match
+can recover a launch but cannot authorize grouping. For roles, the client keeps one fingerprint
+per role and team beside its T3 credential, in the file's `.bindings` directory. This records a
+confirmed launch or explicit adoption without storing the message. An older binding without proof
+stays unverified.
+
+A grouping failure warns and leaves the launch intact. A later normal start or dispatch can check
+the same binding again without sending another prompt. The CLI reads the thread immediately before
+grouping and skips any existing group. T3 cannot make that check and write atomic, so a manual edit
+between them can still race the write.
+
 ### Cross-architect triage (#56)
 
 Hand personal/tooling/cross-cutting work discovered while working in another repo to the OmniSlash

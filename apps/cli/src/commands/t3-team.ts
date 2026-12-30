@@ -9,6 +9,8 @@ import { AppError, UsageError } from "../errors.ts";
 import { print, warn, type Mode } from "../output.ts";
 import type { Project } from "../project.ts";
 import { shellWords } from "../remote.ts";
+import { previewGroups, type BuildReads } from "../t3/thread-group.ts";
+import type { RoleRun } from "../role-run.ts";
 import { T3_BIN_ENV } from "../t3/client.ts";
 import { homeTeamOf } from "../dev-folders.ts";
 import { writeTeamHome } from "../team-home.ts";
@@ -21,6 +23,8 @@ const TEAM_SUBCOMMANDS = "add|edit|join|move|leave|list|show|home|rm";
 
 /** Where a team's data lives: the store on this machine, or the API. The T3 half is the caller's. */
 export interface TeamBackend {
+  openRuns(team: string): Promise<RoleRun[]>;
+  builds: BuildReads;
   list(): Promise<TeamView[]>;
   /** The team, or null when there is no such team. */
   show(name: string): Promise<TeamView | null>;
@@ -79,6 +83,7 @@ export function t3SubcommandReads(args: readonly string[]): string[] {
       return ["thread", "remove"];
     case "team": {
       const t = args[1] ?? "list";
+      if (t === "show") return ["preview-groups"];
       if (t === "add") return ["icon", "display-name", "projects"];
       if (t === "edit") return ["icon", "display-name", "machines"];
       if (t === "rm") return ["force"];
@@ -245,6 +250,22 @@ export async function runTeam(ctx: TeamRunCtx, backend: TeamBackend): Promise<vo
   if (sub === "show") {
     if (!name) throw new UsageError("t3 team show requires a <name>");
     const t = await requireTeam(backend, name);
+    if (ctx.flags["preview-groups"]) {
+      const preview = await previewGroups(t, () => backend.openRuns(t.name), backend.builds);
+      if (ctx.mode === "json") print(JSON.stringify({ ...t, group_preview: preview }, null, 2));
+      else {
+        const { group, threads, unknown } = preview;
+        const icon = group.icon?.kind === "emoji" ? group.icon.emoji + " " : "";
+        print([
+          renderTeamShow(t),
+          `Group preview — ${icon}${group.name} (${group.id})`,
+          ...threads.map(r => `  ${r.source}  ${r.thread_id}  ${r.reason ?? "eligible"}`),
+          ...unknown.map(field => `  ${field} unknown`),
+          ...(!threads.length && !unknown.length ? ["  No open threads"] : []),
+        ].join("\n"));
+      }
+      return;
+    }
     if (ctx.mode === "json") print(JSON.stringify(t, null, 2));
     else if (ctx.mode === "quiet") print(t.members.join("\n"));
     else print(renderTeamShow(t));

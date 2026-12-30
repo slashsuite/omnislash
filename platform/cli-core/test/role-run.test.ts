@@ -174,6 +174,39 @@ async function bindSeat(store: Store, f: FakeT3Install, role = "architect", thre
 
 const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
   [
+    "team preview is read-only for local, grouped, foreign and legacy role seats",
+    async h => {
+      const f = t3();
+      await bindSeat(h.store, f, "muse");
+      const start = ["role", "start", "t", "sentinel"];
+      expect((await h.run(start)).code).toBe(0);
+      expect((await h.run(["role", "start", "t", "architect"])).code).toBe(0);
+      f.threads[1]!.group = null;
+      const show = ["t3", "team", "show", "t"];
+      const before = await h.run([...show, "--json"]);
+      const saved = await runs(h.store);
+      const preview = [...show, "--preview-groups"];
+      const result = await h.run([...preview, "--json"]);
+      const { group_preview, ...plain } = JSON.parse(result.out);
+      expect(plain).toEqual(JSON.parse(before.out));
+      expect(group_preview.group).toEqual(f.groups[0]!.group);
+      expect(group_preview.threads).toEqual([
+        { source: "sentinel", thread_id: "t3-2", eligible: true, reason: null },
+        { source: "architect", thread_id: "t3-3", eligible: false, reason: "already grouped" },
+        { source: "muse", thread_id: "seat-1", eligible: false, reason: "unverified" },
+      ]);
+      expect((await h.run(preview)).out).toContain("sentinel  t3-2  eligible");
+      const foreign = await withHost(OTHER_HOST, () => h.run(preview));
+      expect(foreign.out).toContain("t3-2  other host");
+      expect(await runs(h.store)).toEqual(saved);
+      expect(f.groups).toHaveLength(2);
+      expect(f.sends).toEqual([]);
+      expect(f.launches).toHaveLength(2);
+      expect(f.threads[1]!.group).toBeNull();
+      expect(await h.run([...show, "--json"])).toEqual(before);
+    },
+  ],
+  [
     "all roles share one group, including adoption and a retry after a lost group response",
     async h => {
       const f = t3();

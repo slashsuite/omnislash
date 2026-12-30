@@ -1,5 +1,14 @@
 import { expect, test } from "bun:test";
-import { buildMembership, skipReason, teamGroup } from "../src/t3/thread-group.ts";
+import { tmpdir } from "node:os";
+import { freshDb, freshDbPath, registerTestProject, runCli } from "./helpers.ts";
+import { installFakeT3 } from "./fake-t3.ts";
+import { addTeam } from "../src/team.ts";
+import { createItem } from "../src/items.ts";
+import { storeRoleBackend, startRoleRun } from "../src/commands/role.ts";
+import { storeBuildReads } from "../../../platform/cli-coord/src/commands/spinoff.ts";
+import { clientRequestIdFor } from "../src/t3/dispatch.ts";
+import { t3BaseUrl } from "../src/t3/client.ts";
+import { groupBuild, buildMembership, skipReason, teamGroup } from "../src/t3/thread-group.ts";
 
 const slash = { name: "slash", icon: "⚔️", display_name: "Slash", members: ["web", "app"], machines: [], threads: [], created_at: "" };
 const projects = [
@@ -38,4 +47,88 @@ test("proof is specific to the active local binding", () => {
   expect(skipReason(slash, { ...binding, active: false })).toBe("inactive");
   expect(skipReason(slash, { ...binding, proof: "previous" })).toBe("unverified");
   expect(skipReason(slash, { ...binding, proof: null })).toBe("unverified");
+});
+
+test("team show can preview without a T3 connection or a change to normal output", async () => {
+  const db = freshDbPath();
+  await runCli(db, ["t3", "team", "add", "slash"]);
+  const show = ["t3", "team", "show", "slash"];
+  const before = await runCli(db, show);
+  const preview = await runCli(db, [...show, "--preview-groups"]);
+  expect(preview.err).toBe("");
+  expect(preview.out).toContain("Group preview");
+  expect(await runCli(db, show)).toEqual(before);
+});
+
+test("independent clients converge across projects, preserve existing metadata and skip unrelated threads", async () => {
+  const a = installFakeT3(["/src/web"]);
+  const b = installFakeT3(["/src/app"]);
+  const open = async (fake: typeof a, repo: string, host: string) => {
+    const db = freshDb();
+    const backend = storeRoleBackend(db);
+    backend.host = () => host;
+    backend.team.cwdRepo = async () => "/src/" + repo;
+    const reads = storeBuildReads(db);
+    await addTeam(db, { name: "slash", display_name: "Slash", icon: "⚔️" });
+    await registerTestProject(db, { name: repo, team: "slash", kind: "side" });
+    const item = await createItem(db, { type: "task", title: "test", projectId: repo });
+    const { threadId } = await fake.seam.launch({
+      title: "Unrelated title", modelSelection: { instanceId: "fake", model: "example" }, clientRequestId: clientRequestIdFor(1),
+    });
+    db.query("INSERT INTO spinoff (id, ticket_ref, item_id, repo, branch, worktree, mode, brief, status, request_at, launcher, t3_host, t3_thread_id) VALUES (1, ?, ?, ?, 'test', ?, 'interactive', 'test', 'launched', ?, 't3', ?, ?)")
+      .run(item, item, repo, tmpdir(), new Date().toISOString(), t3BaseUrl(), threadId);
+    const bind = () => groupBuild(reads, 1, threadId, { seam: fake.seam });
+    await Promise.all([startRoleRun(backend, "slash", repo === "web" ? "architect" : "muse", fake.seam), bind()]);
+    expect(fake.groups.map(g => g.group)).toEqual([teamGroup(slash), teamGroup(slash)]);
+    await bind();
+    expect(fake.groups).toHaveLength(2);
+    return { db, backend, bind };
+  };
+  try {
+    const [first, second] = await Promise.all([open(a, "web", "one"), open(b, "app", "two")]);
+    const existing = { ...teamGroup(slash), name: "Custom", icon: { kind: "monogram" as const, text: "S", color: "red" } };
+    a.threads[0]!.group = existing;
+    a.threads[1]!.group = { id: "personal", name: "Slash" };
+    await startRoleRun(first.backend, "slash", "architect", a.seam);
+    expect(a.threads[1]!.group.id).toBe("personal");
+    await startRoleRun(first.backend, "slash", "sentinel", a.seam);
+    expect(a.groups.at(-1)!.group).toEqual(existing);
+    await addTeam(second.db, { name: "igrow", display_name: "IGrow" });
+    await startRoleRun(second.backend, "igrow", "sentinel", b.seam);
+    expect(b.groups.at(-1)!.group.name).toBe("IGrow");
+    expect(b.groups.at(-1)!.group.id).not.toBe(existing.id);
+
+    const thread = a.threads[0]!;
+    thread.group = null;
+    const list = a.seam.list;
+    a.seam.list = async opts => {
+      const page = await list(opts);
+      thread.group = { id: "manual", name: "⚔️ Slash · architect" };
+      return page;
+    };
+    await first.bind();
+    expect(thread.group).toMatchObject({ id: "manual" });
+    a.seam.list = list;
+    thread.group = null;
+    thread.archived = true;
+    await first.bind();
+    thread.archived = false;
+    thread.movedTo = { environmentId: "other", threadId: "moved" };
+    await first.bind();
+    thread.movedTo = null;
+    const read = a.seam.read;
+    a.seam.read = async id => ({ ...await read(id), thread: { ...thread, threadId: "different" } });
+    await first.bind();
+    a.seam.read = read;
+    for (const change of ["t3_host = 'https://other.invalid'", "status = 'failed'", "status = 'launched', t3_thread_id = 'replacement'"]) {
+      first.db.query("UPDATE spinoff SET t3_host = ?, " + change).run(t3BaseUrl());
+      await first.bind();
+    }
+    expect(a.groups).toHaveLength(3);
+    first.db.close();
+    second.db.close();
+  } finally {
+    b.restore();
+    a.restore();
+  }
 });

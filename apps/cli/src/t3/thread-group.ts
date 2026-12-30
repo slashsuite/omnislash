@@ -206,3 +206,75 @@ export function groupBuild(reads: BuildReads, id: number, threadId: string, laun
     await applyGroup(seam, team, { ...binding, proof }, signal);
   });
 }
+
+interface PreviewRow {
+  source: string;
+  thread_id: string;
+  eligible: boolean;
+  reason: string | null;
+}
+
+/** Read the same bindings as a launch. Never start a role, repair a seat or write a fingerprint. */
+export async function previewGroups(team: TeamView, open: () => Promise<RoleRun[]>, reads: BuildReads) {
+  const threads: PreviewRow[] = [];
+  const unknown: string[] = [];
+  let group = teamGroup(team);
+  let connection: Promise<T3Seam> | undefined;
+  const local = () => connection ??= t3Seam();
+  const add = (source: string, thread_id: string, reason: string | null) => {
+    threads.push({ source, thread_id, eligible: !reason, reason });
+  };
+  const inspect = async (source: string, binding: Binding, proof: () => Promise<string | null>) => {
+    const { threadId } = binding;
+    const reason = await bounded(async () => {
+      const preflight = skipReason(team, { ...binding, proof: threadId });
+      if (preflight) return preflight;
+      binding.proof = await proof();
+      return skipReason(team, binding) ?? skipReason(team, binding, await readThreadHeader(await local(), threadId));
+    }).catch(() => "unknown");
+    add(source, threadId, reason);
+  };
+  const runs = await bounded(open).catch(() => null);
+  if (!runs) unknown.push("roles");
+  for (const run of runs ?? []) {
+    if (!run.thread_id || run.ended_at) continue;
+    await inspect(run.role, roleBinding(team, runs!, run, run.thread_id, roleHost({})), () => roleProof(run, false));
+  }
+  for (const seat of team.threads) {
+    if (!runs?.some(r => r.role === seat.role && r.thread_id === seat.thread_id)) add(seat.role, seat.thread_id, runs ? "unverified" : "unknown");
+  }
+
+  const rows = await bounded(() => reads.rows()).catch(() => null);
+  if (!rows) unknown.push("builds");
+  if (rows?.some(activeBuild)) {
+    const projects = await bounded(() => reads.projects()).catch(() => null);
+    const checkouts = await bounded(() => reads.checkouts()).catch(() => null);
+    if (!projects || !checkouts) unknown.push("membership");
+    for (const row of rows.filter(activeBuild)) {
+      const binding = await buildBinding({
+        ...reads,
+        projects: async () => projects ?? [],
+        checkouts: async () => checkouts ?? {},
+        itemProject: id => bounded(() => reads.itemProject(id)).catch(() => null),
+      }, rows, row);
+      if (!binding.membership.teams.has(team.name) && !team.members.includes(basename(row.repo))) continue;
+      const source = "build #" + row.id;
+      if (!projects || !checkouts) add(source, binding.threadId, "unknown membership");
+      else await inspect(source, { ...binding, proof: null }, async () => lookup(await local(), clientRequestIdFor(row.id)));
+    }
+  }
+  if (connection) {
+    try {
+      group = await bounded(async signal => proposedGroup(await local(), team, signal));
+    } catch {
+      unknown.push("group metadata");
+      for (const row of threads) {
+        if (row.eligible) {
+          row.eligible = false;
+          row.reason = "unknown";
+        }
+      }
+    }
+  }
+  return { group, threads, unknown };
+}
