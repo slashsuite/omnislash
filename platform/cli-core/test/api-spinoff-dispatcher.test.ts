@@ -786,11 +786,20 @@ test.each(["null", "omitted"])("API dispatch groups after the server commits the
       expect(restricted.code, restricted.err).toBe(0);
       expect(restricted.out).toContain("t3-1  unknown membership");
       expect(restricted.out).not.toContain("beta");
+      const apply = ["t3", "team", "group-open", "slash"];
+      expect((await run(apply, limited.bearer)).out).toContain("skipped: unknown membership");
+      const proof = fake.seam.launchByRequest;
       fake.seam.launchByRequest = async () => null;
       expect((await run(preview)).out).toContain("t3-1  unverified");
       expect([...new Set(requests)]).toEqual(["GET"]);
       expect(fake.groups).toHaveLength(1);
       expect(fake.threads[0]!.group).toBeUndefined();
+      fake.seam.launchByRequest = proof!;
+      expect((await run(apply, carol.bearer)).out).toContain("t3-1  placed");
+      const repeat = await run([...apply, "--json"], carol.bearer);
+      expect(JSON.parse(repeat.out).group_open.threads[0]).toMatchObject({ placed: false, reason: "already grouped" });
+      expect(fake.groups).toHaveLength(2);
+      expect([...new Set(requests)]).toEqual(["GET"]);
       expect(fake.launches).toHaveLength(1);
       expect(await rowOf(store, row.id)).toEqual(stored);
     } finally {

@@ -378,6 +378,8 @@ describe("doctor rendering (1102)", () => {
 test("the connected seam probes the exact group tool with the caller deadline", async () => {
   const controller = new AbortController();
   let name = "t3_thread_group_info";
+  const properties: Record<string, unknown> = { allProjects: {}, settled: {} };
+  const inputSchema: Record<string, unknown> = { properties };
   const fetchImpl = stubFetch({
     "/mcp": init => {
       const body = JSON.parse(String(init?.body));
@@ -388,7 +390,7 @@ test("the connected seam probes the exact group tool with the caller deadline", 
         controller.abort(new Error("deadline"));
         expect(init?.signal?.aborted).toBe(true);
       }
-      return json({ result: { tools: [{ name }] } });
+      return json({ result: { tools: [{ name }, { name: "t3_thread_list", inputSchema }] } });
     },
   });
   const client = new T3Client({ env: tmpEnv(), credential: cred(), fetchImpl });
@@ -397,6 +399,19 @@ test("the connected seam probes the exact group tool with the caller deadline", 
     const seam = await connectedT3Seam();
     expect(await seam.supportsGrouping!(controller.signal)).toBe(false);
     name = "t3_thread_group";
+    expect(await seam.supportsGrouping!(controller.signal)).toBe(false);
+    properties.archived = { type: "boolean", const: true };
+    expect(await seam.supportsGrouping!(controller.signal)).toBe(false);
+    properties.archived = { type: "boolean", enum: [false, true] };
+    inputSchema.allOf = [{ properties: { settled: { const: true } } }];
+    expect(await seam.supportsGrouping!(controller.signal)).toBe(false);
+    delete inputSchema.allOf;
+    inputSchema.patternProperties = { "^settled$": { const: true } };
+    expect(await seam.supportsGrouping!(controller.signal)).toBe(false);
+    delete inputSchema.patternProperties;
+    inputSchema.required = ["projectId"];
+    expect(await seam.supportsGrouping!(controller.signal)).toBe(false);
+    inputSchema.required = ["allProjects", "settled", "archived"];
     expect(await seam.supportsGrouping!(controller.signal)).toBe(true);
     name = "";
     await expect(seam.supportsGrouping!(controller.signal)).rejects.toThrow("deadline");
@@ -409,21 +424,27 @@ test("thread groups use only the local group action and a supported, unique laun
   const calls: unknown[] = [];
   let supported = false;
   let total = 1;
+  let settledAt: string | null = null;
+  let request = "key";
+  const clientRequestId: Record<string, unknown> = { type: "string", minLength: 1 };
   const group = { id: "managed", name: "Team", icon: { kind: "emoji" as const, emoji: "🌱" } };
   const fetchImpl = stubFetch({
     "/mcp": (init) => {
       const body = JSON.parse(String(init?.body));
       if (body.method === "initialize") return json({ result: { serverInfo: {} } });
       if (body.method === "notifications/initialized") return new Response(null, { status: 202 });
-      if (body.method === "tools/list") return json({ result: { tools: [{ name: "t3_thread_list", inputSchema: { properties: supported ? { clientRequestId: {} } : {} } }] } });
+      if (body.method === "tools/list") return json({ result: { tools: [{ name: "t3_thread_list", inputSchema: { properties: supported ? { clientRequestId, settled: {}, archived: {}, allProjects: {} } : { clientRequestId: {} } } }] } });
       calls.push(body.params);
-      const thread = { threadId: "one", group };
-      return json({ result: { structuredContent: { thread, threads: [thread], nextCursor: null, total } } });
+      const thread = { threadId: "one", group, settledAt, clientRequestId: request };
+      return json({ result: { structuredContent: { sequence: 1, thread, threads: [thread], nextCursor: null, total } } });
     },
   });
   const client = new T3Client({ env: tmpEnv(), credential: cred(), fetchImpl });
   await expect(client.launchByRequest("key")).rejects.toThrow("cannot verify");
   supported = true;
+  clientRequestId.pattern = "^other$";
+  await expect(client.launchByRequest("key")).rejects.toThrow("cannot verify");
+  delete clientRequestId.pattern;
   const controller = new AbortController();
   const tools = client.tools.bind(client);
   client.tools = async () => {
@@ -435,12 +456,18 @@ test("thread groups use only the local group action and a supported, unique laun
   expect(calls).toHaveLength(0);
   client.tools = tools;
   expect(await client.launchByRequest("key")).toBe("one");
+  request = "other";
+  expect(await client.launchByRequest("key")).toBeNull();
+  request = "key";
+  settledAt = "past";
+  expect(await client.launchByRequest("key")).toBeNull();
+  settledAt = null;
   total = 2;
   expect(await client.launchByRequest("key")).toBeNull();
   expect((await client.readHeader("one")).group).toEqual(group);
   expect((await client.list({ allProjects: true })).threads[0]!.group).toEqual(group);
   await client.group("one", group);
-  expect(calls[0]).toEqual({ name: "t3_thread_list", arguments: { allProjects: true, clientRequestId: "key", limit: 2 } });
+  for (const call of calls.slice(0, 4)) expect(call).toEqual({ name: "t3_thread_list", arguments: { allProjects: true, settled: false, archived: false, clientRequestId: "key", limit: 2 } });
   expect(calls.at(-1)).toEqual({ name: "t3_thread_group", arguments: { action: "group", threadId: "one", group } });
 });
 

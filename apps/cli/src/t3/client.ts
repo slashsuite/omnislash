@@ -726,6 +726,47 @@ export interface T3ThreadSummary {
   updatedAt?: string;
 }
 
+export const openThreads = { allProjects: true, settled: false, archived: false } as const;
+
+// This is a capability check, not a JSON Schema evaluator. Unknown constraints fail closed.
+function simpleSchema(schema: unknown, keywords: string[]): schema is Record<string, unknown> {
+  const allowed = ["$schema", "type", "description", "title", "default", "examples", ...keywords];
+  return !!schema && typeof schema === "object" && !Array.isArray(schema) &&
+    Object.keys(schema).every(key => allowed.includes(key));
+}
+
+function acceptsFilter(schema: unknown, value: boolean | string) {
+  if (!simpleSchema(schema, ["const", "enum", "minLength", "maxLength"])) return false;
+  if (typeof value === "string") {
+    const length = Array.from(value).length;
+    if ("minLength" in schema && !(typeof schema.minLength === "number" && length >= schema.minLength)) return false;
+    if ("maxLength" in schema && !(typeof schema.maxLength === "number" && length <= schema.maxLength)) return false;
+  }
+  return (!("type" in schema) || schema.type === typeof value) &&
+    (!("const" in schema) || schema.const === value) &&
+    (!("enum" in schema) || (Array.isArray(schema.enum) && schema.enum.includes(value)));
+}
+
+export function supportsOpenThreads(tools: T3Tool[]) {
+  const schema = tools.find(t => t.name === "t3_thread_list")?.inputSchema;
+  if (!simpleSchema(schema, ["properties", "required", "additionalProperties"]) ||
+    ("type" in schema && schema.type !== "object") ||
+    ("required" in schema && !(Array.isArray(schema.required) &&
+      schema.required.every(key => typeof key === "string" && (Object.hasOwn(openThreads, key) || key === "limit"))))) return false;
+  return Object.entries(openThreads).every(([key, value]) => acceptsFilter(schema.properties?.[key], value));
+}
+
+// Compact summaries may expose only settledAt. Never accept contradictory lifecycle fields.
+export function openSummary(row: Partial<T3ThreadSummary> | T3Thread) {
+  return (row.settled === false || (!("settled" in row) && "settledAt" in row && row.settledAt === null)) &&
+    (!("archived" in row) || row.archived === false) &&
+    (!("settledAt" in row) || row.settledAt === null) && (!("archivedAt" in row) || row.archivedAt === null);
+}
+
+export function writableThread(row: T3ThreadSummary | T3Thread) {
+  return (!("movedTo" in row) || row.movedTo == null) && (!("readOnly" in row) || row.readOnly == null || row.readOnly === false);
+}
+
 export interface T3ThreadListResult {
   projectId: string;
   threads: T3ThreadSummary[];
@@ -1141,6 +1182,7 @@ export class T3Client {
     projectId?: string;
     titleContains?: string;
     settled?: boolean;
+    archived?: boolean;
     statuses?: string[];
     includeSubagents?: boolean;
     limit?: number;
@@ -1163,16 +1205,22 @@ export class T3Client {
   }
 
   async group(threadId: string, group: T3ThreadGroup, signal?: AbortSignal): Promise<void> {
-    await this.callTool("t3_thread_group", { action: "group", threadId, group }, signal);
+    const result = await this.callTool<{ sequence: number }>("t3_thread_group", { action: "group", threadId, group }, signal);
+    if (!Number.isSafeInteger(result?.sequence) || result.sequence < 0) throw new T3Error("protocol", "Unconfirmed group write");
   }
 
   /** Older tools can silently ignore a filter. A singleton unfiltered list proves nothing. */
   async launchByRequest(clientRequestId: string, signal?: AbortSignal): Promise<string | null> {
-    const tool = (await this.tools(signal)).find(t => t.name === "t3_thread_list");
+    const tools = await this.tools(signal);
+    const tool = tools.find(t => t.name === "t3_thread_list");
     signal?.throwIfAborted();
-    if (!tool?.inputSchema?.properties?.clientRequestId) throw new T3Error("protocol", "T3 cannot verify launch requests");
-    const page = await this.list({ allProjects: true, clientRequestId, limit: 2 }, signal);
-    return page.nextCursor === null && page.total === 1 && page.threads.length === 1 ? page.threads[0]!.threadId : null;
+    if (!supportsOpenThreads(tools) || !acceptsFilter(tool?.inputSchema?.properties?.clientRequestId, clientRequestId)) throw new T3Error("protocol", "T3 cannot verify launch requests");
+    const page = await this.list({ ...openThreads, clientRequestId, limit: 2 }, signal);
+    if (page.nextCursor !== null || page.total !== 1 || !Array.isArray(page.threads) || page.threads.length !== 1) return null;
+    const row = page.threads[0];
+    if (!row || !openSummary(row) || !writableThread(row)) return null;
+    if ("clientRequestId" in row && row.clientRequestId !== clientRequestId) return null;
+    return row.threadId;
   }
 
   organize(threadId: string, action: "pin" | "unpin" | "snooze" | "unsnooze" | "settle" | "unsettle" | "archive" | "unarchive" | "mark_unread"): Promise<unknown> {

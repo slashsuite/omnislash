@@ -1012,14 +1012,20 @@ A matching name alone has no effect.
 
 ```sh
 ob t3 team show core --preview-groups
-ob t3 team show core --preview-groups --json
+ob t3 team group-open core
+ob t3 team group-open core --json
 ```
 
 The preview lists thread IDs, the proposed group and eligibility or a skip reason.
 It changes nothing. An unknown result means the client could not verify the necessary data.
-Both preview and automatic grouping require T3 to advertise `t3_thread_group`. On that server,
-a loose thread can omit `group` or return `null`. The CLI checks the full thread and scans up to
-100 pages for existing groups. It skips grouping if the scan is incomplete or the evidence conflicts.
+Run `group-open` to check again and place eligible threads. It reports each placement or skip.
+In JSON, `group_open.threads` includes `placed` and `reason`. Repeating the command skips grouped threads.
+
+Preview, catch-up and automatic placement require the group action and server-side filters across
+all projects for unsettled, unarchived threads, including idle threads. The CLI checks up to 100 pages
+of that set only. Unsupported filters, incomplete results or conflicting group metadata prevent placement.
+When no open member exposes the UUID, the CLI uses the same UUID and the team's label and emoji.
+A loose thread can omit `group` or return `null`.
 The API client uses its existing permissions. Run the preview on each machine with its own T3 connection.
 Installing a new server does not update a machine's CLI.
 
@@ -1033,7 +1039,8 @@ stays unverified.
 A grouping failure warns and leaves the launch intact. A later normal start or dispatch can check
 the same binding again without sending another prompt. The CLI reads the thread immediately before
 grouping and skips any existing group. T3 cannot make that check and write atomic, so a manual edit
-between them can still race the write.
+between them can still race the write. The CLI does not retry a conflict. After an unconfirmed
+write, preview again to see the current placement.
 
 ### Cross-architect triage (#56)
 
