@@ -152,7 +152,7 @@ test("Moon covers project sources, transitive imports and external reads", () =>
     const preloads = (config.test?.preload ?? []).map(path => join(dirname(bunfig), path));
     for (const [name, task] of Object.entries(tasks[id]!)) {
       const leaf = groups && name.startsWith("test-");
-      if (groups && name === "test") continue; // Dependency-only aggregate.
+      if (groups && name === "test") continue;
       if (!leaf && !["test", "lint", "typecheck", "build", "build-storybook"].includes(name)) continue;
       const covers = matches(task);
       function check(file: string) {
