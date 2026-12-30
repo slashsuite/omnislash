@@ -174,6 +174,20 @@ test("independent clients converge across projects, preserve existing metadata a
     };
     jest.useFakeTimers();
     try {
+      const reads = storeBuildReads(first.db);
+      const rows = await reads.rows();
+      const stalled = Promise.withResolvers<typeof rows>();
+      let continued = false;
+      const late = groupBuild({
+        ...reads,
+        rows: () => stalled.promise,
+        itemProject: async () => { continued = true; return "web"; },
+      }, 1, thread.threadId, { seam: a.seam });
+      jest.advanceTimersByTime(3100);
+      await late;
+      stalled.resolve(rows);
+      await Promise.resolve();
+      expect(continued).toBe(false);
       const delayed = first.bind();
       await started.promise;
       jest.advanceTimersByTime(3100);

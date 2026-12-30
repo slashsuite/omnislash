@@ -177,13 +177,14 @@ async function lookup(seam: T3Seam, key: string) {
 
 // A role's launch key includes a nonce and an explicit adoption has no key. Keep one local
 // fingerprint per seat so a later command can distinguish either from a legacy title match.
-async function roleProof(run: RoleRun, verified: boolean) {
+async function roleProof(run: RoleRun, verified: boolean, signal: AbortSignal) {
   const dir = credentialPath() + ".bindings";
   const key = (parts: unknown[]) => createHash("sha256").update(JSON.stringify(parts)).digest("hex");
   const path = join(dir, key([run.machine, run.t3_host, run.team, run.role]));
   const digest = key([run.team, run.role, run.machine, run.t3_host, run.started_at, run.id, run.thread_id]);
   if (verified) {
     await mkdir(dir, { recursive: true, mode: 0o700 });
+    signal.throwIfAborted();
     await writeFile(path, digest, { mode: 0o600 });
     return run.thread_id;
   }
@@ -207,7 +208,8 @@ export function groupRole(backend: RoleBackend, seam: T3Seam, run: RoleRun, thre
     if (runPlace(run, host, t3BaseUrl()) !== "here" || run.thread_id !== threadId || run.ended_at) return;
     const verifiedId = evidence && ("request" in evidence ? await lookup(seam, evidence.request) : evidence.verifiedId);
     signal.throwIfAborted();
-    const proof = await roleProof(run, verifiedId === threadId);
+    const proof = await roleProof(run, verifiedId === threadId, signal);
+    signal.throwIfAborted();
     if (!proof) return;
     const [team, runs] = await Promise.all([backend.team.show(run.team), backend.open(run.team)]);
     if (!team) return;
@@ -246,12 +248,15 @@ export function groupBuild(reads: BuildReads, id: number, threadId: string, laun
   return bestEffort(async signal => {
     const current = async () => {
       const rows = await reads.rows();
+      signal.throwIfAborted();
       const row = rows.find(r => r.id === id && r.t3_thread_id === threadId);
       if (!row || !activeBuild(row) || !row.item_id || row.t3_host !== t3BaseUrl() || !reads.here(row)) return null;
       const [item, projects, checkouts] = await Promise.all([reads.itemProject(row.item_id), reads.projects(), reads.checkouts()]);
+      signal.throwIfAborted();
       const binding = buildBinding(reads, rows, row, item, projects, checkouts);
       if (!binding.active || !binding.here || !binding.membership.team) return null;
       const team = await reads.team(binding.membership.team);
+      signal.throwIfAborted();
       if (!team) return null;
       return { team, binding };
     };
@@ -259,6 +264,7 @@ export function groupBuild(reads: BuildReads, id: number, threadId: string, laun
     if (!initial) return;
     const { team, binding } = initial;
     const seam = launch?.seam ?? await t3Seam();
+    signal.throwIfAborted();
     const proof = launch?.verifiedId ?? await lookup(seam, clientRequestIdFor(id));
     await applyGroup(seam, team, { ...binding, proof }, signal, async () => {
       const latest = await current();
@@ -280,17 +286,22 @@ export async function previewGroups(team: TeamView, open: () => Promise<RoleRun[
   const unknown: string[] = [];
   let group = teamGroup(team);
   let connection: Promise<T3Seam> | undefined;
-  const local = () => connection ??= t3Seam();
+  const local = async (signal: AbortSignal) => {
+    signal.throwIfAborted();
+    const seam = await (connection ??= t3Seam());
+    signal.throwIfAborted();
+    return seam;
+  };
   const add = (source: string, thread_id: string, reason: string | null) => {
     threads.push({ source, thread_id, eligible: !reason, reason });
   };
-  const inspect = async (source: string, binding: Binding, proof: () => Promise<string | null>) => {
+  const inspect = async (source: string, binding: Binding, proof: (signal: AbortSignal) => Promise<string | null>) => {
     const { threadId } = binding;
-    const reason = await bounded(async () => {
+    const reason = await bounded(async signal => {
       const preflight = ownershipSkip(team, binding);
       if (preflight) return preflight;
-      binding.proof = await proof();
-      return skipReason(team, binding) ?? threadSkip(threadId, await readThreadHeader(await local(), threadId));
+      binding.proof = await proof(signal);
+      return skipReason(team, binding) ?? threadSkip(threadId, await readThreadHeader(await local(signal), threadId));
     }).catch(() => "unknown");
     add(source, threadId, reason);
   };
@@ -298,7 +309,7 @@ export async function previewGroups(team: TeamView, open: () => Promise<RoleRun[
   if (!runs) unknown.push("roles");
   if (runs) for (const run of runs) {
     if (!run.thread_id || run.ended_at) continue;
-    await inspect(run.role, roleBinding(team, runs, run, run.thread_id, roleHost({})), () => roleProof(run, false));
+    await inspect(run.role, roleBinding(team, runs, run, run.thread_id, roleHost({})), signal => roleProof(run, false, signal));
   }
   for (const seat of team.threads) {
     if (!runs?.some(r => r.role === seat.role && r.thread_id === seat.thread_id)) add(seat.role, seat.thread_id, runs ? "unverified" : "unknown");
@@ -316,14 +327,14 @@ export async function previewGroups(team: TeamView, open: () => Promise<RoleRun[
       if (!binding.membership.teams.has(team.name) && !team.members.includes(basename(row.repo))) continue;
       const source = "build #" + row.id;
       if (!projects || !checkouts) add(source, binding.threadId, "unknown membership");
-      else await inspect(source, { ...binding, proof: null }, async () => lookup(await local(), clientRequestIdFor(row.id)));
+      else await inspect(source, { ...binding, proof: null }, async signal => lookup(await local(signal), clientRequestIdFor(row.id)));
     }
   }
   if (!connection) {
     unknown.push("group metadata");
   } else {
     try {
-      group = await bounded(async signal => proposedGroup(await local(), team, signal));
+      group = await bounded(async signal => proposedGroup(await local(signal), team, signal));
     } catch {
       unknown.push("group metadata");
       for (const row of threads) {
