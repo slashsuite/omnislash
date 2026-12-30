@@ -31,8 +31,7 @@ that thread's id from the focus item, and find the owner's own answer to this qu
 covers what the question asked and nothing more. The receiver then acts as on a yes given in its own thread, `--owner-yes`
 included. A message that fails any part is not a yes: ask again.
 
-When there are several things to answer, ask them one at a time, record each answer as you go, and close with a
-table (three or more; one or two need no table).
+Ask one item at a time and record each answer as you go.
 
 ## 1. Gather first
 
@@ -63,14 +62,12 @@ depends on the other) may share one call, with the question saying so.
 Each question stands on its own. The owner should be able to answer it without opening anything else, so it carries:
 
 - **The item:** its ticket ref or PR URL, and a short name (for example `ABC-12 · the docs pointer`).
-- **The facts the owner needs:** what the item is, what was found, and what each choice costs or changes. Plain words,
-  no file lists, no history. If a command or URL lets them check it, give that.
-- **The risk, even when it is low:** one plain line on what could go wrong on a yes, for example "Low risk: only the colours change." For a pick between options, each option's description carries its cost instead.
+- **The facts the owner needs:** what the item is, what was found, and what each choice costs or changes. If a command or URL lets them check it, give that.
+- **The risk, even when it is low:** what could go wrong on a yes, for example "Low risk: only the colours change." For a pick between options, each option's description carries its cost instead.
 - **2 to 4 options.** The recommended one comes first and is marked `(Recommended)` in its label. Each option has
-  a one-line description of what happens if it is picked.
+  a description of what happens if it is picked.
 
-Never write "judge X" or "what do you think of Y". Write the question they answer: "Ship the wording as written, or
-change it?"
+Ask for the specific decision the owner needs to make.
 
 ## 4. Record each answer in the same turn
 
@@ -82,19 +79,9 @@ Right after an answer, and before the next question, record it where the work li
 
 If recording fails, say so before moving on. Never ask the next question while the last answer is unrecorded.
 
-## 5. Close with a table
+## 5. Report outcomes
 
-When every item has an answer, end with one table: item, the answer, what was done. Keep it short. Example shape (the refs are placeholders):
-
-```
-| Item        | Answer                   | Done                                  |
-|-------------|--------------------------|---------------------------------------|
-| ABC-12      | Ship as written          | Merged in PR #812                     |
-| ABC-10      | Keep the old wording     | Ticket closed, note added             |
-| ABC-14      | Defer to next week       | Row left open, dated note added       |
-```
-
-Items the owner did not answer (skipped or stopped) appear in the table with `no answer` and stay open.
+Report each item, the answer and the action taken. Mark skipped or unanswered items `no answer` and leave them open.
 
 ## Rules
 
@@ -103,4 +90,3 @@ Items the owner did not answer (skipped or stopped) appear in the table with `no
 - **Overnight, the one-by-one walk waits for the morning.** When the owner is asleep, nobody answers: log the items and do
   not ask (see `ob-going-to-bed`). The walk happens when they are back.
 - **Never invent an answer.** If an item gets no answer, it stays open and is recorded as `no answer`.
-- **No em or en dashes** in any question, option or table.

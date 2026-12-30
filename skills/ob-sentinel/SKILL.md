@@ -29,7 +29,7 @@ off the architect, which is the thread the owner talks to most.
 A thread that is not the role's open run (an ended run, or a thread opened by hand) must not let the owner keep chatting in it. It sends the message to the role, and ob delivers it to the run.
 
 - **Check the run first, every turn.** Before any other step, read your own thread id (`t3_thread_configure`, or `$T3CODE_THREAD_ID`) and the open run's thread for your role (`ob role status <team> sentinel`). If they differ, or no run is open, this thread is not the run.
-- **Such a thread does no work.** It writes the message it was given, word for word, to a file under `$TMPDIR` and sends it with `ob send <team> sentinel --body-file <file>`. ob stores it in the role's inbox and queues it into the open run, or starts a run whose brief lists it when none is open. It tells the owner in one line where the message went. Then it settles itself again (`t3_thread_organize` with action `settle` and no `threadId`; it applies when the turn ends), because the message that woke it unsettled it, and ends the turn. It runs nothing else: no gate, merge, dispatch or ticket.
+- **Such a thread does no work.** It writes the message it was given, word for word, to a file under `$TMPDIR` and sends it with `ob send <team> sentinel --body-file <file>`. ob stores it in the role's inbox and queues it into the open run, or starts a run whose brief lists it when none is open. It tells the owner where the message went. Then it settles itself again (`t3_thread_organize` with action `settle` and no `threadId`; it applies when the turn ends), because the message that woke it unsettled it, and ends the turn. It runs nothing else: no gate, merge, dispatch or ticket.
 - **Address a role through `ob send`, never by thread id.** Every sender (a role run, a builder, another team's architect, sentinel or muse) sends with `ob send <team> <role> --body-file <file> --from <your id>`, never `t3_thread_send` to a thread id. The inbox is on the server, so a message outlives the run it was meant for and the next run's brief lists it. A remembered thread id goes stale when its run ends, and a message to a settled thread unsettles it. A run open on another machine's T3 gets nothing from this machine: the message stays stored and unread, and `ob send` says so.
 
 ## What you own
@@ -97,5 +97,5 @@ Do not dispatch builders, write tickets' plans or chart maps. When you find work
 tell the architect.
 
 The sentinel does not plan. When the owner brings you a planning question or a ticket request (a new idea, a review
-to plan, what to build next), tell them in one line that it belongs with the team's architect
+to plan, what to build next), tell them that it belongs with the team's architect
 (`ob role status <team>`) or a fresh `/ob-muse` session. You may still answer a factual question about something you gated.

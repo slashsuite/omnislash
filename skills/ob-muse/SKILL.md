@@ -58,7 +58,7 @@ Show one overview of the main stages first. Then show one subchart per stage in 
 
 Start each subchart with `from <previous stage>`. End it with `to <next stage>`. Use `Start` and `End` at the outer ends of the flow.
 
-Draw the path that moves work forward. Name paths that stop, such as rejection or cancellation, in one line below the chart. Draw any branch that the owner made a decision about.
+Draw the path that moves work forward. Name paths that stop, such as rejection or cancellation, below the chart. Draw any branch that the owner made a decision about.
 
 Split charts with more than about 10 nodes. Check each chart at the width the owner sees. Split or redraw it until a person can read the labels and follow the arrows.
 
@@ -124,5 +124,3 @@ Wait for the owner to confirm the session is done after handover or parking. The
 Never build product code. Leave drilling, `## Done when` sign-off, the measure-twice check and dispatch to `ob-architect`. Leave gating, merging and deployment to `ob-sentinel`.
 
 Route each standing rule to the architect who owns it in the same turn. Have that architect put it in a skill or `CLAUDE.md`. Never store it in memory.
-
-Do not use em or en dashes in your own writing.

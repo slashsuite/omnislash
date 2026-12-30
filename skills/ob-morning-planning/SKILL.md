@@ -11,7 +11,7 @@ Morning planning is the owner's one planning thread for the day. It plans across
 
 This thread reads, asks, records, drafts replies (and sends one only on the owner's Send) and routes. It does not dispatch, land, deploy, lock, stop or snooze anything, and it settles only itself: each team's architect acts on the plan. Good night locks and stops; the day is about to start.
 
-Load the T3 tools with ToolSearch first (`t3_thread_configure`, `t3_thread_list`, `t3_thread_read`, `t3_thread_send`, `t3_pending_request`). `<user>` is the owner's ob handle, read as good morning step 0 says. Never use an em dash or an en dash in anything this skill writes.
+Load the T3 tools with ToolSearch first (`t3_thread_configure`, `t3_thread_list`, `t3_thread_read`, `t3_thread_send`, `t3_pending_request`). `<user>` is the owner's ob handle, read as good morning step 0 says.
 
 **Today's focus item** is the open `day-focus:<user>` item titled `Focus for <today's YYYY-MM-DD>: ...`; an open one with an older date is yesterday's. **Today's planning thread** is the newest `Planning thread: <threadId>` line on today's focus item, in its body or its notes. It is **live** when `t3_thread_list` with `allProjects: true` shows it neither settled, archived nor cancelled.
 
@@ -23,7 +23,7 @@ Read this thread's id (`t3_thread_configure` with no arguments). Then take the f
 
 1. **This thread is a role run or a builder** (its id is the thread of an open run in `ob role status <team>` for any team, or of a row in `ob spinoff list`): do not plan here. Give the owner today's planning thread id if it is live, or ask them to start `/ob-morning-planning` in a fresh thread, and end the turn.
 2. **Today's planning thread is this thread:** with a `Day plan` note on today's focus item, go to step 6. With none, the morning run here stopped part way: go on from the first of steps 1, 2, 3, 3b, 3c, 4 and 5 that is not done. Step 3b is done when today's focus item has a `Mail read` note dated today, and step 3c when it has a `Token review done` note dated today.
-3. **Today's planning thread is another, live thread:** tell the owner its id in one line and end the turn.
+3. **Today's planning thread is another, live thread:** tell the owner its id and end the turn.
 4. **Today's focus item exists, with no live planning thread:** `ob note <ref> "Planning thread: <threadId>"`. If it has a `Day plan` note (the planning thread settled after the plan), handle the change the owner asks for as step 6 says (it runs steps 4 and 5), then settle. If it has none (good morning ran alone), run steps 1 and 2, then step 3 only when step 2 wrote a report, then steps 3b, 3c, 4 and 5.
 5. **No focus item for today:** this thread is today's planning thread. Run good morning step 0 now, with two changes: the first line of the new focus item's body (its step 0.4) is `Planning thread: <threadId>`, with the rest of the body on the next line, and skip its `ob send` (step 0.5): step 5 here sends the focus with the plan. Then steps 1 to 5, 3b and 3c included.
 
@@ -46,7 +46,7 @@ Done when every missing day has a closed `day-report` item.
 
 ## 3. Run good morning
 
-Follow `skills/ob-good-morning` steps 1 to 6 (step 0 ran in step 0 here). Its step 1.5 reads the reports just written, so their retro findings are asked one by one with every other item. Its step 1b reads each ticket's children before anything is asked. Leave items tagged `inbox` to step 3b. Its closing table closes good morning, not this thread.
+Follow `skills/ob-good-morning` steps 1 to 6 (step 0 ran in step 0 here). Its step 1.5 reads the reports just written, so their retro findings are asked one by one with every other item. Its step 1b reads each ticket's children before anything is asked. Leave items tagged `inbox` to step 3b. Its closing report closes good morning, not this thread.
 
 ## 3b. Read mail and WhatsApp
 
@@ -56,7 +56,7 @@ Before you ask or add anything, look for a later reply from the owner (`ob gmail
 
 - **A reply the owner owes** (a recruiter, a client, family): one `AskUserQuestion` each, with the sender, the ask and a suggested short answer. Offer Draft, No reply and Later. On No reply, `ob note <focus ref> "No reply: <sender>, <date>"`, do not ask that message again, and close a carried item. On Draft, write the draft (`ob gmail draft`, sent with `ob gmail send-draft`, or the text for `ob whatsapp send`), show the exact text and ask at once: Send, I will send it, or Later. Nothing is sent without that Send.
 - **Work for a team:** `ob add` it on the project it belongs to, tagged `morning:<YYYY-MM-DD>`, with the source named in the body, and take it into step 4 for the owner to put in or leave out of the focus.
-- **Information only:** one line in a short summary that you show at the end of this step.
+- **Information only:** include in the summary at the end of this step.
 
 For a new "Later", `ob add` an item on project `omnislash` tagged `needs-owner` and `inbox`, so the next run sees it. Its body says "Owner only: no role works this" and names the sender, the date and the ask.
 
@@ -106,7 +106,7 @@ When the plan is sent and no question or request is waiting here, settle this th
 - **The owner changes the focus itself:** edit today's focus item (`ob edit <ref> --title "Focus for <YYYY-MM-DD>: <new focus>"`, and `ob note` the owner's words). Never close it: its planning thread line must stay. Ask the owner which focus tickets stay (good morning step 0.2), tag the obvious open tickets for the new focus (good morning step 0.3), then run steps 4 and 5 for every team.
 - **An architect asks to add tickets** (one ticket, or up to three when its team ran dry; the message names its team): run good morning step 1b on each, and drop each shipped one with a close line. With none left, ask nothing: `ob send <team> architect` the close lines. Otherwise ask the owner through `AskUserQuestion` with the architect's reason: Yes, No and Later for one ticket; `multiSelect` with "None of these" and "Later" for more. For each yes, tag it, then run step 4 and step 5 for that team, with the close lines in the message. On a no or "None of these", write no plan note: `ob send <team> architect` the owner's answer and the close lines, so the team keeps its plan or idles. A "Later" is tagged `needs-owner` with the open question noted on the ticket, and the architect is told it waits on the owner.
 - **A role run or a builder sends a question for the owner** (an approval, a pick, a blocker): the planning thread asks it, except one already pending in the sender's thread.
-  1. **Check that it is still open.** Read the ticket's notes, the newest messages of the sender's thread (`t3_thread_read`) and its pending questions (`t3_pending_request`, action `list`). When the owner has already answered it elsewhere, ask nothing: send back where the answer is (the note or message), so the sender reads it there. A pointer or note is never a yes. When the sender needs a yes and has none from the owner for this exact item, ask the owner again. An answer given for an earlier head SHA does not count. When the same question is already pending in the sender's thread, ask nothing: tell the owner the sender's thread id and the question in one line, so they answer it there.
+  1. **Check that it is still open.** Read the ticket's notes, the newest messages of the sender's thread (`t3_thread_read`) and its pending questions (`t3_pending_request`, action `list`). When the owner has already answered it elsewhere, ask nothing: send back where the answer is (the note or message), so the sender reads it there. A pointer or note is never a yes. When the sender needs a yes and has none from the owner for this exact item, ask the owner again. An answer given for an earlier head SHA does not count. When the same question is already pending in the sender's thread, ask nothing: tell the owner the sender's thread id and the question, so they answer it there.
   2. **Ask it** through `AskUserQuestion`, one question at a time (`skills/ob-ask-one-by-one`), naming the team and the ticket, with at most three of the sender's options plus "Later". A step only the owner can do is shown as the sender's plain instruction, and the owner's reply goes back when it comes.
   3. **Record the answer** with `ob note` on the ticket, in the owner's words, before the next question. A real answer removes the ticket's `needs-owner` tag, unless another question on it is open. Leave the tags of a spike to the sender. A "Later" keeps the tag, with the open question noted.
   4. **Send the answer back**, a "Later" included: `ob send <team> <role>` to a role, `t3_thread_send` to a builder's thread. Send your thread id, the exact item, the question as asked, the owner's exact words in quotes and every identifier the sender gave: the receiver acts on a yes only with these (`skills/ob-ask-one-by-one`). When the answer changes the plan, run step 4, then step 5, for that team.
@@ -115,7 +115,7 @@ When the plan is sent and no question or request is waiting here, settle this th
 
 - Every day of the last 7 has a `day-report` item.
 - Every mail and WhatsApp message that needs something has an answer, a ticket or a "Later", and the token review's levers are adopted or skipped.
-- Good morning's own done-when holds, the retro findings of the new reports included; its closing table is followed by steps 3b, 3c and 4.
+- Good morning's own done-when holds, the retro findings of the new reports included; its closing report is followed by steps 3b, 3c and 4.
 - Today's focus item names this thread and holds the day plan, and every team's architect has its focus and block in its inbox (or the owner was told why not).
 - This thread is settled, or settles when the turn ends.
 - No question asked today offered work that had already shipped, or repeated one the owner had answered in another thread.

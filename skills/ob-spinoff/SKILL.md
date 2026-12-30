@@ -170,13 +170,8 @@ pass before the handoff, and you do not re-run them after the rebase. Follow §4
   ADDITIVE diff (columns/tables added, none altered or dropped), or not at all.
 - any CLI change updates the docs in the SAME change: `ob --help` (the HELP string in `apps/cli/src/cli.ts`,
   every HANDLERS command must appear) AND the CLI docs (`apps/cli/docs/commands.md` for a command, `apps/cli/docs/guide.md` for how it fits).
-- **ob-skeptical-review** before a `landable` verdict: run `OB_REVIEW_DIFF_BASE=<checked-target-sha> ob review run <ticket>` from the worktree and keep that target for the rebuttal (round 1 is one read-only reader, and it adds one more
-  only when round 1 calls for it; not `delegate_task`, which cannot choose a tool profile). The readers come from the ones the owner picked for your row's complexity range: `ob review readers --complexity <n> -q` (n is the `complexity N/10` that `ob spinoff show` prints), set on the dashboard; a row with no score reads as 5. Never assume a reader or range from memory (OS-238). `deepseek` and `luna` are retired (OS-206) and refused. None is told what the others found. Readers presume every changed line is wrong and report
-  `wrong` (a bug, with the failure), `stupid` or `overboard`: fix wrong, cut or justify the rest. Not nits. A secondary leg the builder itself ran is skipped (`+ <leg>: skipped (builder)`); the required leg (the first leg `ob review readers --complexity <n> -q` prints, ob-skeptical-review's Skip rule) is never skipped for independence. A failed
-  secondary leg is reported, never blocking. A paid leg that fails because the account is out of credits (its stderr carries `review-leg: <leg>: out of credits on every reader tried`) is
-  `skipped (no credits)` and owes nothing (ob-skeptical-review's Out of credits rule). An unavailable leg is never stood in for by its configured `fallback`, another model or a hand-run pass (ob-skeptical-review, A leg unavailable; the required and secondary legs are defined under its Skip rule): when the required leg or every leg failed, wait for the reader and run the review again; a failed secondary leg is reported failed with its reason and does not block the land. Report each leg separately: `skeptical-review: N cut, 0 open (<leg>: <n>, ...)`, naming each leg as `ob review readers` names it. From round 2, run
-  `OB_REVIEW_DIFF_BASE=<checked-target-sha> ob review run <ticket> --answers <file>` with a `fixed` or `rebutted` answer to each finding; a `rejected` answer keeps the finding open
-  (ob-skeptical-review, the rebuttal pass).
+- **Before a `landable` verdict, load `ob-skeptical-review`.** Follow its reader selection, independence, escalation, credit and rebuttal rules. Check `ob review readers --complexity <n> -q` using the row's complexity (default 5). From the worktree run `OB_REVIEW_DIFF_BASE=<checked-target-sha> ob review run <ticket>`. Keep that target for subsequent rounds and append `--answers <file>` with a fixed or rebutted answer to every finding, only for readers with findings. A rejected answer leaves the finding open.
+- Do not substitute readers. Wait and rerun on required reader failure or if every reader failed. Report secondary failures with the exact reason. A secondary failure alone does not block handoff. Apply the skill's credit exception only on its explicit signal. Record each reader's outcome and resolve all findings before handoff.
 Report each gate result: `ob agent register --id <branch> --status readying --note "moon typecheck clean; cli:test 1040 pass x2; migration fingerprint additive"`.
 Registration updates the sidebar. Only §4d sends the readying note to the gating seat. Include gate results, the exact review line (`skeptical-review: N cut, 0 open` with leg counts), live proof and remaining deployment checks on one semicolon-separated line. The row verdict in §2 remains authoritative outside omnibus.
 
@@ -246,13 +241,9 @@ Once the build is committed, finish in this order. It is the only normal complet
 If `ob spinoff handoff` refuses (dirty worktree, no worktree, already landed), it has handed off nothing: read the reason it
 prints, fix it, and run it again. Do not work around the guard.
 
-**Keep the closing message short and plain.** When you need the owner, follow [owner questions](owner.md) before replying. Otherwise include the gate result and PR URL when available.
+**Closing message.** For an owner-only prerequisite use §0 instead. Otherwise report completion status, what changed for users, verification, the gate result and PR URL when available. Disclose material review findings, readers that did not run and deviations from the brief. Say whether the owner must act and follow [owner questions](owner.md) if so. Keep private details in the report.
 
-- **First line: done or not, and whether the owner must act.**
-- **Unmerged is not live.** While the PR is unmerged, say it is ready to merge, never that it is live. If a server, DNS or account change (§0) already runs before the merge, say what runs now and what still waits on the merge.
-- **Then what changed for whoever uses it, in a sentence or two,** and why to trust it (it passed, how a fix was proven). No headings, no bullet lists of results, no test counts, file names or run-by-run detail.
-- **Only what the owner would want to know:** a real catch from the review, a reviewer that did not run, a deviation from the brief (see [owner questions](owner.md)).
-- Keep details in the ticket and the permitted PR sections.
+Distinguish work waiting for checks, ready to merge, merged and verified live. If a server, DNS or account change (§0) already runs before merge, say what runs now and what still waits.
 
 ## 5. Not high-confidence -> stop
 

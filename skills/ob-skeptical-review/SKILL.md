@@ -271,7 +271,7 @@ ideas, skip the fixes to code that is being replaced, and say so.
   finding that still holds. A score with no finding behind it is a question for the owner, never a reason to keep a
   round open. A 10/10 with nothing new to say is a finished pass, not a finding owed.
 - **Keep the scope.** Repeated rounds are the usual way a small PR grows. Fix every `wrong` finding (or show with
-  evidence that it is not), cut or justify every stupid / overboard finding, leave `unproven` ones to the builder's judgement, and do not add a new change in response to a score alone. Stop when no reader has an open cut. A low score
+  evidence that it is not), cut or justify every stupid / overboard finding, leave `unproven` ones to the builder's judgement, and do not add a new change in response to a score alone. Stop when the required answers have been accepted and no reader has an open cut. An `unproven` finding needs an answer but does not count as a cut. A low score
   with no concrete finding behind it is a question for the owner, not a todo.
   **The overboard ratchet costs two rounds:** a reader that asks for a lock, a guard or a split makes the next diff
   bigger, and a later round that then marks that growth `overboard` has charged twice for one finding (one PR spent
@@ -332,7 +332,7 @@ For a model trial pair, the architect must follow [blind pair review](blind.md) 
   (How to run says what that is for each finding kind). The next round's brief is that file plus the saved findings
   (How to run). An answer that lives only in the PR text or in your head is a veto: the reader never judges it,
   reports the same finding again, and the score cannot move.
-- **stupid** / **overboard**: cut it or justify in one line (ticket required it / existing pattern). Start a new round (see Scores and rounds) only when a fix or cut changed the diff.
-- **unproven**: check it yourself; fix it if it holds, otherwise drop it with one line on why.
+- **stupid** / **overboard**: cut it or justify it with evidence such as the ticket, an existing pattern or a request in an earlier review round. Submit the answer in the rebuttal round even if the diff is unchanged.
+- **unproven**: check it yourself; fix it if it holds, otherwise explain why in the rebuttal.
 - An unfixed `wrong`, a `rejected` answer, or an unjustified leftover blocks the PR and `State: landable`.
 - Report: `ob agent register --id <builder id> --status readying --note "skeptical-review: N cut, 0 open (<leg>: <n>, ...)"`, each leg separately, because a model that keeps returning `ok` is information the thread that gates it wants.
