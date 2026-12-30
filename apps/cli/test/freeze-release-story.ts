@@ -111,7 +111,6 @@ async function isolated(s: Store, run: (tx: Store) => Promise<void>) {
   }
 }
 
-// Capture the rows delivered by each real select, before the reader maps or filters them.
 function traceReads(s: Store) {
   const reads: { sql: string; params: unknown[]; rows: Record<string, unknown>[] }[] = [];
   const q = Object.create(s.q) as Store["q"];
@@ -160,6 +159,7 @@ async function scopedReads(s: Store, initiative: string, live: string, personId:
   await add("scoping.overlap", ["{", null, { ...overlap, release: live + "/R1", checkId: checkId + 1 },
     { ...overlap, checkId: String(checkId) }, { ...overlap, checkId: true }]);
 
+  if (s.kind === "sqlite") await add("scoping.overlap", [JSON.stringify(overlap) + "\0junk"]);
   const { store, reads } = traceReads(s);
   const view = await loadScoping(store, initiative, "R1", personId, () => directory, directory);
   const last = await lastRefusal(store, id);
@@ -206,13 +206,13 @@ async function scopedReads(s: Store, initiative: string, live: string, personId:
   await s.q.update(event).set({ ts: "2000-01-01T00:00:00.000Z" }).where(eq(event.id, refusal!.id));
   expect(await scopingEdit(s, id)).toEqual({ editable: false, frozen: true });
   expect(await lastRefusal(s, id)).toBeUndefined();
-  await add("release.refused", [refused, { ...refused, reason: "  Newest  " }, { ...refused, reason: " " }]);
+  await add("release.refused", [refused, { ...refused, reason: "  Newest  ", extra: "\0" }, { ...refused, reason: " " }]);
   await s.q.insert(event).values({ source: "jasper", type: "release.refused", ts, actor: "unknown", payload: JSON.stringify(refused) });
   expect(await lastRefusal(s, id)).toEqual({ reason: "Newest", date: ts });
 
   for (const release of [live + "/R1", id]) {
     const duplicate = traceReads(s);
-    const [extra] = await add("scoping.overlap", [{ ...overlap, release }]).returning({ id: event.id });
+    const [extra] = await add("scoping.overlap", [{ ...overlap, release, extra: "\0" }]).returning({ id: event.id });
     expect((await readScopingOverlap(duplicate.store, initiative, "R1", ts)).overlapOn).toBeNull();
     expect(duplicate.reads.find(read => read.params.includes("scoping.overlap"))!.rows).toEqual([]);
     await s.q.delete(event).where(eq(event.id, extra!.id));

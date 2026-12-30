@@ -5,13 +5,19 @@ import type { Store } from "./db/store.ts";
 export function eventField(s: Store, key: "release" | "snapshot" | "checkId", value: string | number) {
   const { payload } = s.t.event;
   if (s.kind === "postgres") {
-    return sql`(case when pg_input_is_valid(${payload}, 'jsonb') then ${payload}::jsonb end)
-      -> ${key}::text = ${JSON.stringify(value)}::text::jsonb`;
+    // JSON.parse accepts escaped NUL and unpaired surrogates that PostgreSQL cannot decode.
+    // None can be part of a record key. Substitute only for matching, retaining the original payload.
+    const escapes = String.raw`\\u(0000|[dD][89a-fA-F][0-9a-fA-F]{2})`;
+    const safe = sql`regexp_replace(${payload}, ${escapes}, ${String.raw`\\ufffd`}, 'g')`;
+    const field = sql`(case when pg_input_is_valid(${payload}, 'json') then ${safe}::json end -> ${key}::text)`;
+    if (typeof value === "string") return sql`json_typeof(${field}) = 'string' and ${field} #>> '{}' = ${value}`;
+    return sql`case when json_typeof(${field}) = 'number' and pg_input_is_valid(${field}::text, 'float8')
+      then ${field}::text::float8 = ${value} end`;
   }
   // Match JSON.parse's last key and distinguish numbers from booleans in SQLite.
   const type = typeof value === "number" ? sql`type in ('integer', 'real')` : sql`type = 'text'`;
   return sql`(select ${type} and atom = ${value}
-    from json_each(case when json_valid(${payload}) then ${payload} end)
+    from json_each(case when instr(${payload}, char(0)) = 0 and json_valid(${payload}) then ${payload} end)
     where key = ${key} order by id desc limit 1)`;
 }
 
