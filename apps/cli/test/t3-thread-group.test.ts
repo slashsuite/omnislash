@@ -10,7 +10,7 @@ import { storeRoleBackend, startRoleRun } from "../src/commands/role.ts";
 import { storeBuildReads } from "../../../platform/cli-coord/src/commands/spinoff.ts";
 import { clientRequestIdFor } from "../src/t3/dispatch.ts";
 import { t3BaseUrl } from "../src/t3/client.ts";
-import { groupBuild, buildMembership, skipReason, teamGroup } from "../src/t3/thread-group.ts";
+import { groupBuild, buildMembership, previewGroups, skipReason, teamGroup } from "../src/t3/thread-group.ts";
 
 const slash = { name: "slash", icon: "⚔️", display_name: "Slash", members: ["web", "app"], machines: [], threads: [], created_at: "" };
 const projects = [
@@ -112,6 +112,15 @@ test("independent clients converge across projects, preserve existing metadata a
     });
     db.query("INSERT INTO spinoff (id, ticket_ref, item_id, repo, branch, worktree, mode, brief, status, request_at, launcher, t3_host, t3_thread_id) VALUES (1, ?, ?, ?, 'test', ?, 'interactive', 'test', 'launched', ?, 't3', ?, ?)")
       .run(item, item, repo, tmpdir(), new Date().toISOString(), t3BaseUrl(), threadId);
+    const team = (await reads.team("slash"))!;
+    const restricted = await previewGroups(team, async () => [], {
+      ...reads,
+      rows: async () => (await reads.rows()).map(row => ({ ...row, repo: "/src/custom" })),
+      projects: async () => { throw new Error("forbidden"); },
+      checkouts: async () => ({}),
+    });
+    expect(restricted.threads).toEqual([{ source: "build #1", thread_id: threadId, eligible: false, reason: "unknown membership" }]);
+    expect(fake.groups).toHaveLength(0);
     const bind = () => groupBuild(reads, 1, threadId, { seam: fake.seam });
     await Promise.all([startRoleRun(backend, "slash", repo === "web" ? "architect" : "muse", fake.seam), bind()]);
     expect(fake.groups.map(g => g.group)).toEqual([teamGroup(slash), teamGroup(slash)]);

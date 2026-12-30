@@ -82,7 +82,7 @@ export function buildMembership(repo: string, itemProject: string | null, projec
   const reason = repos.length > 1 || items.length > 1 ? "ambiguous membership"
     : mismatch || aliases.size !== 1 || !repos[0] || !aliases.has(repos[0].id) || !items.length || items[0]?.id !== itemProject || matches.some(p => !p.team_name) ? "unknown membership"
     : teams.size !== 1 ? "conflicting membership" : null;
-  return { teams, members: matches.map(p => p.id), team: reason ? null : repos[0]!.team_name, reason };
+  return { teams, aliases, members: matches.map(p => p.id), team: reason ? null : repos[0]!.team_name, reason };
 }
 
 interface Binding {
@@ -326,7 +326,9 @@ export async function previewGroups(team: TeamView, open: () => Promise<RoleRun[
     for (const row of rows.filter(activeBuild)) {
       const item = row.item_id ? await bounded(() => reads.itemProject(row.item_id!)).catch(() => null) : null;
       const binding = buildBinding(reads, rows, row, item, projects ?? [], checkouts ?? {});
-      if (!binding.membership.teams.has(team.name) && !team.members.includes(basename(row.repo))) continue;
+      // Visible item or checkout IDs can identify a preview candidate even when the project list is restricted.
+      const candidate = team.members.some(id => id === item || id === basename(row.repo) || binding.membership.aliases.has(id));
+      if (!candidate && !binding.membership.teams.has(team.name)) continue;
       const source = "build #" + row.id;
       if (!projects || !checkouts) add(source, binding.threadId, "unknown membership");
       else await inspect(source, { ...binding, proof: null }, async signal => lookup(await local(signal), clientRequestIdFor(row.id), signal));
