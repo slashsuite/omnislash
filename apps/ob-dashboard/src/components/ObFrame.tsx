@@ -116,7 +116,7 @@ export function ObFrame({ children, groups, session, retry }: {
     const path = label === "Home" ? "/" : "/" + label.toLowerCase();
     return { label, href: withTeam(path, navigationTeam), selected: pathname === path };
   }
-  const pendingWorkspace = !projects && (session === undefined || (staff && remembered === undefined));
+  const pendingWorkspace = !projects && ((session === undefined && !retry) || (staff && remembered === undefined));
   const projectsHref = pendingWorkspace ? undefined : projectTest ? "/projects/test" : "/projects";
   return (
     <ProjectsHref.Provider value={projectsHref}>
