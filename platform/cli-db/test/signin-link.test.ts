@@ -115,10 +115,9 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
       verified_email: personal.email, verified_at: new Date(epoch + 2000).toISOString(), revoked_at: null }]);
     expect((await findSigninSession(s, "first", domain, epoch))?.personId).toBe(id);
     expect((await findSigninSession(s, "second", domain, epoch))?.personId).toBe(other);
-    // Activation blocker: the legacy writer still ignores a prior reservation.
-    const later = await createSigninSession(s, { ...work, google_sub: personal.sub }, "later", epoch);
-    expect(later).not.toBe(id);
-    await expect((await fixture(s, "later", personal.sub).preview({ sub: "new" })).confirm()).rejects.toThrow();
+    await expect(createSigninSession(s, { ...work, google_sub: personal.sub }, "later", epoch)).rejects.toThrow("Sign-in ownership");
+    expect(await findSigninSession(s, "later", domain, epoch)).toBeNull();
+    expect(await history(s)).toEqual(before);
   });
 
   scenario("rejects untrusted, stale, unrelated, mixed and replayed proofs", async a => {
@@ -192,6 +191,100 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
     await expect((await f.preview({ sub: "new" })).confirm()).rejects.toThrow();
     await expect((await fixture(b, "second", "other").preview({ sub: "new" })).confirm()).rejects.toThrow();
     expect(await b.q.select().from(t)).toHaveLength(4);
+  });
+
+  scenario("only an active matching work binding permits profile and session writes", async (a, b, id, other, reopen) => {
+    const t = a.t.signinIdentity;
+    const row = { issuer, verified_email: work.email, verified_at: stamp, person_id: id };
+    await a.q.insert(t).values([
+      { ...row, subject: work.google_sub },
+      { ...row, subject: "other" },
+      { ...row, subject: "retired", revoked_at: stamp },
+    ]);
+    expect(await createSigninSession(b, work, "retry", epoch)).toBe(id);
+    await (await fixture(a).preview({ sub: "linked", iss: "accounts.google.com" })).confirm();
+    await a.q.update(t).set({ revoked_at: stamp }).where(eq(t.subject, work.google_sub));
+    const profiles = await a.q.select().from(a.t.signinPerson).orderBy(a.t.signinPerson.id);
+    for (const google_sub of ["other", "retired", "linked", work.google_sub]) {
+      await expect(createSigninSession(b, { ...work, google_sub, name: "Changed" }, google_sub, epoch + 1000))
+        .rejects.toThrow("Sign-in ownership");
+    }
+    const s = await reopen();
+    expect(await s.q.select().from(s.t.signinPerson).orderBy(s.t.signinPerson.id)).toEqual(profiles);
+    expect(await s.q.select().from(s.t.signinSession)).toHaveLength(3);
+    expect((await findSigninSession(s, "second", domain, epoch))?.personId).toBe(other);
+    const unrelated = await createSigninSession(s, { ...work, google_sub: "unrelated" }, "new", epoch);
+    expect([id, other]).not.toContain(unrelated);
+  });
+
+  scenario("competing enrollment and confirmation retain one owner across retries", async (a, b, id, _other, reopen) => {
+    a.sqlite?.exec("PRAGMA busy_timeout = 0");
+    b.sqlite?.exec("PRAGMA busy_timeout = 0");
+    const winners = new Map<string, number | undefined>();
+    for (let i = 0; i < 12; i++) {
+      const sub = "candidate" + i;
+      const attempt = await fixture(a).preview({ sub, iss: i % 4 < 2 ? issuer : "accounts.google.com" });
+      const enroll = () => createSigninSession(b, { ...work, google_sub: sub }, sub, epoch);
+      const first = i % 2 ? attempt.confirm() : undefined;
+      const enrollment = enroll();
+      const [link, login] = await Promise.allSettled([first ?? attempt.confirm(), enrollment]);
+      if (login.status === "fulfilled") {
+        if (link.status !== "rejected") throw new Error("Both claims succeeded");
+        expect(link.reason.message).toBe("Invalid sign-in link");
+        expect(login.value).not.toBe(id);
+        winners.set(sub, login.value);
+      } else {
+        expect(link.status).toBe("fulfilled");
+        expect(login.reason.message).toContain("Sign-in ownership");
+        winners.set(sub, undefined);
+      }
+    }
+    const s = await reopen();
+    const people = await s.q.select().from(s.t.signinPerson);
+    const reservations = await s.q.select().from(s.t.signinIdentity);
+    for (const [sub, personId] of winners) {
+      expect(people.filter(p => p.google_sub === sub).map(p => p.id)).toEqual(personId ? [personId] : []);
+      expect(reservations.filter(r => r.subject === sub).map(r => [r.issuer, r.person_id]))
+        .toEqual(personId ? [] : [[issuer, id]]);
+      expect(await findSigninSession(s, sub, domain, epoch)).toEqual(personId
+        ? { personId, name: work.name, email: work.email } : null);
+      await expect((await fixture(s).preview({ sub })).confirm()).rejects.toThrow();
+      const retry = createSigninSession(s, { ...work, google_sub: sub }, "again" + sub, epoch);
+      if (personId) expect(await retry).toBe(personId);
+      else await expect(retry).rejects.toThrow("Sign-in ownership");
+    }
+    const enrolled = people.length - 2;
+    console.info(kind, "enrolled", enrolled, "reserved", reservations.length);
+    expect(await s.q.select().from(s.t.signinSession)).toHaveLength(2 + 2 * enrolled);
+  });
+
+  scenario("session insertion failure rolls back enrollment and profile changes", async (a, _b, _id, _other, reopen) => {
+    const before = await a.q.select().from(a.t.signinPerson).orderBy(a.t.signinPerson.id);
+    for (const google_sub of ["fresh", work.google_sub])
+      await expect(createSigninSession(a, { ...work, google_sub, name: "Changed" }, "first", epoch)).rejects.toThrow();
+    const s = await reopen();
+    expect(await s.q.select().from(s.t.signinPerson).orderBy(s.t.signinPerson.id)).toEqual(before);
+    expect(await s.q.select().from(s.t.signinSession)).toHaveLength(2);
+  });
+
+  if (kind === "postgres") scenario("timed out enrollment cannot commit after release", async (a, b, _id, _other, reopen) => {
+    const previous = process.env.OMNISLASH_STORE_TIMEOUT_MS;
+    const failure = await b.txn("hold writer", async tx => {
+      const people = tx.t.signinPerson;
+      await tx.q.update(people).set({ name: work.name }).where(eq(people.google_sub, work.google_sub));
+      try {
+        process.env.OMNISLASH_STORE_TIMEOUT_MS = "100";
+        return await createSigninSession(a, { ...work, google_sub: "late" }, "late", epoch)
+          .catch(error => error);
+      } finally {
+        if (previous === undefined) delete process.env.OMNISLASH_STORE_TIMEOUT_MS;
+        else process.env.OMNISLASH_STORE_TIMEOUT_MS = previous;
+      }
+    });
+    const s = await reopen();
+    expect(await s.q.select().from(s.t.signinPerson)).toHaveLength(2);
+    expect(await findSigninSession(s, "late", domain, epoch)).toBeNull();
+    expect(String(failure.cause ?? failure)).toContain("statement timeout");
   });
 
   scenario("expiry after insertion rolls back and consumes confirmation across reopen", async (a, b, id, _other, reopen) => {
