@@ -662,6 +662,12 @@ export interface T3ThreadRun {
   completedAt?: string;
 }
 
+interface T3Tool {
+  name: string;
+  description?: string;
+  inputSchema?: { properties?: Record<string, unknown> };
+}
+
 export interface T3ThreadGroup {
   id: string;
   name: string;
@@ -1032,14 +1038,14 @@ export class T3Client {
     return (body.result.structuredContent ?? parseTextContent(body.result.content)) as T;
   }
 
-  async tools(): Promise<Array<{ name: string; description?: string; inputSchema?: { properties?: Record<string, unknown> } }>> {
+  async tools(): Promise<T3Tool[]> {
     if (this.sessionId === null) await this.initialize();
     const res = await this.request("/mcp", {
       method: "POST",
       headers: this.mcpHeaders(true),
       body: JSON.stringify({ jsonrpc: "2.0", id: 99, method: "tools/list", params: {} }),
     });
-    const body = (await readBody(res)) as { result?: { tools?: Array<{ name: string; description?: string; inputSchema?: { properties?: Record<string, unknown> } }> }; error?: { message?: string } };
+    const body = (await readBody(res)) as { result?: { tools?: T3Tool[] }; error?: { message?: string } };
     if (body.error) throw new T3Error("protocol", `tools/list: ${body.error.message ?? "error"}`);
     return body.result?.tools ?? [];
   }

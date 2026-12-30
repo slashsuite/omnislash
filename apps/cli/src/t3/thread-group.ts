@@ -45,12 +45,12 @@ export function buildMembership(repo: string, itemProject: string | null, projec
   const matches = [...repos, ...items];
   const teams = new Set(matches.map(p => p.team_name));
   const reason = repos.length > 1 || items.length > 1 ? "ambiguous membership"
-    : !repos.length || !items.length || matches.some(p => !p.team_name) ? "unknown membership"
+    : !repos.length || !items.length || items[0]?.id !== itemProject || matches.some(p => !p.team_name) ? "unknown membership"
     : teams.size !== 1 ? "conflicting membership" : null;
   return { teams, members: matches.map(p => p.id), team: reason ? null : repos[0]!.team_name, reason };
 }
 
-export interface Binding {
+interface Binding {
   threadId: string;
   here: boolean;
   active: boolean;
@@ -59,15 +59,21 @@ export interface Binding {
 }
 
 /** The same decision gates a write and a preview. Proof always names a thread, never just a row. */
-export function skipReason(team: TeamView, binding: Binding, thread?: T3Thread): string | null {
+function ownershipSkip(team: TeamView, binding: Binding): string | null {
   const { threadId, membership } = binding;
   if (!binding.active || !threadId) return "inactive";
   if (!binding.here) return "other host";
   if (membership?.reason) return membership.reason;
   if (membership && (membership.team !== team.name || !membership.members.every(id => team.members.includes(id)))) return "unknown membership";
-  if (binding.proof !== threadId) return "unverified";
-  if (!thread) return null;
-  if (thread.threadId !== threadId || thread.movedTo || thread.readOnly) return "unverified";
+  return null;
+}
+
+export function skipReason(team: TeamView, binding: Binding): string | null {
+  return ownershipSkip(team, binding) ?? (binding.proof !== binding.threadId ? "unverified" : null);
+}
+
+function threadSkip(threadId: string, thread: T3Thread): string | null {
+  if (thread?.threadId !== threadId || thread.movedTo || thread.readOnly) return "unverified";
   if (thread.settled || thread.archived) return "inactive";
   if (thread.group != null) return "already grouped";
   return null;
@@ -77,7 +83,7 @@ export function skipReason(team: TeamView, binding: Binding, thread?: T3Thread):
 async function proposedGroup(seam: T3Seam, team: TeamView, signal: AbortSignal) {
   const proposed = teamGroup(team);
   let cursor = 0;
-  for (;;) {
+  for (let pageNumber = 0; pageNumber < 100; pageNumber++) {
     signal.throwIfAborted();
     const page = await seam.list({ allProjects: true, cursor, limit: 100 });
     const existing = page.threads.find(t => t.group?.id === proposed.id);
@@ -86,6 +92,7 @@ async function proposedGroup(seam: T3Seam, team: TeamView, signal: AbortSignal) 
     if (page.nextCursor === null || page.nextCursor <= cursor || !page.threads.length) throw new Error("incomplete group list");
     cursor = page.nextCursor;
   }
+  throw new Error("group scan limit");
 }
 
 async function bounded<T>(work: (signal: AbortSignal) => Promise<T>, ms = 3000): Promise<T> {
@@ -121,11 +128,11 @@ async function applyGroup(seam: T3Seam, team: TeamView, binding: Binding, signal
   // T3 has no conditional group action. Keep the final read adjacent to the write.
   const thread = await readThreadHeader(seam, binding.threadId);
   signal.throwIfAborted();
-  if (!skipReason(team, binding, thread)) await seam.group(binding.threadId, group);
+  if (!threadSkip(binding.threadId, thread)) await seam.group(binding.threadId, group);
 }
 
 async function lookup(seam: T3Seam, key: string) {
-  if (!seam.launchByRequest) throw new Error("unsupported");
+  if (!key || !seam.launchByRequest) throw new Error("unsupported");
   return seam.launchByRequest(key);
 }
 
@@ -134,7 +141,7 @@ async function lookup(seam: T3Seam, key: string) {
 async function roleProof(run: RoleRun, verified: boolean) {
   const dir = credentialPath() + ".bindings";
   const key = (parts: unknown[]) => createHash("sha256").update(JSON.stringify(parts)).digest("hex");
-  const path = join(dir, key([run.team, run.role]));
+  const path = join(dir, key([run.machine, run.t3_host, run.team, run.role]));
   const digest = key([run.team, run.role, run.machine, run.t3_host, run.started_at, run.id, run.thread_id]);
   if (verified) {
     await mkdir(dir, { recursive: true, mode: 0o700 });
@@ -150,21 +157,23 @@ function roleBinding(team: TeamView, runs: RoleRun[], run: RoleRun, threadId: st
     here: runPlace(run, host, t3BaseUrl()) === "here" && teamAllowsMachine(team.machines, host),
     active: run.team === team.name && run.thread_id === threadId && !run.ended_at &&
       runs.filter(r => r.thread_id === threadId).length === 1 &&
-      runs.some(r => r.id === run.id && r.thread_id === threadId && r.role === run.role && !r.ended_at) &&
+      runs.some(r => r.id === run.id && r.thread_id === threadId && r.role === run.role && runPlace(r, host, t3BaseUrl()) === "here" && !r.ended_at) &&
       team.threads.some(t => t.role === run.role && t.thread_id === threadId),
   };
 }
 
 export function groupRole(backend: RoleBackend, seam: T3Seam, run: RoleRun, threadId: string, evidence?: { verifiedId: string } | { request: string }) {
   return bestEffort(async signal => {
-    const [team, runs] = await Promise.all([backend.team.show(run.team), backend.open(run.team)]);
-    if (!team) return;
-    const binding = roleBinding(team, runs, run, threadId, roleHost(backend));
-    if (!binding.active || !binding.here) return;
+    const host = roleHost(backend);
+    if (runPlace(run, host, t3BaseUrl()) !== "here" || run.thread_id !== threadId || run.ended_at) return;
     const verifiedId = evidence && ("request" in evidence ? await lookup(seam, evidence.request) : evidence.verifiedId);
     signal.throwIfAborted();
-    binding.proof = await roleProof(run, verifiedId === threadId);
-    await applyGroup(seam, team, binding, signal);
+    const proof = await roleProof(run, verifiedId === threadId);
+    if (!proof) return;
+    const [team, runs] = await Promise.all([backend.team.show(run.team), backend.open(run.team)]);
+    if (!team) return;
+    const binding = roleBinding(team, runs, run, threadId, host);
+    await applyGroup(seam, team, { ...binding, proof }, signal);
   });
 }
 
@@ -181,8 +190,7 @@ function activeBuild(row: SpinoffRow) {
   return row.launcher === "t3" && !!row.t3_thread_id && (row.status === "launched" || row.status === "ready-for-gate");
 }
 
-async function buildBinding(reads: BuildReads, rows: SpinoffRow[], row: SpinoffRow) {
-  const [item, projects, checkouts] = await Promise.all([row.item_id ? reads.itemProject(row.item_id) : null, reads.projects(), reads.checkouts()]);
+function buildBinding(reads: BuildReads, rows: SpinoffRow[], row: SpinoffRow, item: string | null, projects: Project[], checkouts: Record<string, string>) {
   return {
     threadId: row.t3_thread_id ?? "",
     active: activeBuild(row) && rows.filter(r => activeBuild(r) && r.t3_thread_id === row.t3_thread_id).length === 1,
@@ -196,8 +204,9 @@ export function groupBuild(reads: BuildReads, id: number, threadId: string, laun
   return bestEffort(async signal => {
     const rows = await reads.rows();
     const row = rows.find(r => r.id === id && r.t3_thread_id === threadId);
-    if (!row || !activeBuild(row)) return;
-    const binding = await buildBinding(reads, rows, row);
+    if (!row || !activeBuild(row) || !row.item_id || row.t3_host !== t3BaseUrl() || !reads.here(row)) return;
+    const [item, projects, checkouts] = await Promise.all([reads.itemProject(row.item_id), reads.projects(), reads.checkouts()]);
+    const binding = buildBinding(reads, rows, row, item, projects, checkouts);
     if (!binding.active || !binding.here || !binding.membership.team) return;
     const team = await reads.team(binding.membership.team);
     if (!team) return;
@@ -227,18 +236,18 @@ export async function previewGroups(team: TeamView, open: () => Promise<RoleRun[
   const inspect = async (source: string, binding: Binding, proof: () => Promise<string | null>) => {
     const { threadId } = binding;
     const reason = await bounded(async () => {
-      const preflight = skipReason(team, { ...binding, proof: threadId });
+      const preflight = ownershipSkip(team, binding);
       if (preflight) return preflight;
       binding.proof = await proof();
-      return skipReason(team, binding) ?? skipReason(team, binding, await readThreadHeader(await local(), threadId));
+      return skipReason(team, binding) ?? threadSkip(threadId, await readThreadHeader(await local(), threadId));
     }).catch(() => "unknown");
     add(source, threadId, reason);
   };
   const runs = await bounded(open).catch(() => null);
   if (!runs) unknown.push("roles");
-  for (const run of runs ?? []) {
+  if (runs) for (const run of runs) {
     if (!run.thread_id || run.ended_at) continue;
-    await inspect(run.role, roleBinding(team, runs!, run, run.thread_id, roleHost({})), () => roleProof(run, false));
+    await inspect(run.role, roleBinding(team, runs, run, run.thread_id, roleHost({})), () => roleProof(run, false));
   }
   for (const seat of team.threads) {
     if (!runs?.some(r => r.role === seat.role && r.thread_id === seat.thread_id)) add(seat.role, seat.thread_id, runs ? "unverified" : "unknown");
@@ -251,12 +260,8 @@ export async function previewGroups(team: TeamView, open: () => Promise<RoleRun[
     const checkouts = await bounded(() => reads.checkouts()).catch(() => null);
     if (!projects || !checkouts) unknown.push("membership");
     for (const row of rows.filter(activeBuild)) {
-      const binding = await buildBinding({
-        ...reads,
-        projects: async () => projects ?? [],
-        checkouts: async () => checkouts ?? {},
-        itemProject: id => bounded(() => reads.itemProject(id)).catch(() => null),
-      }, rows, row);
+      const item = row.item_id ? await bounded(() => reads.itemProject(row.item_id!)).catch(() => null) : null;
+      const binding = buildBinding(reads, rows, row, item, projects ?? [], checkouts ?? {});
       if (!binding.membership.teams.has(team.name) && !team.members.includes(basename(row.repo))) continue;
       const source = "build #" + row.id;
       if (!projects || !checkouts) add(source, binding.threadId, "unknown membership");

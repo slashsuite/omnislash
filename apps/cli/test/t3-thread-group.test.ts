@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, jest, test } from "bun:test";
 import { tmpdir } from "node:os";
 import { freshDb, freshDbPath, registerTestProject, runCli } from "./helpers.ts";
 import { installFakeT3 } from "./fake-t3.ts";
@@ -29,7 +29,8 @@ test("team UUID is stable across labels and local project IDs", () => {
 test("both project identities must resolve uniquely and still belong to the same visible team", () => {
   const reason = (repo: string, item: string | null, dirs = {}, visible = projects, team = slash) =>
     skipReason(team, { ...binding, membership: buildMembership(repo, item, visible, dirs) });
-  expect(reason("app", "Website")).toBeNull();
+  expect(reason("app", "web")).toBeNull();
+  expect(reason("app", "Website")).toBe("unknown membership");
   expect(reason("/src/app", "web")).toBeNull();
   expect(reason("trees", "app")).toBe("conflicting membership");
   expect(reason("app", null)).toBe("unknown membership");
@@ -110,6 +111,25 @@ test("independent clients converge across projects, preserve existing metadata a
     expect(thread.group).toMatchObject({ id: "manual" });
     a.seam.list = list;
     thread.group = null;
+    const waiting = Promise.withResolvers<void>();
+    const started = Promise.withResolvers<void>();
+    a.seam.list = async opts => {
+      started.resolve();
+      await waiting.promise;
+      return list(opts);
+    };
+    jest.useFakeTimers();
+    try {
+      const delayed = first.bind();
+      await started.promise;
+      jest.advanceTimersByTime(3100);
+      await delayed;
+      waiting.resolve();
+      await Promise.resolve();
+    } finally {
+      jest.useRealTimers();
+      a.seam.list = list;
+    }
     thread.archived = true;
     await first.bind();
     thread.archived = false;

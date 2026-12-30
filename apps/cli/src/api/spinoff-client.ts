@@ -224,7 +224,7 @@ export function apiBuildReads(client: ApiClient): BuildReads {
       return [...building.spinoffs, ...ready.spinoffs];
     },
     projects: async () => (await client.projects()).projects,
-    checkouts: async () => launchConfig((await client.spinoffConfig()).config).repoCheckouts,
+    checkouts: async () => (await client.spinoffConfig()).config.repo_checkouts,
     itemProject: async id => {
       const { item } = await client.item(id, { byId: true });
       return item.id === id ? item.project ?? null : null;
