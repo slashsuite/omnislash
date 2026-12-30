@@ -192,7 +192,7 @@ T3 handles context compaction within the existing architect thread. To end that 
 
 When a T3 builder has been quiet for more than an hour, the store checks the heartbeat again before writing an alert. Until the first check-in it uses the launch time. A conflict pause or a changed ticket or team can invalidate the finding. For eligible work, one unread alert advances the team's work revision once. A later heartbeat can trigger another alert if it also goes stale. An idle report based on an earlier revision then fails.
 
-Unlinked or uncertain legacy records, owner waits, inactive projects and restricted work still get ordinary mail. A matching hold exception allows work unless the restart lock is on. Existing mail keeps its original status, even if already read. These checks leave normal delivery and the good-night lock unchanged.
+Unlinked or uncertain legacy records, owner waits, inactive projects and restricted work still get ordinary mail. If only policy prevents a new alert from counting, a later tick can count it once without sending another message. The alert must still be unread and unwithdrawn, with the same team, project, ticket, build, agent, launch time and heartbeat. A matching hold exception allows work unless the restart lock is on. Older alerts and copies moved to another store cannot count this way. These checks leave normal delivery and the good-night lock unchanged.
 
 Update the API before installing clients that submit stale alerts. A failed submission fails the tick without a second inbox send. To roll back, revert those clients first, then the API. Existing messages remain readable.
 

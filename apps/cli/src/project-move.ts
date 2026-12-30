@@ -208,6 +208,8 @@ async function describe(run: Run): Promise<Map<MovedTable, TableMeta>> {
   const meta = new Map<MovedTable, TableMeta>();
   for (const r of rows) {
     const table = String(r.table_name) as MovedTable;
+    // The authority to count a held alert belongs only to this live store.
+    if (table === "role_message" && r.column_name === "stale_occurrence") continue;
     const m = meta.get(table) ?? { columns: [], identity: [] };
     m.columns.push(String(r.column_name));
     if (r.is_identity === "YES") m.identity.push(String(r.column_name));
@@ -410,6 +412,10 @@ function readManifest(path: string): Manifest {
   if (!existsSync(path)) throw new AppError(`no manifest at ${path}`);
   const manifest = JSON.parse(readFileSync(path, "utf8")) as Manifest;
   if (manifest.version !== 1 || !manifest.tables) throw new AppError(`${path} is not a project-move manifest`);
+  const mail = manifest.tables.role_message;
+  if (mail && [...mail.columns, ...mail.hashColumns, ...mail.key].includes("stale_occurrence")) {
+    throw new AppError("Cannot import private role_message.stale_occurrence");
+  }
   return manifest;
 }
 
@@ -419,7 +425,11 @@ function readTables(dir: string, manifest: Manifest): Map<MovedTable, Row[]> {
     if (!manifest.tables[table]) throw new AppError(`the manifest has no entry for ${table}`);
     const path = tableFile(dir, table);
     if (!existsSync(path)) throw new AppError(`missing table file ${path}`);
-    out.set(table, JSON.parse(readFileSync(path, "utf8")) as Row[]);
+    const rows = JSON.parse(readFileSync(path, "utf8")) as Row[];
+    if (table === "role_message" && rows.some(row => Object.hasOwn(row, "stale_occurrence"))) {
+      throw new AppError("Cannot import private role_message.stale_occurrence");
+    }
+    out.set(table, rows);
   }
   return out;
 }

@@ -301,7 +301,10 @@ export function buildPlan(input: {
 	for (const target of input.target) {
 		const source = sourceByName.get(target.name);
 		if (!source) continue;
-		const sourceColumns = new Set(source.columns.map((c) => c.name));
+		// Copy and verify the same portable fields. A pending alert cannot authorize work on another store.
+		const portable = (c: { name: string }) => c.name !== "stale_occurrence" ||
+			(target.name !== "role_message" && target.name !== "archive_role_message");
+		const sourceColumns = new Set(source.columns.filter(portable).map((c) => c.name));
 		const targetColumns = new Set(target.columns.map((c) => c.name));
 		const columns: CopiedColumn[] = [];
 		for (const column of target.columns) {
@@ -320,8 +323,8 @@ export function buildPlan(input: {
 		plans.set(target.name, {
 			table: target.name,
 			columns,
-			targetOnlyColumns: target.columns.filter((c) => !sourceColumns.has(c.name)).map((c) => c.name),
-			sourceOnlyColumns: source.columns.filter((c) => !targetColumns.has(c.name)).map((c) => c.name),
+			targetOnlyColumns: target.columns.filter((c) => portable(c) && !sourceColumns.has(c.name)).map((c) => c.name),
+			sourceOnlyColumns: source.columns.filter((c) => portable(c) && !targetColumns.has(c.name)).map((c) => c.name),
 			sequences: target.columns
 				.filter((c) => c.sequence !== null)
 				.map((c) => ({ column: c.name, sequence: c.sequence! })),

@@ -8,8 +8,8 @@ import { isDeepStrictEqual } from "node:util";
 import { realpathSync, statSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { and, eq, isNotNull, isNull, like, or, sql } from "drizzle-orm";
-import { automationRestriction, lockArchitectActivity } from "./architect-activity.ts";
-import { MessageKeyConflict, recordArchitectMessage, sendRoleMessage } from "./inbox.ts";
+import { automationRestriction, lockArchitectActivity, recordArchitectWork } from "./architect-activity.ts";
+import { insertStaleAlert, MessageKeyConflict, recordArchitectMessage } from "./inbox.ts";
 import { getConfig } from "./config.ts";
 import { DEFAULT_KEY, normalizeRef } from "./refs.ts";
 import { parseIssueRef } from "./github-issues.ts";
@@ -196,7 +196,7 @@ async function tickMessage({ q, t }: Store, team: string, ref: string, key: stri
   if (m && (m.team !== team || m.role !== "architect" || m.kind !== "message" || m.ref !== ref)) {
     throw new AppError("Message key conflict");
   }
-  return m?.id;
+  return m;
 }
 
 type Captured = NonNullable<Awaited<ReturnType<typeof captureBuilder>>>;
@@ -267,10 +267,14 @@ export async function recordStaleBuilder(db: Database | Store, team: string, hin
       const itemId = row.item_id ?? resolved;
       const [item] = itemId ? await locked(tx, q.select({ project: t.item.project_id }).from(t.item).where(eq(t.item.id, itemId))) : [];
       if ((row.item_id && !item) || (item && item.project !== project.id)) return null;
-      if (await tickMessage(tx, team, row.ticket_ref, key)) return null;
+      // Read without locking the message. The conditional claim comes after the activity lock.
+      const prior = await tickMessage(tx, team, row.ticket_ref, key);
+      if (prior && (!prior.stale_occurrence || prior.from_actor !== TICK_FROM || prior.read_at !== null ||
+        prior.withdrawn_at !== null || prior.architect_intent !== null || prior.project_id !== null || prior.item_id !== null)) return null;
 
       const scope = captured.trusted && row.item_id && resolved && !waitsOnOwner(row) && !isProjectHeld(project)
         ? { projectId: project.id, itemId: row.item_id } : null;
+      if (prior && !scope) return null;
       if (scope) await lockArchitectActivity(tx, team);
       if (row.agent_id) await locked(tx, q.select({ id: t.agent.id }).from(t.agent).where(eq(t.agent.id, row.agent_id)));
       const agent = await observeBuilder(tx, team, captured, resolved);
@@ -279,17 +283,38 @@ export async function recordStaleBuilder(db: Database | Store, team: string, hin
       if (!finding || finding.stamp !== hint.stamp || agent?.id !== captured.agent?.id) throw new ObservationChanged();
 
       const input = { team, role: "architect", from: TICK_FROM, kind: "message", ref: finding.ref, body: finding.body, clientKey: key } as const;
-      if (!scope || await automationRestriction(tx, team, "architect", scope, now)) {
-        const result = await sendRoleMessage(tx, input);
-        if (!result.created) throw new MessageKeyConflict("Message key conflict");
-        return result.message.id;
+      if (!scope) return insertStaleAlert(tx, input, null);
+
+      // Compare the canonical encoding directly. Even a first heartbeat equal to
+      // the launch stamp changes the occurrence, as does a different assigned agent.
+      const occurrence = JSON.stringify([1, team, scope.projectId, scope.itemId, row.id, row.agent_id,
+        agent?.id ?? null, row.launched_at, agent?.heartbeat_at ?? null, finding.ref]);
+      if (prior && prior.stale_occurrence !== occurrence) return null;
+      if (await automationRestriction(tx, team, "architect", scope, now)) {
+        return prior ? null : insertStaleAlert(tx, input, occurrence);
       }
-      const created = await recordArchitectMessage(tx, "stale-builder", `${row.id}@${agent?.heartbeat_at ?? row.launched_at}`,
-        { ...input, ...scope, intent: "work" });
+      const transition = `${row.id}@${agent?.heartbeat_at ?? row.launched_at}`;
+      if (prior) {
+        await recordArchitectWork(tx, team, "stale-builder", transition, async claim => {
+          const m = claim.t.roleMessage;
+          const updated = await claim.q.update(m).set({
+            architect_intent: "work", project_id: scope.projectId, item_id: scope.itemId, stale_occurrence: null,
+          }).where(and(
+            eq(m.id, prior.id), eq(m.stale_occurrence, occurrence), eq(m.client_key, key),
+            eq(m.team, team), eq(m.role, input.role), eq(m.kind, input.kind), eq(m.from_actor, input.from), eq(m.ref, input.ref),
+            eq(m.created_at, prior.created_at), eq(m.body, prior.body),
+            isNull(m.architect_intent), isNull(m.project_id), isNull(m.item_id), isNull(m.read_at), isNull(m.withdrawn_at),
+          )).returning({ id: m.id });
+          // Roll back the event and revision before reporting a lost claim as a no-op.
+          if (!updated.length) throw new ObservationChanged();
+        }, scope);
+        return null;
+      }
+      const created = await recordArchitectMessage(tx, "stale-builder", transition, { ...input, ...scope, intent: "work" });
       if (!created) return null;
-      const id = await tickMessage(tx, team, row.ticket_ref, key);
-      if (!id) throw new AppError("Missing stale builder message");
-      return id;
+      const message = await tickMessage(tx, team, row.ticket_ref, key);
+      if (!message) throw new AppError("Missing stale builder message");
+      return message.id;
     });
   } catch (error) {
     if (error instanceof ObservationChanged) return null;
