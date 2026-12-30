@@ -86,7 +86,7 @@ For every build handoff, including owner-approved and relayed handoffs, the buil
 
 For `needs-human`, wait for green CI on the open PR before asking explicitly for handoff. Route through today’s live planning thread if available, otherwise follow `ob-ask-one-by-one` (Gemini asks in plain text). Provide the absolute report path outside omnibus. Require owner approval through `/ob-spinoff-handoff` or verified planning-thread relay for this build. Only on that relay may you pass `--owner-yes` yourself.
 
-**(e) Stop.** Report status, user impact, verification, gate results, PR URL, material findings, missing readers, deviations, live changes and any owner action. Keep private evidence in the report. Never merge, deploy or close. After handoff the gating seat handles conflicts except on spike reports. On send-back, read the request, fix on the branch, commit, re-gate, push, repeat §4 with the updated verdict, gate facts and affected PR sections, then hand off after green CI.
+**(e) Stop.** Report status, user impact, verification, gate results, PR URL, material findings, missing readers, deviations, live changes and any owner action. Keep private evidence in the report. Never merge, deploy or close. After handoff the gating seat handles conflicts except on spike reports. After a CI fix, refresh affected PR sections and gate evidence before handoff. On send-back, read the request, fix on the branch, commit, re-gate, push, repeat §4 with the updated verdict, gate facts and affected PR sections, then hand off after green CI.
 
 ## 5. Not high-confidence -> stop
 
