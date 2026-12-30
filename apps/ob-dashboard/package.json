@@ -24,6 +24,7 @@
   "devDependencies": {
     "@antithesishq/bombadil": "0.8.1",
     "@playwright/test": "catalog:",
+    "@slashsuite/smokeslash": "0.1.1",
     "@storybook/react-vite": "catalog:",
     "@tailwindcss/vite": "catalog:",
     "@tanstack/router-cli": "catalog:",
