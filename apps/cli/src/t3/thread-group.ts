@@ -46,7 +46,9 @@ function checkoutPath(path: string) {
 /** Collect all matches first. Giving an exact slug priority can hide a conflicting checkout alias. */
 export function buildMembership(repo: string, itemProject: string | null, projects: Member[], checkouts: Record<string, string>, home = homedir()) {
   const direct = isAbsolute(repo) ? basename(repo) : repo;
-  const aliases = new Set([direct]);
+  const aliases = new Set<string>();
+  // A directory name is only a candidate when it actually names a project.
+  if (!isAbsolute(repo) || projects.some(p => p.id === direct || p.name === direct)) aliases.add(direct);
   const configured = checkouts[direct];
   const folders = teamFolders(home);
   const effective = (slug: string) => {
@@ -58,10 +60,14 @@ export function buildMembership(repo: string, itemProject: string | null, projec
   };
   const resolved = effective(direct);
   const path = isAbsolute(repo) ? checkoutPath(repo) : resolved ?? (configured ? checkoutPath(configured) : null);
-  const mismatch = (resolved && resolved !== path) || (configured !== undefined && (!path || checkoutPath(configured) !== path));
+  let mismatch = (aliases.has(direct) && !!resolved && resolved !== path) ||
+    (configured !== undefined && (!path || checkoutPath(configured) !== path));
   if (path) {
     for (const [slug, dir] of Object.entries(checkouts)) {
-      if (checkoutPath(dir) === path) aliases.add(slug);
+      if (checkoutPath(dir) !== path) continue;
+      aliases.add(slug);
+      const target = effective(slug);
+      if (target && target !== path) mismatch = true;
     }
     for (const { id } of projects) {
       if (id !== direct && effective(id) === path) aliases.add(id);
@@ -72,7 +78,7 @@ export function buildMembership(repo: string, itemProject: string | null, projec
   const matches = [...repos, ...items];
   const teams = new Set(matches.map(p => p.team_name));
   const reason = repos.length > 1 || items.length > 1 ? "ambiguous membership"
-    : mismatch || aliases.size !== 1 || repos[0]?.id !== direct || !items.length || items[0]?.id !== itemProject || matches.some(p => !p.team_name) ? "unknown membership"
+    : mismatch || aliases.size !== 1 || !repos[0] || !aliases.has(repos[0].id) || !items.length || items[0]?.id !== itemProject || matches.some(p => !p.team_name) ? "unknown membership"
     : teams.size !== 1 ? "conflicting membership" : null;
   return { teams, members: matches.map(p => p.id), team: reason ? null : repos[0]!.team_name, reason };
 }

@@ -38,6 +38,11 @@ test("both project identities must resolve uniquely and still belong to the same
   expect(reason("app", "app", { app: process.cwd(), trees: "." })).toBe("ambiguous membership");
   const root = mkdtempSync(join(tmpdir(), "checkout-"));
   try {
+    const custom = join(root, "custom");
+    mkdirSync(join(custom, ".git"), { recursive: true });
+    for (const repo of [custom, "app"]) {
+      expect(buildMembership(repo, "app", projects, { app: custom }, root).team).toBe("slash");
+    }
     const checkout = join(root, "dev", "app");
     mkdirSync(join(checkout, ".git"), { recursive: true });
     const mapped = { trees: checkout };
