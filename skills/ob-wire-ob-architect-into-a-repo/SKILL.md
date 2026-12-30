@@ -49,7 +49,7 @@ Run `ob t3 team show <team>` and confirm the member checkout. Refresh the team h
 
 Read `<your OmniSlash checkout>/skills/ob-new-project/STANDARD-STACK.md` and compare the repo with
 each of its sections. File **each deviation as its own ticket** on this repo's `ob` project (`ob add "<deviation>" --project <repo>
---body "<brief>"`, brief headings as in step 1). Do not fix any of them while wiring; they are built
+--body "<brief>"`, brief headings as in step 2 and [Drill down](../ob-architect/drill.md)). Do not fix any of them while wiring; they are built
 like any other ticket. Check `bunfig.toml` first and always: `linker = "isolated"` and `globalStore = true` are required, and a repo without them is ticketed `high`.
 
 Done when: every section of the standard is either matched or ticketed, and you can name the tickets.

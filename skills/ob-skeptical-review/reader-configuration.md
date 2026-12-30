@@ -1,6 +1,5 @@
 **The owner picks the readers, their models and how many run per complexity range.** The owner sets them on the dashboard's **Models** page (`/models`) or with
-`ob review readers set|rm|range`; both write the server's setting, so every machine reads the same
-set. Read `ob review readers --json` for the active `tiers` intervals and their legs. These intervals are independent of `builder_ranges`.
+`ob review readers set|rm|range`; both update the shared server setting. A local profile or reader override can change the effective selection. On the machine running the review, read `ob review readers --json` for the active `tiers` intervals and their legs. These intervals are independent of `builder_ranges`.
 `ob review readers --complexity <n> -q` prints the legs a row scored n can run, one per line; `ob review run` (How to
 run) starts the first and, only when round 1 calls for it, adds one more reader from the same list (never a model `ob review readers --complexity <n> -q` does not print for the range). Which readers run, on which model, and on which ranges is configuration, never this skill: run what `ob review readers` prints, and do not assume a reader or a range from memory. Unsupported providers are refused by the driver.
 

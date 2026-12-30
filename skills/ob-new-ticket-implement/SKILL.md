@@ -143,7 +143,4 @@ ob link <child-id> spun_off_from <parent-id>
 
 ### S7. Report to the user
 
-- **Child ticket:** `<child-id>`: [title]
-- **Parent link:** spun off from `<parent-id>` (recorded via `ob link`)
-- **Branch / worktree:** `<BRANCH>` at `<WORKTREE>`
-- **Launch:** queued via `ob spinoff`.
+Use step 5 for the child, preserving the blind trial exception. Include the parent link recorded with `ob link` and report the actual launch or queue state.
