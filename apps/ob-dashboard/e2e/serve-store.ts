@@ -128,6 +128,36 @@ function testPredicate(table: string, sql: string, params: unknown[], db: Store[
   return scoped;
 }
 
+// Exact disposable identity reads. A join or scalar subquery can read Live
+// records even when the first table is an authorization table.
+const identityReads = new Set([
+  'select "name", "google_sub" from "signin_person" where "signin_person"."id" = ?',
+  'select "id", "email", "role", "set_by", "set_at", "ended_at", "ended_by" from "staff_role" where ("staff_role"."email" = ? and "staff_role"."role" = ? and "staff_role"."ended_at" is null)',
+  'select "email" from "signin_person" where "signin_person"."id" = ?',
+  'select "email", "name" from "signin_person" where "signin_person"."email" in (?)',
+  'select "google_sub" from "signin_person" where "signin_person"."id" = ?',
+  'select "id", "email", "role", "set_by", "set_at", "ended_at", "ended_by" from "staff_role" where ("staff_role"."email" = ? and "staff_role"."ended_at" is null)',
+  'select "id", "email", "role", "set_by", "set_at", "ended_at", "ended_by" from "staff_role" where ("staff_role"."role" = ? and "staff_role"."ended_at" is null)',
+  'select "id", "google_sub", "email", "name", "hd", "created_at", "last_signin_at" from "signin_person" where "signin_person"."id" = ?',
+  'select "id", "kind", "grantee", "release_id", "role", "decisions", "holder", "holder_role_id", "absence_reason", "appointed_by", "appointed_at", "ends_at", "revoked_at", "revoked_by", "revoke_reason" from "staff_grant" where "staff_grant"."grantee" = ?',
+  'select "id", "kind", "grantee", "release_id", "role", "decisions", "holder", "holder_role_id", "absence_reason", "appointed_by", "appointed_at", "ends_at", "revoked_at", "revoked_by", "revoke_reason" from "staff_grant" where "staff_grant"."kind" = ?',
+  'select "id", "name" from "signin_person" where "signin_person"."id" in (?)',
+  'select "id", "name" from "signin_person" where false',
+  'select "name" from "signin_person" "signinPerson" where "signinPerson"."id" = ? limit ?',
+  'select "role", "email" from "staff_role" "staffRole" where "staffRole"."ended_at" is null',
+  'select "role", "email" from "staff_role" "staffRole" where ("staffRole"."ended_at" is null and "staffRole"."role" in (?))',
+  'select "signin_person"."id", "signin_person"."email", "signin_person"."name" from "signin_session" inner join "signin_person" on "signin_person"."id" = "signin_session"."person_id" where ("signin_session"."kind" = ? and "signin_session"."token_sha256" = ? and "signin_session"."expires_at" > ? and "signin_person"."hd" = ?)',
+]);
+
+function sharedRead(sql: string, params: unknown[]) {
+  if (sql === 'select "value" from "config" where "config"."key" = ? limit ?')
+    return params[0] === "jasper_signin_domain" || params[0] === "jasper_directory_subject";
+  if (sql === 'select "name" from "secret" where "secret"."name" = ? limit ?' ||
+      sql === 'select "ciphertext", "iv", "auth_tag" from "secret" where "secret"."name" = ? limit ?')
+    return params[0] === "jasper-directory-key" || params[0] === "jasper-signing-key";
+  return identityReads.has(sql.replace(/ in \(\?(?:, \?)*\)/g, " in (?)"));
+}
+
 export async function serveStore(store: Store, port: number, domain: string) {
   provideStore(async () => store);
   // Only instrument the disposable Playwright server. The sidecar polls
@@ -156,8 +186,7 @@ export async function serveStore(store: Store, port: number, domain: string) {
     const hasTest = testPredicate(table, sql, params, store.sqlite);
     const hasLive = params.some(p => typeof p === "string" && (p === "live" || /(?:^|:)PRJ-\d+/.test(p)));
     if (write && !(table === "held_input" && hasTest && !hasLive)) counts.writes++;
-    if (["signin_person", "signin_session", "staff_role", "staff_grant"].includes(table) ||
-      (["config", "secret"].includes(table) && params.some(p => typeof p === "string" && /^jasper[-_]/.test(p)))) {
+    if (sharedRead(sql, params)) {
       counts.shared++;
       return;
     }
@@ -183,13 +212,13 @@ export async function serveStore(store: Store, port: number, domain: string) {
       }
     }
     const tracker = table === "project" && params.length === 1 && typeof first === "string" &&
-      trackers.has(first) && sql.endsWith('where "project"."id" = ?');
+      trackers.has(first) && sql === 'select "id", "name", "kind", "git_remote", "created_at", "key", "icon", "display_name", "stage", "group_name", "status" from "project" where "project"."id" = ?';
     const reference = table === "event" && first === "ob" && second === "reference_version" &&
       typeof doc === "string" && typeof owner === "string" && documents.get(doc) === owner && type === "reference" &&
-      sql.startsWith('select (select count(*) from "event" where ("event"."item_id" = "item"."id" and "event"."source" = ? and "event"."type" = ?)) ') &&
-      sql.endsWith('from "item" where ("item"."id" = ? and "item"."project_id" = ? and "item"."type" = ?)');
+      sql === 'select (select count(*) from "event" where ("event"."item_id" = "item"."id" and "event"."source" = ? and "event"."type" = ?)) ' +
+        'from "item" where ("item"."id" = ? and "item"."project_id" = ? and "item"."type" = ?)';
     const scopeHistory = table === "event" && first === "jasper" && second === "scope.changed" && params.length > 2 &&
-      sql.endsWith(`where ("event"."source" = ? and "event"."type" = ? and "event"."item_id" in (${params.slice(2).map(() => "?").join(", ")}))`) &&
+      sql === `select "id", "ts", "source", "type", "item_id", "actor", "cause", "payload" from "event" where ("event"."source" = ? and "event"."type" = ? and "event"."item_id" in (${params.slice(2).map(() => "?").join(", ")}))` &&
       params.slice(2).every(id => typeof id === "string" && store.sqlite?.query(
         "select 1 from planning_detail d join initiative i on i.key = d.initiative where d.item_id = ? and i.workspace = 'test' and d.kind = 'scope'",
       ).get(id));
@@ -243,6 +272,8 @@ export async function serveStore(store: Store, port: number, domain: string) {
             const nested = await store.q.select({ workspace: i.workspace }).from(i)
               .where(sql`exists (select 1 from ${i} where ${eq(i.key, fixture.key)} limit 1)`);
             if (!nested.some(row => row.workspace === "live")) throw new Error("Missing nested Live control");
+            const joined = await store.q.select({ workspace: i.workspace }).from(store.t.staffRole).innerJoin(i, sql`1 = 1`);
+            if (!joined.some(row => row.workspace === "live")) throw new Error("Missing joined Live control");
             const e = store.t.event;
             const mixed = await store.q.select({ source: e.source }).from(e).where(or(eq(e.source, "jasper"),
               sql`(select value from json_each(${e.payload}) where key = ${"release"}) collate binary = ${"TEST-1/R1"}`));
