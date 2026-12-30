@@ -5,6 +5,8 @@ import {
   architectActivity, automationRestriction, recordArchitectWork, reportArchitectIdle, updateArchitectPolicy,
 } from "../../../apps/cli/src/architect-activity.ts";
 import { recordStaleBuilder, tickClientKey, tickFindings } from "../../../apps/cli/src/role-tick.ts";
+import { DEFAULT_KEY } from "../../../apps/cli/src/refs.ts";
+import { linkIssue } from "../../../apps/cli/src/tracker-link.ts";
 import { setConfig } from "../../../apps/cli/src/config.ts";
 import { applyMigrations, readMigrations } from "../../../apps/cli/src/db.ts";
 import { readMigrations as pgChain, runMigrations } from "../../../apps/cli/src/db/pg/migrate.ts";
@@ -247,6 +249,24 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
       expect(await q.select().from(t.architectActivity)).toEqual([]);
     }), spawnBudget(3));
 
+  test("issue and ticket path claims resolve independently of the recorded ID", () => fixture(async (a, b) => {
+    await seedLaunch(a);
+    const { q, t } = a;
+    await setConfig(a, "wayfinder_repo", "sample/repo");
+    const issue = { repo: "Sample/Repo", number: 12 };
+    const submit = (ref: string) => recordStaleBuilder(b, "alpha", { ...hint, ref });
+    await q.update(t.spinoff).set({ ticket_ref: "#12" });
+    await linkIssue(a, "42", issue);
+    await linkIssue(a, "43", issue);
+    expect(await submit("#12")).toBeNull();
+    await q.delete(t.linearRef).where(eq(t.linearRef.item_id, "43"));
+    expect(await submit("#12")).toBeNumber();
+    await q.update(t.spinoff).set({ ticket_ref: "43", launched_at: end });
+    await q.update(t.item).set({ body: "wayfinder/tickets/43-task.md" }).where(eq(t.item.id, "42"));
+    expect(await recordStaleBuilder(b, "alpha", { ref: "43", stamp: `building@${end}` })).toBeNumber();
+    expect((await architectActivity(a, "alpha")).revision).toBe(2);
+  }), spawnBudget(3));
+
   test("legacy, waiting, inactive and restricted rows keep ordinary mail, exceptions allow work unless restart is locked",
     () => fixture(async (a, b) => {
       await seedLaunch(a);
@@ -305,18 +325,28 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
     }), spawnBudget(3));
   }
 
-  if (kind === "postgres") for (const change of ["project", "alias", "mapping"]) {
+  if (kind === "postgres") for (const change of ["project", "alias", "mapping", "issue", "tracker", "path", "number"]) {
     test(`a resume cannot combine with outdated ${change} evidence`, () => fixture(async (a, b) => {
       await seedLaunch(a);
       await pause(b);
+      const issue = { repo: "sample/repo", number: 12 };
+      const original = change === "issue" || change === "tracker" ? "#12"
+        : change === "path" || change === "number" ? "42" : ref;
+      await b.q.update(b.t.spinoff).set({ ticket_ref: original });
       if (change === "alias") await b.q.delete(b.t.itemRef);
+      if (change === "issue") await setConfig(b, "wayfinder_repo", issue.repo);
+      if (change === "tracker") await linkIssue(b, "43", issue);
       const racing = aroundSnapshot(a, "before", async () => {
+        if (change === "issue") await linkIssue(b, "43", issue);
+        if (change === "tracker") await setConfig(b, "wayfinder_repo", issue.repo);
+        if (change === "path") await b.q.update(b.t.item).set({ body: "wayfinder/tickets/42-task.md" }).where(eq(b.t.item.id, "43"));
+        if (change === "number") await b.q.insert(b.t.itemRef).values({ ref: `${DEFAULT_KEY}-42`, item_id: "43", created_at: start });
         if (change === "project") await b.q.update(b.t.project).set({ name: "first" }).where(eq(b.t.project.id, "second"));
         if (change === "alias") await b.q.insert(b.t.itemRef).values({ ref, item_id: "43", created_at: start });
         if (change === "mapping") await setConfig(b, "repo_checkouts", '{"first":"/new"}');
         await sendRoleMessage(b, { ...legacyTick, role: "sentinel", clientKey: "resume:1:2:1" });
       });
-      expect(await alert(racing)).toBeNull();
+      expect(await recordStaleBuilder(racing, "alpha", { ...hint, ref: original })).toBeNull();
       expect(await listRoleMessages(b, "alpha", "sentinel")).toHaveLength(2);
       expect(await listRoleMessages(b, "alpha", "architect")).toEqual([]);
       expect(await b.q.select().from(b.t.architectActivity)).toEqual([]);

@@ -7,13 +7,14 @@
 import { isDeepStrictEqual } from "node:util";
 import { realpathSync, statSync } from "node:fs";
 import { isAbsolute } from "node:path";
-import { and, eq, isNull, like, or, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, like, or, sql } from "drizzle-orm";
 import { automationRestriction, lockArchitectActivity } from "./architect-activity.ts";
 import { MessageKeyConflict, recordArchitectMessage, sendRoleMessage } from "./inbox.ts";
 import { getConfig } from "./config.ts";
-import { bareNumberCollision, normalizeRef } from "./refs.ts";
+import { DEFAULT_KEY, normalizeRef } from "./refs.ts";
 import { parseIssueRef } from "./github-issues.ts";
-import { linkedItems, sameRepo, trackerRepo } from "./tracker-link.ts";
+import { parseGithubIssueUrl, sameRepo } from "./tracker-link.ts";
+import { DEFAULTS } from "./settings.ts";
 import { openYields } from "../../../platform/cli-coord/src/spinoff-conflicts.ts";
 import type { Database } from "bun:sqlite";
 import type { Store } from "./db/store.ts";
@@ -28,7 +29,7 @@ import { itemView } from "./output.ts";
 import { dispatchesUnderUsage, NO_USAGE_LINE, type DispatchUsage } from "./usage-gate.ts";
 import { getAgent } from "../../../platform/cli-coord/src/agent.ts";
 import { parseJsonMap, rowsInTeam } from "../../../platform/cli-coord/src/commands/spinoff.ts";
-import { spinoffRowsServingItem, ticketPathClaim } from "../../../platform/cli-coord/src/spinoff-item.ts";
+import { itemTicketPathRefs, spinoffRowsServingItem } from "../../../platform/cli-coord/src/spinoff-item.ts";
 import { refuseUncheckedDispatch } from "../../../platform/cli-coord/src/spinoff-check.ts";
 import { AppError, UsageError } from "./errors.ts";
 import { T3_LAUNCHER } from "./t3/dispatch.ts";
@@ -142,26 +143,50 @@ async function captureBuilder(store: Store, team: string, hint: Hint) {
 // Abort even the initial activity insert when the last observation no longer matches.
 class ObservationChanged extends Error {}
 
-// Resolve the dispatched ref without the recorded id fallback. A missing legacy ref
-// can still get ordinary mail. Ambiguity or a different item must never get either.
-async function originalItem(tx: Store, ref: string) {
-  const issue = parseIssueRef(ref);
-  if (issue !== null) {
-    const repo = await trackerRepo(tx);
-    const links = (await linkedItems(tx)).filter(l => l.ref.number === issue && sameRepo(l.ref.repo, repo));
-    if (links.length > 1) throw new ObservationChanged();
-    return links[0]?.item_id;
+// Read the same identity evidence to choose the item to lock and again at the
+// observation boundary. A lock on the old item cannot protect an absent link,
+// another item's ticket path or a newly assigned alias.
+function refEvidence({ q, t, unionAll }: Store, ref: string) {
+  const { item: i, itemRef: r, linearRef: l, config: c } = t;
+  if (parseIssueRef(ref) !== null) {
+    return unionAll(
+      q.select({
+        source: sql<string>`'issue'`.as("source"), owner: sql<string>`${l.item_id}`.as("owner"),
+        detail: sql<string | null>`${l.url}`.as("detail"),
+      }).from(l).where(isNotNull(l.url)),
+      q.select({ source: sql<string>`'tracker'`, owner: c.key, detail: c.value }).from(c).where(eq(c.key, "wayfinder_repo")),
+    );
   }
-  const claim = await ticketPathClaim(tx, ref);
-  if (claim.kind === "unreadable") throw new AppError("Cannot resolve ticket path");
-  if (claim.kind === "ambiguous") throw new ObservationChanged();
-  if (claim.kind === "item") return claim.itemId;
-  if (await bareNumberCollision(tx, ref)) throw new ObservationChanged();
-  const key = normalizeRef(ref);
-  if (!key) return /^\d+$/.test(ref) ? ref : undefined;
-  const r = tx.t.itemRef;
-  const [alias] = await locked(tx, tx.q.select().from(r).where(eq(r.ref, key)));
-  return alias?.item_id;
+  const raw = ref.trim();
+  const key = /^\d+$/.test(raw) ? `${DEFAULT_KEY}-${Number(raw)}` : normalizeRef(raw);
+  return unionAll(
+    q.select({
+      source: sql<string>`'path'`.as("source"), owner: sql<string>`${i.id}`.as("owner"),
+      detail: sql<string | null>`${i.body}`.as("detail"),
+    }).from(i).where(like(sql`lower(${i.body})`, `%wayfinder/tickets/${raw}-%`.toLowerCase())),
+    q.select({ source: sql<string>`'alias'`, owner: r.item_id, detail: sql<null>`null` }).from(r).where(key ? eq(r.ref, key) : sql`false`),
+    q.select({ source: sql<string>`'literal'`, owner: i.id, detail: sql<null>`null` }).from(i).where(eq(i.id, raw)),
+  );
+}
+
+// Follow dispatch precedence without falling back to the stored item ID.
+function originalItem(ref: string, rows: { source: string; owner: string; detail: string | null }[]) {
+  const issue = parseIssueRef(ref);
+  const raw = ref.trim();
+  const repo = rows.find(r => r.source === "tracker")?.detail ?? DEFAULTS.wayfinder_repo ?? "";
+  const claims = rows.filter(r => {
+    if (r.source === "path") return itemTicketPathRefs({ id: r.owner, body: r.detail }).includes(raw);
+    if (r.source !== "issue") return false;
+    const link = parseGithubIssueUrl(r.detail);
+    return link && link.number === issue && sameRepo(link.repo, repo);
+  });
+  if (claims.length > 1) throw new ObservationChanged();
+  if (claims.length || issue !== null) return claims[0]?.owner;
+  const literal = rows.find(r => r.source === "literal")?.owner;
+  const alias = rows.find(r => r.source === "alias")?.owner;
+  if (!/^\d+$/.test(raw)) return alias ?? literal;
+  if (literal && alias && alias !== literal) throw new ObservationChanged();
+  return literal;
 }
 
 async function tickMessage({ q, t }: Store, team: string, ref: string, key: string) {
@@ -178,35 +203,38 @@ type Captured = NonNullable<Awaited<ReturnType<typeof captureBuilder>>>;
 
 /** Existing rows are locked. Observe missing rows and competing project names in the
  * same statement as the heartbeat and pause history. Later commits order after this alert. */
-async function observeBuilder({ q, t, unionAll }: Store, team: string, captured: Captured, resolved: string | undefined) {
+async function observeBuilder(tx: Store, team: string, captured: Captured, resolved: string | undefined) {
+  const { q, t, unionAll } = tx;
   const { id, ticket_ref: ref } = captured.row;
-  const { agent: a, roleMessage: m, project: p, config: c, itemRef: r } = t;
-  // Append the two sets instead of multiplying every project by every notice.
+  const { agent: a, roleMessage: m, project: p, config: c } = t;
+  const identity = refEvidence(tx, ref).as("identity");
+  // Append facts instead of multiplying every project by every notice and link.
   const facts = unionAll(
     q.select({
-      project: sql<string | null>`${p.id}`.as("project_id"), name: sql<string | null>`${p.name}`.as("project_name"),
-      team: p.team_name, notice: sql<number | null>`null`.as("notice_id"), key: sql<string | null>`null`.as("notice_key"),
+      source: sql<string>`'project'`.as("source"), owner: sql<string>`${p.id}`.as("owner"),
+      detail: sql<string | null>`${p.name}`.as("detail"), team: p.team_name, noticeId: sql<number | null>`null`.as("notice_id"),
     }).from(p),
     q.select({
-      project: sql<null>`null`, name: sql<null>`null`, team: sql<null>`null`, notice: m.id, key: m.client_key,
+      source: sql<string>`'notice'`, owner: m.team, detail: m.client_key, team: sql<null>`null`, noticeId: m.id,
     }).from(m).where(and(eq(m.team, team), eq(m.role, "sentinel"), or(like(m.client_key, "conflict:%"), like(m.client_key, "resume:%")))),
+    q.select({
+      source: identity.source, owner: identity.owner, detail: identity.detail, team: sql<null>`null`, noticeId: sql<null>`null`,
+    }).from(identity),
   ).as("facts");
-  const key = normalizeRef(ref);
   const evidence = await q.select({
     row: t.spinoff.id, launch: t.spinoff.launched_at, agent: { id: a.id, heartbeat_at: a.heartbeat_at },
-    project: facts.project, name: facts.name, team: facts.team, notice: facts.notice, client_key: facts.key,
+    source: facts.source, owner: facts.owner, detail: facts.detail, team: facts.team, notice: facts.noticeId,
   }).from(t.spinoff)
     .leftJoin(a, eq(a.id, t.spinoff.agent_id))
     .leftJoin(c, eq(c.key, "repo_checkouts"))
-    .leftJoin(r, eq(r.ref, key ?? ""))
     .innerJoin(facts, sql`true`)
-    .where(and(launched(t.spinoff, ref),
-      captured.mapping === null ? isNull(c.key) : eq(c.value, captured.mapping),
-      key && !resolved ? isNull(r.ref) : undefined))
-    .orderBy(sql`${facts.project}`);
-  const match = evidence.find(e => e.row === id);
-  const all = evidence.flatMap(e => e.row === id && e.project !== null ? [{ id: e.project, name: e.name, team: e.team }] : []);
-  const notices = evidence.flatMap(e => e.row === id && e.notice !== null ? [{ id: e.notice, client_key: e.client_key }] : []);
+    .where(and(launched(t.spinoff, ref), captured.mapping === null ? isNull(c.key) : eq(c.value, captured.mapping)))
+    .orderBy(sql`${facts.owner}`);
+  const current = evidence.filter(e => e.row === id);
+  const match = current[0];
+  const all = current.flatMap(e => e.source === "project" ? [{ id: e.owner, name: e.detail, team: e.team }] : []);
+  const notices = current.flatMap(e => e.notice !== null ? [{ id: e.notice, client_key: e.detail }] : []);
+  if (originalItem(ref, current) !== resolved) throw new ObservationChanged();
   const stamp = captured.agent?.heartbeat_at ?? captured.row.launched_at;
   if (!match || !isDeepStrictEqual(all, captured.all) || openYields(notices).has(id) ||
     evidence.some(e => e.row !== id && (e.agent?.heartbeat_at ?? e.launch) === stamp)) throw new ObservationChanged();
@@ -234,7 +262,7 @@ export async function recordStaleBuilder(db: Database | Store, team: string, hin
       const [mapping] = await locked(tx, q.select().from(t.config).where(eq(t.config.key, "repo_checkouts")));
       if (!project || project.team_name !== team || (mapping?.value ?? null) !== captured.mapping) return null;
 
-      const resolved = await originalItem(tx, row.ticket_ref);
+      const resolved = originalItem(row.ticket_ref, await refEvidence(tx, row.ticket_ref));
       if (row.item_id && resolved && resolved !== row.item_id) return null;
       const itemId = row.item_id ?? resolved;
       const [item] = itemId ? await locked(tx, q.select({ project: t.item.project_id }).from(t.item).where(eq(t.item.id, itemId))) : [];
