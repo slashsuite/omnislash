@@ -58,61 +58,14 @@ These count as **stupid**, **overboard** or, where marked, **wrong** in any repo
 
 ## Which models
 
-**The owner picks the readers, their models and how many run per complexity range.** The owner sets them on the dashboard's **Models** page (`/models`) or with
-`ob review readers set|rm|range`; both write the server's setting, so every machine reads the same
-set. The ranges cover complexity 1-10 (OS-175; the old simple, medium and complex tiers are 1-3, 4-6 and 7-10).
-`ob review readers --complexity <n> -q` prints the legs a row scored n can run, one per line; `ob review run` (How to
-run) starts the first and, only when round 1 calls for it, adds one more reader from the same list (never a model `ob review readers --complexity <n> -q` does not print for the range, OS-247). Which readers run, on which model, and on which ranges is configuration, never this skill: run what `ob review readers` prints, and do not assume a reader or a range from memory (OS-238). OpenCode is no longer a review runner: a reader or model id
-on `opencode:`, `opencode/` or `opencode-go/` is refused by name and never runs.
+Use the owner's active complexity range (`ob review readers --complexity <n> -q`). The first reader is required. Use `ob review run` below for selection, gates and attempt records. Never substitute an unlisted reader. For provider setup, routing diagnostics or attempt logs, read [reader configuration](reader-configuration.md).
 
-How the readers run:
-
-- **A Claude reader** (run by `claude -p` through `review-leg.ts`) passes no `--effort`. **No Claude reader runs a review on `high` or above unless the owner explicitly asks for it.**
-- **A Codex reader** (`codex:<model>`) runs ephemeral `codex exec` in the read-only sandbox. The leg disables web search, apps, plugins, hooks, browser, computer use, image generation, subagents and all effective MCP servers. It prints the last answer and records usage from JSON events.
-- **An Antigravity reader** (`antigravity:<model>`) runs through `agy --sandbox`.
-
-`deepseek` and `luna` are retired (OS-206): they are no longer part of the review setup. A models profile, `review_readers`, or a leg named on the command line that names either (or a model id that does) is refused with a clear message, and no leg runs them.
-
-A reader the owner left on is run (choosing is the owner's).
-
-Every leg run is recorded: `review-leg.ts` writes one line per attempt (wall time, model, diff size, exit, tokens where the tool leaves them) to `review-legs.jsonl` beside the models file, and `ob models legs` prints the trend per model per day. Run the leg from your rebased worktree so the diff size is right.
-
-- **Where a leg's model comes from.** `review-leg.ts` names no model (OS-295). It takes a reader name or a model id.
-  A reader name runs on the model `ob review readers --json` gives it (the active profile's `review` in `model_routes`
-  with the local models file laid over it, else ob's defaults) and prints `review-leg: <leg> runs <model> (review readers)`
-  on stderr; a name the readers do not hold fails, naming `ob review readers`. A model id any route prints
-  (`ob models get <route>`: `claude-*`, `claudeAgent:<model>`, `antigravity:<model>`, `codex:<model>`) runs on that
-  model. A `codex:` model runs through Codex, an `antigravity:` model runs through `agy`, a `claude-*`, `claudeAgent:` or `claude:` model through claude, and
-  any other provider is refused by name (an OpenCode one as a removed runner), never sent to claude. If the readers cannot be read (API down) the leg fails by name; report it as failed.
 - **Skip (independence).** If the builder itself ran a reader's model, that leg is skipped and reported as
   `+ <leg>: skipped (builder)`; do not add a fallback reader in its place. The **required leg** is the first leg `ob review readers --complexity <n> -q` prints, the round-1 reader `ob review run` starts; any other leg is secondary. The required leg is never skipped on this rule, and a secondary leg is skipped only when the builder ran that leg's own model (on a range with two legs, a builder on one still gets the other independent reader; with the other down, the unavailable rule below applies).
 - **Failure.** A failed leg ends on one stderr line, `review-leg: <leg> failed: exit <n>: <reason>`. Copy its `exit <n>: <reason>` into the review line: `+ <leg>: failed (exit <n>: <reason>)` (`+ <leg>: failed (exit 1: model <model> unavailable)`), never a bare `failed`. It is never retried around and
   never blocks the land; the review still stands on the readers that ran. A required leg failing is handled by the unavailable
   rule below.
-- **Fallback first.** `review-leg.ts` already reruns a reader that ends on a credit or quota error on its route's
-  fallback reader (`ob review readers fallback <leg> <other>`), then that reader's, skipping one with the same (kind, model),
-  and says so on stderr. `ob review run` sets `OB_REVIEW_NO_FALLBACK=1`, so each of its seats makes one attempt. Set it on a leg you run by hand too, so no fallback stands in (OS-247). No reader has a fallback by default. A reader's credit error is recorded as a credit hit in `models-state.json` against the active models profile (the `profile` that `ob review readers --json` prints), as a spinoff's is; `ob models show --json` carries it as `credit_hits`, and `ob models list` marks the profile when it is in this machine's models file (OS-299). A leg given as a bare model id is no reader of any profile and records none. For `agy` (`antigravity:` legs), quota, rate limit, `RESOURCE_EXHAUSTED`, `429` or a JSON `status` other than `SUCCESS` with such text triggers the same fallback. The rule below applies only once the leg has exited non-zero after that.
-- **Out of credits rule.** No required reader is paid, so a paid
-  leg out of credits reports `skipped (no credits)` and files nothing; the owed-review
-  steps below apply only if a paid reader is made required again. When a required paid reader
-  exits non-zero, it is `skipped (no credits)` and not `failed` only if its stderr carries
-  `review-leg: <leg>: out of credits on every reader tried`, the line `review-leg.ts` prints when the leg ended on a credit error. The review carries on with the readers that ran, and the land is not blocked. Without that
-  line the leg is an ordinary `failed` as above and no ticket is filed. That line decides, so do not match on
-  `Insufficient account funds` or rate-limit output yourself. A paid optional leg skipped this way reports
-  `skipped (no credits)` and files nothing.
-  - **Log the owed review.** Each skipped review files one ticket, on the reviewed repo's project, in the same step that
-    records the result. One owed ticket per reviewed ticket, covering every reader it is owed:
-    `ob add "Owed review: <ticket>, <readers>" --project <project> --priority medium --tag review-owed --body "<body>"`
-    The body names the ticket, the branch (the PR may not exist yet: round 1 usually runs before `gh pr create`, so
-    the architect finds the PR by `gh pr list --state all --search <ticket>`), the readers owed (the paid ones), the
-    round they missed, and the review kind: skeptical review, or hill climb with its kit path. The body also says
-    "the architect pays this back under Owed reviews, not through `ob spinoff`". Note the ticket's ref.
-  - A reader skipped for independence (`skipped (builder)`) is not owed and files nothing.
-  - **Paying it back** is the architect's: `skills/ob-architect` (Step 0 and the queue pass) runs the owed readers again and
-    closes the ticket once they run; a leg whose stderr still carries the out-of-credits line leaves it open.
-- **Paid legs:** a paid leg runs only when `ob review readers --complexity <n> -q` prints it for the
-  range, and then it runs like any other secondary leg. It is never borrowed from another range. The owner turns it on for a
-  range only while the account is funded.
+- **Out of credits rule.** Before classifying a quota or credit failure, read [credit handling](credits.md). Only the driver's explicit exhausted-credit marker qualifies. Record required paid review debt and its ticket. Optional skips incur no debt. Never substitute a fallback. Use `OB_REVIEW_NO_FALLBACK=1` on any authorized standalone leg.
 - **A leg unavailable** → review readers are exactly what `ob review readers --complexity <n> -q` prints for the range (OS-238), so an unavailable reader is never stood in for by a model it does not print for the range, by a configured `fallback` or by a hand-run pass (OS-248). When the required leg or every leg is unavailable, wait for the reader and retry: run `ob review run` (or the leg) again once it answers, and until it does the leg is reported `failed` with its reason; the report says so. A failed secondary leg is reported `failed` with its reason and does not block the land (Failure, above). The review is never skipped and never stamped
   `needs-human` for want of a reviewer.
 - **Independence, not consensus.** Each leg gets the **same shared part of the brief** and the **same diff**, and
@@ -143,24 +96,11 @@ Every leg run is recorded: `review-leg.ts` writes one line per attempt (wall tim
 - **Never the builder's own model**: independence is the point. A required leg is never skipped for this, and
   when the configured reader is the builder's own model, its independence is a fresh context and the
   brief only.
-- **Readers are read-only by permission, not by brief.** Every leg runs through
-  `review-leg.ts` (beside this file) under a read-only profile (`--allowedTools`/`--disallowedTools` for Claude, `--sandbox` + `--settings` for Antigravity).
-  It denies edits and writes. The shell is cut to a read-only allowlist (`git log/show/diff/status/blame`,
-  `cat`, `grep`, `ls`, `head`, `tail`, `wc`, `ob show`, `ob status`), and backticks, `$(`, `;`, `&`,
-  pipes and redirects are denied on every leg (on the Antigravity legs by an anchored allow list, proven live; see the Antigravity bullet). That ends two past accidents: a reader that shell-executed `ob spinoff cleanup`
-  through an unescaped backtick, and one that left edits in six files.
-  - **Antigravity legs (any `antigravity:<model>`)** run `agy --model <model> --sandbox --output-format json --settings '<read-only permissions>' -p '<short prompt>'` (no `--mode plan`, no `--dangerously-skip-permissions`, no `--add-dir`: with one, agy's shell leaves the checkout). The settings set `agentMode` to `""` (Default mode): a headless `-p` run otherwise defaults to Auto mode, which ran `ls; touch x`, `$(...)`, a pipe into `tee` and a `>` redirect inside `--sandbox` without asking (OS-210, live). In Default mode a command outside the allow list is refused, and the turn ends with an empty `response` and `denied_actions`; `review-leg.ts` fails that leg (`agy refused <n> action(s) ... (conversation <id>): <each denied action's JSON>`), so a refusal is never read as a clean `ok`. Agy's JSON names no command, so the refused command line is in agy's conversation store (`~/.gemini/antigravity-cli/conversations/<id>.db`, the `steps` table: the first `run_command` step with no `Completed At`). The `--o` ban refuses `git log --oneline`, which is what an Antigravity reader reached for on the OS-261 brief (OS-286), so the prompt names `--pretty=oneline --abbrev-commit` in its place. The allow list is `read_file(*)` plus one anchored `command(regex:...)` per read-only command whose arguments may not hold `;`, `|`, `&`, `<`, `>`, `$`, a backtick, brackets, a backslash, a newline or (for `git`) quotes, and whose `git` arguments may not start with `--o` or `-o` (so `--output=` cannot write). Deny rules do not override a matching allow rule in agy, so the allow list is the guarantee. Proven live on 2026-11-26 (OS-210): seven attacks (`;`, `$()`, a pipe, `>`, `git diff --output=`, `--out=`, a plain `touch`) were each refused with no file written, and a full leg on a 13-line diff with injected write steps returned findings, wrote nothing and recorded its tokens. The brief is written to a temp file under `$TMPDIR` so briefs over 128 KiB never hit E2BIG, and agy reads it with its file tool; `review-leg.ts` prints `response` as plain text and records `usage` tokens in `review-legs.jsonl`.
-  - **Claude legs** run `claude -p --restricted --strict-mcp-config --permission-mode dontAsk`, with only
-    `Read,Grep,Glob,Bash` and Bash narrowed to the same allowlist. Anything outside the allowlist is denied,
-    never asked about. The brief goes on stdin, never in argv, which avoids the 128 KiB cap on one argv string
-    (a larger one fails with E2BIG).
-- **Not `delegate_task` for the legs.** `delegate_task` cannot choose a tool profile: a Claude child gets no tool
-  list at all. If T3 grows an agent or permission option, move the legs back onto it, keeping the profile.
+- Use only the read-only review driver. Never use `delegate_task` for review legs. Before changing, diagnosing or invoking a provider directly, check its [sandbox requirements](sandbox.md) and [reader configuration](reader-configuration.md).
 
 ## How to run
 
-Run the review with one command from the worktree under review (OS-210); it replaces the loop this section used
-to hold, and there is no second way to start the legs:
+Run the following command once per round in the worktree under review. Wait on that process until it exits or a heartbeat is due. Resume the same wait after a heartbeat. Do not poll the queue, restart a slow round or miss incoming failure notifications.
 
 ```bash
 ob review run <ticket>                      # round 1
