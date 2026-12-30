@@ -1,4 +1,4 @@
-import { type AnySQLiteTable, type SQLiteColumnBuilderBase, sqliteTable, index, text, integer, primaryKey, blob, numeric, uniqueIndex } from "drizzle-orm/sqlite-core"
+import { type AnySQLiteTable, type SQLiteColumnBuilderBase, sqliteTable, check, index, text, integer, primaryKey, blob, numeric, uniqueIndex } from "drizzle-orm/sqlite-core"
   import { getTableColumns, getTableName, sql } from "drizzle-orm"
 
 export const item = sqliteTable("item", {
@@ -1305,6 +1305,23 @@ export const signinPerson = sqliteTable("signin_person", {
 	created_at: text().notNull(),
 	last_signin_at: text().notNull(),
 }, (t) => [index("signin_person_email").on(t.email)]);
+
+// A revoked subject stays with its original person. The migration guards writes.
+export const signinIdentity = sqliteTable("signin_identity", {
+	issuer: text().notNull(),
+	subject: text().notNull(),
+	person_id: integer().notNull().references(() => signinPerson.id, { onDelete: "restrict", onUpdate: "restrict" }),
+	verified_email: text().notNull(),
+	verified_at: text().notNull(),
+	revoked_at: text(),
+}, (t) => [
+	primaryKey({ columns: [t.issuer, t.subject] }),
+	index("signin_identity_person").on(t.person_id),
+	check("signin_identity_issuer", sql`trim(${t.issuer}) <> '' AND ${t.issuer} <> 'accounts.google.com'`),
+	check("signin_identity_subject", sql`trim(${t.subject}) <> '' AND ${t.subject} <> 'jasper-smoke'`),
+	check("signin_identity_email", sql`trim(${t.verified_email}) <> ''`),
+	check("signin_identity_text", sql`typeof(${t.issuer}) = 'text' AND typeof(${t.subject}) = 'text'`),
+]);
 
 export const cliApproval = sqliteTable("cli_approval", {
  device_hash: text().primaryKey(),
