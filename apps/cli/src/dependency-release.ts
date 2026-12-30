@@ -64,8 +64,13 @@ async function observe(tx: Store, id: string) {
     .where(and(eq(link.toItem, item.id), ne(link.fromItem, link.toItem), eq(link.relType, "blocks")));
   const owner = q.select({ id: itemTag.tagId }).from(itemTag).innerJoin(tag, eq(tag.id, itemTag.tagId))
     .where(and(eq(itemTag.itemId, item.id), inArray(sql`lower(trim(${tag.name}))`, [NEEDS_OWNER_TAG, FOR_OWNER_TAG])));
-  const live = q.select({ id: run.id }).from(run).where(and(inArray(run.status, [...IN_FLIGHT]),
-    or(eq(run.item_id, item.id), and(isNull(run.item_id), or(eq(run.ticket_ref, item.id), eq(run.ticket_ref, item.ref))))));
+  // Only a legacy row with no recorded item can be matched by a current or former ref.
+  const ref = sql<string>`upper(trim(${run.ticket_ref}))`;
+  const alias = q.select({ id: t.itemRef.item_id }).from(t.itemRef)
+    .where(and(eq(t.itemRef.item_id, item.id), eq(t.itemRef.ref, ref)));
+  const legacy = and(isNull(run.item_id), or(eq(run.ticket_ref, item.id), eq(item.ref, ref), exists(alias)));
+  const live = q.select({ id: run.id }).from(run)
+    .where(and(inArray(run.status, [...IN_FLIGHT]), or(eq(run.item_id, item.id), legacy)));
   return q.select({
     ...identities(tx), ref: item.ref, status: item.status, type: item.type, closed: item.closed_at,
     triage: item.triage, projectStatus: project.status, owner: exists(owner), live: exists(live), remaining: exists(remaining),

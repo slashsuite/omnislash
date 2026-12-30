@@ -223,14 +223,19 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
       { id: "closed", status: "done" }, { id: "stamped", closed_at: start }, { id: "busy", status: "in_progress" },
       { id: "blocked", status: "blocked" }, { id: "inbox", triage: 1 }, { id: "other", type: "decision" },
       { id: "held", project_id: "third" }, { id: "alone", project_id: "solo" }, { id: "none", project_id: null },
-      { id: "waiting" }, { id: "review" }, { id: "building" }, { id: "more" }, { id: "legacy", ref: "APP-20" },
+      { id: "waiting" }, { id: "review" }, { id: "building" }, { id: "more" }, { id: "legacy", ref: "APP-20" }, { id: "renamed" },
     ];
     await q.insert(t.item).values([...excluded, { id: "unrelated" }].map(row => ({
       title: row.id, type: "task", status: "open", project_id: "first", created_at: start, updated_at: start, ...row,
     })));
     await addTags(a, "waiting", ["needs-owner"]);
     await addTags(a, "review", ["for-owner"]);
-    await q.insert(t.spinoff).values([{ ...launch, item_id: "building" }, { ...launch, item_id: null, ticket_ref: "APP-20" }]);
+    await q.insert(t.itemRef).values([{ ref: "APP-19", item_id: "renamed", created_at: start }, { ref, item_id: "42", created_at: start }]);
+    await q.insert(t.spinoff).values([
+      { ...launch, item_id: "building" }, // A recorded ID wins over a stale ref for another task.
+      { ...launch, item_id: null, ticket_ref: "APP-20" },
+      { ...launch, item_id: null, ticket_ref: "app-19" },
+    ]);
     for (const target of ["42", "43", "44", ...excluded.map(r => r.id)]) await addLink(a, "44", "blocks", target);
     await addLink(a, "42", "blocks", "44");
     await addLink(a, "42", "blocks", "42");
