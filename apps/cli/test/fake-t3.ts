@@ -85,6 +85,7 @@ export function installFakeT3(
       ],
     }),
     launchByRequest: async id => requests.get(id) ?? null,
+    supportsGrouping: async () => true,
     group: async (threadId, group) => {
       groups.push({ threadId, group });
       threads.find(t => t.threadId === threadId)!.group = group;
@@ -97,7 +98,7 @@ export function installFakeT3(
         .filter((t) => (o.titleContains ? t.title.includes(o.titleContains) : true))
         .map((t) => ({
           threadId: t.threadId,
-          group: t.group ?? null,
+          ...("group" in t ? { group: t.group } : {}),
           projectId: t.projectId,
           title: t.title,
           status: t.status,
@@ -131,7 +132,6 @@ export function installFakeT3(
         status: "running",
         worktreePath: ws && "worktreePath" in ws ? ws.worktreePath : null,
         branch: ws && "branch" in ws ? (ws.branch ?? null) : null,
-        group: null,
         settled: false,
         archived: false,
         model: input.modelSelection.model,

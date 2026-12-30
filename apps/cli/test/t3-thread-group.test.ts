@@ -154,17 +154,52 @@ test("independent clients converge across projects, preserve existing metadata a
     expect(thread.group).toMatchObject({ id: "manual" });
     a.seam.list = list;
     thread.group = null;
-    a.seam.list = async opts => {
-      const page = await list(opts);
-      for (const entry of page.threads) delete entry.group;
-      return page;
-    };
-    await first.bind();
-    expect(thread.group).toBeNull();
-    a.seam.list = list;
+    const capable = a.seam.supportsGrouping!;
+    for (const probe of [async () => false, async () => { throw new Error("offline"); }]) {
+      a.seam.supportsGrouping = probe;
+      await first.bind();
+      expect(thread.group).toBeNull();
+    }
+    delete a.seam.supportsGrouping;
     delete thread.group;
     await first.bind();
-    expect(thread.group).toBeUndefined();
+    a.seam.supportsGrouping = capable;
+    const page = await list({});
+    const [loose, manual, managed] = page.threads;
+    for (const bad of [
+      { ...page, total: 4 }, { ...page, nextCursor: 0 }, { ...page, nextCursor: 4 },
+      { ...page, threads: [loose!, { ...manual!, group: { id: "", name: "bad" } }] },
+      { ...page, threads: [loose!, { ...manual!, group: teamGroup(slash) }, managed!] },
+      { ...page, threads: [{ ...loose!, group: manual!.group! }] },
+      { ...page, threads: [manual!] },
+      { ...page, threads: [{ ...loose!, projectId: "different" }] },
+      { ...page, threads: [{ threadId: thread.threadId }] },
+    ]) {
+      a.seam.list = async () => bad as typeof page;
+      await first.bind();
+    }
+    let pages = 0;
+    a.seam.list = async () => ({
+      ...page, threads: [{ ...loose!, threadId: String(pages) }], nextCursor: ++pages,
+    });
+    await first.bind();
+    expect(pages).toBe(100);
+    const original = a.seam.read;
+    a.seam.list = list;
+    for (const partial of [{ threadId: thread.threadId }, { ...thread, archived: null }, { ...thread, group: false }]) {
+      a.seam.read = async id => ({ ...await original(id), thread: partial as typeof thread });
+      await first.bind();
+    }
+    a.seam.read = original;
+    expect(a.groups).toHaveLength(3);
+    const cursors: number[] = [];
+    a.seam.list = async opts => {
+      cursors.push(opts.cursor!);
+      return { ...page, total: 3, threads: opts.cursor ? [managed!] : [loose!, manual!], nextCursor: opts.cursor ? null : 2 };
+    };
+    await first.bind();
+    expect(cursors).toEqual([0, 2]);
+    expect(a.groups.at(-1)).toEqual({ threadId: thread.threadId, group: existing });
     thread.group = null;
     a.seam.list = async opts => {
       first.db.query("UPDATE spinoff SET status = 'failed'").run();
@@ -197,6 +232,18 @@ test("independent clients converge across projects, preserve existing metadata a
       stalled.resolve(rows);
       await Promise.resolve();
       expect(continued).toBe(false);
+      const probing = Promise.withResolvers<AbortSignal>();
+      a.seam.supportsGrouping = async signal => {
+        probing.resolve(signal);
+        await waiting.promise;
+        return true;
+      };
+      const stalledProbe = first.bind();
+      const signal = await probing.promise;
+      jest.advanceTimersByTime(3100);
+      await stalledProbe;
+      expect(signal.aborted).toBe(true);
+      a.seam.supportsGrouping = capable;
       const delayed = first.bind();
       await started.promise;
       jest.advanceTimersByTime(3100);
@@ -221,7 +268,7 @@ test("independent clients converge across projects, preserve existing metadata a
       first.db.query("UPDATE spinoff SET t3_host = ?, " + change).run(t3BaseUrl());
       await first.bind();
     }
-    expect(a.groups).toHaveLength(3);
+    expect(a.groups).toHaveLength(4);
     first.db.close();
     second.db.close();
   } finally {

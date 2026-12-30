@@ -733,7 +733,7 @@ describe("POST /teams/:name/runs/:id and a role run's thread", () => {
   );
 });
 
-test("API dispatch groups on the local connection after the server commits the stamp", async () => {
+test.each(["null", "omitted"])("API dispatch groups after the server commits the stamp (group %s)", async loose => {
   const limited = scopedUser("limited");
   limited.entry.families = ["teams", "spinoffs"];
   await withScopedApi([carol.entry, limited.entry], async ({ store, call, api }) => {
@@ -755,6 +755,12 @@ test("API dispatch groups on the local connection after the server commits the s
     const run = (args: string[], token = ADMIN_TOKEN) => runCli(freshDbPath(), args, { api: { base: "http://api-host.local", token, transport } });
     const restore = __setSh(cmd => ({ ok: true, err: "", out: cmd.includes("--abbrev-ref") ? "HEAD" : "" }));
     const fake = installFakeT3([repo]);
+    const launch = fake.seam.launch;
+    fake.seam.launch = async input => {
+      const result = await launch(input);
+      if (loose === "null") fake.threads[0]!.group = null;
+      return result;
+    };
     try {
       const result = await run(["spinoff", "drain", "--repo", "alpha"]);
       expect(result.code, result.err).toBe(0);
@@ -770,6 +776,11 @@ test("API dispatch groups on the local connection after the server commits the s
       expect(JSON.parse(visible.out).group_preview.threads).toEqual([
         { source: "build #" + row.id, thread_id: "t3-1", eligible: true, reason: null },
       ]);
+      delete fake.threads[0]!.group;
+      expect(await run([...preview, "--json"], carol.bearer)).toEqual(visible);
+      fake.seam.supportsGrouping = async () => false;
+      expect((await run(preview)).out).toContain("t3-1  unknown");
+      fake.seam.supportsGrouping = async () => true;
       const restricted = await run(preview, limited.bearer);
       expect(restricted.code, restricted.err).toBe(0);
       expect(restricted.out).toContain("t3-1  unknown membership");
@@ -778,7 +789,8 @@ test("API dispatch groups on the local connection after the server commits the s
       expect((await run(preview)).out).toContain("t3-1  unverified");
       expect([...new Set(requests)]).toEqual(["GET"]);
       expect(fake.groups).toHaveLength(1);
-      expect(fake.threads[0]!.group).toBeNull();
+      expect(fake.threads[0]!.group).toBeUndefined();
+      expect(fake.launches).toHaveLength(1);
       expect(await rowOf(store, row.id)).toEqual(stored);
     } finally {
       fake.restore();

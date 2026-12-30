@@ -196,13 +196,17 @@ const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
         { source: "muse", thread_id: "seat-1", eligible: false, reason: "unverified" },
       ]);
       expect((await h.run(preview)).out).toContain("sentinel  t3-2  eligible");
+      delete f.threads[1]!.group;
+      expect((await h.run(preview)).out).toContain("sentinel  t3-2  eligible");
+      f.seam.supportsGrouping = async () => false;
+      expect((await h.run(preview)).out).toContain("sentinel  t3-2  unknown");
       const foreign = await withHost(OTHER_HOST, () => h.run(preview));
       expect(foreign.out).toContain("t3-2  other host");
       expect(await runs(h.store)).toEqual(saved);
       expect(f.groups).toHaveLength(2);
       expect(f.sends).toEqual([]);
       expect(f.launches).toHaveLength(2);
-      expect(f.threads[1]!.group).toBeNull();
+      expect(f.threads[1]!.group).toBeUndefined();
       expect(await h.run([...show, "--json"])).toEqual(before);
     },
   ],
@@ -231,11 +235,12 @@ const CASES: Array<[string, (h: Harness) => Promise<void>]> = [
       expect((await h.run(sentinel)).err).toContain("timed out");
       f.seam.group = group;
       delete f.threads[2]!.group;
+      f.seam.supportsGrouping = async () => false;
       const incomplete = await h.run(sentinel);
       expect(incomplete.code).toBe(0);
       expect(incomplete.err).toContain("team grouping unsupported");
       expect(f.groups).toHaveLength(2);
-      f.threads[2]!.group = null;
+      f.seam.supportsGrouping = async () => true;
       expect((await h.run(sentinel)).code).toBe(0);
       expect(f.groups.map(x => x.threadId)).toEqual(["t3-1", "explicit", "t3-3"]);
       expect(new Set(f.groups.map(x => x.group.id)).size).toBe(1);

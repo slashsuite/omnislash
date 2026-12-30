@@ -90,6 +90,7 @@ export interface T3Seam {
   scheduledTasks?(projectId: string): Promise<T3ScheduledTask[]>;
   /** `search` (OB-1815) asks T3 for models its short default list omits; absent is the short list. */
   capabilities(search?: string): Promise<T3Capabilities>;
+  supportsGrouping?(signal: AbortSignal): Promise<boolean>;
   group?(threadId: string, group: T3ThreadGroup, signal?: AbortSignal): Promise<void>;
   launchByRequest?(clientRequestId: string, signal?: AbortSignal): Promise<string | null>;
   list(opts: {
@@ -150,6 +151,7 @@ export async function connectedT3Seam(signal?: AbortSignal): Promise<T3Seam> {
     scheduledTasks: (projectId) => client.scheduledTasks(projectId),
     capabilities: (search) => client.capabilities(search),
     list: (opts, signal) => client.list(opts, signal),
+    supportsGrouping: async signal => (await client.tools(signal)).some(tool => tool.name === "t3_thread_group"),
     group: (id, group, signal) => client.group(id, group, signal),
     launchByRequest: (id, signal) => client.launchByRequest(id, signal),
     read: (threadId, opts, signal) =>
