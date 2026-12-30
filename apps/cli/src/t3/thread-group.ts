@@ -67,7 +67,7 @@ export function buildMembership(repo: string, itemProject: string | null, projec
       if (checkoutPath(dir) !== path) continue;
       aliases.add(slug);
       const target = effective(slug);
-      if (target && target !== path) mismatch = true;
+      if (target !== path) mismatch = true;
     }
     for (const { id } of projects) {
       if (id !== direct && effective(id) === path) aliases.add(id);
@@ -77,6 +77,8 @@ export function buildMembership(repo: string, itemProject: string | null, projec
   const items = projects.filter(p => p.id === itemProject || p.name === itemProject);
   const matches = [...repos, ...items];
   const teams = new Set(matches.map(p => p.team_name));
+  // A legacy absolute path must resolve back from its project on this machine.
+  if (isAbsolute(repo) && (!repos[0] || effective(repos[0].id) !== path)) mismatch = true;
   const reason = repos.length > 1 || items.length > 1 ? "ambiguous membership"
     : mismatch || aliases.size !== 1 || !repos[0] || !aliases.has(repos[0].id) || !items.length || items[0]?.id !== itemProject || matches.some(p => !p.team_name) ? "unknown membership"
     : teams.size !== 1 ? "conflicting membership" : null;

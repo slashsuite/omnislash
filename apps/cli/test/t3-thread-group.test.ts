@@ -33,7 +33,7 @@ test("both project identities must resolve uniquely and still belong to the same
     skipReason(team, { ...binding, membership: buildMembership(repo, item, visible, dirs) });
   expect(reason("app", "web")).toBeNull();
   expect(reason("app", "Website")).toBe("unknown membership");
-  expect(reason("/src/app", "web")).toBeNull();
+
   expect(reason("/else/app", "app", { app: "/src/app" })).toBe("unknown membership");
   expect(reason("app", "app", { app: process.cwd(), trees: "." })).toBe("ambiguous membership");
   const root = mkdtempSync(join(tmpdir(), "checkout-"));
@@ -45,6 +45,10 @@ test("both project identities must resolve uniquely and still belong to the same
     }
     const checkout = join(root, "dev", "app");
     mkdirSync(join(checkout, ".git"), { recursive: true });
+    expect(buildMembership(checkout, "app", projects, {}, root).team).toBe("slash");
+    const missing = join(root, "missing", "app");
+    expect(buildMembership(missing, "app", projects, {}, join(root, "missing")).reason).toBe("unknown membership");
+    expect(buildMembership(missing, "app", projects, { app: missing }, root).reason).toBe("unknown membership");
     const mapped = { trees: checkout };
     for (const repo of ["app", "trees", checkout]) {
       expect(buildMembership(repo, "app", projects, mapped, root).reason).toBe("ambiguous membership");
