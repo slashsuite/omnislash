@@ -1,3 +1,4 @@
+import { intakeEvidence } from "../src/release-intake.ts";
 import { expect } from "bun:test";
 import { eq, getTableColumns, like, or } from "drizzle-orm";
 import type { Store } from "../src/db/store.ts";
@@ -144,4 +145,70 @@ export async function heldInputStory(s: Store) {
     expect(calls).toBe(3);
     await absent(reference);
   }
+
+  const test = "intake:TEST-1/R1";
+  const live = "intake:PRJ-1/R1";
+  const field = test + ":problem";
+  const due = "2000-01-01T00:00:00.000Z";
+  const fresh = "2099-01-01T00:00:00.000Z";
+  const fixtures: [string, string, string?][] = [
+    ["record", test], ["field", field], ["nested", field + ":detail"],
+    ["sibling", test + "0:problem"], ["live", live], ["live-field", live + ":problem"],
+    ["test-open", test, fresh], ["live-open", live, fresh],
+    ["screen", field + "s"], ["screen-child", field + "s:detail"], ["similar", field + "s2"],
+    ["read", live], ["decide", live],
+  ];
+  const holds = fixtures.map(([id, target, expires_at = due]) => ({
+    id, target, expires_at, body: reference, kind: "long number", state: "held" as const,
+    held_by: pm.by, held_at: "1999-12-24T00:00:00.000Z",
+  }));
+  await s.q.insert(h).values(holds);
+  const journal = () => s.q.select().from(e).orderBy(e.id);
+  const before = await journal();
+  const intake = (key: string) => intakeEvidence(s, key, "R1", true);
+  const original = await s.q.select().from(h).orderBy(h.id);
+  const expired = new Set<string>();
+  async function checkExpiry(...ids: string[]) {
+    for (const id of ids) expired.add(id);
+    const events = await journal();
+    expect(events.slice(0, before.length)).toEqual(before);
+    const added = events.slice(before.length);
+    expect(added.map((event): string => JSON.parse(event.payload!).id).sort()).toEqual([...expired].sort());
+    const expected = original.map(hold => {
+      if (!expired.has(hold.id)) return hold;
+      const event = added.find(item => JSON.parse(item.payload!).id === hold.id)!;
+      expect(event).toMatchObject({ type: "held_input.expired", actor: "expiry", source: "held_input" });
+      expect(JSON.parse(event.payload!)).toEqual({ id: hold.id, target: hold.target, kind: hold.kind });
+      return { ...hold, state: "purged", body: null, decided_by: "expiry", decided_at: event.ts };
+    });
+    expect(await s.q.select().from(h).orderBy(h.id)).toEqual(expected);
+  }
+
+  await expect(listHolds(s, nobody)).rejects.toThrow("Hold role required");
+  await checkExpiry();
+  const input = { target: field + "s", text: reference, by: pm.by };
+  await expect(screenInput(s, input, async () => { throw new AppError("ineligible"); })).rejects.toThrow("ineligible");
+  await checkExpiry("screen", "screen-child");
+  expect(await screenInput(s, { ...input, text: "safe" })).toEqual({ verdict: "pass" });
+  await checkExpiry();
+
+  if (s.kind === "postgres") {
+    const results = await Promise.all([intake("TEST-1"), intake("TEST-1")]);
+    expect(results.map(result => result.hold)).toEqual([true, true]);
+  } else {
+    expect((await intake("TEST-1")).hold).toBe(true);
+  }
+  expect((await intake("TEST-1")).hold).toBe(true);
+  await checkExpiry("record", "field", "nested", "similar");
+  await expect(readHold(s, "read", token)).rejects.toThrow("Session required");
+  await checkExpiry("read");
+  await expect(purgeHold(s, "decide", pm)).rejects.toThrow("Hold role required");
+  await checkExpiry("decide");
+  expect((await intake("PRJ-1")).hold).toBe(true);
+  await checkExpiry("live", "live-field");
+  expect((await listHolds(s, pm)).map(item => item.id).sort()).toEqual(["live-open", "test-open"]);
+  await checkExpiry("sibling");
+  expect(await purgeExpiredHolds(s, fresh)).toBe(2);
+  expect(await purgeExpiredHolds(s, fresh)).toBe(0);
+  await checkExpiry("test-open", "live-open");
 }
