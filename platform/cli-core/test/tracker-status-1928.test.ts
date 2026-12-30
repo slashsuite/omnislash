@@ -11,7 +11,8 @@ import { rmSync } from "node:fs";
 import { freshDbPath, runCli } from "../../../apps/cli/test/helpers.ts";
 import { openDb } from "../../../apps/cli/src/db.ts";
 import { openStore, type Store } from "../../../apps/cli/src/db/store.ts";
-import { createItem, getItem } from "../../../apps/cli/src/items.ts";
+import { addLink, addTags, createItem, getItem } from "../../../apps/cli/src/items.ts";
+import { closeAndLand } from "../../../apps/cli/src/close.ts";
 import { decisionsForItem, recordDecision } from "../../../apps/cli/src/decisions.ts";
 import { blockItem, closeItem, startItem, transitionTo, unblockItem } from "../../../apps/cli/src/workflow.ts";
 import { supersede } from "../../../apps/cli/src/commands/decision.ts";
@@ -274,6 +275,21 @@ describe("ob state goes through the one move function (OB-1928)", () => {
   });
 });
 
+async function addDependent(s: Store, id: string) {
+  const created_at = new Date().toISOString();
+  await s.q.insert(s.t.team).values({ name: "review", created_at });
+  await s.q.insert(s.t.project).values({ id: "work", name: "Work", team_name: "review", kind: "side", created_at });
+  const target = await createItem(s, { type: "task", title: "Next", projectId: "work" });
+  await addLink(s, id, "blocks", target);
+  return async () => {
+    expect(await s.q.select().from(s.t.architectEvent)).toHaveLength(1);
+    expect(await s.q.select().from(s.t.roleMessage)).toMatchObject([
+      { team: "review", role: "architect", item_id: target, read_at: null, architect_intent: "work" },
+    ]);
+    expect(await s.q.select().from(s.t.architectActivity)).toMatchObject([{ team: "review", revision: 1 }]);
+  };
+}
+
 describe("every close lands the spinoff rows and clears triage (OB-1928)", () => {
   for (const door of ["state done", "close", "triage reject"] as const) {
     test(`local \`${door}\``, async () => {
@@ -281,6 +297,7 @@ describe("every close lands the spinoff rows and clears triage (OB-1928)", () =>
       const dbPath = scratch();
       const store = await openStore({ kind: "sqlite", path: dbPath, create: true });
       const id = await createItem(store, { type: "task", title: door, triage: true });
+      const released = await addDependent(store, id);
       const row = await seedSpinoff(store, id);
       await stampLaunched(dbPath, row, id);
       const argv = door === "state done" ? ["state", id, "done"] : door === "close" ? ["close", id] : ["triage", "reject", id];
@@ -288,6 +305,7 @@ describe("every close lands the spinoff rows and clears triage (OB-1928)", () =>
       expect(r.code).toBe(0);
       expect(r.out).toContain("marked landed: OB-1");
       expect(spinoffStatus(dbPath, row)).toBe("merged");
+      await released();
       const db = openDb(dbPath);
       const it = (await getItem(db, id))!;
       expect(it.status).toBe("done");
@@ -304,17 +322,60 @@ describe("every close lands the spinoff rows and clears triage (OB-1928)", () =>
       const store = await openStore({ kind: "sqlite", path: dbPath, create: true });
       const call = apiFor(store);
       const id = await createItem(store, { type: "task", title: door, triage: true });
+      const released = await addDependent(store, id);
       const row = await seedSpinoff(store, id);
       await stampLaunched(dbPath, row, id);
       const res = await call(door === "close" ? `/items/${id}/close` : `/triage/${id}/reject`, door === "close" ? { github: true } : undefined);
       expect(res.status).toBe(200);
       expect(res.body).toMatchObject({ id, status: "done", skipped: "no-link", issue_error: null });
       expect(spinoffStatus(dbPath, row)).toBe("merged");
+      await released();
       const it = (await getItem(store, id))!;
       expect(it.triage).toBe(0);
       await expectTrailReplays(store, id, "open");
     });
   }
+
+  for (const api of [false, true]) {
+    test(`${api ? "API" : "local"} blocked spike releases once on approval, separate from the approval note`, async () => {
+      const path = scratch();
+      const s = await openStore({ kind: "sqlite", path, create: true });
+      const id = await createItem(s, { type: "task", title: "Investigate" });
+      const released = await addDependent(s, id);
+      await addTags(s, id, ["spike", "for-owner", "needs-owner"]);
+      await blockItem(s, id, "waiting", "owner");
+      const call = apiFor(s);
+      if (api) {
+        expect((await call(`/items/${id}/state`, { action: "set", status: "done" })).status).toBe(409);
+        expect((await call(`/items/${id}/close`, { github: false })).status).not.toBe(200);
+      } else {
+        expect((await runCli(path, ["close", id])).code).not.toBe(0);
+      }
+      expect(await s.q.select().from(s.t.architectEvent)).toEqual([]);
+      for (let n = 0; n < 2; n++) {
+        if (api) expect((await call(`/items/${id}/close`, { github: false, owner_yes: true })).status).toBe(200);
+        else expect((await runCli(path, ["close", id, "--owner-yes"])).code).toBe(0);
+        await released();
+      }
+      expect(await getItem(s, id)).toMatchObject({ status: "done", block_reason: null, block_owner: null });
+      const moves = (await s.q.select().from(s.t.event)).map(row => JSON.parse(row.payload!)).filter(p => p.to === "done");
+      expect(moves).toHaveLength(2);
+      expect(moves.find(p => p.from === "blocked").close_occurrence).toBeString();
+      expect(moves.find(p => p.from === "done").close_occurrence).toBeUndefined();
+    });
+  }
+
+  test("a failed landing leaves the release committed", async () => {
+    const path = scratch();
+    const s = await openStore({ kind: "sqlite", path, create: true });
+    const id = await createItem(s, { type: "task", title: "Before" });
+    const released = await addDependent(s, id);
+    await stampLaunched(path, await seedSpinoff(s, id), id);
+    const result = await closeAndLand(s, id, {}, {}, async () => { throw new Error("land failed"); });
+    expect(result.error).toBe("land failed");
+    expect((await getItem(s, id))?.status).toBe("done");
+    await released();
+  });
 
   test("a refused close leaves triage set (local and API triage reject on a decision)", async () => {
     const dbPath = scratch();

@@ -13,6 +13,7 @@ import { nowIso } from "./db.ts";
 import { parsePayload, type EventRow } from "./events.ts";
 import { asStore, readNumber, type Store } from "./db/store.ts";
 import { isClosedStatus, isValidStatus, statusVocab, type Kind } from "./status.ts";
+import { withDependencyRelease } from "./dependency-release.ts";
 import { defineSeam } from "./test-seams.ts";
 
 /**
@@ -35,13 +36,19 @@ function moveAtomically(
   id: string,
   from: string,
   to: string,
-  body: (tx: Store) => Promise<void>,
+  body: (tx: Store, occurrence?: string) => Promise<void>,
 ): Promise<void> {
   return asStore(db).txn(`move ${id} ${from} -> ${to}`, async (tx) => {
     await statusRaceSeam.get()(tx, id, from, to);
+    if (to === "done" && from !== to) return withDependencyRelease(tx, id, body);
     await body(tx);
   });
 }
+
+function moveDecision(decision: DecisionOpts, occurrence?: string): DecisionOpts {
+  return { ...decision, extra: { ...decision.extra, close_occurrence: occurrence } };
+}
+
 async function requireItem(db: Database | Store, id: string) {
   const it = await getItem(db, id);
   if (!it) throw new AppError(`no item with id '${id}'`);
@@ -106,14 +113,14 @@ export async function transitionTo(db: Database | Store, id: string, to: string,
   const from = it.status;
   // OS-172: a block carries a reason, and transitionTo takes none, so a block goes through blockItem.
   if (to === "blocked" && from !== "blocked") throw blockNeedsReason(it);
-  await moveAtomically(db, id, from, to, async (tx) => {
+  await moveAtomically(db, id, from, to, async (tx, occurrence) => {
     await setStatus(tx, id, from, to);
     // OB-1928: any close takes the item out of the triage inbox, after the move is validated and written,
     // so a refused close leaves the flag set.
     if (to === "done") await clearTriage(tx, id);
     // 1515: a move to the status it is already in (a retried `close`) is not a decision, and recording it
     // would turn every idempotent re-run into a `done -> done` line on the trail.
-    if (from !== to) await recordDecision(tx, id, from, to, decision);
+    if (from !== to) await recordDecision(tx, id, from, to, moveDecision(decision, occurrence));
   });
 }
 
@@ -237,10 +244,10 @@ export async function unblockItem(
       : "open");
   // A legacy blocked row of a type with no `open` (a decision, say) is refused by name, never written open.
   await assertTransition(db, id, target);
-  await moveAtomically(db, id, "blocked", target, async (tx) => {
+  await moveAtomically(db, id, "blocked", target, async (tx, occurrence) => {
     await clearBlock(tx, id, "blocked", target);
     if (target === "done") await clearTriage(tx, id);
-    await recordDecision(tx, id, "blocked", target, decision);
+    await recordDecision(tx, id, "blocked", target, moveDecision(decision, occurrence));
   });
 }
 

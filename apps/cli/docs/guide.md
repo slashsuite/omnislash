@@ -196,6 +196,10 @@ Unlinked or uncertain legacy records, owner waits, inactive projects and restric
 
 Update the API before installing clients that submit stale alerts. A failed submission fails the tick without a second inbox send. To roll back, revert those clients first, then the API. Existing messages remain readable.
 
+Closing the last unfinished prerequisite on a `blocks` link puts one unread message in the dependent team's architect inbox and advances its work revision. The message identifies only the dependent task. Queue rank, focus and builds on other tasks do not affect this check. The architect decides whether to start work.
+
+The task must be open or ready, out of triage, and free of owner waits and live builds. Its project must have a team and allow work. Team holds apply unless the task or project has an exception. A restart lock always prevents the message. The store checks these conditions when it records the close. Retrying a close adds nothing. Reopening and closing the prerequisite can release the task again.
+
 Old retry records no longer start runs. If an older client lost the launch response, check the pending run with `ob role tick --team <team>`. The client looks for the original request ID in the temporary thread title and keeps the marker until it verifies the thread or confirms absence. Absence requires two misses at least ten minutes apart and a complete project listing that rules out a renamed thread. Never clear an uncertain launch to force a retry.
 
 `ob daemon install` writes **GUI-local jobs only** (457/664). Since OS-288 that is two jobs:
