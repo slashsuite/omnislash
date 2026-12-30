@@ -14,13 +14,13 @@ A swarm costs about N times one run. Never use an em dash or an en dash in anyth
 
 ## 0. Say the cost, then go
 
-Read the weekly pace (`jq '.usageLimits.windows[] | select(.id=="seven_day")' ~/.t3/caches/claudeAgent.json`, weekday share as in `skills/ob-architect`, Claude usage pacing). Before step 2, tell the owner in one line: N, the model, and the pace (for example "6 workers on Opus, week at 52% used with 60% of weekdays gone"). They chose to run it, so go on; if the pace is more than 10 points ahead, say so plainly in that line.
+Resolve the workers in step 1 first. Read the weekly pace (`jq '.usageLimits.windows[] | select(.id=="seven_day")' ~/.t3/caches/claudeAgent.json`, weekday share as in `skills/ob-architect`, Claude usage pacing). Before step 2, tell the owner in one line: N, the selected models, and the Claude weekly pace (label it as Claude only). They chose to run it, so go on; if the pace is more than 10 points ahead, say so plainly in that line.
 
 ## 1. Frame
 
 1. **Done predicate:** what the swarm returns (a report, a table, a set of findings, one winning artifact).
 2. **Shape:** partition the job into slices, race N workers on the same brief, or both. For a race, say up front how the winner is chosen: `first pass`, `rank all` or `best of`.
-3. **Workers:** Opus at default effort, never `high` or above unless the owner asks (the skeptical-review rule). A cheaper seat (Haiku, or a model from another vendor that bills outside the Claude week) where the slice is mechanical.
+3. **Workers:** resolve `job.swarm-worker` for general work and `job.swarm-light` for mechanical slices through [model routes](../ob-cli/model-routes.md) before announcing cost. Never use high effort or above unless the owner asks. Report conflicting settings before launch.
 4. **Outputs:** each worker writes to its own place: its own `wt` worktree when it changes code, its own file under `$TMPDIR/swarm-<slug>/` when it reports. When workers measure or verify commits, each brief names the exact SHAs and the method (sample count, what one sample is, order).
 
 ## 2. Fan out

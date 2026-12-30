@@ -6,8 +6,8 @@ Runs on Step 0 and on every queue pass. Owed tickets are filed under ob-skeptica
 2. For a PR review ticket: `gh pr diff <n>` (merged or not), one brief in the ob-skeptical-review shape with no
    earlier readers' results, and only the owed readers through `review-leg.ts`. Each real stupid or overboard finding
    becomes its own fix ticket on that project.
-   For a hill-climb ticket: resume the leg on the same kit, running only the readers it missed in the round they missed,
-   then ux-hill-climb's step 4 as written. The resumed leg's rows replace its provisional rows (the one exception to
+   For a hill-climb ticket: verify the saved reader pair under [hill climb step 3](../ob-ux-hill-climb/SKILL.md) before resuming the leg on the same kit, running only the readers it missed in the round they missed,
+   then follow step 4’s recovery branch. Never replace a successful answer. The resumed leg's rows replace its provisional rows (the one exception to
    step 7's append rule). Reuse its open fix tickets and re-score ticket. If the resumed leg ends the climb, close that
    re-score ticket and any fix ticket that is no longer needed.
    Either way, if an owed reader's leg's stderr still carries `review-leg: <leg>: out of credits on every reader tried`, stop here; the ticket stays open.

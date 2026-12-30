@@ -14,8 +14,8 @@ A **climb** compares our site against rivals until ours wins every cell. The cal
 - **Cell**: one metric, in one theme, for one site.
 - **Leg**: steps 1 to 6. **A climb is one kit per leg**: a leg captures afresh into its own kit and reads no earlier kit's PNGs.
 - **Kit**: `~/dev/ux-hill-climb/<us>-vs-<rival>-<date>/`, outside any repo, because many repos are public and scores must not reach them. The PNGs sit in `shots/`; briefs, `rounds/` and `report.md` sit beside it.
-- **Stage**: how many readers a leg runs. Stage 1 is the first reader alone, the model `ob models get job.ux-hill-climb-first` prints, round 1 only. Stage 2 adds the second reader, the model `ob models get job.ux-hill-climb-second` prints, and runs round 1 and round 2. If either route prints nothing, stop and tell the owner; never pick a reader yourself.
-- **Reader swap.** Older kits may have run `deepseek` or `luna` as readers. Their comparisons stand until a stage 2 result re-baselines with the two routes' readers.
+- **Stage**: stage 1 uses the first reader for round 1. Stage 2 adds the second and includes both rounds. Pin the first configured entries of `job.ux-hill-climb-first` and `job.ux-hill-climb-second` for the kit. Require two distinct models. Record both IDs in the kit and reuse them through stage changes and round 2. If the configuration changes mid-kit, stop and report it before mixing scores.
+- **Reader swap.** Earlier comparisons stand until a stage 2 result establishes a new baseline with the configured readers.
 - **Comparison**: the latest result in which every reader of the full stage ran: two readers from stage 2 or a first leg, or three in an older kit. **First leg**: a leg while no comparison exists yet (no earlier kit, or only provisional ones). It runs stage 2 outright, and its result is the comparison once both readers ran.
 - **Bar**: for each theme, the best rival's cell in the comparison. A theme where a rival is `n/a` skips that rival; a theme where our site is `n/a` (or every rival is) is skipped in the bar check and the stop test.
 - **Our score** for a cell: stage 1, the one reader's round 1 score. Stage 2, the median of the readers' round 2 scores (with two readers, their midpoint). When a reader did not run, the round 1 scores of the readers that did (the median again).
@@ -62,26 +62,71 @@ Stage: a first leg runs stage 2. A re-score starts at stage 1.
 
 Fill the round 1 template in `briefs.md` once per leg into `brief-round1.md` in the kit, and reuse that file for every stage of the leg. The brief is blind: which site is ours is not disclosed, the sites appear in random order, and it carries no earlier score, target, ticket, PR or repo name. Readers run from a copy of `shots/` under a neutral name (`cp -r <kit>/shots $TMPDIR/uxr-$RANDOM`), because the kit path names our site. That keeps the briefs, `rounds/` and the report out of the working directory; a reader can still open any path by name, so the brief names no path outside it.
 
-Run each reader the leg has not yet run, independently, on the same brief, in the background. Each reader uses only the first entry of its route, on purpose: a fallback model would score differently, so its scores could not be compared with earlier legs. A reader that fails is reported failed, never retried on a later entry. The route check runs before the scratch copy exists, so a missing route leaves nothing behind:
+Run each reader the leg has not yet run, independently, on the same brief, in the background. Each reader uses only the first entry of its route, on purpose: a fallback model would score differently, so its scores could not be compared with earlier legs. A reader that fails is reported failed, never retried on a later entry. Confirm the two models are distinct even across aliases. Tell the owner on any route check failure. The read-only driver uses its own effort policy, so require routes without effort overrides. Use the [driver’s supported model IDs](../ob-skeptical-review/reader-configuration.md) and verify identities before launch. Run this preflight before every round, stage or owed-review recovery. Set `K` to the absolute kit directory. For a legacy kit with results but no pin, first recover both ordered IDs from its original evidence and save them in `readers.txt`, one per line. Stop if uncertain.
 
 ```bash
-R1=$(ob models get job.ux-hill-climb-first); R2=$(ob models get job.ux-hill-climb-second)
-[ -n "$R1" ] && [ -n "$R2" ] || { echo "missing ux-hill-climb route: tell the owner" >&2; exit 1; }
-R1=${R1%%,*}; R2=${R2%%,*}; R1=${R1%%" (effort"*}; R2=${R2%%" (effort"*}   # first entry only, on purpose; review-leg.ts takes any id a route prints (OS-295)
-K=<kit>; W=$TMPDIR/uxr-$RANDOM; cp -r $K/shots $W; cd $W
-for leg in "$R1" "$R2"; do   # stage 1 loops over "$R1" only; only readers with no round 1 answer yet
+routes=$(ob models show --json) || exit 1
+first_reader() {
+  jq -er --arg name "$route_name" '
+    select(.server_error == null)
+    | [.routes[] | select(.route == $name)] | select(length == 1) | .[0]
+    | select((.source == "local" or .source == "server") and .effort == null)
+    | .chain[0] | strings | select(test("^[^[:space:]]+$"))
+  ' <<<"$routes"
+}
+route_name=job.ux-hill-climb-first
+R1=$(first_reader) || exit 1
+route_name=job.ux-hill-climb-second
+R2=$(first_reader) || exit 1
+[[ ${R1#*:} != "${R2#*:}" && ${R1//[^a-zA-Z0-9._-]/_} != "${R2//[^a-zA-Z0-9._-]/_}" ]] || exit 1
+[[ ${K:?} == /* && -d "$K/rounds" ]] || exit 1
+pin="$K/readers.txt"
+if [[ ! -e "$pin" ]]; then
+  entries=$(ls -A "$K/rounds") && [[ -z "$entries" ]] || exit 1
+  (set -C; printf '%s\n' "$R1" "$R2" > "$pin") || exit 1
+fi
+printf '%s\n' "$R1" "$R2" | cmp -s - "$pin" || exit 1
+{ read -r R1 && read -r R2; } < "$pin" || exit 1
+```
+
+Use the saved IDs in this shell. For a new stage 1 run set `pending=("$R1")`, for a new stage 2 run set `pending=("$R1" "$R2")`. On promotion use only `pending=("$R2")`. On recovery include only the owed readers from the pin. Set `round=r1` or `round=r2-s2` for the stage 2 second round. Set `recovery=yes` only for retries, otherwise `recovery=no`. Use a fresh attempt directory for each recovery in either round.
+
+```bash
+case "${round:?}" in
+  r1) brief="$K/brief-round1.md" ;;
+  r2-s2) brief="$K/brief-round2-s2.md" ;;
+  *) exit 1 ;;
+esac
+[[ -s "$brief" ]] || exit 1
+out="$K/rounds"
+case "${recovery:?}" in
+  yes) out=$(mktemp -d "$out/retry.XXXXXX") || exit 1 ;;
+  no) ;;
+  *) exit 1 ;;
+esac
+W=$(mktemp -d "${TMPDIR:-/tmp}/uxr.XXXXXX") || exit 1
+cp -R "$K/shots/." "$W" && cd "$W" || exit 1
+for leg in "${pending[@]}"; do
   safe=${leg//[^a-zA-Z0-9._-]/_}
-  { bun ~/.claude/skills/ob-skeptical-review/review-leg.ts "$leg" < $K/brief-round1.md > $K/rounds/r1-$safe.txt 2> $K/rounds/r1-$safe.err; echo "$leg exit $?" >> $K/rounds/r1.status; } &
-done; wait; cd; rm -rf $W
+  {
+    status=0
+    OB_REVIEW_NO_FALLBACK=1 bun ~/.claude/skills/ob-skeptical-review/review-leg.ts "$leg" < "$brief" > "$out/$round-$safe.txt" 2> "$out/$round-$safe.err" || status=$?
+    echo "$leg exit $status" >> "$out/$round.status"
+  } &
+done
+wait
+cd && rm -rf "$W"
 ```
 
 Each reader scores every metric out of 10 (whole or half numbers) for every site and theme, with one evidence line per metric naming a file. A reader that exits non-zero, or answers `CANNOT READ IMAGES`, did not run. A later stage keeps the round 1 answers already in `rounds/` and never re-runs those readers.
 
-Done when every reader the stage needs has an answer in `rounds/r1-<reader>.txt`, or is recorded as not run.
+For each missing answer, record the first successful retry's relative path, pinned reader and round in `report.md`. Use that file as the canonical answer for that reader and round in all subsequent briefs and scores. Keep original successes and every failed attempt intact. Done when each required reader has an answer or is recorded as not run.
 
 ### 4. Score: round 2, then the bar
 
-Round 2 applies only with two or more readers that ran. Fill the round 2 template into `brief-round2-s<stage>.md`: each reader sees all the round 1 answers, unattributed and in random order, and may move its scores. Run every reader of the stage as step 3 does, from a copy of `shots/`, into `rounds/r2-s<stage>-<reader>.txt`. A later stage writes new files and overwrites none.
+Round 2 applies only with two or more readers that ran. Fill the round 2 template into `brief-round2-s<stage>.md`: each reader sees all the round 1 answers, unattributed and in random order, and may move its scores. On the initial round 2 run every reader of the stage as step 3 does, from a copy of `shots/`, into `rounds/r2-s<stage>-<reader>.txt`. A later stage writes new files and overwrites none.
+
+**Recovery.** Check the pin first. Retry only missing answers in their original rounds. Keep all successful answers, failed attempt logs and the existing stage brief. If recovering round 1 makes round 2 possible for the first time, start it normally. For an already started round 2, skip template generation and the full run. Use the saved round 2 brief unchanged for only the missing readers, with fresh attempt paths. Stop on a missing brief or changed round 1 inputs to that brief. After recovery resume at the bar using the successful answers.
 
 Then, and only then, compare with the bar. Brief stays blind; the comparison happens after the readers have answered.
 

@@ -11,7 +11,7 @@ description: "How to put ANY question, decision, approval or review item to the 
 One question or many, in any session (architect, builder, overnight morning, a grilling round, a one-off chat):
 if the owner is expected to answer, they get the question screen, not a question written in the message. A message that
 ends "Decision for you: ...?" or "Want me to ...?" in plain text breaks this rule. The only plain-text questions
-are on **Gemini models** (such as Antigravity or `gemini-4-neon`), which must not call `ask_question` or
+are on **Gemini models**, which must not call `ask_question` or
 `AskUserQuestion`, and on a harness that has no question tool. Both use section 2's plain-text fallback.
 
 **While today's planning thread is live, a role run or a builder does not ask the owner itself.** It sends the question
@@ -44,7 +44,7 @@ first. One item is one call; there is no "small enough to ask inline".
 Use the harness's question tool, one call per item.
 
 - **Claude Code, or a T3 thread on the Claude lane:** `AskUserQuestion`. One question per call, 2 to 4 options. A T3 thread on the OpenCode lane has no such tool: use the plain-text fallback below.
-- **Gemini models (such as Antigravity or `gemini-4-neon`):** never call `ask_question` or `AskUserQuestion`. Always use the plain-text fallback below.
+- **Gemini models:** never call `ask_question` or `AskUserQuestion`. Always use the plain-text fallback below.
 - **Another non-Gemini harness with a question tool:** its own question tool, the same shape.
 - **Plain-text fallback (Gemini models, or no question tool):** send one numbered question per message, with its options as lettered choices (the recommended one first, marked `(Recommended)`), and wait
   for the answer before the next one.

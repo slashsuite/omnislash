@@ -12,6 +12,8 @@ requirement is that EVERY CLI change updates `ob --help` and
 the CLI docs (`apps/cli/docs/`) in the same change, so the help IS the up-to-date source.
 Load the commands **fresh from `ob --help`**, never from memory or a static list.
 
+Before selecting a model for a manual skill launch, read [model routes](model-routes.md).
+
 ## 0. Load: print the live command index (always do this first)
 
 Run the index loader, which shells out to `ob --help` and prints the command
