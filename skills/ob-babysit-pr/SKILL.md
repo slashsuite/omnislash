@@ -30,6 +30,8 @@ For Dependabot use the actual target's required checks under the Dependabot proc
 
 This is the one rule every check wait follows; the other skills point here.
 
+In T3, inspect the current head’s checks and statuses even if the notification omits PixelSlash. Route pending visual reviews to the assigned reviewer and confirm required visual clearance before merging.
+
 - **A PixelSlash status** is one whose name is `PixelSlash` or starts with it (`PixelSlash / hackcove-ui-actions`). It
   waits on a human review in PixelSlash, not on a runner, so a pending one never completes on its own.
 - **Pending: not waited on, and not a failure.** It is reported on its own line, `PixelSlash review owed: <status> <link>`,
