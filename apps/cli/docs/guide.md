@@ -1017,6 +1017,9 @@ ob t3 team show core --preview-groups --json
 
 The preview lists thread IDs, the proposed group and eligibility or a skip reason.
 It changes nothing. An unknown result means the client could not verify the necessary data.
+Both preview and automatic grouping require T3 to advertise `t3_thread_group`. On that server,
+a loose thread can omit `group` or return `null`. The CLI checks the full thread and scans up to
+100 pages for existing groups. It skips grouping if the scan is incomplete or the evidence conflicts.
 The API client uses its existing permissions. Run the preview on each machine with its own T3 connection.
 Installing a new server does not update a machine's CLI.
 

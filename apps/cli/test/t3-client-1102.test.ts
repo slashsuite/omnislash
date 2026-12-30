@@ -1,4 +1,5 @@
-import { describe, expect, test, afterEach } from "bun:test";
+import { connectedT3Seam } from "../src/t3/dispatch.ts";
+import { spyOn, describe, expect, test, afterEach } from "bun:test";
 import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -372,6 +373,36 @@ describe("doctor rendering (1102)", () => {
   test("quiet output is one line per stage", () => {
     expect(renderT3Doctor(report, "quiet").split("\n")).toEqual(["server\tok", "credential\tfailed"]);
   });
+});
+
+test("the connected seam probes the exact group tool with the caller deadline", async () => {
+  const controller = new AbortController();
+  let name = "t3_thread_group_info";
+  const fetchImpl = stubFetch({
+    "/mcp": init => {
+      const body = JSON.parse(String(init?.body));
+      if (body.method === "initialize") return json({ result: { serverInfo: {} } });
+      if (body.method === "notifications/initialized") return new Response(null, { status: 202 });
+      expect(body.method).toBe("tools/list");
+      if (!name) {
+        controller.abort(new Error("deadline"));
+        expect(init?.signal?.aborted).toBe(true);
+      }
+      return json({ result: { tools: [{ name }] } });
+    },
+  });
+  const client = new T3Client({ env: tmpEnv(), credential: cred(), fetchImpl });
+  const connect = spyOn(T3Client, "connected").mockResolvedValue(client);
+  try {
+    const seam = await connectedT3Seam();
+    expect(await seam.supportsGrouping!(controller.signal)).toBe(false);
+    name = "t3_thread_group";
+    expect(await seam.supportsGrouping!(controller.signal)).toBe(true);
+    name = "";
+    await expect(seam.supportsGrouping!(controller.signal)).rejects.toThrow("deadline");
+  } finally {
+    connect.mockRestore();
+  }
 });
 
 test("thread groups use only the local group action and a supported, unique launch lookup", async () => {

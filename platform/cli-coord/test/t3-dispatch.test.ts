@@ -150,6 +150,7 @@ function fakeT3(
     pinned: [],
     failAutoSettle: false,
     seam: {
+      supportsGrouping: async () => true,
       interrupt: async () => {},
       projects: async () => [project],
       capabilities: async (search?: string) => {
@@ -170,7 +171,7 @@ function fakeT3(
         const filtered = threads
           .filter((t) => (o.settled === false ? !t.settled : true))
           .filter((t) => (o.titleContains ? t.title.includes(o.titleContains) : true));
-        return { projectId: o.projectId ?? PROJECT_ID, threads: filtered.map((t) => ({ group: t.group ?? null, threadId: t.threadId, projectId: t.projectId, title: t.title, status: t.status, latestRunId: t.latestRunId, providerInstanceId: t.providerInstanceId, model: t.model, settled: t.settled, parentThreadId: null })), nextCursor: null };
+        return { projectId: o.projectId ?? PROJECT_ID, threads: filtered.map((t) => ({ ...("group" in t ? { group: t.group } : {}), threadId: t.threadId, projectId: t.projectId, title: t.title, status: t.status, latestRunId: t.latestRunId, providerInstanceId: t.providerInstanceId, model: t.model, settled: t.settled, parentThreadId: null })), nextCursor: null };
       },
       read: async (threadId): Promise<T3ThreadRead> => {
         calls.read++;
@@ -189,7 +190,6 @@ function fakeT3(
           status: input.message ? "running" : "idle",
           worktreePath: input.workspaceStrategy && "worktreePath" in input.workspaceStrategy ? input.workspaceStrategy.worktreePath : null,
           branch: input.workspaceStrategy && "branch" in input.workspaceStrategy ? (input.workspaceStrategy.branch ?? null) : null,
-          group: null,
           settled: false,
           archived: false,
           model: input.modelSelection.model,

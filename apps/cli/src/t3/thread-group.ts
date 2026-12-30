@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { teamFolders } from "../dev-folders.ts";
@@ -6,8 +7,8 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import type { Project } from "../project.ts";
 import type { Team, TeamView } from "../team.ts";
-import type { T3Thread, T3ThreadGroup } from "./client.ts";
-import { credentialPath, isT3Timeout, t3BaseUrl } from "./client.ts";
+import type { T3Thread, T3ThreadGroup, T3ThreadSummary } from "./client.ts";
+import { credentialPath, isT3ThreadStatus, isT3Timeout, t3BaseUrl } from "./client.ts";
 import { clientRequestIdFor, readThreadHeader, t3Seam, type T3Seam } from "./dispatch.ts";
 import { warn } from "../output.ts";
 import { roleHost, runPlace, type RoleRun } from "../role-run.ts";
@@ -107,27 +108,78 @@ export function skipReason(team: TeamView, binding: Binding): string | null {
   return ownershipSkip(team, binding) ?? (binding.proof !== binding.threadId ? "unverified" : null);
 }
 
-function threadSkip(threadId: string, thread: T3Thread): string | null {
-  if (thread?.threadId !== threadId || thread.movedTo || thread.readOnly) return "unverified";
-  if (thread.settled || thread.archived) return "inactive";
-  if (thread.group === undefined) return "unknown";
-  if (thread.group !== null) return "already grouped";
-  return null;
+const nonempty = (value: unknown) => typeof value === "string" && !!value.trim();
+const nullableString = (value: unknown) => value === null || typeof value === "string";
+
+function validGroup(group: T3ThreadGroup) {
+  if (!nonempty(group.id) || !nonempty(group.name)) return false;
+  const icon = group.icon;
+  if (icon === undefined || icon === null) return true;
+  if (icon.kind === "emoji") return nonempty(icon.emoji);
+  if (icon.kind === "lucide") return nonempty(icon.name) && nonempty(icon.color);
+  return icon.kind === "monogram" && nonempty(icon.text) && nonempty(icon.color);
 }
 
-/** A partial scan cannot establish that the configured label is safe to use. */
-async function proposedGroup(seam: T3Seam, team: TeamView, signal: AbortSignal) {
+function validContext(row: T3Thread | T3ThreadSummary) {
+  return nonempty(row.threadId) && typeof row.title === "string" && isT3ThreadStatus(row.status) &&
+    nonempty(row.model) && nonempty(row.providerInstanceId) &&
+    (!("projectId" in row) || nonempty(row.projectId)) &&
+    (!("settled" in row) || typeof row.settled === "boolean") &&
+    (!("latestRunId" in row) || nullableString(row.latestRunId)) &&
+    (!("parentThreadId" in row) || nullableString(row.parentThreadId)) &&
+    (!("relationshipToParent" in row) || nullableString(row.relationshipToParent)) &&
+    (!("creationSource" in row) || nonempty(row.creationSource)) &&
+    (!("snoozed" in row) || typeof row.snoozed === "boolean") &&
+    (!("snoozedUntil" in row) || nullableString(row.snoozedUntil)) &&
+    (!("createdAt" in row) || nonempty(row.createdAt)) &&
+    (!("updatedAt" in row) || nonempty(row.updatedAt)) &&
+    (!("group" in row) || row.group === null || (!!row.group && validGroup(row.group)));
+}
+
+// The tool schema allows compact list summaries. The final read must be a full header.
+function threadSkip(threadId: string, thread: T3Thread, summary: T3ThreadSummary | undefined): string | null {
+  if (thread?.threadId !== threadId || thread.movedTo || thread.readOnly) return "unverified";
+  if (!summary || (summary.projectId !== undefined && summary.projectId !== thread.projectId)) return "unknown";
+  if (summary.group) return "already grouped";
+  if (summary.settled || thread.settled || thread.archived) return "inactive";
+  if (!validContext(thread) || thread.settled !== false || thread.archived !== false ||
+    !nonempty(thread.projectId) || !nullableString(thread.branch) || !nullableString(thread.worktreePath) ||
+    !nullableString(thread.latestRunId) || !nullableString(thread.activeRunId) ||
+    thread.movedTo != null || (thread.readOnly != null && thread.readOnly !== false)) return "unknown";
+  for (const count of [thread.itemCount, thread.runCount, thread.pendingRequestCount]) {
+    if (count !== undefined && (!Number.isSafeInteger(count) || count < 0)) return "unknown";
+  }
+  return thread.group ? "already grouped" : null;
+}
+
+/** Only a capable host can distinguish an omitted loose group from missing support. */
+async function scanGroups(seam: T3Seam, team: TeamView, signal: AbortSignal) {
+  if (!seam.group || !await seam.supportsGrouping?.(signal)) throw new Error("unsupported");
   const proposed = teamGroup(team);
+  const listed = new Map<string, T3ThreadSummary>();
+  let existing: T3ThreadGroup | undefined;
   let cursor = 0;
+  let total: number | undefined;
   for (let pageNumber = 0; pageNumber < 100; pageNumber++) {
     signal.throwIfAborted();
     const page = await seam.list({ allProjects: true, cursor, limit: 100 }, signal);
-    const existing = page.threads.find(t => t.group?.id === proposed.id);
-    if (existing?.group) return existing.group;
-    if (page.threads.some(t => t.group === undefined)) throw new Error("missing group metadata");
-    if (page.nextCursor === null && (page.total ?? 0) <= cursor + page.threads.length) return proposed;
-    if (page.nextCursor === null || page.nextCursor <= cursor || !page.threads.length) throw new Error("incomplete group list");
-    cursor = page.nextCursor;
+    if (!Array.isArray(page.threads) || page.threads.length > 100) throw new Error("invalid group list");
+    const end = cursor + page.threads.length;
+    if (page.total !== undefined) {
+      if (!Number.isSafeInteger(page.total) || page.total < end || (total !== undefined && total !== page.total)) throw new Error("invalid total");
+      total = page.total;
+    }
+    for (const row of page.threads) {
+      if (!validContext(row) || listed.has(row.threadId)) throw new Error("invalid group row");
+      listed.set(row.threadId, row);
+      if (row.group?.id === proposed.id) {
+        if (existing && !isDeepStrictEqual(existing, row.group)) throw new Error("conflicting group metadata");
+        existing = row.group;
+      }
+    }
+    if (page.nextCursor === null && (total === undefined || total === end)) return { group: existing ?? proposed, listed };
+    if (page.nextCursor !== end || end === cursor || (total !== undefined && end >= total)) throw new Error("incomplete group list");
+    cursor = end;
   }
   throw new Error("group scan limit");
 }
@@ -160,14 +212,14 @@ async function bestEffort(work: (signal: AbortSignal) => Promise<void>) {
 async function applyGroup(seam: T3Seam, team: TeamView, binding: Binding, signal: AbortSignal, stillOwned: () => Promise<boolean>) {
   if (skipReason(team, binding)) return;
   if (!seam.group) throw new Error("unsupported");
-  const group = await proposedGroup(seam, team, signal);
+  const { group, listed } = await scanGroups(seam, team, signal);
   signal.throwIfAborted();
   if (!await stillOwned()) return;
   signal.throwIfAborted();
   // T3 has no conditional group action. Keep the final read adjacent to the write.
   const thread = await readThreadHeader(seam, binding.threadId, signal);
   signal.throwIfAborted();
-  const reason = threadSkip(binding.threadId, thread);
+  const reason = threadSkip(binding.threadId, thread, listed.get(binding.threadId));
   if (reason === "unknown") throw new Error("missing group metadata");
   if (!reason) await seam.group(binding.threadId, group, signal);
 }
@@ -286,7 +338,7 @@ interface PreviewRow {
 export async function previewGroups(team: TeamView, open: () => Promise<RoleRun[]>, reads: BuildReads) {
   const threads: PreviewRow[] = [];
   const unknown: string[] = [];
-  let group = teamGroup(team);
+  let scan: ReturnType<typeof scanGroups> | undefined;
   let connection: Promise<T3Seam> | undefined;
   const local = async (signal: AbortSignal) => {
     signal.throwIfAborted();
@@ -303,7 +355,12 @@ export async function previewGroups(team: TeamView, open: () => Promise<RoleRun[
       const preflight = ownershipSkip(team, binding);
       if (preflight) return preflight;
       binding.proof = await proof(signal);
-      return skipReason(team, binding) ?? threadSkip(threadId, await readThreadHeader(await local(signal), threadId, signal));
+      const skip = skipReason(team, binding);
+      if (skip) return skip;
+      const seam = await local(signal);
+      const { listed } = await (scan ??= bounded(inner => scanGroups(seam, team, inner)));
+      signal.throwIfAborted();
+      return threadSkip(threadId, await readThreadHeader(seam, threadId, signal), listed.get(threadId));
     }).catch(() => "unknown");
     add(source, threadId, reason);
   };
@@ -334,20 +391,7 @@ export async function previewGroups(team: TeamView, open: () => Promise<RoleRun[
       else await inspect(source, { ...binding, proof: null }, async signal => lookup(await local(signal), clientRequestIdFor(row.id), signal));
     }
   }
-  if (!connection) {
-    unknown.push("group metadata");
-  } else {
-    try {
-      group = await bounded(async signal => proposedGroup(await local(signal), team, signal));
-    } catch {
-      unknown.push("group metadata");
-      for (const row of threads) {
-        if (row.eligible) {
-          row.eligible = false;
-          row.reason = "unknown";
-        }
-      }
-    }
-  }
-  return { group, threads, unknown };
+  const result = await scan?.catch(() => null);
+  if (!result) unknown.push("group metadata");
+  return { group: result?.group ?? teamGroup(team), threads, unknown };
 }
