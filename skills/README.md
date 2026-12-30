@@ -23,7 +23,7 @@ for s in skills/*/; do ln -sfn "$PWD/${s%/}" ~/.claude/skills/; done
 ```
 
 Run either from the root of your OmniSlash checkout. A linked skill follows the checkout, so a `git pull` updates it.
-After a skill is added or renamed, run `ob skills doctor --fix` to install the new name.
+After adding, renaming or removing a skill, run `ob skills doctor --fix` to install new links and retire stale links managed by this checkout.
 
 ## What is here
 
@@ -33,7 +33,7 @@ After a skill is added or renamed, run `ob skills doctor --fix` to install the n
 | `ob-ask-one-by-one` | Puts every question to the owner through the question tool, one at a time |
 | `ob-refine` | Files the session's durable facts and reusable procedures on demand |
 | `ob-new-ticket-implement` | Turns a request into a ticket, a worktree and a spinoff thread |
-| `ob-spinoff-handoff` | Hands a finished spinoff to the architect to gate and merge |
+| `ob-spinoff-handoff` | Hands a finished build to the team’s sentinel for review and merge |
 | `ob-ux-hill-climb` | Scores a site's UI against rivals and re-scores until it wins every cell |
 | `ob-going-to-bed` | Works the buildable queue unattended overnight, logging every call |
 | `ob-good-night` | Stops every thread and locks work until 07:00 |
@@ -44,12 +44,12 @@ After a skill is added or renamed, run `ob skills doctor --fix` to install the n
 | `ob-slack-triage` | Finds unanswered Slack messages and drafts replies from `ob` state |
 | `ob-verify-an-auth-gated-page-without-oauth` | Verifies a signed-in page locally when OAuth cannot be completed |
 | `ob-spinoff` | The builder's procedure: build in a worktree, gate, commit, open a PR, hand off and stop |
-| `ob-land` | Lands a ticket through its PR: the builder opens it, the architect gates, merges, deploys and closes |
-| `ob-babysit-pr` | The architect's watch on a handed-off PR, with a `pr-wait` script for waiting by hand |
+| `ob-land` | Covers the builder’s PR and handoff, then the sentinel’s checks, merge, deployment verification and ticket closure |
+| `ob-babysit-pr` | Tracks checks and review activity on an open PR, with `pr-wait` for manual use |
 | `ob-skeptical-review` | Read-only reader legs that presume every changed line is wrong until shown right |
 | `ob-leaving-pr-comments` | Leaves a GitHub comment on the owner's behalf, only after they confirm the exact text |
 | `ob-ui-testing` | How UI tests are written, configured and run in every repo, with evals |
-| `ob-sentinel` | Primes a team's sentinel thread, which relies on CI, blocks high-risk changes, and merges and deploys every PR |
+| `ob-sentinel` | Checks and merges builder PRs and verifies deployment |
 | `ob-good-morning` | Morning catch-up: one digest across every architect, then each open item asked and routed back |
 | `ob-morning-planning` | Writes the day report and retro a night without good night skipped, then runs good morning |
 | `ob-marketing-copy` | Writes marketing site copy from agreed facts, through an approved outline, drafts and a persona knockout |
@@ -58,7 +58,7 @@ After a skill is added or renamed, run `ob skills doctor --fix` to install the n
 | `ob-wire-ob-architect-into-a-repo` | Sets up another repo so the architect, its plugins and `ob agents` work in it |
 | `ob-live-proof-local-tracker` | Runs a real end-to-end `ob` proof against a throwaway tracker, never the live one |
 | `ob-take-a-site-to-production` | Takes a website live on its real domain, or audits one that is, ending on a go-live report |
-| `ob-architect` | Primes a thread as a team's architect: plans, drills and dispatches every build, then gates and merges |
+| `ob-architect` | Plans and dispatches builds. Merges only its own chart and docs(skill) PRs and owner-approved spike report PRs |
 | `add-tailwind-theme` | Adds a dark or other second theme to a Tailwind v4 app through role-named tokens |
 | `ob-add-a-second-theme-to-a-tailwind-v4-app` | Deprecated alias; forwards to `add-tailwind-theme` |
 | `ob-deploy-a-worker-on-a-subdomain-of-a-live-zone` | Deploys a Cloudflare Worker to a subdomain of a live zone, with credentials from `ob secret` |
