@@ -1,0 +1,16 @@
+## The blind pair review (architect)
+
+A model trial pair is reviewed blind, by the architect, before either leg lands. This is not the builder's review above: it compares two
+finished builds of the same ticket.
+
+1. `ob spinoff trial pair <ref> --diffs <dir>` writes `X.diff` and `Y.diff`. Read only those two and the ticket. Never `ob spinoff show`,
+   `list` or `trial report` for the pair before the verdict: they name the model.
+2. Run the same readers as above (`review-leg.ts` and its read-only profiles, each leg blind to the others), each given only the two
+   diff files and the ticket's `## Done when`. Each reader scores each leg **0 to 10** on the `## Done when` (met, with evidence),
+   defects (anything wrong, stupid or overboard by the rules above) and how simply it does the job. The recorded score is the readers'
+   mean, rounded; a `done` mark is yes when most readers say yes. A leg that is `blocked` or `partial` scores `blocked` or `partial` (0).
+3. Write the notes file, one `done` mark per `## Done when` item in order (a count that differs is refused):
+   ```json
+   {"X":{"done":[true,true,false],"defects":["writes the lease twice"],"notes":"..."},"Y":{"done":[true,true,true],"defects":[],"notes":"..."}}
+   ```
+4. `ob spinoff trial record <ref> --x <n> --y <n> --notes <file>`. The higher score wins and a tie goes to leg a.

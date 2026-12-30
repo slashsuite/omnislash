@@ -237,59 +237,7 @@ findings (Which models, Merge the lists yourself). No praise. No essay.
 
 ## Claims review (spikes)
 
-A spike (a ticket tagged `spike`) ships no code, so there is no diff to read. What reaches the architect is
-its claims: the report it committed under `docs/`, and the `ob note`s it wrote on the parent ticket. Its numbers
-and file references drive build tickets (OS-180: HC-559's numbers drove four; OS-167 named a decision write in
-`moveSpinoff` that is not there), so the spike runs this review before its handoff.
-
-**The stance.** Every claim in the report and the notes is wrong until evidence clears it. A reader reports
-one of three findings, each with the claim quoted:
-
-- `wrong:` a file:line, symbol, behaviour or count that the code at the brief's sha contradicts. Quote what
-  is actually there (`git show <sha>:<path>`).
-- `unbacked:` a number or result whose command and output are not in the report or the worktree. Readers
-  cannot re-run anything (`READ_COMMANDS` in `review-leg.ts`), so they only look for the cited output; a
-  number with no output beside it is unbacked, however plausible.
-- `leap:` a recommendation or draft ticket that the evidence above it does not support. Name the step
-  that is missing.
-
-On a rebuttal brief (round 2 on) it first answers each prior finding, one line each, `accepted` or
-`rejected: <the evidence the answer misses>`. Then `ok` (say how many claims were read) or the findings, at most
-~8, `wrong` first, and `score: N/10`.
-
-**The brief recipe.** The legs `ob review readers --complexity <n> -q` lists (How to run), each through
-`review-leg.ts` with its own brief file; `review-leg.ts` does not change. A claims review is not
-`ob review run`: it runs no gate and no escalation, so it never adds an extra reader (and never a model `ob review readers --complexity <n> -q` does not print for the range, OS-247).
-Fetch first, because readers cannot:
-
-```bash
-R=~/.claude/skills/ob-skeptical-review
-D="${TMPDIR:-$HOME/.cache/tmp}"; mkdir -p "$D"
-C=<the row's complexity, else 5>
-git fetch origin
-SHA=$(git rev-parse origin/main)
-legs=$(ob review readers --complexity "$C" -q) && [ -n "$legs" ] || { echo "ob review readers failed: report the review as blocked" >&2; exit 1; }
-for leg in $legs; do
-  { sed -n '/^## Claims review (spikes)/,/^## Before the readers run/{/^## Before/d;p;}' "$R/SKILL.md"
-    echo "Ref: check every claim against origin/main at $SHA (git show $SHA:<path>)."
-    echo "Scope: the claims below; read only the files they name, at that sha."
-    echo; echo "## The report"; cat docs/<the report>.md
-    echo; echo "## The notes on the parent"; ob show <parent>
-  } > "$D/review-<spike>-$leg.brief.md"
-  OB_REVIEW_NO_FALLBACK=1 bun "$R/review-leg.ts" "$leg" < "$D/review-<spike>-$leg.brief.md" > "$D/review-<spike>-$leg.txt" 2>&1 &
-done; wait
-```
-
-With no report, the notes alone are the brief. A leg's recorded `diffSize` is the spike branch's diff and
-means nothing for a claims review; ignore it. Skipped and failed legs are reported as for a diff review.
-
-**Rounds.** Fix or strike each finding, then run the next round with the rebuttal pass above, at most 3
-rounds as for a build. A claim in the report is fixed by editing the report. A claim in a note is fixed by
-a new `ob note <parent>` that corrects or withdraws it (a note cannot be edited), and the next round's brief
-carries it. The spike hands off with `claims-review: <N> cut, 0 open (<leg>: <a>, <leg>: <b>)` in `--note`,
-naming every leg, for example `claims-review: 3 cut, 0 open (<leg>: 3)` (`ob-spinoff`, the spike
-paragraph). The handoff refuses a spike without that line or with open findings. It reads the last such line in
-the note and `--report` together, report last, so a report that records earlier rounds ends on the final one.
+For every spike report and parent note, read [claims review](claims.md) beside this skill before starting readers. Use the configured claims legs and rebuttal rounds there. Skip the build driver and escalation. Handoff requires zero open findings and the final tally with every leg.
 
 ## Before the readers run (rounds, step a)
 
@@ -333,9 +281,9 @@ ideas, skip the fixes to code that is being replaced, and say so.
   wrong. The builder's answer may say an earlier round asked for it without naming the leg: the fact crosses, not
   the findings, so the legs stay independent.
 
-### The `## Skeptical review` section in the PR body
+### Record the build review
 
-Once the PR is open, put the result in its body, under this heading:
+Put this section in the handoff report (`--report <file>`) for the ticket’s Decisions trail. Only private omnibus puts it in the PR body.
 
 ```markdown
 ## Skeptical review
@@ -365,30 +313,13 @@ Open: 0.
   `accepted` / `rejected` replies can fill it, which is what proves the answers reached the reader. A rejected answer
   is counted in `Open:` under the finding it keeps alive, exactly like an unfixed `wrong`, and the round is not
   landable until it is fixed or accepted.
-- Add the section when you open the PR. Once it exists, edit the body with `gh pr edit <pr> --body-file <file>`. Do not
-  post a comment for this. The commit body carries no review section: the squash would copy it into `main`.
-- **Every repo except omnibus:** the section goes in the `--report <file>` of `ob spinoff handoff`, onto the
-  ticket's Decisions trail, never in the PR body. Its model names would read as ob in an open-source PR, and the handoff
-  refuses a PR body that carries ob.
+- On omnibus add it when opening the PR and update via `gh pr edit <pr> --body-file <file>`. Elsewhere update the same private report for each handoff. Keep it out of comments and branch commits.
 - The section carries no AI attribution (ob-spinoff §4: no `Created with` footer, no `Co-Authored-By`). The model names
   in the table are the readers' ids, not a signature.
 
 ## The blind pair review (architect)
 
-A model trial pair is reviewed blind, by the architect, before either leg lands. This is not the builder's review above: it compares two
-finished builds of the same ticket.
-
-1. `ob spinoff trial pair <ref> --diffs <dir>` writes `X.diff` and `Y.diff`. Read only those two and the ticket. Never `ob spinoff show`,
-   `list` or `trial report` for the pair before the verdict: they name the model.
-2. Run the same readers as above (`review-leg.ts` and its read-only profiles, each leg blind to the others), each given only the two
-   diff files and the ticket's `## Done when`. Each reader scores each leg **0 to 10** on the `## Done when` (met, with evidence),
-   defects (anything wrong, stupid or overboard by the rules above) and how simply it does the job. The recorded score is the readers'
-   mean, rounded; a `done` mark is yes when most readers say yes. A leg that is `blocked` or `partial` scores `blocked` or `partial` (0).
-3. Write the notes file, one `done` mark per `## Done when` item in order (a count that differs is refused):
-   ```json
-   {"X":{"done":[true,true,false],"defects":["writes the lease twice"],"notes":"..."},"Y":{"done":[true,true,true],"defects":[],"notes":"..."}}
-   ```
-4. `ob spinoff trial record <ref> --x <n> --y <n> --notes <file>`. The higher score wins and a tie goes to leg a.
+For a recorded model trial pair, the architect must follow [blind pair review](blind.md) beside this skill before either leg lands.
 
 ## What the builder does
 

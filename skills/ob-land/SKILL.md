@@ -158,181 +158,29 @@ priority `flake` (its own level, between urgent and high) and puts it at the fro
 
 ```
 git push -u origin <branch>      # a rebased branch that was pushed before: --force-with-lease, never --force
-gh pr create --base <base> --head <branch> --title "<type>(<REF>-N): <title>" --body-file <file>
+gh pr create --base <base> --head <branch> --title "<PR title from ob-spinoff §4c>" --body-file <file>
 ```
 
-The PR title is the squash subject, so it is a ticket-scoped Conventional Commit and keeps the builder's
-type (`feat` / `fix` / `chore` / …; the scope may be the per-project ref, `feat(<REF>-12)`). The body
+Use the Conventional Commit title and body rules in `ob-spinoff` §4c. Scope the title by area except on private omnibus, which uses the ticket ref. The body
 is the commit body, written in ASD-STE100 Simplified Technical English: the problem (an opening paragraph, no heading), `## What changed` (the change in plain language, never a list of files or functions), `## Before` and `## After` (one real case before and after) and `## Testing`. ob-spinoff 4c has the full rules, with the cases for a new feature, a refactor, a chore, docs and a spike report, screenshot URLs only, and commands shown without wrappers. Omit file and function inventories from the narrative. Never fabricate evidence or revert code to recreate the old case. Use words when no capture exists. On omnibus, for a build, it then has `## Skeptical review` (once the review has run), the verbatim declared scope block if present, `## Done check` and the `State:` and `Gate:` lines (step 1). **No AI attribution** in the
-title or the body. A builder on a T3 thread then registers the PR with `link_pull_request` unless T3 already linked it. Immediately apply the T3 thread title rule in ob-spinoff §4c to put the PR number between the ticket and task description. The CI wait below
-(`pr-wait`) marks the row as waiting on CI (phase `pr_ci`, OS-285) when it starts on a building row's PR, so a
+title or the body. A builder on a T3 thread then registers the PR with `link_pull_request` unless T3 already linked it. Immediately apply the T3 thread title rule in ob-spinoff §4c to put the PR number between the ticket and task description. Outside T3 the shell wait
+(`pr-wait`) marks the row as waiting on CI (phase `pr_ci`) when it starts on a building row's PR, so a
 push after a review round marks it again. A sent-back row stays in `updating_pr`; a refusal is one stderr line, not a stop.
 
 **Every repo except omnibus: nothing of ob in the PR.** The title is `<type>(<area>): <subject>` with no ticket ref.
 The body has the same five parts (the problem, `## What changed`, `## Before`, `## After`, `## Testing`), in ASD-STE100, never a list of files and functions, with no `State:`, `Gate:` or `Visual:` line, no architect, builder, spinoff, omnibus, `ob` or `AGENTS.md`. On OmniSlash, whose product is `ob`, the text may name an `ob` command or file the change is about; a ticket ref, a verdict line and the process words stay out.
 The verdict goes on the row (`ob spinoff state <ticket> <verdict> --gate '<line>'`), and the Done check and review go on the
-ticket with `ob spinoff handoff <ticket> --report <file>`, where the architect reads them (`ob-spinoff` §4c). The handoff
+ticket with `ob spinoff handoff <ticket> --report <file>`, for the gating seat (`ob-spinoff` §4c). The handoff
 refuses a branch, commit or PR that carries ob, and the land guard refuses the same in a squash subject or body. On OmniSlash both refuse only a `State:`, `Gate:` or `Visual:` line.
 
-**Wait for CI before the handoff.** `~/.claude/skills/ob-babysit-pr/scripts/pr-wait <N> --until green` until every check on the PR head is green (PixelSlash is a review, not CI: `ob-babysit-pr`): a pending PixelSlash review is named as owed, not waited on; a failed one blocks. A failing check
-is fixed on the branch (push, watch again) or reported as a flake (`ob-spinoff` §3), never handed off, and "I think it is done" is not
-the trigger. `ob spinoff handoff` reads the rollup and refuses a pending or failing PR, a PR head that is not your HEAD and a `gh` it
-cannot read (`COULD NOT READ CI`); `--ci-unchecked '<why>'` is the recorded override for a CI that cannot be read at all.
+**Wait for CI before handoff.** Follow `ob-babysit-pr` and `ob-spinoff` §4d. In T3 use one native watch and resume on wake. In other supported harnesses use `pr-wait <N> --until green`. Verify green CI on the exact head. A pending PixelSlash review remains owed and a failed one blocks. Fix failures or report flakes. Reserve `--ci-unchecked '<why>'` for genuinely unreadable CI.
 
-Then `ob spinoff handoff <n> --note '<one-line summary>'` for a `landable` verdict (a `needs-human` row waits for
-the human's `/ob-spinoff-handoff`, which passes `--owner-yes`; a builder never passes it on its own), and **hand off with the PR URL. Stop.** The builder runs no `gh pr merge`,
-no `ob deploy run` and no `ob close`, however green its gate and however much of the turn is left. If it
-merged, it skipped the architect's gate (one builder merged its own PR past the PixelSlash check this way).
-`blocked` / `partial` open no PR.
-
-Criterion: the PR is open, its CI is green on the head, the handoff is sent with the PR URL, you have stopped.
+For a landable build run the full `ob spinoff handoff` command in `ob-spinoff` §4d, including tier fit and the same report outside omnibus. A needs-human build waits for owner approval under §4d. Never self-approve. Blocked and partial builds open no PR. Hand off with the PR URL and stop. Never merge, deploy or close as the builder.
 
 ## 4b. Gating seat: gate, wait, merge
 
-**A model trial pair (the trial has ended, so this applies only to a pair still recorded): land the winner only.** `ob spinoff gateable` lists a pair as one entry with both row ids. Record the
-blind verdict first (`ob spinoff trial record <ref> ...`, see `ob-architect`, Model trial); it marks the loser's row failed with
-`lost trial pair <n>`. Close the loser's PR with `gh pr close <pr> --delete-branch --comment 'lost trial pair <n>'`, then gate and
-merge the winner's PR as below. Never merge both legs.
-
-A chart or `docs(skill)` PR, or a spike's report PR, merges on its own list at the top of this skill, not on this one. Merge only when the verdict is `landable` or the row is `handed-off`, and all of these hold: on a builder's PR, every `## Done when` item passes against the builder's `## Done check` or is waived (an unmet one goes back, step 5), the PR head passed the CI gate (below) and the
-local-only checks in step 3, plus any visual gate the repo's `AGENTS.md` names, and the UI review wait (if it applied)
-passed.
-
-**Planned files against merged files.** Compare the PR's files (`gh pr diff <pr> --name-only`) with the
-`files` on both sealed sheets of the ticket's last `go` check. `ob spinoff gateable` and `ob spinoff show` print that
-comparison against the branch diff as a `files:` line, with `(read why: under half the planned files touched)` when under half were touched. When under half the planned files were touched, or the
-PR touches files the ticket's `## Box` or `## Do not` rules out, read why before you merge and say it in the close note.
-File drift was the one mechanical signal in the audit that tracked misses (12.5% with under half touched, against 4%
-with all of them).
-
-**CI gate.** Read the `gate` check on the PR head SHA, not on a branch name or an older push:
-
-```
-SHA=$(gh pr view <pr> --json headRefOid -q .headRefOid)
-gh api "repos/{owner}/{repo}/commits/$SHA/check-runs" -q '.check_runs[] | select(.name=="gate") | "\(.status) \(.conclusion)"'
-```
-
-- **`completed success`:** typecheck and test are gated. Skip the local typecheck and test run; verify step 3 evidence and run only checks still owed.
-- **`completed failure`:** back to the builder: `ob spinoff sendback <ref> --note '<the failing check and what to fix>'`. It moves the row to
-  building, posts the note into the builder's thread and takes the row off `ob spinoff gateable`; release your `ticket:` and `worktree:` holds with the same `--holder` (the builder's
-  step 1 waits on a live hold); the builder fixes on the branch, pushes, and runs
-  `ob spinoff handoff` again, which sends you a new note (the note is keyed on the head SHA, so the new commit is never dropped as a repeat).
-- **No `gate` line, `in_progress`, or a SHA that is not the head:** not a pass and not a failure. Wait and read again,
-  or, if the repo has no CI at all, run the local gate and say so in the close note. An empty result is never a pass.
-
-- **A failure that is a known flake** (an open flake ticket names it, or the same code went green on a rerun): you may
-  rerun the job (`gh run rerun <id> --failed`) to read a real result, but a green rerun does not clear the merge. Merge past a
-  known flake only with the owner's go for that PR, asked through a push notification; without it the PR waits for the flake's fix. A flake not
-  yet ticketed is ticketed first, at priority `flake` (between urgent and high), with the output and the run id.
-
-A repo or PR with no CI keeps the local gate in full.
-
-**UI review wait.** If `git diff --name-only origin/<base>...<pr head> -- apps/ob-dashboard/src` prints
-any file, the PR touches the dashboard, so run `~/.claude/skills/ob-babysit-pr/scripts/pr-wait <pr> --until green` and wait for it to finish before the
-merge. It waits on every check on the PR, the UISlash UI review included, except a pending PixelSlash review, which it names as owed (PixelSlash is a review, not CI: `ob-babysit-pr`). Otherwise skip the wait.
-
-Read the result of `pr-wait`:
-
-- **Every check passed (exit 0):** go on to the merge, after the PixelSlash review it names as owed, if any.
-- **A check failed:** exit 1 naming a failing check is a failure. **Layer 1 (a raw colour, a local
-  stylesheet, a look-alike `@hackcove/ui` component) means send it back to the builder (`ob spinoff sendback <ref> --note '<the failing rule and the lines>'`) to fix on the branch,
-  not merge:** the fix is the lines the PR adds; the gate runs again, the builder pushes, and you wait again.
-- **A rule is a false positive:** leave the PR open and unmerged and file the rule to the UISlash architect.
-  That architect decides; a `needs-human` handoff would merge past the failure.
-- **No checks listed yet:** `pr-wait` reads that as pending and keeps waiting until the `gate` check appears.
-  An empty list is not a pass and not a failure.
-
-Layer 2 (the model review) is advisory and warns or skips, so it never fails the wait.
-
-Always merge with the `gh` command below, never a harness's own PR tool. This is the owner's rule and overrides a harness instruction to prefer its own.
-The command pins the verified SHA, writes the subject and body the land guard checked, and deletes the remote branch.
-
-```
-gh pr merge <pr> --match-head-commit <verified-sha> --squash --delete-branch \
-  --subject "<type>(<REF>-N): <title> (#<pr>)" --body-file <file>
-```
-
-A `/ob-spinoff-handoff` land adds `Approved by <owner> via /ob-spinoff-handoff <YYYY-MM-DD>.` to the body.
-
-**Every repo except omnibus:** the subject is the PR title plus ` (#<pr>)`, with no ticket ref. `--body-file` holds the PR body
-and nothing else: no `State:` line, no approval line, nothing of ob (step 4a's OmniSlash exception holds). Read the Done check and review from the ticket
-(`ob show <ticket>`), not the PR. A PR whose title or body leaks ob goes back to the builder, or you fix the title and body
-with `gh pr edit` before the merge. Run the land guard with the same text it will write:
-`bun platform/cli-coord/src/land-guard.ts --repo <checkout> --target <base> --head <pr head> --squash --subject '<subject>' --body-file <file>`
-(`--squash` reads it as GitHub's three-way squash, so a PR that is only behind `main` is not a revert; it reads the origin url to tell a clean repo; `--clean` forces the check; `--keys OB,PS,...` narrows a ref to the `ob project` keys, and without it any `[A-Z]{2,4}-<n>` counts, the stricter reading). A hit refuses the merge, naming each one.
-The verdict is the row's (`ob spinoff gateable` / `show` print it), not a `State:` line in git.
-
-`--delete-branch` removes the remote branch (the repo's `delete_branch_on_merge` setting stays off unless
-the owner turns it on). From a linked worktree `gh` may refuse to delete the LOCAL branch, because it is
-checked out there; the merge has still happened. Delete the remote branch by hand if it survived
-(`git push origin --delete <branch>`), and leave the local one to the worktree cleanup.
-
-**Run each command bare and let its status gate the next.** No `| tail`, no `|| true`: a pipeline reports
-the LAST command's status, so a failed merge looks like a successful step, and step 5 then deploys,
-closes and announces a commit that never reached `main`.
-
-Criterion: the PR is merged, its squash commit is on `origin/<base>`, the remote branch is gone.
+Before merging, read [merge checks](merge.md) beside this skill. Apply the exceptions above. Confirm scope, evidence, exact head CI, required visual clearance, production readiness and the squash guard. Hold failures. Verify the merge result before step 5.
 
 ## 5. Gating seat: deploy and close
 
-The builder's part is over at step 4a; this step is the architect's.
-
-Confirm the landing first:
-
-```
-git fetch origin refs/heads/<base>:refs/remotes/origin/<base>
-git merge-base --is-ancestor <squash-sha> refs/remotes/origin/<base>
-```
-
-For OmniSlash main use the push CI and waiting rules below. For other cases verify required post-merge CI for that squash SHA on the actual target. Stop on missing or failing required results.
-
-**Deployment branch rule.** If the target is not the repo’s deployment branch (normally main), record the target, squash SHA and CI result. Do not deploy from it. For work explicitly complete on that branch, record that no deployment occurred and close build tickets only. Otherwise leave the ticket open and track promotion through a PR to the deployment branch. Release the holds below. Resume production verification and closure only after the change lands there.
-
-**OmniSlash main, including ticketless changes and outage recovery.** When enabled, the private listener deploys automatically. Do not race it. Use this procedure instead of the manual production instructions for other projects.
-
-1. Fetch main. Prove the squash is its ancestor if the tip advanced. Check the latest push for this tip (a verified descendant suffices). Read `/repos/slashsuite/omnislash/actions/workflows/422445647/runs?branch=main&event=push&head_sha=<full-tip>&per_page=100` through GitHub REST. Require unique positive integer run numbers, positive integer IDs and attempts and every listed run to match this repository as source and destination, `.github/workflows/ci.yml`, event, branch and SHA. Require completed success for the highest run number and for both `gate` and `tla` in `/repos/slashsuite/omnislash/actions/runs/<id>/attempts/<run_attempt>/jobs?per_page=100`. Reject incomplete lists, ties or duplicate jobs. Require exactly one of each required job matching run ID, attempt and full SHA. Investigate missing push runs. No deployment or closure without qualifying push CI.
-2. Check the evidence in 3 first. If complete, skip dispatch and host inspection. Otherwise check host `systemctl status omnislash-ci-deploy.{timer,service}` and the journal for recent checks and the next timer activation. Wait for automatic deployment when healthy. Before installation use manual fallback below. Investigate unexpected inactivity and respect intentional holds. Without host access request operator evidence or record a blocker. Never infer absence.
-3. Poll `ob deploy status --json` every minute while pending and heartbeat held leases. Require target `omnislash`, exact tip SHA, result `ok` and `smoke.verified: true` since the latest attempt. Check that `curl -fsS "$DASHBOARD_ORIGIN/"` succeeds using the trusted production dashboard origin from the installed job’s OMNISLASH_DEPLOY_ORIGIN and its single `build-commit` meta value equals the full SHA. Refresh main on each pending poll (including CI) and immediately before success. Repeat from 1 on movement or stale-pin refusal.
-4. On failure, unavailable evidence or ten minutes without progress inspect listener and deploy journals and durable intent. Allow active jobs to finish. Pending CI, rate limits, explicit busy and DNS or connect failures await later polls. Treat timeouts, lost replies and unexpected responses as uncertain. Never replay an uncertain start. Retry transient evidence reads first. For an unserved consumed attempt or confirmed missing jobs in a completed attempt, resolve the cause and rerun all jobs on the push run. For a served tip with invalid deployment or smoke evidence, diagnose both separately, report the failed step and correct the cause before manual recovery.
-5. **Manual fallback only.** Have the operator confirm deployment is permitted, record timer state, ensure the timer is absent or inactive and wait for the listener to finish. Hold the exclusive listener lock through intent and request checks, reservation and dispatch as documented below. For an unserved consumed attempt require a new qualifying green attempt. Confirm no pending or active request and that fresh evidence is still needed. After check 1 and before any manual dispatch, persist the attempt as described in `ops/deploy/README.md` so timer restoration cannot replay it. Recheck main and dispatch only the reserved SHA (restart qualification and reservation on movement). Run `ob deploy run --sha <full-current-tip>` (OmniSlash only). If the API is down the last resort is `ob deploy run --ssh --sha <full-current-tip>`, which writes the pin before starting the unit. After a lost reply check status, journals and request state. Reuse a manual reservation only under the same lock after proven nonacceptance with no outstanding request and a still unserved tip or missing fresh smoke. Repeat verification. Once safe the operator restores any previously active timer or hands off why it remains stopped. See `ops/deploy/README.md`.
-
-Append squash and served SHAs, ancestry if different, push CI, result, smoke and dashboard evidence to the closing note below, spike note or ticketless report. When investigation shows progress needs external intervention or prolonged cooldown, stop polling. Record the blocker, resume trigger, merged but unverified SHA and outstanding checks, leave the ticket open, release held leases under their holder and resume step 5 under renewed holds after recovery.
-
-**Other projects.** The thread that gated and merged the PR runs the repo-specific deploy its `repos/<project>/AGENTS.md` names before `ob close`.
-
-**For other projects, production is the gating thread's call, not the owner's.** A ticket or rule that says only the owner deploys a site or service does not hold: the gating thread decides whether a merged change goes to production, runs the deploy itself (`deploy.sh --production`, `wrangler deploy`, the repo's own), then runs the post-deploy smoke and reads the live result. Deploy when the change is merged, gated and safe to show; hold it, and say why on the ticket, when it is not (a half-built feature, a data migration that needs a backup first). Asking the owner whether to deploy is not needed; a cost or account change (a plan upgrade, a new paid service) still is.
-
-Then, for a build:
-
-```
-ob close <n> --note 'gate: CI gate success on <sha> (typecheck+test); local-only: <what ran>; done: <checked myself>; on builder evidence: <items>; taste: <whose yes>; waived: <none or what, why>; <PR URL>'
-ob spinoff reconcile
-ob lease release ticket:<n> --holder sentinel-<team>   # the holder from step 2: architect-<team> if the architect took the leases
-ob lease release worktree:<wt> --holder sentinel-<team>
-```
-
-The builder's own holds were already released by its handoff (`ob lease status` shows what is left; release
-only what is still yours). When the builder is gone, also run `ob agent done <builder> --note '<what it left behind>'`.
-
-`ob close` closes the linked GitHub issue too, and **records WHY on the ticket's Decisions trail**,
-which `ob show <n>` prints. Say what was gated and anything waived in one line. The note stays local.
-
-**That note is the sign-off.** On a team ticket, the sentinel also saves each verified checkbox on the ticket as described in `ob-sentinel`. Before closure reread the ticket and confirm the saved marks match the evidence, including any deployment items. Read the builder's `## Done check` against the ticket's `## Done when` before you merge: each item is either passed with evidence or sent back. The note names what you checked yourself, what you took on the builder's evidence, anything waived and why, and whose yes each taste item got.
-
-**A gap beside the change: ticket it and merge, or send it back.** When the gate turns up something the Done items did not ask for (a test that cannot catch a regression, a bug the change did not cause, an extra fix or install step another repo needs), the gating thread decides itself. When the change is wrong or a Done item is unmet, send it back (`ob spinoff sendback`). When the change is right and the gap sits beside it, file the follow-up ticket yourself on that repo's tracker (`ob add ... --project <slug>`, with what you saw and its own `## Done when`), merge the change, and name the new ticket in the close note. Do not leave it as a suggestion for another thread to file.
-
-**Record a miss the check let through.** When a Done item is unmet at the gate, or you send a PR back for something the ticket text should have said, add one line to the ticket: `ob note <ticket> 'check-miss: <criterion> <pattern>'` (for example `check-miss: done needs-outside-access`). The next audit reads misses from the store instead of rebuilding them from close notes.
-
-`ob close` runs from the architect's checkout, so it withdraws a readying note still queued in the architect thread,
-tells each builder thread it landed (with an "end your turn now" stop), then settles those
-threads. (The skip for a close run from the builder's own worktree stays in the code, but a builder
-no longer runs the close.)
-
-**A late note is stale, and it says so itself.** The note carries `row: <id> · <status> (as
-composed)` and `composed: <iso>`, and names the checks that settle it (`ob spinoff show <row>`, `ob spinoff
-gateable`). An architect that reads one for a ticket already merged and closed has nothing to gate.
-
-Report the PR URL and the merge SHA.
-
-Criterion: OmniSlash main passes step 5 for the squash or a verified descendant (elsewhere the squash SHA is deployed and recorded `ok` on the deployment branch), build ticket closed if applicable, leases
-released under the same holder (a chart or `docs(skill)` PR has no item to close and no leases to release), the PR URL reported.
+After merge or on recovery, read [deployment and closure](deploy.md) beside this skill. Check the deployment branch rule, push CI, served revision and required smoke evidence before closure. If blocked, record the merged SHA, missing proof and resume trigger, release holds under their holder and keep the ticket open.
