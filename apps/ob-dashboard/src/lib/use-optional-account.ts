@@ -1,29 +1,38 @@
 import { useEffect, useState } from "react";
-import { getJasperSession } from "../server/jasper/session.ts";
+import { getOptionalAccount } from "../server/jasper/session.ts";
+
+type Result = Awaited<ReturnType<typeof getOptionalAccount>> | "error";
 
 export function useOptionalAccount(pathname: string) {
   const projects = /^\/projects(?:\/|$)/.test(pathname);
-  const [account, setAccount] = useState<{ pathname: string; person: Awaited<ReturnType<typeof getJasperSession>> }>();
+  const [attempt, setAttempt] = useState(0);
+  const [account, setAccount] = useState<{ pathname: string; result: Result }>();
   useEffect(() => {
     if (projects) return;
-    let active = true;
     const controller = new AbortController();
     const timeout = setTimeout(() => {
-      active = false;
       controller.abort();
-      setAccount({ pathname, person: null });
+      setAccount({ pathname, result: "error" });
     }, 8000);
-    void getJasperSession({ signal: controller.signal }).catch(() => null).then(value => {
+    function finish(result: Result) {
       clearTimeout(timeout);
-      if (active) setAccount({ pathname, person: value });
-    });
+      if (!controller.signal.aborted) setAccount({ pathname, result });
+    }
+    void getOptionalAccount({ signal: controller.signal }).then(finish, () => finish("error"));
     return () => {
-      active = false;
       clearTimeout(timeout);
       controller.abort();
       setAccount(undefined);
     };
-  }, [projects, pathname]);
-  if (projects) return null;
-  return account?.pathname === pathname ? account.person : undefined;
+  }, [projects, pathname, attempt]);
+
+  const result = account?.pathname === pathname ? account.result : undefined;
+  if (result === "error") return {
+    session: undefined,
+    retry: () => {
+      setAccount(undefined);
+      setAttempt(value => value + 1);
+    },
+  };
+  return { session: result };
 }

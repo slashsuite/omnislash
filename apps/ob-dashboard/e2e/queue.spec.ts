@@ -253,3 +253,21 @@ async function refOf(title: string): Promise<string | undefined> {
     .find((l) => l.split("\t")[3]?.replace(/\s+·.*$/, "").trim() === title);
   return line?.split("\t")[0];
 }
+
+test("a phone can retry and sign in from Queue with Menu closed", async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route("**/_serverFn/**", route => route.abort());
+  await openPage(page, "/queue");
+  const main = page.getByRole("main");
+  const retry = main.getByRole("button", { name: "Retry", exact: true });
+  await expect(retry).toBeInViewport({ ratio: 1 });
+  await page.unroute("**/_serverFn/**");
+  if (info.project.name === "phone") await retry.tap();
+  else await retry.press("Enter");
+  await expect(main.getByText("Signed out", { exact: true })).toBeVisible();
+  const signIn = main.getByRole("link", { name: "Sign in", exact: true });
+  if (info.project.name === "phone") await signIn.tap();
+  else await signIn.press("Enter");
+  await expect(page).toHaveURL("/projects/sign-in");
+  await expect(page.getByRole("banner")).toHaveCount(0);
+});

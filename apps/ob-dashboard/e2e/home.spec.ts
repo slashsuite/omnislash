@@ -17,9 +17,9 @@ const drawer = (page: Page) => page.getByRole("dialog");
 test.beforeEach(() => reseed());
 
 // The ob-frame test checks every page's marking; this checks the nav a person sees, phone Menu included.
-const PAGES = ["Home", "Today’s Focus", "Queue", "Timeline", "Alerts", "Overview", "All projects", "My work", "Steering", "New request", "Tokens", "Models", "Machine", "Schedules"];
+const PAGES = ["Home", "Today’s Focus", "Queue", "Timeline", "Alerts", "Overview", "All projects", "My work", "Steering", "New request"];
 
-test("the sidebar lists every page and marks the current one", async ({ page }, info) => {
+test("the sidebar lists Work and Projects and marks the current one", async ({ page }, info) => {
   await openPage(page, "/alerts");
   const nav = await pagesNav(page, info);
   await expect(nav.locator("details")).toHaveCount(0);
@@ -35,11 +35,13 @@ test("selecting a team in the sidebar carries ?team= across page navigation", as
   await expect(page).toHaveURL(new RegExp(`team=${GROUP_TEAM.name}`));
 
   const nav = await pagesNav(page, info);
+  await nav.getByRole("button", { name: /^Account / }).click();
   await nav.getByRole("link", { name: "Tokens", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/tokens\\?team=${GROUP_TEAM.name}`));
   await expectTeam(page, GROUP_TEAM.name);
 
   const nav2 = await pagesNav(page, info);
+  await nav2.getByRole("button", { name: /^Account / }).click();
   await nav2.getByRole("link", { name: "Models", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/models\\?team=${GROUP_TEAM.name}`));
   await expectTeam(page, GROUP_TEAM.name);
@@ -136,8 +138,18 @@ test("Home renders when optional account details are unavailable", async ({ page
   await page.route("**/_serverFn/**", route => route.abort());
   await openPage(page, "/");
   await expect(card(page, "Focus")).toBeVisible();
+  if (info.project.name === "phone") {
+    await expect(page.getByRole("main").getByText("Account check failed")).toBeVisible();
+  }
   const nav = await pagesNav(page, info);
+  await nav.getByRole("button", { name: "Account Lookup failed · Retry" }).click();
   await expect(nav.getByRole("link", { name: "All projects" })).toHaveAttribute("href", "/projects");
+  await expect(nav.getByRole("link", { name: "Machine" })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Sign in" })).toHaveCount(0);
+  await expect(nav.getByText("We couldn’t check your account.")).toBeVisible();
+  await page.unroute("**/_serverFn/**");
+  await nav.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(nav.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/projects/sign-in");
   await expect(nav.getByRole("radio", { name: "Test" })).toHaveCount(0);
 });
 

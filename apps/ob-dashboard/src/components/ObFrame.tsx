@@ -1,11 +1,11 @@
 import { useMatches, useNavigate, useRouterState } from "@tanstack/react-router";
-import { AppShell, AppShellBrand, LinkProvider, type LinkAdapterProps, Pill, Select } from "@slashsuite/ui-react";
+import { AppShell, AppShellBrand, Caption, Cluster, LinkProvider, type LinkAdapterProps, Pill, Select, Text } from "@slashsuite/ui-react";
 import { createContext, useContext, type ChangeEvent, type ReactNode, useEffect, useSyncExternalStore } from "react";
 import { LiveBadge } from "../../../../platform/dashboard-kit/src/components/LiveBadge.tsx";
 import type { ProjectGroup } from "../../../../platform/dashboard-kit/src/server/groups.ts";
 import { useTestWorkspace } from "../lib/use-test-workspace.ts";
 import { AlertBell } from "./AlertBell.tsx";
-import { ProjectAccount, projectLinks, WorkspaceSwitch } from "./jasper/JasperSidebar.tsx";
+import { MobileAccount, ProjectAccount, projectLinks, WorkspaceSwitch } from "./jasper/JasperSidebar.tsx";
 
 const FOCUS_PATH = "/focus";
 const WORK = ["Home", "Queue", "Timeline", "Alerts", "Overview"];
@@ -59,16 +59,18 @@ function usePreference(key: string) {
 
 type Session = Parameters<typeof ProjectAccount>[0]["person"] & { personId: number };
 
-export function ObFrame({ children, groups, session }: {
+export function ObFrame({ children, groups, session, retry }: {
   children: ReactNode;
   groups?: ProjectGroup[] | null;
+  retry?: (() => void) | undefined;
   session?: Session | null | undefined;
 }) {
   const { pathname, searchStr } = useRouterState({ select: s => s.location });
   const projects = /^\/projects(?:\/|$)/.test(pathname);
   const filtered = pathname === "/" || [...WORK, ...SETTINGS].some(label => pathname === "/" + label.toLowerCase());
   const focusPage = pathname === FOCUS_PATH;
-  const queryTeam = filtered || focusPage ? new URLSearchParams(searchStr).get("team") ?? undefined : undefined;
+  const showTeam = filtered || focusPage;
+  const queryTeam = showTeam ? new URLSearchParams(searchStr).get("team") ?? undefined : undefined;
   const saved = usePreference("dashboard.team");
   const team = queryTeam ?? (focusPage ? ALL_TEAMS : saved ?? ALL_TEAMS);
   const group = groups?.find(g => g.id === team);
@@ -115,7 +117,11 @@ export function ObFrame({ children, groups, session }: {
     const path = label === "Home" ? "/" : "/" + label.toLowerCase();
     return { label, href: withTeam(path, navigationTeam), selected: pathname === path };
   }
-  const projectsHref = !projects && session === undefined ? undefined : projectTest ? "/projects/test" : "/projects";
+  const settings = SETTINGS.map(page);
+  const activeSetting = settings.find(item => item.selected);
+  const settingsLabel = activeSetting ? `Settings · ${activeSetting.label}` : "Settings";
+  const pendingWorkspace = !projects && ((session === undefined && !retry) || (staff && remembered === undefined));
+  const projectsHref = pendingWorkspace ? undefined : projectTest ? "/projects/test" : "/projects";
   return (
     <ProjectsHref.Provider value={projectsHref}>
       <LinkProvider link={DashboardLink}>
@@ -130,18 +136,30 @@ export function ObFrame({ children, groups, session }: {
             <LiveBadge />
           </>}
           sidenavHeader={
-            <Select aria-label="Team" width="full" size="md" value={selectedTeam} onChange={onTeamChange}
+            <Select aria-label="Team" width="full" size={{ base: "md", md: "sm" }} value={selectedTeam} onChange={onTeamChange}
               items={[{ value: ALL_TEAMS, label: "All teams" }, ...teams]} />
           }
           sidenav={[
             { label: "Work", items: [page("Home"), { label: "Today’s Focus", href: FOCUS_PATH, selected: focusPage }, ...WORK.slice(1).map(page)] },
-            { label: "Projects", control: workspace && <WorkspaceSwitch {...workspace} />,
+            { label: "Projects", mark: workspace && <WorkspaceSwitch {...workspace} />,
               items: projectLinks(workspace ?? { path: pathname, test: false }) },
-            { label: "Settings", placement: "end", items: SETTINGS.map(page) },
           ]}
-          sidenavFooter={person && <ProjectAccount person={person} />}
+          sidenavFooter={<>
+            <Cluster gap="xs">
+              {person ? <Text strong>{settingsLabel}</Text> : (
+                <Caption>{retry && activeSetting ? activeSetting.label : settingsLabel}</Caption>
+              )}
+              {retry && <Pill tone="warn" icon="alert">Account error</Pill>}
+            </Cluster>
+            <ProjectAccount person={person} retry={retry} settings={{ label: "Settings", items: settings }} />
+          </>}
         >
-          {(filtered || focusPage) && <p className="pb-4 text-sm wrap-anywhere lg:hidden">{teamLabel}</p>}
+          <div className="pb-4 text-sm wrap-anywhere lg:hidden">
+            <Cluster gap="xs" justify={showTeam ? "between" : "end"}>
+              {showTeam && <Caption>{teamLabel}</Caption>}
+              <MobileAccount person={person} retry={retry} />
+            </Cluster>
+          </div>
           <DashboardTeam.Provider value={selectedTeam}>
             {projects || pathname === "/machine" ? children : <div className="max-w-[70rem]">{children}</div>}
           </DashboardTeam.Provider>

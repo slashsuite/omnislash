@@ -96,7 +96,7 @@ test("navigate Jasper pages, switch workspaces and sign out", async ({ page, con
       }
       await capture();
       await unfold();
-      if (name === "My work") await expect(menu.getByText(/^Staff/)).toBeVisible();
+      if (name === "My work") await expect(menu.getByRole("button", { name: /^Account Staff / })).toBeVisible();
       for (const [label, href] of Object.entries(pages)) await expect(link(label)).toHaveAttribute("href", href);
       await expect(menu.locator('a[aria-current="page"]')).toHaveCount(1);
       await expect(link(current)).toHaveAttribute("aria-current", "page");
@@ -117,6 +117,7 @@ test("navigate Jasper pages, switch workspaces and sign out", async ({ page, con
   await page.route("**/projects/auth/sign-out", route =>
     route.fulfill({ status: 303, headers: { Location: "/projects/sign-in" } }));
   const post = page.waitForRequest("**/projects/auth/sign-out");
+  await menu.getByRole("button", { name: /^Account Staff / }).click();
   await menu.getByRole("button", { name: "Sign out" }).click();
   expect((await post).method()).toBe("POST");
   await expect(page).toHaveURL("/projects/sign-in");
@@ -198,26 +199,38 @@ test("team and Test survive a trip between Queue and My work", async ({ page, co
   await expect(link("All projects")).toHaveAttribute("href", "/projects/test");
 });
 
-test("Settings and Sign out stay at the bottom of the sidebar", async ({ page, context }, info) => {
+test("the account footer opens Settings and returns focus on dismissal", async ({ page, context }, info) => {
   await context.addCookies([{ name: "jasper_session", value: "intake-token", url: BASE_URL, httpOnly: true }]);
   const phone = info.project.name === "phone";
-  await page.setViewportSize({ width: phone ? 390 : 1440, height: phone ? 844 : 1100 });
-  await openPage(page, "/");
+  await page.setViewportSize(phone ? { width: 390, height: 844 } : { width: 1024, height: 600 });
+  await openPage(page, "/tokens");
   const menu = await pagesNav(page, info);
-  const settings = menu.getByRole("navigation", { name: "Settings" });
-  await expect(settings.getByRole("link")).toHaveText(["Tokens", "Models", "Machine", "Schedules"]);
-  const signOut = menu.getByRole("button", { name: "Sign out" });
-  await expect(signOut).toBeInViewport({ ratio: 1 });
-  const bottom = await signOut.evaluate(el => innerHeight - el.getBoundingClientRect().bottom);
-  expect(bottom).toBeLessThan(32);
-  if (!phone) {
-    expect(await signOut.evaluate(el => el.getBoundingClientRect().left)).toBeLessThan(64);
-    expect(await settings.evaluate(el => el.getBoundingClientRect().top)).toBeGreaterThan(650);
-    await page.setViewportSize({ width: 1024, height: 600 });
-    await expect(signOut).toBeInViewport({ ratio: 1 });
-    await settings.getByRole("link", { name: "Schedules" }).scrollIntoViewIfNeeded();
-    await expect(signOut).toBeInViewport({ ratio: 1 });
-  }
+  const trigger = menu.getByRole("button", { name: "Account Staff staff@example.test, Settings, Tokens" });
+  await expect(trigger).toBeInViewport({ ratio: 1 });
+  await expect(menu.getByText("Settings · Tokens")).toBeVisible();
+  const request = menu.getByRole("link", { name: "New request" });
+  await expect(request).toBeInViewport({ ratio: 1 });
+  const panel = menu.getByRole("dialog", { name: "Account" });
+  if (phone) await trigger.tap();
+  else await trigger.press("Enter");
+  await expect(panel).toBeFocused();
+  await expect(panel.getByRole("link")).toHaveText(["Tokens", "Models", "Machine", "Schedules"]);
+  await expect(panel.getByRole("link", { name: "Tokens" })).toHaveAttribute("aria-current", "page");
+  await expect(panel.getByRole("button", { name: "Sign out" })).toBeInViewport({ ratio: 1 });
+  if (phone) await panel.getByRole("button", { name: "Close account" }).tap();
+  else await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await request.click();
+  await expect(page).toHaveURL("/projects/requests/new");
+  await context.clearCookies();
+  await openPage(page, "/queue");
+  const guest = await pagesNav(page, info);
+  await guest.getByRole("button", { name: "Account Signed out · Sign in" }).click();
+  await expect(guest.getByRole("button", { name: "Sign out" })).toHaveCount(0);
+  await guest.getByRole("link", { name: "Sign in" }).click();
+  await expect(page).toHaveURL("/projects/sign-in");
+  await expect(page.getByRole("banner")).toHaveCount(0);
 });
 
 test("the workspace follows staff identity while the team survives Projects", async ({ page, context }, info) => {
@@ -253,7 +266,7 @@ test("keyboard users can skip navigation and reopen Menu on the active setting",
   for (const key of ["Enter", "Escape"]) {
     await page.keyboard.press("Enter");
     await expect(page.getByRole("button", { name: "Close", exact: true })).toBeFocused();
-    await expect(pageMenu(page).getByRole("link", { name: "Schedules", exact: true })).toBeInViewport();
+    await expect(pageMenu(page).getByRole("button", { name: /, Settings, Schedules$/ })).toBeInViewport();
     await page.keyboard.press(key);
     await expect(menu).toHaveAttribute("aria-expanded", "false");
     await expect(menu).toBeFocused();

@@ -56,10 +56,10 @@ function RootDocument({ children }: { children: React.ReactNode }) {
 function RootLayout() {
   const data = Route.useLoaderData();
   const pathname = useLocation({ select: location => location.pathname });
-  const session = useOptionalAccount(pathname);
+  const account = useOptionalAccount(pathname);
   if (isSignIn(pathname)) return <Outlet />;
   return (
-    <ObFrame groups={data ?? null} session={session}>
+    <ObFrame groups={data ?? null} {...account}>
       <Outlet />
     </ObFrame>
   );

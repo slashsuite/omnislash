@@ -26,8 +26,9 @@ for (const workspace of ["live", "test"]) {
     await signIn(pm);
     await openPage(page, path);
     const menu = await pagesNav(page, info);
-    await expect(menu.getByText(`${pm}@example.test`)).toBeVisible();
+    await menu.getByRole("button", { name: new RegExp("^Account .*" + pm + "@example") }).click();
     await expect(menu.getByText("Role: Project Manager")).toBeVisible();
+    await menu.getByRole("button", { name: "Close account" }).click();
     if (phone) await page.keyboard.press("Escape");
     await expect(page.getByRole("main").getByText(`${pm}@example.test`)).toHaveCount(0);
     await expect(page.getByRole("main").getByText("Role: Project Manager")).toHaveCount(0);
@@ -61,7 +62,7 @@ for (const workspace of ["live", "test"]) {
     await signIn(viewer);
     await page.reload();
     await pagesNav(page, info);
-    await expect(menu.getByText(`${viewer}@example.test`)).toBeVisible();
+    await expect(menu.getByRole("button", { name: new RegExp("^Account .*" + viewer + "@example") })).toBeVisible();
     if (phone) await page.keyboard.press("Escape");
     await expect(page.getByRole("main").getByText(`${viewer}@example.test`)).toHaveCount(0);
     await expect(page.getByRole("main").getByText("No open checks assigned to you.")).toBeVisible();
