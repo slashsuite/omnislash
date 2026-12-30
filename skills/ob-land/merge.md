@@ -5,7 +5,7 @@ blind verdict first (`ob spinoff trial record <ref> ...`, see `ob-architect`, Mo
 `lost trial pair <n>`. Close the loser's PR with `gh pr close <pr> --delete-branch --comment 'lost trial pair <n>'`, then gate and
 merge the winner's PR as below. Never merge both legs.
 
-A chart or `docs(skill)` PR, or a spike's report PR, merges on its own list in SKILL.md, not on this one. Merge only when the verdict is `landable` or the row is `handed-off`, and all of these hold: on a builder's PR, every `## Done when` item passes against the builder's `## Done check` or is waived (send unmet items back before merge), the PR head passed the CI gate (below) and the
+A chart or `docs(skill)` PR, or a spike's report PR, merges on its own list in SKILL.md, not on this one. For ordinary builds require a `handed-off` row with either `landable` or verified lead approval for this exact `needs-human` revision. Only [Sentinel recovery](holds.md) may stamp a missing handoff on explicit direction from the lead for an inactive Builder with both holds absent and no work in flight. Confirm the handoff before gating. Merge only when all of these hold: on a builder's PR, every `## Done when` item passes against the builder's `## Done check` or is waived (send unmet items back before merge), the PR head passed the CI gate (below) and the
 local-only checks in step 3, plus any visual gate the repo's `AGENTS.md` names, and the UI review wait (if it applied)
 passed.
 
