@@ -33,13 +33,25 @@ function audit(s: Store, ts: string, actor: string, action: string, { id, target
   });
 }
 
+type ExpiryScope = "all" | { id: string } | { target: string };
+
+function matchesTarget(h: Store["t"]["heldInput"], target: string) {
+  const prefix = target + ":";
+  return or(eq(h.target, target), sql`substr(${h.target}, 1, length(${prefix})) = ${prefix}`);
+}
+
 export function purgeExpiredHolds(db: Db, now: string) {
+  return expireHolds(db, now, "all");
+}
+
+function expireHolds(db: Db, now: string, scope: ExpiryScope) {
   return asStore(db).txn("expire holds", async (s) => {
     const h = s.t.heldInput;
+    const filter = scope === "all" ? undefined : "id" in scope ? eq(h.id, scope.id) : matchesTarget(h, scope.target);
     const rows = await s.q
       .update(h)
       .set({ state: "purged", body: null, decided_by: "expiry", decided_at: now })
-      .where(and(eq(h.state, "held"), lte(h.expires_at, now)))
+      .where(and(eq(h.state, "held"), lte(h.expires_at, now), filter))
       .returning({ id: h.id, target: h.target, kind: h.kind });
     for (const row of rows) await audit(s, now, "expiry", "expired", row);
     return rows.length;
@@ -47,16 +59,16 @@ export function purgeExpiredHolds(db: Db, now: string) {
 }
 
 // Commit expiry independently so a later refusal cannot restore an expired body.
-async function afterExpiry<T>(db: Db, name: string, run: (s: Store) => Promise<T>) {
+async function afterExpiry<T>(db: Db, scope: ExpiryScope, name: string, run: (s: Store) => Promise<T>) {
   const store = asStore(db);
-  await purgeExpiredHolds(store, nowIso());
+  await expireHolds(store, nowIso(), scope);
   return store.txn(name, run);
 }
 
 // target is built from trusted record keys, never from the submitted text.
 export function screenInput(db: Db, { text, target, by }: { text: string; target: string; by: string },
   checkEligibility?: (s: Store) => Promise<void>) {
-  return afterExpiry(db, "screen input", async (s) => {
+  return afterExpiry(db, { target }, "screen input", async (s) => {
     await checkEligibility?.(s);
     const finding = checkContent(text);
     if (finding.verdict === "pass") return finding;
@@ -89,20 +101,19 @@ function authorize(actor: HoldActor, action: "list" | "read" | "decide") {
 
 /** Check the record and its field targets without reading held content. */
 export function hasOpenHold(store: Store, target: string) {
-  return afterExpiry(store, "check open hold", async s => {
+  return afterExpiry(store, { target }, "check open hold", async s => {
     const h = s.t.heldInput;
-    const prefix = target + ":";
     const [match] = await s.q.select({ found: sql`1` }).from(h).where(and(
       eq(h.state, "held"),
-      or(eq(h.target, target), sql`substr(${h.target}, 1, length(${prefix})) = ${prefix}`),
+      matchesTarget(h, target),
     )).limit(1);
     return !!match;
   });
 }
 
-export function listHolds(db: Db, actor: HoldActor) {
-  return afterExpiry(db, "list holds", async (s) => {
-    authorize(actor, "list");
+export async function listHolds(db: Db, actor: HoldActor) {
+  authorize(actor, "list");
+  return afterExpiry(db, "all", "list holds", async (s) => {
     const h = s.t.heldInput;
     return await s.q
       .select({
@@ -119,7 +130,7 @@ export function listHolds(db: Db, actor: HoldActor) {
 }
 
 export function readHold(db: Db, id: string, actor: HoldActor) {
-  return afterExpiry(db, "read hold", async (s) => {
+  return afterExpiry(db, { id }, "read hold", async (s) => {
     authorize(actor, "read");
     const h = s.t.heldInput;
     const [row] = await s.q.select().from(h).where(eq(h.id, id));
@@ -134,7 +145,7 @@ type Apply = (text: string, target: string, s: Store) => Promise<void>;
 
 function decide(db: Db, id: string, actor: HoldActor, apply?: Apply) {
   const state = apply ? "released" : "purged";
-  return afterExpiry(db, "decide hold", async (s) => {
+  return afterExpiry(db, { id }, "decide hold", async (s) => {
     authorize(actor, "decide");
     const h = s.t.heldInput;
     const ts = nowIso();
