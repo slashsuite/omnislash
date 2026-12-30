@@ -25,6 +25,8 @@ export function withSigninOwnership<T>(store: Store, body: (q: Query) => Promise
   type Pg = Query & { execute(statement: SQL): Promise<unknown> };
   const pg = store.q as unknown as { transaction(fn: (q: Pg) => Promise<T>): Promise<T> };
   return pg.transaction(async q => {
+    // A repeatable-read snapshot taken by set_config would predate the lock wait.
+    await q.execute(sql`set transaction isolation level read committed`);
     const timeout = timeoutFromEnv("OMNISLASH_STORE_TIMEOUT_MS", 30_000);
     await q.select({ timeout: sql`value` }).from(sql`set_config('statement_timeout', ${timeout + "ms"}, true) as value`);
     // Lock in one order before either lookup, including for absent subjects.

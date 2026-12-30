@@ -228,11 +228,13 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
       const first = i % 2 ? attempt.confirm() : undefined;
       const enrollment = enroll();
       const [link, login] = await Promise.allSettled([first ?? attempt.confirm(), enrollment]);
-      expect(link.status).not.toBe(login.status);
       if (login.status === "fulfilled") {
+        if (link.status !== "rejected") throw new Error("Both claims succeeded");
+        expect(link.reason.message).toBe("Invalid sign-in link");
         expect(login.value).not.toBe(id);
         winners.set(sub, login.value);
       } else {
+        expect(link.status).toBe("fulfilled");
         expect(login.reason.message).toContain("Sign-in ownership");
         winners.set(sub, undefined);
       }
@@ -267,14 +269,13 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
 
   if (kind === "postgres") scenario("timed out enrollment cannot commit after release", async (a, b, _id, _other, reopen) => {
     const previous = process.env.OMNISLASH_STORE_TIMEOUT_MS;
-    await b.txn("hold writer", async tx => {
+    const failure = await b.txn("hold writer", async tx => {
       const people = tx.t.signinPerson;
       await tx.q.update(people).set({ name: work.name }).where(eq(people.google_sub, work.google_sub));
       try {
         process.env.OMNISLASH_STORE_TIMEOUT_MS = "100";
-        const failure = await createSigninSession(a, { ...work, google_sub: "late" }, "late", epoch)
+        return await createSigninSession(a, { ...work, google_sub: "late" }, "late", epoch)
           .catch(error => error);
-        expect(String(failure.cause ?? failure)).toContain("statement timeout");
       } finally {
         if (previous === undefined) delete process.env.OMNISLASH_STORE_TIMEOUT_MS;
         else process.env.OMNISLASH_STORE_TIMEOUT_MS = previous;
@@ -283,6 +284,7 @@ for (const kind of ["sqlite", "postgres"] as const) describe(kind, () => {
     const s = await reopen();
     expect(await s.q.select().from(s.t.signinPerson)).toHaveLength(2);
     expect(await findSigninSession(s, "late", domain, epoch)).toBeNull();
+    expect(String(failure.cause ?? failure)).toContain("statement timeout");
   });
 
   scenario("expiry after insertion rolls back and consumes confirmation across reopen", async (a, b, id, _other, reopen) => {
