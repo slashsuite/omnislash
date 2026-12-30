@@ -393,6 +393,16 @@ test("thread groups use only the local group action and a supported, unique laun
   const client = new T3Client({ env: tmpEnv(), credential: cred(), fetchImpl });
   await expect(client.launchByRequest("key")).rejects.toThrow("cannot verify");
   supported = true;
+  const controller = new AbortController();
+  const tools = client.tools.bind(client);
+  client.tools = async () => {
+    const result = await tools();
+    controller.abort(new Error("deadline"));
+    return result;
+  };
+  await expect(client.launchByRequest("key", controller.signal)).rejects.toThrow("deadline");
+  expect(calls).toHaveLength(0);
+  client.tools = tools;
   expect(await client.launchByRequest("key")).toBe("one");
   total = 2;
   expect(await client.launchByRequest("key")).toBeNull();
